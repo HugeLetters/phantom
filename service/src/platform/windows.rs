@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use proto::KeptWhy;
 
-use super::{Drive, Fs, Hold, Interface};
+use super::{Drive, Figures, Hold, Interface};
 
 fn unsupported(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, format!("unsupported on Windows: {what}"))
@@ -27,9 +27,11 @@ pub fn release(assertion: Assertion) -> Result<()> {
     match assertion.0 {}
 }
 
-pub fn disk(_folder: &Path) -> Option<Fs> {
+pub(super) fn figures(_folder: &Path) -> Option<Figures> {
     None
 }
+
+pub(super) fn forget_disks() {}
 
 /// No drive is told from another.
 pub fn drive_at(_path: &Path) -> Option<PathBuf> {
@@ -51,10 +53,6 @@ pub fn tick(_path: &Path) -> std::time::Duration {
 pub const FOLDED_EVENTS: bool = false;
 
 pub const LOCAL_NETWORK_PRIVACY: bool = false;
-
-pub fn volume(_folder: &Path) -> (Option<u64>, Option<String>) {
-    (None, None)
-}
 
 pub fn trash(_path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
     Err(KeptWhy::Failed { detail: unsupported("the Recycle Bin").to_string() })

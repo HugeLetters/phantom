@@ -29,7 +29,7 @@ works there.
 | Nothing goes to a trash on another drive: where the `trash` crate would copy an item into the home trash and delete it (its drive has no `.Trash/<uid>` or `.Trash-<uid>` it may write, and the top can't take a new one), Delete and Move to Trash keep it, as the Mac does on a drive with no Trash ("The drive has no Trash") | `service/src/platform/freedesktop.rs` (`goes`, `verdict`, `guarded`), its tests; `a_delete_the_trash_would_copy_across_drives_keeps_the_files_as_with_no_trash` |
 | Keeping awake while downloading (the logic) | `service/src/awake.rs`, `held_exactly_while_on_and_downloading` |
 | A drive that's out is *Destination unavailable*, by its name, though its mount point stays as an empty folder of another disk: one `fstab` or an enabled systemd mount unit names, or plugged in under `/run/media` or `/media/<user>`. Destinations on one drive share its silence and limits (#1158) | `platform::mounts` and its tests; `service/src/engine/tests/unmounted.rs` |
-| A folder's disk and free space | `platform::disk` (`statvfs`); `service/src/engine/space.rs` tests |
+| A folder's disk and free space | `platform::disk` (`statvfs`); `service/src/engine/space.rs` tests, `platform::tests` |
 | A rename that never replaces | `platform::rename_excl` (`renameat2`); `service/src/engine/tests/moving.rs` |
 | One GUI at a time; a second launch brings the main window back (#521) | `gui/src/platform/instance.rs`, `a_gui_on_another_data_dir_is_another_instance`; `on_reopen` in `gui/src/main.rs` |
 | The band: Phantom's own, with GNOME's window buttons where `button-layout` puts them, resize edges, the free room moving the window (Rune's `App::titlebar`), wherever the compositor leaves the frame to the client; elsewhere the system's frame stays above a band with no buttons and the ☰ at its start, and the ☰ keeps its side in full screen. Dragging and the buttons themselves are checked by hand on GNOME only | `gui/src/platform/band.rs` (`Linux`); `gui/src/tests/band.rs` (the window buttons' layouts, the fallback, full screen) |
@@ -62,7 +62,7 @@ works there.
 | The bundle is the menu entry, the icon and the open handlers; the system hands links and files over as events | The app writes its own `.desktop` and icon, which lists it for magnet links and .torrent files without making it their default; Rune delivers a launch's arguments, not events, so `launch_args` rewrites a magnet or path for it | #506, PR #546, `gui/src/platform/launch_args.rs` |
 | The menu bar, at the top of the screen | The band's main menu (☰), the same menus as submenus; Settings… and Quit at its end | `gui/src/views/main_menu.rs` |
 | Traffic lights at the band's left | GNOME's window buttons where its `button-layout` puts them, in its order; the ☰ at the other end | `gui/src/platform/band.rs` |
-| A volume's name and free space from Finder | The mount's name and `statvfs`'s free space | `platform::volume` |
+| A volume's name and free space from Finder | The mount's name and `statvfs`'s free space | `platform::disk` (`Disk`) |
 | Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::normalized`, `platform::full_fsync` |
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |
 | `~/Downloads` as the default download folder and the folder picker's start | The desktop's `XDG_DOWNLOAD_DIR` (environment, else `user-dirs.dirs`), `~/Downloads` if it names none | `proto::platform::downloads` |

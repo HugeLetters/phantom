@@ -1401,3 +1401,23 @@ fn an_edited_copy_of_a_landing_by_copy_isnt_erased_as_its_taken_back() {
         }
     }
 }
+
+/// Room for a copy is the free space the system shows (on the Mac, Finder's, purgeable space
+/// counted), not `statfs`'s: a copy that fits by the first goes ahead, and one that fits by neither
+/// doesn't.
+#[test]
+fn a_copy_has_room_by_the_figure_the_system_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, purgeable, full) = (dir.path().join("from"), dir.path().join("purgeable"), dir.path().join("full"));
+    std::fs::create_dir_all(from.join("t")).unwrap();
+    std::fs::write(from.join("t/a.bin"), vec![1u8; 256 * 1024]).unwrap();
+    for to in [&purgeable, &full] {
+        std::fs::create_dir_all(to).unwrap();
+    }
+    crate::platform::fake_disk(&purgeable, 4096, Some(1 << 30));
+    crate::platform::fake_disk(&full, 4096, None);
+    let files = [(0, PathBuf::from("t/a.bin"))];
+    let room = |to: &Path| super::room(&plan(&from, to, None, "hash", &files, &BTreeSet::new(), None, false).unwrap());
+    assert!(room(&purgeable), "256 KiB fits the 1 GiB Finder shows, though statfs says 4 KiB");
+    assert!(!room(&full), "256 KiB doesn't fit 4 KiB");
+}

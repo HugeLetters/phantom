@@ -5,12 +5,11 @@
 //! | What | macOS | Linux |
 //! |---|---|---|
 //! | [`Assertion`]: keeping the machine awake (`awake.rs`), as hard as each of [`HOLDS`] | IOKit's power assertion | `keepawake` (an inhibitor): logind's `idle` and `sleep` locks, else `idle` alone |
-//! | [`disk`]: a folder's file system (`engine/space.rs`, `engine/moving.rs`) | `statfs` | `statvfs`, the mount found by device |
+//! | [`disk`]: a folder's disk, its mount, name and free space (`engine/space.rs`, `engine/moving.rs`), and [`forget_disks`] | `statfs`, with Finder's name and free space (purgeable counted), kept 1 s per disk | `statvfs`, the mount found by device and its last part as the name |
 //! | [`fs_kind`]: which kind of file system a path is on | `statfs`'s `f_fstypename` | `statfs`'s `f_type`, named |
 //! | [`tick`]: how coarse a drive's modified times are (`engine/moving.rs`, `engine/notes.rs`) | by [`fs_kind`] | by [`fs_kind`] and, for ext2 and ext3, the mount's type |
 //! | [`FOLDED_EVENTS`]: whether the file watcher folds a removal into a write's flags (`engine/files.rs`) | yes: FSEvents | no: inotify is exact |
 //! | [`LOCAL_NETWORK_PRIVACY`]: whether the system refuses a local-network ask as "host unreachable" (`engine/reach.rs`) | yes | no |
-//! | [`volume`]: what a volume says of itself, its name and free space (`engine/space.rs`) | Foundation's, as Finder shows them | none: `statvfs`'s free space, the mount's name |
 //! | [`drive_at`], [`drive`]: which drive a path is on, told without asking it, and whether it's connected (`engine/drives.rs`, `engine/files.rs`) | `/Volumes/<name>` | the mount point above it: mounted, or named by `fstab` or systemd, or a desktop's for what's plugged in ([`mounts`]) |
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted ([`freedesktop`]) |
@@ -65,6 +64,15 @@ mod unix;
 mod watch;
 #[cfg(windows)]
 mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as sys;
+#[cfg(target_os = "macos")]
+use macos as sys;
+#[cfg(windows)]
+use windows as sys;
+
+use proto::AbsolutePath;
 
 pub use file_key::{FileKey, Keys};
 #[cfg(target_os = "linux")]
@@ -134,12 +142,131 @@ pub struct Drive {
     pub connected: bool,
 }
 
-/// What [`disk`] says of the file system a folder is on.
-pub struct Fs {
-    /// Where it's mounted.
-    pub mount: std::path::PathBuf,
-    /// The file system's id, which with the mount tells one disk from another.
-    pub fsid: [i32; 2],
-    /// What's free there for an unprivileged process, in bytes.
+/// A folder's disk: where it's mounted, what it's called and what's free there ([`disk`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disk {
+    /// Where its file system is mounted: folders with the same one are on the same disk.
+    pub mount: AbsolutePath,
+    /// "Macintosh HD", "MyDisk": the volume's localized name, else the mount's last part.
+    pub name: String,
+    /// As the system shows it: on the Mac Finder's figure, with purgeable space (caches, iCloud
+    /// copies) counted as free; `statfs`'s or `statvfs`'s where the volume gives none.
     pub free_bytes: u64,
+}
+
+/// What a system says of a disk, before [`Disk`] settles on one figure and one name.
+#[derive(Clone)]
+struct Figures {
+    mount: std::path::PathBuf,
+    /// What's free there for an unprivileged process, as `statfs` or `statvfs` says.
+    statfs_free: u64,
+    /// What the system shows as free, purgeable space counted: Finder's
+    /// (`NSURLVolumeAvailableCapacityForImportantUsageKey`), `None` where the volume gives none.
+    important_free: Option<u64>,
+    /// The volume's localized name, `None` where it gives none.
+    name: Option<String>,
+}
+
+impl Disk {
+    /// The one figure and name: Finder's free space unless it's below `statfs`'s, which counts what's
+    /// purgeable on top of what `statfs` says is free, so one below isn't a figure (HFS+ and exFAT
+    /// volumes answer 0, measured on disk images), and `statfs`'s stands for them, as it does when
+    /// there's none. A name is the system's, else the mount's last part (the whole mount for `/`).
+    fn from(figures: Figures) -> Option<Self> {
+        let Figures { mount, statfs_free, important_free, name } = figures;
+        let free_bytes = important_free.filter(|&f| f >= statfs_free).unwrap_or(statfs_free);
+        let name =
+            name.filter(|n| !n.is_empty()).unwrap_or_else(|| mount.file_name().unwrap_or(mount.as_os_str()).to_string_lossy().into_owned());
+        Some(Self { mount: AbsolutePath::new(mount).ok()?, name, free_bytes })
+    }
+}
+
+/// The disk `folder` is on, or `None` when it can't be reached. A call into the system: it may
+/// block on a network volume that stops answering, so it's made from a probe's own thread, never the
+/// actor's.
+pub fn disk(folder: &std::path::Path) -> Option<Disk> {
+    #[cfg(test)]
+    if let Some(figures) = fake::of(folder) {
+        return Disk::from(figures);
+    }
+    Disk::from(sys::figures(folder)?)
+}
+
+/// Forgets what was kept of every disk: the next [`disk`] asks again. For a full disk, a disk that
+/// went or came back, and a check the user asked for. Where nothing is kept, nothing to do.
+pub fn forget_disks() {
+    sys::forget_disks();
+}
+
+#[cfg(test)]
+mod fake {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    use super::Figures;
+
+    static DISKS: Mutex<Vec<(PathBuf, Figures)>> = Mutex::new(Vec::new());
+
+    /// The fake disk `folder` is under, if one was made.
+    pub fn of(folder: &Path) -> Option<Figures> {
+        let disks = DISKS.lock().unwrap();
+        let (_, figures) = disks.iter().rev().find(|(under, _)| folder.starts_with(under))?;
+        Some(figures.clone())
+    }
+
+    pub fn add(under: &Path, figures: Figures) {
+        DISKS.lock().unwrap().push((under.to_path_buf(), figures));
+    }
+}
+
+/// Makes every folder under `under` a disk of its own mounted there, with `statfs_free` free as
+/// `statfs` says and `important_free` as the system shows it, purgeable space counted. For tests
+/// of what reads a disk's free space.
+#[cfg(test)]
+pub fn fake_disk(under: &std::path::Path, statfs_free: u64, important_free: Option<u64>) {
+    fake::add(under, Figures { mount: under.to_path_buf(), statfs_free, important_free, name: None });
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        /// A disk's free space is the system's figure (Finder's, purgeable counted) when the volume
+        /// gives one and it's never below `statfs`'s; `statfs`'s is the fallback when it gives
+        /// nothing, or less (some network, HFS+ or FAT volumes). A disk is called by the system's
+        /// name, else by its mount's last part.
+        #[test]
+        fn the_systems_figure_is_used_and_statfs_is_the_fallback(important in proptest::option::of(any::<u64>()), statfs in any::<u64>(), name in proptest::option::of("[A-Za-z ]{0,8}")) {
+            let disk = Disk::from(Figures { mount: "/Volumes/Backup".into(), statfs_free: statfs, important_free: important, name: name.clone() }).unwrap();
+            prop_assert_eq!(disk.free_bytes, match important {
+                Some(f) if f >= statfs => f,
+                _ => statfs,
+            });
+            prop_assert_eq!(disk.name.as_str(), match &name {
+                Some(n) if !n.is_empty() => n.as_str(),
+                _ => "Backup",
+            });
+        }
+    }
+
+    #[test]
+    fn the_root_with_no_name_is_called_by_its_mount() {
+        let root = Figures { mount: "/".into(), statfs_free: 0, important_free: None, name: None };
+        assert_eq!(Disk::from(root).unwrap().name, "/");
+    }
+
+    /// The system itself, which can't be generated: a temp folder is on a disk whose mount is on that
+    /// same disk (not always above it as a path: macOS links `/private/var` into the data volume),
+    /// and a missing folder on none.
+    #[test]
+    fn the_system_names_the_disk_a_folder_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = disk(dir.path()).expect("a disk");
+        assert_eq!(super::disk(disk.mount.as_ref()).map(|d| d.mount), Some(disk.mount.clone()));
+        assert!(disk.free_bytes > 0);
+        assert_eq!(super::disk(&dir.path().join("missing")), None);
+    }
 }

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use proto::KeptWhy;
 
-use super::{Fs, Hold, freedesktop};
+use super::{Figures, Hold, freedesktop};
 
 /// A held inhibitor (systemd's, or the desktop's screen saver's). Only [`release`] lets it go: one
 /// dropped is held until the process ends, as on macOS.
@@ -35,9 +35,10 @@ pub fn release(assertion: Assertion) -> Result<()> {
     Ok(())
 }
 
-/// The file system `folder` is on, through `statvfs`, or `None` when it can't be reached. Linux's
-/// has no mount point: it's the highest folder above `folder`'s real path on the same device.
-pub fn disk(folder: &Path) -> Option<Fs> {
+/// `folder`'s disk through `statvfs`, or `None` when it can't be reached. Linux's has no mount
+/// point: it's the highest folder above `folder`'s real path on the same device. The volume says
+/// nothing more of itself: its free space is `statvfs`'s and its name its mount's.
+pub(super) fn figures(folder: &Path) -> Option<Figures> {
     let path = CString::new(folder.as_os_str().as_bytes()).ok()?;
     let mut fs: libc::statvfs = unsafe { std::mem::zeroed() };
     // SAFETY: `path` is a C string that lives through the call, and `fs` is a place for the answer.
@@ -47,9 +48,11 @@ pub fn disk(folder: &Path) -> Option<Fs> {
     let real = std::fs::canonicalize(folder).ok()?;
     let dev = std::fs::metadata(&real).ok()?.dev();
     let mount = real.ancestors().take_while(|a| std::fs::metadata(a).is_ok_and(|m| m.dev() == dev)).last()?.to_path_buf();
-    let fsid = fs.f_fsid as u64;
-    Some(Fs { mount, fsid: [fsid as i32, (fsid >> 32) as i32], free_bytes: (fs.f_bavail as u64).saturating_mul(fs.f_frsize as u64) })
+    Some(Figures { mount, statfs_free: (fs.f_bavail as u64).saturating_mul(fs.f_frsize as u64), important_free: None, name: None })
 }
+
+/// Nothing is kept of a disk.
+pub(super) fn forget_disks() {}
 
 /// The kind of file system `path` is on, named as macOS's `statfs` would (`ext4` for ext2–4 alike,
 /// which share a magic number), from Linux's `statfs` magic number; `None` when it can't be reached,
@@ -96,11 +99,6 @@ pub const FOLDED_EVENTS: bool = false;
 
 /// Linux has no Local Network privacy.
 pub const LOCAL_NETWORK_PRIVACY: bool = false;
-
-/// Nothing the volume says of itself: a disk's free space is `statvfs`'s and its name its mount's.
-pub fn volume(_folder: &Path) -> (Option<u64>, Option<String>) {
-    (None, None)
-}
 
 /// Moves `path` to the FreeDesktop trash (`trash`: the home trash, or the `.Trash-<uid>` at the top
 /// of the drive it's on), only to one on its own drive: one the crate would copy it to, from
