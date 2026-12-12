@@ -3034,6 +3034,10 @@ const UNMOUNTABLE: &str = "no mountable file systems";
 /// the test skips (only on that answer; any other failure panics).
 #[cfg(target_os = "macos")]
 pub(super) fn attach(args: &[&str]) -> Option<String> {
+    // A runner whose disk arbitration is stuck (#1181) gave no answer once, and won't now.
+    if WEDGED.load(std::sync::atomic::Ordering::SeqCst) {
+        return skipped(args, Err(format!("{UNMOUNTABLE}: an earlier hdiutil gave no answer")));
+    }
     skipped(args, try_hdiutil(args))
 }
 
@@ -3049,6 +3053,33 @@ fn skipped(args: &[&str], tried: Result<String, String>) -> Option<String> {
     }
 }
 
+/// How long a runner gets to answer one `hdiutil` call: a healthy one takes seconds, a stuck one (#1181) minutes.
+#[cfg(target_os = "macos")]
+const ATTACH_WITHIN: Duration = Duration::from_secs(30);
+
+/// Set once an `hdiutil` call got no answer in time: the rest of the run's images are skipped at once.
+#[cfg(target_os = "macos")]
+static WEDGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `hdiutil args`, killed and None if it hasn't ended within `within`.
+#[cfg(target_os = "macos")]
+fn hdiutil_within(args: &[&str], within: Duration) -> Option<std::process::Output> {
+    let child = std::process::Command::new("hdiutil")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let (done, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(child.wait_with_output().unwrap()));
+    answer.recv_timeout(within).ok().or_else(|| {
+        let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
+        None
+    })
+}
+
 /// [`hdiutil`], and what it said on stderr if it failed.
 #[cfg(target_os = "macos")]
 fn try_hdiutil(args: &[&str]) -> Result<String, String> {
@@ -3057,7 +3088,10 @@ fn try_hdiutil(args: &[&str]) -> Result<String, String> {
     let mut out = None;
     for _ in 0..5 {
         let _spawning = crate::spawn_lock::spawning();
-        let tried = std::process::Command::new("hdiutil").args(args).output().unwrap();
+        let Some(tried) = hdiutil_within(args, ATTACH_WITHIN) else {
+            WEDGED.store(true, std::sync::atomic::Ordering::SeqCst);
+            return Err(format!("{UNMOUNTABLE}: hdiutil gave no answer in {ATTACH_WITHIN:?}"));
+        };
         let busy = String::from_utf8_lossy(&tried.stderr).contains("busy");
         out = Some(tried);
         if !busy {
