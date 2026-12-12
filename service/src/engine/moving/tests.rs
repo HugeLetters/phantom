@@ -897,10 +897,9 @@ struct Volume(PathBuf);
 impl Volume {
     /// None where the runner can't mount the image (#1181).
     fn mounted(dir: &Path, fs: &str) -> Option<Self> {
-        use crate::engine::tests::hdiutil;
         let name: String = fs.chars().filter(char::is_ascii_alphanumeric).collect();
         let (image, mount) = (dir.join(format!("{name}.dmg")), dir.join(format!("{name}-mnt")));
-        hdiutil(&["create", "-quiet", "-size", "64m", "-fs", fs, "-volname", "PxTest904", image.to_str().unwrap()]);
+        crate::engine::tests::attach(&["create", "-quiet", "-size", "64m", "-fs", fs, "-volname", "PxTest904", image.to_str().unwrap()])?;
         std::fs::create_dir(&mount).unwrap();
         crate::engine::tests::attach(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()])?;
         Some(Volume(mount))
