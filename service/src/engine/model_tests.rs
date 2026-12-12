@@ -6192,6 +6192,32 @@ fn two_off_files_edited_at_once_are_let_go_of_in_the_order_their_reads_land() {
     replay(&[Add { pack: Some(1), paused: true }, Put { pack: 1, file: 2, what: OnDisk::Zeros }, edited_off(1, [0, 1], |s| s), Undo]);
 }
 
+/// Rules 6 and 3: an Off file's stub dropped while its destination is away (by ⌘Z of the priority change,
+/// or by setting it Normal) takes its pieces with it. Once the destination is back, a file that isn't at
+/// its path is downloaded there, not Missing files, which is for a file the torrent had (#773 `ea525963`,
+/// also `2fca9790`, `9ad42b42`, and a step list from master `17109ccd`).
+#[test]
+fn an_off_files_stub_dropped_while_away_leaves_none_of_its_pieces_had() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![SetPriority { id: 0, file: 0, priority: Priority::Off }, AtOnce(vec![Edit { pack: 0, file: 0 }])]),
+        Burst(vec![Ticked { at: 1, step: Box::new(Edit { pack: 0, file: 0 }) }, DestinationGone { pack: 0 }]),
+        DeleteFile { pack: 0, file: 0 },
+        Undo,
+        DestinationBack { pack: 0 },
+    ]);
+    // With a file it gets edited as it went: that one doesn't match, and the other is downloaded.
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![SetPriority { id: 0, file: 0, priority: Priority::Off }, AtOnce(vec![Edit { pack: 1, file: 0 }])]),
+        AtOnce(vec![DeleteFile { pack: 1, file: 0 }]),
+        Burst(vec![Ticked { at: 0, step: Box::new(Edit { pack: 1, file: 1 }) }, DestinationGone { pack: 1 }]),
+        Undo,
+        DestinationBack { pack: 1 },
+    ]);
+}
+
 #[test]
 fn a_file_set_off_beside_one_replaced_by_hand_is_read_after_the_grant() {
     use Step::*;
