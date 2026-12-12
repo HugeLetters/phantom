@@ -56,6 +56,8 @@ mod mounts;
 mod names;
 #[cfg(unix)]
 mod nofile;
+#[cfg(not(target_os = "linux"))]
+mod notified;
 #[cfg(unix)]
 mod unix;
 #[cfg(target_os = "linux")]
@@ -76,6 +78,8 @@ pub use names::takes_length;
 pub use names::{Names, Same};
 #[cfg(unix)]
 pub use nofile::{open_files_limit, raise_open_files};
+#[cfg(not(target_os = "linux"))]
+pub use notified::Listener;
 #[cfg(unix)]
 pub use unix::*;
 #[cfg(target_os = "linux")]

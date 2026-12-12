@@ -20,13 +20,8 @@ use notify::event::{CreateKind, Flag, ModifyKind, RemoveKind, RenameMode};
 use notify::{Event, EventKind};
 
 /// What's watched of a folder: each change to what's in it, and to it.
-const IN_FOLDER: WatchMask = WatchMask::CREATE
-    .union(WatchMask::DELETE)
-    .union(WatchMask::MOVED_FROM)
-    .union(WatchMask::MOVED_TO)
-    .union(WatchMask::ATTRIB)
-    .union(WatchMask::OPEN)
-    .union(WatchMask::MODIFY);
+const IN_FOLDER: WatchMask =
+    WatchMask::CREATE.union(WatchMask::DELETE).union(WatchMask::MOVED_FROM).union(WatchMask::MOVED_TO).union(WatchMask::ATTRIB);
 /// And, of a folder asked for, its own removal and move.
 const OF_ITSELF: WatchMask = WatchMask::DELETE_SELF.union(WatchMask::MOVE_SELF);
 
@@ -63,7 +58,7 @@ pub struct Listener {
     stop: Arc<OwnedFd>,
     /// Every event the kernel delivered, whether it means anything here or not: for a test of what's asked for.
     #[cfg(test)]
-    delivered: Arc<std::sync::atomic::AtomicU64>,
+    delivered: Arc<Mutex<Vec<(EventMask, Option<std::ffi::OsString>)>>>,
 }
 
 impl Listener {
@@ -80,7 +75,7 @@ impl Listener {
         let (watches, tree) = (inotify.watches(), Arc::new(Mutex::new(Tree::default())));
         let (reading, ends, own) = (tree.clone(), stop.clone(), inotify.watches());
         #[cfg(test)]
-        let delivered = Arc::<std::sync::atomic::AtomicU64>::default();
+        let delivered = Arc::<Mutex<Vec<(EventMask, Option<std::ffi::OsString>)>>>::default();
         #[cfg(test)]
         let counting = delivered.clone();
         std::thread::Builder::new().name("phantom-inotify".into()).spawn(move || {
@@ -159,7 +154,7 @@ fn read(
     tree: &Mutex<Tree>,
     stop: &OwnedFd,
     mut handler: Handler,
-    #[cfg(test)] delivered: &std::sync::atomic::AtomicU64,
+    #[cfg(test)] delivered: &Mutex<Vec<(EventMask, Option<std::ffi::OsString>)>>,
 ) {
     let mut buffer = [0u8; 4096];
     loop {
@@ -188,7 +183,7 @@ fn read(
             for event in events {
                 any = true;
                 #[cfg(test)]
-                delivered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                delivered.lock().unwrap().push((event.mask, event.name.map(OsStr::to_os_string)));
                 let mut tree = tree.lock().unwrap();
                 for event in translate(&mut watches, &mut tree, event.wd, event.mask, event.name) {
                     handler(Ok(event));
@@ -303,9 +298,9 @@ mod tests {
         drop(std::fs::read_dir(dir.path()).unwrap());
         let marker = dir.path().join("marker");
         std::fs::write(&marker, b"").unwrap();
-        until(&heard, created(marker));
-        let delivered = listener.delivered.load(std::sync::atomic::Ordering::SeqCst);
-        assert_eq!(delivered, 1, "the kernel delivered more than the marker's creation");
+        let all = until(&heard, created(marker));
+        let delivered = listener.delivered.lock().unwrap().clone();
+        assert_eq!(delivered.len(), 1, "the kernel delivered more than the marker's creation: {delivered:?}, heard {all:?}");
     }
 
     /// What the engine's watcher acts on is heard: a removal, a rename (both halves), a change of
