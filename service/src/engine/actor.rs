@@ -824,7 +824,7 @@ impl Actor {
             self.space_asked += 1;
         }
         // Finder's figures too, kept a moment otherwise.
-        space::cache().refresh();
+        crate::platform::forget_disks();
         // The same keys, sent again: `probes::watch` probes what it's told of at once.
         self.space.send_modify(|_| {});
     }
@@ -933,14 +933,14 @@ impl Actor {
                     Some(disk) => {
                         if !self.disks.contains_key(&report.destination) {
                             // Back (or new): a figure kept from before may be another drive's.
-                            space::cache().refresh();
+                            crate::platform::forget_disks();
                         }
                         let known = space::Known { mount: disk.mount, name: disk.name, free_bytes: Some(disk.free_bytes) };
                         self.disks.insert(report.destination, known);
                     }
                     None => {
                         if self.disks.remove(&report.destination).is_some() {
-                            space::cache().refresh();
+                            crate::platform::forget_disks();
                         }
                     }
                 }
@@ -2206,7 +2206,7 @@ impl Actor {
         self.event(id, Event::Command(command.action())).await?;
         if matches!(command, TorrentCommand::Check) {
             // The user asked: what's free is read afresh at the next probe.
-            space::cache().refresh();
+            crate::platform::forget_disks();
         }
         match command {
             TorrentCommand::Remove

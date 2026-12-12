@@ -426,7 +426,7 @@ fn not_moved(e: &std::io::Error, to: &Path, at: &Path) -> NotMoved {
     }
     match (fs::why(e), e.kind()) {
         (Some(Why::Full), _) => {
-            super::space::cache().refresh();
+            crate::platform::forget_disks();
             NotMoved::DiskFull
         }
         (Some(Why::Denied), _) => match AbsolutePath::new(to) {
