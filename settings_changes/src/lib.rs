@@ -37,7 +37,7 @@ pub struct Settings {
     pub upnp: bool,
     /// Where an add that names no destination goes. None: clients ask on every add.
     pub default_destination: Option<AbsolutePath>,
-    /// Keep the Mac awake while a torrent downloads.
+    /// Keep the computer awake while a torrent downloads.
     pub keep_awake: bool,
     /// For all torrents together, set on the running engine.
     pub speed_limits: SpeedLimits,

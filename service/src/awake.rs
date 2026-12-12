@@ -1,5 +1,5 @@
-//! Keeping the Mac awake while a torrent downloads (#122). An actor owns macOS's power assertion
-//! (`PreventUserIdleSystemSleep`: the Mac doesn't go to sleep on its own, the display still may);
+//! Keeping the computer awake while a torrent downloads (#122). An actor owns macOS's power assertion
+//! (`PreventUserIdleSystemSleep`: the computer doesn't go to sleep on its own, the display still may);
 //! its [`machine`] decides from what the service tells it: the setting, whether some torrent is
 //! downloading (from each of the engine's snapshots), and the service stopping. The service owns
 //! it, not a client: it runs without the GUI.
@@ -86,20 +86,20 @@ impl<P: Power> Core<P> {
             match todo {
                 Do::Hold => match self.power.hold() {
                     Ok(()) => {
-                        info!("keeping the Mac awake: a torrent is downloading");
+                        info!("keeping the computer awake: a torrent is downloading");
                         self.assertion = Assertion::Held;
                         self.refused = false;
                     }
                     Err(e) => {
                         if !self.refused {
-                            warn!(error = %format!("{e:#}"), "can't keep the Mac awake; asking again at each change");
+                            warn!(error = %format!("{e:#}"), "can't keep the computer awake; asking again at each change");
                         }
                         self.refused = true;
                     }
                 },
                 Do::Release => {
                     self.power.release();
-                    info!("letting the Mac sleep");
+                    info!("letting the computer sleep");
                     self.assertion = Assertion::Released;
                 }
             }

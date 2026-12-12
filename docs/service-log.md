@@ -61,7 +61,7 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 | The gate (files open for writing) refused or deferred | `a write into file 3, which the torrent gets, before it was granted: kept aside`; `its files aren't the ones its check read, or not its own to write id=7 refused=…` | `service/src/engine/storage.rs:511`, `service/src/engine/actor.rs:1452` |
 | Lost a torrent | `failed to follow librqbit id=7 error=…`; `failed to add a torrent to librqbit at start id=7 error=…` | `service/src/engine/actor.rs:1571`, `:547` |
 | Client trouble | `accept failed error=…`; `client connection failed error=…` | `service/src/run.rs:441`, `:449` |
-| Mac asleep guard | `keeping the Mac awake: a torrent is downloading`; `letting the Mac sleep` | `service/src/awake.rs:83`, `:96` |
+| Mac asleep guard | `keeping the computer awake: a torrent is downloading`; `letting the computer sleep` | `service/src/awake.rs:83`, `:96` |
 
 Every `warn!` is a line worth reading first, and the service's one `error!`, a stuck stop: `grep -nE 'WARN|ERROR' service.log`. The full list is `grep -rn 'warn!(' service/src`.
 

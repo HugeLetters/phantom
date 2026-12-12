@@ -10,7 +10,7 @@ flowchart TD
   run["run: the socket, serve, main's loop"]
   lifetime["lifetime: the process's lifetime"]
   settings["settings::actor: settings.json, one change at a time"]
-  awake["awake: keeping the Mac awake"]
+  awake["awake: keeping the computer awake"]
   streaming["streaming: files to players, over HTTP"]
   engine["engine: the torrents, on librqbit"]
   platform["platform: what the OS is asked"]
@@ -30,7 +30,7 @@ The service's lifetime is a machine (`service::lifetime`: idle shutdown, startin
 
 ## Settings (`settings`, `settings::actor`)
 
-The settings (`settings.json`, its format `service::settings`'s alone: the default destination, the listening port, UPnP, keeping the Mac awake, the speed limits, which the engine sets on the running session: nothing restarts; a port a start picks is saved once its engine is up), owned by one actor (`settings::actor`), which takes the changes one at a time, as they came: each decided by `settings_changes` and carried out (saved, told to the engine; for a new port or UPnP, the engine started again, by the actor, when `main`'s loop restarts it), while everyone else reads what it last published; each that takes effect kept, in memory, for `UndoSetting`, which takes the newest back whoever made it (#221), and the settings with those changes in every snapshot, sent again at once when they change; a .torrent URL is fetched before its add reaches the engine.
+The settings (`settings.json`, its format `service::settings`'s alone: the default destination, the listening port, UPnP, keeping the computer awake, the speed limits, which the engine sets on the running session: nothing restarts; a port a start picks is saved once its engine is up), owned by one actor (`settings::actor`), which takes the changes one at a time, as they came: each decided by `settings_changes` and carried out (saved, told to the engine; for a new port or UPnP, the engine started again, by the actor, when `main`'s loop restarts it), while everyone else reads what it last published; each that takes effect kept, in memory, for `UndoSetting`, which takes the newest back whoever made it (#221), and the settings with those changes in every snapshot, sent again at once when they change; a .torrent URL is fetched before its add reaches the engine.
 
 ## Keeping awake (`awake`)
 

@@ -88,6 +88,29 @@ fn none_if_gone<T>(read: io::Result<T>) -> io::Result<Option<T>> {
     }
 }
 
+/// The type of the file system mounted at the nearest mount point above `path`, as the kernel names it
+/// when it's mounted (`ext3` for one the ext4 driver was asked to mount as that). `None` when
+/// `mountinfo` can't be read.
+pub fn fs_type(path: &Path) -> Option<String> {
+    let real = std::fs::canonicalize(path).ok()?;
+    fs_type_in(&std::fs::read("/proc/self/mountinfo").ok()?, &real)
+}
+
+fn fs_type_in(mountinfo: &[u8], path: &Path) -> Option<String> {
+    let fields = |line: &[u8]| -> Option<(PathBuf, String)> {
+        let mut parts = line.split(|&b| b == b' ');
+        let point = unescaped(parts.nth(4)?);
+        let kind = parts.skip_while(|p| *p != b"-").nth(1)?;
+        Some((point, String::from_utf8_lossy(kind).into_owned()))
+    };
+    mountinfo
+        .split(|&b| b == b'\n')
+        .filter_map(fields)
+        .filter(|(point, _)| path.starts_with(point))
+        .max_by_key(|(point, _)| point.components().count())
+        .map(|(_, kind)| kind)
+}
+
 /// The mount points `/proc/self/mountinfo` lists: the fifth field of each line.
 fn mount_points(mountinfo: &[u8]) -> impl Iterator<Item = PathBuf> {
     mountinfo.split(|&b| b == b'\n').filter_map(|line| line.split(|&b| b == b' ').nth(4)).map(unescaped)
@@ -303,6 +326,18 @@ mod tests {
             std::os::unix::fs::symlink("/dev/null", at).unwrap();
         }
         assert_eq!(enabled(dir.path()).unwrap(), paths(&["/mnt/nas"]));
+    }
+
+    #[test]
+    fn a_path_is_on_the_file_system_type_of_the_nearest_mount_above_it() {
+        let mountinfo = b"26 1 0:23 / / rw shared:1 - ext4 /dev/sda2 rw\n\
+            90 26 0:44 / /mnt/My\\040Old rw - ext3 /dev/sdb1 rw\n\
+            91 26 0:45 / /mnt rw - tmpfs tmpfs rw\n";
+        let at = |p: &str| fs_type_in(mountinfo, Path::new(p));
+        assert_eq!(at("/home/me/a").as_deref(), Some("ext4"));
+        assert_eq!(at("/mnt/My Old/films/a.mkv").as_deref(), Some("ext3"));
+        assert_eq!(at("/mnt/Other").as_deref(), Some("tmpfs"));
+        assert_eq!(fs_type_in(b"", Path::new("/a")), None);
     }
 
     #[test]

@@ -619,7 +619,7 @@ fn copy_noting(
     }
     // A write's time is set before its bytes are all in, and a coarse clock tells no later one from
     // it: wait until no such write can be under way ([`super::files::WRITE_LAG`]), or the stop.
-    let tick = super::files::tick(from).max(super::files::tick(to));
+    let tick = crate::platform::tick(from).max(crate::platform::tick(to));
     let lag = 2 * tick + super::files::WRITE_LAG;
     let now = || fs::opened(&src).and_then(|m| Ok((Seen::of(&m), m.modified()?))).map_err(Copy::Read);
     let young = |at: SystemTime| at.elapsed().map_or(Duration::ZERO, |ago| lag.saturating_sub(ago));
@@ -681,7 +681,7 @@ fn as_copied(original: &Path, copy: &Path) -> bool {
     let (Some(o), Some(c)) = (file(original), file(copy)) else { return false };
     let (Ok(o_at), Ok(c_at)) = (o.modified(), c.modified()) else { return false };
     let apart = o_at.duration_since(c_at).unwrap_or_else(|e| e.duration());
-    let tick = super::files::tick(original).max(super::files::tick(copy));
+    let tick = crate::platform::tick(original).max(crate::platform::tick(copy));
     o.len() == c.len() && (apart.is_zero() || apart < tick)
 }
 

@@ -320,7 +320,7 @@ impl Actor {
             tokio::task::spawn_blocking(move || {
                 #[cfg(test)]
                 gate.wait();
-                let racy = coarse.unwrap_or_else(|| files::tick(&path)) + files::WRITE_LAG;
+                let racy = coarse.unwrap_or_else(|| crate::platform::tick(&path)) + files::WRITE_LAG;
                 // Landing by hand, no clock decides.
                 #[cfg(test)]
                 let racy = if by_hand { std::time::Duration::ZERO } else { racy };

@@ -81,7 +81,7 @@ fn likely(upnp: bool, vpn: bool, said: Option<Outcome>) -> Option<Cause> {
         return Some(Cause::UpnpOff);
     }
     match said? {
-        Outcome::NotSent(ErrorKind::HostUnreachable) if cfg!(target_os = "macos") => Some(Cause::LocalNetwork),
+        Outcome::NotSent(ErrorKind::HostUnreachable) if platform::LOCAL_NETWORK_PRIVACY => Some(Cause::LocalNetwork),
         Outcome::NotSent(_) => None,
         Outcome::NoAnswer => Some(Cause::NoRouter),
         Outcome::Refused => Some(Cause::Refused),
@@ -337,7 +337,7 @@ mod tests {
     fn a_cause_is_what_the_router_said() {
         let said = |outcome| likely(true, false, Some(outcome));
         let forwarded = |ip: [u8; 4]| said(Outcome::Forwarded { external_ip: Some(ip.into()) });
-        assert_eq!(said(Outcome::NotSent(ErrorKind::HostUnreachable)), cfg!(target_os = "macos").then_some(Cause::LocalNetwork));
+        assert_eq!(said(Outcome::NotSent(ErrorKind::HostUnreachable)), platform::LOCAL_NETWORK_PRIVACY.then_some(Cause::LocalNetwork));
         assert_eq!(said(Outcome::NotSent(ErrorKind::NetworkUnreachable)), None);
         assert_eq!(said(Outcome::NoAnswer), Some(Cause::NoRouter));
         assert_eq!(said(Outcome::Refused), Some(Cause::Refused));

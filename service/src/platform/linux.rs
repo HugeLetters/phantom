@@ -1,5 +1,4 @@
-//! Linux: an inhibitor for keeping awake, the FreeDesktop trash, and plain POSIX calls. Linux isn't
-//! a platform Phantom ships for: this is what lets the workspace build and its tests run there.
+//! Linux: an inhibitor for keeping awake, the FreeDesktop trash, and plain POSIX calls.
 
 use std::ffi::CString;
 use std::mem::ManuallyDrop;
@@ -74,6 +73,39 @@ pub fn fs_kind(path: &Path) -> Option<String> {
     };
     Some(name.to_owned())
 }
+
+/// How coarse the modified times of the file system `path` is on are ([`fs_kind`]): a write within
+/// this of the last can leave a file's time as it was. Where the file system keeps nanoseconds
+/// (ext4, tmpfs, Btrfs, XFS) the kernel stamps them from a coarse clock, as fine as its tick
+/// ([`clock_grain`]); ext2 and ext3, which may keep seconds, a second; HFS+ a second; FAT two, exFAT's
+/// finer field isn't relied on, and any other, or one that can't be reached, two.
+pub fn tick(path: &Path) -> std::time::Duration {
+    use std::time::Duration;
+    match fs_kind(path).as_deref() {
+        // ext2 to ext4 share a magic number: the mount says which.
+        Some("ext4") if matches!(super::mounts::fs_type(path).as_deref(), Some("ext2" | "ext3")) => Duration::from_secs(1),
+        Some("ext4" | "tmpfs" | "btrfs" | "xfs") => clock_grain(),
+        Some("hfs") => Duration::from_secs(1),
+        Some(_) | None => Duration::from_secs(2),
+    }
+}
+
+/// The resolution of the clock the kernel stamps a file's times from (`CLOCK_REALTIME_COARSE`, one
+/// timer tick, 1 to 10 ms), so two writes within it may leave the same time.
+fn clock_grain() -> std::time::Duration {
+    let mut res = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `res` is a place for the answer.
+    if unsafe { libc::clock_getres(libc::CLOCK_REALTIME_COARSE, &mut res) } != 0 {
+        return std::time::Duration::from_millis(10);
+    }
+    std::time::Duration::new(res.tv_sec as u64, res.tv_nsec as u32)
+}
+
+/// inotify's kinds are exact: a removal is a removal and a write is a write.
+pub const FOLDED_EVENTS: bool = false;
+
+/// Linux has no Local Network privacy.
+pub const LOCAL_NETWORK_PRIVACY: bool = false;
 
 /// Nothing the volume says of itself: a disk's free space is `statvfs`'s and its name its mount's.
 pub fn volume(_folder: &Path) -> (Option<u64>, Option<String>) {

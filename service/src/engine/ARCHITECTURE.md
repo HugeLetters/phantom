@@ -48,7 +48,7 @@ A drive that stops answering without going away (#835) holds up nothing for long
 
 ## Whether peers can connect (`reach.rs`)
 
-Whether peers on the internet can reach the listener (#9): a task of its own beside the actor, `reach/machine.rs` its machine. A connection from a public address proves they can, until the Mac's address changes. That they can't is only likely: an hour (60 minutes online with a torrent that has peers) with a cause known in every minute (Local Network privacy, no router answered, the router refused, the router has no public address, UPnP off) and no connection. No cause is known on a VPN. It asks nobody outside, and keeps nothing: it ends with the engine.
+Whether peers on the internet can reach the listener (#9): a task of its own beside the actor, `reach/machine.rs` its machine. A connection from a public address proves they can, until this machine's address changes. That they can't is only likely: an hour (60 minutes online with a torrent that has peers) with a cause known in every minute (Local Network privacy, no router answered, the router refused, the router has no public address, UPnP off) and no connection. No cause is known on a VPN. It asks nobody outside, and keeps nothing: it ends with the engine.
 
 ## The record's database (`store.rs`)
 

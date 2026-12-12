@@ -13,7 +13,7 @@
 //! - A note keeps its file's size and modified time too ([`Kept`], ADR 0015), read from the file
 //!   itself ([`seen`]), with what the torrent has: as it's noted, and again ([`refresh`]) wherever
 //!   librqbit may have written into it since (the actor's `writes`). A time within the file
-//!   system's tick (`files::tick`) isn't kept: a write in the same tick would leave it as it was.
+//!   system's tick (`platform::tick`) isn't kept: a write in the same tick would leave it as it was.
 //! - At a start (rule 10), a torrent with a file at its path that isn't as its note keeps it is checked
 //!   in full ([`start_checks`]); every other one resumes from the pieces librqbit saved. A note's time is
 //!   never newer than the data (it's read from the file), so a crash after a write it didn't see

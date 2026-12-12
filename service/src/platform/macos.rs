@@ -75,6 +75,25 @@ pub fn fs_kind(path: &Path) -> Option<String> {
     Some(name.to_string_lossy().into_owned())
 }
 
+/// How coarse the modified times of the file system `path` is on are ([`fs_kind`]): a write within
+/// this of the last can leave a file's time as it was. APFS keeps nanoseconds, HFS+ seconds, FAT
+/// two, exFAT's finer field isn't relied on, and any other, or one that can't be reached, two.
+pub fn tick(path: &Path) -> std::time::Duration {
+    match fs_kind(path).as_deref() {
+        Some("apfs") => std::time::Duration::ZERO,
+        Some("hfs") => std::time::Duration::from_secs(1),
+        Some(_) | None => std::time::Duration::from_secs(2),
+    }
+}
+
+/// FSEvents folds a removal into the flags of a creation or a write, and reports a write as a
+/// data change: the watcher's events are read for both (`engine/files.rs`).
+pub const FOLDED_EVENTS: bool = true;
+
+/// Local Network privacy: a router asked while it's refused comes back "host unreachable"
+/// (`engine/reach.rs`).
+pub const LOCAL_NETWORK_PRIVACY: bool = true;
+
 /// What the volume `folder` is on says of itself, as Finder shows it: its free space with purgeable space counted
 /// (`NSURLVolumeAvailableCapacityForImportantUsageKey`) and its name (`NSURLVolumeLocalizedNameKey`),
 /// each `None` when the volume gives none. A call into Foundation, which may block like `statfs`.

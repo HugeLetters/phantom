@@ -1,6 +1,6 @@
 # Phantom
 
-A BitTorrent client for macOS, written in Rust: a background service that runs the torrents,
+A BitTorrent client for macOS and Linux, written in Rust: a background service that runs the torrents,
 the Phantom app and the `phantom` command line client. The torrent work is done by
 [librqbit](https://github.com/ikatson/rqbit); the app is drawn with
 [Rune](https://github.com/anomalyco/rune).
