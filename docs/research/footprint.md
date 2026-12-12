@@ -111,7 +111,9 @@ With 0 torrents, three separate 500 ms intervals fire out of phase: the actor's 
 
 While there are destinations, each probe tick spawns a new OS thread per key ([probes.rs:66](../../service/src/engine/probes.rs#L66)), 2 per second per destination disk and default folder (`clone3` 2.2/s while downloading). Each space probe also `statx`es every ancestor of the destination, up to `/`, twice a second.
 
-**Fix:** poll librqbit only while a torrent is in librqbit. Don't tick a `probes::watch` with an empty `wanted`. Probe space every 5 s, and at once after a write fails or a torrent completes. Keep one long-lived probing thread per key instead of a thread per probe. **Gain:** ≈10 wakeups/s idle. With finding 3, the idle service goes from 27 to ≈1 wakeup/s. Also 4 fewer thread creations/s and ≈8 fewer stats/s per destination while torrents exist.
+**Done (#947, #932):** librqbit is polled only while a torrent is in librqbit, a `probes::watch` with an empty `wanted` doesn't tick, and a key keeps one probing thread. Free space is probed every 2 s (`engine::space_every`: 4 polls; the user's choice, 2026-12-11, over 5 s), and at once after a write fails for lack of space or a download completes (`Actor::probe_space_now`).
+
+**Fix, as first written:** poll librqbit only while a torrent is in librqbit. Don't tick a `probes::watch` with an empty `wanted`. Probe space every 5 s, and at once after a write fails or a torrent completes. Keep one long-lived probing thread per key instead of a thread per probe. **Gain:** ≈10 wakeups/s idle. With finding 3, the idle service goes from 27 to ≈1 wakeup/s. Also 4 fewer thread creations/s and ≈8 fewer stats/s per destination while torrents exist.
 
 ### 6. A download limit makes every chunk wait on a second timer thread
 

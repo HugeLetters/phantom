@@ -82,6 +82,16 @@ use store::Store;
 /// How often the service's engine polls librqbit, between commands.
 pub const POLL_EVERY: Duration = Duration::from_millis(500);
 
+/// How many polls make one probe of the destinations' disks: 4, so 2 s at [`POLL_EVERY`] (#932, the
+/// user's choice). Free space also follows at once what moves it most: a write that fails for lack of
+/// space, a download that completes ([`actor::Actor::probe_space_now`]).
+const POLLS_PER_SPACE_PROBE: u32 = 4;
+
+/// How often the destinations' disks are probed, polling librqbit every `poll_every`.
+fn space_every(poll_every: Duration) -> Duration {
+    poll_every * POLLS_PER_SPACE_PROBE
+}
+
 /// What the engine needs from the service's settings and environment.
 pub struct Config {
     /// The data dir: the session's state, DHT state and the engine's own state go here.
@@ -97,8 +107,8 @@ pub struct Config {
     /// How often every torrent's files get a size check, besides when the watcher sees
     /// a path go.
     pub size_check_every: Duration,
-    /// How often the actor polls librqbit and probes the destinations' disks, between
-    /// commands: [`POLL_EVERY`], or shorter in tests.
+    /// How often the actor polls librqbit, between commands: [`POLL_EVERY`], or shorter in tests.
+    /// The destinations' disks are probed every [`space_every`] of it.
     pub poll_every: Duration,
     /// Where Delete moves a torrent's files: [`trash::system`], or a test's own.
     pub trash: Trash,
@@ -182,6 +192,10 @@ struct Probes {
     disks: space::Probe,
     /// The default destination ([`default_folder`]).
     default_folder: default_folder::Probe,
+    /// How often disks are probed, if not as the engine does (tests that tell the periodic probe from
+    /// the one asked for at once).
+    #[cfg(test)]
+    space_every: Option<Duration>,
     /// Where a test lands what background jobs come to by hand ([`actor::landing`]).
     #[cfg(test)]
     landing: Option<actor::landing::Held>,
@@ -192,6 +206,8 @@ impl Probes {
         Self {
             disks: space::probe(),
             default_folder: default_folder::probe(),
+            #[cfg(test)]
+            space_every: None,
             #[cfg(test)]
             landing: None,
         }

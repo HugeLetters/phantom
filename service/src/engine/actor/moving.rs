@@ -959,6 +959,9 @@ impl Actor {
             Moved::Landed(Err(_)) | Moved::Unlanded(_) if self.move_waits(id) => return self.move_ended(id, true).await,
             Moved::Waits => return self.move_ended(id, true).await,
             Moved::Landed(Err(why)) | Moved::Unlanded(why) => {
+                if matches!(why, NotMoved::DiskFull) {
+                    self.probe_space_now();
+                }
                 if let Err(e) = self.placed(id, |_| {}, false) {
                     warn!(id, error = %e, "couldn't save that a move goes back");
                 }

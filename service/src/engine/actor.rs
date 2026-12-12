@@ -231,7 +231,7 @@ pub(super) struct Setup {
     pub download_dir: PathBuf,
     pub guard: Guard,
     pub size_check_every: Duration,
-    /// How often librqbit is polled, and the destinations' disks probed.
+    /// How often librqbit is polled; the destinations' disks are probed every [`super::space_every`] of it.
     pub poll_every: Duration,
     pub trash: Trash,
     /// Counted up as a stop goes ([`super::Progress`]).
@@ -286,6 +286,9 @@ pub(super) struct Actor {
     pub(super) changes_seen: u64,
     /// Reports of the probes of disks and of the default folder handled so far, for tests to wait on.
     pub(super) probes_reported: u64,
+    /// Probes of the disks asked for at once so far ([`Actor::probe_space_now`]), for tests.
+    #[cfg(test)]
+    pub(super) space_asked: u64,
     add_into: AddInto,
     /// Each item a Move to Trash moves, by step, as it goes: written ahead into the step.
     /// The disk of each destination, as the last probe found it; not those that can't be reached.
@@ -548,7 +551,10 @@ impl Actor {
         let watcher = watcher.inspect_err(|e| warn!(error = %e, "failed to start the file watcher")).ok();
         let (space, wanted) = watch::channel(space::Wanted::new());
         let space_inbox = inbox.clone();
-        space::watch(probes.disks, wanted, poll_every, move |report| {
+        let space_every = super::space_every(poll_every);
+        #[cfg(test)]
+        let space_every = probes.space_every.unwrap_or(space_every);
+        space::watch(probes.disks, wanted, space_every, move |report| {
             let Some(inbox) = space_inbox.upgrade() else { return false };
             // A full inbox drops the reading; the next probe is soon.
             let _ = inbox.try_send(Message::Space(report));
@@ -587,6 +593,8 @@ impl Actor {
             looked: std::sync::atomic::AtomicU64::new(0),
             changes_seen: 0,
             probes_reported: 0,
+            #[cfg(test)]
+            space_asked: 0,
             add_into,
             disks: BTreeMap::new(),
             allocated: BTreeMap::new(),
@@ -795,6 +803,20 @@ impl Actor {
     /// The snapshots this actor publishes, from the last one.
     pub(super) fn subscribe(&self) -> watch::Receiver<Published> {
         self.published.subscribe()
+    }
+
+    /// Has every destination's disk probed now, not at the next tick (every [`super::space_every`]):
+    /// what moves a disk's free space most is known to have happened, a write that failed for lack of
+    /// space or a download that completed (#932). A probe still going is let finish.
+    pub(super) fn probe_space_now(&mut self) {
+        #[cfg(test)]
+        {
+            self.space_asked += 1;
+        }
+        // Finder's figures too, kept a moment otherwise.
+        space::cache().refresh();
+        // The same keys, sent again: `probes::watch` probes what it's told of at once.
+        self.space.send_modify(|_| {});
     }
 
     /// Publishes the snapshot the state makes now, if it isn't the last one, and tells
@@ -1451,7 +1473,12 @@ impl Actor {
             Refused::Failed(detail) => Some(detail.clone()),
             Refused::Changed | Refused::NotItsOwn | Refused::Theirs | Refused::Busy | Refused::Gone => None,
         }) {
-            self.decide(id, &Event::Observed(Observation::Failed(broke(&detail)))).expect("never refused");
+            let broke = broke(&detail);
+            // What it was writing found no room: the disk's free space is read afresh.
+            if broke == Broke::DiskFull {
+                self.probe_space_now();
+            }
+            self.decide(id, &Event::Observed(Observation::Failed(broke))).expect("never refused");
             return Ok(false);
         }
         let any = |why: Refused| refused.iter().any(|(_, r)| *r == why);
@@ -2357,6 +2384,8 @@ impl Actor {
         let torrent = self.torrents.get_mut(&id).expect("just found");
         let partly_deleted = matches!(torrent.lifecycle.phase, Phase::DeleteFailed { .. });
         let polled = Polled::of(&stats, &torrent.polled);
+        // Done downloading just now: what it wrote is on its disk.
+        let completed = polled.finished && !torrent.polled.finished;
         // Partly deleted, librqbit still holds the stopped torrent and says it has a file that was
         // missing as the Delete began: what it said of each file stands as `event` left it, none
         // of a file whose bytes can't be read (#290, #297).
@@ -2369,9 +2398,12 @@ impl Actor {
         // at every poll of a torrent that stays failed).
         let full = matches!(seen, Observation::Failed(Broke::DiskFull));
         if full && self.full.insert(id) {
-            space::cache().refresh();
+            self.probe_space_now();
         } else if !full {
             self.full.remove(&id);
+        }
+        if completed {
+            self.probe_space_now();
         }
         if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow librqbit");
