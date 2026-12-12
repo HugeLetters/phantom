@@ -1198,21 +1198,7 @@ impl Actor {
             // the torrent's own).
             track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
             // Not what's missing of one whose check was cancelled: it's Missing files at start, as any is.
-            // Kept through a Delete, which Undo may take back (#150): it comes back Unchecked too.
-            let unchecked = match &torrent.lifecycle.phase {
-                Phase::Unchecked => true,
-                phase @ (Phase::Deleting { .. } | Phase::DeleteFailed { .. } | Phase::Moving { .. }) => phase.unchecked(),
-                Phase::Deleted => torrent.record.phase.unchecked(),
-                Phase::FetchingInfo
-                | Phase::FetchFailed { .. }
-                | Phase::CheckDue { .. }
-                | Phase::Checking { .. }
-                | Phase::Ready
-                | Phase::FilesDontMatch { .. }
-                | Phase::DestinationUnavailable { .. }
-                | Phase::Error { .. } => false,
-            };
-            let settled = settled(&torrent.record.phase, &torrent.lifecycle.phase, unchecked);
+            let settled = torrent.record.phase.settle(&torrent.lifecycle.phase);
             // Back with a file that can't be its own: whatever makes it run again, the rest is checked
             // in full, as any that was away (one away at a start still has its pieces saved). Before
             // it's saved as missing: a crash between leaves one checked in full, not pieces trusted.
@@ -2557,15 +2543,7 @@ impl Actor {
         let again = deleting(self);
         // Written ahead, in the save that says it's Deleting (#1058): a crash from here on comes back as
         // what's left of it, never as a torrent whose files librqbit makes again, nor as one all gone.
-        // A Move waiting for its drive is dropped in that save, as a Remove drops it (#528): what it copied
-        // stays where it went. So no start goes on with it beside the Delete.
-        let mut was = None;
-        if let (Some(goes), Some(torrent)) = (&goes, self.torrents.get_mut(&id)) {
-            let phase = &torrent.record.phase;
-            let (trashed, stash, unchecked) = (phase.trashed().to_vec(), phase.stash().cloned(), phase.unchecked());
-            let deleting = RecordPhase::Deleting { files: goes.files.clone(), trashed, stash, unchecked };
-            was = Some(std::mem::replace(&mut torrent.record.phase, deleting));
-        }
+        let was = goes.as_ref().zip(self.torrents.get_mut(&id)).map(|(goes, t)| t.record.phase.delete(goes.files.clone()));
         if !again && let Err(e) = self.event(id, Event::Command(proto::Action::Delete)).await {
             // Deleting all the same, librqbit not stopped: it goes on, its files kept from librqbit below.
             if deleting(self) {
@@ -2617,9 +2595,7 @@ impl Actor {
         // Kept aside for Undo while it's whole: once, before its first Delete, with the pieces it has.
         let stash = if kept { None } else { self.stash_of(id) };
         if let Some(torrent) = self.torrents.get_mut(&id) {
-            if let RecordPhase::Deleting { stash: kept @ None, .. } = &mut torrent.record.phase {
-                *kept = stash;
-            }
+            torrent.record.phase.keep_aside(stash);
             self.save();
         }
         let trash = self.trash.clone();
@@ -3057,45 +3033,6 @@ impl Torrent {
     }
 }
 
-/// The record's phase `record` once its torrent's lifecycle is `phase`, `unchecked` as that says. What a
-/// Delete left is kept across restarts, and librqbit's storage for it touches nothing meanwhile:
-/// restoring it would make the trashed files again, empty. What a Delete under way is about to trash
-/// is set by `delete`, kept while it's Deleting, and forgotten once it's over. What Undo needs of a
-/// Delete (what it moved, the torrent kept aside) is kept until it's over: a Delete that moved nothing
-/// leaves nothing to undo. A let-go and a move are their own operations' to set and clear.
-fn settled(record: &RecordPhase, phase: &Phase, unchecked: bool) -> RecordPhase {
-    let (trashed, stash) = (record.trashed().to_vec(), record.stash().cloned());
-    let whole = || match record {
-        RecordPhase::Whole { letting_go, moving, .. } => RecordPhase::Whole { unchecked, letting_go: *letting_go, moving: moving.clone() },
-        RecordPhase::Deleting { .. } | RecordPhase::DeleteFailed { .. } => {
-            RecordPhase::Whole { unchecked, letting_go: false, moving: None }
-        }
-    };
-    match phase {
-        Phase::DeleteFailed { kept, .. } => RecordPhase::DeleteFailed { kept: kept.clone(), trashed, stash, unchecked },
-        Phase::Deleting { .. } | Phase::Deleted => match record {
-            // A Delete of nothing (no info): nothing is kept of it.
-            RecordPhase::Whole { .. } => whole(),
-            RecordPhase::Deleting { files, .. } if matches!(phase, Phase::Deleting { .. }) => {
-                RecordPhase::Deleting { files: files.clone(), trashed, stash, unchecked }
-            }
-            RecordPhase::Deleting { .. } | RecordPhase::DeleteFailed { .. } => {
-                RecordPhase::Deleting { files: Vec::new(), trashed, stash, unchecked }
-            }
-        },
-        Phase::FetchingInfo
-        | Phase::FetchFailed { .. }
-        | Phase::CheckDue { .. }
-        | Phase::Checking { .. }
-        | Phase::Ready
-        | Phase::Unchecked
-        | Phase::FilesDontMatch { .. }
-        | Phase::DestinationUnavailable { .. }
-        | Phase::Error { .. }
-        | Phase::Moving { .. } => whole(),
-    }
-}
-
 /// Rule 10 at a start, before librqbit's session does (so nothing it restores or saves late reads the
 /// pieces first): each torrent with a file at its path that isn't as its note keeps it
 /// ([`notes::start_checks`]) has the pieces librqbit saved forgotten, so it's checked in full as it's
@@ -3110,8 +3047,7 @@ pub(super) fn checks_at_start(records: &mut [Record], session: &Path, unavailabl
         if !unavailable.contains_key(&record.info_hash) {
             drop_unrecorded_stubs(record);
         }
-        if let RecordPhase::Whole { letting_go: letting_go @ true, .. } = &mut record.phase {
-            *letting_go = false;
+        if record.phase.let_go_ended() {
             bitv::forget(&bitv::path(session, &record.info_hash));
         }
         let skips = match &record.phase {
