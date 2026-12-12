@@ -33,6 +33,7 @@ if [[ -n $local_run ]]; then
     if [[ $repo == - ]]; then cat; else python3 "$here/extract.py" "$repo"; fi > "$d/gate_proofs.rs"
     export PATH=$HOME/.cargo/bin:$PATH
     "$verus" --crate-type=bin "$d/gate_proofs.rs"
+    exit 0 # a failed run already exited, set -e
 fi
 verus=${PHANTOM_VERUS:-'~/tools/verus/verus'}
 [[ -n $host ]] || { echo "verify: no worker set up (scripts/remote.local)" >&2; exit 2; }
