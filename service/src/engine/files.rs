@@ -1142,26 +1142,33 @@ mod tests {
     fn events_are_reported_together_a_debounce_after_the_first() {
         let gathered = Arc::<Gathered>::default();
         let reporting = gathered.clone();
+        let (reported, batches) = std::sync::mpsc::channel();
         let reporter = std::thread::spawn(move || {
-            let mut batches = Vec::new();
             while let Some(batch) = reporting.next() {
-                batches.push((std::time::Instant::now(), batch.len()));
+                reported.send((std::time::Instant::now(), batch.len())).unwrap();
             }
-            batches
         });
-        std::thread::sleep(Duration::from_millis(100));
+        // Waits on the reporter's own batches, not on time: a pause between the pushes of one batch
+        // could outlast a debounce on a loaded machine.
+        let wait = || batches.recv_timeout(Duration::from_secs(20)).expect("a batch is reported");
         let event = || Ok(Event::new(EventKind::Remove(notify::event::RemoveKind::File)));
         let first = std::time::Instant::now();
+        {
+            // The first two come in one go, as if within a debounce, whatever the machine does between.
+            let mut batch = gathered.batch.lock().unwrap();
+            batch.since = Some(first);
+            batch.events.extend([event(), event()]);
+            gathered.arrived.notify_all();
+        }
+        let (at, together) = wait();
+        assert!(at.duration_since(first) >= DEBOUNCE, "not before a debounce from the first");
+        // The third comes after the first batch was reported: a batch of its own.
         gathered.push(event());
-        std::thread::sleep(DEBOUNCE / 2);
-        gathered.push(event());
-        std::thread::sleep(DEBOUNCE * 2);
-        gathered.push(event());
-        std::thread::sleep(DEBOUNCE * 2);
+        let (_, alone) = wait();
         gathered.close();
-        let batches = reporter.join().unwrap();
-        assert_eq!(batches.iter().map(|(_, n)| *n).collect::<Vec<_>>(), [2, 1]);
-        assert!(batches[0].0.duration_since(first) >= DEBOUNCE, "not before a debounce from the first");
+        reporter.join().unwrap();
+        assert!(batches.try_recv().is_err(), "none after the watcher closes");
+        assert_eq!([together, alone], [2, 1]);
     }
 
     /// Reads, closes and (off macOS) writes arm nothing; what can mean a path went does.

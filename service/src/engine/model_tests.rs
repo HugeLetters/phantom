@@ -95,7 +95,7 @@ const FULL: u64 = 2 * PIECE as u64;
 const MAGNET: &str = "magnet:?xt=urn:btih:00000000000000000000000000000000000000aa&tr=http://127.0.0.1:1/announce";
 /// It has no name: it goes by its info hash.
 const MAGNET_HASH: &str = "00000000000000000000000000000000000000aa";
-/// How long a step may take to settle.
+/// How long a step may go on settling without a job landing.
 const SETTLE: Duration = Duration::from_secs(10);
 
 /// What's at a file's path.
@@ -5112,10 +5112,12 @@ impl Sut {
     /// Lands what every job of the engine comes to, until a tick starts nothing more (`actor/landing.rs`):
     /// the engine has then looked at librqbit and at the disk as they are.
     fn land_all(&self) {
-        let deadline = Instant::now() + SETTLE;
+        // SETTLE passes with nothing landing, not in all: a loaded machine slows every job, and many
+        // engines side by side (#1097) take long in all, while a stuck one lands nothing.
+        let mut deadline = Instant::now() + SETTLE;
         while let Ok(landed) = self.rt.block_on(self.land()) {
             match landed {
-                Landed::One(_) => {}
+                Landed::One(_) => deadline = Instant::now() + SETTLE,
                 Landed::Ticked => std::thread::sleep(Duration::from_millis(1)),
                 Landed::Settled => return,
             }

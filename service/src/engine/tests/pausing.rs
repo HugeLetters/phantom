@@ -14,8 +14,9 @@ async fn finishes(ends_first: bool) {
     std::fs::write(pack.join("a.bin"), &a).unwrap();
     std::fs::write(pack.join("b.bin"), bytes(1 << 20, 2_246_822_519)).unwrap();
     let (seeder, torrent, _, _) = seed(dir.path(), &pack, 32 << 10).await;
-    // So it isn't all had before the last pause.
-    seeder.ratelimits.set_upload_bps(std::num::NonZeroU32::new(1 << 20));
+    // So it isn't all had before the last pause, even if the test stalls for seconds on a loaded runner
+    // (#1184): a piece takes a quarter of a second, and all of them half a minute.
+    seeder.ratelimits.set_upload_bps(std::num::NonZeroU32::new(128 << 10));
     let gate = Arc::new(super::super::files::Gate::default());
     let engine = engine_gated(dir.path(), &gate).await;
     let _opens = Opens(gate.clone());
