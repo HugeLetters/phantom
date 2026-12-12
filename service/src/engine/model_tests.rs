@@ -4320,7 +4320,9 @@ impl ReferenceStateMachine for EngineModel {
                 let trashed = |inode: u32| {
                     model.in_trash.iter().any(|t| t.pack == k && model.went[&t.n].files.iter().any(|&(g, i)| g == f && i == inode))
                 };
-                if own_before.contains(&(k, f)) && (inodes[k][f] != inodes_before[k][f] || disk[k][f] == OnDisk::Absent) {
+                if own_before.contains(&(k, f))
+                    && (inodes[k][f] != inodes_before[k][f] || (disk_before[k][f] != OnDisk::Absent && disk[k][f] == OnDisk::Absent))
+                {
                     assert!(trashed(inodes_before[k][f]), "file {f} of pack {k}, the torrent's own, went to the Trash by {step:?}");
                 } else if disk_before[k][f] != OnDisk::Absent && !rolled_back.contains(&(k, f)) {
                     assert_eq!(
@@ -6024,10 +6026,6 @@ fn the_same_steps_land_their_results_in_the_same_order() {
     }
 }
 
-/// A crash once a file set Off that changed is read, but before the engine heard (#1097). The start's Check
-/// decides (rule 10): it counts a file put back since as the torrent's, and while another file doesn't match,
-/// the one set Off isn't read again (rule 6). Heard, the one put back had nothing the torrent had, and the
-/// one edited was stubbed.
 /// Rule 9 cut short: the undo of a Move to Trash first sends the torrent's new copy at a path to the Trash
 /// (#1032). That's the first thing it moves, and a crash at the gate after it leaves the old copy in the
 /// Trash. Here the new copy is a file put back by hand, which rule 6's read noted as the torrent's at the
@@ -6044,6 +6042,10 @@ fn an_undo_of_a_move_to_trash_cut_short_after_it_trashed_the_new_copy_puts_nothi
     ]);
 }
 
+/// A crash once a file set Off that changed is read, but before the engine heard (#1097). The start's Check
+/// decides (rule 10): it counts a file put back since as the torrent's, and while another file doesn't match,
+/// the one set Off isn't read again (rule 6). Heard, the one put back had nothing the torrent had, and the
+/// one edited was stubbed.
 #[test]
 fn a_crash_before_the_engine_heard_what_is_in_an_off_file_leaves_it_to_the_start() {
     use Step::*;
