@@ -105,14 +105,15 @@ pub fn volume(_folder: &Path) -> (Option<u64>, Option<String>) {
 /// Moves `path` to the FreeDesktop trash (`trash`: the home trash, or the `.Trash-<uid>` at the top
 /// of the drive it's on), only to one on its own drive: one the crate would copy it to, from
 /// another drive, is refused as a drive with no Trash ([`freedesktop`]). Where it went: the
-/// item in the trash that is the file that was at `path`, by device and inode, which the trash's
-/// rename keeps; `None` if none is (its list can't be read).
+/// item in the trash it went to (only that one's list is read: a network drive that doesn't answer
+/// hangs any look at its trash, #1157) that is the file that was at `path`, by device and inode,
+/// which the trash's rename keeps; `None` if none is (its list can't be read).
 pub fn trash(path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
     let failed = |e: trash::Error| KeptWhy::Failed { detail: e.to_string() };
     let was = std::fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()));
-    freedesktop::guarded(path, freedesktop::look, || trash::delete(path).map_err(failed))?;
-    let (Some(was), Ok(items)) = (was, trash::os_limited::list()) else { return Ok(None) };
-    Ok(freedesktop::went_to(items.iter().map(|i| Path::new(&i.id)), was))
+    let look = freedesktop::look(path);
+    freedesktop::guarded(path, |_| look.as_ref().map(|l| l.seen), || trash::delete(path).map_err(failed))?;
+    Ok(was.zip(look).and_then(|(was, look)| look.went(was)))
 }
 
 /// An item put back out of the trash: its `.trashinfo` goes ([`freedesktop::untrashed`]).

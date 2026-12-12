@@ -8,8 +8,9 @@
 //! [`look`] saw on the disks; Linux's [`crate::platform::trash`] asks [`guarded`] first.
 //!
 //! It also keeps a trash's list (`<trash>/info/<name>.trashinfo`, one per item in
-//! `<trash>/files`) as the engine moves items: where an item went ([`went_to`]), and its entry
-//! taken away ([`untrashed`]) as an undo puts it back.
+//! `<trash>/files`) as the engine moves items: where an item went ([`Look::went`], read in the one
+//! trash [`goes`] picked, never every drive's), and its entry taken away ([`untrashed`]) as an undo
+//! puts it back.
 //!
 //! On macOS it's built for the engine's tests of [`guarded`], so what only Linux calls goes unused.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -88,8 +89,40 @@ pub fn guarded<T>(path: &Path, look: impl FnOnce(&Path) -> Option<Seen>, take: i
     take()
 }
 
+/// What [`look`] saw for an item, and where the trashes it chose between are.
+#[derive(Debug, Clone)]
+pub struct Look {
+    pub seen: Seen,
+    /// The top of the item's drive.
+    top: PathBuf,
+    /// The home trash.
+    home: PathBuf,
+    uid: u32,
+}
+
+impl Look {
+    /// The trash the crate moves the item to, as [`goes`] decides: `<top>/.Trash/<uid>`, else
+    /// `<top>/.Trash-<uid>` (made there if need be), or the home trash.
+    fn trash(&self) -> PathBuf {
+        match goes(&self.seen) {
+            Goes::Home => self.home.clone(),
+            Goes::Drive(_) if self.seen.shared.is_some() => self.top.join(".Trash").join(self.uid.to_string()),
+            Goes::Drive(_) => self.top.join(format!(".Trash-{}", self.uid)),
+        }
+    }
+
+    /// Where the item went once trashed: the one listed in [`Look::trash`] (and no other trash: one on a
+    /// network drive that doesn't answer would hang it, #1157) whose device and inode are `was`.
+    pub fn went(&self, was: (u64, u64)) -> Option<PathBuf> {
+        let trash = self.trash();
+        let trash = trash.canonicalize().unwrap_or(trash);
+        let infos: Vec<PathBuf> = std::fs::read_dir(trash.join("info")).ok()?.flatten().map(|e| e.path()).collect();
+        went_to(infos.iter().map(PathBuf::as_path), was)
+    }
+}
+
 /// What the disks hold for trashing `path`, for this user, with the home trash the crate's.
-pub fn look(path: &Path) -> Option<Seen> {
+pub fn look(path: &Path) -> Option<Look> {
     // SAFETY: `getuid` reads no memory and can't fail.
     look_with(path, &home_trash()?, unsafe { libc::getuid() })
 }
@@ -102,11 +135,12 @@ fn home_trash() -> Option<PathBuf> {
 }
 
 /// [`look`] with the home trash at `home_trash` and the user `uid`.
-fn look_with(path: &Path, home_trash: &Path, uid: u32) -> Option<Seen> {
+fn look_with(path: &Path, home_trash: &Path, uid: u32) -> Option<Look> {
     // As the crate has it: the parent's real path, and the item's own name.
     let item = path.parent()?.canonicalize().ok()?.join(path.file_name()?);
     let dev = std::fs::symlink_metadata(&item).ok()?.dev();
     let top = top(&item, dev)?;
+    let top_dev = std::fs::metadata(&top).ok()?.dev();
     let home = existing(home_trash)?;
     let home_dev = std::fs::metadata(&home).ok()?.dev();
     let shared = top.join(".Trash");
@@ -114,18 +148,29 @@ fn look_with(path: &Path, home_trash: &Path, uid: u32) -> Option<Seen> {
         .is_ok_and(|m| m.is_dir() && m.mode() & STICKY != 0)
         .then(|| folder(&shared.join(uid.to_string())))
         .flatten();
-    Some(Seen {
+    let seen = Seen {
         item: dev,
         home_drive: self::top(&home, home_dev).as_deref() == Some(top.as_path()),
         shared,
         own: folder(&top.join(format!(".Trash-{uid}"))),
-        top: Folder { dev, writable: writable(&top) },
+        top: Folder { dev: top_dev, writable: writable(&top) },
         home: home_dev,
-    })
+    };
+    Some(Look { seen, top, home: home_trash.to_owned(), uid })
 }
 
-/// The top of the drive `path` (a real path) is on, device `dev`: the highest folder on that
-/// device it's in, or is.
+/// The top of the drive `path` (a real path) is on, as the crate finds it: the mount point nearest
+/// above it in the kernel's list (`/` if none is), which a folder mounted elsewhere too (a bind
+/// mount) or a btrfs subvolume mounted with its parent makes another than the highest folder on its
+/// device. Asks no drive (#1157).
+#[cfg(target_os = "linux")]
+fn top(path: &Path, _dev: u64) -> Option<PathBuf> {
+    Some(super::mounts::mount_point(path))
+}
+
+/// Off Linux (the engine's tests of [`guarded`] on macOS), no list of mounts: the highest folder on
+/// `path`'s device `dev` it's in, or is.
+#[cfg(not(target_os = "linux"))]
 fn top(path: &Path, dev: u64) -> Option<PathBuf> {
     path.ancestors().take_while(|a| std::fs::symlink_metadata(a).is_ok_and(|m| m.dev() == dev)).last().map(Path::to_path_buf)
 }
@@ -241,13 +286,83 @@ mod tests {
     #[test]
     fn an_item_beside_the_home_trash_is_on_its_drive_and_may_go() {
         let dir = tempfile::tempdir().unwrap();
+        #[cfg(target_os = "linux")]
+        let mounted = crate::platform::mounts::pretend(dir.path());
+        #[cfg(target_os = "linux")]
+        mounted.set(&[dir.path()], &[]);
         let item = dir.path().join("a.bin");
         std::fs::write(&item, b"a").unwrap();
         // SAFETY: as in `look`.
-        let seen = look_with(&item, &dir.path().join("data/Trash"), unsafe { libc::getuid() }).unwrap();
+        let seen = look_with(&item, &dir.path().join("data/Trash"), unsafe { libc::getuid() }).unwrap().seen;
         assert!(seen.home_drive, "{seen:?}");
         assert_eq!((seen.item, seen.home), (seen.top.dev, seen.item));
         assert_eq!(guarded(&item, |_| Some(seen), || Ok("taken")), Ok("taken"));
+    }
+
+    /// Where an item went is looked for in the trash it went to alone (#1157): the same file listed
+    /// in another trash (a hard link) isn't taken for where it went.
+    #[test]
+    fn where_an_item_went_is_looked_for_in_its_own_trash_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        // Its real path: macOS's temp dir is under a link (`/var`), and where it went is told by real path.
+        let real = dir.path().canonicalize().unwrap();
+        let uid = 501;
+        let top = real.join("drive");
+        let home = real.join("home/Trash");
+        let trashes = [top.join(".Trash").join(uid.to_string()), top.join(format!(".Trash-{uid}")), home.clone()];
+        let mut listed = Vec::new();
+        for (n, trash) in trashes.iter().enumerate() {
+            std::fs::create_dir_all(trash.join("files")).unwrap();
+            std::fs::create_dir_all(trash.join("info")).unwrap();
+            let file = trash.join("files/a.bin");
+            match listed.first() {
+                None => std::fs::write(&file, b"a").unwrap(),
+                Some(first) => std::fs::hard_link(first, &file).unwrap(),
+            }
+            std::fs::write(trash.join("info/a.bin.trashinfo"), format!("[Trash Info]\nPath=/x/{n}\n")).unwrap();
+            listed.push(file);
+        }
+        let m = std::fs::metadata(&listed[0]).unwrap();
+        let was = (m.dev(), m.ino());
+        let on = |shared, own, home_drive| Look {
+            seen: Seen { home_drive, shared, own, top: at(ITEM, true), ..bare() },
+            top: top.clone(),
+            home: home.clone(),
+            uid,
+        };
+        assert_eq!(on(Some(at(ITEM, true)), Some(at(ITEM, true)), false).went(was).as_ref(), Some(&listed[0]), "`.Trash/<uid>` first");
+        assert_eq!(on(None, Some(at(ITEM, true)), false).went(was).as_ref(), Some(&listed[1]), "`.Trash-<uid>`");
+        assert_eq!(on(None, None, false).went(was).as_ref(), Some(&listed[1]), "`.Trash-<uid>`, made there");
+        assert_eq!(on(None, None, true).went(was).as_ref(), Some(&listed[2]), "the home trash");
+        assert_eq!(on(None, None, true).went((m.dev(), m.ino() + 1)), None, "no item is that file");
+    }
+
+    /// A folder mounted inside the home trash's drive, on the same device (a bind mount): the crate
+    /// takes the trash at that mount point, and so does the look, where the item is then found.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_mounted_on_the_same_device_has_its_own_trash() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().canonicalize().unwrap();
+        let drive = dir.join("drive");
+        std::fs::create_dir_all(&drive).unwrap();
+        let mounted = crate::platform::mounts::pretend(&dir);
+        mounted.set(&[&drive], &[]);
+        let item = drive.join("a.bin");
+        std::fs::write(&item, b"a").unwrap();
+        // SAFETY: as in `look`.
+        let uid = unsafe { libc::getuid() };
+        let look = look_with(&item, &dir.join("home/Trash"), uid).unwrap();
+        assert!(!look.seen.home_drive, "{look:?}");
+        assert_eq!(verdict(&look.seen), Ok(()));
+        let trash = drive.join(format!(".Trash-{uid}"));
+        assert_eq!(look.trash(), trash);
+        std::fs::create_dir_all(trash.join("info")).unwrap();
+        std::fs::create_dir_all(trash.join("files")).unwrap();
+        let m = std::fs::metadata(&item).unwrap();
+        std::fs::rename(&item, trash.join("files/a.bin")).unwrap();
+        std::fs::write(trash.join("info/a.bin.trashinfo"), "[Trash Info]\n").unwrap();
+        assert_eq!(look.went((m.dev(), m.ino())), Some(trash.join("files/a.bin")));
     }
 
     fn folder_() -> impl Strategy<Value = Folder> {
