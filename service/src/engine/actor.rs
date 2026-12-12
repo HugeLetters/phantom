@@ -1473,7 +1473,12 @@ impl Actor {
             Refused::Failed(detail) => Some(detail.clone()),
             Refused::Changed | Refused::NotItsOwn | Refused::Theirs | Refused::Busy | Refused::Gone => None,
         }) {
-            self.decide(id, &Event::Observed(Observation::Failed(broke(&detail)))).expect("never refused");
+            let broke = broke(&detail);
+            // What it was writing found no room: the disk's free space is read afresh.
+            if broke == Broke::DiskFull {
+                self.probe_space_now();
+            }
+            self.decide(id, &Event::Observed(Observation::Failed(broke))).expect("never refused");
             return Ok(false);
         }
         let any = |why: Refused| refused.iter().any(|(_, r)| *r == why);
