@@ -200,7 +200,7 @@ mod tests {
                         crate::model::palette::open(s);
                     }
                     if open & 16 != 0 {
-                        s.open_many = Some(crate::platform::OpenMany { items: Vec::new(), what: crate::platform::What::Files });
+                        s.open_many = Some(crate::model::opening::OpenMany { items: Vec::new(), what: crate::model::opening::What::Files });
                     }
                     if open & 32 != 0 {
                         s.replacing = crate::model::replacing::showing(&["Album"]);
@@ -229,7 +229,8 @@ mod tests {
                         }
                         Overlay::OpenMany => {
                             opening(s, Overlay::OpenMany);
-                            s.open_many = Some(crate::platform::OpenMany { items: Vec::new(), what: crate::platform::What::Files });
+                            s.open_many =
+                                Some(crate::model::opening::OpenMany { items: Vec::new(), what: crate::model::opening::What::Files });
                         }
                         Overlay::Folders => {
                             opening(s, Overlay::Folders);

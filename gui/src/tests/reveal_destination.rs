@@ -85,9 +85,9 @@ fn an_unreachable_destination_offers_no_reveal() {
 /// neither Show folder (on the destination's parent) nor Check.
 #[test]
 fn a_destination_gone_before_the_click_says_so_and_offers_nothing() {
-    use crate::platform::{Finder, ShowError};
+    use crate::platform::{Desktop, ShowError};
     struct Vanishes(PathBuf);
-    impl Finder for Vanishes {
+    impl Desktop for Vanishes {
         fn show(&mut self, _: &Path, _: Show) -> Result<(), ShowError> {
             Err(ShowError::NotOnDisk)
         }
@@ -96,7 +96,7 @@ fn a_destination_gone_before_the_click_says_so_and_offers_nothing() {
         }
     }
     let (mut rt, _, _, destination) = nothing_on_disk();
-    rt.state.finder = Box::new(Vanishes(destination));
+    rt.state.desktop = Box::new(Vanishes(destination));
     shortcut(&mut rt, OnTorrents::Reveal);
     assert_eq!(super::notice(&rt), Some("Can't open the folder"));
     let lines = super::listed(&mut rt);

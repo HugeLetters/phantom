@@ -880,7 +880,7 @@ pub fn show_in_list(s: &mut Phantom, tx: &mut Tx) {
 pub fn reveal(s: &mut Phantom, i: usize) {
     let Some(clash) = s.moving.dialog() else { return };
     let path = clash.files.get(i).map_or_else(|| clash.to.join(&clash.name), |f| f.to_path_buf());
-    crate::platform::show(s, &path, Show::Reveal);
+    crate::model::opening::show(s, &path, Show::Reveal);
 }
 
 /// Sends the Moves of those that weren't skipped (`chosen` says what to do with each that clashed),

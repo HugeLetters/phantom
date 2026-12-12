@@ -1062,7 +1062,7 @@ impl StateMachineTest for Screen {
         let rt = &mut d.main;
         rt.poll = Some(crate::poll);
         let shown = Shown::default();
-        rt.state.finder = Box::new(shown.clone());
+        rt.state.desktop = Box::new(shown.clone());
         rt.set_viewport((960.0, 900.0), 2.0);
         settle(rt);
         Sut { before: rows.clone(), d, disk, stopped: BTreeSet::new(), shown, probe }

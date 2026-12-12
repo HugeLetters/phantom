@@ -163,7 +163,7 @@ fn opens_and_closes_from_the_keyboard(cause: HardToReach) {
 fn open_system_settings_opens_it_at_local_network() {
     let mut rt = hard(HardToReach::LocalNetwork);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     tap(&mut rt, "reach-trigger");
     tap(&mut rt, "reach-action");
     let opened = shown.all();

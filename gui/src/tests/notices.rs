@@ -767,7 +767,7 @@ fn a_bar_line_holds_only_fixed_words_and_the_names_are_in_the_list() {
 
     // A failed Open or Reveal: the path and macOS's reason are the list's.
     struct Refusing;
-    impl crate::platform::Finder for Refusing {
+    impl crate::platform::Desktop for Refusing {
         fn show(&mut self, _: &std::path::Path, _: crate::platform::Show) -> Result<(), crate::platform::ShowError> {
             Err(crate::platform::ShowError::NotOnDisk)
         }
@@ -776,12 +776,12 @@ fn a_bar_line_holds_only_fixed_words_and_the_names_are_in_the_list() {
         }
     }
     for how in [crate::platform::Show::Open, crate::platform::Show::Reveal] {
-        rt.state.finder = Box::new(Refusing);
+        rt.state.desktop = Box::new(Refusing);
         rt.update(|s, _| s.torrents[0].location = Some(proto::AbsolutePath::new(FOLDER).unwrap()));
         let from = at(&rt);
         rt.update(|s, _| {
             s.table.select("0");
-            crate::platform::press_torrents(s, how);
+            crate::model::opening::press_torrents(s, how);
         });
         settle(&mut rt);
         only_fixed_words(&mut rt, from, &[FOLDER], &format!("{how:?} refused"));
@@ -793,9 +793,9 @@ fn a_bar_line_holds_only_fixed_words_and_the_names_are_in_the_list() {
 /// the app next polls, as a failure at once is, with the path and the reason in the list; once.
 #[test]
 fn a_show_that_fails_later_is_told_with_its_path_and_the_reason() {
-    use crate::platform::{Failed, Finder, Show, ShowError};
+    use crate::platform::{Desktop, Failed, Show, ShowError};
     struct Later(Vec<Failed>);
-    impl Finder for Later {
+    impl Desktop for Later {
         fn show(&mut self, _: &std::path::Path, _: Show) -> Result<(), ShowError> {
             Ok(())
         }
@@ -807,8 +807,8 @@ fn a_show_that_fails_later_is_told_with_its_path_and_the_reason() {
         }
     }
     let mut rt = app(MemoryService::new());
-    let why = ShowError::NoFinder("No such file or directory".into());
-    rt.state.finder = Box::new(Later(vec![("/home/me/Downloads/a.mkv".into(), Show::Reveal, why)]));
+    let why = ShowError::CantStart("No such file or directory".into());
+    rt.state.desktop = Box::new(Later(vec![("/home/me/Downloads/a.mkv".into(), Show::Reveal, why)]));
     settle(&mut rt);
     settle(&mut rt);
     assert_eq!(rt.state.bar.entries().len(), 1, "told once");
@@ -973,7 +973,7 @@ fn a_wrong_connection_offers_its_button_after_its_words() {
     settle(&mut rt);
     assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Service unavailable"), "why is the hover's, not the line's");
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     tap(&mut rt, "show-log");
     assert_eq!(shown.all(), vec![(proto::files::data_dir().join("service.log"), Show::Reveal)], "Show log reveals the service's log");
 
@@ -1199,7 +1199,7 @@ fn a_notice_whose_path_is_on_disk_offers_reveal() {
     }
     // What the first reveals is what's in the way.
     let shown = Disk::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     super::generated::show_notice(&mut rt, ids[0]);
     tap(&mut rt, "notice-action");
     assert_eq!(shown.all(), vec![(stranded.clone(), crate::platform::Show::Reveal)]);
@@ -1208,7 +1208,7 @@ fn a_notice_whose_path_is_on_disk_offers_reveal() {
     for path in [stranded.as_path(), std::path::Path::new(KEPT)] {
         disk.lose(path);
     }
-    rt.update(|s, _| s.finder = Box::new(disk));
+    rt.update(|s, _| s.desktop = Box::new(disk));
     settle(&mut rt);
     for id in &ids {
         assert!(!list_of(&mut rt, *id).contains(REVEAL), "no button for what isn't on disk");
@@ -1219,7 +1219,7 @@ fn a_notice_whose_path_is_on_disk_offers_reveal() {
 #[test]
 fn a_failed_open_offers_the_files_folder_while_that_is_there() {
     struct NoFile(Disk);
-    impl crate::platform::Finder for NoFile {
+    impl crate::platform::Desktop for NoFile {
         fn show(&mut self, p: &std::path::Path, how: crate::platform::Show) -> Result<(), crate::platform::ShowError> {
             match p == std::path::Path::new(PART) {
                 true => Err(crate::platform::ShowError::NotOnDisk),
@@ -1232,8 +1232,8 @@ fn a_failed_open_offers_the_files_folder_while_that_is_there() {
     }
     let mut rt = app(MemoryService::new());
     let shown = Disk::default();
-    rt.state.finder = Box::new(NoFile(shown.clone()));
-    rt.update(|s, _| crate::platform::show(s, std::path::Path::new(PART), crate::platform::Show::Open));
+    rt.state.desktop = Box::new(NoFile(shown.clone()));
+    rt.update(|s, _| crate::model::opening::show(s, std::path::Path::new(PART), crate::platform::Show::Open));
     settle(&mut rt);
     let id = rt.state.bar.entries()[0].id;
     assert_eq!(list_of(&mut rt, id).lines().collect::<Vec<_>>(), ["Can't open the file", PART, "It isn't on disk", "Show folder"]);

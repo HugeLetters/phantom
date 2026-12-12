@@ -54,7 +54,7 @@ fn a_key_the_open_menu_does_not_show_does_nothing() {
 fn a_key_the_file_menu_shows_runs_its_item_on_its_file() {
     let mut rt = selected(album([false; 3], [false; 3], None), 1, 1);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     let folder = rt.state.pane.details.as_ref().unwrap().location.to_path_buf();
     let (x, y) = rt.find("files/viewport/rows/1/path").expect("file row 1");
     rt.secondary_down(x, y);

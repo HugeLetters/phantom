@@ -1945,7 +1945,7 @@ fn a_click_on_a_files_priority_cycles_it_for_the_selection_it_belongs_to() {
 /// What's open and revealed in Finder, recorded instead of done.
 fn finder(rt: &mut Runtime<Phantom>) -> crate::platform::Shown {
     let shown = crate::platform::Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     shown
 }
 
@@ -2516,7 +2516,7 @@ fn the_settings_reset_notice_reveals_the_copy_and_opens_settings_on_the_tab_of_w
     );
     assert_eq!(drawn[4..], ["Open settings", REVEAL]);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     tap(&mut rt, "notice-action/1");
     assert_eq!(shown.all(), vec![(proto::files::data_dir().join("gui.invalid.json"), Show::Reveal)]);
     tap(&mut rt, "notice-action/0");

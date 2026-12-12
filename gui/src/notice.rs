@@ -254,7 +254,7 @@ impl NoticeAction {
     }
 
     /// Offered only while `shown` holds. Drawing asks it each frame: it never looks at the disk
-    /// itself ([`Finder::seen`](crate::platform::Finder::seen)).
+    /// itself ([`Desktop::seen`](crate::platform::Desktop::seen)).
     pub fn shown_while(self, shown: impl Fn(&Phantom) -> bool + 'static) -> Self {
         Self { shown: Some(Rc::new(shown)), ..self }
     }
@@ -287,8 +287,8 @@ impl NoticeAction {
     /// A button that reveals `path` in Finder, offered while it's on disk.
     fn on_disk(title: &str, path: &std::path::Path) -> Self {
         let (run, there) = (path.to_path_buf(), path.to_path_buf());
-        let mut action = Self::new(title, move |s: &mut Phantom| crate::platform::show(s, &run, crate::platform::Show::Reveal));
-        action.shown = Some(Rc::new(move |s: &Phantom| s.finder.seen(&there)));
+        let mut action = Self::new(title, move |s: &mut Phantom| crate::model::opening::show(s, &run, crate::platform::Show::Reveal));
+        action.shown = Some(Rc::new(move |s: &Phantom| s.desktop.seen(&there)));
         action
     }
 }

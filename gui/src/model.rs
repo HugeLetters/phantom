@@ -18,7 +18,7 @@ use crate::menu::{Event, Menu, Open as MenuOpen};
 use crate::notice::{Listing, Notice, NoticeAction};
 use crate::pane::{self, DetailsPane};
 use crate::platform::OpenRefusal;
-use crate::platform::{Finder, Shown};
+use crate::platform::{Desktop, Shown};
 use crate::service::{AddError, AddRequest, Connection, Done, Live, Service};
 use crate::theme::preset::Looks;
 use crate::windows::{Inbox, Link, Shared, Which, Window};
@@ -28,6 +28,7 @@ use undone::Undos;
 
 pub mod layout;
 pub mod moving;
+pub mod opening;
 pub mod palette;
 pub mod picker;
 pub mod placing;
@@ -55,7 +56,7 @@ pub struct Phantom {
     /// why the add failed.
     pub add_note: Option<AddNote>,
     /// Where Open and Reveal in Finder go.
-    pub finder: Box<dyn Finder>,
+    pub desktop: Box<dyn Desktop>,
     /// How Restart starts the app again.
     pub relauncher: Box<dyn crate::platform::Relauncher>,
     /// Whether a relaunch has started: Restart then does nothing more until the app has quit.
@@ -118,7 +119,7 @@ pub struct Phantom {
     /// The dialog Resume asks in at Files don't match (rule 4).
     pub replacing: replacing::Replacing,
     /// The dialog that asks before many items are opened at once, while it's up.
-    pub open_many: Option<crate::platform::OpenMany>,
+    pub open_many: Option<opening::OpenMany>,
     /// A torrent's name being edited in its row (#331).
     pub rename: renaming::Rename,
     /// Move to Folder…'s list and a file's Rename… field (#358).
@@ -354,7 +355,7 @@ impl Phantom {
             add_note: None,
             // Opens nothing, so a test or a headless run never launches an app: the real app
             // brings the system's.
-            finder: Box::new(Shown::default()),
+            desktop: Box::new(Shown::default()),
             relauncher: Box::new(crate::platform::Relaunched::default()),
             relaunching: false,
             looked: Looked::default(),
@@ -681,7 +682,7 @@ pub fn look_at_disk(s: &mut Phantom) {
     let selected = selected_torrents(&s.table);
     let targets: Vec<(TorrentId, &Path)> =
         s.torrents.iter().filter(|t| selected.contains(&t.id)).filter_map(|t| Some((t.id, reveal_target(t)?))).collect();
-    let there = |p: &Path| s.finder.exists(p);
+    let there = |p: &Path| s.desktop.exists(p);
     let found = (
         targets.iter().filter(|(_, p)| there(p)).map(|(id, _)| *id).collect(),
         targets.iter().filter(|(_, p)| destination(p).is_some_and(there)).map(|(id, _)| *id).collect(),
@@ -692,9 +693,9 @@ pub fn look_at_disk(s: &mut Phantom) {
 /// [`look_at_disk`] for the files Open and Reveal would show in the Files list: the selected ones.
 pub fn look_at_file(s: &mut Phantom) {
     let targets = file_targets(&s.table, &s.torrents, &s.pane);
-    s.looked.files_there = targets.iter().filter(|t| s.finder.exists(&t.path)).map(|t| t.index).collect();
+    s.looked.files_there = targets.iter().filter(|t| s.desktop.exists(&t.path)).map(|t| t.index).collect();
     let location = s.pane.details.as_ref().map(|d| d.location.to_path_buf());
-    s.looked.file_beside = !targets.is_empty() && location.as_deref().and_then(destination).is_some_and(|p| s.finder.exists(p));
+    s.looked.file_beside = !targets.is_empty() && location.as_deref().and_then(destination).is_some_and(|p| s.desktop.exists(p));
 }
 
 /// Where a torrent's files go: the folder its location is in (the location is its file or folder).

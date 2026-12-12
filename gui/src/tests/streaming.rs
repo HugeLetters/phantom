@@ -181,7 +181,7 @@ fn a_url_that_cant_be_had_opens_the_file() {
     // There's none to ask: not asked.
     let (mut rt, shown) = with_files(season(), IINA, 1);
     rt.update(|s, _| s.connection = Connection::Outdated);
-    crate::platform::open_file(&mut rt.state);
+    crate::model::opening::open_file(&mut rt.state);
     assert_eq!(opened(&shown), ["a.mkv"], "at once");
 }
 
