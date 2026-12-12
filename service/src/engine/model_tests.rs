@@ -10201,3 +10201,22 @@ fn a_delete_cut_short_that_moves_nothing_leaves_a_torrent_missing_a_file_so() {
         Step::Kill,
     ]);
 }
+
+/// #1225 (#773 `6231b`): an Off file's stub holding a piece goes with a Move to the new destination's
+/// Phantom folder (rules 6 and 7: Phantom's own, carried), and a Delete afterwards takes it there.
+#[test]
+fn a_move_carries_an_off_files_stub_to_the_new_destination() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Ticked { at: 4, step: Box::new(Overwrite { pack: 0, file: 1 }) },
+        Burst(vec![SetPriority { id: 0, file: 0, priority: Priority::Off }, AtOnce(vec![Edit { pack: 0, file: 0 }])]),
+        Burst(vec![
+            PutAway { pack: 0, file: 0, what: OnDisk::Valid },
+            Ticked { at: 0, step: Box::new(MoveAnswered { id: 0, choice: proto::Clash::Replace }) },
+        ]),
+        Check(0),
+        HoldTrash,
+        Delete(0),
+    ]);
+}

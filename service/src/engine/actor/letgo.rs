@@ -61,6 +61,17 @@ pub(in super::super) struct OffRead {
     pub stub: Option<(std::path::PathBuf, Identity)>,
 }
 
+impl OffRead {
+    /// Whether it's of file `index` of `record` as it is now: the same file (`at`), as it was (`now`), and
+    /// its stub, if it made one, where the record has it. One made in a destination the torrent has left
+    /// (a Move while it was read) isn't: its stub isn't in the torrent's destination (rule 6), so the file
+    /// is read again there.
+    fn fresh(&self, record: &Record, index: usize, now: Option<&Stamp>, at: Option<&Identity>) -> bool {
+        let stub_here = self.stub.as_ref().is_none_or(|(stub, _)| record.stub_path(index).as_ref() == Some(stub));
+        Some(&self.stamp) == now && at.is_some_and(|at| self.file.is(at)) && stub_here
+    }
+}
+
 /// What becomes of a file set Off, not stubbed, as its let-go finds it ([`Actor::off_changes`]).
 #[derive(Debug, Clone, PartialEq)]
 pub(in super::super) enum OffChange {
@@ -258,7 +269,7 @@ impl Actor {
                 let now = files::stamp(path);
                 let at = Identity::at(path);
                 let noted = notes::noted(note, at.as_ref());
-                let fresh = |r: &&OffRead| Some(r.stamp) == now && at.is_some_and(|at| r.file.is(&at));
+                let fresh = |r: &&OffRead| r.fresh(&torrent.record, i, now.as_ref(), at.as_ref());
                 match gate::off(noted, note.and_then(|n| n.kept), now.as_ref()) {
                     gate::Off::Kept => None,
                     gate::Off::Stub => Some((i, OffChange::Stub(None))),
@@ -307,7 +318,7 @@ impl Actor {
             if gate::off(noted, note.and_then(|n| n.kept), Some(&now)) != gate::Off::Read || self.work.reading_off.contains(&reading) {
                 continue;
             }
-            if torrent.off_read.get(&i).is_some_and(|r| r.stamp == now && at.is_some_and(|at| r.file.is(&at))) {
+            if torrent.off_read.get(&i).is_some_and(|r| r.fresh(&record, i, Some(&now), at.as_ref())) {
                 continue;
             }
             drop_off_read(torrent, i);
