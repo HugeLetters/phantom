@@ -2883,10 +2883,11 @@ impl Actor {
             torrent.record.notes.remove(&i);
             torrent.record.stubs.remove(&i);
         }
-        // Out of librqbit (its destination away, say), what it saved or kept aside of their pieces was their
-        // stubs': it goes with them, so the file is got at its own path once it's added back, not missing there
-        // (rule 6: a file set Normal again that isn't there is downloaded; rule 3: Missing files is for one it had).
-        if matches!(torrent.lib, lib::Lib::Out)
+        // Its destination away, what it kept aside of their pieces, and what it had of them, was their stubs':
+        // it goes with them, so the file is got at its own path once it's back, not missing there (rule 6: a
+        // file set Normal again that isn't there is downloaded; rule 3: Missing files is for one it had). No
+        // Check can run till then; anywhere else the Check that follows forgets what's saved.
+        if matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. })
             && let Some(info) = &torrent.record.info
         {
             for &i in &dropped {
