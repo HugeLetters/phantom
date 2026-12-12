@@ -6066,10 +6066,6 @@ fn a_crash_in_the_undo_of_a_delete_tried_again_puts_back_the_first_tries_files_t
     ]);
 }
 
-/// #983 (`cc d9d40c5d…`): a file of the person's taken as it was at a Move's target (Use existing)
-/// doesn't match, and the person deletes it: the torrent is free to download its own (rule 3). Resumed,
-/// it starts and makes the file again. The grant took the file its check had read, now gone, for another
-/// file at the path and checked the torrent in full, which the held checks kept at Checking.
 /// Rule 6 against a Remove sent at once: a file set Off and edited just before is read off the actor, and a
 /// Remove doesn't wait for that read, which finds the torrent gone. Its undo brings it back and the file is
 /// read then: its stub holds what still hashes, which a Delete then takes first (#773 `6c21b3a7`).
@@ -6087,6 +6083,10 @@ fn an_off_file_edited_at_once_with_a_remove_is_read_after_its_undo() {
     ]);
 }
 
+/// #983 (`cc d9d40c5d…`): a file of the person's taken as it was at a Move's target (Use existing)
+/// doesn't match, and the person deletes it: the torrent is free to download its own (rule 3). Resumed,
+/// it starts and makes the file again. The grant took the file its check had read, now gone, for another
+/// file at the path and checked the torrent in full, which the held checks kept at Checking.
 #[test]
 fn a_resume_after_the_persons_file_taken_at_a_move_went_downloads_without_a_check() {
     use Step::*;
