@@ -431,6 +431,7 @@ impl File {
 pub fn may(act: Act, file: &File, asked: bool) -> May {
     use {Act::*, Linked as L, May::*, Noted as N, Status as S, There as T};
     match (act, file.note, file.at) {
+        (Write | Adopt, _, T::File { too_long: true, .. }) => Deny(S::FilesDontMatch),  // rule 2: longer than the torrent's, it can't be its (#374, #903)
         (Write | Adopt, _, T::File { linked: L::Whole, .. }) => Deny(S::AsIs),          // rule 1: another file's too, whole: it seeds, read only
         (Write | Adopt, _, T::File { linked: L::Incomplete, .. }) => Deny(S::FilesDontMatch), // rule 1: another file's too: written, it would change
         (Make, N::None, T::Nothing) | (Write, N::Same, T::File { .. }) | (Adopt, N::None | N::Differs, T::File { empty: true, .. })
