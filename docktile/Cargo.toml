@@ -1,0 +1,18 @@
+[package]
+name = "docktile"
+version.workspace = true
+edition.workspace = true
+description = "Phantom's Dock tile plugin (macOS): shows the App icon the user chose on a pinned tile while Phantom isn't running (#71)"
+
+# `cdylib`: the bundle's `Contents/PlugIns/Phantom.docktileplugin` loads it into the Dock. `rlib`: the
+# app shares the key it writes under, and the tests link it. Off macOS it's empty.
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSData", "NSDistributedNotificationCenter", "NSNotification", "NSObject", "NSString", "NSUserDefaults"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSControl", "NSDockTile", "NSImage", "NSImageCell", "NSImageView", "NSMenu", "NSResponder", "NSView"] }

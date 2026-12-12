@@ -16,6 +16,9 @@
 //! side from launch or the last icon change, since each write is a stall of some 50-100 ms that
 //! rewrites the signed bundle. Run outside a bundle (`cargo run`), nothing happens.
 //!
+//! Whatever the Dock shows is also kept in the app's preferences ([`tile`]), for the Dock tile plugin
+//! (the `docktile` crate) to show on a pinned tile once Phantom has quit (#71).
+//!
 //! The bundle icon is re-applied at every launch, as an install replaces the bundle. A custom
 //! icon makes `codesign --verify --strict` refuse the bundle (FinderInfo detritus) while plain
 //! `--verify` still passes; `scripts/install-mac.sh` clears it before signing.
@@ -42,6 +45,7 @@ use objc2_foundation::{
 
 use crate::settings::file;
 
+use super::tile;
 use super::wide::wide;
 use super::{
     BUNDLE_PICTURES, BundleStep, Icon, Icons, Manifest, SETTING, WRITTEN, Written, bundle_of, bundle_step, custom_icon_data,
@@ -341,10 +345,17 @@ impl State {
             self.dock = id;
             match &drawn {
                 Some(svg) => match self.rendered.iter().find(|(s, _)| s == svg) {
-                    Some((_, png)) => set_dock_icon(dock_picture(png).as_deref()),
+                    Some((_, png)) => {
+                        set_dock_icon(dock_picture(png).as_deref());
+                        tile::keep(Some(png));
+                    }
                     None => draw_for_dock(svg.clone()),
                 },
-                None => set_dock_icon(image.as_deref()),
+                None => {
+                    set_dock_icon(image.as_deref());
+                    // The bundle's own icon keeps none: the pinned tile shows it by itself.
+                    tile::keep(target.map(|icon| icon.bytes.as_slice()));
+                }
             }
         }
         if bundle == Bundle::Write {
@@ -397,6 +408,7 @@ fn drawn_arrived(svg: String, png: Vec<u8>) {
             let Some(state) = state else { return };
             if state.dock.as_deref() == Some(drawn_id(&svg).as_str()) {
                 set_dock_icon(dock_picture(&png).as_deref());
+                tile::keep(Some(&png));
             }
             // The two last, a pair's halves.
             state.rendered.retain(|(s, _)| *s != svg);

@@ -24,8 +24,10 @@ flowchart TD
   machine["machine<br/><i>the Machine trait</i>"]
   proto["proto<br/><i>the messages</i>"]
   cases["cases<br/><i>parallel property tests</i>"]
+  docktile["docktile<br/><i>the Dock tile plugin, macOS</i>"]
 
   gui --> client
+  gui --> docktile
   cli --> client
   gui -. headless .-> lifecycle
   gui -. headless .-> undo
@@ -45,7 +47,7 @@ flowchart TD
 ```
 
 An arrow means "imports". A dotted arrow is a dev-dependency (only tests use it) or, marked headless, an optional one: only `gui`'s feature `headless` (its fake service, demo scenes and headless runs; on by default, off in what users install) imports it. Every crate but
-`machine` and `cases` imports `proto`, so those arrows aren't drawn (`scripts/check-crate-map.sh`, run by CI's Lint job, fails when this diagram and the Cargo.toml files disagree). Clients never import
+`machine`, `cases` and `docktile` imports `proto`, so those arrows aren't drawn (`scripts/check-crate-map.sh`, run by CI's Lint job, fails when this diagram and the Cargo.toml files disagree). Clients never import
 `service`. Only `service` uses librqbit (our fork: [docs/research/librqbit.md](docs/research/librqbit.md)).
 
 | Crate | Owns | Read next |
@@ -59,6 +61,7 @@ An arrow means "imports". A dotted arrow is a dev-dependency (only tests use it)
 | `cli` | `phantom`: parses arguments, asks through `client`, prints. | [`cli/src/main.rs`](cli/src/main.rs) |
 | `service` | The background process: the socket, its lifetime, the settings, keeping awake, and the engine, which runs the torrents on librqbit. | [service/ARCHITECTURE.md](service/ARCHITECTURE.md) |
 | `gui` | The app: windows, model, views, themes, commands, Undo's list, and an in-memory fake service for tests and headless runs (feature `headless`, off in what users install). | [gui/ARCHITECTURE.md](gui/ARCHITECTURE.md) |
+| `docktile` | macOS only (empty elsewhere): the Dock tile plugin in the bundle's `Contents/PlugIns/`, which shows the App icon the user chose on a pinned tile while Phantom isn't running (#71); the key the app keeps the picture under. | [`docktile/src/lib.rs`](docktile/src/lib.rs) |
 | `cases` | Test-only: proptest's macros, with cases run side by side, for property tests that wait on an engine. | [`cases/src/lib.rs`](cases/src/lib.rs) |
 
 ## At runtime
