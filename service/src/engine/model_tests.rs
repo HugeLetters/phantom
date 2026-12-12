@@ -2400,7 +2400,7 @@ impl Model {
         }
         let mut back = BTreeSet::new();
         for &n in undo.items.iter().rev() {
-            self.clear_for(undo.id, n);
+            let _ = self.clear_for(undo.id, n);
             if self.put_back_item(n) != Did::Stays {
                 back.insert(n);
             }
@@ -2450,15 +2450,15 @@ impl Model {
     /// A Move to Trash's undo of torrent `id`, item `n` in the Trash and its path taken by a file the
     /// torrent's note names (its new copy, #1032): that file goes to the Trash first, closed as it goes,
     /// so the item goes back. The person's file there stays (rule 1).
-    fn clear_for(&mut self, id: TorrentId, n: usize) {
+    fn clear_for(&mut self, id: TorrentId, n: usize) -> bool {
         let went = &self.went[&n];
-        let (k, Item::File(f)) = (went.pack, went.item) else { return };
+        let (k, Item::File(f)) = (went.pack, went.item) else { return false };
         if !self.in_trash.iter().any(|t| t.n == n) || self.disk[k][f] == OnDisk::Absent || self.at_its_path(n) {
-            return;
+            return false;
         }
-        let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { return };
+        let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { return false };
         if !p.noted[f].names(self.inodes[k][f]) {
-            return;
+            return false;
         }
         p.open[f] = None;
         let m = self.next_item;
@@ -2466,6 +2466,7 @@ impl Model {
         self.in_trash.push(Trashed { n: m, pack: k, item: Item::File(f), files: vec![(f, self.disk[k][f])], litter: false });
         self.went.insert(m, Went { pack: k, item: Item::File(f), files: vec![(f, self.inodes[k][f])], folder: self.folder_ids[k] });
         self.disk[k][f] = OnDisk::Absent;
+        true
     }
 
     /// Whether item `n` is in the Trash as it went, or at its path already.
@@ -2566,6 +2567,12 @@ impl Model {
         let undo = self.undo.pop().expect("just found");
         let mut waits = false;
         for &n in self.items(&undo).iter().rev() {
+            // Of a Move to Trash, the torrent's new copy at the path goes to the Trash first (rule 9, #1032):
+            // that's its first item, and the gate holds the next.
+            if undo.files.is_some() && self.clear_for(undo.id, n) {
+                waits = true;
+                break;
+            }
             match self.put_back_item(n) {
                 Did::PutBack => {
                     waits = true;
@@ -4313,7 +4320,7 @@ impl ReferenceStateMachine for EngineModel {
                 let trashed = |inode: u32| {
                     model.in_trash.iter().any(|t| t.pack == k && model.went[&t.n].files.iter().any(|&(g, i)| g == f && i == inode))
                 };
-                if own_before.contains(&(k, f)) && inodes[k][f] != inodes_before[k][f] {
+                if own_before.contains(&(k, f)) && (inodes[k][f] != inodes_before[k][f] || disk[k][f] == OnDisk::Absent) {
                     assert!(trashed(inodes_before[k][f]), "file {f} of pack {k}, the torrent's own, went to the Trash by {step:?}");
                 } else if disk_before[k][f] != OnDisk::Absent && !rolled_back.contains(&(k, f)) {
                     assert_eq!(
@@ -6021,6 +6028,22 @@ fn the_same_steps_land_their_results_in_the_same_order() {
 /// decides (rule 10): it counts a file put back since as the torrent's, and while another file doesn't match,
 /// the one set Off isn't read again (rule 6). Heard, the one put back had nothing the torrent had, and the
 /// one edited was stubbed.
+/// Rule 9 cut short: the undo of a Move to Trash first sends the torrent's new copy at a path to the Trash
+/// (#1032). That's the first thing it moves, and a crash at the gate after it leaves the old copy in the
+/// Trash. Here the new copy is a file put back by hand, which rule 6's read noted as the torrent's at the
+/// start (#773 `4936b2c1`).
+#[test]
+fn an_undo_of_a_move_to_trash_cut_short_after_it_trashed_the_new_copy_puts_nothing_back() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![Edit { pack: 1, file: 1 }, Check(0)]),
+        TrashFiles { id: 0, files: vec![0, 2] },
+        Burst(vec![PutBack { pack: 1, file: 2 }, Kill]),
+        UndoCutShort,
+    ]);
+}
+
 #[test]
 fn a_crash_before_the_engine_heard_what_is_in_an_off_file_leaves_it_to_the_start() {
     use Step::*;
