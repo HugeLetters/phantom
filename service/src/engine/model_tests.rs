@@ -6083,10 +6083,6 @@ fn a_resume_after_the_persons_file_taken_at_a_move_went_downloads_without_a_chec
     ]);
 }
 
-/// #773 (`cc d4a6d4cc…`): a seeding torrent's file found not its own is set Off, which stubs it, then
-/// Normal again, which checks the torrent as the person's Check does. Cancelled, that check puts it back
-/// as it was before (rule 5): Seeding, whose add-back checks it in full for the file no note names
-/// (#393). The model had it Unchecked, as for a check Phantom starts itself.
 /// The grant at a Resume that finds a file replaced by hand opens an empty file the torrent gets for
 /// librqbit to write, which gives it its length, before the check it starts. Cancelling that check
 /// leaves the file at its length (#773 `9d8a0bbf`).
@@ -6110,6 +6106,10 @@ fn an_empty_file_granted_at_a_resume_keeps_its_length_after_a_cancelled_check() 
     ]);
 }
 
+/// #773 (`cc d4a6d4cc…`): a seeding torrent's file found not its own is set Off, which stubs it, then
+/// Normal again, which checks the torrent as the person's Check does. Cancelled, that check puts it back
+/// as it was before (rule 5): Seeding, whose add-back checks it in full for the file no note names
+/// (#393). The model had it Unchecked, as for a check Phantom starts itself.
 #[test]
 fn a_cancelled_check_of_a_file_set_normal_again_from_its_stub_puts_back_what_it_was() {
     use Step::*;
