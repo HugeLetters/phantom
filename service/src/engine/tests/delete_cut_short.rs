@@ -326,9 +326,11 @@ async fn a_delete_beside_a_move_waiting_for_its_drive_drops_the_move() {
             listed_as(&engine, id, left).await;
             assert_eq!(stack(&engine).await, [proto::UndoAction::Delete]);
             engine.undo().await.unwrap();
-            assert_eq!(bytes_of(&pack), ours, "what went is back");
-            listed_as(&engine, id, |s| !matches!(s, Status::Error { .. })).await;
+            wait_for(&engine, id, Status::Seeding).await;
+            assert_eq!(bytes_of(&pack), ours, "what went is back, where it was");
+            assert!(engine.inspect(move |a| a.torrents[&id].record.moving.is_none()).await, "no Move goes on");
         }
+        assert!(!elsewhere.join("pack").exists(), "crash {crash}: nothing moved there");
         engine.stop().await;
     })
     .await;
