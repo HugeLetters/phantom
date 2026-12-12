@@ -140,6 +140,7 @@ fn look_with(path: &Path, home_trash: &Path, uid: u32) -> Option<Look> {
     let item = path.parent()?.canonicalize().ok()?.join(path.file_name()?);
     let dev = std::fs::symlink_metadata(&item).ok()?.dev();
     let top = top(&item, dev)?;
+    let top_dev = std::fs::metadata(&top).ok()?.dev();
     let home = existing(home_trash)?;
     let home_dev = std::fs::metadata(&home).ok()?.dev();
     let shared = top.join(".Trash");
@@ -152,14 +153,24 @@ fn look_with(path: &Path, home_trash: &Path, uid: u32) -> Option<Look> {
         home_drive: self::top(&home, home_dev).as_deref() == Some(top.as_path()),
         shared,
         own: folder(&top.join(format!(".Trash-{uid}"))),
-        top: Folder { dev, writable: writable(&top) },
+        top: Folder { dev: top_dev, writable: writable(&top) },
         home: home_dev,
     };
     Some(Look { seen, top, home: home_trash.to_owned(), uid })
 }
 
-/// The top of the drive `path` (a real path) is on, device `dev`: the highest folder on that
-/// device it's in, or is.
+/// The top of the drive `path` (a real path) is on, as the crate finds it: the mount point nearest
+/// above it in the kernel's list (`/` if none is), which a folder mounted elsewhere too (a bind
+/// mount) or a btrfs subvolume mounted with its parent makes another than the highest folder on its
+/// device. Asks no drive (#1157).
+#[cfg(target_os = "linux")]
+fn top(path: &Path, _dev: u64) -> Option<PathBuf> {
+    Some(super::mounts::mount_point(path))
+}
+
+/// Off Linux (the engine's tests of [`guarded`] on macOS), no list of mounts: the highest folder on
+/// `path`'s device `dev` it's in, or is.
+#[cfg(not(target_os = "linux"))]
 fn top(path: &Path, dev: u64) -> Option<PathBuf> {
     path.ancestors().take_while(|a| std::fs::symlink_metadata(a).is_ok_and(|m| m.dev() == dev)).last().map(Path::to_path_buf)
 }
@@ -275,6 +286,10 @@ mod tests {
     #[test]
     fn an_item_beside_the_home_trash_is_on_its_drive_and_may_go() {
         let dir = tempfile::tempdir().unwrap();
+        #[cfg(target_os = "linux")]
+        let mounted = crate::platform::mounts::pretend(dir.path());
+        #[cfg(target_os = "linux")]
+        mounted.set(&[dir.path()], &[]);
         let item = dir.path().join("a.bin");
         std::fs::write(&item, b"a").unwrap();
         // SAFETY: as in `look`.
@@ -285,7 +300,7 @@ mod tests {
     }
 
     /// Where an item went is looked for in the trash it went to alone (#1157): the same file listed
-    /// in another trash (a hard link) isn't where it went, and that trash isn't read.
+    /// in another trash (a hard link) isn't taken for where it went.
     #[test]
     fn where_an_item_went_is_looked_for_in_its_own_trash_alone() {
         let dir = tempfile::tempdir().unwrap();
@@ -318,6 +333,34 @@ mod tests {
         assert_eq!(on(None, None, false).went(was).as_ref(), Some(&listed[1]), "`.Trash-<uid>`, made there");
         assert_eq!(on(None, None, true).went(was).as_ref(), Some(&listed[2]), "the home trash");
         assert_eq!(on(None, None, true).went((m.dev(), m.ino() + 1)), None, "no item is that file");
+    }
+
+    /// A folder mounted inside the home trash's drive, on the same device (a bind mount): the crate
+    /// takes the trash at that mount point, and so does the look, where the item is then found.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_mounted_on_the_same_device_has_its_own_trash() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().canonicalize().unwrap();
+        let drive = dir.join("drive");
+        std::fs::create_dir_all(&drive).unwrap();
+        let mounted = crate::platform::mounts::pretend(&dir);
+        mounted.set(&[&drive], &[]);
+        let item = drive.join("a.bin");
+        std::fs::write(&item, b"a").unwrap();
+        // SAFETY: as in `look`.
+        let uid = unsafe { libc::getuid() };
+        let look = look_with(&item, &dir.join("home/Trash"), uid).unwrap();
+        assert!(!look.seen.home_drive, "{look:?}");
+        assert_eq!(verdict(&look.seen), Ok(()));
+        let trash = drive.join(format!(".Trash-{uid}"));
+        assert_eq!(look.trash(), trash);
+        std::fs::create_dir_all(trash.join("info")).unwrap();
+        std::fs::create_dir_all(trash.join("files")).unwrap();
+        let m = std::fs::metadata(&item).unwrap();
+        std::fs::rename(&item, trash.join("files/a.bin")).unwrap();
+        std::fs::write(trash.join("info/a.bin.trashinfo"), "[Trash Info]\n").unwrap();
+        assert_eq!(look.went((m.dev(), m.ino())), Some(trash.join("files/a.bin")));
     }
 
     fn folder_() -> impl Strategy<Value = Folder> {

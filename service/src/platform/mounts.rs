@@ -36,6 +36,13 @@ pub fn drive(path: &Path) -> Option<Drive> {
     Some(Drive { name: at.file_name()?.to_string_lossy().into_owned(), connected })
 }
 
+/// The mount point nearest above `path` (a path with no link in it) in the kernel's list, as the
+/// `trash` crate finds the top of a file's drive: `/` when none is. Asks nothing of any drive.
+pub fn mount_point(path: &Path) -> PathBuf {
+    let table = table(path).unwrap_or_default();
+    path.ancestors().find(|at| table.mounted.contains(*at)).unwrap_or(Path::new("/")).to_owned()
+}
+
 /// The mount points there are.
 #[derive(Debug, Default)]
 struct Table {
