@@ -3701,8 +3701,14 @@ impl ReferenceStateMachine for EngineModel {
         // are meanwhile (but for what a Delete takes, which halts the check), and the service isn't
         // stopped.
         let checking = model.torrents.values().any(|t| matches!(t, Torrent::Pack(p) if p.checking));
-        if let Step::Ticked { step, .. } | Step::LastFirst(step) = step {
+        if let Step::Ticked { step, .. } = step {
             return <Self as ReferenceStateMachine>::preconditions(model, step);
+        }
+        // What its steps lead to lands as `apply` has it, the last first.
+        if let Step::LastFirst(step) = step {
+            let mut model = model.clone();
+            model.last_first = true;
+            return <Self as ReferenceStateMachine>::preconditions(&model, step);
         }
         if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut model = model.clone();
