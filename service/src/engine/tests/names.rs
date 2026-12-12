@@ -118,6 +118,36 @@ async fn a_torrent_added_while_its_drive_didnt_answer_gets_names_it_takes_later(
     engine.stop().await;
 }
 
+/// Two names a drive takes for one are downloaded, the second under another; two it takes for two are left as they
+/// are. Which are one is the drive's and the system's: a name's case where the drive folds it (a Mac's usually does,
+/// Linux's usually doesn't), a name's Unicode form where the system composes it (a Mac does, Linux keeps it as it is).
+#[tokio::test(flavor = "multi_thread")]
+async fn names_a_drive_takes_for_one_are_told_apart_and_names_it_takes_for_two_are_left() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let folds = !tells_cases(&downloads);
+    let composes = cfg!(target_os = "macos");
+    let files = ["README.txt", "Readme.txt", "S/é", "s/e\u{301}"];
+    let fitted = [
+        files[0].to_owned(),
+        if folds { "Readme (2).txt".to_owned() } else { files[1].to_owned() },
+        files[2].to_owned(),
+        if folds && composes { "s/e\u{301} (2)".to_owned() } else { files[3].to_owned() },
+    ];
+    for (n, path) in fitted.iter().enumerate() {
+        let at = downloads.join("pack").join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, bytes(n)).unwrap();
+    }
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, pack(&files), false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(paths(&engine, id).await, fitted, "folding cases: {folds}, composing forms: {composes}");
+    assert_eq!(told(&engine).len(), usize::from(fitted.iter().zip(files).any(|(f, o)| f != o)), "told only of names given others");
+    engine.stop().await;
+}
+
 /// Two names that a Mac's drives take for one: each file is downloaded, the second under another. A Move to a
 /// drive that can't hold the names it has gives it others, which it keeps when it moves back.
 #[cfg(target_os = "macos")]

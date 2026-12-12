@@ -9,15 +9,16 @@
 //!   says, which is the port set unless another program has it;
 //! - a client that connects while the engine restarts is answered, never refused as stopping, and
 //!   meets the same service;
-//! - the service keeps the Mac awake (macOS lists its power assertion) exactly while the setting is
-//!   on and a torrent is downloading, fetching info or checking, and no longer once it's stopping, before it exits.
+//! - where the system says so (macOS lists the power assertion; Linux's logind locks need a login session
+//!   a CI runner lacks), the service keeps the machine awake exactly while the setting is on and a torrent is
+//!   downloading, fetching info or checking, and no longer once it's stopping, before it exits.
 //!
 //! Every case ends the same way: a download limit set and an upload limit refused, kept across a
 //! restart; then a torrent downloading, the setting turned off and on again, and a stop. So whatever
 //! was generated, each case shows a limit applied and kept, the actor hearing of the setting, and
 //! releasing at a stop.
-// macOS only: it reads the power assertion with `pmset` and the listening ports with `lsof`.
-#![cfg(target_os = "macos")]
+// Unix: it reads the listening ports with `lsof`; the power assertion is read with `pmset` on macOS only.
+#![cfg(unix)]
 
 mod fake;
 
@@ -234,10 +235,18 @@ fn listening(pid: &str) -> Vec<u16> {
 }
 
 /// Whether macOS lists the service's assertion that keeps the Mac awake.
-fn keeps_awake(pid: &str) -> bool {
+#[cfg(target_os = "macos")]
+fn keeps_awake(pid: &str) -> Option<bool> {
     let out = Command::new("pmset").args(["-g", "assertions"]).output().unwrap();
     let owner = format!("pid {pid}(");
-    String::from_utf8(out.stdout).unwrap().lines().any(|l| l.contains(&owner) && l.contains("PreventUserIdleSystemSleep"))
+    Some(String::from_utf8(out.stdout).unwrap().lines().any(|l| l.contains(&owner) && l.contains("PreventUserIdleSystemSleep")))
+}
+
+/// `None`: nothing here says whether the service keeps the machine awake (Linux's locks are logind's, which a
+/// session-less runner has none of; `awake::held_exactly_while_on_and_downloading` covers the rule).
+#[cfg(not(target_os = "macos"))]
+fn keeps_awake(_pid: &str) -> Option<bool> {
+    None
 }
 
 impl Case {
@@ -291,12 +300,13 @@ impl Case {
         // The service hears of each snapshot on its own time.
         let downloading = list.iter().any(|t| matches!(t.status, Status::Downloading | Status::FetchingInfo | Status::Checking));
         let deadline = Instant::now() + Duration::from_secs(5);
+        let want = self.stored.keep_awake && downloading;
         let mut held = keeps_awake(&pid);
-        while held != (self.stored.keep_awake && downloading) && Instant::now() < deadline {
+        while held.is_some_and(|held| held != want) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
             held = keeps_awake(&pid);
         }
-        prop_assert_eq!(held, self.stored.keep_awake && downloading, "kept awake, downloading: {}", downloading);
+        prop_assert!(held.is_none_or(|held| held == want), "kept awake: {:?}, downloading: {}", held, downloading);
         Ok(())
     }
 
@@ -307,7 +317,7 @@ impl Case {
         self.client.shutdown().unwrap();
         let mut last = None;
         loop {
-            let held = keeps_awake(&pid);
+            let held = keeps_awake(&pid) == Some(true);
             if !proto::files::socket_path().exists() {
                 break;
             }
@@ -333,7 +343,7 @@ impl Case {
         }
         self.run(Step::KeepAwake(Some(false)))?;
         self.run(Step::KeepAwake(Some(true)))?;
-        prop_assert!(keeps_awake(&self.pid), "kept awake before the stop");
+        prop_assert!(keeps_awake(&self.pid).is_none_or(|held| held), "kept awake before the stop");
         self.stop()
     }
 
