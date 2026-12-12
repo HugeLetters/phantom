@@ -604,8 +604,12 @@ async fn a_stub_an_earlier_build_made_is_left_and_got_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
     let dir = temp();
-    let (sensitive, insensitive) =
-        (super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS"), super::SmallDisk::of(dir.path(), "64m", "APFS"));
+    // Skipped where the runner can't mount an image (#1181).
+    let (Some(sensitive), Some(insensitive)) =
+        (super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS"), super::SmallDisk::of(dir.path(), "64m", "APFS"))
+    else {
+        return;
+    };
     let seeded = sensitive.mount.join("pack");
     std::fs::create_dir_all(&seeded).unwrap();
     // 1 KiB each beside two of 41 KiB: in whatever order the folder lists them, each Off file is
@@ -622,8 +626,9 @@ async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
     let engine = engine(dir.path()).await;
     let id = add(&engine, &downloads, AddSource::TorrentFile(torrent), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
-    let files = engine.details(id).await.unwrap().files;
-    let at = |name: &str| files.iter().find(|f| f.path == Path::new(name)).unwrap_or_else(|| panic!("no {name} in {files:?}")).index;
+    // By the names the torrent gives them: the drive holds one of them under another (#1176).
+    let infos = engine.inspect(move |a| a.torrents[&id].record.info.as_ref().unwrap().files.clone()).await;
+    let at = |name: &str| infos.iter().position(|f| f.path == Path::new(name)).unwrap_or_else(|| panic!("no {name} in {infos:?}"));
     let (iu, il) = (at("Notes.txt"), at("notes.txt"));
     engine.command(id, TorrentCommand::SetPriority { files: vec![iu, il], priority: Priority::Off }).await.unwrap();
     engine.command(id, TorrentCommand::Resume).await.unwrap();
@@ -640,6 +645,7 @@ async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
     let files = engine.details(id).await.unwrap().files;
     assert!(!files.iter().any(|f| f.mismatched || f.missing), "{files:?}");
     assert_eq!((std::fs::read(&su).unwrap(), std::fs::read(&sl).unwrap()), (upper, lower), "each its own");
-    assert!(!downloads.join("pack/notes.txt").exists(), "nothing at their paths");
+    let own = engine.inspect(move |a| a.torrents[&id].record.own_paths()).await;
+    assert!(!own[iu].exists() && !own[il].exists(), "nothing at their paths: {own:?}");
     engine.stop().await;
 }
