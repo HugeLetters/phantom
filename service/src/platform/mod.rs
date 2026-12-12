@@ -34,6 +34,7 @@
 //! | [`any_address`]: what the service listens on (`settings.rs`, `engine/mod.rs`) | `[::]`, else `0.0.0.0` where IPv6 is off |
 //! | [`raise_open_files`]: the soft limit on open files, up to the hard one (`run.rs`, at the start) | `setrlimit`, within `kern.maxfilesperproc` |
 //! | [`socket_path_fits`]: whether the socket's path fits a socket's address (`run.rs`, before the bind) | the address's length, 104 or 108 bytes |
+//! | [`Listener`]: watching folders for changes (`engine/files.rs`) | FSEvents, through notify | inotify, asked for only what's used: no opens, no writes (#931) |
 //! | [`exit_now`]: the process ended at once (`run.rs`, a stuck stop) | `_exit` |
 //!
 //! An [`Assertion`] (from `prevent_idle_sleep`) is let go by `release` only, on both: one dropped
@@ -55,8 +56,12 @@ mod mounts;
 mod names;
 #[cfg(unix)]
 mod nofile;
+#[cfg(not(target_os = "linux"))]
+mod notified;
 #[cfg(unix)]
 mod unix;
+#[cfg(target_os = "linux")]
+mod watch;
 #[cfg(windows)]
 mod windows;
 
@@ -73,8 +78,12 @@ pub use names::takes_length;
 pub use names::{Names, Same};
 #[cfg(unix)]
 pub use nofile::{open_files_limit, raise_open_files};
+#[cfg(not(target_os = "linux"))]
+pub use notified::Listener;
 #[cfg(unix)]
 pub use unix::*;
+#[cfg(target_os = "linux")]
+pub use watch::Listener;
 #[cfg(windows)]
 pub use windows::*;
 

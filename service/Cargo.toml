@@ -61,6 +61,9 @@ sha1w = { package = "librqbit-sha1-wrapper", git = "https://github.com/HugeLette
 [target.'cfg(target_os = "linux")'.dependencies]
 # Keeping the machine awake (`awake.rs`): an idle-sleep inhibitor.
 keepawake = "0.6"
+# The file watcher's inotify (`platform/watch.rs`), asked for only the events it uses: notify's own
+# asks for opens and writes too. Already built for notify; without its async stream.
+inotify = { version = "0.11", default-features = false }
 # Delete's FreeDesktop trash, and the items in it, for where one went.
 trash = "5.4"
 
