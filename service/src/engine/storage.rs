@@ -1026,8 +1026,47 @@ mod tests {
         files
     }
 
-    /// ADR 0014: a file a Move to Trash takes is closed as it goes, and what was kept aside of it
-    /// goes too. Nothing of librqbit's reads it, writes it or sets its length in the Trash: it's one
+    /// #1189, #835: a storage librqbit drops without handing it on (a torrent it drops unpaused) closes the
+    /// files it still has on their drive's thread, never the thread that drops it (the actor's, say), and waits
+    /// for none of it. Closed once the drive answers.
+    #[test]
+    fn a_storage_dropped_without_a_hand_on_closes_its_files_on_their_drives_thread() {
+        use std::time::Duration;
+
+        use super::super::drives;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a");
+        std::fs::write(&path, [0; 8]).unwrap();
+        let open = open_on(&path);
+        let store = Storage::default();
+        let files = storage(&store, dir.path(), &path);
+        assert_eq!(open(), 1);
+        let long = drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(60) };
+        let stall = drives::stall(dir.path(), long);
+        let (dropped_tx, dropped) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(files);
+            dropped_tx.send(()).unwrap();
+        });
+        let at_once = dropped.recv_timeout(Duration::from_secs(10)).is_ok();
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while !stall.waiting() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (outside, waits, held) = (stall.outside(), stall.waiting(), open());
+        stall.answers(true);
+        assert!(at_once, "dropped at once");
+        assert_eq!(outside, 0, "nothing closed on the dropping thread");
+        assert!(waits && held == 1, "closed on the drive's thread, which waits: {waits}, open {held}");
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while open() != 0 {
+            assert!(std::time::Instant::now() < until, "closed once it answers");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// ADR 0014: a file a Move to Trash takes is closed as it goes, and what was kept aside of it    /// goes too. Nothing of librqbit's reads it, writes it or sets its length in the Trash: it's one
     /// that isn't there, and set Off since it was opened, so a piece it shares with a file the torrent
     /// gets never makes it anew at its path (rule 6): that's kept aside.
     #[test]
