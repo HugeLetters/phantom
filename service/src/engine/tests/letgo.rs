@@ -786,6 +786,8 @@ async fn a_move_to_trash_closes_the_handle_to_a_file_replaced_by_hand_before_the
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
+    // Paused: running, a file replaced is checked at once (rule 3, #1157).
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
     let path = dir.path().join("downloads/pack").join(name(&engine, id, 0).await);
     let open = open_on(&path);
     assert!(open() > 0, "librqbit has the file open");
@@ -870,6 +872,8 @@ async fn a_piece_shared_with_a_file_replaced_by_hand_is_let_go_of_for_the_neighb
     let big = 1 - small;
     assert_eq!(counted[big], 40960);
     let first = name(&engine, id, small).await;
+    // Paused: running, a file replaced is checked at once (rule 3, #1157).
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
     let new = dir.path().join("downloads/pack/new");
     std::fs::write(&new, vec![9u8; 24576]).unwrap();
     std::fs::rename(&new, dir.path().join("downloads/pack").join(&first)).unwrap();

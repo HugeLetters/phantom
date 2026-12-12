@@ -1228,6 +1228,12 @@ impl Pack {
         }
         // One never had nor noted isn't missing: it's made as it's let run (#374, #385).
         let gone: Vec<usize> = (0..FILES).filter(|&f| self.gone(disk, f)).collect();
+        // Rule 3 (#1157): a file it gets, replaced by hand while it runs, is checked, as its grant would find.
+        let replaced = |f: usize| !self.off[f] && disk[f] != OnDisk::Absent && matches!(self.noted[f], Note::Of(i, _) if i != inodes[f]);
+        if gone.is_empty() && self.missing.is_empty() && self.runs() && !self.out && (0..FILES).any(replaced) {
+            self.check(disk, folder, inodes, held);
+            return;
+        }
         if self.missing.is_empty() {
             self.missing.extend(gone);
             return;
@@ -8489,8 +8495,8 @@ fn a_file_put_back_by_hand_shows_none_had_once_it_doesnt_match_its_pieces_saved_
     );
 }
 
-/// #734, found by #729's Long runs: an Unchecked torrent (its check cancelled), a file put back by
-/// hand and then deleted, then the destination goes. The last look that reached the file found it
+/// #734, found by #729's Long runs: a paused torrent, its check cancelled, a file put back by hand and
+/// then deleted, then the destination goes (running, the file put back is checked at once: #1157). The last look that reached the file found it
 /// gone, not replaced (the engine's `Torrent::replaced`, kept while away, #690), so it's counted as
 /// a deleted file of an Unchecked torrent is. The model took any file whose note differs as
 /// replaced while away, though it was gone before it went.
@@ -8498,7 +8504,7 @@ fn a_file_put_back_by_hand_shows_none_had_once_it_doesnt_match_its_pieces_saved_
 fn a_file_put_back_by_hand_and_deleted_before_its_destination_goes_isnt_replaced_while_away() {
     use Step::*;
     replay(&[
-        Add { pack: Some(1), paused: false },
+        Add { pack: Some(1), paused: true },
         HoldChecks,
         Check(0),
         CancelCheck(0),
