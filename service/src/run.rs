@@ -5,7 +5,7 @@
 //! [`proto::STOP_WITHIN`] exits without it, logged as an error ([`watch_stop`]). A new listening port or UPnP setting restarts the engine,
 //! as librqbit can't change its listener while it runs: the lifetime's `Restarting`, during which
 //! requests that need the engine wait and the others are answered. While a torrent downloads it
-//! keeps the Mac awake, when the setting is on ([`awake`]).
+//! keeps the computer awake, when the setting is on ([`awake`]).
 
 use std::fs::{self, File};
 use std::io::IsTerminal;
@@ -56,7 +56,7 @@ pub(crate) struct Service {
     lifetime: watch::Receiver<State>,
     /// [`proto::files::exe_id`] of this executable, read once at startup.
     build_id: String,
-    /// Keeps the Mac awake while a torrent downloads.
+    /// Keeps the computer awake while a torrent downloads.
     awake: awake::KeepAwake,
     /// The files being streamed to players (#126).
     streaming: streaming::Streaming,

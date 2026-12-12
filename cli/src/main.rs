@@ -178,7 +178,7 @@ enum ServiceAsk {
 #[derive(Subcommand)]
 enum SettingsChange {
     /// default-destination FOLDER, listening-port PORT (1-65535, kept even when another app takes
-    /// it), upnp on|off, keep-awake on|off (the Mac doesn't sleep while a torrent downloads, fetches info or checks), or
+    /// it), upnp on|off, keep-awake on|off (the computer doesn't sleep while a torrent downloads, fetches info or checks), or
     /// download-limit and upload-limit SPEED (for all torrents together: 500K, 2MiB, 1.5 MB/s; a
     /// number alone is KiB/s; from 16 KiB/s), seed-ratio RATIO (2, 1.5) or seed-time TIME (hours,
     /// or 90min, 2d): a finished torrent stops seeding at whichever comes first. A new port or UPnP

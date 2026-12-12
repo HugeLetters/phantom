@@ -101,14 +101,6 @@ pub fn stamp(path: &Path) -> Option<Stamp> {
     Some(Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() })
 }
 
-/// How coarse the modified times of the file system `path` is on are: a write within this of the
-/// last can leave a file's time as it was (`notes::seen`). APFS, ext4, tmpfs, Btrfs and XFS keep
-/// nanoseconds; HFS+ keeps seconds; FAT keeps two, and exFAT's finer field isn't relied on; any other,
-/// or one that can't be reached, two.
-pub fn tick(path: &Path) -> Duration {
-    tick_of(crate::platform::fs_kind(path).as_deref())
-}
-
 /// How long after a write to a file set Off a read of it doesn't vouch for it (rule 6): git's "racy clean"
 /// for a read. A write's time is set before its bytes are all in (the trace of #961 saw 6 ms between
 /// the two on a loaded runner), and a later write in the same tick leaves the time as it was, so a
@@ -116,14 +108,6 @@ pub fn tick(path: &Path) -> Duration {
 /// file half written, and it's read again at the next pass. Half a second is 80 times the lag seen, and
 /// costs a file edited a moment ago one more read.
 pub const WRITE_LAG: Duration = Duration::from_millis(500);
-
-fn tick_of(kind: Option<&str>) -> Duration {
-    match kind {
-        Some("apfs" | "ext4" | "tmpfs" | "btrfs" | "xfs") => Duration::ZERO,
-        Some("hfs") => Duration::from_secs(1),
-        Some(_) | None => Duration::from_secs(2),
-    }
-}
 
 /// A folder torrents can go into: reachable when it was parsed (the protocol already makes it
 /// absolute). Only [`Destination::parse`] makes one, so nothing that takes it checks again; its
@@ -663,24 +647,24 @@ fn goes(kind: &EventKind) -> bool {
 }
 
 /// Whether an event is worth gathering at all: not a read or a close (`Access`: inotify tells of
-/// every open of a watched folder, which the size checks make several times a second), and, off
-/// macOS, not a write (inotify's kinds are exact; FSEvents folds a removal into a write's flags,
-/// see [`gone`]). Nothing the watcher reports comes of these, and each would arm the timer.
+/// every open of a watched folder, which the size checks make several times a second), and, where
+/// the system's events are exact, not a write ([`FOLDED_EVENTS`](crate::platform::FOLDED_EVENTS):
+/// FSEvents folds a removal into a write's flags, see [`gone`]). Nothing the watcher reports comes of these, and each would arm the timer.
 fn matters(event: &notify::Result<Event>) -> bool {
     let Ok(event) = event else { return true };
     match event.kind {
         EventKind::Access(_) => false,
-        EventKind::Modify(ModifyKind::Data(_)) => cfg!(target_os = "macos"),
+        EventKind::Modify(ModifyKind::Data(_)) => crate::platform::FOLDED_EVENTS,
         EventKind::Any | EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) | EventKind::Other => true,
     }
 }
 
 /// Whether nothing is at `path` now. A path removed moments after it was made or written comes
 /// from FSEvents with the flags of all that, and it comes as a creation or a write
-/// ([`goes`] says no): a path that's gone is gone whatever the event's kind says. Only on macOS:
-/// inotify's kinds are exact.
+/// ([`goes`] says no): a path that's gone is gone whatever the event's kind says. Only where
+/// events are folded ([`FOLDED_EVENTS`](crate::platform::FOLDED_EVENTS)).
 fn gone(path: &Path) -> bool {
-    cfg!(target_os = "macos") && matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    crate::platform::FOLDED_EVENTS && matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// Whether a change at `changed` can make a file at or under `location` go missing: it's the
@@ -1082,18 +1066,10 @@ mod tests {
         Expected { index: 0, path, size_bytes, progress_bytes }
     }
 
-    /// A file system's tick by its kind: none where times keep nanoseconds, else its own, or two seconds.
+    /// The cases' own temp dirs are on APFS on a Mac, ext4, tmpfs or Btrfs on Linux: times keep nanoseconds.
     #[test]
-    fn a_file_systems_tick_by_its_kind() {
-        for fine in ["apfs", "ext4", "tmpfs", "btrfs", "xfs"] {
-            assert_eq!(tick_of(Some(fine)), Duration::ZERO, "{fine}");
-        }
-        assert_eq!(tick_of(Some("hfs")), Duration::from_secs(1));
-        for coarse in [Some("msdos"), Some("exfat"), Some("smbfs"), None] {
-            assert_eq!(tick_of(coarse), Duration::from_secs(2), "{coarse:?}");
-        }
-        // The cases' own temp dirs: APFS on a Mac, ext4 or Btrfs on Linux.
-        assert_eq!(tick(&std::env::temp_dir()), Duration::ZERO);
+    fn the_temp_dirs_file_system_keeps_nanoseconds() {
+        assert_eq!(crate::platform::tick(&std::env::temp_dir()), Duration::ZERO);
     }
 
     /// notify's thread lives only while a folder is watched (#930), and one made again hears the
@@ -1178,7 +1154,7 @@ mod tests {
         let of = |kind| matters(&Ok(Event::new(kind)));
         assert!(!of(EventKind::Access(AccessKind::Open(AccessMode::Any))));
         assert!(!of(EventKind::Access(AccessKind::Close(AccessMode::Write))));
-        assert_eq!(of(EventKind::Modify(ModifyKind::Data(DataChange::Any))), cfg!(target_os = "macos"));
+        assert_eq!(of(EventKind::Modify(ModifyKind::Data(DataChange::Any))), crate::platform::FOLDED_EVENTS);
         assert!(of(EventKind::Create(CreateKind::File)));
         assert!(of(EventKind::Remove(RemoveKind::File)));
         assert!(of(EventKind::Modify(ModifyKind::Name(RenameMode::From))));

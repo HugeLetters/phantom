@@ -333,7 +333,7 @@ pub(super) struct Actor {
     /// keeps the note of a file it finds gone, which is Missing files (#757, #688).
     pub(super) unasked: bool,
     /// How coarse the modified times of every destination are, for a test of a coarse file system;
-    /// `None`: as each file system says ([`files::tick`]).
+    /// `None`: as each file system says ([`platform::tick`]).
     pub(super) coarse: Option<std::time::Duration>,
 }
 
@@ -1141,7 +1141,7 @@ impl Actor {
         // settled: a start would check its torrent. The stop waits the tick out (at most 2 s, and
         // only then), and keeps it again.
         let unsettled = wrote.iter().map(|(id, _)| id).filter(|id| notes::unsettled(&self.torrents[*id].record.notes));
-        let tick = unsettled.map(|id| self.coarse.unwrap_or_else(|| files::tick(&self.torrents[id].record.destination))).max();
+        let tick = unsettled.map(|id| self.coarse.unwrap_or_else(|| crate::platform::tick(&self.torrents[id].record.destination))).max();
         if let Some(tick) = tick.filter(|t| !t.is_zero()) {
             tokio::time::sleep(tick.min(std::time::Duration::from_secs(2))).await;
             for (id, _) in &wrote {
@@ -3142,7 +3142,7 @@ pub(super) enum Notes {
 }
 
 /// Keeps anew what `torrent`'s notes keep of their files, `which` ([`notes::refresh`]), on a file
-/// system whose times are as coarse as [`files::tick`] says, or `coarse` (a test's). Whether any changed.
+/// system whose times are as coarse as [`platform::tick`] says, or `coarse` (a test's). Whether any changed.
 fn keep_notes(torrent: &mut Torrent, coarse: Option<std::time::Duration>, which: Notes, before: &notes::Before) -> bool {
     let paths = torrent.record.paths();
     keep_notes_of(&mut torrent.record.notes, &paths, &torrent.record.destination, coarse, which, before)
@@ -3157,7 +3157,7 @@ fn keep_notes_of(
     which: Notes,
     before: &notes::Before,
 ) -> bool {
-    let tick = coarse.unwrap_or_else(|| files::tick(destination));
+    let tick = coarse.unwrap_or_else(|| crate::platform::tick(destination));
     let unsettled: BTreeSet<usize> = notes.iter().filter(|(_, n)| n.kept.is_none_or(|k| k.modified.is_none())).map(|(i, _)| *i).collect();
     let which = |i: usize| match &which {
         Notes::All => true,

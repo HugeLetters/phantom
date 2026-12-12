@@ -1,4 +1,4 @@
-//! Whether the Mac is kept awake (#122): held exactly while the setting is on and some torrent is
+//! Whether the computer is kept awake (#122): held exactly while the setting is on and some torrent is
 //! downloading, and never once the service stops.
 //!
 //! | State | Event | Becomes |
@@ -25,7 +25,7 @@ pub enum State {
 }
 
 impl State {
-    /// Whether the Mac is to be kept awake.
+    /// Whether the computer is to be kept awake.
     pub fn held(self) -> bool {
         matches!(self, State::Running { on: true, downloading: true })
     }
@@ -86,7 +86,7 @@ pub fn next(state: &State, assertion: &Assertion) -> Option<Do> {
     }
 }
 
-/// Keeping the Mac awake as a [`Machine`](::machine::Machine), for the harness's tables.
+/// Keeping the computer awake as a [`Machine`](::machine::Machine), for the harness's tables.
 #[cfg(test)]
 pub struct Awake;
 

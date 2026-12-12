@@ -1786,7 +1786,7 @@ pub struct Settings {
     pub listening_on: NonZeroU16,
     /// Ask the router to forward the port (UPnP).
     pub upnp: bool,
-    /// Keep the Mac from going to sleep while a torrent downloads, fetches its info or checks; the display still may.
+    /// Keep the computer from going to sleep while a torrent downloads, fetches its info or checks; the display still may.
     pub keep_awake: bool,
     /// For all torrents together; applied at once, without restarting them.
     pub speed_limits: SpeedLimits,

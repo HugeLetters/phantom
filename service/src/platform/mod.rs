@@ -1,5 +1,4 @@
-//! The few things the service asks of the OS that differ between macOS, which the app is for, and
-//! Linux, where the workspace builds and its tests run too. Each is a thin function; what's done
+//! The few things the service asks of the OS that differ between macOS and Linux. Each is a thin function; what's done
 //! with its answer stays in the module that asks. Windows only type-checks: `windows.rs` stands in
 //! for each, and fails as unsupported (docs/platform-parity.md, "Windows gaps").
 //!
@@ -7,7 +6,10 @@
 //! |---|---|---|
 //! | [`Assertion`]: keeping the machine awake (`awake.rs`), as hard as each of [`HOLDS`] | IOKit's power assertion | `keepawake` (an inhibitor): logind's `idle` and `sleep` locks, else `idle` alone |
 //! | [`disk`]: a folder's file system (`engine/space.rs`, `engine/moving.rs`) | `statfs` | `statvfs`, the mount found by device |
-//! | [`fs_kind`]: which kind of file system a path is on (`engine/files.rs`, its clock's tick) | `statfs`'s `f_fstypename` | `statfs`'s `f_type`, named |
+//! | [`fs_kind`]: which kind of file system a path is on | `statfs`'s `f_fstypename` | `statfs`'s `f_type`, named |
+//! | [`tick`]: how coarse a drive's modified times are (`engine/moving.rs`, `engine/notes.rs`) | by [`fs_kind`] | by [`fs_kind`] and, for ext2 and ext3, the mount's type |
+//! | [`FOLDED_EVENTS`]: whether the file watcher folds a removal into a write's flags (`engine/files.rs`) | yes: FSEvents | no: inotify is exact |
+//! | [`LOCAL_NETWORK_PRIVACY`]: whether the system refuses a local-network ask as "host unreachable" (`engine/reach.rs`) | yes | no |
 //! | [`volume`]: what a volume says of itself, its name and free space (`engine/space.rs`) | Foundation's, as Finder shows them | none: `statvfs`'s free space, the mount's name |
 //! | [`drive_at`], [`drive`]: which drive a path is on, told without asking it, and whether it's connected (`engine/drives.rs`, `engine/files.rs`) | `/Volumes/<name>` | the mount point above it: mounted, or named by `fstab` or systemd, or a desktop's for what's plugged in ([`mounts`]) |
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |

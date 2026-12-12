@@ -44,6 +44,14 @@ pub fn fs_kind(_path: &Path) -> Option<String> {
     None
 }
 
+pub fn tick(_path: &Path) -> std::time::Duration {
+    std::time::Duration::from_secs(2)
+}
+
+pub const FOLDED_EVENTS: bool = false;
+
+pub const LOCAL_NETWORK_PRIVACY: bool = false;
+
 pub fn volume(_folder: &Path) -> (Option<u64>, Option<String>) {
     (None, None)
 }
