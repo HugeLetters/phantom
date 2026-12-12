@@ -604,7 +604,8 @@ async fn a_stub_an_earlier_build_made_is_left_and_got_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
     let dir = temp();
-    let (sensitive, insensitive) = (super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS"), super::SmallDisk::new(dir.path()));
+    let (sensitive, insensitive) =
+        (super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS"), super::SmallDisk::of(dir.path(), "64m", "APFS"));
     let seeded = sensitive.mount.join("pack");
     std::fs::create_dir_all(&seeded).unwrap();
     // 1 KiB each beside two of 41 KiB: in whatever order the folder lists them, each Off file is
