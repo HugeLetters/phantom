@@ -4576,6 +4576,14 @@ impl Model {
             if (0..FILES).any(|f| p.off[f] && p.have[f].any() && gone(f)) {
                 continue;
             }
+            // Nor while one set Off that changed since noted is to be let go of: read and found not the
+            // torrent's, or with less of it hashing (`letgo::takes_out`). The let-go comes first, once the
+            // torrent is free (rule 6).
+            let (disk, inodes, stamps) = (&self.disk[p.pack], &self.inodes[p.pack], &self.stamps);
+            let takes_out = |f: usize| matches!(off_file(p.noted[f], disk[f], inodes[f], stamps), OffFile::Read { own } if !own || disk[f].held() < p.have[f]);
+            if !self.unheard && (0..FILES).any(|f| p.off[f] && !p.stubbed[f] && takes_out(f)) {
+                continue;
+            }
             // One a note names that's gone isn't made: the grant refuses it, and a size check finds it
             // Missing files (#757).
             if (0..FILES).any(|f| !p.off[f] && self.disk[p.pack][f] == OnDisk::Absent && p.noted[f] != Note::None) {
@@ -6099,6 +6107,29 @@ fn a_cancelled_check_of_a_file_set_normal_again_from_its_stub_puts_back_what_it_
 /// person's file. They delete theirs and, during a Check, set it Normal again: the stub goes, and the
 /// piece with it (rule 6). Cancelled, the check leaves a torrent with none of that file had, to be
 /// downloaded; the model still counted the stub's piece, so it had Missing files.
+/// Rule 6 and the gate's `Start` row: a torrent freed from Files don't match by a held Move to Trash,
+/// with a file set Off and edited just before, isn't granted (so no file is made) till that file is
+/// let go of, which waits for the Move to Trash (#773 `52447cf6`).
+#[test]
+fn a_torrent_with_an_off_file_to_let_go_of_is_granted_only_after_the_let_go() {
+    use Step::*;
+    replay(&[
+        Ticked { at: 1, step: Box::new(Add { pack: Some(0), paused: false }) },
+        Burst(vec![
+            MoveAside { pack: 0, file: 0 },
+            LastFirst(Box::new(PutAside { pack: 0, file: 1, what: OnDisk::Other })),
+            LastFirst(Box::new(Place { id: 0, files: vec![1], choice: None })),
+        ]),
+        Burst(vec![Edit { pack: 0, file: 2 }, Restart]),
+        Remove(0),
+        HoldTrash,
+        LastFirst(Box::new(Add { pack: Some(1), paused: true })),
+        Add { pack: Some(0), paused: false },
+        Burst(vec![SetPriority { id: 2, file: 1, priority: Priority::Off }, AtOnce(vec![Edit { pack: 0, file: 1 }])]),
+        TrashFiles { id: 2, files: vec![2] },
+    ]);
+}
+
 #[test]
 fn a_cancelled_check_of_a_file_set_normal_again_once_gone_has_none_of_its_stub() {
     use Step::*;
