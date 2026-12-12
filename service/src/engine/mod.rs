@@ -125,8 +125,6 @@ pub struct Engine {
     snapshot: watch::Receiver<Published>,
     /// To download .torrent URLs without the actor. Taken at stop, so the session can end.
     session: Mutex<Option<Arc<Session>>>,
-    /// librqbit's session folder, where it saves the pieces of each torrent.
-    session_folder: PathBuf,
     /// Where the torrents' database was kept aside at this start, if it was ([`store::Loaded::set_aside`]).
     records_set_aside: Option<PathBuf>,
     /// The name of each torrent whose record couldn't be read at this start, if its name could.
@@ -317,7 +315,6 @@ impl Engine {
             actor: tx,
             snapshot,
             session: Mutex::new(Some(session)),
-            session_folder,
             records_set_aside: set_aside,
             records_unreadable: unreadable_records,
             reach,
@@ -601,17 +598,10 @@ impl Engine {
     }
 
     async fn stop_as(&self, ending: actor::Ending) -> Carried {
-        let (held, carried) = self.ask(|reply| Message::Stop(ending, reply)).await.unwrap_or_default();
-        let Some(session) = self.session.lock().unwrap().take() else { return carried };
-        let ended = Arc::downgrade(&session);
-        drop(session);
-        for _ in 0..40 {
-            if ended.strong_count() == 0 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        bitv::wait_for_saves(&self.session_folder, &held).await;
+        let carried = self.ask(|reply| Message::Stop(ending, reply)).await.unwrap_or_default();
+        // librqbit saved the pieces each torrent has as the actor's stop paused it, or the session's
+        // stopped it.
+        drop(self.session.lock().unwrap().take());
         carried
     }
 

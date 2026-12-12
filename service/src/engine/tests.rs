@@ -1902,14 +1902,6 @@ async fn a_cancelled_check_leaves_the_torrent_not_checked_until_it_is_checked_ag
         assert_eq!(priorities(&engine, id).await, [Priority::Normal, Priority::Off], "shown as asked");
         assert_eq!(held(&engine, id).await, Some([0].into()), "held: nothing applies it to a torrent not checked");
         assert_eq!(librqbit_only_files(&engine, id).await, None, "out of librqbit until it's checked, which gets it added with them");
-        // Nothing of it is read when the service stops: no piece count to wait for.
-        let pieces = engine
-            .inspect(move |actor| {
-                let hash = actor.torrents[&id].record.info_hash.clone();
-                actor.pieces_kept().into_iter().find(|(h, _)| *h == hash)
-            })
-            .await;
-        assert_eq!(pieces, None, "no pieces to wait for librqbit to save");
         engine.stop().await;
         id
     };

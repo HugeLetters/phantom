@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus seventeen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `drive-limits` (on `queue-cursor`, on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `df1d0658c3494e7a6f94454bb7251661b44f6806`. The root `Cargo.toml`
+librqbit **9.1.0** plus eighteen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `bitv-on-pause` (on `drive-limits`, on `queue-cursor`, on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
+`session-stop-waits`), rev `e96dd294a2ddec258559d57e1b3c8e081bc0caf5`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and seventeen commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and eighteen commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -22,8 +22,7 @@ peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 ([rqbit#780](https://github.com/ikatson/rqbit/issues/780)), so every engine stop, quit, settings restart
 and engine test paid it. The fork waits for the tasks instead. **Drop it** when rqbit#780 is fixed
 upstream: bump `librqbit` in `service/Cargo.toml` to the fixed release and remove the line from
-`[patch.crates-io]`. If upstream fixes it differently, check that `Engine::stop`'s wait and
-`bitv::wait_for_saves` still cover the `.bitv` save (neither depends on the sleep).
+`[patch.crates-io]`.
 
 **A sampled piece that doesn't match** (#765, `151c53fe`): upstream keeps the saved pieces when a piece
 it samples as a torrent resumes has the wrong hash (see *Fastresume* below). The fork checks every
@@ -113,6 +112,15 @@ drive, which has 8 and 3 of its own (`Drives` in `spawn_utils.rs`), up to 8 driv
 threads: any more drives share the ones of the torrents that name none. *Phantom:* names
 `drives::name`, the drive a destination is on (`platform::drive_at`), else the destination. Not offered upstream; that
 needs the user's OK. **Drop it** when upstream has the like.
+
+**A pause and a stop save the pieces** (#90, two commits: the test `664d5633`, the fix `e96dd294`): upstream saves the
+`.bitv` every 16 MiB, on completion and when it drops a torrent, not on a pause, and `Session::stop` only pauses
+([rqbit#735](https://github.com/ikatson/rqbit/issues/735)). In the fork a pause queues a save, and `Session::pause` and
+`Session::stop` (within its 5 s) return once the flusher has written it: `BitV::flush_waitable`, whose request the
+flusher drops once it has written it or a later one. A `DiskBackedBitV` dropped with nothing changed since its last
+save writes nothing, so no late save of a stopped session lands after it. Upstream's proposed fix,
+[rqbit PR #754](https://github.com/ikatson/rqbit/pull/754), flushes on pause too, but only queues the write:
+`pause` returns before it's on disk. **Drop it** when upstream saves on pause and waits for the write.
 
 Source paths below are under `crates/librqbit/src/` at that rev (in
 `~/.cargo/git/checkouts/rqbit-*/df1d065/` after a build). **Unverified** marks what we couldn't check
@@ -220,9 +228,8 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
 
 ## Pausing
 
-- **`Session::pause` pauses at once and does not save the `.bitv`** (`session.rs:1641`;
-  `torrent_state/live/mod.rs:780-802` hands the chunk tracker on with no flush). What was verified
-  since the last save is saved later or lost: see Shutdown.
+- **`Session::pause` saves the `.bitv` and returns once it's written** (the fork's, #90;
+  `torrent_state/live/mod.rs` `pause`, `session.rs` `pause`). Upstream's pauses at once with no save.
 - **Pieces in flight at a pause are requeued** (`PieceTracker::into_chunks`), except the one being
   hashed, above.
 - **A paused or checked torrent hands its storage on through `take`**, so reads and writes under way
@@ -298,24 +305,21 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
 
 ## Shutdown
 
-- **The `.bitv` is saved every 16 MiB of verified pieces, when the torrent finishes, and when its
-  bitfield drops; not on pause** (`torrent_state/live/mod.rs:173`, `:879-886`; `bitv.rs:28`, `Drop for
-  DiskBackedBitV`, which only queues the write on a flusher task and logs "error flushing bitv on
-  drop" if that task is dead). That task keeps the file it opened: a session stopped and another
-  started in the same process can see the old one's last save land in place, with the same bits,
-  after the new one loaded the file (#765).
-- **`Session::stop` pauses every torrent and cancels the session's tasks, but drops no torrent**
-  (`session.rs:1082-1107`), so the pieces since the last save aren't saved by it. Upstream:
-  [rqbit#735](https://github.com/ikatson/rqbit/issues/735) (tracked in #90, #26); whether it's still
-  open is **unverified**. *Phantom:* `Engine::stop` drops the session, waits for every `Arc` to go,
-  then `bitv::wait_for_saves` polls each `.bitv` (every 20 ms, up to 2 s) until it holds the pieces
-  the torrent had (`engine/mod.rs`, `engine/bitv.rs`, #92, #94). Delete both when #735 is fixed, and
-  keep the test that progress survives a stop.
+- **The `.bitv` is saved every 16 MiB of verified pieces, when the torrent finishes, on a pause
+  and on a stop (the fork's, #90), and when its bitfield drops with changes since its last save**
+  (`torrent_state/live/mod.rs`; `bitv.rs`, `Drop for DiskBackedBitV`, which only queues the write on a
+  flusher task and logs "error flushing bitv on drop" if that task is dead). That task keeps the file
+  it opened and writes in place. Before the fork saved on pause, a session stopped and another started
+  in the same process could see the old one's last save land after the new one loaded the file (#765).
+- **`Session::stop` pauses every torrent, cancels the session's tasks and returns once each paused
+  torrent's `.bitv` is written** (the fork's, #90; upstream saves none: [rqbit#735](https://github.com/ikatson/rqbit/issues/735)).
+  It drops no torrent. *Phantom:* the actor's stop pauses each live torrent, then stops the session;
+  `Engine::stop` waits for nothing more (#90 removed the drop-and-poll of #62 and #94). The test that
+  progress survives a stop stays (`what_was_downloaded_is_kept_when_the_service_stops`).
 - **The fork's `Session::stop`** closes a `TaskTracker` and waits up to 5 s for it, instead of
   sleeping 1 s (`session.rs:1098-1107`). Tasks the DHT, LSD, UDP-tracker and uTP crates spawn with
   the token themselves aren't tracked, only cancelled. A task stuck in blocking code (a hash check)
-  can make a stop take up to 5 s. The `.bitv` is written when a torrent is dropped, after `stop`
-  returns, so this wait isn't what keeps pieces (PR #503).
+  can make a stop take up to 5 s. The same 5 s cover the `.bitv` saves (#90).
 
 ## Quirks and bugs we work around
 
@@ -324,7 +328,7 @@ Each is described above; this is the list to scan, with what removes it.
 | Quirk | Workaround | Goes when |
 |---|---|---|
 | `Session::stop` sleeps 1 s | the fork | rqbit#780 fixed |
-| `.bitv` not saved on pause or stop | drop the session, `wait_for_saves` | rqbit#735 fixed |
+| `.bitv` not saved on pause or stop | the fork (#90) | rqbit#735 fixed |
 | a piece hashing at a pause is never asked for again | `ask_for_all_not_had` | rqbit#773 fixed |
 | `per_file_bytes` drifts from the have bits | `Held::stats` recounts | rqbit PR #656 or an equivalent is released |
 | files kept open, never re-checked | size checks, file watcher | not expected |

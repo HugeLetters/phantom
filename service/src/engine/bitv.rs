@@ -2,10 +2,9 @@
 //! `<info hash>.bitv`, one bit per piece, most significant bit first. The only code that knows
 //! that layout.
 //!
-//! librqbit writes the file every 16 MiB, on completion and when it drops the torrent, and that
-//! last write races the end of the session ([rqbit#735]): [`wait_for_saves`] waits for it.
-//!
-//! [rqbit#735]: https://github.com/ikatson/rqbit/issues/735
+//! librqbit (our fork) writes the file every 16 MiB, on completion, on a pause and on a stop, which
+//! return once it's written, and when it drops a torrent whose pieces changed since: [`wait_for`]
+//! waits for that last one.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -153,13 +152,6 @@ pub fn pieces_in(progress_bytes: u64, piece_length: u32) -> u64 {
     progress_bytes.div_ceil(u64::from(piece_length.max(1)))
 }
 
-/// Waits until each torrent's file (by info hash) holds at least the given number of pieces,
-/// up to two seconds, then logs those that don't and goes on.
-pub async fn wait_for_saves(session_folder: &Path, wanted: &[(String, u64)]) {
-    let wanted: Vec<(PathBuf, u64)> = wanted.iter().map(|(hash, n)| (path(session_folder, hash), *n)).collect();
-    wait_for(&wanted).await;
-}
-
 /// Waits until each file holds at least the given number of pieces, up to two seconds, then logs
 /// those that don't and goes on: librqbit's save as it drops a torrent, into a file of its or a
 /// link to one (an undo's stash).
@@ -277,8 +269,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = path(dir.path(), "abc");
         let started = tokio::time::Instant::now();
-        let wanted = [("abc".into(), 2)];
-        let mut waiting = std::pin::pin!(wait_for_saves(dir.path(), &wanted));
+        let wanted = [(file.clone(), 2)];
+        let mut waiting = std::pin::pin!(wait_for(&wanted));
         let early = tokio::time::timeout(POLL_EVERY * 10, &mut waiting).await;
         assert!(early.is_err(), "it waits while the file isn't there");
         std::fs::write(file, [0b1100_0000]).unwrap();

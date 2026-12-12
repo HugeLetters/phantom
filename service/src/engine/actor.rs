@@ -199,7 +199,7 @@ pub(super) enum Message {
     DefaultFolderProbe(default_folder::Report),
     /// Record what's missing, pause what runs, stop the session, answer and end: with the pieces
     /// each torrent has, and (a restart for new settings) the Moves it didn't start.
-    Stop(Ending, oneshot::Sender<(Vec<(String, u64)>, steps::Carried)>),
+    Stop(Ending, oneshot::Sender<steps::Carried>),
     /// The Moves the engine before this one didn't start as it restarted for new settings: they
     /// arrive, in their order, each with its client. Answered once they're in.
     Resume(steps::Carried, oneshot::Sender<()>),
@@ -694,10 +694,10 @@ impl Actor {
                 // What a Delete under way moved is recorded before anything else is handled.
                 message = inbox.recv() => match self.went_so_far(message) {
                     Some(Message::Stop(ending, reply)) => {
-                        let held = self.stop(ending, inbox).await;
-                        // Its torrents and session go before the answer: see `Engine::stop`.
+                        let carried = self.stop(ending, inbox).await;
+                        // Its torrents and session go before the answer: nothing of it outlives the stop.
                         drop(self);
-                        let _ = reply.send(held);
+                        let _ = reply.send(carried);
                         return;
                     }
                     // As if the process died: nothing more is saved, and a Delete under way is
@@ -1008,7 +1008,7 @@ impl Actor {
 
     /// Stops everything; returns the pieces each torrent (by info hash) has, for `Engine::stop`,
     /// and the Moves a restart for new settings didn't start.
-    async fn stop(&mut self, ending: Ending, inbox: &mut mpsc::Receiver<Message>) -> (Vec<(String, u64)>, steps::Carried) {
+    async fn stop(&mut self, ending: Ending, inbox: &mut mpsc::Receiver<Message>) -> steps::Carried {
         // At a shutdown, what waits on a lane doesn't start: its client hears the service is
         // stopping, and an action leaves the stack as one that never started. The undos, pressed,
         // still run: an Undo never waits. At a restart for new settings the service carries on, so
@@ -1100,7 +1100,6 @@ impl Actor {
                 warn!(error = %e, "failed to pause a torrent while stopping");
             }
         }
-        let held = self.pieces_kept();
         // An abort lands at the add's next wait: the stop waits for it, so nothing of the add (its
         // `.torrent` copy, say) is written after.
         for torrent in self.torrents.values_mut() {
@@ -1131,7 +1130,7 @@ impl Actor {
         }
         let carried = self.steps.carry();
         self.save_undo();
-        (held, carried)
+        carried
     }
 
     /// Handles the end of a task ([`InFlight::tasks`]), then starts what it lets start: whether it came to
@@ -1147,21 +1146,6 @@ impl Actor {
         }
         self.run_steps().await;
         true
-    }
-
-    /// The pieces librqbit has of each torrent (by info hash), which its save as it stops holds.
-    pub(super) fn pieces_kept(&self) -> Vec<(String, u64)> {
-        self.torrents
-            .values()
-            .filter_map(|t| {
-                let handle = t.lib.torrent()?;
-                let piece_length = t.record.info.as_ref()?.piece_length;
-                // librqbit's progress is bytes read while it checks: no piece is had.
-                let stats = handle.stats();
-                let had = if matches!(stats.state, TorrentStatsState::Initializing { .. }) { 0 } else { stats.progress_bytes };
-                Some((t.record.info_hash.clone(), bitv::pieces_in(had, piece_length)))
-            })
-            .collect()
     }
 
     /// [`Torrent::decide`] of torrent `id`: its side effects (saving the record, the size check, `asked`) are
