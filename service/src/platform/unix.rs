@@ -58,7 +58,9 @@ pub static NO_EXCLUSIVE_RENAME: std::sync::atomic::AtomicBool = std::sync::atomi
 
 /// Renames `from` to `to` only if nothing is at `to`: the check and the move are one step. A drive
 /// that can't do that fails with ENOTSUP, whatever the system said (`NO_EXCLUSIVE`: Linux's NFS and
-/// FUSE say EINVAL), so [`super::fs::why`] says [`super::Why::CantDo`] on both.
+/// FUSE say EINVAL), so [`super::fs::why`] says [`super::Why::CantDo`] on both. Linux's EINVAL also
+/// means a folder moved into itself, which no caller asks: each renames a file, or an item in the Trash
+/// back to the path it had.
 pub fn rename_excl(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     let renamed = match NO_EXCLUSIVE_RENAME.load(std::sync::atomic::Ordering::SeqCst) {
