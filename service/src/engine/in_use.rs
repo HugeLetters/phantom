@@ -461,6 +461,16 @@ impl File {
     }
 }
 
+/// Where a drive that doesn't answer holds up the close of a file still open as it's dropped, in a test:
+/// never on the actor (#835, #1189).
+#[cfg(test)]
+impl Drop for File {
+    fn drop(&mut self) {
+        if self.state.get_mut().unwrap_or_else(PoisonError::into_inner).handle.is_some() {
+            super::drives::stalls(&self.path);
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::MetadataExt as _;
