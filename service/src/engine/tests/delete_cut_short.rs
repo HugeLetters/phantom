@@ -265,3 +265,71 @@ async fn a_refused_delete_again_is_not_taken_up_by_a_start() {
     assert!(pack.join("a.bin").exists() && pack.join("c.bin").exists(), "nothing went");
     engine.stop().await;
 }
+
+/// A Delete drops a Move that waits for its drive (#528), as a Remove does: what the Move copied stays
+/// on that drive. So a start once the drive is back has no Move to go on with: a Delete a crash cut
+/// short is finished (rule 10), and one that failed is listed with what's left, its ⌘Z putting back
+/// what went (rule 9).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_beside_a_move_waiting_for_its_drive_drops_the_move() {
+    side_by_side(2, [true, false], |crash| async move {
+        let dir = temp();
+        let dir = dir.path();
+        let pack = dir.join("downloads/pack");
+        let (drive, unplugged) = (dir.join("drive"), dir.join("unplugged"));
+        let elsewhere = drive.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let (refusing, gate) = (Arc::new(Mutex::new(Vec::new())), super::super::trash::Gate::default());
+        // No size check but the commands' own: the Move waits till the start.
+        let engine = engine_with(dir, Duration::from_secs(3600), refusing.clone(), gate.clone()).await;
+        let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        let ours = bytes_of(&pack);
+        // So each file goes to the Trash on its own.
+        std::fs::write(pack.join("mine.txt"), b"mine").unwrap();
+        // The Move's copy is cut off by its drive going: it waits, and the torrent runs where it was.
+        let copying = super::super::trash::Gate::default();
+        super::moving::holding(&engine, true, Some(copying.clone())).await;
+        super::super::trash::hold(&copying, true);
+        let moving = tokio::spawn(engine.command_later(id, super::moving::move_to(&elsewhere)));
+        held_at_the_gate(&copying).await;
+        std::fs::rename(&drive, &unplugged).unwrap();
+        super::super::trash::hold(&copying, false);
+        assert!(moving.await.unwrap().is_err(), "crash {crash}: not moved");
+        wait_for(&engine, id, Status::Seeding).await;
+        assert!(engine.inspect(move |a| a.torrents[&id].record.moving.is_some()).await, "crash {crash}: the Move waits");
+        match crash {
+            true => {
+                let abandons = AbandonsTrash(gate.clone());
+                super::super::trash::hold_under(&gate, &pack.join("a.bin"));
+                let deleting = tokio::spawn(engine.command_later(id, TorrentCommand::Delete));
+                held_at_the_gate(&gate).await;
+                saved_as_moved(&dir.join("data"), &pack.join("a.bin")).await;
+                engine.kill().await;
+                drop(abandons);
+                let _ = deleting.await;
+            }
+            false => {
+                *refusing.lock().unwrap() = vec![pack.join("a.bin")];
+                refusal(engine.command(id, TorrentCommand::Delete).await);
+                engine.stop().await;
+            }
+        }
+        std::fs::rename(&unplugged, &drive).unwrap();
+
+        let engine = engine_with(dir, SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+        if crash {
+            finished(&engine).await;
+            assert!(["a.bin", "b.bin", "c.bin"].iter().all(|n| !pack.join(n).exists()), "every file is in the Trash");
+        } else {
+            let left = |s: &Status| matches!(s, Status::Error { failure: proto::TorrentFailure::NotTrashed { kept } } if kept.len() == 1);
+            listed_as(&engine, id, left).await;
+            assert_eq!(stack(&engine).await, [proto::UndoAction::Delete]);
+            engine.undo().await.unwrap();
+            assert_eq!(bytes_of(&pack), ours, "what went is back");
+            listed_as(&engine, id, |s| !matches!(s, Status::Error { .. })).await;
+        }
+        engine.stop().await;
+    })
+    .await;
+}
