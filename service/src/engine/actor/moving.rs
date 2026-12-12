@@ -838,6 +838,8 @@ impl Actor {
                         if !storage.writes_end(&hash, &stop) {
                             return TaskEnd::Move(id, Moved::Staged(Err(Stop::Stopped)));
                         }
+                        // Nothing of Phantom's holds a file that moves, on any drive (#1157).
+                        storage.let_go(&hash);
                         if let Some(earlier) = earlier {
                             moving::restore(&earlier, &trash, &progress);
                         }

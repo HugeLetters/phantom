@@ -33,6 +33,9 @@ impl Storage {
         stop: &AtomicBool,
     ) -> Carried {
         let torrent = self.torrent(info_hash);
+        // Let go of first, on every drive: nothing of Phantom's holds what moves (#1157). Each use until
+        // it goes opens it, and closes it after.
+        torrent.slots.rest(|index| files.iter().any(|(i, _)| *i == index));
         trash::carry_out_holding(plan, trash, went, stop, |take| {
             // Poisoned only by a panic while a move held it: it guards no data, so that means nothing.
             let _held = torrent.waits(|| torrent.changes.write().unwrap_or_else(std::sync::PoisonError::into_inner));

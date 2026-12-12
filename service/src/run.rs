@@ -289,7 +289,8 @@ async fn serve_until_stopped() -> Result<()> {
         .with(crate::log::Repeats::default())
         .init();
 
-    // Every file of every torrent is held open, and a Mac app starts with 256 (#1157).
+    // A Mac app starts with 256: the files in use are capped from the limit, and each torrent's pieces file
+    // counts against it (#1157).
     match platform::raise_open_files() {
         Ok(r) => info!(was = r.was, now = r.now, "open files limit"),
         Err(e) => warn!("couldn't raise the open files limit: {e}"),

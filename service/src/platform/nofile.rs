@@ -1,6 +1,6 @@
-//! How many files the service may hold open (#1157, item 3a). Every file of every torrent is held
-//! open (`engine/storage.rs`), and a Mac app starts with a soft limit of 256: a torrent of a few
-//! hundred files went to Error with "Too many open files".
+//! How many files the service may hold open (#1157, item 3a). A Mac app starts with a soft limit of 256:
+//! a torrent of a few hundred files went to Error with "Too many open files" while every file was held
+//! open. Now only those in use are (`engine/in_use.rs`, 3b), capped from this limit.
 
 use std::io;
 
@@ -35,6 +35,16 @@ pub fn raise_open_files() -> io::Result<Raised> {
         return Err(io::Error::last_os_error());
     }
     Ok(Raised { was, now: want })
+}
+
+/// How many files the service may hold open now: its soft limit, or 256 (a Mac app's) if it won't say.
+pub fn open_files_limit() -> u64 {
+    let mut now = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: `now` is a valid out pointer.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut now) } != 0 {
+        return 256;
+    }
+    now.rlim_cur
 }
 
 /// The soft limit to ask for, given the one now, the hard limit and what the system takes at most.

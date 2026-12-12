@@ -29,8 +29,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::Context;
 use librqbit::TorrentStatsState;
@@ -43,9 +41,7 @@ use lifecycle::gate;
 use super::super::bitv;
 use super::super::files;
 use super::super::notes::{self, Identity};
-use super::super::probes;
 use super::super::reuse;
-use super::super::storage::Storage;
 use super::super::store::Record;
 use super::super::undo::Stash;
 use super::{Actor, Event, Message, Notes, Phase, lib};
@@ -84,25 +80,6 @@ pub(in super::super) enum CrashAt {
     TakenOut,
     /// It's back without the pieces; the flag is still set.
     AddedBack,
-}
-
-/// The torrents whose open files are probed, by info hash, each with the files it's missing (by
-/// index), whose handles are closed if they're deleted for good.
-pub(in super::super) type Wanted = BTreeMap<String, BTreeSet<usize>>;
-
-/// Probes the torrents `wanted` names every `every`, each in a thread of its own (an `fstat` of
-/// an open file can hang on a network volume that stops answering), while `listening`: each probe
-/// closes the files the torrent is missing that were deleted by hand, there and
-/// then, so their space is freed at once, and the actor never touches the disk for it.
-pub(super) fn watch(
-    storage: Storage,
-    wanted: tokio::sync::watch::Receiver<Wanted>,
-    every: Duration,
-    listening: impl Fn() -> bool + Send + Sync + 'static,
-) {
-    let probe: probes::Probe<String, BTreeSet<usize>, BTreeSet<usize>> =
-        Arc::new(move |hash, closable| storage.close_deleted(hash, closable));
-    probes::watch(probe, wanted, every, move |_, _| listening());
 }
 
 impl Actor {

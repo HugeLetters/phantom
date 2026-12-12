@@ -513,7 +513,6 @@ async fn a_drive_that_goes_ends_the_streams_until_its_back() {
     let open = super::super::storage::open_on(&drive.join("pack/film.mkv"));
     let waiting = server.get(&url, None).await;
     server.streams(1).await;
-    assert!(open() > 0);
 
     take_away(&drive);
     wait_for(&server.engine, id, folder_gone(&drive)).await;

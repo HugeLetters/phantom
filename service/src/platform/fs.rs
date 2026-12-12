@@ -28,6 +28,14 @@ impl OpenOptionsExt for OpenOptions {
     }
 }
 
+/// The file at `path` opened again, for reading, and writing too if `writes`: never through a symbolic link
+/// at it (one there fails it, [`Why::Link`]), and never waiting for a writer, as opening a pipe put there
+/// would.
+pub fn open_again(path: &Path, writes: bool) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    OpenOptions::new().read(true).write(writes).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)
+}
+
 /// Why `e`, if it's one a caller acts on.
 pub fn why(e: &io::Error) -> Option<Why> {
     match e.raw_os_error()? {

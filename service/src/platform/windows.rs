@@ -108,6 +108,11 @@ pub fn socket_path_fits(_path: &Path) -> io::Result<()> {
     Err(unsupported("the service's socket"))
 }
 
+/// How many files the service may hold open: the C runtime's default.
+pub fn open_files_limit() -> u64 {
+    512
+}
+
 pub fn exit_now(code: i32) -> ! {
     std::process::exit(code)
 }
@@ -272,6 +277,10 @@ pub mod fs {
     }
 
     impl OpenOptionsExt for OpenOptions {}
+
+    pub fn open_again(_path: &Path, _writes: bool) -> io::Result<File> {
+        Err(unsupported("opening a file again"))
+    }
 
     /// Of the kinds std tells; a link's isn't one yet.
     pub fn why(e: &io::Error) -> Option<Why> {

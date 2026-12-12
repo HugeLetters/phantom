@@ -6645,60 +6645,31 @@ async fn a_pause_during_the_start_sampling_shows_at_once_and_runs_after_it() {
     engine.stop().await;
 }
 
-/// Decided on #244: a file deleted by hand while Phantom runs has librqbit's handle on it closed at
-/// once, so its space is freed (no handle left on a file with no name), by the probe the size checks
-/// make, off the actor: with that close held, the engine answers all the same. The torrent stays in
-/// librqbit, stopped, Missing files, and Resume brings it back as before: checked, getting it again.
+/// Decided on #244: a file deleted by hand while Phantom runs has its handle closed at once, so its space is
+/// freed (no handle left on a file with no name): the torrent stops at Missing files, and stopped, nothing of
+/// it is held (#1157), a file moved elsewhere by hand neither. It stays in librqbit, and Resume brings it
+/// back as before: checked, getting it again.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_deleted_by_hand_is_closed_at_once_off_the_actor() {
+async fn a_file_deleted_by_hand_is_closed_as_its_torrent_stops() {
     let dir = temp();
-    let gate = Arc::new(super::files::Gate::default());
-    let _opens = Opens(gate.clone());
-    let engine = engine_gated_at(dir.path(), super::files::At::Close, &gate).await;
+    let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     let deleted = file(dir.path(), "b.bin");
     let open = super::storage::open_on(&deleted);
-    assert!(open() > 0, "librqbit has it open");
-    // Another moved elsewhere by hand: missing too, but its space is where it went.
+    assert!(open() > 0, "open as it runs");
     let (moved, away) = (file(dir.path(), "c.bin"), dir.path().join("c-moved.bin"));
     let open_moved = super::storage::open_on(&moved);
-    gate.hold(true);
     std::fs::rename(&moved, &away).unwrap();
     std::fs::remove_file(&deleted).unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
     for _ in 0..1000 {
-        if gate.waiting() {
+        if open() == 0 && open_moved() == 0 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(gate.waiting(), "the probe closes it");
-    let other = add(&engine, &dir.path().join("downloads"), magnet(HASH), true).await.unwrap().id;
-    // Across several size checks, each of which would close it on the actor if it were the actor's.
-    let until = std::time::Instant::now() + SIZE_CHECK_EVERY * 5;
-    while std::time::Instant::now() < until {
-        let command = if engine.listing().await.iter().any(|t| t.id == other && t.status == Status::Paused) {
-            TorrentCommand::Resume
-        } else {
-            TorrentCommand::Pause
-        };
-        let answered = tokio::time::timeout(Duration::from_secs(2), engine.command(other, command)).await;
-        assert!(answered.is_ok(), "the engine answers while the close is held");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(open() > 0, "held");
-    gate.hold(false);
-    for _ in 0..1000 {
-        if open() == 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(open(), 0, "closed: its space is freed");
-    size_checks(&engine, 3).await;
-    assert!(open_moved() > 0, "one moved elsewhere stays open");
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    assert_eq!((open(), open_moved()), (0, 0), "closed: its space is freed, and nothing is held");
     let kept = engine.inspect(move |a| matches!(a.torrents[&id].lib, super::machine::librqbit::Lib::In(_))).await;
     assert!(kept, "still in librqbit");
     assert!(!librqbit_live(&engine, id).await, "stopped");

@@ -13,14 +13,19 @@
 //!   else is the person's, and refused ([`Refused::Theirs`]). Which is the gate's to say, over the
 //!   facts read off the file (`lifecycle::gate::grant`); this opens it, or makes it. What was kept
 //!   aside of it goes into it first.
-//! - [`Handle::hand_on`] is librqbit's `take` (as a check ends, at a pause): the files stay open, as
-//!   they are, for the new handle. None begins after it through the old handle, which finds every file
-//!   [`HandedOn`](Opened::HandedOn). It waits for each write under way, but no longer than
-//!   [`drives::PATIENCE`] (#1116): its drive is silent from then on, until the write ends, so nothing
-//!   starts or is granted there. It never waits for a read, which changes nothing.
-//! - The handle that has the files closes them as it drops: librqbit let the torrent go (a Remove, a
+//! - [`Handle::hand_on`] is librqbit's `take` (as a check ends, at a pause): the new handle has the
+//!   files, and every one is let go of (`in_use::File::rest`) until the torrent runs again
+//!   ([`Slots::wake`], at its grant): opened for each use, if it's still that file, and closed after
+//!   (#1157). None begins after it through the old handle, which finds every file
+//!   [`HandedOn`](Opened::HandedOn). The let-go runs on the drive's thread, never the caller's (the
+//!   actor's, at a Pause and at the stop), and is waited for only while a write is under way, no longer
+//!   than [`drives::PATIENCE`] (#1116): its drive is silent from then on, until the write ends, so
+//!   nothing starts or is granted there. It never waits for a read, which changes nothing.
+//! - The handle that has the files drops them as it drops: librqbit let the torrent go (a Remove, a
 //!   Move, a drive that went, an Error), and nothing of Phantom's holds a drive that's ejected. A
-//!   handle that was handed on closes nothing, and keeps nothing open however long librqbit keeps it.
+//!   handle that was handed on keeps nothing open however long librqbit keeps it.
+//! - [`Slots::let_go`]: before Phantom moves a torrent's files (a Move, Rename, Place or Delete), every
+//!   one is let go of and the reads and writes under way waited for, on any drive (#1157, W1).
 //!
 //! Locks: a file's own is held by each write of it, one a disk doesn't answer too, and so is waited for
 //! without end only off the actor. A read holds it only to find the file, which stays open until the
@@ -38,7 +43,7 @@ use lifecycle::disk::Noted;
 use lifecycle::gate::{self, Act, Grant, May, There};
 
 use super::drives;
-use super::in_use::File;
+use super::in_use::{File, Handles, InUse, Live};
 use super::notes::{Identity, Note};
 use super::parts::Parts;
 use super::store::Info;
@@ -53,6 +58,10 @@ pub(super) struct Slots {
     parts: Parts,
     /// The files Phantom made at their paths, by index, until the actor notes them ([`Slots::take_made`]).
     made: Mutex<BTreeMap<usize, Identity>>,
+    /// Every torrent's files in use.
+    in_use: Arc<InUse>,
+    /// The handles of its files given out and still held.
+    handles: Arc<Handles>,
 }
 
 /// What a storage's `init` opened.
@@ -62,6 +71,8 @@ struct Opening {
     files: Vec<RwLock<Opened>>,
     /// Which handle has them ([`Handle::number`]).
     holder: AtomicU64,
+    /// librqbit has the torrent meanwhile, its pieces file open: counted against the files kept open.
+    _live: Live,
     /// The threads waiting for a file's lock now, for tests to wait on.
     #[cfg(test)]
     waiting: std::sync::atomic::AtomicUsize,
@@ -81,8 +92,43 @@ pub(super) enum Opened {
 }
 
 impl Slots {
-    pub fn new(parts: Parts) -> Self {
-        Self { now: Mutex::default(), parts, made: Mutex::default() }
+    pub fn new(parts: Parts, in_use: Arc<InUse>) -> Self {
+        Self { now: Mutex::default(), parts, made: Mutex::default(), in_use, handles: Arc::default() }
+    }
+
+    /// Its file at `path`, open as `handle`, for writing too if `writes`.
+    pub fn file(&self, path: &Path, handle: std::fs::File, writes: bool) -> std::io::Result<Arc<File>> {
+        self.in_use.file(path, handle, writes, &self.handles)
+    }
+
+    /// A use of one of its files, begun now: [`Slots::let_go`] waits for it to end.
+    pub fn using(&self) -> super::in_use::Use {
+        self.handles.using()
+    }
+
+    /// Lets go of every file it has open ([`File::rest`]), then waits for the reads and writes under way,
+    /// for at most `patience`: whether none is left. On its drive's thread.
+    pub fn let_go(&self, patience: std::time::Duration) -> bool {
+        self.rest(|_| true);
+        self.handles.wait(patience)
+    }
+
+    /// Lets go of the files `which` says, by index ([`File::rest`]).
+    pub fn rest(&self, which: impl Fn(usize) -> bool) {
+        self.each(|index, _, file| {
+            if which(index) {
+                let opened = file.read().unwrap_or_else(PoisonError::into_inner);
+                if let Opened::Open(f) | Opened::Closed(Some(f)) = &*opened {
+                    f.rest();
+                }
+            }
+        });
+    }
+
+    /// Keeps its files open again once they're used: it runs. A let-go of a hand-on before now that's still
+    /// to run on its drive's thread lets go of none.
+    pub fn wake(&self) {
+        self.handles.wake();
     }
 
     /// What's kept aside of its files.
@@ -98,6 +144,7 @@ impl Slots {
             paths: paths.clone(),
             files,
             holder: AtomicU64::new(0),
+            _live: self.in_use.live(),
             #[cfg(test)]
             waiting: Default::default(),
         });
@@ -148,7 +195,12 @@ impl Slots {
             },
             Opened::Open(file) => return if file.is_at_its_path() { Ok(()) } else { Err(there(path)) },
             Opened::Closed(Some(file)) if !file.is_at_its_path() => return Err(there(path)),
-            Opened::Closed(Some(file)) => (file.open().map_err(fail)?, false),
+            // Not the file the check read any more: the check is due again.
+            Opened::Closed(Some(file)) => match file.open() {
+                Ok(handle) => (handle, false),
+                Err(e) if super::in_use::not_it(&e) => return Err(there(path)),
+                Err(e) => return Err(fail(e)),
+            },
             Opened::HandedOn => unreachable!("never in a slot"),
         };
         let meta = fs::opened(&file).map_err(fail)?;
@@ -177,12 +229,14 @@ impl Slots {
         };
         let file = match to_write {
             Ok(Some(writes)) => writes,
+            // The file the check read stays as it is; one made now is kept, read only.
+            Ok(None) | Err(_) if !made_now => return to_write.map(|_| ()),
             Ok(None) => {
-                *slot = Opened::Closed(Some(File::new(path, file).map_err(fail)?));
+                *slot = Opened::Closed(Some(unshared(file).and_then(|f| self.file(path, f, true)).map_err(fail)?));
                 return Ok(());
             }
             Err(refused) => {
-                *slot = Opened::Closed(File::new(path, file).ok());
+                *slot = Opened::Closed(unshared(file).and_then(|f| self.file(path, f, true)).ok());
                 return Err(refused);
             }
         };
@@ -192,7 +246,7 @@ impl Slots {
         }
         let written = self.parts.write_into(index, &file).and_then(|_| super::storage::grow(&file, want.size));
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
-        let file = File::new(path, file).map_err(fail)?;
+        let file = unshared(file).and_then(|f| self.file(path, f, true)).map_err(fail)?;
         *slot = if written.is_ok() { Opened::Open(file) } else { Opened::Closed(Some(file)) };
         written.map_err(fail)
     }
@@ -219,6 +273,8 @@ impl Slots {
         self.each(|index, path, file| {
             let Ok(opened) = file.try_read() else { return };
             match &*opened {
+                // The file it opened, wherever it is now: another at its path since is the grant's to find
+                // (`Refused::Changed`).
                 Opened::Open(f) | Opened::Closed(Some(f)) => {
                     files.insert(index, Some(f.is()));
                 }
@@ -246,6 +302,30 @@ impl Slots {
         let held: Vec<_> = opening.iter().flat_map(|o| &o.files).map(|file| file.read().unwrap()).collect();
         f();
         drop(held);
+    }
+
+    /// Runs `f` while every file is read, as by reads of librqbit's under way: each opened, its handle held.
+    #[cfg(test)]
+    pub fn reading(&self, f: impl FnOnce()) {
+        let _using = self.using();
+        let opening = self.lock().clone();
+        let files: Vec<Arc<File>> = opening
+            .iter()
+            .flat_map(|o| &o.files)
+            .filter_map(|file| match &*file.read().unwrap() {
+                Opened::Open(f) | Opened::Closed(Some(f)) => Some(f.clone()),
+                Opened::Closed(None) | Opened::HandedOn => None,
+            })
+            .collect();
+        let held: Vec<_> = files.iter().map(|f| f.open().unwrap()).collect();
+        f();
+        drop(held);
+    }
+
+    /// How many wait for its files to be let go of now ([`Slots::let_go`]).
+    #[cfg(test)]
+    pub fn letting_go(&self) -> usize {
+        self.handles.waiting()
     }
 
     /// Runs `f` while every file is being written, as by a write of librqbit's: nothing else can look
@@ -388,6 +468,11 @@ fn to_write(file: &std::fs::File, path: &Path, whole: bool) -> Result<Option<Arc
     }
 }
 
+/// `file`, held by none else: one just made, or opened for writing, which nothing else has yet.
+fn unshared(file: Arc<std::fs::File>) -> std::io::Result<std::fs::File> {
+    Arc::try_unwrap(file).or_else(|file| file.try_clone())
+}
+
 /// Whether both are the same file.
 fn same(a: &std::fs::File, b: &std::fs::File) -> bool {
     matches!((fs::opened(a), fs::opened(b)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
@@ -465,10 +550,32 @@ impl Handle {
             return next(Weak::new(), 0);
         }
         let next = next(Arc::downgrade(&opening), number);
-        // Each write that found this handle having the files holds its file's lock; a read holds none.
-        if opening.files.iter().any(|file| matches!(file.try_write(), Err(std::sync::TryLockError::WouldBlock))) {
-            let ended = move || opening.files.iter().for_each(|file| drop(opening.waits(|| file.write())));
-            let _ = drives::ask_in_turn(destination, ended);
+        // Each write that found this handle having the files holds its file's lock; a read holds none. Once
+        // they end, every file is let go of (`File::rest`), until the torrent runs again: unless it runs again
+        // first. Always on the drive's thread, never the caller's (the actor's, at a Pause and at the stop): a
+        // close can hang on a drive that doesn't answer (#835). Waited for only with a write under way, and
+        // then for at most `drives::PATIENCE` (#1116).
+        let busy = opening.files.iter().any(|file| matches!(file.try_write(), Err(std::sync::TryLockError::WouldBlock)));
+        let woken = self.slots.handles.woken();
+        // With a write under way, each file's own lock waits for it to end. With none, none can begin through
+        // the old handle: a read lock leaves the actor's looks (`Slots::identities`, which only try) their file as
+        // this runs beside them.
+        let rests = move || {
+            for file in &opening.files {
+                let rest = |opened: &Opened| {
+                    if let Opened::Open(f) | Opened::Closed(Some(f)) = opened {
+                        f.rest_unless_woken_since(woken);
+                    }
+                };
+                match busy {
+                    true => rest(&opening.waits(|| file.write().unwrap_or_else(PoisonError::into_inner))),
+                    false => rest(&opening.waits(|| file.read().unwrap_or_else(PoisonError::into_inner))),
+                }
+            }
+        };
+        match busy {
+            true => drop(drives::ask_in_turn(destination, rests)),
+            false => drives::tell(destination, rests),
         }
         next
     }
@@ -564,9 +671,14 @@ mod tests {
         /// Opened as a storage's `init` does: files 0 and 1.
         fn open(&self, slots: &Arc<Slots>) -> Handle {
             let file = |path: &Path| std::fs::File::options().read(true).write(true).open(path).unwrap();
-            let opened = |path: &Path| Opened::Open(File::new(path, file(path)).unwrap());
+            let opened = |path: &Path| Opened::Open(slots.file(path, file(path), true).unwrap());
             slots.open(["a", "b"].map(|name| (Some(self.path(name)), opened(&self.path(name)))).into())
         }
+    }
+
+    /// Waits until what was handed to the drive `at` is on is done: its thread runs it in turn.
+    fn settled(at: &Path) {
+        drives::ask_in_turn(at, || ()).expect("its drive answers");
     }
 
     /// Writes `byte` at the start of file `index`: whether the handle has the file.
@@ -716,21 +828,77 @@ mod tests {
         });
     }
 
-    /// The same files stay open across a hand-on, and the handle that has them closes them, however
-    /// long librqbit keeps one handed on: a torrent taken out leaves nothing open on its drive.
+    /// #835, #1145: a hand-on with no write under way lets go of the files on their drive's thread, and
+    /// waits for none of it: librqbit's `take` runs on the actor at a Pause and at the engine's stop, and a
+    /// drive that doesn't answer as a file is closed holds up neither. Closed once it answers.
     #[test]
-    fn files_stay_open_across_a_hand_on_and_close_with_the_handle_that_has_them() {
+    fn a_hand_on_lets_go_of_the_files_on_their_drives_thread_and_waits_for_none() {
         let (dir, slots) = (Dir::new(), Arc::new(Slots::default()));
         let open = open_on(&dir.path("a"));
         let first = dir.open(&slots);
+        assert_eq!(open(), 1);
+        let long = drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(60) };
+        let stall = drives::stall(dir.0.path(), long);
+        let (handed_tx, handed) = mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| handed_tx.send(first.hand_on(dir.0.path())).unwrap());
+            let next = handed.recv_timeout(Duration::from_secs(10));
+            let outside = stall.outside();
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            while !stall.waiting() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let (waits, held) = (stall.waiting(), open());
+            stall.answers(true);
+            let next = next.expect("handed on at once");
+            assert_eq!(outside, 0, "nothing of the drive asked on the hand-on's thread");
+            assert!(waits && held == 1, "let go of on the drive's thread, which waits: {waits}, open {held}");
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            while open() != 0 {
+                assert!(std::time::Instant::now() < until, "closed once it answers");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            drop(next);
+        });
+    }
+
+    /// The 3 × 1000 run's shrunk oracle case (a Remove, then an Add: its own files at Files don't match): a
+    /// hand-on's let-go, held up on its drive's thread, leaves the actor's look at which file each is
+    /// (`Slots::identities`, as a check ends and is noted) every file, so none is taken for another.
+    #[test]
+    fn a_let_go_held_on_its_drive_leaves_the_actor_every_file_to_look_at() {
+        let (dir, slots) = (Dir::new(), Arc::new(Slots::default()));
+        let first = dir.open(&slots);
+        let long = drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(60) };
+        let stall = drives::stall(dir.0.path(), long);
+        let next = first.hand_on(dir.0.path());
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while !stall.waiting() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (waits, seen) = (stall.waiting(), slots.identities().len());
+        stall.answers(true);
+        assert!(waits, "held up on its drive's thread");
+        assert_eq!(seen, 2, "every file looked at");
+        drop(next);
+    }
+
+    /// A hand-on lets go of the files (#1157); the handle that has them opens one again for each use, and
+    /// none keeps one open however long librqbit keeps it handed on.
+    #[test]
+    fn files_are_let_go_of_at_a_hand_on_and_opened_again_by_the_handle_that_has_them() {
+        let (dir, slots) = (Dir::new(), Arc::new(Slots::default()));
+        let open = open_on(&dir.path("a"));
+        let first = dir.open(&slots);
+        assert_eq!(open(), 1);
         let second = first.hand_on(Path::new("/nowhere"));
-        assert_eq!(open(), 1, "neither closed nor opened again");
+        settled(Path::new("/nowhere"));
+        assert_eq!(open(), 0, "let go of as it's handed on (#1157)");
         let third = second.hand_on(Path::new("/nowhere"));
         drop(second);
-        assert_eq!(open(), 1);
-        assert!(write(&third, 0, 1));
+        assert!(write(&third, 0, 1), "opened again for the write");
+        assert_eq!(open(), 0, "and closed after it");
         drop(third);
-        assert_eq!(open(), 0, "closed, with the first handle still there");
         assert!(!write(&first, 0, 2));
         let mut files = 0;
         slots.each(|_, _, _| files += 1);
@@ -782,12 +950,22 @@ mod tests {
         let was_open = open_on(&dir.path("a"));
         std::fs::write(dir.path("new"), [5; 8]).unwrap();
         std::fs::rename(dir.path("new"), dir.path("a")).unwrap();
-        // Handed on, it's still the file it opened: one put at its path since isn't written.
+        // Handed on, it's let go of, and opened again only if it's the file it opened: one put at its path
+        // since isn't written (#1157).
         let paused = before.hand_on(Path::new("/nowhere"));
-        assert!(write(&paused, 0, 9));
+        settled(Path::new("/nowhere"));
+        assert_eq!(was_open(), 0, "let go of");
+        assert!(
+            paused
+                .read(0, |_, opened| match opened {
+                    Opened::Open(file) => Ok(file.open().is_err_and(|e| super::super::in_use::not_it(&e))),
+                    Opened::Closed(_) | Opened::HandedOn => Ok(false),
+                })
+                .unwrap(),
+            "not the file it opened"
+        );
         assert_eq!(std::fs::read(dir.path("a")).unwrap(), [5; 8], "the person's file, as it was");
         let after = dir.open(&slots);
-        assert_eq!(was_open(), 0, "the one before is closed");
         assert!(!write(&paused, 0, 9) && write(&after, 0, 6));
         assert_eq!(std::fs::read(dir.path("a")).unwrap()[0], 6);
     }
@@ -849,7 +1027,7 @@ mod tests {
         std::fs::remove_file(dir.path("b")).unwrap();
         let a = std::fs::File::options().read(true).write(true).open(dir.path("a")).unwrap();
         slots.open(vec![
-            (Some(dir.path("a")), Opened::Closed(Some(File::new(&dir.path("a"), a).unwrap()))),
+            (Some(dir.path("a")), Opened::Closed(Some(slots.file(&dir.path("a"), a, true).unwrap()))),
             (Some(dir.path("b")), Opened::Closed(None)),
         ])
     }
@@ -869,7 +1047,7 @@ mod tests {
     #[test]
     fn a_grant_opens_the_file_the_check_read_and_makes_one_that_was_not_there() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         assert!(!write(&handle, 0, 1) && !write(&handle, 1, 1), "closed");
         slots.parts().keep(0, 2, &[&[3; 2]], 100).unwrap();
@@ -887,7 +1065,7 @@ mod tests {
     #[test]
     fn a_grant_makes_no_file_a_note_names() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         let noted = Want { noted: Identity::at(&dir.path("a")), ..want(&dir, 8, false) };
         assert_eq!(slots.grant(1, &noted), Err(Refused::Gone));
@@ -906,7 +1084,7 @@ mod tests {
     #[test]
     fn a_grant_makes_again_a_file_of_the_persons_the_check_read_once_it_went() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         std::fs::remove_file(dir.path("a")).unwrap();
         slots.grant(0, &unnoted(&dir, 8)).unwrap();
@@ -919,7 +1097,7 @@ mod tests {
     fn a_grant_of_a_file_that_may_only_be_read_lets_a_whole_one_be() {
         use std::os::unix::fs::PermissionsExt;
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         std::fs::set_permissions(dir.path("a"), std::fs::Permissions::from_mode(0o444)).unwrap();
         slots.grant(0, &want(&dir, 8, true)).unwrap();
@@ -940,7 +1118,7 @@ mod tests {
     fn a_grant_refuses_another_file_a_longer_one_a_hard_link_and_a_link() {
         let refused = |change: &dyn Fn(&Dir), index: usize, complete: bool| {
             let dir = Dir::new();
-            let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+            let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
             let handle = closed(&dir, &slots);
             change(&dir);
             let granted = slots.grant(index, &want(&dir, 8, complete));
@@ -968,7 +1146,7 @@ mod tests {
     #[test]
     fn the_gate_writes_the_file_its_note_names_and_no_other() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         let other = Want { noted: Identity::at(&dir.path("a")).map(|a| Identity { ino: a.ino + 1, ..a }), ..want(&dir, 8, false) };
         assert_eq!(slots.grant(0, &other), Err(Refused::Theirs), "a note naming another file");
@@ -982,7 +1160,7 @@ mod tests {
     #[test]
     fn the_gate_makes_a_file_where_none_is_and_notes_it_made() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         slots.grant(1, &unnoted(&dir, 8)).unwrap();
         assert!(write(&handle, 1, 1));
@@ -995,7 +1173,7 @@ mod tests {
     #[test]
     fn the_gate_writes_an_empty_file_with_no_note_and_nothing_else_unnoted() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         assert_eq!(slots.grant(0, &unnoted(&dir, 8)), Err(Refused::Theirs), "8 bytes of the person's");
         assert_eq!(std::fs::read(dir.path("a")).unwrap(), [0; 8]);

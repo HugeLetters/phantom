@@ -299,8 +299,6 @@ pub(super) struct Actor {
     space: watch::Sender<space::Wanted>,
     /// The default destination, for `default_folder::watch`.
     default_folder: watch::Sender<default_folder::Folder>,
-    /// The torrents whose open files are probed, for `letgo::watch`.
-    gone_probes: watch::Sender<letgo::Wanted>,
     /// Why it can't be reached, as the last probe found it. Unknown (so none) until the first probe
     /// answers or stalls, a few seconds after start for a folder on a disk that doesn't answer.
     default_unavailable: Option<Unavailable>,
@@ -556,9 +554,6 @@ impl Actor {
             let _ = inbox.try_send(Message::Space(report));
             true
         });
-        let (gone_probes, probed) = watch::channel(letgo::Wanted::new());
-        let gone_inbox = inbox.clone();
-        letgo::watch(guard.storage().clone(), probed, size_check_every, move || gone_inbox.upgrade().is_some());
         let (default_folder, folder) = watch::channel(default_folder::Folder::new());
         let folder_inbox = inbox.clone();
         default_folder::watch(probes.default_folder, folder, poll_every, move |report| {
@@ -598,7 +593,6 @@ impl Actor {
             space,
             full: BTreeSet::new(),
             default_folder,
-            gone_probes,
             default_unavailable: None,
             hard_to_reach: None,
             saved_as: Vec::new(),
@@ -810,19 +804,6 @@ impl Actor {
         self.space.send_if_modified(|last| {
             let changed = *last != wanted;
             *last = wanted;
-            changed
-        });
-        // With the files each misses (deleted by hand while it's stopped in librqbit), which the probe
-        // closes if they're gone for good.
-        let probed: letgo::Wanted = self
-            .torrents
-            .values()
-            .filter(|t| t.lib.torrent().is_some())
-            .map(|t| (t.record.info_hash.clone(), missing(&t.lifecycle.phase)))
-            .collect();
-        self.gone_probes.send_if_modified(|last| {
-            let changed = *last != probed;
-            *last = probed;
             changed
         });
         let next = self.snapshot();
@@ -2657,6 +2638,8 @@ impl Actor {
             // which a stalled drive can make last, so here and not on the actor. Meanwhile the
             // torrent is Deleting, which no new storage of it is made in.
             guard.keep_untouched(&hash, true);
+            // Nothing of Phantom's holds a file that goes, on any drive (#1157).
+            guard.storage().let_go(&hash);
             let carried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 // Of those noted only, never the folder, nor the file of a torrent of one.
                 let plan = match noted {

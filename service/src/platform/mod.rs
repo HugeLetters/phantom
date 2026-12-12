@@ -38,6 +38,7 @@
 //! is held until the process ends. Which [`Hold`] to ask for, and what to do when it's refused, is
 //! `awake`'s.
 
+mod file_key;
 #[cfg(any(target_os = "linux", test))]
 pub mod freedesktop;
 #[cfg(unix)]
@@ -57,6 +58,7 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
+pub use file_key::{FileKey, Keys};
 #[cfg(target_os = "linux")]
 pub use linux::*;
 pub use listen::{any_address, ipv4_only};
@@ -68,7 +70,7 @@ pub use mounts::*;
 pub use names::takes_length;
 pub use names::{Names, Same};
 #[cfg(unix)]
-pub use nofile::raise_open_files;
+pub use nofile::{open_files_limit, raise_open_files};
 #[cfg(unix)]
 pub use unix::*;
 #[cfg(windows)]
