@@ -42,6 +42,26 @@ done
 # The GUI finds the service next to its own executable.
 cp target/release/phantom-gui "$contents/MacOS/Phantom"
 cp target/release/phantom-service "$contents/MacOS/phantom-service"
+# The Dock tile plugin (#71): the Dock loads it, named by NSDockTilePlugIn in the app's Info.plist,
+# even while Phantom isn't running, and it shows the App icon the user chose on a pinned tile.
+plugin="$contents/PlugIns/Phantom.docktileplugin"
+mkdir -p "$plugin/Contents/MacOS"
+cp target/release/libdocktile.dylib "$plugin/Contents/MacOS/PhantomDockTile"
+cat > "$plugin/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Phantom Dock Tile</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID.docktile</string>
+  <key>CFBundleExecutable</key><string>PhantomDockTile</string>
+  <key>CFBundlePackageType</key><string>BNDL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>NSPrincipalClass</key><string>PhantomDockTilePlugIn</string>
+</dict>
+</plist>
+EOF
 # The App icons the user can choose and their manifest (design/icons/README.md, "App icons").
 # The default, phantom.icns, is also the bundle's own icon.
 cp design/icons/app/*.icns design/icons/app/app-icons.json "$contents/Resources/"
@@ -61,6 +81,8 @@ cat > "$contents/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- The Dock tile plugin in Contents/PlugIns: a pinned tile shows the chosen App icon while Phantom isn't running. -->
+  <key>NSDockTilePlugIn</key><string>Phantom.docktileplugin</string>
   <!-- Local Network privacy (macOS 15+, Apple's TN3179): the alert macOS shows the first time
        Phantom reaches the local network gives this reason. The service the app starts asks the
        router to forward the peer port (UPnP's multicast search) and connects to peers on the
@@ -112,7 +134,9 @@ xattr -cr "$stage/Phantom.app"
 # signing identifier: a fixed one keeps the person's Allow across updates, where the linker's default
 # changes with every build and is silently blocked (docs/research/launch-agent.md).
 codesign --force --sign - -i "$BUNDLE_ID.service" "$contents/MacOS/phantom-service"
+codesign --force --sign - "$plugin"
 codesign --force --sign - "$stage/Phantom.app"
+scripts/check-mac-bundle.sh "$stage/Phantom.app"
 
 $app_only && exit 0
 zip="dist/Phantom-$VERSION-mac-$(uname -m).zip"

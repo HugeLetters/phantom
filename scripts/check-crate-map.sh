@@ -5,7 +5,7 @@
 # Workspace edges come from `cargo metadata --no-deps` (normal, dev and optional dependencies
 # alike: the diagram's dotted arrows). Diagram edges are the mermaid arrows (`a --> b`,
 # `a -. label .-> b`) of the first block, plus the rule written under it: every crate but
-# `machine` and `cases` imports `proto` (not one arrow each). An edge in only one of the two fails.
+# `machine`, `cases` and `docktile` imports `proto` (not one arrow each). An edge in only one of the two fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo metadata --no-deps --format-version 1 --offline 2>/dev/null | python3 -I -c '
@@ -21,10 +21,10 @@ node = lambda s: re.match(r"\w+", s).group(0)
 nodes = {m.group(1): m.group(2) for m in re.finditer(r"^\s*(\w+)\[\"(\w+)<br", block, re.M)}
 name = lambda n: nodes.get(n, n)
 drawn = {(name(a), name(b)) for a, b in re.findall(r"^\s*(\w+)\s+(?:-->|-\.[^.>]*\.->)\s+(\w+)\s*$", block, re.M)}
-rule = re.search(r"Every crate but\s+`(\w+)`\s+and\s+`(\w+)`\s+imports\s+`proto`", doc)
+rule = re.search(r"Every crate but\s+((?:`\w+`(?:,\s*|\s+and\s+)?)+)\s+imports\s+`proto`", doc)
 if not rule:
-    sys.exit("ARCHITECTURE.md: the sentence \"Every crate but `a` and `b` imports `proto`\" is missing")
-exempt = set(rule.groups()) | {"proto"}
+    sys.exit("ARCHITECTURE.md: the sentence \"Every crate but `a`, `b` and `c` imports `proto`\" is missing")
+exempt = set(re.findall(r"\w+", rule.group(1))) | {"proto"}
 drawn |= {(c, "proto") for c in members - exempt}
 
 for label, edges in (("in Cargo.toml, not in the diagram", cargo - drawn), ("in the diagram, not in Cargo.toml", drawn - cargo)):

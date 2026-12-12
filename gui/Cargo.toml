@@ -51,8 +51,10 @@ blocking = "~1.6.2"
 
 # The App icon (gui/src/platform/app_icon/appkit.rs) and the players (platform/player.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
+# The key the app keeps the Dock tile's picture under, and how it reads it back (#71).
+docktile.workspace = true
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSKeyValueObserving", "NSNotification", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSKeyValueObserving", "NSNotification", "NSString", "NSURL", "NSUserDefaults"] }
 # AppKit for the App icon, the menu bar's standard items and the Settings window's frame, typed; the version
 # Rune already builds (through rfd).
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "NSWorkspace"] }

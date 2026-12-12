@@ -1,0 +1,147 @@
+//! The plugin: an `NSDockTilePlugIn` the Dock creates once per tile, running or not. It shows the
+//! picture kept under [`ICON_KEY`] as the tile's content, and tracks changes of it ([`CHANGED`]).
+//! The class is registered when the library loads ([`REGISTER`]): the Dock finds it by the bundle's
+//! `NSPrincipalClass` right after loading, and Rust has no other way to run code at load.
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::path::PathBuf;
+
+use objc2::rc::Retained;
+use objc2::runtime::NSObjectProtocol;
+use objc2::{AnyThread, ClassType, MainThreadMarker, Message, define_class, sel};
+use objc2_app_kit::{NSDockTile, NSDockTilePlugIn, NSImage, NSImageView, NSView};
+use objc2_foundation::{NSBundle, NSData, NSDistributedNotificationCenter, NSNotification, NSObject, NSString, NSUserDefaults};
+
+use crate::{CHANGED, ICON_KEY, app_of};
+
+thread_local! {
+    /// The tile the Dock gave, main thread only.
+    static TILE: RefCell<Option<Retained<NSDockTile>>> = const { RefCell::new(None) };
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "PhantomDockTilePlugIn"]
+    struct Plugin;
+
+    unsafe impl NSObjectProtocol for Plugin {}
+
+    unsafe impl NSDockTilePlugIn for Plugin {
+        #[unsafe(method(setDockTile:))]
+        fn set_dock_tile(&self, tile: Option<&NSDockTile>) {
+            let me = Send(self.retain());
+            let tile = Send(tile.map(|tile| tile.retain()));
+            on_main(move || {
+                let (me, tile) = (me.0, tile.0);
+                let center = NSDistributedNotificationCenter::defaultCenter();
+                // SAFETY: the selector is this class's, taking the notification; the center
+                // doesn't retain the plugin, which the Dock keeps while the tile is there.
+                unsafe {
+                    center.removeObserver(&me);
+                    if tile.is_some() {
+                        center.addObserver_selector_name_object(&me, sel!(iconChanged:), Some(&NSString::from_str(CHANGED)), None);
+                    }
+                }
+                TILE.set(tile);
+                show();
+            });
+        }
+    }
+
+    impl Plugin {
+        #[unsafe(method(iconChanged:))]
+        fn icon_changed(&self, _: &NSNotification) {
+            show();
+        }
+    }
+);
+
+struct Send<T>(T);
+// SAFETY: only moved to the main thread, where it's used; never touched on the way.
+unsafe impl<T> core::marker::Send for Send<T> {}
+
+/// The picture the app kept for the tile in `defaults`.
+pub fn icon_data(defaults: &NSUserDefaults) -> Option<Retained<NSData>> {
+    defaults.dataForKey(&NSString::from_str(ICON_KEY))
+}
+
+/// The app's preferences, by the identifier of the app this plugin sits in.
+fn app_defaults() -> Option<Retained<NSUserDefaults>> {
+    // SAFETY: a registered class.
+    let plugin = unsafe { NSBundle::bundleForClass(Plugin::class()) };
+    let path = PathBuf::from(plugin.bundlePath().to_string());
+    let app = NSBundle::bundleWithPath(&NSString::from_str(&app_of(&path)?.to_string_lossy()))?;
+    NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), app.bundleIdentifier().as_deref())
+}
+
+/// Puts the kept picture on the tile; none kept, the bundle's own icon.
+fn show() {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    TILE.with_borrow(|tile| {
+        let Some(tile) = tile else { return };
+        let image =
+            app_defaults().and_then(|defaults| icon_data(&defaults)).and_then(|data| NSImage::initWithData(NSImage::alloc(), &data));
+        let view = image.map(|image| {
+            let view = NSImageView::initWithFrame(mtm.alloc(), objc2_foundation::NSRect::new(objc2_foundation::NSPoint::ZERO, tile.size()));
+            view.setImage(Some(&image));
+            view
+        });
+        tile.setContentView(view.as_deref().map(|v| -> &NSView { v }));
+        tile.display();
+    });
+}
+
+#[link(name = "System", kind = "dylib")]
+unsafe extern "C" {
+    static _dispatch_main_q: c_void;
+    fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
+}
+
+type Work = Box<dyn FnOnce()>;
+
+extern "C" fn trampoline(context: *mut c_void) {
+    // SAFETY: `context` is the `Box<Work>` `on_main` leaked, taken back once.
+    let work = unsafe { Box::from_raw(context.cast::<Work>()) };
+    work();
+}
+
+/// `work` runs on the main thread, later.
+fn on_main(work: impl FnOnce() + 'static) {
+    let work: Box<Work> = Box::new(Box::new(work));
+    // SAFETY: the main queue lives for the process; `trampoline` frees the context once. The work
+    // only touches what's moved to the main thread (`Send`).
+    unsafe { dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(work).cast(), trampoline) };
+}
+
+extern "C" fn register() {
+    let _ = Plugin::class();
+}
+
+/// Runs when the library loads, before the Dock asks for the class.
+#[used]
+#[unsafe(link_section = "__DATA,__mod_init_func")]
+static REGISTER: extern "C" fn() = register;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::CLASS;
+    use objc2::runtime::AnyClass;
+
+    #[test]
+    fn the_class_has_the_name_the_bundle_names() {
+        let class: &AnyClass = Plugin::class();
+        assert_eq!(class.name().to_str(), Ok(CLASS));
+    }
+
+    #[test]
+    fn the_kept_picture_is_what_the_plugin_reads() {
+        let suite = format!("io.github.hugeletters.phantom.test.{}", std::process::id());
+        let defaults = NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(&NSString::from_str(&suite))).unwrap();
+        assert!(icon_data(&defaults).is_none());
+        // SAFETY: `NSData` is a property-list type.
+        unsafe { defaults.setObject_forKey(Some(&NSData::with_bytes(b"png")), &NSString::from_str(ICON_KEY)) };
+        assert_eq!(icon_data(&defaults).unwrap().to_vec(), b"png");
+        defaults.removePersistentDomainForName(&NSString::from_str(&suite));
+    }
+}
