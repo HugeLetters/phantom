@@ -1227,6 +1227,11 @@ impl Pack {
     /// person's was, gone since (#983).
     fn regrant(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &mut [u32; FILES], made: &mut Made, held: bool) {
         for f in 0..FILES {
+            // An empty file it gets is opened for librqbit to write, which gives it its length: it takes no
+            // space yet, as one made.
+            if !self.off[f] && disk[f] == OnDisk::Empty {
+                disk[f] = OnDisk::Sparse;
+            }
             // Nor one a note names: gone, it's Missing files (#757).
             if self.off[f] || disk[f] != OnDisk::Absent || self.noted[f] != Note::None {
                 continue;
@@ -6082,6 +6087,29 @@ fn a_resume_after_the_persons_file_taken_at_a_move_went_downloads_without_a_chec
 /// Normal again, which checks the torrent as the person's Check does. Cancelled, that check puts it back
 /// as it was before (rule 5): Seeding, whose add-back checks it in full for the file no note names
 /// (#393). The model had it Unchecked, as for a check Phantom starts itself.
+/// The grant at a Resume that finds a file replaced by hand opens an empty file the torrent gets for
+/// librqbit to write, which gives it its length, before the check it starts. Cancelling that check
+/// leaves the file at its length (#773 `9d8a0bbf`).
+#[test]
+fn an_empty_file_granted_at_a_resume_keeps_its_length_after_a_cancelled_check() {
+    use Step::*;
+    replay(&[
+        Relocate { pack: 1 },
+        Put { pack: 1, file: 1, what: OnDisk::Empty },
+        Add { pack: Some(1), paused: true },
+        Burst(vec![
+            DeleteFile { pack: 1, file: 2 },
+            DeleteFile { pack: 1, file: 0 },
+            PutBack { pack: 1, file: 0 },
+            HoldChecks,
+            Resume(0),
+            CancelCheck(0),
+            ReleaseChecks,
+            Move(0),
+        ]),
+    ]);
+}
+
 #[test]
 fn a_cancelled_check_of_a_file_set_normal_again_from_its_stub_puts_back_what_it_was() {
     use Step::*;
