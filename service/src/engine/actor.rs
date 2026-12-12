@@ -2883,6 +2883,27 @@ impl Actor {
             torrent.record.notes.remove(&i);
             torrent.record.stubs.remove(&i);
         }
+        // Out of librqbit (its destination away, say), what it saved or kept aside of their pieces was their
+        // stubs': it goes with them, so the file is got at its own path once it's added back, not missing there
+        // (rule 6: a file set Normal again that isn't there is downloaded; rule 3: Missing files is for one it had).
+        if matches!(torrent.lib, lib::Lib::Out)
+            && let Some(info) = &torrent.record.info
+        {
+            for &i in &dropped {
+                if let Some(had) = torrent.record.had.get_mut(i) {
+                    *had = 0;
+                }
+            }
+            let pieces: Vec<(u32, u32)> =
+                dropped.iter().filter_map(|&i| info.files.get(i)).map(|f| (f.pieces.start, f.pieces.end)).collect();
+            let saved = bitv::path(&super::session_folder(&self.data_dir), &torrent.record.info_hash);
+            for at in torrent.aside.as_ref().map(|a| a.bitv()).into_iter().chain([saved]).filter(|at| at.exists()) {
+                if let Err(e) = bitv::clear(&at, pieces.iter().copied()) {
+                    warn!(id, error = %e, "couldn't drop the pieces of the stubs it dropped: checked in full once it's added");
+                    bitv::forget(&at);
+                }
+            }
+        }
         tidy_phantom_folder(&torrent.record);
         self.save();
         dropped
