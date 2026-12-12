@@ -359,6 +359,13 @@ impl Step {
         matches!(self, Step::AtOnce(steps) if n + 1 < steps.len() && matches!(steps.last(), Some(Step::Kill)))
     }
 
+    /// Whether what its `n`th step, a change by hand, has read of a file set Off lands only after the next, a
+    /// Remove, which doesn't wait for it (rule 6 names the commands that do): it finds the torrent gone.
+    fn reads_after(&self, n: usize) -> bool {
+        matches!(self, Step::AtOnce(steps) if steps[n].by_hand()
+            && matches!(steps.get(n + 1), Some(Step::Remove(_) | Step::Selection { delete: false, .. })))
+    }
+
     /// Whether its `n`th step, a change by hand, leads to nothing till the next has come: a change by hand
     /// too, at once after it (#1097). The engine looks at the disk only once both are there.
     fn defers(&self, n: usize) -> bool {
@@ -3718,7 +3725,7 @@ impl ReferenceStateMachine for EngineModel {
         if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut model = model.clone();
             return steps.iter().enumerate().all(|(n, next)| {
-                model.unheard = step.unheard(n);
+                model.unheard = step.unheard(n) || step.reads_after(n);
                 model.deferred = step.defers(n);
                 let ok = <Self as ReferenceStateMachine>::preconditions(&model, next);
                 if ok {
@@ -3959,7 +3966,7 @@ impl ReferenceStateMachine for EngineModel {
         if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut trail = Vec::new();
             for (n, next) in steps.iter().enumerate() {
-                model.unheard = step.unheard(n);
+                model.unheard = step.unheard(n) || step.reads_after(n);
                 model.deferred = step.defers(n);
                 model = <Self as ReferenceStateMachine>::apply(model, next);
                 trail.push(model.clone());
@@ -6061,6 +6068,23 @@ fn a_crash_in_the_undo_of_a_delete_tried_again_puts_back_the_first_tries_files_t
         Delete(0),
         Undo,
         Kill,
+    ]);
+}
+
+/// Rule 6 against a Remove sent at once: a file set Off and edited just before is read off the actor, and a
+/// Remove doesn't wait for that read, which finds the torrent gone. Its undo brings it back and the file is
+/// read then: its stub holds what still hashes, which a Delete then takes first (#773 `6c21b3a7`).
+#[test]
+fn an_off_file_edited_at_once_with_a_remove_is_read_after_its_undo() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        HoldTrash,
+        Ticked { at: 0, step: Box::new(TrashFiles { id: 0, files: vec![0, 1, 2] }) },
+        Kill,
+        LastFirst(Box::new(Ticked { at: 2, step: Box::new(AtOnce(vec![Edit { pack: 1, file: 1 }, Remove(0)])) })),
+        Undo,
+        Burst(vec![HoldTrash, Delete(0)]),
     ]);
 }
 
