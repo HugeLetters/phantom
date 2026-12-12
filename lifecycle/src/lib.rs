@@ -1316,18 +1316,18 @@ mod tests {
         if found == Phase::Ready && !(disk.as_kept && disk.pieces) { check_due() } else { found }
     }
 
-    /// What a size check of `disk` makes of a torrent whose `files` aren't its own, missing `gone`,
-    /// stated from the rule, not from `dont_match`: those still at their paths still aren't its own,
-    /// nor is a hard link to an incomplete one, nor a file of a size it can't have, by what librqbit
-    /// has of it or had before it went (#903); of the rest, those missing and still got stay missing,
-    /// and others found missing join them, whatever is at the paths of those missing: nothing is
-    /// checked while a file doesn't match (with none, the rule for Missing files, [`after_size_check`]).
     /// Rule 3 (#1157), stated from the rule: Ready and wanted running, a file it gets is at its path that
     /// its note doesn't name.
     fn replaced_while_it_runs(s: &State, disk: &Disk) -> bool {
         s.phase == Phase::Ready && s.wants == Wants::Run && disk.files.values().any(Found::replaced)
     }
 
+    /// What a size check of `disk` makes of a torrent whose `files` aren't its own, missing `gone`,
+    /// stated from the rule, not from `dont_match`: those still at their paths still aren't its own,
+    /// nor is a hard link to an incomplete one, nor a file of a size it can't have, by what librqbit
+    /// has of it or had before it went (#903); of the rest, those missing and still got stay missing,
+    /// and others found missing join them, whatever is at the paths of those missing: nothing is
+    /// checked while a file doesn't match (with none, the rule for Missing files, [`after_size_check`]).
     fn judged_now(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk) -> Phase {
         let sized = |i: &usize, f: &Found| {
             let len = f.at.map(|at| at.len);

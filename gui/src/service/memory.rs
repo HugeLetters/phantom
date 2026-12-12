@@ -944,8 +944,6 @@ impl MemoryService {
         self.changed = true;
     }
 
-    /// What's at the paths of torrent `id`'s files at `indices`: the file made (by number) that's
-    /// there, from what was. A file put back is as it was: librqbit had what it holds.
     /// The person's files put at torrent `id`'s `files`' paths.
     fn replaced(&mut self, id: TorrentId, files: &[usize]) {
         let mut made = self.made;
@@ -959,6 +957,8 @@ impl MemoryService {
         }
     }
 
+    /// What's at the paths of torrent `id`'s files at `indices`: the file made (by number) that's
+    /// there, from what was. A file put back is as it was: librqbit had what it holds.
     fn on_disk(&mut self, id: TorrentId, indices: &[usize], at: impl FnMut(Option<u64>) -> Option<u64>) {
         let (Some(m), Some(files)) = (self.machines.get_mut(&id), self.files.get(&id)) else { return };
         let mut at = at;
