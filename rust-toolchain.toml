@@ -1,0 +1,5 @@
+# The Rust every build uses, here, on the laptop and in CI. Exactly the version Verus pins
+# (formal/gate/verify.sh, docs/research/formal-checks.md): a new Verus release changes it.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]

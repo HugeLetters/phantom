@@ -31,9 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - uses: ./.github/actions/rust-toolchain
       - name: System packages
         uses: ./.github/actions/linux-packages
       - uses: Swatinem/rust-cache@v2
@@ -51,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - name: System packages
         uses: ./.github/actions/linux-packages
       - uses: Swatinem/rust-cache@v2
@@ -65,17 +63,15 @@ jobs:
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
       - run: cargo nextest run --workspace --no-fail-fast
-      # The gate's proofs (#617, docs/research/formal-checks.md): Verus and the Rust it pins, each cached
-      # on its version. A lemma that fails fails the job.
-      - name: Verus and its pinned Rust
+      # The gate's proofs (#617, docs/research/formal-checks.md): Verus cached on its version; the Rust it
+      # pins is the project's (rust-toolchain.toml). A lemma that fails fails the job.
+      - name: Verus
         id: verus
         uses: actions/cache@v4
         with:
-          path: |
-            ~/tools/verus
-            ~/.rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu
-          key: verus-0.2026.11.29.f823b28-rust-1.100.0
-      - name: Download Verus and install its Rust
+          path: ~/tools/verus
+          key: verus-0.2026.11.29.f823b28
+      - name: Download Verus
         if: steps.verus.outputs.cache-hit != 'true'
         run: |
           v=0.2026.11.29.f823b28
@@ -83,7 +79,6 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/verus-zip/verus.zip" "https://github.com/verus-lang/verus/releases/download/release/$v/verus-$v-x86-linux.zip"
           unzip -q "$RUNNER_TEMP/verus-zip/verus.zip" -d "$RUNNER_TEMP/verus-zip/out"
           mv "$RUNNER_TEMP/verus-zip/out"/*/* ~/tools/verus/
-          rustup toolchain install 1.100.0-x86_64-unknown-linux-gnu --profile minimal
       - name: Gate proofs (Verus)
         run: formal/gate/verify.sh --local
       # What users install has no headless run: it refuses every Rune flag and any `--` argument it
@@ -95,7 +90,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -126,7 +121,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -173,7 +168,7 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No file the long runs cover changed: skipped."
           fi
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
         if: steps.scope.outputs.run == 'true'
       - name: System packages
         if: steps.scope.outputs.run == 'true'
