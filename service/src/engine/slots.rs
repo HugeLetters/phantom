@@ -557,13 +557,19 @@ impl Handle {
         // then for at most `drives::PATIENCE` (#1116).
         let busy = opening.files.iter().any(|file| matches!(file.try_write(), Err(std::sync::TryLockError::WouldBlock)));
         let woken = self.slots.handles.woken();
-        // A read lock waits for the write under way as well, and leaves the actor's looks (`Slots::identities`,
-        // which only try) their file as this runs beside them.
+        // With a write under way, each file's own lock waits for it to end. With none, none can begin through
+        // the old handle: a read lock leaves the actor's looks (`Slots::identities`, which only try) their file as
+        // this runs beside them.
         let rests = move || {
             for file in &opening.files {
-                let opened = opening.waits(|| file.read().unwrap_or_else(PoisonError::into_inner));
-                if let Opened::Open(f) | Opened::Closed(Some(f)) = &*opened {
-                    f.rest_unless_woken_since(woken);
+                let rest = |opened: &Opened| {
+                    if let Opened::Open(f) | Opened::Closed(Some(f)) = opened {
+                        f.rest_unless_woken_since(woken);
+                    }
+                };
+                match busy {
+                    true => rest(&opening.waits(|| file.write().unwrap_or_else(PoisonError::into_inner))),
+                    false => rest(&opening.waits(|| file.read().unwrap_or_else(PoisonError::into_inner))),
                 }
             }
         };
