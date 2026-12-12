@@ -62,8 +62,16 @@ pub fn trash(_path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
 
 pub fn untrashed(_in_trash: &Path) {}
 
+/// The tests' drive with no exclusive rename (`unix.rs`): every rename is one here.
+#[cfg(test)]
+pub static NO_EXCLUSIVE_RENAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn rename_excl(_from: &Path, _to: &Path) -> io::Result<()> {
     Err(unsupported("a rename that never replaces"))
+}
+
+pub fn put(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(unsupported("a move that never replaces"))
 }
 
 pub fn sync_dir(_dir: &Path) -> io::Result<()> {

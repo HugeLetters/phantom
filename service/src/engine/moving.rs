@@ -42,8 +42,8 @@ use serde::{Deserialize, Serialize};
 use super::Progress;
 use super::notes::Identity;
 use super::trash::{self, Trash};
-use crate::platform::Names;
 use crate::platform::fs::{self, FileExt, MetadataExt, OpenOptionsExt, Why};
+use crate::platform::{Names, rename_excl};
 
 /// How much a copy reads at a time: what it says it copied, and stops, between.
 const CHUNK: usize = 256 * 1024;
@@ -956,7 +956,7 @@ fn place(
 }
 
 /// Whether a failed exclusive rename says the drive can't do one (exFAT: `renamex_np` fails with
-/// ENOTSUP, #904), rather than that the rename failed.
+/// ENOTSUP, #904; NFS and some FUSE: `renameat2` with EINVAL, #1157), rather than that the rename failed.
 fn excl_unsupported(e: &std::io::Error) -> bool {
     fs::why(e) == Some(Why::CantDo)
 }
@@ -1077,15 +1077,6 @@ fn clear(plan: &Plan, item: &Item, trash: &Trash, trashed: &mut Vec<(PathBuf, Op
         },
         Some(_) => Err(at_path(&new, |path| NotMoved::Taken { path })),
     }
-}
-
-/// Renames `from` to `to` only if nothing is at `to`, as an error the system gives.
-fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
-    #[cfg(test)]
-    if tests::NO_EXCLUSIVE_RENAME.load(Ordering::SeqCst) {
-        return Err(std::io::Error::from_raw_os_error(libc::ENOTSUP));
-    }
-    crate::platform::rename_excl(from, to)
 }
 
 /// Moves the file at `from` to `to` only if nothing is at `to`: renamed, or across drives copied

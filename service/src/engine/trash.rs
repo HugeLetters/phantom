@@ -83,7 +83,7 @@ impl Bin for System {
     }
 
     fn give_back(&self, from: &Path, to: &Path) -> Result<(), String> {
-        rename_free(from, to)?;
+        put(from, to)?;
         crate::platform::untrashed(from);
         Ok(())
     }
@@ -116,11 +116,19 @@ impl Bin for Counted {
 
 /// Renames `from` to `to` only if nothing is at `to` ([`crate::platform::rename_excl`]): the check
 /// and the move are one step, so nothing put there meanwhile is replaced. A drive that can't do that
-/// (`renamex_np` fails with ENOTSUP on SMB, `renameat2` with EINVAL on some NFS, FUSE and older
-/// overlayfs) gets an error: a check and then a rename could replace what came between, so there's
-/// no fallback, and a move copies instead.
+/// (`renamex_np` fails with ENOTSUP on SMB and exFAT, `renameat2` with EINVAL on some NFS, FUSE and
+/// older overlayfs) gets an error: a check and then a rename could replace what came between, so
+/// there's no fallback, and a move copies instead.
 pub fn rename_free(from: &Path, to: &Path) -> Result<(), String> {
     crate::platform::rename_excl(from, to).map_err(|e| e.to_string())
+}
+
+/// Puts `from`, in the Trash, back at `to`, never over anything there ([`crate::platform::put`]): renamed,
+/// or on a drive with no exclusive rename a file by hard link (#1157), which never replaces either, and
+/// a folder renamed where nothing is. Cut short there, a file may be at `to` and still in the Trash, as
+/// one name of the same file: an undo run again finds it back (`AtPath::Same`).
+fn put(from: &Path, to: &Path) -> Result<(), String> {
+    crate::platform::put(from, to).map_err(|e| e.to_string())
 }
 
 /// What Finder leaves in folders it shows: a folder of only this counts as empty. A `._*` file doesn't: by
@@ -524,7 +532,7 @@ impl Bin for Folder {
         if self.abandoned() {
             return Err("interrupted".into());
         }
-        rename_free(from, to)
+        put(from, to)
     }
 
     fn after_each(&self, item: &Path) {
@@ -780,10 +788,11 @@ mod tests {
 
     proptest! {
         /// Delete, then putting back what it moved: every file is back at its path with its bytes,
-        /// and the trash is empty again. Only Finder's litter, which tidying a folder removes, and
+        /// and the trash is empty again, on a drive with no exclusive rename too (#1157). Only Finder's litter, which tidying a folder removes, and
         /// empty folders may be gone.
         #[test]
-        fn putting_back_what_delete_moved_leaves_the_same_bytes_at_the_same_paths(t in trees()) {
+        fn putting_back_what_delete_moved_leaves_the_same_bytes_at_the_same_paths(t in trees(), no_exclusive in any::<bool>()) {
+            crate::platform::NO_EXCLUSIVE_RENAME.store(no_exclusive, std::sync::atomic::Ordering::SeqCst);
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
             let before = contents(root.path());
@@ -800,9 +809,11 @@ mod tests {
         }
 
         /// An undo cut short after any number of items (a crash), then run again: what's back is left
-        /// alone, the rest goes back, and it ends as one run does (ADR 0015).
+        /// alone, the rest goes back, and it ends as one run does (ADR 0015), on a drive with no
+        /// exclusive rename too.
         #[test]
-        fn a_put_back_run_again_after_a_crash_ends_as_one_run_does(t in trees(), cut in any::<prop::sample::Index>()) {
+        fn a_put_back_run_again_after_a_crash_ends_as_one_run_does(t in trees(), cut in any::<prop::sample::Index>(), no_exclusive in any::<bool>()) {
+            crate::platform::NO_EXCLUSIVE_RENAME.store(no_exclusive, std::sync::atomic::Ordering::SeqCst);
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
             let before = contents(root.path());

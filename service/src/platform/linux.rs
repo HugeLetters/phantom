@@ -122,7 +122,7 @@ pub fn untrashed(in_trash: &Path) {
 
 /// Renames `from` to `to` only if nothing is at `to` (`renameat2` with `RENAME_NOREPLACE`): the
 /// check and the move are one step.
-pub fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     let (from, to) = (super::unix::c_path(from)?, super::unix::c_path(to)?);
     // SAFETY: two NUL-terminated paths that live through the call, relative to the working folder.
     match unsafe { libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) } {
@@ -130,6 +130,11 @@ pub fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
         _ => Err(std::io::Error::last_os_error()),
     }
 }
+
+/// How `renameat2` says a drive can't rename without replacing: EINVAL (NFS, some FUSE and older
+/// file systems: [nfs_rename](https://github.com/torvalds/linux/blob/master/fs/nfs/dir.c),
+/// [fuse](https://github.com/torvalds/linux/blob/master/fs/fuse/dir.c)), or ENOSYS (no `renameat2`).
+pub(super) const NO_EXCLUSIVE: &[i32] = &[libc::EINVAL, libc::ENOSYS];
 
 /// No `F_FULLFSYNC` on Linux: its `fsync`, which the caller falls back to, flushes to the drive.
 pub(super) fn full_fsync(_dir: &std::fs::File) -> bool {

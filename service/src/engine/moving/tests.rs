@@ -744,9 +744,7 @@ fn each_file_a_moves_blocking_steps_go_through_counts_as_progress() {
     }
 }
 
-/// A drive with no exclusive rename, as [`rename_excl`] finds it: a flag of the process (a test runs
-/// in a process of its own), as the engine's tasks run on other threads.
-pub(crate) static NO_EXCLUSIVE_RENAME: AtomicBool = AtomicBool::new(false);
+pub(crate) use crate::platform::NO_EXCLUSIVE_RENAME;
 
 /// Staged, [`set_up`]'s files on a drive with no exclusive rename.
 fn staged_on_exfat(dir: &Path, theirs: Option<&[u8]>) -> (Plan, Trash) {
@@ -760,7 +758,9 @@ fn staged_on_exfat(dir: &Path, theirs: Option<&[u8]>) -> (Plan, Trash) {
 /// the staged names stay until the landing is written ahead, then go with the notes.
 #[test]
 fn a_drive_with_no_exclusive_rename_lands_by_copy_and_ends_in_one_destination() {
-    assert!(excl_unsupported(&std::io::Error::from_raw_os_error(libc::ENOTSUP)));
+    NO_EXCLUSIVE_RENAME.store(true, Ordering::SeqCst);
+    assert!(excl_unsupported(&rename_excl(Path::new("p"), Path::new("q")).unwrap_err()), "the fake answers as this system does");
+    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     assert!(!excl_unsupported(&std::io::Error::from_raw_os_error(libc::EXDEV)));
     assert!(!excl_unsupported(&std::io::Error::from_raw_os_error(libc::EEXIST)));
 
