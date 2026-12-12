@@ -169,7 +169,7 @@ pub fn untrashed(_in_trash: &Path) {}
 
 /// Renames `from` to `to` only if nothing is at `to` (`renamex_np` with `RENAME_EXCL`): the check
 /// and the move are one step.
-pub fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     let (from, to) = (super::unix::c_path(from)?, super::unix::c_path(to)?);
     // SAFETY: two NUL-terminated paths that live through the call.
     match unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } {
@@ -177,6 +177,9 @@ pub fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
         _ => Err(std::io::Error::last_os_error()),
     }
 }
+
+/// How `renamex_np` says a drive can't rename without replacing (exFAT, SMB: #904).
+pub(super) const NO_EXCLUSIVE: &[i32] = &[libc::ENOTSUP];
 
 /// Flushes the open folder `dir` to the drive itself (`F_FULLFSYNC`): whether that worked.
 pub(super) fn full_fsync(dir: &std::fs::File) -> bool {

@@ -50,6 +50,54 @@ pub fn socket_path_fits(path: &Path) -> io::Result<()> {
     ))
 }
 
+/// A drive with no exclusive rename, for tests: while it's set, [`rename_excl`] fails as this
+/// system's call does on one (Linux's EINVAL, macOS's ENOTSUP). A flag of the process (a test runs in a
+/// process of its own), as the engine's tasks run on other threads.
+#[cfg(test)]
+pub static NO_EXCLUSIVE_RENAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Renames `from` to `to` only if nothing is at `to`: the check and the move are one step. A drive
+/// that can't do that fails with ENOTSUP, whatever the system said (`NO_EXCLUSIVE`: Linux's NFS and
+/// FUSE say EINVAL), so [`super::fs::why`] says [`super::Why::CantDo`] on both.
+pub fn rename_excl(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    let renamed = match NO_EXCLUSIVE_RENAME.load(std::sync::atomic::Ordering::SeqCst) {
+        true => Err(io::Error::from_raw_os_error(super::NO_EXCLUSIVE[0])),
+        false => super::rename_noreplace(from, to),
+    };
+    #[cfg(not(test))]
+    let renamed = super::rename_noreplace(from, to);
+    match renamed {
+        Err(e) if e.raw_os_error().is_some_and(|code| super::NO_EXCLUSIVE.contains(&code)) => {
+            Err(io::Error::from_raw_os_error(libc::ENOTSUP))
+        }
+        done => done,
+    }
+}
+
+/// Moves the file or folder `from` to `to`, on the same drive, never over anything at `to`: renamed
+/// ([`rename_excl`]), or on a drive that can't do that (NFS, some FUSE): a file linked at `to` (a hard
+/// link never replaces: EEXIST) and then its name at `from` removed; a folder renamed only if nothing
+/// is at `to`, since a folder's rename fails over anything but an empty folder (ENOTEMPTY, ENOTDIR),
+/// and an empty one put there in between leaves what a merge into it would (rule 9). Keeps the file or
+/// folder itself: its inode. A drive with no hard links either (exFAT) fails with the link's error.
+/// A file cut short between its link and the removal has both names, one file.
+pub fn put(from: &Path, to: &Path) -> io::Result<()> {
+    match rename_excl(from, to) {
+        Err(e) if super::fs::why(&e) == Some(super::Why::CantDo) => {}
+        done => return done,
+    }
+    if !fs::symlink_metadata(from)?.file_type().is_dir() {
+        fs::hard_link(from, to)?;
+        return fs::remove_file(from);
+    }
+    match fs::symlink_metadata(to) {
+        Ok(_) => Err(io::Error::from_raw_os_error(libc::EEXIST)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => fs::rename(from, to),
+        Err(e) => Err(e),
+    }
+}
+
 /// `path` as a system call takes it.
 pub(super) fn c_path(path: &Path) -> io::Result<CString> {
     use std::os::unix::ffi::OsStrExt;

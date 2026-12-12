@@ -66,6 +66,10 @@ pub fn rename_excl(_from: &Path, _to: &Path) -> io::Result<()> {
     Err(unsupported("a rename that never replaces"))
 }
 
+pub fn put(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(unsupported("a move that never replaces"))
+}
+
 pub fn sync_dir(_dir: &Path) -> io::Result<()> {
     Err(unsupported("flushing a folder"))
 }

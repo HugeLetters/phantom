@@ -14,7 +14,7 @@
 //! | [`drive_at`], [`drive`]: which drive a path is on, told without asking it, and whether it's connected (`engine/drives.rs`, `engine/files.rs`) | `/Volumes/<name>` | the mount point above it: mounted, or named by `fstab` or systemd, or a desktop's for what's plugged in ([`mounts`]) |
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted ([`freedesktop`]) |
-//! | [`rename_excl`]: a rename that never replaces | `renamex_np(RENAME_EXCL)` | `renameat2(RENAME_NOREPLACE)` |
+//! | [`rename_excl`]: a rename that never replaces, and how a drive says it can't do one (`NO_EXCLUSIVE`) | `renamex_np(RENAME_EXCL)`; ENOTSUP | `renameat2(RENAME_NOREPLACE)`; EINVAL, ENOSYS |
 //! | [`sync_dir`]: a folder's entries flushed to the drive itself (`engine/moving.rs`) | `F_FULLFSYNC`, else `fsync` | `fsync` |
 //! | `cases`: whether a drive tells cases apart ([`Names::of`]) | `pathconf` | a name that's there, looked up in another case |
 //! | `largest_file`: the largest file a drive holds ([`Names::largest_file`]) | `pathconf` | FAT, by [`fs_kind`] |
@@ -35,6 +35,7 @@
 //! | [`raise_open_files`]: the soft limit on open files, up to the hard one (`run.rs`, at the start) | `setrlimit`, within `kern.maxfilesperproc` |
 //! | [`socket_path_fits`]: whether the socket's path fits a socket's address (`run.rs`, before the bind) | the address's length, 104 or 108 bytes |
 //! | [`Listener`]: watching folders for changes (`engine/files.rs`) | FSEvents, through notify | inotify, asked for only what's used: no opens, no writes (#931) |
+//! | [`put`]: a move within a drive that never replaces (`engine/trash.rs`, an undo's put back) | [`rename_excl`], else a file by hard link, a folder renamed where nothing is |
 //! | [`exit_now`]: the process ended at once (`run.rs`, a stuck stop) | `_exit` |
 //!
 //! An [`Assertion`] (from `prevent_idle_sleep`) is let go by `release` only, on both: one dropped
