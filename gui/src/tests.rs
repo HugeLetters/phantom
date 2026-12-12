@@ -1464,7 +1464,7 @@ fn without_a_default_destination_an_add_asks_where_first_suggesting_downloads() 
     let mut rt = app(without_a_default_destination().with_torrents(vec![torrent(0, "a")]));
     rt.paste(MAGNET);
     settle(&mut rt);
-    let downloads = std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join("Downloads");
+    let downloads = proto::platform::downloads().unwrap();
     assert_eq!(picker(&rt), Some(("Choose where to download the torrent".into(), Some(downloads))));
     assert_eq!(rt.state.torrents.len(), 1, "not added yet");
 
