@@ -46,6 +46,19 @@ fn resolve_xdg(value: &str, home: &std::path::Path) -> Option<PathBuf> {
     (path.is_absolute() && path != home).then_some(path)
 }
 
+/// Where the service keeps its data unless `PHANTOM_DATA_DIR` says: `~/Library/Application
+/// Support/Phantom` on macOS, `$XDG_DATA_HOME/phantom` elsewhere.
+///
+/// # Panics
+/// When there's no home folder.
+pub(crate) fn default_data_dir() -> PathBuf {
+    let home = home().expect("HOME is not set");
+    if cfg!(target_os = "macos") {
+        return home.join("Library/Application Support/Phantom");
+    }
+    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("phantom")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,17 +82,4 @@ mod tests {
         assert_eq!(downloads_in("XDG_DOWNLOAD_DIR=\"dl\"\n"), None);
         assert_eq!(downloads_in("XDG_DOWNLOAD_DIR=\"$HOME/\"\n"), None);
     }
-}
-
-/// Where the service keeps its data unless `PHANTOM_DATA_DIR` says: `~/Library/Application
-/// Support/Phantom` on macOS, `$XDG_DATA_HOME/phantom` elsewhere.
-///
-/// # Panics
-/// When there's no home folder.
-pub(crate) fn default_data_dir() -> PathBuf {
-    let home = home().expect("HOME is not set");
-    if cfg!(target_os = "macos") {
-        return home.join("Library/Application Support/Phantom");
-    }
-    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("phantom")
 }
