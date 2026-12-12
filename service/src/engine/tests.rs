@@ -3022,7 +3022,7 @@ struct SmallDisk {
 /// tried again.
 #[cfg(target_os = "macos")]
 pub(super) fn hdiutil(args: &[&str]) -> String {
-    try_hdiutil(args).unwrap_or_else(|said| panic!("hdiutil {args:?}: {said}"))
+    try_hdiutil(args, None).unwrap_or_else(|said| panic!("hdiutil {args:?}: {said}"))
 }
 
 /// What `hdiutil attach` says when a runner can't mount an image's file system (#1181): a macOS CI VM does
@@ -3038,7 +3038,7 @@ pub(super) fn attach(args: &[&str]) -> Option<String> {
     if WEDGED.load(std::sync::atomic::Ordering::SeqCst) {
         return skipped(args, Err(format!("{UNMOUNTABLE}: an earlier hdiutil gave no answer")));
     }
-    skipped(args, try_hdiutil(args))
+    skipped(args, try_hdiutil(args, Some(ATTACH_WITHIN)))
 }
 
 #[cfg(target_os = "macos")]
@@ -3053,7 +3053,7 @@ fn skipped(args: &[&str], tried: Result<String, String>) -> Option<String> {
     }
 }
 
-/// How long a runner gets to answer one `hdiutil` call: a healthy one takes seconds, a stuck one (#1181) minutes.
+/// How long a runner gets to answer an image's attach, the call that can skip: a healthy one takes seconds, a stuck one (#1181) minutes.
 #[cfg(target_os = "macos")]
 const ATTACH_WITHIN: Duration = Duration::from_secs(30);
 
@@ -3061,9 +3061,9 @@ const ATTACH_WITHIN: Duration = Duration::from_secs(30);
 #[cfg(target_os = "macos")]
 static WEDGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// `hdiutil args`, killed and None if it hasn't ended within `within`.
+/// `hdiutil args`, killed and None if it hasn't ended within `within` (None: it's waited for).
 #[cfg(target_os = "macos")]
-fn hdiutil_within(args: &[&str], within: Duration) -> Option<std::process::Output> {
+fn hdiutil_within(args: &[&str], within: Option<Duration>) -> Option<std::process::Output> {
     let child = std::process::Command::new("hdiutil")
         .args(args)
         .stdin(std::process::Stdio::null())
@@ -3074,6 +3074,7 @@ fn hdiutil_within(args: &[&str], within: Duration) -> Option<std::process::Outpu
     let pid = child.id();
     let (done, answer) = std::sync::mpsc::channel();
     std::thread::spawn(move || done.send(child.wait_with_output().unwrap()));
+    let Some(within) = within else { return answer.recv().ok() };
     answer.recv_timeout(within).ok().or_else(|| {
         let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
         None
@@ -3082,15 +3083,15 @@ fn hdiutil_within(args: &[&str], within: Duration) -> Option<std::process::Outpu
 
 /// [`hdiutil`], and what it said on stderr if it failed.
 #[cfg(target_os = "macos")]
-fn try_hdiutil(args: &[&str]) -> Result<String, String> {
+fn try_hdiutil(args: &[&str], within: Option<Duration>) -> Result<String, String> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut out = None;
     for _ in 0..5 {
         let _spawning = crate::spawn_lock::spawning();
-        let Some(tried) = hdiutil_within(args, ATTACH_WITHIN) else {
+        let Some(tried) = hdiutil_within(args, within) else {
             WEDGED.store(true, std::sync::atomic::Ordering::SeqCst);
-            return Err(format!("{UNMOUNTABLE}: hdiutil gave no answer in {ATTACH_WITHIN:?}"));
+            return Err(format!("{UNMOUNTABLE}: hdiutil gave no answer in {within:?}"));
         };
         let busy = String::from_utf8_lossy(&tried.stderr).contains("busy");
         out = Some(tried);
