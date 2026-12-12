@@ -3641,7 +3641,7 @@ fn the_free_space_shown_follows_writes_and_deletes_on_the_disk() {
                     match write {
                         Some(mib) => {
                             let file = disk.mount.join(format!("filler{n}"));
-                            let bytes: Vec<u8> = (0..mib << 20).map(|i| (i * 2_654_435_761 >> 13) as u8).collect();
+                            let bytes: Vec<u8> = (0..mib << 20).map(|i| ((i * 2_654_435_761) >> 13) as u8).collect();
                             std::fs::write(&file, bytes).unwrap();
                             std::fs::File::open(&file).unwrap().sync_all().unwrap();
                             written.push(file);
