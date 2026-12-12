@@ -248,7 +248,7 @@ impl Entry {
                     Source::Stash(s) => Some(s),
                     Source::Magnet(_) => None,
                 },
-                saved.stash.as_ref(),
+                saved.phase.stash(),
             ),
             Back::InList { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => (None, None),
         };

@@ -1520,7 +1520,7 @@ async fn gone(path: &Path) {
 /// Waits until `item` is saved as moved to the Trash in `data`, by a Delete (in its torrent's
 /// record): up to 10 s.
 async fn saved_as_moved(data: &Path, item: &Path) {
-    let saved = || super::store::saved_in(data).values().any(|s| s.trashed.iter().any(|t| t.from == item));
+    let saved = || super::store::saved_in(data).values().any(|s| s.phase.trashed().iter().any(|t| t.from == item));
     for _ in 0..1000 {
         if saved() {
             return;
