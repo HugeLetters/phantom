@@ -36,7 +36,11 @@ pub(super) async fn let_go(engine: &Engine, id: u64) -> bool {
     engine
         .inspect(move |a| {
             let Some(t) = a.torrents.get(&id) else { return false };
-            !t.record.letting_go && matches!(t.lib, Lib::In(_)) && a.off_gone(id).is_empty() && !a.off_takes_out(id) && !a.reading_off(id)
+            !t.record.phase.letting_go()
+                && matches!(t.lib, Lib::In(_))
+                && a.off_gone(id).is_empty()
+                && !a.off_takes_out(id)
+                && !a.reading_off(id)
         })
         .await
 }
@@ -132,14 +136,14 @@ async fn a_let_go_a_crash_cuts_short_is_checked_at_the_next_start() {
         let (id, hash) = crashed_letting_go(dir.path(), at).await;
         let data = dir.path().join("data");
         let flagged = super::super::store::Store::load(&data, &data.join("session")).unwrap().records;
-        assert!(flagged.iter().any(|r| r.id == id && r.letting_go), "{at:?}: the flag is saved");
+        assert!(flagged.iter().any(|r| r.id == id && r.phase.letting_go()), "{at:?}: the flag is saved");
         let gate = Arc::new(super::super::files::Gate::default());
         let _opens = Opens(gate.clone());
         gate.hold(true);
         let guard = super::super::files::Guard::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
         let engine = engine_guarded(dir.path(), guard, Default::default()).await;
         wait_for(&engine, id, Status::Checking).await;
-        let flag = engine.inspect(move |a| a.torrents[&id].record.letting_go).await;
+        let flag = engine.inspect(move |a| a.torrents[&id].record.phase.letting_go()).await;
         assert!(!flag, "{at:?}: cleared as it starts");
         gate.hold(false);
         until(&engine, id, |s| *s == Status::Seeding).await;
@@ -305,7 +309,7 @@ async fn a_file_gone_while_a_step_runs_on_its_lane_is_let_go_of_as_the_step_ends
     for _ in 0..3 {
         size_checks(&engine, 1).await;
         assert_eq!(librqbit_handle(&engine, id).await, before, "not taken out of librqbit while a step runs on its lane");
-        assert!(!engine.inspect(move |a| a.torrents[&id].record.letting_go).await, "nothing recorded");
+        assert!(!engine.inspect(move |a| a.torrents[&id].record.phase.letting_go()).await, "nothing recorded");
     }
     assert_eq!(progress(&engine, id).await[0], 0, "shown none of it at once");
     super::super::trash::hold(&trash, false);
@@ -1023,13 +1027,13 @@ fn a_start_forgets_what_librqbit_saved_of_a_torrent_whose_let_go_a_crash_cut_sho
     let record = |hash: &str, id, letting_go| {
         std::fs::write(super::super::bitv::path(&session, hash), [0xff]).unwrap();
         let mut record = super::super::store::Record::new(hash.into(), id, None, destination.clone(), Vec::new(), Default::default());
-        record.letting_go = letting_go;
+        record.phase = super::super::store::RecordPhase::Whole { unchecked: false, letting_go, moving: None };
         record
     };
     let mut records = [record("aa", 1, true), record("bb", 2, false)];
     super::super::actor::checks_at_start(&mut records, &session, &Default::default());
     assert!(!super::super::bitv::path(&session, "aa").exists(), "forgotten: checked in full");
-    assert!(!records[0].letting_go, "cleared");
+    assert!(!records[0].phase.letting_go(), "cleared");
     assert!(super::super::bitv::path(&session, "bb").exists(), "kept");
 }
 

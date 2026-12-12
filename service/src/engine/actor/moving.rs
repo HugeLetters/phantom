@@ -591,7 +591,7 @@ impl Actor {
             .iter()
             .filter(move |(other, _)| **other != id)
             .flat_map(|(other, t)| {
-                let moving = t.record.moving.iter().flat_map(|m| m.plan.paths());
+                let moving = t.record.phase.moving().into_iter().flat_map(|m| m.plan.paths());
                 t.record.paths().into_iter().chain(moving.collect::<Vec<_>>()).map(|p| (*other, p))
             })
             .chain(self.places.others(id).into_iter().filter(|(other, _)| {
@@ -779,10 +779,11 @@ impl Actor {
         #[cfg(test)]
         self.hooks.planned_leaves.insert(id, plan.items.iter().filter(|i| i.source.is_none()).map(|i| i.index).collect());
         let torrent = self.torrents.get_mut(&id).expect("just found");
-        let earlier = torrent.record.moving.replace(Moving { plan, stash: stash.clone(), placed: false, landed: false, names, layouts });
+        let earlier =
+            torrent.record.phase.set_moving(Some(Moving { plan, stash: stash.clone(), placed: false, landed: false, names, layouts }));
         if let Err(e) = self.save_move() {
             let torrent = self.torrents.get_mut(&id).expect("just found");
-            torrent.record.moving = earlier;
+            torrent.record.phase.set_moving(earlier);
             let why = NotMoved::Failed { detail: format!("couldn't save where it goes: {e:#}") };
             return Err(refused(not_done(why)));
         }
@@ -816,13 +817,13 @@ impl Actor {
         for id in ids {
             let torrent = &self.torrents[&id];
             let Phase::Moving { stage, .. } = &torrent.lifecycle.phase else { continue };
-            let Some(plan) = torrent.record.moving.as_ref().map(|m| m.plan.clone()) else {
+            let Some(plan) = torrent.record.phase.moving().map(|m| m.plan.clone()) else {
                 warn!(id, "a torrent moving without a plan in its record");
                 continue;
             };
             let hash = torrent.record.info_hash.clone();
             let out = matches!(torrent.lib, lib::Lib::Out);
-            let landed = torrent.record.moving.as_ref().is_some_and(|m| m.landed);
+            let landed = torrent.record.phase.moving().is_some_and(|m| m.landed);
             let mover = self.work.moves.entry(id).or_default();
             let Some(todo) = stages::next(stage, stages::World { task: mover.task, out }) else { continue };
             match todo {
@@ -943,7 +944,7 @@ impl Actor {
                 let Err(e) = self.landed(id) else { return };
                 let why = NotMoved::Failed { detail: format!("couldn't save that its files are in place: {e:#}") };
                 let (Some(plan), Some(mover)) =
-                    (self.torrents.get(&id).and_then(|t| t.record.moving.as_ref()).map(|m| m.plan.clone()), self.work.moves.get_mut(&id))
+                    (self.torrents.get(&id).and_then(|t| t.record.phase.moving()).map(|m| m.plan.clone()), self.work.moves.get_mut(&id))
                 else {
                     return;
                 };
@@ -1001,7 +1002,7 @@ impl Actor {
     /// already, or why the save failed.
     fn placed(&mut self, id: TorrentId, change: impl FnOnce(&mut moving::Plan), placed: bool) -> anyhow::Result<BTreeSet<usize>> {
         let torrent = self.torrents.get_mut(&id).context("moving, not in the list")?;
-        let moving = torrent.record.moving.as_mut().context("moving without a plan")?;
+        let moving = torrent.record.phase.moving_mut().context("moving without a plan")?;
         change(&mut moving.plan);
         moving.placed = placed;
         let to = if placed { &moving.plan.to } else { &moving.plan.from };
@@ -1019,14 +1020,14 @@ impl Actor {
 
     /// Every file of torrent `id`'s move landed, written ahead before any original goes: why not.
     fn landed(&mut self, id: TorrentId) -> anyhow::Result<()> {
-        let moving = self.torrents.get_mut(&id).and_then(|t| t.record.moving.as_mut()).context("moving without a plan")?;
+        let moving = self.torrents.get_mut(&id).and_then(|t| t.record.phase.moving_mut()).context("moving without a plan")?;
         moving.landed = true;
         #[cfg(test)]
         let saved = if self.hooks.move_hold.landed_save_fails { Err(anyhow::anyhow!("the disk is full")) } else { self.save_move() };
         #[cfg(not(test))]
         let saved = self.save_move();
         if saved.is_err()
-            && let Some(moving) = self.torrents.get_mut(&id).and_then(|t| t.record.moving.as_mut())
+            && let Some(moving) = self.torrents.get_mut(&id).and_then(|t| t.record.phase.moving_mut())
         {
             moving.landed = false;
         }
@@ -1058,8 +1059,8 @@ impl Actor {
         let kind = mover.step.as_ref().map_or(Kind::Move, StepOf::kind);
         let copied = mover.copied;
         let renamed = if matches!(stage, Stage::RemovingOld { .. }) { mover.renamed } else { Vec::new() };
-        let moving = torrent.record.moving.take();
-        torrent.record.moving = moving.clone().filter(|_| waits).map(|m| Moving { stash: None, ..m });
+        let moving = torrent.record.phase.set_moving(None);
+        torrent.record.phase.set_moving(moving.clone().filter(|_| waits).map(|m| Moving { stash: None, ..m }));
         let (stash, plan) = moving.map(|m| (m.stash, m.plan)).unzip();
         let indices: Vec<usize> = plan.iter().flat_map(|p| p.items.iter().map(|i| i.index)).collect();
         let answer = match stage {
@@ -1173,7 +1174,7 @@ impl Actor {
 
     /// Whether torrent `id`'s move waits for a drive of it.
     fn move_waits(&self, id: TorrentId) -> bool {
-        self.torrents.get(&id).and_then(|t| t.record.moving.as_ref()).is_some_and(Moving::waits)
+        self.torrents.get(&id).and_then(|t| t.record.phase.moving()).is_some_and(Moving::waits)
     }
 
     /// Torrent `id`'s move that waited for a drive goes on, or back, as a start would have it, once every
@@ -1181,7 +1182,7 @@ impl Actor {
     /// out of reach till then stays so, as its files aren't in its place yet.
     pub(super) async fn move_goes_on(&mut self, id: TorrentId) -> bool {
         let Some(torrent) = self.torrents.get(&id) else { return false };
-        let Some(moving) = &torrent.record.moving else { return false };
+        let Some(moving) = torrent.record.phase.moving() else { return false };
         let goes = match torrent.lifecycle.phase {
             Phase::CheckDue { .. }
             | Phase::Checking { .. }
@@ -1214,7 +1215,7 @@ impl Actor {
         let had = self.pieces(id);
         let aside = self.torrents.get_mut(&id).and_then(|t| t.aside.take());
         let stash = aside.or_else(|| self.stash_of(id));
-        if let Some(moving) = self.torrents.get_mut(&id).and_then(|t| t.record.moving.as_mut()) {
+        if let Some(moving) = self.torrents.get_mut(&id).and_then(|t| t.record.phase.moving_mut()) {
             moving.stash = stash.clone();
         }
         if let Err(e) = self.save_move() {

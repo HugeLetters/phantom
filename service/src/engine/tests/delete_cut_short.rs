@@ -297,7 +297,7 @@ async fn a_delete_beside_a_move_waiting_for_its_drive_drops_the_move() {
         super::super::trash::hold(&copying, false);
         assert!(moving.await.unwrap().is_err(), "crash {crash}: not moved");
         wait_for(&engine, id, Status::Seeding).await;
-        assert!(engine.inspect(move |a| a.torrents[&id].record.moving.is_some()).await, "crash {crash}: the Move waits");
+        assert!(engine.inspect(move |a| a.torrents[&id].record.phase.moving().is_some()).await, "crash {crash}: the Move waits");
         match crash {
             true => {
                 let abandons = AbandonsTrash(gate.clone());
@@ -328,7 +328,7 @@ async fn a_delete_beside_a_move_waiting_for_its_drive_drops_the_move() {
             engine.undo().await.unwrap();
             wait_for(&engine, id, Status::Seeding).await;
             assert_eq!(bytes_of(&pack), ours, "what went is back, where it was");
-            assert!(engine.inspect(move |a| a.torrents[&id].record.moving.is_none()).await, "no Move goes on");
+            assert!(engine.inspect(move |a| a.torrents[&id].record.phase.moving().is_none()).await, "no Move goes on");
         }
         assert!(!elsewhere.join("pack").exists(), "crash {crash}: nothing moved there");
         engine.stop().await;

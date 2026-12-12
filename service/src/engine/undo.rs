@@ -411,8 +411,8 @@ pub fn tidy<'a>(
     let mut named: BTreeSet<&Path> = entries(state).flat_map(Entry::stashes).collect();
     named.extend(aside.map(|s| s.dir.as_path()));
     for saved in records {
-        let moving = saved.moving.as_ref().and_then(|m| m.stash.as_ref());
-        named.extend(saved.stash.iter().chain(moving).map(|s| s.dir.as_path()));
+        let moving = saved.phase.moving().and_then(|m| m.stash.as_ref());
+        named.extend(saved.phase.stash().into_iter().chain(moving).map(|s| s.dir.as_path()));
     }
     for entry in std::fs::read_dir(dir.join(STASHES)).into_iter().flatten().flatten() {
         if !named.contains(entry.path().as_path())
@@ -478,7 +478,12 @@ mod tests {
         let state = ::undo::State::restored(vec![::undo::Pressed { seq: 1, torrents: one, done }], Default::default(), [], 1);
         let destination = proto::AbsolutePath::new("/x").unwrap();
         let mut record = Record::new("bb".into(), 1, None, destination, Vec::new(), Default::default());
-        record.stash = Some(named_by_a_record.clone());
+        record.phase = crate::engine::store::RecordPhase::Deleting {
+            files: Vec::new(),
+            trashed: Vec::new(),
+            stash: Some(named_by_a_record.clone()),
+            unchecked: false,
+        };
         tidy(dir.path(), &state, std::iter::once(&record), std::iter::empty());
         assert!(kept.dir.exists() && named_by_a_record.dir.exists());
         assert!(!unnamed.dir.exists());

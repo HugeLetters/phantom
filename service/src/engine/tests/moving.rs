@@ -1902,7 +1902,7 @@ async fn what_a_move_copied_to_a_drive_that_went_goes_once_its_back() {
         wait_for(&engine, id, Status::Seeding).await;
         std::fs::rename(&unplugged, &drive).unwrap();
         if !at_once {
-            until_actor(&engine, "what was copied goes", move |a| a.torrents[&id].record.moving.is_none()).await;
+            until_actor(&engine, "what was copied goes", move |a| a.torrents[&id].record.phase.moving().is_none()).await;
             assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
             wait_for(&engine, id, Status::Seeding).await;
         }

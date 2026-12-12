@@ -103,8 +103,10 @@ async fn a_let_go_checks_again_a_file_edited_in_place() {
     let added = engine.inspect(move |a| a.torrents[&id].added).await;
     gate.hold(true);
     std::fs::remove_file(file(dir.path(), "c.bin")).unwrap();
-    until_actor(&engine, "added back without c.bin", move |a| a.torrents.get(&id).is_some_and(|t| t.added > added && !t.record.letting_go))
-        .await;
+    until_actor(&engine, "added back without c.bin", move |a| {
+        a.torrents.get(&id).is_some_and(|t| t.added > added && !t.record.phase.letting_go())
+    })
+    .await;
     stopped_at_the_edit(engine, &gate, id, &path).await;
 }
 
