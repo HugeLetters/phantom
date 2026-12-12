@@ -3,7 +3,8 @@
 //! it answers again.
 //!
 //! [`ask`] runs a question (a closure that stats or reads under a destination) on that drive's own
-//! thread and waits at most [`Patience::wait`] for it. Past that the drive is [`Silent`], and every
+//! thread and waits at most [`Patience::wait`] for it; [`tell`] hands it something to do there, and waits
+//! for none of it. Past that the drive is [`Silent`], and every
 //! later question to it is answered so at once, without running, until the stuck one returns: the
 //! drive holds up its caller once per stall, for at most that long. A question asked inside one runs
 //! where it is.
@@ -85,6 +86,32 @@ pub fn ask_in_turn<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T 
     put(destination, f, true)
 }
 
+/// Hands `f` to the drive `destination` is on, run in turn as [`ask_in_turn`] runs it, and waits for none
+/// of it: what a caller that may not wait for a drive (the actor) has done there, such as closing its files.
+/// A drive that doesn't answer meanwhile holds up only the questions after it, each for at most
+/// [`Patience::wait`] as always.
+pub fn tell(destination: &Path, f: impl FnOnce() + Send + 'static) {
+    if INSIDE.get() {
+        return f();
+    }
+    let drive = drive_of(destination);
+    let mut drives = DRIVES.lock().unwrap();
+    send(&mut drives, &drive, Box::new(f));
+}
+
+/// Sends `job` to `drive`'s thread, started again if it ended.
+fn send(drives: &mut HashMap<PathBuf, Drive>, drive: &Path, job: Job) {
+    let job = match drives.get(drive) {
+        Some(d) => d.jobs.send(job).err().map(|e| e.0),
+        None => Some(job),
+    };
+    if let Some(job) = job {
+        let jobs = start(drive.to_owned());
+        jobs.send(job).expect("its thread is waiting");
+        drives.insert(drive.to_owned(), Drive { jobs, stuck: None });
+    }
+}
+
 fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static, in_turn: bool) -> Result<T, Silent> {
     if INSIDE.get() {
         return Ok(f());
@@ -114,15 +141,7 @@ fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'st
             drop(drives);
             let _ = found.send(it);
         });
-        let job = match drives.get(&drive) {
-            Some(d) => d.jobs.send(job).err().map(|e| e.0),
-            None => Some(job),
-        };
-        if let Some(job) = job {
-            let jobs = start(drive.clone());
-            jobs.send(job).expect("its thread is waiting");
-            drives.insert(drive.clone(), Drive { jobs, stuck: None });
-        }
+        send(&mut drives, &drive, job);
         if let Some(silent) = silent {
             return Err(silent);
         }

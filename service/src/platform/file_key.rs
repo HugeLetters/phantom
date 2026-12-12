@@ -1,10 +1,11 @@
 //! What tells a file from any other once it's been closed and opened again (#1157): the one answer the files in
-//! use (`engine/in_use.rs`) check at each open, so they have no case per drive.
+//! use (`engine/in_use.rs`) check at each open, and whether that answer can be trusted ([`FileKey::tells_again`]),
+//! so they have no case per drive.
 //!
-//! | Drive | The key |
-//! |---|---|
-//! | One whose file numbers last while it's mounted, and that keeps when each file was made | its drive, inode and that time: no other file has all three, a later one at the same inode neither |
-//! | Any other (Linux's FAT and exFAT, which number files anew as it loads them, network and unknown ones; one without a time made) | its size and modified time, as a restart compares them (rule 10) |
+//! | Drive | The key | Told again once closed |
+//! |---|---|---|
+//! | One whose file numbers last while it's mounted, and that keeps when each file was made | its drive, inode and that time: no other file has all three, a later one at the same inode neither | yes |
+//! | Any other (Linux's FAT and exFAT, which number files anew as it loads them, network and unknown ones; one without a time made) | its size and modified time, as a restart compares them (rule 10) | no: another of the same size and time (`cp -p`, or a copy within FAT's 2 s tick) is taken for it |
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,6 +17,18 @@ use super::fs::{Metadata, MetadataExt};
 pub enum FileKey {
     Made { dev: u64, ino: u64, birth: SystemTime },
     Stamp { len: u64, modified: Option<SystemTime> },
+}
+
+impl FileKey {
+    /// Whether a file closed with this key is told from any other once it's opened again. Only then may a
+    /// running torrent's file be closed to keep the files open few (the user, #1187's review B2: "held
+    /// there"); a pause, a Move and the rest let go of it whatever this says.
+    pub fn tells_again(&self) -> bool {
+        match self {
+            Self::Made { .. } => true,
+            Self::Stamp { .. } => false,
+        }
+    }
 }
 
 /// How a drive's files are told apart.

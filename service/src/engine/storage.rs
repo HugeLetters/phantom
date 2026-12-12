@@ -336,8 +336,8 @@ impl Storage {
     }
 
     /// Lets go of every file of torrent `info_hash` (`in_use::File::rest`), then waits for the reads and
-    /// writes under way, for at most [`drives::PATIENCE`]: as librqbit let go of it, and before Phantom
-    /// moves its files. On its drive's thread (`drives::ask_in_turn`), never the actor's.
+    /// writes under way, for at most [`drives::PATIENCE`]: before Phantom moves its files, which wait for it.
+    /// On the step's blocking task, never the actor's: a close can hang on a drive that doesn't answer.
     pub(super) fn let_go(&self, info_hash: &str) -> bool {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return true };
         torrent.slots.let_go(super::drives::PATIENCE.wait)
@@ -384,6 +384,18 @@ impl Storage {
     #[cfg(test)]
     pub fn waiting(&self, info_hash: &str) -> usize {
         self.torrent(info_hash).waiting.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Runs `f` while every file of torrent `info_hash` is read, as by reads of librqbit's under way.
+    #[cfg(test)]
+    pub fn reading(&self, info_hash: &str, f: impl FnOnce()) {
+        self.torrent(info_hash).slots.reading(f);
+    }
+
+    /// How many wait for torrent `info_hash`'s files to be let go of now ([`Storage::let_go`]).
+    #[cfg(test)]
+    pub fn letting_go(&self, info_hash: &str) -> usize {
+        self.torrent(info_hash).slots.letting_go()
     }
 
     /// Runs `f` while every file of torrent `info_hash` is in use, as by a read or a write of librqbit's.

@@ -8,10 +8,13 @@
 //!   through the same handle. Another file there, or none, is [`not_it`]: a write goes aside (`parts.rs`), a
 //!   read finds nothing, and the size checks find what happened (rules 1, 3).
 //! - **A capped pool per drive** ([`InUse`]), the same on every drive: past the cap, the least recently used
-//!   file of that drive that nothing is using is closed, its key taken as it goes. Never another drive's:
-//!   closing can hang on a drive that doesn't answer (#835), and only what's on that drive waits for it.
+//!   file of that drive that nothing is using is closed, its key taken as it goes, if its key tells it again
+//!   once closed (`FileKey::tells_again`). One whose key doesn't (its size and modified time: Linux's FAT and
+//!   exFAT, network drives) stays open while its torrent runs, whatever the cap: another of its size and time
+//!   put at its path would be taken for it (the user, #1187's review B2). Never another drive's: closing can
+//!   hang on a drive that doesn't answer (#835), and only what's on that drive waits for it.
 //! - **Let go of** ([`File::rest`]) as librqbit lets go of the torrent (a pause, the end of a check, taking it
-//!   out) and before Phantom moves its files (a Move, Rename, Place, Delete, Move to Trash): nothing is kept
+//!   out: on its drive's thread, never the actor's, `slots::Handle::hand_on`) and before Phantom moves its files (a Move, Rename, Place, Delete, Move to Trash): nothing is kept
 //!   open meanwhile, on any drive, and a read or a write under way keeps its own handle until it ends
 //!   ([`Handles::wait`]). A resting file is opened for each use, and closed after, until the torrent runs
 //!   again ([`File::wake`]).
@@ -19,7 +22,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -29,12 +32,49 @@ use crate::platform::{FileKey, Keys};
 
 /// Every torrent's files in use, a pool per drive.
 pub(super) struct InUse {
-    /// How many of a drive's files stay open at most, but those in use.
-    per_drive: usize,
+    budget: Arc<Budget>,
     drives: Mutex<HashMap<u64, Arc<Drive>>>,
     /// How every drive tells its files apart, whatever its kind, for a test.
     #[cfg(test)]
     keys: Option<Keys>,
+}
+
+/// How many files the pools may keep open, but those in use: half of what the service may hold open, less
+/// one for each torrent librqbit has (its pieces file, which it holds open as long as it has the torrent),
+/// shared by at least 8 drives (`drives::name`, #1135), and at most 256 a drive. The other half is left to
+/// peers and everything else. Past half the limit in torrents, a drive keeps one file open, and the pieces
+/// files alone hold more than half: the raised limit (3a) makes that thousands of torrents.
+struct Budget {
+    limit: u64,
+    /// The torrents librqbit has now ([`Live`]).
+    torrents: AtomicUsize,
+    /// The drives with a pool.
+    drives: AtomicUsize,
+    /// A drive's cap whatever the rest, for a test.
+    #[cfg(test)]
+    fixed: Option<usize>,
+}
+
+impl Budget {
+    /// How many of a drive's files stay open at most now, but those in use.
+    fn per_drive(&self) -> usize {
+        #[cfg(test)]
+        if let Some(fixed) = self.fixed {
+            return fixed;
+        }
+        let half = usize::try_from(self.limit / 2).unwrap_or(usize::MAX);
+        let drives = self.drives.load(Ordering::Relaxed).max(8);
+        (half.saturating_sub(self.torrents.load(Ordering::Relaxed)) / drives).clamp(1, 256)
+    }
+}
+
+/// A torrent librqbit has, holding its pieces file open: counted against the pools while it lives.
+pub(super) struct Live(Arc<Budget>);
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.0.torrents.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// A drive's files in use.
@@ -50,12 +90,16 @@ impl Default for InUse {
 }
 
 impl InUse {
-    /// With the system letting the service hold `limit` files open: an eighth of it a drive, so 8 drives
-    /// at once (`drives::name`, #1135) leave half for everything else.
+    /// With the system letting the service hold `limit` files open ([`Budget`]).
     pub fn with_limit(limit: u64) -> Self {
-        let per_drive = usize::try_from(limit / 8).unwrap_or(usize::MAX).clamp(16, 256);
         Self {
-            per_drive,
+            budget: Arc::new(Budget {
+                limit,
+                torrents: AtomicUsize::new(0),
+                drives: AtomicUsize::new(0),
+                #[cfg(test)]
+                fixed: None,
+            }),
             drives: Mutex::default(),
             #[cfg(test)]
             keys: None,
@@ -66,7 +110,14 @@ impl InUse {
     /// kind's by default), for a test.
     #[cfg(test)]
     pub fn capped(per_drive: usize, lasting: Option<bool>) -> Self {
-        Self { per_drive, drives: Mutex::default(), keys: lasting.map(Keys::lasting) }
+        let budget = Budget { limit: 0, torrents: AtomicUsize::new(0), drives: AtomicUsize::new(0), fixed: Some(per_drive) };
+        Self { budget: Arc::new(budget), drives: Mutex::default(), keys: lasting.map(Keys::lasting) }
+    }
+
+    /// A torrent librqbit has from now until the result drops: its pieces file is open meanwhile.
+    pub fn live(&self) -> Live {
+        self.budget.torrents.fetch_add(1, Ordering::Relaxed);
+        Live(self.budget.clone())
     }
 
     /// The torrent's file at `path`, open as `handle` (for writing too if `writes`), its handles counted in
@@ -83,11 +134,12 @@ impl InUse {
             is,
             writes,
             drive: drive.clone(),
-            per_drive: self.per_drive,
+            budget: self.budget.clone(),
             handles: handles.clone(),
             state: Mutex::new(State { handle: Some(handle), resting: false, key: Some(key) }),
             used: AtomicU64::new(tick()),
         });
+        handles.register(&file);
         file.keep_open();
         Ok(file)
     }
@@ -97,6 +149,7 @@ impl InUse {
         drives
             .entry(dev)
             .or_insert_with(|| {
+                self.budget.drives.fetch_add(1, Ordering::Relaxed);
                 #[cfg(test)]
                 if let Some(keys) = self.keys {
                     return Arc::new(Drive { keys, open: Mutex::default() });
@@ -119,7 +172,18 @@ impl InUse {
 /// The handles of a torrent's files given out and still held, by the pool or by a read or a write under
 /// way: [`Handles::wait`] waits for them to go.
 #[derive(Default)]
-pub(super) struct Handles(Mutex<Vec<Weak<std::fs::File>>>, AtomicU64);
+pub(super) struct Handles {
+    held: Mutex<Vec<Weak<std::fs::File>>>,
+    /// The uses under way ([`Use`]).
+    uses: AtomicU64,
+    /// Its torrent's files, for [`Handles::wake`].
+    files: Mutex<Vec<Weak<File>>>,
+    /// How many times its torrent was let run ([`Handles::wake`]).
+    wakes: AtomicU64,
+    /// How many wait for them now, for tests to wait on.
+    #[cfg(test)]
+    waiting: AtomicUsize,
+}
 
 /// A use under way of a torrent's file, from before it's opened until it ends: [`Handles::wait`] waits for
 /// it too.
@@ -127,48 +191,80 @@ pub(super) struct Use(Arc<Handles>);
 
 impl Drop for Use {
     fn drop(&mut self) {
-        self.0.1.fetch_sub(1, Ordering::SeqCst);
+        self.0.uses.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 impl Handles {
     fn track(&self, handle: &Arc<std::fs::File>) {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         if held.len() >= 64 {
             held.retain(|h| h.strong_count() > 0);
         }
         held.push(Arc::downgrade(handle));
     }
 
+    fn register(&self, file: &Arc<File>) {
+        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        if files.len() >= 64 && files.len().is_power_of_two() {
+            files.retain(|f| f.strong_count() > 0);
+        }
+        files.push(Arc::downgrade(file));
+    }
+
+    /// Its torrent runs: each of its files is kept open again once it's used ([`File::wake`]), and a let-go
+    /// asked before now ([`File::rest_unless_woken_since`]) lets go of none.
+    pub fn wake(&self) {
+        self.wakes.fetch_add(1, Ordering::SeqCst);
+        let files: Vec<Arc<File>> = self.files.lock().unwrap_or_else(PoisonError::into_inner).iter().filter_map(Weak::upgrade).collect();
+        files.iter().for_each(|f| f.wake());
+    }
+
+    /// How many times its torrent was let run, for [`File::rest_unless_woken_since`].
+    pub fn woken(&self) -> u64 {
+        self.wakes.load(Ordering::SeqCst)
+    }
+
     /// A use of a file, begun now: counted until it's dropped.
     pub fn using(self: &Arc<Self>) -> Use {
-        self.1.fetch_add(1, Ordering::SeqCst);
+        self.uses.fetch_add(1, Ordering::SeqCst);
         Use(self.clone())
     }
 
     /// Waits until no handle is held and no use is under way, for at most `patience`: whether none is. On a drive's thread, never the
     /// actor's.
     pub fn wait(&self, patience: Duration) -> bool {
+        #[cfg(test)]
+        self.waiting.fetch_add(1, Ordering::SeqCst);
         let until = Instant::now() + patience;
-        loop {
+        let none = loop {
             {
-                let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
                 held.retain(|h| h.strong_count() > 0);
-                if held.is_empty() && self.1.load(Ordering::SeqCst) == 0 {
-                    return true;
+                if held.is_empty() && self.uses.load(Ordering::SeqCst) == 0 {
+                    break true;
                 }
             }
             if Instant::now() >= until {
-                return false;
+                break false;
             }
             std::thread::sleep(Duration::from_millis(5));
-        }
+        };
+        #[cfg(test)]
+        self.waiting.fetch_sub(1, Ordering::SeqCst);
+        none
+    }
+
+    /// How many [wait](Handles::wait) now.
+    #[cfg(test)]
+    pub fn waiting(&self) -> usize {
+        self.waiting.load(Ordering::SeqCst)
     }
 
     /// How many are held now.
     #[cfg(test)]
     pub fn held(&self) -> usize {
-        self.0.lock().unwrap().iter().filter(|h| h.strong_count() > 0).count()
+        self.held.lock().unwrap().iter().filter(|h| h.strong_count() > 0).count()
     }
 }
 
@@ -180,7 +276,7 @@ pub(super) struct File {
     /// Opened for writing too.
     writes: bool,
     drive: Arc<Drive>,
-    per_drive: usize,
+    budget: Arc<Budget>,
     handles: Arc<Handles>,
     state: Mutex<State>,
     /// When it was last used, on [`tick`]'s clock.
@@ -265,20 +361,26 @@ impl File {
         self.is
     }
 
-    /// Whether it's what's at its path now, by its key: the same file, not a link to it.
+    /// Whether it's what's at its path now, the same file, not a link to it: while its handle is held, by drive
+    /// and inode, which no other file has meanwhile (its size and modified time may change between two looks
+    /// as it's written); else by its key.
     pub fn is_at_its_path(&self) -> bool {
         let Some(there) = fs::symlink_metadata(&self.path).ok().filter(|m| m.is_file()) else { return false };
         let handle = self.state().handle.clone();
-        let key = match handle {
-            Some(handle) => fs::opened(&handle).ok().map(|m| self.drive.keys.key(&m)),
-            None => self.state().key,
-        };
-        key == Some(self.drive.keys.key(&there))
+        match handle {
+            Some(handle) => fs::opened(&handle).is_ok_and(|held| Identity::of(&held) == Identity::of(&there)),
+            None => self.state().key == Some(self.drive.keys.key(&there)),
+        }
     }
 
     /// Closes the handle it has, its key taken first: a use under way keeps its own.
+    #[cfg(test)]
     pub fn let_go(&self) {
-        let mut state = self.state();
+        self.close(self.state());
+    }
+
+    /// [`File::let_go`], with its state locked as `state`.
+    fn close(&self, mut state: MutexGuard<'_, State>) {
         if let Some(handle) = state.handle.take() {
             state.key = self.key_of(&handle);
             drop(state);
@@ -293,8 +395,25 @@ impl File {
 
     /// [Lets go of it](File::let_go) until it's [woken](File::wake): each use opens it, and closes it after.
     pub fn rest(&self) {
-        self.state().resting = true;
-        self.let_go();
+        self.rest_unless(None);
+    }
+
+    /// [`File::rest`], unless its torrent was let run since it was let run the `woken`th time
+    /// ([`Handles::woken`]): a let-go late on its drive's thread lets go of nothing a later Resume keeps.
+    pub fn rest_unless_woken_since(&self, woken: u64) {
+        self.rest_unless(Some(woken));
+    }
+
+    fn rest_unless(&self, woken: Option<u64>) {
+        // Where a drive that doesn't answer holds it up, in a test: never on the actor (#835).
+        super::drives::stalls(&self.path);
+        let mut state = self.state();
+        // Under its lock, which [`Handles::wake`] takes after it counts: either it's woken after, or not rested.
+        if woken.is_some_and(|woken| woken != self.handles.woken()) {
+            return;
+        }
+        state.resting = true;
+        self.close(state);
     }
 
     /// Kept open again once it's used: its torrent runs.
@@ -309,7 +428,7 @@ impl File {
             open.retain(|f| f.upgrade().is_some_and(|f| f.has_handle()) && !f.ptr_eq(&self.me));
             open.push(self.me.clone());
             let mut all: Vec<Arc<File>> = open.iter().filter_map(Weak::upgrade).collect();
-            let over = all.len().saturating_sub(self.per_drive);
+            let over = all.len().saturating_sub(self.budget.per_drive());
             all.sort_by_key(|f| f.used.load(Ordering::Relaxed));
             all.into_iter().filter(|f| f.idle()).take(over).collect()
         };
@@ -317,19 +436,19 @@ impl File {
         evicted.iter().for_each(|f| f.let_go_if_idle());
     }
 
-    /// Whether nothing but the pool holds its handle now.
+    /// Whether the pool may close it now: nothing but the pool holds its handle, and its key tells it again
+    /// once closed.
     fn idle(&self) -> bool {
-        self.state.try_lock().is_ok_and(|s| s.handle.as_ref().is_some_and(|h| Arc::strong_count(h) == 1))
+        self.state
+            .try_lock()
+            .is_ok_and(|s| s.handle.as_ref().is_some_and(|h| Arc::strong_count(h) == 1) && s.key.is_some_and(|k| k.tells_again()))
     }
 
     /// [`File::let_go`], unless something is using it now: a write under way would change its key after it's taken.
     fn let_go_if_idle(&self) {
-        let Ok(mut state) = self.state.try_lock() else { return };
-        if state.handle.as_ref().is_some_and(|h| Arc::strong_count(h) == 1) {
-            let handle = state.handle.take().expect("just looked");
-            state.key = self.key_of(&handle);
-            drop(state);
-            drop(handle);
+        let Ok(state) = self.state.try_lock() else { return };
+        if state.handle.as_ref().is_some_and(|h| Arc::strong_count(h) == 1) && state.key.is_some_and(|k| k.tells_again()) {
+            self.close(state);
         }
     }
 
@@ -423,14 +542,14 @@ mod tests {
         assert_eq!(std::fs::metadata(dir.path("a")).ok().map(|m| m.len()), None, "nothing made");
     }
 
-    /// A drive whose file numbers don't last (Linux's FAT and exFAT) is capped the same, and a file is
+    /// On a drive whose file numbers don't last (Linux's FAT and exFAT), a file let go of (a pause, a Move) is
     /// opened again only if its size and modified time are what they were as it was let go of: what a restart
     /// compares (rule 10). Its number may change meanwhile.
     #[test]
     fn a_drive_whose_numbers_dont_last_tells_a_file_by_its_size_and_time() {
         let (dir, pool, handles) = (Dir::new(), InUse::capped(2, Some(false)), Arc::default());
         let files: Vec<_> = (0..5).map(|n| dir.file(&pool, &handles, &n.to_string(), &[n as u8; 8])).collect();
-        assert_eq!(pool.open_on(dir.dev()), 2, "the cap");
+        assert_eq!(pool.open_on(dir.dev()), 5, "kept while it runs, whatever the cap");
         files[0].let_go();
         assert_eq!(read(&files[0]).unwrap(), [0; 8], "as it was left");
         // Copied over by another of its size and time, as a renumbering drive would show it: taken for it.
@@ -445,6 +564,54 @@ mod tests {
         // Written in place, its size changed: as after a restart, it isn't taken for itself.
         std::fs::OpenOptions::new().append(true).open(dir.path("1")).unwrap().set_len(9).unwrap();
         assert!(not_it(&files[1].open().unwrap_err()));
+    }
+
+    /// While its handle is held, a file is at its path if that's the very file: written meanwhile, on a
+    /// drive that tells files by their size and modified time too, it still is (no spurious Check, S1 of
+    /// #1187's review); another put there isn't.
+    #[test]
+    fn a_file_held_is_at_its_path_while_it_is_written() {
+        let (dir, pool, handles) = (Dir::new(), InUse::capped(4, Some(false)), Arc::default());
+        let file = dir.file(&pool, &handles, "a", &[1; 8]);
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let mut not = 0;
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                use std::io::Write;
+                let mut writer = std::fs::OpenOptions::new().append(true).open(dir.path("a")).unwrap();
+                while !stop.load(Ordering::SeqCst) {
+                    writer.write_all(&[2]).unwrap();
+                }
+            });
+            for _ in 0..20_000 {
+                not += usize::from(!file.is_at_its_path());
+            }
+            stop.store(true, Ordering::SeqCst);
+        });
+        assert_eq!(not, 0, "written as it was looked at: still that file");
+        replace(&dir.path("a"), &[3; 8]);
+        assert!(!file.is_at_its_path(), "another");
+    }
+
+    /// The user's answer to #1187's review B2: on a drive that can't tell a closed file again (Linux's FAT and
+    /// exFAT, network drives), a running torrent's file stays open past the cap, so another of its size and
+    /// modified time put at its path, as a copy within FAT's 2 s tick is, is never written into: the write
+    /// goes into the torrent's own, wherever it was moved.
+    #[test]
+    fn a_same_size_swap_within_the_tick_on_a_drive_that_cant_tell_a_file_again_is_never_written_into() {
+        let (dir, pool, handles) = (Dir::new(), InUse::capped(1, Some(false)), Arc::default());
+        let file = dir.file(&pool, &handles, "a", &[1; 8]);
+        let _past_the_cap = dir.file(&pool, &handles, "b", &[2; 8]);
+        let was = std::fs::metadata(dir.path("a")).unwrap().modified().unwrap();
+        std::fs::rename(dir.path("a"), dir.path("moved")).unwrap();
+        let copy = dir.path("copy");
+        std::fs::write(&copy, [9; 8]).unwrap();
+        std::fs::File::options().write(true).open(&copy).unwrap().set_modified(was).unwrap();
+        std::fs::rename(&copy, dir.path("a")).unwrap();
+        std::os::unix::fs::FileExt::write_all_at(&*file.open().unwrap(), &[3; 8], 0).unwrap();
+        assert_eq!(std::fs::read(dir.path("a")).unwrap(), [9; 8], "the one put at its path, as it was");
+        assert_eq!(std::fs::read(dir.path("moved")).unwrap(), [3; 8], "the torrent's own, written");
+        assert_eq!(pool.open_on(dir.dev()), 2, "both kept, past the cap");
     }
 
     /// Let go of with its torrent, a file is opened for each use and closed after; waiting for the handles

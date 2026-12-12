@@ -166,6 +166,136 @@ async fn no_file_is_open_after_a_stop_and_each_once_after_the_next_start() {
     engine.stop().await;
 }
 
+/// #835, #1145, #1136: a Pause, and the engine's stop, let go of the files off the actor: a drive that
+/// doesn't answer as they're closed holds up neither, and they're closed once it answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_and_a_stop_let_go_of_the_files_off_the_actor() {
+    use super::super::drives;
+    for stop in [false, true] {
+        let dir = temp();
+        let (engine, id) = seeding(dir.path()).await;
+        let open = opens(&dir.path().join("downloads/pack"));
+        become_open(&open, 1, "seeding").await;
+        let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+        let stall = drives::stall(&dir.path().join("downloads"), patience);
+        let answered = tokio::time::timeout(Duration::from_secs(10), async {
+            match stop {
+                false => {
+                    engine.command(id, TorrentCommand::Pause).await.unwrap();
+                    until(&engine, id, |s| matches!(s, Status::Done { .. })).await;
+                }
+                true => engine.stop().await,
+            }
+        })
+        .await;
+        let outside = stall.outside();
+        stall.answers(true);
+        assert!(answered.is_ok(), "answered, stop {stop}");
+        assert_eq!(outside, 0, "nothing of the drive asked on the actor, stop {stop}");
+        become_open(&open, 0, "let go of once the drive answers").await;
+        drop(stall);
+        if !stop {
+            engine.stop().await;
+        }
+    }
+}
+
+/// Waits until a let-go of torrent `hash`'s files waits for the reads under way, at most 10 s: whether it did.
+async fn letting_go(storage: &super::super::storage::Storage, hash: &str) -> bool {
+    for _ in 0..1000 {
+        if storage.letting_go(hash) > 0 {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+/// #1157, W1: before a Move or a Delete moves a torrent's files, nothing of Phantom's holds one, on any drive:
+/// it waits for the reads under way as it begins, librqbit having let go of the torrent. Each is held once
+/// it moved its first file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_and_a_delete_wait_for_the_reads_under_way_and_hold_no_file_they_move() {
+    for delete in [false, true] {
+        let dir = temp();
+        let gate = super::super::trash::Gate::default();
+        let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Arc::default(), gate.clone()).await;
+        let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        let (storage, hash) = engine.inspect(move |a| (a.guard.storage().clone(), a.torrents[&id].record.info_hash.clone())).await;
+        let open = opens(&dir.path().join("downloads/pack"));
+        let to = dir.path().join("elsewhere");
+        std::fs::create_dir(&to).unwrap();
+        if !delete {
+            // Renamed, not copied: a copy holds the file it reads, and the gate is after each file moved.
+            super::moving::holding(&engine, false, Some(gate.clone())).await;
+        }
+        // Both let go as the test ends, if it fails first: the engine's end waits for what they hold.
+        struct Opens(super::super::trash::Gate, Arc<super::super::files::Gate>);
+        impl Drop for Opens {
+            fn drop(&mut self) {
+                super::super::trash::hold(&self.0, false);
+                self.1.hold(false);
+            }
+        }
+        let read = Arc::new(super::super::files::Gate::default());
+        let _opens = Opens(gate.clone(), read.clone());
+        super::super::trash::hold(&gate, true);
+        read.hold(true);
+        let reading = std::thread::spawn({
+            let (storage, hash, read) = (storage.clone(), hash.clone(), read.clone());
+            move || storage.reading(&hash, || read.wait())
+        });
+        let command = if delete { TorrentCommand::Delete } else { super::moving::move_to(&to) };
+        let going = tokio::spawn(engine.command_later(id, command));
+        let waited = letting_go(&storage, &hash).await;
+        read.hold(false);
+        reading.join().unwrap();
+        assert!(waited, "waits for the reads under way, delete {delete}");
+        held_at_the_gate(&gate).await;
+        let held = open();
+        super::super::trash::hold(&gate, false);
+        assert_eq!(held, [0; 3], "nothing held as it goes, delete {delete}");
+        going.await.unwrap().unwrap();
+        engine.stop().await;
+    }
+}
+
+/// How many of this process's open files are regular files under `dir`: the torrents' (under its
+/// downloads), librqbit's pieces files (`.bitv`), and the rest.
+fn held_under(dir: &Path) -> [usize; 3] {
+    use std::os::unix::fs::MetadataExt;
+    let mut kinds = std::collections::HashMap::new();
+    let mut dirs = vec![dir.to_owned()];
+    while let Some(at) = dirs.pop() {
+        for e in std::fs::read_dir(&at).into_iter().flatten().flatten() {
+            let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
+            if meta.is_dir() {
+                dirs.push(e.path());
+            } else if meta.is_file() {
+                let kind = match () {
+                    () if e.path().starts_with(dir.join("downloads")) => 0,
+                    () if e.path().extension().is_some_and(|x| x == "bitv") => 1,
+                    () => 2,
+                };
+                kinds.insert((meta.dev(), meta.ino()), kind);
+            }
+        }
+    }
+    let mut held = [0; 3];
+    // SAFETY: `fstat` only writes into `stat`, and fails on a number that isn't open.
+    let max = unsafe { libc::getdtablesize() };
+    for fd in 0..max {
+        let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(fd, &mut stat) } == 0
+            && let Some(kind) = kinds.get(&(stat.st_dev as u64, stat.st_ino as u64))
+        {
+            held[*kind] += 1;
+        }
+    }
+    held
+}
+
 /// Runs the test `name` again in a process of its own whose limit on open files is 256, as a Mac app starts
 /// the service, and nothing raises it: whether this is that process. The test passes if it does.
 fn under_256(name: &str) -> bool {
@@ -221,23 +351,28 @@ fn a_torrent_of_2000_files_runs_under_a_limit_of_256() {
     });
 }
 
-/// #1157: under a limit of 256, 200 torrents are checked and seed.
+/// #1157: under a limit of 256, 100 torrents are checked and seed, and Phantom's files take half of it at
+/// most, the other half left to peers and everything else: each torrent's pieces file, which librqbit
+/// holds open while it has the torrent, and the files in use, which share what those leave.
 #[test]
-fn two_hundred_torrents_run_under_a_limit_of_256() {
-    if !under_256("two_hundred_torrents_run_under_a_limit_of_256") {
+fn a_hundred_torrents_hold_half_a_limit_of_256_at_most() {
+    if !under_256("a_hundred_torrents_hold_half_a_limit_of_256_at_most") {
         return;
     }
     tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(async {
         let dir = temp();
         let engine = engine(dir.path()).await;
         let mut ids = Vec::new();
-        for n in 0..200 {
+        for n in 0..100 {
             let source = made_of(dir.path(), &format!("t{n:03}"), 2, PIECE).await;
             ids.push(add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id);
         }
         for id in ids {
             wait_for(&engine, id, Status::Seeding).await;
         }
+        let held = held_under(dir.path());
+        eprintln!("HELD torrents' files, pieces files, rest: {held:?}");
+        assert!(held.iter().sum::<usize>() <= 128, "half the limit at most: {held:?}");
         engine.stop().await;
     });
 }

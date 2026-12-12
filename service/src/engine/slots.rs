@@ -15,11 +15,12 @@
 //!   aside of it goes into it first.
 //! - [`Handle::hand_on`] is librqbit's `take` (as a check ends, at a pause): the new handle has the
 //!   files, and every one is let go of (`in_use::File::rest`) until the torrent runs again
-//!   ([`Slots::grant`] wakes them): opened for each use, if it's still that file, and closed after
+//!   ([`Slots::wake`], at its grant): opened for each use, if it's still that file, and closed after
 //!   (#1157). None begins after it through the old handle, which finds every file
-//!   [`HandedOn`](Opened::HandedOn). It waits for each write under way, but no longer than
-//!   [`drives::PATIENCE`] (#1116): its drive is silent from then on, until the write ends, so nothing
-//!   starts or is granted there. It never waits for a read, which changes nothing.
+//!   [`HandedOn`](Opened::HandedOn). The let-go runs on the drive's thread, never the caller's (the
+//!   actor's, at a Pause and at the stop), and is waited for only while a write is under way, no longer
+//!   than [`drives::PATIENCE`] (#1116): its drive is silent from then on, until the write ends, so
+//!   nothing starts or is granted there. It never waits for a read, which changes nothing.
 //! - The handle that has the files drops them as it drops: librqbit let the torrent go (a Remove, a
 //!   Move, a drive that went, an Error), and nothing of Phantom's holds a drive that's ejected. A
 //!   handle that was handed on keeps nothing open however long librqbit keeps it.
@@ -42,7 +43,7 @@ use lifecycle::disk::Noted;
 use lifecycle::gate::{self, Act, Grant, May, There};
 
 use super::drives;
-use super::in_use::{File, Handles, InUse};
+use super::in_use::{File, Handles, InUse, Live};
 use super::notes::{Identity, Note};
 use super::parts::Parts;
 use super::store::Info;
@@ -70,6 +71,8 @@ struct Opening {
     files: Vec<RwLock<Opened>>,
     /// Which handle has them ([`Handle::number`]).
     holder: AtomicU64,
+    /// librqbit has the torrent meanwhile, its pieces file open: counted against the files kept open.
+    _live: Live,
     /// The threads waiting for a file's lock now, for tests to wait on.
     #[cfg(test)]
     waiting: std::sync::atomic::AtomicUsize,
@@ -122,15 +125,10 @@ impl Slots {
         });
     }
 
-    /// Keeps its files open again once they're used: it runs.
+    /// Keeps its files open again once they're used: it runs. A let-go of a hand-on before now that's still
+    /// to run on its drive's thread lets go of none.
     pub fn wake(&self) {
-        self.each(|_, _, file| {
-            if let Ok(opened) = file.try_read()
-                && let Opened::Open(f) | Opened::Closed(Some(f)) = &*opened
-            {
-                f.wake();
-            }
-        });
+        self.handles.wake();
     }
 
     /// What's kept aside of its files.
@@ -146,6 +144,7 @@ impl Slots {
             paths: paths.clone(),
             files,
             holder: AtomicU64::new(0),
+            _live: self.in_use.live(),
             #[cfg(test)]
             waiting: Default::default(),
         });
@@ -303,6 +302,30 @@ impl Slots {
         let held: Vec<_> = opening.iter().flat_map(|o| &o.files).map(|file| file.read().unwrap()).collect();
         f();
         drop(held);
+    }
+
+    /// Runs `f` while every file is read, as by reads of librqbit's under way: each opened, its handle held.
+    #[cfg(test)]
+    pub fn reading(&self, f: impl FnOnce()) {
+        let _using = self.using();
+        let opening = self.lock().clone();
+        let files: Vec<Arc<File>> = opening
+            .iter()
+            .flat_map(|o| &o.files)
+            .filter_map(|file| match &*file.read().unwrap() {
+                Opened::Open(f) | Opened::Closed(Some(f)) => Some(f.clone()),
+                Opened::Closed(None) | Opened::HandedOn => None,
+            })
+            .collect();
+        let held: Vec<_> = files.iter().map(|f| f.open().unwrap()).collect();
+        f();
+        drop(held);
+    }
+
+    /// How many wait for its files to be let go of now ([`Slots::let_go`]).
+    #[cfg(test)]
+    pub fn letting_go(&self) -> usize {
+        self.handles.waiting()
     }
 
     /// Runs `f` while every file is being written, as by a write of librqbit's: nothing else can look
@@ -528,20 +551,23 @@ impl Handle {
         }
         let next = next(Arc::downgrade(&opening), number);
         // Each write that found this handle having the files holds its file's lock; a read holds none. Once
-        // they end, every file is let go of (`File::rest`), until the torrent runs again.
-        // Only then on the drive's thread, waited for at most `drives::PATIENCE`: with none, nothing waits.
+        // they end, every file is let go of (`File::rest`), until the torrent runs again: unless it runs again
+        // first. Always on the drive's thread, never the caller's (the actor's, at a Pause and at the stop): a
+        // close can hang on a drive that doesn't answer (#835). Waited for only with a write under way, and
+        // then for at most `drives::PATIENCE` (#1116).
         let busy = opening.files.iter().any(|file| matches!(file.try_write(), Err(std::sync::TryLockError::WouldBlock)));
+        let woken = self.slots.handles.woken();
         let rests = move || {
             for file in &opening.files {
                 let opened = opening.waits(|| file.write().unwrap_or_else(PoisonError::into_inner));
                 if let Opened::Open(f) | Opened::Closed(Some(f)) = &*opened {
-                    f.rest();
+                    f.rest_unless_woken_since(woken);
                 }
             }
         };
         match busy {
             true => drop(drives::ask_in_turn(destination, rests)),
-            false => rests(),
+            false => drives::tell(destination, rests),
         }
         next
     }
@@ -640,6 +666,11 @@ mod tests {
             let opened = |path: &Path| Opened::Open(slots.file(path, file(path), true).unwrap());
             slots.open(["a", "b"].map(|name| (Some(self.path(name)), opened(&self.path(name)))).into())
         }
+    }
+
+    /// Waits until what was handed to the drive `at` is on is done: its thread runs it in turn.
+    fn settled(at: &Path) {
+        drives::ask_in_turn(at, || ()).expect("its drive answers");
     }
 
     /// Writes `byte` at the start of file `index`: whether the handle has the file.
@@ -789,6 +820,40 @@ mod tests {
         });
     }
 
+    /// #835, #1145: a hand-on with no write under way lets go of the files on their drive's thread, and
+    /// waits for none of it: librqbit's `take` runs on the actor at a Pause and at the engine's stop, and a
+    /// drive that doesn't answer as a file is closed holds up neither. Closed once it answers.
+    #[test]
+    fn a_hand_on_lets_go_of_the_files_on_their_drives_thread_and_waits_for_none() {
+        let (dir, slots) = (Dir::new(), Arc::new(Slots::default()));
+        let open = open_on(&dir.path("a"));
+        let first = dir.open(&slots);
+        assert_eq!(open(), 1);
+        let long = drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(60) };
+        let stall = drives::stall(dir.0.path(), long);
+        let (handed_tx, handed) = mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| handed_tx.send(first.hand_on(dir.0.path())).unwrap());
+            let next = handed.recv_timeout(Duration::from_secs(10));
+            let outside = stall.outside();
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            while !stall.waiting() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let (waits, held) = (stall.waiting(), open());
+            stall.answers(true);
+            let next = next.expect("handed on at once");
+            assert_eq!(outside, 0, "nothing of the drive asked on the hand-on's thread");
+            assert!(waits && held == 1, "let go of on the drive's thread, which waits: {waits}, open {held}");
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            while open() != 0 {
+                assert!(std::time::Instant::now() < until, "closed once it answers");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            drop(next);
+        });
+    }
+
     /// A hand-on lets go of the files (#1157); the handle that has them opens one again for each use, and
     /// none keeps one open however long librqbit keeps it handed on.
     #[test]
@@ -798,6 +863,7 @@ mod tests {
         let first = dir.open(&slots);
         assert_eq!(open(), 1);
         let second = first.hand_on(Path::new("/nowhere"));
+        settled(Path::new("/nowhere"));
         assert_eq!(open(), 0, "let go of as it's handed on (#1157)");
         let third = second.hand_on(Path::new("/nowhere"));
         drop(second);
@@ -858,6 +924,7 @@ mod tests {
         // Handed on, it's let go of, and opened again only if it's the file it opened: one put at its path
         // since isn't written (#1157).
         let paused = before.hand_on(Path::new("/nowhere"));
+        settled(Path::new("/nowhere"));
         assert_eq!(was_open(), 0, "let go of");
         assert!(
             paused
