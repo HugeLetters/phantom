@@ -4385,6 +4385,7 @@ impl ReferenceStateMachine for EngineModel {
         if model.deferred {
             return model;
         }
+        let folders_mid = model.folder;
         let Model { disk, folder, torrents, checks_held, inodes, made, .. } = &mut model;
         for t in torrents.values_mut() {
             if let Torrent::Pack(p) = t
@@ -4399,6 +4400,10 @@ impl ReferenceStateMachine for EngineModel {
         model.reopen(None);
         model.let_go_off_and_gone(None);
         model.open_files(disk_before);
+        // A folder its grant made, as it made a file in it, is another than any before (#212).
+        for k in (0..PACKS).filter(|&k| model.folder[k] && !folders_mid[k]) {
+            model.folder_ids[k] = model.made.other();
+        }
         model
     }
 }
@@ -6220,6 +6225,27 @@ fn a_cancelled_check_of_a_file_set_normal_again_once_gone_has_none_of_its_stub()
         SetPriority { id: 0, file: 1, priority: Priority::Normal },
         CancelCheck(0),
         ReleaseChecks,
+    ]);
+}
+
+/// A folder the grant makes, as an add makes its files where the folder had gone to the Trash, is
+/// another than the one in the Trash. An undo of the Delete that took the old one merges it into the new
+/// one file by file (rule 9), and doesn't take the new one for the old one, back already
+/// (#773 `b2f10160`, also `19d7bc7c`).
+#[test]
+fn a_folder_made_again_by_a_grant_isnt_the_one_in_the_trash() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Add { pack: Some(1), paused: true },
+        Kill,
+        Selection { delete: true, ids: vec![0, 1] },
+        Add { pack: Some(0), paused: false },
+        LastFirst(Box::new(Overwrite { pack: 0, file: 0 })),
+        Ticked { at: 0, step: Box::new(HoldTrash) },
+        Delete(2),
+        Kill,
+        Burst(vec![Overwrite { pack: 0, file: 0 }, Undo]),
     ]);
 }
 
