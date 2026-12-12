@@ -22,8 +22,10 @@
 //!   than [`drives::PATIENCE`] (#1116): its drive is silent from then on, until the write ends, so
 //!   nothing starts or is granted there. It never waits for a read, which changes nothing.
 //! - The handle that has the files drops them as it drops: librqbit let the torrent go (a Remove, a
-//!   Move, a drive that went, an Error), and nothing of Phantom's holds a drive that's ejected. A
-//!   handle that was handed on keeps nothing open however long librqbit keeps it.
+//!   Move, a drive that went, an Error), and nothing of Phantom's holds a drive that's ejected. Its
+//!   storage drops it on the drive's thread ([`Handle::drop_on`], #1189), as a hand-on lets go: never
+//!   on the dropping thread, which can be the actor's. A handle that was handed on keeps nothing open
+//!   however long librqbit keeps it.
 //! - [`Slots::let_go`]: before Phantom moves a torrent's files (a Move, Rename, Place or Delete), every
 //!   one is let go of and the reads and writes under way waited for, on any drive (#1157, W1).
 //!
@@ -584,6 +586,16 @@ impl Handle {
         Ok(self.paths.get(index).with_context(|| format!("no file {index}"))?.as_deref())
     }
 
+    /// Drops it on the drive `destination` is on, waiting for none of it, if it has the files: librqbit let go
+    /// of the torrent without a hand-on (#1189), and a close can hang on a drive that doesn't answer (#835),
+    /// so it never runs on the dropping thread, which can be the actor's. No write is under way through a
+    /// storage being dropped, so this is the hand-on's let-go with none ([`drives::tell`]). What's open is
+    /// held till then: a later storage's `init` replacing it closes nothing either.
+    pub fn drop_on(self, destination: &Path) {
+        let Some(opening) = self.opening() else { return };
+        // The handle first, then what's open: the last of it, closed there.
+        drives::tell(destination, move || drop((self, opening)));
+    }
     /// Whether it has the files still.
     pub fn has_them(&self) -> bool {
         self.opening().is_some()
