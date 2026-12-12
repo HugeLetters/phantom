@@ -6103,15 +6103,11 @@ fn a_cancelled_check_of_a_file_set_normal_again_from_its_stub_puts_back_what_it_
     ]);
 }
 
-/// #773 (`cc 4124ef04…`, before it was shrunk): an Off file's stub holds its first piece, copied from the
-/// person's file. They delete theirs and, during a Check, set it Normal again: the stub goes, and the
-/// piece with it (rule 6). Cancelled, the check leaves a torrent with none of that file had, to be
-/// downloaded; the model still counted the stub's piece, so it had Missing files.
 /// Rule 6 and the gate's `Start` row: a torrent freed from Files don't match by a held Move to Trash,
-/// with a file set Off and edited just before, isn't granted (so no file is made) till that file is
-/// let go of, which waits for the Move to Trash (#773 `52447cf6`).
+/// with a file set Off and edited just before, isn't granted (so no file is made) while that file
+/// waits to be let go of, which waits for the Move to Trash (#773 `52447cf6`).
 #[test]
-fn a_torrent_with_an_off_file_to_let_go_of_is_granted_only_after_the_let_go() {
+fn a_torrent_with_an_off_file_to_let_go_of_isnt_granted_while_it_waits() {
     use Step::*;
     replay(&[
         Ticked { at: 1, step: Box::new(Add { pack: Some(0), paused: false }) },
@@ -6130,6 +6126,10 @@ fn a_torrent_with_an_off_file_to_let_go_of_is_granted_only_after_the_let_go() {
     ]);
 }
 
+/// #773 (`cc 4124ef04…`, before it was shrunk): an Off file's stub holds its first piece, copied from the
+/// person's file. They delete theirs and, during a Check, set it Normal again: the stub goes, and the
+/// piece with it (rule 6). Cancelled, the check leaves a torrent with none of that file had, to be
+/// downloaded; the model still counted the stub's piece, so it had Missing files.
 #[test]
 fn a_cancelled_check_of_a_file_set_normal_again_once_gone_has_none_of_its_stub() {
     use Step::*;
