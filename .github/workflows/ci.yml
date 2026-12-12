@@ -65,6 +65,27 @@ jobs:
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
       - run: cargo nextest run --workspace --no-fail-fast
+      # The gate's proofs (#617, docs/research/formal-checks.md): Verus and the Rust it pins, each cached
+      # on its version. A lemma that fails fails the job.
+      - name: Verus and its pinned Rust
+        id: verus
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/tools/verus
+            ~/.rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu
+          key: verus-0.2026.11.29.f823b28-rust-1.100.0
+      - name: Download Verus and install its Rust
+        if: steps.verus.outputs.cache-hit != 'true'
+        run: |
+          v=0.2026.11.29.f823b28
+          mkdir -p ~/tools/verus "$RUNNER_TEMP/verus-zip"
+          curl -fsSL -o "$RUNNER_TEMP/verus-zip/verus.zip" "https://github.com/verus-lang/verus/releases/download/release/$v/verus-$v-x86-linux.zip"
+          unzip -q "$RUNNER_TEMP/verus-zip/verus.zip" -d "$RUNNER_TEMP/verus-zip/out"
+          mv "$RUNNER_TEMP/verus-zip/out"/*/* ~/tools/verus/
+          rustup toolchain install 1.100.0-x86_64-unknown-linux-gnu --profile minimal
+      - name: Gate proofs (Verus)
+        run: formal/gate/verify.sh --local
       # What users install has no headless run: it refuses every Rune flag and any `--` argument it
       # doesn't take, before anything starts (#1085). Only a build without the feature has that.
       - run: cargo test -p gui --no-default-features --test unaccepted_flags
