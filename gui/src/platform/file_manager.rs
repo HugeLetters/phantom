@@ -4,7 +4,6 @@
 //! [`Launch`] a test can fake.
 
 use std::ffi::OsString;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -49,7 +48,7 @@ pub fn commands(path: &Path, how: Show, is_dir: bool) -> Vec<Cmd> {
 /// FreeDesktop's `FileManager1.ShowItems` through `gdbus`, for every path in one call: it takes a
 /// list, so the file manager selects items that share a folder in one window.
 pub fn show_items(paths: &[&Path]) -> Cmd {
-    let uris: Vec<String> = paths.iter().map(|path| format!("'{}'", file_uri(path))).collect();
+    let uris: Vec<String> = paths.iter().map(|path| format!("'{}'", proto::platform::file_uri(path))).collect();
     Cmd::new(
         "gdbus",
         [
@@ -67,19 +66,6 @@ pub fn show_items(paths: &[&Path]) -> Cmd {
             "",
         ],
     )
-}
-
-/// `path` as a `file://` URI: every byte but a letter, digit, `-._~` and `/` percent-encoded, so
-/// spaces, quotes and Unicode reach the file manager, and the GVariant text around it, unchanged.
-fn file_uri(path: &Path) -> String {
-    let mut uri = String::from("file://");
-    for &byte in path.as_os_str().as_bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => uri.push(byte as char),
-            _ => uri.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    uri
 }
 
 /// How a command is run: to its end, `Err` with why if it couldn't start or didn't succeed.

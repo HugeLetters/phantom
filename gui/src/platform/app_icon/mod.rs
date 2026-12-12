@@ -290,7 +290,7 @@ pub const BUNDLE_PICTURES: [(u32, u32); 10] =
 /// FNV-1a: stable across builds, which `std`'s hasher isn't promised to be.
 #[cfg(any(target_os = "macos", test))]
 pub fn fingerprint(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &b| (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    proto::fnv1a(bytes)
 }
 
 /// Where the icons and their manifest are, for the running executable ([`manifest_dir_of`]).

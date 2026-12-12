@@ -17,7 +17,7 @@ pub fn instance_id(data_dir: Option<&OsStr>) -> String {
     match data_dir {
         None => APP_ID.to_owned(),
         // A bus name's element can't start with a digit, hence the letters before the hash.
-        Some(dir) => format!("{APP_ID}.data_{:016x}", fnv1a(dir.as_encoded_bytes())),
+        Some(dir) => format!("{APP_ID}.data_{:016x}", proto::fnv1a(dir.as_encoded_bytes())),
     }
 }
 
@@ -27,11 +27,6 @@ pub fn instance_id(data_dir: Option<&OsStr>) -> String {
 pub fn claim() -> bool {
     rune::set_app_id(APP_ID);
     rune::single_instance(&instance_id(std::env::var_os("PHANTOM_DATA_DIR").as_deref()))
-}
-
-/// FNV-1a, 64-bit: the same in every build, unlike std's hashers.
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 #[cfg(test)]

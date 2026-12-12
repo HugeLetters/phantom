@@ -56,15 +56,7 @@ fn rewrite(arg: &OsStr, cwd: &Path) -> Option<OsString> {
         return None;
     }
     let path = cwd.join(arg);
-    let mut uri = b"file://".to_vec();
-    for &b in path.as_os_str().as_bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~') {
-            uri.push(b);
-        } else {
-            uri.extend_from_slice(format!("%{b:02X}").as_bytes());
-        }
-    }
-    Some(OsString::from_vec(uri))
+    Some(proto::platform::file_uri(&path).into())
 }
 
 /// Whether `bytes` is `scheme://…`, as Rune's `is_link` reads it.
