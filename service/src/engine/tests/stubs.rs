@@ -622,7 +622,9 @@ async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
     let engine = engine(dir.path()).await;
     let id = add(&engine, &downloads, AddSource::TorrentFile(torrent), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
-    let (iu, il) = (index_of(&engine, id, "Notes.txt").await, index_of(&engine, id, "notes.txt").await);
+    let files = engine.details(id).await.unwrap().files;
+    let at = |name: &str| files.iter().find(|f| f.path == Path::new(name)).unwrap_or_else(|| panic!("no {name} in {files:?}")).index;
+    let (iu, il) = (at("Notes.txt"), at("notes.txt"));
     engine.command(id, TorrentCommand::SetPriority { files: vec![iu, il], priority: Priority::Off }).await.unwrap();
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
