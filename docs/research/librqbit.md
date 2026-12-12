@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus eighteen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+librqbit **9.1.0** plus twenty commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
 branch `bitv-on-pause` (on `drive-limits`, on `queue-cursor`, on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `e96dd294a2ddec258559d57e1b3c8e081bc0caf5`. The root `Cargo.toml`
+`session-stop-waits`), rev `df44fc34a7c5c1c10b23c869bb1020b263c3ab0c`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and eighteen commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and twenty commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -113,11 +113,11 @@ threads: any more drives share the ones of the torrents that name none. *Phantom
 `drives::name`, the drive a destination is on (`platform::drive_at`), else the destination. Not offered upstream; that
 needs the user's OK. **Drop it** when upstream has the like.
 
-**A pause and a stop save the pieces** (#90, two commits: the test `664d5633`, the fix `e96dd294`): upstream saves the
+**A pause and a stop save the pieces** (#90, four commits: tests `664d5633` and `fd264a77`, fixes `e96dd294` and `df44fc34`): upstream saves the
 `.bitv` every 16 MiB, on completion and when it drops a torrent, not on a pause, and `Session::stop` only pauses
-([rqbit#735](https://github.com/ikatson/rqbit/issues/735)). In the fork a pause queues a save, and `Session::pause` and
-`Session::stop` (within its 5 s) return once the flusher has written it: `BitV::flush_waitable`, whose request the
-flusher drops once it has written it or a later one. A `DiskBackedBitV` dropped with nothing changed since its last
+([rqbit#735](https://github.com/ikatson/rqbit/issues/735)). In the fork a pause queues a save and returns without waiting for the disk (Phantom pauses on its actor:
+#1136), and `Session::stop` saves every live or paused torrent again and returns once the flusher has written
+each (within its 5 s): `BitV::flush_waitable`, whose request the flusher drops once it has written it or a later one. A `DiskBackedBitV` dropped with nothing changed since its last
 save writes nothing, so no late save of a stopped session lands after it. Upstream's proposed fix,
 [rqbit PR #754](https://github.com/ikatson/rqbit/pull/754), flushes on pause too, but only queues the write:
 `pause` returns before it's on disk. **Drop it** when upstream saves on pause and waits for the write.
@@ -228,8 +228,9 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
 
 ## Pausing
 
-- **`Session::pause` saves the `.bitv` and returns once it's written** (the fork's, #90;
-  `torrent_state/live/mod.rs` `pause`, `session.rs` `pause`). Upstream's pauses at once with no save.
+- **`Session::pause` queues a save of the `.bitv` and returns without waiting for it** (the fork's, #90;
+  `torrent_state/live/mod.rs` `pause`, `session.rs` `pause`), so a disk that doesn't answer holds up no pause
+  on the actor (#1136). Upstream's pauses with no save.
 - **Pieces in flight at a pause are requeued** (`PieceTracker::into_chunks`), except the one being
   hashed, above.
 - **A paused or checked torrent hands its storage on through `take`**, so reads and writes under way
