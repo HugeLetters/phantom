@@ -1506,7 +1506,7 @@ impl Model {
         };
         let Some(at) = at else { return };
         let change = self.changes.remove(at);
-        let refused = matches!(change, Change::Service(name, _) if self.restarts_fail && restarts(name));
+        let refused = matches!(&change, Change::Service(name, was) if self.restart_fails(*name, was));
         // An App icon pick undone in its sheet leaves it open, as it is.
         let in_sheet = self.icons_open && matches!(change, Change::Icon(..));
         // A setting's undo shows Settings in front, opened if it was closed.
@@ -1691,11 +1691,17 @@ impl Model {
         self.rows.insert(id);
     }
 
+    /// Whether setting `name` back to what it was in `was` fails: it needs a restart, which only a
+    /// change of what runs does (a setting set to what it is restarts nothing), and restarts fail.
+    fn restart_fails(&self, name: SettingName, was: &Stored) -> bool {
+        self.restarts_fail && restarts(name) && !self.stored.same(was, name)
+    }
+
     /// Another client undoes the service's newest change; one refused is dropped.
     fn other_undo(&mut self) {
         let Some(at) = self.changes.iter().rposition(|c| matches!(c, Change::Service(..))) else { return };
         let Change::Service(name, was) = self.changes.remove(at) else { unreachable!() };
-        if !(self.restarts_fail && restarts(name)) {
+        if !self.restart_fails(name, &was) {
             let before = self.stored.clone();
             self.stored = self.stored.with(name, &was);
             self.follow(&before);
@@ -3422,6 +3428,24 @@ fn replay(m: Model, steps: &[Step]) {
 fn upnp_pressed_twice_with_restarts_failing_lists_one_failure() {
     let m = start_model(true, LookPreset::fresh(), Vec::new(), false, 0);
     replay(m, &[Step::Tab(Tab::Network), Step::Toggle { switch: Switch::Upnp, twice: true }]);
+}
+
+/// #1213: UPnP pressed twice is back as it was, so once another client's undo of the second press
+/// fails, ⌘Z of the first changes nothing that runs: nothing restarts, the undo goes through and
+/// shows Settings in front, restarts failing or not.
+#[test]
+fn undoing_upnp_back_to_what_runs_restarts_nothing() {
+    let m = start_model(false, LookPreset::fresh(), Vec::new(), false, 0);
+    replay(
+        m,
+        &[
+            Step::Tab(Tab::Network),
+            Step::Toggle { switch: Switch::Upnp, twice: true },
+            Step::Restarts { fail: true },
+            Step::OtherUndo,
+            Step::Undo(Which::Main),
+        ],
+    );
 }
 
 /// Save as…'s name typed, another tab from the main window's palette, then Escape: nothing has the
