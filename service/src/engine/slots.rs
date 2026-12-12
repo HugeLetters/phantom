@@ -597,7 +597,12 @@ impl Handle {
         let closed = self.slots.lock().take_if(|now| Arc::ptr_eq(now, &opening));
         drives::tell(destination, move || {
             for file in &opening.files {
-                if let Opened::Open(f) | Opened::Closed(Some(f)) = &*opening.waits(|| file.read().unwrap_or_else(PoisonError::into_inner)) {
+                // Taken out of its slot first: closed with the slot free.
+                let f = match &*opening.waits(|| file.read().unwrap_or_else(PoisonError::into_inner)) {
+                    Opened::Open(f) | Opened::Closed(Some(f)) => Some(f.clone()),
+                    Opened::Closed(None) | Opened::HandedOn => None,
+                };
+                if let Some(f) = f {
                     f.rest();
                 }
             }
