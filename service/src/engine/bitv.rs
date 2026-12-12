@@ -2,9 +2,9 @@
 //! `<info hash>.bitv`, one bit per piece, most significant bit first. The only code that knows
 //! that layout.
 //!
-//! librqbit (our fork) writes the file every 16 MiB, on completion, on a pause and on a stop, which
-//! return once it's written, and when it drops a torrent whose pieces changed since: [`wait_for`]
-//! waits for that last one.
+//! librqbit (our fork) writes the file every 16 MiB, on completion, on a pause (which doesn't wait
+//! for it) and on a stop (which does), and when it drops a torrent whose pieces changed since:
+//! [`wait_for`] waits for that last one.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

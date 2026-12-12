@@ -615,8 +615,7 @@ impl Engine {
 
     async fn stop_as(&self, ending: actor::Ending) -> Carried {
         let carried = self.ask(|reply| Message::Stop(ending, reply)).await.unwrap_or_default();
-        // librqbit saved the pieces each torrent has as the actor's stop paused it, or the session's
-        // stopped it.
+        // The session's stop, the actor's last step, waited for librqbit's save of each torrent's pieces.
         drop(self.session.lock().unwrap().take());
         carried
     }
