@@ -586,16 +586,25 @@ impl Handle {
         Ok(self.paths.get(index).with_context(|| format!("no file {index}"))?.as_deref())
     }
 
-    /// Drops it on the drive `destination` is on, waiting for none of it, if it has the files: librqbit let go
-    /// of the torrent without a hand-on (#1189), and a close can hang on a drive that doesn't answer (#835),
-    /// so it never runs on the dropping thread, which can be the actor's. No write is under way through a
-    /// storage being dropped, so this is the hand-on's let-go with none ([`drives::tell`]). What's open is
-    /// held till then: a later storage's `init` replacing it closes nothing either.
-    pub fn drop_on(self, destination: &Path) {
+    /// Lets go of the files it has on the drive `destination` is on, waiting for none of it: its storage is
+    /// dropped without a hand-on (librqbit dropped the torrent unpaused, #1189), and a close can hang on a
+    /// drive that doesn't answer (#835), so none runs on the dropping thread, which can be the actor's. No
+    /// write is under way through a storage being dropped: this is a hand-on's let-go with none
+    /// ([`drives::tell`]). They're no longer what's open now, at once; each is let go of there
+    /// ([`File::rest`]), so a look under way that's the last to hold them closes nothing as it ends.
+    pub fn drop_on(&self, destination: &Path) {
         let Some(opening) = self.opening() else { return };
-        // The handle first, then what's open: the last of it, closed there.
-        drives::tell(destination, move || drop((self, opening)));
+        let closed = self.slots.lock().take_if(|now| Arc::ptr_eq(now, &opening));
+        drives::tell(destination, move || {
+            for file in &opening.files {
+                if let Opened::Open(f) | Opened::Closed(Some(f)) = &*opening.waits(|| file.read().unwrap_or_else(PoisonError::into_inner)) {
+                    f.rest();
+                }
+            }
+            drop((closed, opening));
+        });
     }
+
     /// Whether it has the files still.
     pub fn has_them(&self) -> bool {
         self.opening().is_some()

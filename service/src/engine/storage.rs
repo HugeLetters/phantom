@@ -793,7 +793,7 @@ pub(super) fn make_folders(destination: &Path, dir: &Path) -> Result<()> {
 impl Drop for Files {
     /// Its files go on their drive's thread, never this one ([`Handle::drop_on`], #1189).
     fn drop(&mut self) {
-        std::mem::take(&mut self.files).drop_on(&self.destination);
+        self.files.drop_on(&self.destination);
     }
 }
 
