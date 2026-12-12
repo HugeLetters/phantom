@@ -52,11 +52,42 @@ fn resolve_xdg(value: &str, home: &std::path::Path) -> Option<PathBuf> {
 /// # Panics
 /// When there's no home folder.
 pub(crate) fn default_data_dir() -> PathBuf {
-    let home = home().expect("HOME is not set");
     if cfg!(target_os = "macos") {
-        return home.join("Library/Application Support/Phantom");
+        return home().expect("HOME is not set").join("Library/Application Support/Phantom");
     }
-    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("phantom")
+    data_home().expect("HOME is not set").join("phantom")
+}
+
+/// The user's data home on Linux: `$XDG_DATA_HOME` when it's an absolute path (the spec ignores a
+/// relative one), else `~/.local/share`. Where the service's data, the menu entry and its icons go.
+pub fn data_home() -> Option<PathBuf> {
+    let xdg = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    xdg.or_else(|| Some(home()?.join(".local/share")))
+}
+
+/// `path` as a `file://` URI: every byte but a letter, digit, `-._~` and `/` percent-encoded, so
+/// spaces, quotes and Unicode reach whoever reads it, and any text around it, unchanged.
+pub fn file_uri(path: &std::path::Path) -> String {
+    let mut uri = String::from("file://");
+    for &byte in path.as_os_str().as_encoded_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => uri.push(byte as char),
+            _ => uri.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    uri
+}
+
+#[cfg(test)]
+mod uri_tests {
+    use super::file_uri;
+    use std::path::Path;
+
+    #[test]
+    fn a_file_uri_encodes_all_but_the_plain_bytes() {
+        assert_eq!(file_uri(Path::new("/home/me/My Films/it's #1.mkv")), "file:///home/me/My%20Films/it%27s%20%231.mkv");
+        assert_eq!(file_uri(Path::new("/é")), "file:///%C3%A9");
+    }
 }
 
 #[cfg(test)]

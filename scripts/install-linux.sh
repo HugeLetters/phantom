@@ -15,7 +15,9 @@ cd "$(dirname "$0")/.."
 
 LIB="$HOME/.local/lib/phantom"
 BIN="$HOME/.local/bin"
-APPS="$HOME/.local/share/applications"
+# The user's data home, as the GUI reads it (proto::platform::data_home): XDG_DATA_HOME if absolute.
+case "${XDG_DATA_HOME:-}" in /*) DATA_HOME="$XDG_DATA_HOME" ;; *) DATA_HOME="$HOME/.local/share" ;; esac
+APPS="$DATA_HOME/applications"
 TARGET="${CARGO_TARGET_DIR:-target}"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 

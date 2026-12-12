@@ -312,7 +312,7 @@ fn a_fresh_install_shows_phantom_light_in_light_and_dark_in_dark() {
 fn every_themes_tokens_are_as_they_were() {
     /// FNV-1a: stable across builds, unlike std's hasher.
     fn fnv(text: &str) -> u64 {
-        text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+        proto::fnv1a(text.as_bytes())
     }
     let mut dump = String::new();
     for theme in themes() {

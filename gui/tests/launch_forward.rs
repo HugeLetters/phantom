@@ -26,9 +26,7 @@ const MAGNET: &str = "magnet:?xt=urn:btih:00000000000000000000000000000000000000
 
 /// `instance_id` of a GUI on `data_dir` (`gui/src/platform/instance.rs`): FNV-1a of its bytes.
 fn instance_id(data_dir: &Path) -> String {
-    use std::os::unix::ffi::OsStrExt;
-    let hash =
-        data_dir.as_os_str().as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
+    let hash = proto::fnv1a(data_dir.as_os_str().as_encoded_bytes());
     format!("{APP_ID}.data_{hash:016x}")
 }
 

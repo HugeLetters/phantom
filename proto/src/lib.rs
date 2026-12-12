@@ -8,9 +8,11 @@
 
 pub mod build_folder;
 pub mod files;
+mod fnv;
 pub mod layout;
 mod magnet;
 pub mod platform;
+pub use fnv::fnv1a;
 pub use magnet::magnet;
 pub mod tolerant;
 

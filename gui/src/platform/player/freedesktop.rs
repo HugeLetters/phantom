@@ -61,7 +61,11 @@ impl Dirs {
         };
         Self {
             config: list("XDG_CONFIG_HOME", ".config", "XDG_CONFIG_DIRS", "/etc/xdg"),
-            data: list("XDG_DATA_HOME", ".local/share", "XDG_DATA_DIRS", "/usr/local/share:/usr/share"),
+            data: proto::platform::data_home()
+                .into_iter()
+                .chain(std::env::split_paths(&var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into())))
+                .filter(|p| p.is_absolute())
+                .collect(),
             desktops: var("XDG_CURRENT_DESKTOP")
                 .map(|d| d.to_string_lossy().to_lowercase().split(':').map(str::to_owned).collect())
                 .unwrap_or_default(),

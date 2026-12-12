@@ -33,11 +33,8 @@ pub fn desktop_file(data_home: &Path) -> PathBuf {
 /// replaced), so each picture has a name of its own, and a new picture reaches the dock as a new
 /// name in the entry.
 pub fn icon_name(content: &[&[u8]]) -> String {
-    // FNV-1a, 64 bits folded to 32: the same on every build, unlike std's hasher.
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in content.iter().flat_map(|part| part.iter()) {
-        hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
-    }
+    // FNV-1a, 64 bits folded to 32.
+    let hash = proto::fnv1a(&content.concat());
     format!("{APP_ID}-{:08x}", (hash ^ (hash >> 32)) as u32)
 }
 
@@ -256,8 +253,7 @@ pub fn staged(path: &Path) -> io::Result<PathBuf> {
 
 /// The user's data home: `$XDG_DATA_HOME` when it's an absolute path, else `~/.local/share`.
 pub fn data_home() -> Option<PathBuf> {
-    let xdg = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
-    xdg.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
+    proto::platform::data_home()
 }
 
 /// Writes the entry for the running executable.
