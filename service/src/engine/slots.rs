@@ -557,9 +557,11 @@ impl Handle {
         // then for at most `drives::PATIENCE` (#1116).
         let busy = opening.files.iter().any(|file| matches!(file.try_write(), Err(std::sync::TryLockError::WouldBlock)));
         let woken = self.slots.handles.woken();
+        // A read lock waits for the write under way as well, and leaves the actor's looks (`Slots::identities`,
+        // which only try) their file as this runs beside them.
         let rests = move || {
             for file in &opening.files {
-                let opened = opening.waits(|| file.write().unwrap_or_else(PoisonError::into_inner));
+                let opened = opening.waits(|| file.read().unwrap_or_else(PoisonError::into_inner));
                 if let Opened::Open(f) | Opened::Closed(Some(f)) = &*opened {
                     f.rest_unless_woken_since(woken);
                 }
@@ -852,6 +854,27 @@ mod tests {
             }
             drop(next);
         });
+    }
+
+    /// The 3 × 1000 run's shrunk oracle case (a Remove, then an Add: its own files at Files don't match): a
+    /// hand-on's let-go, held up on its drive's thread, leaves the actor's look at which file each is
+    /// (`Slots::identities`, as a check ends and is noted) every file, so none is taken for another.
+    #[test]
+    fn a_let_go_held_on_its_drive_leaves_the_actor_every_file_to_look_at() {
+        let (dir, slots) = (Dir::new(), Arc::new(Slots::default()));
+        let first = dir.open(&slots);
+        let long = drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(60) };
+        let stall = drives::stall(dir.0.path(), long);
+        let next = first.hand_on(dir.0.path());
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while !stall.waiting() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (waits, seen) = (stall.waiting(), slots.identities().len());
+        stall.answers(true);
+        assert!(waits, "held up on its drive's thread");
+        assert_eq!(seen, 2, "every file looked at");
+        drop(next);
     }
 
     /// A hand-on lets go of the files (#1157); the handle that has them opens one again for each use, and
