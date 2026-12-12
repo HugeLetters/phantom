@@ -1424,7 +1424,8 @@ mod tests {
         assert_eq!(record.paths(), [pack.join("a.bin"), stub]);
     }
 
-    /// Each state of a record's phase is kept as it is: what a start reads back is what was saved.
+    /// Each state of a record's phase that a start reads back is kept as it is. (A Delete that moved nothing,
+    /// its row not gone yet, reads back whole, as before #528.)
     #[test]
     fn each_phase_is_saved_and_read_back_as_it_was() {
         let trashed = || vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];

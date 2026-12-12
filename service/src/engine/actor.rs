@@ -1297,7 +1297,10 @@ impl Actor {
                 record.round = round;
                 // Only lifted here: kept untouched by the Delete's trashing, off the actor, as
                 // that waits for a disk write (see `delete`).
-                if !matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::DeleteFailed { .. }) {
+                let phase = &torrent.lifecycle.phase;
+                let keeps =
+                    matches!(phase, Phase::Deleting { .. }) || matches!(phase, Phase::DeleteFailed { kept, .. } if !kept.is_empty());
+                if !keeps {
                     self.guard.keep_untouched(&record.info_hash, false);
                 }
                 record.phase = settled;
