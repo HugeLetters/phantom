@@ -481,7 +481,7 @@ proptest! {
             let probe = service.probe();
             let mut rt = selected(service, start, len);
             let shown = Shown::default();
-            rt.state.finder = Box::new(shown.clone());
+            rt.state.desktop = Box::new(shown.clone());
             if keyed {
                 rt.key(shortcuts::keys(command)[0].event());
                 settle(&mut rt);
@@ -537,7 +537,7 @@ fn open_and_reveal_with_a_file_focused_go_to_that_file() {
     let service = album([false; 3], [false; 3], None);
     let mut rt = selected(service, 1, 1);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     let folder = rt.state.pane.details.as_ref().unwrap().location.to_path_buf();
     rt.key(shortcuts::keys(OnTorrents::Open)[0].event());
     rt.key(shortcuts::keys(OnTorrents::Reveal)[0].event());
@@ -553,7 +553,7 @@ fn open_and_reveal_with_a_file_focused_go_to_that_file() {
 fn the_file_menu_offers_open_and_reveal_only_for_a_file_on_disk_now() {
     let mut rt = selected(album([false; 3], [false; 3], None), 1, 1);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     let file = rt.state.pane.details.as_ref().unwrap().location.join(NAMES[1]);
     let labels = |rt: &Runtime<Phantom>| drawn(rt).into_iter().flatten().map(|(l, ..)| l).collect::<Vec<_>>();
     let close = |rt: &mut Runtime<Phantom>| {
@@ -719,7 +719,7 @@ fn press_return(rt: &mut Runtime<Phantom>) {
 fn a_double_click_on_a_file_opens_it() {
     let mut rt = selected(album([false; 3], [false; 3], None), 0, 1);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     let folder = rt.state.pane.details.as_ref().unwrap().location.to_path_buf();
     double_click_file(&mut rt, 1);
     assert_eq!(shown.all(), [(folder.join(NAMES[1]), Show::Open)]);
@@ -731,7 +731,7 @@ fn a_double_click_on_a_file_opens_it() {
 fn return_in_the_files_list_opens_the_selected_file() {
     let mut rt = selected(album([false; 3], [false; 3], None), 1, 1);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     let folder = rt.state.pane.details.as_ref().unwrap().location.to_path_buf();
     press_return(&mut rt);
     assert_eq!(shown.all(), [(folder.join(NAMES[1]), Show::Open)], "the file, never the torrent");
@@ -743,7 +743,7 @@ fn return_in_the_files_list_opens_the_selected_file() {
 fn return_in_a_field_does_not_open_the_selected_file() {
     let mut rt = selected(album([false; 3], [false; 3], None), 1, 1);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     row_pick(&mut rt, 1, "Rename");
     assert!(rt.elements().iter().any(|e| e.focused && e.path.contains("rename-field")), "the field has the focus");
     press_return(&mut rt);
@@ -755,7 +755,7 @@ fn return_in_a_field_does_not_open_the_selected_file() {
 fn return_with_several_files_selected_opens_each() {
     let mut rt = selected(album([false; 3], [false; 3], None), 0, 2);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     let folder = rt.state.pane.details.as_ref().unwrap().location.to_path_buf();
     assert_eq!(crate::model::selected_files(&rt.state.pane).len(), 2, "two files selected");
     press_return(&mut rt);
@@ -768,7 +768,7 @@ fn return_with_several_files_selected_opens_each() {
 fn several_files_selected_open_those_on_disk_and_skip_the_rest() {
     let mut rt = selected(album([false; 3], [false; 3], None), 0, 2);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     let folder = rt.state.pane.details.as_ref().unwrap().location.to_path_buf();
     shown.lose(&folder.join(NAMES[0]));
     press_return(&mut rt);
@@ -781,7 +781,7 @@ fn several_files_selected_open_those_on_disk_and_skip_the_rest() {
 fn a_file_not_on_disk_is_not_opened_by_a_double_click_or_return() {
     let mut rt = selected(album([false; 3], [false; 3], None), 1, 1);
     let shown = Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     let file = rt.state.pane.details.as_ref().unwrap().location.join(NAMES[1]);
     shown.lose(&file);
     press_return(&mut rt);

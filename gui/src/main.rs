@@ -55,8 +55,8 @@ fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     // What Settings asked first: a change made there is older than anything the service sends now.
     let posted = Inbox::run(s, |s| &s.inbox, tx);
     let incoming = s.service.poll(now);
-    let changed = posted || s.finder.news() || !incoming.is_empty();
-    let changed = platform::tell_failed(s) || changed;
+    let changed = posted || s.desktop.news() || !incoming.is_empty();
+    let changed = model::opening::tell_failed(s) || changed;
     for incoming in incoming {
         match incoming {
             Incoming::Live(live) => s.apply(live),
@@ -459,7 +459,7 @@ fn main() {
         let mut app = Phantom { window, looks, zoom, settings: to_settings, inbox: main_inbox, prefs, ..Phantom::new(service) };
         // Headless runs keep the fake finder (nothing opens) and keep no recent folders.
         if rune::tooling::headless_run().is_none() {
-            app.finder = Box::new(platform::SystemFinder::new(move || wake_for_disk.wake()));
+            app.desktop = Box::new(platform::SystemDesktop::new(move || wake_for_disk.wake()));
             app.relauncher = Box::new(platform::SystemRelauncher);
             app.recent = recent;
         }

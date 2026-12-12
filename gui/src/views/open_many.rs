@@ -1,5 +1,5 @@
 //! The dialog that asks before many items are opened at once: "Open 12 torrents?" or "Open 300
-//! files?" (more than `platform::OPEN_WITHOUT_ASKING`), with Cancel and Open, the default (Return).
+//! files?" (more than `model::opening::OPEN_WITHOUT_ASKING`), with Cancel and Open, the default (Return).
 //! Escape or × is Cancel. It's modal as the clash dialog is: the keys under it do nothing.
 
 use client::display;
@@ -7,7 +7,7 @@ use rune::{El, KeyEvent, Tx, el, row};
 
 use super::clash::return_does;
 use crate::model::Phantom;
-use crate::platform::{What, answer_open_many};
+use crate::model::opening::{What, answer_open_many};
 use crate::ui::Ui;
 
 /// The open dialog, in `layer`, while one is up.

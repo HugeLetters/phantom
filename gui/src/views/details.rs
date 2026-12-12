@@ -341,7 +341,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         }
     })
     // Double-click, or Return: Open, as in the torrent list.
-    .on_open(|s: &mut Phantom, _, _| crate::platform::open_file(s));
+    .on_open(|s: &mut Phantom, _, _| crate::model::opening::open_file(s));
     // Where the file list has focus, the file shortcuts are its own: a key it leaves goes up to
     // here before the app's, so ⌘⌫ moves files to the Trash and never deletes the torrent.
     col()

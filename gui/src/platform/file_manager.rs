@@ -1,5 +1,5 @@
 //! Linux only: the commands that hand a path to the file manager, as data: `xdg-open` and
-//! FreeDesktop's `ShowItems`. (Elsewhere `SystemFinder` runs `open`.) Building them is a pure function
+//! FreeDesktop's `ShowItems`. (Elsewhere `SystemDesktop` runs `open`.) Building them is a pure function
 //! ([`commands`]); running them, with the fallback to the next when one fails, is [`run`], over a
 //! [`Launch`] a test can fake.
 

@@ -103,7 +103,7 @@ fn move_again(s: &Phantom, ids: &[TorrentId], to: proto::AbsolutePath) -> Notice
         moving::start(s, ids, to.clone());
     })
     .once()
-    .shown_while(move |s| s.finder.seen(&there) && !applicable(s, &listed, Action::Move).is_empty())
+    .shown_while(move |s| s.desktop.seen(&there) && !applicable(s, &listed, Action::Move).is_empty())
 }
 
 /// Move to… for the torrents of `ids` that are left: the folder picker, then a Move.

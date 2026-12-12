@@ -298,7 +298,7 @@ fn a_rename_that_found_something_there_offers_rename_and_reveal() {
     assert_eq!(&list[list.len() - 2..], ["Rename…", REVEAL], "{list:?}");
     // Reveal in Finder shows what is in the way.
     let shown = crate::platform::Shown::default();
-    rt.state.finder = Box::new(shown.clone());
+    rt.state.desktop = Box::new(shown.clone());
     press(&mut rt, id, 1);
     assert_eq!(shown.all(), vec![(taken.clone(), crate::platform::Show::Reveal)]);
     // Rename… selects it and opens the field.
@@ -341,7 +341,7 @@ fn a_move_whose_target_vanished_still_offers_move_to_but_not_try_again() {
     let (mut rt, id) = partial_move();
     let disk = crate::platform::Shown::default();
     disk.lose(std::path::Path::new("/Films"));
-    rt.state.finder = Box::new(disk);
+    rt.state.desktop = Box::new(disk);
     settle(&mut rt);
     let list = list_of(&mut rt, id);
     assert!(list.last().map(String::as_str) == Some("Move to…") && !list.contains(&"Try again".to_owned()), "{list:?}");
@@ -431,7 +431,7 @@ fn the_pager_fits_the_narrowest_popover() {
 #[test]
 fn drawing_a_notice_never_looks_at_the_disk() {
     struct Hangs;
-    impl crate::platform::Finder for Hangs {
+    impl crate::platform::Desktop for Hangs {
         fn show(&mut self, _: &std::path::Path, _: crate::platform::Show) -> Result<(), crate::platform::ShowError> {
             unreachable!()
         }
@@ -443,7 +443,7 @@ fn drawing_a_notice_never_looks_at_the_disk() {
         }
     }
     let (mut rt, id) = partial_move();
-    rt.state.finder = Box::new(Hangs);
+    rt.state.desktop = Box::new(Hangs);
     let path = std::path::Path::new("/Volumes/Dead/a");
     told(&mut rt, Notice::error("Couldn't undo the change").with_actions(vec![crate::notice::NoticeAction::reveal(path)]));
     assert!(list_of(&mut rt, id).contains(&"Try again".to_owned()));

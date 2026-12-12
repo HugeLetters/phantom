@@ -470,7 +470,8 @@ impl OnTorrents {
     /// Reveal also where only its destination is (it opens that), Copy magnet link for all selected;
     /// Rename… only for exactly one.
     pub fn decl(self) -> Decl<OnTorrents, Phantom> {
-        use crate::platform::{Show, show_torrents};
+        use crate::model::opening::show_torrents;
+        use crate::platform::Show;
         use client::display;
         let scope = Scope::MAIN;
         match self {
@@ -781,8 +782,9 @@ impl OnFiles {
     /// Rename) does something; Move to Folder… for files of a torrent of several, where its Place
     /// does: on a missing file too, as Reveal is (#358).
     pub fn decl(self) -> Decl<OnFiles, Phantom> {
+        use crate::model::opening::show_file;
         use crate::model::{set_selected_files, trash_selected_files};
-        use crate::platform::{Show, show_file};
+        use crate::platform::Show;
         use client::display;
         let scope = Scope::MAIN;
         match self {

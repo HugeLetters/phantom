@@ -36,16 +36,16 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // open nothing, so a double-click or Return that opens a file shows as the failure it tells.
     ("files-open", |s| {
         struct CantStart;
-        impl platform::Finder for CantStart {
+        impl platform::Desktop for CantStart {
             fn show(&mut self, _: &std::path::Path, _: platform::Show) -> Result<(), platform::ShowError> {
-                Err(platform::ShowError::NoFinder("No such application".into()))
+                Err(platform::ShowError::CantStart("No such application".into()))
             }
             fn exists(&self, _: &std::path::Path) -> bool {
                 true
             }
         }
         s.service = Box::new(demo_service());
-        s.finder = Box::new(CantStart);
+        s.desktop = Box::new(CantStart);
         s.table.select("4");
     }),
     // The Files list with all four priorities (#10): the first file High, the second Off, the third
@@ -58,32 +58,32 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("open-many", |s| {
         s.service = Box::new(demo_service());
         s.table.select("4");
-        s.open_many = Some(platform::OpenMany {
+        s.open_many = Some(model::opening::OpenMany {
             items: (0..12)
-                .map(|i| platform::Item {
+                .map(|i| model::opening::Item {
                     path: std::path::PathBuf::from(format!("/Users/me/Downloads/torrent-{i}")),
                     of: Some(i),
                     unfinished: None,
                     how: platform::Show::Open,
                 })
                 .collect(),
-            what: platform::What::Torrents,
+            what: model::opening::What::Torrents,
         });
     }),
     // The same for files.
     ("open-many-files", |s| {
         s.service = Box::new(demo_service());
         s.table.select("4");
-        s.open_many = Some(platform::OpenMany {
+        s.open_many = Some(model::opening::OpenMany {
             items: (0..300)
-                .map(|i| platform::Item {
+                .map(|i| model::opening::Item {
                     path: std::path::PathBuf::from(format!("/Users/me/Downloads/file-{i}")),
                     of: Some(4),
                     unfinished: None,
                     how: platform::Show::Open,
                 })
                 .collect(),
-            what: platform::What::Files,
+            what: model::opening::What::Files,
         });
     }),
     // A downloaded file set Off, then moved to the Trash (#276): it shows none of it, and its
@@ -748,7 +748,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // An Open that couldn't find its file, the path long: the line holds Phantom's words only.
     ("open-failed", |s| {
         struct NotThere;
-        impl platform::Finder for NotThere {
+        impl platform::Desktop for NotThere {
             fn show(&mut self, _: &std::path::Path, _: platform::Show) -> Result<(), platform::ShowError> {
                 Err(platform::ShowError::NotOnDisk)
             }
@@ -757,16 +757,16 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             }
         }
         s.service = Box::new(demo_service());
-        s.finder = Box::new(NotThere);
+        s.desktop = Box::new(NotThere);
         let path = "/Volumes/An External Drive With a Long Name/Downloads/Big Buck Bunny (2008) [1080p x265 10bit]/Big Buck Bunny (2008) 1080p.mkv";
-        platform::show(s, std::path::Path::new(path), platform::Show::Open);
+        model::opening::show(s, std::path::Path::new(path), platform::Show::Open);
     }),
     // A torrent paused at 0%, nothing of it on disk but its destination: its row menu (as a
     // right-click on the row opens it) has Reveal, which shows where the files will go, and
     // no Open.
     ("reveal-destination", |s| {
         struct DestinationOnly;
-        impl platform::Finder for DestinationOnly {
+        impl platform::Desktop for DestinationOnly {
             fn show(&mut self, _: &std::path::Path, _: platform::Show) -> Result<(), platform::ShowError> {
                 Ok(())
             }
@@ -776,7 +776,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         }
         let new = t(10, "Sintel (2010)", Status::Paused, 0, 1200 * MIB, 0, 0, 0);
         s.service = Box::new(demo_service().with_torrents(vec![new]));
-        s.finder = Box::new(DestinationOnly);
+        s.desktop = Box::new(DestinationOnly);
         s.table.select("10");
     }),
     // A receipt: an add, its torrent's name in the list.
@@ -1088,7 +1088,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // A failed Open of a file of torrent 1: Show folder, then Check.
     ("notice-open-check", |s| {
         struct NotThere;
-        impl platform::Finder for NotThere {
+        impl platform::Desktop for NotThere {
             fn show(&mut self, _: &std::path::Path, _: platform::Show) -> Result<(), platform::ShowError> {
                 Err(platform::ShowError::NotOnDisk)
             }
@@ -1097,8 +1097,8 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             }
         }
         listed(s, demo_service());
-        s.finder = Box::new(NotThere);
-        platform::show_of(s, std::path::Path::new("/Users/me/Downloads/Big Buck Bunny.mkv"), platform::Show::Open, Some(1));
+        s.desktop = Box::new(NotThere);
+        model::opening::show_of(s, std::path::Path::new("/Users/me/Downloads/Big Buck Bunny.mkv"), platform::Show::Open, Some(1));
     }),
     // The popover's width follows the widest notice: a narrow one alone, a path, and a list
     // of both on two pages.

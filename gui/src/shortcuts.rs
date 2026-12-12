@@ -39,9 +39,10 @@ use rune::{ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use crate::commands::{Command, Context, Focus, OnFiles, OnTorrents, TOGGLE_KEY, on_files, on_torrents, toggle};
 use crate::menu::{Menu, Open};
+use crate::model::opening::{open_torrents, press_torrents};
 use crate::model::{Phantom, look_at_file};
 use crate::overlay::{self, Shortcuts};
-use crate::platform::{Show, open_torrents, press_torrents};
+use crate::platform::Show;
 use crate::ui::Entry;
 use crate::views::{file_menu, main_menu, row_menu};
 
