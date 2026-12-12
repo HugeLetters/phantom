@@ -9,8 +9,8 @@
 //!
 //! [`Store::save`] is given every record, as the engine has them, and writes what changed since
 //! the last save, as one transaction: each record that changed, its .torrent with it the first
-//! time it has one, and a row for each that went deleted. So a write-ahead step (a Delete's
-//! `deleting` and each item it moved, a let-go's, a move's) rewrites only its torrent's row, and a
+//! time it has one, and a row for each that went deleted. So a write-ahead step (a Delete's files
+//! and each item it moved, a let-go's, a move's: its [`RecordPhase`]) rewrites only its torrent's row, and a
 //! crash leaves the database as one save or the one before, never between: as the whole-file
 //! rewrite through a rename did before.
 //!
@@ -128,10 +128,6 @@ pub struct Saved {
     pub ranks: BTreeMap<usize, Rank>,
     /// Run or stop, as the user last said (or stopped at a seeding limit): kept whenever it changes.
     pub wants: Wants,
-    /// Its check was cancelled and nothing has checked it since ([`Phase::Unchecked`](lifecycle::Phase::Unchecked)):
-    /// it comes back so at start, not Ready with progress nobody checked.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unchecked: bool,
     /// What it did in its seeding round ([`lifecycle::seeding`]): librqbit forgets what it
     /// uploaded at every stop. Kept at the regular size check and when the service stops.
     pub round: lifecycle::seeding::Round,
@@ -141,34 +137,8 @@ pub struct Saved {
     /// where librqbit's saved pieces are gone (they go as it's taken out). None: nothing is known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub had: Vec<u64>,
-    /// What Delete couldn't move to the Trash, while the torrent waits for it to be tried again
-    /// ([`Phase::DeleteFailed`](lifecycle::Phase::DeleteFailed)): it comes back so at start.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub delete_failed: Vec<proto::Kept>,
-    /// The files a Delete under way is moving to the Trash, saved as it becomes Deleting: a crash
-    /// leaves the torrent with what's still on disk, or deleted if nothing is.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub deleting: Vec<PathBuf>,
-    /// What Delete moved to the Trash so far, and where each went there, recorded as each goes:
-    /// while it's Deleting, and kept while it waits with the rest ([`Phase::DeleteFailed`]), for
-    /// Undo to put back.
-    ///
-    /// [`Phase::DeleteFailed`]: lifecycle::Phase::DeleteFailed
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub trashed: Vec<Trashed>,
-    /// The torrent kept aside for Undo, from before its first Delete: what librqbit had of it while
-    /// it was whole.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stash: Option<Stash>,
-    /// Letting go of its files set Off and gone from their paths (rule 6, `actor/letgo.rs`): set before
-    /// the torrent leaves librqbit, cleared once it's back without their pieces. A start that finds it
-    /// set checks the torrent in full.
-    #[serde(default, rename = "let_go", skip_serializing_if = "std::ops::Not::not")]
-    pub letting_go: bool,
-    /// Its files moving to a new destination (#24), written ahead of each step: a start finishes
-    /// one past the point where `destination` names the new one, and restores one before it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub moving: Option<Moving>,
+    /// How it rests, or what's under way on it that a start finishes or goes on with.
+    pub phase: RecordPhase,
     /// Which file at each path is the torrent's, by index, and why (#374, [`Note`]): saved with the
     /// rest of the record, so it outlasts a restart, and kept with it for Undo.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -267,39 +237,57 @@ pub struct Record {
 /// How a torrent rests, or what's under way on it, as its record keeps it: one state, so no two that
 /// can't be together are saved together (#528). A start rebuilds its lifecycle phase from it
 /// (`Actor::new`), and every event projects the phase back onto it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+// Tagged outside (`{"whole": {..}}`): one tagged inside is read through serde's buffer, which can't read
+// a map with number keys back (a Place's `layouts`).
+#[serde(rename_all = "snake_case")]
 pub enum RecordPhase {
     /// In the list, nothing of it in the Trash.
     Whole {
         /// Its check was cancelled and nothing has checked it since ([`Phase::Unchecked`](lifecycle::Phase::Unchecked)):
         /// it comes back so at start, not Ready with progress nobody checked.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         unchecked: bool,
         /// Letting go of its files set Off and gone from their paths (rule 6, `actor/letgo.rs`): set before
         /// the torrent leaves librqbit, cleared once it's back without their pieces. A start that finds it
         /// set checks the torrent in full.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         letting_go: bool,
         /// Its files moving to a new destination (#24), written ahead of each step: a start finishes
         /// one past the point where `destination` names the new one, and restores one before it. One
         /// that waits for a drive ([`Moving::waits`]) stays till the drive is back.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         moving: Option<Moving>,
     },
     /// A Delete under way, written ahead as it becomes Deleting: a start finishes it on `files`, what's
     /// still at their paths. None left: every file went, and only the row's going was cut short
     /// ([`Phase::Deleted`](lifecycle::Phase::Deleted)).
     Deleting {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<PathBuf>,
         /// What it moved to the Trash so far, and where each went there, recorded as each goes, for Undo.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         trashed: Vec<Trashed>,
         /// The torrent kept aside for Undo, from before its first Delete: what librqbit had of it while
         /// it was whole.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         stash: Option<Stash>,
         /// It was Unchecked: Undo brings it back so.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         unchecked: bool,
     },
     /// What a Delete couldn't move to the Trash, while the torrent waits for it to be tried again
     /// ([`Phase::DeleteFailed`](lifecycle::Phase::DeleteFailed)): it comes back so at start, with what
     /// went and its stash kept for Undo, as [`RecordPhase::Deleting`]'s.
-    DeleteFailed { kept: Vec<proto::Kept>, trashed: Vec<Trashed>, stash: Option<Stash>, unchecked: bool },
+    DeleteFailed {
+        kept: Vec<proto::Kept>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        trashed: Vec<Trashed>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stash: Option<Stash>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unchecked: bool,
+    },
 }
 
 impl Default for RecordPhase {
@@ -458,32 +446,36 @@ impl RecordPhase {
         }
     }
 
-    /// From the flat fields a record is kept with ([`Saved`]). The flat fields hold no
-    /// combination but these: a Delete under way first, then one that failed, then one whose files all
-    /// went with its row still there (what it moved, nothing else); else whole.
-    fn from_saved(saved: &mut Saved) -> Self {
-        let (trashed, stash, unchecked) = (std::mem::take(&mut saved.trashed), saved.stash.take(), saved.unchecked);
-        if !saved.deleting.is_empty() || (saved.delete_failed.is_empty() && !trashed.is_empty()) {
-            Self::Deleting { files: std::mem::take(&mut saved.deleting), trashed, stash, unchecked }
-        } else if !saved.delete_failed.is_empty() {
-            Self::DeleteFailed { kept: std::mem::take(&mut saved.delete_failed), trashed, stash, unchecked }
-        } else {
-            Self::Whole { unchecked, letting_go: saved.letting_go, moving: saved.moving.take() }
+    /// A torrent off the list, or one in it, whose Delete is undone back to how the Delete that failed
+    /// before it left it, `kept` being what that one couldn't move (none: there was none): what this
+    /// one moved, and the torrent kept aside, stay for the undo to put back and to tell what's whole.
+    pub fn failed_before(&self, kept: Vec<proto::Kept>) -> Self {
+        let (trashed, stash, unchecked) = (self.trashed().to_vec(), self.stash().cloned(), self.unchecked());
+        match kept.is_empty() {
+            true => Self::Deleting { files: Vec::new(), trashed, stash, unchecked },
+            false => Self::DeleteFailed { kept, trashed, stash, unchecked },
         }
     }
 
-    /// Into the flat fields of `saved`, which hold none of it yet.
-    fn into_saved(self, saved: &mut Saved) {
+    /// As it comes back by the undo of a Remove (`delete` false) or a Delete, `items` back from the
+    /// Trash: a Delete's whole again, unless one that failed before it still has items in the Trash;
+    /// then partly deleted, as that one left it. A Remove's as it was.
+    pub fn comes_back(self, items: &[Trashed], delete: bool) -> Self {
+        let whole = |unchecked| Self::Whole { unchecked, letting_go: false, moving: None };
         match self {
-            Self::Whole { unchecked, letting_go, moving } => {
-                (saved.unchecked, saved.letting_go, saved.moving) = (unchecked, letting_go, moving);
+            Self::DeleteFailed { kept, mut trashed, stash, unchecked } => {
+                trashed.retain(|t| !items.contains(t));
+                match delete && trashed.is_empty() {
+                    true => whole(unchecked),
+                    false => Self::DeleteFailed { kept, trashed, stash, unchecked },
+                }
             }
-            Self::Deleting { files, trashed, stash, unchecked } => {
-                (saved.deleting, saved.trashed, saved.stash, saved.unchecked) = (files, trashed, stash, unchecked);
+            Self::Deleting { unchecked, .. } if delete => whole(unchecked),
+            Self::Deleting { files, mut trashed, stash, unchecked } => {
+                trashed.retain(|t| !items.contains(t));
+                Self::Deleting { files, trashed, stash, unchecked }
             }
-            Self::DeleteFailed { kept, trashed, stash, unchecked } => {
-                (saved.delete_failed, saved.trashed, saved.stash, saved.unchecked) = (kept, trashed, stash, unchecked);
-            }
+            whole @ Self::Whole { .. } => whole,
         }
     }
 }
@@ -612,30 +604,8 @@ impl Saved {
 
 impl Record {
     /// `saved`, of torrent `info_hash`, with its `info`.
-    pub fn parse(info_hash: &str, mut saved: Saved, info: Option<Info>) -> Self {
-        let phase = RecordPhase::from_saved(&mut saved);
-        let Saved {
-            id,
-            name,
-            on_disk,
-            destination,
-            trackers,
-            normal,
-            ranks,
-            wants,
-            unchecked: _,
-            round,
-            had,
-            delete_failed: _,
-            deleting: _,
-            trashed: _,
-            stash: _,
-            letting_go: _,
-            moving: _,
-            notes,
-            stubs,
-            layout,
-        } = saved;
+    pub fn parse(info_hash: &str, saved: Saved, info: Option<Info>) -> Self {
+        let Saved { id, name, on_disk, destination, trackers, normal, ranks, wants, round, had, phase, notes, stubs, layout } = saved;
         let gets = match normal {
             Some(only) => Gets::Only(only),
             None => Gets::Every,
@@ -691,7 +661,7 @@ impl Record {
 
     /// As it's kept.
     pub fn saved(&self) -> Saved {
-        let mut saved = Saved {
+        Saved {
             id: self.id,
             name: self.name.clone(),
             on_disk: self.on_disk.clone(),
@@ -703,21 +673,13 @@ impl Record {
             },
             ranks: self.ranks.clone(),
             wants: self.wants,
-            unchecked: false,
             round: self.round,
             had: self.had.clone(),
-            delete_failed: Vec::new(),
-            deleting: Vec::new(),
-            trashed: Vec::new(),
-            stash: None,
-            letting_go: false,
-            moving: None,
+            phase: self.phase.clone(),
             notes: self.notes.clone(),
             stubs: self.stubs.clone(),
             layout: self.layout.clone(),
-        };
-        self.phase.clone().into_saved(&mut saved);
-        saved
+        }
     }
 
     /// Starts letting go of its files `files` (by index, rule 6): the flag is set, and their notes go,
@@ -1646,8 +1608,40 @@ mod tests {
         assert_eq!(phase.trashed(), [trashed[0].clone(), other]);
     }
 
-    /// Each state of a record's phase that a start reads back is kept as it is. (A Delete that moved nothing,
-    /// its row not gone yet, reads back whole, as before #528.)
+    /// A record keeps its phase as one state, tagged by its name, nothing of the others: each reads back
+    /// from its JSON as it was written.
+    #[test]
+    fn the_phase_is_kept_as_one_tagged_state() {
+        let kept = vec![proto::Kept { path: AbsolutePath::new("/x/pack/b.bin").unwrap(), why: proto::KeptWhy::Interrupted }];
+        let trashed = vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
+        let cases = [
+            (RecordPhase::default(), serde_json::json!({ "whole": {} })),
+            (
+                RecordPhase::Whole { unchecked: true, letting_go: true, moving: None },
+                serde_json::json!({ "whole": { "unchecked": true, "letting_go": true } }),
+            ),
+            (
+                RecordPhase::Deleting { files: vec!["/x/pack/b.bin".into()], trashed: Vec::new(), stash: None, unchecked: false },
+                serde_json::json!({ "deleting": { "files": ["/x/pack/b.bin"] } }),
+            ),
+            (
+                RecordPhase::DeleteFailed { kept, trashed, stash: None, unchecked: false },
+                serde_json::json!({ "delete_failed": {
+                    "kept": [{ "path": "/x/pack/b.bin", "why": { "kind": "interrupted" } }],
+                    "trashed": [{ "from": "/x/pack/a.bin", "to": "/trash/a.bin" }],
+                } }),
+            ),
+        ];
+        for (phase, json) in cases {
+            let saved = Saved { phase: phase.clone(), ..Saved::sample() };
+            let written = serde_json::to_value(&saved).unwrap();
+            assert_eq!(written["phase"], json, "{phase:?}");
+            let read: Saved = serde_json::from_value(written).unwrap();
+            assert_eq!(read.phase, phase);
+        }
+    }
+
+    /// Each state of a record's phase is kept as it is: what a start reads back is what was saved.
     #[test]
     fn each_phase_is_saved_and_read_back_as_it_was() {
         let trashed = || vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
@@ -1658,8 +1652,9 @@ mod tests {
             RecordPhase::Whole { unchecked: true, letting_go: true, moving: None },
             RecordPhase::Deleting { files: vec!["/x/pack/b.bin".into()], trashed: trashed(), stash: stash(), unchecked: true },
             RecordPhase::Deleting { files: vec!["/x/pack/b.bin".into()], trashed: Vec::new(), stash: None, unchecked: false },
-            // Every file went, the row not gone yet.
+            // Every file went, the row not gone yet; and one that had none to move.
             RecordPhase::Deleting { files: Vec::new(), trashed: trashed(), stash: stash(), unchecked: false },
+            RecordPhase::Deleting { files: Vec::new(), trashed: Vec::new(), stash: stash(), unchecked: false },
             RecordPhase::DeleteFailed { kept, trashed: trashed(), stash: stash(), unchecked: true },
         ];
         for phase in phases {
