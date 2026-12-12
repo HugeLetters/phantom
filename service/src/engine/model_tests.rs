@@ -535,6 +535,56 @@ struct Undo {
 /// hand isn't.
 type Kept = [(OnDisk, u32); FILES];
 
+/// What a pack's Deletes are doing or left of it, as the engine's record keeps it (`RecordPhase`, #528):
+/// one state, with what each kept for Undo.
+#[derive(Debug, Clone, Default)]
+enum Deletion {
+    /// Nothing of it in the trash.
+    #[default]
+    Whole,
+    /// A Delete under way (one waiting at the trash's gate refuses every command), `again` after one that
+    /// failed partway.
+    Under { again: bool, stash: Option<Stash>, trashed: Vec<usize> },
+    /// Delete moved some of its files to the Trash but not all: an error, stopped, until it's deleted
+    /// again or removed; resuming, checking and priorities are refused. Kept across the drive going and
+    /// coming back, and restarts.
+    Failed { stash: Option<Stash>, trashed: Vec<usize> },
+}
+
+impl Deletion {
+    /// What its first Delete kept for Undo.
+    fn stash(&self) -> Option<Stash> {
+        match self {
+            Deletion::Whole => None,
+            Deletion::Under { stash, .. } | Deletion::Failed { stash, .. } => *stash,
+        }
+    }
+
+    /// The numbers of the items its Deletes moved to the trash.
+    fn trashed(&self) -> &[usize] {
+        match self {
+            Deletion::Whole => &[],
+            Deletion::Under { trashed, .. } | Deletion::Failed { trashed, .. } => trashed,
+        }
+    }
+
+    /// A Delete begins, `stash` kept for Undo unless one before it kept one.
+    fn begin(&self, stash: Stash) -> Self {
+        let again = matches!(self, Deletion::Failed { .. });
+        Deletion::Under { again, stash: self.stash().or(Some(stash)), trashed: self.trashed().to_vec() }
+    }
+
+    /// The Delete under way is over, `failed` if it moved some: partly deleted, if it or one before it
+    /// moved some; else whole.
+    fn ended(&self, failed: bool) -> Self {
+        match self {
+            Deletion::Under { again, stash, trashed } if failed || *again => Deletion::Failed { stash: *stash, trashed: trashed.clone() },
+            Deletion::Under { .. } | Deletion::Whole => Deletion::Whole,
+            Deletion::Failed { .. } => self.clone(),
+        }
+    }
+}
+
 /// A Delete waiting at the trash's gate: torrent `id` of `pack`, what it plans, how far it got.
 #[derive(Debug, Clone)]
 struct Pending {
@@ -627,22 +677,14 @@ struct Pack {
     /// Its destination is unavailable: it's Destination unavailable, and `running` says whether it runs
     /// again once it's back.
     unavailable: bool,
-    /// Delete moved some of its files to the Trash but not all: an error, stopped, until it's
-    /// deleted again or removed; resuming, checking and priorities are refused. Kept across the
-    /// drive going and coming back, and restarts.
-    delete_failed: bool,
-    /// Its Delete waits at the trash's gate: every command is refused.
-    deleting: bool,
+    /// What its Deletes are doing or left of it, as its record keeps it: one state (#528).
+    deletion: Deletion,
     /// A check is under way, held at its gate.
     checking: bool,
     /// Its check was cancelled: it's Unchecked until it's checked again.
     unchecked: bool,
     /// Where its check under way comes from, which a Cancel check puts back (rule 5).
     was: Was,
-    /// What its first Delete kept for Undo.
-    stash: Option<Stash>,
-    /// The numbers of the items its Deletes moved to the trash.
-    trashed: Vec<usize>,
     /// The file librqbit has open of each (`Model::inodes`): one that's no longer at its path was replaced
     /// by hand, and a Move to Trash lets go of it (#268).
     open: [Option<u32>; FILES],
@@ -784,6 +826,16 @@ struct Facts {
 }
 
 impl Pack {
+    /// Its Delete is under way: one waiting at the trash's gate refuses every command.
+    fn deleting(&self) -> bool {
+        matches!(self.deletion, Deletion::Under { .. })
+    }
+
+    /// Delete moved some of its files to the Trash but not all ([`Deletion::Failed`]), tried again or not.
+    fn delete_failed(&self) -> bool {
+        matches!(self.deletion, Deletion::Failed { .. } | Deletion::Under { again: true, .. })
+    }
+
     /// What it knows of the pack, for [`counting`] to decide what's shown had: its own facts, worked
     /// out as the model does, never what's counted.
     fn counting(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES]) -> Facts {
@@ -804,7 +856,7 @@ impl Pack {
             !self.off[f]
                 && match self.unavailable {
                     true => self.went_replaced[f],
-                    false => (disk[f] != OnDisk::Absent || self.deleting) && matches!(self.noted[f], Note::Of(i, _) if i != inodes[f]),
+                    false => (disk[f] != OnDisk::Absent || self.deleting()) && matches!(self.noted[f], Note::Of(i, _) if i != inodes[f]),
                 }
         };
         let files = (0..FILES)
@@ -896,7 +948,7 @@ impl Pack {
     fn needs(&self, disk: &[OnDisk; FILES]) -> Option<u64> {
         let getting = (0..FILES).filter(|&f| !self.off[f]);
         let left = getting.filter(|&f| matches!(disk[f], OnDisk::Absent | OnDisk::Sparse | OnDisk::Empty)).count() as u64 * FULL;
-        (self.running && !self.unavailable && !self.deleting && !self.delete_failed && left > 0).then_some(left)
+        (self.running && !self.unavailable && !self.deleting() && !self.delete_failed() && left > 0).then_some(left)
     }
 
     /// Its status, but while its Delete waits, when it isn't listed (one aborted is, as it was).
@@ -904,7 +956,7 @@ impl Pack {
         if self.unavailable {
             return Status::DestinationUnavailable { reason: folder_missing(self.pack) };
         }
-        if self.delete_failed {
+        if self.delete_failed() {
             return Status::Error { failure: proto::TorrentFailure::Librqbit { detail: String::new() } };
         }
         if self.checking {
@@ -1184,7 +1236,7 @@ impl Pack {
 
     /// Whether it's let run: its files are granted.
     fn runs(&self) -> bool {
-        matches!(self.status(), Status::Seeding | Status::Downloading) && !self.deleting && !self.delete_failed
+        matches!(self.status(), Status::Seeding | Status::Downloading) && !self.deleting() && !self.delete_failed()
     }
 
     /// Whether a Move of it is refused: while it's Unchecked (rule 5). A file missing, or the
@@ -1298,13 +1350,10 @@ impl Model {
                     missing: BTreeSet::new(),
                     uncounted: BTreeSet::new(),
                     unavailable: false,
-                    delete_failed: false,
-                    deleting: false,
+                    deletion: Deletion::Whole,
                     checking: false,
                     unchecked: false,
                     was: Was::Unchecked,
-                    stash: None,
-                    trashed: Vec::new(),
                     open: [None; FILES],
                     reopens: false,
                     out: false,
@@ -1333,7 +1382,7 @@ impl Model {
     /// A command to torrent `id`: what it answers, and what it does.
     fn command(&mut self, id: TorrentId, step: &Step) -> Answer {
         if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
-            if p.deleting {
+            if p.deleting() {
                 return Answer::Err;
             }
             if matches!(step, Step::Delete(_)) && !p.unavailable {
@@ -1341,14 +1390,14 @@ impl Model {
                 return self.delete(id, pack);
             }
             // Each would have librqbit make the trashed files again.
-            if p.delete_failed && matches!(step, Step::Resume(_) | Step::Check(_) | Step::SetPriority { .. }) {
+            if p.delete_failed() && matches!(step, Step::Resume(_) | Step::Check(_) | Step::SetPriority { .. }) {
                 return Answer::Err;
             }
         }
         // Remove and Delete of a torrent without files can be undone; one with files, its Remove.
         let removed = self.torrents.get(&id).filter(|t| matches!(step, Step::Remove(_)) || matches!(t, Torrent::Magnet)).cloned();
         let kept_now = match self.torrents.get(&id) {
-            Some(Torrent::Pack(p)) => Some(p.stash.map_or_else(|| self.kept(p.pack), |stash| stash.kept)),
+            Some(Torrent::Pack(p)) => Some(p.deletion.stash().map_or_else(|| self.kept(p.pack), |stash| stash.kept)),
             _ => None,
         };
         // The files that another file replaced at their path since librqbit opened them.
@@ -1529,7 +1578,7 @@ impl Model {
     /// `chosen` to their other paths in its folder.
     fn relocate(&mut self, id: TorrentId, chosen: Option<[bool; FILES]>, answer: Option<&proto::Clash>) -> Answer {
         let Some(Torrent::Pack(p)) = self.torrents.get(&id) else { return Answer::Err };
-        if p.deleting || p.delete_failed || p.unavailable || p.refuses_a_move(&self.disk[p.pack]) {
+        if p.deleting() || p.delete_failed() || p.unavailable || p.refuses_a_move(&self.disk[p.pack]) {
             return Answer::Err;
         }
         let pack = p.pack;
@@ -1824,13 +1873,12 @@ impl Model {
         };
         let kept = self.kept(pack);
         if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
-            p.stash = p.stash.or(Some(Stash { have: p.have, kept, checking: p.checking }));
+            p.deletion = p.deletion.begin(Stash { have: p.have, kept, checking: p.checking });
         }
         let mut pending = Pending { id, pack, items, done: 0, kept: Vec::new(), moved: false, aborted: false, trash: None };
         if self.held && !pending.items.is_empty() {
             self.take(&mut pending);
-            let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { unreachable!() };
-            p.deleting = true;
+            let Some(Torrent::Pack(p)) = self.torrents.get(&id) else { unreachable!() };
             // On the stack as it came, running.
             let back = Torrent::Pack(p.clone());
             self.undo.push(Undo {
@@ -1881,7 +1929,9 @@ impl Model {
         let inodes = files.iter().map(|&f| (f, self.inodes[pack][f])).collect();
         self.went.insert(n, Went { pack, item, files: inodes, folder: self.folder_ids[pack] });
         if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) {
-            p.trashed.push(n);
+            if let Deletion::Under { trashed, .. } | Deletion::Failed { trashed, .. } = &mut p.deletion {
+                trashed.push(n);
+            }
             // Its stub is in the Trash: a Delete again has none to take.
             if let Item::Stub(f) = item {
                 p.stub[f] = Held::No;
@@ -1910,9 +1960,9 @@ impl Model {
             (self.folder[pack], self.litter[pack]) = (false, false);
         }
         let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { unreachable!() };
-        p.deleting = false;
-        if kept.len() < items.len() {
-            p.delete_failed = true;
+        let failed = kept.len() < items.len();
+        p.deletion = p.deletion.ended(failed);
+        if failed {
             // A file it was missing can't be read: none of it is counted, though librqbit still
             // holds the stopped torrent and says it has it (#297).
             p.uncounted.extend(std::mem::take(&mut p.missing));
@@ -1927,7 +1977,7 @@ impl Model {
             p.was = was;
         } else if !kept.is_empty()
             && p.running
-            && !p.delete_failed
+            && !p.delete_failed()
             && p.missing.is_empty()
             && p.dont_match.is_empty()
             && !p.unchecked
@@ -1937,9 +1987,6 @@ impl Model {
             // file replaced by hand isn't the one its check read, and it's checked again (#374, #438).
             // Not one partly deleted already: it stays so, stopped, as it was (#642).
             p.check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held);
-        }
-        if !p.delete_failed {
-            p.stash = None;
         }
         // Gone file by file, its folder is tidied: left with nothing of the person's, but maybe
         // Finder's litter, it goes (#702).
@@ -1981,17 +2028,17 @@ impl Model {
     fn deleted(&mut self, id: TorrentId, gone: bool) -> Option<Undo> {
         let Some(Torrent::Pack(p)) = self.torrents.get(&id) else { unreachable!() };
         // Off the list it changed something, with nothing moved too (#190).
-        if p.trashed.is_empty() && !gone {
+        if p.deletion.trashed().is_empty() && !gone {
             return None;
         }
-        let kept = p.stash.map_or_else(|| self.kept(p.pack), |stash| stash.kept);
+        let kept = p.deletion.stash().map_or_else(|| self.kept(p.pack), |stash| stash.kept);
         let undo = Undo {
             press: 0,
             running: false,
             id,
             delete: true,
             back: Torrent::Pack(p.clone()),
-            items: p.trashed.clone(),
+            items: p.deletion.trashed().to_vec(),
             in_list: !gone,
             kept: Some(kept),
             files: None,
@@ -2008,7 +2055,7 @@ impl Model {
     /// its destination is unavailable. What moved is one entry on the undo stack.
     fn trash_files(&mut self, id: TorrentId, files: &[usize]) -> Answer {
         let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { return Answer::Err };
-        if p.deleting || p.delete_failed || p.unavailable {
+        if p.deleting() || p.delete_failed() || p.unavailable {
             return Answer::Err;
         }
         let (pack, asked) = (p.pack, files.to_vec());
@@ -2205,7 +2252,7 @@ impl Model {
             (false, None) => undo.back.clone(),
             // A failed Delete's, still in the list, with its record as it is now: a Pause since its Delete
             // holds, as the newest thing asked of it.
-            (true, Some((&id, Torrent::Pack(p)))) if id == undo.id && p.delete_failed => Torrent::Pack(p.clone()),
+            (true, Some((&id, Torrent::Pack(p)))) if id == undo.id && p.delete_failed() => Torrent::Pack(p.clone()),
             // Another torrent with its hash, or a failed Delete's gone from the list.
             _ => return Answer::Err,
         };
@@ -2218,9 +2265,9 @@ impl Model {
         // A Delete's: whole again, or partly deleted as one that failed before it, not undone yet, left it.
         let items = self.items(&undo);
         let back = match back {
-            Torrent::Pack(p) if undo.delete && p.trashed.iter().any(|n| !items.contains(n)) => {
-                let trashed = p.trashed.iter().copied().filter(|n| !items.contains(n)).collect();
-                Torrent::Pack(Pack { delete_failed: true, deleting: false, trashed, ..p })
+            Torrent::Pack(p) if undo.delete && p.deletion.trashed().iter().any(|n| !items.contains(n)) => {
+                let trashed = p.deletion.trashed().iter().copied().filter(|n| !items.contains(n)).collect();
+                Torrent::Pack(Pack { deletion: Deletion::Failed { stash: p.deletion.stash(), trashed }, ..p })
             }
             Torrent::Pack(p) if undo.delete => Torrent::Pack(before_delete(&p)),
             back => back,
@@ -2251,7 +2298,7 @@ impl Model {
                     p.stub[f] = Held::Half;
                 }
                 // Still listed, still in Error: nothing else of it changes.
-                if undo.in_list && p.delete_failed {
+                if undo.in_list && p.delete_failed() {
                     self.torrents.insert(undo.id, Torrent::Pack(p));
                     return Answer::Ok;
                 }
@@ -2278,7 +2325,7 @@ impl Model {
                 // The destination is available now (else the Undo was refused above): one removed
                 // while it was gone is added again with it back, and runs if it was running (#202).
                 let was_unavailable = std::mem::take(&mut p.unavailable);
-                if p.delete_failed {
+                if p.delete_failed() {
                     // Its storage touches nothing: librqbit has nothing of it, as after a restart.
                     p.have = [Held::No; FILES];
                 } else {
@@ -2323,7 +2370,7 @@ impl Model {
             return undo.items.clone();
         }
         let moved = match self.torrents.get(&undo.id) {
-            Some(Torrent::Pack(p)) if undo.in_list => &p.trashed,
+            Some(Torrent::Pack(p)) if undo.in_list => p.deletion.trashed(),
             _ => &undo.items,
         };
         let older = |n: &usize| self.undo.iter().any(|u| u.delete && u.id == undo.id && u.items.contains(n));
@@ -2335,7 +2382,7 @@ impl Model {
     /// they had and their notes again, as does one that never moved; one that stays in the Trash keeps the
     /// priority it has now.
     fn undo_files(&mut self, undo: &Undo, previous: &[(usize, Priority, Option<usize>)]) -> Answer {
-        let listed = matches!(self.torrents.get(&undo.id), Some(Torrent::Pack(p)) if !p.deleting && !p.delete_failed && !p.unavailable);
+        let listed = matches!(self.torrents.get(&undo.id), Some(Torrent::Pack(p)) if !p.deleting() && !p.delete_failed() && !p.unavailable);
         if !listed || !undo.items.iter().any(|&n| self.in_trash_or_back(n)) {
             return Answer::Err;
         }
@@ -2614,17 +2661,14 @@ impl Model {
                 // Tried again after a Delete that failed partway, the start puts back what the undo's
                 // rollback was and the first try's files too: the torrent is whole (#773, settled).
                 let Some(Torrent::Pack(p)) = self.torrents.get(&pending.id) else { unreachable!() };
-                if p.delete_failed
+                if p.delete_failed()
                     && let Some(i) = self.undo.iter().rposition(|u| u.id == pending.id && u.delete && u.in_list && !u.running)
                 {
                     let first = self.undo.remove(i);
                     self.undo_entry(first);
                 }
                 let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) else { unreachable!() };
-                p.deleting = false;
-                if !p.delete_failed {
-                    p.stash = None;
-                }
+                p.deletion = p.deletion.ended(false);
                 continue;
             }
             // What it was taking that's still there: not the person's files it leaves (#374).
@@ -2635,7 +2679,7 @@ impl Model {
                 Item::Stub(_) => false,
             });
             let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) else { unreachable!() };
-            (p.deleting, p.delete_failed) = (false, true);
+            p.deletion = p.deletion.ended(true);
             p.missing.clear();
             // What it moved can be undone, as recorded while it went.
             let entry = self.deleted(pending.id, !left);
@@ -2658,7 +2702,7 @@ impl Model {
     /// Whether torrent `id` is listed: not while its Delete waits, unless an Undo aborted it.
     fn listed(&self, id: TorrentId) -> bool {
         match self.torrents.get(&id) {
-            Some(Torrent::Pack(p)) if p.deleting => self.putting_back(id),
+            Some(Torrent::Pack(p)) if p.deleting() => self.putting_back(id),
             Some(_) => true,
             None => false,
         }
@@ -2673,14 +2717,14 @@ impl Model {
             p.unavailable = true;
             p.went_replaced = std::array::from_fn(|f| disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i, _) if i != inodes[f]));
             // Taken out of librqbit, which a partly deleted one isn't: it's stopped there.
-            p.out |= !p.delete_failed;
+            p.out |= !p.delete_failed();
             // What it had of a missing file stays (shown uncounted): some of it was had, so it's still
             // Missing files once back, as the engine's record keeps it (#767, `lifecycle::disk`).
             p.had_unknown = p.checking;
             p.checking = false;
             // Partly deleted, it stays unchecked while away, and once back (#645). Any other has no pieces saved:
             // it's checked once back.
-            if !p.delete_failed {
+            if !p.delete_failed() {
                 p.unsaved |= std::mem::take(&mut p.unchecked);
             }
         }
@@ -2693,7 +2737,7 @@ impl Model {
         for t in torrents.values_mut() {
             // One being deleted has its check halted: it's due again once the Delete says how it went.
             if let Torrent::Pack(p) = t
-                && !p.deleting
+                && !p.deleting()
                 && std::mem::take(&mut p.checking)
             {
                 p.checked(&disk[p.pack], &inodes[p.pack]);
@@ -2723,7 +2767,7 @@ impl Model {
             if pieces_lost {
                 (0..FILES).filter(|&f| disk[f] == OnDisk::Absent).for_each(|f| p.have[f] = Held::No);
             }
-            if p.delete_failed {
+            if p.delete_failed() {
             } else if p.missing.is_empty() && !(0..FILES).any(|f| p.gone(disk, f)) {
                 if pieces_lost || p.unsaved || p.unchecked || p.differs_back(disk, inodes) {
                     p.check(disk, folder, inodes, held);
@@ -2759,7 +2803,7 @@ impl Model {
             p.missing.clear();
             // Partly in the Trash (its error comes back with it): nothing is known of what it has until
             // it's checked.
-            if p.delete_failed {
+            if p.delete_failed() {
                 p.reopens = false;
                 p.have = [Held::No; FILES];
                 continue;
@@ -2888,7 +2932,7 @@ impl Model {
                     // How far a check has got isn't the model's to say (it passes none read).
                     let progress_bytes = counted.progress.bytes();
                     // Listed again as it was while its aborted Delete is undone: its details come once it's back.
-                    let files = match p.deleting {
+                    let files = match p.deleting() {
                         true => Vec::new(),
                         false => (0..FILES)
                             .map(|f| {
@@ -2905,10 +2949,10 @@ impl Model {
                         status,
                         progress_bytes,
                         files,
-                        numbered: if p.deleting { Vec::new() } else { vec![!facts.halted; FILES] },
+                        numbered: if p.deleting() { Vec::new() } else { vec![!facts.halted; FILES] },
                         // Not while its files are away, its Delete waits (no details are listed), or a check is due, under way
                         // or cancelled: what each note names then is a race with the check no status shows (the SUT's side says the same).
-                        leaves: if self.unavailable[p.pack] || p.checking || p.unchecked || p.deleting {
+                        leaves: if self.unavailable[p.pack] || p.checking || p.unchecked || p.deleting() {
                             BTreeSet::new()
                         } else {
                             p.leaves(disk, inodes).into_iter().filter(|&f| !p.off[f]).collect()
@@ -2975,7 +3019,7 @@ fn read(disk: &[OnDisk; FILES]) -> [Held; FILES] {
 
 /// The pack as it was before its first Delete: nothing of it in the trash.
 fn whole(p: &Pack) -> Pack {
-    Pack { delete_failed: false, deleting: false, stash: None, trashed: Vec::new(), ..p.clone() }
+    Pack { deletion: Deletion::Whole, ..p.clone() }
 }
 
 /// What brings back the pack its Deletes moved files of: whole again, with what librqbit had when
@@ -2983,8 +3027,8 @@ fn whole(p: &Pack) -> Pack {
 /// it is.
 fn before_delete(p: &Pack) -> Pack {
     // Partly deleted or deleted, it's never being checked now: only the stash says it was.
-    let have = p.stash.map_or(p.have, |stash| stash.have);
-    let checking = p.stash.is_some_and(|stash| stash.checking);
+    let have = p.deletion.stash().map_or(p.have, |stash| stash.have);
+    let checking = p.deletion.stash().is_some_and(|stash| stash.checking);
     Pack { have, checking, missing: BTreeSet::new(), unavailable: false, ..whole(p) }
 }
 
@@ -3234,7 +3278,7 @@ impl ReferenceStateMachine for EngineModel {
         // Into a held trash, one Delete or several, each of its own torrent (#190).
         // The check is of the torrent whose pack is edited: one of another pack says nothing of it.
         let editable: Vec<(TorrentId, usize)> =
-            packs.iter().filter(|(_, p)| !p.deleting && !p.unavailable).map(|(id, p)| (*id, p.pack)).collect();
+            packs.iter().filter(|(_, p)| !p.deleting() && !p.unavailable).map(|(id, p)| (*id, p.pack)).collect();
         if !editable.is_empty() {
             steps.push((
                 2,
@@ -3246,7 +3290,7 @@ impl ReferenceStateMachine for EngineModel {
         // Rule 10: a file edited in place while librqbit isn't writing its torrent (stopped, or seeding
         // as it was), then a stop or a crash: the start checks it, as nothing noted it since.
         let still: Vec<usize> =
-            packs.iter().filter(|(_, p)| !p.deleting && !p.unavailable && (!p.runs() || p.complete())).map(|(_, p)| p.pack).collect();
+            packs.iter().filter(|(_, p)| !p.deleting() && !p.unavailable && (!p.runs() || p.complete())).map(|(_, p)| p.pack).collect();
         if !still.is_empty() {
             steps.push((
                 3,
@@ -3271,7 +3315,7 @@ impl ReferenceStateMachine for EngineModel {
         // or the Remove's ⌘Z, only the edited file's pieces are checked again.
         let still_ids: Vec<(TorrentId, usize)> = packs
             .iter()
-            .filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable && (!p.runs() || p.complete()) && model.movable(p.pack))
+            .filter(|(_, p)| !p.deleting() && !p.delete_failed() && !p.unavailable && (!p.runs() || p.complete()) && model.movable(p.pack))
             .map(|(id, p)| (*id, p.pack))
             .collect();
         if !still_ids.is_empty() {
@@ -3286,7 +3330,7 @@ impl ReferenceStateMachine for EngineModel {
         }
         // A crash at any step.
         steps.push((2, Just(Step::Kill).boxed()));
-        let listed_packs: Vec<TorrentId> = packs.iter().filter(|(_, p)| !p.deleting).map(|(id, _)| *id).collect();
+        let listed_packs: Vec<TorrentId> = packs.iter().filter(|(_, p)| !p.deleting()).map(|(id, _)| *id).collect();
         if model.held && !listed_packs.is_empty() {
             steps.push((10, proptest::sample::select(listed_packs.clone()).prop_map(Step::Delete).boxed()));
         }
@@ -3324,7 +3368,7 @@ impl ReferenceStateMachine for EngineModel {
         // first, so the check is of a file put back while one is still gone.
         let movable: Vec<(TorrentId, usize)> = packs
             .iter()
-            .filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable && model.movable(p.pack))
+            .filter(|(_, p)| !p.deleting() && !p.delete_failed() && !p.unavailable && model.movable(p.pack))
             .map(|(id, p)| (*id, p.pack))
             .collect();
         // #517: the folder moved in Finder, then the torrent moved there. Sometimes a file of the person's
@@ -3380,7 +3424,7 @@ impl ReferenceStateMachine for EngineModel {
         // there in Finder first (found by its note, Q2); or a crash at a point the Place writes ahead.
         let placeable: Vec<(TorrentId, usize)> = packs
             .iter()
-            .filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable && model.placeable(p.pack))
+            .filter(|(_, p)| !p.deleting() && !p.delete_failed() && !p.unavailable && model.placeable(p.pack))
             .map(|(id, p)| (*id, p.pack))
             .collect();
         if !placeable.is_empty() && !model.checks_held && model.pending.is_empty() && !model.held {
@@ -3465,7 +3509,7 @@ impl ReferenceStateMachine for EngineModel {
         // Then its Delete.
         let primed: Vec<TorrentId> = packs
             .iter()
-            .filter(|(_, p)| model.mine[p.pack] && !p.delete_failed && matches!(model.refusing, Some((r, Some(_))) if r == p.pack))
+            .filter(|(_, p)| model.mine[p.pack] && !p.delete_failed() && matches!(model.refusing, Some((r, Some(_))) if r == p.pack))
             .map(|(id, _)| *id)
             .collect();
         if !primed.is_empty() && model.pending.is_empty() {
@@ -3556,7 +3600,7 @@ impl ReferenceStateMachine for EngineModel {
         if !coming_back_off_and_gone(model).is_empty() && !model.held && model.pending.is_empty() && !model.checks_held {
             steps.push((8, Just(Step::Undo).boxed()));
         }
-        let partly: Vec<(TorrentId, usize)> = packs.iter().filter(|(_, p)| p.delete_failed).map(|(id, p)| (*id, p.pack)).collect();
+        let partly: Vec<(TorrentId, usize)> = packs.iter().filter(|(_, p)| p.delete_failed()).map(|(id, p)| (*id, p.pack)).collect();
         if !partly.is_empty() {
             let one = proptest::sample::select(partly);
             steps.push((2, one.clone().prop_map(|(id, _)| Step::Resume(id)).boxed()));
@@ -3575,7 +3619,7 @@ impl ReferenceStateMachine for EngineModel {
         // file changed; or a command that waits for its read (rule 6).
         let off: Vec<(TorrentId, usize, usize)> = packs
             .iter()
-            .filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable)
+            .filter(|(_, p)| !p.deleting() && !p.delete_failed() && !p.unavailable)
             .flat_map(|(id, p)| (0..FILES).filter(|&f| p.off[f]).map(move |f| (*id, p.pack, f)))
             .collect();
         if !off.is_empty() {
@@ -3613,7 +3657,7 @@ impl ReferenceStateMachine for EngineModel {
         // The way there.
         let idle: Vec<(TorrentId, usize)> = packs
             .iter()
-            .filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable && !p.checking && !p.unchecked)
+            .filter(|(_, p)| !p.deleting() && !p.delete_failed() && !p.unavailable && !p.checking && !p.unchecked)
             .map(|(id, p)| (*id, p.pack))
             .collect();
         if !idle.is_empty() {
@@ -4286,8 +4330,8 @@ impl ReferenceStateMachine for EngineModel {
         for t in torrents.values_mut() {
             if let Torrent::Pack(p) = t
                 && !p.unavailable
-                && !p.delete_failed
-                && !p.deleting
+                && !p.delete_failed()
+                && !p.deleting()
             {
                 p.size_check(&mut disk[p.pack], &mut folder[p.pack], &mut inodes[p.pack], made, *checks_held);
             }
@@ -4431,8 +4475,8 @@ impl Model {
                 && !p.unchecked
                 && !p.checking
                 && !p.unavailable
-                && !p.delete_failed
-                && !p.deleting
+                && !p.delete_failed()
+                && !p.deleting()
                 && p.dont_match.is_empty();
             if p.out && ready && (p.unsaved || p.replaced(&self.disk[k], &self.inodes[k])) {
                 // Out of librqbit since a restart, Ready again (a missing file set Off): added, checked in
@@ -4539,8 +4583,8 @@ impl Model {
             if let Torrent::Pack(p) = t
                 && only.is_none_or(|only| only == *id)
                 && !p.unavailable
-                && !p.delete_failed
-                && !p.deleting
+                && !p.delete_failed()
+                && !p.deleting()
                 && !p.unchecked
                 && !p.checking
                 && p.missing.is_empty()
@@ -4671,7 +4715,7 @@ fn restorable(model: &Model) -> bool {
         // for any, what it had must be what its files were (as they were kept aside, before any went),
         // a file Off too unless it was gone: librqbit's sampling reads none of a file it doesn't get,
         // so it never finds one Off changed by hand (#244's long run).
-        Torrent::Pack(p) if p.deleting && aborted(id) => p.stash.is_none_or(|stash| {
+        Torrent::Pack(p) if p.deleting() && aborted(id) => p.deletion.stash().is_none_or(|stash| {
             let off_and_gone = |f: usize| p.off[f] && stash.kept[f].0 == OnDisk::Absent;
             // Nor of one that's the person's: none of it is had (#1070).
             (0..FILES)
@@ -5743,8 +5787,8 @@ impl StateMachineTest for EngineModel {
         // a priority to it, nor writes there, until it's checked.
         for (&id, t) in &model.torrents {
             if let Torrent::Pack(p) = t
-                && !p.deleting
-                && !p.delete_failed
+                && !p.deleting()
+                && !p.delete_failed()
             {
                 let normal: BTreeSet<usize> = (0..FILES).filter(|&f| !p.off[f]).collect();
                 let librqbit = sut.rt.block_on(sut.engine().inspect(move |actor| {
