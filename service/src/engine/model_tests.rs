@@ -10220,3 +10220,20 @@ fn a_move_carries_an_off_files_stub_to_the_new_destination() {
         Delete(0),
     ]);
 }
+
+/// #1226 (#773 `381c2713`): a file the torrent had, gone, its note dropped by a cancelled Check, then a
+/// Move and a Delete a crash cuts short before it moves anything: at the start the torrent is Missing
+/// files (rules 3 and 10), and the gone file isn't made again.
+#[test]
+fn a_gone_file_it_had_is_missing_after_a_delete_cut_short_that_moved_nothing() {
+    use Step::*;
+    replay(&[
+        Refuse(Some((1, None))),
+        Add { pack: Some(1), paused: false },
+        HoldTrash,
+        ReleaseTrash,
+        Burst(vec![DeleteFile { pack: 1, file: 0 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+        Burst(vec![LastFirst(Box::new(Ticked { at: 1, step: Box::new(HoldTrash) })), LastFirst(Box::new(Delete(0)))]),
+        Kill,
+    ]);
+}
