@@ -7,7 +7,7 @@
 //! | [`Assertion`]: keeping the machine awake (`awake.rs`), as hard as each of [`HOLDS`] | IOKit's power assertion | `keepawake` (an inhibitor): logind's `idle` and `sleep` locks, else `idle` alone |
 //! | [`disk`]: a folder's file system (`engine/space.rs`, `engine/moving.rs`) | `statfs` | `statvfs`, the mount found by device |
 //! | [`fs_kind`]: which kind of file system a path is on | `statfs`'s `f_fstypename` | `statfs`'s `f_type`, named |
-//! | [`tick`]: how coarse a drive's modified times are (`engine/moving.rs`, `engine/notes.rs`) | by [`fs_kind`] | by [`fs_kind`] and the mount's type, as fine as the kernel's coarse clock |
+//! | [`tick`]: how coarse a drive's modified times are (`engine/moving.rs`, `engine/notes.rs`) | by [`fs_kind`] | by [`fs_kind`] and, for ext2 and ext3, the mount's type |
 //! | [`FOLDED_EVENTS`]: whether the file watcher folds a removal into a write's flags (`engine/files.rs`) | yes: FSEvents | no: inotify is exact |
 //! | [`LOCAL_NETWORK_PRIVACY`]: whether the system refuses a local-network ask as "host unreachable" (`engine/reach.rs`) | yes | no |
 //! | [`volume`]: what a volume says of itself, its name and free space (`engine/space.rs`) | Foundation's, as Finder shows them | none: `statvfs`'s free space, the mount's name |

@@ -1066,11 +1066,10 @@ mod tests {
         Expected { index: 0, path, size_bytes, progress_bytes }
     }
 
-    /// The cases' own temp dirs are on APFS on a Mac, ext4, tmpfs or Btrfs on Linux: times as fine as
-    /// the system's clock.
+    /// The cases' own temp dirs are on APFS on a Mac, ext4, tmpfs or Btrfs on Linux: times keep nanoseconds.
     #[test]
-    fn the_temp_dirs_file_system_ticks_as_fine_as_its_clock() {
-        assert!(crate::platform::tick(&std::env::temp_dir()) <= Duration::from_millis(10));
+    fn the_temp_dirs_file_system_keeps_nanoseconds() {
+        assert_eq!(crate::platform::tick(&std::env::temp_dir()), Duration::ZERO);
     }
 
     /// notify's thread lives only while a folder is watched (#930), and one made again hears the
