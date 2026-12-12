@@ -2586,17 +2586,22 @@ impl Actor {
         let again = deleting(self);
         // Written ahead, in the save that says it's Deleting (#1058): a crash from here on comes back as
         // what's left of it, never as a torrent whose files librqbit makes again, nor as one all gone.
+        // A Move waiting for its drive is dropped in that save, as a Remove drops it (#528): what it copied
+        // stays where it went. So no start goes on with it beside the Delete.
+        let mut waiting = None;
         if let (Some(goes), Some(torrent)) = (&goes, self.torrents.get_mut(&id)) {
             torrent.record.deleting = goes.files.clone();
+            waiting = torrent.record.moving.take();
         }
         if !again && let Err(e) = self.event(id, Event::Command(proto::Action::Delete)).await {
             // Deleting all the same, librqbit not stopped: it goes on, its files kept from librqbit below.
             if deleting(self) {
                 warn!(id, error = ?e, "librqbit couldn't stop a torrent being deleted");
             } else {
-                // Refused: nothing is deleted, now or at a start.
+                // Refused: nothing is deleted, now or at a start, and the Move still waits.
                 if let Some(torrent) = self.torrents.get_mut(&id) {
                     torrent.record.deleting.clear();
+                    torrent.record.moving = waiting;
                 }
                 if let Some(seq) = seq {
                     self.step_ended(seq, id, steps::Over::Failed, Err(e));
