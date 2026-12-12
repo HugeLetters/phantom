@@ -33,7 +33,7 @@ use proto::{AbsolutePath, FilePath, Priority, TorrentId};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use lifecycle::Wants;
+use lifecycle::{Phase, Wants};
 
 use super::notes::Note;
 use super::trash::Trashed;
@@ -338,6 +338,101 @@ impl RecordPhase {
         }
     }
 
+    /// As it's left once its torrent's lifecycle is `phase`, after every event. What a Delete left is kept
+    /// across restarts, and librqbit's storage for it touches nothing meanwhile: restoring it would make
+    /// the trashed files again, empty. What a Delete under way is about to trash is set by
+    /// [`RecordPhase::delete`], kept while it's Deleting, and forgotten once it's over. What Undo
+    /// needs of a Delete (what it moved, the torrent kept aside) is kept until it's over: a Delete that
+    /// moved nothing leaves nothing to undo. Unchecked is kept through a Delete and a move, which Undo
+    /// may take back (#150): it comes back Unchecked too. A let-go and a move are their own
+    /// operations' to set and clear.
+    pub fn settle(&self, phase: &Phase) -> Self {
+        let unchecked = if *phase == Phase::Deleted { self.unchecked() } else { phase.unchecked() };
+        let (trashed, stash) = (self.trashed().to_vec(), self.stash().cloned());
+        let whole = || match self {
+            Self::Whole { letting_go, moving, .. } => Self::Whole { unchecked, letting_go: *letting_go, moving: moving.clone() },
+            Self::Deleting { .. } | Self::DeleteFailed { .. } => Self::Whole { unchecked, letting_go: false, moving: None },
+        };
+        match phase {
+            Phase::DeleteFailed { kept, .. } => Self::DeleteFailed { kept: kept.clone(), trashed, stash, unchecked },
+            Phase::Deleting { .. } | Phase::Deleted => match self {
+                // A Delete of one without info: nothing to trash, nothing kept of it.
+                Self::Whole { .. } => whole(),
+                Self::Deleting { files, .. } if matches!(phase, Phase::Deleting { .. }) => {
+                    Self::Deleting { files: files.clone(), trashed, stash, unchecked }
+                }
+                Self::Deleting { .. } | Self::DeleteFailed { .. } => Self::Deleting { files: Vec::new(), trashed, stash, unchecked },
+            },
+            Phase::FetchingInfo
+            | Phase::FetchFailed { .. }
+            | Phase::CheckDue { .. }
+            | Phase::Checking { .. }
+            | Phase::Ready
+            | Phase::Unchecked
+            | Phase::FilesDontMatch { .. }
+            | Phase::DestinationUnavailable { .. }
+            | Phase::Error { .. }
+            | Phase::Moving { .. } => whole(),
+        }
+    }
+
+    /// A Delete begins on `files`, written ahead with it, or a Delete again (one that failed, or one a
+    /// crash cut short, at start): what it moved before and the torrent kept aside stay. A move waiting
+    /// for its drive is dropped, as a Remove drops it (#528): what it copied stays where it went. What it
+    /// was, for a Delete refused to put back.
+    pub fn delete(&mut self, files: Vec<PathBuf>) -> Self {
+        let (trashed, stash, unchecked) = (self.trashed().to_vec(), self.stash().cloned(), self.unchecked());
+        std::mem::replace(self, Self::Deleting { files, trashed, stash, unchecked })
+    }
+
+    /// Its Delete under way moved `item` to the Trash: whether that's news to it. Two of the same path
+    /// are two items: a file a partial Delete moved, and the one written there by hand that a Delete
+    /// again moved (#677).
+    pub fn went(&mut self, item: Trashed) -> bool {
+        match self {
+            Self::Deleting { trashed, .. } | Self::DeleteFailed { trashed, .. } if !trashed.contains(&item) => {
+                trashed.push(item);
+                true
+            }
+            Self::Whole { .. } | Self::Deleting { .. } | Self::DeleteFailed { .. } => false,
+        }
+    }
+
+    /// Its Delete under way keeps `stash` aside for Undo, unless one before it did: what librqbit had
+    /// of it while it was whole.
+    pub fn keep_aside(&mut self, stash: Option<Stash>) {
+        if let Self::Deleting { stash: kept @ None, .. } = self {
+            *kept = stash;
+        }
+    }
+
+    /// What its Deletes moved stays in the Trash but `trashed`, an undo having put the rest back: whether
+    /// it had any there.
+    pub fn put_back(&mut self, trashed: Vec<Trashed>) -> bool {
+        match self {
+            Self::Deleting { trashed: was, .. } | Self::DeleteFailed { trashed: was, .. } => {
+                *was = trashed;
+                true
+            }
+            Self::Whole { .. } => false,
+        }
+    }
+
+    /// Its let-go begins (rule 6): set before the torrent leaves librqbit.
+    pub fn let_go(&mut self) {
+        if let Self::Whole { letting_go, .. } = self {
+            *letting_go = true;
+        }
+    }
+
+    /// Its let-go is over, or a start found it cut short: whether it was letting go.
+    pub fn let_go_ended(&mut self) -> bool {
+        match self {
+            Self::Whole { letting_go, .. } => std::mem::take(letting_go),
+            Self::Deleting { .. } | Self::DeleteFailed { .. } => false,
+        }
+    }
+
     /// Puts `moving` in its place, a move under way or none: what was there before. A Delete has none
     /// to put (none is begun on one), and keeps none.
     pub fn set_moving(&mut self, moving: Option<Moving>) -> Option<Moving> {
@@ -630,9 +725,7 @@ impl Record {
     /// it's Normal again (#374).
     pub fn let_go(&mut self, files: &BTreeSet<usize>) {
         self.notes.retain(|i, _| !files.contains(i));
-        if let RecordPhase::Whole { letting_go, .. } = &mut self.phase {
-            *letting_go = true;
-        }
+        self.phase.let_go();
     }
 
     /// The files it gets (every one not Off), by index; none known before its info.
@@ -1422,6 +1515,135 @@ mod tests {
         let stub = Path::new("/tmp/x/.phantom").join(&record.info_hash).join("stubs/1");
         assert_eq!(record.stub_path(1), Some(stub.clone()));
         assert_eq!(record.paths(), [pack.join("a.bin"), stub]);
+    }
+
+    /// What each state of a record's phase is left as once its torrent's lifecycle is each phase it can
+    /// be in (`settle`), by kind: one table over every sample of both.
+    #[test]
+    fn a_records_phase_follows_its_torrents() {
+        use lifecycle::Phase;
+        use machine::Every;
+        let trashed = vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
+        let stash = Some(Stash { dir: "/data/undo/aa".into(), files: Vec::new() });
+        let moving = || {
+            let plan = super::super::moving::Plan {
+                from: "/x".into(),
+                to: "/y".into(),
+                staging: "/y/.s".into(),
+                renames: true,
+                within: false,
+                items: Vec::new(),
+            };
+            Some(Moving { plan, stash: None, placed: false, landed: false, names: None, layouts: None })
+        };
+        let files = vec![PathBuf::from("/x/pack/b.bin")];
+        let kept = vec![proto::Kept { path: AbsolutePath::new("/x/pack/b.bin").unwrap(), why: proto::KeptWhy::Interrupted }];
+        let records = [
+            RecordPhase::default(),
+            RecordPhase::Whole { unchecked: true, letting_go: true, moving: moving() },
+            RecordPhase::Deleting { files: files.clone(), trashed: trashed.clone(), stash: stash.clone(), unchecked: true },
+            RecordPhase::Deleting { files: Vec::new(), trashed: trashed.clone(), stash: stash.clone(), unchecked: false },
+            RecordPhase::DeleteFailed { kept: kept.clone(), trashed: trashed.clone(), stash: stash.clone(), unchecked: true },
+        ];
+        let mut seen = BTreeSet::new();
+        for record in &records {
+            for phase in Phase::every() {
+                let settled = record.settle(&phase);
+                let case = format!("{record:?} in {phase:?}");
+                // Unchecked as the phase says; a Deleted one keeps what it was.
+                let unchecked = match &phase {
+                    Phase::Deleted => record.unchecked(),
+                    phase => phase.unchecked(),
+                };
+                assert_eq!(settled.unchecked(), unchecked, "{case}");
+                // DeleteFailed while the torrent is, with what it couldn't move.
+                let failed = match &phase {
+                    Phase::DeleteFailed { kept, .. } => Some(kept),
+                    _ => None,
+                };
+                assert_eq!(
+                    failed,
+                    match &settled {
+                        RecordPhase::DeleteFailed { kept, .. } => Some(kept),
+                        _ => None,
+                    },
+                    "{case}"
+                );
+                // What a Delete moved and kept aside stays while it's partly or all deleted, and goes once
+                // it's whole: none is made up for a whole one.
+                if !matches!(settled, RecordPhase::Whole { .. }) {
+                    assert_eq!((settled.trashed(), settled.stash()), (record.trashed(), record.stash()), "{case}");
+                }
+                // Deleting while the torrent is (or all deleted, Deleted), but one with no info, which keeps
+                // nothing; whole as soon as the torrent is anything else.
+                let deleting = matches!(phase, Phase::Deleting { .. } | Phase::Deleted) && !matches!(record, RecordPhase::Whole { .. });
+                assert_eq!(matches!(settled, RecordPhase::Deleting { .. }), deleting, "{case}");
+                // What's left to trash, only while a Delete of it is under way.
+                let files = match (&settled, record, &phase) {
+                    (RecordPhase::Deleting { files, .. }, RecordPhase::Deleting { files: was, .. }, Phase::Deleting { .. }) => {
+                        assert_eq!(files, was, "{case}");
+                        !files.is_empty()
+                    }
+                    (RecordPhase::Deleting { files, .. }, _, _) => {
+                        assert!(files.is_empty(), "{case}");
+                        false
+                    }
+                    _ => false,
+                };
+                // A let-go and a move are kept as they are, and never made up.
+                if let RecordPhase::Whole { letting_go, moving, .. } = &settled {
+                    match record {
+                        RecordPhase::Whole { letting_go: was, moving: before, .. } => {
+                            assert_eq!((letting_go, moving), (was, before), "{case}")
+                        }
+                        _ => assert_eq!((letting_go, moving), (&false, &None), "{case}"),
+                    }
+                }
+                let kind = match settled {
+                    RecordPhase::Whole { .. } => "whole",
+                    RecordPhase::Deleting { .. } if files => "deleting",
+                    RecordPhase::Deleting { .. } => "deleted",
+                    RecordPhase::DeleteFailed { .. } => "failed",
+                };
+                seen.insert((kind, unchecked));
+            }
+        }
+        let every: BTreeSet<_> = ["whole", "deleting", "deleted", "failed"].into_iter().flat_map(|k| [(k, false), (k, true)]).collect();
+        assert_eq!(seen, every, "every outcome, Unchecked or not");
+    }
+
+    /// A Delete written ahead keeps what Deletes before it moved and kept aside, drops a move waiting for
+    /// its drive (#528), and gives back what was there for a refusal to put back.
+    #[test]
+    fn a_delete_keeps_what_one_before_it_moved_and_drops_a_waiting_move() {
+        let trashed = vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
+        let stash = Some(Stash { dir: "/data/undo/aa".into(), files: Vec::new() });
+        let kept = vec![proto::Kept { path: AbsolutePath::new("/x/pack/b.bin").unwrap(), why: proto::KeptWhy::Interrupted }];
+        let files = vec![PathBuf::from("/x/pack/b.bin")];
+        let plan = super::super::moving::Plan {
+            from: "/x".into(),
+            to: "/y".into(),
+            staging: "/y/.s".into(),
+            renames: true,
+            within: false,
+            items: Vec::new(),
+        };
+        let waiting = RecordPhase::Whole {
+            unchecked: false,
+            letting_go: false,
+            moving: Some(Moving { plan, stash: None, placed: false, landed: false, names: None, layouts: None }),
+        };
+        let mut phase = waiting.clone();
+        assert_eq!(phase.delete(files.clone()), waiting);
+        assert_eq!(phase, RecordPhase::Deleting { files: files.clone(), trashed: Vec::new(), stash: None, unchecked: false });
+        let failed = RecordPhase::DeleteFailed { kept, trashed: trashed.clone(), stash: stash.clone(), unchecked: true };
+        let mut phase = failed.clone();
+        assert_eq!(phase.delete(files.clone()), failed);
+        assert_eq!(phase, RecordPhase::Deleting { files, trashed: trashed.clone(), stash: stash.clone(), unchecked: true });
+        assert!(!phase.went(trashed[0].clone()), "one it has");
+        let other = Trashed { from: "/x/pack/b.bin".into(), to: Some("/trash/b.bin".into()), seen: None };
+        assert!(phase.went(other.clone()));
+        assert_eq!(phase.trashed(), [trashed[0].clone(), other]);
     }
 
     /// Each state of a record's phase that a start reads back is kept as it is. (A Delete that moved nothing,

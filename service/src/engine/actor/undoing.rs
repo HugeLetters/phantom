@@ -19,7 +19,7 @@ use tracing::warn;
 use ::undo::{StepPhase, What};
 
 use super::super::notes::{self, Identity, Note};
-use super::super::store::{Info, Record, RecordPhase, Saved};
+use super::super::store::{Info, Record, Saved};
 use super::super::undo::{self, Back, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
 use super::inflight::TaskEnd;
@@ -28,14 +28,9 @@ use super::{Actor, Event, Observation, Phase, Polled, PutBack, Torrent, Trashed,
 
 impl Actor {
     /// Records where an item of torrent `id`'s Delete went, as it goes (each move is reported twice:
-    /// as it goes, and with the rest at the end). Two of the same path are two items: a file a
-    /// partial Delete moved, and the one written there by hand that a Delete again moved (#677).
+    /// as it goes, and with the rest at the end).
     pub(super) fn went(&mut self, id: TorrentId, moved: Trashed) {
-        let Some(torrent) = self.torrents.get_mut(&id) else { return };
-        if let RecordPhase::Deleting { trashed, .. } | RecordPhase::DeleteFailed { trashed, .. } = &mut torrent.record.phase
-            && !trashed.contains(&moved)
-        {
-            trashed.push(moved);
+        if self.torrents.get_mut(&id).is_some_and(|t| t.record.phase.went(moved)) {
             self.save();
         }
     }
@@ -472,10 +467,7 @@ impl Actor {
             let session = self.session_folder();
             let torrent = self.torrents.get_mut(&id).context("taken out, it's still in the list")?;
             had_back(&session, &mut torrent.record, &stash);
-        } else if let Some(RecordPhase::Deleting { trashed, .. } | RecordPhase::DeleteFailed { trashed, .. }) =
-            self.torrents.get_mut(&id).map(|t| &mut t.record.phase)
-        {
-            *trashed = saved.trashed;
+        } else if self.torrents.get_mut(&id).is_some_and(|t| t.record.phase.put_back(saved.trashed)) {
             self.save();
         }
         self.event(id, Event::Observed(Observation::PutBack { kept: saved.delete_failed })).await

@@ -210,8 +210,8 @@ impl Actor {
 
     /// The let-go of torrent `id` is over: its flag cleared, and the stash it kept goes.
     fn let_go_ended(&mut self, id: TorrentId) {
-        if let Some(super::super::store::RecordPhase::Whole { letting_go, .. }) = self.torrents.get_mut(&id).map(|t| &mut t.record.phase) {
-            *letting_go = false;
+        if let Some(torrent) = self.torrents.get_mut(&id) {
+            torrent.record.phase.let_go_ended();
         }
         self.save();
         self.save_undo();
