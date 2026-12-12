@@ -13,14 +13,16 @@ over code that already runs, each audited by seeding bugs:
 | Check | Command | Time | Where |
 |---|---|---|---|
 | Stateright | any run of `client`'s tests (it's `connection::explore`, a normal `#[test]`) | 0.2 s, 7,013 states | CI already runs it, like every other test |
-| Verus | `formal/gate/verify.sh` | 2 s | the Linux worker only, over ssh |
+| Verus | `formal/gate/verify.sh` (--local in CI) | 2 s | CI's Linux tests job on every PR; the Linux worker over ssh by default |
 | Mutation audit | `formal/mutate.py link` / `formal/mutate.py gate [NAME...]` | ~1 min a mutant on a loaded laptop | the Linux worker (`scripts/heavy.sh`, then ssh) |
 
-Verus and its toolchain are on the laptop only: the release zip unpacked in `~/tools/verus`
+On the laptop, Verus and its toolchain are: the release zip unpacked in `~/tools/verus`
 (`0.2026.11.29.f823b28`, 141 MB), and the Rust toolchain it pins (`rustup install
 1.100.0-x86_64-unknown-linux-gnu`, 600 MB). Nothing of Verus is in the workspace: `formal/` isn't a
-crate, and `cargo nextest run --workspace` neither builds nor needs it. A new Verus release pins a
-new toolchain: download both again together.
+crate, and `cargo nextest run --workspace` neither builds nor needs it. The project's own Rust is pinned to the same version in rust-toolchain.toml (1.100.0, with clippy and rustfmt), so the laptop and CI build with the Rust Verus uses; every CI job installs it from that file (.github/actions/rust-toolchain). The Mac has Homebrew's Rust (1.100.1), not rustup: cargo there ignores the file and follows Homebrew. A new Verus release pins a
+new toolchain: download both again together, change rust-toolchain.toml, and change the version in the cache key and download step of .github/workflows/ci.yml (the Linux tests job) too.
+
+CI runs formal/gate/verify.sh --local in the Linux tests job on every PR, after the tests. The release zip (38 MB) is cached with actions/cache, keyed on its version (the Rust is the project's, from rust-toolchain.toml), and a lemma that fails fails the job. It was shown failing on a seeded gate bug (PR #1210).
 
 ## Stateright: the connection
 
@@ -202,12 +204,10 @@ that allows nothing.
 - **Keep Stateright, in CI as it is.** It's a 0.2 s unit test. It caught everything the property
   tests caught, and it states each guarantee by name with the shortest path to a failure. It already
   runs everywhere the tests do. Next candidate, as #617 planned: the service's lifecycle machine.
-- **Keep Verus, but outside CI for now.** Run `formal/gate/verify.sh` on any PR that touches
-  `gate.rs` or `disk.rs`'s `Noted`, as part of the gate's adversarial review
-  ([docs/review.md](../review.md)). It's the only check here that found bugs the existing tests
-  miss: mutants 16 and 17, inputs between the tables' sample rows. A CI job would need Verus and
-  its toolchain downloaded on each run (~750 MB). The job could be non-required and run only on
-  those paths, once the user wants it.
+- **Keep Verus, in CI on every PR.** The user's choice. It's the only check here that found bugs
+  the existing tests miss: mutants 16 and 17, inputs between the tables' sample rows. The Linux
+  tests job runs it (verify.sh --local) with Verus and its Rust cached on their versions; the
+  proofs take 2 s. The gate's adversarial review ([docs/review.md](../review.md)) still reads the lemmas when a rule changes.
 - **Not done:** `cargo-mutants` over the gate and the machines, which #617 also names. The
   hand-seeded audit above covers the gate and the connection; `cargo-mutants` would add the rest
   mechanically.

@@ -39,6 +39,9 @@ Each pass is a question; the pointer says where to look.
   watcher, a blocking task for a Delete or undo? What ordering does each pair allow?
   `engine/race_tests.rs` holds the adds at gates and runs generated commands and restarts against
   them. Check the places a Move or an undo claims (`engine/places.rs`) against a first add.
+- **Gate proofs.** CI runs the Verus proofs of lifecycle/src/gate.rs on every PR
+  (formal/gate/verify.sh --local, [formal-checks.md](research/formal-checks.md)). A change to a
+  rule changes its lemma in formal/gate/proofs.rs: read that diff, not only that the job is green.
 - **Default deny.** Phantom writes into no file it hasn't verified, erases nothing (it moves to
   the Trash), and the gate denies by default (ADR 0014). Is every new write one of the allowed
   cases, each decided where `Allow` in the oracle says? Is anything allowed because nothing

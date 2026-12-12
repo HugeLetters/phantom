@@ -1,0 +1,9 @@
+name: Rust toolchain
+description: Installs the Rust that rust-toolchain.toml pins, with its components (the checkout must be done)
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        rustup toolchain install --profile minimal
+        rustc --version
