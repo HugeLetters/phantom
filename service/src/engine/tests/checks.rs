@@ -103,7 +103,7 @@ async fn files_that_may_only_be_read_are_checked_and_seeded() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_on_a_read_only_drive_is_checked_and_seeded() {
     let dir = temp();
-    let disk = super::SmallDisk::new(dir.path());
+    let Some(disk) = super::SmallDisk::new(dir.path()) else { return };
     let source = complete_torrent(&disk.mount).await;
     let disk = disk.read_only();
     assert!(std::fs::write(disk.mount.join("x"), "").is_err(), "read-only");

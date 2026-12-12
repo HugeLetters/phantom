@@ -3114,9 +3114,9 @@ fn a_runner_that_cant_mount_an_image_skips_and_any_other_failure_fails() {
 
 #[cfg(target_os = "macos")]
 impl SmallDisk {
-    /// 4 MB of HFS+.
-    fn new(dir: &Path) -> Self {
-        Self::of(dir, "4m", "HFS+").expect("HFS+ mounts")
+    /// 4 MB of HFS+. None where the runner can't mount it (#1181): the test skips.
+    fn new(dir: &Path) -> Option<Self> {
+        Self::of(dir, "4m", "HFS+")
     }
 
     /// `size` (as hdiutil takes it) of file system `fs`. None where the runner can't mount it (#1181): the
@@ -3125,7 +3125,8 @@ impl SmallDisk {
         let name: String = fs.chars().filter(char::is_ascii_alphanumeric).collect();
         let image = dir.join(format!("{name}.dmg"));
         let mount = dir.join(&name);
-        hdiutil(&["create", "-quiet", "-size", size, "-fs", fs, "-volname", "PhantomTest", image.to_str().unwrap()]);
+        // A stuck runner doesn't answer a create either: it goes through the same skip.
+        attach(&["create", "-quiet", "-size", size, "-fs", fs, "-volname", "PhantomTest", image.to_str().unwrap()])?;
         attach(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()])?;
         Some(Self { image, mount, others: Vec::new() })
     }
@@ -3148,13 +3149,15 @@ impl SmallDisk {
     }
 
     fn plug(&self) {
-        hdiutil(&["attach", "-quiet", "-nobrowse", "-mountpoint", self.mount.to_str().unwrap(), self.image.to_str().unwrap()]);
+        attach(&["attach", "-quiet", "-nobrowse", "-mountpoint", self.mount.to_str().unwrap(), self.image.to_str().unwrap()])
+            .expect("an image that mounted mounts again");
     }
 
     /// The same disk, attached again so that nothing can be written to it.
     fn read_only(self) -> Self {
         hdiutil(&["detach", "-quiet", "-force", self.mount.to_str().unwrap()]);
-        hdiutil(&["attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", self.mount.to_str().unwrap(), self.image.to_str().unwrap()]);
+        attach(&["attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", self.mount.to_str().unwrap(), self.image.to_str().unwrap()])
+            .expect("an image that mounted mounts again");
         self
     }
 
@@ -3183,7 +3186,7 @@ impl Drop for SmallDisk {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_bigger_than_its_disk_is_warned_of_then_fails_when_the_disk_is_full() {
     let dir = temp();
-    let small = SmallDisk::new(dir.path());
+    let Some(small) = SmallDisk::new(dir.path()) else { return };
     let (_seeder, torrent, _, _) = seeder(dir.path()).await;
     let engine = engine(dir.path()).await;
     let id = add(&engine, &small.mount, AddSource::TorrentFile(torrent), false).await.expect("an add is never refused for space").id;
@@ -3633,7 +3636,7 @@ fn the_free_space_shown_follows_writes_and_deletes_on_the_disk() {
             let rt = tokio::runtime::Runtime::new().unwrap();
             rt.block_on(async {
                 let dir = temp();
-                let disk = SmallDisk::of(dir.path(), "40m", "APFS").expect("APFS mounts");
+                let Some(disk) = SmallDisk::of(dir.path(), "40m", "APFS") else { return Ok(()) };
                 let engine = engine(dir.path()).await;
                 let id = add_to(&engine, torrent_file_of("big.bin", 8 << 20), false, &disk.mount).await.unwrap().id;
                 let mut written = Vec::new();

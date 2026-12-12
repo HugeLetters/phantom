@@ -245,7 +245,15 @@ async fn a_file_written_while_a_check_ends_differs_from_its_note_at_the_next_sta
         let gate = Arc::new(super::super::files::Gate::default());
         gate.hold(true);
         let again = super::start::engine_at(dir.path(), &gate, super::start::Ticks::Usual).await;
-        wait_for(&again, id, Status::Checking).await;
+        // The start's check reads, and waits at the gate: the event it means. Not the row's Checking, which a
+        // loaded runner showed late or not before the gate opened (#1209).
+        for _ in 0..3000 {
+            if gate.waiting() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(gate.waiting(), "the start never checked the torrent, {case}");
         gate.hold(false);
         wait_for(&again, id, Status::Seeding).await;
         again.stop().await;
