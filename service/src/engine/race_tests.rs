@@ -1139,7 +1139,7 @@ impl Sut {
                 drop(disk);
                 // A move that waited for it goes back, or on, once a size check sees it (#1157).
                 let deadline = Instant::now() + SETTLE;
-                let waits = |a: &mut Actor| a.torrents.values().any(|t| t.record.moving.as_ref().is_some_and(|m| !m.waits()));
+                let waits = |a: &mut Actor| a.torrents.values().any(|t| t.record.phase.moving().is_some_and(|m| !m.waits()));
                 while self.moving.is_none() && self.rt.block_on(self.engine().inspect(waits)) {
                     assert!(Instant::now() < deadline, "a move that waited for its drive never went on");
                     std::thread::sleep(Duration::from_millis(5));

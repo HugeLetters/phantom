@@ -19,7 +19,7 @@ use tracing::warn;
 use ::undo::{StepPhase, What};
 
 use super::super::notes::{self, Identity, Note};
-use super::super::store::{Info, Record, Saved};
+use super::super::store::{Info, Record, RecordPhase, Saved};
 use super::super::undo::{self, Back, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
 use super::inflight::TaskEnd;
@@ -32,8 +32,10 @@ impl Actor {
     /// partial Delete moved, and the one written there by hand that a Delete again moved (#677).
     pub(super) fn went(&mut self, id: TorrentId, moved: Trashed) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
-        if !torrent.record.trashed.contains(&moved) {
-            torrent.record.trashed.push(moved);
+        if let RecordPhase::Deleting { trashed, .. } | RecordPhase::DeleteFailed { trashed, .. } = &mut torrent.record.phase
+            && !trashed.contains(&moved)
+        {
+            trashed.push(moved);
             self.save();
         }
     }
@@ -159,7 +161,7 @@ impl Actor {
     fn removal(&self, id: TorrentId) -> Option<Entry> {
         let torrent = self.torrents.get(&id)?;
         let record = &torrent.record;
-        let source = match (&record.stash, record.info.is_some()) {
+        let source = match (record.phase.stash(), record.info.is_some()) {
             (Some(stash), _) => Source::Stash(stash.clone()),
             (None, true) => Source::Stash(self.stash_of(id)?),
             (None, false) => Source::Magnet(proto::magnet(&record.info_hash, torrent.name().as_deref(), &record.trackers)),
@@ -431,7 +433,7 @@ impl Actor {
     /// but those a failed one before it still puts back, on the stack or waiting its turn (#1032).
     pub(super) fn items(&self, entry: &Entry) -> Vec<Trashed> {
         let mut items = match (&entry.back, self.torrents.get(&entry.id)) {
-            (Back::InList { .. }, Some(torrent)) => torrent.record.trashed.clone(),
+            (Back::InList { .. }, Some(torrent)) => torrent.record.phase.trashed().to_vec(),
             _ => entry.put_back.clone(),
         };
         if entry.action == UndoAction::Delete {
@@ -464,13 +466,16 @@ impl Actor {
         if saved.delete_failed.is_empty() {
             let pieces = self.pieces(id);
             self.take_out(id).await?;
-            let stash = self.torrents.get(&id).and_then(|t| t.record.stash.clone()).context("a failed Delete kept its torrent aside")?;
+            let stash =
+                self.torrents.get(&id).and_then(|t| t.record.phase.stash().cloned()).context("a failed Delete kept its torrent aside")?;
             self.wait_for_stash(&stash, pieces).await;
             let session = self.session_folder();
             let torrent = self.torrents.get_mut(&id).context("taken out, it's still in the list")?;
             had_back(&session, &mut torrent.record, &stash);
-        } else if let Some(torrent) = self.torrents.get_mut(&id) {
-            torrent.record.trashed = saved.trashed;
+        } else if let Some(RecordPhase::Deleting { trashed, .. } | RecordPhase::DeleteFailed { trashed, .. }) =
+            self.torrents.get_mut(&id).map(|t| &mut t.record.phase)
+        {
+            *trashed = saved.trashed;
             self.save();
         }
         self.event(id, Event::Observed(Observation::PutBack { kept: saved.delete_failed })).await

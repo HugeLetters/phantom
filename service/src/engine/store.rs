@@ -255,18 +255,142 @@ pub struct Record {
     /// Those of them set High or Low: the others are Normal ([`Record::priority`]).
     pub ranks: BTreeMap<usize, Rank>,
     pub wants: Wants,
-    pub unchecked: bool,
     pub round: lifecycle::seeding::Round,
     pub had: Vec<u64>,
-    pub delete_failed: Vec<proto::Kept>,
-    pub deleting: Vec<PathBuf>,
-    pub trashed: Vec<Trashed>,
-    pub stash: Option<Stash>,
-    pub letting_go: bool,
-    pub moving: Option<Moving>,
+    /// How it rests, or what's under way on it that a start finishes or goes on with.
+    pub phase: RecordPhase,
     pub notes: BTreeMap<usize, Note>,
     pub stubs: BTreeSet<usize>,
     pub layout: BTreeMap<usize, FilePath>,
+}
+
+/// How a torrent rests, or what's under way on it, as its record keeps it: one state, so no two that
+/// can't be together are saved together (#528). A start rebuilds its lifecycle phase from it
+/// (`Actor::new`), and every event projects the phase back onto it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RecordPhase {
+    /// In the list, nothing of it in the Trash.
+    Whole {
+        /// Its check was cancelled and nothing has checked it since ([`Phase::Unchecked`](lifecycle::Phase::Unchecked)):
+        /// it comes back so at start, not Ready with progress nobody checked.
+        unchecked: bool,
+        /// Letting go of its files set Off and gone from their paths (rule 6, `actor/letgo.rs`): set before
+        /// the torrent leaves librqbit, cleared once it's back without their pieces. A start that finds it
+        /// set checks the torrent in full.
+        letting_go: bool,
+        /// Its files moving to a new destination (#24), written ahead of each step: a start finishes
+        /// one past the point where `destination` names the new one, and restores one before it. One
+        /// that waits for a drive ([`Moving::waits`]) stays till the drive is back.
+        moving: Option<Moving>,
+    },
+    /// A Delete under way, written ahead as it becomes Deleting: a start finishes it on `files`, what's
+    /// still at their paths. None left: every file went, and only the row's going was cut short
+    /// ([`Phase::Deleted`](lifecycle::Phase::Deleted)).
+    Deleting {
+        files: Vec<PathBuf>,
+        /// What it moved to the Trash so far, and where each went there, recorded as each goes, for Undo.
+        trashed: Vec<Trashed>,
+        /// The torrent kept aside for Undo, from before its first Delete: what librqbit had of it while
+        /// it was whole.
+        stash: Option<Stash>,
+        /// It was Unchecked: Undo brings it back so.
+        unchecked: bool,
+    },
+    /// What a Delete couldn't move to the Trash, while the torrent waits for it to be tried again
+    /// ([`Phase::DeleteFailed`](lifecycle::Phase::DeleteFailed)): it comes back so at start, with what
+    /// went and its stash kept for Undo, as [`RecordPhase::Deleting`]'s.
+    DeleteFailed { kept: Vec<proto::Kept>, trashed: Vec<Trashed>, stash: Option<Stash>, unchecked: bool },
+}
+
+impl Default for RecordPhase {
+    fn default() -> Self {
+        Self::Whole { unchecked: false, letting_go: false, moving: None }
+    }
+}
+
+impl RecordPhase {
+    /// Whether it comes back Unchecked, at a start or by Undo.
+    pub fn unchecked(&self) -> bool {
+        match self {
+            Self::Whole { unchecked, .. } | Self::Deleting { unchecked, .. } | Self::DeleteFailed { unchecked, .. } => *unchecked,
+        }
+    }
+
+    /// Whether it's letting go of its files set Off and gone (rule 6).
+    #[cfg(test)]
+    pub fn letting_go(&self) -> bool {
+        matches!(self, Self::Whole { letting_go: true, .. })
+    }
+
+    /// The move under way, or waiting for a drive.
+    pub fn moving(&self) -> Option<&Moving> {
+        match self {
+            Self::Whole { moving, .. } => moving.as_ref(),
+            Self::Deleting { .. } | Self::DeleteFailed { .. } => None,
+        }
+    }
+
+    /// [`RecordPhase::moving`], to change. A Delete has none.
+    pub fn moving_mut(&mut self) -> Option<&mut Moving> {
+        match self {
+            Self::Whole { moving, .. } => moving.as_mut(),
+            Self::Deleting { .. } | Self::DeleteFailed { .. } => None,
+        }
+    }
+
+    /// Puts `moving` in its place, a move under way or none: what was there before. A Delete has none
+    /// to put (none is begun on one), and keeps none.
+    pub fn set_moving(&mut self, moving: Option<Moving>) -> Option<Moving> {
+        match self {
+            Self::Whole { moving: was, .. } => std::mem::replace(was, moving),
+            Self::Deleting { .. } | Self::DeleteFailed { .. } => None,
+        }
+    }
+
+    /// What its Deletes moved to the Trash: none while it's whole.
+    pub fn trashed(&self) -> &[Trashed] {
+        match self {
+            Self::Whole { .. } => &[],
+            Self::Deleting { trashed, .. } | Self::DeleteFailed { trashed, .. } => trashed,
+        }
+    }
+
+    /// The torrent kept aside for Undo before its first Delete: none while it's whole.
+    pub fn stash(&self) -> Option<&Stash> {
+        match self {
+            Self::Whole { .. } => None,
+            Self::Deleting { stash, .. } | Self::DeleteFailed { stash, .. } => stash.as_ref(),
+        }
+    }
+
+    /// From the flat fields a record is kept with ([`Saved`]). The flat fields hold no
+    /// combination but these: a Delete under way first, then one that failed, then one whose files all
+    /// went with its row still there (what it moved, nothing else); else whole.
+    fn from_saved(saved: &mut Saved) -> Self {
+        let (trashed, stash, unchecked) = (std::mem::take(&mut saved.trashed), saved.stash.take(), saved.unchecked);
+        if !saved.deleting.is_empty() || (saved.delete_failed.is_empty() && !trashed.is_empty()) {
+            Self::Deleting { files: std::mem::take(&mut saved.deleting), trashed, stash, unchecked }
+        } else if !saved.delete_failed.is_empty() {
+            Self::DeleteFailed { kept: std::mem::take(&mut saved.delete_failed), trashed, stash, unchecked }
+        } else {
+            Self::Whole { unchecked, letting_go: saved.letting_go, moving: saved.moving.take() }
+        }
+    }
+
+    /// Into the flat fields of `saved`, which hold none of it yet.
+    fn into_saved(self, saved: &mut Saved) {
+        match self {
+            Self::Whole { unchecked, letting_go, moving } => {
+                (saved.unchecked, saved.letting_go, saved.moving) = (unchecked, letting_go, moving);
+            }
+            Self::Deleting { files, trashed, stash, unchecked } => {
+                (saved.deleting, saved.trashed, saved.stash, saved.unchecked) = (files, trashed, stash, unchecked);
+            }
+            Self::DeleteFailed { kept, trashed, stash, unchecked } => {
+                (saved.delete_failed, saved.trashed, saved.stash, saved.unchecked) = (kept, trashed, stash, unchecked);
+            }
+        }
+    }
 }
 
 /// A priority that orders a file among those its torrent gets.
@@ -393,7 +517,8 @@ impl Saved {
 
 impl Record {
     /// `saved`, of torrent `info_hash`, with its `info`.
-    pub fn parse(info_hash: &str, saved: Saved, info: Option<Info>) -> Self {
+    pub fn parse(info_hash: &str, mut saved: Saved, info: Option<Info>) -> Self {
+        let phase = RecordPhase::from_saved(&mut saved);
         let Saved {
             id,
             name,
@@ -403,15 +528,15 @@ impl Record {
             normal,
             ranks,
             wants,
-            unchecked,
+            unchecked: _,
             round,
             had,
-            delete_failed,
-            deleting,
-            trashed,
-            stash,
-            letting_go,
-            moving,
+            delete_failed: _,
+            deleting: _,
+            trashed: _,
+            stash: _,
+            letting_go: _,
+            moving: _,
             notes,
             stubs,
             layout,
@@ -431,15 +556,9 @@ impl Record {
             gets,
             ranks,
             wants,
-            unchecked,
             round,
             had,
-            delete_failed,
-            deleting,
-            trashed,
-            stash,
-            letting_go,
-            moving,
+            phase,
             notes,
             stubs,
             layout,
@@ -466,15 +585,9 @@ impl Record {
             gets: Gets::Every,
             ranks: BTreeMap::new(),
             wants,
-            unchecked: false,
             round: Default::default(),
             had: Vec::new(),
-            delete_failed: Vec::new(),
-            deleting: Vec::new(),
-            trashed: Vec::new(),
-            stash: None,
-            letting_go: false,
-            moving: None,
+            phase: RecordPhase::default(),
             notes: BTreeMap::new(),
             stubs: BTreeSet::new(),
             layout: BTreeMap::new(),
@@ -483,7 +596,7 @@ impl Record {
 
     /// As it's kept.
     pub fn saved(&self) -> Saved {
-        Saved {
+        let mut saved = Saved {
             id: self.id,
             name: self.name.clone(),
             on_disk: self.on_disk.clone(),
@@ -495,19 +608,21 @@ impl Record {
             },
             ranks: self.ranks.clone(),
             wants: self.wants,
-            unchecked: self.unchecked,
+            unchecked: false,
             round: self.round,
             had: self.had.clone(),
-            delete_failed: self.delete_failed.clone(),
-            deleting: self.deleting.clone(),
-            trashed: self.trashed.clone(),
-            stash: self.stash.clone(),
-            letting_go: self.letting_go,
-            moving: self.moving.clone(),
+            delete_failed: Vec::new(),
+            deleting: Vec::new(),
+            trashed: Vec::new(),
+            stash: None,
+            letting_go: false,
+            moving: None,
             notes: self.notes.clone(),
             stubs: self.stubs.clone(),
             layout: self.layout.clone(),
-        }
+        };
+        self.phase.clone().into_saved(&mut saved);
+        saved
     }
 
     /// Starts letting go of its files `files` (by index, rule 6): the flag is set, and their notes go,
@@ -515,7 +630,9 @@ impl Record {
     /// it's Normal again (#374).
     pub fn let_go(&mut self, files: &BTreeSet<usize>) {
         self.notes.retain(|i, _| !files.contains(i));
-        self.letting_go = true;
+        if let RecordPhase::Whole { letting_go, .. } = &mut self.phase {
+            *letting_go = true;
+        }
     }
 
     /// The files it gets (every one not Off), by index; none known before its info.
@@ -1307,6 +1424,27 @@ mod tests {
         assert_eq!(record.paths(), [pack.join("a.bin"), stub]);
     }
 
+    /// Each state of a record's phase is kept as it is: what a start reads back is what was saved.
+    #[test]
+    fn each_phase_is_saved_and_read_back_as_it_was() {
+        let trashed = || vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
+        let stash = || Some(Stash { dir: "/data/undo/aa".into(), files: Vec::new() });
+        let kept = vec![proto::Kept { path: AbsolutePath::new("/x/pack/b.bin").unwrap(), why: proto::KeptWhy::Interrupted }];
+        let phases = [
+            RecordPhase::default(),
+            RecordPhase::Whole { unchecked: true, letting_go: true, moving: None },
+            RecordPhase::Deleting { files: vec!["/x/pack/b.bin".into()], trashed: trashed(), stash: stash(), unchecked: true },
+            RecordPhase::Deleting { files: vec!["/x/pack/b.bin".into()], trashed: Vec::new(), stash: None, unchecked: false },
+            // Every file went, the row not gone yet.
+            RecordPhase::Deleting { files: Vec::new(), trashed: trashed(), stash: stash(), unchecked: false },
+            RecordPhase::DeleteFailed { kept, trashed: trashed(), stash: stash(), unchecked: true },
+        ];
+        for phase in phases {
+            let record = Record { phase: phase.clone(), ..Record::parse(&"00".repeat(20), Saved::sample(), None) };
+            assert_eq!(Record::parse(&record.info_hash, record.saved(), None).phase, phase);
+        }
+    }
+
     #[test]
     fn a_saved_store_loads_back() {
         let dir = tempfile::tempdir().unwrap();
@@ -1314,7 +1452,7 @@ mod tests {
         assert_eq!(records, Vec::new(), "nothing saved yet");
         let mut record = record(&mut store, &torrent(), Wants::Run);
         record.gets = Gets::Only([1].into());
-        record.unchecked = true;
+        record.phase = RecordPhase::Whole { unchecked: true, letting_go: false, moving: None };
         record.had = vec![9, 3];
         store.save([&record]).unwrap();
         let loaded = load(dir.path());
