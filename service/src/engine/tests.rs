@@ -3178,6 +3178,8 @@ async fn a_torrent_bigger_than_its_disk_is_warned_of_then_fails_when_the_disk_is
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(status, Status::Error { failure: proto::TorrentFailure::DiskFull });
+    // The write that failed for lack of space had its disk probed at once, not at the next tick.
+    assert!(engine.inspect(|a| a.space_asked).await >= 1);
     engine.stop().await;
 }
 
@@ -3411,6 +3413,58 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
 
     stalling.set(false);
     assert!(eventually(10, || matches!(free_for(&engine, id), Some(Some(_)))).await, "its free space, back");
+    engine.stop().await;
+}
+
+/// An engine whose disks are probed by `probe`, once an hour, so a probe in between was asked for:
+/// librqbit is polled every 5 ms.
+async fn engine_probing_disks_seldom(dir: &Path, probe: super::space::Probe) -> Engine {
+    let config = Config {
+        data_dir: dir.join("data"),
+        download_dir: dir.join("downloads"),
+        listen_port: 0,
+        upnp: false,
+        offline: true,
+        size_check_every: SIZE_CHECK_EVERY,
+        poll_every: Duration::from_millis(5),
+        trash: super::trash::into(dir.join("trash"), Default::default(), Default::default()),
+        speed_limits: Default::default(),
+        seeding: Default::default(),
+    };
+    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
+        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
+    });
+    let probes = super::Probes { disks: probe, space_every: Some(Duration::from_secs(3600)), ..super::Probes::real() };
+    Engine::start_with(config, add_into, super::files::Guard::default(), probes).await.unwrap()
+}
+
+/// Waits until the engine has asked for a probe of its disks at once `n` times, as `space_asked` counts.
+async fn space_asked(engine: &Engine, n: u64) {
+    for _ in 0..4000 {
+        if engine.inspect(move |a| a.space_asked >= n).await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("the engine never asked for a probe of its disks at once, {n} times, in 20 s");
+}
+
+/// The disks are probed every 2 s while librqbit is polled every 500 ms (#932, the user's choice).
+#[test]
+fn the_disks_are_probed_every_two_seconds() {
+    assert_eq!(super::space_every(super::POLL_EVERY), Duration::from_secs(2));
+}
+
+/// A download that completes changes what's free at once, so its disk is probed then, not at the
+/// next tick (an hour away in this engine). The probe asked for is `probes::watch`'s, which probes
+/// at once what it's sent again (`probes::tests`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_that_completes_has_its_disk_probed_at_once() {
+    let dir = temp();
+    let engine = engine_probing_disks_seldom(dir.path(), super::space::probe()).await;
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+    granted(&engine, id).await;
+    space_asked(&engine, 1).await;
     engine.stop().await;
 }
 

@@ -97,10 +97,10 @@ pub fn watch<K, I, T>(
     });
 }
 
-/// How long a key's thread waits for its next probe before it ends. A key probed twice a second
-/// keeps one thread; one probed seldom, as each torrent in librqbit is by `actor::letgo`, leaves
-/// none parked between probes.
-const KEPT_FOR: Duration = Duration::from_secs(1);
+/// How long a key's thread waits for its next probe before it ends. A key probed every 2 s, as
+/// each disk is ([`super::space_every`]), keeps one thread; one probed seldom, as each torrent in
+/// librqbit is by `actor::letgo` (every 5 s), leaves none parked between probes.
+const KEPT_FOR: Duration = Duration::from_secs(3);
 
 /// A key's thread: probes with each input it's sent, and sends back what it found. Not tokio's
 /// blocking pool: a probe that never returns mustn't hold up its shutdown.
@@ -193,6 +193,18 @@ mod tests {
         wanted.send_replace(BTreeMap::from([(1, ())]));
         let (key, _) = tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.unwrap().unwrap();
         assert_eq!(key, 1);
+    }
+
+    /// A key is probed again at once when `wanted` is sent as it was (`send_modify`), well before its
+    /// tick: how the actor has a disk probed when it knows its free space moved (#932). The tick is an
+    /// hour away, so a second report within the wait is the one asked for.
+    #[tokio::test]
+    async fn a_key_touched_again_is_probed_at_once() {
+        let (wanted, asked) = channel::channel(BTreeMap::from([(1, ())]));
+        let (mut reported, _ended) = watching(asked, Duration::from_secs(3600));
+        tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.unwrap().unwrap();
+        wanted.send_modify(|_| {});
+        tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.expect("the second probe waited for its tick").unwrap();
     }
 
     /// Each key's probes run on one thread of its own, which ends once the key isn't asked about.

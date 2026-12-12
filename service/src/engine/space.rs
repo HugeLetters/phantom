@@ -40,7 +40,7 @@ use crate::platform::fs::{self, MetadataExt};
 pub const STALLED_AFTER: Duration = Duration::from_secs(2);
 
 /// How long Finder's figures for a disk are kept before it's asked again: its query walks every
-/// volume through IOKit (about 9 ms of CPU a call), and a probe is made every [`super::POLL_EVERY`].
+/// volume through IOKit (about 9 ms of CPU a call), and a probe is made every [`super::space_every`].
 /// `statfs`, which is cheap, is read at every probe.
 pub const FINDER_KEPT: Duration = Duration::from_secs(3);
 
