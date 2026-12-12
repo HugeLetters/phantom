@@ -209,10 +209,15 @@ async fn an_absent_file_set_off_or_moved_to_the_trash_isnt_missing_when_its_dest
         let b = index_of(&engine, id, "b.bin").await;
         if trashed {
             engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap();
+            // It was Seeding before the command, so the status says nothing of the let-go's end: the
+            // destination mustn't go while the engine is still letting go of the file.
+            super::letgo::until_let_go(&engine, id, b).await;
         } else {
             engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
             std::fs::remove_file(file(dir, "b.bin")).unwrap();
         }
+        // What the engine does of its own has seen the file go, whatever the machine's load.
+        settled(&engine).await;
         wait_for(&engine, id, Status::Seeding).await;
         let (engine, _) = away_and_back(dir, engine, id, started, |_| {}).await;
         assert_eq!(find(&engine, id).await.status, Status::Seeding, "{case}");
