@@ -359,6 +359,12 @@ impl Step {
         matches!(self, Step::AtOnce(steps) if n + 1 < steps.len() && matches!(steps.last(), Some(Step::Kill)))
     }
 
+    /// Whether its `n`th step, a change by hand, leads to nothing till the next has come: a change by hand
+    /// too, at once after it (#1097). The engine looks at the disk only once both are there.
+    fn defers(&self, n: usize) -> bool {
+        matches!(self, Step::AtOnce(steps) if steps[n].by_hand() && steps.get(n + 1).is_some_and(Step::by_hand))
+    }
+
     /// Which of a pack's files it changes by hand.
     fn file(&self) -> Option<(usize, usize)> {
         match self {
@@ -422,6 +428,12 @@ struct Model {
     aborts: Vec<TorrentId>,
     /// What the engine reads of files set Off it won't hear: it's killed next (`Step::AtOnce`).
     unheard: bool,
+    /// A change by hand within [`Step::AtOnce`] with another next: the engine reacts to neither till the
+    /// last has come, so nothing follows from it yet.
+    deferred: bool,
+    /// Within [`Step::LastFirst`]: what the engine's jobs come to lands the last first, so of two files set
+    /// Off read at once, the later is let go of first (rule 6).
+    last_first: bool,
     /// After a `Step::Burst`, the model after each of its steps, which the engine is held to.
     trail: Vec<Model>,
     /// The files Delete moved to the Trash, by pack: none may come back at its path until it's
@@ -3110,6 +3122,8 @@ impl ReferenceStateMachine for EngineModel {
             aborts: Vec::new(),
             trail: Vec::new(),
             unheard: false,
+            deferred: false,
+            last_first: false,
             moved: BTreeSet::new(),
             folder: [true; PACKS],
             mine: [false; PACKS],
@@ -3694,6 +3708,7 @@ impl ReferenceStateMachine for EngineModel {
             let mut model = model.clone();
             return steps.iter().enumerate().all(|(n, next)| {
                 model.unheard = step.unheard(n);
+                model.deferred = step.defers(n);
                 let ok = <Self as ReferenceStateMachine>::preconditions(&model, next);
                 if ok {
                     model = <Self as ReferenceStateMachine>::apply(model.clone(), next);
@@ -3912,8 +3927,14 @@ impl ReferenceStateMachine for EngineModel {
     fn apply(mut model: Model, step: &Step) -> Model {
         model.trail.clear();
         // A tick finds what the one at a step's end would, whenever it comes.
-        if let Step::Ticked { step, .. } | Step::LastFirst(step) = step {
+        if let Step::Ticked { step, .. } = step {
             return <Self as ReferenceStateMachine>::apply(model, step);
+        }
+        if let Step::LastFirst(step) = step {
+            let was = std::mem::replace(&mut model.last_first, true);
+            let mut model = <Self as ReferenceStateMachine>::apply(model, step);
+            model.last_first = was;
+            return model;
         }
         let disk_before = model.disk;
         let (placed_before, undoes_a_place) = (model.placed, model.undo.last().is_some_and(|u| u.place.is_some()));
@@ -3928,9 +3949,11 @@ impl ReferenceStateMachine for EngineModel {
             let mut trail = Vec::new();
             for (n, next) in steps.iter().enumerate() {
                 model.unheard = step.unheard(n);
+                model.deferred = step.defers(n);
                 model = <Self as ReferenceStateMachine>::apply(model, next);
                 trail.push(model.clone());
             }
+            model.deferred = false;
             model.trail = trail;
             return model;
         }
@@ -4326,6 +4349,10 @@ impl ReferenceStateMachine for EngineModel {
         for (k, f) in coming_back_off_and_gone {
             assert_eq!(model.disk[k][f], OnDisk::Absent, "file {f} of pack {k}, set Off and gone, is back after an undo");
         }
+        // Another change comes at once: the engine looks once both are there.
+        if model.deferred {
+            return model;
+        }
         let Model { disk, folder, torrents, checks_held, inodes, made, .. } = &mut model;
         for t in torrents.values_mut() {
             if let Torrent::Pack(p) = t
@@ -4577,28 +4604,38 @@ impl Model {
     /// gets isn't the one noted: checked in full instead (#393). Not while files don't match: it's
     /// out of librqbit until a check (#646).
     fn let_go_off_and_gone(&mut self, only: Option<TorrentId>) {
-        let unheard = self.unheard;
+        let (unheard, last_first) = (self.unheard, self.last_first);
         let busy: BTreeSet<TorrentId> = self.pending.iter().map(|w| w.id).collect();
         for (id, t) in &mut self.torrents {
-            if let Torrent::Pack(p) = t
-                && only.is_none_or(|only| only == *id)
-                && !p.unavailable
-                && !p.delete_failed()
-                && !p.deleting()
-                && !p.unchecked
-                && !p.checking
-                && p.missing.is_empty()
-                && p.dont_match.is_empty()
-                && !busy.contains(id)
-            {
+            let Torrent::Pack(p) = t else { continue };
+            if only.is_some_and(|only| only != *id) || busy.contains(id) {
+                continue;
+            }
+            // The reads of its files land one at a time, in the order the case says (`actor/landing.rs`): each
+            // let go of on its own, while the torrent is free. One that takes it out to a check that stops it
+            // leaves the next till it's free again.
+            loop {
+                if p.unavailable
+                    || p.delete_failed()
+                    || p.deleting()
+                    || p.unchecked
+                    || p.checking
+                    || !p.missing.is_empty()
+                    || !p.dont_match.is_empty()
+                {
+                    break;
+                }
                 let k = p.pack;
                 let (disk, inodes) = (&self.disk[k], &self.inodes[k]);
-                let mut out = false;
-                let offs: Vec<usize> = (0..FILES).filter(|&f| p.off[f] && !p.stubbed[f]).collect();
+                let (mut out, mut read) = (false, false);
+                let mut offs: Vec<usize> = (0..FILES).filter(|&f| p.off[f] && !p.stubbed[f]).collect();
+                if last_first {
+                    offs.reverse();
+                }
                 for f in offs {
                     match off_file(p.noted[f], disk[f], inodes[f], &self.stamps) {
                         OffFile::Kept => {}
-                        OffFile::Read { .. } if unheard => {}
+                        OffFile::Read { .. } if unheard || read => {}
                         // Gone, or never there: its torrent's file is a stub from now on.
                         OffFile::Gone => {
                             out |= p.have[f].any();
@@ -4611,7 +4648,8 @@ impl Model {
                             // Of what it had, what still hashes: added back without the rest, if it had any of
                             // that; a stub always, which librqbit then reads.
                             let kept = p.have[f].min(disk[f].held());
-                            out |= !own || kept != p.have[f];
+                            read = !own || kept != p.have[f];
+                            out |= read;
                             p.have[f] = kept;
                             if own {
                                 p.noted[f] = Note::Read;
@@ -4627,7 +4665,7 @@ impl Model {
                     }
                 }
                 if !out {
-                    continue;
+                    break;
                 }
                 // Out of librqbit since a restart or a Move, `reopen` adds it, as it would have.
                 match p.replaced(&self.disk[k], &self.inodes[k]) {
@@ -4638,6 +4676,9 @@ impl Model {
                         p.reopens = true;
                         p.recheck(&self.disk[k], &self.inodes[k], &self.stamps);
                     }
+                }
+                if !read {
+                    break;
                 }
             }
         }
@@ -6120,6 +6161,31 @@ fn an_off_file_edited_in_place_then_a_restart_is_seen_by_rule_6() {
 /// running torrent's grant finds that one first (#993), so its files don't match, and the file set Off
 /// isn't read nor stubbed till it's Ready again (rule 6). A paused torrent's is read and stubbed first, as
 /// is that of one that can't start yet, another file set Off gone (#1071).
+/// Rule 6, one file at a time: of two files set Off and edited at once, each read is let go of as it lands,
+/// the last first if that's how they land (#773 `c8785b26`, `bb283040`, `e8c6f0fd`). The first stubbed
+/// adds the torrent back to a check, which stops it at Files don't match (the person's file beside them),
+/// and the other stays at its path until it's free again.
+#[test]
+fn two_off_files_edited_at_once_are_let_go_of_in_the_order_their_reads_land() {
+    use Step::*;
+    let edited_off = |pack: usize, files: [usize; 2], timed: fn(Step) -> Step| {
+        let off = files.map(|file| SetPriority { id: 0, file, priority: Priority::Off });
+        let edits = AtOnce(files.iter().map(|&file| Edit { pack, file }).collect());
+        Burst(off.into_iter().chain([timed(edits)]).collect())
+    };
+    let last_first = |step| LastFirst(Box::new(step));
+    let ticked = |step| Ticked { at: 0, step: Box::new(step) };
+    replay(&[Add { pack: Some(0), paused: true }, Put { pack: 0, file: 0, what: OnDisk::Junk }, edited_off(0, [1, 2], last_first)]);
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Put { pack: 0, file: 0, what: OnDisk::Junk },
+        edited_off(0, [1, 2], ticked),
+        MoveAnswered { id: 0, choice: proto::Clash::UseExisting },
+    ]);
+    // The undo of the last priority change sets back the file still at its path, not the one stubbed.
+    replay(&[Add { pack: Some(1), paused: true }, Put { pack: 1, file: 2, what: OnDisk::Zeros }, edited_off(1, [0, 1], |s| s), Undo]);
+}
+
 #[test]
 fn a_file_set_off_beside_one_replaced_by_hand_is_read_after_the_grant() {
     use Step::*;
