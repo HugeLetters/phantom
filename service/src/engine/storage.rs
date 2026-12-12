@@ -17,6 +17,7 @@ use librqbit::storage::TorrentStorage;
 use librqbit::{ManagedTorrentShared, TorrentMetadata};
 use tracing::warn;
 
+use super::in_use::File;
 use super::notes::Identity;
 use super::parts::Parts;
 use super::slots::{Granting, Handle, Opened, Refused, Slots};
@@ -473,7 +474,7 @@ impl Torrent {
 /// Whether `opened` is a file with no name left anywhere: gone from disk, still open.
 fn unlinked(opened: &Opened) -> bool {
     match opened {
-        Opened::Open(file) | Opened::Closed(Some(file)) => fs::opened(file).is_ok_and(|m| m.nlink() == 0),
+        Opened::Open(file) | Opened::Closed(Some(file)) => file.open().and_then(|f| fs::opened(&f)).is_ok_and(|m| m.nlink() == 0),
         Opened::Closed(None) | Opened::HandedOn => false,
     }
 }
@@ -567,7 +568,7 @@ impl Files {
                 Opened::Open(file) => {
                     #[cfg(test)]
                     self.at(At::Writing);
-                    write_at(file, offset, bufs)?
+                    write_at(&*file.open()?, offset, bufs)?
                 }
                 Opened::Closed(Some(_)) => {
                     if !self.torrent.is_off(index) {
@@ -593,7 +594,7 @@ impl Files {
             Opened::Open(f) => {
                 #[cfg(test)]
                 self.at(At::Writing);
-                Ok(write_at(f, offset, bufs)?)
+                Ok(write_at(&*f.open()?, offset, bufs)?)
             }
             Opened::Closed(_) | Opened::HandedOn => bail!("file {index} was handed on"),
         })
@@ -673,7 +674,7 @@ impl Files {
             self.torrent.slots.was_made(index, &file, self.lens.get(index).copied().unwrap_or(0));
             // What was kept of it, from before it went: in it before anything else.
             self.torrent.slots.parts().write_into(index, &file)?;
-            *opened = Opened::Open(Arc::new(file));
+            *opened = Opened::Open(File::new(path, file)?);
             Ok(true)
         })
     }
@@ -685,7 +686,7 @@ impl Files {
             bail!("{path:?} isn't a file");
         }
         match open(path) {
-            Ok(file) => Ok(Opened::Closed(Some(Arc::new(file)))),
+            Ok(file) => Ok(Opened::Closed(Some(File::new(path, file)?))),
             // A link there isn't it (#267): as if nothing were.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound || is_link(&e) => Ok(Opened::Closed(None)),
             Err(e) => Err(e).with_context(|| format!("opening {path:?}")),
@@ -844,7 +845,7 @@ impl TorrentStorage for Files {
         #[cfg(test)]
         self.at(At::Reading);
         // What's kept of it, over the file: one let go of, or moved by hand, too.
-        let lent = self.read_into(file, open.as_deref(), kept, offset, buf)?;
+        let lent = self.read_into(file, open.map(|f| f.open()).transpose()?.as_deref(), kept, offset, buf)?;
         let mut shown = self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         lent.into_iter().for_each(|(from, to)| shown.lent(file, from, to));
         Ok(())
@@ -893,7 +894,7 @@ impl TorrentStorage for Files {
             Opened::Open(f) => {
                 #[cfg(test)]
                 self.at(At::Length);
-                Ok(grow(f, len)?)
+                Ok(grow(&*f.open()?, len)?)
             }
             Opened::HandedOn => bail!("file {file} was handed on"),
             Opened::Closed(_) => Ok(()),
@@ -965,6 +966,11 @@ mod tests {
     use super::super::trash::{self, Plan, Trash};
     use super::*;
 
+    /// The file at `path`, opened as `file`, as a storage has it.
+    fn in_use(path: &Path, file: std::io::Result<std::fs::File>) -> Arc<File> {
+        File::new(path, file.unwrap()).unwrap()
+    }
+
     /// Keeping parts in `dir`, as the engine does in its data dir.
     fn kept(dir: &Path) -> Storage {
         Storage::default().keeping_parts_in(dir.join("parts"))
@@ -978,7 +984,7 @@ mod tests {
     /// Storage of one file at `path`, opened, of torrent "t".
     fn storage(store: &Storage, dir: &Path, path: &Path) -> Files {
         let mut files = store.files("t", Layout::new(dir.to_owned()), dir.to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Open(open_to_write(path).unwrap().into()))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Open(in_use(path, open_to_write(path))))]);
         files
     }
 
@@ -1007,7 +1013,7 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path).unwrap().into())))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(in_use(&path, open(&path)))))]);
         files.pwrite_all(0, 0, &[7; 10]).unwrap();
         store.gets("t", BTreeSet::new());
         assert!(store.torrent("t").slots.parts().has(0), "kept aside while it's closed");
@@ -1039,7 +1045,7 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(open_to_write(&path).unwrap().into()))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(in_use(&path, open_to_write(&path))))]);
         let late = files.take().unwrap();
         let away = take(&store, &trash, dir.path(), &path).to.unwrap();
         assert_eq!(open_on(&away)(), 0, "closed as it went");
@@ -1061,7 +1067,7 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path).unwrap().into())))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(in_use(&path, open(&path)))))]);
         let mode = std::fs::metadata(&data).unwrap().permissions();
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o500)).unwrap();
         let wrote = files.pwrite_all(0, 4, &[2; 10]);
@@ -1081,7 +1087,7 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path).unwrap().into())))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(in_use(&path, open(&path)))))]);
         *store.torrent("t").shown().lock().unwrap() =
             Shown { piece_length: 16, pieces: 7, starts: vec![0], lent: BTreeMap::new(), marks: Marks::default() };
         files.pwrite_all(0, 16, &[2; 8]).unwrap();
@@ -1106,8 +1112,8 @@ mod tests {
         }
         let mut storage = store.files("t", Layout::new(dir.to_owned()), dir.to_owned());
         let opened = |path: &Path| match std::fs::File::open(path) {
-            Ok(file) if kept => Opened::Closed(Some(file.into())),
-            Ok(file) => Opened::Open(file.into()),
+            file @ Ok(_) if kept => Opened::Closed(Some(in_use(path, file))),
+            file @ Ok(_) => Opened::Open(in_use(path, file)),
             Err(_) => Opened::Closed(None),
         };
         storage.files = store.torrent("t").slots.open(files.iter().map(|(path, _)| (Some(path.to_path_buf()), opened(path))).collect());
@@ -1301,7 +1307,7 @@ mod tests {
         }));
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
         files.files = store.torrent("t").slots.open(vec![
-            (Some(path.clone()), Opened::Open(open_to_write(&path).unwrap().into())),
+            (Some(path.clone()), Opened::Open(in_use(&path, open_to_write(&path)))),
             (Some(absent.clone()), Opened::Closed(None)),
         ]);
         gate.hold(true);

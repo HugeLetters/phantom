@@ -38,6 +38,7 @@ use lifecycle::disk::Noted;
 use lifecycle::gate::{self, Act, Grant, May, There};
 
 use super::drives;
+use super::in_use::File;
 use super::notes::{Identity, Note};
 use super::parts::Parts;
 use super::store::Info;
@@ -71,10 +72,10 @@ type Paths = Arc<Vec<Option<PathBuf>>>;
 
 pub(super) enum Opened {
     /// May be written.
-    Open(Arc<std::fs::File>),
+    Open(Arc<File>),
     /// Read only: what's written into it is kept aside (`parts.rs`). `None`: not on disk at `init`,
     /// let go of since, or padding.
-    Closed(Option<Arc<std::fs::File>>),
+    Closed(Option<Arc<File>>),
     /// What a handle finds that no longer has the files; never in a slot.
     HandedOn,
 }
@@ -121,17 +122,17 @@ impl Slots {
         let (Some(Some(path)), Some(slot)) = (opening.paths.get(index), opening.files.get(index)) else { return Ok(()) };
         // One open already is only looked at, beside the writes under way.
         if let Opened::Open(file) = &*waiting(|| slot.try_read())? {
-            return if is_at(file, path) { Ok(()) } else { Err(there(path)) };
+            return if file.is_at_its_path() { Ok(()) } else { Err(there(path)) };
         }
         let mut slot = waiting(|| slot.try_write())?;
-        let mut taken = std::mem::replace(&mut *slot, Opened::Closed(None));
         // The file the check read, gone from its path since, leaves nothing there, as one not there as it
         // was opened: a file of the person's that goes leaves the torrent to download its own (rule 3);
         // one a note names went, and isn't made again (#757).
-        if matches!(taken, Opened::Closed(Some(_))) && std::fs::symlink_metadata(path).is_err() {
-            taken = Opened::Closed(None);
+        if matches!(&*slot, Opened::Closed(Some(_))) && std::fs::symlink_metadata(path).is_err() {
+            *slot = Opened::Closed(None);
         }
-        let (file, made_now) = match taken {
+        let fail = |e: std::io::Error| Refused::Failed(format!("{path:?}: {e}"));
+        let (file, made_now) = match &*slot {
             // Nothing there as it was opened: made, unless a note names a file (`gate::may`'s Make rows).
             // Something there since is another file.
             Opened::Closed(None) if make(want) != May::Allow => {
@@ -145,19 +146,11 @@ impl Slots {
                 Err(e) if matches!(fs::why(&e), Some(Why::Taken | Why::Link)) => return Err(there(path)),
                 Err(e) => return Err(Refused::Failed(format!("making {path:?}: {e}"))),
             },
-            Opened::Open(file) => {
-                let at = is_at(&file, path);
-                *slot = Opened::Open(file);
-                return if at { Ok(()) } else { Err(there(path)) };
-            }
-            Opened::Closed(Some(file)) if !is_at(&file, path) => {
-                *slot = Opened::Closed(Some(file));
-                return Err(there(path));
-            }
-            Opened::Closed(Some(file)) => (file, false),
+            Opened::Open(file) => return if file.is_at_its_path() { Ok(()) } else { Err(there(path)) },
+            Opened::Closed(Some(file)) if !file.is_at_its_path() => return Err(there(path)),
+            Opened::Closed(Some(file)) => (file.open().map_err(fail)?, false),
             Opened::HandedOn => unreachable!("never in a slot"),
         };
-        let fail = |e: std::io::Error| Refused::Failed(format!("{path:?}: {e}"));
         let meta = fs::opened(&file).map_err(fail)?;
         let noted = match &want.noted {
             None => Noted::None,
@@ -185,11 +178,11 @@ impl Slots {
         let file = match to_write {
             Ok(Some(writes)) => writes,
             Ok(None) => {
-                *slot = Opened::Closed(Some(file));
+                *slot = Opened::Closed(Some(File::new(path, file).map_err(fail)?));
                 return Ok(());
             }
             Err(refused) => {
-                *slot = Opened::Closed(Some(file));
+                *slot = Opened::Closed(File::new(path, file).ok());
                 return Err(refused);
             }
         };
@@ -197,17 +190,11 @@ impl Slots {
         if granted == Grant::Adopt {
             self.was_made(index, &file, want.size);
         }
-        let opened = self.parts.write_into(index, &file).and_then(|_| super::storage::grow(&file, want.size));
-        match opened {
-            Ok(()) => {
-                *slot = Opened::Open(file);
-                Ok(())
-            }
-            Err(e) => {
-                *slot = Opened::Closed(Some(file));
-                Err(fail(e))
-            }
-        }
+        let written = self.parts.write_into(index, &file).and_then(|_| super::storage::grow(&file, want.size));
+        // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
+        let file = File::new(path, file).map_err(fail)?;
+        *slot = if written.is_ok() { Opened::Open(file) } else { Opened::Closed(Some(file)) };
+        written.map_err(fail)
     }
 
     /// File `index`, of `size` bytes in the torrent, just made at its path by Phantom: to be noted Made.
@@ -233,9 +220,7 @@ impl Slots {
             let Ok(opened) = file.try_read() else { return };
             match &*opened {
                 Opened::Open(f) | Opened::Closed(Some(f)) => {
-                    if let Some(id) = Identity::of_file(f) {
-                        files.insert(index, Some(id));
-                    }
+                    files.insert(index, Some(f.is()));
                 }
                 Opened::Closed(None) if path.is_some() => {
                     files.insert(index, None);
@@ -578,7 +563,8 @@ mod tests {
 
         /// Opened as a storage's `init` does: files 0 and 1.
         fn open(&self, slots: &Arc<Slots>) -> Handle {
-            let opened = |path: &Path| Opened::Open(Arc::new(std::fs::File::options().read(true).write(true).open(path).unwrap()));
+            let file = |path: &Path| std::fs::File::options().read(true).write(true).open(path).unwrap();
+            let opened = |path: &Path| Opened::Open(File::new(path, file(path)).unwrap());
             slots.open(["a", "b"].map(|name| (Some(self.path(name)), opened(&self.path(name)))).into())
         }
     }
@@ -586,7 +572,7 @@ mod tests {
     /// Writes `byte` at the start of file `index`: whether the handle has the file.
     fn write(handle: &Handle, index: usize, byte: u8) -> bool {
         let wrote = handle.read(index, |_, opened| match opened {
-            Opened::Open(file) => Ok(Some(file.write_all_at(&[byte], 0).map(|()| true)?)),
+            Opened::Open(file) => Ok(Some(file.open()?.write_all_at(&[byte], 0).map(|()| true)?)),
             Opened::Closed(_) => Ok(Some(false)),
             Opened::HandedOn => Ok(None),
         });
@@ -618,7 +604,7 @@ mod tests {
                         begun_tx.send(()).unwrap();
                         go_rx.recv().unwrap();
                         let Opened::Open(file) = opened else { panic!("handed on under a write") };
-                        Ok(file.write_all_at(&[7], 0)?)
+                        Ok(file.open()?.write_all_at(&[7], 0)?)
                     })
                     .unwrap();
                 });
@@ -862,7 +848,10 @@ mod tests {
     fn closed(dir: &Dir, slots: &Arc<Slots>) -> Handle {
         std::fs::remove_file(dir.path("b")).unwrap();
         let a = std::fs::File::options().read(true).write(true).open(dir.path("a")).unwrap();
-        slots.open(vec![(Some(dir.path("a")), Opened::Closed(Some(Arc::new(a)))), (Some(dir.path("b")), Opened::Closed(None))])
+        slots.open(vec![
+            (Some(dir.path("a")), Opened::Closed(Some(File::new(&dir.path("a"), a).unwrap()))),
+            (Some(dir.path("b")), Opened::Closed(None)),
+        ])
     }
 
     /// What file `a` must be to be granted: noted as it is now, as a check that read it notes it.
