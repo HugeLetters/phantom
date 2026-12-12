@@ -4830,7 +4830,7 @@ impl Sut {
                 |n: &str| self.names[pack].iter().position(|x| *x == n).unwrap_or_else(|| panic!("{n} isn't a file of pack {pack}"));
             match &parts[at + 1..] {
                 // A stub in Phantom's folder: not a file at a pack's path (the model keeps what it holds).
-                [phantom, _hash, _] if *phantom == ".phantom" => {}
+                [phantom, _hash, stubs, _] if *phantom == ".phantom" && *stubs == "stubs" => {}
                 // A folder whole, with Finder's litter in it, which isn't the torrent's to count.
                 [_folder] => {
                     // Its files, those placed in a folder in it too (#358).

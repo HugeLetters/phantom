@@ -62,7 +62,10 @@ folder: one layout for any number of files, #1002): librqbit reads and writes th
 piece it shares with a Normal file is downloaded there, and the person's file is never touched. A file
 that changed is read piece by piece first: the pieces that still match stay offered (copied into the
 stub), the rest are let go of; one that still reads as the torrent's stays where it is, noted anew. The
-record keeps which files are stubbed (`stubs`), the only new stored data. Setting the file Normal again,
+record keeps which files are stubbed (`stubs`), the only new stored data. *Amended 2026-12-11:* a stub is
+`<destination>/.phantom/<info hash>/stubs/<file index>`, not the file's path inside Phantom's folder: two
+such paths could clash where a drive treats names as one, or not fit it. A stub an earlier build made is
+left where it is; its file's stub is missing where it's looked for now, which rule 10 checks at the start. Setting the file Normal again,
 or ⌘Z of its Move to Trash, drops the stub; a Remove deletes the torrent's stubs. *Replaces the stub
 made at the file's own path (#852).*
 
