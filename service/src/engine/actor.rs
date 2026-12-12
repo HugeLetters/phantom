@@ -808,11 +808,13 @@ impl Actor {
     /// Has every destination's disk probed now, not at the next tick (every [`super::space_every`]):
     /// what moves a disk's free space most is known to have happened, a write that failed for lack of
     /// space or a download that completed (#932). A probe still going is let finish.
-    fn probe_space_now(&mut self) {
+    pub(super) fn probe_space_now(&mut self) {
         #[cfg(test)]
         {
             self.space_asked += 1;
         }
+        // Finder's figures too, kept a moment otherwise.
+        space::cache().refresh();
         // The same keys, sent again: `probes::watch` probes what it's told of at once.
         self.space.send_modify(|_| {});
     }
@@ -2391,7 +2393,6 @@ impl Actor {
         // at every poll of a torrent that stays failed).
         let full = matches!(seen, Observation::Failed(Broke::DiskFull));
         if full && self.full.insert(id) {
-            space::cache().refresh();
             self.probe_space_now();
         } else if !full {
             self.full.remove(&id);

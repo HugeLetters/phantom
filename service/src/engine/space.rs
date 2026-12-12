@@ -40,9 +40,9 @@ use crate::platform::fs::{self, MetadataExt};
 pub const STALLED_AFTER: Duration = Duration::from_secs(2);
 
 /// How long Finder's figures for a disk are kept before it's asked again: its query walks every
-/// volume through IOKit (about 9 ms of CPU a call), and a probe is made every [`super::space_every`].
-/// `statfs`, which is cheap, is read at every probe.
-pub const FINDER_KEPT: Duration = Duration::from_secs(3);
+/// volume through IOKit (about 9 ms of CPU a call), and a probe is made every [`super::space_every`]
+/// (2 s), so none is shown more than 2 s stale. `statfs`, which is cheap, is read at every probe.
+pub const FINDER_KEPT: Duration = Duration::from_secs(1);
 
 /// A folder's disk: where it's mounted, what Finder calls it and what's free there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -402,7 +402,7 @@ mod tests {
     /// A disk is asked of once within the time it's kept, by any of its destinations, and again
     /// after; another disk has its own entry.
     #[test]
-    fn a_disk_is_asked_once_in_3_s_and_again_after() {
+    fn a_disk_is_asked_once_while_its_figures_are_kept_and_again_after() {
         let cache = Cache::new(FINDER_KEPT);
         let asked = std::cell::Cell::new(0u64);
         let ask = |free| {
@@ -411,7 +411,7 @@ mod tests {
         };
         let t0 = Instant::now();
         assert_eq!(cache.get(key(1), t0, || ask(10)), figures(10));
-        assert_eq!(cache.get(key(1), t0 + Duration::from_millis(2999), || ask(20)), figures(10));
+        assert_eq!(cache.get(key(1), t0 + (FINDER_KEPT - Duration::from_millis(1)), || ask(20)), figures(10));
         assert_eq!(asked.get(), 1);
         assert_eq!(cache.get(key(2), t0, || ask(30)), figures(30), "another disk has its own entry");
         assert_eq!(cache.get(key(1), t0 + FINDER_KEPT, || ask(40)), figures(40));
