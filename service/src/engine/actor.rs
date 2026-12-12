@@ -525,11 +525,14 @@ impl Actor {
             // librqbit's saved pieces outlast a crash, and say more than the record of one downloading
             // since; they go as it's taken out, the record's doesn't (#370).
             let had = saved_progress(&super::session_folder(&data_dir), &record).unwrap_or_else(|| record.had.clone());
-            // Away, or partly in the Trash (a Delete cut short too, which the start finishes): nothing is
-            // known of what it has until it's checked.
+            // Away, or partly in the Trash: nothing is known of what it has until it's checked. A Delete cut
+            // short, which the start finishes, keeps what it had: what it was before is judged by its files as
+            // any start judges them (`seen_before_its_delete`), so one it had that's gone is Missing files if
+            // nothing of it goes (rules 3 and 10).
             let polled = match phase {
-                Phase::DestinationUnavailable { .. } | Phase::DeleteFailed { .. } | Phase::Deleting { .. } => Polled::default(),
-                Phase::FetchingInfo
+                Phase::DestinationUnavailable { .. } | Phase::DeleteFailed { .. } => Polled::default(),
+                Phase::Deleting { .. }
+                | Phase::FetchingInfo
                 | Phase::FetchFailed { .. }
                 | Phase::CheckDue { .. }
                 | Phase::Checking { .. }
