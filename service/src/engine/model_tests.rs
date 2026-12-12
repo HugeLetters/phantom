@@ -2862,9 +2862,14 @@ impl Model {
                 // Its files that weren't its own are found again by the check, if there's one (#374).
                 p.dont_match.clear();
                 // Not of a file missing: it isn't added, and what it had of it keeps it Missing files (#767).
+                // A stubbed file's torrent's file is its stub, which the check reads: what it holds is had (rule 6).
                 if checked {
                     let missing = &p.missing;
-                    p.have = std::array::from_fn(|f| if missing.contains(&f) { p.have[f] } else { read[f] });
+                    p.have = std::array::from_fn(|f| match (missing.contains(&f), p.stubbed[f]) {
+                        (true, _) => p.have[f],
+                        (false, true) => p.stub[f],
+                        (false, false) => read[f],
+                    });
                 }
                 // Missing files, or Unchecked, it isn't checked nor added at the start: nothing is found of
                 // its own, and every note stays, that of a file replaced by hand (#663) and that of a missing
@@ -6215,6 +6220,23 @@ fn an_off_files_stub_dropped_while_away_leaves_none_of_its_pieces_had() {
         Burst(vec![Ticked { at: 0, step: Box::new(Edit { pack: 1, file: 1 }) }, DestinationGone { pack: 1 }]),
         Undo,
         DestinationBack { pack: 1 },
+    ]);
+}
+
+/// Rule 6 at a start: a check there reads a stubbed file's stub, not what's at its own path. Here the Off
+/// file is put back by hand just before a crash. The model took what it put back for had, so it never
+/// granted the file the person deleted, where the engine makes it (#773 `74457e63`, also `6c89dbd9`,
+/// `7aa9306e`, `951937d9`).
+#[test]
+fn a_check_at_the_start_reads_an_off_files_stub_not_its_own_path() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![SetPriority { id: 0, file: 2, priority: Priority::Off }, AtOnce(vec![Edit { pack: 1, file: 2 }])]),
+        Burst(vec![Ticked { at: 4, step: Box::new(Edit { pack: 1, file: 0 }) }, DestinationGone { pack: 1 }]),
+        LastFirst(Box::new(DestinationBack { pack: 1 })),
+        AtOnce(vec![PutBack { pack: 1, file: 2 }, Kill]),
+        DeleteFile { pack: 1, file: 0 },
     ]);
 }
 
