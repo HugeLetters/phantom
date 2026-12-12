@@ -304,9 +304,11 @@ mod tests {
     #[test]
     fn where_an_item_went_is_looked_for_in_its_own_trash_alone() {
         let dir = tempfile::tempdir().unwrap();
+        // Its real path: macOS's temp dir is under a link (`/var`), and where it went is told by real path.
+        let real = dir.path().canonicalize().unwrap();
         let uid = 501;
-        let top = dir.path().join("drive");
-        let home = dir.path().join("home/Trash");
+        let top = real.join("drive");
+        let home = real.join("home/Trash");
         let trashes = [top.join(".Trash").join(uid.to_string()), top.join(format!(".Trash-{uid}")), home.clone()];
         let mut listed = Vec::new();
         for (n, trash) in trashes.iter().enumerate() {
