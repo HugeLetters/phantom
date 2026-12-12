@@ -97,6 +97,17 @@ async fn a_torrent_added_while_its_drive_didnt_answer_gets_names_it_takes_later(
     until(&engine, id, |s| *s == Status::Paused).await;
     assert_eq!(paths(&engine, id).await, ["a.txt".to_owned(), name]);
     drop(stall);
+    // The drive's thread returns from the question it was stuck on a moment after the stall ends, on a
+    // loaded machine a long one; until then a Check's question to it is found silent, not answered.
+    let mut answered = false;
+    for _ in 0..4000 {
+        if super::super::drives::ask(&downloads, || ()).is_ok() {
+            answered = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(answered, "the drive answers again within 20 s");
     std::fs::write(downloads.join("pack/a.txt"), bytes(0)).unwrap();
     std::fs::write(downloads.join("pack").join(&cut), bytes(1)).unwrap();
     engine.command(id, TorrentCommand::Check).await.unwrap();

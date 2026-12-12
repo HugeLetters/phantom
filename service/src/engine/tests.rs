@@ -303,7 +303,10 @@ async fn watching(engine: &Engine, folder: &Path) {
 /// watch is in place once it's started, which the watcher says: no file need be made and removed.
 #[cfg(not(target_os = "macos"))]
 async fn watching(engine: &Engine, folder: &Path) {
-    for _ in 0..1000 {
+    // By the clock, not a count of polls: each poll waits for the actor's turn, which a loaded machine
+    // stretches (a count of 1000 was 10 s of sleeping and as much waiting again).
+    let started = std::time::Instant::now();
+    while started.elapsed() < STATUS_WITHIN {
         let folder = folder.to_owned();
         if engine.inspect(move |a| a.watching_folders().contains(&folder)).await {
             return;

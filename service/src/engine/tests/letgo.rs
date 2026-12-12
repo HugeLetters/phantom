@@ -32,7 +32,7 @@ pub(super) fn saved_pieces(dir: &Path, hash: &str) -> u64 {
 
 /// Whether the engine is done letting go of torrent `id`'s files: nothing to let go of, no let-go
 /// under way in its record, and librqbit has it, past resuming.
-async fn let_go(engine: &Engine, id: u64) -> bool {
+pub(super) async fn let_go(engine: &Engine, id: u64) -> bool {
     engine
         .inspect(move |a| {
             let Some(t) = a.torrents.get(&id) else { return false };
@@ -85,7 +85,7 @@ async fn progress(engine: &Engine, id: u64) -> Vec<u64> {
 
 /// Waits up to 10 seconds for torrent `id` to have let go of its file `file`:
 /// listed, nothing left to let go of, and none of the file had.
-async fn until_let_go(engine: &Engine, id: u64, file: usize) {
+pub(super) async fn until_let_go(engine: &Engine, id: u64, file: usize) {
     for _ in 0..1000 {
         let listed = engine.listing().await.iter().any(|t| t.id == id);
         if listed && let_go(engine, id).await && progress(engine, id).await[file] == 0 {
