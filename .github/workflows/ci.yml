@@ -64,15 +64,16 @@ jobs:
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
       - run: cargo nextest run --workspace --no-fail-fast
       # The gate's proofs (#617, docs/research/formal-checks.md): Verus cached on its version; the Rust it
-      # pins is the project's (rust-toolchain.toml). A lemma that fails fails the job.
+      # pins is the project's (rust-toolchain.toml). A lemma that fails fails the job; it runs even when a test failed, so one run shows both.
       - name: Verus
         id: verus
+        if: ${{ !cancelled() }}
         uses: actions/cache@v4
         with:
           path: ~/tools/verus
           key: verus-0.2026.11.29.f823b28
       - name: Download Verus
-        if: steps.verus.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && steps.verus.outputs.cache-hit != 'true' }}
         run: |
           v=0.2026.11.29.f823b28
           mkdir -p ~/tools/verus "$RUNNER_TEMP/verus-zip"
@@ -80,6 +81,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/verus-zip/verus.zip" -d "$RUNNER_TEMP/verus-zip/out"
           mv "$RUNNER_TEMP/verus-zip/out"/*/* ~/tools/verus/
       - name: Gate proofs (Verus)
+        if: ${{ !cancelled() }}
         run: formal/gate/verify.sh --local
       # What users install has no headless run: it refuses every Rune flag and any `--` argument it
       # doesn't take, before anything starts (#1085). Only a build without the feature has that.
