@@ -51,6 +51,10 @@ pub(in crate::engine) struct Hooks {
     /// A test's gate on rule 6's reads of files set Off ([`Actor::read_off_files`]): while it's held, each
     /// read waits at it before it reads.
     pub(in crate::engine) off_reads: Arc<super::files::Gate>,
+    /// A test's clock for when a read of a file set Off started, against the file's time (rule 6's
+    /// `WRITE_LAG`): the real one is whenever the gate lets it through, which a loaded machine puts any
+    /// time after the file was written.
+    pub(in crate::engine) off_read_clock: Arc<std::sync::Mutex<Option<std::time::SystemTime>>>,
     /// How many reads of files set Off came back ([`Message::OffRead`]), for a test to wait on.
     pub(in crate::engine) off_read_came: usize,
     /// A test's fault: the next let-go fails to put back the pieces it kept aside.

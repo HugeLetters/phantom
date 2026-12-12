@@ -316,17 +316,21 @@ impl Actor {
             let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
             let info_hash = record.info_hash.clone();
             #[cfg(test)]
-            let (gate, job, by_hand) = (self.hooks.off_reads.clone(), self.hooks.jobs.clone(), self.hooks.landing.is_some());
+            let (gate, job, by_hand, clock) =
+                (self.hooks.off_reads.clone(), self.hooks.jobs.clone(), self.hooks.landing.is_some(), self.hooks.off_read_clock.clone());
             tokio::task::spawn_blocking(move || {
                 #[cfg(test)]
                 gate.wait();
+                let started = std::time::SystemTime::now();
+                #[cfg(test)]
+                let started = clock.lock().unwrap().unwrap_or(started);
                 let racy = coarse.unwrap_or_else(|| crate::platform::tick(&path)) + files::WRITE_LAG;
                 // Landing by hand, no clock decides.
                 #[cfg(test)]
                 let racy = if by_hand { std::time::Duration::ZERO } else { racy };
                 // A panic still answers: the key outlives the torrent, so nothing else would clear it.
                 let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    read_off(&info, i, &path, now, noted, racy, &paths, &destination, &stub)
+                    read_off(&info, i, &path, now, noted, (started, racy), &paths, &destination, &stub)
                 }))
                 .unwrap_or(None);
                 let _ = inbox.blocking_send(Message::OffRead { id, info_hash, index: i, read });
@@ -448,12 +452,11 @@ fn read_off(
     path: &Path,
     now: Stamp,
     noted: lifecycle::disk::Noted,
-    racy: std::time::Duration,
+    (started, racy): (std::time::SystemTime, std::time::Duration),
     paths: &[std::path::PathBuf],
     destination: &Path,
     stub: &Path,
 ) -> Option<OffRead> {
-    let started = std::time::SystemTime::now();
     let file = reuse::open(path)?;
     let layout = reuse::Layout::of(info)?;
     let (matching, found) = layout.read_off(index, &file, paths);

@@ -65,6 +65,10 @@ async fn until_sliver(stub: &Path, sliver: &[u8]) {
 }
 
 /// Waits up to 10 seconds for torrent `id` to have stubbed its file `index`, and settled.
+async fn reads_clock(engine: &Engine) -> std::sync::Arc<std::sync::Mutex<Option<std::time::SystemTime>>> {
+    engine.inspect(|a| a.hooks.off_read_clock.clone()).await
+}
+
 async fn until_stubbed(engine: &Engine, id: u64, index: usize) {
     for _ in 0..1000 {
         if stubs(engine, id).await.contains(&index) {
@@ -383,6 +387,8 @@ async fn an_off_file_written_just_before_its_read_started_is_read_again() {
     let set_modified = |at: std::time::SystemTime| std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(at).unwrap();
     set_modified(std::time::SystemTime::now());
     let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+    // The read started a moment after the write, whatever a loaded machine makes of the real gap.
+    *reads_clock(&engine).await.lock().unwrap() = Some(modified + Duration::from_millis(10));
     for _ in 0..2000 {
         if reads.waiting() {
             break;
@@ -392,6 +398,8 @@ async fn an_off_file_written_just_before_its_read_started_is_read_again() {
     assert!(reads.waiting(), "README.txt was never read");
     reads.hold(false);
     until_read(&engine, 1).await;
+    // The next read is on the real clock: the file is long past its lag by then.
+    *reads_clock(&engine).await.lock().unwrap() = None;
     std::fs::write(&path, edit()).unwrap();
     set_modified(modified);
     until_stubbed(&engine, id, readme).await;
