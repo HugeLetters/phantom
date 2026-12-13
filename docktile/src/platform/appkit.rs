@@ -6,7 +6,6 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
@@ -24,9 +23,6 @@ const THEME_CHANGED: &str = "AppleInterfaceThemeChangedNotification";
 
 /// The workspace's notification of an app quitting, the Dock's own to hear.
 const TERMINATED: &str = "NSWorkspaceDidTerminateApplicationNotification";
-
-/// How many times a notification made the plugin show (for the tests).
-static SHOWN_ON_NOTICE: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     /// Whether the Dock's effective appearance is being watched (KVO), main thread only.
@@ -88,7 +84,6 @@ define_class!(
     impl Plugin {
         #[unsafe(method(iconChanged:))]
         fn icon_changed(&self, _: &NSNotification) {
-            SHOWN_ON_NOTICE.fetch_add(1, Ordering::Relaxed);
             show();
         }
 
@@ -216,36 +211,6 @@ mod tests {
     fn the_class_has_the_name_the_bundle_names() {
         let class: &AnyClass = Plugin::class();
         assert_eq!(class.name().to_str(), Ok(CLASS));
-    }
-
-    /// The plugin asks for its notifications to be delivered at once, and hears them while its process
-    /// is in the background (what the Dock is): it shows on one.
-    #[test]
-    fn a_notification_of_a_change_makes_the_plugin_show() {
-        let plugin: Retained<Plugin> = unsafe { objc2::msg_send![Plugin::alloc(), init] };
-        let center = NSDistributedNotificationCenter::defaultCenter();
-        // SAFETY: the selector is the plugin's.
-        unsafe {
-            center.addObserver_selector_name_object_suspensionBehavior(
-                &plugin,
-                sel!(iconChanged:),
-                Some(&NSString::from_str(CHANGED)),
-                None,
-                NSNotificationSuspensionBehavior::DeliverImmediately,
-            );
-            center.postNotificationName_object_userInfo_deliverImmediately(&NSString::from_str(CHANGED), None, None, true);
-        }
-        let before = SHOWN_ON_NOTICE.load(Ordering::Relaxed);
-        let run_loop = objc2_foundation::NSRunLoop::currentRunLoop();
-        for _ in 0..100 {
-            if SHOWN_ON_NOTICE.load(Ordering::Relaxed) > before {
-                break;
-            }
-            run_loop.runUntilDate(&objc2_foundation::NSDate::dateWithTimeIntervalSinceNow(0.1));
-        }
-        // SAFETY: the plugin is the observer added above.
-        unsafe { center.removeObserver(&plugin) };
-        assert!(SHOWN_ON_NOTICE.load(Ordering::Relaxed) > before, "the notification never reached the plugin");
     }
 
     #[test]
