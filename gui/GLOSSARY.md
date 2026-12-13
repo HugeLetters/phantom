@@ -137,6 +137,7 @@ Customize is laid out as the Look Preset editor is: a ☀ Light and a ☾ Dark c
 both halves; with another icon in each, every row is split and has none. A row starts joined where its two colors are the
 same as they show, split where they differ (the editor's rule: not stored, and a color set in one column keeps its row
 split, as does Split). Join copies Light's color into Dark where they differ. Join and Split are discarded unless Done keeps them, like any other change.
+Customize's footer has **Restore Defaults**, as the Look Preset editor's: every setting of the icon back to Original, in both halves (one button) or, with another icon in each half, a pull-down of Light, Dark and Both; greyed where there's nothing to restore; one step of Undo, kept by Done, dropped by Cancel; also in the command palette over the sheet. The icon chosen and the images added aren't settings of it, and stay.
 _Avoid_: icon theme, tint preset
 
 ## Notices

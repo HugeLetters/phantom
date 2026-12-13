@@ -285,7 +285,8 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
         let opened = s.app_icon.tints.clone();
         let sheet = s.sheet.as_mut().expect("Settings shows");
         // In the App icon sheet's place: one sheet is over Settings at a time.
-        let customize = crate::model::settings::customize::Customize { icon: "phantom", opened, picker: None, split: Default::default() };
+        let customize =
+            crate::model::settings::customize::Customize { icon: "phantom", opened, picker: None, split: Default::default(), menu: false };
         sheet.over = Some(crate::model::settings::Over::Customize(customize));
     });
     step(&mut d, "Customize, in the App icon sheet's place", &mut at);

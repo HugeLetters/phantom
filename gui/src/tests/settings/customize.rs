@@ -719,3 +719,104 @@ fn a_burst_of_color_changes_renders_only_the_last() {
     let last = cache.svg(icon.drawing("phantom", Appearance::Dark).expect("drawn").as_bytes().to_vec(), 128.0, 2.0).id();
     assert_eq!(icon.image_in("phantom", Appearance::Dark).map(|i| i.id()), Some(last), "what shows is the last color");
 }
+
+/// Both halves' Tile set by hand, in the open sheet.
+fn color_both(d: &mut Desk) {
+    press(d, "customize-tile-both-swatch");
+    press(d, "customize-tile-both-follow");
+}
+
+/// Restore Defaults: one button with the same icon in both halves, resetting both to Original;
+/// greyed at the defaults; one step of Undo.
+#[test]
+fn restore_defaults_sets_the_icons_settings_back_in_one_step() {
+    let (mut d, _) = sheet(960.0);
+    assert!(!enabled(&d, "customize-restore"), "greyed at the defaults");
+    color_both(&mut d);
+    assert_eq!((tint(&d, Appearance::Light), tint(&d, Appearance::Dark)), (Tint::Follow, Tint::Follow));
+    assert!(enabled(&d, "customize-restore"));
+    press(&mut d, "customize-restore");
+    assert_eq!((tint(&d, Appearance::Light), tint(&d, Appearance::Dark)), (Tint::Original, Tint::Original), "back to Original");
+    assert!(!enabled(&d, "customize-restore"), "greyed again");
+    d.settings.key(super::cmd('z'));
+    d.settle();
+    assert_eq!((tint(&d, Appearance::Light), tint(&d, Appearance::Dark)), (Tint::Follow, Tint::Follow), "one ⌘Z takes it back");
+}
+
+/// Done keeps a restore, Cancel puts back what the sheet opened on.
+#[test]
+fn restoring_is_kept_by_done_and_dropped_by_cancel() {
+    for done in [true, false] {
+        let (mut d, kept) = sheet(960.0);
+        color_both(&mut d);
+        press(&mut d, "customize-done");
+        let before = kept.borrow().len();
+        press(&mut d, "app-icon-customize");
+        press(&mut d, "customize-restore");
+        assert_eq!(kept.borrow().len(), before, "nothing kept while the sheet is open");
+        press(&mut d, if done { "customize-done" } else { "customize-cancel" });
+        let want = if done { Tint::Original } else { Tint::Follow };
+        assert_eq!(tint(&d, Appearance::Light), want, "done: {done}");
+    }
+}
+
+/// With another icon in each half the button is a pull-down of Light, Dark and Both, each greyed
+/// where its half is at the defaults.
+#[test]
+fn restore_defaults_pulls_down_light_dark_and_both_for_two_icons() {
+    for (pick, light, dark) in [(0, true, false), (1, false, true), (2, true, true)] {
+        let (mut d, _) = tab(960.0);
+        d.settings.state.app_icon.choice = Some(Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
+        d.settle();
+        press(&mut d, "app-icon-customize");
+        for half in ["light", "dark"] {
+            press(&mut d, &format!("customize-tile-{half}-swatch"));
+            press(&mut d, &format!("customize-tile-{half}-follow"));
+        }
+        press(&mut d, "customize-restore");
+        let (x, y) = {
+            let e = d.settings.elements();
+            let item = e.iter().filter(|e| !e.exiting && e.role.starts_with("menuitem")).nth(pick).expect("the entry");
+            (item.rect[0] + item.rect[2] / 2.0, item.rect[1] + item.rect[3] / 2.0)
+        };
+        d.settings.pointer_down(x, y);
+        d.settings.pointer_up(x, y);
+        d.settle();
+        let reset = |a| tint(&d, a) == Tint::Original;
+        assert_eq!((reset(Appearance::Light), reset(Appearance::Dark)), (light, dark), "entry {pick}");
+    }
+}
+
+/// The pull-down greys the half with nothing to restore.
+#[test]
+fn the_pull_downs_entries_are_greyed_where_there_is_nothing_to_restore() {
+    let (mut d, _) = tab(960.0);
+    d.settings.state.app_icon.choice = Some(Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
+    d.settle();
+    press(&mut d, "app-icon-customize");
+    assert!(!enabled(&d, "customize-restore"), "nothing to restore");
+    press(&mut d, "customize-tile-dark-swatch");
+    press(&mut d, "customize-tile-dark-follow");
+    press(&mut d, "customize-restore");
+    let on: Vec<bool> =
+        d.settings.elements().iter().filter(|e| !e.exiting && e.role.starts_with("menuitem")).map(|e| e.focusable).collect();
+    assert_eq!(on, [false, true, true], "only Dark and Both");
+}
+
+/// Customize's Restore Defaults is in the palette over its sheet, only where there's something to restore.
+#[test]
+fn the_palette_offers_restore_defaults_over_customize_where_there_is_something_to_restore() {
+    use crate::commands::{Command, OnSheet};
+    use crate::model::palette::{self, Kind};
+    use crate::model::settings::Side;
+    let restore = |d: &Desk| -> Vec<Command> {
+        palette::entries(&d.settings.state)
+            .into_iter()
+            .filter_map(|e| if let Kind::Action(c @ Command::Sheet(OnSheet::Restore(_))) = e.kind { Some(c) } else { None })
+            .collect()
+    };
+    let (mut d, _) = sheet(960.0);
+    assert!(restore(&d).is_empty(), "nothing to restore");
+    color_both(&mut d);
+    assert_eq!(restore(&d), [Command::Sheet(OnSheet::Restore(Side::Both))], "one icon in both halves: one entry");
+}

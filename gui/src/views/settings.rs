@@ -829,7 +829,23 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
     let halves = [Half { ui: &light.ui, resolved: &light.resolved }, Half { ui: &dark.ui, resolved: &dark.resolved }];
     let body = self::editor(&preset, &open.editor, sheet, ui, halves, room, open.focus.is_none(), open.focus, &mut menu);
-    let restore = restore_defaults_button(&preset, &open.editor, ui, &mut menu);
+    let restore = {
+        use crate::model::settings::{RESTORE, restorable, restore_defaults};
+        let apart = preset.light.theme.id() != preset.dark.theme.id();
+        let menu_open = open.editor.menu == Some((RESTORE, Side::Both));
+        let toggle = |s: &mut SettingsWindow| toggle_menu(s, RESTORE, Side::Both);
+        restore_defaults_button(
+            "edit-restore",
+            apart,
+            |side| restorable(&preset, side),
+            menu_open,
+            ui,
+            toggle,
+            restore_defaults,
+            close_menu,
+            &mut menu,
+        )
+    };
     let mut layers = ui.over_sheet(
         EDIT,
         &title,
@@ -846,35 +862,45 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
     layers
 }
 
-/// The footer's Restore Defaults: one button while both halves show the same theme, resetting both;
-/// with a theme in each, a pull-down of Light, Dark and Both. Disabled while what it would reset is
-/// at its defaults (a pull-down's entry too). Tab reaches it with Full Keyboard Access off.
-fn restore_defaults_button(preset: &LookPreset, editor: &Editor, ui: &Ui, layer: &mut Vec<El>) -> El {
-    use crate::model::settings::{RESTORE, restorable, restore_defaults};
+/// The footer's Restore Defaults button, `key`: one button while both halves show the same theme
+/// (icon), resetting both; with another in each, a pull-down of Light, Dark and Both. Disabled
+/// while what it would reset is at its defaults (a pull-down's entry too). Tab reaches it with Full
+/// Keyboard Access off. The Look Preset's editor's and Customize's alike: `restorable` says what
+/// each side has to restore, `open` whether the pull-down is open.
+pub(super) fn restore_defaults_button(
+    key: &str,
+    apart: bool,
+    restorable: impl Fn(Side) -> bool,
+    open: bool,
+    ui: &Ui,
+    toggle: fn(&mut SettingsWindow),
+    restore: fn(&mut SettingsWindow, Side),
+    close: fn(&mut SettingsWindow),
+    layer: &mut Vec<El>,
+) -> El {
     let (light, dark) = (Side::Only(Appearance::Light), Side::Only(Appearance::Dark));
-    let button = ui.button("edit-restore", display::app::restore_defaults()).tab_stop();
-    if preset.light.theme.id() == preset.dark.theme.id() {
-        return button.disabled(!restorable(preset, Side::Both)).on_press(|s: &mut SettingsWindow| restore_defaults(s, Side::Both)).build();
+    let button = ui.button(key, display::app::restore_defaults()).tab_stop();
+    if !apart {
+        return button.disabled(!restorable(Side::Both)).on_press(move |s: &mut SettingsWindow| restore(s, Side::Both)).build();
     }
-    let any = restorable(preset, Side::Both);
-    let trigger = button.disabled(!any).on_press(|s: &mut SettingsWindow| toggle_menu(s, RESTORE, Side::Both)).build();
-    let entry = |id: &'static str, label: &str, side: Side| match restorable(preset, side) {
+    let trigger = button.disabled(!restorable(Side::Both)).on_press(move |s: &mut SettingsWindow| toggle(s)).build();
+    let entry = |id: &'static str, label: &str, side: Side| match restorable(side) {
         true => Entry::Choice { id: id.into(), label: label.to_owned(), hint: None, icon: None, checked: None },
         false => Entry::Disabled { id: id.into(), label: label.to_owned(), hint: None, icon: None, checked: None, why: None },
     };
     let entries = vec![entry("light", "Light", light), entry("dark", "Dark", dark), entry("both", "Both", Side::Both)];
     ui.menu_at_least(
         0.0,
-        "edit-restore-menu",
+        &format!("{key}-menu"),
         trigger,
-        (editor.menu == Some((RESTORE, Side::Both))).then_some(MenuAt::Below),
+        open.then_some(MenuAt::Below),
         entries,
-        |s: &mut SettingsWindow, id: &str, _: &mut rune::Tx| match id {
-            "light" => restore_defaults(s, Side::Only(Appearance::Light)),
-            "dark" => restore_defaults(s, Side::Only(Appearance::Dark)),
-            _ => restore_defaults(s, Side::Both),
+        move |s: &mut SettingsWindow, id: &str, _: &mut rune::Tx| match id {
+            "light" => restore(s, light),
+            "dark" => restore(s, dark),
+            _ => restore(s, Side::Both),
         },
-        close_menu,
+        close,
         layer,
     )
 }

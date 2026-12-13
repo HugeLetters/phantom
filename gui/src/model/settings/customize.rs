@@ -30,6 +30,8 @@ pub struct Customize {
     /// ([`super::Editor::split`]). A row whose colors differ shows split anyway. Not kept: it
     /// goes with the sheet.
     pub split: BTreeSet<&'static str>,
+    /// Restore Defaults' pull-down is open, while the halves show another icon each.
+    pub menu: bool,
 }
 
 /// A color setting's picker, open beside the swatch of `key` on `side`: both halves', while its row
@@ -95,7 +97,7 @@ pub fn open(s: &mut SettingsWindow) {
         let opened = s.app_icon.tints.clone();
         // What it sets is shown, and kept once Done.
         s.app_icon.hold_tints();
-        Over::Customize(Customize { icon: icon.id, opened, picker: None, split: BTreeSet::new() })
+        Over::Customize(Customize { icon: icon.id, opened, picker: None, split: BTreeSet::new(), menu: false })
     });
 }
 
@@ -150,6 +152,7 @@ fn picker(s: &SettingsWindow) -> Option<(&'static str, Side, &'static str)> {
 /// A swatch pressed: its picker opens beside it, its hex field focused (another one closes).
 pub fn open_picker(s: &mut SettingsWindow, half: Side, key: &'static str) {
     close_picker(s);
+    close_menu(s);
     let Some(icon) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).map(|c| c.icon) else { return };
     let Some(rgb) = shown_on(s, icon, half, key) else { return };
     if let Some(wide) = s.window.wide() {
@@ -395,5 +398,58 @@ pub fn submit_hex(s: &mut SettingsWindow) {
             let kept = s.app_icon.tint(icon, half.appearances()[0], key);
             set(s, kept, None);
         }
+    }
+}
+
+/// Restore Defaults' pull-down, opened or closed.
+pub fn toggle_menu(s: &mut SettingsWindow) {
+    follow_focus(s);
+    close_picker(s);
+    if let Some(open) = open_sheet(s) {
+        open.menu = !open.menu;
+    }
+}
+
+pub fn close_menu(s: &mut SettingsWindow) {
+    if let Some(open) = open_sheet(s) {
+        open.menu = false;
+    }
+}
+
+/// Whether Restore Defaults on `side` has anything to change: a setting of the icon in a half
+/// there that isn't Original.
+pub fn restorable(s: &SettingsWindow, side: Side) -> bool {
+    let Some((_, icon)) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).and_then(|c| find(c.icon)) else { return false };
+    side.appearances().iter().any(|&half| icon.settings.iter().any(|setting| s.app_icon.tint(icon.id, half, setting.key) != Tint::Original))
+}
+
+/// Every setting of the icon in each half of `side` back to Original, its default (the icon
+/// itself stays), a change ⌘Z takes back as one step. Which rows are split stays as it was.
+pub fn restore_defaults(s: &mut SettingsWindow, side: Side) {
+    follow_focus(s);
+    let Some((_, icon)) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).and_then(|c| find(c.icon)) else { return };
+    if let Some(open) = open_sheet(s) {
+        // The picker shows what it held, and the pull-down is done with.
+        open.picker = None;
+        open.menu = false;
+    }
+    let was = s.app_icon.tints.clone();
+    for &half in side.appearances() {
+        for setting in icon.settings {
+            s.app_icon.set_tint(icon.id, half, setting.key, Tint::Original);
+        }
+    }
+    s.app_icon.redraw(&s.looks.borrow());
+    if s.app_icon.tints != was {
+        super::app_changed(s, Was::Tints(was));
+    }
+}
+
+/// Restore Defaults on `side` of the sheet open, the Look Preset's editor's or Customize's.
+pub fn restore_sheet_defaults(s: &mut SettingsWindow, side: Side) {
+    if s.sheet.as_ref().is_some_and(|sheet| sheet.customize().is_some()) {
+        restore_defaults(s, side);
+    } else {
+        super::restore_defaults(s, side);
     }
 }
