@@ -605,7 +605,7 @@ pub fn show_presets(s: &mut SettingsWindow, tx: &mut Tx) {
     show(s, presets::SETTING, None, Some(tx));
 }
 
-/// The App icon's Edit…: Settings at Appearance with the sheet of every icon open, its first chip
+/// The App icon's Choose…: Settings at Appearance with the sheet of every icon open, its first chip
 /// (◐ of Follow theme) focused.
 pub fn show_icons(s: &mut SettingsWindow, tx: &mut Tx) {
     if s.sheet.is_none() {
@@ -618,7 +618,7 @@ pub fn show_icons(s: &mut SettingsWindow, tx: &mut Tx) {
     if let Some(sheet) = &mut s.sheet {
         unfocus_fields(sheet);
     }
-    edit_icons(s);
+    choose_icons(s);
     tx.blur();
     tx.focus_when_shown("icon-follow-both", true);
 }

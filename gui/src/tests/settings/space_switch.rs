@@ -84,7 +84,7 @@ impl Popup {
         let icon = &mut d.settings.state.app_icon;
         icon.load_images(Rc::new(rune::ImageCache::new(Arc::new(|| {}))));
         if self.place == Place::Customize {
-            self.press(&mut d, "app-icon-customize");
+            self.press(&mut d, "app-icon-edit");
         }
         if self.place == Place::Editor && d.settings.find(&self.key("-swatch")).is_none() {
             let toggle = if self.side == Side::Both { "edit-accent-join" } else { "edit-accent-split" };

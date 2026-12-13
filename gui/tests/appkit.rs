@@ -214,7 +214,7 @@ mod macos {
         )
     }
 
-    /// A Customize… drawing reaches the bundle (#1039), written from a thread other than the main
+    /// An Edit… drawing reaches the bundle (#1039), written from a thread other than the main
     /// one and remembered by a hash of the drawing: the same drawing isn't written again, a
     /// changed color is, and the stock icon again removes it.
     pub fn a_drawing_is_written_off_the_main_thread_and_remembered_by_its_hash() {

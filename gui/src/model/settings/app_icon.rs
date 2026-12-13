@@ -619,8 +619,8 @@ fn named(icon: &AppIcon, choice: Option<&Icons>, chars: usize) -> String {
     }
 }
 
-/// The App icon's Edit…: its sheet over Settings, unless it's open already.
-pub fn edit_icons(s: &mut SettingsWindow) {
+/// The App icon's Choose…: its sheet over Settings, unless it's open already.
+pub fn choose_icons(s: &mut SettingsWindow) {
     follow_focus(s);
     if s.sheet.as_ref().is_some_and(|sheet| sheet.icons().is_none()) {
         open_over(s, |s| Over::Icons(IconSheet { opened: s.app_icon.choice.clone() }));

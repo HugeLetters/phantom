@@ -2,7 +2,7 @@
 //! destination, keeping the Mac awake), Network (the listening port, UPnP and the speed limits)
 //! and Appearance (the Look Presets: a row for the Active look and one for each saved preset, whose
 //! Edit… opens the one generic editor of a Look Preset's themes and settings in a sheet; then the
-//! App icon's row, whose Edit… opens a sheet of every icon, each with ◐ ☀ ☾ chips). A tab shows at once: nothing on it
+//! App icon's row, whose Choose… opens a sheet of every icon and whose Edit… the settings of the one shown, each with ◐ ☀ ☾ chips). A tab shows at once: nothing on it
 //! animates into place (#342).
 //! Each setting's row is keyed by its name in the settings file, and is on exactly one tab
 //! ([`crate::model::settings::tab_of`]); the service's are drawn from their declarations
@@ -18,7 +18,7 @@ use crate::changes::Target;
 use crate::model::settings::presets;
 use crate::model::settings::{
     AppIcon, Chip, Control, Editor, Row, SettingsSheet, SettingsWindow, Side, Switch, Tab, add_image, chip_in_use, choose_chip,
-    choose_folder, choose_image, choose_pair, choose_theme, clear_folder, close, close_icons, close_menu, edit_icons, escape,
+    choose_folder, choose_icons, choose_image, choose_pair, choose_theme, clear_folder, close, close_icons, close_menu, escape,
     icon_full_name, icon_name, pair_in_use, remove_image, reset as reset_setting, set_theme, show_tab, submit, submit_color, toggle,
     toggle_menu,
 };
@@ -829,7 +829,14 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
     let halves = [Half { ui: &light.ui, resolved: &light.resolved }, Half { ui: &dark.ui, resolved: &dark.resolved }];
     let body = self::editor(&preset, &open.editor, sheet, ui, halves, room, open.focus.is_none(), open.focus, &mut menu);
-    let restore = restore_defaults_button(&preset, &open.editor, ui, &mut menu);
+    let restore = {
+        use crate::model::settings::{RESTORE, restorable, restore_defaults};
+        let apart = preset.light.theme.id() != preset.dark.theme.id();
+        let menu_open = open.editor.menu == Some((RESTORE, Side::Both));
+        let toggle = |s: &mut SettingsWindow| toggle_menu(s, RESTORE, Side::Both);
+        let button = Restore { key: "edit-restore", apart, open: menu_open, toggle, restore: restore_defaults, close: close_menu };
+        restore_defaults_button(button, |side| restorable(&preset, side), ui, &mut menu)
+    };
     let mut layers = ui.over_sheet(
         EDIT,
         &title,
@@ -846,35 +853,51 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
     layers
 }
 
-/// The footer's Restore Defaults: one button while both halves show the same theme, resetting both;
-/// with a theme in each, a pull-down of Light, Dark and Both. Disabled while what it would reset is
-/// at its defaults (a pull-down's entry too). Tab reaches it with Full Keyboard Access off.
-fn restore_defaults_button(preset: &LookPreset, editor: &Editor, ui: &Ui, layer: &mut Vec<El>) -> El {
-    use crate::model::settings::{RESTORE, restorable, restore_defaults};
+/// What a Restore Defaults button does: its key, whether another theme (icon) is in each half, whether its
+/// pull-down is open, and what toggles it, restores a side and closes it.
+pub(super) struct Restore<'a> {
+    pub key: &'a str,
+    pub apart: bool,
+    pub open: bool,
+    pub toggle: fn(&mut SettingsWindow),
+    pub restore: fn(&mut SettingsWindow, Side),
+    pub close: fn(&mut SettingsWindow),
+}
+
+/// The footer's Restore Defaults button, `key`: one button while both halves show the same theme
+/// (icon), resetting both; with another in each, a pull-down of Light, Dark and Both. Disabled
+/// while what it would reset is at its defaults (a pull-down's entry too). Tab reaches it with Full
+/// Keyboard Access off. The Look Preset's editor's and Customize's alike: `restorable` says what
+/// each side has to restore, `open` whether the pull-down is open.
+pub(super) fn restore_defaults_button(
+    Restore { key, apart, open, toggle, restore, close }: Restore<'_>,
+    restorable: impl Fn(Side) -> bool,
+    ui: &Ui,
+    layer: &mut Vec<El>,
+) -> El {
     let (light, dark) = (Side::Only(Appearance::Light), Side::Only(Appearance::Dark));
-    let button = ui.button("edit-restore", display::app::restore_defaults()).tab_stop();
-    if preset.light.theme.id() == preset.dark.theme.id() {
-        return button.disabled(!restorable(preset, Side::Both)).on_press(|s: &mut SettingsWindow| restore_defaults(s, Side::Both)).build();
+    let button = ui.button(key, display::app::restore_defaults()).tab_stop();
+    if !apart {
+        return button.disabled(!restorable(Side::Both)).on_press(move |s: &mut SettingsWindow| restore(s, Side::Both)).build();
     }
-    let any = restorable(preset, Side::Both);
-    let trigger = button.disabled(!any).on_press(|s: &mut SettingsWindow| toggle_menu(s, RESTORE, Side::Both)).build();
-    let entry = |id: &'static str, label: &str, side: Side| match restorable(preset, side) {
+    let trigger = button.disabled(!restorable(Side::Both)).on_press(move |s: &mut SettingsWindow| toggle(s)).build();
+    let entry = |id: &'static str, label: &str, side: Side| match restorable(side) {
         true => Entry::Choice { id: id.into(), label: label.to_owned(), hint: None, icon: None, checked: None },
         false => Entry::Disabled { id: id.into(), label: label.to_owned(), hint: None, icon: None, checked: None, why: None },
     };
     let entries = vec![entry("light", "Light", light), entry("dark", "Dark", dark), entry("both", "Both", Side::Both)];
     ui.menu_at_least(
         0.0,
-        "edit-restore-menu",
+        format!("{key}-menu"),
         trigger,
-        (editor.menu == Some((RESTORE, Side::Both))).then_some(MenuAt::Below),
+        open.then_some(MenuAt::Below),
         entries,
-        |s: &mut SettingsWindow, id: &str, _: &mut rune::Tx| match id {
-            "light" => restore_defaults(s, Side::Only(Appearance::Light)),
-            "dark" => restore_defaults(s, Side::Only(Appearance::Dark)),
-            _ => restore_defaults(s, Side::Both),
+        move |s: &mut SettingsWindow, id: &str, _: &mut rune::Tx| match id {
+            "light" => restore(s, light),
+            "dark" => restore(s, dark),
+            _ => restore(s, Side::Both),
         },
-        close_menu,
+        close,
         layer,
     )
 }
@@ -890,8 +913,8 @@ const EDITOR_WIDTH: f32 = 760.0;
 const ICONS_WIDTH: f32 = 600.0;
 
 /// The App icon's row, one line: what it is, the icon each Appearance shows now, small (both,
-/// each with a ☀ or ☾ at its corner, while they differ; one while they're the same), and Edit…,
-/// which opens its sheet.
+/// each with a ☀ or ☾ at its corner, while they differ; one while they're the same), Edit… (the icon's settings) and Choose… (which
+/// opens its sheet of every icon).
 fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui) -> El {
     let label = display::settings::setting_label("app_icon");
     if icon.manifest.is_none() {
@@ -906,20 +929,17 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui) -> El {
         false => vec![(icon.image_in(&light, Appearance::Light), Some(false)), (icon.image_in(&dark, Appearance::Dark), Some(true))],
     };
     let preview = ui.icon_preview(&shown, chip_faces());
-    // Only an icon with settings of its own has them to customize.
+    // Only an icon with settings of its own has them to edit.
     let customize = crate::model::settings::customize::customizable(icon).map(|_| {
-        ui.button("app-icon-customize", "Customize…")
-            .accessible("Customize the App icon")
-            .on_press(crate::model::settings::customize::open)
-            .build()
+        ui.button("app-icon-edit", "Edit…").accessible("Edit the App icon").on_press(crate::model::settings::customize::open).build()
     });
     let edit = ui
-        .button("app-icon-edit", "Edit…")
-        .accessible("Edit the App icon")
+        .button("app-icon-choose", "Choose…")
+        .accessible("Choose the App icon")
         .first_focus(first(sheet, "app_icon"))
-        .on_press(edit_icons)
+        .on_press(choose_icons)
         .build();
-    // One line: the caption (whole on hover), the previews, Edit….
+    // One line: the caption (whole on hover), the previews, Edit… and Choose….
     let caption = ui.caption(icon_name(icon, icon.choice.as_ref())).key("app_icon-note").help(icon_full_name(icon, icon.choice.as_ref()));
     let controls = row().gap(ui.spacing().s4).center_y().child(caption).child(preview).children(customize).child(edit);
     ui.setting_row("app_icon", label, controls, Vec::new())

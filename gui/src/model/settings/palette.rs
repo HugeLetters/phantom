@@ -19,7 +19,7 @@ use rune::Tx;
 
 use super::{Over, SettingsWindow, Side, Switch, Tab, ThemeRows};
 use crate::changes::{Presets, Target};
-use crate::commands::{Command, Context, Focus, LookSheet, Offer, OnSheet, Sheet};
+use crate::commands::{Command, Context, CustomizeSheet, Focus, LookSheet, Offer, OnSheet, Sheet};
 use crate::model::palette::{Entry, Group, Host, Kind, Palette, Place, SettingRef};
 use crate::theme::preset::{Appearance, LookPreset};
 use crate::theme::saved::{Name, SavedPreset};
@@ -54,6 +54,15 @@ impl SettingsWindow {
             ThemeRows::Apart { .. } => None,
         };
         Some(LookSheet { preset, rows })
+    }
+
+    /// What Restore Defaults reads of Customize, while it's open.
+    fn customize_sheet(&self) -> Option<CustomizeSheet> {
+        self.sheet.as_ref()?.customize()?;
+        Some(CustomizeSheet {
+            restorable: Appearance::BOTH.map(|a| super::customize::restorable(self, Side::Only(a))),
+            apart: !super::customize::joinable(self),
+        })
     }
 
     /// The preset the Look sheet edits, while it's open, with what it edits.
@@ -92,6 +101,7 @@ impl Host for SettingsWindow {
             tab: self.sheet.as_ref().map_or(Tab::default(), |sheet| sheet.tab),
             sheet: self.over(),
             look: self.look_sheet(),
+            customize: self.customize_sheet(),
             zoom: self.zoom.borrow().get(),
             ..Context::empty(Which::Settings, Focus::List)
         }
@@ -137,6 +147,7 @@ impl Host for SettingsWindow {
 
     fn heading_of(&self, group: Group) -> String {
         match (group, self.sheet.as_ref()) {
+            (Group::Sheet, Some(sheet)) if sheet.customize().is_some() => "App icon".to_owned(),
             (Group::Sheet, Some(sheet)) => match sheet.target() {
                 Some(Target::Saved(name)) => name.as_str().to_owned(),
                 Some(Target::Active) | None => client::display::settings::active_look().to_owned(),

@@ -143,6 +143,8 @@ impl Scope {
     pub const LOOK: Scope = Scope { windows: &Which::ALL, sheets: &[Sheet::Closed, Sheet::Look] };
     /// The Look sheet's own.
     pub const LOOK_SHEET: Scope = Scope { windows: &[Which::Settings], sheets: &[Sheet::Look] };
+    /// The Look sheet's and Customize's: what both have, Restore Defaults.
+    pub const RESTORE_SHEET: Scope = Scope { windows: &[Which::Settings], sheets: &[Sheet::Look, Sheet::Customize] };
     /// Anywhere.
     pub const EVERYWHERE: Scope = Scope { windows: &Which::ALL, sheets: &Sheet::ALL };
 
@@ -239,6 +241,8 @@ pub struct Context<'a> {
     pub zoom: Zoom,
     /// The Look sheet's preset and rows, while it's open.
     pub look: Option<LookSheet>,
+    /// What Customize's Restore Defaults has to restore, while its sheet is open.
+    pub customize: Option<CustomizeSheet>,
     /// The selected torrents an undo is putting back, as their actions say ([`put_back`]).
     pub put_back: BTreeSet<TorrentId>,
     /// What `when` is asked as if: set only in the copies [`Command::offer`] asks why of.
@@ -263,6 +267,14 @@ pub struct LookSheet {
     pub rows: Option<Vec<(&'static str, &'static str, bool)>>,
 }
 
+/// What Restore Defaults reads of the App icon's Customize sheet: in each half, Light's first,
+/// whether the icon has a setting that isn't at its default, and whether another icon is in each half.
+#[derive(Clone, Copy)]
+pub struct CustomizeSheet {
+    pub restorable: [bool; 2],
+    pub apart: bool,
+}
+
 impl<'a> Context<'a> {
     /// Nowhere in particular: nothing selected, nothing open, nothing to undo.
     pub fn empty(window: Which, focus: Focus) -> Context<'a> {
@@ -280,6 +292,7 @@ impl<'a> Context<'a> {
             palette: false,
             zoom: Zoom::ACTUAL,
             look: None,
+            customize: None,
             put_back: BTreeSet::new(),
             assume: Assume::Nothing,
         }
@@ -389,14 +402,22 @@ impl<'a> Context<'a> {
         self.files.as_ref().is_some_and(|(_, files)| files.iter().any(|f| on_disk(f)))
     }
 
-    /// The Look sheet's preset has something to restore in `side`.
+    /// The open sheet (the Look's or Customize's) has something to restore in `side`.
     pub fn restorable(&self, side: Side) -> bool {
-        self.look.as_ref().is_some_and(|l| crate::model::settings::restorable(&l.preset, side))
+        match (&self.look, &self.customize) {
+            (Some(l), _) => crate::model::settings::restorable(&l.preset, side),
+            (None, Some(c)) => side.appearances().iter().any(|&a| c.restorable[usize::from(a == Appearance::Dark)]),
+            (None, None) => false,
+        }
     }
 
-    /// The Look sheet shows a theme in each half.
+    /// The open sheet shows another theme (the Look's) or icon (Customize's) in each half.
     pub fn two_themes(&self) -> bool {
-        self.look.as_ref().is_some_and(|l| l.preset.light.theme.id() != l.preset.dark.theme.id())
+        match (&self.look, &self.customize) {
+            (Some(l), _) => l.preset.light.theme.id() != l.preset.dark.theme.id(),
+            (None, Some(c)) => c.apart,
+            (None, None) => false,
+        }
     }
 
     /// Whether the Look sheet's row `key` is joined; none while it shows no such row.
@@ -1051,7 +1072,7 @@ listed_enum! {
         Done,
         /// Cancel: puts the Look Presets back as they were when the sheet opened.
         Cancel,
-        /// Restore Defaults in this half (or both).
+        /// Restore Defaults in this half (or both), on the Look sheet and on Customize.
         Restore(Side) => [Side::Only(Appearance::Light), Side::Only(Appearance::Dark), Side::Both],
         /// A row's Split, by the row's key ([`THEME`](crate::model::settings::THEME) for the Theme row).
         Split(&'static str) => [""],
@@ -1096,9 +1117,9 @@ impl OnSheet {
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original"],
-                scope,
+                scope: Scope::RESTORE_SHEET,
                 when: Some(|ctx, _| ctx.restorable(Side::Both)),
-                run: |w, _, _| st::restore_defaults(w, Side::Both),
+                run: |w, _, _| st::customize::restore_sheet_defaults(w, Side::Both),
             },
             OnSheet::Restore(Side::Only(Appearance::Light)) => Decl {
                 id: "restore-light",
@@ -1107,9 +1128,9 @@ impl OnSheet {
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original", "light", "sun"],
-                scope,
+                scope: Scope::RESTORE_SHEET,
                 when: Some(|ctx, _| ctx.two_themes() && ctx.restorable(Side::Only(Appearance::Light))),
-                run: |w, _, _| st::restore_defaults(w, Side::Only(Appearance::Light)),
+                run: |w, _, _| st::customize::restore_sheet_defaults(w, Side::Only(Appearance::Light)),
             },
             OnSheet::Restore(Side::Only(Appearance::Dark)) => Decl {
                 id: "restore-dark",
@@ -1118,9 +1139,9 @@ impl OnSheet {
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original", "dark", "moon"],
-                scope,
+                scope: Scope::RESTORE_SHEET,
                 when: Some(|ctx, _| ctx.two_themes() && ctx.restorable(Side::Only(Appearance::Dark))),
-                run: |w, _, _| st::restore_defaults(w, Side::Only(Appearance::Dark)),
+                run: |w, _, _| st::customize::restore_sheet_defaults(w, Side::Only(Appearance::Dark)),
             },
             OnSheet::Split(_) => Decl {
                 id: "split",

@@ -126,8 +126,8 @@ _Avoid_: icon set, icon variant
 
 **Icon settings**:
 Settings of an icon its theme draws (Phantom's: **Tile**, the color of the tile behind the ghost), a
-Light and a Dark value each, kept outside any Look Preset, as the App icon is. **Customize…** beside
-the App icon's Edit… opens them while the icon shown has any. A color one is **Original** (the icon's
+Light and a Dark value each, kept outside any Look Preset, as the App icon is. **Edit…** on
+the App icon's row (the Active look's Edit… changes the look's settings, as this the icon's; **Choose…** picks the icon) opens them while the icon shown has any. A color one is **Original** (the icon's
 own colors, the default: the shipped picture), **Follow the look** (neutral: the tile is the Background of the look that half
 shows, the ghost its Text and the eyes the tile's color (cut out of the ghost), never its Accent, so an untouched Phantom look is a light tile with a dark ghost in Light and the
 reverse in Dark; only when it's the icon's theme's) or set by hand in the color picker, the theme colors' own (P3 on a wide-color screen, with its `sRGB | P3` switch for the hex: **Hex space**). A tile past sRGB is drawn as Display P3: the Dock gets a Display P3-tagged image, Finder one at each size from 16 to 512 pt at 1× and 2× (given one size, macOS stores a P3 image as sRGB below 1024 px), and the previews are drawn wide. The Dock and Finder show them
@@ -137,6 +137,7 @@ Customize is laid out as the Look Preset editor is: a ☀ Light and a ☾ Dark c
 both halves; with another icon in each, every row is split and has none. A row starts joined where its two colors are the
 same as they show, split where they differ (the editor's rule: not stored, and a color set in one column keeps its row
 split, as does Split). Join copies Light's color into Dark where they differ. Join and Split are discarded unless Done keeps them, like any other change.
+Customize's footer has **Restore Defaults**, as the Look Preset editor's: every setting of the icon back to Original, in both halves (one button) or, with another icon in each half, a pull-down of Light, Dark and Both; greyed where there's nothing to restore; one step of Undo, kept by Done, dropped by Cancel; also in the command palette over the sheet. The icon chosen and the images added aren't settings of it, and stay.
 _Avoid_: icon theme, tint preset
 
 ## Notices

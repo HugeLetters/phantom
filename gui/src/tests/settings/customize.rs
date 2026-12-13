@@ -35,7 +35,7 @@ pub(super) fn tab(width: f32) -> (Desk, Rc<RefCell<Vec<IconSettings>>>) {
 /// The sheet open at `width`.
 fn sheet(width: f32) -> (Desk, Rc<RefCell<Vec<IconSettings>>>) {
     let (mut d, kept) = tab(width);
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_some()), "it opens");
     (d, kept)
 }
@@ -101,7 +101,7 @@ fn a_row_offers_join_or_split_only_with_the_same_icon_in_both_halves() {
     // Another icon in each half: every row split, no button, however equal its colors.
     d.settings.state.app_icon.choice = Some(Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
     d.settle();
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_some()), "it opens on Phantom's");
     assert!(d.settings.find("customize-tile-light-swatch").is_some() && d.settings.find("customize-tile-dark-swatch").is_some());
     assert!(d.settings.find("customize-tile-both-swatch").is_none());
@@ -142,7 +142,7 @@ fn split_then_done_keeps_separate_values() {
     d.settle();
     assert_eq!((tint(&d, Appearance::Light), tint(&d, Appearance::Dark)), (Tint::Color(rgb), Tint::Original));
     assert_eq!(kept.borrow().len(), 1, "kept by Done");
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     assert!(d.settings.find("customize-tile-join").is_some(), "the colors differ: it opens split");
 }
 
@@ -154,7 +154,7 @@ fn join_copies_lights_color_into_dark() {
     d.settings.state.app_icon.set_tint("phantom", Appearance::Light, TILE, Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])));
     d.settings.state.app_icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb::Srgb([0x69, 0x33, 0xc2])));
     d.settle();
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     assert!(d.settings.find("customize-tile-join").is_some(), "the colors differ: split");
     press(&mut d, "customize-tile-join");
     assert_eq!(tint(&d, Appearance::Dark), Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])), "Light's color wins");
@@ -180,7 +180,7 @@ fn escape_discards_a_join() {
     d.settle();
     let opened = d.settings.state.app_icon.tints.clone();
     kept.borrow_mut().clear();
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     press(&mut d, "customize-tile-join");
     assert_eq!(tint(&d, Appearance::Dark), tint(&d, Appearance::Light), "joined");
     key(&mut d, Key::Escape);
@@ -191,7 +191,7 @@ fn escape_discards_a_join() {
     assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step");
 }
 
-/// Customize… is on the App icon's row only while the icon shown has settings of its own:
+/// Edit… is on the App icon's row only while the icon shown has settings of its own:
 /// Phantom's, following the theme or chosen, in either half; not another icon, nor an image added.
 #[test]
 fn customize_shows_only_for_an_icon_with_settings() {
@@ -203,7 +203,7 @@ fn customize_shows_only_for_an_icon_with_settings() {
     let shown = |d: &mut Desk, choice: Option<Icons>| {
         d.settings.state.app_icon.choice = choice;
         d.settle();
-        d.settings.find("app-icon-customize").is_some()
+        d.settings.find("app-icon-edit").is_some()
     };
     assert!(shown(&mut d, None), "following the theme, Phantom's");
     assert!(shown(&mut d, Some(Icons::One { icon: "phantom".into() })), "Phantom's chosen");
@@ -418,11 +418,11 @@ fn the_dock_shows_the_tints_kept_by_done() {
     key(&mut d, Key::Escape);
     assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_none()), "Escape closed it");
     assert_eq!(dock(&d.settings.state.app_icon), shipped, "Escape");
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     pick(&mut d);
     press(&mut d, "customize-cancel");
     assert_eq!(dock(&d.settings.state.app_icon), shipped, "Cancel");
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     pick(&mut d);
     let svg = d.settings.state.app_icon.drawing("phantom", Appearance::Light).map(str::to_owned);
     press(&mut d, "customize-done");
@@ -466,7 +466,7 @@ fn follow_is_off_with_why_on_a_half_of_another_theme() {
     d.settings.state.app_icon.redraw(&d.main.state.looks.borrow());
     assert_eq!(d.settings.state.app_icon.drawing("phantom", Appearance::Dark), None, "nothing to follow: Original");
     d.settle();
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     press(&mut d, "customize-tile-dark-swatch");
     assert!(!enabled(&d, "customize-tile-dark-follow"), "off in Dark");
     let at = super::super::generated::rect_of(&d.settings, "customize-tile-dark-follow-why").expect("what holds it");
@@ -545,7 +545,7 @@ fn the_keyboard_reaches_and_presses_everything() {
     key(&mut d, Key::Enter);
     assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_none()), "Return presses Done");
     assert_eq!(tint(&d, Appearance::Dark), Tint::Follow, "kept");
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     key(&mut d, Key::Escape);
     assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_none()), "Escape cancels it");
 }
@@ -583,7 +583,7 @@ fn the_customize_sheet() -> super::SheetKind {
             press(d, "edit-done");
         },
         before_value: |d| format!("{:?}", super::night_tone(d)),
-        open: |d| press(d, "app-icon-customize"),
+        open: |d| press(d, "app-icon-edit"),
         step: |d, i| {
             if !picker_open(d) {
                 press(d, "customize-tile-light-swatch");
@@ -627,7 +627,7 @@ fn a_drag_is_one_step_and_cancel_leaves_none() {
     assert_eq!(tint(&d, Appearance::Dark), Tint::Original);
     assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step");
     // Done after a change: named.
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     press(&mut d, "customize-tile-dark-swatch");
     press(&mut d, "customize-tile-dark-follow");
     press(&mut d, "customize-done");
@@ -718,4 +718,105 @@ fn a_burst_of_color_changes_renders_only_the_last() {
     assert_eq!(icon.started.get(), 2, "the running one, then the latest");
     let last = cache.svg(icon.drawing("phantom", Appearance::Dark).expect("drawn").as_bytes().to_vec(), 128.0, 2.0).id();
     assert_eq!(icon.image_in("phantom", Appearance::Dark).map(|i| i.id()), Some(last), "what shows is the last color");
+}
+
+/// Both halves' Tile set by hand, in the open sheet.
+fn color_both(d: &mut Desk) {
+    press(d, "customize-tile-both-swatch");
+    press(d, "customize-tile-both-follow");
+}
+
+/// Restore Defaults: one button with the same icon in both halves, resetting both to Original;
+/// greyed at the defaults; one step of Undo.
+#[test]
+fn restore_defaults_sets_the_icons_settings_back_in_one_step() {
+    let (mut d, _) = sheet(960.0);
+    assert!(!enabled(&d, "customize-restore"), "greyed at the defaults");
+    color_both(&mut d);
+    assert_eq!((tint(&d, Appearance::Light), tint(&d, Appearance::Dark)), (Tint::Follow, Tint::Follow));
+    assert!(enabled(&d, "customize-restore"));
+    press(&mut d, "customize-restore");
+    assert_eq!((tint(&d, Appearance::Light), tint(&d, Appearance::Dark)), (Tint::Original, Tint::Original), "back to Original");
+    assert!(!enabled(&d, "customize-restore"), "greyed again");
+    d.settings.key(super::cmd('z'));
+    d.settle();
+    assert_eq!((tint(&d, Appearance::Light), tint(&d, Appearance::Dark)), (Tint::Follow, Tint::Follow), "one ⌘Z takes it back");
+}
+
+/// Done keeps a restore, Cancel puts back what the sheet opened on.
+#[test]
+fn restoring_is_kept_by_done_and_dropped_by_cancel() {
+    for done in [true, false] {
+        let (mut d, kept) = sheet(960.0);
+        color_both(&mut d);
+        press(&mut d, "customize-done");
+        let before = kept.borrow().len();
+        press(&mut d, "app-icon-edit");
+        press(&mut d, "customize-restore");
+        assert_eq!(kept.borrow().len(), before, "nothing kept while the sheet is open");
+        press(&mut d, if done { "customize-done" } else { "customize-cancel" });
+        let want = if done { Tint::Original } else { Tint::Follow };
+        assert_eq!(tint(&d, Appearance::Light), want, "done: {done}");
+    }
+}
+
+/// With another icon in each half the button is a pull-down of Light, Dark and Both, each greyed
+/// where its half is at the defaults.
+#[test]
+fn restore_defaults_pulls_down_light_dark_and_both_for_two_icons() {
+    for (pick, light, dark) in [(0, true, false), (1, false, true), (2, true, true)] {
+        let (mut d, _) = tab(960.0);
+        d.settings.state.app_icon.choice = Some(Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
+        d.settle();
+        press(&mut d, "app-icon-edit");
+        for half in ["light", "dark"] {
+            press(&mut d, &format!("customize-tile-{half}-swatch"));
+            press(&mut d, &format!("customize-tile-{half}-follow"));
+        }
+        press(&mut d, "customize-restore");
+        let (x, y) = {
+            let e = d.settings.elements();
+            let item = e.iter().filter(|e| !e.exiting && e.role.starts_with("menuitem")).nth(pick).expect("the entry");
+            (item.rect[0] + item.rect[2] / 2.0, item.rect[1] + item.rect[3] / 2.0)
+        };
+        d.settings.pointer_down(x, y);
+        d.settings.pointer_up(x, y);
+        d.settle();
+        let reset = |a| tint(&d, a) == Tint::Original;
+        assert_eq!((reset(Appearance::Light), reset(Appearance::Dark)), (light, dark), "entry {pick}");
+    }
+}
+
+/// The pull-down greys the half with nothing to restore.
+#[test]
+fn the_pull_downs_entries_are_greyed_where_there_is_nothing_to_restore() {
+    let (mut d, _) = tab(960.0);
+    d.settings.state.app_icon.choice = Some(Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
+    d.settle();
+    press(&mut d, "app-icon-edit");
+    assert!(!enabled(&d, "customize-restore"), "nothing to restore");
+    press(&mut d, "customize-tile-dark-swatch");
+    press(&mut d, "customize-tile-dark-follow");
+    press(&mut d, "customize-restore");
+    let on: Vec<bool> =
+        d.settings.elements().iter().filter(|e| !e.exiting && e.role.starts_with("menuitem")).map(|e| e.focusable).collect();
+    assert_eq!(on, [false, true, true], "only Dark and Both");
+}
+
+/// Customize's Restore Defaults is in the palette over its sheet, only where there's something to restore.
+#[test]
+fn the_palette_offers_restore_defaults_over_customize_where_there_is_something_to_restore() {
+    use crate::commands::{Command, OnSheet};
+    use crate::model::palette::{self, Kind};
+    use crate::model::settings::Side;
+    let restore = |d: &Desk| -> Vec<Command> {
+        palette::entries(&d.settings.state)
+            .into_iter()
+            .filter_map(|e| if let Kind::Action(c @ Command::Sheet(OnSheet::Restore(_))) = e.kind { Some(c) } else { None })
+            .collect()
+    };
+    let (mut d, _) = sheet(960.0);
+    assert!(restore(&d).is_empty(), "nothing to restore");
+    color_both(&mut d);
+    assert_eq!(restore(&d), [Command::Sheet(OnSheet::Restore(Side::Both))], "one icon in both halves: one entry");
 }
