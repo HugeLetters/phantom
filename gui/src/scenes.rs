@@ -1394,6 +1394,14 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         tint(s, &[(preset::Appearance::Light, Tint::Follow), (preset::Appearance::Dark, Tint::Color(BLUE))]);
         model::settings::customize::open(s);
     }),
+    // A different icon in each half, Dark's Tile set: Restore Defaults is a pull-down, Light's entry greyed.
+    ("settings-customize-restore-menu", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        s.app_icon.choice = Some(platform::app_icon::Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
+        tint(s, &[(preset::Appearance::Dark, Tint::Color(BLUE))]);
+        model::settings::customize::open(s);
+        model::settings::customize::toggle_menu(s);
+    }),
     // A different icon in each half: every row split, with no Join or Split.
     ("settings-customize-different-icons", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
