@@ -36,7 +36,12 @@ pub(crate) fn keep_in(defaults: &NSUserDefaults, (light, dark): (Option<&[u8]>, 
     };
     let light = set(docktile::ICON_KEY, docktile::platform::icon_data(defaults), light);
     let dark = set(docktile::DARK_ICON_KEY, docktile::platform::dark_icon_data(defaults), dark);
-    light || dark
+    let changed = light || dark;
+    if changed {
+        // Onto the preferences daemon now: the plugin reads there, perhaps as the app quits.
+        defaults.synchronize();
+    }
+    changed
 }
 
 /// What the tile's plugin would show from `defaults`.

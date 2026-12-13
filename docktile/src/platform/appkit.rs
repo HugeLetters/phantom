@@ -6,20 +6,27 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{AnyThread, ClassType, MainThreadMarker, Message, define_class, sel};
-use objc2_app_kit::{NSApplication, NSDockTile, NSDockTilePlugIn, NSImage, NSImageView, NSView};
+use objc2_app_kit::{NSApplication, NSDockTile, NSDockTilePlugIn, NSImage, NSImageView, NSView, NSWorkspace};
 use objc2_foundation::{
-    NSBundle, NSData, NSDictionary, NSDistributedNotificationCenter, NSKeyValueObservingOptions, NSNotification, NSObject,
-    NSObjectNSKeyValueObserverRegistration, NSString, NSUserDefaults,
+    NSBundle, NSData, NSDictionary, NSDistributedNotificationCenter, NSKeyValueObservingOptions, NSNotification,
+    NSNotificationSuspensionBehavior, NSObject, NSObjectNSKeyValueObserverRegistration, NSString, NSUserDefaults,
 };
 
 use crate::{CHANGED, DARK_ICON_KEY, ICON_KEY, app_of, is_dark, pick};
 
 /// The system's own notification of a switch between Light and Dark, which the Dock gets too.
 const THEME_CHANGED: &str = "AppleInterfaceThemeChangedNotification";
+
+/// The workspace's notification of an app quitting, the Dock's own to hear.
+const TERMINATED: &str = "NSWorkspaceDidTerminateApplicationNotification";
+
+/// How many times a notification made the plugin show (for the tests).
+static SHOWN_ON_NOTICE: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     /// Whether the Dock's effective appearance is being watched (KVO), main thread only.
@@ -43,14 +50,32 @@ define_class!(
             on_main(move || {
                 let (me, tile) = (me.0, tile.0);
                 let center = NSDistributedNotificationCenter::defaultCenter();
+                let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
                 // SAFETY: the selector is this class's, taking the notification; the center
                 // doesn't retain the plugin, which the Dock keeps while the tile is there.
                 unsafe {
                     center.removeObserver(&me);
+                    workspace.removeObserver(&me);
                     if tile.is_some() {
-                        center.addObserver_selector_name_object(&me, sel!(iconChanged:), Some(&NSString::from_str(CHANGED)), None);
-                        // Either of the two tells of a switch of the Appearance; showing twice is harmless.
-                        center.addObserver_selector_name_object(&me, sel!(iconChanged:), Some(&NSString::from_str(THEME_CHANGED)), None);
+                        // The Dock is a background process: a distributed notification not asked for
+                        // `DeliverImmediately` waits until it's frontmost, which it never is, and the tile
+                        // would show the picture it read at its start. (Showing twice is harmless.)
+                        for name in [CHANGED, THEME_CHANGED] {
+                            center.addObserver_selector_name_object_suspensionBehavior(
+                                &me,
+                                sel!(iconChanged:),
+                                Some(&NSString::from_str(name)),
+                                None,
+                                NSNotificationSuspensionBehavior::DeliverImmediately,
+                            );
+                        }
+                        // Phantom quitting: the tile shows what the app kept up to then, read now.
+                        workspace.addObserver_selector_name_object(
+                            &me,
+                            sel!(iconChanged:),
+                            Some(&NSString::from_str(TERMINATED)),
+                            None,
+                        );
                     }
                 }
                 watch(&me, tile.is_some());
@@ -63,6 +88,7 @@ define_class!(
     impl Plugin {
         #[unsafe(method(iconChanged:))]
         fn icon_changed(&self, _: &NSNotification) {
+            SHOWN_ON_NOTICE.fetch_add(1, Ordering::Relaxed);
             show();
         }
 
@@ -119,7 +145,16 @@ fn app_defaults() -> Option<Retained<NSUserDefaults>> {
     let plugin = unsafe { NSBundle::bundleForClass(Plugin::class()) };
     let path = PathBuf::from(plugin.bundlePath().to_string());
     let app = NSBundle::bundleWithPath(&NSString::from_str(&app_of(&path)?.to_string_lossy()))?;
-    NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), app.bundleIdentifier().as_deref())
+    let id = app.bundleIdentifier()?;
+    // The Dock's copy of the app's preferences is as old as its last read: ask for what's on file now.
+    // SAFETY: `NSString` is toll-free bridged to `CFStringRef`.
+    unsafe { CFPreferencesAppSynchronize(&raw const *id as *const c_void) };
+    NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(&id))
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFPreferencesAppSynchronize(application_id: *const c_void) -> u8;
 }
 
 /// Puts the kept picture for the Appearance on the tile; none kept, the bundle's own icon.
@@ -181,6 +216,35 @@ mod tests {
     fn the_class_has_the_name_the_bundle_names() {
         let class: &AnyClass = Plugin::class();
         assert_eq!(class.name().to_str(), Ok(CLASS));
+    }
+
+    /// The plugin asks for its notifications to be delivered at once, and hears them while its process
+    /// is in the background (what the Dock is): it shows on one.
+    #[test]
+    fn a_notification_of_a_change_makes_the_plugin_show() {
+        let plugin: Retained<Plugin> = unsafe { objc2::msg_send![Plugin::alloc(), init] };
+        let center = NSDistributedNotificationCenter::defaultCenter();
+        // SAFETY: the selector is the plugin's.
+        unsafe {
+            center.addObserver_selector_name_object_suspensionBehavior(
+                &plugin,
+                sel!(iconChanged:),
+                Some(&NSString::from_str(CHANGED)),
+                None,
+                NSNotificationSuspensionBehavior::DeliverImmediately,
+            );
+            center.postNotificationName_object_userInfo_deliverImmediately(&NSString::from_str(CHANGED), None, None, true);
+        }
+        let before = SHOWN_ON_NOTICE.load(Ordering::Relaxed);
+        let run_loop = objc2_foundation::NSRunLoop::currentRunLoop();
+        for _ in 0..100 {
+            if SHOWN_ON_NOTICE.load(Ordering::Relaxed) > before {
+                break;
+            }
+            run_loop.runUntilDate(&objc2_foundation::NSDate::dateWithTimeIntervalSinceNow(0.1));
+        }
+        center.removeObserver(&plugin);
+        assert!(SHOWN_ON_NOTICE.load(Ordering::Relaxed) > before, "the notification never reached the plugin");
     }
 
     #[test]
