@@ -8,7 +8,7 @@
 
 use rune::{El, col, el, row};
 
-use super::restore_defaults_button;
+use super::{Restore, restore_defaults_button};
 use crate::model::settings::customize::{
     self, Customize, can_follow, close_picker, escape_picker, follow, open_picker, original, pick, shown, shown_on, submit_hex,
 };
@@ -61,17 +61,15 @@ pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui) -> Vec<El> {
         lines.push((ui.halves_row(&format!("customize-{key}"), setting.label, cells, uis, toggle, Vec::new(), Fit::Aligned), false));
     }
     let body = col().w_full().child(ui.halves_card(lines, uis));
-    let restore = restore_defaults_button(
-        "customize-restore",
-        !joinable,
-        |side| customize::restorable(s, side),
-        open.menu,
-        ui,
-        customize::toggle_menu,
-        customize::restore_defaults,
-        customize::close_menu,
-        &mut layer,
-    );
+    let button = Restore {
+        key: "customize-restore",
+        apart: !joinable,
+        open: open.menu,
+        toggle: customize::toggle_menu,
+        restore: customize::restore_defaults,
+        close: customize::close_menu,
+    };
+    let restore = restore_defaults_button(button, |side| customize::restorable(s, side), ui, &mut layer);
     let mut layers = ui.over_sheet(
         "customize",
         "Edit App icon",

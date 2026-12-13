@@ -834,17 +834,8 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
         let apart = preset.light.theme.id() != preset.dark.theme.id();
         let menu_open = open.editor.menu == Some((RESTORE, Side::Both));
         let toggle = |s: &mut SettingsWindow| toggle_menu(s, RESTORE, Side::Both);
-        restore_defaults_button(
-            "edit-restore",
-            apart,
-            |side| restorable(&preset, side),
-            menu_open,
-            ui,
-            toggle,
-            restore_defaults,
-            close_menu,
-            &mut menu,
-        )
+        let button = Restore { key: "edit-restore", apart, open: menu_open, toggle, restore: restore_defaults, close: close_menu };
+        restore_defaults_button(button, |side| restorable(&preset, side), ui, &mut menu)
     };
     let mut layers = ui.over_sheet(
         EDIT,
@@ -862,20 +853,26 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
     layers
 }
 
+/// What a Restore Defaults button does: its key, whether another theme (icon) is in each half, whether its
+/// pull-down is open, and what toggles it, restores a side and closes it.
+pub(super) struct Restore<'a> {
+    pub key: &'a str,
+    pub apart: bool,
+    pub open: bool,
+    pub toggle: fn(&mut SettingsWindow),
+    pub restore: fn(&mut SettingsWindow, Side),
+    pub close: fn(&mut SettingsWindow),
+}
+
 /// The footer's Restore Defaults button, `key`: one button while both halves show the same theme
 /// (icon), resetting both; with another in each, a pull-down of Light, Dark and Both. Disabled
 /// while what it would reset is at its defaults (a pull-down's entry too). Tab reaches it with Full
 /// Keyboard Access off. The Look Preset's editor's and Customize's alike: `restorable` says what
 /// each side has to restore, `open` whether the pull-down is open.
 pub(super) fn restore_defaults_button(
-    key: &str,
-    apart: bool,
+    Restore { key, apart, open, toggle, restore, close }: Restore<'_>,
     restorable: impl Fn(Side) -> bool,
-    open: bool,
     ui: &Ui,
-    toggle: fn(&mut SettingsWindow),
-    restore: fn(&mut SettingsWindow, Side),
-    close: fn(&mut SettingsWindow),
     layer: &mut Vec<El>,
 ) -> El {
     let (light, dark) = (Side::Only(Appearance::Light), Side::Only(Appearance::Dark));
@@ -891,7 +888,7 @@ pub(super) fn restore_defaults_button(
     let entries = vec![entry("light", "Light", light), entry("dark", "Dark", dark), entry("both", "Both", Side::Both)];
     ui.menu_at_least(
         0.0,
-        &format!("{key}-menu"),
+        format!("{key}-menu"),
         trigger,
         open.then_some(MenuAt::Below),
         entries,
