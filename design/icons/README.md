@@ -15,27 +15,27 @@ versions beneath; 32 px is roughly how the icon appears in Finder lists and Rayc
 
 A **pick** is a final icon that definitely ships. Every pick is a choice in the app's icon picker,
 on its own and as part of any pair it's in. Picks are copied into `picks/` under their id
-(`picks/<id>.svg` and `.png`); `overview-picks.png` (rendered by `python3 src/picks_sheet.py`)
+(`picks/<id>.svg` and `.png`); `overview-picks.png` (rendered by `bun src/picks_sheet.ts`)
 shows them all, then the designed pairs. Their sources stay in the round folders and scripts
 under their design number, so never change a picked design in place: iterate on a copy under a
 new number instead. Numbers stay design history only; the app sees ids and names.
 
 | # | Name | id | Theme | Source | Notes |
 |---|---|---|---|---|---|
-| 74 | Phantom | `phantom` | Phantom | `round10/74-neutral-soft-35.svg`, `src/r10_neutral.py` | **Default icon**: a flat `#ededed` arcade-style ghost with oval eyes, a softly rounded hem of three scallops (about 35 px) and rounded corners, on a `#2a2a2c`→`#0a0a0a` gradient |
-| 36 | Dark Hour | `dark-hour` | Persona 3 Reload | `round6/36-hour-shadow.svg`, `src/r6_p3.py` | A dark draped Shadow with a green sheen and a teal oval mask in front of a green moon |
-| 37 | Full Moon | `full-moon` | Persona 3 Reload | `round6/37-blue-moon-shadow.svg`, `src/r6_p3.py` | The same Shadow with a blue sheen in front of a pale blue moon on a night-blue sky |
-| 79 | Memento Mori (Dark Hour) | `memento-mori-dark-hour` | Persona 3 Reload | `round11/79-keyart-lime-wedge.svg`, `src/r11_p3.py` | 40 at the Dark Hour: dark green sky, lime wedge and shards, green sheen |
-| 40 | Memento Mori | `memento-mori` | Persona 3 Reload | `round6/40-keyart-shadow.svg`, `src/r6_p3.py` | Key art: the Shadow on flat azure with a black diagonal wedge and glass shards |
-| 80 | Sea of Souls (Dark Hour) | `sea-of-souls-dark-hour` | Persona 3 Reload | `round11/80-water-dark-hour.svg`, `src/r11_p3.py` | 55 at the Dark Hour: green-black water with lime caustics |
-| 55 | Sea of Souls | `sea-of-souls` | Persona 3 Reload | `round7/55-shadow-dark-water.svg`, `src/r7_p3.py` | The Shadow under water, with caustic light at the surface |
-| 46 | Phantom Thief | `phantom-thief` | Persona 5 | `round7/46-mid-mask-stars.svg`, `src/r7_mask.py` | The white ghost in the black `MASK7` domino mask over a black starburst on the tonal red star pattern |
-| 82 | Phantom Thief (Alt) | `phantom-thief-alt` | Persona 5 | `round11/82-mask-stars-deep-red.svg`, `src/r11_p5.py` | 46 in deep reds, black burst |
-| 87 | Phantom Thief (Alt 2) | `phantom-thief-alt-2` | Persona 5 | `round11/87-mask-stars-black-mid-burst.svg`, `src/r11_p5.py` | 46 on near-black stars with a mid-red burst |
-| 51 | Calling Card | `calling-card` | Persona 5 | `round7/51-card-mid-mask-stars.svg`, `src/r7_mask.py` | A red card printed with the star pattern, the masked white ghost breaking out of it, on black |
-| 50 | Calling Card (Alt) | `calling-card-alt` | Persona 5 | `round7/50-card-mid-mask.svg`, `src/r7_mask.py` | 51 without the star print |
-| 84 | Calling Card (Alt 2) | `calling-card-alt-2` | Persona 5 | `round11/84-card-deep-red.svg`, `src/r11_p5.py` | 51 with a deep-red card and darker print |
-| 85 | Black Mask | `black-mask` | Persona 5 | `round11/85-card-black-on-red.svg`, `src/r11_p5.py` | 51's colors swapped: a black card with a white edge on red |
+| 74 | Phantom | `phantom` | Phantom | `round10/74-neutral-soft-35.svg`, `src/r10_neutral.ts` | **Default icon**: a flat `#ededed` arcade-style ghost with oval eyes, a softly rounded hem of three scallops (about 35 px) and rounded corners, on a `#2a2a2c`→`#0a0a0a` gradient |
+| 36 | Dark Hour | `dark-hour` | Persona 3 Reload | `round6/36-hour-shadow.svg`, `src/r6_p3.ts` | A dark draped Shadow with a green sheen and a teal oval mask in front of a green moon |
+| 37 | Full Moon | `full-moon` | Persona 3 Reload | `round6/37-blue-moon-shadow.svg`, `src/r6_p3.ts` | The same Shadow with a blue sheen in front of a pale blue moon on a night-blue sky |
+| 79 | Memento Mori (Dark Hour) | `memento-mori-dark-hour` | Persona 3 Reload | `round11/79-keyart-lime-wedge.svg`, `src/r11_p3.ts` | 40 at the Dark Hour: dark green sky, lime wedge and shards, green sheen |
+| 40 | Memento Mori | `memento-mori` | Persona 3 Reload | `round6/40-keyart-shadow.svg`, `src/r6_p3.ts` | Key art: the Shadow on flat azure with a black diagonal wedge and glass shards |
+| 80 | Sea of Souls (Dark Hour) | `sea-of-souls-dark-hour` | Persona 3 Reload | `round11/80-water-dark-hour.svg`, `src/r11_p3.ts` | 55 at the Dark Hour: green-black water with lime caustics |
+| 55 | Sea of Souls | `sea-of-souls` | Persona 3 Reload | `round7/55-shadow-dark-water.svg`, `src/r7_p3.ts` | The Shadow under water, with caustic light at the surface |
+| 46 | Phantom Thief | `phantom-thief` | Persona 5 | `round7/46-mid-mask-stars.svg`, `src/r7_mask.ts` | The white ghost in the black `MASK7` domino mask over a black starburst on the tonal red star pattern |
+| 82 | Phantom Thief (Alt) | `phantom-thief-alt` | Persona 5 | `round11/82-mask-stars-deep-red.svg`, `src/r11_p5.ts` | 46 in deep reds, black burst |
+| 87 | Phantom Thief (Alt 2) | `phantom-thief-alt-2` | Persona 5 | `round11/87-mask-stars-black-mid-burst.svg`, `src/r11_p5.ts` | 46 on near-black stars with a mid-red burst |
+| 51 | Calling Card | `calling-card` | Persona 5 | `round7/51-card-mid-mask-stars.svg`, `src/r7_mask.ts` | A red card printed with the star pattern, the masked white ghost breaking out of it, on black |
+| 50 | Calling Card (Alt) | `calling-card-alt` | Persona 5 | `round7/50-card-mid-mask.svg`, `src/r7_mask.ts` | 51 without the star print |
+| 84 | Calling Card (Alt 2) | `calling-card-alt-2` | Persona 5 | `round11/84-card-deep-red.svg`, `src/r11_p5.ts` | 51 with a deep-red card and darker print |
+| 85 | Black Mask | `black-mask` | Persona 5 | `round11/85-card-black-on-red.svg`, `src/r11_p5.ts` | 51's colors swapped: a black card with a white edge on red |
 
 The ghost is never red in the Persona 5 icons.
 
@@ -69,7 +69,7 @@ should follow the Appearance through their palettes (and then the icon with them
 
 ## App icons (`app/`)
 
-What the app ships, all generated by `python3 src/app_icons.py` from the table at its top (ids,
+What the app ships, all generated by `bun src/app_icons.ts` from the table at its top (ids,
 names, themes, pairs, theme icons):
 
 - `app/<id>.icns`, one per pick: every iconset size (16, 32, 128, 256 and 512 px, each also at
@@ -103,8 +103,8 @@ names, themes, pairs, theme icons):
   the Persona 3 masks shrink to a teal dot and 84's dark card nearly vanishes, but the figure and
   the colors still read.
 
-To change the set, edit the table in `app_icons.py` (and copy any new pick into `picks/<id>.*`),
-then rerun it and `picks_sheet.py`.
+To change the set, edit the table in `app_icons.ts` (and copy any new pick into `picks/<id>.*`),
+then rerun it and `picks_sheet.ts`.
 
 ## Shortlist (closed)
 
@@ -147,7 +147,7 @@ azure, black, white and grey cel shading, black ribbon strands, cyan glass shard
 proportions. 03, 05 and 06 are dropped.
 
 `overview-round2.png` shows all of round 2 the same way as `overview.png`. Variants keep their
-parent's number plus a letter. The 01 ghost and the faceted mask from 01b live in `lib.py`
+parent's number plus a letter. The 01 ghost and the faceted mask from 01b live in `lib.ts`
 (`GHOST`, `MASK`, `MASK_EYE_L`, `MASK_EYE_R`), so 01b, 02b and 07d stay in sync.
 
 | # | Name | Change | At 32 px |
@@ -183,7 +183,7 @@ From round 3 on, every variant gets its own letter (round 2's "01b small" broke 
 
 `overview-round3.png` shows round 3.
 
-The simpler mask is `MASK2` / `MASK2_EYE_L` / `MASK2_EYE_R` in `lib.py`: one point per wing, a
+The simpler mask is `MASK2` / `MASK2_EYE_L` / `MASK2_EYE_R` in `lib.ts`: one point per wing, a
 soft dip at the bridge, rounded lens bottoms. The calmer eyes have an almost level top lid and a
 rounded bottom.
 
@@ -219,7 +219,7 @@ Reference images are saved in `refs/` (gitignored, see `refs/README.md`). From t
 the overview shows the 64 and 32 px renders at 2× with nearest-neighbour scaling, so the
 pixels are visible.
 
-New shapes in `lib.py`:
+New shapes in `lib.ts`:
 - `MASK3`: a flat domino mask, six straight cuts per side, with triangle eyes.
 - `MASK4`: a slanted blindfold band.
 - `SHADOW`: a draped, hooded ghost with cloak arms and trailing wisps.
@@ -303,8 +303,8 @@ Feedback on round 4:
 
 Dropped while drawing: a black keyhole ghost on a black burst (it merged).
 
-Scripts: `r5_mask.py` (01–10), `r5_download.py` (11–13), `r5_keyhole.py` (14–16), `r5_p3.py`
-(17–24) and `overview5.py`. They write `iter/r5-NN-name.*`; the finals are copied to
+Scripts: `r5_mask.ts` (01–10), `r5_download.ts` (11–13), `r5_keyhole.ts` (14–16), `r5_p3.ts`
+(17–24) and `overview5.ts`. They write `iter/r5-NN-name.*`; the finals are copied to
 `round5/NN-name.*`.
 
 ## Round 6
@@ -327,7 +327,7 @@ Feedback on round 5:
   23: nice.
 - New request: "royal" designs like the P5R logo.
 
-New in `lib.py`:
+New in `lib.ts`:
 - `MASK6`: more triangular, with the bottom corners raised.
 - `FLAME_EYE_L` / `FLAME_EYE_R`: flame-shaped eye holes, an original flame with a rounded base
   and a curled tip.
@@ -357,8 +357,8 @@ New in `lib.py`:
 | 44 | royal-gold-card | royal | Ribbed gold calling card with the white masked ghost |
 | 45 | royal-keyhole | royal | 35 with a gold cut-out shadow |
 
-Scripts: `r6_mask.py` (25–30), `r6_ghosts.py` (31–35), `r6_p3.py` (36–40), `r6_royal.py`
-(41–45) and `overview6.py`.
+Scripts: `r6_mask.ts` (25–30), `r6_ghosts.ts` (31–35), `r6_p3.ts` (36–40), `r6_royal.ts`
+(41–45) and `overview6.ts`.
 
 ## Round 7
 
@@ -374,7 +374,7 @@ Feedback on round 6:
 - 36 is better than 23. 37 is nice; try it with 21's background. 38: 37 is better. 39: no.
 - 40 is nice; try a white version and one with 21's background.
 
-New in `lib.py`:
+New in `lib.ts`:
 - `MASK7` / `MASK7_EYE_*`: halfway between `MASK3` (02) and `MASK6` (25).
 - `FLAME_OUT_L` / `FLAME_OUT_R`: an eye whose flame streams outward past the wing in hooked
   licks. It's drawn at 78% from the inner eye corner, with a black edge.
@@ -396,8 +396,8 @@ New in `lib.py`:
 | 57 | dark-water-wedge | 40 + 21 | 40's wedge and shards under 21's water, dark Shadow |
 | 58 | white-water-wedge | 40 + 21 | The same with the white Shadow |
 
-Scripts: `r7_mask.py` (46–51), `r7_keyhole.py` (52–54), `r7_p3.py` (55–58; its P3 helpers are
-copied from `r6_p3.py`) and `overview7.py`.
+Scripts: `r7_mask.ts` (46–51), `r7_keyhole.ts` (52–54), `r7_p3.ts` (55–58; its P3 helpers are
+copied from `r6_p3.ts`) and `overview7.ts`.
 
 ## Round 8
 
@@ -424,9 +424,9 @@ Tried while drawing 59 and dropped: one big hand-drawn flame outline with comma-
 buried the mask and the pockets read as pupils), and the same flame clipped to the mask (the wing
 turned all white).
 
-New in `lib.py`: `mirror_path()`; `tongue()`, which builds a flame tongue from a bezier spine, a
-taper and a hook curl; and `FLAME_TONGUES_L` / `FLAME_BASE_L` for 59. Scripts: `r8_mask.py` (59),
-`r8_keyhole.py` (61–62; helpers copied from `r7_keyhole.py`) and `overview8.py`.
+New in `lib.ts`: `mirror_path()`; `tongue()`, which builds a flame tongue from a bezier spine, a
+taper and a hook curl; and `FLAME_TONGUES_L` / `FLAME_BASE_L` for 59. Scripts: `r8_mask.ts` (59),
+`r8_keyhole.ts` (61–62; helpers copied from `r7_keyhole.ts`) and `overview8.ts`.
 
 ## Round 9
 
@@ -452,7 +452,7 @@ deleted) were:
 The emblem's flame gets its life from hand-drawn, slightly irregular curves, which are hard to
 place blind from code. Tracing a hand sketch would be the way to revive the idea.
 
-Scripts: `r9_keyhole.py` (63–64), `overview9.py`; `shortlist.py` (since replaced by `picks_sheet.py`) rendered the picks sheet.
+Scripts: `r9_keyhole.ts` (63–64), `overview9.ts`; `shortlist.py` (since replaced by `picks_sheet.ts`) rendered the picks sheet.
 
 ## Round 10: default icon for the neutral theme
 
@@ -483,14 +483,14 @@ Outcome: **74 is picked as the default icon.** The user preferred its hem over t
 76 and 77.
 
 All three get a faint white hairline on the squircle edge, as dark macOS icons have, so they
-don't dissolve into a dark Dock. Scripts: `r10_neutral.py` and `overview10.py`.
+don't dissolve into a dark Dock. Scripts: `r10_neutral.ts` and `overview10.ts`.
 
 ## Round 11: light/dark pairs
 
 Pairing the picks for the Appearance swap. Feedback: pair 36 (dark) with 37 (light), and give 40
 and 55 dark versions in 36's Dark Hour green; try dark color swaps of 46, 50 and 51, never
 painting the ghost red. Then: mute 81's and 83's bright red burst towards 82's deep red. The
-candidate pairs were compared on `src/iter/overview-pairs.png` (`src/pairs.py`): the light icon on
+candidate pairs were compared on `src/iter/overview-pairs.png` (`src/pairs.ts`): the light icon on
 a light Dock-like panel, the dark icon on a dark one.
 
 | # | Name | From | What's new | Outcome |
@@ -508,41 +508,42 @@ a light Dock-like panel, the dark icon on a dark one.
 | 88 | mask-stars-ember-mid-burst | 83 | 83 with a mid-red burst | Too close to 82 |
 
 46 + 51 was dropped as a pair. Picks also got names and ids (see Picks); `picks/` is now named by
-id. Scripts: `r11_p3.py` (78–80), `r11_p5.py` (81–88), `pairs.py`, `picks_sheet.py` (replacing
-the deleted `shortlist.py`) and `app_icons.py`.
+id. Scripts: `r11_p3.ts` (78–80), `r11_p5.ts` (81–88), `pairs.ts`, `picks_sheet.ts` (replacing
+the deleted `shortlist.py`) and `app_icons.ts`.
 
 ## Regenerating and editing
 
-The concepts are generated by the Python scripts in `src/`. `lib.py` holds the shared helpers,
-and `cNN.py` draws concept NN. The SVGs are rendered by a small Rust CLI around the `resvg`
+The concepts are generated by the [Bun](https://bun.sh) scripts (TypeScript) in `src/`. `lib.ts` holds the shared helpers,
+and `cNN.ts` draws concept NN. `pyrandom.ts` is Python's seeded `random.Random`, so a seed still draws
+the same shapes as when the scripts were Python. The SVGs are rendered by a small Rust CLI around the `resvg`
 crate, in `src/render/`, which is standalone and not part of the Phantom workspace.
 
 ```sh
 cd design/icons/src
 (cd render && cargo build --release)   # once
-python3 c02.py                         # writes iter/02-calling-card{.svg,.png,-64.png,-32.png,-preview.png}
+bun c02.ts                         # writes iter/02-calling-card{.svg,.png,-64.png,-32.png,-preview.png}
 ```
 
 Scripts from round 2 on also write `iter/NAME-sizes.png`, which shows the icon at its real 128,
-64, 32 and 16 px sizes on light and dark backgrounds, plus 32 px zoomed in. `python3 overview.py 2`
+64, 32 and 16 px sizes on light and dark backgrounds, plus 32 px zoomed in. `bun overview.ts 2`
 (or `3`, `4`) rebuilds `iter/overview-roundN.png` after that round's scripts have run.
 
 | Script | Writes |
 |---|---|
-| `c01b.py` | 01b, 01b-small |
-| `c02b.py`, `c04b.py`, `c07d.py`, `c07e.py` | 02b; 04b and 04c; 07d; 07e |
-| `c08b.py` | 08b, 08c, 08d |
-| `c01c.py` | 01c, 01d, 01e |
-| `c02c.py`, `c04d.py` | 02c; 04d and 04e |
-| `c07f.py` | 07f, 07g, 07h |
-| `c08e.py` | 08e, 08f |
-| `c01f.py` | 01f–01k |
-| `c02d.py`, `c04f.py` | 02d, 02e; 04g |
-| `c07i.py` | 07i–07l |
-| `c08g.py` | 08g, 08h, 08i |
+| `c01b.ts` | 01b, 01b-small |
+| `c02b.ts`, `c04b.ts`, `c07d.ts`, `c07e.ts` | 02b; 04b and 04c; 07d; 07e |
+| `c08b.ts` | 08b, 08c, 08d |
+| `c01c.ts` | 01c, 01d, 01e |
+| `c02c.ts`, `c04d.ts` | 02c; 04d and 04e |
+| `c07f.ts` | 07f, 07g, 07h |
+| `c08e.ts` | 08e, 08f |
+| `c01f.ts` | 01f–01k |
+| `c02d.ts`, `c04f.ts` | 02d, 02e; 04g |
+| `c07i.ts` | 07i–07l |
+| `c08g.ts` | 08g, 08h, 08i |
 
-From round 5 on, scripts are named `rN_*.py` and write `iter/rN-NN-name.*`; the finals live in
-`roundN/NN-name.*`, and `overviewN.py` (`overview5.py` to `overview9.py`) rebuilds that round's
+From round 5 on, scripts are named `rN_*.ts` and write `iter/rN-NN-name.*`; the finals live in
+`roundN/NN-name.*`, and `overviewN.ts` (`overview5.ts` to `overview9.ts`) rebuilds that round's
 sheets. The round sections above list which script draws which number.
 
 Output goes to `src/iter/`, which git ignores. To change a concept, edit its script, rerun it,
