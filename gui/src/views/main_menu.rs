@@ -37,10 +37,7 @@ pub const BUTTON: &str = "main-menu-button";
 /// The main menu's button, in the band, with the menu under it while it's open.
 pub fn button(s: &Phantom, ui: &Ui, overlays: &mut Vec<El>) -> El {
     let open = s.menu == Menu::Open(Open::Main);
-    let trigger = rune_kit::IconButton::new(ui.icon(Icon::Menu))
-        .variant(rune_kit::IconButtonVariant::Ghost)
-        .label(client::display::app::main_menu())
-        .on_press(|s: &mut Phantom| toggle(s));
+    let trigger = ui.ghost_icon_button(Icon::Menu, client::display::app::main_menu()).on_press(|s: &mut Phantom| toggle(s));
     let trigger = crate::ui::keyed_el(BUTTON, ui.glyph_el(trigger));
     let entries = drawn(s);
     let on_sub = |s: &mut Phantom, id: &str, open: bool| s.screen.main_menu.set(id, open);

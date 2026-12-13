@@ -96,6 +96,7 @@ Render with the steps in [agent-workflow.md](agent-workflow.md) (step 5), reachi
   menus, palette, tooltips and keys read it. A second list of commands, or a key bound
   elsewhere, is a finding. `gui/src/tests/surfaces.rs` compares every surface with
   `surfaces.txt`: a change there must be one the PR means.
+- **Blocks only.** Screens draw only with `gui/src/ui` blocks; a new look or size is a change to the kit, not to one screen.
 - **Guidelines.** Each rule in [gui/GUIDELINES.md](../gui/GUIDELINES.md) the change touches
   (wording, "…", layout, platforms, sheets, palette); a user correction the PR applies is added
   there. New words are in the glossary of `gui/` or the root.
