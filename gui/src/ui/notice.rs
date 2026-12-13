@@ -157,6 +157,12 @@ impl Ui {
             .label(label)
     }
 
+    /// A borderless icon button at the control's own size: the band's ☰. `label` is what
+    /// VoiceOver reads.
+    pub fn ghost_icon_button(&self, glyph: Icon, label: &str) -> rune_kit::IconButton {
+        rune_kit::IconButton::new(self.icon(glyph)).variant(rune_kit::IconButtonVariant::Ghost).label(label)
+    }
+
     /// Builds a [`glyph_button`](Self::glyph_button), keyed.
     pub fn glyph(&self, key: impl Into<String>, button: rune_kit::IconButton) -> El {
         super::keyed(key, self.glyph_el(button))
