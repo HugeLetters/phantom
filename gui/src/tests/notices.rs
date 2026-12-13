@@ -701,7 +701,21 @@ const FOLDER: &str = "/Volumes/An External Drive With a Long Name/Downloads/A Fo
 /// What a notice's list shows: its texts, once the popover is open on it.
 fn list_of(rt: &mut Runtime<Phantom>, id: crate::bar::machine::NoticeId) -> String {
     super::generated::show_notice(rt, id);
-    let list = super::generated::texts_under(rt, &format!("notice/{id}")).join("\n");
+    let mut list = super::generated::texts_under(rt, &format!("notice/{id}")).join("\n");
+    // A path or a link cut in the middle is whole on its hover.
+    let cut: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.key.as_deref() == Some("notice-path") && e.text.as_deref().is_some_and(|t| t.contains('…')))
+        .collect();
+    for path in cut {
+        rt.pointer_move(path.rect[0] + path.rect[2] / 2.0, path.rect[1] + path.rect[3] / 2.0);
+        super::wait(rt, 1.0);
+        if let (Some(shown), Some((whole, _))) = (path.text.as_deref(), rt.help_tooltip().map(|(t, r)| (t.to_owned(), r))) {
+            list = list.replace(shown, &whole);
+        }
+        rt.pointer_move(1.0, 1.0);
+    }
     super::generated::close_popover(rt);
     list
 }
@@ -831,8 +845,7 @@ fn a_torrent_list_set_aside_is_told_in_a_warning_with_its_path_in_the_list() {
     assert_eq!(notice.severity, crate::notice::Severity::Warning);
     assert_eq!(notice.lasts, crate::notice::Lasts::UntilDismissed);
     let id = rt.state.bar.entries()[0].id;
-    super::generated::show_notice(&mut rt, id);
-    let list = super::generated::texts_under(&rt, &format!("notice/{id}")).join("\n");
+    let list = list_of(&mut rt, id);
     assert!(list.contains(KEPT), "{list}");
     assert!(list.contains("kept aside") && list.contains("empty list"), "{list}");
     assert!(list.ends_with(REVEAL), "the kept file can be shown: {list}");
@@ -1124,7 +1137,7 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
     }
 }
 
-/// Rule 1: a failed magnet add shows the link's `dn=` name if it has one, else the link, whole on a line of its own.
+/// Rule 1: a failed magnet add shows the link's `dn=` name if it has one, else the link, on a line of its own (cut in the middle when it's long, its whole on the hover).
 #[test]
 fn a_failed_magnet_add_shows_its_name_or_the_whole_link() {
     let hash = "00000000000000000000000000000000000000ff";
@@ -1147,10 +1160,14 @@ fn a_failed_magnet_add_shows_its_name_or_the_whole_link() {
         settle(&mut rt);
     }
     let shown = super::generated::texts_under(&rt, &format!("notice/{second}"));
-    assert!(shown.iter().any(|t| t == &bare), "the link is a line of its own: {shown:?}");
     let drawn = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("notice-path")).expect("the link's line");
-    assert_eq!(drawn.text.as_deref(), Some(bare.as_str()), "the whole link");
+    let text = drawn.text.clone().expect("its text");
+    assert!(shown.contains(&text), "the link is a line of its own: {shown:?}");
+    assert!(text.contains('…') && text.starts_with("magnet:?xt="), "too long for one line: cut in the middle: {text:?}");
     assert!(drawn.rect[2] <= 480.0, "within the popover: {:?}", drawn.rect);
+    rt.pointer_move(drawn.rect[0] + drawn.rect[2] / 2.0, drawn.rect[1] + drawn.rect[3] / 2.0);
+    super::wait(&mut rt, 1.0);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t.to_owned()).as_deref(), Some(bare.as_str()), "the whole link on its hover");
 }
 
 /// Rule 2: a Remove lists the torrent and nothing of why its files stay; a Delete keeps its one note.

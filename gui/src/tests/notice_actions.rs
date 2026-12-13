@@ -209,7 +209,7 @@ fn the_popover_is_as_wide_as_the_widest_notice_needs_on_every_page() {
     let last = newest(&rt);
     show_notice(&mut rt, last);
     let alone = width(&rt);
-    assert_eq!(alone, 240.0, "a short notice: the minimum");
+    assert_eq!(alone, 320.0, "a short notice: the minimum");
     // The notices are told while the popover is open; its width follows them.
     super::generated::close_popover(&mut rt);
     let short_path = "/Films/A.torrent";
@@ -230,10 +230,11 @@ fn the_popover_is_as_wide_as_the_widest_notice_needs_on_every_page() {
     assert_eq!(width(&rt), 480.0, "the same on every page");
 }
 
-/// A long path and a long reason are shown whole, wrapped, never cut: no ellipsis, inside the
-/// popover, the popover inside the window, at 960x600 and at the 640x320 minimum.
+/// A long path is cut in the middle with "…" on one line (its start and its file's name stay), and
+/// the whole path is on its hover; a long reason wraps whole. Inside the popover, the popover inside
+/// the window, at 960x600 and at the 640x320 minimum.
 #[test]
-fn a_long_path_and_a_long_reason_wrap_whole_inside_the_popover() {
+fn a_long_path_is_cut_in_the_middle_with_its_hover_and_a_long_reason_wraps_whole() {
     let path = "/Volumes/An External Drive With a Long Name/Downloads/A Folder Deep Down/And Deeper/And Deeper Still/file.torrent";
     let line = "The folder it was going into was moved, renamed or deleted while it waited";
     for (w, h) in [(960.0, 600.0), (640.0, 320.0)] {
@@ -249,16 +250,17 @@ fn a_long_path_and_a_long_reason_wrap_whole_inside_the_popover() {
             settle(&mut rt);
         }
         let shown = super::generated::texts_under(&rt, "notices-panel");
-        for whole in [path, line] {
-            assert!(shown.iter().any(|t| t == whole), "{w}x{h}: {whole:?} whole in {shown:?}");
-        }
-        assert!(shown.iter().all(|t| !t.contains('…')), "{w}x{h}: no ellipsis: {shown:?}");
+        assert!(shown.iter().any(|t| t == line), "{w}x{h}: the reason whole in {shown:?}");
         let panel = super::generated::rect_of(&rt, "notices-panel").expect("the panel");
         assert!(panel[0] >= 0.0 && panel[1] >= 0.0 && panel[0] + panel[2] <= w && panel[1] + panel[3] <= h, "{w}x{h}: panel {panel:?}");
+        assert!(panel[2] <= 0.7 * w + 0.5, "{w}x{h}: at most 70 % of the window: {panel:?}");
         let drawn = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("notice-path")).expect("the path");
-        assert!(drawn.rect[3] > 24.0, "{w}x{h}: the path wraps onto lines: {:?}", drawn.rect);
-        // Nothing outside the popover: the scrolling body holds what's tall, so the path's own
-        // width stays within the panel.
+        let text = drawn.text.clone().expect("its text");
+        assert!(
+            text.contains('…') && text.starts_with("/Volumes/") && text.ends_with("/file.torrent"),
+            "{w}x{h}: cut in the middle: {text:?}"
+        );
+        assert!(drawn.rect[3] <= 24.0, "{w}x{h}: one line: {:?}", drawn.rect);
         assert!(
             drawn.rect[0] >= panel[0] && drawn.rect[0] + drawn.rect[2] <= panel[0] + panel[2],
             "{w}x{h}: path {:?} in {panel:?}",
@@ -266,6 +268,11 @@ fn a_long_path_and_a_long_reason_wrap_whole_inside_the_popover() {
         );
         let title = super::generated::rect_of(&rt, "notice-line").expect("the line");
         assert!(title[0] + title[2] <= panel[0] + panel[2], "{w}x{h}: line {title:?} in {panel:?}");
+        // The whole path is one hover away.
+        rt.pointer_move(drawn.rect[0] + drawn.rect[2] / 2.0, drawn.rect[1] + drawn.rect[3] / 2.0);
+        super::wait(&mut rt, 1.0);
+        let tip = rt.help_tooltip().map(|(t, _)| t.to_owned());
+        assert_eq!(tip.as_deref(), Some(path), "{w}x{h}: the hover has the whole path");
     }
 }
 
@@ -420,7 +427,7 @@ fn the_pager_fits_the_narrowest_popover() {
     settle(&mut rt);
     let last = newest(&rt);
     show_notice(&mut rt, last);
-    assert_eq!(width(&rt), 240.0);
+    assert_eq!(width(&rt), 320.0);
     let [older, all, panel] =
         ["notice-older", "notice-dismiss-all", "notices-panel"].map(|k| super::generated::rect_of(&rt, k).expect("drawn"));
     assert!(older[0] + older[2] <= all[0], "{older:?} {all:?}");

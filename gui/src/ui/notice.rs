@@ -18,8 +18,10 @@ const FADE: f32 = 16.0;
 const HEAD_ROOM: f32 = 40.0;
 /// The popover's width: as wide as the widest notice in the list needs, within these (the
 /// minimum fits the pager and Dismiss all).
-const MIN_WIDTH: f32 = 240.0;
+const MIN_WIDTH: f32 = 320.0;
 const MAX_WIDTH: f32 = 480.0;
+/// The share of the window the popover may take at most, so at the 640 pt minimum it leaves the list in view.
+const WINDOW_SHARE: f32 = 0.7;
 /// Where the focus rests in the popover while on none of its controls.
 pub const NOTICES_REST: &str = "notices-rest";
 /// The tail under the popover, pointing at the bar's line: how far in from its left edge, and how
@@ -29,19 +31,11 @@ const TAIL_DEPTH: f32 = 6.0;
 
 impl Ui {
     /// A button of the status bar's: its notice, keyed `notice`, or another (`key`): the newest's `line` (`notice-text`) in
-    /// its color, which truncates; the `undo` after it, a small button of its own; the `pill` (`notice-count`), a count tinted by the worst
+    /// its color, which truncates; the `pill` (`notice-count`), a count tinted by the worst
     /// severity; and › (`notice-open`). It fills on hover. A control: Tab reaches it, with the
     /// look's focus ring, and the popover gives focus back to it. The line is a polite live
     /// region: VoiceOver reads a new one out once it's done speaking, and the focus stays put.
-    pub fn notice_button(
-        &self,
-        key: &str,
-        line: impl Into<String>,
-        tone: Tone,
-        undo: Option<El>,
-        pill: Option<(String, Tone)>,
-        open: &str,
-    ) -> El {
+    pub fn notice_button(&self, key: &str, line: impl Into<String>, tone: Tone, pill: Option<(String, Tone)>, open: &str) -> El {
         let k = &self.k;
         let button = row()
             .key(key.to_owned())
@@ -65,7 +59,6 @@ impl Ui {
                     .shrink()
                     .live_region(rune::LiveRegion::Polite),
             )
-            .children(undo.map(|undo| row().child(undo).child(self.focus_goes_nowhere())))
             .children(pill.map(|(count, tone)| self.notice_pill(count, tone)))
             .child(text(open.to_owned()).key(format!("{key}-open")).font(k.ty.text_small).color(k.c.text_muted));
         k.interactive(button)
@@ -98,30 +91,69 @@ impl Ui {
     /// What a notice's list says under its line: each group (a name with its reason and paths) set
     /// apart from the next. A name is normal text, a reason muted; a path or a link has a line of
     /// its own. Every line wraps, once the popover is as wide as it gets; none is cut.
-    pub fn notice_listing(&self, listing: &Listing) -> El {
+    pub fn notice_listing(&self, listing: &Listing, room: f32) -> El {
         let k = &self.k;
         let line = |l: &Line| match l {
             Line::Name(t) => text(t.clone()).font(k.ty.text_small).color(k.c.text_base).wrap(),
             Line::Muted(t) => text(t.clone()).font(k.ty.text_small).color(k.c.text_muted).wrap(),
-            Line::Path(t) => self.listing_path(t),
+            Line::Path(t) => self.listing_path(t, room),
         };
         let groups = listing.groups.iter().map(|group| col().w_full().gap(self.spacing.s1).children(group.iter().map(line)));
         col().key("notice-listing").w_full().gap(if listing.is_apart() { 6.0 } else { 2.0 }).children(groups)
     }
 
-    /// A path or a link in a list: a line of its own, wrapped whole when it doesn't fit, never cut.
-    fn listing_path(&self, path: &str) -> El {
+    /// A path or a link in a list: a line of its own, cut in the middle with "…" when it doesn't fit in
+    /// `room` (its end, the file's name, stays), and then the whole of it on the hover.
+    fn listing_path(&self, path: &str, room: f32) -> El {
         let k = &self.k;
-        text(path.to_owned()).key("notice-path").font(k.ty.text_small).color(k.c.text_base).wrap().w_full().shrink().min_w(0.0)
+        let shown = self.cut_middle(path, room);
+        let cut = shown != path;
+        let line = text(shown).key("notice-path").font(k.ty.text_small).color(k.c.text_base).w_full().shrink().min_w(0.0);
+        if cut { line.help(path.to_owned()) } else { line }
+    }
+
+    /// `path` as it fits in `room`: whole, else its start, "…", and its end: its last part (from the last "/")
+    /// when that takes at most 60 % of `room`, else as much of the end as takes 40 %. The start gets what's left.
+    fn cut_middle(&self, path: &str, room: f32) -> String {
+        use rune::text::advance;
+        let font = self.k.ty.text_small;
+        if advance(path, font) <= room {
+            return path.to_owned();
+        }
+        let chars: Vec<char> = path.chars().collect();
+        let width = |s: &[char]| advance(&s.iter().collect::<String>(), font);
+        let last_part = chars.iter().rposition(|c| *c == '/').unwrap_or(chars.len());
+        let mut tail_at = last_part;
+        if width(&chars[tail_at..]) > 0.6 * room {
+            tail_at = (0..chars.len()).find(|from| width(&chars[*from..]) <= 0.4 * room).unwrap_or(chars.len());
+        }
+        let tail = &chars[tail_at..];
+        let join = |head: &[char]| head.iter().chain(&['…']).chain(tail).collect::<String>();
+        // The most of the start that still fits.
+        let (mut low, mut high) = (0, tail_at);
+        while low < high {
+            let mid = (low + high).div_ceil(2);
+            if advance(&join(&chars[..mid]), font) <= room { low = mid } else { high = mid - 1 }
+        }
+        join(&chars[..low])
     }
 
     /// How wide the popover is for a list of notices: as the widest of them needs, within
-    /// 240–480 points; the same on every page.
-    pub fn popover_width(&self, needs: impl IntoIterator<Item = f32>) -> f32 {
+    /// 320–480 points and no more than 70 % of the `window`'s width; the same on every page.
+    pub fn popover_width(&self, needs: impl IntoIterator<Item = f32>, window: f32) -> f32 {
+        let widest_allowed = MAX_WIDTH.min(window * WINDOW_SHARE);
+        let least = MIN_WIDTH.min(widest_allowed);
         // At the widest nothing more is measured.
-        let widest =
-            needs.into_iter().try_fold(MIN_WIDTH, |widest, need| if need < MAX_WIDTH { Ok(need.max(widest)) } else { Err(MAX_WIDTH) });
+        let widest = needs
+            .into_iter()
+            .try_fold(least, |widest, need| if need < widest_allowed { Ok(need.max(widest)) } else { Err(widest_allowed) });
         widest.unwrap_or_else(|widest| widest)
+    }
+
+    /// How much of a popover `width` wide a notice's text gets: what's left of it beside the mark.
+    pub fn notice_room(&self, width: f32) -> f32 {
+        let sp = &self.spacing;
+        width - (2.0 * sp.s5 + 2.0) - (16.0 + sp.s4) - 2.0
     }
 
     /// How wide one notice asks the popover to be: its widest line, unwrapped (a path at its real

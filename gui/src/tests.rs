@@ -2748,22 +2748,6 @@ fn what_leaves_with_the_focus_hands_it_to_no_neighbour() {
             assert_eq!(focused(&rt), before, "the palette, closed by {how}");
         }
     }
-
-    // The bar's Undo, with another notice left beside it.
-    let mut rt = open();
-    rt.update(|s, _| {
-        s.bar.tell(Notice::new("Earlier"));
-        let undo = NoticeAction::new("Undo", |s: &mut Phantom| {
-            let id = s.bar.entries().iter().find(|e| e.notice.undo().is_some()).unwrap().id;
-            s.bar.dismiss(id);
-        });
-        let undo = NoticeAction { undo: true, ..undo };
-        s.bar.tell(Notice::new("Removed").with_actions(vec![undo]));
-    });
-    settle(&mut rt);
-    tap(&mut rt, "bar-undo");
-    settle(&mut rt);
-    nowhere(&rt, "the bar's Undo");
 }
 
 /// A restart's first snapshot is sent at once, not held for `SNAPSHOTS_EVERY` since the last: the
