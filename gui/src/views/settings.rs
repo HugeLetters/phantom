@@ -2,7 +2,7 @@
 //! destination, keeping the Mac awake), Network (the listening port, UPnP and the speed limits)
 //! and Appearance (the Look Presets: a row for the Active look and one for each saved preset, whose
 //! Edit… opens the one generic editor of a Look Preset's themes and settings in a sheet; then the
-//! App icon's row, whose Edit… opens a sheet of every icon, each with ◐ ☀ ☾ chips). A tab shows at once: nothing on it
+//! App icon's row, whose Choose… opens a sheet of every icon and whose Edit… the settings of the one shown, each with ◐ ☀ ☾ chips). A tab shows at once: nothing on it
 //! animates into place (#342).
 //! Each setting's row is keyed by its name in the settings file, and is on exactly one tab
 //! ([`crate::model::settings::tab_of`]); the service's are drawn from their declarations
@@ -18,7 +18,7 @@ use crate::changes::Target;
 use crate::model::settings::presets;
 use crate::model::settings::{
     AppIcon, Chip, Control, Editor, Row, SettingsSheet, SettingsWindow, Side, Switch, Tab, add_image, chip_in_use, choose_chip,
-    choose_folder, choose_image, choose_pair, choose_theme, clear_folder, close, close_icons, close_menu, edit_icons, escape,
+    choose_folder, choose_icons, choose_image, choose_pair, choose_theme, clear_folder, close, close_icons, close_menu, escape,
     icon_full_name, icon_name, pair_in_use, remove_image, reset as reset_setting, set_theme, show_tab, submit, submit_color, toggle,
     toggle_menu,
 };
@@ -916,8 +916,8 @@ const EDITOR_WIDTH: f32 = 760.0;
 const ICONS_WIDTH: f32 = 600.0;
 
 /// The App icon's row, one line: what it is, the icon each Appearance shows now, small (both,
-/// each with a ☀ or ☾ at its corner, while they differ; one while they're the same), and Edit…,
-/// which opens its sheet.
+/// each with a ☀ or ☾ at its corner, while they differ; one while they're the same), Edit… (the icon's settings) and Choose… (which
+/// opens its sheet of every icon).
 fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui) -> El {
     let label = display::settings::setting_label("app_icon");
     if icon.manifest.is_none() {
@@ -932,20 +932,17 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui) -> El {
         false => vec![(icon.image_in(&light, Appearance::Light), Some(false)), (icon.image_in(&dark, Appearance::Dark), Some(true))],
     };
     let preview = ui.icon_preview(&shown, chip_faces());
-    // Only an icon with settings of its own has them to customize.
+    // Only an icon with settings of its own has them to edit.
     let customize = crate::model::settings::customize::customizable(icon).map(|_| {
-        ui.button("app-icon-customize", "Customize…")
-            .accessible("Customize the App icon")
-            .on_press(crate::model::settings::customize::open)
-            .build()
+        ui.button("app-icon-edit", "Edit…").accessible("Edit the App icon").on_press(crate::model::settings::customize::open).build()
     });
     let edit = ui
-        .button("app-icon-edit", "Edit…")
-        .accessible("Edit the App icon")
+        .button("app-icon-choose", "Choose…")
+        .accessible("Choose the App icon")
         .first_focus(first(sheet, "app_icon"))
-        .on_press(edit_icons)
+        .on_press(choose_icons)
         .build();
-    // One line: the caption (whole on hover), the previews, Edit….
+    // One line: the caption (whole on hover), the previews, Edit… and Choose….
     let caption = ui.caption(icon_name(icon, icon.choice.as_ref())).key("app_icon-note").help(icon_full_name(icon, icon.choice.as_ref()));
     let controls = row().gap(ui.spacing().s4).center_y().child(caption).child(preview).children(customize).child(edit);
     ui.setting_row("app_icon", label, controls, Vec::new())

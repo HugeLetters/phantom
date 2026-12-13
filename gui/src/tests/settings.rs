@@ -218,8 +218,8 @@ enum Step {
     /// the service's next snapshot.
     FolderGone(usize),
     FolderBack,
-    /// The App icon's Edit…, and its sheet's Done.
-    EditIcons,
+    /// The App icon's Choose…, and its sheet's Done.
+    ChooseIcons,
     IconsDone,
     /// A tile's chip in the App icon's sheet: ◐ (`None`), ☀ or ☾; a designed pair's tile.
     IconChip(IconTile, Option<Appearance>),
@@ -1239,7 +1239,7 @@ impl ReferenceStateMachine for Sheet {
             1 => Just(Step::ClearFolder),
             2 => (0..3usize).prop_map(Step::FolderGone),
             1 => Just(Step::FolderBack),
-            3 => Just(Step::EditIcons),
+            3 => Just(Step::ChooseIcons),
             // On their tab, often enough to save a name taken and undo what they did.
             if m.tab == Tab::Appearance { 40 } else { 1 } => presets,
             1 => any::<bool>().prop_map(Step::Appearance),
@@ -1279,7 +1279,7 @@ impl ReferenceStateMachine for Sheet {
             Step::FolderGone(_) | Step::FolderBack => m.stored.folder.is_some(),
             Step::ChooseFolder(_) => on(Tab::General),
             Step::ClearFolder => on(Tab::General) && m.stored.folder.is_some(),
-            Step::EditIcons | Step::ActiveChip(_) => on(Tab::Appearance),
+            Step::ChooseIcons | Step::ActiveChip(_) => on(Tab::Appearance),
             Step::IconChip(tile, _) => icons && m.tiles().contains(tile),
             Step::PairTile(i) => icons && *i < m.pairs.len(),
             Step::AddImage(_) | Step::DropImage(_) | Step::IconsDone => icons,
@@ -1545,7 +1545,7 @@ impl Model {
                 self.close_sheet();
                 self.choice = was;
                 self.tab = Tab::Appearance;
-                self.focus = Some("app-icon-edit".into());
+                self.focus = Some("app-icon-choose".into());
                 self.told.push(client::display::settings::setting_undone_short("App icon"));
             }
             Change::Presets(was, _, name, half) => {
@@ -1760,7 +1760,7 @@ fn act(mut m: Model, step: &Step) -> Model {
                 "seed_ratio" => "seed-ratio-field".into(),
                 "seed_time" => "seed-time-field".into(),
                 "look_preset" => "active-edit".into(),
-                _ => "app-icon-edit".into(),
+                _ => "app-icon-choose".into(),
             })
             .filter(|key| !key.is_empty());
         }
@@ -1874,7 +1874,7 @@ fn act(mut m: Model, step: &Step) -> Model {
             let folder = m.stored.folder.clone().unwrap();
             m.gone.remove(&folder);
         }
-        Step::EditIcons => {
+        Step::ChooseIcons => {
             m.open_icons();
         }
         Step::IconsDone => m.close_icons(),
@@ -2038,7 +2038,7 @@ impl StateMachineTest for Sheet {
             None => {}
         }
         if m.icons_open {
-            press(&mut d, "app-icon-edit");
+            press(&mut d, "app-icon-choose");
         }
         Sut { d, disk, probe, kept, kept_saved, dock }
     }
@@ -2142,7 +2142,7 @@ impl StateMachineTest for Sheet {
             Step::FolderBack => {
                 sut.disk.change(DiskChange::DefaultBack);
             }
-            Step::EditIcons => press(d, "app-icon-edit"),
+            Step::ChooseIcons => press(d, "app-icon-choose"),
             Step::IconsDone => press(d, "icons-done"),
             Step::PairTile(i) => press(d, &format!("icon-pair-{i}")),
             Step::IconChip(tile, half) => {
@@ -3866,7 +3866,7 @@ fn done_is_one_undo_step_and_cancel_puts_the_preset_back() {
 #[test]
 fn a_long_edit_keeps_the_older_changes() {
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-0");
     press(&mut d, "icons-done");
     let picked = d.settings.state.app_icon.choice.clone();
@@ -3956,7 +3956,7 @@ fn the_app_icons_sheet() {
     for close in ["icons-done", "escape"] {
         let mut d = appearance_tab();
         assert!(d.settings.find("icon-follow").is_none(), "no tiles on the tab");
-        press(&mut d, "app-icon-edit");
+        press(&mut d, "app-icon-choose");
         assert!(d.settings.find("icons-sheet").is_some(), "its sheet");
         let choice = |d: &Desk| d.settings.state.app_icon.choice.clone();
         let in_use = |d: &Desk, key: &str| d.settings.find(&format!("{key}/#0/in-use")).is_some();
@@ -4026,7 +4026,7 @@ struct SheetKind {
 fn the_editor() -> SheetKind {
     SheetKind {
         before: |d| {
-            press(d, "app-icon-edit");
+            press(d, "app-icon-choose");
             press(d, "icon-pair-3");
             press(d, "icons-done");
         },
@@ -4051,7 +4051,7 @@ fn the_icons_sheet() -> SheetKind {
             press(d, "edit-done");
         },
         before_value: |d| format!("{:?}", night_tone(d)),
-        open: |d| press(d, "app-icon-edit"),
+        open: |d| press(d, "app-icon-choose"),
         step: |d, i| press(d, &format!("icon-pair-{}", [2, 1, 0][i % 3])),
         done: |d| press(d, "icons-done"),
         value: |d| format!("{:?}", d.settings.state.app_icon.choice),
@@ -4138,7 +4138,7 @@ fn cmd_z_then_close_at_once_folds_what_the_icon_sheet_showed() {
     let [b, c] = [pairs[2].clone(), pairs[1].clone()];
     // A → B → C, ⌘Z, Escape: one step, A → C.
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-2");
     press(&mut d, "icon-pair-1");
     d.key(cmd('z'));
@@ -4148,7 +4148,7 @@ fn cmd_z_then_close_at_once_folds_what_the_icon_sheet_showed() {
     assert_eq!(crate::changes::menu_title(&d.main.state), format!("Undo App icon: Follow theme → {}", c.name));
     // A → B, ⌘Z, Escape: B, one step.
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-2");
     d.key(cmd('z'));
     d.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
@@ -4186,7 +4186,7 @@ fn a_late_icon_undo_does_not_end_a_look_sheet_opened_after_the_icon_sheet() {
     let pairs = manifest().pairs().to_vec();
     let mut d = appearance_tab();
     let before = night_accent(&d);
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-2");
     key_now(&mut d, cmd('z'));
     key_now(&mut d, KeyEvent { key: Key::Escape, mods: Mods::default() });
@@ -4228,7 +4228,7 @@ fn an_icon_undo_that_comes_after_a_look_sheet_opened_ends_it_and_puts_the_icon_b
 fn the_icon_sheets_step_is_older_than_a_look_sheets_done_that_came_after() {
     let pairs = manifest().pairs().to_vec();
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-2");
     key_now(&mut d, KeyEvent { key: Key::Escape, mods: Mods::default() });
     d.settings.update(|s, _| crate::model::settings::presets::edit(s, 1));
@@ -4248,11 +4248,11 @@ fn the_icon_sheets_step_is_older_than_a_look_sheets_done_that_came_after() {
 fn a_late_icon_undo_does_not_land_in_the_next_icon_sheet() {
     let pairs = manifest().pairs().to_vec();
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-2");
     key_now(&mut d, cmd('z'));
     key_now(&mut d, cmd('w'));
-    d.settings.update(|s, _| crate::model::settings::edit_icons(s));
+    d.settings.update(|s, _| crate::model::settings::choose_icons(s));
     d.settle();
     assert_eq!(d.settings.state.app_icon.choice, Some(pairs[2].icons()), "it opened on what K showed, and stays");
     press(&mut d, "icons-done");
@@ -4303,7 +4303,7 @@ fn cmd_z_then_close_at_once_ends_the_editor_as_it_showed() {
 #[test]
 fn a_click_on_an_icons_tile_picks_both_halves_and_a_chip_only_its_half() {
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     let choice = |d: &Desk| d.settings.state.app_icon.choice.clone();
     let pairs = manifest().pairs().to_vec();
     press(&mut d, "icon-pair-1");
@@ -4332,7 +4332,7 @@ fn a_click_on_an_icons_tile_picks_both_halves_and_a_chip_only_its_half() {
 #[test]
 fn a_visit_to_the_app_icons_sheet_that_ends_where_it_began_leaves_no_step() {
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-2");
     press(&mut d, "icon-follow-both");
     assert_eq!(d.settings.state.app_icon.choice, None);
@@ -4351,7 +4351,7 @@ fn an_image_failing_to_load_during_a_visit_is_no_step_of_it() {
     icon.hold_loads();
     icon.load();
     d.settings.state.app_icon = icon;
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     d.settings.state.app_icon.release_loads();
     d.settle();
     assert_eq!(
@@ -4379,7 +4379,7 @@ fn a_late_load_never_brings_back_a_removed_image() {
     icon.hold_loads();
     icon.load();
     d.settings.state.app_icon = icon;
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     assert!(d.settings.find("icon-image-0").is_some(), "a placeholder tile while it loads");
     d.settings.update(|s, _| crate::model::settings::remove_image(s, &file_id(0)));
     d.settle();
@@ -4518,11 +4518,11 @@ fn a_visit_to_the_app_icons_sheet_is_one_undo_step() {
     let mut d = appearance_tab();
     let pairs = manifest().pairs().to_vec();
     let choice = |d: &Desk| d.settings.state.app_icon.choice.clone();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-3");
     press(&mut d, "icons-done");
     assert_eq!(choice(&d), Some(pairs[3].icons()));
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     for pair in [2, 1, 0] {
         press(&mut d, &format!("icon-pair-{pair}"));
     }
@@ -4553,7 +4553,7 @@ fn face(d: &Desk, key: &str) -> Option<rune::Color> {
 #[test]
 fn an_image_is_added_and_removed() {
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-add");
     d.settings.resolve_file_dialog(Some(images()[0].clone())).expect("a file dialog");
     d.settle();
@@ -4585,7 +4585,7 @@ fn a_file_that_is_no_image_is_refused_and_a_big_image_is_not() {
     bytes.resize(20_000_000, 0);
     std::fs::write(&big, bytes).unwrap();
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-add");
     d.settings.resolve_file_dialog(Some(fake.clone())).expect("a file dialog");
     d.settle();
@@ -4693,7 +4693,7 @@ fn the_app_icon_row_shows_both_halves() {
     let mut d = appearance_tab();
     let shows = |d: &Desk| ["both", "light", "dark"].map(|h| d.settings.find(&format!("app-icon-preview-{h}")).is_some());
     assert_eq!(shows(&d), [true, false, false], "a fresh install's: Phantom in both");
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-0");
     press(&mut d, "icons-done");
     assert_eq!(shows(&d), [false, true, true], "a pair: both, each with its half's mark");
@@ -4728,7 +4728,7 @@ fn pair_tiles_are_on_the_icons_grid() {
     let mut d = appearance_tab();
     d.settings.state.app_icon = AppIcon::new(Some(seven_pairs()), None, Looks::default().app_icons(), |_| {});
     d.settle();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     let rect = |key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{key}"));
     let icons: Vec<[f32; 4]> =
         std::iter::once("icon-follow".to_owned()).chain((0..8).map(|i| format!("icon-i{i}"))).map(|k| rect(&k)).collect();
@@ -4750,7 +4750,7 @@ fn pair_tiles_are_on_the_icons_grid() {
 #[test]
 fn a_pair_in_use_marks_both_chips_below() {
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     let pairs = manifest().pairs().to_vec();
     for (i, pair) in pairs.iter().enumerate() {
         press(&mut d, &format!("icon-pair-{i}"));
@@ -4806,11 +4806,11 @@ fn the_app_icon_rows_previews_are_centred_with_edit() {
     let other = rect(&d, "look_preset")[3];
     for pair in [false, true] {
         if pair {
-            press(&mut d, "app-icon-edit");
+            press(&mut d, "app-icon-choose");
             press(&mut d, "icon-pair-0");
             press(&mut d, "icons-done");
         }
-        let edit = rect(&d, "app-icon-edit");
+        let edit = rect(&d, "app-icon-choose");
         let previews: Vec<[f32; 4]> = ["both", "light", "dark"]
             .iter()
             .filter_map(|h| super::generated::rect_of(&d.settings, &format!("app-icon-preview-{h}")))
@@ -4871,7 +4871,7 @@ fn tile_name_of(d: &Desk, tile: &str) -> (String, [f32; 4]) {
 #[test]
 fn no_name_in_the_icon_sheet_is_shortened() {
     let mut d = appearance_tab();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     let m = manifest();
     let tiles: Vec<(String, String)> = m
         .pairs()
@@ -4901,7 +4901,7 @@ fn a_chips_outline_keeps_clear_of_the_name() {
     let long = Manifest::parse(json, |_| Ok(bytes.clone())).expect("a manifest");
     d.settings.state.app_icon = AppIcon::new(Some(long), None, Looks::default().app_icons(), |_| {});
     d.settle();
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     for id in ["a", "b"] {
         let (_, name) = tile_name_of(&d, &format!("icon-{id}"));
         for half in ["both", "light", "dark"] {
@@ -4921,11 +4921,11 @@ fn the_app_icon_row_is_one_line() {
     let single = 36.0 + 2.0 * 4.0;
     for pair in [false, true] {
         if pair {
-            press(&mut d, "app-icon-edit");
+            press(&mut d, "app-icon-choose");
             press(&mut d, "icon-pair-0");
             press(&mut d, "icons-done");
         }
-        let (row, edit, caption) = (rect(&d, "app_icon"), rect(&d, "app-icon-edit"), rect(&d, "app_icon-note"));
+        let (row, edit, caption) = (rect(&d, "app_icon"), rect(&d, "app-icon-choose"), rect(&d, "app_icon-note"));
         assert!(row[3] <= single, "pair {pair}: the row {row:?} is one line: as tall as another setting's ({single})");
         let middle = |r: [f32; 4]| r[1] + r[3] / 2.0;
         assert!((middle(caption) - middle(edit)).abs() <= 0.5, "pair {pair}: caption {caption:?} on Edit…'s line {edit:?}");
@@ -5954,7 +5954,7 @@ fn return_presses_done_on_the_app_icons_sheet() {
     let icons = |d: &Desk| d.settings.state.sheet.as_ref().is_some_and(|s| s.icons().is_some());
     for tab in [false, true] {
         let mut d = appearance_tab();
-        press(&mut d, "app-icon-edit");
+        press(&mut d, "app-icon-choose");
         assert!(icons(&d), "its sheet");
         if tab {
             d.settings.key(KeyEvent { key: Key::Tab, mods: Mods::default() });

@@ -184,7 +184,7 @@ fn customize_sheet(path: &Path) -> Desk {
         }
     });
     d.settle();
-    press(&mut d, "app-icon-customize");
+    press(&mut d, "app-icon-edit");
     d
 }
 
@@ -462,7 +462,7 @@ fn done_in_the_sheet_reopened_before_the_next_frame_keeps_its_edit() {
     }
 }
 
-/// The same for Customize: Cancel, Customize… again, a color and Done before the main window has
+/// The same for Customize: Cancel, Edit… again, a color and Done before the main window has
 /// run a frame keep that color; a ⌘Z pressed before the Cancel undoes nothing after it.
 #[test]
 fn done_in_the_customize_sheet_reopened_before_the_next_frame_keeps_its_color() {
@@ -483,7 +483,7 @@ fn done_in_the_customize_sheet_reopened_before_the_next_frame_keeps_its_color() 
     // The picker closes, so ⌘Z is the sheet's, not the hex field's.
     d.settings.update(|s, _| cz::close_picker(s));
     d.settle();
-    // ⌘Z, Cancel, Customize…, a color, Done: Settings alone.
+    // ⌘Z, Cancel, Edit…, a color, Done: Settings alone.
     d.settings.key(super::cmd('z'));
     d.settings.frame(super::super::FRAME);
     d.settings.update(|s, _| cz::cancel(s));
@@ -546,7 +546,7 @@ fn an_app_icon_picked_is_kept_and_comes_back() {
     let mut d = super::appearance_tab();
     let theme = Looks::default().app_icons();
     d.settings.state.app_icon = crate::kept_app_icon(&path, Some(manifest()), theme.clone(), |_| {});
-    press(&mut d, "app-icon-edit");
+    press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-3");
     press(&mut d, "icons-done");
     let picked = manifest().pairs()[3].icons();

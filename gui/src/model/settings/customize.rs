@@ -52,7 +52,7 @@ pub struct TintPicker {
     drag: Option<IconSettings>,
 }
 
-/// The icon with settings each Appearance shows, Light's first: what Customize… customizes.
+/// The icon with settings each Appearance shows, Light's first: what Edit… edits.
 pub fn customizable(icon: &super::AppIcon) -> Option<&'static ThemeIcon> {
     let [dark, light] = icon.sides()?;
     [light, dark].iter().find_map(|id| find(id)).map(|(_, icon)| icon)
@@ -89,7 +89,7 @@ pub fn joined(s: &SettingsWindow, open: &Customize, key: &str) -> bool {
     joinable(s) && shown(s, open.icon, Appearance::Light, key) == shown(s, open.icon, Appearance::Dark, key) && !open.split.contains(key)
 }
 
-/// Customize… pressed: the sheet opens on the icon shown, if it has settings.
+/// Edit… pressed: the sheet opens on the icon shown, if it has settings.
 pub fn open(s: &mut SettingsWindow) {
     follow_focus(s);
     let Some(icon) = customizable(&s.app_icon) else { return };

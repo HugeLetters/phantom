@@ -74,7 +74,7 @@ pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui) -> Vec<El> {
     );
     let mut layers = ui.over_sheet(
         "customize",
-        "Customize App icon",
+        "Edit App icon",
         WIDTH,
         body,
         customize::escape,

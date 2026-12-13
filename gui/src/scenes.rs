@@ -1334,19 +1334,19 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     ("settings-icons", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());
-        model::settings::edit_icons(s);
+        model::settings::choose_icons(s);
     }),
     // The App icon's sheet: a pair's Light icon in Light, the Dark half following the theme.
     ("settings-icons-follow", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         let light = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.light.clone()).unwrap_or_default();
         s.app_icon.choice = Some(platform::app_icon::Icons::Pair { dark: platform::app_icon::FOLLOW.into(), light });
-        model::settings::edit_icons(s);
+        model::settings::choose_icons(s);
     }),
     ("settings-icons-added", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());
-        model::settings::edit_icons(s);
+        model::settings::choose_icons(s);
         model::settings::add_image(s, &platform::app_icon::manifest_dir().join("../03-invisible-thief.png"));
         let id = s.app_icon.added.last().cloned().unwrap_or_default();
         model::settings::choose_chip(s, Some(&id), Some(preset::Appearance::Dark));
@@ -1365,7 +1365,7 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         settings_scene(s, Tab::Appearance, demo_settings(false));
         s.app_icon.choice = Some(platform::app_icon::Icons::One { icon: "full-moon".into() });
     }),
-    // Phantom's icon customized (#417): the row with its Customize…, Light following the
+    // Phantom's icon customized (#417): the row with its Edit…, Light following the
     // look, Dark a blue tile set by hand.
     ("settings-icon-row-tinted", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));

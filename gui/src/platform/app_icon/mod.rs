@@ -274,7 +274,7 @@ pub fn bundle_step<'m>(target: Option<&'m str>, current: Option<u64>, written: O
     }
 }
 
-/// The id [`Written`] keeps for the drawing `svg` (Customize…'s, [`appkit::drawn`]): a hash of the
+/// The id [`Written`] keeps for the drawing `svg` (the App icon's Edit…, [`appkit::drawn`]): a hash of the
 /// drawing, so a changed color writes the bundle again and an unchanged one doesn't. No icon's id
 /// starts so.
 #[cfg(any(target_os = "macos", test))]

@@ -1,6 +1,6 @@
 //! The App icons a theme draws from settings of their own (#417): Phantom's ghost on a tile of any
 //! color. A theme owns its icons and their settings ([`Theme::icons`]); the App icon's
-//! Customize… sheet shows them, a Light and a Dark value each, and they're kept in `gui.json`
+//! Edit… sheet shows them, a Light and a Dark value each, and they're kept in `gui.json`
 //! under [`SETTING`], outside any Look Preset, as the App icon is. An icon whose settings are all
 //! their defaults is the shipped picture, untouched.
 

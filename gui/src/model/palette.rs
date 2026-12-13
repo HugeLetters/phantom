@@ -253,7 +253,7 @@ pub enum Place {
     Tab(Tab),
     /// The editor sheet of the Active look, on Appearance.
     EditLook,
-    /// The App icon's Edit…, with the sheet of every icon open.
+    /// The App icon's Choose…, with the sheet of every icon open.
     AppIcon,
 }
 

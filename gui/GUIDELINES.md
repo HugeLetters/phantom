@@ -184,6 +184,9 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   fail) and by the generated model in `tests/settings.rs`, whose steps reach ⌘W, a tab and App
   icon… from the palette; the palette's Edit… (Appearance ▸ Active look) only an example test in
   `saves.rs` reaches.
+- **The App icon's row is named as the Active look's**: **Edit…** changes the settings (the look's, the
+  icon's), **Choose…** picks the icon (the user, 2026-12-12). Enforced: the row's keys `app-icon-edit` and
+  `app-icon-choose` in `tests/settings/customize.rs` and `tests/settings.rs`.
 - **Customize's rows join and split as the editor's do**: with the same icon in both halves a row
   starts joined where its colors agree, split where they differ, with the editor's Join or Split
   (Join copies Light's color into Dark); with another icon in each half every row is split and has
