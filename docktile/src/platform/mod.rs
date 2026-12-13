@@ -4,4 +4,4 @@
 mod appkit;
 
 #[cfg(target_os = "macos")]
-pub use appkit::icon_data;
+pub use appkit::{dark_icon_data, icon_data};

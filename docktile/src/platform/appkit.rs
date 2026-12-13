@@ -1,5 +1,6 @@
 //! The plugin: an `NSDockTilePlugIn` the Dock creates once per tile, running or not. It shows the
-//! picture kept under [`ICON_KEY`] as the tile's content, and tracks changes of it ([`CHANGED`]).
+//! picture kept under [`ICON_KEY`] (or [`DARK_ICON_KEY`], in the dark Appearance) as the tile's
+//! content, and tracks changes of it ([`CHANGED`]) and of the Appearance.
 //! The class is registered when the library loads ([`REGISTER`]): the Dock finds it by the bundle's
 //! `NSPrincipalClass` right after loading, and Rust has no other way to run code at load.
 use std::cell::RefCell;
@@ -7,14 +8,22 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 
 use objc2::rc::Retained;
-use objc2::runtime::NSObjectProtocol;
+use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{AnyThread, ClassType, MainThreadMarker, Message, define_class, sel};
-use objc2_app_kit::{NSDockTile, NSDockTilePlugIn, NSImage, NSImageView, NSView};
-use objc2_foundation::{NSBundle, NSData, NSDistributedNotificationCenter, NSNotification, NSObject, NSString, NSUserDefaults};
+use objc2_app_kit::{NSApplication, NSDockTile, NSDockTilePlugIn, NSImage, NSImageView, NSView};
+use objc2_foundation::{
+    NSBundle, NSData, NSDictionary, NSDistributedNotificationCenter, NSKeyValueObservingOptions, NSNotification, NSObject,
+    NSObjectNSKeyValueObserverRegistration, NSString, NSUserDefaults,
+};
 
-use crate::{CHANGED, ICON_KEY, app_of};
+use crate::{CHANGED, DARK_ICON_KEY, ICON_KEY, app_of, is_dark, pick};
+
+/// The system's own notification of a switch between Light and Dark, which the Dock gets too.
+const THEME_CHANGED: &str = "AppleInterfaceThemeChangedNotification";
 
 thread_local! {
+    /// Whether the Dock's effective appearance is being watched (KVO), main thread only.
+    static WATCHING: RefCell<bool> = const { RefCell::new(false) };
     /// The tile the Dock gave, main thread only.
     static TILE: RefCell<Option<Retained<NSDockTile>>> = const { RefCell::new(None) };
 }
@@ -40,8 +49,11 @@ define_class!(
                     center.removeObserver(&me);
                     if tile.is_some() {
                         center.addObserver_selector_name_object(&me, sel!(iconChanged:), Some(&NSString::from_str(CHANGED)), None);
+                        // Either of the two tells of a switch of the Appearance; showing twice is harmless.
+                        center.addObserver_selector_name_object(&me, sel!(iconChanged:), Some(&NSString::from_str(THEME_CHANGED)), None);
                     }
                 }
+                watch(&me, tile.is_some());
                 TILE.set(tile);
                 show();
             });
@@ -53,6 +65,11 @@ define_class!(
         fn icon_changed(&self, _: &NSNotification) {
             show();
         }
+
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn observe(&self, _: Option<&NSString>, _: Option<&AnyObject>, _: Option<&NSDictionary<NSString, AnyObject>>, _: *mut c_void) {
+            show();
+        }
     }
 );
 
@@ -60,9 +77,40 @@ struct Send<T>(T);
 // SAFETY: only moved to the main thread, where it's used; never touched on the way.
 unsafe impl<T> core::marker::Send for Send<T> {}
 
-/// The picture the app kept for the tile in `defaults`.
+/// The picture the app kept for the tile's Light half (the only one, if none is kept for the Dark) in `defaults`.
 pub fn icon_data(defaults: &NSUserDefaults) -> Option<Retained<NSData>> {
     defaults.dataForKey(&NSString::from_str(ICON_KEY))
+}
+
+/// The picture the app kept for the tile's Dark half in `defaults`.
+pub fn dark_icon_data(defaults: &NSUserDefaults) -> Option<Retained<NSData>> {
+    defaults.dataForKey(&NSString::from_str(DARK_ICON_KEY))
+}
+
+/// Starts or stops watching the Dock's effective appearance, which `show` reads.
+fn watch(plugin: &NSObject, on: bool) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    let key = NSString::from_str("effectiveAppearance");
+    WATCHING.with_borrow_mut(|watching| {
+        if on == *watching {
+            return;
+        }
+        *watching = on;
+        // SAFETY: the plugin implements `observeValueForKeyPath:…`; removed here, before the Dock drops it.
+        unsafe {
+            if on {
+                app.addObserver_forKeyPath_options_context(plugin, &key, NSKeyValueObservingOptions::New, std::ptr::null_mut());
+            } else {
+                app.removeObserver_forKeyPath(plugin, &key);
+            }
+        }
+    });
+}
+
+/// Whether the Dock is in the dark Appearance now.
+fn dark_now(mtm: MainThreadMarker) -> bool {
+    is_dark(&NSApplication::sharedApplication(mtm).effectiveAppearance().name().to_string())
 }
 
 /// The app's preferences, by the identifier of the app this plugin sits in.
@@ -74,13 +122,14 @@ fn app_defaults() -> Option<Retained<NSUserDefaults>> {
     NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), app.bundleIdentifier().as_deref())
 }
 
-/// Puts the kept picture on the tile; none kept, the bundle's own icon.
+/// Puts the kept picture for the Appearance on the tile; none kept, the bundle's own icon.
 fn show() {
     let Some(mtm) = MainThreadMarker::new() else { return };
     TILE.with_borrow(|tile| {
         let Some(tile) = tile else { return };
-        let image =
-            app_defaults().and_then(|defaults| icon_data(&defaults)).and_then(|data| NSImage::initWithData(NSImage::alloc(), &data));
+        let kept = app_defaults();
+        let data = pick(kept.as_deref().and_then(icon_data), kept.as_deref().and_then(dark_icon_data), dark_now(mtm));
+        let image = data.and_then(|data| NSImage::initWithData(NSImage::alloc(), &data));
         let view = image.map(|image| {
             let view = NSImageView::initWithFrame(mtm.alloc(), objc2_foundation::NSRect::new(objc2_foundation::NSPoint::ZERO, tile.size()));
             view.setImage(Some(&image));
