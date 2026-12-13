@@ -243,7 +243,8 @@ mod tests {
             }
             run_loop.runUntilDate(&objc2_foundation::NSDate::dateWithTimeIntervalSinceNow(0.1));
         }
-        center.removeObserver(&plugin);
+        // SAFETY: the plugin is the observer added above.
+        unsafe { center.removeObserver(&plugin) };
         assert!(SHOWN_ON_NOTICE.load(Ordering::Relaxed) > before, "the notification never reached the plugin");
     }
 
