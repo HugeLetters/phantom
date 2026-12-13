@@ -2,7 +2,7 @@ import { OUT, mod, render } from "./lib";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Round 6 contact sheets (same layout as overview5.py). Each family starts a new row; the earlier versions it builds on come first,
+// Round 6 contact sheets (same layout as overview5.ts). Each family starts a new row; the earlier versions it builds on come first,
 // labelled "was NNx" in grey, then the new designs. Main preview 390 px, 64 and 32 px renders at 2x
 // (nearest neighbour), number 60 px, name 48 px.
 

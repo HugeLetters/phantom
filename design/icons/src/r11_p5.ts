@@ -2,7 +2,7 @@ import { Random, poly, MASK7, MASK7_EYE_L, MASK7_EYE_R, GHOST, burst, stars, RED
 import type { Pt } from "./lib";
 
 // Round 11, Persona 5 color swaps (81-85): darker versions of 46 and the cards 50/51 for a dark
-// Appearance, plus a red-ground card. The ghost always stays white. Shapes copied from r7_mask.py.
+// Appearance, plus a red-ground card. The ghost always stays white. Shapes copied from r7_mask.ts.
 const TRI = poly(MASK7_EYE_L, { fill: "#fff" }) + poly(MASK7_EYE_R, { fill: "#fff" });
 const [DARK_RED, DEEP_RED] = ["#a8000c", "#5c0007"];
 

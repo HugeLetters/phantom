@@ -2,7 +2,7 @@ import { Random, poly, shards, smooth, svg, write, icon_sizes, rim_body, OVAL_MA
 import type { Pt } from "./lib";
 
 // Round 11, Persona 3 dark partners (78-80): 40's key art and 55's water redrawn in 36's Dark Hour
-// green, so each can pair with its blue original. Helpers copied from r7_p3.py (that script draws on import).
+// green, so each can pair with its blue original. Helpers copied from r7_p3.ts (that script draws on import).
 const [TEAL, TEAL_D, TEAL_L, HOLE] = ["#86e6ec", "#3fa9bd", "#d4fbff", "#06122e"];
 const CEL: Pt[] = [[560, 150], [900, 150], [900, 960], [600, 960], [640, 560]];
 const PLACE = "translate(512 540) scale(0.86) rotate(-4) translate(-515 -586)";

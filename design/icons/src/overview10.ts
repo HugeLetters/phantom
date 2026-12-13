@@ -2,7 +2,7 @@ import { OUT, RENDER, render } from "./lib";
 import { writeFileSync } from "node:fs";
 import * as path from "node:path";
 
-// Round 10 contact sheet (same layout as overview5.py, without "was" panels)
+// Round 10 contact sheet (same layout as overview5.ts, without "was" panels)
 
 const names = ["r10-65-neutral-flat", "r10-66-neutral-lit", "r10-67-neutral-outline", "r10-68-neutral-round-eyes", "r10-69-neutral-soft", "r10-70-neutral-soft-oval", "r10-71-neutral-soft-shallow", "r10-72-neutral-soft-flatter", "r10-73-neutral-soft-mid", "r10-74-neutral-soft-35", "r10-75-neutral-wave", "r10-76-neutral-even", "r10-77-neutral-even-round"];
 const CW = 480, CH = 700, TILE = 390;

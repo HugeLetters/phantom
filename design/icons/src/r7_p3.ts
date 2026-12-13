@@ -1,6 +1,6 @@
 import { Random, poly, f, svg, write, icon_sizes, rim_body, OVAL_MASK, OVAL_EYES, OVAL_MOUTH, SHADOW, smooth, shards } from "./lib";
 
-// Round 7, Persona 3 set (55-58): helpers copied from r6_p3.py (that script draws on import); new scenes below
+// Round 7, Persona 3 set (55-58): helpers copied from r6_p3.ts (that script draws on import); new scenes below
 const [TEAL, TEAL_D, TEAL_L, HOLE] = ["#86e6ec", "#3fa9bd", "#d4fbff", "#06122e"];
 const CEL: [number, number][] = [[560, 150], [900, 150], [900, 960], [600, 960], [640, 560]];
 const CEL2: [number, number][] = [[660, 150], [900, 150], [900, 960], [700, 960], [730, 560]];

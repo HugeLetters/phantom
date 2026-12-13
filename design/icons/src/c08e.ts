@@ -1,7 +1,7 @@
 import { RED, burst, f, halftone, icon_sizes, poly, svg, write } from "./lib";
 
 function keyhole(r: number, neck: number, length: number, flare: number, teeth: number, depth: number): string {
-  /** Keyhole ghost centred on x=512 with the head circle at y=0 (same construction as c08b.py). */
+  /** Keyhole ghost centred on x=512 with the head circle at y=0 (same construction as c08b.ts). */
   const ny = Math.sqrt(r * r - neck * neck);
   let d = `M${f(512 - neck)},${f(ny)} A${f(r)},${f(r)} 0 1 1 ${f(512 + neck)},${f(ny)} L${f(512 + flare)},${f(length)} `;
   const seg = (2 * flare) / teeth;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 // Picks sheet (../overview-picks.png): every pick with its number and name (main preview plus 64 and
 // 32 px at 2x), grouped by theme, then each designed pair with the dark icon on a dark panel and the
-// light one on a light panel. Icons, pairs and names come from app_icons.py.
+// light one on a light panel. Icons, pairs and names come from app_icons.ts.
 
 const SRC: Record<string, string> = {};
 const NAMES: Record<string, string> = {};

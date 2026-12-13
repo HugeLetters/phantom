@@ -1,6 +1,6 @@
 import { RED, MASK7, MASK7_EYE_L, MASK7_EYE_R, f, poly, mirror, halftone, svg, write, icon_sizes } from "./lib";
 
-// Round 8, keyhole ghost (61-62): helpers copied from r7_keyhole.py; mask-sized eyes without the mask
+// Round 8, keyhole ghost (61-62): helpers copied from r7_keyhole.ts; mask-sized eyes without the mask
 const R = 230, NECK = 160, LENGTH = 430, FLARE = 210, TEETH = 3, DEPTH = 60, TILT = -6;
 const ny = Math.sqrt(R * R - NECK * NECK);
 let HOLE = `M${f(512 - NECK)},${f(ny)} A${R},${R} 0 1 1 ${f(512 + NECK)},${f(ny)} L${f(512 + FLARE)},${LENGTH} `;
