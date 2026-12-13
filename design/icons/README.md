@@ -42,8 +42,8 @@ The ghost is never red in the Persona 5 icons.
 ## Pairs and theme icons
 
 A **designed pair** is a dark icon and a light icon that swap with the system Appearance; the
-picker shows it as one choice, named "‹dark› / ‹light›" (both names, since paired icons needn't
-share one). It's stored exactly like a custom pair the user makes: just its two ids.
+picker shows it as one choice under a short name of its own (the first column below; the
+names of its two icons are in its hover). It's stored exactly like a custom pair the user makes: just its two ids.
 
 | Pair (dark / light) | # |
 |---|---|
