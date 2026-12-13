@@ -10,13 +10,23 @@ use objc2_foundation::{NSData, NSDistributedNotificationCenter, NSString, NSUser
 /// picture is `bundle`) in this app's preferences and tells the plugin.
 pub(crate) fn keep(light: Option<&[u8]>, dark: Option<&[u8]>, bundle: &[u8]) {
     let defaults = NSUserDefaults::standardUserDefaults();
-    if keep_in(&defaults, docktile::halves(light, dark, Some(bundle))) {
+    let (kept_light, kept_dark) = docktile::halves(light, dark, Some(bundle));
+    let changed = keep_in(&defaults, (kept_light, kept_dark));
+    docktile::platform::log(&format!(
+        "app kept {}: {:?} bytes, {}: {:?} bytes, changed {changed}",
+        docktile::ICON_KEY,
+        kept_light.map(<[u8]>::len),
+        docktile::DARK_ICON_KEY,
+        kept_dark.map(<[u8]>::len),
+    ));
+    if changed {
         let name = NSString::from_str(docktile::CHANGED);
         // SAFETY: a notification with no object or info.
         unsafe {
             NSDistributedNotificationCenter::defaultCenter()
                 .postNotificationName_object_userInfo_deliverImmediately(&name, None, None, true)
         };
+        docktile::platform::log(&format!("app posted {}", docktile::CHANGED));
     }
 }
 
