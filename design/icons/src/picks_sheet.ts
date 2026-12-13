@@ -53,7 +53,7 @@ for (const row of ICON_ROWS) {
 s += `<text x="20" y="${y + 40}" ${FONT} font-weight="bold" font-size="44" fill="#111">Pairs (dark / light)</text>`;
 y += 70;
 const PW = 2 * CW + 40;
-(PAIRS as any[]).forEach(([dark, light]: [string, string], i: number) => {
+PAIRS.forEach(([, dark, light], i) => {
   const x = 20 + (i % 2) * (PW + 40);
   if (i % 2 === 0 && i) {
     y += CH + 80;

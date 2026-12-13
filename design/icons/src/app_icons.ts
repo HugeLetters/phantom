@@ -27,14 +27,14 @@ export const ICONS: [string, string, string, number][] = [
   ["black-mask", "Black Mask", "persona-5", 85],
 ];
 const DEFAULT = "phantom"; // compiled into the bundle; the only one macOS 26 restyles for dark and tinted
-// designed light/dark pairs as (dark, light)
-export const PAIRS: [string, string][] = [
-  ["dark-hour", "full-moon"],
-  ["memento-mori-dark-hour", "memento-mori"],
-  ["sea-of-souls-dark-hour", "sea-of-souls"],
-  ["phantom-thief-alt", "phantom-thief"],
-  ["phantom-thief-alt-2", "phantom-thief"],
-  ["calling-card", "black-mask"],
+// designed light/dark pairs as (name, dark, light); the name is the picker's short label for the pair
+export const PAIRS: [string, string, string][] = [
+  ["Dark Hour", "dark-hour", "full-moon"],
+  ["Memento Mori", "memento-mori-dark-hour", "memento-mori"],
+  ["Sea of Souls", "sea-of-souls-dark-hour", "sea-of-souls"],
+  ["Phantom Thief (Alt)", "phantom-thief-alt", "phantom-thief"],
+  ["Phantom Thief (Alt 2)", "phantom-thief-alt-2", "phantom-thief"],
+  ["Calling Card", "calling-card", "black-mask"],
 ];
 // each theme's own icon, used by "Follow theme": one icon, or a (dark, light) pair
 const THEMES: Record<string, string | [string, string]> = {
@@ -47,15 +47,13 @@ const ICONSET: [string, number][] = [16, 32, 128, 256, 512].flatMap((s) =>
   [1, 2].map((x): [string, number] => [`icon_${s}x${s}${x === 2 ? "@2x" : ""}.png`, s * x]),
 );
 
-const NAME = Object.fromEntries(ICONS.map(([i, n]) => [i, n]));
-
 const side = (v: string | [string, string]) => (typeof v === "string" ? { icon: v } : { dark: v[0], light: v[1] });
 
 function manifest() {
   return {
     default: DEFAULT,
     icons: ICONS.map(([id, name, theme]) => ({ id, name, theme, file: `${id}.icns` })),
-    pairs: PAIRS.map(([d, l]) => ({ name: `${NAME[d]} / ${NAME[l]}`, dark: d, light: l })),
+    pairs: PAIRS.map(([name, dark, light]) => ({ name, dark, light })),
     themes: Object.fromEntries(Object.entries(THEMES).map(([t, v]) => [t, side(v)])),
   };
 }
