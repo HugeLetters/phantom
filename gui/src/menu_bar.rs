@@ -254,28 +254,31 @@ fn edit(s: &Phantom, ctx: &Context, field: bool, settings: bool) -> Menu {
 fn torrent(s: &Phantom, ctx: &Context, files: bool) -> Menu {
     use OnTorrents::{CancelCheck, CancelMove, Check, Delete, MoveTo, Open, Pause, Remove, Rename, Reveal};
     let ids = selected_torrents(&s.table);
+    let selected = commands::Selected::of(&s.table, &s.torrents);
     let item = |c: OnTorrents, keys: Option<Chord>| {
         // ⌫ and ⌘⌫ are the file list's while it has the focus, so the items showing them show no
         // key then (and AppKit matches none), but still work picked.
         let keys = if files && matches!(c, Remove | Delete) { None } else { keys };
         let offer = Command::from(c).offer(ctx);
-        let Spec { id, name, icon, .. } = c.spec();
-        let item = own(id, &title_case(name), keys.map_or(Keys::None, Keys::Shown), offer.enabled(), Pick::Torrents(c, ids.clone()), icon);
+        let Spec { id, icon, .. } = c.spec();
+        // The row menu's words, Delete being beside Remove here as there; title case, as the bar has it.
+        let name = c.wording(selected.counted(c), true);
+        let item = own(id, &title_case(&name), keys.map_or(Keys::None, Keys::Shown), offer.enabled(), Pick::Torrents(c, ids.clone()), icon);
         let item = saying(item, offer.why());
         // Cancel Check and the like are left out while they don't apply ([`Command::listed_in_bar`]).
         Command::from(c).listed_in_bar(ctx).then_some(item)
     };
     let of = |c: OnTorrents| item(c, c.spec().keys.first().copied());
     let sep = Some(Item::Separator);
+    // The row menu's order: what it does to the torrent, where its files are, taking it off the list.
     let items = vec![
-        of(Open),
-        of(Reveal),
-        sep.clone(),
         item(commands::toggle(s).unwrap_or(Pause), Some(TOGGLE_KEY)),
         of(Check),
         of(CancelCheck),
         of(CancelMove),
         sep.clone(),
+        of(Open),
+        of(Reveal),
         of(MoveTo),
         of(Rename),
         sep.clone(),
@@ -416,15 +419,18 @@ fn standard(action: &'static str, title: &str, keys: Chord, enabled: bool, shown
     Item::Standard { action, title: title.into(), keys, enabled, shown, elsewhere: Elsewhere::Key }
 }
 
-/// A command's name as menus have it: "Move to…" is "Move To…", "Reveal in Finder" stays.
+/// A command's name as menus have it: "Move to…" is "Move To…", "Reveal in Finder" stays, "Remove
+/// (keep files)" is "Remove (Keep Files)".
 fn title_case(name: &str) -> String {
     let words: Vec<&str> = name.split(' ').collect();
     let cased = words.iter().enumerate().map(|(i, word)| {
-        let small = matches!(*word, "a" | "an" | "and" | "in" | "of" | "or" | "the" | "to");
+        let (open, word) = word.strip_prefix('(').map_or(("", *word), |rest| ("(", rest));
+        let small = matches!(word, "a" | "an" | "and" | "in" | "of" | "or" | "the" | "to");
         let mut letters = word.chars();
         match letters.next() {
-            Some(first) if !small || i == 0 => first.to_uppercase().chain(letters).collect(),
-            _ => (*word).to_owned(),
+            // The first word, and the first inside a bracket, are capitalised even when small.
+            Some(first) if !small || i == 0 || !open.is_empty() => open.chars().chain(first.to_uppercase()).chain(letters).collect(),
+            _ => format!("{open}{word}"),
         }
     });
     cased.collect::<Vec<String>>().join(" ")

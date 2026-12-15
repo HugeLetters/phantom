@@ -128,7 +128,18 @@ fn the_menus_with_a_torrent_selected() {
     let titles: Vec<String> = menu(s, MAIN, "Torrent").into_iter().map(|l| l.trim_end_matches("  (greyed)").to_owned()).collect();
     assert_eq!(
         titles,
-        ["Open  ⌘O", "Reveal in Finder  ⇧⌘O", "—", "Pause  Space", "Check", "—", "Move To…", "Rename…", "—", "Remove  ⌫", "Delete  ⌘⌫"]
+        [
+            "Pause  Space",
+            "Check",
+            "—",
+            "Open  ⌘O",
+            "Reveal in Finder  ⇧⌘O",
+            "Move To…",
+            "Rename…",
+            "—",
+            "Remove (Keep Files)  ⌫",
+            "Delete (Files to the Trash)  ⌘⌫"
+        ]
     );
     for (id, on) in [("pause", true), ("rename", true), ("remove", true)] {
         assert_eq!(enabled(s, MAIN, id), on, "{id}");
