@@ -37,6 +37,9 @@
 # every run stays on the Mac.
 #   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
 #   PHANTOM_HEAVY_SLOTS              the Mac's slots (1)
+#   PHANTOM_HEAVY_LOCK, _QUEUE       the Mac slots' lock path prefix (/tmp/phantom-heavy; slot N is
+#                                    <prefix>.N) and the queue's folder (/tmp/phantom-heavy.queue); tests
+#                                    set both to a temp dir
 # One command shape: `-p X` (and `--package X`) on build, check, clippy and `nextest run` becomes
 # `--workspace` (nextest runs only `package(X)`'s tests, `-E 'package(X)'`). Cargo unifies a
 # dependency's features over the packages a command selects, so `-p gui`, `-p service` and
@@ -44,8 +47,10 @@
 # one shape rebuilt them all for the next (120-374 s). Left alone: `cargo test` (it has no filter),
 # commands with target, feature or filter flags (--test, --bin, --features, -E...), and any `--workspace`
 # already there. PHANTOM_HEAVY_DRYRUN=1 prints the command that would run and exits.
-# Runs wait for the worker in a queue: landings (scripts/land.sh: run from its worktree, land-<PR>)
-# first, then the longest waiting. scripts/test-heavy-queue.sh checks it.
+# Runs wait in a queue, for the worker and for the Mac's slots alike: landings (scripts/land.sh: run
+# from its worktree, land-<PR>) first, then the longest waiting. A run takes a Mac slot only when no
+# live ticket is ahead of it, so a free slot goes to the oldest waiter, not to whoever polls at the
+# right moment. scripts/test-heavy-queue.sh checks it.
 # The Mac's slots are only locks (each worktree has its own target/), so there is no warm slot to prefer
 # here; the worker's slots are chosen by affinity (scripts/remote.sh).
 # PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.
@@ -292,12 +297,17 @@ on_remote() {
     return "${PIPESTATUS[1]}"
 }
 
-# One try on the Mac's slots: returns only if all are taken.
+# One try on the Mac's slots: returns only if all are taken, or if a run is ahead in the queue. The
+# ticket is touched each pass, and removed once a slot is held, so a long run doesn't keep it live.
 on_mac() {
     local s rc
+    ((slots > 0)) || return 0
+    touch "$ticket"
+    n=$(ahead)
+    ((n == 0)) || return 0
     for ((s = 1; s <= slots; s++)); do
         # -t 0: don't wait for this slot; 75 (EX_TEMPFAIL) means it's taken.
-        lockf -s -t 0 "/tmp/phantom-heavy.$s" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" taskpolicy -b "$here/with-timeout.sh" "$@"
+        lockf -s -t 0 "${PHANTOM_HEAVY_LOCK:-/tmp/phantom-heavy}.$s" bash -c 'rm -f "$0"; exec "$@"' "$ticket" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" taskpolicy -b "$here/with-timeout.sh" "$@"
         rc=$?
         [ $rc -ne 75 ] && exit $rc
     done
@@ -372,6 +382,7 @@ ahead() { # how many wait ahead of this run
     echo "$n"
 }
 mkdir -p "$queue"
+find "$queue" -type f -mmin +10 -delete 2>/dev/null # leftovers of runs killed -9; the 20 s rule already passes them over
 said=-60
 drops=0
 while :; do
@@ -435,7 +446,7 @@ while :; do
     fi
     if ((SECONDS >= said + 60)); then
         said=$SECONDS
-        echo "heavy: waiting for a free slot (${SECONDS}s${busy:+, ${n} ahead})" >&2
+        echo "heavy: waiting for a free slot (${SECONDS}s, ${n:-0} ahead)" >&2
     fi
     if [[ -n $busy ]]; then
         # The first in turn asks the worker again every 2 s; the others watch the queue.
