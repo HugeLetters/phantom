@@ -1537,9 +1537,9 @@ mod tests {
         assert!(score("rnm", "Rename…").is_some());
         assert_eq!(score("nre", "Rename…"), None);
         assert_eq!(score("ren", "Resume"), None);
-        assert!(score("ren", "Rename…") > score("ren", "Remove torrent (keep files)"));
+        assert!(score("ren", "Rename…") > score("ren", "Remove (keep files)"));
         assert!(score("mt", "Move to…") > score("mt", "Copy magnet link"));
-        assert!(score("del", "Delete torrent (files to the Trash)") > score("del", "Cancel move"));
+        assert!(score("del", "Delete (files to the Trash)") > score("del", "Cancel move"));
     }
 
     fn chars(s: &str) -> Vec<char> {
@@ -1581,7 +1581,7 @@ mod tests {
     #[test]
     fn a_query_matches_by_words_and_ranks_names_over_keywords_and_typos() {
         let delete = |q: &str| matching(q, "Delete", &["erase", "remove", "trash"], "torrent torrents");
-        let remove = |q: &str| matching(q, "Remove torrent (keep files)", &["forget", "delete"], "torrent torrents");
+        let remove = |q: &str| matching(q, "Remove (keep files)", &["forget", "delete"], "torrent torrents");
         assert!(remove("remove") > delete("remove"), "a name over a keyword");
         assert!(delete("delete") > remove("delete"));
         assert!(delete("remove").is_some() && remove("delete").is_some());

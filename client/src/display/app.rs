@@ -216,16 +216,16 @@ pub fn priority_command(priority: Priority) -> String {
     format!("{}: {}", priority_title(), self::priority(priority))
 }
 
-/// The menus' Remove: "Remove torrent", or "Remove 3 torrents (keep files)" where it says it
-/// keeps them (beside Delete, or where Delete can't be).
+/// The menus' Remove: "Remove" for one torrent, "Remove 3 torrents" for several, then
+/// " (keep files)" where it says so (beside Delete, so everywhere but where Delete can't be).
 pub fn remove_choice(n: usize, keeps_files: bool) -> String {
     let keep = if keeps_files { " (keep files)" } else { "" };
-    format!("Remove {}{keep}", torrents(n))
+    format!("Remove{}{keep}", several(n))
 }
 
-/// The menus' Delete: "Delete torrent (files to the Trash)".
+/// The menus' Delete: "Delete (files to the Trash)", "Delete 3 torrents (files to the Trash)".
 pub fn delete_choice(n: usize) -> String {
-    format!("Delete {} (files to the Trash)", torrents(n))
+    format!("Delete{} (files to the Trash)", several(n))
 }
 
 /// Add file…'s tooltip, with its shortcut: "Add a .torrent file (⇧⌘A)".

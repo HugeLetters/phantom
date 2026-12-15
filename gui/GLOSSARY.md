@@ -262,6 +262,11 @@ adds what's pasted (Copy Magnet Link, or Copy Magnet Links with several selected
 in a field the text. Copy magnet link acts on all selected, so the row menu, the palette, Edit ▸ Copy
 and ⌘C all offer and word it alike, from its one declaration.
 
+**Case in menus**: One name per command (its declaration in `commands.rs`), cased by where it's shown: title
+case in the menu bar and the main menu ☰ ("Move To…", "Remove (Keep Files)"), sentence case in the
+row menu, the palette and dialogs ("Move to…", "Remove (keep files)"). The Torrent menu lists the
+row menu's items in the row menu's order.
+
 **Band**:
 The strip across the top of the main window, the same on every OS: the window buttons, the toolbar
 (the link field, Add, Add file…) and, off the Mac, the main menu, with no title bar of the system's
