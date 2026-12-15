@@ -30,12 +30,12 @@ const TAIL_IN: f32 = 18.0;
 const TAIL_DEPTH: f32 = 6.0;
 
 impl Ui {
-    /// A button of the status bar's: its notice, keyed `notice`, or another (`key`): the newest's `line` (`notice-text`) in
-    /// its color, which truncates; the `pill` (`notice-count`), a count tinted by the worst
+    /// A button of the status bar's: its notice, keyed `notice`, or another (`key`): the `mark` of the newest's severity
+    /// (none for a receipt), then its `line` (`notice-text`) in the text's own color, which truncates; the `pill` (`notice-count`), a count tinted by the worst
     /// severity; and › (`notice-open`). It fills on hover. A control: Tab reaches it, with the
     /// look's focus ring, and the popover gives focus back to it. The line is a polite live
     /// region: VoiceOver reads a new one out once it's done speaking, and the focus stays put.
-    pub fn notice_button(&self, key: &str, line: impl Into<String>, tone: Tone, pill: Option<(String, Tone)>, open: &str) -> El {
+    pub fn notice_button(&self, key: &str, line: impl Into<String>, mark: Option<El>, pill: Option<(String, Tone)>, open: &str) -> El {
         let k = &self.k;
         let button = row()
             .key(key.to_owned())
@@ -49,11 +49,12 @@ impl Ui {
             .focus_ring(2.0, 2.0, k.c.border_focus)
             .min_w(0.0)
             .shrink()
+            .children(mark)
             .child(
                 text(line.into())
                     .key(format!("{key}-text"))
                     .font(k.ty.text_small)
-                    .color(self.tone_color(tone))
+                    .color(self.tone_color(Tone::Normal))
                     .truncate()
                     .min_w(0.0)
                     .shrink()
@@ -83,9 +84,9 @@ impl Ui {
         icon(self.icon(mark), 16.0).key("notice-mark").color(self.tone_color(tone))
     }
 
-    /// A notice's line in the list: medium weight, in its color, wrapping.
-    pub fn notice_title(&self, line: impl Into<String>, tone: Tone) -> El {
-        text(line.into()).font(self.k.ty.text_small_medium).color(self.tone_color(tone)).wrap()
+    /// A notice's line in the list: medium weight, in the text's own color (the mark carries the severity), wrapping.
+    pub fn notice_title(&self, line: impl Into<String>) -> El {
+        text(line.into()).font(self.k.ty.text_small_medium).color(self.tone_color(Tone::Normal)).wrap()
     }
 
     /// What a notice's list says under its line: each group (a name with its reason and paths) set

@@ -3,7 +3,7 @@
 //! in it; around it, rows selected and the row menu opened. A reference model knows the notices,
 //! whether the popover is open, the selection and the menu. After
 //! every step, through what's drawn:
-//! - the bar shows the newest notice's short line in its own color, then (elements of their own,
+//! - the bar shows the newest notice's short line in the text's color after a mark of its severity (none for a receipt), then (elements of their own,
 //!   which never shrink) a pill counting them, tinted by the worst severity among them, when there
 //!   are several, and ›; nothing when there are none;
 //! - the popover is drawn exactly while it's open, and shows one notice, the one the model says, under a head: ‹ n of m › when
@@ -316,12 +316,19 @@ fn color(severity: u8) -> rune::Color {
     crate::ui::Ui::phantom(true).tone_color(crate::views::status_bar::tone_of(severity))
 }
 
+fn normal() -> rune::Color {
+    crate::ui::Ui::phantom(true).tone_color(crate::ui::Tone::Normal)
+}
+
 fn check(rt: &Runtime<Phantom>, m: &Model) {
     // The line, the pill and › are elements of their own (the pill and › never shrink), read apart.
     let newest = m.shown.last();
     assert_eq!(drawn_text(rt, "notice-text"), newest.map(|n| n.short.clone()), "the bar shows the newest");
     if let Some(newest) = newest {
-        assert_eq!(drawn_color(rt, "notice-text"), Some(color(newest.severity)), "in its own color, a receipt never amber");
+        assert_eq!(drawn_color(rt, "notice-text"), Some(normal()), "in the text's own color: the mark carries the severity");
+        if newest.severity > 0 {
+            assert!(rt.find("notice-mark").is_some(), "a warning or an error has its mark before the words");
+        }
     }
     let pill = m.pill();
     assert_eq!(

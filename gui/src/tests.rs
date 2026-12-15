@@ -2495,19 +2495,23 @@ fn a_notice_prints_its_short_line_and_the_list_draws_its_buttons() {
     assert_eq!(notice(&rt), Some("Revealed"), "the action runs on the state");
 }
 
-/// An example, not a property: colors are what's drawn, which only a comparison of two draws
-/// shows. The status bar reads a notice's severity in its color again.
+/// An example, not a property: colors are what's drawn, which only a comparison of draws
+/// shows. The status bar's words are in the text's color whatever the severity; a warning and an
+/// error have a mark before them, a receipt none (#87).
 #[test]
-fn the_status_bar_shows_a_notice_in_the_color_of_its_severity() {
+fn the_status_bar_shows_a_notice_s_severity_in_a_mark_not_in_its_words() {
     use crate::notice::Notice;
     let mut colors = Vec::new();
+    let mut marks = Vec::new();
     for notice in [Notice::new("Same words"), Notice::warning("Same words"), Notice::error("Same words")] {
         let mut rt = app(MemoryService::new());
         rt.update(move |s, _| s.bar.tell(notice.clone()));
         settle(&mut rt);
         colors.push(text_color(&rt, "notice", "Same words"));
+        marks.push(rt.find("notice-mark").is_some());
     }
-    assert!(colors[0] != colors[1] && colors[1] != colors[2] && colors[0] != colors[2], "{colors:?}");
+    assert!(colors[0] == colors[1] && colors[1] == colors[2], "{colors:?}");
+    assert_eq!(marks, [false, true, true]);
 }
 
 /// An example, not a property, for the reason above: the settings-reset notice explains; its

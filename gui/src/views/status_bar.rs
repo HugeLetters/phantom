@@ -1,5 +1,5 @@
 //! The status bar: the connection to the service, its notices ([`crate::bar`]), and the totals.
-//! The bar shows the newest notice's line in its own color, a pill
+//! The bar shows the newest notice's line in the text's own color after a mark of its severity (none for a receipt), a pill
 //! (from two notices up) with how many there are tinted by the worst of them, and ›; a click always opens a popover above it, attached by a tail,
 //! showing one notice at a time, newest first: its mark, its line and ×, the names, why, and its
 //! buttons. Only × dismisses (#87). The popover opens over the other overlays ([`crate::overlay`]).
@@ -59,7 +59,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
 
     let mut bar = row().key("status").w_full().gap(ui.spacing().s4).center_y().child(ui.status_dot(tone)).child(words);
     if let Some(newest) = s.bar.newest() {
-        bar = bar.child(notices(s, newest.short.clone(), tone_of(newest.severity), ui, width, room, layer));
+        bar = bar.child(notices(s, newest, ui, width, room, layer));
     }
     bar.child(el().grow(1.0)).child(ui.bar_figures(totals).key("totals"))
 }
@@ -78,7 +78,7 @@ type Run = fn(&mut Phantom);
 /// cause and what to do, while open.
 fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, window: f32, room: f32, layer: &mut Vec<El>) -> El {
     let line = ui
-        .notice_button("reach", display::hard_to_reach(), Tone::Warning, None, client::display::app::notices_open_glyph())
+        .notice_button("reach", display::hard_to_reach(), None, None, client::display::app::notices_open_glyph())
         .help(display::cause(cause))
         .on_press(crate::overlay::press_reach);
     let why = vec![Line::Name(display::meaning().into()), Line::Muted(display::cause(cause).into())];
@@ -100,7 +100,7 @@ fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, window: f32, room: f3
         });
         row().key("reach-actions").w_full().justify_end().child(button.build())
     });
-    let title = ui.notice_title(display::hard_to_reach(), Tone::Warning).key("reach-line");
+    let title = ui.notice_title(display::hard_to_reach()).key("reach-line");
     let body = col()
         .key("reach-shown")
         .w_full()
@@ -129,15 +129,21 @@ fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>, r
 
 /// How wide the bar's notice is: its line.
 fn notice_need(ui: &Ui, newest: &crate::notice::Notice) -> f32 {
-    ui.caption_width(&newest.short)
+    ui.caption_width(&newest.short) + MARK_ROOM
 }
+
+/// What the mark before a notice's words takes (16 pt and its gap), kept for a receipt too.
+const MARK_ROOM: f32 = 20.0;
 
 /// The bar's notice, a button: the newest's line in its color, the pill (how many, in the color
 /// of the worst; none for one) and ›; and the popover, while open.
-fn notices(s: &Phantom, newest: String, tone: Tone, ui: &Ui, window: f32, room: f32, layer: &mut Vec<El>) -> El {
+fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, room: f32, layer: &mut Vec<El>) -> El {
     let pill = s.bar.pill().map(|(count, worst)| (client::display::app::notices_count(count), tone_of(worst)));
-    let line =
-        ui.notice_button("notice", newest, tone, pill, client::display::app::notices_open_glyph()).on_press(crate::overlay::press_notices);
+    // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
+    let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
+    let line = ui
+        .notice_button("notice", newest.short.clone(), mark, pill, client::display::app::notices_open_glyph())
+        .on_press(crate::overlay::press_notices);
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Notices);
@@ -214,10 +220,9 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room
             .child(ui.rule("notices-head-rule"))
     });
     let notice = &entry.notice;
-    let tone = tone_of(notice.severity);
     // × beside the notice's line, pinned outside the notice's own subtree: the focus on it stays
     // as the next notice shows.
-    let title = ui.notice_title(notice.short.clone(), tone).key("notice-line").pr(CROSS_ROOM);
+    let title = ui.notice_title(notice.short.clone()).key("notice-line").pr(CROSS_ROOM);
     let (mark, mark_tone) = mark_of(notice);
     let card = card(ui, mark, mark_tone, title, notice.more.as_ref(), room);
     let actions: Vec<NoticeAction> = notice.actions.iter().filter(|a| offered(s, a)).cloned().collect();
