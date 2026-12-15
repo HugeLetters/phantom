@@ -101,10 +101,10 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         (!lines.is_empty()).then(|| lines.join("\n"))
     };
     let heading = |room: f32| {
-        if s.rename.editing(t.id) {
-            return rename_field(s, ui, room);
-        }
         let shown = crate::ui::shorten_middle(name, |text| ui.heading_width(text) <= room);
+        if s.rename.editing(t.id) {
+            return rename_field(s, ui, ui.heading(shown).min_w(0.0).shrink(), room);
+        }
         let heading = ui.heading(shown.clone()).key("details-name").min_w(0.0).shrink();
         match name_hover(&shown) {
             Some(hover) => heading.help(hover),
@@ -210,16 +210,19 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     ui.panel().key("details").w_full().child(col().w_full().h_full().child(header).child(tabs).child(body.grow(1.0).min_h(0.0)))
 }
 
-/// The rename field (#331), in place of the header's name: its text where the name was, `room`
-/// wide as the name may be (the 60 % cap), a long name scrolling inside it. Its tooltip, while the
-/// name typed is refused, is drawn by the window under the element keyed [`RENAME_FIELD`].
-fn rename_field(s: &Phantom, ui: &Ui, room: f32) -> El {
-    let (font, behind) = ui.heading_field_look();
+/// The rename field (#331), in place of the header's name, with a box of its own. The name's place
+/// stays as the title takes it (`title`, undrawn) and the box is drawn over it, out of the layout, reaching
+/// [`TEXT_INSET`] left and [`BOX_OUT`] above and below the text, so the text stays where it was and
+/// opening or closing the field moves nothing. The box is as wide as the name may be (`room`, the 60 %
+/// cap), a long name scrolling inside it. Its tooltip, while the name typed is refused, is drawn by the
+/// window under the element keyed [`RENAME_FIELD`].
+fn rename_field(s: &Phantom, ui: &Ui, title: El, room: f32) -> El {
+    let (font, _) = ui.heading_field_look();
+    let height = ui.spacing().pane_name_line + 2.0 * BOX_OUT;
     let field = ui
         .text_field("rename-field", &s.rename.field, "Name")
-        .plain()
         .text_style(font)
-        .height(ui.spacing().pane_name_line)
+        .height(height)
         .on_edit(|s: &mut Phantom| &mut s.rename.field)
         .on_submit(|s: &mut Phantom, _| renaming::submit(s))
         .on_key(|s: &mut Phantom, ev: &rune::KeyEvent, _: &mut Tx| match ev.key {
@@ -232,10 +235,23 @@ fn rename_field(s: &Phantom, ui: &Ui, room: f32) -> El {
         .build()
         .grow(1.0)
         .min_w(0.0);
-    let field =
-        ui.in_place(row().w_full().h(ui.spacing().pane_name_line).child(field), behind).w(room + TEXT_INSET).h(ui.spacing().pane_name_line);
-    row().key(RENAME_FIELD).ml(-TEXT_INSET).shrink().min_w(0.0).child(field).child(ui.focus_goes_nowhere())
+    let boxed = row().key(RENAME_FIELD).absolute(-TEXT_INSET, -BOX_OUT).w(room + TEXT_INSET).h(height).child(field);
+    row()
+        .key(RENAME_ROOM)
+        .h(ui.spacing().pane_name_line)
+        .center_y()
+        .min_w(0.0)
+        .shrink()
+        .child(title.opacity(0.0))
+        .child(boxed)
+        .child(ui.focus_goes_nowhere())
 }
+
+/// The key of the title's place while the rename field is drawn over it.
+pub const RENAME_ROOM: &str = "details-name-room";
+
+/// How far the rename field's box reaches above and below the line the name takes.
+const BOX_OUT: f32 = 2.0;
 
 /// The key of the rename field's place in the header, which its tooltip hangs under.
 pub const RENAME_FIELD: &str = "rename-over";

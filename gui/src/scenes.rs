@@ -435,6 +435,12 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("4");
         model::renaming::open(s, 4);
     }),
+    // `rename` and `rename-long` before Rename… is pressed: their stills, laid over the open ones, show
+    // that nothing moves when the field opens.
+    ("rename-closed", |s| {
+        listed(s, demo_service());
+        s.table.select("4");
+    }),
     // A torrent of one file: the part before its extension selected.
     ("rename-file", |s| {
         let iso = File {
@@ -685,6 +691,29 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             }
         }
         model::renaming::open(s, 5);
+    }),
+    ("rename-long-closed", |s| {
+        let iso = File {
+            original: None,
+            index: 0,
+            path: LONG_ISO.into(),
+            size_bytes: 6100 * MIB,
+            progress_bytes: Some(6100 * MIB),
+            priority: Priority::Normal,
+            missing: false,
+            mismatched: false,
+            on_disk: false,
+            too_big: None,
+        };
+        let long = t(5, LONG_ISO, Status::Seeding, 6100 * MIB, 6100 * MIB, 0, 0, 3);
+        listed(s, demo_service().with_torrents(vec![long]).with_files(5, vec![iso]));
+        s.table.select("5");
+        model::follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane);
+        for incoming in s.service.poll(0.1) {
+            if let Incoming::Live(live) = incoming {
+                s.apply(live);
+            }
+        }
     }),
     // The same field on a name shorter than the header's room.
     ("rename-short", |s| {

@@ -1,11 +1,12 @@
-//! A small note anchored under an element: `ui.note("add-note", trigger, "Why", open, close, &mut layer)`.
+//! A small note anchored under an element: `ui.note("add-note", trigger, "Why", open, close, &mut layer)`,
+//! and the same note under a field that says why its text isn't allowed ([`Ui::tooltip_under`]).
 //! It's as wide as its text, up to a maximum, where rune-kit's `Popover` is never narrower than a
 //! dialog.
 
-use rune::{El, col, text};
+use rune::{El, col, icon, row, text};
 use rune_kit::{Placement, popover, scrim};
 
-use super::Ui;
+use super::{Icon, Ui};
 
 /// How long the pointer rests on an [`explained`](Ui::explained) control before its tooltip shows.
 const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
@@ -37,7 +38,7 @@ impl Ui {
     /// `trigger`, with a note of `message` under it while `open`. The note goes into `layer`,
     /// which the page hands to [`Ui::root`]; pressing outside it calls `on_close`. What's known
     /// before anything is sent (why a button is off, why the text can't be added) says so here,
-    /// on the control clicked: a neutral tooltip, the same in Light and Dark.
+    /// on the control clicked: a [refusal](Self::refusal), the same in Light and Dark.
     pub fn note<S: 'static>(
         &self,
         key: &'static str,
@@ -53,15 +54,15 @@ impl Ui {
             return trigger;
         }
         layer.push(scrim(format!("{key}-scrim"), on_close));
-        layer.push(popover::anchored(&self.k, self.tooltip(key, message), &anchor, Placement::Bottom, 4.0));
+        layer.push(popover::anchored(&self.k, self.refusal(key, message), &anchor, Placement::Bottom, 4.0));
         trigger
     }
 
-    /// A [`note`](Self::note)'s tooltip under the element keyed `anchor`, drawn earlier in
+    /// A [`refusal`](Self::refusal) under the element keyed `anchor`, drawn earlier in
     /// `layer`, that takes no presses: it goes when its owner stops drawing it (a field's on the
     /// next keystroke).
     pub fn tooltip_under(&self, key: &str, anchor: &str, message: &str, layer: &mut Vec<El>) {
-        let tip = self.tooltip(key, message).inert();
+        let tip = self.refusal(key, message).inert();
         layer.push(popover::anchored(&self.k, tip, anchor, Placement::BottomStart, 4.0));
     }
 
@@ -81,6 +82,18 @@ impl Ui {
     pub fn tooltip_below(&self, key: &str, anchor: &str, message: &str, layer: &mut Vec<El>) {
         let tip = self.tooltip(key, message).inert();
         layer.push(popover::anchored(&self.k, tip, anchor, Placement::Bottom, 4.0));
+    }
+
+    /// The one look of every "this text isn't allowed" note (Add's, a refused name in Rename,
+    /// Move/Place, New Folder, a file's Rename…): the tooltip's surface with the error icon before
+    /// its text. The text stays the text color, it says what's so; only the icon is the error's.
+    fn refusal(&self, key: &str, message: &str) -> El {
+        let k = &self.k;
+        let mark = icon(self.icon(Icon::Error), 14.0).color(k.c.danger.icon).key(format!("{key}-icon"));
+        let message = text(message.to_owned()).font(k.ty.text_small).color(k.c.text_base).max_lines(3).shrink().min_w(0.0);
+        let line = row().gap(self.spacing.s3).center_y().child(mark).child(message);
+        let body = col().key(format!("{key}-content")).role("tooltip").max_w(MAX_WIDTH).px(self.spacing.s5).py(self.spacing.s3).child(line);
+        popover::raised(k, body, k.radius.md).border(1.0, self.colors.border_on_page)
     }
 
     /// The tooltip's surface: raised, in the text's own color, as wide as its text up to

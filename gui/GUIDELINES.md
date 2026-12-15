@@ -56,7 +56,14 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   Palette… show theirs. Items that are macOS's (Edit's, Window's) and those with no command
   (Settings…, Close Window) have none. Enforced: `the_main_menus_torrent_menu_shows_the_row_menus_icons` in
   `gui/src/tests/band.rs`.
-- **A tooltip is neutral**, the same in Light and Dark, never the error color (`ui/popover.rs`).
+- **A tooltip is neutral**, the same in Light and Dark, never the error color (`ui/popover.rs`). The one
+  exception is the small error icon before the text of a note about text that isn't allowed (Add's link,
+  a name in Rename, Move/Place, New Folder, a file's Rename…): one block, `Ui::refusal`, for all of them;
+  the text keeps its color, the field no error outline. Enforced: the `…-note-icon` checks in
+  `gui/src/tests.rs`, `tests/renaming.rs` and `tests/placing.rs`.
+- **A field that opens in place of text moves nothing**: the text stays at the same x and y, the header
+  keeps its height, nothing else in the pane shifts, and closing it puts everything back; its box grows
+  outward round the text. Enforced: `opening_the_field_moves_nothing` in `gui/src/tests/renaming.rs`.
 
 ## Gestures
 

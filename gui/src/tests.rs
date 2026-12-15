@@ -1402,8 +1402,9 @@ fn pressing_the_disabled_add_says_why_until_the_text_changes() {
     assert!(rt.find("add-note-content").is_none(), "an edit closes it");
 }
 
-/// What's known before anything is sent says so in a neutral tooltip on the button clicked, Add's
-/// and Resume's alike: the text in the look's own text color, no error color anywhere in it.
+/// What's known before anything is sent says so in a tooltip on the button clicked, Add's and
+/// Resume's alike: the text in the look's own text color, no error color in it, but for Add's small
+/// error icon, which every note about text that isn't allowed has.
 #[test]
 fn add_clicked_with_text_that_isnt_a_link_says_why_in_a_neutral_tooltip() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a")]));
@@ -1415,11 +1416,14 @@ fn add_clicked_with_text_that_isnt_a_link_says_why_in_a_neutral_tooltip() {
         let inside: Vec<rune::ElementInfo> = rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains(note)).collect();
         let text = inside.iter().find(|e| e.text.is_some()).unwrap_or_else(|| panic!("{note} shows"));
         assert_eq!(text.text_color, Some(k.c.text_base), "{note}: the text's own color");
-        assert!(inside.iter().all(|e| e.fill != k.c.danger.bg && e.text_color != Some(k.c.danger.fg)), "{note}: no error color");
+        // The icon, keyed `…-icon`, is the one thing in the error color.
+        let rest = inside.iter().filter(|e| !e.key.as_deref().is_some_and(|key| key.ends_with("-icon")));
+        assert!(rest.into_iter().all(|e| e.fill != k.c.danger.bg && e.text_color != Some(k.c.danger.fg)), "{note}: no error color");
         text.text.clone().unwrap_or_default()
     };
     tap(&mut rt, "add");
     assert_eq!(neutral(&rt, "add-note-content"), "Not a magnet link, a .torrent URL or an info hash");
+    assert!(rt.find("add-note-icon").is_some(), "the error icon before the text");
 }
 
 #[test]
