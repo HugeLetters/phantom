@@ -29,13 +29,23 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 
 ## Layout
 
-- **A name or label is shown whole somewhere you can reach.** Where it's the only place the text
-  appears, it's never cut or shortened: it wraps, and a path or a link wraps whole on a line of
-  its own. Enforced: `gui/src/tests/settings/fit.rs` (Settings and the Look sheet, at every width,
-  both Tones), `notice_actions.rs` (paths and reasons in the notice list), `moving.rs` (a clash's
-  path), `tooltips.rs`. A placeholder is a hint, not a name, so it's cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). A compact view may cut with "…" when the full text is one step away: a
-  table cell has its tooltip (`ui/table.rs`), the palette's labels theirs (`ui/palette.rs`), a
-  dropdown's trigger its open menu.
+- **A dynamic value takes one line, cut in the middle, with the whole value on hover** (#87). A path,
+  and any text that can be long (a torrent, folder, preset or icon name), is one line: cut with "…" in
+  its middle when it doesn't fit, its whole text in a tooltip while it's cut. A path keeps its file
+  name and its parent folder and cuts the start (`/Volumes/My Very Long Exter…/deeper/still/file.torrent`);
+  any other text keeps both ends. Build it with `ui.dialog_value` (`ui/dialog.rs`), which does both.
+  It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
+  a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
+  cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). Still wrapping or cut at the end, and to move to the block: [#1250](https://github.com/HugeLetters/phantom/issues/1250).
+- **A dialog's buttons are placed by role, the same everywhere.** From the right: the default
+  (Return, the bright button), Cancel just left of it, then, set apart at the far left, the other
+  actions. Those are the ones that send files to the Trash or lead elsewhere (Replace, Use existing,
+  Show in list, New Folder…): apart from the default and from Cancel, neither Return nor a click aimed
+  at Cancel lands on them. A dialog whose default is Cancel (Replace's) has no separate Cancel. A
+  dialog doesn't place its own buttons: it hands its `DialogButtons` (`ui/dialog.rs`) to `ui.dialog`,
+  and a sheet's footer is the same block. In a clash dialog the default is Rename…, which only opens
+  a name field: nothing goes to the Trash unless the person picks Replace or Use existing. Enforced:
+  `the_choices_are_one_row_at_the_bottom_right`, `return_opens_rename_and_answers_nothing` in `gui/src/tests/moving.rs`.
 - **A notice's line fits whole in the status bar** at the 640 pt minimum width; the totals give
   way first (`views/status_bar.rs`). Anything from outside (paths, names, errors) goes in the list.
 - **Settings rows** put their controls after the label; where they don't fit, the row is compact,

@@ -156,7 +156,7 @@ torrent"; "The folder it was going into was moved, renamed or deleted while it w
 Anything from outside goes in the **list** behind it: file paths, file names, torrent names (and
 names a user gave a Look Preset), errors from macOS or a peer, a change as "old → new" ("10 MB/s →
 2 MB/s"; the setting's name stays in the line), the settings a reset reset ("Settings reset"). A
-**path or a link** has a line of its own in the list, wrapping whole (never cut), never inside a
+**path or a link** has a line of its own in the list (it wraps whole today; the rule is one line cut in the middle, with the whole path on hover, [#1250](https://github.com/HugeLetters/phantom/issues/1250)), never inside a
 sentence; a failed magnet add shows the link's name (`dn=`) if it has one, else the
 link so. A **reason** is short words under the name that never repeat the line ("The new
 destination's disk is full", not "Not moved: …"), with the path under it ("Something is already
@@ -183,7 +183,7 @@ on the bar always opens the list, at the newest, even for a lone notice; only ×
 dismisses. The list shows one notice at a time: with several, a top row (‹ 2 of 3 › and Dismiss
 all) over a hairline, with none for a lone notice; then the notice, its mark (✓ done, ⓘ nothing was done ("Already in the list"), ⚠, ⛔), its line
 and × on its own line, the names, why, and its buttons, the first the default. The popover is as wide as the widest notice in the list needs, the same
-on every page (it changes when a notice arrives or leaves): a path counts for its real width, and at 480 pt it wraps whole, never cut; never under about 240 pt, which fits the pager and Dismiss all. Its Undo is in the
+on every page (it changes when a notice arrives or leaves): a path counts for its real width, and at 480 pt it wraps whole today (#1250 cuts it in the middle instead); never under about 240 pt, which fits the pager and Dismiss all. Its Undo is in the
 bar too, and "Undo ⌘Z" in the list.
 The connection's words beside it are short and fixed too ("Connecting…", "Service unavailable",
 "Another Phantom is still running", "Phantom was updated"), with no ›, red while the dot is, as an

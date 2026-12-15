@@ -1,6 +1,6 @@
 //! A modal dialog over the window: `ui.dialog("clash", title, body, foot, close, on_key, &mut layer)`.
 //! Its title is the question it asks; there's no message under it: what each choice does is its
-//! tooltip.
+//! tooltip. Its buttons are a [`DialogButtons`]: placed by role, so no dialog orders its own.
 
 use rune::{El, KeyEvent, Tx, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, popover};
@@ -9,6 +9,51 @@ use super::Ui;
 
 /// The widest a dialog gets.
 const WIDTH: f32 = 520.0;
+
+/// A dialog's buttons by role; [`Ui::dialog`] and [`Ui::over_sheet`] place them, so no dialog
+/// orders its own. From the right: the default (Return, the bright button), then Cancel, then, set
+/// apart at the far left, the other actions.
+///
+/// The other actions are the ones that send files to the Trash or lead somewhere else (Replace,
+/// Show in list, New Folder…): apart from the default and from Cancel, neither Return nor a click
+/// aimed at Cancel lands on them. A dialog whose default is Cancel has no separate Cancel.
+pub struct DialogButtons {
+    default: El,
+    cancel: Option<El>,
+    others: Vec<El>,
+    above: Option<El>,
+}
+
+impl DialogButtons {
+    /// The default button: rightmost, what Return presses.
+    pub fn new(default: El) -> Self {
+        Self { default, cancel: None, others: Vec::new(), above: None }
+    }
+
+    /// Cancel, just left of the default.
+    pub fn cancel(mut self, cancel: El) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+
+    /// Another action, in the group at the far left, in the order given.
+    pub fn other(mut self, button: El) -> Self {
+        self.others.push(button);
+        self
+    }
+
+    /// Another action if there is one (a sheet's own).
+    pub(super) fn other_all(mut self, button: Option<El>) -> Self {
+        self.others.extend(button);
+        self
+    }
+
+    /// `line` (a checkbox) over the row of buttons, at the left.
+    pub fn above(mut self, line: Option<El>) -> Self {
+        self.above = line;
+        self
+    }
+}
 
 impl Ui {
     /// A dialog keyed `<key>-dialog`, in `layer` (which the page hands to [`Ui::root`]): `title`,
@@ -22,7 +67,7 @@ impl Ui {
         key: &str,
         title: &str,
         body: El,
-        foot: El,
+        foot: DialogButtons,
         on_close: impl Fn(&mut S) + Clone + 'static,
         on_key: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static,
         layer: &mut Vec<El>,
@@ -61,7 +106,7 @@ impl Ui {
             .gap(self.spacing.dialog_gap)
             .child(head)
             .child(body)
-            .child(foot)
+            .child(self.dialog_buttons(foot))
             .on_key(on_key);
         // Dark: a wash of the text's color over the raised surface, lifting it off the window.
         let panel = match self.colors.dialog_wash {
@@ -79,25 +124,48 @@ impl Ui {
         layer.push(el().key(format!("{key}-layer")).absolute(0.0, 0.0).w_full().h_full().padding(self.spacing.s7).center().child(surface));
     }
 
+    /// The row of a dialog's or sheet's buttons, keyed `buttons` (its row `choices`), with the line over it, if any.
+    pub(super) fn dialog_buttons(&self, b: DialogButtons) -> El {
+        let row = row()
+            .key("choices")
+            .w_full()
+            .gap(self.spacing.s4)
+            .center_y()
+            .children(b.others)
+            .child(el().grow(1.0).min_w(0.0))
+            .children(b.cancel)
+            .child(b.default);
+        col().key("buttons").w_full().gap(self.spacing.s5).children(b.above).child(row)
+    }
+
     /// A labelled checkbox in a dialog; a press calls `on_toggle`, which flips it in the app's state.
     pub fn checkbox<S: 'static>(&self, key: &str, label: &str, on: bool, on_toggle: impl Fn(&mut S) + 'static) -> El {
         rune_kit::Checkbox::new(on).label(label).on_toggle(on_toggle).build(&self.k).key(key.to_owned())
     }
 
-    /// A path in a dialog, muted: never cut, it wraps onto more lines when it's too long.
-    pub fn dialog_path(&self, path: &str) -> El {
-        let k = &self.k;
-        text(path.to_owned()).font(k.ty.text_small).color(k.c.text_muted).wrap().shrink().min_w(0.0)
+    /// How wide a line of a dialog's body is in a window of `window` (width, height), if known: the dialog
+    /// is as wide as [`WIDTH`] or the window less its margin, less its own padding.
+    pub fn dialog_room(&self, window: Option<(f32, f32)>) -> f32 {
+        let s7 = self.spacing.s7;
+        window.map_or(WIDTH, |(w, _)| WIDTH.min(w - 2.0 * s7)) - 2.0 * s7
     }
 
-    /// A path in a dialog, muted, on one line: shortened in its middle to what's left of the dialog's
-    /// width after `beside` (what sits at the line's end), with the whole path in its tooltip. The
-    /// clash dialog's paths wrap instead.
-    pub fn dialog_path_line(&self, path: &str, beside: f32) -> El {
+    /// A dynamic value in a dialog (a path, a name), muted, on one line in `room` points: cut when too
+    /// long, with the whole value in a tooltip while it's cut. A path keeps its file name and its folder
+    /// and cuts the start ([`shorten_path`](super::shorten_path)); any other text is cut in its middle.
+    pub fn dialog_value(&self, value: &str, room: f32) -> El {
         let k = &self.k;
-        let room = WIDTH - 2.0 * self.spacing.s7 - beside;
-        let shown = super::shorten_middle(path, |t| self.caption_fits(t, room));
-        text(shown).font(k.ty.text_small).color(k.c.text_muted).truncate().min_w(0.0).shrink().help(path.to_owned())
+        let fits = |t: &str| self.caption_fits(t, room);
+        let shown = match value.contains('/') {
+            true => super::shorten_path(value, fits),
+            false => super::shorten_middle(value, fits),
+        };
+        let line = text(shown.clone()).font(k.ty.text_small).color(k.c.text_muted).truncate_middle().shrink().min_w(0.0);
+        // If rune cuts it too (the room is an estimate), its own tooltip shows the whole.
+        match shown == value {
+            true => line.help_when_truncated(value),
+            false => line.help(value),
+        }
     }
 
     /// `names` one to a line, each cut in the middle where it's too long for the dialog (whole on

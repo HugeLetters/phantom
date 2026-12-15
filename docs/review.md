@@ -87,8 +87,13 @@ Render with the steps in [agent-workflow.md](agent-workflow.md) (step 5), reachi
 `--script`, then look at every still.
 
 - **Stills.** Both Tones, 960x600, 640x600 and the 640x320 minimum. Is any text cut off or
-  shortened, anything out of its box, anything misaligned? Is a long name, path or error shown
-  whole (wrapped), with its full text where the code still cuts?
+  shortened, anything out of its box, anything misaligned? Is a long path or name on one line, cut
+  in the middle (a path keeps its file name and parent folder), with the whole text on hover, rather than
+  wrapped or cut at its end ([gui/GUIDELINES.md](../gui/GUIDELINES.md), *a dynamic value*)? A new one is built with `ui.dialog_value`.
+- **Dialog buttons.** Placed by role through `DialogButtons`, none by hand: default rightmost, Cancel
+  left of it, then the other actions (what sends files to the Trash or leads elsewhere) set apart at the
+  far left. Is anything that trashes or leaves the dialog next to the default or to Cancel? Is a clash
+  dialog's default anything but Rename…?
 - **Keyboard.** Can every new action be reached and done with keys alone, in the main window, in
   Settings and in each sheet? Does Esc, Tab and ⌘W do what [gui/GUIDELINES.md](../gui/GUIDELINES.md)
   says for it?

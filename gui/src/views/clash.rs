@@ -1,20 +1,21 @@
 //! The clash dialog (#24, #270): a Move whose torrent has files in the new folder already asks what
 //! to do with them, for each torrent of a selection that does, one after another. Its title is the
-//! question, with where it is among several ("· 1 of 3"); under it up to three of the paths, wrapped
-//! whole when long, then "and 2 more"; a small Reveal in Finder icon button ends each path (tooltip
-//! "Reveal in Finder", accessible label "Reveal <file name> in Finder"; "and N more" has none); with more to
-//! ask, "Apply to the remaining N"; then one row of buttons at the bottom right: Cancel, which skips
-//! only this torrent, as Escape does, Rename…, Replace and Use existing (the default, Return), each
+//! question, with where it is among several ("· 1 of 3"); under it every clashing path, one line
+//! each, cut in the middle when long (the whole path in a tooltip), in a list that scrolls past about
+//! seven lines, fading at an edge while more lies under it; a small Reveal in Finder icon button ends each
+//! path (tooltip "Reveal in Finder", accessible label "Reveal <file name> in Finder"); with more to
+//! ask, "Apply to the remaining N"; then the buttons ([`DialogButtons`]): Rename… (the default, Return) at the right, Cancel left of it, which skips
+//! only this torrent, as Escape does, and Replace and Use existing, apart at the far left, each
 //! saying what it does only in its tooltip. Return presses the button with the focus, and the
-//! default when none has it. At the smallest window the paths give way first, to
-//! one, so the buttons always fit.
+//! default when none has it. At the smallest window the list gives way first, to
+//! one line, so the buttons always fit.
 //!
 //! Rename… turns the dialog into a name field (#335's rules) and Move: the torrent moves in under
 //! that name; Escape goes back to the choices. A Rename that clashes asks the same (rule 7: Rename
 //! follows Move), about the new name ("Album (2024) is already in Downloads"), its Rename… giving
 //! another name, whose field's button is Rename. Files of another listed torrent: "Album can't go
 //! into Films", "Another torrent in the list keeps its files there:" and its path, and only Show
-//! in list (which skips this torrent, as Cancel does, and selects that one in the list), Cancel and
+//! in list (at the left; it skips this torrent, as Cancel does, and selects that one in the list), Cancel and
 //! Rename… (the default). A Place of files inside a torrent's own folder (#358: Move to Folder…, a
 //! file's Rename…) asks about the folder they go into. Its Rename… (#1019) turns the paths into a name
 //! field for each clashing file, each holding a free name, the part before the extension selected:
@@ -30,12 +31,10 @@ use crate::model::Phantom;
 use crate::model::moving::{
     Clash, Names, apply_to_rest, choose, close_name, explain, rename, reveal, show_in_list, submit_name, submit_names,
 };
-use crate::ui::{Icon, Ui};
+use crate::ui::{DialogButtons, Icon, Ui};
 
-/// The most paths it shows, and the most at a window shorter than [`ROOMY`].
-const PATHS: usize = 3;
-const ROOMY: f32 = 420.0;
-const REVEAL_KEYS: [&str; PATHS] = ["clash-reveal-0", "clash-reveal-1", "clash-reveal-2"];
+/// What a line's Reveal in Finder button and the gap before it take.
+const REVEAL: f32 = 36.0;
 
 /// The open clash dialog, in `layer`. `window` is the window's size, when known.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
@@ -47,8 +46,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         Some(_) => display::moving::clash_renaming(),
         None => [rename_help, move_in],
     };
-    // A button with the focus takes Return itself and presses, rather than the dialog's first
-    // choice, which sends this torrent's own files to the Trash.
+    // A button with the focus takes Return itself and presses, rather than the dialog's default.
     let presses = |button: El, act: fn(&mut Phantom, &mut Tx)| {
         button.on_key(move |s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx| return_does(ev, || act(s, tx)))
     };
@@ -59,13 +57,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     }
     if clash.renaming.is_some() {
         let title = display::moving::clash_title(&display::moving::clash_new_name(&clash.name, &clash.to), clash.at, clash.of);
-        let foot = row()
-            .key("buttons")
-            .w_full()
-            .gap(ui.spacing().s4)
-            .child(el().grow(1.0))
-            .child(cancel())
-            .child(ui.button("clash-move", move_in).primary().on_press(submit_name).build());
+        let foot = DialogButtons::new(ui.button("clash-move", move_in).primary().on_press(submit_name).build()).cancel(cancel());
         let body = name_field(clash, ui);
         ui.dialog("clash", &title, body, foot, close, |_: &mut Phantom, _: &KeyEvent, _: &mut Tx| false, layer);
         // Over the dialog, under its field.
@@ -87,19 +79,14 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         let button = if primary { button.primary().first_focus(true) } else { button };
         explained("clash-rename", presses(button.build(), |s, _| rename(s)), rename_help)
     };
-    let room = window.is_none_or(|(_, h)| h >= ROOMY);
-    let paths = paths(clash, ui, if room { PATHS } else { 1 });
-    // The buttons along the bottom, at the right, the default last, as macOS orders them.
-    let buttons =
-        |choices: Vec<El>| row().key("clash-choices").w_full().gap(ui.spacing().s4).center_y().child(el().grow(1.0)).children(choices);
-    let foot = |choices: Vec<El>| col().key("buttons").w_full().gap(ui.spacing().s5).children(rest).child(buttons(choices));
+    let paths = paths(clash, ui, window);
     match &clash.other {
         Some(_) => {
             let title = display::moving::clash_title(&display::moving::clash_question_another(&clash.name, &clash.to), clash.at, clash.of);
             let keeps = ui.dialog_line(display::moving::clash_another_keeps());
             let body = col().key("clash-body").w_full().gap(ui.spacing().s3).child(keeps).child(paths);
             let show = ui.button("clash-show-in-list", display::moving::clash_show_in_list()).on_press_tx(show_in_list).build();
-            let foot = foot(vec![presses(show, show_in_list), cancel(), rename_button(true)]);
+            let foot = DialogButtons::new(rename_button(true)).cancel(cancel()).other(presses(show, show_in_list)).above(rest);
             let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || rename(s));
             ui.dialog("clash", &title, body, foot, close, on_key, layer);
         }
@@ -112,27 +99,22 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             let replace = ui.button("clash-replace", replace).on_press(|s: &mut Phantom| choose(s, Some(proto::Clash::Replace))).build();
             let replace = presses(replace, |s, _| choose(s, Some(proto::Clash::Replace)));
             let replace = explained("clash-replace", replace, replace_help);
-            let use_existing = ui
-                .button("clash-use-existing", use_existing)
-                .primary()
-                .on_press(|s: &mut Phantom| choose(s, Some(proto::Clash::UseExisting)));
-            // The dialog opens with the focus here, so Return on open presses it.
-            let use_existing = presses(use_existing.first_focus(true).build(), |s, _| choose(s, Some(proto::Clash::UseExisting)));
+            let use_existing =
+                ui.button("clash-use-existing", use_existing).on_press(|s: &mut Phantom| choose(s, Some(proto::Clash::UseExisting)));
+            let use_existing = presses(use_existing.build(), |s, _| choose(s, Some(proto::Clash::UseExisting)));
             let use_existing = explained("clash-use-existing", use_existing, use_help);
             let body = col().key("clash-body").w_full().child(paths);
-            let foot = foot(vec![cancel(), rename_button(false), replace, use_existing]);
-            let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || choose(s, Some(proto::Clash::UseExisting)));
+            let foot = DialogButtons::new(rename_button(true)).cancel(cancel()).other(replace).other(use_existing).above(rest);
+            let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || rename(s));
             ui.dialog("clash", &title, body, foot, close, on_key, layer);
         }
     }
-    for key in REVEAL_KEYS {
-        if clash.explained == Some(key) {
-            ui.tooltip_below("clash-tip", key, display::app::reveal(), layer);
-        }
+    if let Some(key) = clash.explained.as_deref().filter(|k| k.starts_with("clash-reveal-")) {
+        ui.tooltip_below("clash-tip", key, display::app::reveal(), layer);
     }
     // Over the dialog, under the choice the pointer rests on.
     let help = [("clash-use-existing", use_help), ("clash-replace", replace_help), ("clash-rename", rename_help)];
-    if let Some((key, message)) = help.into_iter().find(|(key, _)| clash.explained == Some(*key)) {
+    if let Some((key, message)) = help.into_iter().find(|(key, _)| clash.explained.as_deref() == Some(*key)) {
         ui.tooltip_below("clash-tip", key, message, layer);
     }
 }
@@ -146,32 +128,45 @@ pub(super) fn return_does(ev: &KeyEvent, act: impl FnOnce()) -> bool {
     false
 }
 
-/// Up to `most` of the clashing paths, one a line, wrapped when long; "and N more" for the rest;
-/// a Reveal in Finder icon button at the end of each line (none for the "and N more"). Another
-/// torrent's place with no file there yet is where this one would go.
-fn paths(clash: &Clash, ui: &Ui, most: usize) -> El {
+/// Every clashing path, one a line, cut in the middle when long, in a list that scrolls past about
+/// seven lines, its edges fading while there's more under them; a Reveal in Finder icon button at the
+/// end of each line. Another torrent's place with no file there yet is where this one would go.
+fn paths(clash: &Clash, ui: &Ui, window: Option<(f32, f32)>) -> El {
     let place = clash.to.join(&clash.name);
     let files: Vec<&std::path::Path> = match clash.files.is_empty() {
         true => vec![place.as_path()],
         false => clash.files.iter().map(|f| f.as_ref()).collect(),
     };
-    let lines = files.iter().take(most).enumerate().map(|(i, f)| {
-        let path = ui.dialog_path(&f.display().to_string());
+    let room = ui.dialog_room(window) - REVEAL;
+    let lines = files.iter().enumerate().map(|(i, f)| {
+        let path = ui.dialog_value(&f.display().to_string(), room);
         let name = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
-        let key = REVEAL_KEYS[i];
+        let key = format!("clash-reveal-{i}");
         let button = ui.glyph_button(Icon::Reveal, &display::app::reveal_file(&name)).on_press(move |s: &mut Phantom| reveal(s, i));
         // With the focus, Return presses it, as on any button of the dialog; the tooltip is
         // anchored to the keyed element around it.
         let button = ui.glyph_el(button).on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s, i)));
-        let button = ui.explained(button, display::app::reveal(), move |s: &mut Phantom, resting| explain(s, key, resting));
+        let tip = key.clone();
+        let button = ui.explained(button, display::app::reveal(), move |s: &mut Phantom, resting| explain(s, &tip, resting));
         let button = el().key(key).child(button);
-        row().w_full().gap(ui.spacing().s4).items_start().child(path).child(el().grow(1.0)).child(button)
+        row().w_full().gap(ui.spacing().s4).center_y().child(path).child(el().grow(1.0)).child(button)
     });
-    let first: Vec<El> = lines.collect();
-    let more = files.len().saturating_sub(most);
-    let more = (more > 0).then(|| ui.dialog_line(&display::moving::clash_more(more)));
-    col().key("clash-files").w_full().gap(ui.spacing().s1).children(first).children(more)
+    col()
+        .key("clash-files")
+        .w_full()
+        .gap(ui.spacing().s1)
+        .max_h(window.map_or(PATHS_MAX, |(_, h)| (h - NAMES_AROUND).clamp(PATHS_MIN, PATHS_MAX)))
+        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll_edge_fade(FADE)
+        .scroll_margin(FADE)
+        .children(lines.collect::<Vec<_>>())
 }
+
+/// The tallest the list of paths grows before it scrolls (about seven lines), and at least (one).
+const PATHS_MAX: f32 = 150.0;
+const PATHS_MIN: f32 = 30.0;
+/// How far the list's edges fade while there's more under them.
+const FADE: f32 = 16.0;
 
 /// The tallest the name fields grow before they scroll, and at least, however short the window; what
 /// the dialog takes around them (its title, its buttons, its padding): as the list of folders.
@@ -189,13 +184,7 @@ fn names_dialog(clash: &Clash, names: &Names, ui: &Ui, window: Option<(f32, f32)
     let go = if names.renames { rename_in } else { move_in };
     let was: Vec<String> = names.fields.iter().map(|f| f.was.clone()).collect();
     let title = display::moving::clash_new_names(&was, &clash.to);
-    let foot = row()
-        .key("buttons")
-        .w_full()
-        .gap(ui.spacing().s4)
-        .child(el().grow(1.0))
-        .child(cancel)
-        .child(ui.button("clash-move", go).primary().on_press(submit_names).build());
+    let foot = DialogButtons::new(ui.button("clash-move", go).primary().on_press(submit_names).build()).cancel(cancel);
     let fields = names.fields.iter().enumerate().map(|(i, f)| {
         ui.text_field(format!("clash-name-field-{i}"), &f.field, "Name")
             .on_edit(move |s: &mut Phantom| {

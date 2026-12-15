@@ -386,7 +386,7 @@ move** takes it out of the queue (a Remove or a Delete does too); meanwhile it r
 what's asked of it (Pause, a priority) is done at once. Quitting puts back only the move under way:
 those not started don't happen; a restart for new settings waits only for the move under way, and
 the others still wait. A clash is asked about for each torrent that has one, before anything moves,
-one dialog after another in the list's order: Use existing, Replace, Rename… or Cancel, which skips
+one dialog after another in the list's order: Use existing, Replace, Rename… (the default: it only opens a name field) or Cancel, which skips
 only that torrent, with **Apply to the remaining N** giving the answer to the rest. A Move started
 while another is asked about (its folder picker, its clash check or its dialogs) waits its turn:
 Moves are asked about one at a time, first in, first out. Another overlay (a menu, the palette, the

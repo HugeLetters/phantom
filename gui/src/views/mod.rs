@@ -150,7 +150,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     clash::overlay(s, ui, window, &mut overlays);
     open_many::overlay(s, ui, &mut overlays);
     folders::overlay(s, ui, window, &mut overlays);
-    replace::overlay(s, ui, &mut overlays);
+    replace::overlay(s, ui, window, &mut overlays);
     // On the root, where Rune routes window-level pastes and drops: drop .torrent files
     // anywhere, or paste a magnet link with no field focused.
     // Any key the window sees before a field takes it, a pointer press and the window losing focus
