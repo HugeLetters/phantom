@@ -267,6 +267,8 @@ struct Power {
     sent: bool,
     /// The known classes whose damage was seen.
     known: BTreeSet<&'static str>,
+    /// It ended at Files don't match only through rule 2's exception for zeros with no note ([`World::blank`]).
+    blank: bool,
 }
 
 /// A file a person put.
@@ -915,6 +917,23 @@ impl World {
         !files.is_empty() && files.iter().all(|f| self.whole(*f))
     }
 
+    /// Whether it stopped at Files don't match only through rule 2's exception (ADR 0015, Z1; #1246), a cost
+    /// the user accepted: each file that doesn't match is all zeros, and no note names it. A torrent removed
+    /// before anything was downloaded, its files kept, and added again is so: Phantom made them at their
+    /// length, and its notes went with its record, so a Check can't tell them from a blank disk image of the
+    /// person's. Resume, then Download over them, still gets it going.
+    async fn blank(&self) -> bool {
+        let Some(id) = self.id else { return false };
+        let looked = self.engine().try_inspect(move |a| {
+            let t = a.torrents.get(&id)?;
+            let files = lifecycle::gate::mismatched(&t.lifecycle.phase);
+            Some((files.iter().all(|f| !t.record.notes.contains_key(f)), files))
+        });
+        let Some((unnoted, files)) = looked.await.ok().flatten() else { return false };
+        let zeros = |f: &usize| std::fs::read(self.at(*f)).is_ok_and(|b| !b.is_empty() && b.iter().all(|x| *x == 0));
+        unnoted && !files.is_empty() && files.iter().all(zeros)
+    }
+
     /// What the engine knows missing, for a file put there while it isn't running too: what it knows
     /// as it runs (a start finds those still gone again).
     async fn know_missing(&mut self) {
@@ -1515,17 +1534,20 @@ impl World {
         self.judge("the end");
         let safe = self.disturbed.is_none() && self.absent.is_empty() && !self.renamed;
         if safe && let Some(listed) = self.listed().await {
-            // No press.
+            // No press, or a stop where nothing more comes by itself (`blank`).
             let get: Vec<usize> = (0..3).filter(|f| !self.off.contains(f)).collect();
             let done = by(|| async {
                 let status = self.status().await;
-                match self.paused {
-                    // What it has stays; it isn't started.
-                    true => matches!(status, Some(Status::Paused | Status::Done { .. })),
-                    false => status == Some(Status::Seeding) && get.iter().all(|f| self.whole(*f)),
-                }
+                self.blank().await
+                    || match self.paused {
+                        // What it has stays; it isn't started.
+                        true => matches!(status, Some(Status::Paused | Status::Done { .. })),
+                        false => status == Some(Status::Seeding) && get.iter().all(|f| self.whole(*f)),
+                    }
             });
-            if done.await.is_err() && !self.read_strictly().await {
+            let stuck = done.await.is_err();
+            self.power.blank |= self.blank().await;
+            if stuck && !self.read_strictly().await {
                 let now = self.status().await;
                 panic!(
                     "its own untouched files aren't complete with no press (stuck): {:?}, then {now:?}, {:?}",
@@ -1846,6 +1868,17 @@ async fn a_persons_bytes_stay_and_a_torrents_own_files_work() {
         };
     }
     panic!("{why}\nminimal: {least:?}");
+}
+
+/// Removed before anything was downloaded, its files kept, then added again: Phantom made them at their
+/// length, all zeros, and their notes went with its record, so the add's Check reads a blank image of the
+/// person's and stops at Files don't match (rule 2's exception, ADR 0015). A cost the user accepted (#1246).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_removed_before_any_download_doesnt_match_as_its_added_again() {
+    let steps = vec![Step::Do(Do::Remove), Step::Do(Do::Add)];
+    let case = Case { start: Start::Nothing, peer: false, paused: false, before: None, steps };
+    let power = World::run(&Peers::start().await, &case, true).await;
+    assert!(power.blank, "it stops at Files don't match, its files all zeros and no note naming them");
 }
 
 /// Each class of [`KNOWN_OPEN`] on its own: fails while that's open.
