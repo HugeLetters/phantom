@@ -187,9 +187,11 @@ on every page (it changes when a notice arrives or leaves): a path counts for it
 bar too, and "Undo ⌘Z" in the list.
 The connection's words beside it are short and fixed too ("Connecting…", "Service unavailable",
 "Another Phantom is still running", "Phantom was updated"), with no ›, red while the dot is, as an
-error notice's line is; while the connection is wrong a button follows them (Show log; Try again,
-which connects anew once the service of another build that wouldn't go is ended; Restart, which
-starts the app again once this one has quit).
+error notice's line is. While the connection is wrong the list's area says so in its place (never
+"No torrents": the app doesn't know what the service holds), with why and a button (Show log; Try
+again, which connects anew once the service of another build that wouldn't go is ended; Restart, which
+starts the app again once this one has quit); the toolbar is off and the totals empty. The totals
+are the speeds alone (↓ and ↑), none with no torrents.
 _Avoid_: alert, message (the thing is a notice; its button says Dismiss all), live notice
 
 **Hard to reach**:

@@ -98,10 +98,12 @@ impl Band {
 /// The toolbar, in the band; `menu` is the main menu's button with its menu, where the
 /// band has one.
 pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mut Vec<El>) -> El {
+    // With no service to add to, all three are off (the list says why).
+    let away = !super::unavailable::connected(s);
     let add = ui
         .button("add", "Add")
         .primary()
-        .disabled(link_problem(&s.magnet.text).is_some())
+        .disabled(away || link_problem(&s.magnet.text).is_some())
         .on_press(|s: &mut Phantom| submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.screen.refocus_link, true))
         .on_press_disabled(|s: &mut Phantom| {
             s.add_note = link_problem(&s.magnet.text).map(|p| AddNote::about(&s.magnet, client::display::torrents::link_problem(p)));
@@ -115,6 +117,7 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
     let add = row().key("add-focus").children([add]);
     let add_file = ui
         .button(InApp::AddFile.spec().id, InApp::AddFile.spec().name)
+        .disabled(away)
         .on_press_tx(add_torrent_file)
         .build()
         .help(display::app::add_file_help(&crate::shortcuts::hint(InApp::AddFile)));
@@ -126,13 +129,9 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         .on_edit(|s: &mut Phantom| &mut s.magnet)
         .on_submit(|s: &mut Phantom, _| submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.screen.refocus_link, false))
         .build();
-    let field = row()
-        .key("band-field")
-        .gap(band.gap)
-        .center_y()
-        .child(row().w(band.field()).child(field.grow(1.0).min_w(0.0)))
-        .child(add)
-        .child(add_file);
+    let field = row().w(band.field()).child(field.grow(1.0).min_w(0.0));
+    let field = if away { field.inert().opacity(0.5) } else { field };
+    let field = row().key("band-field").gap(band.gap).center_y().child(field).child(add).child(add_file);
     // Each side's free room is what keeps the field in the window's middle.
     let free = |key: &'static str, side: BandSide, width: f32| {
         row().key(key).w(width).min_w(DRAG_MIN).h_full().center().window_drag().child(ui.band(side))

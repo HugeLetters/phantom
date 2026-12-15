@@ -4,7 +4,8 @@
 //! showing one notice at a time, newest first: its mark, its line and ×, the names, why, and its
 //! buttons. Only × dismisses (#87). The popover opens over the other overlays ([`crate::overlay`]).
 //!
-//! While the connection is wrong, its few words get a button: Show log, Try again, Restart. While it's
+//! While the connection is wrong, the bar keeps only its dot and few words; the list says why and
+//! offers Show log, Try again or Restart ([`super::unavailable`]). While it's
 //! fine but peers on the internet likely can't connect, "Hard to reach" takes their place (#9), a button
 //! that opens why above it, as the notices open.
 
@@ -37,7 +38,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
         None => {
             let words = match tone {
                 Tone::Error => ui.error_caption(said),
-                _ => ui.caption(said),
+                _ => ui.bar_caption(said),
             }
             .key("connection");
             let why = client::display::connection::connection_why(&s.connection);
@@ -46,33 +47,26 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     };
     let down: u64 = s.torrents.iter().map(|t| t.download_bytes_per_sec).sum();
     let up: u64 = s.torrents.iter().map(|t| t.upload_bytes_per_sec).sum();
-    let count = match s.torrents.len() {
-        0 => String::new(),
-        1 => "1 torrent".to_owned(),
-        n => format!("{n} torrents"),
+    // The speeds, while there are torrents to have any; with none, or with no service to ask, nothing:
+    // the list says why. A notice's line is never cut: the totals give way to it.
+    let speeds = if matches!(s.connection, Connection::Connected { .. }) && !s.torrents.is_empty() {
+        format!("↓ {} · ↑ {}", speed(down), speed(up))
+    } else {
+        String::new()
     };
-    let speeds = format!("{count} · ↓ {} · ↑ {}", speed(down), speed(up));
-    // A notice's line is never cut: the totals give way, first their speeds, then the count.
     let left = words_room + CONNECTION_ROOM + s.bar.newest().map_or(0.0, |n| notice_need(s, ui, n));
-    let totals = [speeds, count].into_iter().find(|t| t.is_empty() || left + ui.caption_width(t) <= width).unwrap_or_default();
+    let totals = if left + ui.caption_width(&speeds) <= width { speeds } else { String::new() };
 
-    let mut bar = row()
-        .key("status")
-        .w_full()
-        .gap(ui.spacing().s4)
-        .center_y()
-        .child(ui.status_dot(tone))
-        .child(words)
-        .children(connection_button(s, ui));
+    let mut bar = row().key("status").w_full().gap(ui.spacing().s4).center_y().child(ui.status_dot(tone)).child(words);
     if let Some(newest) = s.bar.newest() {
         bar = bar.child(notices(s, newest.short.clone(), tone_of(newest.severity), ui, room, layer));
     }
-    bar.child(el().grow(1.0)).child(ui.figures(totals).key("totals"))
+    bar.child(el().grow(1.0)).child(ui.bar_figures(totals).key("totals"))
 }
 
-/// What the bar keeps for the dot, the gaps and a connection's button, and the notice's padding, its
-/// pill and ›, besides the words themselves; a little more than they take.
-const CONNECTION_ROOM: f32 = 150.0;
+/// What the bar keeps for the dot, the gaps and the notice's padding, its pill and ›, besides the
+/// words themselves; a little more than they take.
+const CONNECTION_ROOM: f32 = 100.0;
 
 /// What "Hard to reach" takes besides its words: its padding and ›.
 const REACH_ROOM: f32 = 24.0;
@@ -136,21 +130,6 @@ fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>) -
 fn notice_need(s: &Phantom, ui: &Ui, newest: &crate::notice::Notice) -> f32 {
     let undo = s.bar.newest_undo().map_or(0.0, |(_, u)| ui.caption_width(&u.title) + 24.0);
     ui.caption_width(&newest.short) + undo
-}
-
-/// The button after the connection's words while it's wrong: Show log reveals the service's log;
-/// Try again connects anew once the service in the way is ended; Restart restarts the app, which a
-/// newer build replaced.
-fn connection_button(s: &Phantom, ui: &Ui) -> Option<El> {
-    let button = match &s.connection {
-        Connection::Lost { .. } => ui.button("show-log", client::display::connection::show_log()).on_press(|s: &mut Phantom| {
-            crate::model::opening::show(s, &proto::files::data_dir().join("service.log"), crate::platform::Show::Reveal);
-        }),
-        Connection::Stuck { .. } => ui.button("try-again", client::display::app::try_again()).on_press(|s: &mut Phantom| s.service.retry()),
-        Connection::Outdated => ui.button("restart", client::display::connection::restart_app()).on_press_tx(crate::platform::restart),
-        _ => return None,
-    };
-    Some(row().child(button.small().build()).child(ui.focus_goes_nowhere()))
 }
 
 /// The bar's Undo, right after the newest notice's words: the newest action's notice's Undo, in the

@@ -952,12 +952,12 @@ fn a_move_whose_new_folder_changed_while_it_waited_is_listed_with_why() {
     assert!(list.contains(LONG) && list.contains("Its new folder changed while it waited\n/Films/"), "the path on its own line: {list:?}");
 }
 
-/// The connection's words get a button while it's wrong (#87): Show log, which reveals the
-/// service's log in Finder, while the service is unavailable; Try again, which asks the link to
-/// connect anew, while another build's service won't go; Restart while a newer build replaced it;
-/// none while it's fine. The words are short and fixed, and the bar's click is the notices'.
+/// The connection's state, while it's wrong, has a button in the list's area (#87): Show log, which
+/// reveals the service's log in Finder, while the service is unavailable; Try again, which asks the
+/// link to connect anew, while another build's service won't go; Restart while a newer build
+/// replaced it; none while it's fine. The bar keeps its words, short and fixed, and no button.
 #[test]
-fn a_wrong_connection_offers_its_button_after_its_words() {
+fn a_wrong_connection_offers_its_button_in_the_list() {
     use crate::platform::{Show, Shown};
     use crate::service::Connection;
     use client::connection::Lost;
@@ -980,14 +980,14 @@ fn a_wrong_connection_offers_its_button_after_its_words() {
     rt.update(|s, _| s.connection = Connection::Stuck { refused: None });
     settle(&mut rt);
     assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Another Phantom is still running"));
-    assert!(rt.find("try-again").is_some() && rt.find("show-log").is_none(), "Try again, after its words");
+    assert!(rt.find("try-again").is_some() && rt.find("show-log").is_none(), "Try again, in the list");
     tap(&mut rt, "try-again");
     assert_eq!(probe.retries(), 1, "Try again asks the link to connect anew");
 
     rt.update(|s, _| s.connection = Connection::Outdated);
     settle(&mut rt);
     assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Phantom was updated"));
-    assert!(rt.find("restart").is_some() && rt.find("show-log").is_none(), "Restart, after its words");
+    assert!(rt.find("restart").is_some() && rt.find("show-log").is_none(), "Restart, in the list");
     let relaunched = crate::platform::Relaunched::default();
     rt.state.relauncher = Box::new(relaunched.clone());
     tap(&mut rt, "restart");

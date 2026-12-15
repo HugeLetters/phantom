@@ -38,6 +38,11 @@ pub(crate) fn stuck(refused: Option<&Cant>) -> String {
     }
 }
 
+/// What the list says under the state while the service hasn't answered yet and nothing is wrong.
+pub fn waiting() -> &'static str {
+    "Your torrents show here once the service answers"
+}
+
 /// The button after "Service unavailable" that reveals the service's log in Finder.
 pub fn show_log() -> &'static str {
     "Show log"

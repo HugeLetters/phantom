@@ -1433,3 +1433,121 @@ fn the_columns_menu_stays_open_across_picks() {
     settle(&mut rt);
     assert!(columns_menu(&rt).is_empty(), "a press outside closes it");
 }
+
+/// The list keeps its header and five rows (#87): the pane, over a list of rows, never takes them.
+#[test]
+fn the_list_keeps_five_rows_and_the_pane_collapses_below_that() {
+    let content = layout::PaneContent { files: Some(5), info: INFO_LINES };
+    let room = |rows: f32| layout::LIST_MIN + layout::DIVIDER + rows;
+    // Where the room leaves the pane its least, it's drawn; the list is never under its least.
+    let roomy = layout::pane(room(layout::PANE_LEAST), content, None, 20, false);
+    assert_ne!(roomy.header, Header::Collapsed);
+    assert!(room(layout::PANE_LEAST) - roomy.height - layout::DIVIDER >= layout::LIST_MIN - 0.01);
+    // One point short of it: only the header line.
+    let short = layout::pane(room(layout::PANE_LEAST - 1.0), content, None, 20, false);
+    assert_eq!((short.header, short.height), (Header::Collapsed, Header::Collapsed.height()));
+    // A dragged height doesn't open it by itself in a window too short; opening does, at its least.
+    assert_eq!(layout::pane(room(10.0), content, Some(300.0), 20, false).header, Header::Collapsed);
+    let opened = layout::pane(room(10.0), content, Some(300.0), 20, true);
+    assert_ne!(opened.header, Header::Collapsed);
+    assert!((opened.height - layout::PANE_LEAST).abs() < 0.01, "at its least: {}", opened.height);
+    assert_eq!(layout::LIST_MIN, TABLE_HEADER + 5.0 * ROW);
+}
+
+/// At the minimum size the pane is its header line, the list has room for more than five rows; a
+/// click on the header opens the pane (over the list's rows), and a bigger window collapses it
+/// again once it has the room.
+#[test]
+fn a_short_window_collapses_the_pane_to_its_header_and_a_click_opens_it() {
+    let mut rt = app(long_list(20, 10));
+    resize(&mut rt, 640.0, 320.0);
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    let (pane, list) = (rect(&rt, "details")[3], rect(&rt, "list")[3]);
+    assert!((pane - Header::Collapsed.height()).abs() < 0.5, "the header line only: {pane}");
+    assert!(list >= layout::LIST_MIN - 0.5, "the list keeps five rows: {list}");
+    assert!(rt.find("pane-tabs").is_none(), "no tabs while it's collapsed");
+
+    tap(&mut rt, "details-header");
+    settle(&mut rt);
+    assert!(rt.find("pane-tabs").is_some(), "a click opens it");
+    assert!((rect(&rt, "details")[3] - layout::PANE_LEAST).abs() < 0.5, "at its least");
+
+    resize(&mut rt, 640.0, 700.0);
+    resize(&mut rt, 640.0, 320.0);
+    assert!(rt.find("pane-tabs").is_none(), "collapsed again after the room was there");
+}
+
+/// A drag of the divider opens a collapsed pane.
+#[test]
+fn a_drag_of_the_divider_opens_a_collapsed_pane() {
+    let mut rt = app(long_list(20, 10));
+    resize(&mut rt, 640.0, 320.0);
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    assert!(rt.find("pane-tabs").is_none());
+    let (x, y) = rt.find("divider").expect("a divider");
+    rt.pointer_down(x, y);
+    for step in 1..=10 {
+        rt.pointer_move(x, y - step as f32 * 10.0);
+        rt.frame(FRAME);
+    }
+    rt.pointer_up(x, y - 100.0);
+    settle(&mut rt);
+    assert!(rt.find("pane-tabs").is_some(), "the pane is open");
+}
+
+/// While the service isn't connected the list's area says so, with its button; no "No torrents", no
+/// pane, a toolbar that's off, and the bar's totals empty.
+#[test]
+fn a_service_that_isnt_connected_replaces_the_list_with_its_state() {
+    use crate::service::Connection;
+    use client::connection::Lost;
+    use std::time::Instant;
+    let mut rt = app(long_list(5, 3));
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    assert!(rt.find("rows/1").is_some() && rt.find("unavailable").is_none() && rt.find("empty").is_none());
+    settle(&mut rt);
+    assert!(!drawn(&rt, "totals").is_empty(), "the speeds, while connected with torrents");
+    let states = [
+        (Connection::Connecting, None),
+        (Connection::Lost { why: Lost::DidNotStart, retry_at: Instant::now() }, Some("show-log")),
+        (Connection::Stuck { refused: None }, Some("try-again")),
+        (Connection::Outdated, Some("restart")),
+    ];
+    for (connection, button) in states {
+        rt.update(|s, _| s.connection = connection);
+        settle(&mut rt);
+        assert!(rt.find("unavailable").is_some(), "the state");
+        assert!(rt.find("empty").is_none() && rt.find("rows/1").is_none() && rt.find("details").is_none(), "no list, no pane");
+        assert_eq!(button.is_some(), ["show-log", "try-again", "restart"].iter().any(|k| rt.find(k).is_some()), "its button");
+        if let Some(button) = button {
+            assert!(rt.find(button).is_some(), "{button}");
+        }
+        assert!(drawn(&rt, "totals").is_empty(), "no totals with no service");
+        // The toolbar is off: neither button takes the focus.
+        let focusable = |rt: &Runtime<Phantom>, key: &str| {
+            rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).is_some_and(|e| e.focusable)
+        };
+        assert!(!focusable(&rt, "add") && !focusable(&rt, "add-file"), "the toolbar's buttons are off");
+    }
+}
+
+/// The bar's totals are the speeds alone: no torrent count; none at all with no torrents.
+#[test]
+fn the_totals_are_the_speeds_without_a_count() {
+    let mut rt = app(long_list(5, 3));
+    settle(&mut rt);
+    let totals = drawn(&rt, "totals");
+    assert!(totals.starts_with("↓ ") && totals.contains(" · ↑ ") && !totals.contains("torrent"), "{totals:?}");
+    let mut rt = app(MemoryService::new());
+    settle(&mut rt);
+    assert!(rt.find("empty").is_some(), "No torrents, while connected");
+    assert!(drawn(&rt, "totals").is_empty(), "{:?}", drawn(&rt, "totals"));
+}
+
+/// What the element keyed `key` draws, if it's text.
+fn drawn(rt: &Runtime<Phantom>, key: &str) -> String {
+    super::notices::drawn_text(rt, key).unwrap_or_default()
+}

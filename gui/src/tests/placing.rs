@@ -256,6 +256,8 @@ fn the_arrows_scroll_the_chosen_folder_into_view() {
     let mut rt = selected(MemoryService::new().with_torrents(vec![torrent(1, "Album")]).with_files(1, files), 0, 1);
     rt.set_viewport((640.0, 320.0), 2.0);
     settle(&mut rt);
+    // The pane is its header line there: a click opens it.
+    tap(&mut rt, "details-header");
     file_pick(&mut rt, 0, MOVE_TO_FOLDER);
     let rect = |rt: &Runtime<Phantom>, key: &str| super::generated::rect_of(rt, key).unwrap_or_else(|| panic!("no {key}"));
     let inside = |inner: [f32; 4], outer: [f32; 4]| inner[1] >= outer[1] - 0.5 && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5;
