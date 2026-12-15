@@ -74,7 +74,8 @@ _Avoid_: cancelled, unverified
 A torrent Phantom halted on a problem it needs you for; it shows — and waits. One at **Unchecked**, **Missing files**, **Files don't match**, **Destination unavailable** or
 **Error** (or moved or deleted from Unchecked) shows "—" for its progress and every file's, never a
 number (ADR 0015, rule 3). A theme is told it's halted and why (`proto::Halted`), and draws its bar
-its own way: Phantom's is empty at Unchecked, full in the error colour at the rest. Sorted by
+its own way: Phantom's is empty at Unchecked, full in the error colour at the rest. In the Files list
+under Files don't match or Missing files, the files not at fault show an empty bar, so only those marked "Doesn't match" or "Missing" are red. Sorted by
 progress, below 0%. Not **Paused** or **Done**, which keep their number.
 _Avoid_: stopped (that's Paused or Done), no progress, unknown, 0%
 
@@ -262,7 +263,7 @@ running downloads whatever is missing; a paused or done one stays so.
 _Avoid_: recheck, verify, force recheck
 
 **Replace**:
-One word for what a clash asks, and the only one: in a Move's or a Rename's clash dialog, and for a torrent whose **Files don't match** (no menu or palette item: the clash dialog asks it, and so does Resume). Its tooltip in a clash dialog (a Move's, a Rename's, a file's Place): "The files there go to the Trash, and the torrent's own take their place." For a torrent whose **Files don't match** (its question: "Replace your files with the torrent's? Yours go to the Trash."): each
+One word for what a clash asks, and the only one: in a Move's or a Rename's clash dialog, and for a torrent whose **Files don't match** (no menu or palette item: the clash dialog asks it, and so does Resume). Its tooltip in a clash dialog (a Move's, a Rename's, a file's Place): "The files there go to the Trash, and the torrent's own take their place." For a torrent whose **Files don't match** (its question: "Replace your files with the torrent's? Yours go to the Trash.", under which are the paths of those files, up to three then "and N more", each below the folder the torrent was added into with a Reveal in Finder icon; the service names them in the refusal, `AsksFirst { yours }`): each
 file at its paths that isn't its own goes to the Trash (nothing is erased; Finder's Put Back brings it
 back), an empty one is made in its place for the torrent, and the torrent is checked: wanted running,
 it downloads them from nothing; paused, it stays paused. Refused, saying its files match, anywhere

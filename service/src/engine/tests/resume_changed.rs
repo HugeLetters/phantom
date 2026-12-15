@@ -17,7 +17,7 @@ fn put(dir: &Path, to: &Path, data: &[u8]) {
 
 async fn asks(engine: &Engine, id: u64, case: &str) {
     let refused = engine.command(id, TorrentCommand::Resume).await.expect_err(case);
-    assert_eq!(refusal_of(refused), TorrentRefusal::AsksFirst, "{case}");
+    assert!(matches!(refusal_of(refused), TorrentRefusal::AsksFirst { .. }), "{case}");
     assert_eq!(find(engine, id).await.status, Status::FilesDontMatch, "{case}");
 }
 

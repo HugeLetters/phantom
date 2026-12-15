@@ -12,11 +12,13 @@
 //! toggle and a notice's Try again.
 
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 
 use proto::{TorrentCommand, TorrentId};
 
 use super::Phantom;
 use crate::overlay::Overlay;
+use crate::platform::Show;
 
 /// The dialog while it asks.
 #[derive(Debug, Default)]
@@ -24,11 +26,24 @@ pub struct Replacing {
     ask: Option<Ask>,
 }
 
+/// A torrent to ask about.
+#[derive(Debug, Clone, PartialEq)]
+struct Asked {
+    id: TorrentId,
+    name: String,
+    /// The person's files that go to the Trash, as the service named them: below `folder`.
+    yours: Vec<PathBuf>,
+    /// The folder the torrent was added into.
+    folder: PathBuf,
+}
+
 /// The torrents to ask about, the first being asked now, and what's been answered yes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ask {
-    /// Not answered yet, with their names: the front is the one the dialog asks about.
-    queue: VecDeque<(TorrentId, String)>,
+    /// Not answered yet: the front is the one the dialog asks about.
+    queue: VecDeque<Asked>,
+    /// The Reveal icon the pointer rests on, for its tooltip.
+    pub explained: Option<&'static str>,
     /// How many there were when it opened: the title's counter.
     of: usize,
     /// "Apply to the remaining N" is ticked.
@@ -40,7 +55,13 @@ pub struct Ask {
 impl Ask {
     /// The torrent asked about, by name.
     pub fn name(&self) -> &str {
-        self.queue.front().map_or("", |(_, n)| n.as_str())
+        self.queue.front().map_or("", |a| a.name.as_str())
+    }
+
+    /// The person's files of the torrent asked about that go to the Trash, each below the folder the
+    /// torrent was added into; none when the service named none.
+    pub fn yours(&self) -> &[PathBuf] {
+        self.queue.front().map_or(&[], |a| a.yours.as_slice())
     }
 
     /// Where it is among those asked about, 1 first, and how many there are.
@@ -79,37 +100,48 @@ pub fn resume(s: &mut Phantom, ids: &[TorrentId]) {
         TorrentCommand::Resume,
         |_, _| {},
         |s, failed| {
-            let asked: Vec<TorrentId> = failed.iter().filter(|(_, e)| asks_first(e)).map(|(id, _)| *id).collect();
-            failed.retain(|(_, e)| !asks_first(e));
-            ask(s, &asked);
+            let asked: Vec<(TorrentId, Vec<PathBuf>)> =
+                failed.iter().filter_map(|(id, e)| asks_first(e).map(|yours| (*id, yours.to_vec()))).collect();
+            failed.retain(|(_, e)| asks_first(e).is_none());
+            ask(s, asked);
         },
     );
 }
 
-fn asks_first(failure: &client::Failure) -> bool {
-    matches!(failure, client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::AsksFirst, .. }))
+/// The person's files it names, when the refusal is to ask first.
+fn asks_first(failure: &client::Failure) -> Option<&[PathBuf]> {
+    match failure {
+        client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::AsksFirst { yours }, .. }) => Some(yours),
+        _ => None,
+    }
 }
 
 /// Opens the dialog about `ids`, or adds them to the one open.
-fn ask(s: &mut Phantom, ids: &[TorrentId]) {
-    let named = |id: &TorrentId| s.torrents.iter().find(|t| t.id == *id).map(|t| (t.id, t.display_name().to_owned()));
-    let ask: Vec<(TorrentId, String)> = ids.iter().filter_map(named).collect();
+fn ask(s: &mut Phantom, ids: Vec<(TorrentId, Vec<PathBuf>)>) {
+    let named = |(id, yours): (TorrentId, Vec<PathBuf>)| {
+        s.torrents.iter().find(|t| t.id == id).map(|t| {
+            // Where it's at is the file itself or its folder: either way the folder it was added into is above.
+            let folder = t.location.as_deref().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
+            Asked { id, name: t.display_name().to_owned(), yours, folder }
+        })
+    };
+    let ask: Vec<Asked> = ids.into_iter().filter_map(named).collect();
     if ask.is_empty() {
         return;
     }
     match &mut s.replacing.ask {
         // Already asking: these join the queue.
         Some(open) => {
-            for (id, name) in ask {
-                if !open.queue.iter().any(|(q, _)| *q == id) && !open.replace.contains(&id) {
-                    open.queue.push_back((id, name));
+            for asked in ask {
+                if !open.queue.iter().any(|q| q.id == asked.id) && !open.replace.contains(&asked.id) {
+                    open.queue.push_back(asked);
                     open.of += 1;
                 }
             }
         }
         None => {
             let of = ask.len();
-            s.replacing.ask = Some(Ask { queue: ask.into(), of, apply_to_rest: false, replace: Vec::new() });
+            s.replacing.ask = Some(Ask { queue: ask.into(), explained: None, of, apply_to_rest: false, replace: Vec::new() });
             crate::overlay::opening(s, Overlay::Replace);
         }
     }
@@ -120,7 +152,7 @@ fn ask(s: &mut Phantom, ids: &[TorrentId]) {
 pub fn answer(s: &mut Phantom, replace: bool) {
     let Some(ask) = s.replacing.ask.as_mut() else { return };
     let taken = if ask.apply_to_rest { ask.queue.len() } else { 1 };
-    let taken: Vec<TorrentId> = ask.queue.drain(..taken.min(ask.queue.len())).map(|(id, _)| id).collect();
+    let taken: Vec<TorrentId> = ask.queue.drain(..taken.min(ask.queue.len())).map(|a| a.id).collect();
     if replace {
         ask.replace.extend(taken);
     }
@@ -140,9 +172,43 @@ pub fn apply_to_rest(s: &mut Phantom) {
     }
 }
 
+/// The pointer came to rest on Reveal icon `key`, or left it: its tooltip shows while it rests.
+pub fn explain(s: &mut Phantom, key: &'static str, resting: bool) {
+    if let Some(ask) = s.replacing.ask.as_mut() {
+        match resting {
+            true => ask.explained = Some(key),
+            false if ask.explained == Some(key) => ask.explained = None,
+            false => {}
+        }
+    }
+}
+
+/// Shows the `i`th of the person's files that go to the Trash in Finder; the dialog stays open.
+pub fn reveal(s: &mut Phantom, i: usize) {
+    let Some(asked) = s.replacing.ask.as_ref().and_then(|a| a.queue.front()) else { return };
+    let Some(yours) = asked.yours.get(i) else { return };
+    let path = asked.folder.join(yours);
+    crate::model::opening::show(s, &path, Show::Reveal);
+}
+
 /// A dialog showing `names`, for a scene or a test that draws it as it is.
 #[cfg(test)]
 pub fn showing(names: &[&str]) -> Replacing {
-    let queue: VecDeque<_> = names.iter().zip(1..).map(|(n, i)| (i, (*n).to_owned())).collect();
-    Replacing { ask: Some(Ask { of: queue.len(), queue, apply_to_rest: false, replace: Vec::new() }) }
+    showing_yours(names, &[])
+}
+
+/// A dialog showing `names`, the first with `yours` to go to the Trash, in the folder `/Downloads`.
+#[cfg(test)]
+pub fn showing_yours(names: &[&str], yours: &[&str]) -> Replacing {
+    let queue: VecDeque<_> = names
+        .iter()
+        .zip(1..)
+        .map(|(n, i)| Asked {
+            id: i,
+            name: (*n).to_owned(),
+            yours: if i == 1 { yours.iter().map(PathBuf::from).collect() } else { Vec::new() },
+            folder: PathBuf::from("/Downloads"),
+        })
+        .collect();
+    Replacing { ask: Some(Ask { of: queue.len(), queue, explained: None, apply_to_rest: false, replace: Vec::new() }) }
 }

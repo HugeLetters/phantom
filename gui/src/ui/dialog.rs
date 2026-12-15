@@ -90,6 +90,16 @@ impl Ui {
         text(path.to_owned()).font(k.ty.text_small).color(k.c.text_muted).wrap().shrink().min_w(0.0)
     }
 
+    /// A path in a dialog, muted, on one line: shortened in its middle to what's left of the dialog's
+    /// width after `beside` (what sits at the line's end), with the whole path in its tooltip. The
+    /// clash dialog's paths wrap instead.
+    pub fn dialog_path_line(&self, path: &str, beside: f32) -> El {
+        let k = &self.k;
+        let room = WIDTH - 2.0 * self.spacing.s7 - beside;
+        let shown = super::shorten_middle(path, |t| self.caption_fits(t, room));
+        text(shown).font(k.ty.text_small).color(k.c.text_muted).truncate().min_w(0.0).shrink().help(path.to_owned())
+    }
+
     /// A line of a dialog's text, muted.
     pub fn dialog_line(&self, line: &str) -> El {
         let k = &self.k;

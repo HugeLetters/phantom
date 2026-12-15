@@ -552,7 +552,7 @@ fn resume(replace: bool) -> TorrentCommand {
 /// A Resume that asked first says how to answer.
 fn resume_fix(failure: Failure) -> anyhow::Error {
     match failure {
-        Failure::Refused(Refusal::Torrent { why: TorrentRefusal::AsksFirst, .. }) => {
+        Failure::Refused(Refusal::Torrent { why: TorrentRefusal::AsksFirst { .. }, .. }) => {
             anyhow::anyhow!("{failure}: pass --replace to say yes")
         }
         failure => failure.into(),
@@ -797,7 +797,7 @@ mod settings_tests {
         assert_eq!(parse(&["phantom", "resume", "--replace", "3"]), (3, true));
         assert_eq!(resume(false), proto::TorrentCommand::Resume);
         assert_eq!(resume(true), proto::TorrentCommand::Replace);
-        let asked = Failure::Refused(Refusal::Torrent { id: 3, why: TorrentRefusal::AsksFirst });
+        let asked = Failure::Refused(Refusal::Torrent { id: 3, why: TorrentRefusal::AsksFirst { yours: Vec::new() } });
         let said = resume_fix(asked).to_string();
         assert!(said.contains("Replace your files with the torrent's? Yours go to the Trash."), "{said}");
         assert!(said.ends_with("pass --replace to say yes"), "{said}");

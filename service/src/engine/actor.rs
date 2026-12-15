@@ -1187,7 +1187,22 @@ impl Actor {
     /// [`Actor::event`]'s, or the caller's.
     fn decide(&mut self, id: TorrentId, event: &Event) -> Result<(Phase, bool), Failure> {
         let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
-        torrent.decide(event).map_err(|refusal| Failure::torrent(id, refusal))
+        let decided = torrent.decide(event);
+        decided.map_err(|refusal| {
+            // The lifecycle asks first without paths: the files are the engine's to name.
+            let refusal = if matches!(refusal, Refusal::AsksFirst { .. }) { Refusal::AsksFirst { yours: self.yours(id) } } else { refusal };
+            Failure::torrent(id, refusal)
+        })
+    }
+
+    /// The person's files of torrent `id` that don't match, which a Replace sends to the Trash, each
+    /// below the folder it was added into (it starts with the torrent's own folder or file name).
+    fn yours(&self, id: TorrentId) -> Vec<PathBuf> {
+        let Ok(details) = self.details(id) else { return Vec::new() };
+        let Some(name) = details.location.file_name() else { return Vec::new() };
+        let single = details.files.len() == 1;
+        let below = |f: &proto::File| if single { PathBuf::from(name) } else { Path::new(name).join(&f.path) };
+        details.files.iter().filter(|f| f.mismatched).map(below).collect()
     }
 
     /// Decides `event` for torrent `id` ([`Actor::decide`]), then makes librqbit match; once its phase changes, its files

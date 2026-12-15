@@ -57,7 +57,7 @@ async fn longer_file(way: Way) {
             } else {
                 // Files don't match: Resume asks first (rule 4), and nothing is checked.
                 let asked = engine.command(id, TorrentCommand::Resume).await.unwrap_err();
-                assert_eq!(super::deny::refusal_of(asked), TorrentRefusal::AsksFirst);
+                assert!(matches!(super::deny::refusal_of(asked), TorrentRefusal::AsksFirst { .. }));
             }
         }
         Way::DestinationBack | Way::DestinationBackSinceStart => {
@@ -247,7 +247,7 @@ async fn a_file_cut_off_as_its_drive_went_doesnt_match_and_replace_keeps_what_ma
             engine.command(id, TorrentCommand::Pause).await.unwrap();
         }
         let asked = engine.command(id, TorrentCommand::Resume).await.unwrap_err();
-        assert_eq!(super::deny::refusal_of(asked), TorrentRefusal::AsksFirst, "{case}: no resume by itself");
+        assert!(matches!(super::deny::refusal_of(asked), TorrentRefusal::AsksFirst { .. }), "{case}: no resume by itself");
         engine.command(id, TorrentCommand::Replace).await.unwrap();
         assert_eq!(super::deny::trashed(dir), std::slice::from_ref(&cut), "{case}: the cut file, whole, in the Trash");
         wait_for(&engine, id, Status::Seeding).await;

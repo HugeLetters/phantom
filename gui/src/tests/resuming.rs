@@ -198,3 +198,49 @@ fn a_resume_sent_without_asking_is_refused_with_the_question() {
     assert!(told.contains(QUESTION), "{told}");
     assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
 }
+
+/// A torrent of five files, four of them the person's own at their paths: the dialog lists three below the folder the
+/// torrent was added into (its own name first), then "and 1 more", a Reveal icon at the end of each; the torrent's name is
+/// no longer shown. The torrent's file Off isn't the person's, so it isn't listed.
+#[test]
+fn the_dialog_lists_the_persons_files_that_go_to_the_trash() {
+    let file = |index: usize| File {
+        original: None,
+        index,
+        path: format!("disc/{index}.flac").into(),
+        size_bytes: 10 * MIB,
+        progress_bytes: Some(0),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: false,
+        too_big: None,
+    };
+    let service = MemoryService::new()
+        .with_torrents(vec![torrent(1, "Album")])
+        .with_files(1, (0..5).map(file).collect())
+        .with_not_its_own(1, &[0, 1, 2, 3]);
+    let mut rt = app(service);
+    tap(&mut rt, "rows/1");
+    row_pick(&mut rt, 1, "Resume");
+    let said = texts(&rt, "replace-body");
+    for listed in ["Album/disc/0.flac", "Album/disc/1.flac", "Album/disc/2.flac", "and 1 more"] {
+        assert!(said.contains(&listed.to_owned()), "{listed} in {said:?}");
+    }
+    assert!(!said.iter().any(|t| t.contains("3.flac") || t.contains("4.flac") || t == "Album"), "only three, and not the name: {said:?}");
+    for key in ["replace-reveal-0", "replace-reveal-1", "replace-reveal-2"] {
+        assert!(rt.find(key).is_some(), "{key}");
+    }
+    assert!(rt.find("replace-reveal-3").is_none());
+}
+
+/// Each torrent asked about lists its own files, not the selected one's.
+#[test]
+fn each_torrent_asked_lists_its_own_files() {
+    let mut rt = app(mismatched());
+    select_rows(&mut rt, 1, 3);
+    row_pick(&mut rt, 1, "Resume");
+    assert!(texts(&rt, "replace-body").contains(&"One".to_owned()));
+    tap(&mut rt, "replace-cancel");
+    assert!(texts(&rt, "replace-body").contains(&"Two".to_owned()), "{:?}", texts(&rt, "replace-body"));
+}

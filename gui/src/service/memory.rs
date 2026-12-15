@@ -38,7 +38,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU16;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -1350,6 +1350,18 @@ impl MemoryService {
         }
     }
 
+    /// The person's files of torrent `id` that don't match, each below the folder the torrent was added
+    /// into: its own folder or, for one file, the file's name in front.
+    fn yours(&self, id: TorrentId) -> Vec<PathBuf> {
+        let (Some(files), Some(t)) = (self.files.get(&id), self.torrents.iter().find(|t| t.id == id)) else { return Vec::new() };
+        let mismatched = self.mismatched(id);
+        let named = |path: &Path| match files.len() {
+            1 => PathBuf::from(path),
+            _ => Path::new(t.display_name()).join(path),
+        };
+        files.iter().filter(|f| mismatched.contains(&f.index)).map(|f| named(&f.path)).collect()
+    }
+
     /// The files of torrent `id` that aren't its own (#374), by index, as the engine's.
     fn mismatched(&self, id: TorrentId) -> BTreeSet<usize> {
         self.machines.get(&id).map(|m| lifecycle::gate::mismatched(&m.state.phase)).unwrap_or_default()
@@ -1647,7 +1659,11 @@ impl MemoryService {
         let refused = |why| Some((id, Failure::Refused(Refusal::Torrent { id, why })));
         let Some(m) = self.machines.get(&id) else { return refused(TorrentRefusal::NotInList) };
         if let Err(why) = lifecycle::decide(&m.state, &Event::Command(command.action())) {
-            return refused(why);
+            // As the engine's: an Ask first names the person's files that go to the Trash.
+            return refused(match why {
+                TorrentRefusal::AsksFirst { .. } => TorrentRefusal::AsksFirst { yours: self.yours(id) },
+                why => why,
+            });
         }
         // Cancel check: the pretend check ends first, as the engine takes the torrent out of librqbit
         // before it's decided, and it's put back as it was (rule 5), with the numbers it had.

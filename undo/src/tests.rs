@@ -1589,7 +1589,7 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         (R::NoInfoYet, None),
         (R::NotChecking, None),
         (R::NothingToReplace, None),
-        (R::AsksFirst, None),
+        (R::AsksFirst { yours: Vec::new() }, None),
         (R::UsedBy { other: Named { id: 2, name: "o".into() }, path: path("/to/t") }, None),
         (R::FetchFailed, None),
         (R::NoFile { index: 0 }, None),
@@ -1645,7 +1645,7 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
             R::OnlyCase => 24,
             R::OnlyNormalization => 25,
             R::NotRenamed { .. } => 26,
-            R::AsksFirst => 27,
+            R::AsksFirst { .. } => 27,
             R::Checking => 28,
             R::NotPlaced { .. } => 29,
         }
