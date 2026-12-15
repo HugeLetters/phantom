@@ -162,7 +162,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 .child(second)
         }
         // One line: name · size · where; the problem it has on hover.
-        Header::OneLine => {
+        Header::OneLine | Header::Collapsed => {
             let name_room = (room * 0.45).max(120.0);
             let size = ui.caption(size_label(t)).key("details-side");
             let line = row()
@@ -181,12 +181,22 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 .pt(ui.spacing().s4)
                 .pb(ui.spacing().s3)
                 .child(line);
-            match reason {
-                Some((line_, _)) => line.help(line_),
-                None => line,
+            match (reason, shape.header) {
+                (_, Header::Collapsed) => line,
+                (Some((line_, _)), _) => line.help(line_),
+                (None, _) => line,
             }
         }
     };
+    // Collapsed: only the header, which a click opens.
+    if shape.header == Header::Collapsed {
+        let open = header
+            .role("button")
+            .cursor(rune::Cursor::Pointer)
+            .help(display::app::show_details())
+            .on_press(|s: &mut Phantom| s.screen.pane_opened.set(true));
+        return ui.panel().key("details").w_full().child(open);
+    }
 
     let tab = s.prefs.tab();
     let tabs = ui.tab_bar(

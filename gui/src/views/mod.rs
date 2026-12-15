@@ -18,6 +18,7 @@ mod space;
 pub mod status_bar;
 mod table;
 pub(crate) mod toolbar;
+mod unavailable;
 
 use client::display;
 use proto::TorrentInfo;
@@ -57,6 +58,10 @@ pub struct Screen {
     pub refocus_link: bool,
     /// The zoom this window last showed ([`crate::model::zoom::Applied`]).
     pub zoomed: crate::model::zoom::Applied,
+    /// The details pane was opened (a click on its header, a drag of the divider) in a window too
+    /// short to give it its least with the list's rows ([`layout::pane`]); it collapses again once
+    /// the room is there.
+    pub pane_opened: std::cell::Cell<bool>,
 }
 
 /// The window, in the look of the system's Appearance: the toolbar in the band, then the
@@ -80,16 +85,23 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let fitted = table::fitted(s, ui, width);
     let shown: Vec<Column> = fitted.iter().map(|(c, _)| *c).collect();
     s.screen.drawn_columns.borrow_mut().clone_from(&shown);
-    let list = ui.panel().key("list").w_full().grow(1.0).min_h(0.0).on_layout_tx(keep_selection_in_view).child(if s.torrents.is_empty() {
+    // With the service away the app doesn't know what it holds: the state, not an empty list.
+    let connected = unavailable::connected(s);
+    let list = ui.panel().key("list").w_full().grow(1.0).min_h(0.0).on_layout_tx(keep_selection_in_view).child(if !connected {
+        unavailable::state(s, ui)
+    } else if s.torrents.is_empty() {
         empty::empty(ui)
     } else {
         table::torrent_table(s, ui, &fitted, width)
     });
-    let list = list.children((!s.torrents.is_empty()).then(|| ui.focus_goes_nowhere()));
+    let list = list.children((connected && !s.torrents.is_empty()).then(|| ui.focus_goes_nowhere()));
     let mut body = col().key("body").w_full().grow(1.0).min_h(0.0).px(sp.margin).child(list);
-    if let Some(torrent) = shown_torrent(&s.table, &s.torrents, &s.pane) {
+    if let Some(torrent) = shown_torrent(&s.table, &s.torrents, &s.pane).filter(|_| connected) {
         let files = torrent.content.map(|_| s.pane.details.as_ref().filter(|d| d.id == torrent.id).map_or(1, |d| d.files.len()));
-        let pane = layout::pane(room, details::content(torrent, files), s.prefs.dragged(), s.torrents.len());
+        if layout::pane_most(room) >= layout::PANE_LEAST {
+            s.screen.pane_opened.set(false);
+        }
+        let pane = layout::pane(room, details::content(torrent, files), s.prefs.dragged(), s.torrents.len(), s.screen.pane_opened.get());
         let shape = PaneShape { header: pane.header, width };
         // Keyed by the torrent: another one's pane takes this marker away, and the focus that was
         // in the pane (its files, its Rename field, Copy on Info) goes to the list's selected row
@@ -165,12 +177,16 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
 }
 
 /// The divider between the list and the pane, `height` tall now in `room`: a drag moves it, the
-/// pane never under a one-line header over one file nor into the list's header and three rows; let
+/// pane never under a one-line header over one file nor into the list's header and five rows (a drag
+/// from a collapsed pane opens it at its least, over them); let
 /// go, its height is kept (`gui.json`).
 fn divider(ui: &Ui, room: f32, height: f32) -> El {
     let clamp = move |h: f32| h.clamp(layout::PANE_LEAST, layout::pane_most(room).max(layout::PANE_LEAST));
     ui.divider(ui.spacing().divider).key("divider").on_drag(move |s: &mut Phantom, d: &mut Drag, _: &mut Tx| match d.phase {
-        Phase::Down => d.data = height,
+        Phase::Down => {
+            d.data = height;
+            s.screen.pane_opened.set(true);
+        }
         Phase::Move => s.prefs.dragging = Some(clamp(d.data - d.dy)),
         Phase::Up if d.cancelled() => s.prefs.dragging = None,
         Phase::Up => s.prefs.set_pane_height(clamp(d.data - d.dy)),

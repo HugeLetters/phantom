@@ -1406,8 +1406,8 @@ fn a_receipt_at_exactly_its_time_may_be_gone() {
     run(&[go.clone(), Press { n: 0 }, Awake, Awake, Awake, Awake, Awake, Trash { n: 0 }, Z, Z, go, Go { n: 0, all: true, delete: false }]);
 }
 
-/// The bar's Undo (#87): right after the newest notice's words, before the pill and ›, in the
-/// small button the connection's Show log is; a click on it takes back the newest action (the
+/// The bar's Undo (#87): right after the newest notice's words, before the pill and ›, in a small
+/// button; a click on it takes back the newest action (the
 /// newest Remove of two), and its notice leaves; the receipt that follows has the line, so no Undo.
 #[test]
 fn the_bars_undo_takes_back_the_newest_actions_notice() {
@@ -1423,15 +1423,6 @@ fn the_bars_undo_takes_back_the_newest_actions_notice() {
     assert!(text[0] + text[2] <= undo[0] + 0.5, "Undo {undo:?} is after the words {text:?}");
     assert!(undo[0] + undo[2] <= pill[0] + 0.5, "and before the pill {pill:?}");
     assert!(pill[0] + pill[2] <= open[0] + 0.5, "and ›");
-    // The same small button as the connection's.
-    rt.update(|s, _| s.connection = crate::service::Connection::Outdated);
-    settle(&mut rt);
-    let restart = rect(&rt, "restart");
-    let undo = rect(&rt, "bar-undo");
-    assert_eq!(undo[3], restart[3], "as tall as Restart: {undo:?} and {restart:?}");
-    assert!(undo[1] + undo[3] / 2.0 - restart[1] - restart[3] / 2.0 < 0.5, "on the same line");
-    rt.update(|s, _| s.connection = crate::service::Connection::Connected { since: std::time::Instant::now() });
-    settle(&mut rt);
     tap(&mut rt, "bar-undo");
     for _ in 0..30 {
         settle(&mut rt);

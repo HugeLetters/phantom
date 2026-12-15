@@ -15,7 +15,9 @@
 //!
 //! **The pane** is as tall as its header, its tabs and its content, up to [`PANE_SHARE`] of the
 //! room, or the room the list's rows leave when that's more (or the height the divider was dragged
-//! to); the list always keeps its header and [`LIST_ROWS`] rows.
+//! to); the list always keeps its header and [`LIST_ROWS`] rows. Where the room can't give the pane
+//! its least ([`PANE_LEAST`]) as well, the pane is only its header line, **collapsed**; a click on it
+//! or a drag of the divider opens it at its least, over the list's rows.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -190,7 +192,7 @@ pub const TOGGLE: f32 = 36.0;
 pub const ROW: f32 = 28.0;
 pub const TABLE_HEADER: f32 = 30.0;
 /// The rows the list always keeps under its header, however tall the pane.
-const LIST_ROWS: usize = 3;
+const LIST_ROWS: usize = 5;
 /// The list's least height: its header and [`LIST_ROWS`] rows.
 pub const LIST_MIN: f32 = TABLE_HEADER + LIST_ROWS as f32 * ROW;
 /// The divider between the list and the pane, which drags.
@@ -209,18 +211,20 @@ pub const INFO_PAD: f32 = 12.0;
 /// What shows in place of the files before the info arrives.
 pub const NO_FILES: f32 = 64.0;
 
-/// How the pane's header is drawn: whole (the name's line, then the path's), or as one line.
+/// How the pane's header is drawn: whole (the name's line, then the path's), as one line, or as
+/// one line with nothing under it (the pane collapsed).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Header {
     Whole,
     OneLine,
+    Collapsed,
 }
 
 impl Header {
     pub fn height(self) -> f32 {
         match self {
             Header::Whole => HEADER_PAD + NAME_LINE + LINE,
-            Header::OneLine => HEADER_PAD + NAME_LINE,
+            Header::OneLine | Header::Collapsed => HEADER_PAD + NAME_LINE,
         }
     }
 }
@@ -259,9 +263,15 @@ pub const PANE_LEAST: f32 = HEADER_PAD + NAME_LINE + TABS + TABLE_HEADER + ROW;
 /// The pane in `room` points over a list of `rows` rows, holding `content`, and the height its
 /// divider was dragged to, if it was: as tall as its content, up to [`PANE_SHARE`] of the room or
 /// what the list's rows leave, whichever is more (or the dragged height), and never into the list's
-/// least. Where the whole header would leave less than two files showing, it's one line.
-pub fn pane(room: f32, content: PaneContent, dragged: Option<f32>, rows: usize) -> Pane {
+/// least. Where the whole header would leave less than two files showing, it's one line. Where the
+/// room leaves the pane less than [`PANE_LEAST`], it's collapsed to its header line, unless
+/// `opened` (a click on it, or a drag of the divider): then it's [`PANE_LEAST`] at least, taken from the list.
+pub fn pane(room: f32, content: PaneContent, dragged: Option<f32>, rows: usize, opened: bool) -> Pane {
     let most = pane_most(room);
+    if most < PANE_LEAST && !opened {
+        return Pane { height: Header::Collapsed.height(), header: Header::Collapsed };
+    }
+    let most = most.max(PANE_LEAST);
     // At least a one-line header over two files where the room has it, so a small window still
     // shows files; at most what the list leaves.
     let least_useful = Header::OneLine.height() + TABS + TABLE_HEADER + 2.0 * ROW;

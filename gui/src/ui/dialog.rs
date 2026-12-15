@@ -90,6 +90,19 @@ impl Ui {
         text(path.to_owned()).font(k.ty.text_small).color(k.c.text_muted).wrap().shrink().min_w(0.0)
     }
 
+    /// `names` one to a line, each cut in the middle where it's too long for the dialog (whole on
+    /// hover), then `more` under them when there is any.
+    pub fn dialog_names(&self, key: &str, names: &[String], more: Option<String>) -> El {
+        let room = WIDTH - 2.0 * self.spacing.s7;
+        let lines = names.iter().map(|name| {
+            let shown = super::shorten_middle(name, |t| self.caption_fits(t, room));
+            let line = text(shown.clone()).font(self.k.ty.text_small).color(self.k.c.text_base).max_lines(1);
+            if shown == *name { line } else { line.help(name.clone()) }
+        });
+        let more = more.map(|m| self.dialog_line(&m).key(format!("{key}-more")));
+        col().key(key.to_owned()).w_full().gap(self.spacing.s2).children(lines).children(more)
+    }
+
     /// A line of a dialog's text, muted.
     pub fn dialog_line(&self, line: &str) -> El {
         let k = &self.k;

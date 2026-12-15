@@ -291,9 +291,19 @@ pub fn open_many_question(n: usize, torrents: bool) -> String {
     format!("Open {n} {}?", if torrents { "torrents" } else { "files" })
 }
 
-/// Its buttons, Cancel then Open, the default.
-pub fn open_many_choices() -> [&'static str; 2] {
-    ["Cancel", "Open"]
+/// The hover on the details pane's header while the window is too short for the pane: a click opens it.
+pub fn show_details() -> &'static str {
+    "Show details"
+}
+
+/// Its buttons, Cancel then "Open 12", the default (rightmost).
+pub fn open_many_choices(n: usize) -> [String; 2] {
+    ["Cancel".to_owned(), format!("Open {n}")]
+}
+
+/// The line after the first names the open dialog lists, for the `rest` it doesn't: "+7 more".
+pub fn open_many_more(rest: usize) -> String {
+    format!("+{rest} more")
 }
 
 /// What the status bar says when opening or revealing `n` files failed, merged into one notice:
