@@ -20,17 +20,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -83,17 +82,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -146,17 +144,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -319,17 +316,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -382,17 +378,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -445,17 +440,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -499,8 +493,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -539,8 +533,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
@@ -639,17 +633,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  #remove
-    Delete  #delete
+    Remove (Keep Files)  #remove
+    Delete (Files to the Trash)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -702,17 +695,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -765,17 +757,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -819,8 +810,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
     Rename…  None Some(Rename) None  #rename
     Move to Folder…  None Some(MoveTo) None  #move-to-folder
@@ -869,8 +860,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     Files | Rename… | None | Some(Rename) | None | None | choices: false | Action(Files(Rename))
     Files | Move to Folder… | None | Some(MoveTo) | None | None | choices: false | Action(Files(MoveToFolder))
     Files | Priority: High | None | None | None | None | choices: false | Action(Files(Priority(High)))
@@ -976,17 +967,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Resume  (Space)  #resume
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -1039,17 +1029,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -1102,17 +1091,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -1156,8 +1144,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -1196,8 +1184,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
@@ -1296,19 +1284,18 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Resume  (Space)  #resume
     Check  #check
     Cancel Check  #cancel-check
     Cancel Move  #cancel-move
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -1361,19 +1348,18 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     Cancel Check  (greyed)  #cancel-check
     Cancel Move  (greyed)  #cancel-move
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -1426,19 +1412,18 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     Cancel Check  (greyed)  #cancel-check
     Cancel Move  (greyed)  #cancel-move
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -1484,8 +1469,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -1526,8 +1511,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
@@ -1626,17 +1611,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Resume  (Space)  #resume
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove 3 Torrents (Keep Files)  (⌫)  #remove
+    Delete 3 Torrents (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -1689,17 +1673,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove 3 Torrents (Keep Files)  (⌫)  (greyed)  #remove
+    Delete 3 Torrents (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -1752,17 +1735,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove 3 Torrents (Keep Files)  (⌫)  (greyed)  #remove
+    Delete 3 Torrents (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -1946,17 +1928,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -2009,17 +1990,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -2072,17 +2052,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -2246,17 +2225,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -2309,17 +2287,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -2372,17 +2349,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -2428,8 +2404,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -2470,8 +2446,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove of a | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -2571,17 +2547,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -2634,17 +2609,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -2697,17 +2671,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -2753,8 +2726,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -2795,8 +2768,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove of a | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -2896,17 +2869,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -2959,17 +2931,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -3022,17 +2993,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -3078,8 +3048,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -3120,8 +3090,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove of a | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -3221,17 +3191,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -3284,17 +3253,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -3347,17 +3315,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -3403,8 +3370,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -3445,8 +3412,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove of a | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -3546,17 +3513,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -3610,17 +3576,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -3674,17 +3639,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -3738,17 +3702,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -3795,8 +3758,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -3837,8 +3800,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove of a | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -4012,17 +3975,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -4076,17 +4038,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -4140,17 +4101,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -4204,17 +4164,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -4261,8 +4220,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -4303,8 +4262,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove of a | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -4478,17 +4437,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -4542,17 +4500,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -4606,17 +4563,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -4670,17 +4626,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -4727,8 +4682,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -4769,8 +4724,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove of a | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -4944,17 +4899,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -5008,17 +4962,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -5072,17 +5025,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -5136,17 +5088,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -5193,8 +5144,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -5235,8 +5186,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
@@ -5337,17 +5288,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -5401,17 +5351,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -5465,17 +5414,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -5529,17 +5477,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -5586,8 +5533,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -5628,8 +5575,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
@@ -5730,17 +5677,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -5794,17 +5740,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -5858,17 +5803,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -5922,17 +5866,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -5979,8 +5922,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -6021,8 +5964,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
@@ -6213,17 +6156,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -6277,17 +6219,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -6341,17 +6282,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -6405,17 +6345,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -6462,8 +6401,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -6504,8 +6443,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
@@ -6645,17 +6584,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -6709,17 +6647,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -6773,17 +6710,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -6837,17 +6773,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -6894,8 +6829,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -6936,8 +6871,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
@@ -7054,17 +6989,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -7118,17 +7052,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -7182,17 +7115,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -7246,17 +7178,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -7303,8 +7234,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -7345,8 +7276,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Edit of the Active look | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -7425,17 +7356,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -7489,17 +7419,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -7553,17 +7482,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -7617,17 +7545,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -7674,8 +7601,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -7716,8 +7643,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -7845,17 +7772,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -7909,17 +7835,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -7973,17 +7898,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -8037,17 +7961,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -8094,8 +8017,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -8136,8 +8059,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
@@ -8254,17 +8177,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -8318,17 +8240,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -8382,17 +8303,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -8446,17 +8366,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -8503,8 +8422,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -8545,8 +8464,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -8674,17 +8593,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
-    —
     Pause  (Space)  #pause
     Check  #check
     —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove  (⌫)  #remove
-    Delete  (⌘⌫)  #delete
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -8737,17 +8655,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -8800,17 +8717,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -8856,8 +8772,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
-    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -8898,8 +8814,8 @@
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
-    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
-    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
@@ -8976,17 +8892,16 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸
         ✓ Name  #column-name
@@ -9039,17 +8954,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -9102,17 +9016,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -9153,8 +9066,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files) (disabled) Some(Remove) None  #remove
-    Delete torrent (files to the Trash) (disabled) Some(Trash) None  #delete
+    Remove (keep files) (disabled) Some(Remove) None  #remove
+    Delete (files to the Trash) (disabled) Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
@@ -9264,17 +9177,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -9327,17 +9239,16 @@
     Paste  ⌘V  (greyed)  @paste:
     Select All  ⌘A  (greyed)  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -9390,17 +9301,16 @@
     Paste  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
-    —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
     —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
     —
-    Remove  (⌫)  (greyed)  #remove
-    Delete  (⌘⌫)  (greyed)  #delete
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
   View:
     Columns ▸  (greyed)
         ✓ Name  (greyed)  #column-name
@@ -9443,8 +9353,8 @@
     —
     Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
     —
-    Remove torrent (keep files) (disabled) Some(Remove) None  #remove
-    Delete torrent (files to the Trash) (disabled) Some(Trash) None  #delete
+    Remove (keep files) (disabled) Some(Remove) None  #remove
+    Delete (files to the Trash) (disabled) Some(Trash) None  #delete
  file menu:
  keys (torrent list):
     Space → None, offered: None
