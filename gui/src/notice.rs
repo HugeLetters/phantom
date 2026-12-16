@@ -132,6 +132,7 @@ impl Notice {
     }
 
     /// Its Undo, if it's an action's notice.
+    #[cfg(test)]
     pub fn undo(&self) -> Option<&NoticeAction> {
         self.actions.iter().find(|a| a.undo)
     }
