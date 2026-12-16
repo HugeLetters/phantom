@@ -133,7 +133,7 @@ pub struct Engine {
     actor: mpsc::Sender<Message>,
     /// What the actor last published.
     snapshot: watch::Receiver<Published>,
-    /// To download .torrent URLs without the actor. Taken at stop, so the session can end.
+    /// What `set_limits` changes the limits of, and `stop` drops so the session can end.
     session: Mutex<Option<Arc<Session>>>,
     /// Where the torrents' database was kept aside at this start, if it was ([`store::Loaded::set_aside`]).
     records_set_aside: Option<PathBuf>,
