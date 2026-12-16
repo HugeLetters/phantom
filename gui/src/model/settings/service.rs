@@ -72,7 +72,7 @@ pub enum Control {
 }
 
 /// How wide every text field of General and Network is (#87): one width, so the values line up on both edges.
-pub const FIELD: f32 = 84.0;
+pub const FIELD: f32 = 120.0;
 
 /// A service setting's text field: how it's drawn, what it shows of the settings, and its text
 /// read as the change it asks for. Only the text is read here: what the change then does, and

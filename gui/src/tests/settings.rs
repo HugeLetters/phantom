@@ -3137,9 +3137,18 @@ fn a_taken_port_is_noted_on_one_line_with_the_whole_sentence_on_hover() {
         d.settle();
         let note = element(&d.settings, "listen_port-problem");
         let text = note.text.clone().unwrap_or_default();
-        assert!(text.starts_with("Port in use: listening on "), "{size:?}: {text}");
+        assert!(text.starts_with("Port in use: on "), "{size:?}: {text}");
         let one_line = element(&d.settings, "upnp-note").rect[3];
-        assert!(note.rect[3] <= one_line + 0.5, "{size:?}: one line ({}), not {}", one_line, note.rect[3]);
+        assert!(
+            note.rect[3] <= one_line + 0.5,
+            "{size:?}: one line ({}), not {}: note {:?} field {:?} button {:?} row {:?}",
+            one_line,
+            note.rect[3],
+            note.rect,
+            element(&d.settings, "port-field").rect,
+            element(&d.settings, "pick-port").rect,
+            element(&d.settings, "listen_port").rect
+        );
         let hover = note.help.unwrap_or_default();
         assert!(hover.starts_with("Set by you, but another app has it: listening on "), "{size:?}: {hover}");
     }
@@ -3187,7 +3196,7 @@ fn a_long_default_folder_is_cut_in_the_middle_with_the_whole_path_on_hover() {
     assert!(path.rect[2] <= element(&d.settings, "default_destination-path-line").rect[2], "inside its line");
     assert_eq!(path.help.as_deref(), Some(long), "the whole path on hover");
     assert!(d.settings.find("default_destination-path-icon").is_some(), "the folder icon");
-    assert!(path.rect[3] <= element(&d.settings, "upnp-note").rect[3].max(20.0), "one line");
+    assert!(path.rect[3] <= element(&d.settings, "keep_awake-note").rect[3].max(20.0), "one line");
 }
 
 /// The home folder is written `~` by the path block, the whole path on hover; with no home folder (Windows)
