@@ -1755,6 +1755,9 @@ impl Model {
             }
         }
         p.dont_match.retain(|&f| !all[f]);
+        // Still at Files don't match for a file the move didn't take, and not checked at the new place: it isn't
+        // added back (#1227). One checked there is librqbit's check, which keeps the pieces it finds.
+        let stays = !due && !p.dont_match.is_empty();
         p.open = [None; FILES];
         p.out = true;
         if cut {
@@ -1778,7 +1781,9 @@ impl Model {
             p.judge(&disk, &inodes, false);
             // Stopped at Files don't match, it isn't added back, but the compare's result stuck: the saved pieces
             // are forgotten, so what frees it later checks it in full (#1227, decided: the extra Check is accepted).
-            p.unsaved |= !p.dont_match.is_empty();
+            // Not one checked at the new place: its check saved what it found, and back with nothing differing it
+            // resumes (rule 10, #1294).
+            p.unsaved |= stays && !p.dont_match.is_empty();
         } else if !missing {
             p.recheck(&disk, &inodes, stamps);
         }
@@ -10023,6 +10028,24 @@ fn a_place_the_trash_refuses_checks_a_file_replaced_by_hand() {
             Place { id: 0, files: vec![2], choice: Some(proto::Clash::Replace) },
         ]),
     ]);
+}
+
+/// #1294 (`cc ebe4b897…`): the model was wrong. A Move's Use Existing takes the person's file at the new
+/// place, and the torrent is checked there: librqbit's check, which keeps the pieces it finds, ends at Files
+/// don't match. With that file gone while the destination is away, nothing differs from its notes when it's
+/// back, so it resumes with those pieces (rule 10), its file edited in place checked again (here, not its own
+/// any more), with no Check for the held one to wait on. The model forgot its pieces as #1227 does for a
+/// torrent that stays at Files don't match, and checked it in full.
+#[test]
+fn a_torrent_checked_at_a_moves_end_resumes_when_back_with_the_persons_file_gone() {
+    use Step::*;
+    let moved = [
+        Add { pack: Some(1), paused: false },
+        Burst(vec![PutAway { pack: 1, file: 0, what: OnDisk::Other }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
+    ];
+    let back = [DeleteFile { pack: 1, file: 0 }, HoldChecks, DestinationBack { pack: 1 }];
+    replay(&moved.iter().cloned().chain([DestinationGone { pack: 1 }]).chain(back.clone()).collect::<Vec<_>>());
+    replay(&moved.into_iter().chain([Burst(vec![Edit { pack: 1, file: 1 }, DestinationGone { pack: 1 }])]).chain(back).collect::<Vec<_>>());
 }
 
 /// #773 cause 7 (`cc 8c4d87bc…`): ⌘Z on a Place whose torrent isn't in the list (its Remove's undo was
