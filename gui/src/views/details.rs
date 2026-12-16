@@ -176,7 +176,8 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             // One line: name · size · where, the tabs at its right; the problem it has on hover.
             Header::OneLine | Header::Collapsed => {
                 let collapsed = shape.header == Header::Collapsed;
-                let tabs_room = if collapsed { 0.0 } else { ui.caption_width("Files") + ui.caption_width("Info") + 3.0 * ui.spacing().tabs_gap };
+                let tabs_room =
+                    if collapsed { 0.0 } else { ui.caption_width("Files") + ui.caption_width("Info") + 3.0 * ui.spacing().tabs_gap };
                 let room = room - tabs_room;
                 let name_room = (room * 0.45).max(120.0);
                 let size = ui.caption(size_label(t)).key("details-side");
