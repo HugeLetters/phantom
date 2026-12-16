@@ -1661,14 +1661,13 @@ impl Model {
         if clash.iter().any(|c| *c) && answer.is_none() {
             return Answer::Err;
         }
-        // Replace sends theirs to the Trash first: one it refuses, and nothing moves (rule 8).
+        // Replace sends theirs to the Trash first, once the torrent is out of librqbit: one it refuses, and nothing
+        // moves (rule 8). The move ends all the same (`move_ended`), as a Place of no file: it's added back as at a
+        // start, after rule 10's compare, so a file replaced by hand since its note gets a Check (#1275). One that
+        // stays at Files don't match, not added back, forgets its saved pieces, so what frees it later checks it in
+        // full (#1227, decided: the extra Check is accepted).
         if replace && (0..FILES).any(|f| clash[f] && self.refusing == Some((pack, Some(f)))) {
-            // The move ends all the same (`move_ended`): rule 10's compare runs, and a torrent that stays at Files
-            // don't match, not added back, forgets its saved pieces, so what frees it later checks it in full
-            // (#1227, decided: the extra Check is accepted).
-            if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
-                p.unsaved |= !p.dont_match.is_empty() && p.differs_back(&self.disk[pack], &self.inodes[pack]);
-            }
+            self.relocate_as(id, Some([false; FILES]), None, false);
             return Answer::Err;
         }
         let own_old: [bool; FILES] = std::array::from_fn(|f| all[f] && old[f] != OnDisk::Absent && names(f, old_inodes[f]));
@@ -10006,6 +10005,23 @@ fn a_move_to_trash_freeing_a_torrent_after_an_aborted_delete_checks_it_in_full()
         ]),
         HoldChecks,
         TrashFiles { id: 1, files: vec![0] },
+    ]);
+}
+
+/// #1275 (`cc 17de053e…`), rule 10: a Place with Replace whose Trash refuses the file at the new path moves
+/// nothing, but the torrent was taken out of librqbit, and is added back after the compare. File 0, replaced by
+/// hand while it was paused, isn't the one noted: it gets a Check, which finds other bytes (rule 2).
+#[test]
+fn a_place_the_trash_refuses_checks_a_file_replaced_by_hand() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Refuse(Some((0, Some(2)))),
+        Overwrite { pack: 0, file: 0 },
+        Burst(vec![
+            PutAside { pack: 0, file: 2, what: OnDisk::Valid },
+            Place { id: 0, files: vec![2], choice: Some(proto::Clash::Replace) },
+        ]),
     ]);
 }
 
