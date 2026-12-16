@@ -983,6 +983,7 @@ pub fn open<H: Host>(s: &mut H) {
 }
 
 /// The palette on the second step of `of`, as Return on its row leaves it (stills and tests).
+#[cfg(feature = "headless")]
 pub fn enter_step(s: &mut Phantom, of: SettingRef, name: &str) {
     let p = &mut s.palette;
     p.query = TextEdit::new("");
