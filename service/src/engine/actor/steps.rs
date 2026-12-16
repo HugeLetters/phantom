@@ -53,7 +53,7 @@ pub(in super::super) struct Steps {
 /// The Moves an engine restart for new settings didn't start (ADR 0008: it waits only for the one
 /// under way), each with its client, for the engine that starts next to run in their order.
 #[derive(Default)]
-pub struct Carried {
+pub struct WaitingMoves {
     /// Their clients, each with what failed so far of its command.
     batches: Vec<Batch>,
     /// Each Move, with its client's place in `batches`.
@@ -392,8 +392,8 @@ impl Steps {
 
     /// The Moves still waiting their turn as an engine restart for new settings ends, out of the
     /// machine, with their clients: the next engine's ([`Steps::resume`]).
-    pub(super) fn carry(&mut self) -> Carried {
-        let mut carried = Carried::default();
+    pub(super) fn carry(&mut self) -> WaitingMoves {
+        let mut carried = WaitingMoves::default();
         let mut placed: BTreeMap<u64, usize> = BTreeMap::new();
         let waiting: Vec<(u64, TorrentId, TorrentCommand)> = self
             .machine
@@ -425,8 +425,8 @@ impl Steps {
 
     /// The Moves the engine before this one carried over its restart for new settings
     /// ([`Steps::carry`]) arrive, in their order, each with its client.
-    pub(super) fn resume(&mut self, carried: Carried) -> Vec<Answer> {
-        let Carried { batches, moves } = carried;
+    pub(super) fn resume(&mut self, carried: WaitingMoves) -> Vec<Answer> {
+        let WaitingMoves { batches, moves } = carried;
         let ids: Vec<u64> = batches.into_iter().map(|b| self.adopt(b)).collect();
         for (id, command, at) in moves {
             self.arrive(Arrival::Command(id, command), Some(ids[at]));

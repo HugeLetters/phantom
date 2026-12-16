@@ -18,7 +18,7 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) jobs: Arc<()>,
     /// Where a test holds the actor in a size check, as its files change: past that many more of its
     /// looks at the disk ([`Hooks::look`]).
-    pub(in crate::engine) at_look: Option<(usize, Arc<files::Gate>)>,
+    pub(in crate::engine) at_size_check: Option<(usize, Arc<files::Gate>)>,
     /// As if the process died during the stop once this is sent: a test's.
     pub(in crate::engine) dies_while_stopping: Option<oneshot::Receiver<()>>,
     /// Where a test holds the actor itself as its stop begins, in a call that doesn't return, as
@@ -78,11 +78,11 @@ pub(in crate::engine) struct Hooks {
 
 impl Hooks {
     /// A size check has looked at the disk, and looks again: a test may change it here.
-    pub(super) fn look(&mut self) {
-        match &mut self.at_look {
+    pub(super) fn size_check(&mut self) {
+        match &mut self.at_size_check {
             Some((0, gate)) => {
                 tokio::task::block_in_place(|| gate.wait());
-                self.at_look = None;
+                self.at_size_check = None;
             }
             Some((more, _)) => *more -= 1,
             None => {}

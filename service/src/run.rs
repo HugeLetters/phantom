@@ -113,7 +113,7 @@ impl Running {
     /// with the Moves the engine before it didn't start (a restart for new settings) waiting their
     /// turn. A port newly picked is in `settings` once it has started, not saved: the caller keeps
     /// it ([`settings::save`]), so a start that fails keeps nothing of it (#771).
-    pub(crate) async fn start(dir: &std::path::Path, settings: &mut Settings, carried: engine::Carried) -> Result<Self> {
+    pub(crate) async fn start(dir: &std::path::Path, settings: &mut Settings, carried: engine::WaitingMoves) -> Result<Self> {
         let settings::Listening { on: port, sent: listen_port, setting } = settings::start_listening(settings.listen_port)?;
         info!(port, upnp = settings.upnp, "peer listener");
         let engine = Engine::start(engine::Config {
@@ -171,7 +171,7 @@ impl Effects for Service {
         }
     }
 
-    fn start(&self, settings: &mut Settings, carried: engine::Carried) -> impl Future<Output = Result<Running>> + Send {
+    fn start(&self, settings: &mut Settings, carried: engine::WaitingMoves) -> impl Future<Output = Result<Running>> + Send {
         Running::start(&self.dir, settings, carried)
     }
 }

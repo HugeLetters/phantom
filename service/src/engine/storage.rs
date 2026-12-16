@@ -1050,7 +1050,7 @@ mod tests {
         let files = storage(&store, dir.path(), &path);
         assert_eq!(open(), 1);
         let long = drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(60) };
-        let stall = drives::stall(dir.path(), long);
+        let silence = drives::silence(dir.path(), long);
         let (dropped_tx, dropped) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             drop(files);
@@ -1058,11 +1058,11 @@ mod tests {
         });
         let at_once = dropped.recv_timeout(Duration::from_secs(10)).is_ok();
         let until = std::time::Instant::now() + Duration::from_secs(10);
-        while !stall.waiting() && std::time::Instant::now() < until {
+        while !silence.waiting() && std::time::Instant::now() < until {
             std::thread::sleep(Duration::from_millis(1));
         }
-        let (outside, waits, held) = (stall.outside(), stall.waiting(), open());
-        stall.answers(true);
+        let (outside, waits, held) = (silence.outside(), silence.waiting(), open());
+        silence.answers(true);
         assert!(at_once, "dropped at once");
         assert_eq!(outside, 0, "nothing closed on the dropping thread");
         assert!(waits && held == 1, "closed on the drive's thread, which waits: {waits}, open {held}");

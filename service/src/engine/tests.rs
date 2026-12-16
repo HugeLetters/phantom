@@ -3520,11 +3520,11 @@ async fn on_two_drives(dir: &Path) -> (Engine, PathBuf, u64, u64) {
 
 /// Stalls the drive under `folder` as a network volume whose server is paused does, waited for as
 /// `patience` says, and waits until the engine is stuck on a question to it.
-async fn stalled(folder: &Path, patience: super::drives::Patience) -> super::drives::Stall {
-    let stall = super::drives::stall(folder, patience);
+async fn silenced(folder: &Path, patience: super::drives::Patience) -> super::drives::Stall {
+    let silence = super::drives::silence(folder, patience);
     for _ in 0..2000 {
-        if stall.waiting() {
-            return stall;
+        if silence.waiting() {
+            return silence;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -3544,17 +3544,17 @@ async fn a_pause_of_a_torrent_on_another_drive_is_answered_while_one_doesnt_answ
     let dir = temp();
     let (engine, stalls, _, elsewhere) = on_two_drives(dir.path()).await;
     let patience = super::drives::Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
-    let stall = stalled(&stalls, patience).await;
+    let silence = silenced(&stalls, patience).await;
     // The first may come while the engine still waits on its first question to the drive; once silent,
     // every later question is answered at once.
     for command in [TorrentCommand::Pause, TorrentCommand::Resume, TorrentCommand::Pause] {
         let answer = tokio::time::timeout(STATUS_WITHIN, engine.command(elsewhere, command)).await;
         assert!(matches!(answer, Ok(Ok(()))), "{answer:?}");
     }
-    assert_eq!(stall.waited_out(), 1, "held up once, by the question that found it silent");
-    assert!(stall.waiting(), "the drive still doesn't answer");
-    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
-    drop(stall);
+    assert_eq!(silence.waited_out(), 1, "held up once, by the question that found it silent");
+    assert!(silence.waiting(), "the drive still doesn't answer");
+    assert_eq!(silence.outside(), 0, "every stat of the drive on its own thread");
+    drop(silence);
     engine.stop().await;
 }
 
@@ -3564,13 +3564,13 @@ async fn a_pause_of_a_torrent_on_a_drive_that_doesnt_answer_is_answered() {
     let dir = temp();
     let (engine, stalls, there, _) = on_two_drives(dir.path()).await;
     let patience = super::drives::Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
-    let stall = stalled(&stalls, patience).await;
+    let silence = silenced(&stalls, patience).await;
     let paused = tokio::time::timeout(STATUS_WITHIN, engine.command(there, TorrentCommand::Pause)).await;
     assert!(matches!(paused, Ok(Ok(()))), "{paused:?}");
     wait_for(&engine, there, Status::Paused).await;
-    assert!(stall.waiting(), "the drive still doesn't answer");
-    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
-    drop(stall);
+    assert!(silence.waiting(), "the drive still doesn't answer");
+    assert_eq!(silence.outside(), 0, "every stat of the drive on its own thread");
+    drop(silence);
     engine.stop().await;
 }
 
@@ -3582,13 +3582,13 @@ async fn a_drive_silent_long_enough_is_unavailable_until_it_answers() {
     let (engine, stalls, there, elsewhere) = on_two_drives(dir.path()).await;
     let (before, other) = (shown(&engine, there).await, shown(&engine, elsewhere).await);
     let patience = super::drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(1) };
-    let stall = stalled(&stalls, patience).await;
+    let silence = silenced(&stalls, patience).await;
     let path = proto::AbsolutePath::new(&stalls).unwrap();
     wait_for(&engine, there, Status::DestinationUnavailable { reason: proto::Unavailable::CantOpen { path } }).await;
     assert_eq!(shown(&engine, elsewhere).await, other, "a torrent on another drive is as it was");
-    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
+    assert_eq!(silence.outside(), 0, "every stat of the drive on its own thread");
 
-    stall.answers(true);
+    silence.answers(true);
     until(&engine, there, |s| *s == before.0).await;
     for _ in 0..2000 {
         if shown(&engine, there).await == before {
@@ -3597,7 +3597,7 @@ async fn a_drive_silent_long_enough_is_unavailable_until_it_answers() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert_eq!(shown(&engine, there).await, before, "back as it was");
-    drop(stall);
+    drop(silence);
     engine.stop().await;
 }
 
@@ -3608,16 +3608,16 @@ async fn a_short_hang_of_a_drive_shows_no_change() {
     let dir = temp();
     let (engine, stalls, there, _) = on_two_drives(dir.path()).await;
     let before = shown(&engine, there).await;
-    let stall = stalled(&stalls, super::drives::PATIENCE).await;
+    let silence = silenced(&stalls, super::drives::PATIENCE).await;
     // Size checks go on meanwhile, the drive silent once the first look at it isn't waited for.
     size_checks(&engine, 5).await;
     assert_eq!(shown(&engine, there).await, before, "as it was while it doesn't answer");
-    assert!(stall.waiting(), "the drive still doesn't answer");
-    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
-    stall.answers(true);
+    assert!(silence.waiting(), "the drive still doesn't answer");
+    assert_eq!(silence.outside(), 0, "every stat of the drive on its own thread");
+    silence.answers(true);
     settled(&engine).await;
     assert_eq!(shown(&engine, there).await, before, "as it was once it answers");
-    drop(stall);
+    drop(silence);
     engine.stop().await;
 }
 

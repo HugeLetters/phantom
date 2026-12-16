@@ -734,7 +734,7 @@ mod tests {
             std::thread::scope(|s| {
                 // Longer than it takes on a loaded machine: the hand-on waits it out.
                 let long = drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(60) };
-                let patience = drives::stall(dir.0.path(), long);
+                let patience = drives::silence(dir.0.path(), long);
                 patience.answers(true);
                 let (old, at) = (&old, dir.0.path());
                 s.spawn(move || {
@@ -828,7 +828,7 @@ mod tests {
         let (begun_tx, begun) = mpsc::channel();
         let (go, go_rx) = mpsc::channel::<()>();
         let long = drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(60) };
-        let patience = drives::stall(dir.0.path(), long);
+        let patience = drives::silence(dir.0.path(), long);
         patience.answers(true);
         std::thread::scope(|s| {
             let old = &old;
@@ -864,18 +864,18 @@ mod tests {
         let first = dir.open(&slots);
         assert_eq!(open(), 1);
         let long = drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(60) };
-        let stall = drives::stall(dir.0.path(), long);
+        let silence = drives::silence(dir.0.path(), long);
         let (handed_tx, handed) = mpsc::channel();
         std::thread::scope(|s| {
             s.spawn(|| handed_tx.send(first.hand_on(dir.0.path())).unwrap());
             let next = handed.recv_timeout(Duration::from_secs(10));
-            let outside = stall.outside();
+            let outside = silence.outside();
             let until = std::time::Instant::now() + Duration::from_secs(10);
-            while !stall.waiting() && std::time::Instant::now() < until {
+            while !silence.waiting() && std::time::Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(1));
             }
-            let (waits, held) = (stall.waiting(), open());
-            stall.answers(true);
+            let (waits, held) = (silence.waiting(), open());
+            silence.answers(true);
             let next = next.expect("handed on at once");
             assert_eq!(outside, 0, "nothing of the drive asked on the hand-on's thread");
             assert!(waits && held == 1, "let go of on the drive's thread, which waits: {waits}, open {held}");
@@ -896,14 +896,14 @@ mod tests {
         let (dir, slots) = (Dir::new(), Arc::new(Slots::default()));
         let first = dir.open(&slots);
         let long = drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(60) };
-        let stall = drives::stall(dir.0.path(), long);
+        let silence = drives::silence(dir.0.path(), long);
         let next = first.hand_on(dir.0.path());
         let until = std::time::Instant::now() + Duration::from_secs(10);
-        while !stall.waiting() && std::time::Instant::now() < until {
+        while !silence.waiting() && std::time::Instant::now() < until {
             std::thread::sleep(Duration::from_millis(1));
         }
-        let (waits, seen) = (stall.waiting(), slots.identities().len());
-        stall.answers(true);
+        let (waits, seen) = (silence.waiting(), slots.identities().len());
+        silence.answers(true);
         assert!(waits, "held up on its drive's thread");
         assert_eq!(seen, 2, "every file looked at");
         drop(next);

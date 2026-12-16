@@ -74,7 +74,7 @@ use proto::{AbsolutePath, AddSource, Added, ServiceError, TorrentCommand, Torren
 use proto::{Details, TorrentInfo};
 use tokio::sync::{mpsc, oneshot, watch};
 
-pub use actor::Carried;
+pub use actor::WaitingMoves;
 use actor::{Actor, Message};
 pub use snapshot::Published;
 use store::Store;
@@ -603,17 +603,17 @@ impl Engine {
     /// the restart waits only for the one under way (ADR 0008). Those it hands back, with their
     /// clients, for the next engine to [`resume`](Engine::resume). Cancel move meanwhile is this
     /// engine's to answer.
-    pub async fn stop_to_restart(&self) -> Carried {
+    pub async fn stop_to_restart(&self) -> WaitingMoves {
         self.stop_as(actor::Ending::Restart).await
     }
 
     /// The Moves the engine before this one didn't start as it restarted
     /// ([`Engine::stop_to_restart`]) wait their turn here, in their order: once they're in.
-    pub async fn resume(&self, carried: Carried) {
+    pub async fn resume(&self, carried: WaitingMoves) {
         let _ = self.ask(|reply| Message::Resume(carried, reply)).await;
     }
 
-    async fn stop_as(&self, ending: actor::Ending) -> Carried {
+    async fn stop_as(&self, ending: actor::Ending) -> WaitingMoves {
         let carried = self.ask(|reply| Message::Stop(ending, reply)).await.unwrap_or_default();
         // The session's stop, the actor's last step, waited for librqbit's save of each torrent's pieces.
         drop(self.session.lock().unwrap().take());
@@ -674,13 +674,13 @@ impl Engine {
     }
 
     /// Ticks, where results land by hand, held once at a look of its size checks at the disk
-    /// (`actor::hooks::Hooks::at_look`): what it starts doesn't land.
+    /// (`actor::hooks::Hooks::at_size_check`): what it starts doesn't land.
     #[cfg(test)]
-    fn tick(&self, at_look: Option<(usize, Arc<files::Gate>)>) -> impl Future<Output = ()> + Send + 'static {
+    fn tick(&self, at_size_check: Option<(usize, Arc<files::Gate>)>) -> impl Future<Output = ()> + Send + 'static {
         let actor = self.actor.clone();
         async move {
             let (reply, answer) = oneshot::channel();
-            assert!(actor.send(Message::Tick(at_look, reply)).await.is_ok(), "the engine runs");
+            assert!(actor.send(Message::Tick(at_size_check, reply)).await.is_ok(), "the engine runs");
             answer.await.expect("the engine ticks");
         }
     }
