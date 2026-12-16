@@ -4,7 +4,7 @@
 //! It's modal as the clash dialog is: the keys under it do nothing.
 
 use client::display;
-use rune::{El, KeyEvent, Tx, el};
+use rune::{El, KeyEvent, Tx};
 
 use super::clash::return_does;
 use crate::model::Phantom;
