@@ -573,16 +573,10 @@ const EDIT: &str = "edit";
 /// name's refusal under them; for a name a saved preset has, the question whether to replace it.
 fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
     let save_as = sheet.save_as.as_ref()?;
-    // As tall asking Replace? as with its field, so the list under it stays put (#343).
-    let line = row()
-        .key("save-as")
-        .w_full()
-        .min_h(SAVE_AS_HEIGHT)
-        .gap(ui.spacing().s3)
-        .center_y()
-        .justify_end()
-        .px(ui.spacing().s4)
-        .pb(ui.spacing().s2);
+    // As tall as a preset's row, with its field or asking Replace?, so nothing under it moves as
+    // it asks (#343) or as the row it saves takes its room (#1290).
+    let line =
+        row().key("save-as").w_full().min_h(ui.spacing().setting_row).gap(ui.spacing().s3).center_y().justify_end().px(ui.spacing().s4);
     if let Some(name) = &save_as.replace {
         let ask = ui.caption(display::settings::replace_preset(name.as_str())).key("save-as-replace-ask");
         let replace = ui.button(presets::REPLACE, "Replace").first_focus(first(sheet, presets::REPLACE)).on_press(presets::replace).build();
@@ -720,7 +714,7 @@ fn theme_control(
 }
 
 /// The Look Presets: the Active look's row, then a row for each saved one, in the order they were
-/// saved, or, with none, a muted "None saved". A row is the name, chips for what its halves look
+/// saved, or, with none, a muted "None saved" (Save as…'s line in its place while it's open). A row is the name, chips for what its halves look
 /// like (a saved preset's ☀ and ☾ apply that half to the Active look, its ◐ both; one that's in
 /// use, value for value, is outlined in its accent and a press does nothing) and its buttons: the
 /// Active look's chips open its Edit…, and it has Edit… and Save as…; a saved preset's, Edit… and
@@ -782,7 +776,8 @@ fn look_presets(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: 
         ui.preset_row(&format!("preset-{i}"), name, Some(chip(None)), light, dark, edit, delete)
     });
     rows.extend(saved);
-    if s.saved.list().is_empty() {
+    // Save as…'s line takes "None saved"'s room while it's open, as the row it saves will.
+    if s.saved.list().is_empty() && sheet.save_as.is_none() {
         rows.push(ui.muted_row("none-saved", "None saved"));
     }
     col().key(presets::SETTING).w_full().gap(ui.spacing().s4).child(ui.card(rows))
@@ -905,9 +900,6 @@ pub(super) fn restore_defaults_button(
 
 /// How wide Save as…'s field is. It's not in [`FIELDS`]: it shows only while Save as… is open.
 const SAVE_AS_WIDTH: f32 = 160.0;
-
-/// How tall Save as…'s line is, its field or its question: a field and the line's padding under it.
-const SAVE_AS_HEIGHT: f32 = 32.0;
 
 /// How wide the editor's sheet gets, and the App icon's.
 const EDITOR_WIDTH: f32 = 760.0;

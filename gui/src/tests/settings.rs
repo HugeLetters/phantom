@@ -3624,9 +3624,14 @@ fn a_refusal_goes_with_the_field_a_split_takes_away() {
 
 /// Settings on Appearance, two saved presets, the window 600 pt wide.
 pub(super) fn appearance_tab() -> Desk {
+    appearance_tab_saving(&["System", "Night"])
+}
+
+/// [`appearance_tab`], with the saved presets named `names`.
+fn appearance_tab_saving(names: &[&str]) -> Desk {
     let mut d = desk(MemoryService::new());
     let fresh = LookPreset::fresh();
-    let list = ["System", "Night"].map(|n| SavedPreset { name: Name::parse(n).unwrap(), preset: fresh.clone() }).to_vec();
+    let list = names.iter().map(|n| SavedPreset { name: Name::parse(n).unwrap(), preset: fresh.clone() }).collect();
     d.settings.state.saved = Saved::new(list, |_: &[SavedPreset]| {});
     d.settings.state.app_icon = AppIcon::new(Some(manifest()), None, Looks::default().app_icons(), |_| {});
     d.main.set_viewport((960.0, 900.0), 2.0);
@@ -3690,6 +3695,33 @@ fn the_replace_question_keeps_the_save_as_rows_height() {
     assert!(d.settings.find("save-as-replace").is_some(), "the question");
     assert_eq!(rect(&d, "save-as")[3], field[3], "as tall");
     assert_eq!(rect(&d, "preset-0")[1], below[1], "the list under it stays");
+}
+
+/// Saving with Save as… moves nothing under the list, in any frame (#1290): its line is as tall as
+/// the row of the preset it saves, which takes its room, and as the question a taken name asks.
+/// With none saved, "None saved" gives the line its room while it's open.
+#[test]
+fn saving_a_preset_moves_nothing_under_the_list() {
+    for (saved, name, asks) in [(&["System", "Night"][..], "Day", false), (&[][..], "Day", false), (&["Night"][..], "Night", true)] {
+        let mut d = appearance_tab_saving(saved);
+        let zoom = |d: &Desk| super::generated::rect_of(&d.settings, "zoom").expect("Zoom")[1];
+        let closed = zoom(&d);
+        press(&mut d, "save-as-open");
+        if saved.is_empty() {
+            assert_eq!(zoom(&d), closed, "{saved:?}: opened in None saved's room");
+        }
+        type_into(&mut d, "save-as-field", name);
+        d.settle();
+        let open = zoom(&d);
+        press_now(&mut d, "save-as-save");
+        for i in 0..60 {
+            d.frame(FRAME);
+            assert_eq!(zoom(&d), open, "{saved:?}, {name}: frame {i}");
+        }
+        let after = d.settings.state.sheet.as_ref().and_then(|s| s.save_as.as_ref()).is_some_and(|s| s.replace.is_some());
+        assert_eq!(after, asks, "{saved:?}, {name}: asks whether to replace");
+        assert_eq!(d.settings.state.saved.list().len(), saved.len() + usize::from(!asks), "{saved:?}, {name}: saved");
+    }
 }
 
 /// The Active look's ☀ and ☾ chips open its sheet (#87).
