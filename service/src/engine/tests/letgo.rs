@@ -52,12 +52,12 @@ pub(super) async fn engine_counting(dir: &Path, reads: Arc<std::sync::atomic::At
 
 /// [`engine_counting`]'s, each read waiting while `gate` is held.
 async fn engine_reading(dir: &Path, reads: Arc<std::sync::atomic::AtomicUsize>, gate: Arc<super::super::files::Gate>) -> Engine {
-    let guard = super::super::files::Guard::default().counting_reads(reads).with_gate(super::super::files::At::Read, gate);
-    engine_guarded(dir, guard, Default::default()).await
+    let factory = super::super::files::Factory::default().counting_reads(reads).with_gate(super::super::files::At::Read, gate);
+    engine_factory(dir, factory, Default::default()).await
 }
 
-/// [`engine`]'s, librqbit's storage through `guard`, its trash waiting while `trash` is held.
-pub(super) async fn engine_guarded(dir: &Path, guard: super::super::files::Guard, trash: super::super::trash::Gate) -> Engine {
+/// [`engine`]'s, librqbit's storage through `factory`, its trash waiting while `trash` is held.
+pub(super) async fn engine_factory(dir: &Path, factory: super::super::files::Factory, trash: super::super::trash::Gate) -> Engine {
     let config = Config {
         data_dir: dir.join("data"),
         download_dir: dir.join("downloads"),
@@ -70,10 +70,10 @@ pub(super) async fn engine_guarded(dir: &Path, guard: super::super::files::Guard
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
-    Engine::start_with(config, add_into, guard, super::super::Probes::real()).await.unwrap()
+    Engine::start_with(config, add_into, factory, super::super::Probes::real()).await.unwrap()
 }
 
 /// librqbit's torrent for torrent `id` now, as how many times the actor added it, if librqbit has it:
@@ -140,8 +140,8 @@ async fn a_let_go_a_crash_cuts_short_is_checked_at_the_next_start() {
         let gate = Arc::new(super::super::files::Gate::default());
         let _opens = Opens(gate.clone());
         gate.hold(true);
-        let guard = super::super::files::Guard::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
-        let engine = engine_guarded(dir.path(), guard, Default::default()).await;
+        let factory = super::super::files::Factory::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
+        let engine = engine_factory(dir.path(), factory, Default::default()).await;
         wait_for(&engine, id, Status::Checking).await;
         let flag = engine.inspect(move |a| a.torrents[&id].record.phase.letting_go()).await;
         assert!(!flag, "{at:?}: cleared as it starts");
@@ -174,8 +174,8 @@ async fn a_crash_after_a_let_go_starts_at_once_without_the_file() {
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
     gate.hold(true);
-    let guard = super::super::files::Guard::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
-    let engine = engine_guarded(dir.path(), guard, Default::default()).await;
+    let factory = super::super::files::Factory::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
+    let engine = engine_factory(dir.path(), factory, Default::default()).await;
     until(&engine, id, |s| *s == Status::Seeding).await;
     until_let_go(&engine, id, 0).await;
     assert_eq!(librqbit_handle(&engine, id).await, Some(1), "added once, with its saved pieces: no check");
@@ -296,7 +296,7 @@ async fn a_file_gone_while_a_step_runs_on_its_lane_is_let_go_of_as_the_step_ends
     let dir = temp();
     let trash = super::super::trash::Gate::default();
     let _opens = OpensTrash(trash.clone());
-    let engine = engine_guarded(dir.path(), super::super::files::Guard::default(), trash.clone()).await;
+    let engine = engine_factory(dir.path(), super::super::files::Factory::default(), trash.clone()).await;
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
@@ -329,7 +329,7 @@ async fn a_torrent_doesnt_start_till_a_move_to_trash_under_way_lets_go_of_its_fi
     let dir = temp();
     let trash = super::super::trash::Gate::default();
     let _opens = OpensTrash(trash.clone());
-    let engine = engine_guarded(dir.path(), super::super::files::Guard::default(), trash.clone()).await;
+    let engine = engine_factory(dir.path(), super::super::files::Factory::default(), trash.clone()).await;
     let source = valid_pack(dir.path()).await;
     let made = file(dir.path(), "b.bin");
     std::fs::remove_file(&made).unwrap();
@@ -385,7 +385,7 @@ async fn a_let_go_beside_an_off_file_cut_short_hands_librqbit_none_of_its_pieces
             held.wait();
         }
     });
-    let engine = engine_guarded(dir.path(), super::super::files::Guard::default().with_hook(hook), Default::default()).await;
+    let engine = engine_factory(dir.path(), super::super::files::Factory::default().with_hook(hook), Default::default()).await;
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;

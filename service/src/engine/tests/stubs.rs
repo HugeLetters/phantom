@@ -535,7 +535,7 @@ async fn a_piece_that_comes_as_a_move_to_trash_runs_makes_nothing_at_the_files_p
 
     let trash = super::super::trash::Gate::default();
     let _opens = OpensTrash(trash.clone());
-    let engine = super::letgo::engine_guarded(dir.path(), super::super::files::Guard::default(), trash.clone()).await;
+    let engine = super::letgo::engine_factory(dir.path(), super::super::files::Factory::default(), trash.clone()).await;
     let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
     until(&engine, id, |s| matches!(s, Status::Downloading)).await;
     let index = index_of(&engine, id, "README.txt").await;

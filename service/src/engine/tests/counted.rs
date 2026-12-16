@@ -148,7 +148,7 @@ async fn a_piece_being_hashed_isnt_got_again() {
     let gate = Arc::new(Gate::default());
     let first = Arc::new(std::sync::atomic::AtomicBool::new(false));
     // Only the first read once armed: the hash of the first piece got.
-    let guard = super::super::files::Guard::default().with_hook(Arc::new({
+    let factory = super::super::files::Factory::default().with_hook(Arc::new({
         let (gate, first) = (gate.clone(), first.clone());
         move |at| {
             if at == super::super::files::At::Read && first.swap(false, std::sync::atomic::Ordering::SeqCst) {
@@ -157,7 +157,7 @@ async fn a_piece_being_hashed_isnt_got_again() {
         }
     }));
     let _opens = Opens(gate.clone());
-    let engine = engine_guarded(dir.path(), guard).await;
+    let engine = engine_factory(dir.path(), factory).await;
     let downloads = dir.path().join("downloads");
     let id = add(&engine, &downloads, AddSource::TorrentFile(torrent), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;

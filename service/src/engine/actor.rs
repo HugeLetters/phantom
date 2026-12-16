@@ -27,7 +27,7 @@
 //! Destination unavailable: before its files, a torrent's destination is size-checked (every few
 //! seconds, when the watcher sees a path go and before a command). One that can't be reached is
 //! taken out of librqbit until it's back; then it's checked. librqbit creates a torrent's files
-//! whenever it adds one: [`Guard`] gets each add's destination, and gives one that can't be reached
+//! whenever it adds one: [`Factory`] gets each add's destination, and gives one that can't be reached
 //! then storage that touches nothing, so no add makes folders where a drive isn't.
 //!
 //! What's wanted (run or stop) is saved in the record whenever it changes, so a start, after a stop
@@ -63,7 +63,7 @@ use tracing::{debug, warn};
 
 use super::bitv;
 use super::drives;
-use super::files::{self, Expected, Guard, Watcher};
+use super::files::{self, Expected, Factory, Watcher};
 use super::held::Held;
 use super::machine::add;
 use super::machine::librqbit::{self as lib, Librqbit};
@@ -102,7 +102,7 @@ use work::{TaskEnd, Work};
 use hooks::Hooks;
 
 /// How an add reaches librqbit: [`add_into`], or in tests one whose waits the test controls.
-pub(super) type AddInto = Arc<dyn Fn(Arc<Session>, TorrentId, AddTorrent<'static>, AbsolutePath, PathBuf, Guard) -> Adding + Send + Sync>;
+pub(super) type AddInto = Arc<dyn Fn(Arc<Session>, TorrentId, AddTorrent<'static>, AbsolutePath, PathBuf, Factory) -> Adding + Send + Sync>;
 pub(super) type Adding = Pin<Box<dyn Future<Output = Result<Fetched>> + Send>>;
 /// What an add came to: librqbit's answer, and the torrent's files as they were before librqbit read any.
 /// And where its files went, if not at the paths its info has.
@@ -228,7 +228,7 @@ pub(super) struct Setup {
     pub data_dir: PathBuf,
     /// librqbit's own folder, from which it names a torrent's own folder.
     pub download_dir: PathBuf,
-    pub guard: Guard,
+    pub factory: Factory,
     pub size_check_every: Duration,
     /// How often librqbit is polled; the destinations' disks are probed every [`super::space_every`] of it.
     pub poll_every: Duration,
@@ -258,7 +258,7 @@ pub(super) struct Actor {
     data_dir: PathBuf,
     pub(super) download_dir: PathBuf,
     /// Which torrents librqbit may create files for: not those whose destination is unavailable.
-    pub(super) guard: Guard,
+    pub(super) factory: Factory,
     /// The ids given so far, and where the records are kept.
     pub(super) store: Store,
     pub(super) torrents: BTreeMap<TorrentId, Torrent>,
@@ -442,7 +442,7 @@ impl Actor {
             session,
             data_dir,
             download_dir,
-            guard,
+            factory,
             size_check_every,
             poll_every,
             trash,
@@ -582,7 +582,7 @@ impl Actor {
             session,
             data_dir,
             download_dir,
-            guard,
+            factory,
             store,
             torrents,
             published,
@@ -1263,8 +1263,8 @@ impl Actor {
             {
                 let added = torrent.unnoted.take().expect("just seen");
                 if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
-                    let found = found(&session, &torrent.record, &std::mem::take(&mut torrent.unstubbed), self.guard.storage());
-                    theirs = note_checked(torrent, self.guard.storage(), &found, added.asked);
+                    let found = found(&session, &torrent.record, &std::mem::take(&mut torrent.unstubbed), self.factory.storage());
+                    theirs = note_checked(torrent, self.factory.storage(), &found, added.asked);
                     // What it read is noted as it was before it read (rule 10): a write under way while it read
                     // then differs at the next compare.
                     keep_notes(torrent, self.coarse, Notes::All, &added.before);
@@ -1299,7 +1299,7 @@ impl Actor {
                 let keeps =
                     matches!(phase, Phase::Deleting { .. }) || matches!(phase, Phase::DeleteFailed { kept, .. } if !kept.is_empty());
                 if !keeps {
-                    self.guard.keep_untouched(&record.info_hash, false);
+                    self.factory.keep_untouched(&record.info_hash, false);
                 }
                 record.phase = settled;
                 self.save();
@@ -1387,7 +1387,7 @@ impl Actor {
         let Some(info) = &torrent.record.info else { return Ok(true) };
         let destination = torrent.record.destination.to_path_buf();
         let granting = Granting::of(info, handle.stats().file_progress, destination.clone(), &torrent.record.notes);
-        let (storage, hash, files) = (self.guard.storage().clone(), torrent.record.info_hash.clone(), files.clone());
+        let (storage, hash, files) = (self.factory.storage().clone(), torrent.record.info_hash.clone(), files.clone());
         // Its stubs there are its own too (rule 6): written as it runs. One not there is made as librqbit
         // writes into it; one that isn't its own to write keeps what's written aside, and stops nothing.
         let stubs: BTreeSet<usize> =
@@ -1501,7 +1501,7 @@ impl Actor {
         let Some(torrent) = self.torrents.get(&id) else { return false };
         let (Some(info), Some(handle)) = (&torrent.record.info, torrent.lib.torrent()) else { return false };
         let granting = Granting::of(info, handle.stats().file_progress, torrent.record.destination.to_path_buf(), &torrent.record.notes);
-        let granted = self.guard.storage().grant(&torrent.record.info_hash, &granting, &torrent.record.normal()).is_empty();
+        let granted = self.factory.storage().grant(&torrent.record.info_hash, &granting, &torrent.record.normal()).is_empty();
         self.note_made(id);
         granted
     }
@@ -1769,8 +1769,8 @@ impl Actor {
         // Its folder and priorities known, the files set Off aren't made (#67).
         let normal: Vec<usize> =
             self.torrents.get(&record.id).map(Torrent::gets_here).unwrap_or_else(|| record.normal()).into_iter().collect();
-        let storage = self.guard.for_add(record.destination.clone(), folder.clone(), record.paths(), record.stubs.clone());
-        self.guard.storage().gets(&record.info_hash, record.normal());
+        let storage = self.factory.for_add(record.destination.clone(), folder.clone(), record.paths(), record.stubs.clone());
+        self.factory.storage().gets(&record.info_hash, record.normal());
         let opts = AddTorrentOptions {
             paused: true,
             overwrite: true,
@@ -2072,7 +2072,7 @@ impl Actor {
     /// Off that isn't there may have made one for.
     fn note_made(&mut self, id: TorrentId) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
-        let made = self.guard.storage().take_made(&torrent.record.info_hash);
+        let made = self.factory.storage().take_made(&torrent.record.info_hash);
         if made.is_empty() {
             return;
         }
@@ -2417,8 +2417,8 @@ impl Actor {
     pub(super) fn fetch(&mut self, record: Record, add: AddTorrent<'static>) {
         let id = record.id;
         // Its own task: fetching info takes as long as it takes, and Remove can stop it.
-        let guard = self.guard.clone().claiming(places::Claims::new(self.inbox.clone()));
-        let adding = (self.add_into)(self.session.clone(), id, add, record.destination.clone(), self.download_dir.clone(), guard);
+        let factory = self.factory.clone().claiming(places::Claims::new(self.inbox.clone()));
+        let adding = (self.add_into)(self.session.clone(), id, add, record.destination.clone(), self.download_dir.clone(), factory);
         let inbox = self.inbox.clone();
         #[cfg(test)]
         let job = self.hooks.jobs.clone();
@@ -2612,16 +2612,16 @@ impl Actor {
         }
         let trash = self.trash.clone();
         let went = self.work.went_sender();
-        let guard = self.guard.clone();
+        let factory = self.factory.clone();
         let stop = self.work.delete(id, seq);
         // What goes is decided there too: it reads the folder, which may be slow to.
         self.work.tasks.spawn_blocking(move || {
             // First, nothing of librqbit's touches the files: this waits for a write under way,
             // which a stalled drive can make last, so here and not on the actor. Meanwhile the
             // torrent is Deleting, which no new storage of it is made in.
-            guard.keep_untouched(&hash, true);
+            factory.keep_untouched(&hash, true);
             // Nothing of Phantom's holds a file that goes, on any drive (#1157).
-            guard.storage().let_go(&hash);
+            factory.storage().let_go(&hash);
             let carried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 // Of those noted only, never the folder, nor the file of a torrent of one.
                 let plan = match noted {
@@ -2736,7 +2736,7 @@ impl Actor {
         // Touched again, the storage librqbit had would be too, but librqbit's delete took its
         // files out of it and dropped them: a check still ending finds no file to set the length
         // of. A librqbit that kept them would bring back #186.
-        self.guard.keep_untouched(&torrent.record.info_hash, false);
+        self.factory.keep_untouched(&torrent.record.info_hash, false);
         taken_out
     }
 
@@ -2801,7 +2801,7 @@ impl Actor {
         let torrent = self.torrents.get_mut(&id).expect("just found");
         let was_off: BTreeSet<usize> = indices.iter().copied().filter(|i| !torrent.record.gets(*i)).collect();
         torrent.record.set_priority(indices, priority);
-        self.guard.storage().gets(&torrent.record.info_hash, torrent.record.normal());
+        self.factory.storage().gets(&torrent.record.info_hash, torrent.record.normal());
         // A stubbed one's stub goes (rule 6): it's its file at its own path again, whatever's there, and
         // librqbit's storage reads it there once it's added again, checked: one of the person's there
         // is a changed file, Files don't match. One just put back by an undo is checked by the undo.
@@ -3321,9 +3321,9 @@ pub(super) async fn add_into(
     add: AddTorrent<'static>,
     destination: AbsolutePath,
     download_dir: PathBuf,
-    guard: Guard,
+    factory: Factory,
 ) -> Result<Fetched> {
-    add_from(session, id, add, destination, download_dir, guard, Vec::new()).await
+    add_from(session, id, add, destination, download_dir, factory, Vec::new()).await
 }
 
 /// [`add_into`], fetching the info from `peers` too, as a test's local seeder.
@@ -3333,7 +3333,7 @@ pub(super) async fn add_from(
     add: AddTorrent<'static>,
     destination: AbsolutePath,
     download_dir: PathBuf,
-    guard: Guard,
+    factory: Factory,
     peers: Vec<std::net::SocketAddr>,
 ) -> Result<Fetched> {
     let list =
@@ -3361,16 +3361,16 @@ pub(super) async fn add_from(
         output_folder = record.output_folder().context("it has its info")?;
         paths = record.paths();
     }
-    guard.claim(id, paths.clone()).await?;
+    factory.claim(id, paths.clone()).await?;
     // Before librqbit's add, which starts its check: what the notes of the files it ends up noting keep
     // (rule 10).
     let before: notes::Before = paths.iter().enumerate().filter_map(|(i, p)| Some((i, files::stamp(p)?))).collect();
     let all = (0..listed.info.iter_file_lengths().count()).collect();
-    guard.storage().gets(&listed.info_hash.as_string(), all);
+    factory.storage().gets(&listed.info_hash.as_string(), all);
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
     // from its path.
     let drive = drives::name(&destination);
-    let storage = guard.for_add(destination, output_folder.clone(), paths, BTreeSet::new());
+    let storage = factory.for_add(destination, output_folder.clone(), paths, BTreeSet::new());
     let output_folder = output_folder.to_str().context("the destination isn't valid UTF-8")?.to_owned();
     let opts = AddTorrentOptions {
         paused: true,

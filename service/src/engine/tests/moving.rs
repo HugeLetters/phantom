@@ -528,10 +528,10 @@ async fn a_magnet_naming_phantoms_own_folders_is_refused_before_any_file_is_made
     let magnet = AddTorrent::from_url(format!("magnet:?xt=urn:btih:{hash}"));
     let at = AbsolutePath::new(destination.clone()).unwrap();
     let peers = vec![seeder.listen_addr().unwrap()];
-    let guard = super::super::files::Guard::default();
+    let factory = super::super::files::Factory::default();
     let added = tokio::time::timeout(
         Duration::from_secs(20),
-        super::super::actor::add_from(leecher.clone(), 0, magnet, at, leech_session, guard, peers),
+        super::super::actor::add_from(leecher.clone(), 0, magnet, at, leech_session, factory, peers),
     )
     .await
     .expect("its info arrived");

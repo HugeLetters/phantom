@@ -244,18 +244,18 @@ impl Engine {
     pub async fn start(config: Config) -> Result<Self> {
         Self::start_with(
             config,
-            Arc::new(|session, id, add, destination, download_dir, guard| {
-                Box::pin(actor::add_into(session, id, add, destination, download_dir, guard))
+            Arc::new(|session, id, add, destination, download_dir, factory| {
+                Box::pin(actor::add_into(session, id, add, destination, download_dir, factory))
             }),
-            files::Guard::default(),
+            files::Factory::default(),
             Probes::real(),
         )
         .await
     }
 
     /// [`Engine::start`], with adds reaching librqbit through `add_into`, librqbit's storage
-    /// through `guard`, and disks and folders probed with `probes`.
-    async fn start_with(config: Config, add_into: actor::AddInto, guard: files::Guard, probes: Probes) -> Result<Self> {
+    /// through `factory`, and disks and folders probed with `probes`.
+    async fn start_with(config: Config, add_into: actor::AddInto, factory: files::Factory, probes: Probes) -> Result<Self> {
         let Config { data_dir, download_dir, listen_port, upnp, offline, size_check_every, poll_every, trash, speed_limits, seeding } =
             config;
         let session_folder = session_folder(&data_dir);
@@ -278,16 +278,16 @@ impl Engine {
                 tracing::warn!(hash, error = %e, "couldn't clear the pieces of a damaged log of kept parts");
             }
         }
-        let guard = guard.keeping_parts_in(parts::dir(&data_dir));
+        let factory = factory.keeping_parts_in(parts::dir(&data_dir));
         // What's kept aside of a torrent neither listed nor on the stack goes.
-        guard.storage().keep_parts_of(&undo, &records.iter().map(|r| r.info_hash.clone()).collect());
+        factory.storage().keep_parts_of(&undo, &records.iter().map(|r| r.info_hash.clone()).collect());
         let unavailable = unavailable_at_start(&records);
         actor::checks_at_start(&mut records, &session_folder, &unavailable);
         let (signals, told) = mpsc::unbounded_channel();
         let session = Session::new_with_opts(
             download_dir.clone(),
             SessionOptions {
-                default_storage_factory: Some(guard.clone().boxed()),
+                default_storage_factory: Some(factory.clone().boxed()),
                 fastresume: true,
                 // Only for the pieces each torrent has (`<hash>.bitv`): the torrents are Phantom's.
                 persistence: Some(SessionPersistenceConfig::Json { folder: Some(session_folder.clone()) }),
@@ -321,7 +321,7 @@ impl Engine {
                 session: session.clone(),
                 data_dir,
                 download_dir,
-                guard,
+                factory,
                 size_check_every,
                 poll_every,
                 trash: trash::counted(trash, progress.clone()),

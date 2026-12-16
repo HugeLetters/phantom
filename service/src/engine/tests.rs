@@ -2057,16 +2057,16 @@ async fn engine_gated(dir: &Path, gate: &Arc<super::files::Gate>) -> Engine {
 
 /// An engine whose storage waits at `gate` at `at` while it's held.
 async fn engine_gated_at(dir: &Path, at: super::files::At, gate: &Arc<super::files::Gate>) -> Engine {
-    engine_guarded(dir, super::files::Guard::default().with_gate(at, gate.clone())).await
+    engine_factory(dir, super::files::Factory::default().with_gate(at, gate.clone())).await
 }
 
-/// An engine whose storage is `guard`'s.
-async fn engine_guarded(dir: &Path, guard: super::files::Guard) -> Engine {
-    engine_guarded_with(dir, guard, super::trash::into(dir.join("trash"), Default::default(), Default::default())).await
+/// An engine whose storage is `factory`'s.
+async fn engine_factory(dir: &Path, factory: super::files::Factory) -> Engine {
+    engine_factory_with(dir, factory, super::trash::into(dir.join("trash"), Default::default(), Default::default())).await
 }
 
-/// [`engine_guarded`] with `trash` for its trash: a test that holds both a check and a Move to Trash.
-async fn engine_guarded_with(dir: &Path, guard: super::files::Guard, trash: super::trash::Trash) -> Engine {
+/// [`engine_factory`] with `trash` for its trash: a test that holds both a check and a Move to Trash.
+async fn engine_factory_with(dir: &Path, factory: super::files::Factory, trash: super::trash::Trash) -> Engine {
     let config = Config {
         data_dir: dir.join("data"),
         download_dir: dir.join("downloads"),
@@ -2079,10 +2079,10 @@ async fn engine_guarded_with(dir: &Path, guard: super::files::Guard, trash: supe
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
-    Engine::start_with(config, add_into, guard, super::Probes::real()).await.unwrap()
+    Engine::start_with(config, add_into, factory, super::Probes::real()).await.unwrap()
 }
 
 /// A torrent of two 64 KiB files, `pack/a.bin` and `pack/b.bin`, already in `downloads`, so adding it
@@ -2168,7 +2168,7 @@ async fn an_undo_of_a_torrent_missing_a_file_has_it_checked_in_full() {
     let dir = temp();
     let gate = Arc::new(super::files::Gate::default());
     let _opens = Opens(gate.clone());
-    let engine = engine_guarded(dir.path(), super::files::Guard::default().holding_reads(gate.clone())).await;
+    let engine = engine_factory(dir.path(), super::files::Factory::default().holding_reads(gate.clone())).await;
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
@@ -3526,12 +3526,12 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::actor::AddInto = std::sync::Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::actor::AddInto = std::sync::Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
     let probe = stalling.probe(folder.canonicalize().unwrap());
     let engine =
-        Engine::start_with(config, add_into, super::files::Guard::default(), super::Probes { disks: probe, ..super::Probes::real() })
+        Engine::start_with(config, add_into, super::files::Factory::default(), super::Probes { disks: probe, ..super::Probes::real() })
             .await
             .unwrap();
     let id = add_to(&engine, torrent_file("a.bin"), false, &folder).await.unwrap().id;
@@ -3579,11 +3579,11 @@ async fn engine_probing_disks_seldom(dir: &Path, probe: super::space::Probe) -> 
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
     let probes = super::Probes { disks: probe, space_every: Some(Duration::from_secs(3600)), ..super::Probes::real() };
-    Engine::start_with(config, add_into, super::files::Guard::default(), probes).await.unwrap()
+    Engine::start_with(config, add_into, super::files::Factory::default(), probes).await.unwrap()
 }
 
 /// Waits until the engine has asked for a probe of its disks at once `n` times, as `space_asked` counts.
@@ -5369,11 +5369,11 @@ async fn engine_touches_gated(dir: &Path, gate: &Arc<super::files::Gate>) -> Eng
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
-    let guard = super::files::Guard::default().with_gate(super::files::At::Change, gate.clone());
-    Engine::start_with(config, add_into, guard, super::Probes::real()).await.unwrap()
+    let factory = super::files::Factory::default().with_gate(super::files::At::Change, gate.clone());
+    Engine::start_with(config, add_into, factory, super::Probes::real()).await.unwrap()
 }
 
 /// A Delete as librqbit sets a file's length at the end of its check, held there as on a stalled
@@ -6214,11 +6214,11 @@ async fn every_storage_librqbit_gets_is_phantoms_own() {
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
-    let guard = super::files::Guard::default();
-    let engine = Engine::start_with(config(), add_into.clone(), guard.clone(), super::Probes::real()).await.unwrap();
+    let factory = super::files::Factory::default();
+    let engine = Engine::start_with(config(), add_into.clone(), factory.clone(), super::Probes::real()).await.unwrap();
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
@@ -6227,10 +6227,10 @@ async fn every_storage_librqbit_gets_is_phantoms_own() {
     engine.command(id, TorrentCommand::Check).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     engine.stop().await;
-    let engine = Engine::start_with(config(), add_into, guard.clone(), super::Probes::real()).await.unwrap();
+    let engine = Engine::start_with(config(), add_into, factory.clone(), super::Probes::real()).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     wait_for(&engine, other, Status::Paused).await;
-    assert_eq!(guard.unguarded(), 0, "librqbit's own storage");
+    assert_eq!(factory.librqbits_own(), 0, "librqbit's own storage");
     engine.stop().await;
 }
 
@@ -6256,11 +6256,11 @@ async fn a_cancel_check_that_finds_the_check_over_at_its_turn_is_done() {
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
-    let guard = super::files::Guard::default().with_gate(super::files::At::Read, reads.clone());
-    let engine = Engine::start_with(config, add_into, guard, super::Probes::real()).await.unwrap();
+    let factory = super::files::Factory::default().with_gate(super::files::At::Read, reads.clone());
+    let engine = Engine::start_with(config, add_into, factory, super::Probes::real()).await.unwrap();
     let _opens = OpensTrash(gate.clone());
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
@@ -6469,11 +6469,11 @@ async fn engine_probing_the_default_folder(dir: &Path, probe: super::default_fol
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
     let probes = super::Probes { default_folder: probe, ..super::Probes::real() };
-    Engine::start_with(config, add_into, super::files::Guard::default(), probes).await.unwrap()
+    Engine::start_with(config, add_into, super::files::Factory::default(), probes).await.unwrap()
 }
 
 fn default_unavailable(engine: &Engine) -> Option<proto::Unavailable> {
@@ -6628,16 +6628,16 @@ async fn what_a_look_finds_of_a_folder_that_is_no_longer_the_default_is_not_said
 }
 
 /// What a parked add task holds: the arguments of librqbit's add, and the task's own id.
-type Parked = (Arc<librqbit::Session>, u64, librqbit::AddTorrent<'static>, AbsolutePath, PathBuf, super::files::Guard, tokio::task::Id);
+type Parked = (Arc<librqbit::Session>, u64, librqbit::AddTorrent<'static>, AbsolutePath, PathBuf, super::files::Factory, tokio::task::Id);
 
 /// An engine whose add tasks park in `add_into`, forever, handing what they hold to the test.
 async fn parking_engine(dir: &Path) -> (Engine, Arc<Mutex<Vec<Parked>>>) {
     let parked: Arc<Mutex<Vec<Parked>>> = Arc::default();
     let parking = parked.clone();
-    let add_into: super::actor::AddInto = Arc::new(move |session, id, add, destination, download_dir, guard| {
+    let add_into: super::actor::AddInto = Arc::new(move |session, id, add, destination, download_dir, factory| {
         let parking = parking.clone();
         Box::pin(async move {
-            parking.lock().unwrap().push((session, id, add, destination, download_dir, guard, tokio::task::id()));
+            parking.lock().unwrap().push((session, id, add, destination, download_dir, factory, tokio::task::id()));
             std::future::pending().await
         })
     });
@@ -6679,9 +6679,9 @@ async fn the_late_end_of_a_removed_adds_task_isnt_the_end_of_its_undos() {
     let (engine, parked) = parking_engine(dir.path()).await;
     let id = engine.add(super::fetched(torrent_file("a.bin")).await.unwrap(), false, parsed(&downloads)).await.unwrap().id;
     // The task got as far as librqbit having the torrent, before the Remove reached it.
-    let (session, at, add, destination, download_dir, guard, old) = newest_parked(&parked, 1).await;
+    let (session, at, add, destination, download_dir, factory, old) = newest_parked(&parked, 1).await;
     assert_eq!(at, id);
-    let added = super::actor::add_into(session, id, add, destination, download_dir, guard).await;
+    let added = super::actor::add_into(session, id, add, destination, download_dir, factory).await;
     engine.command(id, TorrentCommand::Remove).await.unwrap();
     engine.undo().await.unwrap();
     let new = newest_parked(&parked, 1).await.6;
@@ -6703,12 +6703,12 @@ async fn an_add_that_ends_after_its_remove_leaves_nothing_in_librqbit() {
     std::fs::create_dir_all(&downloads).unwrap();
     let (engine, parked) = parking_engine(dir.path()).await;
     let id = engine.add(super::fetched(torrent_file("a.bin")).await.unwrap(), false, parsed(&downloads)).await.unwrap().id;
-    let (session, at, add, destination, download_dir, guard, task) = newest_parked(&parked, 1).await;
+    let (session, at, add, destination, download_dir, factory, task) = newest_parked(&parked, 1).await;
     engine.command(id, TorrentCommand::Remove).await.unwrap();
 
     // The add into librqbit happens after the Remove's own delete: nothing else would take it out.
     assert_eq!(at, id);
-    let added = super::actor::add_into(session.clone(), id, add, destination, download_dir, guard).await;
+    let added = super::actor::add_into(session.clone(), id, add, destination, download_dir, factory).await;
     let in_librqbit = librqbit::api::TorrentIdOrHash::Id(id as usize);
     assert!(session.get(in_librqbit).is_some(), "librqbit has a torrent nobody lists");
 

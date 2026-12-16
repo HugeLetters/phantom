@@ -222,7 +222,7 @@ async fn a_move_and_a_delete_wait_for_the_reads_under_way_and_hold_no_file_they_
         let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Arc::default(), gate.clone()).await;
         let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
         wait_for(&engine, id, Status::Seeding).await;
-        let (storage, hash) = engine.inspect(move |a| (a.guard.storage().clone(), a.torrents[&id].record.info_hash.clone())).await;
+        let (storage, hash) = engine.inspect(move |a| (a.factory.storage().clone(), a.torrents[&id].record.info_hash.clone())).await;
         let open = opens(&dir.path().join("downloads/pack"));
         let to = dir.path().join("elsewhere");
         std::fs::create_dir(&to).unwrap();

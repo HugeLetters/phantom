@@ -100,7 +100,7 @@ impl Actor {
         let (trash, progress) = (self.trash.clone(), self.progress.clone());
         // librqbit may be checking it, or still writing: each file moves with none of that under way,
         // and is closed as it goes (`Storage::take`), so nothing reaches it in the Trash.
-        let storage = self.guard.storage().clone();
+        let storage = self.factory.storage().clone();
         let files: Vec<(usize, PathBuf)> = previous.iter().map(|(i, _, path)| (*i, path.clone())).collect();
         self.work.tasks.spawn_blocking(move || {
             let carried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
