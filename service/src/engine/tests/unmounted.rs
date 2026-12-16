@@ -108,3 +108,93 @@ fn destinations_on_a_drive_share_it_wherever_its_mounted() {
     assert!(drives::ask(&nas.join("music"), || ()).is_err(), "and so for every folder on it");
     assert!(drives::ask(&other, || ()).is_ok());
 }
+
+/// A seeding torrent on `downloads`, the engine stopped: what a restart starts from.
+async fn stopped_seeding(dir: &Path, downloads: &Path) -> u64 {
+    let engine = engine(dir).await;
+    let id = add(&engine, downloads, complete_torrent(dir).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.stop().await;
+    id
+}
+
+/// A drive that hasn't answered as the service starts (#1267, the first read of ~/Downloads after a new build can
+/// take seconds) doesn't hold the start up: it's up while the drive is silent, and the torrent shows Waiting for
+/// drive, never Destination unavailable, kept away from its files, until the drive answers: then it goes on as it
+/// was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_slow_to_answer_at_start_is_waited_for_not_waited_on() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let id = stopped_seeding(dir.path(), &downloads).await;
+    let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+    let silence = drives::silence(&downloads, patience);
+    // Up while the drive is still stuck on the first question.
+    let engine = super::engine(dir.path()).await;
+    assert!(silence.waiting(), "the drive hadn't answered when the start was over");
+    until(&engine, id, |s| {
+        assert!(!matches!(s, Status::DestinationUnavailable { .. }), "{s:?}");
+        *s == Status::WaitingForDrive
+    })
+    .await;
+    // Looked at again and again, it's still waited for.
+    size_checks(&engine, 3).await;
+    assert_eq!(find(&engine, id).await.status, Status::WaitingForDrive);
+    assert_eq!(
+        refusal(engine.command(id, TorrentCommand::Resume).await),
+        (id, TorrentRefusal::DestinationUnavailable { action: Action::Resume, reason: Unavailable::WaitingForDrive })
+    );
+    silence.answers(true);
+    until(&engine, id, |s| {
+        assert!(!matches!(s, Status::DestinationUnavailable { .. }), "{s:?}");
+        *s == Status::Seeding
+    })
+    .await;
+    engine.stop().await;
+}
+
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// The torrent leaves Waiting for drive as the drive answers, not at the next size check or poll (here an hour away),
+/// and with no watcher to notice it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_leaves_waiting_for_drive_as_its_drive_answers() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let id = stopped_seeding(dir.path(), &downloads).await;
+    let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+    let silence = drives::silence(&downloads, patience);
+    let engine =
+        engine_polling(dir.path(), HOUR, HOUR, super::super::trash::into(dir.path().join("trash"), Default::default(), Default::default()))
+            .await;
+    wait_for(&engine, id, Status::WaitingForDrive).await;
+    // The start's own size checks are over: one still waiting on the drive would end as it answers.
+    until_actor(&engine, "the first size check", |a| a.size_checks >= 1).await;
+    // The watcher sees the drive's own read as a change on some platforms, and would size-check it: not here.
+    engine.inspect(|a| a.stop_watching()).await;
+    let answered = std::time::Instant::now();
+    silence.answers(true);
+    wait_for(&engine, id, Status::Seeding).await;
+    let took = answered.elapsed();
+    assert!(took < Duration::from_secs(3), "it left Waiting for drive {took:?} after the drive answered");
+    engine.stop().await;
+}
+
+/// A drive silent for the whole of rule 3's limit isn't waited for any more: its torrent is Destination
+/// unavailable (*Can't open the folder*), and comes back as it was once the drive answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_silent_past_the_limit_at_start_ends_as_destination_unavailable() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let id = stopped_seeding(dir.path(), &downloads).await;
+    let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_millis(600) };
+    let silence = drives::silence(&downloads, patience);
+    let engine = super::engine(dir.path()).await;
+    let path = AbsolutePath::new(&downloads).unwrap();
+    let gone = Status::DestinationUnavailable { reason: Unavailable::CantOpen { path } };
+    until(&engine, id, |s| *s == Status::WaitingForDrive || *s == gone).await;
+    wait_for(&engine, id, gone).await;
+    silence.answers(true);
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.stop().await;
+}

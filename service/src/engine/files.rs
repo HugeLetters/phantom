@@ -153,6 +153,13 @@ pub fn sight(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::d
     super::drives::ask(destination, move || reachable(&at))
 }
 
+/// [`sight`], waited for only [`Patience::glance`](super::drives::Patience::glance): what the start asks, which never waits
+/// for a drive.
+pub fn glance(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::drives::Silent> {
+    let at = destination.to_owned();
+    super::drives::glance(destination, move || reachable(&at))
+}
+
 /// [`unavailable`], asked of the drive itself, however long it takes.
 #[expect(
     clippy::wildcard_enum_match_arm,

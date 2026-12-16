@@ -384,6 +384,18 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service().at(0.0, DiskChange::DestinationGone { id: 4, reason }));
         s.table.select("4");
     }),
+    // #1267: at a start, a torrent whose drive hasn't answered yet, before the fix (Can't open the folder) and after.
+    ("slow-drive-before", |s| {
+        let path = AbsolutePath::new("/Users/me/Downloads").unwrap();
+        let reason = Unavailable::CantOpen { path };
+        s.service = Box::new(demo_service().at(0.0, DiskChange::DestinationGone { id: 4, reason }));
+        s.table.select("4");
+    }),
+    ("slow-drive-after", |s| {
+        let reason = Unavailable::WaitingForDrive;
+        s.service = Box::new(demo_service().at(0.0, DiskChange::DestinationGone { id: 4, reason }));
+        s.table.select("4");
+    }),
     ("destination-back", |s| {
         let reason = Unavailable::DriveNotConnected { name: "MyDisk".into() };
         let back = DiskChange::DestinationBack { id: 4 };

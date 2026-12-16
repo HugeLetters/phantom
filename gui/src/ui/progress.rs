@@ -43,7 +43,7 @@ pub(super) fn phantom(ui: &Ui, bar: Bar) -> El {
     look.c.border_weak = rune::Color::TRANSPARENT;
     let (fill, label) = match bar {
         Bar::Fraction(fraction) => (fraction, format!("{:.0}%", (fraction * 100.0).floor())),
-        Bar::Halted(Halted::Unchecked) => (0.0, "—".into()),
+        Bar::Halted(Halted::Unchecked | Halted::WaitingForDrive) => (0.0, "—".into()),
         Bar::Halted(Halted::MissingFiles | Halted::FilesDontMatch | Halted::DestinationUnavailable | Halted::Error) => {
             look.c.border_active = ui.tone_color(Tone::Error);
             (1.0, "—".into())

@@ -635,12 +635,37 @@ impl Actor {
                 warn!(id, error = ?e, "failed to add a torrent to librqbit at start");
             }
         }
+        // A torrent whose drive hasn't answered yet (#1267) goes on as the drive does, not at the next size check.
+        for &id in &ids {
+            actor.check_when_drive_answers(id);
+        }
         // Each resumes, listed as its record says: nothing waits for librqbit's sampling.
         for id in ids {
             actor.poll_torrent(id).await;
         }
         actor.publish();
         actor
+    }
+
+    /// Ends the file watcher, so a test sees only what the other ways of noticing do.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn stop_watching(&mut self) {
+        self.watcher = None;
+    }
+
+    /// If torrent `id` is Waiting for drive, has its drive tell the actor as it answers, in turn after the question
+    /// it's stuck on, so its files are size-checked then (as the watcher's news is).
+    fn check_when_drive_answers(&self, id: TorrentId) {
+        let Some(torrent) = self.torrents.get(&id) else { return };
+        if !matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { reason: Unavailable::WaitingForDrive, .. }) {
+            return;
+        }
+        let (at, inbox) = (torrent.record.destination.clone(), self.inbox.clone());
+        drives::tell(&at.clone(), move || {
+            if let Some(inbox) = inbox.upgrade() {
+                let _ = inbox.try_send(Message::FilesChanged(vec![at.to_path_buf()]));
+            }
+        });
     }
 
     /// Torrent `id`'s Delete, if a crash cut one short: what the torrent was before is what its files say

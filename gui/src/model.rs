@@ -560,14 +560,19 @@ pub fn selected_for(table: &TableState, torrents: &[TorrentInfo], action: Action
 pub fn toggle_icon(t: &TorrentInfo) -> Action {
     use proto::Status::{
         Checking, DestinationUnavailable, Done, Downloading, Error, FetchingInfo, FilesDontMatch, MissingFiles, Moving, Paused, Seeding,
-        Unchecked, WaitingToMove,
+        Unchecked, WaitingForDrive, WaitingToMove,
     };
     let does = |a| t.actions.does(a).then_some(a);
     let next = match t.status {
         Paused | Done { .. } | Error { .. } | MissingFiles | FilesDontMatch | Unchecked => does(Action::Resume),
-        FetchingInfo | Checking | Downloading | Seeding | DestinationUnavailable { .. } | Moving { .. } | WaitingToMove => {
-            does(Action::Pause).or(does(Action::Resume))
-        }
+        FetchingInfo
+        | Checking
+        | Downloading
+        | Seeding
+        | DestinationUnavailable { .. }
+        | WaitingForDrive
+        | Moving { .. }
+        | WaitingToMove => does(Action::Pause).or(does(Action::Resume)),
     };
     let stopped = matches!(t.actions.get(Action::Pause), proto::Answer::DoesNothing { why: proto::Why::AlreadyStopped });
     next.unwrap_or(if stopped { Action::Resume } else { Action::Pause })

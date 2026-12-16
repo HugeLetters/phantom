@@ -112,7 +112,11 @@ within 2 s (#835). Each drive's stats and reads run on a thread of its own, and 
 most that long for one; then it asks the drive nothing more, every question answered "silent" at
 once, until the stuck one returns. A size check holds what it last found meanwhile; silent for 10 s,
 its torrents' destination is unavailable (*Can't open the folder*). Nothing is written to it or
-started on it while it's silent.
+started on it while it's silent. The start looks at each destination for only an eighth of that wait
+(`Patience::glance`) and doesn't wait for more: a torrent whose drive hasn't answered by then is
+**Waiting for drive** (`Unavailable::WaitingForDrive`, held as Destination unavailable is, shown as `Status::WaitingForDrive`)
+until the drive answers (it tells the actor then, so the torrent doesn't wait for the next size check) or it has been
+silent for 10 s (#1267). A command to a running drive in its first 10 s of silence is refused with the same reason.
 _Avoid_: hung, stalled (a disk probe's)
 
 **Saved as**: a file of a torrent at a path other than its info's because its drive can't hold the name

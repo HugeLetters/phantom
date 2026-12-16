@@ -299,10 +299,10 @@ impl State {
             (Phase::Unchecked, _) => Status::Unchecked,
             (Phase::FilesDontMatch { files, .. }, _) if !files.is_empty() => Status::FilesDontMatch,
             (Phase::FilesDontMatch { .. }, _) => Status::MissingFiles,
-            (Phase::DestinationUnavailable { reason, .. }, _) => Status::DestinationUnavailable { reason: reason.clone() },
+            (Phase::DestinationUnavailable { reason, .. }, _) => Status::away(reason.clone()),
             (Phase::FetchFailed { detail }, _) => Status::Error { failure: TorrentFailure::FetchFailed { detail: detail.clone() } },
             (Phase::Error { failure }, _) => Status::Error { failure: failure.clone().into() },
-            (Phase::DeleteFailed { away: Some(reason), .. }, _) => Status::DestinationUnavailable { reason: reason.clone() },
+            (Phase::DeleteFailed { away: Some(reason), .. }, _) => Status::away(reason.clone()),
             (Phase::DeleteFailed { kept, away: None, .. }, _) => {
                 Status::Error { failure: TorrentFailure::NotTrashed { kept: kept.clone() } }
             }

@@ -632,9 +632,16 @@ fn limits_config(limits: proto::SpeedLimits) -> librqbit::limits::LimitsConfig {
     }
 }
 
-/// Why the destination of each torrent (by info hash) can't be reached now, for those whose can't.
+/// Why the destination of each torrent (by info hash) can't be reached now, for those whose can't. The start
+/// doesn't wait for a drive that hasn't answered (#1267): its torrents are [`Unavailable::WaitingForDrive`],
+/// kept away from their files as any unavailable one, until a size check finds it answers, or silent for
+/// [`drives::Patience::unavailable_after`] (rule 3), out of reach.
 fn unavailable_at_start(records: &[store::Record]) -> BTreeMap<String, Unavailable> {
-    records.iter().filter_map(|r| Some((r.info_hash.clone(), files::unavailable(&r.destination)?))).collect()
+    let looked = |r: &store::Record| match files::glance(&r.destination) {
+        Ok(reason) => reason,
+        Err(_) => Some(Unavailable::WaitingForDrive),
+    };
+    records.iter().filter_map(|r| Some((r.info_hash.clone(), looked(r)?))).collect()
 }
 
 /// An add's source with a .torrent URL already downloaded: a magnet link or a file's bytes.

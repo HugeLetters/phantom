@@ -48,6 +48,14 @@ impl Silent {
     }
 }
 
+impl Patience {
+    /// How long the start waits for a first answer: a fraction of [`Patience::wait`], so a drive that's silent
+    /// doesn't hold the service up, and a torrent whose drive has not answered by then shows Waiting for drive.
+    pub fn glance(&self) -> Duration {
+        self.wait / 8
+    }
+}
+
 /// A question, on its drive's thread.
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -77,13 +85,19 @@ thread_local! {
 /// Runs `f`, a question to the drive `destination` is on, on that drive's thread: what it found, or
 /// [`Silent`] if the drive is stuck on an earlier one or doesn't answer this one within [`Patience::wait`].
 pub fn ask<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
-    put(destination, f, false)
+    put(destination, f, false, false)
+}
+
+/// [`ask`], waited for only [`Patience::glance`]: a question that takes longer leaves its drive [`Silent`], as
+/// one that takes [`Patience::wait`] does, from now.
+pub fn glance<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
+    put(destination, f, false, true)
 }
 
 /// [`ask`], but run though the drive is stuck, as soon as it isn't: no later question is answered before `f`
 /// returns.
 pub fn ask_in_turn<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
-    put(destination, f, true)
+    put(destination, f, true, false)
 }
 
 /// Hands `f` to the drive `destination` is on, run in turn as [`ask_in_turn`] runs it, and waits for none
@@ -112,7 +126,7 @@ fn send(drives: &mut HashMap<PathBuf, Drive>, drive: &Path, job: Job) {
     }
 }
 
-fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static, in_turn: bool) -> Result<T, Silent> {
+fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static, in_turn: bool, glance: bool) -> Result<T, Silent> {
     if INSIDE.get() {
         return Ok(f());
     }
@@ -146,7 +160,8 @@ fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'st
             return Err(silent);
         }
     }
-    let wait = || answer.recv_timeout(patience.wait);
+    let waits = if glance { patience.glance() } else { patience.wait };
+    let wait = || answer.recv_timeout(waits);
     // On a worker of tokio's, the worker's other tasks go on elsewhere meanwhile.
     let got = match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
         Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(wait),

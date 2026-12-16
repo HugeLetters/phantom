@@ -66,7 +66,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **Files don't match:** what's there isn't its own, or is of a size its own can't have (rule 2).
    - **Destination unavailable:** the drive or folder is gone, or doesn't answer. A drive that stops
      answering without going away (a network volume whose server is paused, say) shows it after about
-     10 s, as *Can't open the folder*; a shorter hang changes nothing you see. Nothing is written to it
+     10 s, as *Can't open the folder*; a shorter hang changes nothing you see, but at a start, which doesn't wait for a drive, its torrents show *Waiting for drive* meanwhile (#1267). Nothing is written to it
      meanwhile, and its torrents come back by themselves once it answers (#835). Pause waits at most 2 s for
      a write under way; one that still doesn't end keeps its drive unavailable until it does, and whatever
      moves, deletes or trashes the torrent's files waits for it first (#1116).
