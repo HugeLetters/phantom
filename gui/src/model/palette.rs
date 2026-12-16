@@ -537,7 +537,7 @@ fn fixed() -> Vec<Fixed> {
             "Themes",
             Some("Appearance"),
             None,
-            &["saved", "themes", "skin", "styles", "apply"],
+            &["saved", "look", "looks", "skin", "styles", "apply"],
             Scope::CLOSED,
             Some(Tab::Appearance),
         )
@@ -547,7 +547,7 @@ fn fixed() -> Vec<Fixed> {
         "Edit…",
         Some("Appearance ▸ Current theme"),
         None,
-        &["active", "customize", "theme", "colors", "palette", "skin", "preset"],
+        &["current", "active", "look", "customize", "theme", "colors", "palette", "skin", "preset"],
         Scope::CLOSED,
         Some(Tab::Appearance),
     ));

@@ -383,7 +383,7 @@ fn shift_return_on_what_opens_something_leaves_the_palette() {
     shift_return(&mut d);
     assert!(!palette_open(&d));
     assert!(d.shown().settings);
-    search(&mut d, "look presets");
+    search(&mut d, "themes");
     shift_return(&mut d);
     assert!(palette_open(&d), "Themes lists its choices, as Return does");
     assert!(d.main.state.palette.sub.is_some());
@@ -419,7 +419,7 @@ fn undo(d: &mut Desk) {
 fn themes_apply_a_saved_one_with_a_preview() {
     let mut d = desk_with_palette();
     with_saved(&mut d);
-    search(&mut d, "look presets");
+    search(&mut d, "themes");
     assert_eq!(names(&d)[0], "Themes");
     press(&mut d, Key::Enter);
     assert_eq!(names(&d), ["Night ◐", "Night ☀", "Night ☾", "Soft ◐", "Soft ☀", "Soft ☾", "Show in Settings"]);
