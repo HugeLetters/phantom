@@ -241,6 +241,10 @@ async fn a_file_written_while_a_check_ends_differs_from_its_note_at_the_next_sta
         let (noted, noting) = std::sync::mpsc::channel();
         engine.inspect(move |a| a.release_noting(id, move || noted.send(()).unwrap())).await;
         noting.recv().unwrap();
+        // What the running engine makes of the write has been made by the stop: a size check sees it, and a
+        // check that starts has ended. An edit in place is left to the next start (rule 10).
+        size_checks(&engine, 1).await;
+        wait_for(&engine, id, Status::Seeding).await;
         engine.stop().await;
         let gate = Arc::new(super::super::files::Gate::default());
         gate.hold(true);
