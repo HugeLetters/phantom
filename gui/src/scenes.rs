@@ -522,19 +522,30 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // DEMO (#87): Move to Folder… in a season pack, 120 folders down to six levels. `folders-deep`
     // the list just opened; `folders-deep-chosen` Signs and Songs of Season 4 chosen (depth 6), the
     // list as it opens; `folders-deep-new` the same with New Folder…'s field open.
-    ("folders-deep", |s| deep(s)),
-    ("folders-deep-chosen", |s| {
+    ("folders-a", |s| deep(s)),
+    ("folders-b", |s| {
         deep(s);
-        model::placing::choose(s, 54);
+        model::placing::choose_path(s, "Season 3 - Crossroads/Extras/Subs");
+        if let Some(f) = s.placing.folders.as_mut() {
+            f.cursor = Some(f.chosen + 1);
+        }
     }),
-    ("folders-deep-new", |s| {
+    ("folders-c", |s| {
         deep(s);
-        model::placing::choose(s, 54);
+        model::placing::choose_path(s, "Season 4 - The Winter Campaign (Director's Cut, Extended Edition)/Extras/Subs/en/Forced/Signs and Songs");
+    }),
+    ("folders-d", |s| {
+        deep(s);
+        model::placing::choose_path(s, "Season 4 - The Winter Campaign (Director's Cut, Extended Edition)/Extras/Subs/en");
         model::placing::new_folder(s);
         if let Some((field, _)) = s.placing.folders.as_mut().and_then(|f| f.naming.as_mut()) {
             *field = rune::TextEdit::new("Commentary in Español (Latinoamérica)");
             field.focused = true;
         }
+    }),
+    ("folders-e", |s| {
+        deep(s);
+        model::placing::choose_path(s, "Season 2 - Into the Dark/Episodes");
     }),
     ("place-rename", |s| {
         bunny(s, demo_service(), 7);

@@ -16,13 +16,11 @@ use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
 use crate::ui::{Tone, Ui};
 
-/// How far each level of folders is indented.
-const INDENT: f32 = 16.0;
 /// The tallest the list grows before it scrolls, and at least, however short the window.
-const LIST_MAX: f32 = 240.0;
+const LIST_MAX: f32 = 340.0;
 const LIST_MIN: f32 = 84.0;
 /// What the dialog takes around the list: its title, its buttons, its padding.
-const AROUND: f32 = 170.0;
+const AROUND: f32 = 205.0;
 
 /// The open list, in `layer`, while it's up.
 /// `window` is the window's size, when known: the list scrolls in what it leaves.
@@ -36,18 +34,25 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let go = ui.button("folders-move", move_).primary().first_focus(f.naming.is_none()).on_press(placing::move_files);
     let go = presses(go.build(), placing::move_files);
     let foot = row().key("buttons").w_full().gap(ui.spacing().s4).center_y().child(new).child(el().grow(1.0)).child(cancel).child(go);
-    let body = col()
+    let list = col()
         .key("folders-body")
         .w_full()
         .max_h(window.map_or(LIST_MAX, |(_, h)| (h - AROUND).clamp(LIST_MIN, LIST_MAX)))
         .scroll(ScrollSpec { stick_bottom: false })
         .children(rows(f, ui, folder_name));
+    let body = col().key("folders-all").w_full().gap(4.0).child(path_bar(f, ui)).child(list);
     let on_key = |s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx| match ev.key {
+        _ if s.placing.folders.as_ref().is_some_and(|f| f.naming.is_some()) && !matches!(ev.key, Key::Enter) => false,
         Key::Up | Key::Down if ev.mods == rune::Mods::default() => {
             placing::step(s, if ev.key == Key::Up { -1 } else { 1 }, tx);
             true
         }
-        _ => return_does(ev, || placing::move_files(s)),
+        Key::Right if ev.mods == rune::Mods::default() => placing::go_in(s),
+        Key::Left | Key::Backspace if ev.mods == rune::Mods::default() => {
+            placing::up(s);
+            true
+        }
+        _ => return_does(ev, || if !placing::go_in(s) { placing::move_files(s) }),
     };
     ui.dialog("folders", &f.title, body, foot, placing::close_folders, on_key, layer);
     if let Some(why) = f.note() {
@@ -58,58 +63,79 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     }
 }
 
-/// Each folder as a row, indented by its depth, the chosen one filled; New Folder…'s field, while
-/// it's open, at the end of the chosen folder's own, one level in.
+/// DEMO: the path bar, root › … › here, each part a press that goes there; cut in the middle, keeping
+/// the root and the folder shown, when the whole doesn't fit; the whole path on hover.
+fn path_bar(f: &Folders, ui: &Ui) -> El {
+    let mut chain: Vec<usize> = Vec::new();
+    let mut depth = f.folders[f.chosen].depth;
+    for j in (0..=f.chosen).rev() {
+        if f.folders[j].depth == depth {
+            chain.push(j);
+            if depth == 0 {
+                break;
+            }
+            depth -= 1;
+        }
+    }
+    chain.reverse();
+    let whole = chain.iter().map(|&j| f.folders[j].name.clone()).collect::<Vec<_>>().join("  ›  ");
+    let room = ui.dialog_room() - 16.0;
+    let n = chain.len();
+    // The root is kept, cut in its middle to a third of the room when the path is cut; the folder
+    // shown too, to what's left.
+    let name = |j: usize| -> String {
+        if n > 1 && j == chain[0] {
+            crate::ui::shorten_middle(&f.folders[j].name, |t| ui.caption_fits(t, room * 0.36))
+        } else {
+            f.folders[j].name.clone()
+        }
+    };
+    let sep = |k: usize| ui.dialog_small("›", true).key(format!("folders-sep-{k}")).mx(6.0);
+    // `keep` of the folders between the root and the one shown stay, those nearest it.
+    let candidate = |keep: usize| -> Vec<Option<usize>> {
+        let mut parts: Vec<Option<usize>> = vec![Some(chain[0])];
+        if n > 1 {
+            let middle = n - 2;
+            if keep < middle {
+                parts.push(None);
+            }
+            parts.extend(chain[1 + middle - keep.min(middle)..].iter().map(|&j| Some(j)));
+        }
+        parts
+    };
+    let text_of = |parts: &[Option<usize>]| -> String { parts.iter().map(|p| p.map_or("…".to_owned(), name)).collect::<Vec<_>>().join("  ›  ") };
+    let keep = (0..=n.saturating_sub(2)).rev().find(|&k| ui.caption_fits(&text_of(&candidate(k)), room * 0.96)).unwrap_or(0);
+    let parts = candidate(keep);
+    let mut bar = row().key("folders-path").w_full().h(28.0).center_y().pl(4.0).pr(4.0);
+    for (k, p) in parts.iter().enumerate() {
+        if k > 0 {
+            bar = bar.child(sep(k));
+        }
+        let crumb = match *p {
+            None => ui.dialog_small("…", true).key("folders-cut").help(whole.clone()),
+            Some(j) => {
+                let last = j == f.chosen;
+                let label = name(j);
+                let shown = crate::ui::shorten_middle(&label, |t| ui.caption_fits(t, room * 0.6));
+                let el = ui.dialog_small(&shown, !last).key(format!("folders-crumb-{j}")).help(whole.clone());
+                match last {
+                    true => el,
+                    false => el.cursor(rune::Cursor::Pointer).on_press(move |s: &mut Phantom| placing::choose(s, j)),
+                }
+            }
+        };
+        bar = bar.child(crumb);
+    }
+    bar
+}
+
+/// DEMO: the folders in the one shown, one row each (its name, how many items it holds), the picked
+/// one filled; New Folder…'s field, while it's open, first; a muted line when there are none.
 fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
     let height = ui.spacing().row;
     let pad = ui.spacing().s4;
-    // DEMO VARIANT (PHANTOM_DEMO_TREE=1): folders open only along the chosen one's path, a ▸ / ▾ on
-    // those with folders in them, and the chosen folder's whole path in a line above the list.
-    let tree = std::env::var_os("PHANTOM_DEMO_TREE").is_some();
-    let here = f.folders[f.chosen].path.clone();
-    let open = |p: &str| p.is_empty() || here == p || here.starts_with(&format!("{p}/"));
-    let mut shown: Vec<usize> = Vec::new();
-    let mut rows: Vec<El> = f
-        .folders
-        .iter()
-        .enumerate()
-        .filter(|(_, folder)| {
-            let show = !tree || folder.path.rsplit_once('/').map_or(true, |(parent, _)| open(parent));
-            if show {
-                shown.push(0);
-            }
-            show
-        })
-        .map(|(i, folder)| {
-            let has_inside = f.folders.get(i + 1).is_some_and(|n| n.depth > folder.depth);
-            let mark = match (tree && has_inside, tree && open(&folder.path) && i != 0) {
-                (false, _) => "   ",
-                (true, true) => "▾ ",
-                (true, false) => "▸ ",
-            };
-            let shown_name = if tree { format!("{mark}{}", folder.name) } else { folder.name.clone() };
-            let chosen = i == f.chosen;
-            let name = ui.cell_text(shown_name, Tone::Normal, false);
-            let line = row()
-                .key(format!("folders-row-{i}"))
-                .w_full()
-                .h(height)
-                .center_y()
-                .pl(pad + INDENT * folder.depth as f32)
-                .pr(pad)
-                .radius(ui.tokens().radius.sm)
-                .cursor(rune::Cursor::Pointer)
-                .child(name)
-                .on_press(move |s: &mut Phantom| placing::choose(s, i));
-            match chosen {
-                true => line.fill(ui.selected_fill()),
-                false => line.hover(ui.tokens().c.hover),
-            }
-        })
-        .collect();
+    let mut rows: Vec<El> = Vec::new();
     if let Some((field, _)) = &f.naming {
-        let depth = f.folders[f.chosen].depth;
-        let after = if tree { 0 } else { f.folders[f.chosen + 1..].iter().take_while(|folder| folder.depth > depth).count() };
         let field = ui
             .text_field("folders-new-field", field, label)
             .placeholder(label)
@@ -127,21 +153,37 @@ fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
             .build()
             .grow(1.0)
             .min_w(0.0);
-        let line = row().key("folders-new-row").w_full().h(height + 4.0).center_y().pl(INDENT * (depth + 1) as f32).child(field);
-        let at = if tree { rows.len().min(shown_before(f, &open)) } else { f.chosen + 1 + after };
-        rows.insert(at, line);
+        rows.push(row().key("folders-new-row").w_full().h(height + 4.0).center_y().child(field));
     }
-    if tree {
-        let path = if here.is_empty() { f.folders[0].name.clone() } else { here.replace('/', "  ›  ") };
-        rows.insert(0, row().key("folders-path").w_full().h(height).center_y().pl(pad).pr(pad).child(ui.cell_text(format!("DEMO · path: {path}"), Tone::Muted, false)));
+    let kids = placing::children(f, f.chosen);
+    for &i in &kids {
+        let folder = &f.folders[i];
+        let items = match folder.items {
+            1 => "1 item".to_owned(),
+            n => format!("{n} items"),
+        };
+        let line = row()
+            .key(format!("folders-row-{i}"))
+            .w_full()
+            .h(height)
+            .center_y()
+            .gap(8.0)
+            .pl(pad)
+            .pr(pad)
+            .radius(ui.tokens().radius.sm)
+            .cursor(rune::Cursor::Pointer)
+            .child(ui.cell_text(folder.name.clone(), Tone::Normal, false))
+            .child(el().grow(1.0))
+            .child(ui.dialog_small(&items, true))
+            .child(ui.dialog_small("›", true))
+            .on_press(move |s: &mut Phantom| placing::choose(s, i));
+        rows.push(match f.cursor == Some(i) {
+            true => line.fill(ui.selected_fill()),
+            false => line.hover(ui.tokens().c.hover),
+        });
+    }
+    if kids.is_empty() && f.naming.is_none() {
+        rows.push(row().key("folders-none").w_full().h(height * 2.0).center().child(ui.dialog_small("No folders inside", true)));
     }
     rows
-}
-
-/// DEMO: how many rows of the open tree come up to and with the chosen folder's.
-fn shown_before(f: &Folders, open: &dyn Fn(&str) -> bool) -> usize {
-    f.folders[..=f.chosen]
-        .iter()
-        .filter(|folder| folder.path.rsplit_once('/').map_or(true, |(parent, _)| open(parent)))
-        .count()
 }
