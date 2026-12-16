@@ -106,7 +106,8 @@ fn a_tooltip_is_as_wide_as_its_text_up_to_the_window() {
         };
         let (short, short_box, _, left, right) = on(&mut rt, 960.0, "add-file");
         assert!(short.contains("Add"), "{short:?}");
-        assert!((right - left).abs() < 2.0, "as wide as its text: {left} before it, {right} after it: {short:?} {short_box:?}");
+        // Within 3 points: where the card falls on the pixel grid moves the glyphs' ink by a couple.
+        assert!((right - left).abs() < 3.0, "as wide as its text: {left} before it, {right} after it: {short:?} {short_box:?}");
         let (text, wide, _, left, right) = on(&mut rt, 1400.0, "details-location");
         assert!(text.contains(PATH), "whole, not cut: {text:?}");
         assert!(wide[3] < short_box[3] * 1.5, "one line at 1400: {wide:?} against {short_box:?}");
