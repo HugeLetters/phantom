@@ -434,7 +434,9 @@ impl Note {
     fn lines(&self) -> Vec<String> {
         let mut lines = vec![self.title()];
         lines.extend(self.failed.iter().flat_map(|(what, why)| {
-            let lines = std::iter::once(client::display::app::add_what(what)).chain(why.lines());
+            // A Move's title has the torrent's name, so its list has only the reason.
+            let name = (!self.moved).then(|| client::display::app::add_what(what));
+            let lines = name.into_iter().chain(why.lines());
             lines.map(|l| l.text().to_owned()).collect::<Vec<_>>()
         }));
         lines
