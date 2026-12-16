@@ -220,6 +220,10 @@ async fn a_file_written_while_a_check_ends_differs_from_its_note_at_the_next_sta
         std::fs::create_dir_all(downloads.join("pack")).unwrap();
         std::fs::write(downloads.join("pack/a.bin"), &a).unwrap();
         std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
+        // Made two minutes ago, so the write below moves its time forward and still into the past. Set back
+        // past its birth, APFS would move that too: another file, which the running engine checks at once.
+        let made = std::fs::OpenOptions::new().write(true).open(downloads.join("pack/a.bin")).unwrap();
+        made.set_modified(std::time::SystemTime::now() - Duration::from_secs(120)).unwrap();
         let engine = engine(dir.path()).await;
         engine.inspect(move |a| a.hooks.noting_held = at_add).await;
         let id = add(&engine, &downloads, source, false).await.unwrap().id;
@@ -237,7 +241,7 @@ async fn a_file_written_while_a_check_ends_differs_from_its_note_at_the_next_sta
         assert!(engine.inspect(move |a| a.check_over_unnoted(id)).await, "librqbit's check never ended, {case}");
         // Written after it read, before it's noted. A time in the past: one ahead of the clock is never kept.
         let written = std::fs::OpenOptions::new().write(true).open(file(dir.path(), "a.bin")).unwrap();
-        written.set_modified(written.metadata().unwrap().modified().unwrap() - Duration::from_secs(60)).unwrap();
+        written.set_modified(written.metadata().unwrap().modified().unwrap() + Duration::from_secs(60)).unwrap();
         let (noted, noting) = std::sync::mpsc::channel();
         engine.inspect(move |a| a.release_noting(id, move || noted.send(()).unwrap())).await;
         noting.recv().unwrap();
