@@ -68,9 +68,9 @@ fn paths(files: &[AbsolutePath]) -> String {
     files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", ")
 }
 
-/// What `n` selected torrents are called in a menu: "torrent", "3 torrents".
-fn torrents(n: usize) -> String {
-    if n == 1 { "torrent".into() } else { format!("{n} torrents") }
+/// What a menu item says of `n` selected torrents: nothing for one (or none), " 3 torrents" for more.
+fn several(n: usize) -> String {
+    if n <= 1 { String::new() } else { format!(" {n} torrents") }
 }
 
 /// An old and a new value, in a list: "10 MB/s → 2 MB/s".
