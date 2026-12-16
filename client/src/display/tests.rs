@@ -222,7 +222,7 @@ fn a_priority_change_is_named_in_the_undo_menu_and_its_undo_says_what_came_back(
         action: UndoAction::SetPriority { count },
         torrents: vec![proto::Named { id: 3, name: "Album".into() }],
     };
-    assert_eq!(undo_entry(&undo(1)), "Undo Priority Change of Album");
+    assert_eq!(undo_entry(&undo(1)), "Undo Priority Change");
     assert_eq!(undone_line(&undo(1)), "A file has its priority back");
     assert_eq!(undone_line(&undo(2)), "2 files have their priorities back");
     assert_eq!(undone(&undo(1)), "A file of Album has its priority back");
@@ -291,7 +291,7 @@ fn an_undo_of_several_says_how_many_are_back_and_which_one_isnt() {
         cant_undo_line(&undo, &CantUndo::NotKept),
         ("Couldn't undo the Delete".into(), Listing::new("T1\nT2\nT3", "What Phantom kept of it can't be read"))
     );
-    assert_eq!(undo_entry(&undo), "Undo Delete of 3 torrents", "Edit ▸ Undo names it so (#255)");
+    assert_eq!(undo_entry(&undo), "Undo Delete", "Edit ▸ Undo names the action, not the torrents (#87)");
     let not = proto::NotBack { torrent: named(2), action: UndoAction::Delete, why: CantUndo::NotKept };
     assert_eq!(not_back(&not), ("Couldn't undo Delete of T2".into(), "What Phantom kept of it can't be read".into()));
     let again = proto::NotBack { why: CantUndo::InList, ..not };
@@ -387,8 +387,10 @@ fn a_dead_undo_says_a_newer_change_comes_first_whatever_it_is() {
 fn undo_titles_name_each_action_in_title_case() {
     let named = vec![proto::Named { id: 1, name: "Album".into() }];
     let title = |action| undo_entry(&proto::Undoable { seq: 1, action, torrents: named.clone() });
-    assert_eq!(title(proto::UndoAction::PlaceFiles { count: 2 }), "Undo Move of Files of Album");
-    assert_eq!(title(proto::UndoAction::SetPriority { count: 2 }), "Undo Priority Change of Album");
+    assert_eq!(title(proto::UndoAction::PlaceFiles { count: 2 }), "Undo Move of Files");
+    assert_eq!(title(proto::UndoAction::SetPriority { count: 2 }), "Undo Priority Change");
+    assert_eq!(title(proto::UndoAction::Remove), "Undo Remove", "no torrent's name, whatever the kind (#87)");
+    assert_eq!(title(proto::UndoAction::Delete), "Undo Delete");
 }
 
 /// What failed to be shown names the command the platform has: Reveal in Finder on the Mac, Show in

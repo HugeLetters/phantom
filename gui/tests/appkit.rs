@@ -514,14 +514,14 @@ mod macos {
             ("Edit", &[("Undo", sel!(undo:), "z", cmd), ("Redo", sel!(redo:), "", cmd)]),
             ("Window", &[("Close", sel!(performClose:), "", cmd)]),
         ]);
-        crate::menu_bar::standard("undo:", "Undo Remove of Album", false, true);
+        crate::menu_bar::standard("undo:", "Undo Remove", false, true);
         crate::menu_bar::standard("redo:", "Redo", true, false);
         crate::menu_bar::arrange("Torrent", Vec::new());
         crate::menu_bar::arrange("Torrent", Vec::new());
         let tops: Vec<String> = (0..root.numberOfItems()).map(|i| root.itemAtIndex(i).unwrap().title().to_string()).collect();
         assert_eq!(tops, ["", "Edit", "Window", "Help"], "Help once");
         let at = |menu: isize, i| root.itemAtIndex(menu).unwrap().submenu().unwrap().itemAtIndex(i).unwrap();
-        assert_eq!((at(1, 0).title().to_string(), at(1, 0).isHidden()), ("Undo Remove of Album".into(), false));
+        assert_eq!((at(1, 0).title().to_string(), at(1, 0).isHidden()), ("Undo Remove".into(), false));
         assert!(at(1, 1).isHidden(), "Redo is left out");
         assert!(at(1, 1).allowsKeyEquivalentWhenHidden(), "its key isn't");
         assert!(at(2, 0).isHidden(), "File has Close Window");

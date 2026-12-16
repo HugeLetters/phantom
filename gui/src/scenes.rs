@@ -134,6 +134,11 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.menu = menu::Menu::Open(menu::Open::Main);
         s.screen.main_menu = views::main_menu::Subs::at("Window");
     }),
+    ("main-menu-file", |s| {
+        band_scene(s, "appmenu:close");
+        s.menu = menu::Menu::Open(menu::Open::Main);
+        s.screen.main_menu = views::main_menu::Subs::at("File");
+    }),
     ("main-menu-torrent", |s| {
         band_scene(s, "appmenu:close");
         s.menu = menu::Menu::Open(menu::Open::Main);
@@ -147,6 +152,15 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("8");
         s.menu = menu::Menu::Open(menu::Open::Main);
         s.screen.main_menu = views::main_menu::Subs::at("Torrent");
+    }),
+    // The same, a press on a greyed item having shown its reason (#87).
+    ("main-menu-torrent-away-why", |s| {
+        band_scene(s, "appmenu:close");
+        s.service = Box::new(states());
+        s.table.select("8");
+        s.menu = menu::Menu::Open(menu::Open::Main);
+        s.screen.main_menu = views::main_menu::Subs::at("Torrent");
+        s.screen.menu_off = Some(crate::commands::OnTorrents::MoveTo.spec().id.to_owned());
     }),
     // Its View ▸, with the zoom items (#1018): at Phantom's bottom, 75%, Zoom Out is greyed.
     // Edit ▸ Undo after a priority change (#1032): a step of its own on the stack, named.
@@ -752,6 +766,19 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         model::palette::open(s);
         s.palette.query.focused = true;
     }),
+    // Demo (#87): the palette with a query, on a second step, with several torrents selected.
+    ("palette-q-col", |s| palette_query(s, "col")),
+    ("palette-q-appe", |s| palette_query(s, "appe")),
+    ("palette-q-sort", |s| palette_query(s, "sort")),
+    ("palette-q-mov", |s| palette_query(s, "mov")),
+    ("palette-move-step", |s| {
+        palette_query(s, "");
+        model::palette::enter_step(s, model::palette::SettingRef::MoveTo, "Move to");
+    }),
+    ("palette-sort-step", |s| {
+        palette_query(s, "");
+        model::palette::enter_step(s, model::palette::SettingRef::SortBy, "Sort by");
+    }),
     ("move-palette", |s| {
         listed(s, moves());
         s.table.select("1");
@@ -770,6 +797,15 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("row-menu", |s| row_menu_scene(s, false)),
     ("row-menu-move-to", |s| row_menu_scene(s, true)),
     ("row-menu-first-check", row_menu_first_check_scene),
+    // The row menu of a torrent whose destination is away, a press on its greyed Move to… having shown why (#87).
+    ("row-menu-why", |s| {
+        s.service = Box::new(states());
+        s.table.select("8");
+        model::look_at_disk(s);
+        s.mounted.offer(commands::OnTorrents::ALL);
+        overlay::open_menu(s, menu::Open::Row { id: 8, at: (240.0, 110.0) });
+        s.screen.menu_off = Some(commands::OnTorrents::MoveTo.spec().id.to_owned());
+    }),
     ("notice", |s| {
         s.service = Box::new(demo_service());
         s.bar.tell(Notice::error("Not a magnet link or .torrent URL"));
@@ -1648,6 +1684,15 @@ fn recent_demo(s: &mut Phantom) {
     for inside in ["/Clash", "/Isos", "/Films"] {
         s.recent.record(archive(inside));
     }
+}
+
+fn palette_query(s: &mut Phantom, query: &str) {
+    listed(s, moves());
+    s.table.select("1");
+    recent_demo(s);
+    model::palette::open(s);
+    s.palette.query = rune::TextEdit::new(query);
+    s.palette.query.focused = true;
 }
 
 /// The second torrent's row menu open, with recent folders; its Move to ▸ open too if `move_to`.

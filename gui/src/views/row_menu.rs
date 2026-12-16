@@ -44,22 +44,30 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
         "row-menu",
         Some(at),
         window,
-        entries,
+        drawn(s, open),
         move |s: &mut Phantom, picked, tx| pick(s, picked, tx),
         |s: &mut Phantom| s.menu = s.menu.then(Event::Close),
         layer,
     );
     // The kit's items take no hover handler, so Phantom follows the pointer over them itself: a
-    // zone over each row that takes no presses and no hover of its own. It's anchored to its row
+    // zone over each row that takes no presses (but a greyed row's that says why) and no hover of its own. It's anchored to its row
     // (under it, pulled up by its height), which makes it part of the open menu: Rune leaves the
     // pointer nothing else while a modal is up.
     for (i, opens) in rows {
-        let Some([_, _, w, h]) = layout(&format!("row-menu-item{i}")) else { continue };
-        let zone = el()
-            .key(format!("row-menu-zone{i}"))
-            .size(w, h)
-            .anchored(format!("row-menu-item{i}"), Side::Bottom, Align::Start, -h)
-            .a11y_hidden();
+        // A greyed row that says why has its own key (`ui::off_key`).
+        let off = match entries.get(i) {
+            Some(Entry::Disabled { id, why: Some(why), .. }) => Some((id.to_string(), why.clone())),
+            _ => None,
+        };
+        let item = match &off {
+            Some((id, _)) => crate::ui::off_key("row-menu", id),
+            None => format!("row-menu-item{i}"),
+        };
+        let Some([_, _, w, h]) = layout(&item) else { continue };
+        let zone = el().key(format!("row-menu-zone{i}")).size(w, h).anchored(item, Side::Bottom, Align::Start, -h).a11y_hidden();
+        if let Some((id, why)) = off.as_ref().filter(|(id, _)| s.screen.menu_off.as_deref() == Some(id)) {
+            ui.off_note("row-menu", id, why, layer);
+        }
         layer.push(match opens {
             true => zone
                 .on_hover_change(move |s: &mut Phantom, inside, _: &mut Tx| {
@@ -68,11 +76,18 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
                     }
                 })
                 .hover_delays(OPEN_AFTER, std::time::Duration::ZERO),
-            false => zone.on_hover_change(move |s: &mut Phantom, inside, _: &mut Tx| {
-                if inside && s.screen.move_sub == Some(open) {
-                    s.screen.move_sub = None;
+            false => {
+                let zone = zone.on_hover_change(move |s: &mut Phantom, inside, _: &mut Tx| {
+                    if inside && s.screen.move_sub == Some(open) {
+                        s.screen.move_sub = None;
+                    }
+                });
+                // A greyed row that says why takes a press, as a greyed button does: the reason shows.
+                match off {
+                    Some((id, _)) => zone.on_press(move |s: &mut Phantom| s.screen.menu_off = Some(id.clone())),
+                    None => zone,
                 }
-            }),
+            }
         });
     }
 }

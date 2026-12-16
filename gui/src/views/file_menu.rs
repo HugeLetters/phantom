@@ -21,7 +21,8 @@ pub fn open(s: &mut Phantom, index: usize, press: PointerPress, _: &mut Tx) {
 
 /// The open file menu, in `layer`.
 /// `window` is the window's size, when known: the menu stays inside it.
-pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
+/// `layout` is where an element was drawn at the last frame, by key: a greyed item's, for a press on it.
+pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn(&str) -> Option<[f32; 4]>, layer: &mut Vec<El>) {
     let Menu::Open(Open::File { at }) = s.menu else { return };
     // Priority ▸ is a submenu the kit drives, as the main menu's are: the pointer's rest on its row, →, ←.
     let on_sub = |s: &mut Phantom, id: &str, open: bool| {
@@ -39,6 +40,9 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         |s: &mut Phantom| s.menu = s.menu.then(Event::Close),
         layer,
     );
+    // A press on a greyed item that says why shows it, as a greyed button's does.
+    let shown = s.screen.menu_off.as_deref();
+    ui.off_notes("file-menu", &drawn(s), shown, layout, |s: &mut Phantom, id| s.screen.menu_off = Some(id.to_owned()), layer);
 }
 
 /// The file menu's entries, as it's drawn now.

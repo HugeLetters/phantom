@@ -228,7 +228,8 @@ too ("No peers have this torrent"). What's known before anything is sent stays o
 **Tooltip**:
 Why something can't be done, known before anything is sent, on the control clicked: a disabled
 button's (Resume with nothing paused), Add's with text that isn't a link, a name the Rename field
-can't take (under the field, until the next keystroke). One shape, a raised surface with a single hairline (Layout in [GUIDELINES.md](GUIDELINES.md)). A
+can't take (under the field, until the next keystroke), a greyed item of the row menu, ☰ or the file menu
+(on a press, as a greyed button's; the Mac's menu bar can't, AppKit giving a greyed item no click: it keeps its hover tip). One shape, a raised surface with a single hairline (Layout in [GUIDELINES.md](GUIDELINES.md)). A
 hover's explanation (what a clash's choice does, once the pointer rests on it for 0.5 s) is one too. It's Phantom's own block (`ui/popover.rs`), not the system's tooltip, so it looks the same everywhere.
 A tooltip about text that isn't allowed (Add's link, a name in Rename, Move, New Folder, a file's Rename…) is the same block with a small error icon before its text; its text stays the text color and its field gets no error outline.
 _Avoid_: error note, red bubble, alert
@@ -238,14 +239,20 @@ _Avoid_: error note, red bubble, alert
 **Command palette**:
 A panel over the window (⌘P) listing **entries**: the commands available for the selection, each
 with its icon and key (those for the selected torrents, then for the files selected in the details
-pane, then the app's own: Add file…, Undo named after what it takes back), and the **settings** and
-places of Settings. Each group is under a muted heading naming what it acts on (the torrent's or
+pane, then the app's own: Add file…, Sort by…, Undo named after what it takes back), and **places** of
+Settings: Settings…, each tab, the App icon, Look Presets, the Look's editor and each of its sections
+(Look, Colors, Every color), and the two on/off settings (Keep awake, UPnP), which flip at once. No row
+for a single setting of the Look or a typed value: Settings is one jump away. A choice among several
+(Move to… a folder, Sort by… a column) is one row that opens a **second step**, its choices in place of the list;
+Escape, or Backspace with nothing typed, goes back. A folder is never a row of the first step, and no
+command is ranked by hand: the order is the natural one and recency. Each group is under a muted heading naming what it acts on (the torrent's or
 file's name, "3 torrents", "2 files", "Phantom", "Settings"); a heading shows only while one of
 its entries matches. Typing filters by words: every word typed must match the entry's name (a command by its letters
 in order, a setting more strictly), or its **keywords** (single words people type, never shown, and
 not always ours: Delete has "remove" and Remove "delete") or its section ("torrent", "file", the
 place of a setting), the last two by a word's start. Name matches rank first, whole words over
-prefixes; the group with the best match first; ↑ ↓ move.
+prefixes; the group with the best match first; ↑ ↓ move. The list ends at a whole row, however short the
+window, and shows no scroll bar.
 Return runs a command, flips an on/off setting (the status bar tells so, with Undo), lists a Choice
 setting's options (Escape goes back a level, from the list it closes) or **shows the setting in
 Settings**; ⌘Return shows any setting in Settings, with its control focused; ⇧Return runs without

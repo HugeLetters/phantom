@@ -295,7 +295,7 @@ don't match, only the files that are its own go; the others stay where they are.
 **Undo**:
 Take back the newest change: a Remove, Delete, Move to Trash, Rename, Move to Folder… or priority change, or a **Settings change**, whoever
 made it, in the order the app learned of them, its own as it makes them (⌘Z and Edit ▸ Undo, in the main window or in
-Settings; Edit ▸ Undo names it: "Undo Remove of Album", "Undo Priority Change of Album", "Undo Port Change"). `phantom undo` takes
+Settings; Edit ▸ Undo names it: "Undo Remove", "Undo Priority Change", "Undo Port Change": never a torrent's name, the notice of the action has it). `phantom undo` takes
 the last of them, `phantom settings undo` the newest change of a service
 setting; the Undo in the notice of an action takes that action while it's the last of them (⌘Z
 shows beside it while ⌘Z would take it too). A

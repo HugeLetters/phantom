@@ -57,6 +57,7 @@ impl Ui {
         at: usize,
         empty: &str,
         window: Option<f32>,
+        height: Option<f32>,
         row_key: impl Fn(usize) -> String,
         on_pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
         on_hover: impl Fn(&mut S, usize, bool) + Clone + 'static,
@@ -91,6 +92,8 @@ impl Ui {
                     .help_keys(["Esc"]),
             )
             .child(field.grow(1.0).min_w(0.0));
+        // The list ends at a whole row, however short the window: no row is cut in half.
+        let whole = height.map(|h| self.whole_rows(&rows, h));
         let mut list = col().key("rows").role("listbox").w_full().items_stretch().padding(self.spacing.s2);
         if let Some(label) = choices {
             list = list.label(label);
@@ -166,7 +169,7 @@ impl Ui {
             .w_full()
             .shrink()
             .min_h(0.0)
-            .max_h(VISIBLE_ROWS * self.spacing.palette_row + 2.0 * self.spacing.s2)
+            .max_h(whole.unwrap_or(f32::MAX).min(VISIBLE_ROWS * self.spacing.palette_row + 2.0 * self.spacing.s2))
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(list);
         let mut panel = col()
@@ -201,6 +204,24 @@ impl Ui {
                 .items_start()
                 .child(panel.modal_tx(true, move |s: &mut S, tx: &mut Tx| on_close(s, tx))),
         );
+    }
+
+    /// How tall the list can be, in a window `height` tall, to end after a whole row: the room under
+    /// the search field, rounded down to the rows (and headings) that fit.
+    fn whole_rows(&self, rows: &[PaletteRow], height: f32) -> f32 {
+        let (pad, search) = (self.spacing.s2, 49.0);
+        let room = height - TOP - self.spacing.s7 - search - 2.0;
+        let mut used = pad;
+        let mut fit = pad;
+        for r in rows {
+            let h = self.spacing.palette_row + if r.heading.is_some() { self.spacing.palette_section } else { 0.0 };
+            if used + h > room {
+                break;
+            }
+            used += h;
+            fit = used;
+        }
+        fit
     }
 
     /// Where the panel's left edge is in the window, and how wide it is: as wide as its widest row

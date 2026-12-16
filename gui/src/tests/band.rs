@@ -756,3 +756,38 @@ fn the_macs_band_is_as_it_was() {
     assert_eq!(seen, master.map(|r| r.to_vec()).to_vec());
     assert!(element(&rt, crate::views::main_menu::BUTTON).is_none(), "no main menu on the Mac");
 }
+
+/// ☰ ▸ Torrent: a press on a greyed item that says why shows its reason as a tooltip under it, as a greyed
+/// button does; the menu stays open. (The Mac's menu bar can't: AppKit gives a greyed item no click.)
+#[test]
+fn a_press_on_a_greyed_main_menu_item_shows_why() {
+    let reason = proto::Unavailable::DriveNotConnected { name: "MyDisk".into() };
+    let service = MemoryService::new()
+        .with_torrents(vec![torrent(0, "Running")])
+        .at(0.0, crate::service::DiskChange::DestinationGone { id: 0, reason });
+    let mut rt = on_linux(service, LAYOUTS[0], true);
+    wait(&mut rt, 0.5);
+    tap(&mut rt, "rows/0");
+    tap(&mut rt, crate::views::main_menu::BUTTON);
+    let key = click_row(&mut rt, "main-menu", "Torrent");
+    settle(&mut rt);
+    let main = crate::views::main_menu::drawn(&rt.state);
+    let Some(Entry::Sub { entries, .. }) = main.iter().find(|e| matches!(e, Entry::Sub { label, .. } if label == "Torrent")) else {
+        panic!("no Torrent ▸")
+    };
+    let (id, why) = entries
+        .iter()
+        .find_map(|e| match e {
+            Entry::Disabled { id, why: Some(why), .. } => Some((id.to_string(), why.clone())),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("a greyed item that says why, after {key}"));
+    let note = format!("{}-note", crate::ui::off_key("main-menu", &id));
+    let note = format!("{note}-content");
+    let shown = |rt: &Runtime<Phantom>| rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(note.as_str()));
+    assert!(!shown(&rt));
+    tap(&mut rt, &format!("{}-zone", crate::ui::off_key("main-menu", &id)));
+    assert_eq!(rt.state.screen.menu_off.as_deref(), Some(id.as_str()));
+    assert!(shown(&rt), "its reason shows: {why:?}");
+    assert_eq!(rt.state.menu, Menu::Open(Open::Main), "the menu stays open");
+}

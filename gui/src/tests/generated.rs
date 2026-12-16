@@ -2228,12 +2228,8 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
                 match label {
                     "Remove" => offered.push(client::display::app::remove_choice(1, delete)),
                     "Delete" => offered.push(client::display::app::delete_choice(1)),
-                    // Move to ▸: Move to… (Other…), and its folders, each by name.
-                    "Move to" => {
-                        offered.push(client::display::moving::move_to().into());
-                        let folders = crate::model::recent::offered(s);
-                        offered.extend(crate::model::recent::names(&folders).iter().map(|n| client::display::moving::move_to_folder(n)));
-                    }
+                    // Move to ▸: one Move to…, whose folders are a second step.
+                    "Move to" => offered.push(client::display::moving::move_to().into()),
                     other => offered.push(other.into()),
                 }
             }
@@ -2264,6 +2260,7 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         }
     }
     offered.push("Add file…".into());
+    offered.push("Sort by…, has choices".into());
     let zoom = s.zoom.borrow().get();
     offered.extend(zoom.zoomed_in().map(|_| "Zoom In".to_owned()));
     offered.extend(zoom.zoomed_out().map(|_| "Zoom Out".to_owned()));

@@ -162,10 +162,6 @@ fn direction() -> impl Strategy<Value = Direction> {
 /// The torrents in the list at the start, by id.
 const TORRENTS: [(u64, &str); 3] = [(0, "Zero"), (1, "One"), (2, "Two")];
 
-fn name_of(id: u64) -> &'static str {
-    TORRENTS.iter().find(|(i, _)| *i == id).unwrap().1
-}
-
 /// What's typed into the port field.
 fn port_texts() -> Vec<String> {
     vec!["40000".into(), "40001".into(), "40002".into(), "70000".into(), "0".into(), "port".into(), String::new()]
@@ -2332,7 +2328,7 @@ impl StateMachineTest for Sheet {
             Change::Themes(_, words, ..) => format!("Undo {words}"),
             Change::Edit(_, Target::Active) => "Undo Edit of the current theme".to_owned(),
             Change::Edit(_, Target::Saved(name)) => format!("Undo Edit of {}", name.as_str()),
-            Change::Removed(id) => format!("Undo Remove of {}", name_of(*id)),
+            Change::Removed(_) => "Undo Remove".to_owned(),
         });
         // While a field is being edited, ⌘Z is its own: Edit ▸ Undo doesn't name a setting's change.
         // What Settings draws, read once: nothing changes it while the checks look.

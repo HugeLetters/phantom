@@ -47,6 +47,9 @@ pub struct Screen {
     pub main_menu: main_menu::Subs,
     /// The row menu whose Move to ▸ is open: its submenu shows while that menu is the one open.
     pub move_sub: Option<crate::menu::Open>,
+    /// The greyed item of the open menu that was pressed, by its id: its reason shows under it, as a
+    /// greyed button's does, until the menu closes or opens again.
+    pub menu_off: Option<String>,
     /// The file menu's Priority ▸ is open: its submenu shows while that menu is the one open.
     pub priority_sub: bool,
     /// The file list of the details pane has the focus, as it last said: ⌫ and ⌘⌫ are the files' then.
@@ -131,7 +134,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         edge: sp.s6,
         gap: sp.s3,
     };
-    let menu = ends.menu.then(|| main_menu::button(s, ui, &mut overlays));
+    let menu = ends.menu.then(|| main_menu::button(s, ui, |key| cx.layout(key), &mut overlays));
     let toolbar = toolbar::toolbar(s, ui, band, menu, &mut overlays);
     let page = ui.page().key("app").child(toolbar);
     let mut page = page.child(body);
@@ -144,7 +147,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     // Last: a menu is modal, and takes what's drawn after it into its own focus.
     let window = cx.layout("app").map(|at| (at[2], at[3]));
     row_menu::overlay(s, ui, window, |key| cx.layout(key), &mut overlays);
-    file_menu::overlay(s, ui, window, &mut overlays);
+    file_menu::overlay(s, ui, window, |key| cx.layout(key), &mut overlays);
     columns_menu::overlay(s, ui, window, &shown, &mut overlays);
     (look.screens.palette)(s, ui, window, &mut overlays);
     clash::overlay(s, ui, window, &mut overlays);

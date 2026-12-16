@@ -54,6 +54,7 @@ pub fn overlay<H: Host>(s: &H, ui: &Ui, window: Option<(f32, f32)>, layer: &mut 
         palette::highlighted(s),
         "No command matches",
         window.map(|(w, _)| w),
+        window.map(|(_, h)| h),
         row_key,
         palette::pick::<H>,
         palette::hover::<H>,
@@ -68,6 +69,8 @@ fn on_key<H: Host>(s: &mut H, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Up => palette::up(s, tx),
         Key::Down => palette::down(s, tx),
         Key::Escape => palette::back(s, tx),
+        // In a second step, Backspace with nothing typed goes back too, as Escape does.
+        Key::Backspace if s.palette().sub.is_some() && s.palette().query.text.is_empty() => palette::back(s, tx),
         Key::Enter if ev.mods.cmd => palette::show_highlighted(s, tx),
         Key::Enter if ev.mods.shift => palette::run_and_stay(s, tx),
         // With nothing typed, ⌘Z is the app's, not the field's own: it takes back what ⇧Return ran.

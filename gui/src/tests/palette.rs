@@ -55,7 +55,9 @@ fn drawn_rows(rt: &Runtime<Phantom>, only_commands: bool) -> Vec<(String, Option
             let priority = matches!(row.label.as_deref(), Some("Priority: High" | "Priority: Normal" | "Priority: Low" | "Priority: Off"));
             // A setting or a choice has none: its place and value take the room.
             let setting = elements.iter().any(|c| c.path.starts_with(&below) && c.key.as_deref() == Some("place"));
-            if !setting && settings_at.is_none_or(|y| row.rect[1] < y) {
+            // Nor has Sort by…, a row that opens the columns.
+            let opens = row.label.as_deref().is_some_and(|l| l.ends_with("has choices"));
+            if !setting && !opens && rt.state.palette.sub.is_none() && settings_at.is_none_or(|y| row.rect[1] < y) {
                 assert_eq!(icon, !priority, "{:?} has its icon, a priority has none", row.label);
             }
             (row.label.clone().expect("a row has its label"), hint)
@@ -99,6 +101,7 @@ fn the_palette_lists_what_the_row_menu_offers_and_the_apps_commands() {
             ("Add file…".to_owned(), Some(shortcuts::shown("⇧⌘A"))),
             ("Zoom In".to_owned(), Some(shortcuts::shown("⌘+"))),
             ("Zoom Out".to_owned(), Some(shortcuts::shown("⌘-"))),
+            ("Sort by…, has choices".to_owned(), None),
         ]
     };
     for selection in ["one", "all"] {
@@ -112,8 +115,7 @@ fn the_palette_lists_what_the_row_menu_offers_and_the_apps_commands() {
         press(&mut rt, Key::Escape);
         cmd_p(&mut rt);
         assert!(rt.state.palette.is_open() && field_focused(&rt), "{selection}: open, its field focused");
-        // Move to ▸ is Move to… (Other…) there, then "Move to <folder>" for each of its folders.
-        let folders = crate::model::recent::offered(&rt.state);
+        // Move to ▸ is one Move to… here, whose folders are a second step.
         let mut want: Vec<(String, Option<String>)> = Vec::new();
         for (label, hint) in menu {
             if label != "Move to" {
@@ -121,7 +123,6 @@ fn the_palette_lists_what_the_row_menu_offers_and_the_apps_commands() {
                 continue;
             }
             want.push(("Move to…".into(), None));
-            want.extend(folders.iter().map(|f| (format!("Move to {}", crate::model::recent::name(&f.folder)), None)));
         }
         want.extend(app_commands());
         assert_eq!(drawn_palette(&rt), want, "{selection}");
@@ -242,8 +243,8 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
 
     cmd_p(&mut rt);
     let drawn = drawn_palette(&rt);
-    let torrent_commands = without.len() - 3;
-    let files: Vec<(String, Option<String>)> = drawn[torrent_commands..drawn.len() - 3].to_vec();
+    let torrent_commands = without.len() - 4;
+    let files: Vec<(String, Option<String>)> = drawn[torrent_commands..drawn.len() - 4].to_vec();
     // The palette has no heading over the priorities, so each item names what it sets.
     let in_palette: Vec<(String, Option<String>)> = file_menu
         .iter()
@@ -273,7 +274,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
             press(&mut rt, Key::Backspace);
         }
     }
-    assert_eq!(drawn.get(drawn.len() - 3).map(|(l, _)| l.as_str()), Some("Add file…"));
+    assert_eq!(drawn.get(drawn.len() - 4).map(|(l, _)| l.as_str()), Some("Add file…"));
     type_text(&mut rt, "move to trash");
     assert!(labels(&rt).iter().any(|l| l == "Move to Trash"), "filtering finds a file command: {:?}", labels(&rt));
     press(&mut rt, Key::Enter);
@@ -286,8 +287,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
 /// widens it (Undo names what it takes back), or a filter narrows it again, only its right edge moves.
 #[test]
 fn the_palette_has_a_minimum_width_and_widens_to_the_right() {
-    const LONG: &str = "The Complete Studio Recordings, Remastered Deluxe Edition (2024) [FLAC 24-96 Hi-Res]";
-    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, LONG)]));
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]));
     let panel = |rt: &Runtime<Phantom>| {
         rt.elements().iter().find(|e| !e.exiting && e.key.as_deref() == Some("palette-panel")).expect("the palette").rect
     };
@@ -301,15 +301,13 @@ fn the_palette_has_a_minimum_width_and_widens_to_the_right() {
     assert!((panel(&rt)[2] - narrow[2]).abs() < 0.5, "short lists are all the minimum wide");
     press(&mut rt, Key::Escape);
 
-    tap(&mut rt, "rows/1");
-    rt.key(shortcuts::keys(OnTorrents::Remove)[0].event());
-    settle(&mut rt);
-    select(&mut rt, 0);
+    // Another selection keeps its left edge, and a filter that leaves short commands brings it back
+    // to the minimum.
+    select(&mut rt, 1);
     cmd_p(&mut rt);
-    let wide = panel(&rt);
-    assert!(wide[2] > narrow[2] + 20.0, "the long Undo widens it: {} against {}", wide[2], narrow[2]);
-    assert!((wide[0] - narrow[0]).abs() < 0.5, "its left edge stays: {} against {}", wide[0], narrow[0]);
-    assert!(wide[0] + wide[2] <= 960.0 - 16.0 + 0.5, "it stays inside the window, 16 from its side: {wide:?}");
+    let long = panel(&rt);
+    assert!((long[0] - narrow[0]).abs() < 0.5, "its left edge stays: {} against {}", long[0], narrow[0]);
+    assert!(long[0] + long[2] <= 960.0 - 16.0 + 0.5, "it stays inside the window, 16 from its side: {long:?}");
     type_text(&mut rt, "copy");
     let again = panel(&rt);
     assert!((again[2] - narrow[2]).abs() < 0.5, "filtered to short commands, back at the minimum: {}", again[2]);
@@ -856,9 +854,8 @@ fn nothing_typed_lists_every_entry_recent_and_the_selection_first() {
     assert!(labels(&rt).iter().any(|l| l.starts_with("Keep awake")), "a setting, found by scrolling");
     let mut seen = Vec::new();
     for e in &listed {
-        let pin = (e.kind.clone(), e.to.clone());
-        assert!(!seen.contains(&pin), "one row each: {}", e.label);
-        seen.push(pin);
+        assert!(!seen.contains(&e.kind), "one row each: {}", e.label);
+        seen.push(e.kind.clone());
     }
 }
 
@@ -1016,4 +1013,79 @@ fn a_name_is_found_by_letters_in_order_from_a_word_start() {
     cmd_p(&mut rt);
     type_text(&mut rt, "opy");
     assert!(!labels(&rt).iter().any(|l| l == "Copy magnet link"), "the first letter starts no word: {:?}", labels(&rt));
+}
+
+/// Move to… is one row; its recent folders (the default tagged) and Choose folder… are a second step
+/// that Escape, and Backspace with nothing typed, go back from. The folders are never rows of the first step.
+#[test]
+fn move_to_is_one_row_opening_the_recent_folders_as_a_second_step() {
+    let mut rt = app(with_an_album());
+    select(&mut rt, 1);
+    cmd_p(&mut rt);
+    let labels = |rt: &Runtime<Phantom>| drawn_rows(rt, false).into_iter().map(|(l, _)| l).collect::<Vec<_>>();
+    let first = labels(&rt);
+    assert!(first.contains(&"Move to…".to_owned()));
+    assert!(first.iter().all(|l| l == "Move to…" || !l.starts_with("Move to ")), "no row for a folder: {first:?}");
+    type_text(&mut rt, "move");
+    assert_eq!(labels(&rt), ["Move to…"], "'move' finds the one row, and no folder");
+    press(&mut rt, Key::Enter);
+    let folders = crate::model::recent::offered(&rt.state);
+    let names = crate::model::recent::names(&folders);
+    let mut want = names.clone();
+    want.push("Choose folder…".to_owned());
+    assert_eq!(labels(&rt), want, "the recent folders, then Choose folder…");
+    let rows = drawn_rows(&rt, false);
+    let tagged: Vec<_> = folders.iter().zip(&rows).filter(|(f, _)| f.default).map(|(_, (_, hint))| hint.clone()).collect();
+    assert_eq!(tagged, [Some(client::display::moving::default_folder().to_owned())], "the default is tagged");
+    press(&mut rt, Key::Escape);
+    assert!(rt.state.palette.is_open() && rt.state.palette.sub.is_none(), "Escape goes back to the list");
+    assert_eq!(rt.state.palette.query.text, "move", "with the text typed before");
+    press(&mut rt, Key::Enter);
+    assert!(rt.state.palette.sub.is_some());
+    press(&mut rt, Key::Backspace);
+    assert!(rt.state.palette.is_open() && rt.state.palette.sub.is_none(), "Backspace with nothing typed goes back too");
+    press(&mut rt, Key::Enter);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    // The last row is Choose folder…, which opens the picker and leaves the palette; the first one moves there.
+    assert!(!rt.state.palette.is_open());
+}
+
+/// Sort by… is one row, whose second step is the columns; picking one sorts by it.
+#[test]
+fn sort_by_is_one_row_opening_the_columns() {
+    let mut rt = app(with_an_album());
+    cmd_p(&mut rt);
+    type_text(&mut rt, "sort");
+    assert_eq!(drawn_rows(&rt, false).into_iter().map(|(l, _)| l).collect::<Vec<_>>(), ["Sort by…, has choices"]);
+    press(&mut rt, Key::Enter);
+    let columns: Vec<String> = drawn_rows(&rt, false).into_iter().map(|(l, _)| l).collect();
+    let want: Vec<String> = crate::model::layout::Column::ALL.iter().map(|c| c.title().to_owned()).collect();
+    assert_eq!(columns, want, "the columns");
+    type_text(&mut rt, "size");
+    press(&mut rt, Key::Enter);
+    let sorted = rt.state.table.sort().map(|(c, _)| c.to_owned());
+    assert_eq!(sorted.as_deref(), Some(crate::model::layout::Column::Size.id()), "sorted by Size");
+}
+
+/// The list ends at a whole row at the smallest window, and shows no scroll bar.
+#[test]
+fn the_palette_list_ends_at_a_whole_row_with_no_scroll_bar() {
+    let mut rt = app(with_an_album());
+    select(&mut rt, 1);
+    rt.set_viewport((640.0, 320.0), 2.0);
+    cmd_p(&mut rt);
+    let elements = rt.elements();
+    let list = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("scroll")).expect("the list").rect;
+    let bottom = list[1] + list[3];
+    for e in elements.iter().filter(|e| !e.exiting && matches!(e.role.to_string().as_str(), "option" | "heading")) {
+        let (top, end) = (e.rect[1], e.rect[1] + e.rect[3]);
+        assert!(
+            !(top < bottom - 0.5 && end > bottom + 0.5),
+            "a row cut by the list's end: {:?} {:?} (list ends at {bottom})",
+            e.label,
+            e.rect
+        );
+    }
+    assert!(elements.iter().all(|e| e.exiting || e.role != "scrollbar"), "no scroll bar");
 }
