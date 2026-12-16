@@ -1048,7 +1048,7 @@ fn a_rename_or_a_move_keeps_the_panes_height_in_every_frame() {
     let mut waited = false;
     for _ in 0..240 {
         frames(&mut rt, 1, &mut heights);
-        waited |= status_of(&rt, 1) == Status::WaitingToMove;
+        waited |= matches!(status_of(&rt, 1), Status::WaitingToMove { .. });
     }
     assert!(waited, "it waited to move");
     assert!(matches!(status_of(&rt, 1), Status::Done { .. }), "{:?}", status_of(&rt, 1));

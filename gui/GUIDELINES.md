@@ -77,7 +77,8 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   keeps its height, nothing else in the pane shifts, and closing it puts everything back; its box grows
   outward round the text. Enforced: `opening_the_field_moves_nothing` in `gui/src/tests/renaming.rs`.
 - **A Rename or a Move running moves nothing either**: what the pane shows stays while it runs, so its
-  height holds in every frame (Moving keeps the seeding limit Done had). Enforced:
+  height holds in every frame (Moving and Waiting to move keep the seeding limit
+  Done had). Enforced:
   `a_rename_or_a_move_keeps_the_panes_height_in_every_frame` in `gui/src/tests/window.rs`.
 
 ## Gestures

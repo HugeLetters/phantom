@@ -414,10 +414,7 @@ pub fn pane_reason(status: &Status, missing: usize, mismatched: usize) -> Option
 /// The seeding limit it stopped at, on the details' Info tab: "Stopped seeding at ratio 2.0", still
 /// while a Rename or a Move of it runs. Not a problem, so the header never says it.
 pub fn seeding_limit(status: &Status) -> Option<String> {
-    match status {
-        Status::Done { reached: Some(reached) } | Status::Moving { reached: Some(reached), .. } => Some(stopped_seeding(reached)),
-        _ => None,
-    }
+    status.reached().map(|reached| stopped_seeding(&reached))
 }
 
 /// "2 files are gone from disk", "1 file is gone from disk"; "Files are gone from disk" before the

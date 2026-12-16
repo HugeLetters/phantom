@@ -17,7 +17,7 @@ pub fn status(status: &Status) -> &'static str {
         Status::DestinationUnavailable { .. } => "Destination unavailable",
         Status::WaitingForDrive => "Waiting for drive",
         Status::Moving { .. } => "Moving",
-        Status::WaitingToMove => "Waiting to move",
+        Status::WaitingToMove { .. } => "Waiting to move",
         Status::Error { .. } => "Error",
     }
 }

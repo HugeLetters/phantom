@@ -1933,7 +1933,25 @@ impl Status {
             | Status::Paused
             | Status::Done { .. }
             | Status::Moving { .. }
-            | Status::WaitingToMove => None,
+            | Status::WaitingToMove { .. } => None,
+        }
+    }
+
+    /// The seeding limit it stopped at: Done's, kept by Moving and Waiting to move while a Move or a
+    /// Rename of it runs.
+    pub fn reached(&self) -> Option<Reached> {
+        match self {
+            Status::Done { reached } | Status::Moving { reached, .. } | Status::WaitingToMove { reached } => *reached,
+            Status::FetchingInfo
+            | Status::Checking
+            | Status::Unchecked
+            | Status::Downloading
+            | Status::Seeding
+            | Status::Paused
+            | Status::MissingFiles
+            | Status::FilesDontMatch
+            | Status::DestinationUnavailable { .. }
+            | Status::Error { .. } => None,
         }
     }
 }
@@ -2005,8 +2023,10 @@ pub enum Status {
         reached: Option<Reached>,
     },
     /// Its Move waits for the one before it to end (#270): the Moves of a selection run one after
-    /// another.
-    WaitingToMove,
+    /// another. `reached`: the seeding limit it stopped at, kept while it waits, as Moving keeps it.
+    WaitingToMove {
+        reached: Option<Reached>,
+    },
     Error {
         failure: TorrentFailure,
     },
