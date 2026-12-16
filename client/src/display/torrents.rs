@@ -15,6 +15,7 @@ pub fn status(status: &Status) -> &'static str {
         Status::MissingFiles => "Missing files",
         Status::FilesDontMatch => "Files don't match",
         Status::DestinationUnavailable { .. } => "Destination unavailable",
+        Status::WaitingForDrive => "Waiting for drive",
         Status::Moving { .. } => "Moving",
         Status::WaitingToMove => "Waiting to move",
         Status::Error { .. } => "Error",
@@ -127,6 +128,7 @@ pub fn unavailable(reason: &Unavailable) -> String {
         Unavailable::NoPermission { path } => format!("No permission to open folder {}", path.display()),
         Unavailable::NotAFolder { path } => format!("{} isn't a folder", path.display()),
         Unavailable::CantOpen { path } => format!("Can't open folder {}", path.display()),
+        Unavailable::WaitingForDrive => "Its drive hasn't answered yet".into(),
     }
 }
 
@@ -138,6 +140,7 @@ pub(crate) fn unavailable_reason(reason: &Unavailable) -> Reason {
         Unavailable::NoPermission { path } => Reason::at("No permission to open the folder", path),
         Unavailable::NotAFolder { path } => Reason::at("Not a folder", path),
         Unavailable::CantOpen { path } => Reason::at("Can't open the folder", path),
+        Unavailable::WaitingForDrive => Reason::new("Its drive hasn't answered yet"),
     }
 }
 
@@ -145,6 +148,7 @@ pub(crate) fn unavailable_reason(reason: &Unavailable) -> Reason {
 pub fn status_reason(name: &str, status: &Status) -> Option<String> {
     match status {
         Status::DestinationUnavailable { reason } => Some(unavailable(reason)),
+        Status::WaitingForDrive => Some(unavailable(&Unavailable::WaitingForDrive)),
         Status::Error { failure } => Some(torrent_failure(name, failure)),
         Status::Done { reached: Some(reached) } => Some(stopped_seeding(reached)),
         _ => None,

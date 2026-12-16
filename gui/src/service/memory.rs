@@ -2178,6 +2178,14 @@ fn seeded(status: &Status) -> (State, Pretend, Option<Unavailable>) {
             Pretend::Stopped,
             Some(reason.clone()),
         ),
+        Status::WaitingForDrive => (
+            state(
+                Wants::Run,
+                Phase::DestinationUnavailable { reason: Unavailable::WaitingForDrive, files: BTreeSet::new(), gone: BTreeMap::new() },
+            ),
+            Pretend::Stopped,
+            Some(Unavailable::WaitingForDrive),
+        ),
         Status::Error { failure } => {
             let phase = match failure.clone() {
                 proto::TorrentFailure::FetchFailed { detail } => Phase::FetchFailed { detail },

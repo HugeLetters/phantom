@@ -1911,6 +1911,8 @@ pub enum Halted {
     MissingFiles,
     FilesDontMatch,
     DestinationUnavailable,
+    /// Not a problem: its drive hasn't answered yet, as the service starts.
+    WaitingForDrive,
     Error,
 }
 
@@ -1922,6 +1924,7 @@ impl Status {
             Status::MissingFiles => Some(Halted::MissingFiles),
             Status::FilesDontMatch => Some(Halted::FilesDontMatch),
             Status::DestinationUnavailable { .. } => Some(Halted::DestinationUnavailable),
+            Status::WaitingForDrive => Some(Halted::WaitingForDrive),
             Status::Error { .. } => Some(Halted::Error),
             Status::FetchingInfo
             | Status::Checking
@@ -1989,6 +1992,10 @@ pub enum Status {
     DestinationUnavailable {
         reason: Unavailable,
     },
+    /// Its destination's drive hasn't answered yet, as the service starts ([`Unavailable::WaitingForDrive`]): kept away
+    /// from its files as at Destination unavailable, which it becomes once the drive has been silent for about 10 s,
+    /// else goes on as it was.
+    WaitingForDrive,
     /// Its files are being moved to a new destination: `done` of `total` bytes copied (both none
     /// while nothing is copied: a rename on the same drive, or a move ending or going back).
     Moving {
@@ -2043,6 +2050,24 @@ pub enum Unavailable {
     CantOpen {
         path: AbsolutePath,
     },
+    /// Its drive hasn't answered yet, as the service starts, and hasn't been silent long enough to be out of
+    /// reach: shown as [`Status::WaitingForDrive`], not as Destination unavailable.
+    WaitingForDrive,
+}
+
+impl Status {
+    /// What a torrent whose destination can't be reached for `reason` shows: Destination unavailable, or
+    /// Waiting for drive while its drive hasn't answered yet.
+    pub fn away(reason: Unavailable) -> Self {
+        match reason {
+            Unavailable::WaitingForDrive => Status::WaitingForDrive,
+            Unavailable::DriveNotConnected { .. }
+            | Unavailable::FolderMissing { .. }
+            | Unavailable::NoPermission { .. }
+            | Unavailable::NotAFolder { .. }
+            | Unavailable::CantOpen { .. } => Status::DestinationUnavailable { reason },
+        }
+    }
 }
 
 impl TorrentInfo {

@@ -55,7 +55,7 @@ What a torrent is doing right now; exactly one of **Fetching info**, **Checking*
 files already on disk), **Unchecked** (a check Phantom started was cancelled), **Downloading**, **Seeding**, **Paused** (incomplete), **Done**
 (complete and paused, or stopped at a seeding limit), **Missing files** (files it had downloaded, or that Phantom made
 or checked, are gone from disk, also when its destination comes back without them; resuming downloads them again; once a file is at each missing one's path, a check reads them: the torrent's own run again, and any other makes it **Files don't match**, as after a restart; never a file a check found isn't the torrent's: that's the person's, and once it's gone the torrent downloads its own), **Files don't match** (files at its paths aren't its own), **Destination unavailable** (its destination can't be reached, e.g. the
-drive isn't connected, or hasn't answered for about 10 s), **Moving** (its files are being moved to a new destination) or **Error**.
+drive isn't connected, or hasn't answered for about 10 s), **Waiting for drive** (as the service starts, its destination's drive hasn't answered yet: kept away from its files as at Destination unavailable, and neither a problem nor a number, "—" for its progress; once the drive answers it goes on as it was, with no check; one silent for about 10 s becomes Destination unavailable), **Moving** (its files are being moved to a new destination) or **Error**.
 A torrent whose Delete is under way isn't listed: it has no status. While an undo has been putting
 a torrent's files back for half a second, the app shows **Restoring** instead (#468): the app's
 word, which it times, not a status the service lists.
@@ -74,7 +74,7 @@ _Avoid_: cancelled, unverified
 A torrent Phantom halted on a problem it needs you for; it shows — and waits. One at **Unchecked**, **Missing files**, **Files don't match**, **Destination unavailable** or
 **Error** (or moved or deleted from Unchecked) shows "—" for its progress and every file's, never a
 number (ADR 0015, rule 3). A style is told it's halted and why (`proto::Halted`), and draws its bar
-its own way: Phantom's is empty at Unchecked, full in the error colour at the rest. In the Files list
+its own way: Phantom's is empty at Unchecked and at **Waiting for drive** (which waits for no one, so isn't halted on a problem), full in the error colour at the rest. In the Files list
 under Files don't match or Missing files, the files not at fault show an empty bar, so only those marked "Doesn't match" or "Missing" are red. Sorted by
 progress, below 0%. Not **Paused** or **Done**, which keep their number.
 _Avoid_: stopped (that's Paused or Done), no progress, unknown, 0%
