@@ -115,6 +115,11 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // `button-layout` puts them: close alone at the right (GNOME's default), all three at the
     // right, all three at the left; the main menu open, and its Torrent menu. A still draws
     // no window buttons, only their room.
+    ("demo-mac", |s| {
+        band_scene(s, "appmenu:close");
+        s.frame = Box::new(platform::band::Still::mac());
+    }),
+    ("demo-linux", |s| band_scene(s, ":minimize,maximize,close")),
     ("band-linux", |s| band_scene(s, "appmenu:close")),
     ("band-linux-right", |s| band_scene(s, ":minimize,maximize,close")),
     ("band-linux-left", |s| band_scene(s, "close,minimize,maximize:")),

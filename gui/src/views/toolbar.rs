@@ -95,6 +95,58 @@ impl Band {
     }
 }
 
+/// DEMO: the other toolbars, with window buttons drawn as stand-ins (a headless run has none).
+fn demo_toolbar(ui: &Ui, band: Band, menu: Option<El>, demo: &str, field: El, add: El, add_file: El) -> El {
+    use rune::el;
+    let os = std::env::var("PHANTOM_BAND_OS").unwrap_or_default();
+    let h = ui.spacing().toolbar;
+    let dot = |x: f32, color: u32| {
+        let c = rune::color::hex(&format!("#{color:06x}")).expect("a color");
+        el().absolute(x, (h - 14.0) / 2.0).size(14.0, 14.0).radius(7.0).border(1.5, c)
+    };
+    // Where the stand-ins go: the Mac's lights at the left; GNOME's three at the right.
+    let lights: Vec<El> = if os == "mac" {
+        vec![dot(7.0, 0xff5f57), dot(27.0, 0xfebc2e), dot(47.0, 0x28c840)]
+    } else {
+        let w = band.width;
+        vec![dot(w - 14.0 - 14.0, 0xff5f57), dot(w - 14.0 - 14.0 - 34.0, 0xfebc2e), dot(w - 14.0 - 14.0 - 68.0, 0x28c840)]
+    };
+    let menu_left = if os == "mac" { None } else { menu };
+    let pl = band.end(Side::Left);
+    let pr = band.end(Side::Right);
+    let field = match demo {
+        "cap" => row().w(FIELD_MAX).child(field.grow(1.0).min_w(0.0)),
+        _ => row().grow(1.0).min_w(0.0).child(field.grow(1.0).min_w(0.0)),
+    };
+    let mut line = row().key("toolbar").w_full().h(h).pl(pl).pr(pr).gap(band.gap).center_y().window_drag().children(menu_left);
+    if demo == "row" {
+        line = line.child(el().grow(1.0));
+        let under = row()
+            .key("toolbar-row")
+            .w_full()
+            .h(44.0)
+            .px(ui.spacing().margin)
+            .gap(band.gap)
+            .center_y()
+            .child(row().grow(1.0).min_w(0.0).child(field.grow(1.0).min_w(0.0)))
+            .child(add)
+            .child(add_file);
+        let mut band_row = line;
+        for l in lights {
+            band_row = band_row.child(l);
+        }
+        return rune::col().key("toolbar-col").w_full().child(band_row).child(under);
+    }
+    line = line.child(field).child(add).child(add_file);
+    if demo == "cap" {
+        line = line.child(el().grow(1.0));
+    }
+    for l in lights {
+        line = line.child(l);
+    }
+    line
+}
+
 /// The toolbar, in the band; `menu` is the main menu's button with its menu, where the
 /// band has one.
 pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mut Vec<El>) -> El {
@@ -129,6 +181,11 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         .on_edit(|s: &mut Phantom| &mut s.magnet)
         .on_submit(|s: &mut Phantom, _| submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.screen.refocus_link, false))
         .build();
+    // DEMO (not for merging): PHANTOM_BAND_DEMO = full | cap | row, PHANTOM_BAND_OS = mac | linux.
+    let demo = std::env::var("PHANTOM_BAND_DEMO").unwrap_or_default();
+    if !demo.is_empty() && demo != "current" {
+        return demo_toolbar(ui, band, menu, &demo, field, add, add_file);
+    }
     let field = row().w(band.field()).child(field.grow(1.0).min_w(0.0));
     let field = if away { field.inert().opacity(0.5) } else { field };
     let field = row().key("band-field").gap(band.gap).center_y().child(field).child(add).child(add_file);

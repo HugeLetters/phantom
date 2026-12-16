@@ -183,6 +183,7 @@ impl WindowFrame for Windows {
 /// A run without a window draws no window buttons, so the still shows their room empty.
 pub struct Still {
     pub buttons: Buttons,
+    pub menu: bool,
 }
 
 #[cfg(feature = "headless")]
@@ -212,7 +213,7 @@ impl Still {
         let close = |side: &[&str]| side.contains(&"close");
         let leading = close(&left) || (!close(&right) && left.len() > right.len());
         let (side, shown) = if leading { (Side::Left, left) } else { (Side::Right, right) };
-        Still { buttons: Buttons { side, width: round_buttons(shown.len()) } }
+        Still { buttons: Buttons { side, width: round_buttons(shown.len()) }, menu: true }
     }
 }
 
@@ -221,7 +222,12 @@ impl Still {
     /// A window that keeps the system's frame (KDE, sway, X11): no window buttons in the band, the
     /// ☰ at its start. A still draws no frame of the system's.
     pub fn system() -> Still {
-        Still { buttons: Buttons { side: Side::Right, width: 0.0 } }
+        Still { buttons: Buttons { side: Side::Right, width: 0.0 }, menu: true }
+    }
+
+    /// DEMO: the Mac's band: the lights at the left (about 72 pt of room), no main menu.
+    pub fn mac() -> Still {
+        Still { buttons: Buttons { side: Side::Left, width: 72.0 }, menu: false }
     }
 }
 
@@ -236,7 +242,7 @@ impl WindowFrame for Still {
     }
 
     fn menu(&self) -> bool {
-        true
+        self.menu
     }
 }
 
