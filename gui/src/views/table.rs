@@ -145,6 +145,9 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .child(grips(s, ui, fitted, width - layout::TOGGLE))
 }
 
+/// What ❚❚ stops on a torrent whose destination can't be reached.
+pub(crate) const PAUSE_UNAVAILABLE_TIP: &str = "Pause: it won't start by itself when its destination is back";
+
 /// The toggle's column id.
 const TOGGLE_ID: &str = "toggle";
 
@@ -173,7 +176,13 @@ fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
     let pausing = command == crate::commands::OnTorrents::Pause;
     let button = match offer {
         crate::commands::Offer::Enabled => {
-            ui.row_toggle(pausing, strong, None).on_press(move |s: &mut Phantom| crate::model::toggle_row(s, id))
+            let button = ui.row_toggle(pausing, strong, None).on_press(move |s: &mut Phantom| crate::model::toggle_row(s, id));
+            // Pause on a torrent waiting for its destination keeps it from starting by itself once
+            // the destination is back: the tip says what ❚❚ stops there.
+            match (pausing, &t.status) {
+                (true, Status::DestinationUnavailable { .. }) => button.help(PAUSE_UNAVAILABLE_TIP),
+                _ => button,
+            }
         }
         // A press on it is taken, so it doesn't reach the row and select it.
         _ => ui.row_toggle(pausing, strong, Some(&toggle_off_tip(t, &offer))).on_press(|_: &mut Phantom| {}),

@@ -50,6 +50,16 @@ impl Ui {
         rune::text::measure(s, &[], self.k.ty.text_small, None).0
     }
 
+    /// The status bar's text: one step above [`caption`](Self::caption), the text's own color.
+    pub fn bar_caption(&self, s: impl Into<String>) -> El {
+        text(s.into()).font(self.k.ty.text_small).color(self.k.c.text_base)
+    }
+
+    /// [`bar_caption`](Self::bar_caption) with figures of equal width, for the totals.
+    pub fn bar_figures(&self, s: impl Into<String>) -> El {
+        text(s.into()).font(self.k.ty.text_small.features("'tnum' 1")).color(self.k.c.text_base)
+    }
+
     /// [`caption`](Self::caption) in the error color: something the user must see to.
     pub fn error_caption(&self, s: impl Into<String>) -> El {
         text(s.into()).font(self.k.ty.text_small).color(self.tone_color(Tone::Error))

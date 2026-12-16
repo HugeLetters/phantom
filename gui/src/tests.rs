@@ -2154,6 +2154,22 @@ fn eleven_torrents_ask_before_opening_and_cancel_opens_nothing() {
     assert_eq!(shown.calls().len(), before + 22, "Return in the dialog opens");
 }
 
+/// The dialog lists the first five of the twelve by name and says how many more; its buttons are
+/// Cancel and "Open 12", the default rightmost.
+#[test]
+fn the_open_dialog_lists_five_names_then_how_many_more() {
+    let (mut rt, _) = all_selected(12);
+    shortcut(&mut rt, OnTorrents::Open);
+    assert_eq!(open_many_asks(&rt).as_deref(), Some("Open 12 torrents?"));
+    let body = texts(&rt, "open-many-body");
+    assert_eq!(body.len(), 6, "{body:?}");
+    assert_eq!(body[5], "+7 more");
+    let x = |key: &str| rt.find(key).expect(key).0;
+    assert!(x("open-many-cancel") < x("open-many-open"), "Cancel, then the default");
+    assert_eq!(texts(&rt, "open-many-open"), ["Open 12"]);
+    assert_eq!(texts(&rt, "open-many-cancel"), ["Cancel"]);
+}
+
 #[test]
 fn cmd_backspace_deletes_at_once_and_backspace_removes_at_once() {
     let service = with_an_album();

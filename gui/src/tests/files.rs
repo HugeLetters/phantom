@@ -284,6 +284,8 @@ fn the_priority_submenu_stays_inside_the_smallest_window() {
     let mut rt = selected(album_of([Priority::Normal; 3], [false; 3], None), 0, 1);
     rt.set_viewport((640.0, 320.0), 2.0);
     settle(&mut rt);
+    // The pane collapses to its header there: a click opens it.
+    tap(&mut rt, "details-header");
     right_click_file(&mut rt, 2);
     open_priority_sub(&mut rt);
     let elements = rt.elements();

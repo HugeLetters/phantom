@@ -606,9 +606,16 @@ fn the_band_fits_whole_wherever_the_window_buttons_are() {
                 assert!(PLACEHOLDERS.contains(&placeholder.as_str()), "{at}: {placeholder:?}");
                 // The field in the window's middle at every width; where its placeholder doesn't fit
                 // whole it's cut with "…" (the longest that fits is chosen, the shortest cut).
-                let add = rect(&rt, "add-focus");
-                let middle = (field[0] + add[0] + add[2]) / 2.0;
-                assert!((middle - w / 2.0).abs() < 1.0, "{at}: the field in the window's middle: {field:?} {add:?}");
+                let middle = (field[0] + add_file[0] + add_file[2]) / 2.0;
+                if field[2] >= crate::views::toolbar::FIELD_MAX - 0.5 {
+                    assert!((middle - w / 2.0).abs() < 1.0, "{at}: the block in the window's middle: {field:?} {add_file:?}");
+                } else {
+                    let (left, right) = (rect(&rt, "band-left"), rect(&rt, "band-right"));
+                    assert!(
+                        left[2] < DRAG_MIN + 1.0 && right[2] < DRAG_MIN + 1.0,
+                        "{at}: a short field takes the room: {left:?} {right:?}"
+                    );
+                }
             }
         }
     }
@@ -668,9 +675,13 @@ fn with_the_systems_frame_the_band_has_no_buttons_and_the_menu_at_its_start() {
             // buttons' room is over 40).
             let right = rect(&rt, "band-right");
             assert!(right[0] + right[2] >= w - 24.0 && right[2] >= DRAG_MIN - 0.5, "{at}: the band runs to the edge: {right:?}");
-            let (field, add) = (rects[1], rects[2]);
-            let middle = (field[0] + add[0] + add[2]) / 2.0;
-            assert!((middle - w / 2.0).abs() < 1.0, "{at}: the field in the window's middle: {field:?} {add:?}");
+            let (field, add_file) = (rects[1], rects[3]);
+            let middle = (field[0] + add_file[0] + add_file[2]) / 2.0;
+            if field[2] >= crate::views::toolbar::FIELD_MAX - 0.5 {
+                assert!((middle - w / 2.0).abs() < 1.0, "{at}: the block in the window's middle: {field:?} {add_file:?}");
+            } else {
+                assert!(right[2] < DRAG_MIN + 1.0, "{at}: a short field takes the room: {right:?}");
+            }
         }
     }
 }
@@ -706,7 +717,7 @@ fn the_menu_keeps_its_side_in_full_screen() {
 
 /// The Mac's band is as it was before the band seam: its controls where master drew them, with
 /// the traffic lights in (67 pt) and in full screen, at the default size and the minimum. The
-/// figures are master's, which the Mac's stills match pixel for pixel.
+/// figures are the block centred in the window where the field is at its widest, and the field taking all the room at the minimum (#1255).
 #[test]
 fn the_macs_band_is_as_it_was() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a")]));
@@ -721,22 +732,22 @@ fn the_macs_band_is_as_it_was() {
     }
     let master = [
         [
-            [79.0, 0.0, 137.5, 40.0],
-            [222.5, 6.0, 460.0, 28.0],
-            [688.5, 8.0, 49.25, 24.0],
-            [743.5, 8.0, 83.75, 24.0],
-            [833.25, 0.0, 114.75, 40.0],
+            [79.0, 0.0, 92.5, 40.0],
+            [177.5, 6.0, 460.0, 28.0],
+            [643.5, 8.0, 49.25, 24.0],
+            [698.75, 8.0, 83.75, 24.0],
+            [788.5, 0.0, 159.5, 40.0],
         ],
         [
-            [12.0, 0.0, 204.5, 40.0],
-            [222.5, 6.0, 460.0, 28.0],
-            [688.5, 8.0, 49.25, 24.0],
-            [743.5, 8.0, 83.75, 24.0],
-            [833.25, 0.0, 114.75, 40.0],
+            [12.0, 0.0, 159.5, 40.0],
+            [177.5, 6.0, 460.0, 28.0],
+            [643.5, 8.0, 49.25, 24.0],
+            [698.75, 8.0, 83.75, 24.0],
+            [788.5, 0.0, 159.5, 40.0],
         ],
         [
-            [79.0, 0.0, 34.75, 40.0],
-            [119.75, 6.0, 345.5, 28.0],
+            [79.0, 0.0, 12.0, 40.0],
+            [97.0, 6.0, 368.25, 28.0],
             [471.25, 8.0, 49.25, 24.0],
             [526.25, 8.0, 83.75, 24.0],
             [616.0, 0.0, 12.0, 40.0],

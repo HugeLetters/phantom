@@ -38,6 +38,16 @@ pub(crate) fn stuck(refused: Option<&Cant>) -> String {
     }
 }
 
+/// What the list says under the state while the service hasn't answered yet and nothing is wrong.
+pub fn waiting() -> &'static str {
+    "Your torrents show here once the service answers"
+}
+
+/// What the list says under "Phantom was updated", which the bar's hover words as "Phantom was updated: restart the app".
+pub fn outdated_hint() -> &'static str {
+    "Restart the app to use the new version"
+}
+
 /// The button after "Service unavailable" that reveals the service's log in Finder.
 pub fn show_log() -> &'static str {
     "Show log"

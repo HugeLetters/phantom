@@ -335,11 +335,41 @@ fn edit_copy_offers_nothing_for_a_selected_torrent_gone_from_the_list() {
 }
 
 #[test]
-fn an_error_counts_as_running() {
+fn space_on_an_error_resumes_like_its_row_button() {
     let failure = proto::TorrentFailure::DiskFull;
     let mut rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(1, "Album", Status::Error { failure }, 1, 2, 0, 0, 0)]));
     select(&mut rt, 1);
-    assert_eq!(crate::commands::toggle(&rt.state), Some(OnTorrents::Pause));
+    assert_eq!(crate::commands::toggle(&rt.state), Some(OnTorrents::Resume));
+}
+
+/// Space does what the focused torrent's row button does, in every status.
+#[test]
+fn space_matches_the_row_button_in_every_status() {
+    use proto::{TorrentFailure, Unavailable};
+    let statuses = [
+        Status::FetchingInfo,
+        Status::Checking,
+        Status::Unchecked,
+        Status::Downloading,
+        Status::Seeding,
+        Status::Paused,
+        Status::Done { reached: None },
+        Status::MissingFiles,
+        Status::FilesDontMatch,
+        Status::DestinationUnavailable { reason: Unavailable::DriveNotConnected { name: "MyDisk".into() } },
+        Status::Moving { done: 1, total: 2 },
+        Status::WaitingToMove,
+        Status::Error { failure: TorrentFailure::DiskFull },
+    ];
+    for status in statuses {
+        // The fake service seeds some statuses only by their causes, so the status is set on the listed
+        // torrent: both Space and the button read it and its actions.
+        let mut rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(1, "Album", Status::Downloading, 1, 2, 0, 0, 0)]));
+        select(&mut rt, 1);
+        rt.state.torrents[0].status = status.clone();
+        let t = rt.state.torrents[0].clone();
+        assert_eq!(crate::commands::toggle(&rt.state), Some(crate::commands::row_toggle(&rt.state, &t).0), "{status:?}");
+    }
 }
 
 /// A pick of a menu left open acts on what it was opened for, or not at all.
