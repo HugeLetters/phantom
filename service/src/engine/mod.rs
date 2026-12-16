@@ -50,10 +50,9 @@ mod stream;
 mod trash;
 mod undo;
 
-pub use trash::{Trash, system as system_trash};
-
 pub use files::Destination;
 pub use stream::{Reading, Source};
+use trash::Trash;
 #[cfg(test)]
 mod tests;
 
@@ -80,7 +79,7 @@ pub use snapshot::Published;
 use store::Store;
 
 /// How often the service's engine polls librqbit, between commands.
-pub const POLL_EVERY: Duration = Duration::from_millis(500);
+const POLL_EVERY: Duration = Duration::from_millis(500);
 
 /// How many polls make one probe of the destinations' disks: 4, so 2 s at [`POLL_EVERY`] (#932, the
 /// user's choice). Free space also follows at once what moves it most: a write that fails for lack of
@@ -116,6 +115,33 @@ pub struct Config {
     pub speed_limits: proto::SpeedLimits,
     /// When a finished torrent stops seeding; [`Engine::set_seeding`] changes them while it runs.
     pub seeding: lifecycle::seeding::Limits,
+}
+
+impl Config {
+    /// What the service runs with: the peer listener on `listen_port`, DHT and local peer discovery
+    /// on, the size checks every 5 s, librqbit polled every [`POLL_EVERY`] and the system's Trash.
+    /// A test overrides the fields it needs.
+    pub fn new(
+        data_dir: PathBuf,
+        download_dir: PathBuf,
+        listen_port: u16,
+        upnp: bool,
+        speed_limits: proto::SpeedLimits,
+        seeding: lifecycle::seeding::Limits,
+    ) -> Self {
+        Self {
+            data_dir,
+            download_dir,
+            listen_port,
+            upnp,
+            offline: false,
+            size_check_every: Duration::from_secs(5),
+            poll_every: POLL_EVERY,
+            trash: trash::system(),
+            speed_limits,
+            seeding,
+        }
+    }
 }
 
 // Why the engine owns torrent ids: in the user's terms a torrent exists from the moment it's

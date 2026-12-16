@@ -116,18 +116,14 @@ impl Running {
     pub(crate) async fn start(dir: &std::path::Path, settings: &mut Settings, carried: engine::Carried) -> Result<Self> {
         let settings::Listening { on: port, sent: listen_port, setting } = settings::start_listening(settings.listen_port)?;
         info!(port, upnp = settings.upnp, "peer listener");
-        let engine = Engine::start(engine::Config {
-            data_dir: dir.to_owned(),
-            download_dir: download_dir(),
-            listen_port: port.get(),
-            upnp: settings.upnp,
-            offline: false,
-            size_check_every: Duration::from_secs(5),
-            poll_every: engine::POLL_EVERY,
-            trash: engine::system_trash(),
-            speed_limits: settings.speed_limits,
-            seeding: settings.seeding.into(),
-        })
+        let engine = Engine::start(engine::Config::new(
+            dir.to_owned(),
+            download_dir(),
+            port.get(),
+            settings.upnp,
+            settings.speed_limits,
+            settings.seeding.into(),
+        ))
         .await?;
         engine.set_default_destination(settings.default_destination.clone()).await;
         engine.resume(carried).await;
@@ -891,16 +887,8 @@ mod set_tests {
     /// A service with an offline engine running, and that engine.
     pub(super) async fn with_engine(dir: &std::path::Path) -> (Arc<Service>, Arc<Running>) {
         let engine = Engine::start(engine::Config {
-            data_dir: dir.to_owned(),
-            download_dir: dir.join("downloads"),
-            listen_port: 0,
-            upnp: false,
             offline: true,
-            size_check_every: Duration::from_secs(5),
-            poll_every: engine::POLL_EVERY,
-            trash: engine::system_trash(),
-            speed_limits: Default::default(),
-            seeding: Default::default(),
+            ..engine::Config::new(dir.to_owned(), dir.join("downloads"), 0, false, Default::default(), Default::default())
         })
         .await
         .unwrap();
@@ -1047,18 +1035,7 @@ mod set_tests {
                 let running = if stopping {
                     None
                 } else {
-                    let engine = Engine::start(engine::Config {
-                        data_dir: dir.path().to_owned(),
-                        download_dir: dir.path().join("downloads"),
-                        listen_port: 0,
-                        upnp: false,
-                        offline: true,
-                        size_check_every: Duration::from_secs(5),
-                        poll_every: engine::POLL_EVERY,
-                        trash: engine::system_trash(),
-                        speed_limits: Default::default(),
-                        seeding: Default::default(),
-                    })
+                    let engine = Engine::start(engine::Config { offline: true, ..engine::Config::new(dir.path().to_owned(), dir.path().join("downloads"), 0, false, Default::default(), Default::default()) })
                     .await
                     .unwrap();
                     let port = NonZeroU16::new(51413).unwrap();
@@ -1104,18 +1081,7 @@ mod set_tests {
             let rt = tokio::runtime::Runtime::new().unwrap();
             let dir = tempfile::tempdir().unwrap();
             rt.block_on(async {
-                let engine = Engine::start(engine::Config {
-                    data_dir: dir.path().to_owned(),
-                    download_dir: dir.path().join("downloads"),
-                    listen_port: 0,
-                    upnp: false,
-                    offline: true,
-                    size_check_every: Duration::from_secs(5),
-                    poll_every: engine::POLL_EVERY,
-                    trash: engine::system_trash(),
-                    speed_limits: Default::default(),
-                    seeding: Default::default(),
-                })
+                let engine = Engine::start(engine::Config { offline: true, ..engine::Config::new(dir.path().to_owned(), dir.path().join("downloads"), 0, false, Default::default(), Default::default()) })
                 .await
                 .unwrap();
                 let port = NonZeroU16::new(51413).unwrap();
@@ -1243,18 +1209,7 @@ mod set_tests {
             let rt = tokio::runtime::Runtime::new().unwrap();
             let dir = tempfile::tempdir().unwrap();
             rt.block_on(async {
-                let engine = Engine::start(engine::Config {
-                    data_dir: dir.path().to_owned(),
-                    download_dir: dir.path().join("downloads"),
-                    listen_port: 0,
-                    upnp: false,
-                    offline: true,
-                    size_check_every: Duration::from_secs(5),
-                    poll_every: engine::POLL_EVERY,
-                    trash: engine::system_trash(),
-                    speed_limits: Default::default(),
-                    seeding: Default::default(),
-                })
+                let engine = Engine::start(engine::Config { offline: true, ..engine::Config::new(dir.path().to_owned(), dir.path().join("downloads"), 0, false, Default::default(), Default::default()) })
                 .await
                 .unwrap();
                 let port = NonZeroU16::new(51413).unwrap();
@@ -1456,16 +1411,9 @@ mod reach_tests {
     /// A service in `dir` with a running engine.
     async fn running_service(dir: &std::path::Path) -> Arc<Service> {
         let engine = Engine::start(engine::Config {
-            data_dir: dir.to_owned(),
-            download_dir: dir.join("downloads"),
-            listen_port: 0,
-            upnp: false,
             offline: true,
-            size_check_every: Duration::from_secs(5),
             poll_every: Duration::from_millis(100),
-            trash: engine::system_trash(),
-            speed_limits: Default::default(),
-            seeding: Default::default(),
+            ..engine::Config::new(dir.to_owned(), dir.join("downloads"), 0, false, Default::default(), Default::default())
         })
         .await
         .unwrap();
