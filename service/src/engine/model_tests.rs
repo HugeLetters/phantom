@@ -4894,6 +4894,22 @@ impl Drop for Opens {
     }
 }
 
+/// The model's disks: each destination that's there on a disk of its own with room to spare, its files' allocation read
+/// as the engine reads it. The model has no free space, and the figure Finder shows, which the real probe
+/// asks for, can take tens of seconds on a Mac while many engines write to its disk at once: the disk
+/// stayed unknown past a step's settling, and with it what a torrent needs (#1218).
+fn roomy_disks() -> super::space::Probe {
+    Arc::new(|destination, files| super::space::Reading {
+        // Like statfs, none where the destination can't be reached.
+        disk: destination.exists().then(|| crate::platform::Disk {
+            mount: AbsolutePath::new(destination).unwrap(),
+            name: "Disk".into(),
+            free_bytes: 1 << 50,
+        }),
+        allocated: files.iter().map(|f| (f.clone(), super::space::allocated(f))).collect(),
+    })
+}
+
 /// What torrent `id` needs in `snapshot`: nothing when no disk lists it.
 fn needs_of(snapshot: &super::snapshot::Snapshot, id: TorrentId) -> u64 {
     snapshot.volumes.iter().flat_map(|v| &v.needs).find(|n| n.id == id).map_or(0, |n| n.bytes)
@@ -5118,7 +5134,7 @@ impl Sut {
             };
             super::trash::held_at(&gate) + actor.torrents.values().filter(|t| held(t)).count()
         });
-        let probes = super::Probes { landing: Some(held), ..super::Probes::real() };
+        let probes = super::Probes { disks: roomy_disks(), landing: Some(held), ..super::Probes::real() };
         let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
             Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
         });
