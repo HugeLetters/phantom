@@ -179,6 +179,28 @@ fn a_name_another_file_has_or_none_can_have_keeps_the_field_open_saying_why() {
     assert!(places_sent(&probe).is_empty());
 }
 
+/// The Place dialog's buttons stay together at the right: New Folder…, Cancel, Move, in that order, at
+/// the minimum size too: its one extra action isn't set apart alone at the left.
+#[test]
+fn the_place_buttons_stay_together_at_the_right() {
+    let mut rt = selected(album_and_movie(), 2, 1);
+    file_pick(&mut rt, 2, MOVE_TO_FOLDER);
+    for size in [None, Some((640.0, 320.0))] {
+        if let Some(size) = size {
+            rt.set_viewport(size, 2.0);
+            settle(&mut rt);
+        }
+        let at = |key| super::generated::rect_of(&rt, key).unwrap_or_else(|| panic!("{key}"));
+        let dialog = at("folders-dialog");
+        let row: Vec<_> = ["folders-new", "folders-cancel", "folders-move"].map(at).into();
+        for pair in row.windows(2) {
+            assert!(pair[0][0] + pair[0][2] <= pair[1][0], "{size:?}: in order: {row:?}");
+            assert!(pair[1][0] - (pair[0][0] + pair[0][2]) <= 20.0, "{size:?}: together: {row:?}");
+        }
+        assert!(dialog[0] + dialog[2] - (row[2][0] + row[2][2]) <= 20.0, "{size:?}: Move at the right: {row:?} in {dialog:?}");
+    }
+}
+
 /// Phantom's own folder isn't a name a person gives: New Folder… refuses it in its field too, saying
 /// why, as Rename… does, rather than closing and moving nothing.
 #[test]

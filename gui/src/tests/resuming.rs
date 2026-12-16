@@ -244,3 +244,29 @@ fn each_torrent_asked_lists_its_own_files() {
     tap(&mut rt, "replace-cancel");
     assert!(texts(&rt, "replace-body").contains(&"Two".to_owned()), "{:?}", texts(&rt, "replace-body"));
 }
+
+/// A dialog's buttons stay together at the right: the verb (Replace) rightmost, Cancel just left of it,
+/// with no gap of a split between them; Cancel is the default (the bright one, with the focus), though
+/// it isn't rightmost. At the minimum size too.
+#[test]
+fn replace_and_cancel_stay_together_at_the_right() {
+    let mut rt = app(mismatched());
+    tap(&mut rt, "rows/1");
+    row_pick(&mut rt, 1, "Resume");
+    for size in [None, Some((640.0, 320.0))] {
+        if let Some(size) = size {
+            rt.set_viewport(size, 2.0);
+            settle(&mut rt);
+        }
+        let at = |key| super::generated::rect_of(&rt, key).unwrap_or_else(|| panic!("{key}"));
+        let (dialog, cancel, replace) = (at("replace-dialog"), at("replace-cancel"), at("replace-replace"));
+        assert!(cancel[0] + cancel[2] <= replace[0], "{size:?}: Cancel left of Replace: {cancel:?} {replace:?}");
+        assert!(replace[0] - (cancel[0] + cancel[2]) <= 20.0, "{size:?}: together, not split: {cancel:?} {replace:?}");
+        assert!(dialog[0] + dialog[2] - (replace[0] + replace[2]) <= 20.0, "{size:?}: Replace at the right: {replace:?} in {dialog:?}");
+        assert!((cancel[1] - replace[1]).abs() <= 2.0, "{size:?}: one line");
+    }
+    // Return with the focus on nothing is still Cancel, the safe choice.
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    settle(&mut rt);
+    assert!(rt.find("replace-dialog").is_none());
+}

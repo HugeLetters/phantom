@@ -90,10 +90,12 @@ Render with the steps in [agent-workflow.md](agent-workflow.md) (step 5), reachi
   shortened, anything out of its box, anything misaligned? Is a long path or name on one line, cut
   in the middle (a path keeps its file name and parent folder), with the whole text on hover, rather than
   wrapped or cut at its end ([gui/GUIDELINES.md](../gui/GUIDELINES.md), *a dynamic value*)? A new one is built with `ui.dialog_value`.
-- **Dialog buttons.** Placed by role through `DialogButtons`, none by hand: default rightmost, Cancel
-  left of it, then the other actions (what sends files to the Trash or leads elsewhere) set apart at the
-  far left. Is anything that trashes or leaves the dialog next to the default or to Cancel? Is a clash
-  dialog's default anything but Rename…?
+- **Dialog buttons.** Placed by role through `DialogButtons`, none by hand: together at the right,
+  the dialog's own action (its verb) rightmost, where the eye ends, Cancel just left of it; the default
+  (focus, bright, Return) is the safe choice, Cancel when the verb trashes. Is a two-button dialog split
+  into a left and a right? Is a lone button off at the left? Only several extra actions (a clash's
+  Replace, Use existing) group at the far left, and none of them is the default. Is a clash dialog's
+  default anything but Rename…?
 - **Keyboard.** Can every new action be reached and done with keys alone, in the main window, in
   Settings and in each sheet? Does Esc, Tab and ⌘W do what [gui/GUIDELINES.md](../gui/GUIDELINES.md)
   says for it?

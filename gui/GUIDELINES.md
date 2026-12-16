@@ -37,14 +37,17 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
   a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
   cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). Still wrapping or cut at the end, and to move to the block: [#1250](https://github.com/HugeLetters/phantom/issues/1250).
-- **A dialog's buttons are placed by role, the same everywhere.** From the right: the default
-  (Return, the bright button), Cancel just left of it, then, set apart at the far left, the other
-  actions. Those are the ones that send files to the Trash or lead elsewhere (Replace, Use existing,
-  Show in list, New Folder…): apart from the default and from Cancel, neither Return nor a click aimed
-  at Cancel lands on them. A dialog whose default is Cancel (Replace's) has no separate Cancel. A
-  dialog doesn't place its own buttons: it hands its `DialogButtons` (`ui/dialog.rs`) to `ui.dialog`,
-  and a sheet's footer is the same block. In a clash dialog the default is Rename…, which only opens
-  a name field: nothing goes to the Trash unless the person picks Replace or Use existing. Enforced:
+- **A dialog's buttons are placed by role, the same everywhere, together at the right.** The dialog's
+  own action (its verb: Replace, Open, Move…) is rightmost, where the eye ends; Cancel is just left of
+  it. Which of the two is the default (the focus ring, the bright button, Return) is the safe choice,
+  and it may be Cancel though it isn't rightmost: Replace's is Cancel, because Replace sends the
+  person's files to the Trash. A two-button dialog never splits into a left and a right group, and a
+  single extra action (New Folder…, Show in list) sits left of Cancel with the rest. Only several
+  extra actions besides the verb (a clash dialog's Replace, Use existing) form a group at the far
+  left, and none of them is the default. A dialog doesn't place its own buttons: it hands its
+  `DialogButtons` (`ui/dialog.rs`) to `ui.dialog`, and a sheet's footer is the same block. In a clash
+  dialog the default is Rename…, which only opens a name field: nothing goes to the Trash unless the
+  person picks Replace or Use existing. Enforced: `one_dialog_never_splits_its_buttons` in `gui/src/tests/resuming.rs`,
   `the_choices_are_one_row_at_the_bottom_right`, `return_opens_rename_and_answers_nothing` in `gui/src/tests/moving.rs`.
 - **A notice's line fits whole in the status bar** at the 640 pt minimum width; the totals give
   way first (`views/status_bar.rs`). Anything from outside (paths, names, errors) goes in the list.

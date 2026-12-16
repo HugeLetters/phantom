@@ -11,32 +11,33 @@ use super::Ui;
 const WIDTH: f32 = 520.0;
 
 /// A dialog's buttons by role; [`Ui::dialog`] and [`Ui::over_sheet`] place them, so no dialog
-/// orders its own. From the right: the default (Return, the bright button), then Cancel, then, set
-/// apart at the far left, the other actions.
+/// orders its own. They stay together at the right: the dialog's own action (its verb: Replace, Open,
+/// Move…) rightmost, where the eye ends, Cancel just left of it. Which of the two is the default (the
+/// bright button, the focus, Return) is the caller's: the safe choice, which may be Cancel.
 ///
-/// The other actions are the ones that send files to the Trash or lead somewhere else (Replace,
-/// Show in list, New Folder…): apart from the default and from Cancel, neither Return nor a click
-/// aimed at Cancel lands on them. A dialog whose default is Cancel has no separate Cancel.
+/// A dialog with several other actions besides its verb (the clash dialog's Replace, Use existing)
+/// sets them apart as a group at the far left; one other action (New Folder…) sits left of Cancel
+/// with the rest, never alone at the left, so a two-button dialog is never split in two.
 pub struct DialogButtons {
-    default: El,
+    verb: El,
     cancel: Option<El>,
     others: Vec<El>,
     above: Option<El>,
 }
 
 impl DialogButtons {
-    /// The default button: rightmost, what Return presses.
-    pub fn new(default: El) -> Self {
-        Self { default, cancel: None, others: Vec::new(), above: None }
+    /// The dialog's own action: rightmost.
+    pub fn new(verb: El) -> Self {
+        Self { verb, cancel: None, others: Vec::new(), above: None }
     }
 
-    /// Cancel, just left of the default.
+    /// Cancel, just left of the verb.
     pub fn cancel(mut self, cancel: El) -> Self {
         self.cancel = Some(cancel);
         self
     }
 
-    /// Another action, in the group at the far left, in the order given.
+    /// Another action, left of Cancel; with two or more, a group at the far left, in the order given.
     pub fn other(mut self, button: El) -> Self {
         self.others.push(button);
         self
@@ -126,15 +127,18 @@ impl Ui {
 
     /// The row of a dialog's or sheet's buttons, keyed `buttons` (its row `choices`), with the line over it, if any.
     pub(super) fn dialog_buttons(&self, b: DialogButtons) -> El {
+        // Several other actions form a group at the left; one joins Cancel and the verb.
+        let (apart, beside) = if b.others.len() > 1 { (b.others, Vec::new()) } else { (Vec::new(), b.others) };
         let row = row()
             .key("choices")
             .w_full()
             .gap(self.spacing.s4)
             .center_y()
-            .children(b.others)
+            .children(apart)
             .child(el().grow(1.0).min_w(0.0))
+            .children(beside)
             .children(b.cancel)
-            .child(b.default);
+            .child(b.verb);
         col().key("buttons").w_full().gap(self.spacing.s5).children(b.above).child(row)
     }
 

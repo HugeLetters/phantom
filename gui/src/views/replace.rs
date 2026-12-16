@@ -1,8 +1,8 @@
 //! The dialog Resume asks in at Files don't match (rule 4): "Replace your files with the torrent's?
 //! Yours go to the Trash." (with "· 1 of 3" among several), under it the paths of the person's
 //! files that go to the Trash, relative to the torrent's destination (the torrent's name when none is
-//! named), "Apply to the remaining N" when more are to be asked, and Cancel (the default, Return, at
-//! the right) with Replace apart at the far left. Escape
+//! named), "Apply to the remaining N" when more are to be asked, and, together at the right, Cancel
+//! (the default, Return, the safe choice) with Replace, the dialog's own action, rightmost. Escape
 //! or × is Cancel, which skips only this torrent. It's modal as the clash dialog is.
 
 use client::display;
@@ -34,7 +34,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let rest = (ask.remaining() > 0).then(|| {
         ui.checkbox("replace-apply-to-rest", &display::moving::clash_apply_to_remaining(ask.remaining()), ask.apply_to_rest, apply_to_rest)
     });
-    let foot = DialogButtons::new(cancel).other(replace).above(rest);
+    let foot = DialogButtons::new(replace).cancel(cancel).above(rest);
     let body = body(ask, ui, window);
     let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || answer(s, false));
     for key in REVEAL_KEYS {
