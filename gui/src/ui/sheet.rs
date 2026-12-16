@@ -780,6 +780,14 @@ impl Ui {
     pub fn setting_row_in(&self, key: &str, label: &str, control: El, notes: Vec<(String, Tone)>, fit: Fit) -> El {
         let k = &self.k;
         let name = text(label.to_owned()).font(k.ty.ui).color(k.c.text_base);
+        let notes: Vec<El> = notes.into_iter().map(|(note, tone)| self.setting_note(key, note, tone)).collect();
+        // Beside its control, a row's notes sit tight under its label and the control is centred
+        // against both; a row of one line is as tall as before.
+        if matches!(fit, Fit::Aligned) && !notes.is_empty() {
+            let left = col().grow(1.0).min_w(0.0).gap(self.spacing.s1).child(name.wrap()).children(notes);
+            let line = row().w_full().min_h(self.spacing.setting_row).gap(self.spacing.s6).center_y().child(left).child(control);
+            return col().key(key.to_owned()).w_full().px(self.spacing.s4).py(self.spacing.s3).child(line);
+        }
         let line = match fit {
             Fit::Stacked => col()
                 .w_full()
@@ -797,18 +805,25 @@ impl Ui {
                 .child(name.grow(1.0).min_w(0.0))
                 .child(control),
         };
-        let mut setting = col().key(key.to_owned()).w_full().px(self.spacing.s4).py(self.spacing.s2).gap(self.spacing.s1).child(line);
-        for (note, tone) in notes {
-            let ink = if tone == Tone::Error { k.c.danger.fg } else { self.tone_color(tone) };
-            let which = match tone {
-                Tone::Error => "refused",
-                // What's wrong now with what's set (a folder that can't be reached), apart from the note on the value.
-                Tone::Warning => "problem",
-                Tone::Normal | Tone::Muted | Tone::Good => "note",
-            };
-            setting = setting.child(text(note).key(format!("{key}-{which}")).font(k.ty.text_small).color(ink).wrap());
+        col().key(key.to_owned()).w_full().px(self.spacing.s4).py(self.spacing.s2).gap(self.spacing.s1).child(line).children(notes)
+    }
+
+    /// One note of the row keyed `key`, in its tone: a refusal has the error icon before its text
+    /// ([`Ui::refusal_line`]), the rest are the text in the tone's color.
+    fn setting_note(&self, key: &str, note: String, tone: Tone) -> El {
+        let which = match tone {
+            Tone::Error => "refused",
+            // What's wrong now with what's set (a folder that can't be reached), apart from the note on the value.
+            Tone::Warning => "problem",
+            Tone::Normal | Tone::Muted | Tone::Good => "note",
+        };
+        let note_key = format!("{key}-{which}");
+        match tone {
+            Tone::Error => self.refusal_line(format!("{note_key}-icon"), Some(note_key), &note, None),
+            Tone::Warning | Tone::Normal | Tone::Muted | Tone::Good => {
+                text(note).key(note_key).font(self.k.ty.text_small).color(self.tone_color(tone)).wrap()
+            }
         }
-        setting
     }
 
     /// On or off; a press calls `on_toggle`, which flips it in the app's state. `first_focus`: first

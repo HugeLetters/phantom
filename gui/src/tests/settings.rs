@@ -3087,6 +3087,23 @@ fn leaving_a_field_whose_text_was_refused_does_not_send_it_again() {
     assert!(d.settings.find("listen_port-refused").is_some(), "the refusal still shows");
 }
 
+/// A refused value says why under the row's label with the shared error icon before the text, in the
+/// text color, and its field gets no outline of its own; the control is centred against label and note
+/// together, so the note doesn't hang a line below the row's other text (#87).
+#[test]
+fn a_refused_value_is_noted_under_its_label_with_the_error_icon_and_the_control_centred() {
+    let mut d = typing_port("70000");
+    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.settle();
+    let rect = |key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{key}"));
+    let (row, note, icon, field) = (rect("listen_port"), rect("listen_port-refused"), rect("listen_port-refused-icon"), rect("port-field"));
+    assert!(icon[0] + icon[2] <= note[0], "the icon is before the text: {icon:?} {note:?}");
+    assert!(note[0] + note[2] <= field[0], "the note is beside the field, not under it: {note:?} {field:?}");
+    assert!(row[1] < note[1] && note[1] + note[3] <= row[1] + row[3], "the note is inside the row, below its top: {row:?} {note:?}");
+    let (row_middle, field_middle) = (row[1] + row[3] / 2.0, field[1] + field[3] / 2.0);
+    assert!((row_middle - field_middle).abs() <= 1.0, "the field is centred in the row: {row:?} {field:?}");
+}
+
 /// A setting the service couldn't change offers Open settings: Settings on that setting's tab, its
 /// control focused.
 #[test]
