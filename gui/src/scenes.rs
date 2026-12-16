@@ -1589,12 +1589,18 @@ fn short_of_space() -> MemoryService {
 }
 
 fn demo_service() -> MemoryService {
+    demo_service_renamed(None)
+}
+
+/// [`demo_service`], its second torrent renamed from `original` (#331).
+fn demo_service_renamed(original: Option<&str>) -> MemoryService {
     let mib = MIB;
     MemoryService::new()
         .with_torrents(vec![
             t(0, "debian-13.7.0-amd64-netinst.iso", Status::Downloading, 412 * mib, 756 * mib, 68 * mib, 0, 32),
             TorrentInfo {
                 uploaded_bytes: 3277 * mib,
+                original_name: original.map(str::to_owned),
                 ..t(1, "ubuntu-24.04.3-desktop-amd64.iso", Status::Seeding, 6100 * mib, 6100 * mib, 0, 3 * mib / 2, 7)
             },
             t(2, "archlinux-2026.11.01-x86_64.iso", Status::Paused, 300 * mib, 1200 * mib, 0, 0, 0),
@@ -1736,13 +1742,10 @@ fn row_menu_scene(s: &mut Phantom, move_to: bool) {
     }
 }
 
-/// The second torrent, renamed from "Sintel (2010) 4K", selected.
+/// The second torrent, renamed, selected.
 fn copy_selected(s: &mut Phantom) {
-    listed(s, moves());
+    listed(s, demo_service_renamed(Some("Ubuntu Noble Numbat 24.04.3.iso")));
     s.table.select("1");
-    if let Some(t) = s.torrents.iter_mut().find(|t| t.id == 1) {
-        t.original_name = Some("Sintel (2010) 4K".into());
-    }
     model::look_at_disk(s);
     s.mounted.offer(commands::OnTorrents::ALL);
 }
@@ -1757,12 +1760,9 @@ fn copy_row_menu_scene(s: &mut Phantom) {
 
 /// Big Buck Bunny's files, one placed, selected, the file menu open with Copy ▸ open.
 fn copy_file_menu_scene(s: &mut Phantom) {
-    bunny(s, demo_service(), 5);
-    if let Some(d) = s.pane.details.as_mut()
-        && let Some(f) = d.files.iter_mut().find(|f| f.index == 5)
-    {
-        f.original = Some("Extras/making-of.mkv".into());
-    }
+    let mut files = bunny_files();
+    files[5].original = Some("Extras/Interview.mp4".into());
+    bunny(s, demo_service().with_files(4, files), 5);
     model::look_at_disk(s);
     s.mounted.offer(commands::OnFiles::ALL);
     s.mounted.offer(commands::OnTorrents::ALL);
