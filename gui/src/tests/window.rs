@@ -990,7 +990,8 @@ fn the_info_tab_has_the_seeding_limit_and_the_original_name() {
 
 /// Editing moves nothing (#87): the pane keeps its height in every frame while a torrent stopped at
 /// its seeding limit, renamed before, is renamed again from its file's menu and then moved: Moving
-/// keeps the limit's line on Info, which the user saw go for the moment a rename ran. (The fake's
+/// keeps the limit's line on Info, which the user saw go for the moment a rename ran, and so does
+/// Waiting to move, when it's moved behind another torrent. (The fake's
 /// Rename is done at once; its Move shows Moving, as the engine's Rename does.)
 #[test]
 fn a_rename_or_a_move_keeps_the_panes_height_in_every_frame() {
@@ -1040,6 +1041,16 @@ fn a_rename_or_a_move_keeps_the_panes_height_in_every_frame() {
         moving |= matches!(status_of(&rt, 1), Status::Moving { .. });
     }
     assert!(moving, "it showed Moving");
+    assert!(matches!(status_of(&rt, 1), Status::Done { .. }), "{:?}", status_of(&rt, 1));
+
+    // Moved again behind another torrent's Move: it waits its turn, then moves.
+    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::AbsolutePath::new("/Elsewhere").unwrap()));
+    let mut waited = false;
+    for _ in 0..240 {
+        frames(&mut rt, 1, &mut heights);
+        waited |= status_of(&rt, 1) == Status::WaitingToMove;
+    }
+    assert!(waited, "it waited to move");
     assert!(matches!(status_of(&rt, 1), Status::Done { .. }), "{:?}", status_of(&rt, 1));
     let moved: Vec<(usize, f32)> = heights.iter().copied().enumerate().filter(|(_, h)| (h - height).abs() > 0.5).collect();
     assert!(moved.is_empty(), "the pane was {height} tall; frames where it wasn't: {moved:?}");
