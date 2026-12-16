@@ -5,7 +5,7 @@
 //! | What | macOS | Linux |
 //! |---|---|---|
 //! | [`Assertion`]: keeping the machine awake (`awake.rs`), as hard as each of [`HOLDS`] | IOKit's power assertion | `keepawake` (an inhibitor): logind's `idle` and `sleep` locks, else `idle` alone |
-//! | [`disk`]: a folder's disk, its mount, name and free space (`engine/space.rs`, `engine/moving.rs`), and [`forget_disks`] | `statfs`, with Finder's name and free space (purgeable counted), kept 1 s per disk | `statvfs`, the mount found by device and its last part as the name |
+//! | [`disk`]: a folder's disk, its mount, name and free space (`engine/space.rs`, `engine/moving.rs`), | `statfs`, with Finder's name and free space (purgeable counted), kept 1 s per disk for [`Fresh::Recent`] | `statvfs`, the mount found by device and its last part as the name |
 //! | [`fs_kind`]: which kind of file system a path is on | `statfs`'s `f_fstypename` | `statfs`'s `f_type`, named |
 //! | [`tick`]: how coarse a drive's modified times are (`engine/moving.rs`, `engine/notes.rs`) | by [`fs_kind`] | by [`fs_kind`] and, for ext2 and ext3, the mount's type |
 //! | [`FOLDED_EVENTS`]: whether the file watcher folds a removal into a write's flags (`engine/files.rs`) | yes: FSEvents | no: inotify is exact |
@@ -181,21 +181,25 @@ impl Disk {
     }
 }
 
+/// How fresh a [`disk`] reading must be: part of the question, so a caller says what it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fresh {
+    /// Asked of the system now (and kept for [`Fresh::Recent`]).
+    Now,
+    /// What was read within the last second or so will do, as the Mac keeps Finder's figures; where
+    /// nothing is kept, the same as [`Fresh::Now`].
+    Recent,
+}
+
 /// The disk `folder` is on, or `None` when it can't be reached. A call into the system: it may
 /// block on a network volume that stops answering, so it's made from a probe's own thread, never the
 /// actor's.
-pub fn disk(folder: &std::path::Path) -> Option<Disk> {
+pub fn disk(folder: &std::path::Path, fresh: Fresh) -> Option<Disk> {
     #[cfg(test)]
     if let Some(figures) = fake::of(folder) {
         return Disk::from(figures);
     }
-    Disk::from(sys::figures(folder)?)
-}
-
-/// Forgets what was kept of every disk: the next [`disk`] asks again. For a full disk, a disk that
-/// went or came back, and a check the user asked for. Where nothing is kept, nothing to do.
-pub fn forget_disks() {
-    sys::forget_disks();
+    Disk::from(sys::figures(folder, fresh)?)
 }
 
 #[cfg(test)]
@@ -264,9 +268,9 @@ mod tests {
     #[test]
     fn the_system_names_the_disk_a_folder_is_on() {
         let dir = tempfile::tempdir().unwrap();
-        let disk = disk(dir.path()).expect("a disk");
-        assert_eq!(super::disk(disk.mount.as_ref()).map(|d| d.mount), Some(disk.mount.clone()));
+        let disk = disk(dir.path(), Fresh::Now).expect("a disk");
+        assert_eq!(super::disk(disk.mount.as_ref(), Fresh::Now).map(|d| d.mount), Some(disk.mount.clone()));
         assert!(disk.free_bytes > 0);
-        assert_eq!(super::disk(&dir.path().join("missing")), None);
+        assert_eq!(super::disk(&dir.path().join("missing"), Fresh::Now), None);
     }
 }

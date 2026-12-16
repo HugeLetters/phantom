@@ -3164,7 +3164,7 @@ impl SmallDisk {
     /// What the service reads: Finder's figure (`space::disk`), which for an image volume may be
     /// `statfs`'s own.
     fn free(&self) -> u64 {
-        crate::platform::disk(&self.mount).expect("mounted").free_bytes
+        crate::platform::disk(&self.mount, crate::platform::Fresh::Now).expect("mounted").free_bytes
     }
 }
 
@@ -3351,7 +3351,7 @@ async fn a_torrent_whose_destination_is_unavailable_counts_on_no_disk_though_sta
         snapshot.snapshot.torrents.iter().any(|t| t.id == id && matches!(t.status, Status::DestinationUnavailable { .. }))
     };
     assert!(eventually(10, unavailable).await, "Destination unavailable");
-    assert!(crate::platform::disk(&folder).is_some(), "statfs still reaches it");
+    assert!(crate::platform::disk(&folder, crate::platform::Fresh::Now).is_some(), "statfs still reaches it");
     let left_out = eventually(5, || needs_of(&engine, id).is_none()).await;
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(left_out, "counted while its destination is unavailable: {:?}", engine.snapshot.borrow().snapshot.volumes);
@@ -3656,7 +3656,7 @@ fn the_free_space_shown_follows_writes_and_deletes_on_the_disk() {
                         }
                     }
                     // Free space is kept per disk for 3 s: the write's effect is asked for at once.
-                    crate::platform::forget_disks();
+                    super::space::moved();
                     let close = |shown: Option<Option<u64>>| shown.flatten().is_some_and(|free| free.abs_diff(disk.free()) < 512 << 10);
                     let followed = eventually(5, || close(free_for(&engine, id))).await;
                     prop_assert!(followed, "after {:?}: shown {:?}, statfs {}", write, free_for(&engine, id), disk.free());

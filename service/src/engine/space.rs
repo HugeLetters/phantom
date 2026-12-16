@@ -28,12 +28,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
 use std::time::Duration;
 
 use proto::{AbsolutePath, Needs, TorrentId, Volume};
 use tokio::sync::watch as channel;
 
+use crate::platform::Fresh;
 use crate::platform::fs::{self, MetadataExt};
 
 /// How long a probe of a destination may take before its disk is taken to be stalled.
@@ -76,11 +79,34 @@ pub struct Report {
 /// How a destination is probed: [`probe`], or in tests one that stalls.
 pub type Probe = Arc<dyn Fn(&Path, &BTreeSet<PathBuf>) -> Reading + Send + Sync>;
 
-/// statfs of the destination, and stat of each file.
+/// Counts the moments a disk's free space is known to have moved (see [`moved`]).
+static MOVED: AtomicU64 = AtomicU64::new(0);
+
+/// Says free space moved now (a write failed for lack of space, a download completed, a check the
+/// user asked for): the next probe of each destination reads its disk afresh, not what was kept.
+pub fn moved() {
+    MOVED.fetch_add(1, Ordering::SeqCst);
+}
+
+/// statfs of the destination, and stat of each file. A destination is read afresh the first time,
+/// after its disk couldn't be reached (it may be another drive's now), and after each [`moved`];
+/// otherwise a reading kept a moment will do ([`Fresh`]).
 pub fn probe() -> Probe {
-    Arc::new(|destination, files| Reading {
-        disk: crate::platform::disk(destination),
-        allocated: files.iter().map(|f| (f.clone(), allocated(f))).collect(),
+    // The [`moved`] count each destination was last read at; none for one new or not reached.
+    let read_at: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
+    Arc::new(move |destination, files| {
+        let moved = MOVED.load(Ordering::SeqCst);
+        let fresh = if read_at.lock().unwrap().get(destination) == Some(&moved) { Fresh::Recent } else { Fresh::Now };
+        let disk = crate::platform::disk(destination, fresh);
+        {
+            let mut read_at = read_at.lock().unwrap();
+            if disk.is_some() {
+                read_at.insert(destination.to_path_buf(), moved);
+            } else {
+                read_at.remove(destination);
+            }
+        }
+        Reading { disk, allocated: files.iter().map(|f| (f.clone(), allocated(f))).collect() }
     })
 }
 

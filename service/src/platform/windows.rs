@@ -27,11 +27,9 @@ pub fn release(assertion: Assertion) -> Result<()> {
     match assertion.0 {}
 }
 
-pub(super) fn figures(_folder: &Path) -> Option<Figures> {
+pub(super) fn figures(_folder: &Path, _fresh: super::Fresh) -> Option<Figures> {
     None
 }
-
-pub(super) fn forget_disks() {}
 
 /// No drive is told from another.
 pub fn drive_at(_path: &Path) -> Option<PathBuf> {

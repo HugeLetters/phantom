@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, bail};
 use proto::KeptWhy;
 
-use super::{Drive, Figures, Hold};
+use super::{Drive, Figures, Fresh, Hold};
 
 /// A held power assertion: its id. Only [`release`] lets it go: one dropped is held until the
 /// process ends, when macOS releases it.
@@ -56,7 +56,7 @@ const FINDER_KEPT: std::time::Duration = std::time::Duration::from_secs(1);
 /// `folder`'s disk as the Mac says it: `statfs`'s mount and free space, and Finder's name and free
 /// space, the last kept for [`FINDER_KEPT`] and shared by every folder on the disk. `None` when
 /// `statfs` can't reach it.
-pub(super) fn figures(folder: &Path) -> Option<Figures> {
+pub(super) fn figures(folder: &Path, fresh: super::Fresh) -> Option<Figures> {
     let path = CString::new(folder.as_os_str().as_bytes()).ok()?;
     let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
     // SAFETY: `path` is a C string that lives through the call, and `fs` is a place for the answer.
@@ -69,13 +69,8 @@ pub(super) fn figures(folder: &Path) -> Option<Figures> {
     // SAFETY: `fsid_t` is two `i32`s.
     let fsid = unsafe { std::mem::transmute::<libc::fsid_t, [i32; 2]>(fs.f_fsid) };
     let key = DiskKey { fsid, mount: mount.clone() };
-    let Finder { free_bytes: important_free, name } = cache().get(key, Instant::now(), || finder(folder));
+    let Finder { free_bytes: important_free, name } = cache().get(key, Instant::now(), fresh, || finder(folder));
     Some(Figures { mount, statfs_free: fs.f_bavail * u64::from(fs.f_bsize), important_free, name })
-}
-
-/// Forgets Finder's figures of every disk: the next [`super::disk`] asks again.
-pub(super) fn forget_disks() {
-    cache().refresh();
 }
 
 /// Which disk Finder's figures are of: `statfs`'s file system id and mount.
@@ -101,7 +96,7 @@ fn finder(folder: &Path) -> Finder {
 }
 
 /// Finder's figures per disk, each kept for `kept`: folders on one disk share an entry.
-/// [`Cache::refresh`] forgets them all, for the moments a figure must be fresh.
+/// A reading that must be [`Fresh::Now`] asks again and replaces the kept one.
 struct Cache {
     kept: Duration,
     state: Mutex<CacheState>,
@@ -110,8 +105,6 @@ struct Cache {
 #[derive(Default)]
 struct CacheState {
     entries: HashMap<DiskKey, (Instant, Finder)>,
-    /// Counts refreshes: an answer that was being asked for across one is stale, and isn't kept.
-    generation: u64,
 }
 
 impl Cache {
@@ -119,30 +112,25 @@ impl Cache {
         Self { kept, state: Mutex::default() }
     }
 
-    /// Finder's figures for `key`'s disk at `now`: the kept ones, else `ask`'s, which is called
-    /// with no lock held (it may hang on a volume that stops answering).
-    fn get(&self, key: DiskKey, now: Instant, ask: impl FnOnce() -> Finder) -> Finder {
-        let generation = {
+    /// Finder's figures for `key`'s disk at `now`: for [`Fresh::Recent`] the kept ones, else (or for
+    /// [`Fresh::Now`]) `ask`'s, which is called with no lock held (it may hang on a volume that stops
+    /// answering) and kept.
+    fn get(&self, key: DiskKey, now: Instant, fresh: Fresh, ask: impl FnOnce() -> Finder) -> Finder {
+        if fresh == Fresh::Recent {
             let state = self.state.lock().unwrap();
             if let Some((at, finder)) = state.entries.get(&key)
                 && now.saturating_duration_since(*at) < self.kept
             {
                 return finder.clone();
             }
-            state.generation
-        };
+        }
         let finder = ask();
         let mut state = self.state.lock().unwrap();
-        if state.generation == generation {
+        // The newest answer stays, whichever call is back last.
+        if state.entries.get(&key).is_none_or(|(at, _)| *at <= now) {
             state.entries.insert(key, (now, finder.clone()));
         }
         finder
-    }
-
-    fn refresh(&self) {
-        let mut state = self.state.lock().unwrap();
-        state.entries.clear();
-        state.generation += 1;
     }
 }
 
@@ -333,32 +321,22 @@ mod tests {
             figures(free)
         };
         let t0 = Instant::now();
-        assert_eq!(cache.get(key(1), t0, || ask(10)), figures(10));
-        assert_eq!(cache.get(key(1), t0 + (FINDER_KEPT - Duration::from_millis(1)), || ask(20)), figures(10));
+        assert_eq!(cache.get(key(1), t0, Fresh::Recent, || ask(10)), figures(10));
+        assert_eq!(cache.get(key(1), t0 + (FINDER_KEPT - Duration::from_millis(1)), Fresh::Recent, || ask(20)), figures(10));
         assert_eq!(asked.get(), 1);
-        assert_eq!(cache.get(key(2), t0, || ask(30)), figures(30), "another disk has its own entry");
-        assert_eq!(cache.get(key(1), t0 + FINDER_KEPT, || ask(40)), figures(40));
+        assert_eq!(cache.get(key(2), t0, Fresh::Recent, || ask(30)), figures(30), "another disk has its own entry");
+        assert_eq!(cache.get(key(1), t0 + FINDER_KEPT, Fresh::Recent, || ask(40)), figures(40));
         assert_eq!(asked.get(), 3);
     }
 
-    /// A full disk, a disk that went or came back, and a user's check refresh: the next look asks
-    /// again, and an answer that was being asked for across one isn't kept.
+    /// A reading that must be fresh asks again, and what it found is what a recent one gets after.
     #[test]
-    fn a_refresh_makes_the_next_look_ask_again() {
+    fn a_fresh_reading_asks_again_and_is_kept() {
         let cache = Cache::new(FINDER_KEPT);
         let t0 = Instant::now();
-        cache.get(key(1), t0, || figures(10));
-        cache.refresh();
-        assert_eq!(cache.get(key(1), t0, || figures(20)), figures(20));
-        // Asked across a refresh: returned, not kept.
-        assert_eq!(
-            cache.get(key(1), t0 + FINDER_KEPT, || {
-                cache.refresh();
-                figures(30)
-            }),
-            figures(30)
-        );
-        assert_eq!(cache.get(key(1), t0 + FINDER_KEPT, || figures(40)), figures(40));
+        cache.get(key(1), t0, Fresh::Recent, || figures(10));
+        assert_eq!(cache.get(key(1), t0, Fresh::Now, || figures(20)), figures(20));
+        assert_eq!(cache.get(key(1), t0, Fresh::Recent, || figures(30)), figures(20));
     }
 
     /// The real figures of a temp folder's volume: Finder has a name for it, and its free space,
@@ -368,7 +346,7 @@ mod tests {
     fn finder_names_a_real_volume_and_counts_its_free_space() {
         let dir = tempfile::tempdir().unwrap();
         assert!(finder(dir.path()).name.is_some_and(|n| !n.is_empty()), "a volume name");
-        let disk = crate::platform::disk(dir.path()).unwrap();
+        let disk = crate::platform::disk(dir.path(), Fresh::Now).unwrap();
         assert!(disk.free_bytes > 0 && !disk.name.is_empty());
     }
 }
