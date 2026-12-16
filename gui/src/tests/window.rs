@@ -1601,7 +1601,10 @@ fn a_one_line_header_holds_the_tabs_at_its_right() {
     let (header, files) = (rect(&rt, "details-header"), rect(&rt, "tab-files"));
     assert!(files[1] >= header[1] + header[3] - 0.5, "under the header: {files:?} {header:?}");
 
+    // At the minimum size the pane is collapsed to its header line; a click opens it.
     resize(&mut rt, 640.0, 320.0);
+    tap(&mut rt, "details-header");
+    settle(&mut rt);
     assert!((rect(&rt, "details-header")[3] - Header::OneLine.height()).abs() < 0.5, "one line");
     assert!(rt.find("pane-tabs").is_none(), "no row of their own");
     let (header, info, place, size) =

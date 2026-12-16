@@ -142,11 +142,12 @@ impl Ui {
         })
     }
 
-    /// `content`, pressable where `on_press` is given (the whole cell, keyed `press`).
+    /// `content`, pressable where `on_press` is given (the whole cell, keyed `press`, with the
+    /// pointing hand over it and no other change of look).
     pub fn press_cell<S: 'static>(&self, content: El, on_press: Option<impl Fn(&mut S) + 'static>) -> Cell {
         let cell = row().w_full().h_full().center_y().child(content);
         Cell::el(match on_press {
-            Some(f) => cell.key("press").on_press(f),
+            Some(f) => cell.key("press").cursor(rune::Cursor::Pointer).on_press(f),
             None => cell,
         })
     }
