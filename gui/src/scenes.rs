@@ -519,6 +519,23 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             field.focused = true;
         }
     }),
+    // DEMO (#87): Move to Folder… in a season pack, 120 folders down to six levels. `folders-deep`
+    // the list just opened; `folders-deep-chosen` Signs and Songs of Season 4 chosen (depth 6), the
+    // list as it opens; `folders-deep-new` the same with New Folder…'s field open.
+    ("folders-deep", |s| deep(s)),
+    ("folders-deep-chosen", |s| {
+        deep(s);
+        model::placing::choose(s, 54);
+    }),
+    ("folders-deep-new", |s| {
+        deep(s);
+        model::placing::choose(s, 54);
+        model::placing::new_folder(s);
+        if let Some((field, _)) = s.placing.folders.as_mut().and_then(|f| f.naming.as_mut()) {
+            *field = rune::TextEdit::new("Commentary in Español (Latinoamérica)");
+            field.focused = true;
+        }
+    }),
     ("place-rename", |s| {
         bunny(s, demo_service(), 7);
         model::placing::open_rename(s);
@@ -1520,6 +1537,46 @@ fn priorities_demo(s: &mut Phantom) {
     for (file, priority) in [(0, Priority::High), (3, Priority::Low)] {
         model::command(&mut *s.service, &[4], proto::TorrentCommand::SetPriority { files: vec![file], priority });
     }
+}
+
+/// DEMO: a season pack's files, for Move to Folder…'s list: the poster selected, its picker open.
+fn deep(s: &mut Phantom) {
+    let names = ["The Beginning", "Into the Dark", "Crossroads", "The Winter Campaign (Director's Cut, Extended Edition)", "Fallout", "The Long Road", "Reckoning", "Endgame"];
+    let mut paths: Vec<String> = Vec::new();
+    for (n, name) in names.iter().enumerate() {
+        let season = format!("Season {} - {name}", n + 1);
+        paths.push(format!("{season}/Episodes/S0{}E01.mkv", n + 1));
+        paths.push(format!("{season}/Extras/Behind the Scenes/making-of.mkv"));
+        for lang in ["en", "fr", "de", "pt-BR"] {
+            paths.push(format!("{season}/Extras/Subs/{lang}/extras.srt"));
+        }
+        paths.push(format!("{season}/Extras/Subs/en/Forced/Signs and Songs/forced.srt"));
+        paths.push(format!("{season}/Extras/Subs/fr/Forced/forced.srt"));
+        paths.push(format!("{season}/Subs/en/Forced/forced.srt"));
+    }
+    paths.push("Series poster.jpg".into());
+    let last = paths.len() - 1;
+    let files: Vec<File> = paths
+        .iter()
+        .enumerate()
+        .map(|(index, p)| File {
+            original: None,
+            index,
+            path: p.into(),
+            size_bytes: MIB,
+            progress_bytes: Some(MIB),
+            priority: Priority::Normal,
+            missing: false,
+            mismatched: false,
+            on_disk: false,
+            too_big: None,
+        })
+        .collect();
+    let service = MemoryService::new()
+        .with_torrents(vec![t(4, "The Long Way Home (2011-2018) Complete Series [1080p]", Status::Seeding, 40_000 * MIB, 40_000 * MIB, 0, 0, 4)])
+        .with_files(4, files);
+    bunny(s, service, last);
+    model::placing::open_folders(s);
 }
 
 /// Big Buck Bunny's files in the demo, some downloaded, one set Off.

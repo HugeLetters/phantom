@@ -63,13 +63,33 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
 fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
     let height = ui.spacing().row;
     let pad = ui.spacing().s4;
+    // DEMO VARIANT (PHANTOM_DEMO_TREE=1): folders open only along the chosen one's path, a ▸ / ▾ on
+    // those with folders in them, and the chosen folder's whole path in a line above the list.
+    let tree = std::env::var_os("PHANTOM_DEMO_TREE").is_some();
+    let here = f.folders[f.chosen].path.clone();
+    let open = |p: &str| p.is_empty() || here == p || here.starts_with(&format!("{p}/"));
+    let mut shown: Vec<usize> = Vec::new();
     let mut rows: Vec<El> = f
         .folders
         .iter()
         .enumerate()
+        .filter(|(_, folder)| {
+            let show = !tree || folder.path.rsplit_once('/').map_or(true, |(parent, _)| open(parent));
+            if show {
+                shown.push(0);
+            }
+            show
+        })
         .map(|(i, folder)| {
+            let has_inside = f.folders.get(i + 1).is_some_and(|n| n.depth > folder.depth);
+            let mark = match (tree && has_inside, tree && open(&folder.path) && i != 0) {
+                (false, _) => "   ",
+                (true, true) => "▾ ",
+                (true, false) => "▸ ",
+            };
+            let shown_name = if tree { format!("{mark}{}", folder.name) } else { folder.name.clone() };
             let chosen = i == f.chosen;
-            let name = ui.cell_text(folder.name.clone(), Tone::Normal, false);
+            let name = ui.cell_text(shown_name, Tone::Normal, false);
             let line = row()
                 .key(format!("folders-row-{i}"))
                 .w_full()
@@ -89,7 +109,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
         .collect();
     if let Some((field, _)) = &f.naming {
         let depth = f.folders[f.chosen].depth;
-        let after = f.folders[f.chosen + 1..].iter().take_while(|folder| folder.depth > depth).count();
+        let after = if tree { 0 } else { f.folders[f.chosen + 1..].iter().take_while(|folder| folder.depth > depth).count() };
         let field = ui
             .text_field("folders-new-field", field, label)
             .placeholder(label)
@@ -108,7 +128,20 @@ fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
             .grow(1.0)
             .min_w(0.0);
         let line = row().key("folders-new-row").w_full().h(height + 4.0).center_y().pl(INDENT * (depth + 1) as f32).child(field);
-        rows.insert(f.chosen + 1 + after, line);
+        let at = if tree { rows.len().min(shown_before(f, &open)) } else { f.chosen + 1 + after };
+        rows.insert(at, line);
+    }
+    if tree {
+        let path = if here.is_empty() { f.folders[0].name.clone() } else { here.replace('/', "  ›  ") };
+        rows.insert(0, row().key("folders-path").w_full().h(height).center_y().pl(pad).pr(pad).child(ui.cell_text(format!("DEMO · path: {path}"), Tone::Muted, false)));
     }
     rows
+}
+
+/// DEMO: how many rows of the open tree come up to and with the chosen folder's.
+fn shown_before(f: &Folders, open: &dyn Fn(&str) -> bool) -> usize {
+    f.folders[..=f.chosen]
+        .iter()
+        .filter(|folder| folder.path.rsplit_once('/').map_or(true, |(parent, _)| open(parent)))
+        .count()
 }
