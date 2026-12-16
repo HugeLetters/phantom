@@ -104,7 +104,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     let heading = |room: f32, tight: bool| {
         let shown = crate::ui::shorten_middle(name, |text| ui.heading_width(text) <= room);
         if s.rename.editing(t.id) {
-            let reach = if tight { (ui.heading_width(&shown) + ui.spacing().s2).min(room) } else { room };
+            let reach = if tight { (ui.heading_width(&shown) + TEXT_INSET + CARET).min(room) } else { room };
             return rename_field(s, ui, ui.heading(shown).min_w(0.0).shrink(), reach);
         }
         let heading = ui.heading(shown.clone()).key("details-name").min_w(0.0).shrink();
@@ -252,6 +252,9 @@ fn rename_field(s: &Phantom, ui: &Ui, title: El, room: f32) -> El {
 
 /// The key of the title's place while the rename field is drawn over it.
 pub const RENAME_ROOM: &str = "details-name-room";
+
+/// The room the caret at the end of the name takes in a box as wide as the name: with less, the text scrolls.
+const CARET: f32 = 2.0;
 
 /// How far the rename field's box reaches above and below the line the name takes.
 const BOX_OUT: f32 = 2.0;
