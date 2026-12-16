@@ -117,11 +117,11 @@ fn main_surfaces(d: &Desk, out: &mut Vec<String>) {
         &on_torrents_offered(s),
         &crate::commands::Selected::of(&s.table, &s.torrents),
         &recent::offered(s),
-        false,
+        None,
     );
     ui_entries(&rows, "    ", out);
     out.push(" file menu:".into());
-    let files = crate::views::file_menu::entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane), false);
+    let files = crate::views::file_menu::entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane), None);
     ui_entries(&files, "    ", out);
     out.push(" keys (torrent list):".into());
     for chord in chords() {
@@ -203,8 +203,10 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     let mut cut = torrent(2, "Cut");
     cut.status = Status::Paused;
     // Album's first file is on disk, so its Open, Reveal and Move to Trash are offered.
+    // Album's first file was placed (it has an original), and Cut renamed: their Original items.
+    cut.original_name = Some("Cut (2010)".into());
     let file = |index, path: &str, on_disk| File {
-        original: None,
+        original: (index == 0).then(|| "Disc 1/Intro.flac".into()),
         index,
         path: path.into(),
         size_bytes: MIB,

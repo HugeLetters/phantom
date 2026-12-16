@@ -255,6 +255,71 @@ pub fn copied_magnets(n: usize) -> String {
     if n == 1 { copied_magnet().to_owned() } else { format!("Copied {n} magnet links") }
 }
 
+/// What Copy ▸ copies besides the magnet link (#87): a value of a torrent or of its selected files.
+/// Each is worded for the menu's submenu, the palette and the status bar by the functions below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copied {
+    Name,
+    /// Where it is on disk: a torrent's folder (or its file), a file's own path.
+    Path,
+    InfoHash,
+    /// The name it was renamed from; only a renamed torrent or file has one.
+    OriginalName,
+    /// A file's path inside the torrent as published; only a placed file has one.
+    OriginalPath,
+}
+
+/// The row menu's and the file menu's item that opens Copy's submenu.
+pub fn copy_submenu() -> &'static str {
+    "Copy"
+}
+
+/// What an item of Copy ▸ says: "Name", "Path", "Info hash", "Original name", "Original path".
+pub fn copy_item(what: Copied) -> &'static str {
+    match what {
+        Copied::Name => "Name",
+        Copied::Path => "Path",
+        Copied::InfoHash => "Info hash",
+        Copied::OriginalName => "Original name",
+        Copied::OriginalPath => "Original path",
+    }
+}
+
+/// Copy ▸'s magnet item, worded for `n` torrents: "Magnet link", "Magnet links".
+pub fn copy_magnet_item(n: usize) -> &'static str {
+    if n > 1 { "Magnet links" } else { "Magnet link" }
+}
+
+/// What the palette (and the Edit menu) calls a copy of a torrent's value: "Copy info hash"; of a
+/// selected file's, "Copy file path", so that the two kinds read apart when the palette is filtered
+/// to "copy".
+pub fn copy_command(what: Copied, of_file: bool) -> &'static str {
+    match (what, of_file) {
+        (Copied::Name, false) => "Copy name",
+        (Copied::Path, false) => "Copy path",
+        (Copied::InfoHash, false) => "Copy info hash",
+        (Copied::OriginalName, false) => "Copy original name",
+        (Copied::OriginalPath, false) => "Copy original path",
+        (Copied::Name, true) => "Copy file name",
+        (Copied::Path, true) => "Copy file path",
+        (Copied::InfoHash, true) => "Copy file info hash",
+        (Copied::OriginalName, true) => "Copy original file name",
+        (Copied::OriginalPath, true) => "Copy original file path",
+    }
+}
+
+/// That a copy of `n` values worked, as the bar's line: "Copied the info hash", "Copied 3 paths".
+pub fn copied(what: Copied, n: usize) -> String {
+    let (one, many) = match what {
+        Copied::Name => ("the name", "names"),
+        Copied::Path => ("the path", "paths"),
+        Copied::InfoHash => ("the info hash", "info hashes"),
+        Copied::OriginalName => ("the original name", "original names"),
+        Copied::OriginalPath => ("the original path", "original paths"),
+    };
+    if n == 1 { format!("Copied {one}") } else { format!("Copied {n} {many}") }
+}
+
 /// What a link or a file named in a failed add's list is: a magnet link with a name says the name;
 /// a link without one is the link, on a line of its own, shortened in the middle; a file is its name.
 pub fn add_what(what: &str) -> Line {

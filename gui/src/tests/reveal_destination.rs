@@ -75,7 +75,7 @@ fn an_unreachable_destination_offers_no_reveal() {
     shown.lose(&destination);
     let menu = row_menu(&mut rt, 1);
     assert_eq!(has(&menu), (false, false), "{menu:?}");
-    assert!(menu.contains(&"Copy magnet link".to_owned()), "the rest stays");
+    assert!(menu.contains(&"Copy".to_owned()), "the rest stays");
     shortcut(&mut rt, OnTorrents::Reveal);
     settle(&mut rt);
     assert_eq!(shown.all(), [], "the key does nothing");

@@ -1718,7 +1718,7 @@ fn row_menu_scene(s: &mut Phantom, move_to: bool) {
     let open = menu::Open::Row { id: 1, at: (240.0, 110.0) };
     overlay::open_menu(s, open);
     if move_to {
-        s.screen.move_sub = Some(open);
+        s.screen.row_sub = Some((open, crate::views::row_menu::Sub::MoveTo));
     }
 }
 

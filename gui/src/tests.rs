@@ -1,6 +1,7 @@
 //! The UI driven like a person would, against `MemoryService` on Rune's virtual clock.
 
 mod band;
+mod copying;
 mod files;
 mod generated;
 mod lights;
@@ -482,6 +483,13 @@ fn row_menu(rt: &mut Runtime<Phantom>, id: TorrentId) -> Vec<String> {
 /// its ways in.
 fn send_replace(rt: &mut Runtime<Phantom>, id: TorrentId) {
     crate::model::command(&mut *rt.state.service, &[id], TorrentCommand::Replace);
+}
+
+/// Picks `item` of Copy ▸ in torrent `id`'s row menu.
+fn row_copy(rt: &mut Runtime<Phantom>, id: TorrentId, item: &str) {
+    right_click_row(rt, id);
+    pick_choice(rt, "row-menu", "Copy");
+    pick_choice(rt, "row-menu", item);
 }
 
 fn row_pick(rt: &mut Runtime<Phantom>, id: TorrentId, label: &str) {
@@ -984,7 +992,7 @@ fn the_row_menu_and_keys_open_and_reveal_only_a_location_on_disk_now() {
     // The destination gone too: neither.
     shown.lose(&destination);
     assert_eq!(has(&row_menu(&mut rt, 1)), (false, false), "gone");
-    assert!(row_menu(&mut rt, 1).contains(&"Copy magnet link".to_owned()), "the rest stays");
+    assert!(row_menu(&mut rt, 1).contains(&"Copy".to_owned()), "the rest stays");
     shortcut(&mut rt, OnTorrents::Open);
     shortcut(&mut rt, OnTorrents::Reveal);
     rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
@@ -1328,7 +1336,7 @@ fn copy_magnet_link_copies_the_info_hash_and_name() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Big Buck Bunny (2008)")]));
     tap(&mut rt, "rows/0");
     settle(&mut rt);
-    row_pick(&mut rt, 0, "Copy magnet link");
+    row_copy(&mut rt, 0, "Magnet link");
     let copied = rt.copy_request.take().expect("a copy");
     assert_eq!(&*copied, format!("magnet:?xt=urn:btih:{:040x}&dn=Big%20Buck%20Bunny%20%282008%29", 0));
 }
@@ -1655,7 +1663,7 @@ fn copying_says_so_in_the_status_bar() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a")]));
     tap(&mut rt, "rows/0");
     settle(&mut rt);
-    row_pick(&mut rt, 0, "Copy magnet link");
+    row_copy(&mut rt, 0, "Magnet link");
     assert!(rt.copy_request.take().is_some(), "a copy");
     assert_eq!(notice(&rt), Some(client::display::app::copied_magnet()));
 }

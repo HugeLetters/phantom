@@ -145,9 +145,9 @@ pub fn press_reach(s: &mut Phantom) {
 /// A menu opens, over whatever else was open.
 pub fn open_menu(s: &mut Phantom, open: menu::Open) {
     opening(s, Overlay::Menu);
-    // A menu opens with its Move to ▸ closed.
-    s.screen.move_sub = None;
-    s.screen.priority_sub = false;
+    // A menu opens with its submenus closed.
+    s.screen.row_sub = None;
+    s.screen.file_sub = None;
     s.screen.menu_off = None;
     s.menu = s.menu.then(menu::Event::Open(open));
 }

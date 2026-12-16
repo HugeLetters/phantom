@@ -638,7 +638,9 @@ fn a_torrents_commands_are_off_while_an_undo_puts_it_back() {
     assert!(on.iter().all(|c| c.action().is_none()), "only what touches nothing of it stays on: {on:?}");
     assert_eq!(crate::commands::on_torrents(&rt.state), on, "the palette and the keys leave the rest out");
     let drawn: Vec<String> = drawn_menu(&rt, "row-menu").expect("a row menu").into_iter().flatten().collect();
-    assert_eq!(drawn.len(), items.len(), "the row menu draws them, greyed: {drawn:?}");
+    // The copies are one item, Copy ▸.
+    let one_copy = items.iter().filter(|(c, _)| !c.is_copy()).count() + 1;
+    assert_eq!(drawn.len(), one_copy, "the row menu draws them, greyed: {drawn:?}");
     let tip = |e: &rune::ElementInfo| e.help.as_deref() == Some("Coming back from an Undo");
     let tips = rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() != Some("toggle-button") && tip(e)).count();
     assert_eq!(tips, off.len(), "each greyed one says why in its tip, as the row's toggle does");
@@ -700,12 +702,14 @@ fn the_row_menu_of_a_selection_being_put_back_stays_open_greyed() {
     right_click_row(&mut rt, 0);
     assert_eq!(rt.state.table.selected_len(), 2, "the menu is of both");
     let offered = crate::commands::on_torrents_offered(&rt.state);
-    let greyed = |(c, o): &(OnTorrents, Offer)| o.comes_back() || (*c == OnTorrents::CopyMagnet && *o == Offer::Enabled);
+    // The copies touch nothing of the torrent, so they stay on.
+    let greyed = |(c, o): &(OnTorrents, Offer)| o.comes_back() || (c.is_copy() && *o == Offer::Enabled);
     assert!(!offered.is_empty() && offered.iter().all(greyed), "every item greyed: {offered:?}");
     wait(&mut rt, 0.1);
     assert!(matches!(rt.state.menu, crate::menu::Menu::Open(crate::menu::Open::Row { .. })), "the menu stays open");
     let drawn = drawn_menu(&rt, "row-menu").expect("a row menu drawn");
-    assert_eq!(drawn.into_iter().flatten().count(), offered.len(), "with each item, greyed");
+    let items = offered.iter().filter(|(c, _)| !c.is_copy()).count() + 1;
+    assert_eq!(drawn.into_iter().flatten().count(), items, "with each item, greyed, the copies as Copy ▸");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
     wait(&mut rt, 1.5);
