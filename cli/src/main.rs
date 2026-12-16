@@ -736,7 +736,7 @@ mod settings_tests {
             lines(Reach::Hard { cause: HardToReach::NoRouter })[3..],
             [
                 "reachable  probably not: no connection from the internet so far",
-                "           No router answered Phantom",
+                "           Your router didn't answer Phantom's UPnP request",
                 "           Turn on UPnP on your router, or forward port 51413 there",
             ]
         );

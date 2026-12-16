@@ -49,7 +49,7 @@ fn each_thing_a_connection_cant_do_says_so() {
         ),
         (tell(TellRefusal::UnsupportedHere), "unsupported here: telling which process the service is"),
         (tell(TellRefusal::Unsupported), "unsupported on Windows: telling the service to quit"),
-        (other_build("abc", "def"), "service is build abc, we start def"),
+        (other_build("abc", "def"), "the running service is build abc; this Phantom starts build def"),
     ] {
         assert_eq!(said, words);
     }
@@ -169,8 +169,8 @@ fn a_refused_undo_names_both_torrents_and_the_path_where_their_files_clash() {
 fn what_stayed_in_the_trash_is_said_with_its_path_on_a_line() {
     let taken = proto::InTrash { path: at("/d/A/a.flac"), why: proto::Stayed::Taken };
     let emptied = proto::InTrash { path: at("/d/A/b.flac"), why: proto::Stayed::Emptied };
-    assert_eq!(undo::stayed(&taken), "/d/A/a.flac stayed in the Trash: something is already at its path.");
-    assert_eq!(undo::stayed(&emptied), "/d/A/b.flac isn't in the Trash any more.");
+    assert_eq!(undo::stayed(&taken), "/d/A/a.flac stayed in the Trash: something is already at its path");
+    assert_eq!(undo::stayed(&emptied), "/d/A/b.flac isn't in the Trash any more");
     let lines = undo::stayed_lines(&[taken, emptied]);
     assert_eq!(
         lines,
@@ -202,8 +202,12 @@ fn a_move_to_trash_says_how_many_files_moved() {
     assert_eq!(happened(files(1), 2), "Moved a file to the Trash");
     assert_eq!(happened(files(3), 1), "Moved 3 files to the Trash");
     let named = ["Album".to_owned(), "01 Intro.flac".to_owned()];
-    assert_eq!(happened_listing(files(1), 1, &named).plain(), "Album\n01 Intro.flac\nSet to Off", "no \"so it won't be downloaded again\"");
-    assert_eq!(happened_listing(files(3), 3, &named[..1]).plain(), "Album\nSet to Off");
+    assert_eq!(
+        happened_listing(files(1), 1, &named).plain(),
+        "Album\n01 Intro.flac\nIts priority is now Off",
+        "no \"so it won't be downloaded again\""
+    );
+    assert_eq!(happened_listing(files(3), 3, &named[..1]).plain(), "Album\nTheir priority is now Off");
     let undo = |count| Undoable { seq: 1, action: files(count), torrents: vec![proto::Named { id: 3, name: "Album".into() }] };
     assert_eq!(undone_line(&undo(1)), "A file is back from the Trash");
     assert_eq!(undone_listing(&undo(1), None).plain(), "Album");
@@ -223,9 +227,9 @@ fn a_priority_change_is_named_in_the_undo_menu_and_its_undo_says_what_came_back(
         torrents: vec![proto::Named { id: 3, name: "Album".into() }],
     };
     assert_eq!(undo_entry(&undo(1)), "Undo Priority Change");
-    assert_eq!(undone_line(&undo(1)), "A file has its priority back");
-    assert_eq!(undone_line(&undo(2)), "2 files have their priorities back");
-    assert_eq!(undone(&undo(1)), "A file of Album has its priority back");
+    assert_eq!(undone_line(&undo(1)), "A file's priority is back");
+    assert_eq!(undone_line(&undo(2)), "The priorities of 2 files are back");
+    assert_eq!(undone(&undo(1)), "The priority of a file of Album is back");
     let (short, why) = cant_undo_line(&undo(1), &CantUndo::Changed);
     assert_eq!((short.as_str(), why.plain().as_str()), ("Couldn't undo the Priority Change", "Album\nSomething changed since"));
 }
@@ -237,8 +241,8 @@ fn a_remove_and_a_rename_have_no_note_and_a_delete_keeps_its_one() {
     let one = ["Album".to_owned()];
     assert_eq!(happened_listing(UndoAction::Remove, 1, &one).plain(), "Album");
     assert_eq!(happened_listing(UndoAction::Rename, 1, &[changed("Album", "Album 2")]).plain(), "Album → Album 2");
-    assert_eq!(happened_listing(UndoAction::Delete, 1, &one).plain(), "Album\nIts files are in the Trash.");
-    assert_eq!(happened_listing(UndoAction::Delete, 2, &one).plain(), "Album\nTheir files are in the Trash.");
+    assert_eq!(happened_listing(UndoAction::Delete, 1, &one).plain(), "Album\nIts files are in the Trash");
+    assert_eq!(happened_listing(UndoAction::Delete, 2, &one).plain(), "Album\nTheir files are in the Trash");
 }
 
 /// A Rename's undo lists "renamed → original", once this app knows what it was renamed from.
@@ -286,14 +290,14 @@ fn an_undo_of_several_says_how_many_are_back_and_which_one_isnt() {
     let named = |id: u64| proto::Named { id, name: format!("T{id}") };
     let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: (1..=3).map(named).collect() };
     assert_eq!(undone(&undo), "3 torrents are back");
-    assert_eq!(cant_undo(&undo, &CantUndo::NotKept).0, "Couldn't undo Delete of 3 torrents");
+    assert_eq!(cant_undo(&undo, &CantUndo::NotKept).0, "Couldn't undo the Delete of 3 torrents");
     assert_eq!(
         cant_undo_line(&undo, &CantUndo::NotKept),
         ("Couldn't undo the Delete".into(), Listing::new("T1\nT2\nT3", "What Phantom kept of it can't be read"))
     );
     assert_eq!(undo_entry(&undo), "Undo Delete", "Edit ▸ Undo names the action, not the torrents (#87)");
     let not = proto::NotBack { torrent: named(2), action: UndoAction::Delete, why: CantUndo::NotKept };
-    assert_eq!(not_back(&not), ("Couldn't undo Delete of T2".into(), "What Phantom kept of it can't be read".into()));
+    assert_eq!(not_back(&not), ("Couldn't undo the Delete of T2".into(), "What Phantom kept of it can't be read".into()));
     let again = proto::NotBack { why: CantUndo::InList, ..not };
     assert_eq!(not_back(&again), ("T2 is already in the list".into(), String::new()), "nothing touched: nothing more to say");
     assert_eq!(not_back_line(&again), ("Already in the list".into(), Listing::new("T2", "")), "the name is the list's");
@@ -321,6 +325,11 @@ fn statuses_priorities_adds_and_link_problems_have_their_words() {
     assert_eq!(link_problem(LinkProblem::NotALink), "Not a magnet link, a .torrent URL or an info hash");
     assert_eq!(link_problem(LinkProblem::NoInfoHash), "The magnet link has no complete info hash");
     assert_eq!(adds_failed(2, 5), "Couldn't add 2 of 5");
+    // A command that takes its torrents as an object counts them: "of 2 of 3" doesn't read.
+    assert_eq!(commands_failed(proto::Action::TrashFiles, 1, 1), "Couldn't move the torrent's files to the Trash");
+    assert_eq!(commands_failed(proto::Action::TrashFiles, 2, 3), "Couldn't move the files of 2 torrents to the Trash");
+    assert_eq!(commands_failed(proto::Action::TrashFiles, 1, 3), "Couldn't move the files of a torrent to the Trash");
+    assert_eq!(commands_failed(proto::Action::Delete, 2, 5), "Couldn't delete 2 of 5");
     assert_eq!(adds_failed(1, 1), "Couldn't add the torrent");
     assert_eq!(only_torrent_files(), "Phantom only opens .torrent files");
 }
@@ -378,7 +387,7 @@ fn reasons_and_refusals_read_as_sentences() {
 /// stack, a priority change or a file move as a Remove does.
 #[test]
 fn a_dead_undo_says_a_newer_change_comes_first_whatever_it_is() {
-    assert_eq!(undo_off(&UndoOff::Newer, &[]), "A newer change comes first: undo that one before this");
+    assert_eq!(undo_off(&UndoOff::Newer, &[]), "Undo the newer change first");
     assert_eq!(undo_off(&UndoOff::PastLimit, &[]), "Only the last 20 changes can be undone");
 }
 

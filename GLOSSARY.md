@@ -333,7 +333,7 @@ command, a selection's files together): each file it changed gets the priority i
 sets it, but never Normal over the person's file at its path ("something changed since"); one that
 changed nothing isn't on the stack. A torrent's undos are a
 chain, newest first: each finds the torrent as the newer ones' undos left it. Only a Move of the whole
-torrent and Replace end it: as either comes, every undo of the torrent is dropped ("Changed since"),
+torrent and Replace end it: as either comes, every undo of the torrent is dropped ("Something changed since"),
 and a Move cancelled later brings none back. The last
 20 of them can be undone, last first; Pause, Resume, Add
 and Check aren't undone, and there's no redo. Refused, with why, when

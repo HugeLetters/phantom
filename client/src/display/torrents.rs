@@ -367,11 +367,23 @@ pub(crate) fn refusal(refusal: &Refusal) -> String {
 }
 
 /// The title of the entry about a command sent to `total` torrents, `failed` of which it didn't do:
-/// "Couldn't delete 2 of 5", or "Couldn't delete the torrent" when it was sent to one.
+/// "Couldn't delete 2 of 5", or "Couldn't delete the torrent" when it was sent to one. A command that
+/// takes its torrents as an object counts them instead, as "of 2 of 5" doesn't read: "Couldn't move
+/// the files of 2 torrents to the Trash" (the list under it names them).
 pub fn commands_failed(action: Action, failed: usize, total: usize) -> String {
     let verb = command_verb(action);
-    match total {
-        1 => format!("Couldn't {verb} the torrent"),
+    let of = verb.ends_with(" of");
+    match (total, of) {
+        (1, _) if matches!(action, Action::TrashFiles) => "Couldn't move the torrent's files to the Trash".to_owned(),
+        (1, _) => format!("Couldn't {verb} the torrent"),
+        (_, true) if matches!(action, Action::TrashFiles) => match failed {
+            1 => "Couldn't move the files of a torrent to the Trash".to_owned(),
+            n => format!("Couldn't move the files of {n} torrents to the Trash"),
+        },
+        (_, true) => match failed {
+            1 => format!("Couldn't {verb} a torrent"),
+            n => format!("Couldn't {verb} {n} torrents"),
+        },
         _ => format!("Couldn't {verb} {failed} of {total}"),
     }
 }

@@ -2484,7 +2484,7 @@ fn settings_the_service_reset_show_from_its_snapshot() {
 fn a_reset_of_a_saved_theme_names_it_in_the_list_not_the_line() {
     let reset = [r#"saved_presets."Calm Evenings With A Long Name".dark"#.to_owned(), "upnp".to_owned()];
     let notice = crate::model::settings::reset_notice(&reset, "gui.json").expect("a reset");
-    assert_eq!(notice.short, "Settings reset");
+    assert_eq!(notice.short, "Invalid settings were reset");
     let mut rt = app(MemoryService::new());
     rt.update(move |s, _| s.bar.tell(notice.clone()));
     settle(&mut rt);
@@ -2546,7 +2546,7 @@ fn the_settings_reset_notice_reveals_the_copy_and_opens_settings_on_the_tab_of_w
         reset_notice(&["app_icon".into()], "gui.json").expect("one was reset")
     }
     assert!(reset_notice(&[], "gui.json").is_none());
-    assert_eq!(reset().short, "Settings reset", "the line in fixed words, the settings named in the list");
+    assert_eq!(reset().short, "Invalid settings were reset", "the line in fixed words, the settings named in the list");
     let (to_settings, inbox) = windows::link(|| {});
     let mut rt = app(MemoryService::new());
     rt.state.settings = to_settings;

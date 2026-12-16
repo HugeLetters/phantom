@@ -1,4 +1,4 @@
-//! "Hard to reach" (#9): the status bar's warning while peers on the internet likely can't connect,
+//! "Peers can't connect", hard to reach (#9): the status bar's warning while peers on the internet likely can't connect,
 //! and the popover a click opens with the likely cause and what to do.
 
 use proto::HardToReach;
@@ -11,7 +11,7 @@ use crate::model::zoom::MAIN_MIN;
 use crate::platform::Shown;
 use crate::service::Connection;
 
-const WARNING: &str = "Hard to reach";
+const WARNING: &str = "Peers can't connect";
 
 fn hard(cause: HardToReach) -> Runtime<Phantom> {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "A")]).hard_to_reach(cause));
@@ -57,7 +57,7 @@ fn the_warning_takes_the_place_of_connected_while_it_is_hard_to_reach() {
     rt.pointer_move(at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
     wait(&mut rt, 0.1);
     wait(&mut rt, 0.9);
-    assert_eq!(rt.help_tooltip().map(|(text, _)| text), Some("No router answered Phantom"), "its hover says why");
+    assert_eq!(rt.help_tooltip().map(|(text, _)| text), Some("Your router didn't answer Phantom's UPnP request"), "its hover says why");
 
     tap(&mut rt, "reach-trigger");
     assert!(!popover(&rt).is_empty());

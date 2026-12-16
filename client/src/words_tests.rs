@@ -1,5 +1,5 @@
 //! The words a connection that fails shows, pinned (#780): the CLI's error and the app's hover over
-//! "Service unavailable" or "Another Phantom is still running", each from a real cause on a real
+//! "Disconnected" or "Another Phantom is still running", each from a real cause on a real
 //! socket in a temp data dir. The CLI prints `Error: ` and the same words; the hover makes them a
 //! sentence.
 
@@ -112,7 +112,7 @@ fn each_cause_on_the_socket_says_why() {
     serve("another");
     // `phantom stop` meets another build (it says only "service is not running").
     let other = Client::connect_to_build_of(&exe).err().expect("another build");
-    assert_eq!(other.to_string(), format!("service is build another, we start {ours}"));
+    assert_eq!(other.to_string(), format!("the running service is build another; this Phantom starts build {ours}"));
 
     // Told to quit, the process on the socket isn't a phantom-service: this test is.
     let at = Instant::now();

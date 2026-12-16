@@ -6,7 +6,7 @@ use proto::HardToReach;
 
 /// That it's hard to reach, in the status bar and over why.
 pub fn hard_to_reach() -> &'static str {
-    "Hard to reach"
+    "Peers can't connect"
 }
 
 /// What that means.
@@ -17,11 +17,11 @@ pub fn meaning() -> &'static str {
 /// Why peers on the internet likely can't connect.
 pub fn cause(cause: HardToReach) -> &'static str {
     match cause {
-        HardToReach::LocalNetwork => "macOS keeps Phantom from your router",
-        HardToReach::NoRouter => "No router answered Phantom",
-        HardToReach::Refused => "Your router refused to let peers in",
+        HardToReach::LocalNetwork => "macOS blocks Phantom from your local network",
+        HardToReach::NoRouter => "Your router didn't answer Phantom's UPnP request",
+        HardToReach::Refused => "Your router refused to forward Phantom's port",
         HardToReach::NoPublicAddress => "Your router is behind another one, or your provider's",
-        HardToReach::UpnpOff => "UPnP is off, so your router isn't asked to let peers in",
+        HardToReach::UpnpOff => "UPnP is off, so Phantom doesn't ask your router to forward its port",
     }
 }
 

@@ -10,7 +10,7 @@ pub fn connection(state: &State) -> &'static str {
         State::Replacing { .. } | State::Terminating { .. } => "Restarting the service…",
         State::Spawning { .. } => "Starting the service…",
         State::Connected { .. } => "Connected",
-        State::Lost { .. } => "Service unavailable",
+        State::Lost { .. } => "Disconnected",
         State::Stuck { .. } => "Another Phantom is still running",
         State::Outdated => "Phantom was updated",
     }
@@ -48,7 +48,7 @@ pub fn outdated_hint() -> &'static str {
     "Restart the app to use the new version"
 }
 
-/// The button after "Service unavailable" that reveals the service's log in Finder.
+/// The button after "Disconnected" that reveals the service's log in Finder.
 pub fn show_log() -> &'static str {
     "Show log"
 }
@@ -118,5 +118,5 @@ pub(super) fn os_error(error: &OsError) -> String {
 /// The service that answered isn't the build this client starts (`phantom stop` says only that
 /// none is running).
 pub(crate) fn other_build(build_id: &str, ours: &str) -> String {
-    format!("service is build {build_id}, we start {ours}")
+    format!("the running service is build {build_id}; this Phantom starts build {ours}")
 }
