@@ -362,9 +362,12 @@ fn space_matches_the_row_button_in_every_status() {
         Status::Error { failure: TorrentFailure::DiskFull },
     ];
     for status in statuses {
-        let mut rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(1, "Album", status.clone(), 1, 2, 0, 0, 0)]));
+        // The fake service seeds some statuses only by their causes, so the status is set on the listed
+        // torrent: both Space and the button read it and its actions.
+        let mut rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(1, "Album", Status::Downloading, 1, 2, 0, 0, 0)]));
         select(&mut rt, 1);
-        let t = rt.state.torrents.iter().find(|t| t.id == 1).expect("listed").clone();
+        rt.state.torrents[0].status = status.clone();
+        let t = rt.state.torrents[0].clone();
         assert_eq!(crate::commands::toggle(&rt.state), Some(crate::commands::row_toggle(&rt.state, &t).0), "{status:?}");
     }
 }
