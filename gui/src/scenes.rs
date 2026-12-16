@@ -818,6 +818,20 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         overlay::open_menu(s, menu::Open::Row { id: 8, at: (240.0, 110.0) });
         s.screen.menu_off = Some(commands::OnTorrents::MoveTo.spec().id.to_owned());
     }),
+    // Copy ▸ (#87): the row menu of a renamed torrent with it open; the file menu of a selection with a
+    // placed file, Copy ▸ open; the palette filtered to "copy"; the status bar after a copy.
+    ("copy-row-menu", copy_row_menu_scene),
+    ("copy-file-menu", copy_file_menu_scene),
+    ("copy-palette", |s| {
+        copy_selected(s);
+        model::palette::open(s);
+        s.palette.query = rune::TextEdit::new("copy");
+        s.palette.query.focused = true;
+    }),
+    ("copy-status", |s| {
+        copy_selected(s);
+        s.bar.tell(Notice::new(client::display::app::copied(client::display::app::Copied::InfoHash, 1)).brief());
+    }),
     ("notice", |s| {
         s.service = Box::new(demo_service());
         s.bar.tell(Notice::error("Not a magnet link or .torrent URL"));
@@ -1720,6 +1734,40 @@ fn row_menu_scene(s: &mut Phantom, move_to: bool) {
     if move_to {
         s.screen.row_sub = Some((open, crate::views::row_menu::Sub::MoveTo));
     }
+}
+
+/// The second torrent, renamed from "Sintel (2010) 4K", selected.
+fn copy_selected(s: &mut Phantom) {
+    listed(s, moves());
+    s.table.select("1");
+    if let Some(t) = s.torrents.iter_mut().find(|t| t.id == 1) {
+        t.original_name = Some("Sintel (2010) 4K".into());
+    }
+    model::look_at_disk(s);
+    s.mounted.offer(commands::OnTorrents::ALL);
+}
+
+/// Its row menu open, with Copy ▸ open.
+fn copy_row_menu_scene(s: &mut Phantom) {
+    copy_selected(s);
+    let open = menu::Open::Row { id: 1, at: (240.0, 110.0) };
+    overlay::open_menu(s, open);
+    s.screen.row_sub = Some((open, crate::views::row_menu::Sub::Copy));
+}
+
+/// Big Buck Bunny's files, one placed, selected, the file menu open with Copy ▸ open.
+fn copy_file_menu_scene(s: &mut Phantom) {
+    bunny(s, demo_service(), 5);
+    if let Some(d) = s.pane.details.as_mut()
+        && let Some(f) = d.files.iter_mut().find(|f| f.index == 5)
+    {
+        f.original = Some("Extras/making-of.mkv".into());
+    }
+    model::look_at_disk(s);
+    s.mounted.offer(commands::OnFiles::ALL);
+    s.mounted.offer(commands::OnTorrents::ALL);
+    overlay::open_menu(s, menu::Open::File { at: (420.0, 330.0) });
+    s.screen.file_sub = Some(crate::views::file_menu::Sub::Copy);
 }
 
 /// The row menu of a torrent in its first check, Phantom's own: no Move to… or Rename until it ends
