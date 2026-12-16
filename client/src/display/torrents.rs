@@ -365,7 +365,21 @@ pub(crate) fn refusal(refusal: &Refusal) -> String {
 /// The title of the entry about a command sent to `total` torrents, `failed` of which it didn't do:
 /// "Couldn't delete 2 of 5", or "Couldn't delete the torrent" when it was sent to one.
 pub fn commands_failed(action: Action, failed: usize, total: usize) -> String {
-    let verb = match action {
+    let verb = command_verb(action);
+    match total {
+        1 => format!("Couldn't {verb} the torrent"),
+        _ => format!("Couldn't {verb} {failed} of {total}"),
+    }
+}
+
+/// "Couldn't move “Sintel (4K)”": a command that failed for one torrent, Phantom's words and its name.
+/// The bar cuts a long name in the middle, the popover shows it whole.
+pub fn command_failed_of(action: Action, name: &str) -> String {
+    format!("Couldn't {} “{name}”", command_verb(action))
+}
+
+fn command_verb(action: Action) -> &'static str {
+    match action {
         Action::Pause => "pause",
         Action::Resume => "resume",
         Action::Check => "check",
@@ -381,10 +395,6 @@ pub fn commands_failed(action: Action, failed: usize, total: usize) -> String {
         Action::Replace => "replace the files of",
         Action::Open => "open",
         Action::Reveal => "show",
-    };
-    match total {
-        1 => format!("Couldn't {verb} the torrent"),
-        _ => format!("Couldn't {verb} {failed} of {total}"),
     }
 }
 

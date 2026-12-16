@@ -406,7 +406,7 @@ impl Note {
         match (self.undo, self.moved) {
             (Some(Press::Remove), _) => "Couldn't undo the Remove".into(),
             (Some(Press::Delete), _) => "Couldn't undo the Delete".into(),
-            (None, true) => client::display::commands_failed(Do::Move, 1, 1),
+            (None, true) => client::display::torrents::command_failed_of(Do::Move, &self.failed[0].0),
             (None, false) => client::display::torrents::adds_failed(self.failed.len(), self.total),
         }
     }

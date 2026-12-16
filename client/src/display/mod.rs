@@ -39,8 +39,8 @@ use self::{app::*, connection::*, moving::*, notice::*, settings::*, torrents::*
 pub use connection::connection_why;
 pub use settings::{listen_port, ratio, records_set_aside_why, seed_time, setting_undone, settings_reset, speed_limit, value_problem};
 pub use torrents::{
-    add_failure, added, commands_failed, move_progress, name_problem, not_added, priority, service_error, status, status_reason,
-    unavailable,
+    add_failure, added, command_failed_of, commands_failed, move_progress, name_problem, not_added, priority, service_error, status,
+    status_reason, unavailable,
 };
 pub use undo::{not_back, partly_undone, undone};
 

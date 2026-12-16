@@ -1015,7 +1015,7 @@ fn a_partly_failed_delete_deleted_again_takes_two_undos() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero")]).trash_partly("Zero"));
     quiet(&mut rt);
     delete_row(&mut rt, 0);
-    assert_eq!(shorts(&rt), ["Couldn't delete the torrent"]);
+    assert_eq!(shorts(&rt), ["Couldn't delete “Zero”"]);
     delete_row(&mut rt, 0);
     let failed = |rt: &Runtime<Phantom>| shorts(rt).iter().filter(|s| s.starts_with("Couldn't delete")).count();
     let in_error = |rt: &Runtime<Phantom>| matches!(rt.state.torrents[0].status, Status::Error { .. });
@@ -1034,7 +1034,7 @@ fn a_partly_failed_deletes_error_leaves_when_it_is_undone() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero")]).trash_partly("Zero"));
     quiet(&mut rt);
     delete_row(&mut rt, 0);
-    assert_eq!(shorts(&rt), ["Couldn't delete the torrent"]);
+    assert_eq!(shorts(&rt), ["Couldn't delete “Zero”"]);
     cmd_z(&mut rt);
     assert_eq!(listed(&rt), [0], "still listed");
     assert_eq!(shorts(&rt), ["Back, with its files"], "the error went with its Delete; what came back is told");

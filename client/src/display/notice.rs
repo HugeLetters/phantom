@@ -46,6 +46,11 @@ impl Listing {
         Self { groups }
     }
 
+    /// Only `why`'s lines: the notice's title already names the torrent.
+    pub fn reason(why: &Reason) -> Self {
+        Self { groups: vec![why.lines()] }
+    }
+
     /// Each of `failures`: what failed, and why under it.
     pub fn of_failures(failures: impl IntoIterator<Item = (String, String)>) -> Self {
         let groups = failures

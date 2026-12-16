@@ -113,6 +113,32 @@ impl Ui {
         if cut { line.help(path.to_owned()) } else { line }
     }
 
+    /// A notice's `line` (the bar's, in the small text) as it fits in `room`: whole, else with the torrent's `name` in
+    /// it cut in the middle with "…", its start and its end kept. A line without the name, or one that
+    /// is too long without it, is left whole: the bar truncates.
+    pub fn fit_line(&self, line: &str, name: Option<&str>, room: f32) -> String {
+        use rune::text::advance;
+        let font = self.k.ty.text_small;
+        let Some((name, at)) = name.and_then(|n| line.find(n).map(|at| (n, at))) else { return line.to_owned() };
+        if advance(line, font) <= room {
+            return line.to_owned();
+        }
+        let (before, after) = (&line[..at], &line[at + name.len()..]);
+        let chars: Vec<char> = name.chars().collect();
+        let joined = |kept: usize| {
+            let (head, tail) = (kept.div_ceil(2), kept / 2);
+            let cut: String = chars[..head].iter().chain(&['…']).chain(&chars[chars.len() - tail..]).collect();
+            format!("{before}{cut}{after}")
+        };
+        // The most of the name that still fits.
+        let (mut low, mut high) = (0, chars.len().saturating_sub(1));
+        while low < high {
+            let mid = (low + high).div_ceil(2);
+            if advance(&joined(mid), font) <= room { low = mid } else { high = mid - 1 }
+        }
+        joined(low)
+    }
+
     /// `path` as it fits in `room`: whole, else its start, "…", and its end: its last part (from the last "/")
     /// when that takes at most 60 % of `room`, else as much of the end as takes 40 %. The start gets what's left.
     fn cut_middle(&self, path: &str, room: f32) -> String {

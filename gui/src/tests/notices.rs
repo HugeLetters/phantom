@@ -1440,3 +1440,41 @@ fn escape_closes_the_notices_popover_first() {
     settle(&mut rt);
     assert_eq!(rt.state.table.selected_len(), 0, "the next Escape clears it");
 }
+
+/// A notice's title is Phantom's own few words and the torrent's name (#87): at the 640 pt minimum a
+/// long name is cut in the middle with "…" so the line fits whole next to the mark, the pill and ›,
+/// and the whole title is on the hover; a short one is shown whole. Two of one kind with different long
+/// names stay apart by the name's two ends.
+#[test]
+fn a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar() {
+    use proto::Action;
+    let words = [Action::Pause, Action::SetPriority, Action::TrashFiles, Action::Move, Action::PlaceFiles, Action::Rename, Action::Replace];
+    let second = format!("{LONG} — the Director's Cut");
+    for action in words {
+        let mut rt = app(MemoryService::new());
+        rt.set_viewport((640.0, 400.0), 2.0);
+        let title = |name: &str| client::display::torrents::command_failed_of(action, name);
+        let fixed = title("");
+        assert!(fixed.chars().count() <= 40, "Phantom's own words stay short: {fixed:?}");
+        rt.update(|s, _| s.bar.tell(Notice::error(title("Sintel (4K)")).naming("Sintel (4K)")));
+        settle(&mut rt);
+        let drawn = |rt: &Runtime<Phantom>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("notice-text")).expect("the line");
+        assert_eq!(drawn(&rt).text.as_deref(), Some(title("Sintel (4K)").as_str()), "a short name is whole");
+        for name in [LONG, second.as_str()] {
+            rt.update(|s, _| {
+                s.bar.dismiss_all();
+                s.bar.tell(Notice::error(title(name)).naming(name));
+            });
+            settle(&mut rt);
+            let line = drawn(&rt);
+            let text = line.text.clone().expect("its text");
+            assert!(text.starts_with(&fixed[..fixed.find('“').unwrap()]), "{text:?}");
+            assert!(text.contains('…') && text.ends_with('”'), "{action:?}: the name is cut in the middle: {text:?}");
+            let (pill, open) = (super::generated::rect_of(&rt, "notice-open").expect("›"), line.rect);
+            assert!(open[0] + open[2] <= pill[0] + 0.5, "{action:?}: the line {open:?} fits before › {pill:?}");
+            rt.pointer_move(line.rect[0] + line.rect[2] / 2.0, line.rect[1] + line.rect[3] / 2.0);
+            super::wait(&mut rt, 1.0);
+            assert_eq!(rt.help_tooltip().map(|(t, _)| t.to_owned()), Some(title(name)), "{action:?}: the whole title on the hover");
+        }
+    }
+}

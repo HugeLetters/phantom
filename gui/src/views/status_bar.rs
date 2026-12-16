@@ -54,12 +54,13 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     } else {
         String::new()
     };
-    let left = words_room + CONNECTION_ROOM + s.bar.newest().map_or(0.0, |n| notice_need(ui, n));
+    let line_room = width - words_room - CONNECTION_ROOM - MARK_ROOM;
+    let left = words_room + CONNECTION_ROOM + s.bar.newest().map_or(0.0, |n| notice_need(ui, n, line_room));
     let totals = if left + ui.caption_width(&speeds) <= width { speeds } else { String::new() };
 
     let mut bar = row().key("status").w_full().gap(ui.spacing().s4).center_y().child(ui.status_dot(tone)).child(words);
     if let Some(newest) = s.bar.newest() {
-        bar = bar.child(notices(s, newest, ui, width, room, layer));
+        bar = bar.child(notices(s, newest, ui, width, line_room, room, layer));
     }
     bar.child(el().grow(1.0)).child(ui.bar_figures(totals).key("totals"))
 }
@@ -127,9 +128,14 @@ fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>, r
     row().gap(ui.spacing().s4).items_start().w_full().child(ui.notice_mark(mark, tone).mt(2.0)).child(text)
 }
 
-/// How wide the bar's notice is: its line.
-fn notice_need(ui: &Ui, newest: &crate::notice::Notice) -> f32 {
-    ui.caption_width(&newest.short) + MARK_ROOM
+/// The bar's line of `newest`: whole, or with the torrent's name cut in the middle to fit `line_room`.
+fn bar_line(ui: &Ui, newest: &crate::notice::Notice, line_room: f32) -> String {
+    ui.fit_line(&newest.short, newest.named.as_deref(), line_room)
+}
+
+/// How wide the bar's notice is: its line, as the bar shows it.
+fn notice_need(ui: &Ui, newest: &crate::notice::Notice, line_room: f32) -> f32 {
+    ui.caption_width(&bar_line(ui, newest, line_room)) + MARK_ROOM
 }
 
 /// What the mark before a notice's words takes (16 pt and its gap), kept for a receipt too.
@@ -137,13 +143,16 @@ const MARK_ROOM: f32 = 20.0;
 
 /// The bar's notice, a button: the newest's line in its color, the pill (how many, in the color
 /// of the worst; none for one) and ›; and the popover, while open.
-fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, room: f32, layer: &mut Vec<El>) -> El {
+fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, line_room: f32, room: f32, layer: &mut Vec<El>) -> El {
     let pill = s.bar.pill().map(|(count, worst)| (client::display::app::notices_count(count), tone_of(worst)));
     // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
     let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
-    let line = ui
-        .notice_button("notice", newest.short.clone(), mark, pill, client::display::app::notices_open_glyph())
-        .on_press(crate::overlay::press_notices);
+    let shown = bar_line(ui, newest, line_room);
+    let cut = shown != newest.short;
+    let line =
+        ui.notice_button("notice", shown, mark, pill, client::display::app::notices_open_glyph()).on_press(crate::overlay::press_notices);
+    // A cut line has its whole on the hover.
+    let line = if cut { line.help(newest.short.clone()) } else { line };
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Notices);

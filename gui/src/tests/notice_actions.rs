@@ -52,14 +52,14 @@ fn a_failed_delete_offers_try_again_which_deletes_again_once() {
     rt.update(|s, _| crate::model::remove_ids(s, vec![0], true));
     wait(&mut rt, 1.0);
     let first = newest(&rt);
-    assert_eq!(super::notice(&rt), Some("Couldn't delete the torrent"));
+    assert_eq!(super::notice(&rt), Some("Couldn't delete “A”"));
     assert_eq!(list_of(&mut rt, first).last().map(String::as_str), Some("Try again"));
     press(&mut rt, first, 0);
     wait(&mut rt, 1.0);
     let ids: Vec<_> = rt.state.bar.entries().iter().map(|e| e.id).collect();
     assert_eq!(ids.len(), 1, "the notice it was pressed on is gone; the retry's refusal is told once");
     assert_ne!(ids[0], first);
-    assert_eq!(super::notice(&rt), Some("Couldn't delete the torrent"), "the ordinary Delete refused it again");
+    assert_eq!(super::notice(&rt), Some("Couldn't delete “A”"), "the ordinary Delete refused it again");
 }
 
 /// Row: Couldn't delete, torrent gone: nothing to try again.
@@ -300,7 +300,7 @@ fn a_rename_that_found_something_there_offers_rename_and_reveal() {
     rt.update(|s, _| crate::model::rename(s, 1, proto::FileName::new("a".to_owned()).unwrap()));
     wait(&mut rt, 1.0);
     let id = newest(&rt);
-    assert_eq!(super::notice(&rt), Some("Couldn't rename the torrent"));
+    assert_eq!(super::notice(&rt), Some("Couldn't rename “Album”"));
     let list = list_of(&mut rt, id);
     assert_eq!(&list[list.len() - 2..], ["Rename…", REVEAL], "{list:?}");
     // Reveal in Finder shows what is in the way.
@@ -610,7 +610,7 @@ fn rename_keeps_its_notice_until_the_rename_is_sent() {
     // Cancelled.
     escape(&mut rt);
     assert!(notice_is_there(&rt, id));
-    assert_eq!(list_of(&mut rt, id).first().map(String::as_str), Some("Couldn't rename the torrent"));
+    assert_eq!(list_of(&mut rt, id).first().map(String::as_str), Some("Couldn't rename “Album”"));
     // Left with the same name: not sent.
     press(&mut rt, id, 0);
     settle(&mut rt);
