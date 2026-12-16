@@ -7,7 +7,8 @@
 # catch that, but it's for organisations only, so every merge goes through here.
 #
 # 1. Every check must be green on the PR's head, macOS included: GitHub requires only some, and
-#    #1206 merged with its macOS tests red.
+#    #1206 merged with its macOS tests red, #1249 with them cancelled (only "pass" and "skipping"
+#    buckets count).
 # 2. It's merged onto the latest origin/master in a scratch worktree. A conflict stops here:
 #    rebase the PR.
 # 3. `cargo clippy -D warnings` on the whole workspace (it checks all `cargo check` does), then
@@ -40,9 +41,14 @@ trap cleanup EXIT
 head=$(gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid)
 state=$(gh pr view "$pr" --repo "$repo" --json state --jq .state)
 [ "$state" = OPEN ] || { echo "PR $pr is $state"; exit 1; }
-if ! gh pr checks "$pr" --repo "$repo" >/dev/null 2>&1; then
+# `gh pr checks` exits 0 for a CANCELLED check (#1249 merged with its macOS job cancelled), so
+# read the buckets: only "pass" and "skipping" are green.
+checks=$(gh pr checks "$pr" --repo "$repo" --json name,bucket,state --jq '.[] | "\(.bucket)\t\(.name)\t\(.state)"') ||
+	[ -n "${checks:-}" ] || { echo "PR $pr: can't read its checks"; exit 1; }
+if [ -z "$checks" ] || echo "$checks" | awk -F'\t' '$1 != "pass" && $1 != "skipping" { bad = 1 } END { exit !bad }'; then
 	echo "PR $pr: checks aren't all green on ${head:0:8}"
-	gh pr checks "$pr" --repo "$repo" || true
+	echo "$checks" | awk -F'\t' '{ printf "  %-9s %s (%s)\n", $1, $2, $3 }'
+	echo "A cancelled job never ran: re-run it with \`gh run rerun <run id> --failed\`."
 	exit 1
 fi
 
