@@ -24,7 +24,7 @@ struct Drive {
     /// Lets the write go however the test ends.
     _opens: Opens,
     /// Keeps the drive's patience.
-    _patience: drives::Stall,
+    _patience: drives::Silence,
     _seeder: Arc<librqbit::Session>,
     downloads: PathBuf,
     film: u64,

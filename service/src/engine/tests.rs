@@ -3520,7 +3520,7 @@ async fn on_two_drives(dir: &Path) -> (Engine, PathBuf, u64, u64) {
 
 /// Stalls the drive under `folder` as a network volume whose server is paused does, waited for as
 /// `patience` says, and waits until the engine is stuck on a question to it.
-async fn silenced(folder: &Path, patience: super::drives::Patience) -> super::drives::Stall {
+async fn silenced(folder: &Path, patience: super::drives::Patience) -> super::drives::Silence {
     let silence = super::drives::silence(folder, patience);
     for _ in 0..2000 {
         if silence.waiting() {
