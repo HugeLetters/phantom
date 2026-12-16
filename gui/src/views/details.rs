@@ -100,10 +100,12 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         lines.extend(t.original_name.as_deref().map(str::to_owned));
         (!lines.is_empty()).then(|| lines.join("\n"))
     };
-    let heading = |room: f32| {
+    // `tight`: the size follows the name at once (the one-line header), so a field's box stops short of it.
+    let heading = |room: f32, tight: bool| {
         let shown = crate::ui::shorten_middle(name, |text| ui.heading_width(text) <= room);
         if s.rename.editing(t.id) {
-            return rename_field(s, ui, ui.heading(shown).min_w(0.0).shrink(), room);
+            let reach = if tight { (ui.heading_width(&shown) + ui.spacing().s2).min(room) } else { room };
+            return rename_field(s, ui, ui.heading(shown).min_w(0.0).shrink(), reach);
         }
         let heading = ui.heading(shown.clone()).key("details-name").min_w(0.0).shrink();
         match name_hover(&shown) {
@@ -128,7 +130,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 .w_full()
                 .h(ui.spacing().pane_name_line)
                 .center_y()
-                .child(heading((room - side_width - ui.spacing().s7).min(room * NAME_CAP)))
+                .child(heading((room - side_width - ui.spacing().s7).min(room * NAME_CAP), false))
                 .child(gap())
                 .child(side);
             // The path's line: the problem whole, the path shortened to what it leaves.
@@ -170,7 +172,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 .h(ui.spacing().pane_name_line)
                 .gap(ui.spacing().s4)
                 .center_y()
-                .child(heading(name_room))
+                .child(heading(name_room, true))
                 .child(size)
                 .child(row().gap(ui.spacing().s4).min_w(0.0).shrink().grow(1.0).child(ui.caption("·")).child(where_(room - name_room)));
             let line = col()
@@ -213,9 +215,10 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
 /// The rename field (#331), in place of the header's name, with a box of its own. The name's place
 /// stays as the title takes it (`title`, undrawn) and the box is drawn over it, out of the layout, reaching
 /// [`TEXT_INSET`] left and [`BOX_OUT`] above and below the text, so the text stays where it was and
-/// opening or closing the field moves nothing. The box is as wide as the name may be (`room`, the 60 %
-/// cap), a long name scrolling inside it. Its tooltip, while the name typed is refused, is drawn by the
-/// window under the element keyed [`RENAME_FIELD`].
+/// opening or closing the field moves nothing. The box ends at `room`: as wide as the name may be
+/// (the 60 % cap), or short of the size in the one-line header; a long name scrolls inside it. Its
+/// tooltip, while the name typed is refused, is drawn by the window under the element keyed
+/// [`RENAME_FIELD`].
 fn rename_field(s: &Phantom, ui: &Ui, title: El, room: f32) -> El {
     let (font, _) = ui.heading_field_look();
     let height = ui.spacing().pane_name_line + 2.0 * BOX_OUT;

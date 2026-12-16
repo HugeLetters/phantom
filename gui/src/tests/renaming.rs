@@ -140,6 +140,9 @@ fn opening_the_field_moves_nothing() {
             settle(&mut rt);
         }
         assert!(in_header(&rt), "{size:?}: open");
+        let (field, side) =
+            (generated::rect_of(&rt, "rename-over").expect("the box"), generated::rect_of(&rt, "details-side").expect("the size"));
+        assert!(field[0] + field[2] <= side[0], "{size:?}: the box covers none of the size: {field:?}, {side:?}");
         let open = pane_layout(&rt, "Album");
         assert_eq!(open.1, closed.1, "{size:?}: the name's text");
         assert!(open.0 == closed.0, "{size:?}: the pane's other elements, open: {:?}", moved(&closed.0, &open.0));
