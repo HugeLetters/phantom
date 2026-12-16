@@ -15,9 +15,10 @@ const TOGGLE_BUTTON: (f32, f32) = (24.0, 20.0);
 const DISABLED: f32 = 0.5;
 
 impl Ui {
-    /// The table, filling the height its parent gives it.
+    /// The table, filling the height its parent gives it. The selected row shows where the focus is, so
+    /// the table has no ring of its own: its panel's edge would clip it to a line along the top.
     pub fn table<S: 'static>(&self, s: &S, table: Table<S>) -> El {
-        table.style(self.table_style()).build(s, &self.k)
+        table.style(self.table_style()).build(s, &self.k).no_focus_ring()
     }
 
     /// The kit's table style, with the look's row and header heights and cell padding.
