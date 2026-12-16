@@ -812,3 +812,17 @@ fn a_file_too_big_for_its_drive_says_too_big_and_its_reason_on_hover() {
     let cell = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("Too big")).expect("a Too big cell");
     assert_eq!(cell.help.as_deref(), Some("Too big for this drive (over 4 GiB)"));
 }
+
+/// Moving the selection in the file list with the keys draws the focus on the selected row only: no
+/// ring around the list itself, which the pane's edge clips down to a line across the top of the
+/// list. As the torrent list does, where the selected row shows the focus.
+#[test]
+fn the_file_list_has_no_ring_of_its_own_while_the_keys_move_its_selection() {
+    let mut rt = selected(album_of([Priority::Normal; 3], [false; 3], None), 0, 1);
+    rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+    settle(&mut rt);
+    // A ring is a border over a whole list's size (a row is 56 px tall at this scale); the rows' outlines are not.
+    let rings: Vec<_> =
+        rt.instances.iter().filter(|q| q.params[0] > 0.0 && q.border[3] > 0.4 && q.rect[3] > 100.0).map(|q| q.rect).collect();
+    assert!(rings.is_empty(), "rings drawn around more than a row: {rings:?}");
+}
