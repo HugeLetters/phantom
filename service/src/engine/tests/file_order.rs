@@ -147,8 +147,9 @@ async fn a_high_file_downloads_first_and_a_low_one_last() {
         std::fs::write(pack.join(name), super::checks::bytes(LEN as usize, n as u8 + 3)).unwrap();
     }
     let (seeder, torrent, _, _) = seed(dir.path(), &pack, PIECE as u32).await;
-    // Slow enough to be seen between one file and the next.
-    seeder.ratelimits.set_upload_bps(std::num::NonZeroU32::new(1 << 20));
+    // Held slow until the High file has started: the moment between it and the Low file is there for as long
+    // as the test needs, not for a sampling tick to catch.
+    seeder.ratelimits.set_upload_bps(std::num::NonZeroU32::new(64 << 10));
     let engine = engine(dir.path()).await;
     let id = add_made(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
@@ -156,18 +157,33 @@ async fn a_high_file_downloads_first_and_a_low_one_last() {
     engine.command(id, set(&[c], Priority::High)).await.unwrap();
     engine.command(id, set(&[a], Priority::Low)).await.unwrap();
     engine.command(id, TorrentCommand::Resume).await.unwrap();
-    let mut between = 0;
     until(&engine, id, |s| *s == Status::Downloading).await;
+    let progress =
+        async || engine.inspect(move |t| t.torrents[&id].lib.torrent().map(|h| h.stats().file_progress).unwrap_or_default()).await;
+    let check = |had: &[u64]| {
+        assert!(had[b] <= AHEAD || had[c] == LEN, "Normal waits for High: {had:?}");
+        assert!(had[a] <= AHEAD || had[b] == LEN, "Low waits for Normal: {had:?}");
+    };
+    let mut had = progress().await;
+    for _ in 0..2000 {
+        if had.len() == 3 && had[c] > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        had = progress().await;
+    }
+    assert!(had.len() == 3 && had[c] > 0, "the High file started: {had:?}");
+    check(&had);
+    // The seeder is still held: the Low file can't be whole.
+    assert!(had[a] < LEN, "seen as it downloaded: {had:?}");
+    seeder.ratelimits.set_upload_bps(None);
     while find(&engine, id).await.status == Status::Downloading {
-        let had = engine.inspect(move |t| t.torrents[&id].lib.torrent().map(|h| h.stats().file_progress).unwrap_or_default()).await;
-        if let [_, _, _] = had[..] {
-            assert!(had[b] <= AHEAD || had[c] == LEN, "Normal waits for High: {had:?}");
-            assert!(had[a] <= AHEAD || had[b] == LEN, "Low waits for Normal: {had:?}");
-            between += u32::from(had[a] < LEN && had[c] > 0);
+        let had = progress().await;
+        if had.len() == 3 {
+            check(&had);
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     wait_for(&engine, id, Status::Seeding).await;
-    assert!(between > 0, "seen as it downloaded");
     engine.stop().await;
 }
