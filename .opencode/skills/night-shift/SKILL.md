@@ -66,7 +66,7 @@ desk. Start a fresh agent when one grows large.
 
 ## Morning
 
-The night ends when the queue is done, the quota reaches its floor, or the rest waits on the user. First delete
+The night ends when the queue is done, the quota reaches its floor, the rest waits on the user, or it's daytime and the user starts answering on the desk. First delete
 `coordination/night-shift`, once no run holds the second slot (`/tmp/phantom-heavy.2`: `lsof` shows no
 holder). Post one desk entry, **"Morning summary"**:
 1. **to review,** most important first: PRs with stills, design write-ups, decisions
