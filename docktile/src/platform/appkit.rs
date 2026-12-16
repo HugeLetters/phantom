@@ -205,9 +205,30 @@ unsafe extern "C" {
     fn CFPreferencesCopyAppValue(key: *const c_void, application_id: *const c_void) -> *mut c_void;
 }
 
-/// The icon of the app at `app`, its own: what the tile shows when nothing is kept (or it can't be read).
+/// The icon of the app at `app`, its own: what the tile shows when nothing is kept (or it can't be
+/// read). It's the bundle's icon file (`CFBundleIconFile`), decoded here and now, not
+/// `NSWorkspace.iconForFile`: Restore Defaults resets the bundle's custom icon as it tells the
+/// plugin, and Icon Services then answers a blank placeholder until it has made the icon again,
+/// which can stay on the tile until Phantom relaunches.
 fn own_icon(app: &Path) -> Option<Retained<NSImage>> {
-    Some(NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(&app.to_string_lossy())))
+    let bundle = NSBundle::bundleWithPath(&NSString::from_str(&app.to_string_lossy()));
+    let name = bundle
+        .and_then(|bundle| bundle.objectForInfoDictionaryKey(&NSString::from_str("CFBundleIconFile")))
+        .and_then(|name| name.downcast::<NSString>().ok())
+        .map(|name| name.to_string());
+    let Some(name) = name else {
+        log(&format!("no CFBundleIconFile in {}", app.display()));
+        return None;
+    };
+    let mut file = app.join("Contents/Resources").join(&name);
+    if file.extension().is_none() {
+        file.set_extension("icns");
+    }
+    let image = NSImage::initWithContentsOfFile(NSImage::alloc(), &NSString::from_str(&file.to_string_lossy()));
+    if image.is_none() {
+        log(&format!("the app's icon {} can't be read", file.display()));
+    }
+    image
 }
 
 /// Puts the kept picture for the Appearance on the tile; none kept, the app's own icon: never an empty tile.
@@ -298,11 +319,18 @@ mod tests {
     }
 
     #[test]
-    fn nothing_kept_shows_the_apps_own_icon() {
+    fn nothing_kept_shows_the_apps_own_icon_read_from_its_file() {
         // Neither half kept: no picture picked, so the app's own icon fills the tile.
         assert!(pick::<Retained<NSData>>(None, None, false).is_none());
         let icon = own_icon(Path::new("/System/Applications/Calculator.app")).unwrap();
-        assert!(icon.size().width > 0.0);
+        // The pictures of the bundle's icon file, decoded now: not Icon Services' icon, which is a
+        // blank placeholder while it regenerates after the bundle changed (the reset at Restore Defaults).
+        let reps = icon.representations().to_vec();
+        assert!(!reps.is_empty());
+        for rep in &reps {
+            assert!(rep.isKindOfClass(objc2_app_kit::NSBitmapImageRep::class()), "{:?}", rep.class().name());
+        }
+        assert!(reps.iter().any(|rep| rep.pixelsWide() >= 256), "a picture for a 128-point tile at 2x");
     }
 
     #[test]
