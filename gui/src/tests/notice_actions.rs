@@ -752,8 +752,7 @@ fn every_notice_line_fits_whole(service: MemoryService) {
             settle(&mut rt);
         }
         let bar =
-            [texts_under(&rt, "notice"), texts_under(&rt, "totals"), texts_under(&rt, "connection"), texts_under(&rt, "reach-trigger")]
-                .concat();
+            [texts_under(&rt, "notice"), texts_under(&rt, "totals"), texts_under(&rt, "connection"), texts_under(&rt, "reach")].concat();
         assert!(bar.contains(&line), "{line:?} whole in {bar:?}");
         assert_eq!(bar.iter().any(|t| t == client::display::reach::hard_to_reach()), hard, "the warning too: {bar:?}");
         assert!(bar.iter().all(|t| !t.contains('…')), "{line:?}: no ellipsis: {bar:?}");

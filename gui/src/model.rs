@@ -102,8 +102,6 @@ pub struct Phantom {
     /// Why peers on the internet likely can't connect, as the latest snapshot says (#9):
     /// [`Phantom::hard_to_reach`] while that's to be shown.
     pub unreachable: Option<proto::HardToReach>,
-    /// Whether the popover that says why it's hard to reach is open.
-    pub reach_open: bool,
     /// The service's undo stack, as the latest snapshot has it: whether a notice's Undo is on.
     pub undo: Vec<proto::Undoable>,
     /// What became of the entries that left it (#200).
@@ -379,7 +377,6 @@ impl Phantom {
             volumes: Vec::new(),
             default_unavailable: None,
             unreachable: None,
-            reach_open: false,
             undo: Vec::new(),
             undos: undone::Undos::default(),
             why_off_note: None,
@@ -402,6 +399,7 @@ impl Phantom {
     }
 
     pub fn apply(&mut self, mut live: Live) {
+        let reach = self.hard_to_reach();
         // The settings go by their own count, whatever the torrents' are.
         if let Live::Snapshot(snapshot) = &mut live
             && let Some(configured) = snapshot.settings.take()
@@ -494,7 +492,15 @@ impl Phantom {
                 self.connection = connection;
             }
         }
-        self.reach_open &= self.hard_to_reach().is_some();
+        if self.hard_to_reach() != reach {
+            self.tell_reach();
+        }
+    }
+
+    /// Tells Settings why it's hard to reach, as it's now: its Network page says so.
+    pub fn tell_reach(&self) {
+        let reach = self.hard_to_reach();
+        self.settings.post(move |w, _| w.reach = reach);
     }
 
     /// Why it's hard to reach, while it is and the service is there to say so.

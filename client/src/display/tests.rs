@@ -20,6 +20,25 @@ fn stuck_after_a_signal_that_could_not_be_sent() {
     );
 }
 
+/// A torrent list set aside as damaged: what Phantom did first, then where the file went.
+#[test]
+fn a_torrent_list_set_aside_says_where_the_damaged_file_went() {
+    let kept = std::path::Path::new("/data/records.invalid.db");
+    assert_eq!(
+        settings::records_set_aside_why(kept),
+        "Phantom started with an empty list. The damaged file was saved as /data/records.invalid.db"
+    );
+    let lines: Vec<_> = settings::records_set_aside_listing(kept).groups.concat();
+    assert_eq!(
+        lines,
+        [
+            Line::Muted("Phantom started with an empty list".into()),
+            Line::Muted("The damaged file was saved as:".into()),
+            Line::Path("/data/records.invalid.db".into()),
+        ]
+    );
+}
+
 /// What the connection couldn't do, each as it read when it was text (#780): the OS's own words
 /// for its error, the path or pid with them. Unix: the OS's words are its own.
 #[cfg(unix)]

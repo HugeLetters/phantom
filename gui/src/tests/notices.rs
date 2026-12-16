@@ -854,7 +854,9 @@ fn a_torrent_list_set_aside_is_told_in_a_warning_with_its_path_in_the_list() {
     let id = rt.state.bar.entries()[0].id;
     let list = list_of(&mut rt, id);
     assert!(list.contains(KEPT), "{list}");
-    assert!(list.contains("kept aside") && list.contains("empty list"), "{list}");
+    let (empty, saved) = (list.find("Phantom started with an empty list"), list.find("The damaged file was saved as:"));
+    assert!(empty.is_some() && saved > empty && list.find(KEPT) > saved, "the empty list, then where the damaged file went: {list}");
+    assert!(!list.contains("kept aside"), "{list}");
     assert!(list.ends_with(REVEAL), "the kept file can be shown: {list}");
 
     let mut rt = app(MemoryService::new());
@@ -999,7 +1001,16 @@ fn a_wrong_connection_offers_its_button_in_the_list() {
 
     rt.update(|s, _| s.connection = Connection::Stuck { refused: None });
     settle(&mut rt);
-    assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Another Phantom is still running"));
+    assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("An older Phantom service won't stop"));
+    assert_eq!(
+        super::generated::texts_under(&rt, "unavailable"),
+        [
+            "An older Phantom service won't stop",
+            "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again",
+            "Try again"
+        ],
+        "what to do, in words a person can act on"
+    );
     assert!(rt.find("try-again").is_some() && rt.find("show-log").is_none(), "Try again, in the list");
     tap(&mut rt, "try-again");
     assert_eq!(probe.retries(), 1, "Try again asks the link to connect anew");
@@ -1367,7 +1378,7 @@ fn the_connections_words_are_red_when_its_dot_is() {
     };
     for (state, said) in [
         (Connection::Lost { why: Lost::DidNotStart, retry_at: std::time::Instant::now() }, "Disconnected"),
-        (Connection::Stuck { refused: None }, "Another Phantom is still running"),
+        (Connection::Stuck { refused: None }, "An older Phantom service won't stop"),
         (Connection::Outdated, "Phantom was updated"),
     ] {
         rt.update(|s, _| s.connection = state);

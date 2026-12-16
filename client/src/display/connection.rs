@@ -11,7 +11,7 @@ pub fn connection(state: &State) -> &'static str {
         State::Spawning { .. } => "Starting the service…",
         State::Connected { .. } => "Connected",
         State::Lost { .. } => "Disconnected",
-        State::Stuck { .. } => "Another Phantom is still running",
+        State::Stuck { .. } => "An older Phantom service won't stop",
         State::Outdated => "Phantom was updated",
     }
 }
@@ -20,10 +20,16 @@ pub fn connection(state: &State) -> &'static str {
 pub fn connection_why(state: &State) -> Option<String> {
     match state {
         State::Lost { why, .. } => Some(sentence(&lost(why))),
-        State::Stuck { refused } => Some(stuck(refused.as_ref())),
+        State::Stuck { .. } => Some(stuck_hint().into()),
         State::Outdated => Some(sentence(&lost(&Lost::Outdated))),
         State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } | State::Connected { .. } => None,
     }
+}
+
+/// What to do about an older service that won't stop, for the list and the hover: the app can't end
+/// it (it never forces one), so the person does. Why it can't ([`stuck`]) is for the CLI and the log.
+pub fn stuck_hint() -> &'static str {
+    "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again"
 }
 
 /// Why a connection is stuck, as one sentence: the service didn't stop when asked, nor when told to quit,

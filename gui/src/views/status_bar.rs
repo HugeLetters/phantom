@@ -6,17 +6,17 @@
 //!
 //! While the connection is wrong, the bar keeps only its dot and few words; the list says why and
 //! offers Show log, Try again or Restart ([`super::unavailable`]). While it's
-//! fine but peers on the internet likely can't connect, "Hard to reach" takes their place (#9), a button
-//! that opens why above it, as the notices open.
+//! fine but peers on the internet likely can't connect, "Peers can't connect" takes the place of
+//! "Connected" (#9): a word, not a button, with the cause and what to do on its hover; Settings ▸
+//! Network says the whole ([`super::settings`]).
 
 use client::display::reach as display;
-use proto::HardToReach;
 use rune::{El, Tx, col, el, row};
 
 use super::speed;
 use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
-use crate::notice::{Line, Listing, NoticeAction, Severity};
+use crate::notice::{Listing, NoticeAction, Severity};
 use crate::service::Connection;
 use crate::ui::{Icon, Tone, Ui};
 
@@ -33,7 +33,9 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     let (words, words_room) = match s.hard_to_reach() {
         Some(cause) => {
             let line = display::hard_to_reach();
-            (hard_to_reach(s, ui, cause, width, room, layer), ui.caption_width(line) + REACH_ROOM)
+            // What to do names the port, which the app has with the service's settings.
+            let port = s.service_settings.as_ref().map(|settings| settings.listening_on);
+            (ui.bar_caption(line).key("reach").help(display::hover(cause, port)), ui.caption_width(line))
         }
         None => {
             let words = match tone {
@@ -68,58 +70,6 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
 /// What the bar keeps for the dot, the gaps and the notice's padding, its pill and ›, besides the
 /// words themselves; a little more than they take.
 const CONNECTION_ROOM: f32 = 100.0;
-
-/// What "Hard to reach" takes besides its words: its padding and ›.
-const REACH_ROOM: f32 = 24.0;
-
-/// What a button of the popover's does.
-type Run = fn(&mut Phantom);
-
-/// "Hard to reach", a button as the bar's notice is, its cause on the hover; and the popover with the
-/// cause and what to do, while open.
-fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, window: f32, room: f32, layer: &mut Vec<El>) -> El {
-    let line = ui
-        .notice_button("reach", display::hard_to_reach(), None, None, client::display::app::notices_open_glyph())
-        .help(display::cause(cause))
-        .on_press(crate::overlay::press_reach);
-    let why = vec![Line::Name(display::meaning().into()), Line::Muted(display::cause(cause).into())];
-    // What to do names the port, which the app has with the service's settings.
-    let fix = s.service_settings.as_ref().map(|settings| vec![Line::Name(display::fix(cause, settings.listening_on))]);
-    let listing = Listing { groups: [why].into_iter().chain(fix).collect() };
-    let button: Option<(&str, Run)> = match cause {
-        HardToReach::LocalNetwork => Some((display::open_system_settings(), |s| s.desktop.open_privacy_settings())),
-        HardToReach::UpnpOff => Some((client::display::app::open_settings(), |s| open_settings(s, "upnp"))),
-        HardToReach::Refused => Some((client::display::app::open_settings(), |s| open_settings(s, "listen_port"))),
-        HardToReach::NoRouter | HardToReach::NoPublicAddress => None,
-    };
-    let labels: Vec<_> = button.iter().map(|(label, _)| ((*label).to_owned(), None)).collect();
-    let width = ui.popover_width([ui.notice_need(display::hard_to_reach(), Some(&listing), &labels)], window);
-    let buttons = button.map(|(label, run)| {
-        let button = ui.button("reach-action", label).small().primary().on_press(move |s: &mut Phantom| {
-            s.reach_open = false;
-            run(s);
-        });
-        row().key("reach-actions").w_full().justify_end().child(button.build())
-    });
-    let title = ui.notice_title(display::hard_to_reach()).key("reach-line");
-    let body = col()
-        .key("reach-shown")
-        .w_full()
-        .gap(ui.spacing().s5)
-        .child(card(ui, Icon::Warning, Tone::Warning, title, Some(&listing), ui.notice_room(width)))
-        .children(buttons);
-    let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Reach);
-    let close = |s: &mut Phantom| s.reach_open = false;
-    // The notice gives way, never this; its words start where the connection's do.
-    ui.notice_panel("reach", line, width, None, body, room, open, close, |_: &mut Phantom, _, _| false, layer)
-        .shrink_by(0.0)
-        .ml(-ui.spacing().s3)
-}
-
-/// Opens Settings at `setting` (its key in the settings file).
-fn open_settings(s: &mut Phantom, setting: &'static str) {
-    s.settings.post(move |w, _| crate::model::settings::open_reset(w, &[setting.to_owned()]));
-}
 
 /// What a popover says: its mark, its `title`, and its list under it, whose paths get `room`.
 fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>, room: f32) -> El {

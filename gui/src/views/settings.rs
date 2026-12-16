@@ -146,6 +146,14 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
             .child(section(ui, display::settings::setting_label(themes::SETTING), themes(s, sheet, ui, appearance)))
             .child(ui.card([app_icon(&s.app_icon, sheet, ui)]))
             .child(ui.card([zoom_row(s, ui)])),
+        (Tab::Network, Some(settings)) => {
+            let rows = ui.card(service_rows(Tab::Network, settings, s, sheet, ui, folder_room));
+            match s.reach {
+                // Why, above the settings that mend it.
+                Some(cause) => col().w_full().gap(ui.spacing().s6).child(reach_card(ui, cause, settings.listening_on)).child(rows),
+                None => rows,
+            }
+        }
         (tab, Some(settings)) => ui.card(service_rows(tab, settings, s, sheet, ui, folder_room)),
         (_, None) => match sheet.refused(Row::All) {
             Some(why) => ui.error_caption(why).key("settings-unread"),
@@ -157,6 +165,33 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
     // what it was there either (#342).
     let page = col().key(format!("tab-page-{}", sheet.tab.label())).w_full().instant_changes().child(page);
     page.transition(rune::Transition::none())
+}
+
+/// Why peers on the internet likely can't connect, and what to do (#9): the status bar's word says
+/// only that they can't, with the cause on its hover. A button where Phantom can open where it's
+/// done: System Settings, for the one the Mac decides. The others are done on this page.
+fn reach_card(ui: &Ui, cause: proto::HardToReach, port: std::num::NonZeroU16) -> El {
+    use crate::notice::{Line, Listing};
+    use client::display::reach as r;
+    let listing = Listing {
+        groups: vec![vec![Line::Name(r::meaning().into()), Line::Muted(r::cause(cause).into())], vec![Line::Name(r::fix(cause, port))]],
+    };
+    let text = col()
+        .gap(ui.spacing().s2)
+        .grow(1.0)
+        .min_w(0.0)
+        .child(ui.notice_title(r::hard_to_reach(), Tone::Warning).key("reach-line"))
+        .child(ui.notice_listing(&listing));
+    let button = (cause == proto::HardToReach::LocalNetwork).then(|| {
+        let open = ui.button("reach-action", r::open_system_settings()).small().primary().on_press(|s: &mut SettingsWindow| {
+            s.main.post(|s, _| s.desktop.open_privacy_settings());
+        });
+        row().key("reach-actions").w_full().justify_end().child(open.build())
+    });
+    let body = row().gap(ui.spacing().s4).items_start().w_full().child(ui.notice_mark(Icon::Warning, Tone::Warning).mt(2.0)).child(text);
+    // As a setting's row is padded, so the mark doesn't touch the card's edge.
+    let inside = col().key("reach-card").w_full().px(ui.spacing().s4).py(ui.spacing().s4).gap(ui.spacing().s5).child(body).children(button);
+    ui.card([inside])
 }
 
 /// Zoom (#1018): the one zoom of every window, with the same steps ⌘+, ⌘− and ⌘0 take.

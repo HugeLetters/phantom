@@ -4,7 +4,8 @@ use std::num::NonZeroU16;
 
 use proto::HardToReach;
 
-/// That it's hard to reach, in the status bar and over why.
+/// That it's hard to reach, in the status bar (beside an amber dot, with [`hover`] over it) and as
+/// the title of Settings ▸ Network's card.
 pub fn hard_to_reach() -> &'static str {
     "Peers can't connect"
 }
@@ -20,8 +21,17 @@ pub fn cause(cause: HardToReach) -> &'static str {
         HardToReach::LocalNetwork => "macOS blocks Phantom from your local network",
         HardToReach::NoRouter => "Your router didn't answer Phantom's UPnP request",
         HardToReach::Refused => "Your router refused to forward Phantom's port",
-        HardToReach::NoPublicAddress => "Your router is behind another one, or your provider's",
+        HardToReach::NoPublicAddress => "Your provider or another router in front of yours blocks incoming connections",
         HardToReach::UpnpOff => "UPnP is off, so Phantom doesn't ask your router to forward its port",
+    }
+}
+
+/// The bar's hover over [`hard_to_reach`]: the cause, what to do (once the port is known), and where
+/// the whole is.
+pub fn hover(cause: HardToReach, port: Option<NonZeroU16>) -> String {
+    match port {
+        Some(port) => format!("{}. {}. More in Settings ▸ Network", self::cause(cause), fix(cause, port)),
+        None => format!("{}. More in Settings ▸ Network", self::cause(cause)),
     }
 }
 

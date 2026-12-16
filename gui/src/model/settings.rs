@@ -59,6 +59,9 @@ pub struct SettingsWindow {
     /// Why the default destination can't be reached, as the main window's latest snapshot says
     /// (#209): the folder's row shows it as it changes.
     pub default_unavailable: Option<proto::Unavailable>,
+    /// Why peers on the internet likely can't connect, as the main window's latest snapshot says
+    /// (#9): Network's page says why and what to do.
+    pub reach: Option<proto::HardToReach>,
     pub main: Link<Phantom>,
     pub inbox: Inbox<SettingsWindow>,
     /// The command palette (⌘P, #434), listing what applies in this window.
@@ -94,6 +97,7 @@ impl SettingsWindow {
             zoomed: Default::default(),
             saved,
             default_unavailable: None,
+            reach: None,
             main,
             inbox,
             palette: Default::default(),
@@ -723,7 +727,10 @@ pub fn open(s: &mut SettingsWindow) {
     }
     s.sheet = Some(SettingsSheet::new());
     tell(s);
-    s.main.post(|s, _| s.service.settings(answer(Row::All, None)));
+    s.main.post(|s, _| {
+        s.tell_reach();
+        s.service.settings(answer(Row::All, None));
+    });
 }
 
 /// Settings at `tab`, from its tabs or a palette. Another tab takes the focus from the fields the

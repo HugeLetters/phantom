@@ -1,5 +1,5 @@
 //! The words a connection that fails shows, pinned (#780): the CLI's error and the app's hover over
-//! "Disconnected" or "Another Phantom is still running", each from a real cause on a real
+//! "Disconnected" or "An older Phantom service won't stop", each from a real cause on a real
 //! socket in a temp data dir. The CLI prints `Error: ` and the same words; the hover makes them a
 //! sentence.
 
@@ -59,10 +59,7 @@ fn each_way_a_connection_fails_says_why() {
     .into_iter()
     .chain([
         (State::Outdated, "Phantom was updated: restart the app"),
-        (
-            State::Stuck { refused: None },
-            "A Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again",
-        ),
+        (State::Stuck { refused: None }, "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again"),
     ]) {
         assert_eq!(connection_why(&state).as_deref(), Some(said), "{state:?}");
     }
@@ -120,7 +117,13 @@ fn each_cause_on_the_socket_says_why() {
     let what = socket.run(&Do::Terminate);
     let stuck = decide(&telling, &Event::Observed { what, at }).unwrap();
     assert!(matches!(stuck, State::Stuck { .. }), "{stuck:?}");
-    let said = connection_why(&stuck).unwrap();
+    // The window says what to do; the technical reason is the CLI's and the log's.
+    assert_eq!(
+        connection_why(&stuck).as_deref(),
+        Some("Quit phantom-service in Activity Monitor or restart your Mac, then press Try again")
+    );
+    let State::Stuck { refused } = stuck else { unreachable!() };
+    let said = Failure::Stuck { refused }.to_string();
     let (start, end) = (
         format!(
             "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit (the process on the service's socket ({}) is ",

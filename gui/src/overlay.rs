@@ -1,5 +1,4 @@
-//! The overlays that open over the page: the status bar's popovers (its notices', and why it's hard to
-//! reach, #9), the menus (the row
+//! The overlays that open over the page: the status bar's notices popover, the menus (the row
 //! menu, the file menu), the clash dialog of a Move (#24), the dialog that asks before many are
 //! opened at once, and the command palette (#33). One at a time, by one rule: opening one closes
 //! the others ([`opening`]), but for the clash dialog, which it only hides: its Move waits, and the
@@ -26,8 +25,6 @@ use crate::model::Phantom;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Overlay {
     Notices,
-    /// Why it's hard to reach (#9).
-    Reach,
     Menu,
     Clash,
     /// The dialog Resume asks in at Files don't match.
@@ -40,16 +37,8 @@ pub enum Overlay {
 }
 
 impl Overlay {
-    pub const ALL: [Overlay; 8] = [
-        Overlay::Notices,
-        Overlay::Reach,
-        Overlay::Menu,
-        Overlay::Clash,
-        Overlay::Replace,
-        Overlay::OpenMany,
-        Overlay::Folders,
-        Overlay::Palette,
-    ];
+    pub const ALL: [Overlay; 7] =
+        [Overlay::Notices, Overlay::Menu, Overlay::Clash, Overlay::Replace, Overlay::OpenMany, Overlay::Folders, Overlay::Palette];
 }
 
 /// What opening `which` closes: every other overlay, but the open dialog and the list of folders for
@@ -67,7 +56,6 @@ pub fn opening(s: &mut Phantom, which: Overlay) {
             Overlay::Notices => {
                 s.bar.close();
             }
-            Overlay::Reach => s.reach_open = false,
             Overlay::Menu => s.menu = s.menu.then(menu::Event::Close),
             // Hidden, not closed: its Move waits, and it's back once nothing else is up (#788).
             Overlay::Clash => {}
@@ -95,8 +83,6 @@ pub fn up(s: &Phantom) -> Option<Overlay> {
         Some(Overlay::Palette)
     } else if s.bar.is_open() {
         Some(Overlay::Notices)
-    } else if s.reach_open {
-        Some(Overlay::Reach)
     } else if s.moving.dialog().is_some() {
         Some(Overlay::Clash)
     } else if s.replacing.dialog().is_some() {
@@ -119,8 +105,8 @@ pub enum Shortcuts {
 /// Escape is the popover's first ([`crate::bar::Bar::close`]).
 pub fn blocks_keys(s: &Phantom, keys: Shortcuts) -> bool {
     match (up(s), keys) {
-        (None, Shortcuts::List | Shortcuts::App) | (Some(Overlay::Notices | Overlay::Reach), Shortcuts::App) => false,
-        (Some(Overlay::Notices | Overlay::Reach), Shortcuts::List) => true,
+        (None, Shortcuts::List | Shortcuts::App) | (Some(Overlay::Notices), Shortcuts::App) => false,
+        (Some(Overlay::Notices), Shortcuts::List) => true,
         (
             Some(Overlay::Menu | Overlay::Clash | Overlay::Replace | Overlay::OpenMany | Overlay::Folders | Overlay::Palette),
             Shortcuts::List | Shortcuts::App,
@@ -134,12 +120,6 @@ pub fn press_notices(s: &mut Phantom) {
     if s.bar.is_open() {
         opening(s, Overlay::Notices);
     }
-}
-
-/// A click on the status bar's "Hard to reach": why opens over whatever else was open.
-pub fn press_reach(s: &mut Phantom) {
-    opening(s, Overlay::Reach);
-    s.reach_open = s.hard_to_reach().is_some();
 }
 
 /// A menu opens, over whatever else was open.
@@ -182,9 +162,8 @@ mod tests {
         };
         for which in Overlay::ALL {
             // The list of folders never stands with the open dialog or a menu: opening either closes it.
-            // Nor why it's hard to reach with anything but a hidden clash dialog.
-            for open in (0..=255u8).filter(|o| (o & 64 == 0 || o & (16 | 2) == 0) && (o & 128 == 0 || o & !(128 | 4) == 0)) {
-                let mut rt = crate::tests::app(MemoryService::new().hard_to_reach(proto::HardToReach::NoRouter));
+            for open in (0..=127u8).filter(|o| o & 64 == 0 || o & (16 | 2) == 0) {
+                let mut rt = crate::tests::app(MemoryService::new());
                 rt.update(move |s, _| {
                     if open & 1 != 0 {
                         s.bar.tell(Notice::warning("a"));
@@ -209,11 +188,7 @@ mod tests {
                     if open & 64 != 0 {
                         s.placing.folders = Some(crate::model::placing::Folders::showing());
                     }
-                    if open & 128 != 0 {
-                        s.reach_open = true;
-                    }
                     match which {
-                        Overlay::Reach => press_reach(s),
                         Overlay::Notices => {
                             s.bar.tell(Notice::warning("c"));
                             s.bar.tell(Notice::warning("d"));
@@ -255,7 +230,6 @@ mod tests {
                 let asked = open & 32 != 0 || which == Overlay::Replace;
                 assert_eq!(s.replacing.dialog().is_some(), asked, "the Resume dialog hidden, not closed, by {which:?} over {open:06b}");
                 assert!(!s.bar.is_open() || which == Overlay::Notices, "the popover still open after {which:?} over {open:05b}");
-                assert!(!s.reach_open || which == Overlay::Reach, "why it's hard to reach still shown after {which:?} over {open:08b}");
                 assert!(!s.menu.is_open() || which == Overlay::Menu, "a menu still open after {which:?} over {open:05b}");
                 let kept = open & 4 != 0 || which == Overlay::Clash;
                 assert_eq!(s.moving.dialog().is_some(), kept, "the clash dialog hidden, not closed, by {which:?} over {open:05b}");
