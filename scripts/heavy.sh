@@ -38,7 +38,7 @@
 #   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
 #   PHANTOM_HEAVY_SLOTS              the Mac's slots (1)
 #   PHANTOM_HEAVY_LOCK, _QUEUE       the Mac slots' lock path prefix (/tmp/phantom-heavy; slot N is
-#                                    <prefix>.N) and the queue's folder (/tmp/phantom-heavy.queue); tests
+#                                    <prefix>.N) and the queues' folder (/tmp/phantom-heavy.queues); tests
 #                                    set both to a temp dir
 # One command shape: `-p X` (and `--package X`) on build, check, clippy and `nextest run` becomes
 # `--workspace` (nextest runs only `package(X)`'s tests, `-E 'package(X)'`). Cargo unifies a
@@ -47,10 +47,13 @@
 # one shape rebuilt them all for the next (120-374 s). Left alone: `cargo test` (it has no filter),
 # commands with target, feature or filter flags (--test, --bin, --features, -E...), and any `--workspace`
 # already there. PHANTOM_HEAVY_DRYRUN=1 prints the command that would run and exits.
-# Runs wait in a queue, for the worker and for the Mac's slots alike: landings (scripts/land.sh: run
-# from its worktree, land-<PR>) first, then the longest waiting. A run takes a Mac slot only when no
-# live ticket is ahead of it, so a free slot goes to the oldest waiter, not to whoever polls at the
-# right moment. scripts/test-heavy-queue.sh checks it.
+# Runs wait in a queue PER TARGET (<queue>/remote/ for the worker, <queue>/mac/ for the Mac's slots), so
+# a run for the worker never waits behind runs waiting for the Mac, or the other way round. In each:
+# landings (scripts/land.sh: run from its worktree, land-<PR>) first, then the longest waiting. A run
+# starts only when no live ticket of its own target is ahead of it, so a free slot goes to the oldest
+# waiter, not to whoever polls at the right moment. A run that leaves the worker for the Mac (it
+# doesn't answer, or can't take the tree) moves its ticket to the Mac's queue, keeping its time and so
+# its turn. scripts/test-heavy-queue.sh checks it.
 # The Mac's slots are only locks (each worktree has its own target/), so there is no warm slot to prefer
 # here; the worker's slots are chosen by affinity (scripts/remote.sh).
 # PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.
@@ -302,6 +305,7 @@ on_remote() {
 on_mac() {
     local s rc
     ((slots > 0)) || return 0
+    goto mac
     touch "$ticket"
     n=$(ahead)
     ((n == 0)) || return 0
@@ -367,21 +371,30 @@ fi
 # Linux can't, or everything when the worker doesn't answer. A failed probe is remembered for a minute across runs (down_file), so an
 # offline worker costs one 3 s probe a minute, not one per run.
 
-# The queue for the worker: a file per waiting run, named by its turn (0 for a landing, else 1; when
-# it came; its pid). Each run touches its own every second, so a file untouched for 20 s is a run that
-# was killed, and is passed over. Only the first in turn tries the worker.
-queue=${PHANTOM_HEAVY_QUEUE:-/tmp/phantom-heavy.queue}
+# The queues: a folder per target (remote, mac), a file per waiting run, named by its turn (0 for a
+# landing, else 1; when it came; its pid). Each run touches its own every second, so a file untouched
+# for 20 s is a run that was killed, and is passed over. Only the first in turn tries its target.
+queue=${PHANTOM_HEAVY_QUEUE:-/tmp/phantom-heavy.queues}
 turn=1
 [[ $PWD =~ /land-[0-9]+$ ]] && turn=0
-ticket=$queue/$turn-$(date +%s)-$$
-ahead() { # how many wait ahead of this run
+tname=$turn-$(date +%s)-$
+target=
+ticket=
+goto() { # join the queue of a target, moving the ticket (same name, so same turn) if it's in another
+    [[ $1 == "$target" ]] && return 0
+    mkdir -p "$queue/$1"
+    [[ -n $ticket && -e $ticket ]] && mv -f "$ticket" "$queue/$1/$tname"
+    target=$1
+    ticket=$queue/$1/$tname
+}
+ahead() { # how many wait ahead of this run, in its target's queue
     local f n=0
-    for f in $(find "$queue" -type f -mtime -20s 2>/dev/null); do
+    for f in $(find "$queue/$target" -type f -mtime -20s 2>/dev/null); do
         [[ $f < $ticket ]] && n=$((n + 1))
     done
     echo "$n"
 }
-mkdir -p "$queue"
+if [[ $use_remote == yes ]]; then goto remote; else goto mac; fi
 find "$queue" -type f -mmin +10 -delete 2>/dev/null # leftovers of runs killed -9; the 20 s rule already passes them over
 said=-60
 drops=0
@@ -400,6 +413,7 @@ while :; do
                 use_remote=no
                 continue
             fi
+            goto remote
             touch "$ticket"
             n=$(ahead)
             if ((n > 0)); then

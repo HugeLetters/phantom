@@ -1,9 +1,10 @@
 #!/bin/bash
 # Usage: scripts/test-heavy-queue.sh
 #
-# Checks heavy.sh's queue, for the worker and for the Mac's slot: with the one slot taken, a landing
+# Checks heavy.sh's queues (one per target: the worker, the Mac's slot; neither blocks the other): with the one slot taken, a landing
 # goes first, then runs in the order they came; --if-free doesn't jump the queue; a killed run's place
-# is passed over; a dropped connection is tried again; a run that ends leaves no ticket. No worker
+# is passed over; a remote run isn't blocked by an older Mac waiter, nor the reverse; a run that falls back
+# from the worker to the Mac keeps its turn; a dropped connection is tried again; a run that ends leaves no ticket. No worker
 # needed: a stand-in for ssh holds the worker's slot, a stand-in for cargo the Mac's (with temp lock
 # paths, never the real /tmp/phantom-heavy.N), and the repo is a throwaway one.
 set -u
@@ -12,10 +13,10 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/phantom-queue-test.XXXXXX") && tmp=$(cd "$tmp" 
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$tmp"' EXIT
 export T=$tmp PHANTOM_HEAVY_QUEUE=$tmp/queue PHANTOM_HEAVY_LOCK=$tmp/lock PHANTOM_REMOTE_HOST=queue-test PHANTOM_REMOTE_DIR=/d PATH=$tmp/bin:$PATH
 unset PHANTOM_HEAVY_WHERE PHANTOM_HEAVY_REEXEC
-mkdir -p "$tmp/bin" "$tmp/queue" "$tmp/repo/scripts"
+mkdir -p "$tmp/bin" "$tmp/queue/remote" "$tmp/queue/mac" "$tmp/repo/scripts"
 cat >"$tmp/bin/ssh" <<'EOF'
 #!/bin/bash
-[[ ${!#} == true ]] && exit 0
+[[ ${!#} == true ]] && { [[ -e $T/down ]] && exit 1; exit 0; }
 mkdir "$T/dropped" 2>/dev/null && exit 255 # the first connection
 mkdir "$T/slot" 2>/dev/null || exit 75
 echo "$RUN" >>"$T/order"
@@ -41,7 +42,7 @@ run() { RUN=$1 scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 & }
 run first
 until_ok test -e "$tmp/order"
 until_ok waiting 0
-touch -t "$(date -v-5M +%Y%m%d%H%M)" "$tmp/queue/0-1-1" # killed while it waited (not old enough to be swept)
+touch -t "$(date -v-5M +%Y%m%d%H%M)" "$tmp/queue/remote/0-1-1" # killed while it waited (not old enough to be swept)
 run a
 until_ok waiting 2
 sleep 1 # places are by the second
@@ -69,7 +70,7 @@ while [[ ! -e $T/go2 ]]; do sleep 0.1; done
 EOF
 chmod +x "$tmp/bin/cargo"
 export PHANTOM_HEAVY_WHERE=mac
-rm -f "$tmp/queue"/*
+find "$tmp/queue" -type f -delete
 mrun() { RUN=$1 scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 & }
 mrun m-first
 until_ok test -e "$tmp/morder"
@@ -102,3 +103,59 @@ got=$(tr '\n' ' ' <"$tmp/morder")
 left=$(find "$tmp/queue" -type f | wc -l)
 [[ $left -le 1 ]] || { echo "BAD  Mac runs left $left tickets"; ls "$tmp/queue"; exit 1; }
 echo "ok   Mac order: $got"
+
+# Per target: the Mac's slot is held and a Mac run waits; a remote run goes through at once.
+rm -f "$tmp/go2" "$tmp/go3" "$tmp/order" "$tmp/morder"
+find "$tmp/queue" -type f -delete
+sed -i.bak 's/go2/go3/' "$tmp/bin/cargo" && rm -f "$tmp/bin/cargo.bak"
+touch "$tmp/go" # the worker's stand-in finishes at once
+export PHANTOM_HEAVY_WHERE=mac
+mrun x-holder
+until_ok test -e "$tmp/morder"
+sleep 1
+mrun x-mac-waiter
+until_ok waiting 1
+PHANTOM_HEAVY_WHERE=remote RUN=x-remote scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1
+[[ $(cat "$tmp/order" 2>/dev/null) == x-remote ]] || { echo "BAD  a remote run waited behind a Mac waiter"; cat "$tmp/log"; exit 1; }
+echo "ok   a remote run isn't blocked by an older Mac waiter"
+# The reverse: the worker's slot is held and a remote run waits; a Mac run takes the free Mac slot.
+touch "$tmp/go3"
+for p in $(jobs -p); do wait "$p"; done
+rm -f "$tmp/go" "$tmp/go3" "$tmp/order" "$tmp/morder"
+find "$tmp/queue" -type f -delete
+unset PHANTOM_HEAVY_WHERE
+RUN=y-holder scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok test -e "$tmp/order"
+sleep 1
+RUN=y-remote-waiter scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok waiting 1
+PHANTOM_HEAVY_WHERE=mac RUN=y-mac scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1
+[[ $(cat "$tmp/morder" 2>/dev/null) == y-mac ]] || { echo "BAD  a Mac run waited behind a remote waiter"; cat "$tmp/log"; exit 1; }
+echo "ok   a Mac run isn't blocked by an older remote waiter"
+touch "$tmp/go"
+for p in $(jobs -p); do wait "$p"; done
+
+# A fallback keeps its turn: the Mac's slot is held; f (older) starts for the worker, which is down,
+# so it joins the Mac's queue with its own time; a younger Mac-only run must not pass it.
+rm -f "$tmp/go" "$tmp/go3" "$tmp/order" "$tmp/morder"
+find "$tmp/queue" -type f -delete
+touch "$tmp/down"
+rm -f /tmp/phantom-heavy.down.queue_test
+PHANTOM_HEAVY_WHERE=mac RUN=f-holder scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok test -e "$tmp/morder"
+sleep 1
+RUN=f-fallback scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+macq() { [[ $(find "$tmp/queue/mac" -type f | wc -l) -eq 1 ]]; }
+until_ok macq
+sleep 1
+PHANTOM_HEAVY_WHERE=mac RUN=f-young scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok waiting 2
+[[ $(find "$tmp/queue/remote" -type f | wc -l) -eq 0 ]] || { echo "BAD  a fallback left a ticket in the worker's queue"; exit 1; }
+touch "$tmp/go3"
+fall() { [[ $(wc -l <"$tmp/morder") -eq 3 ]]; }
+until_ok fall
+for p in $(jobs -p); do wait "$p"; done
+rm -f /tmp/phantom-heavy.down.queue_test "$tmp/down"
+got=$(tr '\n' ' ' <"$tmp/morder")
+[[ $got == "f-holder f-fallback f-young " ]] || { echo "BAD  fallback order: $got"; cat "$tmp/log"; exit 1; }
+echo "ok   a fallback keeps its turn: $got"
