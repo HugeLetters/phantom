@@ -685,6 +685,9 @@ fn the_selected_row_stays_in_view() {
 /// after it, with free room either side to drag the window by; its placeholder shows whole at
 /// the default size and at the smallest window. In full screen (no traffic lights) it's in the middle too.
 /// The Mac's band, on every OS: the band's layout for Linux's is `tests/band.rs`.
+///
+/// The block (field, Add, Add file…) is in the middle where the field is at its widest; narrower,
+/// the field takes all the room, and the block may sit off the middle.
 #[test]
 fn the_link_field_is_centred_in_the_band() {
     let mut rt = app(listed());
@@ -698,8 +701,14 @@ fn the_link_field_is_centred_in_the_band() {
         assert_eq!((band[1], band[3]), (0.0, crate::theme::Spacing::phantom().toolbar), "the band");
         assert!(field[1] >= 0.0 && field[1] + field[3] <= band[3], "the field in the band");
         assert!(add[0] > field[0] + field[2] && rect(&rt, "add-file")[0] > add[0] + add[2], "Add, then Add file…, after the field");
-        let middle = (field[0] + add[0] + add[2]) / 2.0;
-        assert!((middle - width / 2.0).abs() < 1.0, "in the middle at {width} (inset {inset}): {field:?} {add:?}");
+        let add_file = rect(&rt, "add-file");
+        let middle = (field[0] + add_file[0] + add_file[2]) / 2.0;
+        if field[2] >= toolbar::FIELD_MAX - 0.5 {
+            assert!((middle - width / 2.0).abs() < 1.0, "the block in the middle at {width} (inset {inset}): {field:?} {add_file:?}");
+        } else {
+            let (left, right) = (rect(&rt, "band-left"), rect(&rt, "band-right"));
+            assert!(left[2] < toolbar::DRAG_MIN + 1.0 && right[2] < toolbar::DRAG_MIN + 1.0, "a short field takes the room at {width}");
+        }
         let (left, right) = (rect(&rt, "band-left"), rect(&rt, "band-right"));
         assert!(left[0] >= inset && left[0] + left[2] <= field[0] + 0.5, "free room left of the field");
         assert!(right[0] >= rect(&rt, "add-file")[0], "free room right of Add file…");
@@ -1550,4 +1559,34 @@ fn the_totals_are_the_speeds_without_a_count() {
 /// What the element keyed `key` draws, if it's text.
 fn drawn(rt: &Runtime<Phantom>, key: &str) -> String {
     super::notices::drawn_text(rt, key).unwrap_or_default()
+}
+
+/// At the minimum size the field takes the room the block may have, not a centred share of it
+/// (the field was cut to "Magnet link or…" with free room left of it): with the traffic lights'
+/// room at the left it is the window less the lights, Add, Add file…, the gaps and the least free
+/// room (`DRAG_MIN`) either side, and shows the longest placeholder that fits.
+#[test]
+fn the_link_field_fills_the_room_at_the_minimum_size() {
+    let mut rt = app(listed());
+    rt.state.frame = Box::new(crate::platform::band::Mac);
+    rt.set_titlebar_inset(67.0);
+    resize(&mut rt, crate::model::zoom::MAIN_MIN.0, crate::model::zoom::MAIN_MIN.1);
+    let (field, add, add_file) = (rect(&rt, "magnet-field"), rect(&rt, "add-focus"), rect(&rt, "add-file"));
+    let (left, right) = (rect(&rt, "band-left"), rect(&rt, "band-right"));
+    assert!(left[2] < toolbar::DRAG_MIN + 1.0 && right[2] < toolbar::DRAG_MIN + 1.0, "no room left unused: {left:?} {right:?}");
+    assert!(field[2] > 300.0, "the field is {} wide at the minimum size", field[2]);
+    assert!(add[0] > field[0] + field[2], "Add after the field");
+    let gap = right[0] - (add_file[0] + add_file[2]);
+    assert!((0.0..=10.0).contains(&gap), "the block ends where the free room starts: {add_file:?} {right:?}");
+    assert_eq!(texts(&rt, "magnet-field").concat(), PLACEHOLDERS[0], "the whole placeholder fits");
+}
+
+/// ❚❚ on a torrent waiting for its destination says what it stops.
+#[test]
+fn pause_on_an_unavailable_destination_says_what_it_stops() {
+    let status = Status::DestinationUnavailable { reason: proto::Unavailable::DriveNotConnected { name: "MyDisk".into() } };
+    let mut rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(0, "Album", status, 1, 2, 0, 0, 0)]));
+    resize(&mut rt, 960.0, 600.0);
+    assert_eq!(toggle(&rt, 0).as_deref(), Some("Pause"));
+    assert_eq!(button_of(&rt, 0).help.as_deref(), Some(crate::views::table::PAUSE_UNAVAILABLE_TIP));
 }

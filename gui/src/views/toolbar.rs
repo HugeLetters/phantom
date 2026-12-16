@@ -2,7 +2,7 @@
 //! toggle ([`super::table`]) and the row menu its items. Remove and Delete have no button: ⌫ removes
 //! the selection and ⌘⌫ deletes it, and the row menu has both.
 //!
-//! It sits in the band (#33), as Safari's: the link field centred in the window, Add at
+//! It sits in the band (#33), as Safari's: the block centred in the window, Add at
 //! its end and Add file… beside it; the window buttons where the OS puts them (`platform::band`:
 //! the traffic lights at the left on the Mac, GNOME's at the side its layout names, none in full
 //! screen), and off the Mac the main menu (☰) at the other end. The free room either side of the
@@ -74,22 +74,25 @@ impl Band {
         self.lead() + self.add + self.add_file + self.trail() + 4.0 * self.gap
     }
 
-    /// The field's width: as wide as keeping it (with Add at its end) in the window's middle
-    /// leaves, up to [`FIELD_MAX`]. The field stays in the middle at any width: where its room is
-    /// short, its placeholder is cut with "…" (a hint, not a name, and no tooltip says the rest).
-    pub fn field(self) -> f32 {
-        let left = self.lead() + self.gap + DRAG_MIN;
-        let right = 2.0 * self.gap + self.add_file + DRAG_MIN + self.trail();
-        let centred = self.width - 2.0 * left.max(right) - self.gap - self.add;
-        let room = self.width - self.fixed() - 2.0 * DRAG_MIN;
-        centred.min(room).clamp(FIELD_LEAST, FIELD_MAX)
+    /// What Add, Add file… and the gaps inside the block (field, Add, Add file…) take besides the field.
+    fn block_rest(self) -> f32 {
+        self.add + self.add_file + 2.0 * self.gap
     }
 
-    /// The free room left and right of the field, each [`DRAG_MIN`] at least: as much on the left as
-    /// keeps the field and Add in the window's middle, the rest on the right.
+    /// The field's width: all the room the block (field, Add, Add file…) may take between the ends,
+    /// keeping [`DRAG_MIN`] free either side, up to [`FIELD_MAX`]. Where the room is short the field is
+    /// short and its placeholder is cut with "…" (a hint, not a name, and no tooltip says the rest);
+    /// the block is in the window's middle where the room allows (see [`Band::free`]), else off it.
+    pub fn field(self) -> f32 {
+        (self.width - self.fixed() - 2.0 * DRAG_MIN).clamp(FIELD_LEAST, FIELD_MAX)
+    }
+
+    /// The free room left and right of the block, each [`DRAG_MIN`] at least: as much on the left as
+    /// keeps the block in the window's middle, the rest on the right.
     fn free(self) -> (f32, f32) {
         let free = (self.width - self.fixed() - self.field()).max(2.0 * DRAG_MIN);
-        let middle = self.width / 2.0 - (self.field() + self.gap + self.add) / 2.0 - self.lead() - self.gap;
+        let block = self.field() + self.block_rest();
+        let middle = self.width / 2.0 - block / 2.0 - self.lead() - self.gap;
         let left = middle.clamp(DRAG_MIN, free - DRAG_MIN);
         (left, free - left)
     }

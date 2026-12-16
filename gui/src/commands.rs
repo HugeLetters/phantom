@@ -733,12 +733,13 @@ pub fn row_toggle(s: &Phantom, t: &TorrentInfo) -> (OnTorrents, Offer) {
 
 /// What Space and Torrent ▸ Resume or Pause do to the selection, by its focused torrent (the
 /// selected one the keyboard is on, else the first selected in the list): running, every selected
-/// one pauses; paused, every one resumes. An Error counts as running. None with nothing selected.
+/// one pauses; otherwise every one resumes: the focused torrent's row toggle decides, so Space does what
+/// that row's button does in every status (an Error resumes, which retries). None with nothing selected.
 pub fn toggle(s: &Phantom) -> Option<OnTorrents> {
     let selected = selected_torrents(&s.table);
     let cursor = s.table.cursor().and_then(|id| id.parse().ok()).filter(|id| selected.contains(id));
     let focused = s.torrents.iter().find(|t| cursor.is_none_or(|id| t.id == id) && selected.contains(&t.id))?;
-    let running = matches!(focused.status, proto::Status::Error { .. }) || crate::model::toggle_icon(focused) == Action::Pause;
+    let running = crate::model::toggle_icon(focused) == Action::Pause;
     Some(if running { OnTorrents::Pause } else { OnTorrents::Resume })
 }
 

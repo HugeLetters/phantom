@@ -16,7 +16,7 @@ pub(crate) mod row_menu;
 pub mod settings;
 mod space;
 pub mod status_bar;
-mod table;
+pub(crate) mod table;
 pub(crate) mod toolbar;
 mod unavailable;
 

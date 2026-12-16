@@ -335,11 +335,38 @@ fn edit_copy_offers_nothing_for_a_selected_torrent_gone_from_the_list() {
 }
 
 #[test]
-fn an_error_counts_as_running() {
+fn space_on_an_error_resumes_like_its_row_button() {
     let failure = proto::TorrentFailure::DiskFull;
     let mut rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(1, "Album", Status::Error { failure }, 1, 2, 0, 0, 0)]));
     select(&mut rt, 1);
-    assert_eq!(crate::commands::toggle(&rt.state), Some(OnTorrents::Pause));
+    assert_eq!(crate::commands::toggle(&rt.state), Some(OnTorrents::Resume));
+}
+
+/// Space does what the focused torrent's row button does, in every status.
+#[test]
+fn space_matches_the_row_button_in_every_status() {
+    use proto::{TorrentFailure, Unavailable};
+    let statuses = [
+        Status::FetchingInfo,
+        Status::Checking,
+        Status::Unchecked,
+        Status::Downloading,
+        Status::Seeding,
+        Status::Paused,
+        Status::Done { reached: None },
+        Status::MissingFiles,
+        Status::FilesDontMatch,
+        Status::DestinationUnavailable { reason: Unavailable::DriveNotConnected { name: "MyDisk".into() } },
+        Status::Moving { done: 1, total: 2 },
+        Status::WaitingToMove,
+        Status::Error { failure: TorrentFailure::DiskFull },
+    ];
+    for status in statuses {
+        let mut rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(1, "Album", status.clone(), 1, 2, 0, 0, 0)]));
+        select(&mut rt, 1);
+        let t = rt.state.torrents.iter().find(|t| t.id == 1).expect("listed").clone();
+        assert_eq!(crate::commands::toggle(&rt.state), Some(crate::commands::row_toggle(&rt.state, &t).0), "{status:?}");
+    }
 }
 
 /// A pick of a menu left open acts on what it was opened for, or not at all.
