@@ -179,10 +179,10 @@ fn a_name_another_file_has_or_none_can_have_keeps_the_field_open_saying_why() {
     assert!(places_sent(&probe).is_empty());
 }
 
-/// The Place dialog's buttons stay together at the right: New Folder…, Cancel, Move, in that order, at
-/// the minimum size too: its one extra action isn't set apart alone at the left.
+/// The Place dialog: Cancel and Move together at the right, New Folder… apart at the far left (it
+/// doesn't answer the dialog), at the minimum size too.
 #[test]
-fn the_place_buttons_stay_together_at_the_right() {
+fn the_place_buttons_are_cancel_and_move_together_new_folder_apart() {
     let mut rt = selected(album_and_movie(), 2, 1);
     file_pick(&mut rt, 2, MOVE_TO_FOLDER);
     for size in [None, Some((640.0, 320.0))] {
@@ -192,12 +192,14 @@ fn the_place_buttons_stay_together_at_the_right() {
         }
         let at = |key| super::generated::rect_of(&rt, key).unwrap_or_else(|| panic!("{key}"));
         let dialog = at("folders-dialog");
-        let row: Vec<_> = ["folders-new", "folders-cancel", "folders-move"].map(at).into();
-        for pair in row.windows(2) {
-            assert!(pair[0][0] + pair[0][2] <= pair[1][0], "{size:?}: in order: {row:?}");
-            assert!(pair[1][0] - (pair[0][0] + pair[0][2]) <= 20.0, "{size:?}: together: {row:?}");
-        }
-        assert!(dialog[0] + dialog[2] - (row[2][0] + row[2][2]) <= 20.0, "{size:?}: Move at the right: {row:?} in {dialog:?}");
+        let [new, cancel, go] = ["folders-new", "folders-cancel", "folders-move"].map(at);
+        assert!(
+            cancel[0] + cancel[2] <= go[0] && go[0] - (cancel[0] + cancel[2]) <= 20.0,
+            "{size:?}: Cancel and Move together: {cancel:?} {go:?}"
+        );
+        assert!(dialog[0] + dialog[2] - (go[0] + go[2]) <= 20.0, "{size:?}: Move at the right: {go:?} in {dialog:?}");
+        assert!(new[0] - dialog[0] <= 40.0, "{size:?}: New Folder… at the left: {new:?} in {dialog:?}");
+        assert!(new[0] + new[2] + 20.0 <= cancel[0], "{size:?}: apart from Cancel: {new:?} {cancel:?}");
     }
 }
 

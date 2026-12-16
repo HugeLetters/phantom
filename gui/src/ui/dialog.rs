@@ -15,9 +15,9 @@ const WIDTH: f32 = 520.0;
 /// Move…) rightmost, where the eye ends, Cancel just left of it. Which of the two is the default (the
 /// bright button, the focus, Return) is the caller's: the safe choice, which may be Cancel.
 ///
-/// A dialog with several other actions besides its verb (the clash dialog's Replace, Use existing)
-/// sets them apart as a group at the far left; one other action (New Folder…) sits left of Cancel
-/// with the rest, never alone at the left, so a two-button dialog is never split in two.
+/// Actions that don't answer the dialog (New Folder…, Show in list, Use existing: they act inside it
+/// or are side choices) sit apart at the far left, even a single one. The verb and Cancel are never
+/// split apart.
 pub struct DialogButtons {
     verb: El,
     cancel: Option<El>,
@@ -37,7 +37,7 @@ impl DialogButtons {
         self
     }
 
-    /// Another action, left of Cancel; with two or more, a group at the far left, in the order given.
+    /// An action that doesn't answer the dialog, apart at the far left, in the order given.
     pub fn other(mut self, button: El) -> Self {
         self.others.push(button);
         self
@@ -127,16 +127,13 @@ impl Ui {
 
     /// The row of a dialog's or sheet's buttons, keyed `buttons` (its row `choices`), with the line over it, if any.
     pub(super) fn dialog_buttons(&self, b: DialogButtons) -> El {
-        // Several other actions form a group at the left; one joins Cancel and the verb.
-        let (apart, beside) = if b.others.len() > 1 { (b.others, Vec::new()) } else { (Vec::new(), b.others) };
         let row = row()
             .key("choices")
             .w_full()
             .gap(self.spacing.s4)
             .center_y()
-            .children(apart)
+            .children(b.others)
             .child(el().grow(1.0).min_w(0.0))
-            .children(beside)
             .children(b.cancel)
             .child(b.verb);
         col().key("buttons").w_full().gap(self.spacing.s5).children(b.above).child(row)
