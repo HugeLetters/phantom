@@ -137,7 +137,7 @@ fn the_look_sheet_leaves_one_undo_step_on_done_and_none_otherwise() {
         d.settle();
         if end == "done" {
             assert_ne!(shown_accent(&d), old, "{end}: kept");
-            assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of the Active look", "{end}: one step");
+            assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of the current theme", "{end}: one step");
         } else {
             assert_eq!(shown_accent(&d), old, "{end}: put back");
             assert_eq!(std::fs::read(&path).unwrap(), before, "{end}: nothing written");
@@ -289,11 +289,11 @@ fn another_sheet_opening_ends_the_look_sheet_open_and_the_one_that_opens_starts_
         // Edit… (the Active look's) from the palette.
         from_the_palette(&mut d, "edit");
         let on = d.settings.state.sheet.as_ref().and_then(|sheet| sheet.target().cloned());
-        assert_eq!(on, Some(crate::changes::Target::Active), "the Active look's sheet is open");
+        assert_eq!(on, Some(crate::changes::Target::Active), "the current theme's sheet is open");
         assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "Night is as it was");
         press(&mut d, if done { "edit-done" } else { "edit-cancel" });
         d.settle();
-        assert_eq!(shown_accent(&d), old, "done {done}: the Active look is as before");
+        assert_eq!(shown_accent(&d), old, "done {done}: the current theme is as before");
         assert_eq!(std::fs::read(&path).unwrap(), file, "done {done}: nothing written");
         assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "done {done}: Night is as it was");
         assert_eq!(steps(&d), steps_after_save, "done {done}: no step but the save's");
@@ -337,7 +337,7 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
             d.settings.frame(super::super::FRAME);
         }
         let on = d.settings.state.sheet.as_ref().and_then(|sheet| sheet.target().cloned());
-        assert_eq!(on, Some(crate::changes::Target::Active), "edit {edit}: the Active look's sheet is open");
+        assert_eq!(on, Some(crate::changes::Target::Active), "edit {edit}: the current theme's sheet is open");
         assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "edit {edit}: Night is as it was at once");
         if edit {
             // A color typed and applied, in Settings alone.
@@ -361,7 +361,7 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
                 assert_eq!(shown_accent(&d), "Color(Some(Srgb([255, 0, 0])))", "Done keeps the edit");
                 assert_ne!(std::fs::read(&path).unwrap(), file, "in gui.json too");
                 assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "Night is as it was");
-                assert_eq!(steps(&d), steps_after_save + 1, "one step: the Active look's edit");
+                assert_eq!(steps(&d), steps_after_save + 1, "one step: the current theme's edit");
                 d.settings.key(super::cmd('z'));
                 d.settle();
                 assert_eq!(shown_accent(&d), old, "⌘Z takes it back to the look before either sheet");
@@ -370,7 +370,7 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
             }
             d.settle();
             assert_eq!(shown_accent(&d), "Color(Some(Srgb([255, 0, 0])))", "the edit is kept as it's made");
-            assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "the edit is the Active look's alone");
+            assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "the edit is the current theme's alone");
             d.settings.key(super::cmd('z'));
             d.settle();
             assert_eq!(shown_accent(&d), old, "⌘Z takes it back to the look before either sheet");
@@ -382,7 +382,7 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
             d.settings.frame(super::super::FRAME);
         }
         d.settle();
-        assert_eq!(shown_accent(&d), old, "edit {edit}: the Active look is as before");
+        assert_eq!(shown_accent(&d), old, "edit {edit}: the current theme is as before");
         assert_eq!(std::fs::read(&path).unwrap(), file, "edit {edit}: nothing written");
         assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "edit {edit}: Night is as it was");
         assert_eq!(steps(&d), steps_after_save, "edit {edit}: no step but the save's");
@@ -455,7 +455,7 @@ fn done_in_the_sheet_reopened_before_the_next_frame_keeps_its_edit() {
         assert_eq!(shown_accent(&d), "Color(Some(Srgb([255, 0, 0])))", "undo first {undo_first}: Done keeps the edit");
         assert_ne!(kept_accents(&path), kept_before, "undo first {undo_first}: in gui.json too");
         assert_eq!(steps(&d), 1, "undo first {undo_first}: one step");
-        assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of the Active look");
+        assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of the current theme");
         d.settings.key(super::cmd('z'));
         d.settle();
         assert_eq!(shown_accent(&d), old, "undo first {undo_first}: ⌘Z takes it back to the look before either sheet");

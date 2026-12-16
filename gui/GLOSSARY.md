@@ -1,19 +1,19 @@
 # GUI
 
-The words of the Phantom app's own look and messages: its themes, their Look Presets and the App
+The words of the Phantom app's own look and messages: its styles, the themes made from them and the App
 icon, and the Notices in its status bar. Global words are in the [root glossary](../GLOSSARY.md); the rules for how the UI looks and reads are in [GUIDELINES.md](GUIDELINES.md).
 
-## Look
+## Themes
 
-**Theme**:
+**Style**:
 A collection of elements that defines how the app looks, with the settings it declares: Phantom (the
 default), Persona 5: Phantom Thieves, Persona 5: Jose's shop, or Persona 3 Reload. The two Persona 5
-themes are Phantom Thieves and Jose's shop for short.
-_Avoid_: skin, style, palette; All-Out (for Phantom Thieves); Jose palette (for Jose's shop)
+styles are Phantom Thieves and Jose's shop for short. A **Theme** is made from a style and its settings.
+_Avoid_: skin, design, palette; theme (that's a Theme, below); All-Out (for Phantom Thieves); Jose palette (for Jose's shop)
 
 **Zoom**:
 How large every window draws, as a browser's page zoom does: 50, 75, 90, 100, 110, 125, 150, 175 or
-200%, one for both windows and every theme, kept apart from any Look Preset (it's no Theme setting).
+200%, one for both windows and every style, kept apart from any theme (it's no Style setting).
 ⌘+ (also ⌘=), ⌘− and ⌘0 (**Actual Size**) in either window, View's items of the same names and
 Settings' Appearance tab change it; the items are greyed at 50% and 200%, Actual Size at 100%.
 Everything zooms together: sheets, popovers, menus and the command palette. A zoomed window has
@@ -23,10 +23,11 @@ for the main window, 480×320 for Settings): at its minimum it shows 100%, and a
 shows it in full. The zoom kept never changes with the window.
 _Avoid_: text size, scale (the display's), magnification
 
-**Theme setting**:
-A value a theme declares and the user can change, like Phantom's Tone or a theme's animations on or
-off. Any theme setting can be set differently for the Light and the Dark Appearance.
-_Avoid_: option, variant
+**Style setting**:
+A value a style declares and the user can change, like Phantom's Tone or a style's animations on or
+off. Any style setting can be set differently for the Light and the Dark Appearance. Phantom's own
+are in the sheet's sections **Details** (Corners, Motion) and Colors.
+_Avoid_: theme setting, option, variant
 
 **Base color**:
 One of the eight colors of Phantom's Colors setting (Background, Surface, Text, Accent, Border,
@@ -45,76 +46,77 @@ _Avoid_: color mode, profile
 
 **Follows**:
 What a color does until it's set by hand: it's worked out from its base color by a rule, or, for a
-base color, it's the theme's own. Follow <Base> (or Reset, on a base color) makes it follow again.
+base color, it's the style's own. Follow <Base> (or Reset, on a base color) makes it follow again.
 A color set by hand is stored; one that follows isn't.
 _Avoid_: derived (in the app's text), linked, inherits
 
 **Appearance**:
-Light or Dark, as the system sets it. Every theme can be shown in either; a theme says nothing about
-it. The Settings tab named Appearance holds the theme and the App icon; in the app's text,
+Light or Dark, as the system sets it. Every style can be shown in either; a style says nothing about
+it. The Settings tab named Appearance holds the themes and the App icon; in the app's text,
 Appearance alone means Light or Dark.
 _Avoid_: mode, dark mode, color scheme, side
 
-**Theme Look**:
-A theme with its settings, as one Appearance shows it: "Persona 3 Reload with animations off".
-_Avoid_: skin, configured theme
+**Theme**:
+A named pair of halves: the style and settings the Light Appearance shows and the ones the Dark
+Appearance shows. Often both halves are the same. One half of a theme can be copied into the current
+theme without the other.
+_Avoid_: look, look preset, preset, profile
 
-**Look Preset**:
-A named pair of Theme Looks: the one the Light Appearance shows and the one the Dark Appearance
-shows. Often both are the same Theme Look. One half of a Look Preset can be copied into the active
-one without the other.
-_Avoid_: theme preset, profile
+**Theme half**:
+A theme's **Light half** or **Dark half**: a style with its settings, as one Appearance shows it:
+"Persona 3 Reload with animations off".
+_Avoid_: theme look, skin, configured theme
 
-**Saved Look Preset**:
-A Look Preset kept by name, in the Appearance tab's Look Presets, a row each, in columns shared with
-the Active look's: a **look chip** for both halves (◐), for Light (☀) and for Dark (☾), Edit… and Delete
+**Saved theme**:
+A theme kept by name, in the Appearance tab's Themes, a row each, in columns shared with
+the current theme's: a **half chip** for both halves (◐), for Light (☀) and for Dark (☾), Edit… and Delete
 (as wide as Save as…). A press on a chip **applies** that
-(◐: both halves) to the Active look. A chip whose half is the Active look's, value for value, is
+(◐: both halves) to the current theme. A chip whose half is the current theme's, value for value, is
 **in use** (◐: both are); nothing is remembered of where a half came from. Edit… opens it in the
-**editor sheet** (also the **Look sheet**) over Settings; while the sheet is open both windows show it (never kept), and closing
-it shows the Active look again. The editor's body is split down the middle, the left half ☀ Light drawn
-entirely in the preset's Light look and the right half ☾ Dark entirely in its Dark one (a **joined**
+**theme sheet** over Settings; while the sheet is open both windows show it (never kept), and closing
+it shows the current theme again. The sheet's body is split down the middle, the left half ☀ Light drawn
+entirely in the theme's Light half and the right half ☾ Dark entirely in its Dark one (a **joined**
 row, one control for both, left-aligned in the left column where a split row's ☀ control is; a
 **split** row, one per column; its Join or Split button turns one into the other, and only while one
-theme is in both halves; with a theme in each half the columns are two lists, each with its own Theme
+style is in both halves; with a style in each half the columns are two lists, each with its own Style
 pop-up first, nothing joined). A row's controls sit in one column after the label; where they don't fit whole
 there the row is **compact** (the control right after the label's text, the halves alike), and where
 not even that, **stacked**: a line of their own under it, both halves together, the Join or Split
 staying on the label's line. Too long even stacked, a segmented control is a dropdown (Layout in [GUIDELINES.md](GUIDELINES.md)). **Only Done keeps** what changed, as one undo
 step ("Edit of Night"); every other way the sheet ends (Cancel, Escape, ⌘W, closing Settings, ⌘Q, going
-elsewhere: a place picked from the palette, another sheet opening) puts the preset back as it was
+elsewhere: a place picked from the palette, another sheet opening) puts the theme back as it was
 when the sheet opened and leaves no step. Customize follows the same rule. Inside the sheet ⌘Z steps
-back one change at a time. Save as… keeps the Active look under a name; a name one has asks
+back one change at a time. Save as… keeps the current theme under a name; a name one has asks
 whether to replace it. A name is never blank, and no two saved ones share one.
-_Avoid_: profile, favourite; pick, load (for Apply)
+_Avoid_: saved look preset, profile, favourite; pick, load (for Apply)
 
-**Active Look Preset**:
-The working copy that defines how the app looks now; the app calls it the **Active look**. It is
-the first row of the Look Presets: its ☀ and ☾ chips show its halves and open its Edit…, and it has Edit… and
-Save as…, no Apply, Delete or ◐. Its Edit… opens the same editor sheet as a saved preset's, whose
-edits are the real settings, Done keeping them as one undo step and Cancel putting them back. Applying a saved Look Preset, or a half of one,
-copies it in; tweaking changes only the active one, and the saved one stays until it's replaced
+**Current theme**:
+The working copy that defines how the app looks now. It is
+the first row of the Themes: its ☀ and ☾ chips show its halves and open its Edit…, and it has Edit… and
+Save as…, no Apply, Delete or ◐. Its Edit… opens the same theme sheet as a saved theme's, whose
+edits are the real settings, Done keeping them as one undo step and Cancel putting them back. Applying a saved theme, or a half of one,
+copies it in; tweaking changes only the current one, and the saved one stays until it's replaced
 (Save as… under its name).
-_Avoid_: current preset, current look
+_Avoid_: active look, active look preset, current look, current preset
 
-**Look chip**:
-A small square button for a Look Preset's half (☀ Light, ☾ Dark) or both (◐, `circle.lefthalf.filled`),
-drawn as the look it stands for: its glyph in that half's text color on its page (◐: split along
+**Half chip**:
+A small square button for a theme's half (☀ Light, ☾ Dark) or both (◐, `circle.lefthalf.filled`),
+drawn as the half it stands for: its glyph in that half's text color on its page (◐: split along
 the diagonal from bottom-left to top-right, the Light's page top-left and the Dark's bottom-right;
 its glyph is one ring on the same diagonal, the top-left half an arc in the Light's text color,
-the bottom-right half an arc in the Dark's, nothing along the seam, for every preset alike). It carries no theme name; its hover says what a press does ("Apply Evening's
-Light to the active look"). In use, it's outlined 3 pt in that half's accent, 2 pt out from it.
-The App icon's sheet has the same chips under each icon, ☀ on a light page and ☾ on a dark one. Like the editor, the sheet is an **undo session**: ⌘Z in it takes back this visit's picks one at a time and it stays open; with none left ⌘Z does nothing; closing it makes the visit one undo step ("App icon: Dark Hour → Memento Mori").
-_Avoid_: swatch, badge, pill
+the bottom-right half an arc in the Dark's, nothing along the seam, for every theme alike). It carries no style name; its hover says what a press does ("Apply Evening's
+Light to the current theme"). In use, it's outlined 3 pt in that half's accent, 2 pt out from it.
+The App icon's sheet has the same chips under each icon, ☀ on a light page and ☾ on a dark one. Like the theme sheet, the sheet is an **undo session**: ⌘Z in it takes back this visit's picks one at a time and it stays open; with none left ⌘Z does nothing; closing it makes the visit one undo step ("App icon: Dark Hour → Memento Mori").
+_Avoid_: look chip, swatch, badge, pill
 
 **App icon**:
 The icon Phantom shows in the Dock, Finder and launchers (on Linux, the dock and the app grid,
-through the menu entry's icon). It is not part of a Look Preset. Either it
-follows the active Theme Look, or it's one icon always, or a light icon and a dark icon that swap with
-the Appearance; any icon from any theme can be picked for either half (its ☀ or ☾ chip), or for both (its ◐ chip, or a press anywhere else on its tile), and so can
+through the menu entry's icon). It is not part of a theme. Either it
+follows the current theme, or it's one icon always, or a light icon and a dark icon that swap with
+the Appearance; any icon from any style can be picked for either half (its ☀ or ☾ chip), or for both (its ◐ chip, or a press anywhere else on its tile), and so can
 an image a person adds, or either half can follow the theme alone (Follow theme's ☀ or ☾). On a Mac the Dock keeps showing it on a pinned tile once Phantom has quit: the app keeps the Dock's picture in its preferences and a Dock tile plugin in the bundle (the `docktile` crate) shows it (#71). Following
 the theme is the default; a half whose image is gone (removed, or moved on disk) follows it. An added image, of any size, must decode as an image (not just have an image extension); otherwise it's refused with a line under the tiles and never becomes a tile. Added images are read off the main thread and kept scaled to 1024 px on the long side: until one is read, a half naming it shows the theme's icon and its tile is a placeholder. Follow theme's tile shows the theme's icon for the window's Appearance. A chip
-is in use as the Look Presets' are: ◐ while both halves are that icon, else ☀ under the Light
+is in use as the Themes' are: ◐ while both halves are that icon, else ☀ under the Light
 half's and ☾ under the Dark half's.
 
 **Designed pair**:
@@ -125,19 +127,19 @@ under its Light icon and the ☾ chip under its Dark one are in use too; any two
 _Avoid_: icon set, icon variant
 
 **Icon settings**:
-Settings of an icon its theme draws (Phantom's: **Tile**, the color of the tile behind the ghost), a
-Light and a Dark value each, kept outside any Look Preset, as the App icon is. **Edit…** on
-the App icon's row (the Active look's Edit… changes the look's settings, as this the icon's; **Choose…** picks the icon) opens them while the icon shown has any. A color one is **Original** (the icon's
-own colors, the default: the shipped picture), **Follow the look** (neutral: the tile is the Background of the look that half
-shows, the ghost its Text and the eyes the tile's color (cut out of the ghost), never its Accent, so an untouched Phantom look is a light tile with a dark ghost in Light and the
-reverse in Dark; only when it's the icon's theme's) or set by hand in the color picker, the theme colors' own (P3 on a wide-color screen, with its `sRGB | P3` switch for the hex: **Hex space**). A tile past sRGB is drawn as Display P3: the Dock gets a Display P3-tagged image, Finder one at each size from 16 to 512 pt at 1× and 2× (given one size, macOS stores a P3 image as sRGB below 1024 px), and the previews are drawn wide. The Dock and Finder show them
+Settings of an icon its style draws (Phantom's: **Tile**, the color of the tile behind the ghost), a
+Light and a Dark value each, kept outside any theme, as the App icon is. **Edit…** on
+the App icon's row (the current theme's Edit… changes the theme's settings, as this the icon's; **Choose…** picks the icon) opens them while the icon shown has any. A color one is **Original** (the icon's
+own colors, the default: the shipped picture), **Follow theme** (neutral: the tile is the Background of the theme's half that
+shows, the ghost its Text and the eyes the tile's color (cut out of the ghost), never its Accent, so an untouched Phantom theme is a light tile with a dark ghost in Light and the
+reverse in Dark; only when that half's style is the icon's) or set by hand in the color picker, the style colors' own (P3 on a wide-color screen, with its `sRGB | P3` switch for the hex: **Hex space**). A tile past sRGB is drawn as Display P3: the Dock gets a Display P3-tagged image, Finder one at each size from 16 to 512 pt at 1× and 2× (given one size, macOS stores a P3 image as sRGB below 1024 px), and the previews are drawn wide. The Dock and Finder show them
 as kept: Customize's picks reach them on Done. Finder's is written to the app bundle off the main thread, one write at a time, the newest winning, and remembered by a hash of the drawing: a changed color writes it again, an unchanged one doesn't. As with a picked icon, Finder keeps the Light or Dark half from launch or the last icon change (a Light/Dark flip rewrites nothing), shows the stock icon after an install until Phantom's next launch, and going back to the stock icon removes only Phantom's own.
-Customize is laid out as the Look Preset editor is: a ☀ Light and a ☾ Dark column, a row for each setting, **joined**
+Customize is laid out as the theme sheet is: a ☀ Light and a ☾ Dark column, a row for each setting, **joined**
 (one swatch for both halves) or **split** (one each), with the editor's Join or Split button, only while the same icon is in
 both halves; with another icon in each, every row is split and has none. A row starts joined where its two colors are the
 same as they show, split where they differ (the editor's rule: not stored, and a color set in one column keeps its row
 split, as does Split). Join copies Light's color into Dark where they differ. Join and Split are discarded unless Done keeps them, like any other change.
-Customize's footer has **Restore Defaults**, as the Look Preset editor's: every setting of the icon back to Original, in both halves (one button) or, with another icon in each half, a pull-down of Light, Dark and Both; greyed where there's nothing to restore; one step of Undo, kept by Done, dropped by Cancel; also in the command palette over the sheet. The icon chosen and the images added aren't settings of it, and stay.
+Customize's footer has **Restore Defaults**, as the theme sheet's: every setting of the icon back to Original, in both halves (one button) or, with another icon in each half, a pull-down of Light, Dark and Both; greyed where there's nothing to restore; one step of Undo, kept by Done, dropped by Cancel; also in the command palette over the sheet. The icon chosen and the images added aren't settings of it, and stay.
 _Avoid_: icon theme, tint preset
 
 ## Notices
@@ -154,7 +156,7 @@ A notice's **line** (in the status bar) holds only words Phantom writes, short a
 A line fits the bar whole (Layout in [GUIDELINES.md](GUIDELINES.md)). A reason, however long, is the list's ("Couldn't add the
 torrent"; "The folder it was going into was moved, renamed or deleted while it waited" under it).
 Anything from outside goes in the **list** behind it: file paths, file names, torrent names (and
-names a user gave a Look Preset), errors from macOS or a peer, a change as "old → new" ("10 MB/s →
+names a user gave a theme), errors from macOS or a peer, a change as "old → new" ("10 MB/s →
 2 MB/s"; the setting's name stays in the line), the settings a reset reset ("Settings reset"). A
 **path or a link** has a line of its own in the list (it wraps whole today; the rule is one line cut in the middle, with the whole path on hover, [#1250](https://github.com/HugeLetters/phantom/issues/1250)), never inside a
 sentence; a failed magnet add shows the link's name (`dn=`) if it has one, else the
@@ -251,7 +253,7 @@ closing the palette. A command that asks for more starts its usual flow (Rename�
 field, Move to… the folder picker). With nothing typed, **Recent**, the last 3 settings or places
 picked (kept in memory only), comes first.
 ⌘P also opens it in the Settings window, as the same palette: it lists the entries that apply there
-(the tab shown, under its name; the Look sheet's own commands while it's open; no torrent commands),
+(the tab shown, under its name; the Theme sheet's own commands while it's open; no torrent commands),
 and a jump focuses the control in place. Every entry says once where it applies; no window has a
 list of its own.
 _Avoid_: launcher, quick open, command bar
@@ -277,7 +279,7 @@ _Avoid_: header (for the band), title bar, toolbar (for the whole band), header 
 **Window buttons**:
 The window's own close, minimize and maximize: the traffic lights on the Mac, Rune's GNOME-style ones on Linux where the compositor leaves the frame to the client (else the system's own, above the band, and the band has none). They
 sit where the OS puts them, in its order (GNOME's `button-layout`: by default close alone at the
-right), in every theme; a theme may restyle them, never move them.
+right), in every style; a style may restyle them, never move them.
 _Avoid_: traffic lights (for every OS), caption buttons, decorations
 
 **Main menu**:

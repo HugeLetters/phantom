@@ -64,7 +64,7 @@ The record (`service/src/engine/store.rs`, [ADR 0012](adr/0012-the-record-in-a-d
 - **No migration.** Is there code reading an old format or taking an old file over? That is a
   finding, whatever it saves.
 - **Repair resets, with a notice.** Does a damaged or invalid file reset what's invalid, and
-  say so (`proto/src/tolerant.rs` for the settings files; a Saved Look Preset is repaired and
+  say so (`proto/src/tolerant.rs` for the settings files; a saved theme is repaired and
   named in the notice)? Does a change to one field leave the others as they were? (The user's
   exception: an unreadable `undo.json` is reset with no notice, log only.)
 

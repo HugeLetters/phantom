@@ -303,7 +303,7 @@ fn editor(
         let current = themes.iter().position(|t| t.id() == theme.id()).unwrap_or(0);
         ui.popup_button(
             format!("{EDIT}-theme-{}", side.key()),
-            "Theme",
+            "Style",
             &names,
             current,
             editor.menu == Some((THEME, side)),
@@ -320,8 +320,8 @@ fn editor(
     match rows {
         ThemeRows::Same { rows, .. } => {
             let needs = looks.map(|l| l.dropdown_width(&names));
-            let fit = ui.halves_fit(room.half, "Theme", if theme_joined { [needs[0], 0.0] } else { needs }, true);
-            let max = |right| ui.halves_room(room.half, "Theme", fit, right);
+            let fit = ui.halves_fit(room.half, "Style", if theme_joined { [needs[0], 0.0] } else { needs }, true);
+            let max = |right| ui.halves_room(room.half, "Style", fit, right);
             let theme = match theme_joined {
                 true => Halves::Joined(pop_up(Side::Both, looks[0], max(false), layer)),
                 false => Halves::Split(
@@ -329,8 +329,8 @@ fn editor(
                     Some(pop_up(Side::Only(Appearance::Dark), looks[1], max(true), layer)),
                 ),
             };
-            let toggle = join_control(looks[1], THEME, "Theme", theme_joined);
-            let theme = ui.halves_row(&format!("{EDIT}-theme"), "Theme", theme, looks, Some(toggle), Vec::new(), fit);
+            let toggle = join_control(looks[1], THEME, "Style", theme_joined);
+            let theme = ui.halves_row(&format!("{EDIT}-theme"), "Style", theme, looks, Some(toggle), Vec::new(), fit);
             let header = ui.halves_header(looks[0].half_heading(false), looks[1].half_heading(true), looks);
             let mut lines = vec![(header, false), (theme, false)];
             let of = preset.light.theme.settings();
@@ -366,10 +366,10 @@ fn editor(
                 let ui = half.ui;
                 let of = preset.get(side.appearances()[0]).theme.settings();
                 let heading = ui.half_heading(side == Side::Only(Appearance::Dark));
-                let fit = ui.setting_fit(width, "Theme", 0.0, true);
-                let max = ui.setting_room(width, "Theme");
+                let fit = ui.setting_fit(width, "Style", 0.0, true);
+                let max = ui.setting_room(width, "Style");
                 let theme =
-                    ui.setting_row_in(&format!("{EDIT}-theme-{}-row", side.key()), "Theme", pop_up(side, ui, max, layer), Vec::new(), fit);
+                    ui.setting_row_in(&format!("{EDIT}-theme-{}-row", side.key()), "Style", pop_up(side, ui, max, layer), Vec::new(), fit);
                 let mut lines = vec![(heading, false), (theme, false)];
                 let mut at = At::default();
                 for (setting, value) in held {
@@ -591,7 +591,7 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         return Some(line.child(ask).child(cancel).child(replace));
     }
     let field = ui
-        .text_field("save-as-field", &save_as.name, "Name of the Look Preset")
+        .text_field("save-as-field", &save_as.name, "Name of the theme")
         .placeholder("Name")
         .on_edit(|s: &mut SettingsWindow| &mut s.sheet.as_mut().and_then(|sheet| sheet.save_as.as_mut()).expect("Save as… is open").name)
         .on_submit(presets::save)
@@ -663,7 +663,7 @@ fn theme_control(
             let help = match (set, follows) {
                 (Some(_), _) => format!("{} · set by hand", rgb.text()),
                 (None, Some(base)) => format!("{} · follows {}", rgb.text(), of.iter().find(|s| s.key == *base).map_or(*base, |s| s.label)),
-                (None, None) => format!("{} · theme default", rgb.text()),
+                (None, None) => format!("{} · style default", rgb.text()),
             };
             let swatch_key = format!("{control_key}-swatch");
             let swatch =
@@ -805,20 +805,20 @@ fn active_row(
     });
     let edit = ui
         .button("active-edit", "Edit…")
-        .accessible("Edit the active look")
+        .accessible("Edit the current theme")
         .first_focus(first(sheet, "look_preset"))
         .on_press(presets::edit_active)
         .build();
     let save = ui.button("save-as-open", "Save as…").fill().disabled(sheet.save_as.is_some()).on_press(presets::save_as).build();
-    ui.preset_row("look_preset", "Active look", None, light, dark, edit, save)
+    ui.preset_row("look_preset", "Current theme", None, light, dark, edit, save)
 }
 
-/// The sheet over Settings of the Look Preset being edited: its name ("Active look" for the Active
+/// The sheet over Settings of the Look Preset being edited: its name ("Current theme" for the Active
 /// one), the editor, and Done; then the Theme pop-up's list, while it's open.
 fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) -> Vec<El> {
     let Some(open) = sheet.edit() else { return Vec::new() };
     let (title, preset) = match &open.target {
-        Target::Active => ("Active look".to_owned(), s.looks().preset().clone()),
+        Target::Active => ("Current theme".to_owned(), s.looks().preset().clone()),
         Target::Saved(name) => match s.saved.get(name) {
             Some(saved) => (name.as_str().to_owned(), saved.preset.clone()),
             None => return Vec::new(),
@@ -1022,7 +1022,7 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
         None,
         icon.image_in(&icon.theme_icon(appearance == Appearance::Dark).unwrap_or_else(|| manifest.default().id.clone()), appearance),
         "Follow theme",
-        "The icon of the look each Appearance shows",
+        "The icon of the theme each Appearance shows",
         None,
     )];
     for one in manifest.icons() {

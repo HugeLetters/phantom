@@ -354,7 +354,7 @@ fn rows() -> Vec<R> {
             then: |_, _, r| *r == Err(Nothing),
         },
         Row {
-            says: "⌘Z in a Look Preset's editor takes its newest change, while not taken",
+            says: "⌘Z in a theme's editor takes its newest change, while not taken",
             when: |s, e| matches!(e, C(Command::PressApp { id }) if s.list.contains(&app(*id, Press::No))),
             then: |s, e, r| {
                 let C(Command::PressApp { id }) = e else { unreachable!() };
@@ -362,7 +362,7 @@ fn rows() -> Vec<R> {
             },
         },
         Row {
-            says: "⌘Z in a Look Preset's editor on a change taken, or not in the list, does nothing",
+            says: "⌘Z in a theme's editor on a change taken, or not in the list, does nothing",
             when: |s, e| matches!(e, C(Command::PressApp { id }) if !s.list.contains(&app(*id, Press::No))),
             then: |_, _, r| *r == Err(Nothing),
         },

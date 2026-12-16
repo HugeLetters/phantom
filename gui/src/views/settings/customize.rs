@@ -103,7 +103,7 @@ fn help(s: &SettingsWindow, icon: &str, half: Appearance, key: &str) -> String {
     let hex = shown(s, icon, half, key).map(|c| c.text()).unwrap_or_default();
     match s.app_icon.tint(icon, half, key) {
         Tint::Original => "Original".to_owned(),
-        Tint::Follow if can_follow(s, icon, half) => format!("{hex} · follows the look"),
+        Tint::Follow if can_follow(s, icon, half) => format!("{hex} · follows theme"),
         Tint::Follow => format!("Original · {}", not_followed(half)),
         Tint::Color(_) => format!("{hex} · set by hand"),
     }
@@ -111,7 +111,7 @@ fn help(s: &SettingsWindow, icon: &str, half: Appearance, key: &str) -> String {
 
 /// Why `half` can't follow the look.
 fn not_followed(half: Appearance) -> String {
-    format!("Your {} look isn\u{2019}t Phantom", half.label())
+    format!("Your {} theme\u{2019}s style isn\u{2019}t Phantom", half.label())
 }
 
 /// The swatch of `setting` on `side` (both halves', while its row is joined, drawn in Light's look
@@ -161,7 +161,7 @@ fn swatch(
         .on_press(original)
         .build();
     let follow_button = ui
-        .button(format!("{control}-follow"), "Follow the look")
+        .button(format!("{control}-follow"), "Follow theme")
         .disabled(tints.iter().all(|&t| t == Tint::Follow) || !followable)
         .tab_stop()
         .on_press(follow)

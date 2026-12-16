@@ -17,7 +17,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   ("Move to Trash", "Zoom In…", "Copy Magnet Link"); an Undo's title keeps those names too ("Undo
   Move of Files of Album").
 - **Undo titles keep "Change …":** a setting's is "Undo Port Change" (`display::undo::undo_change`); a
-  Look Preset's names the act ("Undo Apply Evening", `display::undo::undo_named`). Titles are built in
+  theme's names the act ("Undo Apply Evening", `display::undo::undo_named`). Titles are built in
   `menu_title` (`gui/src/changes/mod.rs`).
 - **Words come from `client::display`**, one place for every line the GUI and the CLI share.
 - **A connection state that won't change by itself says so plainly and offers the one action that
@@ -30,7 +30,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 ## Layout
 
 - **A dynamic value takes one line, cut in the middle, with the whole value on hover** (#87). A path,
-  and any text that can be long (a torrent, folder, preset or icon name), is one line: cut with "…" in
+  and any text that can be long (a torrent, folder, theme or icon name), is one line: cut with "…" in
   its middle when it doesn't fit, its whole text in a tooltip while it's cut. A path keeps its file
   name and its parent folder and cuts the start (`/Volumes/My Very Long Exter…/deeper/still/file.torrent`);
   any other text keeps both ends. Build it with `ui.dialog_value` (`ui/dialog.rs`), which does both.
@@ -188,22 +188,22 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 
 - **One sheet over Settings at a time**; opening one ends the open one (`open_over`, #567). From
   the keyboard another sheet opens over one only through the palette's Edit… and App icon….
-- **The editor sheet** (the Look sheet: a Look Preset's editor) and **Customize** (the App icon's):
+- **The theme sheet** (a theme's editor) and **Customize** (the App icon's):
   **only Done keeps** their changes (the editor's as one undo step). Every other way they end
   discards, as Cancel does, leaving no step for ⌘Z: Cancel, Esc, ⌘W, closing Settings, ⌘Q
-  (`gui.json` keeps the look from before; the next launch shows it) and going elsewhere (a tab or
+  (`gui.json` keeps the theme from before; the next launch shows it) and going elsewhere (a tab or
   place from the palette, another sheet opening). Restore Defaults is a footer button
   (`tests/settings/restore.rs`).
   A sheet ends in full at once, and nothing of it happens later (`changes/session.rs`): a sheet
-  that opens in its place starts from the look put back, and what's done in it is kept; a ⌘Z
+  that opens in its place starts from the theme put back, and what's done in it is kept; a ⌘Z
   that hadn't taken its step as the sheet ended takes none (Done keeps what the sheet showed).
   `tests/settings/ends.rs` generates the two windows' frames apart, Settings acting with no
   frame between. Pinned also by
   `tests/settings/saves.rs` (each end, and each way of going elsewhere, broken on its own to see it
   fail) and by the generated model in `tests/settings.rs`, whose steps reach ⌘W, a tab and App
-  icon… from the palette; the palette's Edit… (Appearance ▸ Active look) only an example test in
+  icon… from the palette; the palette's Edit… (Appearance ▸ Current theme) only an example test in
   `saves.rs` reaches.
-- **The App icon's row is named as the Active look's**: **Edit…** changes the settings (the look's, the
+- **The App icon's row is named as the current theme's**: **Edit…** changes the settings (the theme's, the
   icon's), **Choose…** picks the icon (the user, 2026-12-12). Enforced: the row's keys `app-icon-edit` and
   `app-icon-choose` in `tests/settings/customize.rs` and `tests/settings.rs`.
 - **Customize's rows join and split as the editor's do**: with the same icon in both halves a row

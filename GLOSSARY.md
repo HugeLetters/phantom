@@ -8,7 +8,7 @@ domain's glossary, next to its code; read this one and the glossary of the domai
 
 ## Domains
 
-- [GUI](gui/GLOSSARY.md): how the app looks (themes, Look Presets, the App icon) and its Notices
+- [GUI](gui/GLOSSARY.md): how the app looks (styles, themes, the App icon) and its Notices
 - [Service](service/GLOSSARY.md): how the service runs a torrent: Wants, Phase, Step, Observation
 
 `client/`, `cli/`, `lifecycle/`, `undo/`, `settings_changes/` and `proto/` have no words of their own: `client/` and `cli/` use the
@@ -73,7 +73,7 @@ _Avoid_: cancelled, unverified
 **Halted**:
 A torrent Phantom halted on a problem it needs you for; it shows — and waits. One at **Unchecked**, **Missing files**, **Files don't match**, **Destination unavailable** or
 **Error** (or moved or deleted from Unchecked) shows "—" for its progress and every file's, never a
-number (ADR 0015, rule 3). A theme is told it's halted and why (`proto::Halted`), and draws its bar
+number (ADR 0015, rule 3). A style is told it's halted and why (`proto::Halted`), and draws its bar
 its own way: Phantom's is empty at Unchecked, full in the error colour at the rest. In the Files list
 under Files don't match or Missing files, the files not at fault show an empty bar, so only those marked "Doesn't match" or "Missing" are red. Sorted by
 progress, below 0%. Not **Paused** or **Done**, which keep their number.
@@ -336,14 +336,14 @@ _Avoid_: revert, restore, put back (for the action)
 
 **Settings change**:
 A change of one setting that took effect: Return in a field, a switch, a folder, an App icon, a
-theme setting (of the Active look, or of a Saved Look Preset in its sheet: "Accent color (Dark) of
+style setting (of the current theme, or of a saved theme in its sheet: "Accent color (Dark) of
 Evening undone", its undo opening the sheet again), or an Apply, a save, a replace or a delete of a
-Saved Look Preset (Edit ▸ Undo "Undo Apply Evening", and the status bar "Apply Evening undone"),
+saved theme (Edit ▸ Undo "Undo Apply Evening", and the status bar "Apply Evening undone"),
 from the app or from `phantom settings`. ⌘Z (and Edit ▸ Undo, which names it: "Undo
 Port Change") takes back the newest, whoever made it, when it's the newest change of all (see
 **Undo**), in Settings or in the main window: its setting goes back to what it was, Settings opens
 (if it was closed) in front, at its tab with its control focused, and the status bar says what it went back to
-("Port undone" in the line and "40001 → 40000" in the list; the CLI prints "Port is back to 40000", "Light Tone is back to Dark" for a theme setting split by Appearance, "Port is back to automatic (now 51413)" for a port the service picks). `phantom settings undo`
+("Port undone" in the line and "40001 → 40000" in the list; the CLI prints "Port is back to 40000", "Light Tone is back to Dark" for a style setting split by Appearance, "Port is back to automatic (now 51413)" for a port the service picks). `phantom settings undo`
 takes back the newest of a service setting. While a field is being edited, ⌘Z is the field's
 own. The last 20, in memory only (the app's go when it quits, the service's when it stops), no
 redo; a refused one opens nothing, the status bar says why, and it's gone. The app's 20 are its own and the service's changes together: a

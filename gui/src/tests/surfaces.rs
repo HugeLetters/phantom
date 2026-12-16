@@ -292,7 +292,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     step(&mut d, "Customize, in the App icon sheet's place", &mut at);
     d.settings.update(|s, _| crate::model::settings::close_over(s));
     d.settings.update(|s, _| crate::model::settings::presets::edit_active(s));
-    step(&mut d, "the Look sheet, of the Active look", &mut at);
+    step(&mut d, "the Theme sheet, of the current theme", &mut at);
     let set = |d: &mut Desk, half, key: &'static str, value| {
         let mut look = d.main.state.looks.borrow().preset().get(half).clone();
         let _ = look.settings.set(key, value);
@@ -301,9 +301,9 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     };
     set(&mut d, Appearance::Light, "corners", Value::Choice("round"));
     set(&mut d, Appearance::Dark, "tone", Value::Choice("light"));
-    step(&mut d, "the Look sheet, the halves differing", &mut at);
+    step(&mut d, "the Theme sheet, the halves differing", &mut at);
     d.main.state.looks.borrow_mut().set(Appearance::Dark, crate::theme::ThemeLook::defaults(&crate::theme::tests::SAMPLE));
-    step(&mut d, "the Look sheet, a theme in each half", &mut at);
+    step(&mut d, "the Theme sheet, a theme in each half", &mut at);
     // Done: the looks set above are kept for Save as…; closing any other way discards them.
     d.settings.update(|s, _| crate::model::settings::presets::close(s));
     d.settings.update(|s, _| crate::model::settings::presets::save_as(s));
@@ -314,9 +314,9 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
         }
         crate::model::settings::presets::save(s, tx);
     });
-    step(&mut d, "Settings with a saved Look Preset", &mut at);
+    step(&mut d, "Settings with a saved theme", &mut at);
     d.settings.update(|s, _| crate::model::settings::presets::edit(s, 0));
-    step(&mut d, "the Look sheet, of the saved Look Preset", &mut at);
+    step(&mut d, "the Theme sheet, of the saved theme", &mut at);
     d.settings.update(|s, _| crate::model::settings::close_over(s));
     step(&mut d, "Settings again, nothing over it", &mut at);
     d.close_button(Which::Settings);
@@ -390,7 +390,7 @@ fn every_command_is_offered_only_within_its_scope() {
             // The disk looked at, as the file menu does when it opens: Open and Reveal for the file.
             crate::model::look_at_file(&mut d.main.state);
         }
-        if step == "the Look sheet, a theme in each half" {
+        if step == "the Theme sheet, a theme in each half" {
             // Something to restore in Dark too.
             let mut look = d.main.state.looks.borrow().preset().get(Appearance::Dark).clone();
             let _ = look.settings.set("pulse", Value::Toggle(false));

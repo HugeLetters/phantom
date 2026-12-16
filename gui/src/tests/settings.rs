@@ -1570,7 +1570,7 @@ impl Model {
                 self.focus = (!self.saved.is_empty()).then(|| "preset-0-both".to_owned());
                 // A saved Look Preset's name is the user's: the list's, not the line's.
                 let words = match &target {
-                    Target::Active => "Edit of the Active look".to_owned(),
+                    Target::Active => "Edit of the current theme".to_owned(),
                     Target::Saved(_) => client::display::settings::of_a_saved_preset("Edit"),
                 };
                 self.told.push(format!("{words} undone"));
@@ -1951,7 +1951,7 @@ fn act(mut m: Model, step: &Step) -> Model {
             m.name_focused = *by_return;
             let text = m.save_as.as_ref().unwrap().0.clone();
             match Name::parse(&text) {
-                None => m.name_refused = Some((text, "A Look Preset needs a name".into())),
+                None => m.name_refused = Some((text, "A theme needs a name".into())),
                 // A name taken: the question, its Replace focused.
                 Some(name) if m.saved.iter().any(|s| s.name == name) => {
                     m.save_as.as_mut().unwrap().1 = Some(name.as_str().to_owned());
@@ -2331,7 +2331,7 @@ impl StateMachineTest for Sheet {
                 }
             }
             Change::Presets(_, words, ..) => format!("Undo {words}"),
-            Change::Edit(_, Target::Active) => "Undo Edit of the Active look".to_owned(),
+            Change::Edit(_, Target::Active) => "Undo Edit of the current theme".to_owned(),
             Change::Edit(_, Target::Saved(name)) => format!("Undo Edit of {}", name.as_str()),
             Change::Removed(id) => format!("Undo Remove of {}", name_of(*id)),
         });
@@ -2359,9 +2359,9 @@ impl StateMachineTest for Sheet {
         let title = newest.filter(|_| !editing).unwrap_or_else(|| "Undo".to_owned());
         assert_eq!(crate::changes::menu_title(s), title, "Edit ▸ Undo names what ⌘Z takes back, whichever window is in front");
         let looks = s.looks.borrow();
-        assert_eq!(looks.preset(), &m.preset, "the Active Look Preset");
+        assert_eq!(looks.preset(), &m.preset, "the current theme");
         assert_eq!(sut.kept.borrow().as_ref().unwrap_or(&m.kept.active), &m.kept.active, "kept as it is: Done keeps a sheet's edits");
-        assert_eq!(w.saved.list(), m.saved.as_slice(), "the saved Look Presets");
+        assert_eq!(w.saved.list(), m.saved.as_slice(), "the saved themes");
         assert_eq!(sut.kept_saved.borrow().as_deref().unwrap_or(&m.kept.saved), m.kept.saved.as_slice(), "kept as they are");
         // Both windows show a saved preset's sheet's preset while it's open, never kept; else the
         // Active look, which the Active look's sheet edits as it is.
@@ -2602,10 +2602,10 @@ fn check_presets(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo]) {
     // The Active look: a chip for each half, which only shows it.
     for half in Appearance::BOTH {
         let chip = format!("active-{}", half.key());
-        assert_eq!(label(&chip), Some(format!("Edit the active look's {}", half.label())), "{chip}");
+        assert_eq!(label(&chip), Some(format!("Edit the current theme's {}", half.label())), "{chip}");
         assert_eq!(fill_of(&format!("{chip}/#0/face")), Some(page(Some(m.preset.clone()), half)), "{chip} is drawn as the look");
     }
-    assert_eq!(label("active-edit"), Some("Edit the active look".to_owned()));
+    assert_eq!(label("active-edit"), Some("Edit the current theme".to_owned()));
     for (i, saved) in m.saved.iter().enumerate() {
         let name = saved.name.as_str();
         for half in [None, Some(Appearance::Light), Some(Appearance::Dark)] {
@@ -2613,10 +2613,10 @@ fn check_presets(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo]) {
             let halves = half.map_or(Appearance::BOTH.to_vec(), |h| vec![h]);
             let in_use = halves.iter().all(|h| saved.preset.get(*h) == m.preset.get(*h));
             let says = match (half, in_use) {
-                (None, false) => format!("Apply {name} (Light and Dark) to the active look"),
-                (None, true) => format!("{name} is the active look already"),
-                (Some(half), false) => format!("Apply {name}'s {} to the active look", half.label()),
-                (Some(half), true) => format!("{name}'s {} is the active look's {} already", half.label(), half.label()),
+                (None, false) => format!("Apply {name} (Light and Dark) to the current theme"),
+                (None, true) => format!("{name} is the current theme already"),
+                (Some(half), false) => format!("Apply {name}'s {} to the current theme", half.label()),
+                (Some(half), true) => format!("{name}'s {} is the current theme's {} already", half.label(), half.label()),
             };
             assert_eq!(label(&chip), Some(says), "{chip}");
             assert_eq!(rt.find(&format!("{chip}/#0/in-use")).is_some(), in_use, "{chip} is outlined while it's in use");
@@ -3381,7 +3381,7 @@ fn the_look_presets_line_up_in_columns() {
         // The saved ones' ◐ is the column before ☀, the Active look's left empty.
         let both: Vec<f32> = (0..3).map(|i| rect(&format!("preset-{i}-both"))[0]).collect();
         assert!(both.iter().all(|x| (x - both[0]).abs() < 0.5), "◐ at {width} pt: {both:?}");
-        assert!(both[0] < rect("active-light")[0], "the Active look's ☀ is under ◐'s column's right");
+        assert!(both[0] < rect("active-light")[0], "the current theme's ☀ is under ◐'s column's right");
         if width < 500.0 {
             assert!(
                 rect("preset-1-light")[1] > rect("preset-0-light")[1] + 20.0 && rect("preset-1")[3] > rect("preset-0")[3],
@@ -3698,7 +3698,7 @@ fn the_active_looks_chips_open_its_sheet() {
     for half in Appearance::BOTH {
         let mut d = appearance_tab();
         press(&mut d, &format!("active-{}", half.key()));
-        assert_eq!(d.settings.state.sheet.as_ref().unwrap().target(), Some(&Target::Active), "the Active look's sheet");
+        assert_eq!(d.settings.state.sheet.as_ref().unwrap().target(), Some(&Target::Active), "the current theme's sheet");
     }
 }
 
@@ -3839,7 +3839,7 @@ fn done_is_one_undo_step_and_cancel_puts_the_preset_back() {
     assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "nothing older");
     // The bar's line holds no name the user chose; the list has it.
     let told = d.main.state.bar.entries().last().expect("the undo is told").notice.clone();
-    assert_eq!(told.short, "Edit of a saved Look Preset undone");
+    assert_eq!(told.short, "Edit of a saved theme undone");
     assert_eq!(told.more.as_ref().map(|list| list.plain()), Some("Night".to_owned()), "the name is the list's");
 
     for cancel in ["edit-cancel", "escape"] {
@@ -3915,7 +3915,7 @@ fn a_theme_in_each_half_has_its_own_column() {
     }
     let top = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).expect(key)[1];
     assert_eq!(top(&d, "edit-pulse-dark-row"), top(&d, "edit-tone-light-row"), "each list packed from the top");
-    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Theme Change");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Style Change");
     // Phantom's sections in its own list: "Every color" opens from its chevron row, as with one
     // theme.
     assert!(d.settings.find("edit-every-color-light-section").is_some(), "Every color's row under ☀");
@@ -4193,7 +4193,7 @@ fn a_late_icon_undo_does_not_end_a_look_sheet_opened_after_the_icon_sheet() {
     d.settings.update(|s, _| crate::model::settings::presets::edit(s, 1));
     let set = set_night_accent(&mut d);
     d.settle();
-    assert!(d.settings.find("edit-sheet").is_some(), "the Look sheet is still open");
+    assert!(d.settings.find("edit-sheet").is_some(), "the Theme sheet is still open");
     assert_eq!(night_accent(&d), [Some(set), Some(set)], "its edit stays");
     assert_ne!(night_accent(&d), before);
     assert_eq!(d.settings.state.app_icon.choice, Some(pairs[2].icons()), "the icon sheet kept what it showed");
@@ -4323,7 +4323,7 @@ fn a_click_on_an_icons_tile_picks_both_halves_and_a_chip_only_its_half() {
         (e.role, e.label)
     };
     assert_eq!(named(&d, "/icon-dark-hour"), ("button", Some("Use Dark Hour in Light and Dark".into())));
-    assert_eq!(named(&d, "/icon-follow"), ("button", Some("Follow the theme in Light and Dark".into())));
+    assert_eq!(named(&d, "/icon-follow"), ("button", Some("Follow theme in Light and Dark".into())));
     assert_eq!(named(&d, "/icon-pair-1").0, "button");
     assert!(pairs.len() > 1);
 }
@@ -5244,7 +5244,7 @@ fn a_swatch_says_what_it_follows() {
     let description =
         |d: &Desk, key: &str| d.settings.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.description);
     assert_eq!(description(&d, "edit-muted_text-light-swatch").as_deref(), Some("#606369 · follows Text"));
-    assert_eq!(description(&d, "edit-accent-light-swatch").as_deref(), Some("#2f7fe3 · theme default"));
+    assert_eq!(description(&d, "edit-accent-light-swatch").as_deref(), Some("#2f7fe3 · style default"));
     type_into(&mut d, "edit-faint_text-light", "#b0b0b0");
     d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     d.settle();

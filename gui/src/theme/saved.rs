@@ -110,7 +110,7 @@ fn prefix(name: &Name) -> String {
 }
 
 /// What a person calls what `name`, one of [`read`]'s names, names: "Tone in Dark of Calm",
-/// "Look Preset Calm"; `None` for a name that isn't one. This names the preset: the list's wording.
+/// "Theme Calm"; `None` for a name that isn't one. This names the preset: the list's wording.
 pub(super) fn reset_label(name: &str) -> Option<String> {
     match reset_parts(name)? {
         (None, _) => Some(client::display::settings::setting_label(SETTING).to_owned()),
@@ -265,7 +265,7 @@ pub(crate) mod tests {
                 0 => {
                     entries[i]["dark"]["theme"] = json!("gone");
                     expected[i].preset.dark = LookPreset::fresh().dark;
-                    (format!("{SETTING}.{}.dark", Json::String(name.clone())), format!("Theme in Dark of {name}"))
+                    (format!("{SETTING}.{}.dark", Json::String(name.clone())), format!("Style in Dark of {name}"))
                 }
                 1 => {
                     entries[i]["light"]["settings"]["nonsense"] = json!(1);
@@ -274,11 +274,11 @@ pub(crate) mod tests {
                 2 => {
                     entries[i]["name"] = json!(" ");
                     expected.remove(i);
-                    (SETTING.to_owned(), "Look Presets".to_owned())
+                    (SETTING.to_owned(), "Themes".to_owned())
                 }
                 _ => {
                     entries.push(entries[i].clone());
-                    (format!("{SETTING}.{}", Json::String(name.clone())), format!("Look Preset {name}"))
+                    (format!("{SETTING}.{}", Json::String(name.clone())), format!("Theme {name}"))
                 }
             };
             let (read, reset) = read(&entries);

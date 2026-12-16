@@ -171,7 +171,7 @@ Not listed in the task, but what a ⌘Z costs today besides the above:
 
 Already lax: the app keeps its last 20 settings changes in memory and forgets them when it quits;
 the service keeps its own settings changes in memory (`settings_changes`, `SettingChange::KEPT`).
-A sheet (Look Preset editor, Customize, App icon) is one session whose steps fold into one step on
+A sheet (theme editor, Customize, App icon) is one session whose steps fold into one step on
 Done (`gui/src/changes/session.rs`). A refused settings undo is gone. This already matches the
 principle ("edited my theme, saved, looked around, it sucks"); nothing here changes it.
 

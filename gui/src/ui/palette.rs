@@ -15,7 +15,7 @@ pub struct PaletteRow {
     pub hint: Option<String>,
     /// None: an empty slot, so every label starts at the same x.
     pub icon: Option<Icon>,
-    /// Muted after the label: where a setting lives, "Appearance ▸ Edit… ▸ Look".
+    /// Muted after the label: where a setting lives, "Appearance ▸ Edit… ▸ Details".
     pub place: Option<String>,
     /// A setting's value, muted, at the right of the row, before its key.
     pub value: Option<String>,

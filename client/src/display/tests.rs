@@ -111,8 +111,8 @@ fn a_change_reads_old_arrow_new() {
 /// A Look Preset's name, which the user chose, is never in the bar's line (rule 8).
 #[test]
 fn the_line_of_a_look_preset_undo_names_no_preset() {
-    assert_eq!(look_preset_undone(), "Look Preset change undone");
-    assert_eq!(setting_undone_short(&of_a_saved_preset("Accent color (Dark)")), "Accent color (Dark) of a saved Look Preset undone");
+    assert_eq!(look_preset_undone(), "Theme change undone");
+    assert_eq!(setting_undone_short(&of_a_saved_preset("Accent color (Dark)")), "Accent color (Dark) of a saved theme undone");
 }
 
 /// One failure, one wording (rule 5): an undo that couldn't be done says "Couldn't undo" with its

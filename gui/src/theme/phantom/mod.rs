@@ -31,7 +31,7 @@ pub const CORNERS: &str = "corners";
 pub const MOTION: &str = "motion";
 
 /// Corners and Motion's section.
-static LOOK: Section = Section { key: "look", title: "Look", folds: false };
+static LOOK: Section = Section { key: "look", title: "Details", folds: false };
 
 /// Tone, then Look (Corners, Motion), then Colors: the bases, then every other color.
 static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
