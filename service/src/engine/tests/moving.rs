@@ -947,7 +947,7 @@ async fn a_clash_is_found_for_each_torrent_and_each_move_takes_its_own_choice() 
         std::fs::write(theirs, vec![9; 2 * PIECE]).unwrap();
     }
     let to = AbsolutePath::new(&elsewhere).unwrap();
-    let found = engine.clashes(vec![a, b, c], to.clone()).await.unwrap();
+    let found = engine.clashes(vec![a, b, c], to.clone(), Default::default()).await.unwrap();
     let paths = |found: &[proto::Clashing]| found.iter().map(|c| (c.id, proto::Found::paths(&c.files))).collect::<Vec<_>>();
     let files = |p: &PathBuf| vec![AbsolutePath::new(p).unwrap()];
     assert_eq!(paths(&found), [(a, files(&theirs_a)), (c, files(&theirs_c))], "A and C, not B");
@@ -958,7 +958,7 @@ async fn a_clash_is_found_for_each_torrent_and_each_move_takes_its_own_choice() 
         proto::MoveOf { id: b, clash: None, name: None },
         proto::MoveOf { id: c, clash: None, name: None },
     ];
-    let failed = engine.moves(to.clone(), moves).await.unwrap();
+    let failed = engine.moved(to.clone(), moves).await.unwrap();
     let [(who, Failure::Refused(proto::Refusal::Torrent { why, .. }))] = &failed[..] else { panic!("only C failed: {failed:?}") };
     assert_eq!((*who, why), (c, &TorrentRefusal::Clash { files: found[1].files.clone() }), "unanswered, refused at its turn");
     for id in [a, b] {
@@ -991,21 +991,21 @@ async fn a_move_under_a_new_name_clashes_with_what_is_at_that_name() {
     };
     let paths = |found: &[proto::Clashing]| found.iter().map(|c| (c.id, proto::Found::paths(&c.files), c.other)).collect::<Vec<_>>();
 
-    let found = engine.clashes_named(vec![a], to.clone(), named(&[(a, "A (2)")])).await.unwrap();
+    let found = engine.clashes(vec![a], to.clone(), named(&[(a, "A (2)")])).await.unwrap();
     assert_eq!(paths(&found), [(a, vec![AbsolutePath::new(&theirs).unwrap()], None)], "something at the new name");
-    assert!(engine.clashes_named(vec![a], to.clone(), named(&[(a, "A (3)")])).await.unwrap().is_empty(), "a free name");
-    assert!(engine.clashes(vec![a], to.clone()).await.unwrap().is_empty(), "no name: its own, free");
+    assert!(engine.clashes(vec![a], to.clone(), named(&[(a, "A (3)")])).await.unwrap().is_empty(), "a free name");
+    assert!(engine.clashes(vec![a], to.clone(), Default::default()).await.unwrap().is_empty(), "no name: its own, free");
 
-    let found = engine.clashes_named(vec![a], to.clone(), named(&[(a, "C")])).await.unwrap();
+    let found = engine.clashes(vec![a], to.clone(), named(&[(a, "C")])).await.unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!((found[0].id, found[0].other), (a, Some(c)), "another torrent's place");
 
-    let found = engine.clashes_named(vec![a, b], to.clone(), named(&[(a, "X"), (b, "X")])).await.unwrap();
+    let found = engine.clashes(vec![a, b], to.clone(), named(&[(a, "X"), (b, "X")])).await.unwrap();
     assert_eq!(found.iter().map(|f| (f.id, f.other)).collect::<Vec<_>>(), [(b, Some(a))], "the second is told as clashing with the first");
 
     // Asked as the Move is sent: nothing at the name is replaced unanswered, and the answer holds.
     let moves = vec![proto::MoveOf { id: a, clash: None, name: Some(proto::FileName::new("A (2)").unwrap()) }];
-    let failed = engine.moves(to, moves).await.unwrap();
+    let failed = engine.moved(to, moves).await.unwrap();
     assert!(matches!(only_failed(&failed, a), TorrentRefusal::Clash { .. }), "unanswered, refused at its turn");
     assert_eq!(std::fs::read(&theirs).unwrap(), vec![9; 2 * PIECE], "theirs untouched");
     engine.stop().await;
@@ -1023,7 +1023,7 @@ async fn answered_moves(
     choice: proto::Clash,
 ) -> tokio::task::JoinHandle<Result<Vec<(u64, Failure)>, Failure>> {
     let to = AbsolutePath::new(to).unwrap();
-    let found = engine.clashes(ids.to_vec(), to.clone()).await.unwrap();
+    let found = engine.clashes(ids.to_vec(), to.clone(), Default::default()).await.unwrap();
     let moves = ids
         .iter()
         .map(|id| proto::MoveOf {
@@ -1148,14 +1148,14 @@ async fn a_move_never_replaces_or_takes_the_files_an_earlier_move_took_as_they_w
             std::fs::write(to.join("A").join(path), bytes).unwrap();
         }
         let to_abs = AbsolutePath::new(&to).unwrap();
-        let found = engine.clashes(vec![first, second], to_abs.clone()).await.unwrap();
+        let found = engine.clashes(vec![first, second], to_abs.clone(), Default::default()).await.unwrap();
         let answer = |i: usize, choice| Some(proto::Answered { choice, found: found[i].files.clone() });
         let moves = vec![
             proto::MoveOf { id: first, clash: answer(0, proto::Clash::UseExisting), name: None },
             proto::MoveOf { id: second, clash: answer(1, choice), name: None },
         ];
 
-        let failed = engine.moves(to_abs.clone(), moves).await.unwrap();
+        let failed = engine.moved(to_abs.clone(), moves).await.unwrap();
         let why = only_failed(&failed, second);
         let paths = ["x.bin", "y.bin"].map(|f| AbsolutePath::new(to.join("A").join(f)).unwrap());
         assert!(matches!(&why, TorrentRefusal::AnothersFiles { path } if paths.contains(path)), "{choice:?}: {why:?}");
@@ -1170,9 +1170,9 @@ async fn a_move_never_replaces_or_takes_the_files_an_earlier_move_took_as_they_w
             "{choice:?}: nothing of the second's in the Trash"
         );
 
-        let asked = engine.clashes(vec![second], to_abs.clone()).await.unwrap();
+        let asked = engine.clashes(vec![second], to_abs.clone(), Default::default()).await.unwrap();
         assert_eq!(asked.iter().map(|c| (c.id, c.other)).collect::<Vec<_>>(), [(second, Some(first))], "{choice:?}: the first's files");
-        let again = engine.moves(to_abs, vec![proto::MoveOf { id: second, clash: answer(1, choice), name: None }]).await.unwrap();
+        let again = engine.moved(to_abs, vec![proto::MoveOf { id: second, clash: answer(1, choice), name: None }]).await.unwrap();
         assert!(matches!(only_failed(&again, second), TorrentRefusal::AnothersFiles { .. }), "{choice:?}");
         engine.stop().await;
     }
@@ -1201,7 +1201,7 @@ async fn a_move_never_lands_at_the_paths_of_another_torrent_whose_files_are_gone
     }
 
     let to = AbsolutePath::new(&other).unwrap();
-    let failed = engine.moves(to, vec![proto::MoveOf { id: second, clash: None, name: None }]).await.unwrap();
+    let failed = engine.moved(to, vec![proto::MoveOf { id: second, clash: None, name: None }]).await.unwrap();
     let why = only_failed(&failed, second);
     let paths = ["x.bin", "y.bin"].map(|f| AbsolutePath::new(other.join("A").join(f)).unwrap());
     assert!(matches!(&why, TorrentRefusal::AnothersFiles { path } if paths.contains(path)), "{why:?}");
@@ -1231,7 +1231,7 @@ async fn a_move_never_lands_at_the_paths_of_another_torrent_whose_folder_is_gone
     std::fs::remove_dir_all(elsewhere.join("Z")).unwrap();
 
     let to = AbsolutePath::new(&elsewhere).unwrap();
-    let failed = engine.moves(to, vec![proto::MoveOf { id: lower, clash: None, name: None }]).await.unwrap();
+    let failed = engine.moved(to, vec![proto::MoveOf { id: lower, clash: None, name: None }]).await.unwrap();
     if tells_cases(dir.path()) {
         assert!(failed.is_empty() && elsewhere.join("z").exists(), "another folder: {failed:?}");
         return engine.stop().await;
@@ -1538,11 +1538,11 @@ async fn two_torrents_of_one_selection_with_the_same_paths_are_told_as_clashing(
     }
     let to = AbsolutePath::new(&target).unwrap();
 
-    let found = engine.clashes(vec![first, second], to.clone()).await.unwrap();
+    let found = engine.clashes(vec![first, second], to.clone(), Default::default()).await.unwrap();
     assert_eq!(found.iter().map(|c| (c.id, c.other)).collect::<Vec<_>>(), [(second, Some(first))]);
 
     let moves = [first, second].map(|id| proto::MoveOf { id, clash: None, name: None }).to_vec();
-    let failed = engine.moves(to, moves).await.unwrap();
+    let failed = engine.moved(to, moves).await.unwrap();
     assert!(matches!(only_failed(&failed, second), TorrentRefusal::AnothersFiles { .. }));
     engine.stop().await;
 }
@@ -1701,7 +1701,7 @@ async fn a_gone_folder_is_the_same_place_in_another_unicode_form() {
     std::fs::remove_dir_all(elsewhere.join(nfd)).unwrap();
 
     let to = AbsolutePath::new(&elsewhere).unwrap();
-    let failed = engine.moves(to, vec![proto::MoveOf { id: nfc, clash: None, name: None }]).await.unwrap();
+    let failed = engine.moved(to, vec![proto::MoveOf { id: nfc, clash: None, name: None }]).await.unwrap();
     assert!(matches!(only_failed(&failed, nfc), TorrentRefusal::AnothersFiles { .. }));
     engine.stop().await;
 }
@@ -1725,18 +1725,18 @@ async fn another_torrents_files_are_told_with_that_torrent_and_a_new_name_moves_
     let (ours, theirs) = (bytes_in(&other.join("A")), bytes_in(&dir.path().join("downloads/A")));
     let to = AbsolutePath::new(&other).unwrap();
 
-    let found = engine.clashes(vec![second], to.clone()).await.unwrap();
+    let found = engine.clashes(vec![second], to.clone(), Default::default()).await.unwrap();
     let [proto::Clashing { id, files, other: whose }] = &found[..] else { panic!("one clash: {found:?}") };
     assert_eq!((*id, *whose), (second, Some(first)), "the first's files are there");
     assert!(!files.is_empty());
     for choice in [proto::Clash::Replace, proto::Clash::UseExisting] {
         let clash = Some(proto::Answered { choice, found: files.clone() });
-        let failed = engine.moves(to.clone(), vec![proto::MoveOf { id: second, clash, name: None }]).await.unwrap();
+        let failed = engine.moved(to.clone(), vec![proto::MoveOf { id: second, clash, name: None }]).await.unwrap();
         assert!(matches!(only_failed(&failed, second), TorrentRefusal::AnothersFiles { .. }), "{choice:?}");
     }
 
     let name = Some(proto::FileName::new("A (2)").unwrap());
-    let failed = engine.moves(to, vec![proto::MoveOf { id: second, clash: None, name }]).await.unwrap();
+    let failed = engine.moved(to, vec![proto::MoveOf { id: second, clash: None, name }]).await.unwrap();
     assert!(failed.is_empty(), "{failed:?}");
     moved(&engine, second).await;
     assert_eq!(bytes_in(&other.join("A (2)")), theirs, "the second's own, under its new name");

@@ -782,13 +782,13 @@ impl Service {
             Request::Moves { to, moves } => {
                 // The engine let go of once they're sent: a restart for new settings waits for
                 // every handle, and a batch is answered only once its last Move is over.
-                let answer = self.running().await?.engine.send_moves(to, moves).await?;
+                let answer = self.running().await?.engine.moves(to, moves).await?;
                 let failed = answer.await?;
                 let failed = failed.into_iter().map(|(id, failure)| proto::TorrentFailed { id, failure: failure.into() }).collect();
                 Response::Commanded { failed }
             }
             Request::Clashes { ids, to, names } => {
-                Response::Clashes { clashing: self.running().await?.engine.clashes_named(ids, to, names).await? }
+                Response::Clashes { clashing: self.running().await?.engine.clashes(ids, to, names).await? }
             }
             Request::FreeName { id, to } => Response::FreeName { name: self.running().await?.engine.free_name(id, to).await? },
             Request::FreePlaces { id, to } => Response::FreePlaces { to: self.running().await?.engine.free_places(id, to).await? },

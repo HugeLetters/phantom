@@ -2,14 +2,129 @@
 //! a closed local port, so their info is never found and they stay fetching info.
 
 use std::collections::BTreeSet;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use proto::{AbsolutePath, Action, AddSource, Added, Priority, Status, TorrentCommand, TorrentInfo, TorrentRefusal, Unavailable};
+use proto::{
+    AbsolutePath, Action, AddSource, Added, Priority, Status, TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal, Unavailable,
+};
 use tempfile::TempDir;
+use tokio::sync::oneshot;
 
-use super::{Config, Destination, Engine, Failure};
+use super::actor::Message;
+use super::{Config, Destination, Engine, Failure, Fetched, Source, first_failure, prepare, stopping};
+
+/// What the tests ask of an engine beside what a client does: every request is one message, sent now
+/// ([`Engine::send`]) or when its future is first polled ([`Engine::send_later`]), its answer
+/// waited for later; the rest are those two, spelled for what they ask.
+impl Engine {
+    /// `message` sent now, so it comes before anything sent after: its answer, to wait on later.
+    pub async fn send<T: Send + 'static>(
+        &self,
+        message: impl FnOnce(oneshot::Sender<T>) -> Message,
+    ) -> impl Future<Output = Result<T, Failure>> + Send + 'static {
+        let (reply, answer) = oneshot::channel();
+        let sent = self.actor.send(message(reply)).await;
+        async move {
+            sent.map_err(|_| stopping())?;
+            answer.await.map_err(|_| stopping())
+        }
+    }
+
+    /// `message` sent as the future is first polled: its answer, to wait on later.
+    pub fn send_later<T: Send + 'static>(
+        &self,
+        message: impl FnOnce(oneshot::Sender<T>) -> Message + Send + 'static,
+    ) -> impl Future<Output = Result<T, Failure>> + Send + 'static {
+        let actor = self.actor.clone();
+        async move {
+            let (reply, answer) = oneshot::channel();
+            actor.send(message(reply)).await.map_err(|_| stopping())?;
+            answer.await.map_err(|_| stopping())
+        }
+    }
+
+    /// What `proto::TorrentCommand` says it does to torrent `id`, or refused with a
+    /// [`proto::Refusal::Torrent`].
+    pub async fn command(&self, id: TorrentId, command: TorrentCommand) -> Result<(), Failure> {
+        first_failure(self.commands(vec![id], command).await?)
+    }
+
+    /// [`Engine::command`], sent now: its answer, to wait on later.
+    pub async fn sent(&self, id: TorrentId, command: TorrentCommand) -> impl Future<Output = Result<(), Failure>> + Send + 'static {
+        let answer = self.send(move |reply| Message::Command { ids: vec![id], command, reply }).await;
+        async move { first_failure(answer.await?) }
+    }
+
+    /// [`Engine::commands`], sent now: its answer, to wait on later.
+    pub async fn sent_all(
+        &self,
+        ids: Vec<TorrentId>,
+        command: TorrentCommand,
+    ) -> impl Future<Output = Result<Vec<(TorrentId, Failure)>, Failure>> + Send + 'static {
+        self.send(move |reply| Message::Command { ids, command, reply }).await
+    }
+
+    /// [`Engine::command`], as a future of its own, for a test to wait on later.
+    pub fn command_later(&self, id: TorrentId, command: TorrentCommand) -> impl Future<Output = Result<(), Failure>> + Send + 'static {
+        let answer = self.send_later(move |reply| Message::Command { ids: vec![id], command, reply });
+        async move { first_failure(answer.await?) }
+    }
+
+    /// [`Engine::undo`], sent now: its answer, to wait on later.
+    pub async fn undo_sent(&self) -> impl Future<Output = Result<proto::Undone, Failure>> + Send + 'static {
+        let answer = self.send(Message::Undo).await;
+        async move { answer.await? }
+    }
+
+    /// [`Engine::undo`], as a future of its own, for a test to wait on later.
+    pub fn undo_later(&self) -> impl Future<Output = Result<proto::Undone, Failure>> + Send + 'static {
+        let answer = self.send_later(Message::Undo);
+        async move { answer.await? }
+    }
+
+    /// [`Engine::add`], as a future of its own, for a test to wait on later.
+    pub fn add_later(
+        &self,
+        source: Fetched,
+        paused: bool,
+        destination: Destination,
+    ) -> impl Future<Output = Result<Added, Failure>> + Send + 'static {
+        let prepared = prepare(source, destination.into_path());
+        let answer = prepared.map(|prepared| self.send_later(move |reply| Message::Add { prepared, paused, reply }));
+        async move { answer?.await? }
+    }
+
+    /// [`Engine::stream`], as a future of its own, for a test to wait on later.
+    pub fn stream_later(&self, id: TorrentId, file: usize) -> impl Future<Output = Result<Option<Source>, Failure>> + Send + 'static {
+        let answer = self.send_later(move |reply| Message::Stream { id, file, reply });
+        async move { answer.await? }
+    }
+
+    /// [`Engine::moves`], answered: those of `moves` that didn't move, with why.
+    pub async fn moved(&self, to: AbsolutePath, moves: Vec<proto::MoveOf>) -> Result<Vec<(TorrentId, Failure)>, Failure> {
+        self.moves(to, moves).await?.await
+    }
+
+    /// [`Engine::moves`], as a future of its own, for a test to wait on later.
+    pub fn moves_later(
+        &self,
+        to: AbsolutePath,
+        moves: Vec<proto::MoveOf>,
+    ) -> impl Future<Output = Result<Vec<(TorrentId, Failure)>, Failure>> + Send + 'static {
+        self.send_later(move |reply| Message::Moves { to, moves, reply })
+    }
+
+    /// A Move of torrent `id` into `to` with `choice` for what a clash finds there now, as a client
+    /// answers what it was told: none if nothing is there.
+    pub async fn move_answering(&self, id: TorrentId, to: AbsolutePath, choice: proto::Clash) -> TorrentCommand {
+        let found = self.clashes(vec![id], to.clone(), Default::default()).await.unwrap_or_default();
+        let clash = found.into_iter().next().map(|c| proto::Answered { choice, found: c.files });
+        TorrentCommand::Move { to, clash, name: None }
+    }
+}
 
 const HASH: &str = "00000000000000000000000000000000000000aa";
 /// Short, so tests see missing files quickly.

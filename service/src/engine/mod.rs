@@ -427,17 +427,12 @@ impl Engine {
         self.ask(|reply| Message::Command { ids, command, reply }).await
     }
 
-    /// What `proto::Request::Moves` says it does: those of `moves` that didn't move, with why.
-    #[cfg(test)]
-    pub async fn moves(&self, to: AbsolutePath, moves: Vec<proto::MoveOf>) -> Result<Vec<(TorrentId, Failure)>, Failure> {
-        self.send_moves(to, moves).await?.await
-    }
-
-    /// [`Engine::moves`], sent: its answer, which holds nothing of this engine, comes once every
-    /// Move is over, from the next engine for those a restart for new settings hands it. So a
-    /// batch's caller needn't hold the engine as it runs, and the restart, which waits for what
-    /// holds it, waits only for the Move under way.
-    pub async fn send_moves(
+    /// What `proto::Request::Moves` says it does: those of `moves` that didn't move, with why. Sent
+    /// now, its answer, which holds nothing of this engine, comes once every Move is over, from the
+    /// next engine for those a restart for new settings hands it. So a batch's caller needn't hold
+    /// the engine as it runs, and the restart, which waits for what holds it, waits only for the
+    /// Move under way.
+    pub async fn moves(
         &self,
         to: AbsolutePath,
         moves: Vec<proto::MoveOf>,
@@ -447,29 +442,8 @@ impl Engine {
         Ok(async move { answer.await.map_err(|_| stopping()) })
     }
 
-    /// [`Engine::moves`], as a future of its own, for a test to wait on later.
-    #[cfg(test)]
-    pub fn moves_later(
-        &self,
-        to: AbsolutePath,
-        moves: Vec<proto::MoveOf>,
-    ) -> impl Future<Output = Result<Vec<(TorrentId, Failure)>, Failure>> + Send + 'static {
-        let actor = self.actor.clone();
-        async move {
-            let (reply, answer) = oneshot::channel();
-            actor.send(Message::Moves { to, moves, reply }).await.map_err(|_| stopping())?;
-            answer.await.map_err(|_| stopping())
-        }
-    }
-
-    /// What `proto::Request::Clashes` says it does.
-    #[cfg(test)]
-    pub async fn clashes(&self, ids: Vec<TorrentId>, to: AbsolutePath) -> Result<Vec<proto::Clashing>, Failure> {
-        self.clashes_named(ids, to, std::collections::BTreeMap::new()).await
-    }
-
-    /// [`Engine::clashes`] for Moves under `names` (#1019).
-    pub async fn clashes_named(
+    /// What `proto::Request::Clashes` says it does, for Moves under `names` (#1019).
+    pub async fn clashes(
         &self,
         ids: Vec<TorrentId>,
         to: AbsolutePath,
@@ -493,119 +467,14 @@ impl Engine {
         self.ask(|reply| Message::Stream { id, file, reply }).await?
     }
 
-    /// [`Engine::stream`], as a future of its own, for a test to wait on later.
-    #[cfg(test)]
-    pub fn stream_later(&self, id: TorrentId, file: usize) -> impl Future<Output = Result<Option<Source>, Failure>> + Send + 'static {
-        let actor = self.actor.clone();
-        async move {
-            let (reply, answer) = oneshot::channel();
-            actor.send(Message::Stream { id, file, reply }).await.map_err(|_| stopping())?;
-            answer.await.map_err(|_| stopping())?
-        }
-    }
-
     /// What `proto::Request::FreeName` says it does.
     pub async fn free_name(&self, id: TorrentId, to: AbsolutePath) -> Result<proto::FileName, Failure> {
         self.ask(|reply| Message::FreeName { id, to, reply }).await?
     }
 
-    /// A Move of torrent `id` into `to` with `choice` for what a clash finds there now, as a client
-    /// answers what it was told: none if nothing is there.
-    #[cfg(test)]
-    pub async fn move_answering(&self, id: TorrentId, to: AbsolutePath, choice: proto::Clash) -> TorrentCommand {
-        let found = self.clashes(vec![id], to.clone()).await.unwrap_or_default();
-        let clash = found.into_iter().next().map(|c| proto::Answered { choice, found: c.files });
-        TorrentCommand::Move { to, clash, name: None }
-    }
-
-    /// What `proto::TorrentCommand` says it does to torrent `id`, or refused with a
-    /// [`proto::Refusal::Torrent`].
-    #[cfg(test)]
-    pub async fn command(&self, id: TorrentId, command: TorrentCommand) -> Result<(), Failure> {
-        first_failure(self.commands(vec![id], command).await?)
-    }
-
-    /// [`Engine::add`], as a future of its own, for a test to wait on later.
-    #[cfg(test)]
-    pub fn add_later(
-        &self,
-        source: Fetched,
-        paused: bool,
-        destination: Destination,
-    ) -> impl Future<Output = Result<Added, Failure>> + Send + 'static {
-        let actor = self.actor.clone();
-        async move {
-            let prepared = prepare(source, destination.into_path())?;
-            let (reply, answer) = oneshot::channel();
-            actor.send(Message::Add { prepared, paused, reply }).await.map_err(|_| stopping())?;
-            answer.await.map_err(|_| stopping())?
-        }
-    }
-
     /// What `proto::Request::Undo` says it does.
     pub async fn undo(&self) -> Result<proto::Undone, Failure> {
         self.ask(Message::Undo).await?
-    }
-
-    /// [`Engine::undo`], as a future of its own, for a test to wait on later.
-    #[cfg(test)]
-    pub fn undo_later(&self) -> impl Future<Output = Result<proto::Undone, Failure>> + Send + 'static {
-        let actor = self.actor.clone();
-        async move {
-            let (reply, answer) = oneshot::channel();
-            actor.send(Message::Undo(reply)).await.map_err(|_| stopping())?;
-            answer.await.map_err(|_| stopping())?
-        }
-    }
-
-    /// [`Engine::command`], sent now, so it comes before anything sent after: its answer, to wait
-    /// on later.
-    #[cfg(test)]
-    pub async fn sent(&self, id: TorrentId, command: TorrentCommand) -> impl Future<Output = Result<(), Failure>> + Send + 'static {
-        let (reply, answer) = oneshot::channel();
-        let sent = self.actor.send(Message::Command { ids: vec![id], command, reply }).await;
-        async move {
-            sent.map_err(|_| stopping())?;
-            first_failure(answer.await.map_err(|_| stopping())?)
-        }
-    }
-
-    /// [`Engine::commands`], sent now, so it comes before anything sent after: its answer, to wait
-    /// on later.
-    #[cfg(test)]
-    pub async fn sent_all(
-        &self,
-        ids: Vec<TorrentId>,
-        command: TorrentCommand,
-    ) -> impl Future<Output = Result<Vec<(TorrentId, Failure)>, Failure>> + Send + 'static {
-        let (reply, answer) = oneshot::channel();
-        let sent = self.actor.send(Message::Command { ids, command, reply }).await;
-        async move {
-            sent.map_err(|_| stopping())?;
-            answer.await.map_err(|_| stopping())
-        }
-    }
-
-    /// [`Engine::undo`], sent now: its answer, to wait on later.
-    #[cfg(test)]
-    pub async fn undo_sent(&self) -> impl Future<Output = Result<proto::Undone, Failure>> + Send + 'static {
-        let (reply, answer) = oneshot::channel();
-        let sent = self.actor.send(Message::Undo(reply)).await;
-        async move {
-            sent.map_err(|_| stopping())?;
-            answer.await.map_err(|_| stopping())?
-        }
-    }
-
-    /// [`Engine::command`], as a future of its own, for a test to wait on later.
-    #[cfg(test)]
-    pub fn command_later(&self, id: TorrentId, command: TorrentCommand) -> impl Future<Output = Result<(), Failure>> + Send + 'static {
-        let actor = self.actor.clone();
-        async move {
-            let (reply, answer) = oneshot::channel();
-            actor.send(Message::Command { ids: vec![id], command, reply }).await.map_err(|_| stopping())?;
-            first_failure(answer.await.map_err(|_| stopping())?)
-        }
     }
 
     #[cfg(test)]
