@@ -3104,6 +3104,113 @@ fn a_refused_value_is_noted_under_its_label_with_the_error_icon_and_the_control_
     assert!((row_middle - field_middle).abs() <= 1.0, "the field is centred in the row: {row:?} {field:?}");
 }
 
+/// The element keyed `key`.
+fn element(rt: &Runtime<SettingsWindow>, key: &str) -> ElementInfo {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is drawn"))
+}
+
+/// Every text field of General and Network is 120 wide, so the values line up on both edges (#87).
+#[test]
+fn every_text_field_of_general_and_network_is_120_wide() {
+    let mut d = opened(MemoryService::new());
+    let mut seen = 0;
+    for tab in [Tab::General, Tab::Network] {
+        press(&mut d, &format!("settings-tabs/#0/segment{}", Tab::ALL.iter().position(|t| *t == tab).unwrap()));
+        for key in drawn_fields(&d.settings) {
+            let width = element(&d.settings, &key).rect[2];
+            assert!((width - 120.0).abs() < 0.5, "{key} is {width} wide");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 5, "the five fields");
+}
+
+/// A pinned port another app has is noted in a few words on one line, even in the smallest
+/// window at 100%, the whole sentence on hover (#87).
+#[test]
+fn a_taken_port_is_noted_on_one_line_with_the_whole_sentence_on_hover() {
+    let mut d = typing_port_in(MemoryService::new().port_taken(TAKEN), &TAKEN.to_string());
+    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.settle();
+    for size in [(600.0, 460.0), (480.0, 320.0)] {
+        d.settings.set_viewport(size, 1.0);
+        d.settle();
+        let note = element(&d.settings, "listen_port-problem");
+        let text = note.text.clone().unwrap_or_default();
+        assert!(text.starts_with("Port in use: listening on "), "{size:?}: {text}");
+        let one_line = element(&d.settings, "upnp-note").rect[3];
+        assert!(note.rect[3] <= one_line + 0.5, "{size:?}: one line ({}), not {}", one_line, note.rect[3]);
+        let hover = note.help.unwrap_or_default();
+        assert!(hover.starts_with("Set by you, but another app has it: listening on "), "{size:?}: {hover}");
+    }
+}
+
+/// The default folder under its label, in a window at `size` at 100%.
+fn folder_row(service: MemoryService, size: (f32, f32)) -> (Desk, [f32; 4]) {
+    let mut d = opened(service);
+    d.settings.set_viewport(size, 1.0);
+    d.settle();
+    d.settle();
+    let row = element(&d.settings, "default_destination").rect;
+    (d, row)
+}
+
+/// While the folder's drive is gone, its warning is in the path's place and the row keeps its
+/// height; the path is on hover (#87).
+#[test]
+fn the_default_folder_row_keeps_its_height_when_its_drive_goes() {
+    let folder = "/Volumes/MyDisk/Torrents";
+    for size in [(600.0, 460.0), (480.0, 320.0)] {
+        let here = || MemoryService::new().with_default_destination(Some(folder.into()));
+        let (d, before) = folder_row(here(), size);
+        assert_eq!(text_of(&d.settings.elements(), "default_destination-path"), folder, "{size:?}: the path while the drive is there");
+        let gone = here().unreachable(folder, Unavailable::DriveNotConnected { name: "MyDisk".into() });
+        let (d, after) = folder_row(gone, size);
+        assert_eq!(before[3], after[3], "{size:?}: the row's height");
+        assert!(d.settings.find("default_destination-path").is_none(), "{size:?}: the warning replaces the path");
+        let warning = element(&d.settings, "default_destination-problem");
+        assert_eq!(warning.text.as_deref(), Some("Drive MyDisk isn't connected"));
+        assert_eq!(warning.help.as_deref(), Some(folder), "{size:?}: the path on hover");
+        assert!(d.settings.find("default_destination-problem-icon").is_some(), "{size:?}: the warning icon");
+    }
+}
+
+/// A long default folder is one line cut in the middle, its file name and folder kept, the whole path on
+/// hover, a folder icon before it: it's a value you can change (#87).
+#[test]
+fn a_long_default_folder_is_cut_in_the_middle_with_the_whole_path_on_hover() {
+    let long = "/Volumes/Archive/Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished";
+    let (d, _) = folder_row(MemoryService::new().with_default_destination(Some(long.into())), (480.0, 320.0));
+    let path = element(&d.settings, "default_destination-path");
+    let shown = path.text.clone().unwrap_or_default();
+    assert!(shown.contains('…') && shown.ends_with("/Finished"), "cut in the middle, its end kept: {shown}");
+    assert!(path.rect[2] <= element(&d.settings, "default_destination-path-line").rect[2], "inside its line");
+    assert_eq!(path.help.as_deref(), Some(long), "the whole path on hover");
+    assert!(d.settings.find("default_destination-path-icon").is_some(), "the folder icon");
+    assert!(path.rect[3] <= element(&d.settings, "upnp-note").rect[3].max(20.0), "one line");
+}
+
+/// The home folder is written `~` by the path block, the whole path on hover; with no home folder (Windows)
+/// the path is shown as it is.
+#[test]
+fn a_default_folder_in_the_home_folder_shows_as_tilde() {
+    let Some(home) = (!cfg!(windows)).then(proto::platform::home).flatten() else { return };
+    let folder = home.join("Torrents");
+    let (d, _) = folder_row(MemoryService::new().with_default_destination(Some(folder.clone())), (600.0, 460.0));
+    let path = element(&d.settings, "default_destination-path");
+    assert_eq!(path.text.as_deref(), Some("~/Torrents"));
+    assert_eq!(path.help, Some(folder.display().to_string()));
+}
+
+/// With no default folder, the row says just "None" (#87).
+#[test]
+fn with_no_default_folder_the_row_says_none() {
+    let (d, _) = folder_row(MemoryService::new().with_default_destination(None), (600.0, 460.0));
+    assert_eq!(element(&d.settings, "default_destination-none").text.as_deref(), Some("None"));
+    assert!(d.settings.find("default_destination-path").is_none());
+    assert!(d.settings.find("default_destination-path-icon").is_none(), "no icon");
+}
+
 /// A setting the service couldn't change offers Open settings: Settings on that setting's tab, its
 /// control focused.
 #[test]

@@ -778,9 +778,15 @@ impl Ui {
 
     /// [`Ui::setting_row`] laid out as `fit` ([`Ui::setting_fit`]) says.
     pub fn setting_row_in(&self, key: &str, label: &str, control: El, notes: Vec<(String, Tone)>, fit: Fit) -> El {
+        let notes: Vec<El> = notes.into_iter().map(|(note, tone)| self.setting_note(key, note, tone)).collect();
+        self.setting_row_under(key, label, control, notes, fit)
+    }
+
+    /// [`Ui::setting_row_in`] with its lines under the label already built: a note
+    /// ([`Ui::setting_note`]) or a path ([`Ui::path`]).
+    pub fn setting_row_under(&self, key: &str, label: &str, control: El, notes: Vec<El>, fit: Fit) -> El {
         let k = &self.k;
         let name = text(label.to_owned()).font(k.ty.ui).color(k.c.text_base);
-        let notes: Vec<El> = notes.into_iter().map(|(note, tone)| self.setting_note(key, note, tone)).collect();
         // Beside its control, a row's notes sit tight under its label and the control is centred
         // against both; a row of one line is as tall as before.
         if matches!(fit, Fit::Aligned) && !notes.is_empty() {
@@ -810,7 +816,7 @@ impl Ui {
 
     /// One note of the row keyed `key`, in its tone: a refusal has the error icon before its text
     /// ([`Ui::refusal_line`]), the rest are the text in the tone's color.
-    fn setting_note(&self, key: &str, note: String, tone: Tone) -> El {
+    pub fn setting_note(&self, key: &str, note: String, tone: Tone) -> El {
         let which = match tone {
             Tone::Error => "refused",
             // What's wrong now with what's set (a folder that can't be reached), apart from the note on the value.
@@ -824,6 +830,14 @@ impl Ui {
                 text(note).key(note_key).font(self.k.ty.text_small).color(self.tone_color(tone)).wrap()
             }
         }
+    }
+
+    /// A setting's note that stays on one line, in its tone, with all of it `whole` on hover: its
+    /// short wording is what shows. Only as a last resort, where even that doesn't fit (a narrow
+    /// window, a large zoom), it wraps to a second line.
+    pub fn setting_note_short(&self, key: &str, short: String, tone: Tone, whole: String) -> El {
+        let which = if tone == Tone::Warning { "problem" } else { "note" };
+        text(short).key(format!("{key}-{which}")).font(self.k.ty.text_small).color(self.tone_color(tone)).max_lines(2).help(whole)
     }
 
     /// On or off; a press calls `on_toggle`, which flips it in the app's state. `first_focus`: first

@@ -88,7 +88,9 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let selected = Tab::ALL.iter().position(|t| *t == sheet.tab).unwrap_or(0);
     let tabs = ui.tabs("settings-tabs", &labels, selected, |s: &mut SettingsWindow, i| show_tab(s, Tab::ALL[i]));
     // Rune dismisses a modal on Escape before the app sees the key, so the revert is tried here.
-    let body = settings(s, sheet, ui, appearance);
+    // How wide the default folder's line is, as laid out last: its path is cut to it.
+    let folder_room = cx.layout_with(&format!("{FOLDER_PATH}-line"), floor_width).map(|w| w as f32);
+    let body = settings(s, sheet, ui, appearance, folder_room);
     let page = ui.window_page(key, "Settings", tabs, Some(body), |s: &mut SettingsWindow| {
         if !escape(s) {
             close(s)
@@ -136,7 +138,7 @@ fn floor_width(rect: [f32; 4]) -> i32 {
     rect[2].floor() as i32
 }
 
-fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance) -> El {
+fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance, folder_room: Option<f32>) -> El {
     let page = match (sheet.tab, &sheet.service) {
         (Tab::Appearance, _) => col()
             .w_full()
@@ -144,7 +146,7 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
             .child(section(ui, display::settings::setting_label(themes::SETTING), themes(s, sheet, ui, appearance)))
             .child(ui.card([app_icon(&s.app_icon, sheet, ui)]))
             .child(ui.card([zoom_row(s, ui)])),
-        (tab, Some(settings)) => ui.card(service_rows(tab, settings, s, sheet, ui)),
+        (tab, Some(settings)) => ui.card(service_rows(tab, settings, s, sheet, ui, folder_room)),
         (_, None) => match sheet.refused(Row::All) {
             Some(why) => ui.error_caption(why).key("settings-unread"),
             None => ui.caption("Reading the settings…").key("settings-reading"),
@@ -183,12 +185,12 @@ fn zoom_row(s: &SettingsWindow, ui: &Ui) -> El {
     ui.setting_row("zoom", display::settings::setting_label(crate::model::zoom::SETTING), controls, Vec::new())
 }
 
-fn service_rows(tab: Tab, settings: &Settings, s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui) -> Vec<El> {
+fn service_rows(tab: Tab, settings: &Settings, s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, folder_room: Option<f32>) -> Vec<El> {
     SERVICE
         .iter()
         .filter(|setting| setting.tab == tab)
         .map(|setting| match &setting.control {
-            Control::Folder => default_destination(settings, s.default_unavailable.as_ref(), sheet, ui),
+            Control::Folder => default_destination(settings, s.default_unavailable.as_ref(), sheet, ui, folder_room),
             Control::Switch(which) => switch(setting, *which, sheet, ui),
             Control::Field(field) => text_field(setting, field, settings, sheet, ui),
         })
@@ -203,20 +205,35 @@ fn notes(sheet: &SettingsSheet, row: Row, meaning: Option<String>) -> Vec<(Strin
     }
 }
 
-/// The default folder, and under it why it can't be reached now, if it can't, worded as the torrent
-/// rows word it (#209).
-fn default_destination(settings: &Settings, unavailable: Option<&proto::Unavailable>, sheet: &SettingsSheet, ui: &Ui) -> El {
-    let folder = match &settings.default_destination {
-        Some(folder) => folder.display().to_string(),
-        None => "None: every add asks where".into(),
-    };
+/// The key of the default folder's path (its line is `{FOLDER_PATH}-line`).
+const FOLDER_PATH: &str = "default_destination-path";
+
+/// The default folder, under its label: its path ([`Ui::path`], with the folder icon: it's the value
+/// being set), or "None" with no folder, or, while its folder can't be reached, why in the path's
+/// place, worded as the torrent rows word it (#209): the row is as tall either way. `room`: how
+/// wide that line is, as laid out last.
+fn default_destination(
+    settings: &Settings,
+    unavailable: Option<&proto::Unavailable>,
+    sheet: &SettingsSheet,
+    ui: &Ui,
+    room: Option<f32>,
+) -> El {
+    let key = "default_destination";
     let controls = row()
         .gap(ui.spacing().s3)
-        .child(ui.button("choose-folder", "Choose…").first_focus(first(sheet, "default_destination")).on_press_tx(choose_folder).build())
+        .child(ui.button("choose-folder", "Choose…").first_focus(first(sheet, key)).on_press_tx(choose_folder).build())
         .child(ui.button("clear-folder", "Clear").disabled(settings.default_destination.is_none()).on_press(clear_folder).build());
-    let mut notes = notes(sheet, Row::Service(SettingName::DefaultDestination), Some(folder));
-    notes.extend(unavailable.filter(|_| settings.default_destination.is_some()).map(|why| (display::unavailable(why), Tone::Warning)));
-    ui.setting_row("default_destination", display::settings::setting_label("default_destination"), controls, notes)
+    let line = match (&settings.default_destination, unavailable) {
+        (None, _) => ui.path_none(&format!("{key}-none"), "None"),
+        (Some(folder), Some(why)) => ui.path_unreachable(&format!("{key}-problem"), display::unavailable(why), folder),
+        (Some(folder), None) => ui.path(FOLDER_PATH, folder, room, true),
+    };
+    let mut lines = vec![line];
+    lines.extend(
+        notes(sheet, Row::Service(SettingName::DefaultDestination), None).into_iter().map(|(note, tone)| ui.setting_note(key, note, tone)),
+    );
+    ui.setting_row_under(key, display::settings::setting_label(key), controls, lines, crate::ui::Fit::Aligned)
 }
 
 /// Escape in a text setting's field being edited puts the stored value back, before the sheet's own
@@ -249,7 +266,16 @@ fn text_field(setting: &ServiceSetting, field: &Field, settings: &Settings, shee
         }
         None => input,
     };
-    ui.setting_row(setting.key, setting.label(), controls, notes(sheet, Row::Service(name), Some((field.meaning)(settings))))
+    let refused = sheet.refused(Row::Service(name)).is_some();
+    // A pinned port another app has: a few words, the whole sentence on hover.
+    let taken = (name == SettingName::ListenPort && !refused)
+        .then(|| display::listen_port_in_use(settings.listen_port, settings.listening_on))
+        .flatten();
+    let Some(short) = taken else {
+        return ui.setting_row(setting.key, setting.label(), controls, notes(sheet, Row::Service(name), Some((field.meaning)(settings))));
+    };
+    let note = ui.setting_note_short(setting.key, short, Tone::Warning, (field.meaning)(settings));
+    ui.setting_row_under(setting.key, setting.label(), controls, vec![note], crate::ui::Fit::Aligned)
 }
 
 /// A setting that's on or off, and what it does.

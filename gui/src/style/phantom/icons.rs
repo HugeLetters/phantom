@@ -91,6 +91,12 @@ lucide!(
 );
 // external-link
 lucide!(OPEN, "phantom-open", ["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"]);
+// folder
+lucide!(
+    FOLDER,
+    "phantom-folder",
+    ["M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"]
+);
 // folder-search
 lucide!(
     REVEAL,
@@ -204,6 +210,7 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::CancelCheck => &CANCEL_CHECK,
         Icon::CancelMove => &CANCEL_MOVE,
         Icon::Open => &OPEN,
+        Icon::Folder => &FOLDER,
         Icon::Reveal => &REVEAL,
         Icon::MoveTo => &MOVE_TO,
         Icon::Rename => &RENAME,

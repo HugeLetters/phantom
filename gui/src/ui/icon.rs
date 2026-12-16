@@ -33,6 +33,8 @@ pub enum Icon {
     CancelMove,
     /// A box with an arrow out of it: Open.
     Open,
+    /// A folder: a path that's a value to change (`Ui::path`).
+    Folder,
     /// A folder with a magnifier: Reveal in Finder.
     Reveal,
     /// A folder with an arrow into it: Move to….
@@ -89,6 +91,7 @@ every!(Icon {
     Icon::CancelCheck => [Icon::CancelCheck],
     Icon::CancelMove => [Icon::CancelMove],
     Icon::Open => [Icon::Open],
+    Icon::Folder => [Icon::Folder],
     Icon::Reveal => [Icon::Reveal],
     Icon::MoveTo => [Icon::MoveTo],
     Icon::Rename => [Icon::Rename],
