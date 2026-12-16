@@ -160,7 +160,7 @@ fn typing_finds_settings_by_name_and_keyword_and_puts_the_best_group_first() {
 fn rows_read_their_name_value_and_place_and_the_field_is_labelled() {
     let mut d = desk_with_palette();
     search(&mut d, "corners");
-    assert_eq!(read(&d, "Corners"), "Corners, Small, Appearance, Edit…, Look, has choices");
+    assert_eq!(read(&d, "Corners"), "Corners, Small, Appearance, Edit…, Details, has choices");
     let elements = d.main.elements();
     let field = elements.iter().find(|e| e.path.contains("palette-field") && e.label.is_some()).and_then(|e| e.label.clone());
     assert_eq!(field.as_deref(), Some("Commands and settings"));
@@ -477,7 +477,7 @@ fn the_service_table_is_what_the_screen_and_the_palette_share() {
         assert!(SETTINGS.contains(&setting.key), "{}", setting.key);
         assert_eq!(tab_of(setting.key), Some(setting.tab), "{}", setting.key);
     }
-    assert_eq!(SETTINGS.len(), SERVICE.len() + 3, "the rest are Appearance's: Look Presets and the App icon");
+    assert_eq!(SETTINGS.len(), SERVICE.len() + 3, "the rest are Appearance's: Themes and the App icon");
 }
 
 fn shift_return(d: &mut Desk) {
@@ -668,9 +668,9 @@ fn return_keeps_the_previewed_choice_as_one_undo_step() {
 #[test]
 fn theme_lists_the_themes_and_a_pick_is_one_undo_step() {
     let mut d = desk_with_palette();
-    search(&mut d, "theme");
-    assert_eq!(names(&d)[0], "Theme");
-    assert_eq!(read(&d, "Theme"), "Theme, Phantom, Appearance, Edit…, has choices");
+    search(&mut d, "style");
+    assert_eq!(names(&d)[0], "Style");
+    assert_eq!(read(&d, "Style"), "Style, Phantom, Appearance, Edit…, has choices");
     press(&mut d, Key::Enter);
     assert_eq!(names(&d), ["Phantom", "Sample", "Show in Settings"]);
     assert_eq!(highlighted(&d), "Phantom");
@@ -680,7 +680,7 @@ fn theme_lists_the_themes_and_a_pick_is_one_undo_step() {
     for half in Appearance::BOTH {
         assert_eq!(d.main.state.looks.borrow().preset().get(half).theme.id(), "sample");
     }
-    assert_eq!(notice(&d), Some(("Theme: Sample".into(), true)));
+    assert_eq!(notice(&d), Some(("Style: Sample".into(), true)));
     undo(&mut d);
     assert_eq!(d.main.state.looks.borrow().preset().light.theme.id(), "phantom", "one step");
 }
@@ -707,11 +707,11 @@ fn tone_has_a_choice_for_each_half_that_previews() {
 fn look_presets_apply_a_saved_one_with_a_preview() {
     let mut d = desk_with_palette();
     with_saved(&mut d);
-    search(&mut d, "look presets");
-    assert_eq!(names(&d)[0], "Look Presets");
+    search(&mut d, "themes");
+    assert_eq!(names(&d)[0], "Themes");
     press(&mut d, Key::Enter);
     assert_eq!(names(&d), ["Night ◐", "Night ☀", "Night ☾", "Soft ◐", "Soft ☀", "Soft ☾", "Show in Settings"]);
-    assert_eq!(headings(&d), ["Look Presets"]);
+    assert_eq!(headings(&d), ["Themes"]);
     press(&mut d, Key::Down);
     assert_eq!(previewed(&d), Some(Value::Choice("round")), "Night, its Light half");
     let dark = d.main.state.looks.borrow().previewed().and_then(|p| p.dark.settings.get("corners"));
@@ -725,7 +725,7 @@ fn look_presets_apply_a_saved_one_with_a_preview() {
     assert!(!palette_open(&d));
     assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")), "Night's ☾ half only");
     assert_eq!(look(&d, Appearance::Dark, "corners"), Some(Value::Choice("round")));
-    assert_eq!(notice(&d), Some(("Look Preset applied".into(), true)), "fixed words in the line");
+    assert_eq!(notice(&d), Some(("Theme applied".into(), true)), "fixed words in the line");
     let told = d.main.state.bar.newest().expect("told").more.as_ref().map(|list| list.plain());
     assert_eq!(told, Some("Night ☾".to_owned()), "the name the person gave is the list's");
     undo(&mut d);

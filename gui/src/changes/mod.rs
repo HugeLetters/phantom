@@ -158,7 +158,7 @@ impl PresetChange {
 /// the Active look".
 pub fn edit_words(target: &Target) -> String {
     match target {
-        Target::Active => display::settings::of_preset("Edit", "the Active look"),
+        Target::Active => display::settings::of_preset("Edit", "the current theme"),
         Target::Saved(name) => display::settings::of_preset("Edit", name.as_str()),
     }
 }

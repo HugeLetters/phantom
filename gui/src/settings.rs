@@ -426,7 +426,7 @@ mod tests {
         let reopened = Stores::open(&path, false);
         assert_eq!(reopened.prefs.kept, Kept::read_at(&path), "what's kept is what the next start reads");
         assert_eq!(reopened.recent.list().len(), 2);
-        assert_eq!(reopened.looks.preset(), &LookPreset::fresh(), "no Look Preset kept is a fresh install's");
+        assert_eq!(reopened.looks.preset(), &LookPreset::fresh(), "no Theme kept is a fresh install's");
         let kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(kept[HIDDEN_COLUMNS], json!(["size"]), "the other keys stay");
 

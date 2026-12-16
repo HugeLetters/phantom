@@ -291,7 +291,7 @@ pub struct Entry {
     pub icon: Option<Icon>,
     /// A folder Move to ▸ offers (#87), for "Move to Films": it moves there with no picker.
     pub to: Option<proto::AbsolutePath>,
-    /// Where a setting or place lives: "Appearance ▸ Edit… ▸ Look".
+    /// Where a setting or place lives: "Appearance ▸ Edit… ▸ Details".
     pub place: Option<String>,
     /// A setting's value, as it shows on the right: "On", "Small", "6881".
     pub value: Option<String>,
@@ -530,10 +530,10 @@ fn fixed() -> Vec<Fixed> {
         choices: true,
         ..place(
             Kind::Setting(SettingRef::Presets),
-            "Look Presets",
+            "Themes",
             Some("Appearance"),
             None,
-            &["saved", "themes", "skin", "styles", "apply"],
+            &["saved", "look", "looks", "skin", "styles", "apply"],
             Scope::CLOSED,
             Some(Tab::Appearance),
         )
@@ -541,9 +541,9 @@ fn fixed() -> Vec<Fixed> {
     out.push(place(
         Kind::Place(Place::EditLook),
         "Edit…",
-        Some("Appearance ▸ Active look"),
+        Some("Appearance ▸ Current theme"),
         None,
-        &["active", "customize", "theme", "colors", "palette", "skin", "preset"],
+        &["current", "active", "look", "customize", "theme", "colors", "palette", "skin", "preset"],
         Scope::CLOSED,
         Some(Tab::Appearance),
     ));
@@ -631,16 +631,16 @@ fn theme_entries<H: Host>(s: &H) -> Vec<Entry> {
             Kind::Setting(SettingRef::Theme { key: st::THEME, side }),
             place.clone(),
             Some(theme.to_owned()),
-            &["skin", "style", "palette", "colors", "dark", "light"],
+            &["theme", "skin", "palette", "colors", "dark", "light"],
         );
         entry.has_choices = true;
         in_look(entry)
     };
     if light.theme.id() == dark.theme.id() {
-        out.push(theme_entry(Side::Both, "Theme", light.theme.name()));
+        out.push(theme_entry(Side::Both, "Style", light.theme.name()));
     } else {
-        out.push(theme_entry(Side::Only(Appearance::Light), "Theme ☀", light.theme.name()));
-        out.push(theme_entry(Side::Only(Appearance::Dark), "Theme ☾", dark.theme.name()));
+        out.push(theme_entry(Side::Only(Appearance::Light), "Style ☀", light.theme.name()));
+        out.push(theme_entry(Side::Only(Appearance::Dark), "Style ☾", dark.theme.name()));
     }
     let mut add =
         |setting: &'static crate::theme::setting::Setting, side: Side, value: Value, resolved: &crate::theme::setting::Resolved| {
@@ -936,13 +936,13 @@ fn distance(a: &[char], b: &[char]) -> usize {
 
 impl Entry {
     /// The words of what it's under, which a query word can match: a command's group ("torrent",
-    /// "file", "Phantom"), a setting's or place's place ("Appearance ▸ Edit… ▸ Look") and "settings".
+    /// "file", "Phantom"), a setting's or place's place ("Appearance ▸ Edit… ▸ Details") and "settings".
     pub fn section(&self) -> String {
         match self.group {
             Group::Torrents => "torrent torrents".to_owned(),
             Group::Files => "file files".to_owned(),
             Group::App => "phantom app".to_owned(),
-            Group::Sheet => "look".to_owned(),
+            Group::Sheet => "theme look".to_owned(),
             Group::Recent | Group::Choices => String::new(),
             Group::Here | Group::Settings => format!("{} settings", self.place.as_deref().unwrap_or_default()),
         }

@@ -13,13 +13,13 @@ Each row of the palette is an **entry**:
 struct Entry {
     name: String,            // "Corners", "Pause", "Appearance"
     keywords: &'static [&'static str], // "radius", "rounded": matched, never shown
-    place: Option<String>,   // where it lives, muted after the name: "Appearance ▸ Edit… ▸ Look"
+    place: Option<String>,   // where it lives, muted after the name: "Appearance ▸ Edit… ▸ Details"
     kind: Kind,
 }
 enum Kind {
     Action(Command),         // today's commands: Pause, Move to…, Add file…, Undo …
-    Setting(SettingRef),     // a service setting or a theme setting; its value shows on the right
-    Place(Place),            // Settings, a tab (General, Network, Appearance), the editor sheet (Edit…)
+    Setting(SettingRef),     // a service setting or a style setting; its value shows on the right
+    Place(Place),            // Settings, a tab (General, Network, Appearance), the theme sheet (Edit…)
 }
 ```
 
@@ -40,22 +40,22 @@ enum Kind {
 | Kind | Return | ⌘Return |
 |---|---|---|
 | Action | runs it (today) | the same |
-| Place | opens Settings there; Edit… opens the editor sheet on the Active look | the same |
-| Setting, on/off (Keep awake, UPnP, a theme toggle) | flips it now; the status bar says "Keep awake: On", with Undo | Show in Settings |
-| Setting, Choice (Tone, Corners, Motion, Theme) | lists its choices in the palette, the current one ticked and highlighted; Return sets it | Show in Settings |
+| Place | opens Settings there; Edit… opens the theme sheet on the current theme | the same |
+| Setting, on/off (Keep awake, UPnP, a style toggle) | flips it now; the status bar says "Keep awake: On", with Undo | Show in Settings |
+| Setting, Choice (Tone, Corners, Motion, Style) | lists its choices in the palette, the current one ticked and highlighted; Return sets it | Show in Settings |
 | Setting, typed value (port, limits, folder, a color) | Show in Settings | the same |
 
-**Show in Settings** opens the Settings window at the setting's tab (and the editor sheet for a
+**Show in Settings** opens the Settings window at the setting's tab (and the theme sheet for a
 theme setting), with its control focused, as an undo of that setting does today
 (`show_setting`, `focus_setting`). A field takes the focus with its text selected.
 
 A change from the palette is the same **Settings change** as the one in Settings: one undo step,
-the same status bar wording, and Settings shows it live if it's open. If the editor sheet is open
-on a Saved Look Preset, a theme setting from the palette still changes the Active look; the
+the same status bar wording, and Settings shows it live if it's open. If the theme sheet is open
+on a saved theme, a style setting from the palette still changes the current theme; the
 sheet's preview is unchanged.
 
 Show in Settings for a setting outside an open sheet closes that sheet the way an undo does today:
-an Active look's sheet keeps its changes (Done), a saved preset's goes back (Cancel).
+the current theme's sheet keeps its changes (Done), a saved theme's goes back (Cancel).
 
 ## Keyboard
 
@@ -73,7 +73,7 @@ an Active look's sheet keeps its changes (Done), a saved preset's goes back (Can
 ## VoiceOver
 
 - The field is labelled "Commands and settings". Each row reads its name, value and place:
-  "Corners, Small, Appearance, Edit…, Look". A Choice setting adds "has choices", and a Show in
+  "Corners, Small, Appearance, Edit…, Details". A Choice setting adds "has choices", and a Show in
   Settings row its key.
 - Entering a setting's choices says "Corners, 3 choices", and the current one is a selected
   option. Group headings stay headings, as today.
@@ -110,34 +110,34 @@ fn entries(host) -> Vec<Entry>   // registry(host) in its scope here, commands E
 fn opens(host) -> bool           // ⌘P: entries(host) isn't empty
 ```
 
-| Entry | Main window | Settings, no sheet | Settings, Look sheet open |
+| Entry | Main window | Settings, no sheet | Settings, Theme sheet open |
 |---|---|---|---|
 | The selection's commands, Add file…, Undo | ✓ | | |
 | Settings… | ✓ | | |
-| The tabs, App icon…, Look Presets, Edit… | ✓ | ✓ | |
+| The tabs, App icon…, Themes, Edit… | ✓ | ✓ | |
 | Service settings | ✓ | ✓ | |
-| The Look's settings | ✓ | ✓ | ✓ (the sheet's own rows) |
+| A style's settings | ✓ | ✓ | ✓ (the sheet's own rows) |
 | Done, Cancel, Restore Defaults, Split, Join (`OnSheet`) | | | ✓ |
 
 Return acts in every window. ⌘Return is Show in Settings: from the main window it opens Settings at
-the control; in Settings it focuses the control where it is (opening the Look sheet for a Look
+the control; in Settings it focuses the control where it is (opening the Theme sheet for a style
 setting), since Return, acting, is all else it could mean. With nothing typed: Recent, then this
 window's context (the sheet's commands, or the tab shown, under its name), then everything else.
-While the Look sheet is open its edits are the sheet's: previewed, kept by Done, put back by
+While the Theme sheet is open its edits are the sheet's: previewed, kept by Done, put back by
 Cancel. A flip in Settings has no notice (there's no status bar there): the control shows it, and
 ⌘Z takes it back.
 
 ## Out of scope
 
 - Typing a value in the palette (port, speed limits, a color's hex): Show in Settings instead.
-- A Saved Look Preset's Apply, Save as… and Delete, and the App icon's choices.
-- Changing the theme's own declarations, other than adding keywords.
+- A saved theme's Apply, Save as… and Delete, and the App icon's choices.
+- Changing a style's own declarations, other than adding keywords.
 
 ## Open questions
 
 1. **A theme setting whose halves differ (Tone is Light in ☀ and Dark in ☾ by default): what
    does the palette change?** *Recommendation:* one entry per half while the row is split
-   ("Tone ☀ Light", "Tone ☾ Dark") and one entry for both while it's joined, as the editor sheet
+   ("Tone ☀ Light", "Tone ☾ Dark") and one entry for both while it's joined, as the theme sheet
    shows it. The prototype sets both halves, which turns a split Tone into one value.
 2. **Should an on/off setting flip at once on Return, or list On and Off first?**
    *Recommendation:* flip at once, with a notice that has Undo. It takes one key, and ⌘Z takes it

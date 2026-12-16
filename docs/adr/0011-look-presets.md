@@ -1,5 +1,7 @@
 # Look Presets: a theme and its settings per Appearance
 
+> **Amended (#87):** the words below are the ones this ADR was written with. They changed; read the [amendment](#amendment-new-names) first.
+
 The look of the app is a **Look Preset**: a **Theme Look** (a theme with its settings) for the Light Appearance and one for the Dark Appearance. The system's Appearance only picks which of the two is shown; a theme declares nothing about it, and there is no Palette layer. A variant such as Persona 3 Reload's Dark Hour is a theme setting or another theme.
 
 Each Theme Look stores its own theme id and settings, so a Look Preset is two full values, often equal. Every theme setting can differ between the two Looks. When both use the same theme the settings screen shows one set of fields and writes both; splitting a field (the Theme choice too) is only a client shortcut for setting it on each Look separately, and a field shows as split when the two values differ. Joining one whose values differ copies the Light value into Dark. With a different theme in each half there is nothing to join: the editor shows two independent lists, each starting with its own Theme choice. Nothing is stored per theme outside a Look Preset, so switching a Look's theme starts at that theme's defaults.
@@ -28,3 +30,24 @@ In `gui.json`, with no migration: an older file may be reset, and an older build
 - **Editing saved presets in place**: simplest, but can't represent a mix of halves taken from different presets.
 - **Remembering which saved preset (or half) the Active look came from**, to show "in use": it goes stale as soon as the Active look is tweaked or a saved preset is replaced. Comparing values needs nothing stored.
 - **An inline editor for the Active look beside the sheet for saved presets**: two editors for one job. The Active look's row opens the same sheet, whose edits are real settings.
+
+## Amendment: new names
+
+The decision stands; only the words changed (the user, 2026-12-15), because the UI said "look" where
+people say "theme". The glossary ([GUI](../../gui/GLOSSARY.md)) has the new ones:
+
+| Written above | Now |
+|---|---|
+| Look Preset | **Theme** |
+| Active Look Preset, Active look | **Current theme** |
+| Saved Look Preset | **Saved theme** |
+| Theme (Phantom, Persona 3 Reload…) | **Style** |
+| Theme Look | a theme's **Light half** or **Dark half** |
+| Theme setting | **Style setting** |
+| Look chip, Look sheet | **Half chip**, **Theme sheet** |
+| Phantom's "Look" section (Corners, Motion) | **Details** |
+| Follow the look (App icon) | **Follow theme** |
+
+Read "a theme" above as "a style" wherever it means the collection. The keys in `gui.json` keep
+their names (`look_preset`, `saved_presets`, `"theme"` in a half): renaming them would reset
+every person's setup, and stored data has no migration.

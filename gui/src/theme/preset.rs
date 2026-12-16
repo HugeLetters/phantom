@@ -143,7 +143,7 @@ pub fn reset_line(name: &str) -> Option<String> {
     }
 }
 
-/// What a person calls `<half>[.<key>]` of a preset: "Tone in Light", "Theme in Dark".
+/// What a person calls `<half>[.<key>]` of a preset: "Tone in Light", "Style in Dark".
 pub(super) fn half_label(name: &str) -> Option<String> {
     let mut parts = name.splitn(2, '.');
     let half = parts.next()?;

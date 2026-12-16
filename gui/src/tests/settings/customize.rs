@@ -474,7 +474,7 @@ fn follow_is_off_with_why_on_a_half_of_another_theme() {
     wait(&mut d.settings, 0.1);
     wait(&mut d.settings, 0.9);
     let tip = d.settings.help_tooltip().map(|(t, _)| t.to_owned());
-    assert_eq!(tip.as_deref(), Some("Your Dark look isn\u{2019}t Phantom"), "why, on hover");
+    assert_eq!(tip.as_deref(), Some("Your Dark theme\u{2019}s style isn\u{2019}t Phantom"), "why, on hover");
     key(&mut d, Key::Escape);
     press(&mut d, "customize-tile-light-swatch");
     assert!(enabled(&d, "customize-tile-light-follow"), "on in Light");
@@ -537,7 +537,7 @@ fn the_keyboard_reaches_and_presses_everything() {
         key(&mut d, Key::Tab);
     }
     key(&mut d, Key::Text(" ".into()));
-    assert_eq!(tint(&d, Appearance::Dark), Tint::Follow, "Space presses Follow the look");
+    assert_eq!(tint(&d, Appearance::Dark), Tint::Follow, "Space presses Follow theme");
     key(&mut d, Key::Escape);
     assert!(!picker_open(&d), "Escape closes the picker first");
     assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_some()), "the sheet stays");

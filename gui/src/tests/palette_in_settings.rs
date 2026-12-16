@@ -202,7 +202,7 @@ fn the_entries_follow_the_tab_shown() {
     open(&mut d);
     assert_eq!(headings(&d), ["Appearance", "Settings"]);
     let here = under(&d, "Appearance");
-    for name in ["App icon…", "Look Presets", "Edit…", "Theme", "Corners"] {
+    for name in ["App icon…", "Themes", "Edit…", "Style", "Corners"] {
         assert!(here.contains(&name.to_owned()), "{name} is Appearance's: {here:?}");
     }
 }
@@ -229,18 +229,18 @@ fn the_look_sheets_commands_come_first_and_what_is_behind_it_is_left_out() {
     let mut d = in_settings();
     edit_active(&mut d);
     open(&mut d);
-    assert_eq!(headings(&d), ["Active look", "Settings"]);
-    let sheet = under(&d, "Active look");
+    assert_eq!(headings(&d), ["Current theme", "Settings"]);
+    let sheet = under(&d, "Current theme");
     assert_eq!(sheet[..2], ["Done", "Cancel"]);
     assert!(
-        sheet.contains(&"Split Theme".to_owned()) && sheet.contains(&"Split Corners".to_owned()),
+        sheet.contains(&"Split Style".to_owned()) && sheet.contains(&"Split Corners".to_owned()),
         "a Split for each joined row: {sheet:?}"
     );
     assert!(!sheet.iter().any(|n| n.starts_with("Restore")), "nothing to restore on a fresh look: {sheet:?}");
     assert!(sheet.contains(&"Join Tone".to_owned()), "Tone's halves differ by default: it's a split row");
     let rest = under(&d, "Settings");
-    assert!(rest.contains(&"Corners".to_owned()) && rest.contains(&"Theme".to_owned()));
-    for behind in ["General", "Network", "Keep awake", "UPnP", "Look Presets", "App icon…", "Edit…"] {
+    assert!(rest.contains(&"Corners".to_owned()) && rest.contains(&"Style".to_owned()));
+    for behind in ["General", "Network", "Keep awake", "UPnP", "Themes", "App icon…", "Edit…"] {
         assert!(!rest.contains(&behind.to_owned()), "{behind} is behind the sheet");
     }
     // Typing finds a sheet command first.
@@ -255,7 +255,7 @@ fn split_and_join_are_offered_where_they_apply() {
     let mut d = in_settings();
     edit_active(&mut d);
     open(&mut d);
-    let sheet = under(&d, "Active look");
+    let sheet = under(&d, "Current theme");
     assert!(sheet.contains(&"Join Tone".to_owned()), "{sheet:?}");
     assert!(sheet.contains(&"Split Corners".to_owned()));
     type_in(&mut d, "split corners");
@@ -264,7 +264,7 @@ fn split_and_join_are_offered_where_they_apply() {
     let editor = d.settings.state.sheet.as_ref().and_then(|s| s.editor()).expect("the sheet");
     assert!(editor.split.contains("corners"), "Corners is split now");
     open(&mut d);
-    assert!(under(&d, "Active look").contains(&"Join Corners".to_owned()));
+    assert!(under(&d, "Current theme").contains(&"Join Corners".to_owned()));
     type_in(&mut d, "join corners");
     press(&mut d, Key::Enter);
     let editor = d.settings.state.sheet.as_ref().and_then(|s| s.editor()).expect("the sheet");
@@ -273,7 +273,7 @@ fn split_and_join_are_offered_where_they_apply() {
     d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeLook::defaults(&crate::theme::tests::SAMPLE));
     d.settle();
     open(&mut d);
-    let sheet = under(&d, "Active look");
+    let sheet = under(&d, "Current theme");
     assert!(!sheet.iter().any(|n| n.starts_with("Split") || n.starts_with("Join")), "{sheet:?}");
 }
 
@@ -285,21 +285,21 @@ fn restore_defaults_is_offered_for_the_halves_that_differ_from_their_defaults() 
     set_look(&mut d, Appearance::Light, "corners", Value::Choice("round"));
     edit_active(&mut d);
     open(&mut d);
-    let sheet = under(&d, "Active look");
+    let sheet = under(&d, "Current theme");
     assert_eq!(sheet.iter().filter(|n| n.starts_with("Restore")).collect::<Vec<_>>(), ["Restore Defaults"], "one theme in both halves");
     press(&mut d, Key::Escape);
     // A theme in each half: Light's Corners is off its default, Dark's Pulse too.
     d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeLook::defaults(&crate::theme::tests::SAMPLE));
     set_look(&mut d, Appearance::Dark, "pulse", Value::Toggle(false));
     open(&mut d);
-    let restore: Vec<String> = under(&d, "Active look").into_iter().filter(|n| n.starts_with("Restore")).collect();
+    let restore: Vec<String> = under(&d, "Current theme").into_iter().filter(|n| n.starts_with("Restore")).collect();
     assert_eq!(restore, ["Restore Defaults ☀", "Restore Defaults ☾", "Restore Defaults"], "Light, Dark and both");
     type_in(&mut d, "restore defaults ☾");
     press(&mut d, Key::Enter);
     assert_eq!(look(&d, Appearance::Dark, "pulse"), Some(Value::Toggle(true)), "Dark restored");
     assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")), "Light kept");
     open(&mut d);
-    let restore: Vec<String> = under(&d, "Active look").into_iter().filter(|n| n.starts_with("Restore")).collect();
+    let restore: Vec<String> = under(&d, "Current theme").into_iter().filter(|n| n.starts_with("Restore")).collect();
     assert_eq!(restore, ["Restore Defaults ☀", "Restore Defaults"], "Dark has nothing left to restore");
 }
 
@@ -540,7 +540,7 @@ fn the_main_windows_palette_is_unchanged() {
     d.main.update(|s, _| palette::open(s));
     d.settle();
     let all = labels_of(palette::listed(&d.main.state));
-    for name in ["Settings…", "General", "Network", "Appearance", "App icon…", "Look Presets", "Edit…", "Keep awake", "Corners"] {
+    for name in ["Settings…", "General", "Network", "Appearance", "App icon…", "Themes", "Edit…", "Keep awake", "Corners"] {
         assert!(all.contains(&name.to_owned()), "{name}: {all:?}");
     }
     assert!(!all.iter().any(|n| matches!(n.as_str(), "Done" | "Cancel") || n.starts_with("Split") || n.starts_with("Restore")));
@@ -672,7 +672,7 @@ fn an_entry_is_one_whichever_window_picks_it() {
     let kind = |entries: Vec<palette::Entry>, label: &str| entries.into_iter().find(|e| e.label == label).map(|e| e.kind);
     let main = palette::entries(&d.main.state);
     let settings = palette::entries(&d.settings.state);
-    for label in ["Corners", "Keep awake", "Look Presets", "Network", "App icon…", "Edit…"] {
+    for label in ["Corners", "Keep awake", "Themes", "Network", "App icon…", "Edit…"] {
         assert_eq!(kind(main.clone(), label), kind(settings.clone(), label), "{label}");
     }
     assert_eq!(kind(main, "Settings…"), Some(Kind::Place(Place::Settings)));

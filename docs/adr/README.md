@@ -15,7 +15,7 @@ before changing its area.
 | [0008](0008-undo-is-inverse-commands-in-the-service.md) | Undo is a stack of inverse commands, kept by the service | Amended by 0014, marked inline |
 | [0009](0009-persona-themes-drawn-in-code.md) | Persona themes are drawn in code, with generated textures where shapes fall short | Current |
 | [0010](0010-component-state-as-eased-amounts.md) | Component state is drawn from eased amounts, not per state | Current |
-| [0011](0011-look-presets.md) | Look Presets: a theme and its settings per Appearance | Current |
+| [0011](0011-look-presets.md) | Look Presets: a theme and its settings per Appearance | Current; the words are renamed by its amendment (Themes, Styles) |
 | [0012](0012-the-record-in-a-database.md) | The torrents' records are a libsql database, saved as transactions of what changed | Current |
 | [0013](0013-commands-declared-once-offered-by-what-is-shown.md) | Commands are declared once and offered by what's on screen | Current |
 | [0014](0014-surprises-stop-check-decides.md) | Surprises stop; Check decides | Current; amended by 0015 |

@@ -1,5 +1,7 @@
 # Theme tokens survey (#417)
 
+> **Words (#87):** written before the rename: "theme" here is what is now a **Style**, and "Look" or "Theme Look" a theme's **half** ([ADR 0011's amendment](../docs/adr/0011-look-presets.md#amendment-new-names)).
+
 Survey before the Phantom theme gets settings for Colours, Corners, Density and Motion. Facts come from `gui/src/ui`, `gui/src/views`, `gui/src/theme` and rune-kit (rev 5986ab7, `crates/rune-kit/src/tokens/{kit,neutral}.rs`, `crates/rune-core/src/tok.rs`). Contrast ratios and derived values were computed (OKLab → sRGB, blended in sRGB as Rune does by default).
 
 ## 0. How tokens work today

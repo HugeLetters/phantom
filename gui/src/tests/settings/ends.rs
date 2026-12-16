@@ -386,8 +386,8 @@ fn post(d: &mut Desk, m: &mut Model, place: Place) {
 }
 
 fn check(d: &Desk, m: &Model, after: &str) {
-    assert_eq!(shown(d), m.presets, "{after}: the Look Presets are what the person's acts make them");
-    assert_eq!(target(d), m.open.as_ref().map(|open| open.target.clone()), "{after}: the Look sheet open");
+    assert_eq!(shown(d), m.presets, "{after}: the Themes are what the person's acts make them");
+    assert_eq!(target(d), m.open.as_ref().map(|open| open.target.clone()), "{after}: the Theme sheet open");
 }
 
 fn check_kept(kept: &Kept, m: &Model, after: &str) {

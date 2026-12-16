@@ -1,5 +1,7 @@
 # Phantom theme tokens: what the screens use, what drives them (#417)
 
+> **Words (#87):** written before the rename: "theme" here is what is now a **Style**, and "Look" or "Theme Look" a theme's **half** ([ADR 0011's amendment](../adr/0011-look-presets.md#amendment-new-names)).
+
 Step 1 of [#417](https://github.com/HugeLetters/phantom/issues/417), a survey. Nothing here is built. It reads the code at master 44eeca2c (`gui/src/theme/`, `gui/src/ui/`, `gui/src/views/`, rune-kit's `Kit`).
 
 **It supersedes the untracked `design/theme-tokens.md`** (from before #422, #424, #426, #427 and #440), whose measurements (contrast, ΔE of the 8-base rules, the Kit's palette) still hold, and which is not repeated here. Since it was written:

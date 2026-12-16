@@ -694,7 +694,7 @@ fn every_notice_line() -> Vec<String> {
         crate::theme::phantom::colors::settings()
             .flat_map(|s| [s.label.to_owned(), format!("{} (Light)", s.label), format!("{} (Dark)", s.label)]),
     );
-    shorts.push("Edit of the Active look".into());
+    shorts.push("Edit of the current theme".into());
     for short in shorts {
         lines.push(d::settings::setting_undone_short(&short));
         lines.push(d::settings::setting_undone_short(&d::settings::of_a_saved_preset(&short)));

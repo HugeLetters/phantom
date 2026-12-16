@@ -2458,7 +2458,7 @@ fn settings_the_service_reset_show_from_its_snapshot() {
     assert!(rt.state.bar.newest().is_none(), "told of once");
 }
 
-/// A saved Look Preset's name is the user's: the settings-reset line says "a saved Look Preset", the
+/// A saved Look Preset's name is the user's: the settings-reset line says "a saved theme", the
 /// list has the name.
 #[test]
 fn a_reset_of_a_saved_look_preset_names_it_in_the_list_not_the_line() {
@@ -2471,7 +2471,7 @@ fn a_reset_of_a_saved_look_preset_names_it_in_the_list_not_the_line() {
     let id = rt.state.bar.entries()[0].id;
     generated::show_notice(&mut rt, id);
     let list = generated::texts_under(&rt, &format!("notice/{id}")).join("\n");
-    assert!(list.contains("Theme in Dark of Calm Evenings With A Long Name"), "{list}");
+    assert!(list.contains("Style in Dark of Calm Evenings With A Long Name"), "{list}");
 }
 
 /// Examples, not properties: a notice's buttons are closures, which can't be generated or

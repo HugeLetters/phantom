@@ -1,5 +1,7 @@
 # Persona themes are drawn in code, with generated textures where shapes fall short
 
+> **Words (#87):** "theme" below means what is now a **Style** ([ADR 0011's amendment](0011-look-presets.md#amendment-new-names)).
+
 The Persona themes draw everything as vector shapes built in Rust each frame, not from image
 assets. That covers slabs, flags, halftone, stars and the heap of moons. Three reasons:
 - the game's art isn't ours to ship;

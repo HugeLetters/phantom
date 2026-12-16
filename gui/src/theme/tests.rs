@@ -470,7 +470,7 @@ proptest! {
         }
         if other_unknown {
             prop_assert_eq!(read.get(there), fresh.get(there));
-            named.push((format!("{SETTING}.{}", there.key()), format!("Theme in {}", there.label())));
+            named.push((format!("{SETTING}.{}", there.key()), format!("Style in {}", there.label())));
         } else {
             prop_assert_eq!(read.get(there), preset.get(there));
         }
