@@ -1232,12 +1232,25 @@ impl Pack {
     /// again (#374, #438). The grant goes file by file (`Slots::grant`), so each file it gets that
     /// nothing is at is made first, empty, at its path (#720): nothing was there as it was added, or the
     /// person's was, gone since (#983).
-    fn regrant(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &mut [u32; FILES], made: &mut Made, held: bool) {
+    fn regrant(
+        &mut self,
+        disk: &mut [OnDisk; FILES],
+        folder: &mut bool,
+        inodes: &mut [u32; FILES],
+        stamps: &BTreeMap<u32, u32>,
+        made: &mut Made,
+        held: bool,
+    ) {
         for f in 0..FILES {
             // An empty file it gets is opened for librqbit to write, which gives it its length: it takes no
-            // space yet, as one made.
+            // space yet, as one made. One no note names is the torrent's to download into (rule 2): the
+            // grant adopts it, noted Made as it has its length (`Slots::grant`, #1273).
             if !self.off[f] && disk[f] == OnDisk::Empty {
                 disk[f] = OnDisk::Sparse;
+                if !self.noted[f].names(inodes[f]) {
+                    self.open[f] = Some(inodes[f]);
+                    self.noted[f] = Note::Of(inodes[f], stamp(stamps, inodes[f]));
+                }
             }
             // Nor one a note names: gone, it's Missing files (#757).
             if self.off[f] || disk[f] != OnDisk::Absent || self.noted[f] != Note::None {
@@ -1281,7 +1294,15 @@ impl Pack {
 
     /// The engine's size check: a file it gets that's gone makes it Missing files; once a file is at
     /// every missing one's path it's checked, and the gate judges whose each is.
-    fn size_check(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &mut [u32; FILES], made: &mut Made, held: bool) {
+    fn size_check(
+        &mut self,
+        disk: &mut [OnDisk; FILES],
+        folder: &mut bool,
+        inodes: &mut [u32; FILES],
+        stamps: &BTreeMap<u32, u32>,
+        made: &mut Made,
+        held: bool,
+    ) {
         // Nothing is known of its files while they're checked, or until they are.
         if self.checking || self.unchecked {
             return;
@@ -1298,7 +1319,7 @@ impl Pack {
             match self.off_gone(disk) {
                 // Let go of first, which adds it back with a check: nothing is granted.
                 true => self.check(disk, folder, inodes, held),
-                false => self.regrant(disk, folder, inodes, made, held),
+                false => self.regrant(disk, folder, inodes, stamps, made, held),
             }
             return;
         }
@@ -1484,7 +1505,7 @@ impl Model {
                     p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
                     p.was = was;
                 } else if started && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
-                    p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
+                    p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], stamps, made, held);
                 }
             }
             // One being checked already goes on.
@@ -1554,7 +1575,7 @@ impl Model {
                 });
                 let freed = stopped && p.runs() && !p.out && !p.off_gone(&disk[pack]) && !waits;
                 if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
-                    p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
+                    p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], stamps, made, held);
                 }
             }
             Step::Remove(_) => {
@@ -2135,7 +2156,7 @@ impl Model {
         // Paused, nothing is granted (`1c96e1a9`).
         let freed = stopped && p.dont_match.is_empty() && p.runs() && !p.out && !files.iter().any(|&f| p.have[f].any());
         if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
-            p.regrant(&mut self.disk[pack], &mut self.folder[pack], &mut self.inodes[pack], &mut self.made, self.checks_held);
+            p.regrant(&mut self.disk[pack], &mut self.folder[pack], &mut self.inodes[pack], &self.stamps, &mut self.made, self.checks_held);
         }
         let mut run =
             TrashRun { asked: asked.clone(), previous, left: files.to_vec(), items: Vec::new(), moved_as: BTreeMap::new(), kept: 0 };
@@ -2833,7 +2854,7 @@ impl Model {
                     p.recheck(disk, inodes, stamps);
                 }
             } else {
-                p.size_check(disk, folder, inodes, made, held);
+                p.size_check(disk, folder, inodes, stamps, made, held);
                 // Missing files or not its own: what was saved of its pieces goes (the engine forgets it).
                 if !p.missing.is_empty() || !p.dont_match.is_empty() {
                     p.unsaved = true;
@@ -4413,14 +4434,14 @@ impl ReferenceStateMachine for EngineModel {
             return model;
         }
         let folders_mid = model.folder;
-        let Model { disk, folder, torrents, checks_held, inodes, made, .. } = &mut model;
+        let Model { disk, folder, torrents, checks_held, inodes, stamps, made, .. } = &mut model;
         for t in torrents.values_mut() {
             if let Torrent::Pack(p) = t
                 && !p.unavailable
                 && !p.delete_failed()
                 && !p.deleting()
             {
-                p.size_check(&mut disk[p.pack], &mut folder[p.pack], &mut inodes[p.pack], made, *checks_held);
+                p.size_check(&mut disk[p.pack], &mut folder[p.pack], &mut inodes[p.pack], stamps, made, *checks_held);
             }
         }
         // Added back first, then let go of once Ready (#993).
@@ -4640,7 +4661,14 @@ impl Model {
             // One a note names that's gone isn't made: the grant refuses it, and a size check finds it
             // Missing files (#757).
             if (0..FILES).any(|f| !p.off[f] && self.disk[p.pack][f] == OnDisk::Absent && p.noted[f] != Note::None) {
-                p.size_check(&mut self.disk[p.pack], &mut self.folder[p.pack], &mut self.inodes[p.pack], &mut self.made, held);
+                p.size_check(
+                    &mut self.disk[p.pack],
+                    &mut self.folder[p.pack],
+                    &mut self.inodes[p.pack],
+                    &self.stamps,
+                    &mut self.made,
+                    held,
+                );
                 continue;
             }
             let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
@@ -6211,6 +6239,20 @@ fn an_empty_file_granted_at_a_resume_keeps_its_length_after_a_cancelled_check() 
             ReleaseChecks,
             Move(0),
         ]),
+    ]);
+}
+
+/// The same grant, the empty file the person's with no note: it adopts it, noted Made, so the check it starts
+/// finds it the torrent's and downloads into it (rule 2: an empty file is safe to download into), not a
+/// blank file of the person's (#1273, #773 `7d9fb1c1`).
+#[test]
+fn an_empty_file_with_no_note_granted_at_a_resume_is_downloaded_into() {
+    use Step::*;
+    replay(&[
+        Ticked { at: 0, step: Box::new(Relocate { pack: 0 }) },
+        Add { pack: Some(0), paused: true },
+        Put { pack: 0, file: 0, what: OnDisk::Empty },
+        Resume(0),
     ]);
 }
 
