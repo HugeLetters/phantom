@@ -38,7 +38,7 @@ pub fn release(assertion: Assertion) -> Result<()> {
 /// `folder`'s disk through `statvfs`, or `None` when it can't be reached. Linux's has no mount
 /// point: it's the highest folder above `folder`'s real path on the same device. The volume says
 /// nothing more of itself: its free space is `statvfs`'s and its name its mount's.
-pub(super) fn figures(folder: &Path) -> Option<Figures> {
+pub(super) fn figures(folder: &Path, _fresh: super::Fresh) -> Option<Figures> {
     let path = CString::new(folder.as_os_str().as_bytes()).ok()?;
     let mut fs: libc::statvfs = unsafe { std::mem::zeroed() };
     // SAFETY: `path` is a C string that lives through the call, and `fs` is a place for the answer.
@@ -50,9 +50,6 @@ pub(super) fn figures(folder: &Path) -> Option<Figures> {
     let mount = real.ancestors().take_while(|a| std::fs::metadata(a).is_ok_and(|m| m.dev() == dev)).last()?.to_path_buf();
     Some(Figures { mount, statfs_free: (fs.f_bavail as u64).saturating_mul(fs.f_frsize as u64), important_free: None, name: None })
 }
-
-/// Nothing is kept of a disk.
-pub(super) fn forget_disks() {}
 
 /// The kind of file system `path` is on, named as macOS's `statfs` would (`ext4` for ext2–4 alike,
 /// which share a magic number), from Linux's `statfs` magic number; `None` when it can't be reached,

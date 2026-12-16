@@ -253,7 +253,7 @@ pub fn room(plan: &Plan) -> bool {
     if needed == 0 {
         return true;
     }
-    crate::platform::disk(&plan.to).is_none_or(|disk| disk.free_bytes >= needed)
+    crate::platform::disk(&plan.to, crate::platform::Fresh::Now).is_none_or(|disk| disk.free_bytes >= needed)
 }
 
 /// The files at `files`' paths in `to` (each with its path inside the destination), as a clash
@@ -426,7 +426,7 @@ fn not_moved(e: &std::io::Error, to: &Path, at: &Path) -> NotMoved {
     }
     match (fs::why(e), e.kind()) {
         (Some(Why::Full), _) => {
-            crate::platform::forget_disks();
+            super::space::moved();
             NotMoved::DiskFull
         }
         (Some(Why::Denied), _) => match AbsolutePath::new(to) {
