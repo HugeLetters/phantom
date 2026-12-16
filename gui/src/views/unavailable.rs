@@ -15,7 +15,11 @@ pub fn connected(s: &crate::model::Phantom) -> bool {
 
 /// What fills the list's area while the service isn't connected.
 pub fn state(s: &crate::model::Phantom, ui: &Ui) -> El {
-    let hint = connection::connection_why(&s.connection).unwrap_or_else(|| connection::waiting().to_owned());
+    let hint = match &s.connection {
+        // Its why repeats the title.
+        Connection::Outdated => connection::outdated_hint().to_owned(),
+        _ => connection::connection_why(&s.connection).unwrap_or_else(|| connection::waiting().to_owned()),
+    };
     ui.unavailable_state(connection::connection(&s.connection), &hint, action(s, ui)).key("unavailable")
 }
 
