@@ -162,7 +162,7 @@ pub struct Progress(Arc<std::sync::atomic::AtomicU64>);
 
 impl Progress {
     /// One more thing done.
-    pub fn made(&self) {
+    pub(super) fn made(&self) {
         self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -835,13 +835,13 @@ pub enum Failure {
 }
 
 impl Failure {
-    pub fn torrent(id: TorrentId, why: proto::TorrentRefusal) -> Self {
+    pub(super) fn torrent(id: TorrentId, why: proto::TorrentRefusal) -> Self {
         Self::Refused(proto::Refusal::Torrent { id, why })
     }
 
     /// Why an undo that ended so couldn't be done, as data clients word: its own refusal's reason,
     /// or else the failure itself.
-    pub fn cant_undo(&self) -> proto::CantUndo {
+    pub(super) fn cant_undo(&self) -> proto::CantUndo {
         match self {
             Self::Refused(proto::Refusal::Undo { why, .. }) => why.clone(),
             Self::Error(proto::ServiceError::Internal { detail }) => proto::CantUndo::Failed { detail: detail.clone() },

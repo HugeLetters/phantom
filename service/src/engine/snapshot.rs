@@ -11,8 +11,8 @@ use proto::{Details, TorrentId, TorrentInfo};
 #[derive(Debug, Clone, Default)]
 pub struct Published {
     /// This run of the engine's: the time it started, in nanoseconds, so a later run's is larger.
-    pub epoch: u64,
-    pub version: u64,
+    pub(super) epoch: u64,
+    pub(super) version: u64,
     pub(super) snapshot: Snapshot,
 }
 
