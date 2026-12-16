@@ -4,12 +4,12 @@
 //! It's modal as the clash dialog is: the keys under it do nothing.
 
 use client::display;
-use rune::{El, KeyEvent, Tx, el, row};
+use rune::{El, KeyEvent, Tx};
 
 use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::opening::{What, answer_open_many};
-use crate::ui::Ui;
+use crate::ui::{DialogButtons, Ui};
 
 /// How many names it lists before "+N more".
 const NAMES: usize = 5;
@@ -28,7 +28,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, layer: &mut Vec<El>) {
         ui.button("open-many-open", &open).primary().first_focus(true).on_press(|s: &mut Phantom| answer_open_many(s, true)).build(),
         true,
     );
-    let foot = row().key("buttons").w_full().gap(ui.spacing().s4).center_y().child(el().grow(1.0)).child(cancel).child(open);
+    let foot = DialogButtons::new(open).cancel(cancel);
     let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || answer_open_many(s, true));
     let name = |item: &crate::model::opening::Item| {
         item.path.file_name().map_or_else(|| item.path.to_string_lossy(), |n| n.to_string_lossy()).into_owned()

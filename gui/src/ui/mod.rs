@@ -35,6 +35,7 @@ pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use blocks::{ProgressBar, StatusDot};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
+pub use dialog::DialogButtons;
 pub use icon::Icon;
 pub use menu::{At, Entry};
 pub use notice::NOTICES_REST;
@@ -46,7 +47,7 @@ pub use sheet::{Fit, HEADER, Halves, IMAGES, LookChip, titlebar};
 pub use status::Tone;
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
-pub use text::shorten_middle;
+pub use text::{shorten_middle, shorten_path};
 pub use text_field::TEXT_INSET;
 
 #[derive(Clone)]

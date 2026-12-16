@@ -8,13 +8,13 @@
 //! × is Cancel. It's modal as the clash dialog is: the keys under it do nothing.
 
 use client::display;
-use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row};
+use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, row};
 
 use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
-use crate::ui::{Tone, Ui};
+use crate::ui::{DialogButtons, Tone, Ui};
 
 /// How far each level of folders is indented.
 const INDENT: f32 = 16.0;
@@ -35,7 +35,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let cancel = presses(ui.button("folders-cancel", cancel).on_press(placing::close_folders).build(), placing::close_folders);
     let go = ui.button("folders-move", move_).primary().first_focus(f.naming.is_none()).on_press(placing::move_files);
     let go = presses(go.build(), placing::move_files);
-    let foot = row().key("buttons").w_full().gap(ui.spacing().s4).center_y().child(new).child(el().grow(1.0)).child(cancel).child(go);
+    let foot = DialogButtons::new(go).cancel(cancel).other(new);
     let body = col()
         .key("folders-body")
         .w_full()

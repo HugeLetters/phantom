@@ -587,7 +587,8 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         let ask = ui.caption(display::settings::replace_preset(name.as_str())).key("save-as-replace-ask");
         let replace = ui.button(presets::REPLACE, "Replace").first_focus(first(sheet, presets::REPLACE)).on_press(presets::replace).build();
         let cancel = ui.button("save-as-cancel", "Cancel").on_press(presets::cancel_replace).build();
-        return Some(line.child(ask).child(replace).child(cancel));
+        // Together at the right, the verb last; Replace keeps the focus, an undoable step.
+        return Some(line.child(ask).child(cancel).child(replace));
     }
     let field = ui
         .text_field("save-as-field", &save_as.name, "Name of the Look Preset")

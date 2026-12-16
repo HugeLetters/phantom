@@ -102,8 +102,8 @@ pub fn clash_show_in_list() -> &'static str {
     "Show in list"
 }
 
-/// Under the paths a clash shows, for those it leaves out: "and 2 more".
-pub fn clash_more(more: usize) -> String {
+/// Under the paths the Replace dialog shows, for those it leaves out: "and 2 more".
+pub fn replace_more(more: usize) -> String {
     format!("and {more} more")
 }
 

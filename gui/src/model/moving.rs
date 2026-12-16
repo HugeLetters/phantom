@@ -61,7 +61,7 @@ pub struct Clash {
     /// Rename… is open: the name it takes in `to`.
     pub renaming: Option<Naming>,
     /// The choice (its key) the pointer rests on, whose tooltip says what it does.
-    pub explained: Option<&'static str>,
+    pub explained: Option<String>,
     /// A Rename to this name asks, not a Move: `to` is the torrent's own folder.
     pub renames: Option<FileName>,
     /// A Place of files asks (#358): `to` is the folder inside the torrent's own they go into.
@@ -854,11 +854,11 @@ pub fn apply_to_rest(s: &mut Phantom) {
 }
 
 /// The pointer came to rest on choice `key` (`Some`), or left it: its tooltip shows while it rests.
-pub fn explain(s: &mut Phantom, key: &'static str, resting: bool) {
+pub fn explain(s: &mut Phantom, key: &str, resting: bool) {
     if let Some(clash) = s.moving.dialog_mut() {
         match resting {
-            true => clash.explained = Some(key),
-            false if clash.explained == Some(key) => clash.explained = None,
+            true => clash.explained = Some(key.to_owned()),
+            false if clash.explained.as_deref() == Some(key) => clash.explained = None,
             false => {}
         }
     }

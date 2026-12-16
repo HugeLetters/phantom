@@ -673,7 +673,7 @@ fn return_presses_the_focused_button_not_use_existing() {
     assert!(moves_sent(&probe).is_empty(), "Cancel: nothing is moved, nothing Trashed");
 }
 
-/// The dialog opens with Use existing focused; Tab round to the × and Return cancels: nothing is
+/// The dialog opens with Rename… focused; Tab round to the × and Return cancels: nothing is
 /// answered, nothing Trashed.
 #[test]
 fn return_on_the_close_button_cancels() {
@@ -685,7 +685,7 @@ fn return_on_the_close_button_cancels() {
     settle(&mut rt);
     let at =
         |rt: &Runtime<Phantom>, key: &str| rt.elements().iter().any(|e| e.focused && !e.exiting && e.path.contains(&format!("/{key}")));
-    assert!(at(&rt, "clash-use-existing/"), "opens on Use existing");
+    assert!(at(&rt, "clash-rename/"), "opens on Rename…");
     for _ in 0..8 {
         if at(&rt, "header/close") {
             break;
@@ -956,10 +956,10 @@ fn the_title_asks_with_a_counter_and_each_choice_says_what_it_does_on_hover() {
     assert_eq!(super::texts(&rt, "clash-title"), ["B is already in Films"]);
 }
 
-/// The choices are one row of buttons at the bottom right, under the paths, Cancel, Rename…,
-/// Replace, then Use existing, the default, last; "Apply to the remaining 2" on the line above
-/// them, at the left (four buttons and the box are wider than the dialog). So at the smallest
-/// window too.
+/// The choices are one row of buttons under the paths: Replace and Use existing, apart at the
+/// left, then Cancel and Rename…, the default, last at the right; "Apply to the remaining 2" on the
+/// line above them, at the left (four buttons and the box are wider than the dialog). So at the
+/// smallest window too.
 #[test]
 fn the_choices_are_one_row_at_the_bottom_right() {
     let mut rt = app(three().holding("/Films"));
@@ -974,9 +974,9 @@ fn the_choices_are_one_row_at_the_bottom_right() {
         let at = |key| super::generated::rect_of(&rt, key).unwrap_or_else(|| panic!("{key}"));
         let dialog = at("clash-dialog");
         let files = at("clash-files");
-        let row: Vec<_> = ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"].map(at).into();
+        let row: Vec<_> = ["clash-replace", "clash-use-existing", "clash-cancel", "clash-rename"].map(at).into();
         let mid = |r: &[f32; 4]| r[1] + r[3] / 2.0;
-        for (pair, r) in row.windows(2).zip(["Cancel", "Rename…", "Replace"]) {
+        for (pair, r) in row.windows(2).zip(["Replace", "Use existing", "Cancel"]) {
             assert!(pair[0][0] + pair[0][2] <= pair[1][0], "{size:?}: {r} left of the next: {row:?}");
             assert!((mid(&pair[0]) - mid(&pair[1])).abs() <= 2.0, "{size:?}: {r} on the same line: {row:?}");
         }
@@ -984,14 +984,16 @@ fn the_choices_are_one_row_at_the_bottom_right() {
         assert!(rest[1] >= files[1] + files[3] && rest[1] + rest[3] <= row[0][1], "{size:?}: the box between: {rest:?}");
         assert!((rest[0] - files[0]).abs() <= 1.0, "{size:?}: the box at the left: {rest:?}, {files:?}");
         let last = row[3];
-        assert!(dialog[0] + dialog[2] - (last[0] + last[2]) <= 20.0, "{size:?}: Use existing at the right: {last:?} in {dialog:?}");
+        assert!(dialog[0] + dialog[2] - (last[0] + last[2]) <= 20.0, "{size:?}: Rename… at the right: {last:?} in {dialog:?}");
+        assert!(row[1][0] + row[1][2] + 20.0 <= row[2][0], "{size:?}: the Trash choices apart from Cancel: {row:?}");
         assert!(row.iter().all(|r| r[1] + r[3] <= dialog[1] + dialog[3]), "{size:?}: inside the dialog");
     }
 }
 
-/// Return is Use existing, wherever the focus is in the dialog.
+/// Return is Rename…, wherever the focus is in the dialog: it only opens the name field, so nothing is
+/// answered and nothing goes to the Trash.
 #[test]
-fn return_uses_what_is_there() {
+fn return_opens_rename_and_answers_nothing() {
     let service = three().holding("/Films");
     let probe = service.probe();
     let mut rt = app(service);
@@ -1000,39 +1002,35 @@ fn return_uses_what_is_there() {
     settle(&mut rt);
     enter(&mut rt);
     wait(&mut rt, 0.2);
-    assert_eq!(moves_sent(&probe), [(0, Some(Clash::UseExisting))]);
+    assert!(rt.state.moving.dialog().is_some_and(|c| c.renaming.is_some()), "the name field is open");
+    assert_eq!(moves_sent(&probe), [], "nothing answered");
 }
 
-/// A torrent of several files with all of them there: "3 files of Album are already in Films",
-/// three of the paths and "and N more" for the rest. At the smallest window, one path, so the
-/// choices fit.
+/// A torrent of several files with all of them there: "12 files of Album are already in Films" and
+/// every path, in a list that scrolls past about seven lines, not "and N more" (#87); the last is
+/// reached by scrolling, and at the smallest window the list keeps its height and the buttons fit.
 #[test]
-fn several_files_show_three_paths_then_how_many_more() {
-    let file = |index, path: &str| proto::File {
-        original: None,
-        index,
-        path: path.into(),
-        size_bytes: 1 << 20,
-        progress_bytes: Some(0),
-        priority: proto::Priority::Normal,
-        missing: false,
-        mismatched: false,
-        on_disk: false,
-        too_big: None,
-    };
-    let files = (0..5).map(|i| file(i, &format!("0{i} Song.flac"))).collect();
-    let service = MemoryService::new().with_torrents(vec![torrent(0, "Album")]).with_files(0, files).holding_all("/Films");
-    let mut rt = app(service);
-    wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
-    settle(&mut rt);
-    assert_eq!(super::texts(&rt, "clash-title"), ["5 files of Album are already in Films"]);
-    let files = super::texts(&rt, "clash-files");
-    assert_eq!(files, ["/Films/Album/00 Song.flac", "/Films/Album/01 Song.flac", "/Films/Album/02 Song.flac", "and 2 more"]);
+fn every_clashing_file_is_listed_in_a_list_that_scrolls() {
+    let mut rt = album_clash(12);
+    assert_eq!(super::texts(&rt, "clash-title"), ["12 files of Album are already in Films"]);
+    let listed = |rt: &Runtime<Phantom>| super::texts(rt, "clash-files");
+    assert_eq!(listed(&rt).len(), 12, "every file");
+    assert_eq!(listed(&rt)[11], "/Films/Album/011 Song.flac");
+    assert!(!listed(&rt).iter().any(|t| t.starts_with("and ")), "no \"and N more\"");
+    let list = super::generated::rect_of(&rt, "clash-files").expect("the list");
+    let last = super::generated::rect_of(&rt, "clash-reveal-11").expect("the last file's button");
+    assert!(last[1] >= list[1] + list[3], "the last line is below the fold: {last:?} in {list:?}");
+    assert!(list[3] <= 160.0, "the list stops growing and scrolls: {list:?}");
+    // Scrolling brings it in.
+    for _ in 0..6 {
+        rt.wheel(list[0] + 40.0, list[1] + 40.0, -120.0);
+        settle(&mut rt);
+    }
+    let last = super::generated::rect_of(&rt, "clash-reveal-11").expect("the last file's button");
+    assert!(last[1] + last[3] <= list[1] + list[3] + 1.0, "the last line is in view once scrolled: {last:?} in {list:?}");
 
     rt.set_viewport((640.0, 320.0), 2.0);
     settle(&mut rt);
-    assert_eq!(super::texts(&rt, "clash-files"), ["/Films/Album/00 Song.flac", "and 4 more"]);
     let dialog = super::generated::rect_of(&rt, "clash-dialog").expect("the dialog");
     for choice in ["clash-use-existing", "clash-replace", "clash-rename", "clash-cancel"] {
         let at = super::generated::rect_of(&rt, choice).expect(choice);
@@ -1186,10 +1184,10 @@ fn move_to_lists_at_most_five_recent_folders_and_other_asks() {
     assert!(rt.file_dialog().is_some(), "Other… asks where");
 }
 
-/// A clashing file's path is never cut (#420): too long for a line, it wraps whole onto more
-/// lines, and the dialog stays within the window.
+/// A clashing file's path takes one line, cut in the middle with its file name and folder kept, and the
+/// whole path on hover (#87); the dialog stays within the window.
 #[test]
-fn a_clashing_path_too_long_for_a_line_wraps_whole() {
+fn a_clashing_path_too_long_for_a_line_is_cut_in_the_middle() {
     let folder = "/Volumes/Archive/Films and series/Documentaries about the history of the long and winding road/Season 01";
     let service = three().holding_all(folder);
     let mut rt = app(service);
@@ -1198,34 +1196,29 @@ fn a_clashing_path_too_long_for_a_line_wraps_whole() {
     rt.update(|s, _| crate::model::moving::start(s, vec![0], to(folder)));
     settle(&mut rt);
 
-    let elements = rt.elements();
-    let path =
-        elements.iter().filter(|e| e.text.as_deref().is_some_and(|t| t.starts_with("/Volumes"))).find(|e| !e.exiting).expect("the path");
-    let shown = path.text.as_deref().unwrap();
-    assert!(shown.starts_with(folder) && !shown.contains('…'), "the whole path, no ellipsis: {shown}");
-    assert!(path.help.is_none(), "no tooltip repeating it: {:?}", path.help);
-    assert!(path.rect[3] > 30.0, "wrapped onto more lines: {:?}", path.rect);
-    let dialog = elements.iter().find(|e| e.key.as_deref() == Some("clash-dialog")).expect("the dialog");
-    assert!(dialog.rect[0] >= 0.0 && dialog.rect[0] + dialog.rect[2] <= 960.0, "within the window: {:?}", dialog.rect);
-    assert!(dialog.rect[1] >= 0.0 && dialog.rect[1] + dialog.rect[3] <= 540.0, "within the window: {:?}", dialog.rect);
-    let button = elements.iter().find(|e| e.key.as_deref() == Some("clash-reveal-0")).expect("its Reveal button");
-    assert!(button.rect[0] >= path.rect[0] + path.rect[2] - 1.0, "beside the path, not over it: {:?} {:?}", button.rect, path.rect);
-
-    // At the smallest window the path still wraps whole, its button within the dialog.
-    rt.set_viewport((640.0, 320.0), 2.0);
-    settle(&mut rt);
-    let elements = rt.elements();
-    let path =
-        elements.iter().filter(|e| e.text.as_deref().is_some_and(|t| t.starts_with("/Volumes"))).find(|e| !e.exiting).expect("the path");
-    assert!(path.text.as_deref().unwrap().starts_with(folder) && !path.text.as_deref().unwrap().contains('…'), "whole at 640");
-    let dialog = elements.iter().find(|e| e.key.as_deref() == Some("clash-dialog")).expect("the dialog");
-    let button = elements.iter().find(|e| e.key.as_deref() == Some("clash-reveal-0")).expect("its Reveal button");
-    assert!(
-        button.rect[0] + button.rect[2] <= dialog.rect[0] + dialog.rect[2],
-        "button inside the dialog: {:?} {:?}",
-        button.rect,
-        dialog.rect
-    );
+    for size in [(960.0, 600.0), (640.0, 320.0)] {
+        rt.set_viewport(size, 2.0);
+        settle(&mut rt);
+        let elements = rt.elements();
+        let path = elements
+            .iter()
+            .filter(|e| e.text.as_deref().is_some_and(|t| t.starts_with("/Volumes")))
+            .find(|e| !e.exiting)
+            .expect("the path");
+        let shown = path.text.as_deref().unwrap();
+        assert!(
+            shown.contains('…') && shown.starts_with("/Volumes") && shown.ends_with("/Season 01/A"),
+            "{size:?}: cut, its end kept: {shown}"
+        );
+        assert!(path.help.as_deref().is_some_and(|h| h.starts_with(folder)), "{size:?}: the whole path on hover: {:?}", path.help);
+        assert!(path.rect[3] < 20.0, "{size:?}: one line: {:?}", path.rect);
+        let dialog = elements.iter().find(|e| e.key.as_deref() == Some("clash-dialog")).expect("the dialog");
+        assert!(dialog.rect[0] >= 0.0 && dialog.rect[0] + dialog.rect[2] <= size.0, "{size:?}: within the window: {:?}", dialog.rect);
+        assert!(dialog.rect[1] >= 0.0 && dialog.rect[1] + dialog.rect[3] <= size.1, "{size:?}: within the window: {:?}", dialog.rect);
+        let button = elements.iter().find(|e| e.key.as_deref() == Some("clash-reveal-0")).expect("its Reveal button");
+        assert!(button.rect[0] >= path.rect[0] + path.rect[2] - 1.0, "{size:?}: beside the path: {:?} {:?}", button.rect, path.rect);
+        assert!(button.rect[0] + button.rect[2] <= dialog.rect[0] + dialog.rect[2], "{size:?}: inside the dialog: {:?}", button.rect);
+    }
 }
 
 /// A clash dialog of an album with `n` files, open.
@@ -1252,7 +1245,7 @@ fn album_clash(n: usize) -> Runtime<Phantom> {
 }
 
 /// Each shown path ends in its own Reveal in Finder icon button, named for its file to assistive
-/// technology and saying "Reveal in Finder" on hover; "and N more" has none. Pressing one shows
+/// technology and saying "Reveal in Finder" on hover, past the third too. Pressing one shows
 /// that file, and the dialog stays open.
 #[test]
 fn each_path_has_a_reveal_button_naming_its_file() {
@@ -1267,7 +1260,7 @@ fn each_path_has_a_reveal_button_naming_its_file() {
     assert_eq!(label(&rt, "clash-reveal-0").as_deref(), Some(client::display::app::reveal_file("00 Song.flac").as_str()));
     assert_eq!(label(&rt, "clash-reveal-1").as_deref(), Some(client::display::app::reveal_file("01 Song.flac").as_str()));
     assert_eq!(label(&rt, "clash-reveal-2").as_deref(), Some(client::display::app::reveal_file("02 Song.flac").as_str()));
-    assert_eq!(label(&rt, "clash-reveal-3"), None, "\"and 2 more\" has no button");
+    assert_eq!(label(&rt, "clash-reveal-4").as_deref(), Some(client::display::app::reveal_file("04 Song.flac").as_str()));
     assert_eq!(tooltip_on(&mut rt, "clash-reveal-1"), [REVEAL]);
 
     let shown = super::finder(&mut rt);

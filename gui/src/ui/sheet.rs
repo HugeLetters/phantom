@@ -491,16 +491,13 @@ impl Ui {
             .child(text(title.to_owned()).font(k.ty.ui_medium.lh(16.0)).color(k.c.text_base));
         let body =
             col().key("body").w_full().shrink().min_h(0.0).px(self.spacing.s7).scroll(ScrollSpec { stick_bottom: false }).child(body);
-        let cancel =
-            on_cancel.map(|cancel| self.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
-        let done = row()
-            .w_full()
-            .padding(self.spacing.s7)
-            .gap(self.spacing.s4)
-            .children(leading)
-            .child(el().grow(1.0).min_w(0.0))
-            .children(cancel)
-            .child(self.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build());
+        let done = self.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
+        let mut buttons = super::DialogButtons::new(done).other_all(leading);
+        if let Some(cancel) = on_cancel {
+            buttons =
+                buttons.cancel(self.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
+        }
+        let done = col().w_full().padding(self.spacing.s7).child(self.dialog_buttons(buttons));
         let panel = col()
             .key(format!("{key}-sheet"))
             .role("dialog")
