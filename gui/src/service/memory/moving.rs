@@ -396,7 +396,7 @@ mod tests {
         send(&mut fake, TorrentCommand::Pause);
         fake.poll(1.1);
         let moving = row(&fake);
-        assert!(matches!(moving.status, Status::Moving { done, total } if done > 0 && done < total), "{:?}", moving.status);
+        assert!(matches!(moving.status, Status::Moving { done, total, .. } if done > 0 && done < total), "{:?}", moving.status);
         fake.poll(2.5);
         let moved = row(&fake);
         assert_eq!((moved.status, moved.location), (Status::Done { reached: None }, Some(to("/Films/Album"))));

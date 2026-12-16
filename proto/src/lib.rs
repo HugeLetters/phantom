@@ -1998,9 +1998,11 @@ pub enum Status {
     WaitingForDrive,
     /// Its files are being moved to a new destination: `done` of `total` bytes copied (both none
     /// while nothing is copied: a rename on the same drive, or a move ending or going back).
+    /// `reached`: the seeding limit it stopped at, as [`Status::Done`] has it, kept while it moves.
     Moving {
         done: u64,
         total: u64,
+        reached: Option<Reached>,
     },
     /// Its Move waits for the one before it to end (#270): the Moves of a selection run one after
     /// another.

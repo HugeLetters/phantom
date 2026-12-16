@@ -32,7 +32,7 @@ pub fn restoring() -> &'static str {
 /// nothing is copied (a rename on the same drive, a move ending or going back).
 pub fn move_progress(status: &Status) -> Option<String> {
     match status {
-        Status::Moving { done, total } if *total > 0 => Some(format!("{} of {}", bytes(*done), bytes(*total))),
+        Status::Moving { done, total, .. } if *total > 0 => Some(format!("{} of {}", bytes(*done), bytes(*total))),
         _ => None,
     }
 }

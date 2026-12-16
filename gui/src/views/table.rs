@@ -106,7 +106,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 (_, None) => cui.cell_text("–", Tone::Muted, true),
                 // Moving, what's copied of what it copies (#24); its status says how much on hover.
                 ("progress", _) if matches!(t.status, Status::Moving { total, .. } if total > 0) => {
-                    let Status::Moving { done, total } = t.status else { unreachable!() };
+                    let Status::Moving { done, total, .. } = t.status else { unreachable!() };
                     cui.progress_bar(Bar::Fraction((done as f64 / total as f64) as f32))
                 }
                 ("progress", Some(c)) => cui.progress_bar(Bar::of(c.progress(), &t.status)),
