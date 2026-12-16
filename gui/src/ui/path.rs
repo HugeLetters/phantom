@@ -27,7 +27,7 @@ impl Ui {
             let room = room - if changeable { ICON + self.spacing.s3 } else { 0.0 };
             shown = super::shorten_middle(&shown, |t| self.caption_fits(t, room));
         }
-        let mark = changeable.then(|| (Icon::Folder, self.k.c.text_muted));
+        let mark = changeable.then_some((Icon::Folder, self.k.c.text_muted));
         self.path_line(key, mark, self.caption(shown).key(key.to_owned()).help(whole))
     }
 
@@ -60,6 +60,15 @@ fn home() -> Option<PathBuf> {
     if cfg!(windows) { None } else { proto::platform::home() }
 }
 
+/// `path` with `home` as `~`: `~/Downloads` for `/Users/me/Downloads`; as it is when it's not under `home`.
+pub(crate) fn with_tilde(path: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => Path::new("~").join(rest).display().to_string(),
+        None => path.display().to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -75,14 +84,5 @@ mod tests {
         assert_eq!(with_tilde(Path::new("/Users/mea/Downloads"), home), "/Users/mea/Downloads", "another folder that starts the same");
         assert_eq!(with_tilde(Path::new("/Volumes/Disk"), home), "/Volumes/Disk");
         assert_eq!(with_tilde(Path::new("/Users/me/Downloads"), None), "/Users/me/Downloads", "no home: as it is");
-    }
-}
-
-/// `path` with `home` as `~`: `~/Downloads` for `/Users/me/Downloads`; as it is when it's not under `home`.
-pub(crate) fn with_tilde(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Some(rest) => Path::new("~").join(rest).display().to_string(),
-        None => path.display().to_string(),
     }
 }
