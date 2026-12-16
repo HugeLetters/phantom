@@ -100,17 +100,7 @@ fn demo_toolbar(ui: &Ui, band: Band, menu: Option<El>, demo: &str, field: El, ad
     use rune::el;
     let os = std::env::var("PHANTOM_BAND_OS").unwrap_or_default();
     let h = ui.spacing().toolbar;
-    let dot = |x: f32, color: u32| {
-        let c = rune::color::hex(&format!("#{color:06x}")).expect("a color");
-        el().absolute(x, (h - 14.0) / 2.0).size(14.0, 14.0).radius(7.0).border(1.5, c)
-    };
-    // Where the stand-ins go: the Mac's lights at the left; GNOME's three at the right.
-    let lights: Vec<El> = if os == "mac" {
-        vec![dot(7.0, 0xff5f57), dot(27.0, 0xfebc2e), dot(47.0, 0x28c840)]
-    } else {
-        let w = band.width;
-        vec![dot(w - 14.0 - 14.0, 0xff5f57), dot(w - 14.0 - 14.0 - 34.0, 0xfebc2e), dot(w - 14.0 - 14.0 - 68.0, 0x28c840)]
-    };
+    let lights = demo_lights(ui, band);
     let menu_left = if os == "mac" { None } else { menu };
     let pl = band.end(Side::Left);
     let pr = band.end(Side::Right);
@@ -145,6 +135,23 @@ fn demo_toolbar(ui: &Ui, band: Band, menu: Option<El>, demo: &str, field: El, ad
         line = line.child(l);
     }
     line
+}
+
+/// DEMO: the window buttons as stand-ins: the Mac's lights at the left, GNOME's three at the right.
+fn demo_lights(ui: &Ui, band: Band) -> Vec<El> {
+    use rune::el;
+    let os = std::env::var("PHANTOM_BAND_OS").unwrap_or_default();
+    let h = ui.spacing().toolbar;
+    let dot = |x: f32, color: u32| {
+        let c = rune::color::hex(&format!("#{color:06x}")).expect("a color");
+        el().absolute(x, (h - 14.0) / 2.0).size(14.0, 14.0).radius(7.0).border(1.5, c)
+    };
+    if os == "mac" {
+        vec![dot(7.0, 0xff5f57), dot(27.0, 0xfebc2e), dot(47.0, 0x28c840)]
+    } else {
+        let w = band.width;
+        vec![dot(w - 28.0, 0xff5f57), dot(w - 62.0, 0xfebc2e), dot(w - 96.0, 0x28c840)]
+    }
 }
 
 /// The toolbar, in the band; `menu` is the main menu's button with its menu, where the
@@ -183,7 +190,7 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         .build();
     // DEMO (not for merging): PHANTOM_BAND_DEMO = full | cap | row, PHANTOM_BAND_OS = mac | linux.
     let demo = std::env::var("PHANTOM_BAND_DEMO").unwrap_or_default();
-    if !demo.is_empty() && demo != "current" {
+    if !demo.is_empty() && demo != "now" {
         return demo_toolbar(ui, band, menu, &demo, field, add, add_file);
     }
     let field = row().w(band.field()).child(field.grow(1.0).min_w(0.0));
@@ -200,6 +207,7 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         Side::Left => (menu, None),
         Side::Right => (None, menu),
     };
+    let lights = if demo == "now" { demo_lights(ui, band) } else { Vec::new() };
     row()
         .key("toolbar")
         .w_full()
@@ -215,4 +223,5 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         // The right side takes what rounding leaves, so it ends where the band's end begins.
         .child(free("band-right", BandSide::Right, right).grow(1.0))
         .children(menu_right)
+        .children(lights)
 }
