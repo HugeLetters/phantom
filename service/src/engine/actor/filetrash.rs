@@ -23,9 +23,9 @@ use proto::{KeptWhy, Priority, TorrentId, UndoAction};
 use super::super::notes::Note;
 use super::super::undo::{self, Back, Entry};
 use super::super::{Failure, trash};
-use super::inflight::TaskEnd;
 use super::steps::{Fact, Over};
 use super::undoing::name_of;
+use super::work::TaskEnd;
 use super::{Actor, Event, Kept, Refusal, ToTrash, to_trash};
 
 /// A Move to Trash under way for one torrent: its step, the priorities as they were, and what
@@ -56,12 +56,12 @@ impl Actor {
     /// others.
     pub(super) async fn trash_files(&mut self, id: TorrentId, seq: u64, indices: Vec<usize>) {
         if let Err(e) = self.start_trashing_files(id, seq, indices).await {
-            self.work.file_trashes.remove(&id);
+            self.work.files_trashed(id);
             self.step_ended(seq, id, Over::Failed, Err(e));
         }
     }
 
-    /// Decides the files, and is pending (`file_trashes`) before it sets them Off: they're gone for
+    /// Decides the files, and is pending ([`Work::trash_files`](super::work::Work::trash_files)) before it sets them Off: they're gone for
     /// rule 6 from then on, so the torrent doesn't start before their let-go (`Actor::off_gone`). Then
     /// starts the move.
     async fn start_trashing_files(&mut self, id: TorrentId, step: u64, indices: Vec<usize>) -> Result<(), Failure> {
@@ -95,7 +95,7 @@ impl Actor {
         // Off first: a file that goes while it's Normal would make the torrent Missing files.
         let chosen_indices: Vec<usize> = previous.iter().map(|(i, _, _)| *i).collect();
         let stop = Arc::new(AtomicBool::new(false));
-        self.work.file_trashes.insert(id, Pending { seq: step, previous: previous.clone(), notes, stop: stop.clone() });
+        self.work.trash_files(id, Pending { seq: step, previous: previous.clone(), notes, stop: stop.clone() });
         self.set_priority(id, &chosen_indices, Priority::Off).await?;
         let (trash, progress) = (self.trash.clone(), self.progress.clone());
         // librqbit may be checking it, or still writing: each file moves with none of that under way,
@@ -128,7 +128,7 @@ impl Actor {
     /// torrent's lane goes on.
     pub(super) async fn files_trashed(&mut self, ended: Ended) {
         let Ended { id, carried: trash::Carried { moved, kept } } = ended;
-        let Some(Pending { seq, previous, notes, .. }) = self.work.file_trashes.remove(&id) else { return };
+        let Some(Pending { seq, previous, notes, .. }) = self.work.files_trashed(id) else { return };
         let running = self.action_part(seq, id).cloned();
         // Closed as they went: their pieces are let go of before the step ends, the lane its own.
         self.size_check(id).await;

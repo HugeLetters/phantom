@@ -24,9 +24,9 @@ use proto::{Action, KeptWhy, TorrentId};
 
 use super::super::notes::{Identity, Note, Why};
 use super::super::{Failure, reuse, trash};
-use super::inflight::TaskEnd;
 use super::steps::Over;
 use super::undoing::name_of;
+use super::work::TaskEnd;
 use super::{Actor, Event, Kept, Refusal, ToTrash, to_trash};
 
 /// How a Replace's trashing ended: what couldn't go to the Trash, and each file made again
@@ -45,7 +45,7 @@ impl Actor {
             self.step_ended(seq, id, Over::Finished(None), Err(e));
             return;
         }
-        self.work.overs.insert(id, seq);
+        self.work.replace(id, seq);
     }
 
     async fn start_replace(&mut self, id: TorrentId) -> Result<(), Failure> {
@@ -107,7 +107,7 @@ impl Actor {
     /// the next size check, or a press, finds the rest; else it's checked. Then its lane goes on.
     pub(super) async fn over_ended(&mut self, ended: Ended) {
         let Ended { id, kept, made } = ended;
-        let Some(seq) = self.work.overs.remove(&id) else { return };
+        let Some(seq) = self.work.replaced(id) else { return };
         let answer = self.noted_over(id, kept, made).await;
         self.poll_torrent(id).await;
         self.step_ended(seq, id, Over::Finished(None), answer);
@@ -154,7 +154,7 @@ impl Actor {
 
     /// Whether a Replace of torrent `id` is under way.
     pub(super) fn downloading_over(&self, id: TorrentId) -> bool {
-        self.work.overs.contains_key(&id)
+        self.work.replacing(id)
     }
 }
 

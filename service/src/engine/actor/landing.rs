@@ -15,7 +15,7 @@ use librqbit::TorrentStatsState;
 use proto::TorrentId;
 use tokio::sync::mpsc;
 
-use super::{Actor, Message, came_to, files, inflight};
+use super::{Actor, Message, came_to, files, work};
 
 /// How many of the jobs under way and the checks the test holds, or never end: none is waited for.
 pub(in crate::engine) type Held = Arc<dyn Fn(&Actor) -> usize + Send + Sync>;
@@ -108,7 +108,7 @@ impl Actor {
     /// Lands the first parked message, or (`last`) the last.
     async fn land_parked(&mut self, last: bool) -> Option<(u8, TorrentId, usize)> {
         let parked = self.hooks.landing.as_mut().expect("by hand").parked.get_mut().unwrap();
-        let message = parked.remove(inflight::first(parked, last, order)?);
+        let message = parked.remove(work::first(parked, last, order)?);
         let what = order(&message);
         self.handle(message).await;
         Some(what)
@@ -122,7 +122,7 @@ impl Actor {
             return Landed::One(what);
         }
         if let Some(done) = self.work.tasks.first(last) {
-            let what = inflight::order(&done);
+            let what = work::order(&done);
             if let Some(end) = came_to(done) {
                 self.task_ended(Ok(end)).await;
             }

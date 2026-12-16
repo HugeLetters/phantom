@@ -60,9 +60,9 @@ Keeps the records in a libsql database in the data dir (`records.db`, #243, [ADR
 
 `machine/add.rs`: an add's stages (#322: asked, held while its hash is busy, fetching, done, failed, existing, removed, or an orphan librqbit has that nobody listed), decided for the duplicate check, the add task's end and a Remove during it.
 
-## What's under way (`actor/inflight.rs`)
+## What's under way (`actor/work.rs`)
 
-`InFlight` (the actor's `work`): what the actor has running off its own turn, in one place: the blocking tasks (`Tasks`: Delete's, Move to Trash's and Replace's trashing, undos putting files back, Moves and their copies, each ending as a message) and the maps of torrents with a step held, put off until it's ready, or in work (`deletes`, `file_trashes`, `overs`, `moves`, `starting`, `held`). Whether a torrent is busy is read off these.
+`Work` (the actor's `work`): what the actor has running off its own turn, in one place: the blocking tasks (`Tasks`: Delete's, Move to Trash's and Replace's trashing, undos putting files back, Moves and their copies, each ending as a message), what each torrent is doing meanwhile, one thing at a time as its lane runs one step at a time (`Doing`: a Delete's trashing, a Move to Trash, a Replace, a move, or an undo's part waiting for the torrent's start), the steps held until their torrent is ready (beside what it's doing: a move a start finishes), and the files set Off being read. Its fields are its own; the actor asks it through methods (`delete`, `files_going`, `mover`, `hold`, `abort`, …).
 
 ## Steps (`actor/steps.rs`)
 

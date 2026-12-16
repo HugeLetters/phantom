@@ -700,15 +700,10 @@ impl Actor {
         // What was held while librqbit sampled its torrent's pieces, or while a move a start
         // finishes moved it, goes on once that's over.
         // What was held while its files set Off were read goes on once they're read.
-        let over: Vec<(u64, TorrentId)> = self
-            .work
-            .held
-            .iter()
-            .copied()
-            .filter(|(seq, id)| !self.holds(*id) && !(self.reading_off(*id) && self.reads_off(*seq, *id)))
-            .collect();
+        let over: Vec<(u64, TorrentId)> =
+            self.work.held().filter(|(seq, id)| !self.holds(*id) && !(self.reading_off(*id) && self.reads_off(*seq, *id))).collect();
         for (seq, id) in over {
-            self.work.held.remove(&(seq, id));
+            self.work.release(seq, id);
             self.start(seq, id).await;
         }
         while let Some(todo) = self.steps.next() {
@@ -784,7 +779,7 @@ impl Actor {
             self.let_go_of(id, Some(seq)).await;
         }
         if self.holds(id) || (reads && self.reading_off(id)) {
-            self.work.held.insert((seq, id));
+            self.work.hold(seq, id);
             return;
         }
         self.start_now(seq, id).await;
@@ -798,7 +793,7 @@ impl Actor {
 
     /// Whether a read of one of torrent `id`'s files set Off is under way.
     pub(in crate::engine) fn reading_off(&self, id: TorrentId) -> bool {
-        self.torrents.get(&id).is_some_and(|t| self.work.reading_off.iter().any(|(hash, _)| *hash == t.record.info_hash))
+        self.torrents.get(&id).is_some_and(|t| self.work.reading_off(&t.record.info_hash))
     }
 
     /// Whether what runs on torrent `id`'s lane is held: librqbit samples its pieces, or a move a
@@ -812,12 +807,12 @@ impl Actor {
     /// Whether a step is held while librqbit samples its torrent's pieces.
     #[cfg(test)]
     pub(in crate::engine) fn behind_sampling(&self) -> bool {
-        self.work.held.iter().any(|(_, id)| self.torrents.get(id).is_some_and(|t| matches!(t.lib, lib::Lib::Resuming(_))))
+        self.work.held().any(|(_, id)| self.torrents.get(&id).is_some_and(|t| matches!(t.lib, lib::Lib::Resuming(_))))
     }
 
     /// Starts what [`Actor::start`] held, whatever librqbit is doing: the service stops.
     pub(super) async fn start_held(&mut self) {
-        for (seq, id) in std::mem::take(&mut self.work.held) {
+        for (seq, id) in self.work.release_all() {
             self.progress.made();
             self.start_now(seq, id).await;
         }
@@ -969,15 +964,9 @@ impl Actor {
     /// A part held while librqbit samples its torrent's pieces never started: it's over at once,
     /// having changed nothing, as one that waited its turn is dropped.
     fn abort(&mut self, seq: u64) {
-        let held: Vec<(u64, TorrentId)> = self.work.held.iter().copied().filter(|(s, _)| *s == seq).collect();
-        for (seq, id) in held {
-            self.work.held.remove(&(seq, id));
+        for id in self.work.abort(seq) {
             let ended = self.end(seq, id, Over::Finished(None));
             self.answer_step(ended, Outcome::Done(Ok(())));
-        }
-        let deletes = self.work.deletes.values().filter(|d| d.seq == Some(seq)).map(|d| &d.stop);
-        for stop in deletes.chain(self.work.file_trashes.values().filter(|f| f.seq == seq).map(|f| &f.stop)) {
-            stop.store(true, std::sync::atomic::Ordering::SeqCst);
         }
     }
 

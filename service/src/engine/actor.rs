@@ -48,7 +48,6 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -86,7 +85,6 @@ mod claiming;
 mod filetrash;
 #[cfg(test)]
 mod hooks;
-mod inflight;
 #[cfg(test)]
 pub(super) mod landing;
 pub(super) mod letgo;
@@ -94,10 +92,11 @@ pub(super) mod moving;
 mod over;
 mod steps;
 mod streams;
+mod work;
 pub use steps::WaitingMoves;
 mod undoing;
 
-use inflight::{InFlight, TaskEnd};
+use work::{TaskEnd, Work};
 
 #[cfg(test)]
 use hooks::Hooks;
@@ -320,8 +319,8 @@ pub(super) struct Actor {
     pub(super) places: places::Rules,
     /// The adds parked until an undo is over, by torrent: each one's reply.
     claims: BTreeMap<TorrentId, oneshot::Sender<()>>,
-    /// The work under way off the actor's own turn, and what waits on it ([`InFlight`]).
-    work: InFlight,
+    /// The work under way off the actor's own turn, and what waits on it ([`Work`]).
+    work: Work,
     /// The files being streamed (`streams.rs`).
     streams: Vec<streams::Open>,
     /// What tests hold and read in the actor ([`Hooks`]).
@@ -350,13 +349,6 @@ pub(super) type Lib = lib::Lib<Held, JoinHandle<()>>;
 
 /// How an undo's put-back went: what it did with each item ([`trash::put_back`]).
 type PutBack = Vec<(Trashed, ::undo::Item)>;
-
-/// A Delete under way: its step, and what stops it after the item in flight.
-struct Deleting {
-    /// None: one a start finishes whose step ended already.
-    seq: Option<u64>,
-    stop: Arc<AtomicBool>,
-}
 
 /// A torrent as it was added to librqbit, whose check, if librqbit runs one, isn't noted yet (#374).
 pub(super) struct Unnoted {
@@ -580,7 +572,7 @@ impl Actor {
             let _ = inbox.try_send(Message::DefaultFolderProbe(report));
             true
         });
-        let work = InFlight::new();
+        let work = Work::new();
         #[cfg(test)]
         let (landing, work) = (probes.landing.clone(), work.landing_by_hand(probes.landing.is_some()));
         // Each start of the engine is a new epoch: a later one's is larger.
@@ -783,7 +775,7 @@ impl Actor {
                 return;
             }
             // An undo's part held for its torrent's start is over once it has started.
-            if !self.work.starting.is_empty() {
+            if self.work.starts_put_off() {
                 self.end_started();
                 self.run_steps().await;
             }
@@ -810,7 +802,7 @@ impl Actor {
     /// Whether the poll has anything to follow: with no torrent listed it doesn't tick, and the
     /// actor sleeps.
     pub(super) fn polling(&self) -> bool {
-        !self.torrents.is_empty() || !self.work.held.is_empty()
+        !self.torrents.is_empty() || self.work.holds_any()
     }
 
     /// The snapshots this actor publishes, from the last one.
@@ -1085,7 +1077,7 @@ impl Actor {
                 }
                 // Each item a trashing moves is saved as it goes, as before the stop: a stop cut
                 // short (past its deadline, a power cut) still knows where it went.
-                Some((id, moved)) = self.work.went.recv(), if !self.work.deletes.is_empty() => self.went(id, moved),
+                Some((id, moved)) = self.work.went.recv(), if self.work.deleting() => self.went(id, moved),
                 // A restart waits for a move's copy: what it copied still shows.
                 Some(copied) = self.work.copied.recv(), if !self.work.tasks.is_empty() => {
                     self.move_copied(copied).await;
@@ -1103,7 +1095,7 @@ impl Actor {
                     // A safety net: every arm above runs what its end let start already.
                     self.run_steps().await;
                     self.start_held().await;
-                    if self.work.tasks.is_empty() && self.work.held.is_empty() && !self.moving() {
+                    if self.work.idle() && !self.moving() {
                         break;
                     }
                 }
@@ -1162,7 +1154,7 @@ impl Actor {
         carried
     }
 
-    /// Handles the end of a task ([`InFlight::tasks`]), then starts what it lets start: whether it came to
+    /// Handles the end of a task ([`Work::tasks`]), then starts what it lets start: whether it came to
     /// anything ([`came_to`]).
     async fn task_ended(&mut self, done: Result<TaskEnd, tokio::task::JoinError>) -> bool {
         match came_to(done) {
@@ -2619,10 +2611,9 @@ impl Actor {
             self.save();
         }
         let trash = self.trash.clone();
-        let went = self.work.went_tx.clone();
+        let went = self.work.went_sender();
         let guard = self.guard.clone();
-        let stop = Arc::new(AtomicBool::new(false));
-        self.work.deletes.insert(id, Deleting { seq, stop: stop.clone() });
+        let stop = self.work.delete(id, seq);
         // What goes is decided there too: it reads the folder, which may be slow to.
         self.work.tasks.spawn_blocking(move || {
             // First, nothing of librqbit's touches the files: this waits for a write under way,
@@ -2660,7 +2651,7 @@ impl Actor {
     async fn trashed(&mut self, id: TorrentId, carried: trash::Carried, planned: usize) {
         // Its reports come before its end: one handled later, the torrent back by an Undo, would say it's gone.
         self.went_so_far(());
-        let Some(Deleting { seq, .. }) = self.work.deletes.remove(&id) else { return };
+        let Some(seq) = self.work.delete_ended(id) else { return };
         let trash::Carried { moved: went, kept } = carried;
         for item in went {
             self.went(id, item);

@@ -247,7 +247,7 @@ impl Actor {
         // pieces hold is a piece of its own.
         let (had, shared) = (handle.stats().file_progress, info.shared_bytes());
         let whole = |i: usize| !info.files[i].padding && had.get(i).is_some_and(|had| *had > shared[i]);
-        let going = self.work.file_trashes.get(&id).map(|trashing| trashing.files()).unwrap_or_default();
+        let going = self.work.files_going(id);
         let gone = |i: usize| !torrent.there.contains(&i) || going.contains(&i);
         (0..info.files.len()).filter(|&i| !torrent.record.gets(i) && gone(i) && whole(i)).collect()
     }
@@ -290,6 +290,13 @@ impl Actor {
         self.off_changes(id).iter().any(|(i, change)| takes_out(torrent, *i, change))
     }
 
+    /// Whether torrent `id`'s files go to the Trash or move (a Delete, a Move, a Move to Trash): what's read
+    /// of its files set Off meanwhile is dropped.
+    fn files_on_the_way(&self, id: TorrentId) -> bool {
+        self.work.trashing_files(id)
+            || self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }))
+    }
+
     /// Reads torrent `id`'s files set Off, not stubbed, that changed since they were noted (or were never
     /// noted), off the actor, each once while it stays as it is ([`OffRead`]): each comes back as
     /// [`Message::OffRead`], which lets go of it.
@@ -297,9 +304,7 @@ impl Actor {
         // Not while its files go to the Trash or move (a Delete, a Move, a Move to Trash): what's read then
         // is dropped ([`Actor::off_read`]), so a step waiting for it would read again for ever, and a stub
         // made meanwhile would be left in its folder. The size check after a Move to Trash reads them.
-        if self.work.file_trashes.contains_key(&id)
-            || self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }))
-        {
+        if self.files_on_the_way(id) {
             return;
         }
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
@@ -313,9 +318,8 @@ impl Actor {
             let Some(now) = files::stamp(&path) else { continue };
             let at = Identity::at(&path);
             let note = record.notes.get(&i);
-            let reading = (record.info_hash.clone(), i);
             let noted = notes::noted(note, at.as_ref());
-            if gate::off(noted, note.and_then(|n| n.kept), Some(&now)) != gate::Off::Read || self.work.reading_off.contains(&reading) {
+            if gate::off(noted, note.and_then(|n| n.kept), Some(&now)) != gate::Off::Read || self.work.reads_off(&record.info_hash, i) {
                 continue;
             }
             if torrent.off_read.get(&i).is_some_and(|r| r.fresh(&record, i, Some(&now), at.as_ref())) {
@@ -323,7 +327,7 @@ impl Actor {
             }
             drop_off_read(torrent, i);
             let (Some(inbox), Some(stub)) = (self.inbox.upgrade(), record.stub_path(i)) else { continue };
-            self.work.reading_off.insert(reading);
+            self.work.read_off(&record.info_hash, i);
             let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
             let info_hash = record.info_hash.clone();
             #[cfg(test)]
@@ -354,7 +358,8 @@ impl Actor {
     /// A read of torrent `id`'s file `index` set Off came back ([`Actor::read_off_files`]): kept, and the
     /// file let go of if the torrent is free.
     pub(super) async fn off_read(&mut self, id: TorrentId, info_hash: String, index: usize, read: Option<OffRead>) {
-        self.work.reading_off.remove(&(info_hash, index));
+        self.work.off_read(info_hash, index);
+        let on_the_way = self.files_on_the_way(id);
         let Some(torrent) = self.torrents.get_mut(&id) else {
             if let Some(read) = &read {
                 drop_stub(read);
@@ -367,7 +372,7 @@ impl Actor {
             self.hooks.off_read_came += 1;
         }
         // Its files going to the Trash or moving: the stub it made goes, as it isn't the torrent's yet.
-        if matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }) || self.work.file_trashes.contains_key(&id) {
+        if on_the_way {
             if let Some(read) = &read {
                 drop_stub(read);
             }
