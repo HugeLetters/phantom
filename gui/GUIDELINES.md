@@ -77,6 +77,15 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   keeps its height, nothing else in the pane shifts, and closing it puts everything back; its box grows
   outward round the text. Enforced: `opening_the_field_moves_nothing` in `gui/src/tests/renaming.rs`.
 
+- **Move to Folder… is a folder browser, not a tree** (#87). It shows one folder of the torrent at a time,
+  opening in the torrent's own; a path bar names where you are, a click on a row goes in, a click on a part
+  of the path goes back. Return is always Move, the default button; → or ⌘↓ go into the picked folder, ←
+  or ⌘↑ go up, ↑ ↓ pick (⌫ isn't used: it isn't Finder's). The path is cut only when it doesn't fit the
+  dialog: first the folders in the middle give way to one "…", the first folder's name is cut in its middle
+  last (`path_parts`, `views/folders.rs`). A scrolling list in a dialog fades the edge with more beyond it
+  (`scroll_edge_fade`) and keeps a field's focus ring inside its viewport (`RING_ROOM`). Enforced:
+  `gui/src/tests/folders.rs`.
+
 ## Gestures
 
 - **The same gesture does the same thing in every list.** A double-click or Return opens: a torrent

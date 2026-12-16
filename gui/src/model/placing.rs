@@ -72,7 +72,7 @@ impl FileRename {
     }
 }
 
-/// Move to Folder…'s list: the files it moves, the torrent's folders, the one chosen.
+/// Move to Folder…'s browser: the files it moves, the torrent's folders, the one it's in.
 pub struct Folders {
     pub id: TorrentId,
     pub files: Vec<usize>,
@@ -80,7 +80,10 @@ pub struct Folders {
     pub title: String,
     /// The torrent's own folder first, then each folder in it, each after the one it's in.
     pub folders: Vec<Folder>,
+    /// The folder shown, an index into `folders`, and the one Move moves into.
     pub chosen: usize,
+    /// The row picked with ↑ ↓ among the folders in it (an index into `folders`): → goes into it.
+    pub cursor: Option<usize>,
     /// New Folder…'s field, while it's open.
     pub naming: Option<(TextEdit, Option<(String, NameProblem)>)>,
     /// Why Move isn't taken, as last pressed: under it until another folder is chosen.
@@ -91,8 +94,8 @@ impl Folders {
     /// A list of one folder, for a test that only needs one open.
     #[cfg(test)]
     pub fn showing() -> Folders {
-        let folders = vec![Folder { path: String::new(), name: "Album".into(), depth: 0 }];
-        Folders { id: 1, files: vec![0], title: "Move a to".into(), folders, chosen: 0, naming: None, refused: None }
+        let folders = vec![Folder { path: String::new(), name: "Album".into(), depth: 0, items: 0 }];
+        Folders { id: 1, files: vec![0], title: "Move a to".into(), folders, chosen: 0, cursor: None, naming: None, refused: None }
     }
 
     /// Why the name in New Folder…'s field isn't one, while it's the text Return was refused for.
@@ -111,6 +114,8 @@ pub struct Folder {
     pub name: String,
     /// How deep it is: 0 for the torrent's own.
     pub depth: usize,
+    /// How many files and folders are directly in it.
+    pub items: usize,
 }
 
 /// A path as the record writes it: its parts between `/`.
@@ -256,11 +261,20 @@ fn folders_of(torrent: &str, files: &[File]) -> Vec<Folder> {
             paths.insert(parts[..n].to_vec());
         }
     }
-    let top = Folder { path: String::new(), name: torrent.to_owned(), depth: 0 };
+    let mut held: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for f in files {
+        let parts: Vec<String> = f.path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        *held.entry(parts[..parts.len() - 1].join("/")).or_default() += 1;
+    }
+    for p in &paths {
+        *held.entry(p[..p.len() - 1].join("/")).or_default() += 1;
+    }
+    let top = Folder { path: String::new(), name: torrent.to_owned(), depth: 0, items: held.get("").copied().unwrap_or(0) };
     let inside = paths.into_iter().map(|parts| Folder {
         path: parts.join("/"),
         name: parts.last().cloned().unwrap_or_default(),
         depth: parts.len(),
+        items: held.get(&parts.join("/")).copied().unwrap_or(0),
     });
     std::iter::once(top).chain(inside).collect()
 }
@@ -273,23 +287,73 @@ pub fn open_folders(s: &mut Phantom) {
     let title = display::moving::place_picker(&names);
     let folders = folders_of(torrent.display_name(), files);
     crate::overlay::opening(s, Overlay::Folders);
-    s.placing.folders = Some(Folders { id, files: selected, title, folders, chosen: 0, naming: None, refused: None });
+    s.placing.folders = Some(Folders { id, files: selected, title, folders, chosen: 0, cursor: None, naming: None, refused: None });
 }
 
-/// A click on folder `i`: it's chosen.
+/// The folders directly in folder `i`, as indexes.
+pub fn children(f: &Folders, i: usize) -> Vec<usize> {
+    let depth = f.folders[i].depth;
+    (i + 1..f.folders.len()).take_while(|&j| f.folders[j].depth > depth).filter(|&j| f.folders[j].depth == depth + 1).collect()
+}
+
+/// A click on folder `i` (or a crumb): it's the folder shown, and the one Move moves into.
 pub fn choose(s: &mut Phantom, i: usize) {
     if let Some(f) = s.placing.folders.as_mut().filter(|f| i < f.folders.len()) {
         f.chosen = i;
+        f.cursor = None;
         f.refused = None;
     }
 }
 
-/// The arrows move the choice up or down the list, scrolled to stay in sight.
+/// The scenes' way in: go to the folder at `path`.
+#[cfg(feature = "headless")]
+pub fn choose_path(s: &mut Phantom, path: &str) {
+    let at = s.placing.folders.as_ref().and_then(|f| f.folders.iter().position(|x| x.path == path));
+    if let Some(at) = at {
+        choose(s, at);
+    }
+}
+
+/// ← or ⌘↑: up to the folder this one is in.
+pub fn up(s: &mut Phantom) {
+    let Some(f) = s.placing.folders.as_mut() else { return };
+    let depth = f.folders[f.chosen].depth;
+    if let Some(parent) = (0..f.chosen).rev().find(|&j| f.folders[j].depth + 1 == depth) {
+        let was = f.chosen;
+        choose(s, parent);
+        if let Some(f) = s.placing.folders.as_mut() {
+            f.cursor = Some(was);
+        }
+    }
+}
+
+/// → or ⌘↓: into the picked row. Whether there was one.
+pub fn go_in(s: &mut Phantom) -> bool {
+    match s.placing.folders.as_ref().and_then(|f| f.cursor) {
+        Some(i) => {
+            choose(s, i);
+            true
+        }
+        None => false,
+    }
+}
+
+/// ↑ ↓ pick the row above or below among the folders shown, scrolled to stay in sight.
 pub fn step(s: &mut Phantom, by: isize, tx: &mut Tx) {
     if let Some(f) = s.placing.folders.as_mut() {
-        f.chosen = f.chosen.saturating_add_signed(by).min(f.folders.len().saturating_sub(1));
+        let kids = children(f, f.chosen);
+        if kids.is_empty() {
+            return;
+        }
+        let at = f.cursor.and_then(|c| kids.iter().position(|&k| k == c));
+        let next = match (at, by < 0) {
+            (None, true) => kids.len() - 1,
+            (None, false) => 0,
+            (Some(a), _) => a.saturating_add_signed(by).min(kids.len() - 1),
+        };
+        f.cursor = Some(kids[next]);
         f.refused = None;
-        tx.scroll_into_view(format!("folders-row-{}", f.chosen));
+        tx.scroll_into_view(format!("folders-row-{}", kids[next]));
     }
 }
 
@@ -331,7 +395,8 @@ pub fn submit_new_folder(s: &mut Phantom) -> bool {
             // After the chosen folder and those in it, so it's among them.
             let after = f.folders[f.chosen + 1..].iter().take_while(|folder| folder.depth > parent.depth).count();
             let at = f.chosen + 1 + after;
-            f.folders.insert(at, Folder { path, name: name.to_string(), depth: parent.depth + 1 });
+            f.folders[f.chosen].items += 1;
+            f.folders.insert(at, Folder { path, name: name.to_string(), depth: parent.depth + 1, items: 0 });
             at
         }
     };
