@@ -723,6 +723,10 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         model::palette::open(s);
         s.palette.query.focused = true;
     }),
+    ("palette-q-col", |s| palette_query(s, "col")),
+    ("palette-q-appe", |s| palette_query(s, "appe")),
+    ("palette-q-sort", |s| palette_query(s, "sort")),
+    ("palette-q-mov", |s| palette_query(s, "mov")),
     ("move-palette", |s| {
         listed(s, moves());
         s.table.select("1");
@@ -1619,6 +1623,15 @@ fn recent_demo(s: &mut Phantom) {
     for inside in ["/Clash", "/Isos", "/Films"] {
         s.recent.record(archive(inside));
     }
+}
+
+fn palette_query(s: &mut Phantom, query: &str) {
+    listed(s, moves());
+    s.table.select("1");
+    recent_demo(s);
+    model::palette::open(s);
+    s.palette.query = rune::TextEdit::new(query);
+    s.palette.query.focused = true;
 }
 
 /// The second torrent's row menu open, with recent folders; its Move to ▸ open too if `move_to`.
