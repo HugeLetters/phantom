@@ -95,7 +95,7 @@ pub fn write(data_home: &Path, picture: &Picture, cache: &rune::ImageCache) -> i
             (name, wrote)
         }
     };
-    // The theme knows the new files before the entry names them.
+    // The style knows the new files before the entry names them.
     if wrote == Wrote::Written {
         refresh(data_home);
     }

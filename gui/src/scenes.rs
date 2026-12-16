@@ -10,9 +10,9 @@ use proto::{AbsolutePath, Content, File, HardToReach, ListenPort, Priority, Sett
 use crate::model::add;
 use crate::model::settings::{SettingsSheet, Tab};
 use crate::service::{AddRequest, Connection, DiskChange, MemoryService};
-use crate::theme::icon::Tint;
-use crate::theme::preset::{self, LookPreset};
-use crate::theme::saved;
+use crate::style::icon::Tint;
+use crate::style::saved;
+use crate::style::theme::{self, Theme};
 
 use super::*;
 
@@ -251,9 +251,9 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service());
         s.table.select("4");
         s.pane.files.select("1");
-        for (half, hex) in [(preset::Appearance::Light, "#c2410c"), (preset::Appearance::Dark, "#fb923c")] {
-            let mut look = s.looks.borrow().preset().get(half).clone();
-            look.settings.set("accent", theme::setting::Value::Color(theme::setting::Rgb::parse(hex, theme::setting::Space::Srgb)));
+        for (half, hex) in [(theme::Appearance::Light, "#c2410c"), (theme::Appearance::Dark, "#fb923c")] {
+            let mut look = s.looks.borrow().theme().get(half).clone();
+            look.settings.set("accent", style::setting::Value::Color(style::setting::Rgb::parse(hex, style::setting::Space::Srgb)));
             s.looks.borrow_mut().set(half, look);
         }
     }),
@@ -1203,48 +1203,48 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     }),
     // A fresh install's look: Tone split, Light in Light and Dark in Dark; the App icons under it.
     ("settings-appearance", |s| settings_scene(s, Tab::Appearance, demo_settings(false))),
-    // Two saved Look Presets, the active one one of them.
+    // Two saved themes, the active one one of them.
     ("settings-presets", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        s.saved.set(demo_presets());
+        s.saved.set(demo_themes());
     }),
     // Night's sheet open over Settings: both windows show Night meanwhile.
     ("settings-preset-sheet", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        s.saved.set(demo_presets());
-        model::settings::presets::edit(s, 1);
+        s.saved.set(demo_themes());
+        model::settings::themes::edit(s, 1);
     }),
     ("settings-no-presets", |s| settings_scene(s, Tab::Appearance, demo_settings(false))),
     // Save as… open with a name typed, and with a name taken: its question, the row as tall.
     ("settings-save-as", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        s.saved.set(demo_presets());
-        model::settings::presets::save_as(s);
+        s.saved.set(demo_themes());
+        model::settings::themes::save_as(s);
         s.sheet.as_mut().unwrap().save_as.as_mut().unwrap().name = rune::TextEdit::new("Night");
     }),
     ("settings-replace", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        s.saved.set(demo_presets());
-        model::settings::presets::save_as(s);
+        s.saved.set(demo_themes());
+        model::settings::themes::save_as(s);
         let save_as = s.sheet.as_mut().unwrap().save_as.as_mut().unwrap();
         save_as.name = rune::TextEdit::new("Night");
-        save_as.replace = Some(theme::saved::Name::parse("Night").expect("a name"));
+        save_as.replace = Some(style::saved::Name::parse("Night").expect("a name"));
     }),
-    // The Active look's sheet: one theme, every row joined (Dark in both); a fresh install's,
-    // its Tone split; the Dark half the stand-in theme (debug builds), the Theme row split and
-    // each theme's rows in its own column; and that with ☾'s Theme pop-up open.
+    // The current theme's sheet: one style, every row joined (Dark in both); a fresh install's,
+    // its Tone split; the Dark half the stand-in style (debug builds), the Style row split and
+    // each style's rows in its own column; and that with ☾'s Style pop-up open.
     ("settings-sheet-joined", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        let dark = LookPreset::fresh().dark;
-        s.looks.borrow_mut().set(preset::Appearance::Light, dark);
-        model::settings::presets::edit_active(s);
+        let dark = Theme::fresh().dark;
+        s.looks.borrow_mut().set(theme::Appearance::Light, dark);
+        model::settings::themes::edit_active(s);
     }),
     // Restore Defaults (#417): joined with a Corners and a color changed; the pull-down open
-    // over a theme in each half, Light's changed.
+    // over a style in each half, Light's changed.
     ("settings-restore-changed", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        set_colors(s, &[(preset::Appearance::Light, "accent", "#c2410c"), (preset::Appearance::Dark, "accent", "#c2410c")]);
-        model::settings::presets::edit_active(s);
+        set_colors(s, &[(theme::Appearance::Light, "accent", "#c2410c"), (theme::Appearance::Dark, "accent", "#c2410c")]);
+        model::settings::themes::edit_active(s);
     }),
     // The command palette over Settings (#434): on General, nothing typed; over the Active
     // look's sheet with its Text changed (Restore Defaults is offered); the same, for a
@@ -1258,106 +1258,106 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         settings_scene(s, Tab::Appearance, demo_settings(false));
         // A color that isn't the accent: the accent is the focus ring's, which a still
         // of the palette's field should show as the window's own.
-        set_colors(s, &[(preset::Appearance::Light, "text", "#2a2a40"), (preset::Appearance::Dark, "text", "#dcdcf0")]);
-        model::settings::presets::edit_active(s);
+        set_colors(s, &[(theme::Appearance::Light, "text", "#2a2a40"), (theme::Appearance::Dark, "text", "#dcdcf0")]);
+        model::settings::themes::edit_active(s);
         model::palette::open(s);
         s.palette.query.focused = true;
     }),
     // Everything at its defaults: Restore Defaults greyed.
     ("settings-restore-defaults", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        model::settings::presets::edit_active(s);
+        model::settings::themes::edit_active(s);
     }),
     ("settings-restore-menu", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        set_colors(s, &[(preset::Appearance::Light, "accent", "#c2410c")]);
+        set_colors(s, &[(theme::Appearance::Light, "accent", "#c2410c")]);
         stand_in_dark(s);
-        model::settings::presets::edit_active(s);
+        model::settings::themes::edit_active(s);
         model::settings::toggle_menu(s, model::settings::RESTORE, model::settings::Side::Both);
     }),
     ("settings-sheet-split", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        model::settings::presets::edit_active(s);
+        model::settings::themes::edit_active(s);
     }),
     ("settings-sheet-themes", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         stand_in_dark(s);
-        model::settings::presets::edit_active(s);
+        model::settings::themes::edit_active(s);
     }),
     ("settings-theme-menu", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         stand_in_dark(s);
-        model::settings::presets::edit_active(s);
-        model::settings::toggle_menu(s, model::settings::THEME, model::settings::Side::Only(preset::Appearance::Dark));
+        model::settings::themes::edit_active(s);
+        model::settings::toggle_menu(s, model::settings::STYLE, model::settings::Side::Only(theme::Appearance::Dark));
     }),
-    // The Active look's sheet: Look and Colors; "Every color" open, Faint text set by hand
+    // The current theme's sheet: Look and Colors; "Every color" open, Faint text set by hand
     // in Light and Muted text in Dark; the Accent changed in Light (#417).
     ("settings-colors", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        model::settings::presets::edit_active(s);
+        model::settings::themes::edit_active(s);
     }),
     ("settings-every-color", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        set_colors(s, &[(preset::Appearance::Light, "faint_text", "#a3a6ab"), (preset::Appearance::Dark, "muted_text", "#c9b99a")]);
-        model::settings::presets::edit_active(s);
+        set_colors(s, &[(theme::Appearance::Light, "faint_text", "#a3a6ab"), (theme::Appearance::Dark, "muted_text", "#c9b99a")]);
+        model::settings::themes::edit_active(s);
         model::settings::toggle_section(s, "every-color");
     }),
     // The picker on a hand-set Faint text in Dark's half: two warnings under it (#417).
     ("settings-faint-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        set_colors(s, &[(preset::Appearance::Light, "faint_text", "#a3a6ab"), (preset::Appearance::Dark, "faint_text", "#5f656f")]);
-        model::settings::presets::edit_active(s);
+        set_colors(s, &[(theme::Appearance::Light, "faint_text", "#a3a6ab"), (theme::Appearance::Dark, "faint_text", "#5f656f")]);
+        model::settings::themes::edit_active(s);
         model::settings::toggle_section(s, "every-color");
-        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Dark), "faint_text");
+        model::settings::open_picker(s, model::settings::Side::Only(theme::Appearance::Dark), "faint_text");
     }),
     // The picker on a pure blue Accent in Light's half: no seam at that hue (#454).
     ("settings-blue-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        set_colors(s, &[(preset::Appearance::Light, "accent", "#0000ff")]);
-        model::settings::presets::edit_active(s);
-        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
+        set_colors(s, &[(theme::Appearance::Light, "accent", "#0000ff")]);
+        model::settings::themes::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(theme::Appearance::Light), "accent");
     }),
     // The pure blue Accent's picker on an sRGB screen: the picker as it was before P3 (#470).
     ("settings-blue-picker-srgb-screen", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        set_colors(s, &[(preset::Appearance::Light, "accent", "#0000ff")]);
-        s.screen = theme::oklab::Gamut::Srgb;
-        model::settings::presets::edit_active(s);
-        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
+        set_colors(s, &[(theme::Appearance::Light, "accent", "#0000ff")]);
+        s.screen = style::oklab::Gamut::Srgb;
+        model::settings::themes::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(theme::Appearance::Light), "accent");
     }),
     // A P3 orange past sRGB as the Accent in Light's half: the picker on P3, the switch on P3 and
     // the field its P3 hex (#470).
     ("settings-p3-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        set_colors(s, &[(preset::Appearance::Light, "accent", P3_ORANGE)]);
-        model::settings::presets::edit_active(s);
-        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
+        set_colors(s, &[(theme::Appearance::Light, "accent", P3_ORANGE)]);
+        model::settings::themes::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(theme::Appearance::Light), "accent");
     }),
     // The same on an sRGB screen: the sRGB picker, the color at its nearest sRGB place (#470).
     ("settings-p3-picker-srgb-screen", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        set_colors(s, &[(preset::Appearance::Light, "accent", P3_ORANGE)]);
-        s.screen = theme::oklab::Gamut::Srgb;
-        model::settings::presets::edit_active(s);
-        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
+        set_colors(s, &[(theme::Appearance::Light, "accent", P3_ORANGE)]);
+        s.screen = style::oklab::Gamut::Srgb;
+        model::settings::themes::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(theme::Appearance::Light), "accent");
     }),
     // The same, the picker still closed: for a script to scroll to the swatch and open it.
     ("settings-faint-sheet", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        set_colors(s, &[(preset::Appearance::Light, "faint_text", "#a3a6ab"), (preset::Appearance::Dark, "faint_text", "#5f656f")]);
-        model::settings::presets::edit_active(s);
+        set_colors(s, &[(theme::Appearance::Light, "faint_text", "#a3a6ab"), (theme::Appearance::Dark, "faint_text", "#5f656f")]);
+        model::settings::themes::edit_active(s);
         model::settings::toggle_section(s, "every-color");
     }),
     ("settings-accent-set", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        set_colors(s, &[(preset::Appearance::Light, "accent", "#6526d4")]);
-        model::settings::presets::edit_active(s);
+        set_colors(s, &[(theme::Appearance::Light, "accent", "#6526d4")]);
+        model::settings::themes::edit_active(s);
     }),
-    // The Active look's sheet with Motion's dropdown open.
+    // The current theme's sheet with Motion's dropdown open.
     ("settings-motion-menu", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        model::settings::presets::edit_active(s);
-        model::settings::toggle_menu(s, theme::phantom::MOTION, model::settings::Side::Both);
+        model::settings::themes::edit_active(s);
+        model::settings::toggle_menu(s, style::phantom::MOTION, model::settings::Side::Both);
     }),
     // The App icon's sheet: a designed pair chosen; an image added and used in Dark.
     ("settings-icons", |s| {
@@ -1365,7 +1365,7 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());
         model::settings::choose_icons(s);
     }),
-    // The App icon's sheet: a pair's Light icon in Light, the Dark half following the theme.
+    // The App icon's sheet: a pair's Light icon in Light, the Dark half following the style.
     ("settings-icons-follow", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         let light = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.light.clone()).unwrap_or_default();
@@ -1378,7 +1378,7 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::choose_icons(s);
         model::settings::add_image(s, &platform::app_icon::manifest_dir().join("../03-invisible-thief.png"));
         let id = s.app_icon.added.last().cloned().unwrap_or_default();
-        model::settings::choose_chip(s, Some(&id), Some(preset::Appearance::Dark));
+        model::settings::choose_chip(s, Some(&id), Some(theme::Appearance::Dark));
     }),
     ("settings-icon-row", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
@@ -1398,7 +1398,7 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     // look, Dark a blue tile set by hand.
     ("settings-icon-row-tinted", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        tint(s, &[(preset::Appearance::Light, Tint::Follow), (preset::Appearance::Dark, Tint::Color(BLUE))]);
+        tint(s, &[(theme::Appearance::Light, Tint::Follow), (theme::Appearance::Dark, Tint::Color(BLUE))]);
     }),
     // The Customize sheet as it first opens: Original in both halves.
     ("settings-customize", |s| {
@@ -1409,25 +1409,25 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     ("settings-customize-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         model::settings::customize::open(s);
-        split_open(s, preset::Appearance::Light);
+        split_open(s, theme::Appearance::Light);
     }),
     // The joined row's picker, open on the one swatch for both halves.
     ("settings-customize-joined-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         model::settings::customize::open(s);
-        model::settings::customize::open_picker(s, model::settings::Side::Both, theme::phantom::app_icon::TILE);
+        model::settings::customize::open_picker(s, model::settings::Side::Both, style::phantom::app_icon::TILE);
     }),
     // The halves differing: the row is split, with its Join.
     ("settings-customize-split", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        tint(s, &[(preset::Appearance::Light, Tint::Follow), (preset::Appearance::Dark, Tint::Color(BLUE))]);
+        tint(s, &[(theme::Appearance::Light, Tint::Follow), (theme::Appearance::Dark, Tint::Color(BLUE))]);
         model::settings::customize::open(s);
     }),
     // A different icon in each half, Dark's Tile set: Restore Defaults is a pull-down, Light's entry greyed.
     ("settings-customize-restore-menu", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         s.app_icon.choice = Some(platform::app_icon::Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
-        tint(s, &[(preset::Appearance::Dark, Tint::Color(BLUE))]);
+        tint(s, &[(theme::Appearance::Dark, Tint::Color(BLUE))]);
         model::settings::customize::open(s);
         model::settings::customize::toggle_menu(s);
     }),
@@ -1440,58 +1440,58 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     // Light following the look, Dark a blue set by hand, its picker open.
     ("settings-customize-follow", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        tint(s, &[(preset::Appearance::Light, Tint::Follow), (preset::Appearance::Dark, Tint::Color(BLUE))]);
+        tint(s, &[(theme::Appearance::Light, Tint::Follow), (theme::Appearance::Dark, Tint::Color(BLUE))]);
         model::settings::customize::open(s);
-        split_open(s, preset::Appearance::Dark);
+        split_open(s, theme::Appearance::Dark);
     }),
-    // The Dark look another theme's: Dark's Follow the look is off (why on hover).
+    // The Dark look another style's: Dark's Follow the look is off (why on hover).
     ("settings-customize-other", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         stand_in_dark(s);
-        tint(s, &[(preset::Appearance::Light, Tint::Follow)]);
+        tint(s, &[(theme::Appearance::Light, Tint::Follow)]);
         model::settings::customize::open(s);
-        split_open(s, preset::Appearance::Dark);
+        split_open(s, theme::Appearance::Dark);
     }),
     // A P3 orange past sRGB as Light's Tile, its picker open: P3's, the switch on P3 (#1029).
     ("settings-customize-p3-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        tint(s, &[(preset::Appearance::Light, Tint::Color(P3_TILE))]);
+        tint(s, &[(theme::Appearance::Light, Tint::Color(P3_TILE))]);
         model::settings::customize::open(s);
-        split_open(s, preset::Appearance::Light);
+        split_open(s, theme::Appearance::Light);
     }),
     // Light's Tile still Original, its picker open and the switch flipped to P3 (#1081): the color
     // stays Original, its hex written in P3.
     ("settings-customize-original-p3-switch", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         model::settings::customize::open(s);
-        split_open(s, preset::Appearance::Light);
-        model::settings::customize::set_space(s, theme::setting::Space::P3);
+        split_open(s, theme::Appearance::Light);
+        model::settings::customize::set_space(s, style::setting::Space::P3);
     }),
     // The same on an sRGB screen: the sRGB picker, the color at its nearest sRGB place.
     ("settings-customize-p3-picker-srgb-screen", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        tint(s, &[(preset::Appearance::Light, Tint::Color(P3_TILE))]);
-        s.screen = theme::oklab::Gamut::Srgb;
+        tint(s, &[(theme::Appearance::Light, Tint::Color(P3_TILE))]);
+        s.screen = style::oklab::Gamut::Srgb;
         model::settings::customize::open(s);
-        split_open(s, preset::Appearance::Light);
+        split_open(s, theme::Appearance::Light);
     }),
     // The tile in a few colors set by hand, the same in both halves.
     ("settings-customize-orange", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        let c = Tint::Color(theme::setting::Rgb::Srgb([0xa7, 0x58, 0x31]));
-        tint(s, &[(preset::Appearance::Light, c), (preset::Appearance::Dark, c)]);
+        let c = Tint::Color(style::setting::Rgb::Srgb([0xa7, 0x58, 0x31]));
+        tint(s, &[(theme::Appearance::Light, c), (theme::Appearance::Dark, c)]);
         model::settings::customize::open(s);
     }),
     ("settings-customize-purple", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        let c = Tint::Color(theme::setting::Rgb::Srgb([0x69, 0x33, 0xc2]));
-        tint(s, &[(preset::Appearance::Light, c), (preset::Appearance::Dark, c)]);
+        let c = Tint::Color(style::setting::Rgb::Srgb([0x69, 0x33, 0xc2]));
+        tint(s, &[(theme::Appearance::Light, c), (theme::Appearance::Dark, c)]);
         model::settings::customize::open(s);
     }),
     ("settings-customize-green", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        let c = Tint::Color(theme::setting::Rgb::Srgb([0x2f, 0x9e, 0x6a]));
-        tint(s, &[(preset::Appearance::Light, c), (preset::Appearance::Dark, c)]);
+        let c = Tint::Color(style::setting::Rgb::Srgb([0x2f, 0x9e, 0x6a]));
+        tint(s, &[(theme::Appearance::Light, c), (theme::Appearance::Dark, c)]);
         model::settings::customize::open(s);
     }),
 ];
@@ -1802,12 +1802,12 @@ fn demo_settings(taken: bool) -> Settings {
     }
 }
 
-/// Saved Look Presets for scenes: the fresh one, as "System", and Dark in both, as "Night".
-fn demo_presets() -> Vec<saved::SavedPreset> {
-    let fresh = LookPreset::fresh();
-    let night = LookPreset { light: fresh.dark.clone(), dark: fresh.dark.clone() };
+/// Saved themes for scenes: the fresh one, as "System", and Dark in both, as "Night".
+fn demo_themes() -> Vec<saved::SavedTheme> {
+    let fresh = Theme::fresh();
+    let night = Theme { light: fresh.dark.clone(), dark: fresh.dark.clone() };
     [("System", fresh), ("Night", night)]
-        .map(|(name, preset)| saved::SavedPreset { name: saved::Name::parse(name).expect("a name"), preset })
+        .map(|(name, theme)| saved::SavedTheme { name: saved::Name::parse(name).expect("a name"), theme })
         .to_vec()
 }
 
@@ -1824,49 +1824,49 @@ fn band_scene(s: &mut Phantom, layout: &str) {
     s.frame = Box::new(platform::band::Still::gnome(layout));
 }
 
-/// Each color `(half, key, hex)` set by hand in the Active look.
-fn set_colors(s: &mut SettingsWindow, colors: &[(preset::Appearance, &str, &str)]) {
+/// Each color `(half, key, hex)` set by hand in the current theme.
+fn set_colors(s: &mut SettingsWindow, colors: &[(theme::Appearance, &str, &str)]) {
     for (half, key, hex) in colors {
-        let mut look = s.looks.borrow().preset().get(*half).clone();
+        let mut look = s.looks.borrow().theme().get(*half).clone();
         // `p3:#rrggbb` is a hex in P3's space.
         let (space, hex) = match hex.strip_prefix("p3:") {
-            Some(hex) => (theme::setting::Space::P3, hex),
-            None => (theme::setting::Space::Srgb, *hex),
+            Some(hex) => (style::setting::Space::P3, hex),
+            None => (style::setting::Space::Srgb, *hex),
         };
-        look.settings.set(key, theme::setting::Value::Color(theme::setting::Rgb::parse(hex, space)));
+        look.settings.set(key, style::setting::Value::Color(style::setting::Rgb::parse(hex, space)));
         s.looks.borrow_mut().set(*half, look);
     }
 }
 
 /// Phantom's Tile as `tints` set it in each half, drawn (#417).
-fn tint(s: &mut SettingsWindow, tints: &[(preset::Appearance, Tint)]) {
+fn tint(s: &mut SettingsWindow, tints: &[(theme::Appearance, Tint)]) {
     for (half, tint) in tints {
-        s.app_icon.set_tint("phantom", *half, theme::phantom::app_icon::TILE, *tint);
+        s.app_icon.set_tint("phantom", *half, style::phantom::app_icon::TILE, *tint);
     }
     s.app_icon.redraw(&s.looks.borrow());
 }
 
 /// Customize's Tile row split, its picker open on `half`'s swatch.
-fn split_open(s: &mut SettingsWindow, half: preset::Appearance) {
-    model::settings::customize::split(s, theme::phantom::app_icon::TILE);
-    model::settings::customize::open_picker(s, model::settings::Side::Only(half), theme::phantom::app_icon::TILE);
+fn split_open(s: &mut SettingsWindow, half: theme::Appearance) {
+    model::settings::customize::split(s, style::phantom::app_icon::TILE);
+    model::settings::customize::open_picker(s, model::settings::Side::Only(half), style::phantom::app_icon::TILE);
 }
 
 /// An orange past sRGB (a hex in P3's space), which only a wide-color screen shows.
 const P3_ORANGE: &str = "p3:#ff660d";
 
 /// An orange past sRGB for the scenes' Tile, which only a wide-color screen shows.
-const P3_TILE: theme::setting::Rgb = theme::setting::Rgb::DisplayP3([0xff, 0x66, 0x0d]);
+const P3_TILE: style::setting::Rgb = style::setting::Rgb::DisplayP3([0xff, 0x66, 0x0d]);
 
 /// A blue for the scenes' Tile set by hand.
-const BLUE: theme::setting::Rgb = theme::setting::Rgb::Srgb([0x3f, 0x7e, 0xd0]);
+const BLUE: style::setting::Rgb = style::setting::Rgb::Srgb([0x3f, 0x7e, 0xd0]);
 
-/// The Active look's Dark half the stand-in theme, in a debug build; unchanged in a release one,
+/// The current theme's Dark half the stand-in style, in a debug build; unchanged in a release one,
 /// which has no stand-in.
 fn stand_in_dark(s: &mut SettingsWindow) {
-    if let Some(theme) = theme::find("stand-in") {
-        let look = theme::ThemeLook { theme, settings: theme::setting::Values::defaults(theme.settings()) };
-        s.looks.borrow_mut().set(preset::Appearance::Dark, look);
+    if let Some(style) = style::find("stand-in") {
+        let look = style::ThemeHalf { style, settings: style::setting::Values::defaults(style.settings()) };
+        s.looks.borrow_mut().set(theme::Appearance::Dark, look);
     }
 }
 

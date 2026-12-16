@@ -165,9 +165,9 @@ fn the_dock_writes_the_half_the_appearance_shows() {
     assert_eq!(asked.borrow().last(), Some(&Picture::Drawn(svg.into())), "a customized icon");
 }
 
-/// A theme flip, end to end through the writer: the files hold the other half's icon.
+/// A style flip, end to end through the writer: the files hold the other half's icon.
 #[test]
-fn a_theme_flip_rewrites_the_files() {
+fn a_style_flip_rewrites_the_files() {
     let home = tempfile::tempdir().unwrap();
     desktop_entry::write(home.path(), Path::new(EXE)).unwrap();
     let m = manifest();

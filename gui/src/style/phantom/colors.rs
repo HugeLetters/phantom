@@ -35,7 +35,7 @@ impl Base {
     pub const ALL: [Base; 8] =
         [Base::Background, Base::Surface, Base::Text, Base::Accent, Base::Border, Base::Danger, Base::Warning, Base::Success];
 
-    /// Its key in the Theme Look's settings.
+    /// Its key in the style half's settings.
     pub const fn key(self) -> &'static str {
         match self {
             Base::Background => "background",
@@ -412,9 +412,9 @@ fn pairs() -> Vec<Pair> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{SETTINGS, theme_look};
+    use super::super::{SETTINGS, theme_half};
     use super::*;
-    use crate::theme::oklab::delta_e;
+    use crate::style::oklab::delta_e;
 
     /// The kit with `values` in the Tone `dark` says.
     fn kit(values: &Values, dark: bool) -> (Kit, Resolved) {
@@ -424,7 +424,7 @@ mod tests {
     }
 
     fn values(dark: bool) -> Values {
-        theme_look(dark).settings
+        theme_half(dark).settings
     }
 
     fn with(dark: bool, set: &[(&str, Rgb)]) -> Values {
@@ -549,7 +549,7 @@ mod tests {
         }
     }
 
-    /// Reset on a base: back to the theme's default, and everything that follows it with it.
+    /// Reset on a base: back to the style's default, and everything that follows it with it.
     #[test]
     fn reset_on_a_base_brings_back_todays_colors() {
         let mut v = with(true, &[("accent", Rgb::Srgb([0xff, 0x80, 0x00]))]);

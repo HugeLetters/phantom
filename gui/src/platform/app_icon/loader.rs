@@ -1,6 +1,6 @@
 //! Reading the images added as icons off the main thread (#87). A big image takes a while to read
 //! and decode, so neither the launch nor the sheet waits for it: the window opens at once, a half
-//! that names an image shows the theme's icon until it's here, and the tile is a placeholder.
+//! that names an image shows the style's icon until it's here, and the tile is a placeholder.
 //!
 //! A [`Loader`] is asked for an image by its id and answers by [`Loader::next`], on the thread
 //! that asks, as each is ready.

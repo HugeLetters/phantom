@@ -1,16 +1,16 @@
-//! The App icons a theme draws from settings of their own (#417): Phantom's ghost on a tile of any
-//! color. A theme owns its icons and their settings ([`Theme::icons`]); the App icon's
+//! The App icons a style draws from settings of their own (#417): Phantom's ghost on a tile of any
+//! color. A style owns its icons and their settings ([`Style::icons`]); the App icon's
 //! Edit… sheet shows them, a Light and a Dark value each, and they're kept in `gui.json`
-//! under [`SETTING`], outside any Look Preset, as the App icon is. An icon whose settings are all
+//! under [`SETTING`], outside any theme, as the App icon is. An icon whose settings are all
 //! their defaults is the shipped picture, untouched.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::preset::Appearance;
 use super::setting::Rgb;
-use super::{Look, Theme};
+use super::theme::Appearance;
+use super::{Look, Style};
 
 /// The key of every icon's settings in `gui.json`.
 pub const SETTING: &str = "app_icon_settings";
@@ -99,7 +99,7 @@ pub fn tint(settings: &IconSettings, icon: &str, half: Appearance, key: &str) ->
     settings.get(icon).and_then(|h| h.get(half).get(key)).copied().unwrap_or_default()
 }
 
-/// `settings` as `gui.json` keeps them: only what isn't Original, of the icons and keys a theme
+/// `settings` as `gui.json` keeps them: only what isn't Original, of the icons and keys a style
 /// declares; nothing at all for an icon left at its defaults.
 pub fn stored(settings: &IconSettings) -> IconSettings {
     let mut kept = IconSettings::new();
@@ -120,26 +120,26 @@ pub fn stored(settings: &IconSettings) -> IconSettings {
     kept
 }
 
-/// An App icon a theme draws from its settings.
-pub struct ThemeIcon {
+/// An App icon a style draws from its settings.
+pub struct StyleIcon {
     /// Its id in the icons' manifest.
     pub id: &'static str,
     pub settings: &'static [IconSetting],
     /// The icon drawn with `values` in `half`, as an SVG; `None` for the shipped picture as it is.
-    /// `look` is the look `half` shows when it's this icon's theme's: what Follow the look follows.
+    /// `look` is the look `half` shows when it's this icon's style's: what Follow the look follows.
     pub draw: fn(values: &IconValues, look: Option<&Look>, half: Appearance) -> Option<String>,
     /// The color the setting `key` comes to with `values`, as its swatch shows it.
     pub color: fn(key: &str, values: &IconValues, look: Option<&Look>, half: Appearance) -> Rgb,
 }
 
-/// The icon with settings that's `id`, and the theme it's of.
-pub fn find(id: &str) -> Option<(&'static dyn Theme, &'static ThemeIcon)> {
-    super::themes().iter().find_map(|theme| theme.icons().iter().find(|icon| icon.id == id).map(|icon| (*theme, icon)))
+/// The icon with settings that's `id`, and the style it's of.
+pub fn find(id: &str) -> Option<(&'static dyn Style, &'static StyleIcon)> {
+    super::styles().iter().find_map(|style| style.icons().iter().find(|icon| icon.id == id).map(|icon| (*style, icon)))
 }
 
-/// `look` if it's `theme`'s: what an icon of `theme` follows in that half.
-pub fn of_theme<'l>(theme: &dyn Theme, look: &'l Look) -> Option<&'l Look> {
-    (look.theme == theme.id()).then_some(look)
+/// `look` if it's `style`'s: what an icon of `style` follows in that half.
+pub fn of_style<'l>(style: &dyn Style, look: &'l Look) -> Option<&'l Look> {
+    (look.style == style.id()).then_some(look)
 }
 
 #[cfg(test)]

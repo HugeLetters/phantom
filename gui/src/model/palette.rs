@@ -11,13 +11,13 @@
 //!   for the selected files (while the details pane's Files list shows some selected), then the
 //!   app's (Add file…, and Undo, named after what it takes back, while there's something to);
 //! - a *setting*, a service setting (one row of the table `model::settings::SERVICE`, which the
-//!   Settings screen draws from too) or a theme setting (declared by the Active look's theme), with
+//!   Settings screen draws from too) or a style setting (declared by the current theme's style), with
 //!   its value on the right and where it lives muted after its name;
-//! - a *place*: Settings, one of its tabs, the editor sheet of the Active look, the App icon's
+//! - a *place*: Settings, one of its tabs, the editor sheet of the current theme, the App icon's
 //!   sheet of every icon (App icon…).
 //!
-//! The Theme, Tone and the other Choice settings list their options in the palette, and so do the
-//! saved **Look Presets** (each as ◐ for both halves, ☀ or ☾). In a list of choices, the highlighted
+//! The Style, Tone and the other Choice settings list their options in the palette, and so do the
+//! saved **themes** (each as ◐ for both halves, ☀ or ☾). In a list of choices, the highlighted
 //! option, or the one under the pointer, is *previewed* in both windows (`Looks::preview`, nothing
 //! kept); Return keeps it as one undo step, Escape or leaving the list puts the look back.
 //!
@@ -67,9 +67,9 @@ use super::{Phantom, look_at_disk, look_at_file, selected_in_pane};
 use crate::changes::Target;
 use crate::commands::{Command, Context, Focus, InApp, Offer, OnFiles, OnTorrents, Scope, Selected, Sheet, on_files, on_torrents};
 use crate::shortcuts::{Chord, Named, chord};
-use crate::theme::preset::{Appearance, LookPreset};
-use crate::theme::saved::{Name, SavedPreset};
-use crate::theme::setting::{Kind as ThemeKind, Value};
+use crate::style::saved::{Name, SavedTheme};
+use crate::style::setting::{Kind as StyleKind, Value};
+use crate::style::theme::{Appearance, Theme};
 use crate::ui::Icon;
 use crate::windows::Which;
 
@@ -131,8 +131,8 @@ pub struct Palette {
     pub sub: Option<Sub>,
     /// The settings and places last picked, newest first, at most [`RECENT`]: in memory only.
     recent: Vec<Kind>,
-    /// The saved Look Presets, as Settings had them when the palette opened (it owns them).
-    saved: Vec<SavedPreset>,
+    /// The saved themes, as Settings had them when the palette opened (it owns them).
+    saved: Vec<SavedTheme>,
     /// The choice the pointer rests on, if any: previewed in place of the highlighted one.
     hover: Option<usize>,
 }
@@ -185,7 +185,7 @@ pub enum Group {
     Recent,
     /// The choices of one setting, in place of every other group.
     Choices,
-    /// The Look sheet's own commands, in Settings.
+    /// The Theme sheet's own commands, in Settings.
     Sheet,
     Torrents,
     Files,
@@ -229,19 +229,19 @@ fn main_heading(s: &Phantom, group: Group) -> String {
     }
 }
 
-/// A setting, by what finds it again: a service setting by its key, a theme setting of the Active
+/// A setting, by what finds it again: a service setting by its key, a style setting of the Active
 /// look by its key and the half it's changed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingRef {
     Service(&'static str),
     /// `Side::Both` while the setting is the same in both halves (one entry); else one entry for
     /// each half.
-    Theme {
+    Style {
         key: &'static str,
         side: Side,
     },
-    /// The saved Look Presets: its choices apply one, its ☀ or ☾ half or both.
-    Presets,
+    /// The saved themes: its choices apply one, its ☀ or ☾ half or both.
+    Themes,
 }
 
 /// Somewhere in Settings. Picked in the main window, it opens Settings there; in Settings, it goes
@@ -251,8 +251,8 @@ pub enum Place {
     /// The window, at the tab it was on.
     Settings,
     Tab(Tab),
-    /// The editor sheet of the Active look, on Appearance.
-    EditLook,
+    /// The editor sheet of the current theme, on Appearance.
+    EditTheme,
     /// The App icon's Choose…, with the sheet of every icon open.
     AppIcon,
 }
@@ -260,7 +260,7 @@ pub enum Place {
 // `fixed()` lists the places by hand, in the order the palette shows them. A new `Place` stops this
 // from compiling until it's named here: add it to `fixed()` too.
 const _: fn(Place) = |place| match place {
-    Place::Settings | Place::Tab(_) | Place::EditLook | Place::AppIcon => {}
+    Place::Settings | Place::Tab(_) | Place::EditTheme | Place::AppIcon => {}
 };
 
 /// What an entry is, and so what picking it does.
@@ -271,7 +271,7 @@ pub enum Kind {
     Place(Place),
     /// One of the choices of the setting whose choices are listed.
     Choice(SettingRef, &'static str),
-    /// One of the saved Look Presets' choices: the preset applied, to both halves (`None`) or one.
+    /// One of the saved themes' choices: the theme applied, to both halves (`None`) or one.
     Apply(Name, Option<Appearance>),
     /// Last in a setting's choices: the setting in Settings.
     Show(SettingRef),
@@ -330,7 +330,7 @@ impl Entry {
 /// What a window gives the palette, so that one body of code lists, ranks, navigates and picks for
 /// both: Phantom is the main window's, `SettingsWindow` Settings'. What differs between the windows
 /// is here and nowhere else: the context the palette is opened in, the commands the window has, the
-/// Look its theme settings are of, and how acting is done (the main window asks Settings; Settings
+/// Look its style settings are of, and how acting is done (the main window asks Settings; Settings
 /// does it in place).
 pub trait Host: Sized + 'static {
     fn palette(&self) -> &Palette;
@@ -343,18 +343,18 @@ pub trait Host: Sized + 'static {
     fn commands(&self) -> Vec<Entry>;
     /// The service's settings, as this window last had them.
     fn service_settings(&self) -> Option<&Settings>;
-    fn saved_presets(&self) -> Vec<SavedPreset>;
-    /// The Look the theme settings listed are of, and which it is: the Active look, or the one the
-    /// Look sheet over Settings edits.
-    fn editing(&self) -> (Target, LookPreset);
+    fn saved_themes(&self) -> Vec<SavedTheme>;
+    /// The Look the style settings listed are of, and which it is: the current theme, or the one the
+    /// Theme sheet over Settings edits.
+    fn editing(&self) -> (Target, Theme);
     /// The heading of a group only this window has: the selection's, the sheet's, the tab's.
     fn heading_of(&self, group: Group) -> String;
     /// Shows `shown`, or, with none, the look as it stands, in both windows.
-    fn show_preview(&self, shown: Option<&LookPreset>);
+    fn show_preview(&self, shown: Option<&Theme>);
     /// Just before the palette opens: what it lists depends on a look at the world, and the other
     /// window's palette (if it's open) goes.
     fn opening(&mut self);
-    /// The palette is open: asks for what it shows, the service's settings and the saved presets.
+    /// The palette is open: asks for what it shows, the service's settings and the saved themes.
     fn opened(&mut self);
     /// Runs a command; `to` is the folder of a "Move to <folder>".
     fn run_command(&mut self, command: Command, to: Option<proto::AbsolutePath>, tx: &mut Tx);
@@ -365,11 +365,11 @@ pub trait Host: Sized + 'static {
     fn show(&mut self, of: SettingRef, tx: &mut Tx);
     /// Flips a service switch.
     fn flip_switch(&mut self, switch: Switch, name: &str);
-    /// Sets a theme setting of [`Host::editing`]'s Look on `side`: one undo step.
-    fn set_theme(&mut self, side: Side, key: &'static str, value: Value);
-    /// Chooses the theme `id` for `side` of [`Host::editing`]'s Look.
-    fn choose_theme(&mut self, side: Side, id: &'static str);
-    fn apply_preset(&mut self, name: Name, half: Option<Appearance>);
+    /// Sets a style setting of [`Host::editing`]'s Look on `side`: one undo step.
+    fn set_style(&mut self, side: Side, key: &'static str, value: Value);
+    /// Chooses the style `id` for `side` of [`Host::editing`]'s Look.
+    fn choose_style(&mut self, side: Side, id: &'static str);
+    fn apply_theme(&mut self, name: Name, half: Option<Appearance>);
     /// Says what was changed, with Undo where the window has a status bar. `names` are the names a
     /// person gave, which the line leaves out: the notice's list has them ("" for none).
     fn tell(&mut self, words: String, names: &str);
@@ -475,7 +475,7 @@ fn service_value(setting: &st::ServiceSetting, settings: &proto::Settings) -> St
     }
 }
 
-/// A place, or the Look Presets, which have no registry of their own: each is declared here once,
+/// A place, or the themes, which have no registry of their own: each is declared here once,
 /// with where it can appear.
 struct Fixed {
     kind: Kind,
@@ -498,7 +498,7 @@ fn tab_keywords(tab: Tab) -> &'static [&'static str] {
     }
 }
 
-/// The places, the tabs (one for each of [`Tab::ALL`]) and the Look Presets, in the order the palette
+/// The places, the tabs (one for each of [`Tab::ALL`]) and the themes, in the order the palette
 /// lists them.
 fn fixed() -> Vec<Fixed> {
     let place = |kind, label, under, hint, keywords, scope, tab| Fixed { kind, label, under, hint, keywords, choices: false, scope, tab };
@@ -529,7 +529,7 @@ fn fixed() -> Vec<Fixed> {
     out.push(Fixed {
         choices: true,
         ..place(
-            Kind::Setting(SettingRef::Presets),
+            Kind::Setting(SettingRef::Themes),
             "Themes",
             Some("Appearance"),
             None,
@@ -539,7 +539,7 @@ fn fixed() -> Vec<Fixed> {
         )
     });
     out.push(place(
-        Kind::Place(Place::EditLook),
+        Kind::Place(Place::EditTheme),
         "Edit…",
         Some("Appearance ▸ Current theme"),
         None,
@@ -552,7 +552,7 @@ fn fixed() -> Vec<Fixed> {
 
 /// Every entry the palette can list anywhere, whatever the context: the window's commands
 /// ([`Host::commands`], from `commands`), the places, then every setting, the service's from its
-/// table ([`SERVICE`]) and the Look's from what its theme declares. Each says where it applies.
+/// table ([`SERVICE`]) and the Look's from what its style declares. Each says where it applies.
 pub(crate) fn registry<H: Host>(s: &H) -> Vec<Entry> {
     let mut out = s.commands();
     out.extend(fixed().into_iter().map(|f| Entry {
@@ -577,7 +577,7 @@ pub(crate) fn registry<H: Host>(s: &H) -> Vec<Entry> {
             )
         });
     }
-    out.extend(theme_entries(s));
+    out.extend(style_entries(s));
     out
 }
 
@@ -614,36 +614,36 @@ pub fn settings_entries<H: Host>(s: &H) -> Vec<Entry> {
     entries(s).into_iter().filter(|e| !matches!(e.kind, Kind::Action(_))).collect()
 }
 
-/// The Look's theme settings: one entry for each, or, where its halves differ (Tone is Light in ☀
+/// The Look's style settings: one entry for each, or, where its halves differ (Tone is Light in ☀
 /// and Dark in ☾ by default), one for each half ("Tone ☀", "Tone ☾"), as the editor sheet shows the
 /// row split.
-fn theme_entries<H: Host>(s: &H) -> Vec<Entry> {
-    let preset = s.editing().1;
-    let (light, dark) = (&preset.light, &preset.dark);
+fn style_entries<H: Host>(s: &H) -> Vec<Entry> {
+    let theme = s.editing().1;
+    let (light, dark) = (&theme.light, &theme.dark);
     let (lr, dr) = (light.resolved(), dark.resolved());
     let mut out = Vec::new();
-    let in_look = |entry: Entry| Entry { scope: THEME_SCOPE, tab: Some(Tab::Appearance), ..entry };
-    // The Theme itself: one entry while both halves show the same, else one for each.
+    let in_look = |entry: Entry| Entry { scope: STYLE_SCOPE, tab: Some(Tab::Appearance), ..entry };
+    // The Style itself: one entry while both halves show the same, else one for each.
     let place = "Appearance ▸ Edit…".to_owned();
-    let theme_entry = |side: Side, name: &str, theme: &str| {
+    let style_entry = |side: Side, name: &str, style: &str| {
         let mut entry = setting_entry(
             name.to_owned(),
-            Kind::Setting(SettingRef::Theme { key: st::THEME, side }),
+            Kind::Setting(SettingRef::Style { key: st::STYLE, side }),
             place.clone(),
-            Some(theme.to_owned()),
+            Some(style.to_owned()),
             &["theme", "skin", "palette", "colors", "dark", "light"],
         );
         entry.has_choices = true;
         in_look(entry)
     };
-    if light.theme.id() == dark.theme.id() {
-        out.push(theme_entry(Side::Both, "Style", light.theme.name()));
+    if light.style.id() == dark.style.id() {
+        out.push(style_entry(Side::Both, "Style", light.style.name()));
     } else {
-        out.push(theme_entry(Side::Only(Appearance::Light), "Style ☀", light.theme.name()));
-        out.push(theme_entry(Side::Only(Appearance::Dark), "Style ☾", dark.theme.name()));
+        out.push(style_entry(Side::Only(Appearance::Light), "Style ☀", light.style.name()));
+        out.push(style_entry(Side::Only(Appearance::Dark), "Style ☾", dark.style.name()));
     }
     let mut add =
-        |setting: &'static crate::theme::setting::Setting, side: Side, value: Value, resolved: &crate::theme::setting::Resolved| {
+        |setting: &'static crate::style::setting::Setting, side: Side, value: Value, resolved: &crate::style::setting::Resolved| {
             let place = match setting.section {
                 Some(section) => format!("Appearance ▸ Edit… ▸ {}", section.title),
                 None => "Appearance ▸ Edit…".to_owned(),
@@ -654,16 +654,16 @@ fn theme_entries<H: Host>(s: &H) -> Vec<Entry> {
             };
             let shown = value.shown(setting.key, resolved);
             let text = match (&setting.kind, shown) {
-                (ThemeKind::Choice { choices, .. }, Value::Choice(id)) => choices.iter().find(|c| c.id == id).map(|c| c.label.to_owned()),
-                (ThemeKind::Toggle { .. }, Value::Toggle(on)) => Some(on_off(on)),
-                (ThemeKind::Color { .. }, Value::Color(Some(rgb))) => Some(rgb.text()),
+                (StyleKind::Choice { choices, .. }, Value::Choice(id)) => choices.iter().find(|c| c.id == id).map(|c| c.label.to_owned()),
+                (StyleKind::Toggle { .. }, Value::Toggle(on)) => Some(on_off(on)),
+                (StyleKind::Color { .. }, Value::Color(Some(rgb))) => Some(rgb.text()),
                 _ => None,
             };
-            let mut entry = setting_entry(name, Kind::Setting(SettingRef::Theme { key: setting.key, side }), place, text, setting.keywords);
-            entry.has_choices = matches!(setting.kind, ThemeKind::Choice { .. });
+            let mut entry = setting_entry(name, Kind::Setting(SettingRef::Style { key: setting.key, side }), place, text, setting.keywords);
+            entry.has_choices = matches!(setting.kind, StyleKind::Choice { .. });
             out.push(in_look(entry));
         };
-    if light.theme.id() == dark.theme.id() {
+    if light.style.id() == dark.style.id() {
         for ((setting, l), (_, d)) in light.settings.iter().zip(dark.settings.iter()) {
             if l.shown(setting.key, &lr) == d.shown(setting.key, &dr) {
                 add(setting, Side::Both, l, &lr);
@@ -683,8 +683,8 @@ fn theme_entries<H: Host>(s: &H) -> Vec<Entry> {
     out
 }
 
-/// Where every theme setting can appear: both windows, and over the Look sheet, which edits it.
-const THEME_SCOPE: Scope = Scope::LOOK;
+/// Where every style setting can appear: both windows, and over the Theme sheet, which edits it.
+const STYLE_SCOPE: Scope = Scope::STYLE_SETTINGS;
 
 /// ☀ or ☾, as the editor sheet names a half.
 fn half_mark(a: Appearance) -> &'static str {
@@ -704,10 +704,10 @@ enum How {
     Show,
 }
 
-/// The theme setting `key` as the Look declares it, in `side`'s half.
-fn theme_setting<H: Host>(s: &H, key: &str, side: Side) -> Option<(&'static crate::theme::setting::Setting, Value)> {
-    let preset = s.editing().1;
-    let half = preset.get(side.appearances()[0]);
+/// The style setting `key` as the Look declares it, in `side`'s half.
+fn style_setting<H: Host>(s: &H, key: &str, side: Side) -> Option<(&'static crate::style::setting::Setting, Value)> {
+    let theme = s.editing().1;
+    let half = theme.get(side.appearances()[0]);
     half.settings.iter().find(|(setting, _)| setting.key == key)
 }
 
@@ -717,11 +717,11 @@ fn how<H: Host>(s: &H, of: SettingRef) -> How {
             Some(Control::Switch(_)) => How::Flip,
             _ => How::Show,
         },
-        SettingRef::Presets => How::Choose,
-        SettingRef::Theme { key, .. } if key == st::THEME => How::Choose,
-        SettingRef::Theme { key, side } => match theme_setting(s, key, side).map(|(setting, _)| &setting.kind) {
-            Some(ThemeKind::Toggle { .. }) => How::Flip,
-            Some(ThemeKind::Choice { .. }) => How::Choose,
+        SettingRef::Themes => How::Choose,
+        SettingRef::Style { key, .. } if key == st::STYLE => How::Choose,
+        SettingRef::Style { key, side } => match style_setting(s, key, side).map(|(setting, _)| &setting.kind) {
+            Some(StyleKind::Toggle { .. }) => How::Flip,
+            Some(StyleKind::Choice { .. }) => How::Choose,
             _ => How::Show,
         },
     }
@@ -745,8 +745,8 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
         tab: None,
     };
     let mut out: Vec<Entry> = match sub.of {
-        SettingRef::Presets => s
-            .saved_presets()
+        SettingRef::Themes => s
+            .saved_themes()
             .iter()
             .flat_map(|p| [(None, ""), (Some(Appearance::Light), " ☀"), (Some(Appearance::Dark), " ☾")].map(|(half, mark)| (p, half, mark)))
             .map(|(p, half, mark)| {
@@ -755,13 +755,13 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
             })
             .collect(),
         SettingRef::Service(_) => return Vec::new(),
-        SettingRef::Theme { key, side } if key == st::THEME => {
-            let current = s.editing().1.get(side.appearances()[0]).theme.id();
-            crate::theme::themes().iter().map(|t| entry(Kind::Choice(sub.of, t.id()), t.name(), None, t.id() == current)).collect()
+        SettingRef::Style { key, side } if key == st::STYLE => {
+            let current = s.editing().1.get(side.appearances()[0]).style.id();
+            crate::style::styles().iter().map(|t| entry(Kind::Choice(sub.of, t.id()), t.name(), None, t.id() == current)).collect()
         }
-        SettingRef::Theme { key, side } => {
-            let Some((setting, value)) = theme_setting(s, key, side) else { return Vec::new() };
-            let ThemeKind::Choice { choices, .. } = &setting.kind else { return Vec::new() };
+        SettingRef::Style { key, side } => {
+            let Some((setting, value)) = style_setting(s, key, side) else { return Vec::new() };
+            let StyleKind::Choice { choices, .. } = &setting.kind else { return Vec::new() };
             choices.iter().map(|c| entry(Kind::Choice(sub.of, c.id), c.label, None, value == Value::Choice(c.id))).collect()
         }
     };
@@ -1105,24 +1105,24 @@ fn arrow<H: Host>(s: &mut H, tx: &mut Tx, event: impl FnOnce(usize) -> Event) {
     tx.scroll_into_view(row_key(at));
 }
 
-/// The Look as picking `entry` would leave it, for the preview: a choice of a theme setting or of
-/// the Theme, a saved Look Preset applied.
-fn candidate<H: Host>(s: &H, entry: &Entry) -> Option<LookPreset> {
+/// The Look as picking `entry` would leave it, for the preview: a choice of a style setting or of
+/// the Style, a saved theme applied.
+fn candidate<H: Host>(s: &H, entry: &Entry) -> Option<Theme> {
     let active = s.editing().1;
-    let preset = match &entry.kind {
-        Kind::Choice(SettingRef::Theme { key, side }, id) if *key == st::THEME => st::with_theme(active.clone(), *side, id),
-        Kind::Choice(SettingRef::Theme { key, side }, id) => st::with_theme_value(active.clone(), *side, key, Value::Choice(id)),
+    let theme = match &entry.kind {
+        Kind::Choice(SettingRef::Style { key, side }, id) if *key == st::STYLE => st::with_style(active.clone(), *side, id),
+        Kind::Choice(SettingRef::Style { key, side }, id) => st::with_style_value(active.clone(), *side, key, Value::Choice(id)),
         Kind::Apply(name, half) => {
-            let saved = s.saved_presets().into_iter().find(|p| p.name == *name)?;
-            let mut preset = active.clone();
+            let saved = s.saved_themes().into_iter().find(|p| p.name == *name)?;
+            let mut theme = active.clone();
             for a in half.map_or(Appearance::BOTH.to_vec(), |h| vec![h]) {
-                *preset.get_mut(a) = saved.preset.get(a).clone();
+                *theme.get_mut(a) = saved.theme.get(a).clone();
             }
-            preset
+            theme
         }
         _ => return None,
     };
-    (preset != active).then_some(preset)
+    (theme != active).then_some(theme)
 }
 
 /// Shows in both windows what the choice under the pointer, or else the highlighted one, would
@@ -1261,11 +1261,11 @@ fn pick_entry<H: Host>(s: &mut H, entry: Entry, pick: Pick, tx: &mut Tx) {
         }
         Kind::Apply(name, half) if !show => {
             done(s, pick, tx);
-            s.apply_preset(name, half);
-            s.tell(client::display::settings::preset_applied().to_owned(), &entry.label);
+            s.apply_theme(name, half);
+            s.tell(client::display::settings::theme_applied().to_owned(), &entry.label);
         }
         Kind::Choice(of, _) | Kind::Show(of) => show_in_settings(s, of, tx),
-        Kind::Apply(..) => show_in_settings(s, SettingRef::Presets, tx),
+        Kind::Apply(..) => show_in_settings(s, SettingRef::Themes, tx),
     }
 }
 
@@ -1307,10 +1307,10 @@ fn flip<H: Host>(s: &mut H, of: SettingRef, name: &str) {
             let Some(Control::Switch(switch)) = st::service_setting(key).map(|setting| setting.control) else { return };
             s.flip_switch(switch, name);
         }
-        SettingRef::Presets => {}
-        SettingRef::Theme { key, side } => {
-            let Some((_, Value::Toggle(on))) = theme_setting(s, key, side) else { return };
-            s.set_theme(side, key, Value::Toggle(!on));
+        SettingRef::Themes => {}
+        SettingRef::Style { key, side } => {
+            let Some((_, Value::Toggle(on))) = style_setting(s, key, side) else { return };
+            s.set_style(side, key, Value::Toggle(!on));
             s.tell(format!("{name}: {}", on_off(!on)), "");
         }
     }
@@ -1318,17 +1318,17 @@ fn flip<H: Host>(s: &mut H, of: SettingRef, name: &str) {
 
 /// Sets the choice `id` of a setting, and tells so.
 fn choose<H: Host>(s: &mut H, of: SettingRef, id: &'static str, name: &str, label: &str) {
-    let SettingRef::Theme { key, side } = of else { return };
-    if key == st::THEME {
-        s.choose_theme(side, id);
+    let SettingRef::Style { key, side } = of else { return };
+    if key == st::STYLE {
+        s.choose_style(side, id);
     } else {
-        s.set_theme(side, key, Value::Choice(id));
+        s.set_style(side, key, Value::Choice(id));
     }
     s.tell(format!("{name}: {label}"), "");
 }
 
 /// Show in Settings: the palette closes, the setting's control is focused in Settings (opened at its
-/// tab, and the Look's sheet, for a theme setting, if it isn't there).
+/// tab, and the Look's sheet, for a style setting, if it isn't there).
 fn show_in_settings<H: Host>(s: &mut H, of: SettingRef, tx: &mut Tx) {
     dismiss(s, tx);
     s.show(of, tx);
@@ -1366,19 +1366,19 @@ impl Host for Phantom {
         self.service_settings.as_ref()
     }
 
-    fn saved_presets(&self) -> Vec<SavedPreset> {
+    fn saved_themes(&self) -> Vec<SavedTheme> {
         self.palette.saved.clone()
     }
 
-    fn editing(&self) -> (Target, LookPreset) {
-        (Target::Active, self.looks.borrow().preset().clone())
+    fn editing(&self) -> (Target, Theme) {
+        (Target::Active, self.looks.borrow().theme().clone())
     }
 
     fn heading_of(&self, group: Group) -> String {
         main_heading(self, group)
     }
 
-    fn show_preview(&self, shown: Option<&LookPreset>) {
+    fn show_preview(&self, shown: Option<&Theme>) {
         self.looks.borrow_mut().preview(shown);
     }
 
@@ -1396,7 +1396,7 @@ impl Host for Phantom {
         });
     }
 
-    /// Asks Settings for the saved presets and the service for its settings.
+    /// Asks Settings for the saved themes and the service for its settings.
     fn opened(&mut self) {
         self.settings.post(|w, _| {
             let saved = w.saved.list().to_vec();
@@ -1430,9 +1430,9 @@ impl Host for Phantom {
                     st::close_over(w);
                     st::show_tab(w, tab);
                 }
-                Place::EditLook => {
+                Place::EditTheme => {
                     st::show_tab(w, Tab::Appearance);
-                    st::presets::edit_active(w);
+                    st::themes::edit_active(w);
                 }
                 Place::AppIcon => st::show_icons(w, tx),
             }
@@ -1449,16 +1449,16 @@ impl Host for Phantom {
         super::send_setting(self, switch.set(!on), move |s| s.tell(words, ""));
     }
 
-    fn set_theme(&mut self, side: Side, key: &'static str, value: Value) {
-        self.settings.post(move |w, _| st::set_active_theme(w, side, key, value));
+    fn set_style(&mut self, side: Side, key: &'static str, value: Value) {
+        self.settings.post(move |w, _| st::set_active_style(w, side, key, value));
     }
 
-    fn choose_theme(&mut self, side: Side, id: &'static str) {
-        self.settings.post(move |w, _| st::choose_active_theme(w, side, id));
+    fn choose_style(&mut self, side: Side, id: &'static str) {
+        self.settings.post(move |w, _| st::choose_active_style(w, side, id));
     }
 
-    fn apply_preset(&mut self, name: Name, half: Option<Appearance>) {
-        self.settings.post(move |w, _| st::presets::apply_named(w, &name, half));
+    fn apply_theme(&mut self, name: Name, half: Option<Appearance>) {
+        self.settings.post(move |w, _| st::themes::apply_named(w, &name, half));
     }
 
     /// The status bar tells what was changed, with Undo, which is ⌘Z's too.

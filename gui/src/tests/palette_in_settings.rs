@@ -9,9 +9,9 @@ use crate::changes::Target;
 use crate::commands::{Command, InApp, OnSheet, Sheet};
 use crate::model::palette::{self, Group, Host, Kind, Place, SettingRef};
 use crate::model::settings::{SERVICE, Side, Tab};
-use crate::theme::ThemeLook;
-use crate::theme::preset::Appearance;
-use crate::theme::setting::Value;
+use crate::style::ThemeHalf;
+use crate::style::setting::Value;
+use crate::style::theme::Appearance;
 
 fn plain(key: Key) -> KeyEvent {
     KeyEvent { key, mods: Mods::default() }
@@ -122,11 +122,11 @@ fn show_tab(d: &mut Desk, tab: Tab) {
 }
 
 fn look(d: &Desk, half: Appearance, key: &str) -> Option<Value> {
-    d.main.state.looks.borrow().preset().get(half).settings.get(key)
+    d.main.state.looks.borrow().theme().get(half).settings.get(key)
 }
 
 fn set_look(d: &mut Desk, half: Appearance, key: &'static str, value: Value) {
-    let mut look = d.main.state.looks.borrow().preset().get(half).clone();
+    let mut look = d.main.state.looks.borrow().theme().get(half).clone();
     let _ = look.settings.set(key, value);
     d.main.state.looks.borrow_mut().set(half, look);
     d.settle();
@@ -134,14 +134,14 @@ fn set_look(d: &mut Desk, half: Appearance, key: &'static str, value: Value) {
 
 fn edit_active(d: &mut Desk) {
     show_tab(d, Tab::Appearance);
-    d.settings.update(|s, _| crate::model::settings::presets::edit_active(s));
+    d.settings.update(|s, _| crate::model::settings::themes::edit_active(s));
     d.settle();
 }
 
-/// Both halves show the second theme.
+/// Both halves show the second style.
 fn sample_in_both(d: &mut Desk) {
     for half in Appearance::BOTH {
-        d.main.state.looks.borrow_mut().set(half, ThemeLook::defaults(&crate::theme::tests::SAMPLE));
+        d.main.state.looks.borrow_mut().set(half, ThemeHalf::defaults(&crate::style::tests::SAMPLE));
     }
     d.settle();
 }
@@ -222,10 +222,10 @@ fn a_tab_entry_switches_the_tab_in_place() {
     assert_eq!(headings(&d), ["Recent", "Network", "Settings"]);
 }
 
-/// With the Look sheet open: its own commands first, then the Look's settings; nothing behind the
-/// sheet (the tabs, the service's settings, the Look Presets).
+/// With the Theme sheet open: its own commands first, then the Look's settings; nothing behind the
+/// sheet (the tabs, the service's settings, the themes).
 #[test]
-fn the_look_sheets_commands_come_first_and_what_is_behind_it_is_left_out() {
+fn the_theme_sheets_commands_come_first_and_what_is_behind_it_is_left_out() {
     let mut d = in_settings();
     edit_active(&mut d);
     open(&mut d);
@@ -249,7 +249,7 @@ fn the_look_sheets_commands_come_first_and_what_is_behind_it_is_left_out() {
 }
 
 /// Split and Join name the row, and each is offered where it applies: Tone is split by default
-/// (Join), Corners joined (Split); one theme in each half has no Split or Join.
+/// (Join), Corners joined (Split); one style in each half has no Split or Join.
 #[test]
 fn split_and_join_are_offered_where_they_apply() {
     let mut d = in_settings();
@@ -269,15 +269,15 @@ fn split_and_join_are_offered_where_they_apply() {
     press(&mut d, Key::Enter);
     let editor = d.settings.state.sheet.as_ref().and_then(|s| s.editor()).expect("the sheet");
     assert!(!editor.split.contains("corners"), "and joined again");
-    // A theme in each half: no row is joined or split.
-    d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeLook::defaults(&crate::theme::tests::SAMPLE));
+    // A style in each half: no row is joined or split.
+    d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(&crate::style::tests::SAMPLE));
     d.settle();
     open(&mut d);
     let sheet = under(&d, "Current theme");
     assert!(!sheet.iter().any(|n| n.starts_with("Split") || n.starts_with("Join")), "{sheet:?}");
 }
 
-/// Restore Defaults is one entry while both halves show one theme, one for each half and both when
+/// Restore Defaults is one entry while both halves show one style, one for each half and both when
 /// they differ; only where there is something to restore.
 #[test]
 fn restore_defaults_is_offered_for_the_halves_that_differ_from_their_defaults() {
@@ -288,8 +288,8 @@ fn restore_defaults_is_offered_for_the_halves_that_differ_from_their_defaults() 
     let sheet = under(&d, "Current theme");
     assert_eq!(sheet.iter().filter(|n| n.starts_with("Restore")).collect::<Vec<_>>(), ["Restore Defaults"], "one theme in both halves");
     press(&mut d, Key::Escape);
-    // A theme in each half: Light's Corners is off its default, Dark's Pulse too.
-    d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeLook::defaults(&crate::theme::tests::SAMPLE));
+    // A style in each half: Light's Corners is off its default, Dark's Pulse too.
+    d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(&crate::style::tests::SAMPLE));
     set_look(&mut d, Appearance::Dark, "pulse", Value::Toggle(false));
     open(&mut d);
     let restore: Vec<String> = under(&d, "Current theme").into_iter().filter(|n| n.starts_with("Restore")).collect();
@@ -311,7 +311,7 @@ fn opening_the_look_editor_from_the_palette_ends_save_as() {
     let mut d = in_settings();
     set_look(&mut d, Appearance::Light, "corners", Value::Choice("round"));
     show_tab(&mut d, Tab::Appearance);
-    d.settings.update(|s, _| crate::model::settings::presets::save_as(s));
+    d.settings.update(|s, _| crate::model::settings::themes::save_as(s));
     d.settle();
     assert!(d.settings.state.sheet.as_ref().unwrap().save_as.is_some(), "Save as… is open");
     d.front(Which::Main);
@@ -335,9 +335,9 @@ fn opening_the_look_editor_by_its_button_ends_save_as() {
     let mut d = in_settings();
     set_look(&mut d, Appearance::Light, "corners", Value::Choice("round"));
     show_tab(&mut d, Tab::Appearance);
-    d.settings.update(|s, _| crate::model::settings::presets::save_as(s));
+    d.settings.update(|s, _| crate::model::settings::themes::save_as(s));
     d.settle();
-    d.settings.update(|s, _| crate::model::settings::presets::edit_active(s));
+    d.settings.update(|s, _| crate::model::settings::themes::edit_active(s));
     d.settle();
     let sheet = d.settings.state.sheet.as_ref().unwrap();
     assert!(sheet.save_as.is_none(), "Save as… ended");
@@ -404,7 +404,7 @@ fn a_setting_changed_from_the_palette_over_the_sheet_follows_done_and_cancel() {
 }
 
 /// A jump focuses the control where it is: a switch on another tab, a field with its text
-/// selected, a control of the Look sheet (opened), the App icon's first chip.
+/// selected, a control of the Theme sheet (opened), the App icon's first chip.
 #[test]
 fn a_jump_focuses_the_control_in_place() {
     let mut d = in_settings();
@@ -473,7 +473,7 @@ fn a_flip_and_its_undo() {
     assert_eq!(upnp(&d), Some(!before), "flipped");
     undo(&mut d);
     assert_eq!(upnp(&d), Some(before), "⌘Z took it back");
-    // A theme toggle, kept open with ⇧Return, then ⌘Z in the palette itself.
+    // A style toggle, kept open with ⇧Return, then ⌘Z in the palette itself.
     sample_in_both(&mut d);
     show_tab(&mut d, Tab::Appearance);
     search(&mut d, "pulse");
@@ -562,8 +562,8 @@ fn the_main_windows_palette_is_unchanged() {
 
 // ---- The registry ----
 
-/// Every service setting, and every setting each theme declares, is in the main window's palette and
-/// in Settings' (on any tab, and in the Look sheet for a theme's); a new one can't be missed.
+/// Every service setting, and every setting each style declares, is in the main window's palette and
+/// in Settings' (on any tab, and in the Theme sheet for a style's); a new one can't be missed.
 #[test]
 fn every_setting_is_in_both_palettes() {
     let mut d = in_settings();
@@ -577,20 +577,20 @@ fn every_setting_is_in_both_palettes() {
             assert!(in_settings(&d).contains(&label), "{} in Settings on {tab:?}", setting.key);
         }
     }
-    for theme in crate::theme::themes() {
+    for style in crate::style::styles() {
         for half in Appearance::BOTH {
-            d.main.state.looks.borrow_mut().set(half, ThemeLook::defaults(*theme));
+            d.main.state.looks.borrow_mut().set(half, ThemeHalf::defaults(*style));
         }
         d.settle();
-        let theme_settings: Vec<String> = theme.settings().iter().map(|s| s.label.to_owned()).collect();
+        let style_settings: Vec<String> = style.settings().iter().map(|s| s.label.to_owned()).collect();
         for with_sheet in [false, true] {
             if with_sheet {
                 edit_active(&mut d);
             }
-            for label in &theme_settings {
+            for label in &style_settings {
                 let has = |names: Vec<String>| names.iter().any(|n| n == label || n.starts_with(&format!("{label} ")));
-                assert!(has(in_main(&d)), "{label} of {} in the main window (sheet: {with_sheet})", theme.id());
-                assert!(has(in_settings(&d)), "{label} of {} in Settings (sheet: {with_sheet})", theme.id());
+                assert!(has(in_main(&d)), "{label} of {} in the main window (sheet: {with_sheet})", style.id());
+                assert!(has(in_settings(&d)), "{label} of {} in Settings (sheet: {with_sheet})", style.id());
             }
         }
         d.settings.update(|s, _| crate::model::settings::close_over(s));
@@ -600,11 +600,11 @@ fn every_setting_is_in_both_palettes() {
 
 /// Every command is declared somewhere, and appears in each context it declares (with something to
 /// act on); in no other. The windows' contexts are the main window, Settings on each tab, and
-/// Settings with the Look sheet open.
+/// Settings with the Theme sheet open.
 #[test]
 fn every_command_appears_in_each_context_it_declares() {
     let main = (Which::Main, Sheet::Closed);
-    let settings = [(Which::Settings, Sheet::Closed), (Which::Settings, Sheet::Look)];
+    let settings = [(Which::Settings, Sheet::Closed), (Which::Settings, Sheet::Theme)];
     for c in Command::all() {
         let contexts = std::iter::once(main).chain(settings).filter(|(window, sheet)| c.scope().holds(*window, *sheet)).count();
         assert!(contexts > 0, "{c:?} applies nowhere");
@@ -634,28 +634,28 @@ fn every_command_appears_in_each_context_it_declares() {
         }
     }
     // Each sheet command is offered with the sheet open, given what it needs: Done and Cancel, a
-    // Split (and a Join) for the rows of one theme, Restore Defaults for each half that differs.
+    // Split (and a Join) for the rows of one style, Restore Defaults for each half that differs.
     set_look(&mut d, Appearance::Light, "corners", Value::Choice("round"));
     set_look(&mut d, Appearance::Dark, "tone", Value::Choice("light"));
     let sheet_commands = |d: &Desk| -> Vec<Command> {
         palette::entries(&d.settings.state).into_iter().filter_map(|e| if let Kind::Action(c) = e.kind { Some(c) } else { None }).collect()
     };
     let has = |commands: &[Command], f: &dyn Fn(&OnSheet) -> bool| commands.iter().any(|c| matches!(c, Command::Sheet(s) if f(s)));
-    let one_theme = sheet_commands(&d);
-    assert!(has(&one_theme, &|s| *s == OnSheet::Done));
-    assert!(has(&one_theme, &|s| *s == OnSheet::Cancel));
-    assert!(has(&one_theme, &|s| matches!(s, OnSheet::Split(_))));
-    assert!(has(&one_theme, &|s| matches!(s, OnSheet::Join(_))));
-    assert!(has(&one_theme, &|s| *s == OnSheet::Restore(Side::Both)));
-    d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeLook::defaults(&crate::theme::tests::SAMPLE));
+    let one_style = sheet_commands(&d);
+    assert!(has(&one_style, &|s| *s == OnSheet::Done));
+    assert!(has(&one_style, &|s| *s == OnSheet::Cancel));
+    assert!(has(&one_style, &|s| matches!(s, OnSheet::Split(_))));
+    assert!(has(&one_style, &|s| matches!(s, OnSheet::Join(_))));
+    assert!(has(&one_style, &|s| *s == OnSheet::Restore(Side::Both)));
+    d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(&crate::style::tests::SAMPLE));
     set_look(&mut d, Appearance::Dark, "pulse", Value::Toggle(false));
-    let two_themes = sheet_commands(&d);
+    let two_styles = sheet_commands(&d);
     for side in [Side::Only(Appearance::Light), Side::Only(Appearance::Dark), Side::Both] {
-        assert!(has(&two_themes, &move |s| *s == OnSheet::Restore(side)), "{side:?}");
+        assert!(has(&two_styles, &move |s| *s == OnSheet::Restore(side)), "{side:?}");
     }
     // Every kind of sheet command was met.
     for c in OnSheet::ALL {
-        let met = one_theme.iter().chain(&two_themes).any(|m| match (m, c) {
+        let met = one_style.iter().chain(&two_styles).any(|m| match (m, c) {
             (Command::Sheet(a), b) => std::mem::discriminant(a) == std::mem::discriminant(&b),
             _ => false,
         });
@@ -677,11 +677,11 @@ fn an_entry_is_one_whichever_window_picks_it() {
     }
     assert_eq!(kind(main, "Settings…"), Some(Kind::Place(Place::Settings)));
     assert_eq!(kind(settings.clone(), "Settings…"), None, "Settings is where it is");
-    assert_eq!(kind(settings, "Corners"), Some(Kind::Setting(SettingRef::Theme { key: "corners", side: Side::Both })));
+    assert_eq!(kind(settings, "Corners"), Some(Kind::Setting(SettingRef::Style { key: "corners", side: Side::Both })));
     assert_eq!(d.settings.state.editing().0, Target::Active);
 }
 
-/// The palette is drawn in the Settings window's own look, over a tab and over the Look sheet
+/// The palette is drawn in the Settings window's own look, over a tab and over the Theme sheet
 /// alike: its field's ring is the window's Focus ring (the accent), and a change in the sheet that
 /// isn't the accent leaves it as it was. The highlighted row is the look's highlight.
 #[test]
@@ -695,7 +695,7 @@ fn the_palette_in_settings_takes_the_windows_look_over_a_tab_and_over_the_sheet(
         &mut d,
         Appearance::Light,
         "text",
-        Value::Color(crate::theme::setting::Rgb::parse("#2a2a40", crate::theme::setting::Space::Srgb)),
+        Value::Color(crate::style::setting::Rgb::parse("#2a2a40", crate::style::setting::Space::Srgb)),
     );
     edit_active(&mut d);
     open(&mut d);

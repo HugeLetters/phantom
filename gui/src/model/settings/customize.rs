@@ -2,7 +2,7 @@
 //! each, set as they're picked, drawn at once, and kept in `gui.json` once by Done in the App icon's row and
 //! tiles. A color setting's swatch opens the color picker beside it, whose buttons set the icon's
 //! own colors (Original) or the colors of the look that half shows (Follow the look, for a look of
-//! the icon's theme only). Only Done keeps what was set; Cancel, Escape once the picker is closed,
+//! the icon's style only). Only Done keeps what was set; Cancel, Escape once the picker is closed,
 //! ⌘W, the window closing and going elsewhere in Settings put back what the sheet opened on,
 //! writing nothing; so does quitting.
 
@@ -12,10 +12,10 @@ use rune::TextEdit;
 
 use super::{Over, SettingsSheet, SettingsWindow, Side, follow_focus, space_on};
 use crate::changes::Was;
-use crate::theme::icon::{IconSettings, ThemeIcon, Tint, find, of_theme};
-use crate::theme::oklab::{Gamut, Okhsl};
-use crate::theme::preset::Appearance;
-use crate::theme::setting::{Rgb, Space};
+use crate::style::icon::{IconSettings, StyleIcon, Tint, find, of_style};
+use crate::style::oklab::{Gamut, Okhsl};
+use crate::style::setting::{Rgb, Space};
+use crate::style::theme::Appearance;
 use crate::ui::Pick;
 
 /// The sheet, while it's open.
@@ -53,17 +53,17 @@ pub struct TintPicker {
 }
 
 /// The icon with settings each Appearance shows, Light's first: what Edit… edits.
-pub fn customizable(icon: &super::AppIcon) -> Option<&'static ThemeIcon> {
+pub fn customizable(icon: &super::AppIcon) -> Option<&'static StyleIcon> {
     let [dark, light] = icon.sides()?;
     [light, dark].iter().find_map(|id| find(id)).map(|(_, icon)| icon)
 }
 
 /// The color the setting `key` of `icon` comes to in `half`, as its swatch shows it.
 pub fn shown(s: &SettingsWindow, icon: &str, half: Appearance, key: &str) -> Option<Rgb> {
-    let (theme, of) = find(icon)?;
+    let (style, of) = find(icon)?;
     let looks = s.looks.borrow();
     let values = s.app_icon.tints.get(icon).map(|h| h.get(half).clone()).unwrap_or_default();
-    Some((of.color)(key, &values, of_theme(theme, looks.shown(half)), half))
+    Some((of.color)(key, &values, of_style(style, looks.shown(half)), half))
 }
 
 /// [`shown`] on `side`: a joined row's is Light's, the same as Dark's.
@@ -71,13 +71,13 @@ pub fn shown_on(s: &SettingsWindow, icon: &str, side: Side, key: &str) -> Option
     shown(s, icon, side.appearances()[0], key)
 }
 
-/// Whether `icon` can follow the look `half` shows: it's of the icon's theme.
+/// Whether `icon` can follow the look `half` shows: it's of the icon's style.
 pub fn can_follow(s: &SettingsWindow, icon: &str, half: Appearance) -> bool {
-    find(icon).is_some_and(|(theme, _)| of_theme(theme, s.looks.borrow().shown(half)).is_some())
+    find(icon).is_some_and(|(style, _)| of_style(style, s.looks.borrow().shown(half)).is_some())
 }
 
 /// Whether the same icon is in both halves: only then a row can be joined, as the editor's rows
-/// only while one theme is in both. With another icon in each, every row is split, with no Join.
+/// only while one style is in both. With another icon in each, every row is split, with no Join.
 pub fn joinable(s: &SettingsWindow) -> bool {
     s.app_icon.sides().is_some_and(|[dark, light]| dark == light)
 }
@@ -105,7 +105,7 @@ pub fn open(s: &mut SettingsWindow) {
 fn take(sheet: &mut SettingsSheet) -> Option<Customize> {
     match sheet.take_over(|over| matches!(over, Over::Customize(_))) {
         Some(Over::Customize(open)) => Some(open),
-        Some(Over::Look(_) | Over::Icons(_)) | None => None,
+        Some(Over::Theme(_) | Over::Icons(_)) | None => None,
     }
 }
 
@@ -445,7 +445,7 @@ pub fn restore_defaults(s: &mut SettingsWindow, side: Side) {
     }
 }
 
-/// Restore Defaults on `side` of the sheet open, the Look Preset's editor's or Customize's.
+/// Restore Defaults on `side` of the sheet open, the theme's editor's or Customize's.
 pub fn restore_sheet_defaults(s: &mut SettingsWindow, side: Side) {
     if s.sheet.as_ref().is_some_and(|sheet| sheet.customize().is_some()) {
         restore_defaults(s, side);

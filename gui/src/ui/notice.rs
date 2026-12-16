@@ -85,7 +85,7 @@ impl Ui {
             .child(text(count).key("notice-count-text").font(k.ty.text_xsmall_medium.features("'tnum' 1")).color(ink))
     }
 
-    /// A notice's mark, as the theme draws its icon: ✓ done, ⚠ a warning, ⛔ an error, in `tone`.
+    /// A notice's mark, as the style draws its icon: ✓ done, ⚠ a warning, ⛔ an error, in `tone`.
     pub fn notice_mark(&self, mark: Icon, tone: Tone) -> El {
         icon(self.icon(mark), 16.0).key("notice-mark").color(self.tone_color(tone))
     }
@@ -178,7 +178,7 @@ impl Ui {
     }
 
     /// `trigger` (the bar's notice), with `content` above it while `open`: a raised panel attached
-    /// to it by a tail, the theme's radius and a soft shadow, `width` wide (as
+    /// to it by a tail, the style's radius and a soft shadow, `width` wide (as
     /// [`popover_width`](Self::popover_width) gives it), at most `room` tall, `content` scrolling past it under a `head` that stays
     /// (`None`: no head, and no room kept for one). The panel goes into `layer`. It's modal: focus
     /// goes into it as it opens and stays there for Tab, and back to `trigger` once it closes.

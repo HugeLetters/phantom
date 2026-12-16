@@ -1,5 +1,5 @@
 //! The colors Phantom's blocks draw that `Kit` has no field for: each a token named by what it's
-//! for, which a theme sets ([`Colors::of`] derives Phantom's from its `Kit`). Blocks read these and
+//! for, which a style sets ([`Colors::of`] derives Phantom's from its `Kit`). Blocks read these and
 //! never compute a color themselves.
 
 use rune::Color;
@@ -32,7 +32,7 @@ pub struct Colors {
     pub tile_fill: Color,
     /// The press overlay that replaces the hover one (see [`pressed_over`]).
     pub pressed_over_hover: Color,
-    /// The palette's highlighted row: the theme's Hover in Light; in Dark Hover is too faint on the
+    /// The palette's highlighted row: the style's Hover in Light; in Dark Hover is too faint on the
     /// layer, so Text at about the strength Hover has in Light.
     pub palette_selected: Color,
     /// A text field's sheen, top and bottom.

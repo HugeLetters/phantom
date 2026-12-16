@@ -8,52 +8,52 @@
 //! | A setting's jump (⌘Return) | opens Settings, the control focused | focuses the control where it is |
 //! | A place, a tab | opens Settings there | goes there |
 //! | An on/off setting (Return) | flips it, the status bar telling so with Undo | flips it: the control shows it, ⌘Z takes it back |
-//! | The Look sheet's | none | Done, Cancel, Restore Defaults, Split, Join |
+//! | The Theme sheet's | none | Done, Cancel, Restore Defaults, Split, Join |
 //!
-//! With the Look sheet open the palette lists the sheet's commands and the Look's settings, which it
+//! With the Theme sheet open the palette lists the sheet's commands and the Look's settings, which it
 //! edits as the sheet's own rows do: previewed, kept by Done, put back by Cancel. What's behind the
-//! sheet (the tabs, the other settings, the Look Presets) isn't listed: the sheet is modal.
+//! sheet (the tabs, the other settings, the themes) isn't listed: the sheet is modal.
 
 use proto::Settings;
 use rune::Tx;
 
-use super::{Over, SettingsWindow, Side, Switch, Tab, ThemeRows};
-use crate::changes::{Presets, Target};
-use crate::commands::{Command, Context, CustomizeSheet, Focus, LookSheet, Offer, OnSheet, Sheet};
+use super::{Over, SettingsWindow, Side, StyleRows, Switch, Tab};
+use crate::changes::{Target, Themes};
+use crate::commands::{Command, Context, CustomizeSheet, Focus, Offer, OnSheet, Sheet, ThemeSheet};
 use crate::model::palette::{Entry, Group, Host, Kind, Palette, Place, SettingRef};
-use crate::theme::preset::{Appearance, LookPreset};
-use crate::theme::saved::{Name, SavedPreset};
-use crate::theme::setting::Value;
+use crate::style::saved::{Name, SavedTheme};
+use crate::style::setting::Value;
+use crate::style::theme::{Appearance, Theme};
 use crate::windows::Which;
 
 impl SettingsWindow {
     /// What's open over the window, the topmost.
     fn over(&self) -> Sheet {
         match self.sheet.as_ref() {
-            // Save as…'s line, open under a Look Preset's sheet, ranks first, as it always has.
+            // Save as…'s line, open under a theme's sheet, ranks first, as it always has.
             Some(sheet) if sheet.save_as.is_some() => Sheet::SaveAs,
             Some(sheet) => match sheet.over {
                 Some(Over::Customize(_)) => Sheet::Customize,
                 Some(Over::Icons(_)) => Sheet::AppIcon,
-                Some(Over::Look(_)) => Sheet::Look,
+                Some(Over::Theme(_)) => Sheet::Theme,
                 None => Sheet::Closed,
             },
             None => Sheet::Closed,
         }
     }
 
-    /// The Look sheet's preset and its rows, while it's open: what its commands' `when` reads.
-    fn look_sheet(&self) -> Option<LookSheet> {
-        let (_, preset) = self.sheet_preset()?;
+    /// The Theme sheet's theme and its rows, while it's open: what its commands' `when` reads.
+    fn theme_sheet(&self) -> Option<ThemeSheet> {
+        let (_, theme) = self.sheet_theme()?;
         let editor = self.sheet.as_ref()?.editor()?;
-        let rows = match super::theme_rows(&preset, editor) {
-            ThemeRows::Same { theme_joined, rows } => {
-                let theme = (super::THEME, client::display::settings::theme(), theme_joined);
-                Some(std::iter::once(theme).chain(rows.iter().map(|r| (r.setting.key, r.setting.label, r.joined))).collect())
+        let rows = match super::style_rows(&theme, editor) {
+            StyleRows::Same { style_joined, rows } => {
+                let style = (super::STYLE, client::display::settings::style(), style_joined);
+                Some(std::iter::once(style).chain(rows.iter().map(|r| (r.setting.key, r.setting.label, r.joined))).collect())
             }
-            ThemeRows::Apart { .. } => None,
+            StyleRows::Apart { .. } => None,
         };
-        Some(LookSheet { preset, rows })
+        Some(ThemeSheet { theme, rows })
     }
 
     /// What Restore Defaults reads of Customize, while it's open.
@@ -65,21 +65,21 @@ impl SettingsWindow {
         })
     }
 
-    /// The preset the Look sheet edits, while it's open, with what it edits.
-    fn sheet_preset(&self) -> Option<(Target, LookPreset)> {
+    /// The theme the Theme sheet edits, while it's open, with what it edits.
+    fn sheet_theme(&self) -> Option<(Target, Theme)> {
         let target = self.sheet.as_ref()?.target()?.clone();
-        let preset = Presets::of(&self.looks.borrow(), &self.saved).get(&target)?.clone();
-        Some((target, preset))
+        let theme = Themes::of(&self.looks.borrow(), &self.saved).get(&target)?.clone();
+        Some((target, theme))
     }
 }
 
-/// Show in Settings: the control of `of` focused, in place. A theme setting is of the Look `target`
-/// (the one the open sheet edits, else the Active look).
+/// Show in Settings: the control of `of` focused, in place. A style setting is of the Look `target`
+/// (the one the open sheet edits, else the current theme).
 pub fn show_setting_ref(s: &mut SettingsWindow, of: SettingRef, target: Target, tx: &mut Tx) {
     match of {
         SettingRef::Service(key) => super::show_service(s, key, tx),
-        SettingRef::Theme { key, side } => super::presets::show_setting(s, target, key, side, tx),
-        SettingRef::Presets => super::show_presets(s, tx),
+        SettingRef::Style { key, side } => super::themes::show_setting(s, target, key, side, tx),
+        SettingRef::Themes => super::show_themes(s, tx),
     }
 }
 
@@ -100,14 +100,14 @@ impl Host for SettingsWindow {
         Context {
             tab: self.sheet.as_ref().map_or(Tab::default(), |sheet| sheet.tab),
             sheet: self.over(),
-            look: self.look_sheet(),
+            look: self.theme_sheet(),
             customize: self.customize_sheet(),
             zoom: self.zoom.borrow().get(),
             ..Context::empty(Which::Settings, Focus::List)
         }
     }
 
-    /// The Look sheet's commands Enabled now: Done, Cancel, Restore Defaults, and a Split and a
+    /// The Theme sheet's commands Enabled now: Done, Cancel, Restore Defaults, and a Split and a
     /// Join for each row it shows, the one that applies.
     fn commands(&self) -> Vec<Entry> {
         let ctx = self.context();
@@ -136,13 +136,13 @@ impl Host for SettingsWindow {
         self.sheet.as_ref().and_then(|sheet| sheet.service.as_ref())
     }
 
-    fn saved_presets(&self) -> Vec<SavedPreset> {
+    fn saved_themes(&self) -> Vec<SavedTheme> {
         self.saved.list().to_vec()
     }
 
-    /// The preset the sheet edits, else the Active look.
-    fn editing(&self) -> (Target, LookPreset) {
-        self.sheet_preset().unwrap_or_else(|| (Target::Active, self.looks.borrow().preset().clone()))
+    /// The theme the sheet edits, else the current theme.
+    fn editing(&self) -> (Target, Theme) {
+        self.sheet_theme().unwrap_or_else(|| (Target::Active, self.looks.borrow().theme().clone()))
     }
 
     fn heading_of(&self, group: Group) -> String {
@@ -150,18 +150,18 @@ impl Host for SettingsWindow {
             (Group::Sheet, Some(sheet)) if sheet.customize().is_some() => "App icon".to_owned(),
             (Group::Sheet, Some(sheet)) => match sheet.target() {
                 Some(Target::Saved(name)) => name.as_str().to_owned(),
-                Some(Target::Active) | None => client::display::settings::active_look().to_owned(),
+                Some(Target::Active) | None => client::display::settings::current_theme().to_owned(),
             },
             (Group::Here, Some(sheet)) => sheet.tab.label().to_owned(),
             _ => String::new(),
         }
     }
 
-    /// Both windows show it; with nothing to preview, the saved preset the sheet is open on (which
-    /// it previews while it's open), else the Active look.
-    fn show_preview(&self, shown: Option<&LookPreset>) {
+    /// Both windows show it; with nothing to preview, the saved theme the sheet is open on (which
+    /// it previews while it's open), else the current theme.
+    fn show_preview(&self, shown: Option<&Theme>) {
         let baseline = match self.sheet.as_ref().and_then(|sheet| sheet.target()) {
-            Some(Target::Saved(name)) => self.saved.get(name).map(|p| p.preset.clone()),
+            Some(Target::Saved(name)) => self.saved.get(name).map(|p| p.theme.clone()),
             Some(Target::Active) | None => None,
         };
         let want = shown.cloned().or(baseline);
@@ -195,9 +195,9 @@ impl Host for SettingsWindow {
                 super::close_over(self);
                 super::show_tab(self, tab);
             }
-            Place::EditLook => {
+            Place::EditTheme => {
                 super::show_tab(self, Tab::Appearance);
-                super::presets::edit_active(self);
+                super::themes::edit_active(self);
             }
             Place::AppIcon => super::show_icons(self, tx),
         }
@@ -212,22 +212,22 @@ impl Host for SettingsWindow {
         super::toggle(self, switch);
     }
 
-    fn set_theme(&mut self, side: Side, key: &'static str, value: Value) {
+    fn set_style(&mut self, side: Side, key: &'static str, value: Value) {
         match self.sheet.as_ref().and_then(|sheet| sheet.target()) {
-            Some(_) => super::set_theme(self, side, key, value),
-            None => super::set_active_theme(self, side, key, value),
+            Some(_) => super::set_style(self, side, key, value),
+            None => super::set_active_style(self, side, key, value),
         }
     }
 
-    fn choose_theme(&mut self, side: Side, id: &'static str) {
+    fn choose_style(&mut self, side: Side, id: &'static str) {
         match self.sheet.as_ref().and_then(|sheet| sheet.target()) {
-            Some(_) => super::choose_theme(self, side, id),
-            None => super::choose_active_theme(self, side, id),
+            Some(_) => super::choose_style(self, side, id),
+            None => super::choose_active_style(self, side, id),
         }
     }
 
-    fn apply_preset(&mut self, name: Name, half: Option<Appearance>) {
-        super::presets::apply_named(self, &name, half);
+    fn apply_theme(&mut self, name: Name, half: Option<Appearance>) {
+        super::themes::apply_named(self, &name, half);
     }
 
     /// Settings has no status bar: the control that changed shows it, and ⌘Z takes it back.

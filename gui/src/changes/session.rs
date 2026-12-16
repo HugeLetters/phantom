@@ -1,5 +1,5 @@
 //! A sheet's undo session (#87): the rules every sheet over Settings that edits things shares, the
-//! Look Preset editor, Customize and the App icon's sheet.
+//! theme editor, Customize and the App icon's sheet.
 //!
 //! - While the sheet is open, its steps are its own. ⌘Z (and Edit ▸ Undo) take only them, newest
 //!   first; the sheet stays open, showing what each went back to.
@@ -36,7 +36,7 @@
 //!
 //! The other way round: a ⌘Z pressed with no sheet open, just before one opened, takes the newest
 //! change outside a sheet (an editor's Done, a ◐ chip) and comes back with the sheet open. Its undo
-//! shows at the Look Presets, so it ends that sheet first, as going elsewhere does, and then
+//! shows at the themes, so it ends that sheet first, as going elsewhere does, and then
 //! puts the change back: what the sheet puts back can't land on top of the undo, and the step isn't lost.
 
 use super::machine::{self, AppSetting};
@@ -44,7 +44,7 @@ use super::machine::{self, AppSetting};
 /// The sheets that have a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sheet {
-    /// A Look Preset's editor: its theme settings.
+    /// A theme's editor: its style settings.
     Editor,
     /// The App icon's sheet: its picks.
     Icons,
@@ -55,7 +55,7 @@ pub enum Sheet {
 impl Sheet {
     /// Whether a change of `of` made while the sheet is open is a step of it.
     fn owns(self, of: &AppSetting) -> bool {
-        matches!((self, of), (Sheet::Editor, AppSetting::Theme) | (Sheet::Icons, AppSetting::Icon) | (Sheet::Customize, AppSetting::Tints))
+        matches!((self, of), (Sheet::Editor, AppSetting::Style) | (Sheet::Icons, AppSetting::Icon) | (Sheet::Customize, AppSetting::Tints))
     }
 }
 

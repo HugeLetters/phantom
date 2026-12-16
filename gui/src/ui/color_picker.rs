@@ -13,8 +13,8 @@ use rune::{Align, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el,
 use rune_kit::{Placement, popover};
 
 use super::{Tone, Ui};
-use crate::theme::oklab::{Gamut, Okhsl, encode_extended};
-use crate::theme::setting::{Rgb, Space};
+use crate::style::oklab::{Gamut, Okhsl, encode_extended};
+use crate::style::setting::{Rgb, Space};
 
 /// How big a swatch is, and its ring's width and its gap off the swatch.
 pub(super) const SWATCH: f32 = 22.0;
@@ -26,7 +26,7 @@ const RING_GAP: f32 = 2.0;
 const SQUARE: (f32, f32) = (304.0, 168.0);
 const BAR: f32 = 16.0;
 /// The picked mark's ring: white, with a dark shadow round it, so it shows on any color. A fixed
-/// pair on purpose, not a theme's colors: the mark sits on the picked color, not on the look.
+/// pair on purpose, not a style's colors: the mark sits on the picked color, not on the look.
 const MARK_RING: rune::Color = rune::Color::WHITE;
 const MARK_RING_WIDTH: f32 = 2.0;
 /// The shadow's black, as an alpha.

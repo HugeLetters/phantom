@@ -620,7 +620,7 @@ fn rename_keeps_its_notice_until_the_rename_is_sent() {
 }
 
 /// Every line Phantom writes for the status bar, each worst case: counts of three digits, the longest
-/// setting and theme names.
+/// setting and style names.
 fn every_notice_line() -> Vec<String> {
     use client::display as d;
     let mut lines: Vec<String> = Vec::new();
@@ -678,7 +678,7 @@ fn every_notice_line() -> Vec<String> {
         d::app::cant_show(Action::Reveal).into(),
         d::app::cant_start_finder().into(),
         d::settings::settings_reset_line().into(),
-        d::settings::look_preset_undone().into(),
+        d::settings::theme_undone().into(),
         d::settings::setting_not_changed().into(),
         d::settings::cant_ask_for_file().into(),
         d::settings::cant_read_gui_json().into(),
@@ -691,13 +691,13 @@ fn every_notice_line() -> Vec<String> {
     let mut shorts: Vec<String> =
         keys.into_iter().chain(["app_icon", "app_icon_settings"]).map(|k| d::settings::setting_short(k).to_owned()).collect();
     shorts.extend(
-        crate::theme::phantom::colors::settings()
+        crate::style::phantom::colors::settings()
             .flat_map(|s| [s.label.to_owned(), format!("{} (Light)", s.label), format!("{} (Dark)", s.label)]),
     );
     shorts.push("Edit of the current theme".into());
     for short in shorts {
         lines.push(d::settings::setting_undone_short(&short));
-        lines.push(d::settings::setting_undone_short(&d::settings::of_a_saved_preset(&short)));
+        lines.push(d::settings::setting_undone_short(&d::settings::of_a_saved_theme(&short)));
     }
     lines
 }

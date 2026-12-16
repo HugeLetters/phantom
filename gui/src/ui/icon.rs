@@ -1,6 +1,6 @@
-//! The icons screens can ask for. A screen names an [`Icon`]; the theme decides how it's drawn
-//! (each icon is a block of its own, see `blocks`), so a theme can swap any icon without touching
-//! a screen. Add a variant when a screen first needs it, with its drawing in the Phantom theme.
+//! The icons screens can ask for. A screen names an [`Icon`]; the style decides how it's drawn
+//! (each icon is a block of its own, see `blocks`), so a style can swap any icon without touching
+//! a screen. Add a variant when a screen first needs it, with its drawing in the Phantom style.
 
 use machine::every;
 
@@ -112,7 +112,7 @@ every!(Icon {
 });
 
 impl Ui {
-    /// How the theme draws `icon`; Rune's icon, for anything that draws one.
+    /// How the style draws `icon`; Rune's icon, for anything that draws one.
     pub fn icon(&self, icon: Icon) -> &'static rune::Icon {
         self.blocks.icon(icon)
     }

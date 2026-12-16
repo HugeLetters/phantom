@@ -29,7 +29,7 @@ fn on_linux(service: MemoryService, layout: &str, dark: bool) -> Runtime<Phantom
         Side::Left => insets.leading = buttons.width,
         Side::Right => insets.trailing = buttons.width,
     }
-    insets.height = crate::theme::Spacing::phantom().toolbar;
+    insets.height = crate::style::Spacing::phantom().toolbar;
     rt.set_chrome_insets(insets);
     settle(&mut rt);
     rt
@@ -696,7 +696,7 @@ fn the_menu_keeps_its_side_in_full_screen() {
         let before = rect(&rt, crate::views::main_menu::BUTTON);
         // Full screen: no insets, the titlebar's height kept.
         let mut full = rune::ChromeInsets::default();
-        full.height = crate::theme::Spacing::phantom().toolbar;
+        full.height = crate::style::Spacing::phantom().toolbar;
         rt.set_chrome_insets(full);
         settle(&mut rt);
         let band = rect(&rt, "toolbar");

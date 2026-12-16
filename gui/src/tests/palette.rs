@@ -452,7 +452,7 @@ fn the_row_menu_is_as_wide_as_its_widest_item() {
     settle(&mut rt);
     right_click_row(&mut rt, 1);
     let elements = rt.elements();
-    let look = rt.state.looks.borrow().shown(crate::theme::preset::Appearance::Dark).clone();
+    let look = rt.state.looks.borrow().shown(crate::style::theme::Appearance::Dark).clone();
     for item in elements.iter().filter(|e| !e.exiting && e.role == "menuitem" && e.path.contains("row-menu")) {
         let label = item.label.clone().unwrap();
         let below = format!("{}/", item.path);
@@ -486,7 +486,7 @@ fn a_row_menu_near_the_bottom_moves_up_inside_the_window() {
 /// Each screen shown registers the commands it offers: the torrent list every torrent command but
 /// Rename…, the details pane's header Rename… and its Files list every file command while they
 /// show; a screen not shown, none. The
-/// default theme's conformance test: a theme drawing its own screens must pass it too.
+/// default style's conformance test: a style drawing its own screens must pass it too.
 #[test]
 fn each_screen_shown_registers_its_commands() {
     use crate::commands::{OnFiles, OnTorrents};
@@ -505,36 +505,36 @@ fn each_screen_shown_registers_its_commands() {
     assert_eq!(offered(&rt), (OnTorrents::ALL.len() - 1, 0), "the pane closed");
 }
 
-/// A theme whose details screen leaves out the Files list and the header leaves their commands
+/// A style whose details screen leaves out the Files list and the header leaves their commands
 /// offered nowhere: the file menu has nothing, the palette no Rename…, only the list's torrent
 /// commands and the app's.
 #[test]
 fn a_screen_that_registers_no_command_offers_none() {
     use crate::commands::{OnFiles, on_files};
-    use crate::theme::setting::{Setting, Values};
-    use crate::theme::{Built, ScreenOverrides, Theme, ThemeLook};
+    use crate::style::setting::{Setting, Values};
+    use crate::style::{Built, ScreenOverrides, Style, ThemeHalf};
 
     struct NoFiles;
-    impl Theme for NoFiles {
+    impl Style for NoFiles {
         fn id(&self) -> &'static str {
             "no-files"
         }
         fn name(&self) -> &'static str {
             "No files"
         }
-        fn parent(&self) -> Option<&'static dyn Theme> {
-            Some(&crate::theme::phantom::PHANTOM)
+        fn parent(&self) -> Option<&'static dyn Style> {
+            Some(&crate::style::phantom::PHANTOM)
         }
         fn settings(&self) -> &'static [Setting] {
             &[]
         }
         fn build(&self, _: &Values) -> Built {
-            let details: crate::theme::DetailsScreen =
+            let details: crate::style::DetailsScreen =
                 std::rc::Rc::new(|_: &Phantom, _: &crate::ui::Ui, _: &proto::TorrentInfo, _| rune::el());
             let tokens = rune_kit::Kit::neutral(true);
             Built {
-                colors: crate::theme::Colors::of(&tokens),
-                spacing: crate::theme::Spacing::phantom(),
+                colors: crate::style::Colors::of(&tokens),
+                spacing: crate::style::Spacing::phantom(),
                 tokens,
                 blocks: Default::default(),
                 screens: ScreenOverrides { details: Some(details), ..Default::default() },
@@ -547,8 +547,8 @@ fn a_screen_that_registers_no_command_offers_none() {
     static NO_FILES: NoFiles = NoFiles;
 
     let mut rt = app(with_an_album());
-    let look = ThemeLook { theme: &NO_FILES, settings: Values::defaults(&[]) };
-    rt.state.looks.borrow_mut().set(crate::theme::preset::Appearance::Dark, look);
+    let look = ThemeHalf { style: &NO_FILES, settings: Values::defaults(&[]) };
+    rt.state.looks.borrow_mut().set(crate::style::theme::Appearance::Dark, look);
     select(&mut rt, 1);
     rt.update(|s, _| s.pane.files.select("0"));
     settle(&mut rt);

@@ -10,13 +10,13 @@ use super::super::{Desk, focus_path, wait};
 use super::{appearance_tab, file_id, manifest, scroll_to};
 use crate::model::settings::{AppIcon, IconChange};
 use crate::platform::app_icon::Icons;
-use crate::theme::icon::{IconSettings, Tint};
-use crate::theme::preset::{Appearance, LookPreset, Looks};
-use crate::theme::setting::Rgb;
+use crate::style::icon::{IconSettings, Tint};
+use crate::style::setting::Rgb;
+use crate::style::theme::{Appearance, Looks, Theme};
 
 const TILE: &str = "tile";
 
-/// The Appearance tab at `width`, the App icon following the theme (Phantom's), each change to
+/// The Appearance tab at `width`, the App icon following the style (Phantom's), each change to
 /// the icons' settings recorded as it's kept.
 pub(super) fn tab(width: f32) -> (Desk, Rc<RefCell<Vec<IconSettings>>>) {
     let mut d = appearance_tab();
@@ -192,7 +192,7 @@ fn escape_discards_a_join() {
 }
 
 /// Edit… is on the App icon's row only while the icon shown has settings of its own:
-/// Phantom's, following the theme or chosen, in either half; not another icon, nor an image added.
+/// Phantom's, following the style or chosen, in either half; not another icon, nor an image added.
 #[test]
 fn customize_shows_only_for_an_icon_with_settings() {
     let (mut d, _) = tab(960.0);
@@ -340,14 +340,14 @@ fn a_pick_sets_the_tile_by_hand_and_it_sticks() {
     );
 }
 
-/// The Tile's picker is the theme colors' (#1029): on a wide-color screen it's P3's with the
+/// The Tile's picker is the style colors' (#1029): on a wide-color screen it's P3's with the
 /// `sRGB | P3` switch, a pick of a color only P3 has is stored as P3 and flips the switch, the same
 /// hex typed is read in the switch's space; the icon is drawn keeping P3. On an sRGB screen it
 /// has no switch and stores sRGB.
 #[test]
 fn the_tile_picker_reaches_p3_on_a_wide_screen() {
-    use crate::theme::oklab::Gamut;
-    use crate::theme::setting::Space;
+    use crate::style::oklab::Gamut;
+    use crate::style::setting::Space;
     let (mut d, _) = sheet(960.0);
     let switch = |d: &Desk| d.settings.find("customize-tile-light-space").is_some();
     press(&mut d, "customize-tile-light-swatch");
@@ -435,7 +435,7 @@ fn the_dock_shows_the_tints_kept_by_done() {
 
 /// The picker's Original and Follow the look: each sets its half, the one in use off.
 #[test]
-fn original_and_follow_the_look() {
+fn original_and_follow_theme() {
     let (mut d, _) = sheet(960.0);
     press(&mut d, "customize-tile-dark-swatch");
     assert!(!enabled(&d, "customize-tile-dark-original"), "Original is in use");
@@ -454,14 +454,14 @@ fn original_and_follow_the_look() {
     assert_eq!(tint(&d, Appearance::Light), Tint::Original, "Cancel");
 }
 
-/// With the Dark look another theme's, Dark's Follow the look is off and says why on hover;
+/// With the Dark look another style's, Dark's Follow the look is off and says why on hover;
 /// Light's stays on. A Follow kept for that half draws the icon's own colors.
 #[test]
-fn follow_is_off_with_why_on_a_half_of_another_theme() {
+fn follow_is_off_with_why_on_a_half_of_another_style() {
     let (mut d, _) = tab(960.0);
-    let sample = crate::theme::ThemeLook::defaults(crate::theme::find("sample").unwrap());
-    let preset = LookPreset { dark: sample, ..LookPreset::fresh() };
-    *d.main.state.looks.borrow_mut() = Looks::new(preset, |_: &LookPreset| {});
+    let sample = crate::style::ThemeHalf::defaults(crate::style::find("sample").unwrap());
+    let theme = Theme { dark: sample, ..Theme::fresh() };
+    *d.main.state.looks.borrow_mut() = Looks::new(theme, |_: &Theme| {});
     d.settings.state.app_icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Follow);
     d.settings.state.app_icon.redraw(&d.main.state.looks.borrow());
     assert_eq!(d.settings.state.app_icon.drawing("phantom", Appearance::Dark), None, "nothing to follow: Original");

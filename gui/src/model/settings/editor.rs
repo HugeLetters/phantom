@@ -1,4 +1,4 @@
-//! The Look Preset editor (#257): its rows, joined or split by side, the theme of each half, each
+//! The theme editor (#257): its rows, joined or split by side, the style of each half, each
 //! color's field and picker ([`ColorPicker`]), Restore Defaults, and how an edit becomes a step of
 //! Undo.
 
@@ -6,24 +6,24 @@ use std::collections::BTreeSet;
 
 use rune::TextEdit;
 
-use crate::changes::{Presets, Target};
-use crate::theme::oklab::{Gamut, Okhsl};
-use crate::theme::preset::Appearance;
-use crate::theme::preset::LookPreset;
-use crate::theme::saved::SavedPreset;
-use crate::theme::setting::{Kind, Rgb, Space, Value};
+use crate::changes::{Target, Themes};
+use crate::style::oklab::{Gamut, Okhsl};
+use crate::style::saved::SavedTheme;
+use crate::style::setting::{Kind, Rgb, Space, Value};
+use crate::style::theme::Appearance;
+use crate::style::theme::Theme;
 use crate::ui::Pick;
 
 use super::*;
 
-/// One editor's own state, over the Look Preset it edits.
+/// One editor's own state, over the theme it edits.
 #[derive(Default)]
 pub struct Editor {
     /// The rows shown split, a control in each half's column, though both hold the same value
-    /// ([`THEME`] for the Theme row): split by hand, or set in one column since it opened. A row
-    /// whose values differ (themes, for the Theme row) shows split anyway.
+    /// ([`STYLE`] for the Style row): split by hand, or set in one column since it opened. A row
+    /// whose values differ (styles, for the Style row) shows split anyway.
     pub split: BTreeSet<&'static str>,
-    /// The pop-up open: its row's key ([`THEME`] for the Theme row, else a setting's) and side.
+    /// The pop-up open: its row's key ([`STYLE`] for the Style row, else a setting's) and side.
     pub menu: Option<(&'static str, Side)>,
     /// Each color setting's field, by which side it sets and its key, or what's typed over it
     /// until it's applied (Return, or the field losing focus).
@@ -49,25 +49,25 @@ pub struct ColorPicker {
     /// The space its hex field is in, the `sRGB | P3` switch's: always sRGB on an sRGB screen;
     /// on a wide one it follows a pick (P3 for a color only P3 has) and is the person's to flip.
     pub space: Space,
-    /// The Look Presets as a drag began: the drag is one step of Undo, from these.
-    drag: Option<Presets>,
+    /// The themes as a drag began: the drag is one step of Undo, from these.
+    drag: Option<Themes>,
 }
 
-/// The sheet over Settings that edits a Look Preset, the Active look or a saved one: its editor.
-/// On a saved preset both windows show it while it's open (a preview, never kept); on the Active
+/// The sheet over Settings that edits a theme, the current theme or a saved one: its editor.
+/// On a saved theme both windows show it while it's open (a preview, never kept); on the Active
 /// look, it's the look itself. Cancel puts back what it opened on; Done keeps its changes, as one
 /// step of Undo.
 pub struct EditSheet {
     pub target: Target,
     pub editor: Editor,
-    /// The Look Presets as they were when it opened.
-    pub opened: Presets,
-    /// The theme setting whose control takes the focus, as an undo shows it, and the side it set
+    /// The themes as they were when it opened.
+    pub opened: Themes,
+    /// The style setting whose control takes the focus, as an undo shows it, and the side it set
     /// ([`focused_side`]).
     pub focus: Option<(&'static str, Side)>,
 }
 
-/// Which Theme Looks a theme setting's control sets: both, while they're the same theme and the
+/// Which style halfs a style setting's control sets: both, while they're the same style and the
 /// field isn't split, or one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Side {
@@ -100,80 +100,79 @@ pub struct ColorField {
     pub text: TextEdit,
 }
 
-/// The theme setting `key`'s value in `preset` on `side` (Light's, for both), as an undo tells it:
+/// The style setting `key`'s value in `theme` on `side` (Light's, for both), as an undo tells it:
 /// a choice's label, on or off, a color's hex. Split, the side's in the setting's name
-/// ([`theme_named`]).
-pub fn theme_value(preset: &LookPreset, side: Side, key: &str) -> String {
-    let look = preset.get(side.appearances()[0]);
-    if key == THEME {
-        return look.theme.name().to_owned();
+/// ([`style_named`]).
+pub fn style_value(theme: &Theme, side: Side, key: &str) -> String {
+    let look = theme.get(side.appearances()[0]);
+    if key == STYLE {
+        return look.style.name().to_owned();
     }
     let Some((setting, value)) = look.settings.iter().find(|(s, _)| s.key == key) else { return String::new() };
     match (&setting.kind, value) {
-        (crate::theme::setting::Kind::Choice { choices, .. }, Value::Choice(id)) => {
+        (crate::style::setting::Kind::Choice { choices, .. }, Value::Choice(id)) => {
             choices.iter().find(|c| c.id == id).map_or(id, |c| c.label).to_owned()
         }
         (_, Value::Toggle(on)) => if on { "on" } else { "off" }.to_owned(),
-        (_, Value::Color(_)) => shown_color(preset, side, key).map(Rgb::text).unwrap_or_default(),
+        (_, Value::Color(_)) => shown_color(theme, side, key).map(Rgb::text).unwrap_or_default(),
         (_, Value::Choice(id)) => id.to_owned(),
     }
 }
 
-/// A theme setting `label`, as an undo set on `side` tells it: "Tone"; split, "Tone (Light)".
-pub fn theme_named(label: &str, side: Side) -> String {
+/// A style setting `label`, as an undo set on `side` tells it: "Tone"; split, "Tone (Light)".
+pub fn style_named(label: &str, side: Side) -> String {
     match side {
         Side::Both => label.to_owned(),
-        Side::Only(appearance) => display::settings::theme_named(label, appearance.label()),
+        Side::Only(appearance) => display::settings::style_named(label, appearance.label()),
     }
 }
 
-/// Sets the theme setting `key` to `value` in the Theme Looks of `side` of what the sheet edits,
-/// each of whose theme has it: the Active look (rebuilding the look of each half it changes, kept,
-/// and showing the App icon the looks now give) or a saved preset (kept, and shown in its preview).
+/// Sets the style setting `key` to `value` in the style halfs of `side` of what the sheet edits,
+/// each of whose style has it: the current theme (rebuilding the look of each half it changes, kept,
+/// and showing the App icon the looks now give) or a saved theme (kept, and shown in its preview).
 /// Set in one half's column, its row stays split.
-pub fn set_theme(s: &mut SettingsWindow, side: Side, key: &'static str, value: Value) {
+pub fn set_style(s: &mut SettingsWindow, side: Side, key: &'static str, value: Value) {
     follow_focus(s);
     let Some(target) = s.sheet.as_ref().and_then(|sheet| sheet.target().cloned()) else { return };
-    change_theme(s, target, side, key, value);
+    change_style(s, target, side, key, value);
 }
 
-/// [`set_theme`] for the Active look, whichever sheet is open, or none: the command palette's
-/// (#434). An open sheet of a saved preset keeps its preview.
-pub fn set_active_theme(s: &mut SettingsWindow, side: Side, key: &'static str, value: Value) {
+/// [`set_style`] for the current theme, whichever sheet is open, or none: the command palette's
+/// (#434). An open sheet of a saved theme keeps its preview.
+pub fn set_active_style(s: &mut SettingsWindow, side: Side, key: &'static str, value: Value) {
     follow_focus(s);
-    change_theme(s, Target::Active, side, key, value);
+    change_style(s, Target::Active, side, key, value);
 }
 
-/// `preset` with the theme setting `key` set to `value` in `side`'s halves.
-pub fn with_theme_value(mut preset: LookPreset, side: Side, key: &'static str, value: Value) -> LookPreset {
+/// `theme` with the style setting `key` set to `value` in `side`'s halves.
+pub fn with_style_value(mut theme: Theme, side: Side, key: &'static str, value: Value) -> Theme {
     for &appearance in side.appearances() {
-        preset.get_mut(appearance).settings.set(key, value);
+        theme.get_mut(appearance).settings.set(key, value);
     }
-    preset
+    theme
 }
 
-/// `preset` with the theme `id` in `side`'s halves: each half that shows another theme starts at
-/// that theme's settings as a fresh install has them for that half (its defaults where a fresh
-/// install's half is another theme).
-pub fn with_theme(mut preset: LookPreset, side: Side, id: &str) -> LookPreset {
-    let Some(theme) = crate::theme::find(id) else { return preset };
-    let fresh = LookPreset::fresh();
+/// `theme` with the style `id` in `side`'s halves: each half that shows another style starts at
+/// that style's settings as a fresh install has them for that half (its defaults where a fresh
+/// install's half is another style).
+pub fn with_style(mut theme: Theme, side: Side, id: &str) -> Theme {
+    let Some(style) = crate::style::find(id) else { return theme };
+    let fresh = Theme::fresh();
     for &appearance in side.appearances() {
-        if preset.get(appearance).theme.id() == theme.id() {
+        if theme.get(appearance).style.id() == style.id() {
             continue;
         }
-        *preset.get_mut(appearance) = crate::theme::ThemeLook { theme, settings: default_settings(&fresh, appearance, theme) };
+        *theme.get_mut(appearance) = crate::style::ThemeHalf { style, settings: default_settings(&fresh, appearance, style) };
     }
-    preset
+    theme
 }
 
-fn change_theme(s: &mut SettingsWindow, target: Target, side: Side, key: &'static str, value: Value) {
-    let was = Presets::of(&s.looks.borrow(), &s.saved);
-    let Some(mut preset) = was.get(&target).cloned() else { return };
-    let label =
-        side.appearances().iter().find_map(|a| preset.get(*a).settings.iter().find(|(st, _)| st.key == key)).map(|(st, _)| st.label);
-    preset = with_theme_value(preset, side, key, value);
-    keep_edited(s, &target, preset);
+fn change_style(s: &mut SettingsWindow, target: Target, side: Side, key: &'static str, value: Value) {
+    let was = Themes::of(&s.looks.borrow(), &s.saved);
+    let Some(mut theme) = was.get(&target).cloned() else { return };
+    let label = side.appearances().iter().find_map(|a| theme.get(*a).settings.iter().find(|(st, _)| st.key == key)).map(|(st, _)| st.label);
+    theme = with_style_value(theme, side, key, value);
+    keep_edited(s, &target, theme);
     let shown = s.sheet.as_ref().is_some_and(|sheet| sheet.target() == Some(&target));
     if let (Side::Only(_), true, Some(editor)) = (side, shown, s.sheet.as_mut().and_then(|sheet| sheet.editor_mut())) {
         editor.split.insert(key);
@@ -189,56 +188,53 @@ fn change_theme(s: &mut SettingsWindow, target: Target, side: Side, key: &'stati
     }
 }
 
-/// The looks may have changed: the App icon follows the Active look, the color fields show what
-/// they hold, and a saved preset's sheet shows it over both windows. The main window draws in them
+/// The looks may have changed: the App icon follows the current theme, the color fields show what
+/// they hold, and a saved theme's sheet shows it over both windows. The main window draws in them
 /// once it runs what's posted with the change: the change itself, for the undo list, or what its
 /// undo went back to, for the status bar.
 pub(super) fn looks_changed(s: &mut SettingsWindow) {
     let icons = s.looks.borrow().app_icons();
     s.app_icon.follow(icons);
     s.app_icon.redraw(&s.looks.borrow());
-    let presets = Presets::of(&s.looks.borrow(), &s.saved);
+    let themes = Themes::of(&s.looks.borrow(), &s.saved);
     if let Some(sheet) = &mut s.sheet {
-        let preset = sheet.target().and_then(|t| presets.get(t).cloned());
-        if let (Some(editor), Some(preset)) = (sheet.editor_mut(), preset) {
-            editor.show_colors(&preset);
+        let theme = sheet.target().and_then(|t| themes.get(t).cloned());
+        if let (Some(editor), Some(theme)) = (sheet.editor_mut(), theme) {
+            editor.show_colors(&theme);
             // A refusal goes with its field: a new one in its place was refused nothing.
             let shown: Vec<Row> = editor.colors.iter().map(|f| Row::Color(f.side, f.key)).collect();
             sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)) || shown.contains(&r.row));
         }
     }
-    presets::preview(s);
+    themes::preview(s);
 }
 
-/// The key a change of a half's theme is undone by, and its name.
-pub const THEME: &str = "theme";
-/// `preset` is now what the sheet's `target` holds: the Active look's halves (each look it changes
-/// rebuilt and kept), or the saved preset's (kept).
-fn keep_edited(s: &mut SettingsWindow, target: &Target, preset: LookPreset) {
+/// The key a change of a half's style is undone by, and its name.
+pub const STYLE: &str = "theme";
+/// `theme` is now what the sheet's `target` holds: the current theme's halves (each look it changes
+/// rebuilt and kept), or the saved theme's (kept).
+fn keep_edited(s: &mut SettingsWindow, target: &Target, theme: Theme) {
     match target {
         Target::Active => {
             for appearance in Appearance::BOTH {
-                s.looks.borrow_mut().set(appearance, preset.get(appearance).clone());
+                s.looks.borrow_mut().set(appearance, theme.get(appearance).clone());
             }
         }
         Target::Saved(name) => {
-            let list = s
-                .saved
-                .list()
-                .iter()
-                .map(|p| if p.name == *name { SavedPreset { preset: preset.clone(), ..p.clone() } } else { p.clone() });
+            let list =
+                s.saved.list().iter().map(|p| if p.name == *name { SavedTheme { theme: theme.clone(), ..p.clone() } } else { p.clone() });
             s.saved.set(list.collect());
         }
     }
 }
 
-/// After an edit in the sheet: the looks shown again, and, if the Look Presets aren't `was` any
+/// After an edit in the sheet: the looks shown again, and, if the themes aren't `was` any
 /// more, a change ⌘Z takes back, named `label`.
-fn edited(s: &mut SettingsWindow, was: Presets, target: Target, side: Side, key: &'static str, label: &'static str) {
-    let changed = Presets::of(&s.looks.borrow(), &s.saved) != was;
+fn edited(s: &mut SettingsWindow, was: Themes, target: Target, side: Side, key: &'static str, label: &'static str) {
+    let changed = Themes::of(&s.looks.borrow(), &s.saved) != was;
     looks_changed(s);
     if changed {
-        app_changed(s, crate::changes::Was::Theme { key, label, was, target, side });
+        app_changed(s, crate::changes::Was::Style { key, label, was, target, side });
     }
 }
 
@@ -252,22 +248,22 @@ pub fn split_row(s: &mut SettingsWindow, key: &'static str) {
     looks_changed(s);
 }
 
-/// A row's Join: one control for both halves, the Light one's value (theme, for the Theme
-/// row, one theme in both halves) copied into the Dark one where they differ, a change ⌘Z takes
-/// back. With a different theme in each half no row has a Join: nothing joins.
+/// A row's Join: one control for both halves, the Light one's value (style, for the Style
+/// row, one style in both halves) copied into the Dark one where they differ, a change ⌘Z takes
+/// back. With a different style in each half no row has a Join: nothing joins.
 pub fn join_row(s: &mut SettingsWindow, key: &'static str) {
     follow_focus(s);
     let Some(target) = s.sheet.as_ref().and_then(|sheet| sheet.target().cloned()) else { return };
-    let Some(preset) = Presets::of(&s.looks.borrow(), &s.saved).get(&target).cloned() else { return };
-    let light = preset.light.theme.id();
-    match (key, light == preset.dark.theme.id()) {
+    let Some(theme) = Themes::of(&s.looks.borrow(), &s.saved).get(&target).cloned() else { return };
+    let light = theme.light.style.id();
+    match (key, light == theme.dark.style.id()) {
         (_, false) => return,
-        (THEME, true) => {}
+        (STYLE, true) => {}
         (_, true) => {
             // A color as it shows: one following its base in Light is copied as the color it is.
-            let Some(value) = preset.light.settings.get(key).map(|v| v.shown(key, &preset.light.resolved())) else { return };
-            if preset.dark.settings.get(key).map(|v| v.shown(key, &preset.dark.resolved())) != Some(value) {
-                set_theme(s, Side::Only(Appearance::Dark), key, value);
+            let Some(value) = theme.light.settings.get(key).map(|v| v.shown(key, &theme.light.resolved())) else { return };
+            if theme.dark.settings.get(key).map(|v| v.shown(key, &theme.dark.resolved())) != Some(value) {
+                set_style(s, Side::Only(Appearance::Dark), key, value);
             }
         }
     }
@@ -277,7 +273,7 @@ pub fn join_row(s: &mut SettingsWindow, key: &'static str) {
     looks_changed(s);
 }
 
-/// The pop-up of row `key` on `side` (the Theme row's, or a setting shown as a dropdown),
+/// The pop-up of row `key` on `side` (the Style row's, or a setting shown as a dropdown),
 /// opened or closed; one is open at a time.
 pub fn toggle_menu(s: &mut SettingsWindow, key: &'static str, side: Side) {
     follow_focus(s);
@@ -292,21 +288,21 @@ pub fn close_menu(s: &mut SettingsWindow) {
     }
 }
 
-/// The Look Preset the open sheet edits.
-fn sheet_preset(s: &SettingsWindow) -> Option<LookPreset> {
+/// The theme the open sheet edits.
+fn sheet_theme(s: &SettingsWindow) -> Option<Theme> {
     let sheet = s.sheet.as_ref()?;
-    Presets::of(&s.looks.borrow(), &s.saved).get(sheet.target()?).cloned()
+    Themes::of(&s.looks.borrow(), &s.saved).get(sheet.target()?).cloned()
 }
 
-/// Whether the color setting `key` on `side` of `preset` is set by hand, not following.
-fn set_by_hand(preset: &LookPreset, side: Side, key: &str) -> bool {
-    matches!(preset.get(side.appearances()[0]).settings.get(key), Some(Value::Color(Some(_))))
+/// Whether the color setting `key` on `side` of `theme` is set by hand, not following.
+fn set_by_hand(theme: &Theme, side: Side, key: &str) -> bool {
+    matches!(theme.get(side.appearances()[0]).settings.get(key), Some(Value::Color(Some(_))))
 }
 
-/// What the color setting `key` on `side` of `preset` shows: set by hand, that; else what its
-/// theme works it out to be.
-pub fn shown_color(preset: &LookPreset, side: Side, key: &str) -> Option<Rgb> {
-    let look = preset.get(side.appearances()[0]);
+/// What the color setting `key` on `side` of `theme` shows: set by hand, that; else what its
+/// style works it out to be.
+pub fn shown_color(theme: &Theme, side: Side, key: &str) -> Option<Rgb> {
+    let look = theme.get(side.appearances()[0]);
     match look.settings.get(key)? {
         Value::Color(Some(rgb)) => Some(rgb),
         Value::Color(None) => look.resolved().color(key),
@@ -331,8 +327,8 @@ pub fn open_picker(s: &mut SettingsWindow, side: Side, key: &'static str) {
         s.screen = if wide { Gamut::P3 } else { Gamut::Srgb };
     }
     let Some(sheet) = &mut s.sheet else { return };
-    let Some(preset) = sheet.target().and_then(|t| Presets::of(&s.looks.borrow(), &s.saved).get(t).cloned()) else { return };
-    let Some(rgb) = shown_color(&preset, side, key) else { return };
+    let Some(theme) = sheet.target().and_then(|t| Themes::of(&s.looks.borrow(), &s.saved).get(t).cloned()) else { return };
+    let Some(rgb) = shown_color(&theme, side, key) else { return };
     let Some(editor) = sheet.editor_mut() else { return };
     editor.menu = None;
     let space = space_on(s.screen, rgb);
@@ -390,7 +386,7 @@ pub fn pick(s: &mut SettingsWindow, pick: Pick) {
     let Some(target) = s.sheet.as_ref().and_then(|sheet| sheet.target().cloned()) else { return };
     let Some(picker) = s.sheet.as_ref().and_then(|sheet| sheet.editor()).and_then(|e| e.picker.as_ref()) else { return };
     let (side, key) = (picker.side, picker.key);
-    let now = Presets::of(&s.looks.borrow(), &s.saved);
+    let now = Themes::of(&s.looks.borrow(), &s.saved);
     match pick {
         Pick::Down(at) => {
             if let Some(d) = picker_drag(s) {
@@ -409,9 +405,9 @@ pub fn pick(s: &mut SettingsWindow, pick: Pick) {
         }
         Pick::Cancelled => {
             if let Some(was) = picker_drag(s).and_then(Option::take)
-                && let Some(preset) = was.get(&target).cloned()
+                && let Some(theme) = was.get(&target).cloned()
             {
-                keep_edited(s, &target, preset);
+                keep_edited(s, &target, theme);
                 refresh_field(s, side, key);
                 looks_changed(s);
             }
@@ -420,25 +416,25 @@ pub fn pick(s: &mut SettingsWindow, pick: Pick) {
 }
 
 /// The drag the open picker is in the middle of.
-fn picker_drag(s: &mut SettingsWindow) -> Option<&mut Option<Presets>> {
+fn picker_drag(s: &mut SettingsWindow) -> Option<&mut Option<Themes>> {
     Some(&mut s.sheet.as_mut()?.editor_mut()?.picker.as_mut()?.drag)
 }
 
-/// The label of the theme setting `key` on `side` of what `presets` hold for `target`.
-fn setting_label(presets: &Presets, target: &Target, side: Side, key: &str) -> Option<&'static str> {
-    let preset = presets.get(target)?;
-    side.appearances().iter().find_map(|a| preset.get(*a).settings.iter().find(|(st, _)| st.key == key)).map(|(st, _)| st.label)
+/// The label of the style setting `key` on `side` of what `themes` hold for `target`.
+fn setting_label(themes: &Themes, target: &Target, side: Side, key: &str) -> Option<&'static str> {
+    let theme = themes.get(target)?;
+    side.appearances().iter().find_map(|a| theme.get(*a).settings.iter().find(|(st, _)| st.key == key)).map(|(st, _)| st.label)
 }
 
 /// `at` set by hand as the color of `key` on `side`, shown at once, its field showing its hex; no
 /// step of Undo of its own (the drag's is taken as it ends).
 fn pick_live(s: &mut SettingsWindow, target: &Target, side: Side, key: &'static str, at: Okhsl) {
-    let Some(mut preset) = Presets::of(&s.looks.borrow(), &s.saved).get(target).cloned() else { return };
+    let Some(mut theme) = Themes::of(&s.looks.borrow(), &s.saved).get(target).cloned() else { return };
     let rgb = at.rgb(s.screen);
     for &appearance in side.appearances() {
-        preset.get_mut(appearance).settings.set(key, Value::Color(Some(rgb)));
+        theme.get_mut(appearance).settings.set(key, Value::Color(Some(rgb)));
     }
-    keep_edited(s, target, preset);
+    keep_edited(s, target, theme);
     if let Some(sheet) = &mut s.sheet {
         sheet.refused.retain(|r| r.row != Row::Color(side, key));
         if let Some(editor) = sheet.editor_mut() {
@@ -467,8 +463,8 @@ fn pick_live(s: &mut SettingsWindow, target: &Target, side: Side, key: &'static 
 fn refresh_field(s: &mut SettingsWindow, side: Side, key: &'static str) {
     let screen = s.screen;
     let Some(sheet) = &mut s.sheet else { return };
-    let Some(preset) = sheet.target().and_then(|t| Presets::of(&s.looks.borrow(), &s.saved).get(t).cloned()) else { return };
-    let Some(rgb) = shown_color(&preset, side, key) else { return };
+    let Some(theme) = sheet.target().and_then(|t| Themes::of(&s.looks.borrow(), &s.saved).get(t).cloned()) else { return };
+    let Some(rgb) = shown_color(&theme, side, key) else { return };
     sheet.refused.retain(|r| r.row != Row::Color(side, key));
     let Some(editor) = sheet.editor_mut() else { return };
     let text = editor.color(side, key).map(|f| f.text.text.clone());
@@ -507,10 +503,10 @@ pub fn to_screen(s: &mut SettingsWindow, gamut: Gamut) -> bool {
     s.screen = gamut;
     super::customize::to_screen(s, gamut);
     let Some(sheet) = &mut s.sheet else { return true };
-    let Some(preset) = sheet.target().and_then(|t| Presets::of(&s.looks.borrow(), &s.saved).get(t).cloned()) else { return true };
+    let Some(theme) = sheet.target().and_then(|t| Themes::of(&s.looks.borrow(), &s.saved).get(t).cloned()) else { return true };
     let Some(editor) = sheet.editor_mut() else { return true };
     if let Some(picker) = editor.picker.as_mut()
-        && let Some(rgb) = shown_color(&preset, picker.side, picker.key)
+        && let Some(rgb) = shown_color(&theme, picker.side, picker.key)
     {
         picker.at = Okhsl::of_rgb(gamut, rgb);
         picker.gamut = gamut;
@@ -542,7 +538,7 @@ pub fn set_space(s: &mut SettingsWindow, space: Space) {
     picker.space = space;
     let (side, key) = (picker.side, picker.key);
     // A color that follows stays so: the switch only says how its hex is written.
-    let followed = sheet_preset(s).filter(|preset| !set_by_hand(preset, side, key)).and_then(|preset| shown_color(&preset, side, key));
+    let followed = sheet_theme(s).filter(|theme| !set_by_hand(theme, side, key)).and_then(|theme| shown_color(&theme, side, key));
     if let Some(rgb) = followed {
         if let Some(field) = s.sheet.as_mut().and_then(|sheet| sheet.editor_mut()).and_then(|e| e.color_mut(side, key)) {
             let focused = field.text.focused;
@@ -561,12 +557,12 @@ pub fn set_space(s: &mut SettingsWindow, space: Space) {
 /// Follow <Base> on a color set by hand, or Reset on a base: it follows again, a change ⌘Z takes
 /// back.
 pub fn follow_color(s: &mut SettingsWindow, side: Side, key: &'static str) {
-    set_theme(s, side, key, Value::Color(None));
+    set_style(s, side, key, Value::Color(None));
 }
 
 /// What a color setting's button says: "Follow <Base>" for one that follows a base, "Reset" for
-/// one that's the theme's own.
-pub fn follow_label(setting: &crate::theme::setting::Setting, of: &[crate::theme::setting::Setting]) -> String {
+/// one that's the style's own.
+pub fn follow_label(setting: &crate::style::setting::Setting, of: &[crate::style::setting::Setting]) -> String {
     match setting.kind {
         Kind::Color { follows: Some(base) } => {
             format!("Follow {}", of.iter().find(|s| s.key == base).map_or(base, |s| s.label))
@@ -575,72 +571,72 @@ pub fn follow_label(setting: &crate::theme::setting::Setting, of: &[crate::theme
     }
 }
 
-/// The theme `id` chosen in the Theme pop-up of `side`: each of its halves that shows another
-/// theme starts at that theme's settings as a fresh install has them for that half (its defaults
-/// where a fresh install's half is another theme), a change ⌘Z takes back. Chosen for one half
-/// alone, the Theme row stays split.
-pub fn choose_theme(s: &mut SettingsWindow, side: Side, id: &str) {
+/// The style `id` chosen in the Style pop-up of `side`: each of its halves that shows another
+/// style starts at that style's settings as a fresh install has them for that half (its defaults
+/// where a fresh install's half is another style), a change ⌘Z takes back. Chosen for one half
+/// alone, the Style row stays split.
+pub fn choose_style(s: &mut SettingsWindow, side: Side, id: &str) {
     follow_focus(s);
     close_menu(s);
     let Some(target) = s.sheet.as_ref().and_then(|sheet| sheet.target().cloned()) else { return };
-    change_theme_id(s, target, side, id);
+    change_style_id(s, target, side, id);
 }
 
-/// [`choose_theme`] for the Active look, whichever sheet is open, or none: the command palette's.
-pub fn choose_active_theme(s: &mut SettingsWindow, side: Side, id: &str) {
+/// [`choose_style`] for the current theme, whichever sheet is open, or none: the command palette's.
+pub fn choose_active_style(s: &mut SettingsWindow, side: Side, id: &str) {
     follow_focus(s);
-    change_theme_id(s, Target::Active, side, id);
+    change_style_id(s, Target::Active, side, id);
 }
 
-fn change_theme_id(s: &mut SettingsWindow, target: Target, side: Side, id: &str) {
-    if crate::theme::find(id).is_none() {
+fn change_style_id(s: &mut SettingsWindow, target: Target, side: Side, id: &str) {
+    if crate::style::find(id).is_none() {
         return;
     }
-    let was = Presets::of(&s.looks.borrow(), &s.saved);
-    let Some(preset) = was.get(&target).cloned() else { return };
-    let preset = with_theme(preset, side, id);
-    keep_edited(s, &target, preset);
+    let was = Themes::of(&s.looks.borrow(), &s.saved);
+    let Some(theme) = was.get(&target).cloned() else { return };
+    let theme = with_style(theme, side, id);
+    keep_edited(s, &target, theme);
     if let (Side::Only(_), Some(editor)) = (side, s.sheet.as_mut().and_then(|sheet| sheet.editor_mut())) {
-        editor.split.insert(THEME);
+        editor.split.insert(STYLE);
     }
-    edited(s, was, target, side, THEME, display::settings::theme());
+    edited(s, was, target, side, STYLE, display::settings::style());
 }
 
-/// `theme`'s settings as a fresh install has them for `appearance`: its default look's where that
-/// half shows `theme`, else the theme's defaults.
-fn default_settings(fresh: &LookPreset, appearance: Appearance, theme: &'static dyn crate::theme::Theme) -> crate::theme::setting::Values {
+/// `style`'s settings as a fresh install has them for `appearance`: its default look's where that
+/// half shows `style`, else the style's defaults.
+fn default_settings(fresh: &Theme, appearance: Appearance, style: &'static dyn crate::style::Style) -> crate::style::setting::Values {
     match fresh.get(appearance) {
-        look if look.theme.id() == theme.id() => look.settings.clone(),
-        _ => crate::theme::setting::Values::defaults(theme.settings()),
+        look if look.style.id() == style.id() => look.settings.clone(),
+        _ => crate::style::setting::Values::defaults(style.settings()),
     }
 }
 
 /// The key a Restore Defaults is undone by, and its name.
 pub const RESTORE: &str = "restore";
-/// Whether Restore Defaults on `side` has anything to change in `preset`: a setting of a half
-/// there that isn't at its theme's default.
-pub fn restorable(preset: &LookPreset, side: Side) -> bool {
-    let fresh = LookPreset::fresh();
+/// Whether Restore Defaults on `side` has anything to change in `theme`: a setting of a half
+/// there that isn't at its style's default.
+pub fn restorable(theme: &Theme, side: Side) -> bool {
+    let fresh = Theme::fresh();
     side.appearances().iter().any(|&a| {
-        let look = preset.get(a);
-        look.settings != default_settings(&fresh, a, look.theme)
+        let look = theme.get(a);
+        look.settings != default_settings(&fresh, a, look.style)
     })
 }
 
-/// Every setting of the theme in each half of `side` back to its default, whatever the theme (the
-/// theme itself stays), a change ⌘Z takes back as one step. Which rows are split stays as it was.
+/// Every setting of the style in each half of `side` back to its default, whatever the style (the
+/// style itself stays), a change ⌘Z takes back as one step. Which rows are split stays as it was.
 pub fn restore_defaults(s: &mut SettingsWindow, side: Side) {
     follow_focus(s);
     close_menu(s);
     let Some(target) = s.sheet.as_ref().and_then(|sheet| sheet.target().cloned()) else { return };
-    let was = Presets::of(&s.looks.borrow(), &s.saved);
-    let Some(mut preset) = was.get(&target).cloned() else { return };
-    let fresh = LookPreset::fresh();
+    let was = Themes::of(&s.looks.borrow(), &s.saved);
+    let Some(mut theme) = was.get(&target).cloned() else { return };
+    let fresh = Theme::fresh();
     for &appearance in side.appearances() {
-        let look = preset.get_mut(appearance);
-        look.settings = default_settings(&fresh, appearance, look.theme);
+        let look = theme.get_mut(appearance);
+        look.settings = default_settings(&fresh, appearance, look.style);
     }
-    keep_edited(s, &target, preset);
+    keep_edited(s, &target, theme);
     if let Some(editor) = s.sheet.as_mut().and_then(|sheet| sheet.editor_mut()) {
         // The pickers show what they held.
         editor.picker = None;
@@ -658,16 +654,16 @@ impl Editor {
         self.colors.iter_mut().find(|f| f.side == side && f.key == key)
     }
 
-    /// A field for each color the sheet shows of `preset`, by its side: one still shown and being
+    /// A field for each color the sheet shows of `theme`, by its side: one still shown and being
     /// typed in keeps its text, any other shows the color it holds now; each still shown keeps its
     /// refusal.
-    pub fn show_colors(&mut self, preset: &LookPreset) {
+    pub fn show_colors(&mut self, theme: &Theme) {
         let mut fields = Vec::new();
-        for (side, setting, value) in theme_rows(preset, self).controls() {
+        for (side, setting, value) in style_rows(theme, self).controls() {
             let Value::Color(_) = value else { continue };
             let picker = &self.picker;
             let hex = |held: &str| {
-                shown_color(preset, side, setting.key)
+                shown_color(theme, side, setting.key)
                     .map(|rgb| {
                         let open = picker.as_ref().filter(|p| p.side == side && p.key == setting.key);
                         rgb.hex_kept(held, open.map_or(rgb.space(), |p| p.space))
@@ -690,42 +686,42 @@ impl Editor {
     }
 }
 
-/// A theme setting with its value, in one half.
-pub type Held = (&'static crate::theme::setting::Setting, Value);
+/// A style setting with its value, in one half.
+pub type Held = (&'static crate::style::setting::Setting, Value);
 
-/// What the editor sheet shows of a Look Preset, in two columns, ☀ Light and ☾ Dark.
-pub enum ThemeRows {
-    /// One theme in both halves: its Theme row joined (one pop-up) unless split by hand, and a
+/// What the editor sheet shows of a theme, in two columns, ☀ Light and ☾ Dark.
+pub enum StyleRows {
+    /// One style in both halves: its Style row joined (one pop-up) unless split by hand, and a
     /// row for each of its settings, each joined (one control for both) while its two values
     /// agree and it isn't split by hand, else split (one in each column).
-    Same { theme_joined: bool, rows: Vec<ThemeRow> },
-    /// A theme in each half: two lists that share no rows, each its half's Theme then its own
-    /// theme's settings.
+    Same { style_joined: bool, rows: Vec<StyleRow> },
+    /// A style in each half: two lists that share no rows, each its half's Style then its own
+    /// style's settings.
     Apart { light: Vec<Held>, dark: Vec<Held> },
 }
 
-/// A setting's row, with one theme in both halves.
-pub struct ThemeRow {
-    pub setting: &'static crate::theme::setting::Setting,
+/// A setting's row, with one style in both halves.
+pub struct StyleRow {
+    pub setting: &'static crate::style::setting::Setting,
     pub light: Value,
     pub dark: Value,
     pub joined: bool,
 }
 
-impl ThemeRows {
+impl StyleRows {
     /// Every control it shows, by the side it sets: one for both of a joined row, one for each
     /// half of a split one, and each column's own.
-    pub fn controls(&self) -> Vec<(Side, &'static crate::theme::setting::Setting, Value)> {
+    pub fn controls(&self) -> Vec<(Side, &'static crate::style::setting::Setting, Value)> {
         let (light, dark) = (Side::Only(Appearance::Light), Side::Only(Appearance::Dark));
         match self {
-            ThemeRows::Same { rows, .. } => rows
+            StyleRows::Same { rows, .. } => rows
                 .iter()
                 .flat_map(|r| match r.joined {
                     true => vec![(Side::Both, r.setting, r.light)],
                     false => vec![(light, r.setting, r.light), (dark, r.setting, r.dark)],
                 })
                 .collect(),
-            ThemeRows::Apart { light: l, dark: d } => {
+            StyleRows::Apart { light: l, dark: d } => {
                 l.iter().map(|(s, v)| (light, *s, *v)).chain(d.iter().map(|(s, v)| (dark, *s, *v))).collect()
             }
         }
@@ -743,19 +739,19 @@ pub fn focused_side(sides: &[Side], wanted: Side) -> Option<Side> {
     }
 }
 
-/// What the editor sheet shows of `preset` ([`ThemeRows`]).
-pub fn theme_rows(preset: &LookPreset, editor: &Editor) -> ThemeRows {
-    let (light, dark) = (&preset.light, &preset.dark);
-    if light.theme.id() != dark.theme.id() {
-        return ThemeRows::Apart { light: light.settings.iter().collect(), dark: dark.settings.iter().collect() };
+/// What the editor sheet shows of `theme` ([`StyleRows`]).
+pub fn style_rows(theme: &Theme, editor: &Editor) -> StyleRows {
+    let (light, dark) = (&theme.light, &theme.dark);
+    if light.style.id() != dark.style.id() {
+        return StyleRows::Apart { light: light.settings.iter().collect(), dark: dark.settings.iter().collect() };
     }
     // A color compares as it shows: two following their bases are apart if they come to two colors.
     let (lr, dr) = (light.resolved(), dark.resolved());
-    let rows = light.settings.iter().zip(dark.settings.iter()).map(|((setting, l), (_, d))| ThemeRow {
+    let rows = light.settings.iter().zip(dark.settings.iter()).map(|((setting, l), (_, d))| StyleRow {
         setting,
         light: l,
         dark: d,
         joined: l.shown(setting.key, &lr) == d.shown(setting.key, &dr) && !editor.split.contains(setting.key),
     });
-    ThemeRows::Same { theme_joined: !editor.split.contains(THEME), rows: rows.collect() }
+    StyleRows::Same { style_joined: !editor.split.contains(STYLE), rows: rows.collect() }
 }

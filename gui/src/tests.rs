@@ -109,7 +109,7 @@ pub(crate) fn desk(service: MemoryService) -> Desk {
     };
     let closing = shown.clone();
     let settings_window = Window::new(raise(Which::Settings), move || close(&mut closing.borrow_mut(), Which::Settings));
-    let looks: Rc<RefCell<crate::theme::preset::Looks>> = Rc::default();
+    let looks: Rc<RefCell<crate::style::theme::Looks>> = Rc::default();
     let zoom: Rc<RefCell<crate::model::zoom::Zooms>> = Rc::default();
     let env = Env { system_dark: true, scale: 2.0 };
     let main = Phantom {
@@ -2458,10 +2458,10 @@ fn settings_the_service_reset_show_from_its_snapshot() {
     assert!(rt.state.bar.newest().is_none(), "told of once");
 }
 
-/// A saved Look Preset's name is the user's: the settings-reset line says "a saved theme", the
+/// A saved theme's name is the user's: the settings-reset line says "a saved theme", the
 /// list has the name.
 #[test]
-fn a_reset_of_a_saved_look_preset_names_it_in_the_list_not_the_line() {
+fn a_reset_of_a_saved_theme_names_it_in_the_list_not_the_line() {
     let reset = [r#"saved_presets."Calm Evenings With A Long Name".dark"#.to_owned(), "upnp".to_owned()];
     let notice = crate::model::settings::reset_notice(&reset, "gui.json").expect("a reset");
     assert_eq!(notice.short, "Settings reset");

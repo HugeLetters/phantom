@@ -1,7 +1,7 @@
 //! The Settings window (#257), in tabs, which sit in its title bar: General (the default
 //! destination, keeping the Mac awake), Network (the listening port, UPnP and the speed limits)
-//! and Appearance (the Look Presets: a row for the Active look and one for each saved preset, whose
-//! Edit… opens the one generic editor of a Look Preset's themes and settings in a sheet; then the
+//! and Appearance (the themes: a row for the current theme and one for each saved theme, whose
+//! Edit… opens the one generic editor of a theme's styles and settings in a sheet; then the
 //! App icon's row, whose Choose… opens a sheet of every icon and whose Edit… the settings of the one shown, each with ◐ ☀ ☾ chips). A tab shows at once: nothing on it
 //! animates into place (#342).
 //! Each setting's row is keyed by its name in the settings file, and is on exactly one tab
@@ -15,20 +15,20 @@ use rune::{Cx, El, col, el, row, text};
 mod customize;
 
 use crate::changes::Target;
-use crate::model::settings::presets;
+use crate::model::settings::themes;
 use crate::model::settings::{
     AppIcon, Chip, Control, Editor, Row, SettingsSheet, SettingsWindow, Side, Switch, Tab, add_image, chip_in_use, choose_chip,
-    choose_folder, choose_icons, choose_image, choose_pair, choose_theme, clear_folder, close, close_icons, close_menu, escape,
-    icon_full_name, icon_name, pair_in_use, remove_image, reset as reset_setting, set_theme, show_tab, submit, submit_color, toggle,
+    choose_folder, choose_icons, choose_image, choose_pair, choose_style, clear_folder, close, close_icons, close_menu, escape,
+    icon_full_name, icon_name, pair_in_use, remove_image, reset as reset_setting, set_style, show_tab, submit, submit_color, toggle,
     toggle_menu,
 };
 use crate::model::settings::{Field, SERVICE, ServiceSetting};
-use crate::model::settings::{Held, THEME, ThemeRow, ThemeRows, focused_side, join_row, split_row, theme_rows};
+use crate::model::settings::{Held, STYLE, StyleRow, StyleRows, focused_side, join_row, split_row, style_rows};
 use crate::model::settings::{close_picker, escape_picker, follow_color, follow_label, open_picker, pick, set_space, toggle_section};
-use crate::theme::oklab::Gamut;
-use crate::theme::preset::{Appearance, LookPreset};
-use crate::theme::setting::{Kind, Resolved, Section, Setting, Show, Value};
-use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, Halves, Icon, LookChip, PopupParts, Tone, Ui};
+use crate::style::oklab::Gamut;
+use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
+use crate::style::theme::{Appearance, Theme};
+use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, HalfChip, Halves, Icon, PopupParts, Tone, Ui};
 
 /// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
 #[cfg(test)]
@@ -94,7 +94,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
             close(s)
         }
     });
-    // What the Look Preset's editor has room for: its halves' width, or each column's row's.
+    // What the theme's editor has room for: its halves' width, or each column's row's.
     // Stacking a row doesn't change them, so a row's layout never feeds back into it.
     let room = Room {
         half: cx.layout_with(&format!("{EDIT}-theme-left"), floor_width).map(|w| w as f32),
@@ -122,8 +122,8 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     })
 }
 
-/// How wide the Look Preset's editor is, as laid out last: its halves ([`Ui::halves_row`]) while
-/// one theme is in both, else each column's [`Ui::setting_row`] (Light's, then Dark's). `None`
+/// How wide the theme's editor is, as laid out last: its halves ([`Ui::halves_row`]) while
+/// one style is in both, else each column's [`Ui::setting_row`] (Light's, then Dark's). `None`
 /// before the first layout.
 #[derive(Clone, Copy, Default)]
 struct Room {
@@ -141,7 +141,7 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
         (Tab::Appearance, _) => col()
             .w_full()
             .gap(ui.spacing().s6)
-            .child(section(ui, display::settings::setting_label(presets::SETTING), look_presets(s, sheet, ui, appearance)))
+            .child(section(ui, display::settings::setting_label(themes::SETTING), themes(s, sheet, ui, appearance)))
             .child(ui.card([app_icon(&s.app_icon, sheet, ui)]))
             .child(ui.card([zoom_row(s, ui)])),
         (tab, Some(settings)) => ui.card(service_rows(tab, settings, s, sheet, ui)),
@@ -265,19 +265,19 @@ fn section(ui: &Ui, title: &str, content: El) -> El {
     col().w_full().gap(ui.spacing().s4).child(ui.heading(title)).child(content)
 }
 
-/// The editor of a Look Preset's theme settings, in two columns, ☀ Light and ☾ Dark
-/// ([`ThemeRows`]), always named, each drawn in its half's look (`looks`, Light's then Dark's), as
-/// if the system were set to that Appearance. With one theme in both halves, shared rows: its
-/// Theme, a pop-up of every theme, then one for each of its settings; joined, one control across
-/// both columns (one value, or theme, for both), drawn half in each look; split, one in each; its
-/// Split or Join splits or joins it. With a different theme in each half, two lists side by side
-/// that share no rows, each its half's Theme pop-up then its own theme's settings; choosing the
-/// same theme in both brings the shared rows back. `first`: its first control takes the focus
-/// as it opens; `focus`, the control of a setting an undo shows. A Theme pop-up's list, open,
+/// The editor of a theme's style settings, in two columns, ☀ Light and ☾ Dark
+/// ([`StyleRows`]), always named, each drawn in its half's look (`looks`, Light's then Dark's), as
+/// if the system were set to that Appearance. With one style in both halves, shared rows: its
+/// Style, a pop-up of every style, then one for each of its settings; joined, one control across
+/// both columns (one value, or style, for both), drawn half in each look; split, one in each; its
+/// Split or Join splits or joins it. With a different style in each half, two lists side by side
+/// that share no rows, each its half's Style pop-up then its own style's settings; choosing the
+/// same style in both brings the shared rows back. `first`: its first control takes the focus
+/// as it opens; `focus`, the control of a setting an undo shows. A Style pop-up's list, open,
 /// goes into `layer`.
 #[allow(clippy::too_many_arguments)]
 fn editor(
-    preset: &LookPreset,
+    theme: &Theme,
     editor: &Editor,
     sheet: &SettingsSheet,
     ui: &Ui,
@@ -288,52 +288,52 @@ fn editor(
     layer: &mut Vec<El>,
 ) -> El {
     let looks = halves.map(|h| h.ui);
-    let rows = theme_rows(preset, editor);
+    let rows = style_rows(theme, editor);
     // Whether the control of `key` on `side`, of those on `sides`, takes the focus an undo gives.
     let wants = |key: &str, side: Side, sides: &[Side]| focus.is_some_and(|(k, s)| k == key && focused_side(sides, s) == Some(side));
-    let theme_sides: &[Side] = match rows {
-        ThemeRows::Same { theme_joined: true, .. } => &[Side::Both],
+    let style_sides: &[Side] = match rows {
+        StyleRows::Same { style_joined: true, .. } => &[Side::Both],
         _ => &[Side::Only(Appearance::Light), Side::Only(Appearance::Dark)],
     };
-    let themes = crate::theme::themes();
-    let names: Vec<&str> = themes.iter().map(|t| t.name()).collect();
-    // A Theme pop-up of `side`, in the look `ui`.
+    let styles = crate::style::styles();
+    let names: Vec<&str> = styles.iter().map(|t| t.name()).collect();
+    // A Style pop-up of `side`, in the look `ui`.
     let pop_up = |side: Side, ui: &Ui, max: Option<f32>, layer: &mut Vec<El>| {
-        let theme = preset.get(side.appearances()[0]).theme;
-        let current = themes.iter().position(|t| t.id() == theme.id()).unwrap_or(0);
+        let style = theme.get(side.appearances()[0]).style;
+        let current = styles.iter().position(|t| t.id() == style.id()).unwrap_or(0);
         ui.popup_button(
             format!("{EDIT}-theme-{}", side.key()),
             "Style",
             &names,
             current,
-            editor.menu == Some((THEME, side)),
-            (first && side != Side::Only(Appearance::Dark)) || wants(THEME, side, theme_sides),
-            move |s: &mut SettingsWindow| toggle_menu(s, THEME, side),
+            editor.menu == Some((STYLE, side)),
+            (first && side != Side::Only(Appearance::Dark)) || wants(STYLE, side, style_sides),
+            move |s: &mut SettingsWindow| toggle_menu(s, STYLE, side),
             close_menu,
-            move |s: &mut SettingsWindow, i| choose_theme(s, side, crate::theme::themes()[i].id()),
+            move |s: &mut SettingsWindow, i| choose_style(s, side, crate::style::styles()[i].id()),
             max,
             layer,
         )
     };
-    let theme_joined = matches!(rows, ThemeRows::Same { theme_joined: true, .. });
+    let style_joined = matches!(rows, StyleRows::Same { style_joined: true, .. });
     let page = col().w_full().gap(ui.spacing().s2);
     match rows {
-        ThemeRows::Same { rows, .. } => {
+        StyleRows::Same { rows, .. } => {
             let needs = looks.map(|l| l.dropdown_width(&names));
-            let fit = ui.halves_fit(room.half, "Style", if theme_joined { [needs[0], 0.0] } else { needs }, true);
+            let fit = ui.halves_fit(room.half, "Style", if style_joined { [needs[0], 0.0] } else { needs }, true);
             let max = |right| ui.halves_room(room.half, "Style", fit, right);
-            let theme = match theme_joined {
+            let style = match style_joined {
                 true => Halves::Joined(pop_up(Side::Both, looks[0], max(false), layer)),
                 false => Halves::Split(
                     Some(pop_up(Side::Only(Appearance::Light), looks[0], max(false), layer)),
                     Some(pop_up(Side::Only(Appearance::Dark), looks[1], max(true), layer)),
                 ),
             };
-            let toggle = join_control(looks[1], THEME, "Style", theme_joined);
-            let theme = ui.halves_row(&format!("{EDIT}-theme"), "Style", theme, looks, Some(toggle), Vec::new(), fit);
+            let toggle = join_control(looks[1], STYLE, "Style", style_joined);
+            let style = ui.halves_row(&format!("{EDIT}-theme"), "Style", style, looks, Some(toggle), Vec::new(), fit);
             let header = ui.halves_header(looks[0].half_heading(false), looks[1].half_heading(true), looks);
-            let mut lines = vec![(header, false), (theme, false)];
-            let of = preset.light.theme.settings();
+            let mut lines = vec![(header, false), (style, false)];
+            let of = theme.light.style.settings();
             let mut at = At::default();
             for row in &rows {
                 let (heads, shown) = headings(
@@ -359,18 +359,18 @@ fn editor(
             }
             page.child(ui.halves_card(lines, looks))
         }
-        ThemeRows::Apart { light, dark } => {
+        StyleRows::Apart { light, dark } => {
             let mut column = |side: Side, held: &[Held]| {
                 let index = usize::from(side == Side::Only(Appearance::Dark));
                 let (half, width) = (halves[index], room.columns[index]);
                 let ui = half.ui;
-                let of = preset.get(side.appearances()[0]).theme.settings();
+                let of = theme.get(side.appearances()[0]).style.settings();
                 let heading = ui.half_heading(side == Side::Only(Appearance::Dark));
                 let fit = ui.setting_fit(width, "Style", 0.0, true);
                 let max = ui.setting_room(width, "Style");
-                let theme =
+                let style =
                     ui.setting_row_in(&format!("{EDIT}-theme-{}-row", side.key()), "Style", pop_up(side, ui, max, layer), Vec::new(), fit);
-                let mut lines = vec![(heading, false), (theme, false)];
+                let mut lines = vec![(heading, false), (style, false)];
                 let mut at = At::default();
                 for (setting, value) in held {
                     let (heads, shown) = headings(
@@ -402,7 +402,7 @@ fn editor(
                         let fit = ui.setting_fit(width, setting.label, control_width(setting, ui, segments), shrinks(setting, segments));
                         let focus = wants(setting.key, side, &[side]);
                         let max = ui.setting_room(width, setting.label);
-                        let control = theme_control(setting, side, *value, editor, half, of, segments, max, focus, layer);
+                        let control = style_control(setting, side, *value, editor, half, of, segments, max, focus, layer);
                         let notes =
                             sheet.refused(Row::Color(side, setting.key)).map(|why| (why.to_owned(), Tone::Error)).into_iter().collect();
                         let key = format!("{EDIT}-{}-{}-row", setting.key, side.key());
@@ -420,7 +420,7 @@ fn editor(
     }
 }
 
-/// One half of the editor: its look, and what its theme works its settings out to be.
+/// One half of the editor: its look, and what its style works its settings out to be.
 #[derive(Clone, Copy)]
 struct Half<'a> {
     ui: &'a Ui,
@@ -474,12 +474,12 @@ fn join_control(ui: &Ui, key: &'static str, label: &str, joined: bool) -> El {
     )
 }
 
-/// A setting's row, one theme in both halves: one control across both columns, drawn in both
+/// A setting's row, one style in both halves: one control across both columns, drawn in both
 /// looks, or one in each, in its half's; its Split or Join; and why a color typed there was
-/// refused. `of` is the theme's settings.
+/// refused. `of` is the style's settings.
 #[allow(clippy::too_many_arguments)]
 fn same_row(
-    row: &ThemeRow,
+    row: &StyleRow,
     editor: &Editor,
     sheet: &SettingsSheet,
     ui: &Ui,
@@ -499,13 +499,13 @@ fn same_row(
     let max = |right| ui.halves_room(half, setting.label, fit, right);
     let (cells, sides) = match row.joined {
         true => {
-            let both = theme_control(setting, Side::Both, row.light, editor, halves[0], of, segments, max(false), focus(Side::Both), layer);
+            let both = style_control(setting, Side::Both, row.light, editor, halves[0], of, segments, max(false), focus(Side::Both), layer);
             (Halves::Joined(both), vec![Side::Both])
         }
         false => {
             let cells = Halves::Split(
-                Some(theme_control(setting, light, row.light, editor, halves[0], of, segments, max(false), focus(light), layer)),
-                Some(theme_control(setting, dark, row.dark, editor, halves[1], of, segments, max(true), focus(dark), layer)),
+                Some(style_control(setting, light, row.light, editor, halves[0], of, segments, max(false), focus(light), layer)),
+                Some(style_control(setting, dark, row.dark, editor, halves[1], of, segments, max(true), focus(dark), layer)),
             );
             (cells, vec![light, dark])
         }
@@ -569,8 +569,8 @@ fn side_label(side: Side) -> &'static str {
 /// What the sheet's controls' keys start with: `edit-tone-light`.
 const EDIT: &str = "edit";
 
-/// Save as…'s line under the Active look's row: nothing; open, the name field and Save, a blank
-/// name's refusal under them; for a name a saved preset has, the question whether to replace it.
+/// Save as…'s line under the current theme's row: nothing; open, the name field and Save, a blank
+/// name's refusal under them; for a name a saved theme has, the question whether to replace it.
 fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
     let save_as = sheet.save_as.as_ref()?;
     // As tall as a preset's row, with its field or asking Replace?, so nothing under it moves as
@@ -578,9 +578,9 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
     let line =
         row().key("save-as").w_full().min_h(ui.spacing().setting_row).gap(ui.spacing().s3).center_y().justify_end().px(ui.spacing().s4);
     if let Some(name) = &save_as.replace {
-        let ask = ui.caption(display::settings::replace_preset(name.as_str())).key("save-as-replace-ask");
-        let replace = ui.button(presets::REPLACE, "Replace").first_focus(first(sheet, presets::REPLACE)).on_press(presets::replace).build();
-        let cancel = ui.button("save-as-cancel", "Cancel").on_press(presets::cancel_replace).build();
+        let ask = ui.caption(display::settings::replace_theme(name.as_str())).key("save-as-replace-ask");
+        let replace = ui.button(themes::REPLACE, "Replace").first_focus(first(sheet, themes::REPLACE)).on_press(themes::replace).build();
+        let cancel = ui.button("save-as-cancel", "Cancel").on_press(themes::cancel_replace).build();
         // Together at the right, the verb last; Replace keeps the focus, an undoable step.
         return Some(line.child(ask).child(cancel).child(replace));
     }
@@ -588,25 +588,25 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         .text_field("save-as-field", &save_as.name, "Name of the theme")
         .placeholder("Name")
         .on_edit(|s: &mut SettingsWindow| &mut s.sheet.as_mut().and_then(|sheet| sheet.save_as.as_mut()).expect("Save as… is open").name)
-        .on_submit(presets::save)
+        .on_submit(themes::save)
         .on_key(escape_key)
         .width(SAVE_AS_WIDTH)
         .build();
-    let save = ui.button("save-as-save", "Save").on_press_tx(presets::save).build();
+    let save = ui.button("save-as-save", "Save").on_press_tx(themes::save).build();
     let mut open = col().w_full().gap(ui.spacing().s2).items_end().child(line.child(field).child(save));
-    if let Some(why) = sheet.refused(Row::PresetName) {
+    if let Some(why) = sheet.refused(Row::ThemeName) {
         open = open.child(ui.error_caption(why).key("save-as-refused"));
     }
     Some(open)
 }
 
-/// The control that sets `setting` (of the theme's settings `of`) to a value of its kind on
+/// The control that sets `setting` (of the style's settings `of`) to a value of its kind on
 /// `side`, showing `value`, in `half`'s look, keyed `edit-<key>-<side>`; a choice shown as segments
 /// shows them only if `segments`, else a dropdown ([`segments_fit`]). `focus` makes a toggle or
 /// a choice first in the Tab order. A color's is its swatch (`…-swatch`), which opens its picker,
 /// whose hex field is the control.
 #[allow(clippy::too_many_arguments)]
-fn theme_control(
+fn style_control(
     setting: &'static Setting,
     side: Side,
     value: Value,
@@ -627,7 +627,7 @@ fn theme_control(
             let selected = choices.iter().position(|c| c.id == id).unwrap_or(0);
             if *show == Show::Segments && segments {
                 return ui.choice(control_key, setting.label, &labels, selected, focus, move |s: &mut SettingsWindow, i| {
-                    set_theme(s, side, key, Value::Choice(choices[i].id))
+                    set_style(s, side, key, Value::Choice(choices[i].id))
                 });
             }
             ui.dropdown(
@@ -641,7 +641,7 @@ fn theme_control(
                 close_menu,
                 move |s: &mut SettingsWindow, i| {
                     close_menu(s);
-                    set_theme(s, side, key, Value::Choice(choices[i].id))
+                    set_style(s, side, key, Value::Choice(choices[i].id))
                 },
                 max,
                 layer,
@@ -649,7 +649,7 @@ fn theme_control(
         }
         (Kind::Toggle { .. }, Value::Toggle(on)) => {
             ui.sheet_switch(control_key, setting.label, on, focus, move |s: &mut SettingsWindow| {
-                set_theme(s, side, key, Value::Toggle(!on))
+                set_style(s, side, key, Value::Toggle(!on))
             })
         }
         (Kind::Color { follows }, Value::Color(set)) => {
@@ -713,24 +713,24 @@ fn theme_control(
     }
 }
 
-/// The Look Presets: the Active look's row, then a row for each saved one, in the order they were
+/// The themes: the current theme's row, then a row for each saved one, in the order they were
 /// saved, or, with none, a muted "None saved" (Save as…'s line in its place while it's open). A row is the name, chips for what its halves look
-/// like (a saved preset's ☀ and ☾ apply that half to the Active look, its ◐ both; one that's in
+/// like (a saved theme's ☀ and ☾ apply that half to the current theme, its ◐ both; one that's in
 /// use, value for value, is outlined in its accent and a press does nothing) and its buttons: the
-/// Active look's chips open its Edit…, and it has Edit… and Save as…; a saved preset's, Edit… and
+/// current theme's chips open its Edit…, and it has Edit… and Save as…; a saved theme's, Edit… and
 /// Delete. `appearance` is the one the window shows.
-fn look_presets(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance) -> El {
+fn themes(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance) -> El {
     let looks = s.looks();
-    let active = looks.preset();
-    let colors = |half: Appearance, preset: &LookPreset| {
-        let look = preset.get(half);
-        let c = look.theme.build(&look.settings).tokens.c;
+    let active = looks.theme();
+    let colors = |half: Appearance, theme: &Theme| {
+        let look = theme.get(half);
+        let c = look.style.build(&look.settings).tokens.c;
         (c.page, c.text_base, c.bg_accent)
     };
     let mut rows = vec![active_row(active, sheet, ui, &colors)];
     rows.extend(save_as(sheet, ui));
-    // The first chip takes the focus as the section does: an undo's, or the first preset's ◐.
-    let wanted = match (&sheet.chip, first(sheet, presets::SETTING)) {
+    // The first chip takes the focus as the section does: an undo's, or the first theme's ◐.
+    let wanted = match (&sheet.chip, first(sheet, themes::SETTING)) {
         (Some(chip), true) if s.saved.get(&chip.name).is_some() => Some(chip.clone()),
         (_, true) => s.saved.list().first().map(|p| Chip { name: p.name.clone(), half: None }),
         (_, false) => None,
@@ -739,21 +739,21 @@ fn look_presets(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: 
         let name = saved.name.as_str();
         let chip = |half: Option<Appearance>| {
             let halves = half.map_or(Appearance::BOTH.to_vec(), |h| vec![h]);
-            let in_use = halves.iter().all(|h| saved.preset.get(*h) == active.get(*h));
-            let shown: Vec<_> = halves.iter().map(|h| colors(*h, &saved.preset)).collect();
+            let in_use = halves.iter().all(|h| saved.theme.get(*h) == active.get(*h));
+            let shown: Vec<_> = halves.iter().map(|h| colors(*h, &saved.theme)).collect();
             let help = match (half, in_use) {
                 (None, false) => display::settings::apply_both(name),
                 (None, true) => display::settings::both_in_use(name),
                 (Some(half), false) => display::settings::apply_half(name, half.label()),
                 (Some(half), true) => display::settings::half_in_use(name, half.label()),
             };
-            let accent = colors(half.unwrap_or(appearance), &saved.preset).2;
+            let accent = colors(half.unwrap_or(appearance), &saved.theme).2;
             let glyph = match half {
                 None => Icon::Both,
                 Some(Appearance::Light) => Icon::Light,
                 Some(Appearance::Dark) => Icon::Dark,
             };
-            let chip = LookChip {
+            let chip = HalfChip {
                 glyph,
                 pages: shown.iter().map(|c| c.0).collect(),
                 texts: shown.iter().map(|c| c.1).collect(),
@@ -763,75 +763,75 @@ fn look_presets(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: 
             };
             let focus = wanted.as_ref().is_some_and(|w| w.name == saved.name && w.half == half);
             let key = format!("preset-{i}-{}", half.map_or("both", Appearance::key));
-            let apply: Box<dyn Fn(&mut SettingsWindow)> = Box::new(move |s| presets::apply(s, i, half));
-            ui.look_chip(key, chip, focus, Some(apply))
+            let apply: Box<dyn Fn(&mut SettingsWindow)> = Box::new(move |s| themes::apply(s, i, half));
+            ui.half_chip(key, chip, focus, Some(apply))
         };
         let button = |what: &str, label: &str, accessible: String| ui.button(format!("preset-{i}-{what}"), label).accessible(&accessible);
-        let edit = button("edit", "Edit…", format!("Edit {name}")).on_press(move |s: &mut SettingsWindow| presets::edit(s, i)).build();
+        let edit = button("edit", "Edit…", format!("Edit {name}")).on_press(move |s: &mut SettingsWindow| themes::edit(s, i)).build();
         let delete = button("delete", "Delete", format!("Delete {name}"))
             .fill()
-            .on_press(move |s: &mut SettingsWindow| presets::delete(s, i))
+            .on_press(move |s: &mut SettingsWindow| themes::delete(s, i))
             .build();
         let (light, dark) = (chip(Some(Appearance::Light)), chip(Some(Appearance::Dark)));
-        ui.preset_row(&format!("preset-{i}"), name, Some(chip(None)), light, dark, edit, delete)
+        ui.theme_row(&format!("preset-{i}"), name, Some(chip(None)), light, dark, edit, delete)
     });
     rows.extend(saved);
     // Save as…'s line takes "None saved"'s room while it's open, as the row it saves will.
     if s.saved.list().is_empty() && sheet.save_as.is_none() {
         rows.push(ui.muted_row("none-saved", "None saved"));
     }
-    col().key(presets::SETTING).w_full().gap(ui.spacing().s4).child(ui.card(rows))
+    col().key(themes::SETTING).w_full().gap(ui.spacing().s4).child(ui.card(rows))
 }
 
-/// The Active look's row: its chips, which open its Edit…, Edit… and Save as….
+/// The current theme's row: its chips, which open its Edit…, Edit… and Save as….
 fn active_row(
-    active: &LookPreset,
+    active: &Theme,
     sheet: &SettingsSheet,
     ui: &Ui,
-    colors: &dyn Fn(Appearance, &LookPreset) -> (rune::Color, rune::Color, rune::Color),
+    colors: &dyn Fn(Appearance, &Theme) -> (rune::Color, rune::Color, rune::Color),
 ) -> El {
     let [light, dark] = Appearance::BOTH.map(|half| {
         let (page, text, accent) = colors(half, active);
         let glyph = if half == Appearance::Light { Icon::Light } else { Icon::Dark };
         let help = display::settings::edit_active_half(half.label());
-        let chip = LookChip { glyph, pages: vec![page], texts: vec![text], accent, in_use: false, help };
-        let edit: Box<dyn Fn(&mut SettingsWindow)> = Box::new(presets::edit_active);
-        ui.look_chip::<SettingsWindow>(format!("active-{}", half.key()), chip, false, Some(edit))
+        let chip = HalfChip { glyph, pages: vec![page], texts: vec![text], accent, in_use: false, help };
+        let edit: Box<dyn Fn(&mut SettingsWindow)> = Box::new(themes::edit_active);
+        ui.half_chip::<SettingsWindow>(format!("active-{}", half.key()), chip, false, Some(edit))
     });
     let edit = ui
         .button("active-edit", "Edit…")
         .accessible("Edit the current theme")
         .first_focus(first(sheet, "look_preset"))
-        .on_press(presets::edit_active)
+        .on_press(themes::edit_active)
         .build();
-    let save = ui.button("save-as-open", "Save as…").fill().disabled(sheet.save_as.is_some()).on_press(presets::save_as).build();
-    ui.preset_row("look_preset", "Current theme", None, light, dark, edit, save)
+    let save = ui.button("save-as-open", "Save as…").fill().disabled(sheet.save_as.is_some()).on_press(themes::save_as).build();
+    ui.theme_row("look_preset", "Current theme", None, light, dark, edit, save)
 }
 
-/// The sheet over Settings of the Look Preset being edited: its name ("Current theme" for the Active
-/// one), the editor, and Done; then the Theme pop-up's list, while it's open.
+/// The sheet over Settings of the theme being edited: its name ("Current theme" for the Active
+/// one), the editor, and Done; then the Style pop-up's list, while it's open.
 fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) -> Vec<El> {
     let Some(open) = sheet.edit() else { return Vec::new() };
-    let (title, preset) = match &open.target {
-        Target::Active => ("Current theme".to_owned(), s.looks().preset().clone()),
+    let (title, theme) = match &open.target {
+        Target::Active => ("Current theme".to_owned(), s.looks().theme().clone()),
         Target::Saved(name) => match s.saved.get(name) {
-            Some(saved) => (name.as_str().to_owned(), saved.preset.clone()),
+            Some(saved) => (name.as_str().to_owned(), saved.theme.clone()),
             None => return Vec::new(),
         },
     };
     let mut menu = Vec::new();
-    // Both windows show the preset being edited, so each half's look is the one it shows.
+    // Both windows show the theme being edited, so each half's look is the one it shows.
     let looks = s.looks();
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
     let halves = [Half { ui: &light.ui, resolved: &light.resolved }, Half { ui: &dark.ui, resolved: &dark.resolved }];
-    let body = self::editor(&preset, &open.editor, sheet, ui, halves, room, open.focus.is_none(), open.focus, &mut menu);
+    let body = self::editor(&theme, &open.editor, sheet, ui, halves, room, open.focus.is_none(), open.focus, &mut menu);
     let restore = {
         use crate::model::settings::{RESTORE, restorable, restore_defaults};
-        let apart = preset.light.theme.id() != preset.dark.theme.id();
+        let apart = theme.light.style.id() != theme.dark.style.id();
         let menu_open = open.editor.menu == Some((RESTORE, Side::Both));
         let toggle = |s: &mut SettingsWindow| toggle_menu(s, RESTORE, Side::Both);
         let button = Restore { key: "edit-restore", apart, open: menu_open, toggle, restore: restore_defaults, close: close_menu };
-        restore_defaults_button(button, |side| restorable(&preset, side), ui, &mut menu)
+        restore_defaults_button(button, |side| restorable(&theme, side), ui, &mut menu)
     };
     let mut layers = ui.over_sheet(
         EDIT,
@@ -842,14 +842,14 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
             escape(s);
         },
         Some(restore),
-        Some(Box::new(presets::cancel)),
-        presets::close,
+        Some(Box::new(themes::cancel)),
+        themes::close,
     );
     layers.extend(menu);
     layers
 }
 
-/// What a Restore Defaults button does: its key, whether another theme (icon) is in each half, whether its
+/// What a Restore Defaults button does: its key, whether another style (icon) is in each half, whether its
 /// pull-down is open, and what toggles it, restores a side and closes it.
 pub(super) struct Restore<'a> {
     pub key: &'a str,
@@ -860,10 +860,10 @@ pub(super) struct Restore<'a> {
     pub close: fn(&mut SettingsWindow),
 }
 
-/// The footer's Restore Defaults button, `key`: one button while both halves show the same theme
+/// The footer's Restore Defaults button, `key`: one button while both halves show the same style
 /// (icon), resetting both; with another in each, a pull-down of Light, Dark and Both. Disabled
 /// while what it would reset is at its defaults (a pull-down's entry too). Tab reaches it with Full
-/// Keyboard Access off. The Look Preset's editor's and Customize's alike: `restorable` says what
+/// Keyboard Access off. The theme's editor's and Customize's alike: `restorable` says what
 /// each side has to restore, `open` whether the pull-down is open.
 pub(super) fn restore_defaults_button(
     Restore { key, apart, open, toggle, restore, close }: Restore<'_>,
@@ -939,18 +939,18 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui) -> El {
 }
 
 /// The faces of the App icon's chips and marks, `(page, text)` of ☀ then ☾: a fresh install's Light
-/// look and Dark one, whatever the Active look is.
+/// look and Dark one, whatever the current theme is.
 fn chip_faces() -> [(rune::Color, rune::Color); 2] {
-    let fresh = LookPreset::fresh();
+    let fresh = Theme::fresh();
     Appearance::BOTH.map(|a| {
-        let c = fresh.get(a).theme.build(&fresh.get(a).settings).tokens.c;
+        let c = fresh.get(a).style.build(&fresh.get(a).settings).tokens.c;
         (c.page, c.text_base)
     })
 }
 
 /// The App icon's sheet (#87): Pairs, a tile for each designed pair, its two icons split on the
 /// diagonal, which a press applies (both halves), outlined while both halves are its icons; then
-/// Icons, a tile for Follow theme, every icon there is and each image added, each with ◐ ☀ ☾
+/// Icons, a tile for Follow style, every icon there is and each image added, each with ◐ ☀ ☾
 /// under it ([`chip_choice`](crate::model::settings::chip_choice), [`chip_in_use`]), ☀ drawn light and ☾ dark; then "+ Add image…". An
 /// added image's tile has an × on hover. An image file dropped on the sheet is added too. Done
 /// closes it.
@@ -1012,7 +1012,7 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
     let mut tiles = vec![tile(
         "icon-follow".into(),
         None,
-        icon.image_in(&icon.theme_icon(appearance == Appearance::Dark).unwrap_or_else(|| manifest.default().id.clone()), appearance),
+        icon.image_in(&icon.style_icon(appearance == Appearance::Dark).unwrap_or_else(|| manifest.default().id.clone()), appearance),
         "Follow theme",
         "The icon of the theme each Appearance shows",
         None,

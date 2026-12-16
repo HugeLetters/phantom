@@ -152,37 +152,37 @@ pub fn command_palette() -> &'static str {
     "Command palette…"
 }
 
-/// The Look Preset editor's command that keeps the edits: "Done".
+/// The theme editor's command that keeps the edits: "Done".
 pub fn done() -> &'static str {
     "Done"
 }
 
-/// The Look Preset editor's command that drops the edits: "Cancel".
+/// The theme editor's command that drops the edits: "Cancel".
 pub fn cancel() -> &'static str {
     "Cancel"
 }
 
-/// The Look Preset editor's command that sets both halves back to the defaults: "Restore Defaults".
+/// The theme editor's command that sets both halves back to the defaults: "Restore Defaults".
 pub fn restore_defaults() -> &'static str {
     "Restore Defaults"
 }
 
-/// The Look Preset editor's command that sets the Light half back to its defaults.
+/// The theme editor's command that sets the Light half back to its defaults.
 pub fn restore_light_defaults() -> &'static str {
     "Restore Defaults ☀"
 }
 
-/// The Look Preset editor's command that sets the Dark half back to its defaults.
+/// The theme editor's command that sets the Dark half back to its defaults.
 pub fn restore_dark_defaults() -> &'static str {
     "Restore Defaults ☾"
 }
 
-/// The Look Preset editor's command that gives a joined row a value per half: "Split".
+/// The theme editor's command that gives a joined row a value per half: "Split".
 pub fn split() -> &'static str {
     "Split"
 }
 
-/// The Look Preset editor's command that gives a split row one value for both halves: "Join".
+/// The theme editor's command that gives a split row one value for both halves: "Join".
 pub fn join() -> &'static str {
     "Join"
 }

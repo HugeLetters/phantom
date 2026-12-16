@@ -78,8 +78,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    After a restart, a file that doesn't match is found again by the next Check; until then the
    torrent shows only what it can see without reading, such as a missing file.
 
-   A halted torrent shows *which* files, and "—" instead of a percentage. A theme is told "halted,
-   no number, this status" and draws it its own way. In the Phantom theme the bar is full, in the
+   A halted torrent shows *which* files, and "—" instead of a percentage. A style is told "halted,
+   no number, this status" and draws it its own way. In the Phantom style the bar is full, in the
    error colour. An Unchecked torrent isn't a problem, so its bar is empty.
 
 4. **Resume is Check, then download.** On a halted or paused torrent, Resume checks it and downloads what's

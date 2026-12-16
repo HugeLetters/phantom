@@ -7,7 +7,7 @@
 //! The line holds only words Phantom writes: short, and known in advance ("Added the torrent",
 //! "Can't open the file", "Download limit undone"; a setting's name is Phantom's own). Anything
 //! from outside goes in the list, as [`Notice::with_names`], [`Notice::with_text`] or a [`Listing`]: file paths, file names,
-//! torrent names (and the names a user gave a Look Preset), errors from macOS or a peer, and a change as
+//! torrent names (and the names a user gave a theme), errors from macOS or a peer, and a change as
 //! "old → new". A notice whose line leaves something out has more to read, so it has a list, and a
 //! click on the bar opens the list even when it's the only notice. Wording lives in `client::display`:
 //! a notice's line and its list are separate functions there, and a test

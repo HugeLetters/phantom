@@ -1,4 +1,4 @@
-//! Phantom, the default theme: complete, and the end of every theme's parent chain. Its tokens
+//! Phantom, the default style: complete, and the end of every style's parent chain. Its tokens
 //! are rune-kit's neutral kit, light or dark as its Tone says, recolored by its Colors (`colors`);
 //! its blocks are the building blocks as `ui` writes them, with its own icons; its App icon is the
 //! bundle's own, or drawn with a Tile color (`app_icon`).
@@ -14,7 +14,7 @@ use rune_kit::Kit;
 #[cfg(test)]
 use super::Look;
 use super::setting::{Choice, Kind, Section, Setting, Show, Value, Values};
-use super::{Built, Colors, Motion, Spacing, Theme, ThemeLook};
+use super::{Built, Colors, Motion, Spacing, Style, ThemeHalf};
 use crate::ui::Icon;
 
 pub struct Phantom;
@@ -31,7 +31,7 @@ pub const CORNERS: &str = "corners";
 pub const MOTION: &str = "motion";
 
 /// Corners and Motion's section.
-static LOOK: Section = Section { key: "look", title: "Details", folds: false };
+static DETAILS: Section = Section { key: "look", title: "Details", folds: false };
 
 /// Tone, then Look (Corners, Motion), then Colors: the bases, then every other color.
 static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
@@ -59,7 +59,7 @@ static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
                 show: Show::Dropdown,
             },
         )
-        .in_section(&LOOK)
+        .in_section(&DETAILS)
         .with_keywords(&["theme", "appearance", "radius", "rounded", "edges", "shape", "skin"]),
         Setting::new(
             MOTION,
@@ -74,7 +74,7 @@ static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
                 show: Show::Dropdown,
             },
         )
-        .in_section(&LOOK)
+        .in_section(&DETAILS)
         .with_keywords(&["theme", "appearance", "animation", "animations", "reduce", "accessibility", "transitions"]),
     ];
     settings.extend(colors::settings());
@@ -99,7 +99,7 @@ fn motion(value: Option<Value>) -> Motion {
     }
 }
 
-impl Theme for Phantom {
+impl Style for Phantom {
     fn id(&self) -> &'static str {
         "phantom"
     }
@@ -108,7 +108,7 @@ impl Theme for Phantom {
         "Phantom"
     }
 
-    fn parent(&self) -> Option<&'static dyn Theme> {
+    fn parent(&self) -> Option<&'static dyn Style> {
         None
     }
 
@@ -133,7 +133,7 @@ impl Theme for Phantom {
         }
     }
 
-    fn icons(&self) -> &'static [super::icon::ThemeIcon] {
+    fn icons(&self) -> &'static [super::icon::StyleIcon] {
         &app_icon::ICONS
     }
 }
@@ -144,16 +144,16 @@ pub fn icon(icon: Icon) -> &'static rune::Icon {
 }
 
 /// Phantom in the Tone `dark` says.
-pub fn theme_look(dark: bool) -> ThemeLook {
+pub fn theme_half(dark: bool) -> ThemeHalf {
     let mut settings = Values::defaults(&SETTINGS);
     settings.set(TONE, Value::Choice(if dark { "dark" } else { "light" }));
-    ThemeLook { theme: &PHANTOM, settings }
+    ThemeHalf { style: &PHANTOM, settings }
 }
 
-/// [`theme_look`], resolved.
+/// [`theme_half`], resolved.
 #[cfg(test)]
 pub fn look(dark: bool) -> Look {
-    Look::build(&theme_look(dark))
+    Look::build(&theme_half(dark))
 }
 
 #[cfg(test)]
@@ -164,7 +164,7 @@ mod tests {
     use super::*;
 
     fn radii(corners: &str, dark: bool) -> [f32; 5] {
-        let mut look = theme_look(dark);
+        let mut look = theme_half(dark);
         assert!(look.settings.set(
             CORNERS,
             Value::Choice(match corners {
@@ -182,7 +182,7 @@ mod tests {
         for dark in [false, true] {
             let kit = Kit::neutral(dark).radius;
             assert_eq!(radii("small", dark), [kit.xs, kit.sm, kit.md, kit.lg, kit.xl]);
-            assert_eq!(Look::build(&theme_look(dark)).ui.tokens().radius.md, kit.md);
+            assert_eq!(Look::build(&theme_half(dark)).ui.tokens().radius.md, kit.md);
         }
         assert_eq!(radii("small", false), [2.0, 4.0, 6.0, 8.0, 10.0]);
     }
@@ -197,7 +197,7 @@ mod tests {
 
     /// Whether a window drawn in `motion`'s look reduces motion, when the Mac does or doesn't.
     fn reduced(motion: &str, system: bool) -> bool {
-        let mut look = theme_look(false);
+        let mut look = theme_half(false);
         assert!(look.settings.set(
             MOTION,
             Value::Choice(match motion {
@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(Motion::default(), Motion::Follow);
         for system in [false, true] {
             assert_eq!(Motion::Follow.reduced(system), system);
-            let look = theme_look(false);
+            let look = theme_half(false);
             type Seen = (Rc<Look>, Rc<Cell<Option<bool>>>);
             let seen = Rc::new(Cell::new(None));
             let state = (Rc::new(Look::build(&look)), seen.clone());

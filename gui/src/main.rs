@@ -27,9 +27,9 @@ mod scenes;
 mod service;
 mod settings;
 mod shortcuts;
+mod style;
 #[cfg(test)]
 mod tests;
-mod theme;
 mod ui;
 #[cfg(any(test, not(feature = "headless")))]
 mod unaccepted;
@@ -186,7 +186,7 @@ fn wide<S: 'static>(app: App<S>) -> App<S> {
     app.wide_color(true).wide_color_blend(rune::WideColorBlend::Srgb)
 }
 
-/// Settings' keys: ⌘W closes it (a Look Preset's sheet first), as Escape does (its page's own, see `views::settings`); ⌘, raises
+/// Settings' keys: ⌘W closes it (a theme's sheet first), as Escape does (its page's own, see `views::settings`); ⌘, raises
 /// it; ⌘P opens the command palette (where the sheet over it leaves it); ⌘Z, once no field took it as
 /// its text's, is the main window's (#221, #255): the newest change, whichever; ⌘Q quits; nothing else
 /// of the main window's shortcuts.
@@ -250,13 +250,13 @@ fn setup(s: &mut SettingsWindow, waker: Waker) {
     }
 }
 
-/// The App icons and the choice kept in `gui.json`, following `theme`; headless, nothing is kept.
-fn app_icon(theme: Icons) -> AppIcon {
+/// The App icons and the choice kept in `gui.json`, following `style`; headless, nothing is kept.
+fn app_icon(style: Icons) -> AppIcon {
     let manifest = Manifest::load(&platform::app_icon::manifest_dir());
     if rune::tooling::headless_run().is_some() {
-        return AppIcon::new(manifest, None, theme, |_| {});
+        return AppIcon::new(manifest, None, style, |_| {});
     }
-    kept_app_icon(&settings::file::path(), manifest, theme, platform::show_app_icon)
+    kept_app_icon(&settings::file::path(), manifest, style, platform::show_app_icon)
 }
 
 /// The App icon as the `gui.json` at `path` keeps it, keeping each change there before `show`
@@ -264,21 +264,21 @@ fn app_icon(theme: Icons) -> AppIcon {
 fn kept_app_icon(
     path: &std::path::Path,
     manifest: Option<Manifest>,
-    theme: Icons,
+    style: Icons,
     mut show: impl FnMut(IconChange<'_>) + 'static,
 ) -> AppIcon {
     use platform::app_icon::{ADDED, SETTING};
     let choice = settings::file::read_at(path, SETTING);
     let added: Vec<String> = settings::file::read_at(path, ADDED).unwrap_or_default();
-    let tints = settings::file::read_at(path, theme::icon::SETTING).unwrap_or_default();
+    let tints = settings::file::read_at(path, style::icon::SETTING).unwrap_or_default();
     let at = path.to_owned();
-    AppIcon::new(manifest, choice, theme, move |change| {
+    AppIcon::new(manifest, choice, style, move |change| {
         match &change {
             IconChange::Chose(choice) => settings::file::keep_logged_at(&at, SETTING, *choice),
             IconChange::Added(added) => settings::file::keep_logged_at(&at, ADDED, Some(added)),
-            IconChange::Tints(tints) => settings::file::keep_logged_at(&at, theme::icon::SETTING, Some(*tints)),
+            IconChange::Tints(tints) => settings::file::keep_logged_at(&at, style::icon::SETTING, Some(*tints)),
             #[cfg(any(target_os = "macos", test))]
-            IconChange::Theme(_) | IconChange::Loaded(_) => {}
+            IconChange::Style(_) | IconChange::Loaded(_) => {}
         }
         show(change);
     })
@@ -391,7 +391,7 @@ fn main() {
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::files::data_dir().join("gui.json")) } else { Ok(vec![]) };
     // The toolbar is in the band (#33), framed as the OS frames it (`platform::band`).
-    let main_app = platform::band::os().install(wide(App::new(spec())), theme::Spacing::phantom().toolbar);
+    let main_app = platform::band::os().install(wide(App::new(spec())), style::Spacing::phantom().toolbar);
     let mut app = main_app
         .standard_menus()
         .keep_running()

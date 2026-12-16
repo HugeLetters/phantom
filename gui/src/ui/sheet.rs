@@ -53,9 +53,9 @@ const IN_USE_GAP: f32 = 2.0;
 /// What a sheet runs on a press, on its state `S`.
 type OnSheet<S> = Box<dyn Fn(&mut S)>;
 
-/// What a chip of a Look Preset's half, or of both, shows ([`Ui::look_chip`]): the look itself,
-/// no theme name.
-pub struct LookChip {
+/// What a chip of a theme's half, or of both, shows ([`Ui::half_chip`]): the look itself,
+/// no style name.
+pub struct HalfChip {
     /// ☀, ☾ or ◐.
     pub glyph: Icon,
     /// The page of each half it stands for: one, or the Light's then the Dark's, split diagonally.
@@ -64,7 +64,7 @@ pub struct LookChip {
     pub texts: Vec<rune::Color>,
     /// The accent that outlines it while it's in use.
     pub accent: rune::Color,
-    /// It's the Active look's half (◐: both), value for value.
+    /// It's the current theme's half (◐: both), value for value.
     pub in_use: bool,
     /// What it's named, for a screen reader and the hover: what a press does, or, in use, why it
     /// does nothing.
@@ -207,7 +207,7 @@ impl Ui {
         super::color_picker::SWATCH
     }
 
-    /// How a Look Preset's editor row ([`Ui::halves_row`]), in halves `half` wide, lays out its
+    /// How a theme's editor row ([`Ui::halves_row`]), in halves `half` wide, lays out its
     /// `label` and controls: [`Fit::Aligned`] (every row's controls in one column, after a label
     /// column) where they fit beside it; else [`Fit::Compact`], the left control right after
     /// the label's own text, where they fit there; else [`Fit::Stacked`]. `needs[0]` is the left
@@ -367,11 +367,11 @@ impl Ui {
         el().key(key).child(menu)
     }
 
-    /// A chip of a Look Preset's half (or both): its glyph over its look, 22 pt square, keyed `key`.
+    /// A chip of a theme's half (or both): its glyph over its look, 22 pt square, keyed `key`.
     /// `on_apply`, if there's one, makes it a button, a press calling it; in use it's outlined in
     /// the half's accent and a press does nothing. Without `on_apply` it only shows. Either way its
     /// hover reads `help`. `first_focus`: first in the Tab order.
-    pub fn look_chip<S: 'static>(&self, key: String, chip: LookChip, first_focus: bool, on_apply: Option<OnSheet<S>>) -> El {
+    pub fn half_chip<S: 'static>(&self, key: String, chip: HalfChip, first_focus: bool, on_apply: Option<OnSheet<S>>) -> El {
         let k = &self.k;
         let c = &k.c;
         let glyph =
@@ -436,12 +436,12 @@ impl Ui {
         el().key(key).child(chip_el)
     }
 
-    /// A row of the Look Presets: `name`, then columns: `both` (◐; empty for the Active look),
+    /// A row of the themes: `name`, then columns: `both` (◐; empty for the current theme),
     /// `light`, `dark`, `edit` and `last`, which go under the name, right-aligned, when the window is
     /// too narrow for one line. The columns are the same width in every row, so they line up; the
     /// last is as wide as a "Save as…" button, the widest it holds.
     #[allow(clippy::too_many_arguments)]
-    pub fn preset_row(&self, key: &str, name: &str, both: Option<El>, light: El, dark: El, edit: El, last: El) -> El {
+    pub fn theme_row(&self, key: &str, name: &str, both: Option<El>, light: El, dark: El, edit: El, last: El) -> El {
         let k = &self.k;
         let name = text(name.to_owned()).font(k.ty.ui).color(k.c.text_base).grow(1.0).min_w(96.0).wrap();
         let both = both.unwrap_or_else(|| el().key("no-both").size(CHIP, CHIP).a11y_hidden());
@@ -463,7 +463,7 @@ impl Ui {
             .child(controls)
     }
 
-    /// A sheet over the window (a Look Preset's editor, the App icon's tiles): `title` over
+    /// A sheet over the window (a theme's editor, the App icon's tiles): `title` over
     /// `body`, and Done right under it, `on_cancel`'s Cancel (`<key>-cancel`) left of it if there's
     /// one; as tall as they are, up to the window less the title band above and 20 pt below, past
     /// which the body
@@ -560,7 +560,7 @@ impl Ui {
         card
     }
 
-    /// A row of a Look Preset's editor, the sheet's body split down the middle: the left half is
+    /// A row of a theme's editor, the sheet's body split down the middle: the left half is
     /// drawn entirely in the Light look and the right half entirely in the Dark one (`looks`, Light's
     /// then Dark's; backgrounds too). The left holds `label`, then the ☀ control, or, joined, the one
     /// control for both halves, left-aligned where a split row's ☀ control sits; the right holds the
@@ -718,7 +718,7 @@ impl Ui {
         self.halves_line(key, left, col().w_full(), [light.k.c.page, dark.k.c.page])
     }
 
-    /// The heading of a Look Preset's editor's half, drawn in that half's look (`self`): ☀ Light
+    /// The heading of a theme's editor's half, drawn in that half's look (`self`): ☀ Light
     /// or ☾ Dark on its card color, keyed `halves-header-light` or `-dark`.
     pub fn half_heading(&self, appearance_dark: bool) -> El {
         let k = &self.k;
@@ -735,7 +735,7 @@ impl Ui {
             .child(text(name.to_owned()).font(k.ty.text_small).color(k.c.text_muted))
     }
 
-    /// Over a Look Preset's editor's shared rows, always: the two headings
+    /// Over a theme's editor's shared rows, always: the two headings
     /// ([`Ui::half_heading`]) over their columns, the Light's in the left half, past the labels,
     /// the Dark's in the right.
     pub fn halves_header(&self, light: El, dark: El, looks: [&Ui; 2]) -> El {
@@ -751,7 +751,7 @@ impl Ui {
     }
 
     /// A halves row's Join or Split, keyed `<prefix>-split` while it's `joined` and `<prefix>-join`
-    /// while it's split, for a Look Preset's editor and the App icon's Customize alike.
+    /// while it's split, for a theme's editor and the App icon's Customize alike.
     pub fn join_control<S: 'static>(
         &self,
         prefix: &str,
@@ -901,7 +901,7 @@ impl Ui {
     }
 
     /// A chip under an App icon's tile: ◐ both halves (`half` `None`), ☀ Light, ☾ Dark (`Some(true)`),
-    /// drawn as the Look Presets' chips are, ☀ on `faces`' Light page and ☾ on its Dark one (each
+    /// drawn as the themes' chips are, ☀ on `faces`' Light page and ☾ on its Dark one (each
     /// `(page, text)`), ◐ split between them; outlined while it's in use, when a press does
     /// nothing.
     pub fn icon_chip<S: 'static>(
@@ -919,8 +919,8 @@ impl Ui {
             Some(true) => (Icon::Dark, vec![dark_page], vec![dark_text]),
             Some(false) => (Icon::Light, vec![light_page], vec![light_text]),
         };
-        let chip = LookChip { glyph, pages, texts, accent: self.k.c.border_focus, in_use, help };
-        self.look_chip(key, chip, false, Some(Box::new(on_press)))
+        let chip = HalfChip { glyph, pages, texts, accent: self.k.c.border_focus, in_use, help };
+        self.half_chip(key, chip, false, Some(Box::new(on_press)))
     }
 
     /// A tile's name: centred over up to two lines, cut with "…" only past the second (the whole of
@@ -1084,8 +1084,8 @@ impl Ui {
     }
 }
 
-/// What a Look Preset's editor row holds: one control for both halves, built in each half's
-/// look, or one in each half's column (`None`: that half's theme hasn't the setting).
+/// What a theme's editor row holds: one control for both halves, built in each half's
+/// look, or one in each half's column (`None`: that half's style hasn't the setting).
 pub enum Halves {
     Joined(El),
     Split(Option<El>, Option<El>),
@@ -1094,16 +1094,16 @@ pub enum Halves {
 /// How big an App icon row's preview is.
 const PREVIEW: f32 = 24.0;
 
-/// How wide a Look Preset's editor row's label is, and its Join or Split's cell.
+/// How wide a theme's editor row's label is, and its Join or Split's cell.
 const HALF_LABEL: f32 = 96.0;
 const HALF_TOGGLE: f32 = 46.0;
 /// How an editor's row lays out its label and controls.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fit {
-    /// The controls beside the label (in a label column, in a Look Preset's halves).
+    /// The controls beside the label (in a label column, in a theme's halves).
     Aligned,
     /// The label at its own width, the control after it, which gives way ("…" in a dropdown) or,
-    /// in a Look Preset's halves, starts where the text ends instead of in the column.
+    /// in a theme's halves, starts where the text ends instead of in the column.
     Compact,
     /// The controls on a line of their own under the label.
     Stacked,

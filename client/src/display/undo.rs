@@ -315,7 +315,7 @@ pub fn undo_failed() -> &'static str {
     "Couldn't undo the change"
 }
 
-/// Edit ▸ Undo naming a change by `what` ([`preset_change`], [`of_preset`]): "Undo Apply Evening".
+/// Edit ▸ Undo naming a change by `what` ([`theme_change`], [`of_theme`]): "Undo Apply Evening".
 pub fn undo_named(what: &str) -> String {
     format!("Undo {what}")
 }

@@ -104,7 +104,7 @@ impl Ui {
     /// stronger again pressed. `off` is why it can't be pressed now (a torrent moving), when it can't:
     /// then it's the same button greyed, with that as its hover tip. The icon is muted, in full strength while `strong` (its row hovered
     /// or selected). It's a little under the row's height; the screen centres it in its cell. It's drawn
-    /// through the look's icon lookup, so a theme can swap it. The screen gives it its press.
+    /// through the look's icon lookup, so a style can swap it. The screen gives it its press.
     pub fn row_toggle(&self, pausing: bool, strong: bool, off: Option<&str>) -> El {
         let (icon_, label) = if pausing { (Icon::PauseSolid, "Pause") } else { (Icon::ResumeSolid, "Resume") };
         let c = &self.k.c;

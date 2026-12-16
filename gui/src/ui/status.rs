@@ -5,7 +5,7 @@ use rune::{Color, El, el, text};
 use super::Ui;
 
 /// What a piece of text or a status dot means, for the look to color: screens pick the tone,
-/// only the building blocks turn it into a color, so a theme can restyle each.
+/// only the building blocks turn it into a color, so a style can restyle each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     Normal,

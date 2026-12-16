@@ -48,6 +48,8 @@ people say "theme". The glossary ([GUI](../../gui/GLOSSARY.md)) has the new ones
 | Phantom's "Look" section (Corners, Motion) | **Details** |
 | Follow the look (App icon) | **Follow theme** |
 
+In code: `LookPreset` became `Theme`, `ThemeLook` `ThemeHalf`, and the `theme` module `style` (with the `Style` trait). The keys in `gui.json` and the `"theme"` key of a half are unchanged.
+
 Read "a theme" above as "a style" wherever it means the collection. The keys in `gui.json` keep
 their names (`look_preset`, `saved_presets`, `"theme"` in a half): renaming them would reset
 every person's setup, and stored data has no migration.

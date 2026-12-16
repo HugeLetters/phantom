@@ -1,4 +1,4 @@
-//! The color popup's `sRGB | P3` switch (#1077), wherever the popup is: a Look Preset's editor and
+//! The color popup's `sRGB | P3` switch (#1077), wherever the popup is: a theme's editor and
 //! the App icon's Customize sheet, in each half and joined.
 
 use std::rc::Rc;
@@ -11,10 +11,10 @@ use rune::{Key, KeyEvent, Mods};
 use super::super::{Desk, generated::rect_of};
 use super::{customize, manifest};
 use crate::model::settings::{AppIcon, Side, shown_color};
-use crate::theme::icon::Tint;
-use crate::theme::oklab::{Gamut, Okhsl};
-use crate::theme::preset::{Appearance, Looks};
-use crate::theme::setting::{Rgb, Space, Value};
+use crate::style::icon::Tint;
+use crate::style::oklab::{Gamut, Okhsl};
+use crate::style::setting::{Rgb, Space, Value};
+use crate::style::theme::{Appearance, Looks};
 
 const TILE: &str = "tile";
 const SIDES: [Side; 3] = [Side::Both, Side::Only(Appearance::Light), Side::Only(Appearance::Dark)];
@@ -114,7 +114,7 @@ impl Popup {
         let s = &d.settings.state;
         let of = |half| match self.place {
             Place::Customize => crate::model::settings::customize::shown(s, "phantom", half, TILE),
-            Place::Editor => shown_color(s.looks.borrow().preset(), Side::Only(half), "accent"),
+            Place::Editor => shown_color(s.looks.borrow().theme(), Side::Only(half), "accent"),
         };
         self.side.appearances().iter().map(|&half| of(half).expect("a color")).collect()
     }
@@ -124,7 +124,7 @@ impl Popup {
         let half = self.side.appearances()[0];
         match self.place {
             Place::Customize => matches!(d.settings.state.app_icon.tint("phantom", half, TILE), Tint::Color(_)),
-            Place::Editor => matches!(d.main.state.looks.borrow().preset().get(half).settings.get("accent"), Some(Value::Color(Some(_)))),
+            Place::Editor => matches!(d.main.state.looks.borrow().theme().get(half).settings.get("accent"), Some(Value::Color(Some(_)))),
         }
     }
 

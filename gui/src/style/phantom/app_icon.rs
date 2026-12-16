@@ -9,14 +9,14 @@
 //! half, and can't follow the look.
 
 use super::super::Look;
-use super::super::icon::{IconSetting, IconValues, ThemeIcon, Tint};
-use super::super::preset::Appearance;
+use super::super::icon::{IconSetting, IconValues, StyleIcon, Tint};
 use super::super::setting::Rgb;
+use super::super::theme::Appearance;
 
 /// The tile's color setting.
 pub const TILE: &str = "tile";
 
-pub static ICONS: [ThemeIcon; 1] = [ThemeIcon { id: "phantom", settings: &[IconSetting { key: TILE, label: "Tile" }], draw, color }];
+pub static ICONS: [StyleIcon; 1] = [StyleIcon { id: "phantom", settings: &[IconSetting { key: TILE, label: "Tile" }], draw, color }];
 
 /// The picture the shipped icon is rendered from.
 const PICTURE: &str = include_str!("../../../../design/icons/picks/phantom.svg");
@@ -50,7 +50,7 @@ fn draw(values: &IconValues, look: Option<&Look>, half: Appearance) -> Option<St
     let look = match look {
         Some(look) => look,
         None => {
-            fresh = Look::build(&super::theme_look(half == Appearance::Dark));
+            fresh = Look::build(&super::theme_half(half == Appearance::Dark));
             &fresh
         }
     };
@@ -164,7 +164,7 @@ mod tests {
     /// Following the look, the tile is its Background, the ghost its Text and the eyes the tile's
     /// color, in both Tones (the Accent never shows); with no Phantom look to follow, it's the icon's own.
     #[test]
-    fn follow_the_look_is_its_background_tile_text_ghost_and_tile_colored_eyes() {
+    fn follow_theme_is_its_background_tile_text_ghost_and_tile_colored_eyes() {
         for dark in [false, true] {
             let look = super::super::look(dark);
             let tile = look.resolved.color("background").unwrap();
