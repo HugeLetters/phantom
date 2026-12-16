@@ -100,6 +100,67 @@ fn in_header(rt: &Runtime<Phantom>) -> bool {
     elements.iter().any(|e| !e.exiting && e.key.as_deref() == Some("rename-field") && e.path.starts_with(&inside))
 }
 
+/// Where every keyed element of the details pane is, but the name's own and the bar of a file's
+/// progress (which grows by itself), and where the name's text starts.
+fn pane_layout(rt: &Runtime<Phantom>, name: &str) -> (Vec<(String, [f32; 4])>, [f32; 2]) {
+    let elements = rt.elements();
+    let pane = elements.iter().find(|e| e.key.as_deref() == Some("details")).expect("the pane").path.clone();
+    let name_at = ["details-name", "details-name-room"]
+        .into_iter()
+        .find_map(|key| elements.iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting))
+        .expect("the name or its field")
+        .path
+        .clone();
+    let rest = elements.iter().filter(|e| !e.exiting && e.path.starts_with(&pane) && !e.path.starts_with(&name_at));
+    let rest =
+        rest.filter(|e| e.key.as_deref().is_some_and(|k| k != "fill")).map(|e| (e.key.clone().unwrap_or_default(), e.rect)).collect();
+    // Open, the text is the field's own: the title under it is undrawn.
+    let text_at = elements.iter().find(|e| e.key.as_deref() == Some("rename-field") && !e.exiting).map_or(name_at, |e| e.path.clone());
+    let text =
+        elements.iter().find(|e| !e.exiting && e.path.starts_with(&text_at) && e.text.as_deref() == Some(name)).expect("the name's text");
+    (rest, [text.rect[0], text.rect[1]])
+}
+
+/// Opening the field moves nothing (#87): the name's text is at the same x and y as the title it
+/// replaces, and every other element of the pane, the header's height included, is where it was; and
+/// closing it puts the title back as it was. At the window's usual size and its smallest.
+#[test]
+fn opening_the_field_moves_nothing() {
+    for size in [(960.0, 600.0), (640.0, 320.0)] {
+        let mut rt = app(with_a_movie());
+        rt.set_viewport(size, 2.0);
+        tap(&mut rt, "rows/1");
+        for _ in 0..3 {
+            settle(&mut rt);
+        }
+        let closed = pane_layout(&rt, "Album");
+        assert!(!in_header(&rt));
+        row_pick(&mut rt, 1, RENAME);
+        for _ in 0..3 {
+            settle(&mut rt);
+        }
+        assert!(in_header(&rt), "{size:?}: open");
+        let (field, side) =
+            (generated::rect_of(&rt, "rename-over").expect("the box"), generated::rect_of(&rt, "details-side").expect("the size"));
+        // Its edge may touch the size's first letter, by the caret's room (2 pt) and a rounding.
+        assert!(field[0] + field[2] <= side[0] + 2.5, "{size:?}: the box covers none of the size: {field:?}, {side:?}");
+        let open = pane_layout(&rt, "Album");
+        assert_eq!(open.1, closed.1, "{size:?}: the name's text");
+        assert!(open.0 == closed.0, "{size:?}: the pane's other elements, open: {:?}", moved(&closed.0, &open.0));
+        escape(&mut rt);
+        for _ in 0..3 {
+            settle(&mut rt);
+        }
+        let back = pane_layout(&rt, "Album");
+        assert!(back == closed, "{size:?}: closed again");
+    }
+}
+
+/// The elements of `b` that aren't where `a` has them.
+fn moved(a: &[(String, [f32; 4])], b: &[(String, [f32; 4])]) -> Vec<(String, [f32; 4], Option<[f32; 4]>)> {
+    b.iter().filter(|e| !a.contains(e)).map(|(k, r)| (k.clone(), *r, a.iter().find(|(key, _)| key == k).map(|(_, r)| *r))).collect()
+}
+
 /// Rename… opens the field in the details pane's header, so it's offered whenever the pane shows
 /// one torrent, whether or not the list shows its Name column: hidden by the columns menu, or
 /// dropped by a narrow window (ADR 0013).
@@ -299,6 +360,7 @@ fn a_refused_name_keeps_the_field_open_after_a_click_away() {
     let r = &rt.state.rename;
     assert_eq!((r.id, r.field.text.as_str(), r.field.focused), (Some(1), "AC/DC", true), "open, focused, as typed");
     assert_eq!(texts(&rt, "rename-note-content"), ["A name can't contain “/”"]);
+    assert!(rt.find("rename-note-icon").is_some(), "the error icon before the text");
     rt.paste("x");
     settle(&mut rt);
     assert!(texts(&rt, "rename-note-content").is_empty(), "gone on the next keystroke");

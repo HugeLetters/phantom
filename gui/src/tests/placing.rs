@@ -172,6 +172,7 @@ fn a_name_another_file_has_or_none_can_have_keeps_the_field_open_saying_why() {
         let r = rt.state.placing.rename.as_ref().expect("still open");
         assert!(r.field.focused && r.field.text == typed, "{typed}: open, focused, as typed");
         assert_eq!(texts(&rt, "file-rename-note-content"), [why], "{typed}");
+        assert!(rt.find("file-rename-note-icon").is_some(), "{typed}: the error icon before the text");
     }
     rt.paste("x");
     settle(&mut rt);

@@ -417,7 +417,7 @@ Give a torrent a new name on disk where it is (in the row menu and the palette, 
 `phantom rename`): a torrent of one file its file's, a torrent of several its folder's (the files
 in it keep theirs). The details pane's header name becomes a field with its name, the part before
 the extension selected, the text where the name was, as wide as the name may be there (60 % of the
-header; a long name scrolls inside it); the list's row shows the new name once done.
+header; a long name scrolls inside it), in a box of its own that grows outward round the text, so the text, the header and the pane stay where they were; the list's row shows the new name once done.
 Return or a click away renames it; only Escape doesn't. A name a file can't have (empty, with `/`
 or `:`, `.` or `..`, too long) keeps the field open, said in a tooltip under it until the next
 keystroke. Its files are renamed as a Move on the same drive does,
