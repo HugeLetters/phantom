@@ -1243,14 +1243,13 @@ impl Pack {
     ) {
         for f in 0..FILES {
             // An empty file it gets is opened for librqbit to write, which gives it its length: it takes no
-            // space yet, as one made. One no note names is the torrent's to download into (rule 2): the
-            // grant adopts it, noted Made as it has its length (`Slots::grant`, #1273).
+            // space yet, as one made. It's the torrent's to download into (rule 2): with no note naming it,
+            // the grant adopts it, noted Made at its length (`Slots::grant`, #1273); a note naming it has
+            // the same stamp, as nothing wrote it since.
             if !self.off[f] && disk[f] == OnDisk::Empty {
                 disk[f] = OnDisk::Sparse;
-                if !self.noted[f].names(inodes[f]) {
-                    self.open[f] = Some(inodes[f]);
-                    self.noted[f] = Note::Of(inodes[f], stamp(stamps, inodes[f]));
-                }
+                self.open[f] = Some(inodes[f]);
+                self.noted[f] = Note::Of(inodes[f], stamp(stamps, inodes[f]));
             }
             // Nor one a note names: gone, it's Missing files (#757).
             if self.off[f] || disk[f] != OnDisk::Absent || self.noted[f] != Note::None {
