@@ -75,10 +75,6 @@ fn headings(d: &Desk) -> Vec<String> {
     super::palette::headings(&d.main)
 }
 
-fn highlighted(d: &Desk) -> String {
-    names(d)[crate::model::palette::highlighted(&d.main.state)].clone()
-}
-
 fn palette_open(d: &Desk) -> bool {
     d.main.state.palette.is_open()
 }
@@ -113,14 +109,14 @@ fn a_setting_matches_by_its_letters_with_the_first_at_a_word_start() {
     assert!(name_score("", "Anything").is_none() || name_score("", "Anything") == Some(0));
 }
 
-/// "tone" lists Tone in each half, found by its name; "radius" finds Corners by a keyword; not
-/// "Stop seeding after". Typing puts the Settings group first, over the selection's commands.
+/// "keep" finds Keep awake by its name, "seed" nothing but what has the word; no row is a single
+/// setting of the Look. Typing puts the Settings group first, over the selection's commands.
 #[test]
 fn typing_finds_settings_by_name_and_keyword_and_puts_the_best_group_first() {
     let mut d = desk(with_an_album());
     d.settle();
-    search(&mut d, "tone");
-    assert_eq!(names(&d), ["Tone ☀", "Tone ☾"]);
+    search(&mut d, "keep");
+    assert_eq!(names(&d), ["Keep awake"]);
     assert_eq!(headings(&d), ["Settings"]);
     type_in(&mut d, "zzz");
     assert!(names(&d).is_empty());
@@ -129,46 +125,34 @@ fn typing_finds_settings_by_name_and_keyword_and_puts_the_best_group_first() {
     }
     press(&mut d, Key::Escape);
     search(&mut d, "radius");
-    assert_eq!(names(&d), ["Corners"], "by a keyword");
-    press(&mut d, Key::Escape);
-    search(&mut d, "dlf");
-    assert!(names(&d).contains(&"Default download folder".to_owned()), "{:?}", names(&d));
+    assert!(names(&d).is_empty(), "no row for Corners: {:?}", names(&d));
     press(&mut d, Key::Escape);
     search(&mut d, "theme");
-    assert!(names(&d).contains(&"Corners".to_owned()), "the Look's settings answer to theme: {:?}", names(&d));
+    assert!(names(&d).iter().all(|n| n != "Corners"), "no row for a Look setting: {:?}", names(&d));
     press(&mut d, Key::Escape);
-    search(&mut d, "seed");
-    let found = names(&d);
-    assert_eq!(found[..2], ["Stop seeding after", "Stop seeding at ratio"], "a word's start over letters inside words: {found:?}");
-    assert!(found.iter().skip(2).all(|n| !n.starts_with("Stop")));
-    press(&mut d, Key::Escape);
-    // Every setting has an entry: the service's from the table, the style's from what it declares.
+    // Every on/off setting has an entry, from the table; the theme's editor has one for each section.
     open(&mut d);
     let all: Vec<String> = crate::model::palette::settings_entries(&d.main.state).into_iter().map(|e| e.label).collect();
-    for setting in &crate::model::settings::SERVICE {
+    for setting in crate::model::settings::SERVICE.iter().filter(|s| matches!(s.control, crate::model::settings::Control::Switch(_))) {
         assert!(all.contains(&setting.label().to_owned()), "{}", setting.key);
     }
-    for (setting, _) in d.main.state.looks.borrow().theme().light.settings.iter() {
-        assert!(all.iter().any(|l| l.starts_with(setting.label)), "{}", setting.key);
+    for section in ["Details", "Colors", "Every color"] {
+        assert!(all.contains(&section.to_owned()), "{section}: {all:?}");
     }
+    assert!(!all.iter().any(|l| l == "Corners" || l == "Listening port"), "{all:?}");
     assert!(Tab::ALL.iter().all(|t| all.contains(&t.label().to_owned())));
 }
 
 /// A setting's row reads its name, value and place; a Choice adds "has choices"; its list is
-/// labelled "Corners, 3 choices"; the field is "Commands and settings".
+/// labelled by its name; the field is "Commands and settings".
 #[test]
 fn rows_read_their_name_value_and_place_and_the_field_is_labelled() {
     let mut d = desk_with_palette();
-    search(&mut d, "corners");
-    assert_eq!(read(&d, "Corners"), "Corners, Small, Appearance, Edit…, Details, has choices");
+    search(&mut d, "colors");
+    assert_eq!(read(&d, "Colors"), "Colors, Appearance, Edit…");
     let elements = d.main.elements();
     let field = elements.iter().find(|e| e.path.contains("palette-field") && e.label.is_some()).and_then(|e| e.label.clone());
     assert_eq!(field.as_deref(), Some("Commands and settings"));
-    press(&mut d, Key::Enter);
-    let list = d.main.elements().into_iter().find(|e| !e.exiting && e.role == "listbox").and_then(|e| e.label);
-    assert_eq!(list.as_deref(), Some("Corners, 3 choices"));
-    press(&mut d, Key::Escape);
-    type_in(&mut d, "");
     press(&mut d, Key::Escape);
     search(&mut d, "keep awake");
     assert!(d.main.state.service_settings.is_some());
@@ -249,93 +233,12 @@ fn the_notices_undo_takes_the_flip_back() {
     assert_eq!(keep_awake(&d), Some(false));
 }
 
-/// Tone is Light in ☀ and Dark in ☾ by default: one entry for each half while split, one while
-/// joined. Setting a half changes that half only, and an undo step.
-#[test]
-fn a_split_setting_has_an_entry_for_each_half_until_it_is_joined() {
-    let mut d = desk_with_palette();
-    search(&mut d, "tone");
-    assert_eq!(names(&d), ["Tone ☀", "Tone ☾"]);
-    assert_eq!(read(&d, "Tone ☀"), "Tone ☀, Light, Appearance, Edit…, has choices");
-    assert_eq!(read(&d, "Tone ☾"), "Tone ☾, Dark, Appearance, Edit…, has choices");
-    press(&mut d, Key::Down);
-    press(&mut d, Key::Enter);
-    assert_eq!(names(&d), ["Light", "Dark", "Show in Settings"], "☾'s choices");
-    assert_eq!(highlighted(&d), "Dark", "on the current one");
-    press(&mut d, Key::Up);
-    press(&mut d, Key::Enter);
-    assert_eq!(
-        (look(&d, Appearance::Light, "tone"), look(&d, Appearance::Dark, "tone")),
-        (Some(Value::Choice("light")), Some(Value::Choice("light")))
-    );
-    assert_eq!(notice(&d), Some(("Tone ☾: Light".into(), true)));
-    // Now both are Light: one entry.
-    search(&mut d, "tone");
-    assert_eq!(names(&d)[0], "Tone", "one entry for both halves (and the Undo of the last change after it)");
-    assert!(!names(&d).iter().any(|n| n.starts_with("Tone ")));
-    press(&mut d, Key::Enter);
-    press(&mut d, Key::Down);
-    press(&mut d, Key::Enter);
-    assert_eq!(
-        (look(&d, Appearance::Light, "tone"), look(&d, Appearance::Dark, "tone")),
-        (Some(Value::Choice("dark")), Some(Value::Choice("dark")))
-    );
-    // Each was one undo step.
-    d.front(Which::Main);
-    cmd(&mut d, Key::Command('z'));
-    d.wait(0.5);
-    d.settle();
-    assert_eq!(look(&d, Appearance::Light, "tone"), Some(Value::Choice("light")));
-}
-
-/// Return on a Choice lists its options, the current one ticked and highlighted; typing filters;
-/// Return sets one, for both halves while joined, as one undo step; Escape goes back with the typed
-/// text, and from the list closes.
-#[test]
-fn a_choice_lists_its_options_and_escape_goes_back_a_level() {
-    let mut d = desk_with_palette();
-    search(&mut d, "corn");
-    press(&mut d, Key::Enter);
-    assert!(palette_open(&d));
-    assert_eq!(names(&d), ["Square", "Small", "Round", "Show in Settings"]);
-    assert_eq!(headings(&d), ["Corners"]);
-    assert_eq!(highlighted(&d), "Small");
-    let ticked = crate::model::palette::listed(&d.main.state).into_iter().filter(|e| e.selected).map(|e| e.label).collect::<Vec<_>>();
-    assert_eq!(ticked, ["Small"]);
-    type_in(&mut d, "ro");
-    assert_eq!(names(&d), ["Round"]);
-    press(&mut d, Key::Escape);
-    assert!(palette_open(&d), "back to the list, not closed");
-    assert_eq!(d.main.state.palette.query.text, "corn", "with the typed text back");
-    assert_eq!(names(&d), ["Corners"]);
-    press(&mut d, Key::Enter);
-    press(&mut d, Key::Down);
-    press(&mut d, Key::Enter);
-    assert!(!palette_open(&d));
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")));
-    assert_eq!(look(&d, Appearance::Dark, "corners"), Some(Value::Choice("round")));
-    assert_eq!(notice(&d), Some(("Corners: Round".into(), true)));
-    d.front(Which::Main);
-    cmd(&mut d, Key::Command('z'));
-    d.wait(0.5);
-    d.settle();
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")), "an undo step");
-    search(&mut d, "corn");
-    press(&mut d, Key::Escape);
-    assert!(!palette_open(&d), "Escape from the list closes");
-}
-
 /// ⌘Return on any setting opens Settings at it with its control focused itself, not first in the
 /// Tab order; a field takes it with its text selected.
 #[test]
 fn cmd_return_shows_a_setting_in_settings_with_its_control_focused() {
     let mut d = desk_with_palette();
-    for (typed, tab, control) in [
-        ("keep awake", Tab::General, "keep-awake-switch"),
-        ("upnp", Tab::Network, "upnp-switch"),
-        ("tone ☀", Tab::Appearance, "edit-tone-light"),
-        ("corners", Tab::Appearance, "edit-corners-both"),
-    ] {
+    for (typed, tab, control) in [("keep awake", Tab::General, "keep-awake-switch"), ("upnp", Tab::Network, "upnp-switch")] {
         search(&mut d, typed);
         cmd(&mut d, Key::Enter);
         d.wait(0.5);
@@ -346,30 +249,6 @@ fn cmd_return_shows_a_setting_in_settings_with_its_control_focused() {
         let focused = focused_in_settings(&d).unwrap_or_default();
         assert!(focused.contains(control), "{typed}: {focused:?} has the focus");
     }
-    // A typed value: Return shows it too, its field focused with the text selected.
-    d.settings.update(|s, _| crate::model::settings::close(s));
-    d.settle();
-    search(&mut d, "port");
-    press(&mut d, Key::Enter);
-    d.wait(0.5);
-    d.settle();
-    let sheet = d.settings.state.sheet.as_ref().expect("open");
-    assert_eq!(sheet.tab, Tab::Network);
-    assert!(sheet.port.focused, "its field has the focus");
-    assert_eq!((sheet.port.anchor, sheet.port.focus), (0, sheet.port.text.len()), "its text selected");
-}
-
-/// From a setting's choices ⌘Return shows that setting in Settings.
-#[test]
-fn cmd_return_in_a_settings_choices_shows_the_setting() {
-    let mut d = desk_with_palette();
-    search(&mut d, "motion");
-    press(&mut d, Key::Enter);
-    cmd(&mut d, Key::Enter);
-    d.wait(0.5);
-    d.settle();
-    assert!(!palette_open(&d));
-    assert!(focused_in_settings(&d).unwrap_or_default().contains("edit-motion-both"));
 }
 
 /// Recent: with nothing typed, the last 3 settings or places picked come first, newest first, and
@@ -398,33 +277,6 @@ fn recent_lists_the_last_three_settings_and_places_picked() {
     assert_eq!(headings(&d), ["Settings"]);
 }
 
-/// A style that declares a new setting shows up with no change to the palette: Sample's toggle
-/// flips, its choice lists, its color shows in Settings.
-#[test]
-fn a_new_style_setting_appears_without_touching_the_palette() {
-    let mut d = desk_with_palette();
-    for half in Appearance::BOTH {
-        d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(&crate::style::tests::SAMPLE));
-    }
-    d.settle();
-    search(&mut d, "pulse");
-    assert_eq!(names(&d), ["Pulse"]);
-    assert_eq!(read(&d, "Pulse"), "Pulse, On, Appearance, Edit…");
-    press(&mut d, Key::Enter);
-    assert_eq!(look(&d, Appearance::Light, "pulse"), Some(Value::Toggle(false)), "a toggle flips");
-    assert_eq!(notice(&d), Some(("Pulse: Off".into(), true)));
-    search(&mut d, "shape");
-    press(&mut d, Key::Enter);
-    assert_eq!(names(&d), ["Round", "Square", "Cut", "Show in Settings"]);
-    press(&mut d, Key::Escape);
-    press(&mut d, Key::Escape);
-    search(&mut d, "accent");
-    press(&mut d, Key::Enter);
-    d.wait(0.5);
-    d.settle();
-    assert!(d.shown().settings, "a color shows in Settings");
-}
-
 /// The palette's entries and their place and value show whole: nothing is cut, in the window's
 /// widest (960) and at the 640×320 minimum; the panel stays inside the window.
 #[test]
@@ -450,21 +302,6 @@ fn nothing_is_cut_at_the_widest_and_the_smallest_window() {
             press(&mut d, Key::Escape);
         }
     }
-}
-
-/// Side is how the palette tells a half: the joined entry sets both.
-#[test]
-fn a_joined_entry_is_for_both_halves() {
-    let mut d = desk_with_palette();
-    for half in Appearance::BOTH {
-        let mut l = d.main.state.looks.borrow().theme().get(half).clone();
-        l.settings.set("tone", Value::Choice("light"));
-        d.main.state.looks.borrow_mut().set(half, l);
-    }
-    open(&mut d);
-    type_in(&mut d, "tone");
-    let list = crate::model::palette::listed(&d.main.state);
-    assert_eq!(list[0].kind, Kind::Setting(SettingRef::Style { key: "tone", side: Side::Both }));
 }
 
 /// The Settings screen draws from the same table the palette lists: every row of it is a setting
@@ -500,16 +337,7 @@ fn shift_return_runs_and_stays_open_for_the_next() {
     assert_eq!(names(&d)[0], "Keep awake");
     assert_eq!(keep_awake(&d), Some(true));
     assert_eq!(notice(&d), Some(("Keep awake: On".into(), true)), "its notice shows");
-    // The next, typed at once: a Choice's option, from its list.
-    type_in(&mut d, "corn");
-    press(&mut d, Key::Enter);
-    assert_eq!(highlighted(&d), "Small");
-    press(&mut d, Key::Down);
-    shift_return(&mut d);
-    assert!(palette_open(&d) && d.main.state.palette.sub.is_none() && d.main.state.palette.query.text.is_empty());
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")));
-    assert_eq!(notice(&d), Some(("Corners: Round".into(), true)));
-    // And a third, on/off again.
+    // The next, typed at once.
     type_in(&mut d, "upnp");
     shift_return(&mut d);
     assert!(palette_open(&d));
@@ -520,15 +348,6 @@ fn shift_return_runs_and_stays_open_for_the_next() {
     d.wait(0.5);
     d.settle();
     assert_ne!(d.main.state.service_settings.as_ref().map(|s| s.upnp), upnp, "UPnP is back");
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")), "Corners wasn't the newest");
-    d.front(Which::Main);
-    cmd(&mut d, Key::Command('z'));
-    d.wait(0.5);
-    d.settle();
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")), "then Corners");
-    // The undo showed Corners in the editor sheet, whose steps are its own while it's open.
-    d.close_button(Which::Settings);
-    d.settle();
     d.front(Which::Main);
     cmd(&mut d, Key::Command('z'));
     d.wait(0.5);
@@ -564,12 +383,9 @@ fn shift_return_on_what_opens_something_leaves_the_palette() {
     shift_return(&mut d);
     assert!(!palette_open(&d));
     assert!(d.shown().settings);
-    search(&mut d, "port");
+    search(&mut d, "themes");
     shift_return(&mut d);
-    assert!(!palette_open(&d));
-    search(&mut d, "corn");
-    shift_return(&mut d);
-    assert!(palette_open(&d), "a Choice setting lists its choices, as Return does");
+    assert!(palette_open(&d), "Themes lists its choices, as Return does");
     assert!(d.main.state.palette.sub.is_some());
 }
 
@@ -597,111 +413,8 @@ fn undo(d: &mut Desk) {
     d.settle();
 }
 
-/// Moving the highlight over a choice previews it in the app; Escape puts the look back, and so
-/// does leaving the choices.
-#[test]
-fn an_arrow_previews_a_choice_and_escape_puts_the_look_back() {
-    let mut d = desk_with_palette();
-    search(&mut d, "corn");
-    press(&mut d, Key::Enter);
-    assert_eq!(previewed(&d), None, "the current one: nothing to preview");
-    press(&mut d, Key::Down);
-    assert_eq!(previewed(&d), Some(Value::Choice("round")), "Round, highlighted");
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")), "nothing kept");
-    press(&mut d, Key::Up);
-    press(&mut d, Key::Up);
-    assert_eq!(previewed(&d), Some(Value::Choice("square")));
-    type_in(&mut d, "ro");
-    assert_eq!(previewed(&d), Some(Value::Choice("round")), "typing moves the highlight to the first match");
-    press(&mut d, Key::Escape);
-    assert_eq!(previewed(&d), None, "back to the list: the look as it was");
-    press(&mut d, Key::Enter);
-    press(&mut d, Key::Down);
-    assert_eq!(previewed(&d), Some(Value::Choice("round")));
-    press(&mut d, Key::Escape);
-    press(&mut d, Key::Escape);
-    assert!(!palette_open(&d));
-    assert_eq!(previewed(&d), None, "closed: nothing shown");
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")));
-}
-
-/// Resting the pointer on an option previews it; leaving it shows the highlighted one again.
-#[test]
-fn hovering_an_option_previews_it() {
-    let mut d = desk_with_palette();
-    search(&mut d, "corn");
-    press(&mut d, Key::Enter);
-    let at = super::generated::rect_of(&d.main, &crate::model::palette::row_key(2)).expect("Round's row");
-    d.main.pointer_move(at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
-    d.settle();
-    assert_eq!(previewed(&d), Some(Value::Choice("round")), "under the pointer");
-    d.main.pointer_move(1.0, 1.0);
-    d.settle();
-    assert_eq!(previewed(&d), None, "the highlighted one is the current one again");
-}
-
-/// Return keeps what is previewed: one undo step, the notice as before, nothing left previewed;
-/// ⇧Return keeps it and stays open.
-#[test]
-fn return_keeps_the_previewed_choice_as_one_undo_step() {
-    let mut d = desk_with_palette();
-    search(&mut d, "corn");
-    press(&mut d, Key::Enter);
-    press(&mut d, Key::Down);
-    press(&mut d, Key::Enter);
-    assert_eq!(previewed(&d), None);
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")));
-    assert_eq!(notice(&d), Some(("Corners: Round".into(), true)));
-    undo(&mut d);
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")), "one step");
-    search(&mut d, "corn");
-    press(&mut d, Key::Enter);
-    press(&mut d, Key::Down);
-    shift_return(&mut d);
-    assert!(palette_open(&d) && d.main.state.palette.sub.is_none(), "it stays, at the top level");
-    assert_eq!(previewed(&d), None);
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")));
-}
-
-/// Style is a Choice of the styles, per half once they differ; picking one is one undo step.
-#[test]
-fn style_lists_the_styles_and_a_pick_is_one_undo_step() {
-    let mut d = desk_with_palette();
-    search(&mut d, "style");
-    assert_eq!(names(&d)[0], "Style");
-    assert_eq!(read(&d, "Style"), "Style, Phantom, Appearance, Edit…, has choices");
-    press(&mut d, Key::Enter);
-    assert_eq!(names(&d), ["Phantom", "Sample", "Show in Settings"]);
-    assert_eq!(highlighted(&d), "Phantom");
-    press(&mut d, Key::Down);
-    assert_eq!(d.main.state.looks.borrow().previewed().map(|p| p.light.style.id()), Some("sample"), "previewed");
-    press(&mut d, Key::Enter);
-    for half in Appearance::BOTH {
-        assert_eq!(d.main.state.looks.borrow().theme().get(half).style.id(), "sample");
-    }
-    assert_eq!(notice(&d), Some(("Style: Sample".into(), true)));
-    undo(&mut d);
-    assert_eq!(d.main.state.looks.borrow().theme().light.style.id(), "phantom", "one step");
-}
-
-/// Tone has an entry for each half, whose choices open in the palette and preview.
-#[test]
-fn tone_has_a_choice_for_each_half_that_previews() {
-    let mut d = desk_with_palette();
-    search(&mut d, "tone");
-    assert_eq!(names(&d)[..2], ["Tone ☀", "Tone ☾"]);
-    press(&mut d, Key::Enter);
-    assert_eq!(headings(&d), ["Tone ☀"]);
-    let before = highlighted(&d);
-    press(&mut d, Key::Down);
-    assert_ne!(highlighted(&d), before);
-    assert!(d.main.state.looks.borrow().previewed().is_some(), "the other tone, previewed");
-    press(&mut d, Key::Escape);
-    assert!(d.main.state.looks.borrow().previewed().is_none());
-}
-
-/// themes lists each saved one as ◐ (both halves), ☀ and ☾; arrowing previews, Return applies
-/// as the themes section does (one undo step), Escape puts the look back.
+/// Themes lists each saved one as ◐ (both halves), ☀ and ☾; arrowing previews, Return applies
+/// as the Themes section does (one undo step), Escape puts the look back.
 #[test]
 fn themes_apply_a_saved_one_with_a_preview() {
     let mut d = desk_with_palette();

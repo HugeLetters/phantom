@@ -1299,7 +1299,7 @@ fn of_another_clients_setting_and_action_in_one_snapshot_the_setting_is_older() 
     disk.change(crate::service::DiskChange::RemovedByAnother(1));
     disk.change(crate::service::DiskChange::SetByAnother(proto::Setting::KeepAwake(Some(true))));
     desk_quiet(&mut d);
-    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Remove of One");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Remove");
     key_in(&mut d, shortcuts::keys(InApp::Undo)[0].event());
     assert!(d.main.state.torrents.iter().any(|t| t.id == 1), "One is back");
     assert!(d.settings.state.sheet.is_none() && !d.shown().settings, "the setting is still to undo");
@@ -1471,7 +1471,7 @@ fn the_palettes_undo_takes_what_the_bars_undo_would() {
     settle(&mut rt);
     assert!(rt.find("bar-undo").is_some());
     let named = crate::changes::menu_title(&rt.state);
-    assert!(named.contains("One"), "the newest Remove, of One, is what Undo names: {named:?}");
+    assert_eq!(named, "Undo Remove", "Undo names the action, not the torrent");
     key(&mut rt, shortcuts::keys(InApp::Palette)[0].event());
     settle(&mut rt);
     for c in "undo".chars() {

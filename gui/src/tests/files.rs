@@ -655,15 +655,14 @@ fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_puts_the_old_co
         "downloaded from nothing: {again:?}"
     );
     assert_ne!(rt.state.torrents.iter().find(|t| t.id == 1).unwrap().status, proto::Status::MissingFiles);
-    let album = rt.state.torrents.iter().find(|t| t.id == 1).unwrap().display_name().to_owned();
-    assert_eq!(crate::changes::menu_title(&rt.state), format!("Undo Priority Change of {album}"));
+    assert_eq!(crate::changes::menu_title(&rt.state), "Undo Priority Change");
     rt.key(shortcuts::keys(InApp::Undo)[0].event());
     for _ in 0..200 {
         settle(&mut rt);
     }
     let off = file(&rt);
     assert_eq!((off.priority, off.on_disk), (Priority::Off, true), "Off again, the new download where it is: {off:?}");
-    assert_eq!(crate::changes::menu_title(&rt.state), format!("Undo Move to Trash of {album}"));
+    assert_eq!(crate::changes::menu_title(&rt.state), "Undo Move to Trash");
     rt.key(shortcuts::keys(InApp::Undo)[0].event());
     for _ in 0..200 {
         settle(&mut rt);

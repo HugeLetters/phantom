@@ -22,7 +22,6 @@ use crate::changes::{Target, Themes};
 use crate::commands::{Command, Context, CustomizeSheet, Focus, Offer, OnSheet, Sheet, ThemeSheet};
 use crate::model::palette::{Entry, Group, Host, Kind, Palette, Place, SettingRef};
 use crate::style::saved::{Name, SavedTheme};
-use crate::style::setting::Value;
 use crate::style::theme::{Appearance, Theme};
 use crate::windows::Which;
 
@@ -73,13 +72,12 @@ impl SettingsWindow {
     }
 }
 
-/// Show in Settings: the control of `of` focused, in place. A style setting is of the Look `target`
-/// (the one the open sheet edits, else the current theme).
-pub fn show_setting_ref(s: &mut SettingsWindow, of: SettingRef, target: Target, tx: &mut Tx) {
+/// Show in Settings: the control of `of` focused, in place.
+pub fn show_setting_ref(s: &mut SettingsWindow, of: SettingRef, tx: &mut Tx) {
     match of {
         SettingRef::Service(key) => super::show_service(s, key, tx),
-        SettingRef::Style { key, side } => super::themes::show_setting(s, target, key, side, tx),
         SettingRef::Themes => super::show_themes(s, tx),
+        SettingRef::MoveTo | SettingRef::SortBy => {}
     }
 }
 
@@ -118,7 +116,6 @@ impl Host for SettingsWindow {
             keywords: command.spec().keywords,
             hint: None,
             icon: command.spec().icon,
-            to: None,
             place: None,
             value: None,
             has_choices: false,
@@ -195,7 +192,7 @@ impl Host for SettingsWindow {
                 super::close_over(self);
                 super::show_tab(self, tab);
             }
-            Place::EditTheme => {
+            Place::EditTheme | Place::Section(_) => {
                 super::show_tab(self, Tab::Appearance);
                 super::themes::edit_active(self);
             }
@@ -204,26 +201,11 @@ impl Host for SettingsWindow {
     }
 
     fn show(&mut self, of: SettingRef, tx: &mut Tx) {
-        let (target, _) = self.editing();
-        show_setting_ref(self, of, target, tx);
+        show_setting_ref(self, of, tx);
     }
 
     fn flip_switch(&mut self, switch: Switch, _: &str) {
         super::toggle(self, switch);
-    }
-
-    fn set_style(&mut self, side: Side, key: &'static str, value: Value) {
-        match self.sheet.as_ref().and_then(|sheet| sheet.target()) {
-            Some(_) => super::set_style(self, side, key, value),
-            None => super::set_active_style(self, side, key, value),
-        }
-    }
-
-    fn choose_style(&mut self, side: Side, id: &'static str) {
-        match self.sheet.as_ref().and_then(|sheet| sheet.target()) {
-            Some(_) => super::choose_style(self, side, id),
-            None => super::choose_active_style(self, side, id),
-        }
     }
 
     fn apply_theme(&mut self, name: Name, half: Option<Appearance>) {

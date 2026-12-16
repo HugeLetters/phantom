@@ -286,10 +286,11 @@ pub(super) fn refused_of_undo(why: &Refusal, torrents: &[proto::Named]) -> Strin
     }
 }
 
-/// Edit ▸ Undo naming the torrent action it takes back: "Undo Remove of Album", "Undo Delete of 3
-/// torrents", "Undo Move to Trash of Album", "Undo Priority Change of Album".
+/// Edit ▸ Undo naming the torrent action it takes back, never its torrents (a title is one line
+/// in the menu, and the native bar can't show a tooltip): "Undo Remove", "Undo Delete", "Undo Move
+/// to Trash", "Undo Priority Change". The notice of the action names them.
 pub fn undo_entry(undo: &Undoable) -> String {
-    format!("Undo {} of {}", undo_action(undo.action), undo_names(undo))
+    format!("Undo {}", undo_action(undo.action))
 }
 
 /// Edit ▸ Undo naming the change it takes back: "Undo Port Change".

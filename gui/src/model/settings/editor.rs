@@ -137,13 +137,6 @@ pub fn set_style(s: &mut SettingsWindow, side: Side, key: &'static str, value: V
     change_style(s, target, side, key, value);
 }
 
-/// [`set_style`] for the current theme, whichever sheet is open, or none: the command palette's
-/// (#434). An open sheet of a saved theme keeps its preview.
-pub fn set_active_style(s: &mut SettingsWindow, side: Side, key: &'static str, value: Value) {
-    follow_focus(s);
-    change_style(s, Target::Active, side, key, value);
-}
-
 /// `theme` with the style setting `key` set to `value` in `side`'s halves.
 pub fn with_style_value(mut theme: Theme, side: Side, key: &'static str, value: Value) -> Theme {
     for &appearance in side.appearances() {
@@ -580,12 +573,6 @@ pub fn choose_style(s: &mut SettingsWindow, side: Side, id: &str) {
     close_menu(s);
     let Some(target) = s.sheet.as_ref().and_then(|sheet| sheet.target().cloned()) else { return };
     change_style_id(s, target, side, id);
-}
-
-/// [`choose_style`] for the current theme, whichever sheet is open, or none: the command palette's.
-pub fn choose_active_style(s: &mut SettingsWindow, side: Side, id: &str) {
-    follow_focus(s);
-    change_style_id(s, Target::Active, side, id);
 }
 
 fn change_style_id(s: &mut SettingsWindow, target: Target, side: Side, id: &str) {

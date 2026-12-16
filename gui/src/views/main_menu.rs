@@ -35,14 +35,21 @@ pub struct Subs {
 pub const BUTTON: &str = "main-menu-button";
 
 /// The main menu's button, in the band, with the menu under it while it's open.
-pub fn button(s: &Phantom, ui: &Ui, overlays: &mut Vec<El>) -> El {
+/// `layout` is where an element was drawn at the last frame, by key: a greyed item's, for a press on it.
+pub fn button(s: &Phantom, ui: &Ui, layout: impl Fn(&str) -> Option<[f32; 4]>, overlays: &mut Vec<El>) -> El {
     let open = s.menu == Menu::Open(Open::Main);
     let trigger = ui.ghost_icon_button(Icon::Menu, client::display::app::main_menu()).on_press(|s: &mut Phantom| toggle(s));
     let trigger = crate::ui::keyed_el(BUTTON, ui.glyph_el(trigger));
     let entries = drawn(s);
     let on_sub = |s: &mut Phantom, id: &str, open: bool| s.screen.main_menu.set(id, open);
     let close = |s: &mut Phantom| close(s);
-    ui.pull_down("main-menu", trigger, open, entries, pick, on_sub, close, overlays)
+    let button = ui.pull_down("main-menu", trigger, open, entries, pick, on_sub, close, overlays);
+    // A press on a greyed item that says why shows it, as a greyed button's does.
+    if open {
+        let shown = s.screen.menu_off.as_deref();
+        ui.off_notes("main-menu", &drawn(s), shown, layout, |s: &mut Phantom, id| s.screen.menu_off = Some(id.to_owned()), overlays);
+    }
+    button
 }
 
 /// The main menu's entries, as it's drawn now.

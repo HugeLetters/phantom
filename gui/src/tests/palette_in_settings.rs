@@ -7,8 +7,8 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 use super::*;
 use crate::changes::Target;
 use crate::commands::{Command, InApp, OnSheet, Sheet};
-use crate::model::palette::{self, Group, Host, Kind, Place, SettingRef};
-use crate::model::settings::{SERVICE, Side, Tab};
+use crate::model::palette::{self, Group, Host, Kind, Place};
+use crate::model::settings::{Control, SERVICE, Side, Tab};
 use crate::style::ThemeHalf;
 use crate::style::setting::Value;
 use crate::style::theme::Appearance;
@@ -138,14 +138,6 @@ fn edit_active(d: &mut Desk) {
     d.settle();
 }
 
-/// Both halves show the second style.
-fn sample_in_both(d: &mut Desk) {
-    for half in Appearance::BOTH {
-        d.main.state.looks.borrow_mut().set(half, ThemeHalf::defaults(&crate::style::tests::SAMPLE));
-    }
-    d.settle();
-}
-
 fn labels_of(entries: Vec<palette::Entry>) -> Vec<String> {
     entries.into_iter().map(|e| e.label).collect()
 }
@@ -174,10 +166,14 @@ fn cmd_p_opens_the_palette_in_settings_and_escape_closes_it() {
 /// "Settings…" (it's here), nothing about the torrents.
 #[test]
 fn the_entries_follow_the_tab_shown() {
+    // The on/off settings of a tab: the only service settings the palette lists, as actions.
+    let switches = |tab: Tab| -> Vec<String> {
+        SERVICE.iter().filter(|s| s.tab == tab && matches!(s.control, Control::Switch(_))).map(|s| s.label().to_owned()).collect()
+    };
     let mut d = in_settings();
     open(&mut d);
     assert_eq!(headings(&d), ["General", "Settings"]);
-    let general: Vec<String> = SERVICE.iter().filter(|s| s.tab == Tab::General).map(|s| s.label().to_owned()).collect();
+    let general: Vec<String> = switches(Tab::General);
     assert_eq!(under(&d, "General"), general);
     let rest = under(&d, "Settings");
     for tab in Tab::ALL {
@@ -189,20 +185,18 @@ fn the_entries_follow_the_tab_shown() {
         "no main-window command: {:?}",
         names(&d)
     );
-    assert!(rest.contains(&"Listening port".to_owned()), "the other tabs' settings come after: {rest:?}");
-    assert!(!under(&d, "General").contains(&"Listening port".to_owned()));
+    assert!(!rest.contains(&"Listening port".to_owned()), "no row for a typed value: {rest:?}");
     press(&mut d, Key::Escape);
     show_tab(&mut d, Tab::Network);
     open(&mut d);
     assert_eq!(headings(&d), ["Network", "Settings"]);
-    assert!(under(&d, "Network").contains(&"Listening port".to_owned()));
-    assert!(under(&d, "Network").contains(&"UPnP".to_owned()));
+    assert_eq!(under(&d, "Network"), switches(Tab::Network));
     press(&mut d, Key::Escape);
     show_tab(&mut d, Tab::Appearance);
     open(&mut d);
     assert_eq!(headings(&d), ["Appearance", "Settings"]);
     let here = under(&d, "Appearance");
-    for name in ["App icon…", "Themes", "Edit…", "Style", "Corners"] {
+    for name in ["App icon…", "Themes", "Edit…", "Details", "Colors", "Every color"] {
         assert!(here.contains(&name.to_owned()), "{name} is Appearance's: {here:?}");
     }
 }
@@ -239,7 +233,7 @@ fn the_theme_sheets_commands_come_first_and_what_is_behind_it_is_left_out() {
     assert!(!sheet.iter().any(|n| n.starts_with("Restore")), "nothing to restore on a fresh look: {sheet:?}");
     assert!(sheet.contains(&"Join Tone".to_owned()), "Tone's halves differ by default: it's a split row");
     let rest = under(&d, "Settings");
-    assert!(rest.contains(&"Corners".to_owned()) && rest.contains(&"Style".to_owned()));
+    assert!(rest.contains(&"Colors".to_owned()), "the editor's sections: {rest:?}");
     for behind in ["General", "Network", "Keep awake", "UPnP", "Themes", "App icon…", "Edit…"] {
         assert!(!rest.contains(&behind.to_owned()), "{behind} is behind the sheet");
     }
@@ -385,34 +379,12 @@ fn restore_defaults_from_the_palette_follows_done_and_cancel() {
     assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")), "⌘Z took the whole restore back");
 }
 
-/// Within the sheet the Look's settings are the sheet's rows: a choice from the palette is previewed,
-/// kept by Done, put back by Cancel.
-#[test]
-fn a_setting_changed_from_the_palette_over_the_sheet_follows_done_and_cancel() {
-    let mut d = in_settings();
-    edit_active(&mut d);
-    search(&mut d, "corners");
-    press(&mut d, Key::Enter);
-    press(&mut d, Key::Down);
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")), "highlighted, not kept");
-    press(&mut d, Key::Enter);
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")), "the sheet's edit, shown at once");
-    open(&mut d);
-    type_in(&mut d, "cancel");
-    press(&mut d, Key::Enter);
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")), "Cancel put it back");
-}
-
 /// A jump focuses the control where it is: a switch on another tab, a field with its text
 /// selected, a control of the Theme sheet (opened), the App icon's first chip.
 #[test]
 fn a_jump_focuses_the_control_in_place() {
     let mut d = in_settings();
-    for (typed, tab_after, control) in [
-        ("upnp", Tab::Network, "upnp-switch"),
-        ("keep awake", Tab::General, "keep-awake-switch"),
-        ("corners", Tab::Appearance, "edit-corners-both"),
-    ] {
+    for (typed, tab_after, control) in [("upnp", Tab::Network, "upnp-switch"), ("keep awake", Tab::General, "keep-awake-switch")] {
         search(&mut d, typed);
         d.key(cmd_key(Key::Enter));
         d.wait(0.5);
@@ -425,15 +397,6 @@ fn a_jump_focuses_the_control_in_place() {
         d.settings.update(|s, _| crate::model::settings::close_over(s));
         d.settle();
     }
-    // A field: its text selected.
-    search(&mut d, "port");
-    press(&mut d, Key::Enter);
-    d.wait(0.5);
-    d.settle();
-    let sheet = d.settings.state.sheet.as_ref().expect("open");
-    assert_eq!(sheet.tab, Tab::Network);
-    assert!(sheet.port.focused, "its field has the focus");
-    assert_eq!((sheet.port.anchor, sheet.port.focus), (0, sheet.port.text.len()), "its text selected");
 }
 
 /// In Settings Return acts and ⌘Return focuses the control in place; on a Choice's options both
@@ -450,12 +413,6 @@ fn return_acts_and_cmd_return_focuses_the_control() {
     d.settle();
     assert_eq!(upnp(&d), Some(!before), "Return flipped it, and stays on its tab");
     assert_eq!(tab(&d), Some(Tab::General));
-    search(&mut d, "motion");
-    press(&mut d, Key::Enter);
-    d.key(cmd_key(Key::Enter));
-    d.wait(0.5);
-    d.settle();
-    assert!(focused(&d).contains("edit-motion-both"), "⌘Return from the options: {:?}", focused(&d));
 }
 
 /// An on/off setting flips in place; ⌘Z, in Settings or in the palette with nothing typed, takes it
@@ -473,46 +430,6 @@ fn a_flip_and_its_undo() {
     assert_eq!(upnp(&d), Some(!before), "flipped");
     undo(&mut d);
     assert_eq!(upnp(&d), Some(before), "⌘Z took it back");
-    // A style toggle, kept open with ⇧Return, then ⌘Z in the palette itself.
-    sample_in_both(&mut d);
-    show_tab(&mut d, Tab::Appearance);
-    search(&mut d, "pulse");
-    d.key(KeyEvent { key: Key::Enter, mods: Mods { shift: true, ..Default::default() } });
-    d.settle();
-    assert!(is_open(&d), "⇧Return keeps it open");
-    assert_eq!(look(&d, Appearance::Light, "pulse"), Some(Value::Toggle(false)), "flipped");
-    d.key(cmd_key(Key::Command('z')));
-    d.wait(0.5);
-    d.settle();
-    assert_eq!(look(&d, Appearance::Light, "pulse"), Some(Value::Toggle(true)), "⌘Z in the palette took it back");
-    assert!(is_open(&d));
-}
-
-/// A choice lists its options with a live preview, in Settings as in the main window: ↓ shows the
-/// option in both windows, Escape puts the look back, Return keeps it.
-#[test]
-fn a_choice_previews_live_and_return_keeps_it() {
-    let mut d = in_settings();
-    show_tab(&mut d, Tab::Appearance);
-    search(&mut d, "corners");
-    press(&mut d, Key::Enter);
-    assert_eq!(names(&d), ["Square", "Small", "Round", "Show in Settings"]);
-    press(&mut d, Key::Down);
-    let shown = d.main.state.looks.borrow().shown(Appearance::Dark).clone();
-    let preview = |d: &Desk| d.main.state.looks.borrow().previewed().map(|p| p.dark.settings.get("corners"));
-    assert_eq!(preview(&d), Some(Some(Value::Choice("round"))), "previewed in both windows");
-    drop(shown);
-    press(&mut d, Key::Escape);
-    press(&mut d, Key::Escape);
-    assert_eq!(preview(&d), None, "put back");
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")));
-    search(&mut d, "corners");
-    press(&mut d, Key::Enter);
-    press(&mut d, Key::Down);
-    press(&mut d, Key::Enter);
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")));
-    undo(&mut d);
-    assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")), "one undo step");
 }
 
 /// One palette at a time: opening the main window's closes Settings' and the other way round.
@@ -540,7 +457,7 @@ fn the_main_windows_palette_is_unchanged() {
     d.main.update(|s, _| palette::open(s));
     d.settle();
     let all = labels_of(palette::listed(&d.main.state));
-    for name in ["Settings…", "General", "Network", "Appearance", "App icon…", "Themes", "Edit…", "Keep awake", "Corners"] {
+    for name in ["Settings…", "General", "Network", "Appearance", "App icon…", "Themes", "Edit…", "Keep awake"] {
         assert!(all.contains(&name.to_owned()), "{name}: {all:?}");
     }
     assert!(!all.iter().any(|n| matches!(n.as_str(), "Done" | "Cancel") || n.starts_with("Split") || n.starts_with("Restore")));
@@ -562,8 +479,8 @@ fn the_main_windows_palette_is_unchanged() {
 
 // ---- The registry ----
 
-/// Every service setting, and every setting each style declares, is in the main window's palette and
-/// in Settings' (on any tab, and in the Theme sheet for a style's); a new one can't be missed.
+/// Every on/off service setting, and every section each style's editor shows, is in the main window's
+/// palette and in Settings' (on any tab, and in the Theme sheet for a section); a new one can't be missed.
 #[test]
 fn every_setting_is_in_both_palettes() {
     let mut d = in_settings();
@@ -571,7 +488,7 @@ fn every_setting_is_in_both_palettes() {
     let in_settings = |d: &Desk| labels_of(palette::entries(&d.settings.state));
     for tab in Tab::ALL {
         show_tab(&mut d, tab);
-        for setting in &SERVICE {
+        for setting in SERVICE.iter().filter(|s| matches!(s.control, Control::Switch(_))) {
             let label = setting.label().to_owned();
             assert!(in_main(&d).contains(&label), "{} in the main window", setting.key);
             assert!(in_settings(&d).contains(&label), "{} in Settings on {tab:?}", setting.key);
@@ -582,7 +499,8 @@ fn every_setting_is_in_both_palettes() {
             d.main.state.looks.borrow_mut().set(half, ThemeHalf::defaults(*style));
         }
         d.settle();
-        let style_settings: Vec<String> = style.settings().iter().map(|s| s.label.to_owned()).collect();
+        let mut style_settings: Vec<String> = style.settings().iter().filter_map(|s| s.section).map(|s| s.title.to_owned()).collect();
+        style_settings.dedup();
         for with_sheet in [false, true] {
             if with_sheet {
                 edit_active(&mut d);
@@ -672,12 +590,11 @@ fn an_entry_is_one_whichever_window_picks_it() {
     let kind = |entries: Vec<palette::Entry>, label: &str| entries.into_iter().find(|e| e.label == label).map(|e| e.kind);
     let main = palette::entries(&d.main.state);
     let settings = palette::entries(&d.settings.state);
-    for label in ["Corners", "Keep awake", "Themes", "Network", "App icon…", "Edit…"] {
+    for label in ["Keep awake", "Themes", "Network", "App icon…", "Edit…"] {
         assert_eq!(kind(main.clone(), label), kind(settings.clone(), label), "{label}");
     }
     assert_eq!(kind(main, "Settings…"), Some(Kind::Place(Place::Settings)));
     assert_eq!(kind(settings.clone(), "Settings…"), None, "Settings is where it is");
-    assert_eq!(kind(settings, "Corners"), Some(Kind::Setting(SettingRef::Style { key: "corners", side: Side::Both })));
     assert_eq!(d.settings.state.editing().0, Target::Active);
 }
 

@@ -1061,7 +1061,7 @@ fn move_to_menu(rt: &Runtime<Phantom>) -> Vec<Option<String>> {
 
 /// Move to ▸ offers the default folder, then the folders torrents were moved to, newest first and
 /// each once, then Other…; one picked moves the selection there, with no picker, and is the
-/// newest from then. The palette lists the same, each as "Move to <folder>", after Move to….
+/// newest from then. The palette's Move to… opens the same as a second step.
 #[test]
 fn move_to_offers_the_default_folder_then_the_recent_ones_in_the_menu_and_the_palette() {
     let mut rt = app(three());
@@ -1089,10 +1089,11 @@ fn move_to_offers_the_default_folder_then_the_recent_ones_in_the_menu_and_the_pa
     }
     settle(&mut rt);
     let listed: Vec<String> = crate::model::palette::listed(&rt.state).into_iter().map(|e| e.label).collect();
-    for want in ["Move to…", "Move to Downloads", "Move to Isos", "Move to Films"] {
-        assert!(listed.iter().any(|l| l == want), "{want:?} in {listed:?}");
-    }
-    let films = listed.iter().position(|l| l == "Move to Films").unwrap();
+    assert_eq!(listed, ["Move to…"], "one row, no folder");
+    rt.update(|s, tx| crate::model::palette::pick(s, 0, tx));
+    let listed: Vec<String> = crate::model::palette::listed(&rt.state).into_iter().map(|e| e.label).collect();
+    assert_eq!(listed, ["Downloads", "Isos", "Films", "Choose folder…"], "the second step, newest first");
+    let films = listed.iter().position(|l| l == "Films").unwrap();
     rt.update(move |s, tx| crate::model::palette::pick(s, films, tx));
     wait(&mut rt, 2.5);
     assert_eq!(find_torrent(&rt, 0).location, Some(to("/Volumes/Archive/Films/A")), "moved from the palette");

@@ -191,7 +191,7 @@ fn undo_names_the_change_and_is_greyed_without_one() {
     let mut rt = three();
     select(&mut rt, 1);
     pick(&mut rt, "remove");
-    assert_eq!(menu(&rt.state, MAIN, "Edit")[0], "Undo Remove of Album  ⌘Z");
+    assert_eq!(menu(&rt.state, MAIN, "Edit")[0], "Undo Remove  ⌘Z");
     press(&mut rt, cmd('z'));
     assert_eq!(menu(&rt.state, MAIN, "Edit")[0], "Undo  ⌘Z  (greyed)");
     assert_eq!(rt.state.torrents.len(), 3);

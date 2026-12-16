@@ -74,6 +74,43 @@ pub enum At {
 }
 
 impl Ui {
+    /// A greyed item of the menu keyed `menu` that says why takes a press, as a greyed button does:
+    /// `on_press` hears its id, and `shown` (the id it was last given) has the reason as a tooltip
+    /// under the item. The kit's greyed item takes none, so a zone over it does, sized by where
+    /// `layout` says the item was drawn at the last frame; it's part of the open menu, in `layer`
+    /// after it.
+    pub fn off_notes<S: 'static>(
+        &self,
+        menu: &str,
+        entries: &[Entry],
+        shown: Option<&str>,
+        layout: impl Fn(&str) -> Option<[f32; 4]>,
+        on_press: impl Fn(&mut S, &str) + Clone + 'static,
+        layer: &mut Vec<El>,
+    ) {
+        for (id, why) in off_items(entries) {
+            let item = off_key(menu, id);
+            let Some([_, _, w, h]) = layout(&item) else { continue };
+            let (press, own) = (on_press.clone(), id.to_owned());
+            layer.push(
+                el().key(format!("{item}-zone"))
+                    .size(w, h)
+                    .anchored(item.clone(), rune::Side::Bottom, rune::Align::Start, -h)
+                    .a11y_hidden()
+                    .on_press(move |s: &mut S| press(s, &own)),
+            );
+            if shown == Some(id) {
+                self.off_note(menu, id, why, layer);
+            }
+        }
+    }
+
+    /// The reason `why` of the greyed item `id`, as a tooltip under it ([`Ui::off_notes`]).
+    pub fn off_note(&self, menu: &str, id: &str, why: &str, layer: &mut Vec<El>) {
+        let item = off_key(menu, id);
+        self.tooltip_under(&format!("{item}-note"), &item, why, layer);
+    }
+
     /// `trigger`, with a menu of `entries` while `open` says where. A pick calls `on_pick` with
     /// the choice's id; Escape and a press outside call `on_close`.
     #[allow(clippy::too_many_arguments)]
@@ -142,7 +179,8 @@ impl Ui {
         // Trash)"), and never narrower than a short menu has always been.
         let width = self.menu_width(&entries).max(least);
         let with_gutter = gutter(&entries);
-        let mut menu = rune_kit::Menu::new(key).trigger(trigger).open(open.is_some()).min_width(width);
+        let key = key.into();
+        let mut menu = rune_kit::Menu::new(key.clone()).trigger(trigger).open(open.is_some()).min_width(width);
         menu = match open {
             Some(At::Point(x, y)) => menu.at(x, y),
             Some(At::Below) | None => menu.placement(Placement::BottomStart).gutter(4.0),
@@ -150,7 +188,7 @@ impl Ui {
         for entry in entries {
             menu = match entry {
                 Entry::Separator => menu.separator(),
-                item => menu.item(self.menu_item(item, with_gutter, &on_pick, on_sub.as_ref())),
+                item => menu.item(self.menu_item(&key, item, with_gutter, &on_pick, on_sub.as_ref())),
             };
         }
         // The kit draws a checked item's mark at the right edge; Phantom's is the icon in the gutter
@@ -163,6 +201,7 @@ impl Ui {
     /// A choice, or a submenu with its own, as the kit draws it, in a menu with a `gutter` or not.
     fn menu_item<S: 'static>(
         &self,
+        menu: &str,
         entry: Entry,
         with_gutter: bool,
         on_pick: &(impl Fn(&mut S, &str, &mut Tx) + Clone + 'static),
@@ -192,10 +231,11 @@ impl Ui {
                     None => item,
                 }
             }
-            Entry::Disabled { checked, hint, why, .. } => {
+            Entry::Disabled { id, checked, hint, why, .. } => {
                 let mut item = item.disabled(true);
                 if let Some(why) = why {
-                    item = item.help(why);
+                    // Keyed by what it is, so [`Ui::off_notes`] finds where it was drawn.
+                    item = item.key(off_key(menu, &id)).help(why);
                 }
                 if let Some(hint) = hint {
                     item = item.shortcut(hint);
@@ -213,7 +253,7 @@ impl Ui {
                     .into_iter()
                     .map(|e| match e {
                         Entry::Separator => MenuEntry::Separator,
-                        item => MenuEntry::item(self.menu_item(item, sub_gutter, on_pick, on_sub)),
+                        item => MenuEntry::item(self.menu_item(menu, item, sub_gutter, on_pick, on_sub)),
                     })
                     .collect();
                 let item = item.submenu(sub, open).submenu_min_width(width);
@@ -317,6 +357,24 @@ impl Ui {
         let anchor = self.built_menu(MIN_WIDTH, key, el(), at.map(|(x, y)| At::Point(x, y)), entries, on_pick, on_sub, on_close, layer);
         layer.push(anchor);
     }
+}
+
+/// The key of the greyed item `id` of the menu keyed `menu`, when it says why ([`Entry::Disabled::why`]).
+pub fn off_key(menu: &str, id: &str) -> String {
+    format!("{menu}-off-{id}")
+}
+
+/// The greyed items of `entries` that say why, in submenus too: their id and their reason.
+fn off_items(entries: &[Entry]) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
+    for entry in entries {
+        match entry {
+            Entry::Disabled { id, why: Some(why), .. } => out.push((id.as_ref(), why.as_str())),
+            Entry::Sub { entries, .. } => out.extend(off_items(entries)),
+            Entry::Choice { .. } | Entry::Disabled { .. } | Entry::Separator => {}
+        }
+    }
+    out
 }
 
 /// Whether a menu of `entries` (its own items, not its submenus') has a gutter: one of them shows an

@@ -1,7 +1,7 @@
 //! Move to ▸ (#87): the row menu's Move to opens a submenu of the folders a move most likely goes
 //! to: the default folder, then the last [`MOST`] folders torrents were moved to, newest first,
-//! then Other…, which asks with macOS's folder picker. The palette lists the same folders, each as
-//! "Move to <folder>". The recent ones are kept in `gui.json` ([`SETTING`]); a headless run keeps
+//! then Other…, which asks with macOS's folder picker. The palette's Move to… opens the same folders as a
+//! second step, then Choose folder…. The recent ones are kept in `gui.json` ([`SETTING`]); a headless run keeps
 //! them nowhere.
 
 use std::path::Path;

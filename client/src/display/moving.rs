@@ -47,11 +47,6 @@ pub fn other_folder() -> &'static str {
     "Other…"
 }
 
-/// The palette's entry for a folder Move to ▸ offers: "Move to Films".
-pub fn move_to_folder(folder: &str) -> String {
-    format!("Move to {folder}")
-}
-
 /// The clash dialog's title, the question it asks, with where it is among several: "Album is
 /// already in Films · 2 of 3". One alone has no counter.
 pub fn clash_title(question: &str, at: usize, of: usize) -> String {
