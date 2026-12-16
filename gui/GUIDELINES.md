@@ -52,7 +52,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A notice's severity is its mark's, not its words'** (#87): the popover's title and the bar's words are in the text's own color; the icon (ⓘ, ⚠, ⛔) carries the severity, in the bar as a small mark before the words (none for a ✓ receipt), and the pill is tinted by the worst. The connection's words stay as they are, with their colored dot (`gui/src/tests/notices.rs`).
 - **Button size:** Small for the status bar, notices and popovers; Regular for dialogs and sheets. Mini and Large are not used.
 - **A path is drawn by `Ui::path`, everywhere** (the user, 2026-12-16): small, muted, regular weight,
-  one line, cut in the middle so its last part stays, the whole path on hover. The block writes the
+  one line, cut so its file name and its folder stay (`shorten_path`, as a dialog's values are), the whole path on hover. The block writes the
   home folder as `~` itself, where the platform has one (not Windows, which shows the path as is). A
   folder icon marks it only where the path is a value a person can change (Settings' default
   folder), not in lists or notices. In Settings the path is under the label, not beside the
