@@ -6,7 +6,7 @@
 //! its end and Add file… beside it; the window buttons where the OS puts them (`platform::band`:
 //! the traffic lights at the left on the Mac, GNOME's at the side its layout names, none in full
 //! screen), and off the Mac the main menu (☰) at the other end. The free room either side of the
-//! field moves the window, and holds what a theme puts there ([`Ui::band`], a logo). The field
+//! field moves the window, and holds what a style puts there ([`Ui::band`], a logo). The field
 //! (with Add) is in the window's middle, as wide as that leaves, up to [`FIELD_MAX`], with
 //! [`DRAG_MIN`] of free room either side at the least. Where its placeholder doesn't fit whole, a
 //! shorter one shows. Only the band's ends swap with the buttons' side (the buttons at one, the main menu at the other):

@@ -15,7 +15,7 @@ no key match in `shortcuts.rs`, no `when` rule in a view.
    acts on torrents or files also takes its arm in `action` (a new `proto::Action` is
    [proto/RECIPES.md](../proto/RECIPES.md)) and in `group`; one worded for a selection, its arm in `wording`.
 2. **Its icon**, if it has one: a variant of `Icon` in `gui/src/ui/icon.rs` with its row in that
-   file's `every!`, drawn in `gui/src/theme/phantom/icons.rs`.
+   file's `every!`, drawn in `gui/src/style/phantom/icons.rs`.
 3. **Its words** in `client::display` (`client/src/display/`), so the CLI shares them.
 4. **The menu bar** places commands by hand: `torrent()` in `gui/src/menu_bar.rs` for an
    `OnTorrents`, or an `app(InApp::…, &ctx)` item in the menu that holds it.

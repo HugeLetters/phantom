@@ -1,9 +1,9 @@
 //! Undo (#221, #255): ⌘Z, in the main window or in Settings, takes back the newest change, whoever
 //! made it, the app or another client: a torrent action (Remove, Delete, Move to Trash) or a
-//! settings change (Return in a field, a switch, a folder, an App icon, a theme setting, or a pick
-//! from, or a change of, the saved Look Presets), one per
+//! settings change (Return in a field, a switch, a folder, an App icon, a style setting, or a pick
+//! from, or a change of, the saved themes), one per
 //! step. [`machine`] keeps the order and says which change ⌘Z takes; this carries it out. An app
-//! setting's change (the App icon, a theme setting, in `gui.json`) the app undoes itself, from what
+//! setting's change (the App icon, a style setting, in `gui.json`) the app undoes itself, from what
 //! it was before, kept here in memory; a service setting's it asks the service to undo, which keeps
 //! its own changes and never the app's; a torrent action's it asks the service to undo, which keeps
 //! its undo stack. A setting's undo opens Settings at its tab, focuses its control, and tells what it
@@ -26,8 +26,8 @@ use crate::model::Phantom;
 use crate::model::settings::{self, Side};
 use crate::notice::Notice;
 use crate::platform::app_icon::Icons;
-use crate::theme::preset::{Appearance, LookPreset, Looks};
-use crate::theme::saved::{Name, Saved, SavedPreset};
+use crate::style::saved::{Name, Saved, SavedTheme};
+use crate::style::theme::{Appearance, Looks, Theme};
 use crate::windows::Which;
 use machine::{AppSetting, Command, Do, Entry, Event, Observed, Of};
 use session::{Session, Sheet};
@@ -53,15 +53,15 @@ pub enum Was {
     /// The App icon as it was: before a pick, or when its sheet opened. With what Edit ▸ Undo
     /// says of it, "App icon: Dark Hour → Memento Mori".
     Icon(Option<Icons>, String),
-    /// The theme setting `key`, worded `label`, set on `side` of the Active look or a saved preset
-    /// (`Target`): the Look Presets as they were.
-    Theme { key: &'static str, label: &'static str, was: Presets, target: Target, side: Side },
-    /// The Look Presets as they were before a change of the saved ones, or an Apply.
-    Presets(Presets, PresetChange),
-    /// The Look Presets as they were when the editor of `Target` opened: what its Done kept.
-    Edit(Presets, Target),
+    /// The style setting `key`, worded `label`, set on `side` of the current theme or a saved theme
+    /// (`Target`): the themes as they were.
+    Style { key: &'static str, label: &'static str, was: Themes, target: Target, side: Side },
+    /// The themes as they were before a change of the saved ones, or an Apply.
+    Themes(Themes, ThemeChange),
+    /// The themes as they were when the editor of `Target` opened: what its Done kept.
+    Edit(Themes, Target),
     /// The App icon's colors as they were: before a pick in Customize, or when it opened.
-    Tints(crate::theme::icon::IconSettings),
+    Tints(crate::style::icon::IconSettings),
 }
 
 impl Was {
@@ -69,8 +69,8 @@ impl Was {
     pub fn kind(&self) -> AppSetting {
         match self {
             Was::Icon(..) => AppSetting::Icon,
-            Was::Theme { .. } => AppSetting::Theme,
-            Was::Presets(..) => AppSetting::Presets,
+            Was::Style { .. } => AppSetting::Style,
+            Was::Themes(..) => AppSetting::Themes,
             Was::Edit(..) => AppSetting::Edit,
             Was::Tints(..) => AppSetting::Tints,
         }
@@ -79,87 +79,87 @@ impl Was {
     /// What Edit ▸ Undo says of undoing this change.
     fn menu_title(&self) -> String {
         match self {
-            Was::Presets(_, change) => display::undo::undo_named(&change.words()),
+            Was::Themes(_, change) => display::undo::undo_named(&change.words()),
             Was::Edit(_, target) => display::undo::undo_named(&edit_words(target)),
-            // A saved preset's: named with it, "Undo Tone of Evening".
-            Was::Theme { label, target: Target::Saved(name), .. } => {
-                display::undo::undo_named(&display::settings::of_preset(label, name.as_str()))
+            // A saved theme's: named with it, "Undo Tone of Evening".
+            Was::Style { label, target: Target::Saved(name), .. } => {
+                display::undo::undo_named(&display::settings::of_theme(label, name.as_str()))
             }
-            Was::Theme { label, .. } => display::undo::undo_change(label),
+            Was::Style { label, .. } => display::undo::undo_change(label),
             Was::Icon(_, words) => display::undo::undo_named(words),
             Was::Tints(..) => display::undo::undo_change(display::settings::setting_short("app_icon_settings")),
         }
     }
 }
 
-/// The Active Look Preset and the saved ones: what an undo of a change of them puts back whole.
+/// The current theme and the saved ones: what an undo of a change of them puts back whole.
 /// Undo takes changes newest first, so they're as the change left them when it's undone.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Presets {
-    pub active: LookPreset,
-    pub saved: Vec<SavedPreset>,
+pub struct Themes {
+    pub active: Theme,
+    pub saved: Vec<SavedTheme>,
 }
 
-impl Presets {
-    pub fn of(looks: &Looks, saved: &Saved) -> Presets {
-        Presets { active: looks.preset().clone(), saved: saved.list().to_vec() }
+impl Themes {
+    pub fn of(looks: &Looks, saved: &Saved) -> Themes {
+        Themes { active: looks.theme().clone(), saved: saved.list().to_vec() }
     }
 
-    /// The preset `target` names, if there's one.
-    pub fn get(&self, target: &Target) -> Option<&LookPreset> {
+    /// The theme `target` names, if there's one.
+    pub fn get(&self, target: &Target) -> Option<&Theme> {
         match target {
             Target::Active => Some(&self.active),
-            Target::Saved(name) => self.saved.iter().find(|s| s.name == *name).map(|s| &s.preset),
+            Target::Saved(name) => self.saved.iter().find(|s| s.name == *name).map(|s| &s.theme),
         }
     }
 }
 
-/// The Look Preset a theme setting's change is of: the Active look, or a saved one by name.
+/// The theme a style setting's change is of: the current theme, or a saved one by name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Active,
     Saved(Name),
 }
 
-/// A change of the Look Presets: an Apply of a saved one into the Active look, or a change of the
+/// A change of the themes: an Apply of a saved one into the current theme, or a change of the
 /// saved ones.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PresetChange {
-    pub verb: PresetVerb,
-    /// The saved preset it's of.
+pub struct ThemeChange {
+    pub verb: ThemeVerb,
+    /// The saved theme it's of.
     pub name: Name,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PresetVerb {
-    /// Into the Active look: both halves, or one.
+pub enum ThemeVerb {
+    /// Into the current theme: both halves, or one.
     Apply(Option<Appearance>),
-    /// The Active look saved under a new name.
+    /// The current theme saved under a new name.
     Save,
-    /// The Active look saved over the saved one of its name.
+    /// The current theme saved over the saved one of its name.
     Replace,
     Delete,
 }
 
-impl PresetChange {
+impl ThemeChange {
     /// What Edit ▸ Undo and the undo's notice name it by: "Apply Evening's Dark".
     pub fn words(&self) -> String {
         let (verb, half) = match self.verb {
-            PresetVerb::Apply(half) => ("Apply", half.map(Appearance::label)),
-            PresetVerb::Save => ("Save", None),
-            PresetVerb::Replace => ("Replace", None),
-            PresetVerb::Delete => ("Delete", None),
+            ThemeVerb::Apply(half) => ("Apply", half.map(Appearance::label)),
+            ThemeVerb::Save => ("Save", None),
+            ThemeVerb::Replace => ("Replace", None),
+            ThemeVerb::Delete => ("Delete", None),
         };
-        display::settings::preset_change(verb, self.name.as_str(), half)
+        display::settings::theme_change(verb, self.name.as_str(), half)
     }
 }
 
 /// What Edit ▸ Undo and the undo's notice name an editor's Done by: "Edit of Night", "Edit of
-/// the Active look".
+/// the current theme".
 pub fn edit_words(target: &Target) -> String {
     match target {
-        Target::Active => display::settings::of_preset("Edit", "the current theme"),
-        Target::Saved(name) => display::settings::of_preset("Edit", name.as_str()),
+        Target::Active => display::settings::of_theme("Edit", "the current theme"),
+        Target::Saved(name) => display::settings::of_theme("Edit", name.as_str()),
     }
 }
 
@@ -326,7 +326,7 @@ pub fn sheet_closed(s: &mut Phantom, into: Option<Was>) {
     fold(&mut s.changes, session, into);
 }
 
-/// The sheet's session ends at once, its steps gone and none folded: its Look Preset is gone.
+/// The sheet's session ends at once, its steps gone and none folded: its theme is gone.
 pub fn sheet_dropped(s: &mut Phantom) {
     let session = s.changes.session.take();
     fold(&mut s.changes, session, None);

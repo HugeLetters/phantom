@@ -4,11 +4,11 @@
 
 use super::*;
 
-/// The widths checked: the widest the Look sheet gets, two in between, and Settings' minimum.
+/// The widths checked: the widest the Theme sheet gets, two in between, and Settings' minimum.
 const WIDTHS: [f32; 4] = [960.0, 640.0, 560.0, 480.0];
 
-/// Every text Settings shows (the Look sheet's, while it's open) is whole: not cut or shortened,
-/// as wide as it needs, inside the window and, in the Look sheet, inside its half. `at` names
+/// Every text Settings shows (the Theme sheet's, while it's open) is whole: not cut or shortened,
+/// as wide as it needs, inside the window and, in the Theme sheet, inside its half. `at` names
 /// the case.
 fn texts_whole(d: &Desk, width: f32, at: &str) {
     let elements = d.settings.elements();
@@ -49,7 +49,7 @@ fn texts_whole(d: &Desk, width: f32, at: &str) {
     assert!(seen >= 6, "{at}: the texts were found");
 }
 
-/// The Look sheet's rows, one theme in both halves: each row's control cell and its half.
+/// The Theme sheet's rows, one style in both halves: each row's control cell and its half.
 /// Whether a row is stacked: its control is on a line under its label, not beside it.
 fn stacked_rows(d: &Desk) -> Vec<(String, bool)> {
     let elements = d.settings.elements();
@@ -68,9 +68,9 @@ fn stacked_rows(d: &Desk) -> Vec<(String, bool)> {
     rows
 }
 
-/// The Look sheet at `width`, in `dark`; `split`, its Theme, Tone, Corners and Motion each split,
+/// The Theme sheet at `width`, in `dark`; `split`, its Style, Tone, Corners and Motion each split,
 /// else each joined.
-fn look_sheet(width: f32, dark: bool, split: bool) -> Desk {
+fn theme_sheet(width: f32, dark: bool, split: bool) -> Desk {
     let mut d = appearance_tab();
     d.settings.set_system_dark(dark);
     d.settings.set_viewport((width, 900.0), 2.0);
@@ -85,15 +85,15 @@ fn look_sheet(width: f32, dark: bool, split: bool) -> Desk {
     d
 }
 
-/// Every label, segment and menu value in the Look sheet is whole at every width, both Tones,
+/// Every label, segment and menu value in the Theme sheet is whole at every width, both Tones,
 /// joined and split; a dropdown's trigger stays on its row, its value cut with "…" if need be.
 /// At 960 and 640 every row is aligned, as before; no shipped row needs to stack down to 480 pt.
 #[test]
-fn the_look_sheets_rows_show_every_label_and_value_whole() {
+fn the_theme_sheets_rows_show_every_label_and_value_whole() {
     for dark in [false, true] {
         for width in WIDTHS {
             for split in [false, true] {
-                let d = look_sheet(width, dark, split);
+                let d = theme_sheet(width, dark, split);
                 let at = format!("at {width} pt, dark {dark}, split {split}");
                 texts_whole(&d, width, &at);
                 let rows = stacked_rows(&d);
@@ -116,8 +116,8 @@ fn the_look_sheets_rows_show_every_label_and_value_whole() {
 #[test]
 fn tone_is_beside_its_label_wherever_that_fits() {
     let x_of = |d: &Desk, key: &str| d.settings.elements().iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).map(|e| e.rect[0]);
-    let wide = look_sheet(960.0, false, false);
-    let narrow = look_sheet(480.0, false, false);
+    let wide = theme_sheet(960.0, false, false);
+    let narrow = theme_sheet(480.0, false, false);
     let (wide_tone, wide_motion) = (x_of(&wide, "edit-tone-both-cell").unwrap(), x_of(&wide, "edit-motion-both-cell").unwrap());
     assert_eq!(wide_tone, wide_motion, "at 960 the controls share a column");
     let (tone, left) = (x_of(&narrow, "edit-tone-both-cell").unwrap(), x_of(&narrow, "edit-tone-left").unwrap());
@@ -126,12 +126,12 @@ fn tone_is_beside_its_label_wherever_that_fits() {
 }
 
 /// A dropdown's menu shows every value whole at every width, even where its trigger cuts the
-/// value: Motion's "Follow Reduce Motion" and every Theme name.
+/// value: Motion's "Follow Reduce Motion" and every Style name.
 #[test]
 fn a_dropdowns_menu_shows_every_value_whole() {
     for width in WIDTHS {
         for trigger in ["edit-motion-both-trigger", "edit-theme-both-trigger"] {
-            let mut d = look_sheet(width, false, false);
+            let mut d = theme_sheet(width, false, false);
             press(&mut d, trigger);
             let elements = d.settings.elements();
             let items: Vec<_> = elements.iter().filter(|e| !e.exiting && e.role.starts_with("menuitem") || e.role == "option").collect();
@@ -153,14 +153,14 @@ fn a_dropdowns_menu_shows_every_value_whole() {
     }
 }
 
-/// With a theme in each half, each column's rows show their labels and values whole at every
+/// With a style in each half, each column's rows show their labels and values whole at every
 /// width: a control that doesn't fit beside its label goes under it.
 #[test]
-fn a_theme_in_each_half_shows_every_label_and_value_whole() {
+fn a_style_in_each_half_shows_every_label_and_value_whole() {
     for dark in [false, true] {
         for width in WIDTHS {
-            let mut d = look_sheet(width, dark, true);
-            let sample = crate::theme::themes().iter().position(|t| t.id() == "sample").expect("the tests' second theme");
+            let mut d = theme_sheet(width, dark, true);
+            let sample = crate::style::styles().iter().position(|t| t.id() == "sample").expect("the tests' second theme");
             press(&mut d, "edit-theme-dark-trigger");
             press(&mut d, &format!("option{sample}"));
             assert!(d.settings.find("halves-columns").is_some(), "a column for each theme");
@@ -187,7 +187,7 @@ fn the_service_tabs_show_every_label_and_value_whole() {
 /// step: the same at a width on the way down as on the way up, and every text whole.
 #[test]
 fn dragging_the_window_moves_rows_without_jitter() {
-    let mut d = look_sheet(960.0, false, true);
+    let mut d = theme_sheet(960.0, false, true);
     let widths: Vec<f32> = (0..=24).map(|i| 960.0 - 20.0 * i as f32).collect();
     let mut down = Vec::new();
     for &width in &widths {
@@ -211,7 +211,7 @@ fn dragging_the_window_moves_rows_without_jitter() {
 /// stacked line of a half at Settings' 480 pt minimum, both Tones.
 #[test]
 fn segments_too_long_for_their_line_are_a_dropdown() {
-    use crate::theme::setting::{Choice, Kind, Setting, Show};
+    use crate::style::setting::{Choice, Kind, Setting, Show};
     use crate::views::settings::{control_width, segments_fit};
     const LONG: Setting = Setting::new(
         "motion",
@@ -235,7 +235,7 @@ fn segments_too_long_for_their_line_are_a_dropdown() {
             show: Show::Segments,
         },
     );
-    let d = look_sheet(480.0, false, true);
+    let d = theme_sheet(480.0, false, true);
     let elements = d.settings.elements();
     let half = elements.iter().find(|e| e.key.as_deref() == Some("edit-theme-left")).expect("the Theme row's left half").rect[2];
     for dark in [false, true] {

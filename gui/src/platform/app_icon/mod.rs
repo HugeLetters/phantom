@@ -10,13 +10,13 @@
 //!
 //! The choice is stored in the GUI's `gui.json` in the data dir under `app_icon`, as
 //! `{"icon": id}` or `{"dark": id, "light": id}` (a designed pair is stored just like a custom
-//! one); without it the icon follows the theme: the App icon of the look each Appearance shows
-//! (`crate::theme::preset::Looks::app_icons`). A half may follow it alone ([`FOLLOW`]). Anything
-//! unreadable means Follow theme; a half naming an unknown icon follows it. An id starting `file:` is an image file a person added as an icon (#87),
+//! one); without it the icon follows the style: the App icon of the look each Appearance shows
+//! (`crate::style::theme::Looks::app_icons`). A half may follow it alone ([`FOLLOW`]). Anything
+//! unreadable means Follow style; a half naming an unknown icon follows it. An id starting `file:` is an image file a person added as an icon (#87),
 //! `file:/Users/me/Pictures/moon.png`: read where it is, it shows while it can be read; those added
 //! are kept in order under `app_icon_images`.
-//! The manifest's `themes` table is the design's record of which icon suits which
-//! theme; the app reads each theme's own from the theme.
+//! The manifest's `styles` table is the design's record of which icon suits which
+//! style; the app reads each style's own from the style.
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -67,7 +67,7 @@ pub fn image_name(id: &str) -> String {
 /// What the id of an image file added as an icon starts with, its path after it.
 pub const FILE: &str = "file:";
 
-/// What a half of the choice holds to follow the theme while the other half doesn't (#87):
+/// What a half of the choice holds to follow the style while the other half doesn't (#87):
 /// `{"dark": "theme", "light": "full-moon"}`. Both halves following is no choice (`None`).
 pub const FOLLOW: &str = "theme";
 
@@ -75,7 +75,7 @@ pub const FOLLOW: &str = "theme";
 pub const ADDED: &str = "app_icon_images";
 
 /// One icon, or a dark and a light one swapped with the Appearance: what the user chose (the
-/// choice is `Option<Icons>`, `None` following the theme) and what following the theme shows.
+/// choice is `Option<Icons>`, `None` following the style) and what following the style shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Icons {
@@ -227,14 +227,14 @@ impl Manifest {
 }
 
 /// The icon to show now, for the half `dark` says (the effective Appearance): the choice's for
-/// it if the manifest has it, else `theme`'s (what each Appearance's look gives) if it has that,
-/// else the default. A half that follows the theme ([`FOLLOW`]) or names an icon there isn't (an
-/// image moved or removed) shows the theme's, never the other half's; the theme's own pair shows
+/// it if the manifest has it, else `style`'s (what each Appearance's look gives) if it has that,
+/// else the default. A half that follows the style ([`FOLLOW`]) or names an icon there isn't (an
+/// image moved or removed) shows the style's, never the other half's; the style's own pair shows
 /// whole or not at all.
-pub fn resolve<'m>(choice: Option<&Icons>, manifest: &'m Manifest, theme: &Icons, dark: bool) -> &'m Icon {
+pub fn resolve<'m>(choice: Option<&Icons>, manifest: &'m Manifest, style: &Icons, dark: bool) -> &'m Icon {
     let side = |icons: &Icons| manifest.icon(icons.side(dark));
-    let theme = Some(theme).filter(|theme| theme.known(manifest)).and_then(side);
-    choice.and_then(side).or(theme).unwrap_or(manifest.default())
+    let style = Some(style).filter(|style| style.known(manifest)).and_then(side);
+    choice.and_then(side).or(style).unwrap_or(manifest.default())
 }
 
 /// The bundle icon Phantom last wrote, kept in `gui.json` so a reset removes only Phantom's own:

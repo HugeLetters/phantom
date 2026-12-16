@@ -86,7 +86,7 @@ palette and its screen read the same declaration:
 
 ```
 gui/src/commands.rs        # Actions: each declared once (Decl), with its scope and when
-gui/src/theme/setting.rs   # Theme settings: Setting { key, label, kind, section } + keywords
+gui/src/style/setting.rs   # Theme settings: Setting { key, label, kind, section } + keywords
 gui/src/model/settings.rs  # Service settings: one table { key, label, tab, control } replacing
                            #   the Switch / Row / tab_of matches; the Settings view draws from it
 gui/src/model/palette.rs   # gathers them (the registry); Places from Tab::ALL and the sheets

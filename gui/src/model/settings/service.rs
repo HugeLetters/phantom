@@ -326,11 +326,11 @@ pub(super) fn ask(s: &mut SettingsWindow, setting: Setting) {
 }
 
 /// The setting a row of the sheet changes, by its key in the settings file; none for a row that
-/// isn't one setting's (reading them all, a Look Preset's field).
+/// isn't one setting's (reading them all, a theme's field).
 fn row_setting(row: Row) -> Option<&'static str> {
     match row {
         Row::Service(name) => Some(name.key()),
-        Row::All | Row::Color(..) | Row::PresetName | Row::Image => None,
+        Row::All | Row::Color(..) | Row::ThemeName | Row::Image => None,
     }
 }
 

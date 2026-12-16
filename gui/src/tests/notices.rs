@@ -1317,11 +1317,11 @@ fn already_in_the_list_wears_a_neutral_mark_not_a_check() {
     assert_eq!(mark(&told.expect("told")), (Icon::Info, Tone::Muted), "an add of one already there");
 }
 
-/// Rule 8: no name the user chose is in the bar's line: a Look Preset's change undone says so in
-/// fixed words, the preset is the list's.
+/// Rule 8: no name the user chose is in the bar's line: a theme's change undone says so in
+/// fixed words, the theme is the list's.
 #[test]
-fn a_look_preset_undo_names_no_preset_in_the_bar() {
-    let notice = Notice::new(client::display::settings::look_preset_undone()).brief().with_names("Delete Evening");
+fn a_theme_undo_names_no_theme_in_the_bar() {
+    let notice = Notice::new(client::display::settings::theme_undone()).brief().with_names("Delete Evening");
     assert_eq!(notice.short, "Theme change undone");
     assert!(!notice.short.contains("Evening"));
     assert_eq!(notice.more.as_ref().map(|m| m.plain()), Some("Delete Evening".to_owned()));

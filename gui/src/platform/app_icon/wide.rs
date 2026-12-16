@@ -6,7 +6,7 @@
 //! between the two colors, as it is for sRGB ones.
 
 /// The rows of the matrix from linear sRGB to linear Display P3 (CSS Color 4's), a copy of
-/// `theme::oklab::SRGB_TO_P3` so this file stands alone (`tests/appkit.rs` includes it by path).
+/// `style::oklab::SRGB_TO_P3` so this file stands alone (`tests/appkit.rs` includes it by path).
 const SRGB_TO_P3: [[f64; 3]; 3] = [
     [0.8224619687143623, 0.1775380312856377, 0.0],
     [0.0331941988509616, 0.9668058011490384, 0.0],

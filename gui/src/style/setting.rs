@@ -1,23 +1,23 @@
-//! Theme settings: what a theme declares ([`Setting`], a key, a label and a [`Kind`] with its
-//! default), the values a Theme Look holds for them ([`Values`]), and reading those from the JSON
+//! Style settings: what a style declares ([`Setting`], a key, a label and a [`Kind`] with its
+//! default), the values a style half holds for them ([`Values`]), and reading those from the JSON
 //! `gui.json` keeps by key ([`Values::read`]). A [`Values`] always holds exactly one value of the
-//! right kind for each setting its theme declares: an unknown key is dropped and a value of the
+//! right kind for each setting its style declares: an unknown key is dropped and a value of the
 //! wrong kind is reset as it's read (to the value the reader starts from), each named, so nothing
 //! past here checks again ([ADR 0011]).
 //!
-//! A color setting holds `None` until it's set by hand: the theme works it out then, from its
+//! A color setting holds `None` until it's set by hand: the style works it out then, from its
 //! default or from the setting it follows ([`Kind::Color`]), and tells Settings what it came to and
 //! any warning about it ([`Resolved`]). Only a color set by hand is stored.
 //!
-//! [ADR 0011]: ../../../../docs/adr/0011-look-presets.md
+//! [ADR 0011]: ../../../../docs/adr/0011-look-themes.md
 
 use serde::Deserialize;
 use serde_json::{Map, Value as Json};
 
-/// A setting a theme declares, which the generic settings screen shows.
+/// A setting a style declares, which the generic settings screen shows.
 #[derive(Debug, PartialEq)]
 pub struct Setting {
-    /// Its key in the Theme Look's settings in `gui.json`.
+    /// Its key in the style half's settings in `gui.json`.
     pub key: &'static str,
     /// What Settings calls it: "Tone".
     pub label: &'static str,
@@ -56,7 +56,7 @@ impl Setting {
     }
 }
 
-/// A run of a theme's settings that Settings shows under one title: "Colors", or "Every color",
+/// A run of a style's settings that Settings shows under one title: "Colors", or "Every color",
 /// which opens and closes.
 #[derive(Debug, PartialEq)]
 pub struct Section {
@@ -68,21 +68,21 @@ pub struct Section {
 }
 
 /// What a setting holds, from a small closed set, with its default. A new kind is added when a
-/// theme needs one.
+/// style needs one.
 #[derive(Debug, PartialEq)]
 #[cfg_attr(not(test), allow(dead_code, reason = "Phantom's only setting is a choice; the tests' theme has the others"))]
 pub enum Kind {
     Toggle {
         default: bool,
     },
-    /// One of a fixed list. `default` is one of `choices`' ids (every theme's are checked).
+    /// One of a fixed list. `default` is one of `choices`' ids (every style's are checked).
     Choice {
         choices: &'static [Choice],
         default: &'static str,
         /// How Settings draws it.
         show: Show,
     },
-    /// A color, `None` until set by hand: then the theme's own, worked out from the setting keyed
+    /// A color, `None` until set by hand: then the style's own, worked out from the setting keyed
     /// `follows` (a base color, or the derived one its rule takes), or, with none, its default (which may differ by its Tone).
     Color {
         follows: Option<&'static str>,
@@ -244,7 +244,7 @@ pub enum Value {
     Toggle(bool),
     /// The id of one of the setting's choices.
     Choice(&'static str),
-    /// Set by hand, or `None`: what the theme works out ([`Resolved::color`]).
+    /// Set by hand, or `None`: what the style works out ([`Resolved::color`]).
     Color(Option<Rgb>),
 }
 
@@ -287,7 +287,7 @@ impl Value {
     }
 
     /// What Settings compares and copies of it (a Join, the split rows): a color as it resolves
-    /// (`resolved`, the setting `key` is in a look whose theme worked it out), else itself.
+    /// (`resolved`, the setting `key` is in a look whose style worked it out), else itself.
     pub fn shown(self, key: &str, resolved: &Resolved) -> Value {
         match self {
             Value::Color(_) => Value::Color(resolved.color(key).or(self.color())),
@@ -303,7 +303,7 @@ impl Value {
     }
 }
 
-/// What a theme works out of its settings for Settings to show: the color each color setting
+/// What a style works out of its settings for Settings to show: the color each color setting
 /// comes to, and the warnings about a setting's value ("Hard to read on Surface: 3.8:1 (needs
 /// 4.5:1)."), and the most warnings a setting could have, each as long as it could be.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -350,7 +350,7 @@ impl Resolved {
     }
 }
 
-/// One value for each setting of a theme, in the order it declares them.
+/// One value for each setting of a style, in the order it declares them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Values {
     of: &'static [Setting],

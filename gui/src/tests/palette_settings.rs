@@ -8,8 +8,8 @@ use rune::{Key, KeyEvent, Mods};
 use super::*;
 use crate::model::palette::{Group, Kind, Place, SettingRef, name_score};
 use crate::model::settings::{Side, Tab};
-use crate::theme::preset::Appearance;
-use crate::theme::setting::Value;
+use crate::style::setting::Value;
+use crate::style::theme::Appearance;
 
 fn desk_with_palette() -> Desk {
     let mut d = desk(MemoryService::new());
@@ -89,7 +89,7 @@ fn focused_in_settings(d: &Desk) -> Option<String> {
 }
 
 fn look(d: &Desk, half: Appearance, key: &str) -> Option<Value> {
-    d.main.state.looks.borrow().preset().get(half).settings.get(key)
+    d.main.state.looks.borrow().theme().get(half).settings.get(key)
 }
 
 fn keep_awake(d: &Desk) -> Option<bool> {
@@ -142,13 +142,13 @@ fn typing_finds_settings_by_name_and_keyword_and_puts_the_best_group_first() {
     assert_eq!(found[..2], ["Stop seeding after", "Stop seeding at ratio"], "a word's start over letters inside words: {found:?}");
     assert!(found.iter().skip(2).all(|n| !n.starts_with("Stop")));
     press(&mut d, Key::Escape);
-    // Every setting has an entry: the service's from the table, the theme's from what it declares.
+    // Every setting has an entry: the service's from the table, the style's from what it declares.
     open(&mut d);
     let all: Vec<String> = crate::model::palette::settings_entries(&d.main.state).into_iter().map(|e| e.label).collect();
     for setting in &crate::model::settings::SERVICE {
         assert!(all.contains(&setting.label().to_owned()), "{}", setting.key);
     }
-    for (setting, _) in d.main.state.looks.borrow().preset().light.settings.iter() {
+    for (setting, _) in d.main.state.looks.borrow().theme().light.settings.iter() {
         assert!(all.iter().any(|l| l.starts_with(setting.label)), "{}", setting.key);
     }
     assert!(Tab::ALL.iter().all(|t| all.contains(&t.label().to_owned())));
@@ -175,7 +175,7 @@ fn rows_read_their_name_value_and_place_and_the_field_is_labelled() {
     assert_eq!(read(&d, "Keep awake"), "Keep awake, Off, General");
 }
 
-/// A place opens Settings there: a tab, the editor sheet on the Active look.
+/// A place opens Settings there: a tab, the editor sheet on the current theme.
 #[test]
 fn a_place_opens_settings_there() {
     let mut d = desk_with_palette();
@@ -398,13 +398,13 @@ fn recent_lists_the_last_three_settings_and_places_picked() {
     assert_eq!(headings(&d), ["Settings"]);
 }
 
-/// A theme that declares a new setting shows up with no change to the palette: Sample's toggle
+/// A style that declares a new setting shows up with no change to the palette: Sample's toggle
 /// flips, its choice lists, its color shows in Settings.
 #[test]
-fn a_new_theme_setting_appears_without_touching_the_palette() {
+fn a_new_style_setting_appears_without_touching_the_palette() {
     let mut d = desk_with_palette();
     for half in Appearance::BOTH {
-        d.main.state.looks.borrow_mut().set(half, crate::theme::ThemeLook::defaults(&crate::theme::tests::SAMPLE));
+        d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(&crate::style::tests::SAMPLE));
     }
     d.settle();
     search(&mut d, "pulse");
@@ -457,14 +457,14 @@ fn nothing_is_cut_at_the_widest_and_the_smallest_window() {
 fn a_joined_entry_is_for_both_halves() {
     let mut d = desk_with_palette();
     for half in Appearance::BOTH {
-        let mut l = d.main.state.looks.borrow().preset().get(half).clone();
+        let mut l = d.main.state.looks.borrow().theme().get(half).clone();
         l.settings.set("tone", Value::Choice("light"));
         d.main.state.looks.borrow_mut().set(half, l);
     }
     open(&mut d);
     type_in(&mut d, "tone");
     let list = crate::model::palette::listed(&d.main.state);
-    assert_eq!(list[0].kind, Kind::Setting(SettingRef::Theme { key: "tone", side: Side::Both }));
+    assert_eq!(list[0].kind, Kind::Setting(SettingRef::Style { key: "tone", side: Side::Both }));
 }
 
 /// The Settings screen draws from the same table the palette lists: every row of it is a setting
@@ -573,18 +573,17 @@ fn shift_return_on_what_opens_something_leaves_the_palette() {
     assert!(d.main.state.palette.sub.is_some());
 }
 
-// Theme, Tone, Look Presets and the App icon (#434), and the live preview of a choice.
+// Style, Tone, themes and the App icon (#434), and the live preview of a choice.
 
-use crate::theme::preset::LookPreset;
-use crate::theme::saved::{Name, Saved, SavedPreset};
+use crate::style::saved::{Name, Saved, SavedTheme};
+use crate::style::theme::Theme;
 
-/// The saved presets: "Night", every half round-cornered and Dark in both, and "Soft", round only.
+/// The saved themes: "Night", every half round-cornered and Dark in both, and "Soft", round only.
 fn with_saved(d: &mut Desk) {
-    let fresh = LookPreset::fresh();
-    let round = crate::model::settings::with_theme_value(fresh.clone(), Side::Both, "corners", Value::Choice("round"));
-    let list =
-        [("Night", round.clone()), ("Soft", fresh)].map(|(n, preset)| SavedPreset { name: Name::parse(n).unwrap(), preset }).to_vec();
-    d.settings.state.saved = Saved::new(list, |_: &[SavedPreset]| {});
+    let fresh = Theme::fresh();
+    let round = crate::model::settings::with_style_value(fresh.clone(), Side::Both, "corners", Value::Choice("round"));
+    let list = [("Night", round.clone()), ("Soft", fresh)].map(|(n, theme)| SavedTheme { name: Name::parse(n).unwrap(), theme }).to_vec();
+    d.settings.state.saved = Saved::new(list, |_: &[SavedTheme]| {});
 }
 
 fn previewed(d: &Desk) -> Option<Value> {
@@ -664,9 +663,9 @@ fn return_keeps_the_previewed_choice_as_one_undo_step() {
     assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")));
 }
 
-/// Theme is a Choice of the themes, per half once they differ; picking one is one undo step.
+/// Style is a Choice of the styles, per half once they differ; picking one is one undo step.
 #[test]
-fn theme_lists_the_themes_and_a_pick_is_one_undo_step() {
+fn style_lists_the_styles_and_a_pick_is_one_undo_step() {
     let mut d = desk_with_palette();
     search(&mut d, "style");
     assert_eq!(names(&d)[0], "Style");
@@ -675,14 +674,14 @@ fn theme_lists_the_themes_and_a_pick_is_one_undo_step() {
     assert_eq!(names(&d), ["Phantom", "Sample", "Show in Settings"]);
     assert_eq!(highlighted(&d), "Phantom");
     press(&mut d, Key::Down);
-    assert_eq!(d.main.state.looks.borrow().previewed().map(|p| p.light.theme.id()), Some("sample"), "previewed");
+    assert_eq!(d.main.state.looks.borrow().previewed().map(|p| p.light.style.id()), Some("sample"), "previewed");
     press(&mut d, Key::Enter);
     for half in Appearance::BOTH {
-        assert_eq!(d.main.state.looks.borrow().preset().get(half).theme.id(), "sample");
+        assert_eq!(d.main.state.looks.borrow().theme().get(half).style.id(), "sample");
     }
     assert_eq!(notice(&d), Some(("Style: Sample".into(), true)));
     undo(&mut d);
-    assert_eq!(d.main.state.looks.borrow().preset().light.theme.id(), "phantom", "one step");
+    assert_eq!(d.main.state.looks.borrow().theme().light.style.id(), "phantom", "one step");
 }
 
 /// Tone has an entry for each half, whose choices open in the palette and preview.
@@ -701,10 +700,10 @@ fn tone_has_a_choice_for_each_half_that_previews() {
     assert!(d.main.state.looks.borrow().previewed().is_none());
 }
 
-/// Look Presets lists each saved one as ◐ (both halves), ☀ and ☾; arrowing previews, Return applies
-/// as the Look Presets section does (one undo step), Escape puts the look back.
+/// themes lists each saved one as ◐ (both halves), ☀ and ☾; arrowing previews, Return applies
+/// as the themes section does (one undo step), Escape puts the look back.
 #[test]
-fn look_presets_apply_a_saved_one_with_a_preview() {
+fn themes_apply_a_saved_one_with_a_preview() {
     let mut d = desk_with_palette();
     with_saved(&mut d);
     search(&mut d, "themes");

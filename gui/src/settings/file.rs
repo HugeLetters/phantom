@@ -1,6 +1,6 @@
 //! `gui.json` itself: every read of a key and every change to one after startup goes through
 //! here. The file holds keys several parts of the app keep (the App icon, the icon written, the
-//! Look Preset), so a change reads the file as it is now, sets its own key and writes the whole
+//! theme), so a change reads the file as it is now, sets its own key and writes the whole
 //! file back through a temporary file and a rename: no store holds the file between changes,
 //! and no change drops another's key.
 //!

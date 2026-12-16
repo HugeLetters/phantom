@@ -33,13 +33,13 @@ fn stored(value: serde_json::Value) -> Option<Icons> {
     serde_json::from_value(value).ok()
 }
 
-/// The ids `resolve` shows when dark and when light, following `theme` without a choice.
-fn shown(choice: &Option<Icons>, manifest: &Manifest, theme: &Option<Icons>) -> [String; 2] {
-    let theme = theme.clone().expect("a theme's icons");
-    [true, false].map(|dark| resolve(choice.as_ref(), manifest, &theme, dark).id.clone())
+/// The ids `resolve` shows when dark and when light, following `style` without a choice.
+fn shown(choice: &Option<Icons>, manifest: &Manifest, style: &Option<Icons>) -> [String; 2] {
+    let style = style.clone().expect("a theme's icons");
+    [true, false].map(|dark| resolve(choice.as_ref(), manifest, &style, dark).id.clone())
 }
 
-/// Phantom's own, as Follow theme shows it.
+/// Phantom's own, as Follow style shows it.
 fn phantoms() -> Option<Icons> {
     one("phantom")
 }
@@ -48,7 +48,7 @@ fn ids(dark: &str, light: &str) -> [String; 2] {
     [dark.into(), light.into()]
 }
 
-/// Each theme's own App icon ships: `crate::theme`'s tests.
+/// Each style's own App icon ships: `crate::style`'s tests.
 #[test]
 fn the_shipped_manifest_reads_every_icon() {
     let m = Manifest::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../design/icons/app")).expect("loads");
@@ -91,15 +91,15 @@ fn a_pair_swaps_with_the_appearance() {
     assert_eq!(shown(&pair("dark-hour", "phantom"), &m, &phantoms()), ids("dark-hour", "phantom"), "a custom pair with the default");
 }
 
-/// A half naming an icon there isn't (an image moved or removed) follows the theme, never the
+/// A half naming an icon there isn't (an image moved or removed) follows the style, never the
 /// other half's icon; so does a half chosen to follow it (#87).
 #[test]
-fn an_unknown_icon_means_that_half_follows_the_theme() {
+fn an_unknown_icon_means_that_half_follows_the_style() {
     let m = manifest();
-    let theme = || pair("calling-card", "black-mask");
-    assert_eq!(shown(&one("gone"), &m, &theme()), ids("calling-card", "black-mask"));
-    assert_eq!(shown(&pair("dark-hour", "gone"), &m, &theme()), ids("dark-hour", "black-mask"), "the Light half follows");
-    assert_eq!(shown(&pair(FOLLOW, "full-moon"), &m, &theme()), ids("calling-card", "full-moon"), "the Dark half follows");
+    let style = || pair("calling-card", "black-mask");
+    assert_eq!(shown(&one("gone"), &m, &style()), ids("calling-card", "black-mask"));
+    assert_eq!(shown(&pair("dark-hour", "gone"), &m, &style()), ids("dark-hour", "black-mask"), "the Light half follows");
+    assert_eq!(shown(&pair(FOLLOW, "full-moon"), &m, &style()), ids("calling-card", "full-moon"), "the Dark half follows");
 }
 
 #[test]

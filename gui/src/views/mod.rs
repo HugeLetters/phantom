@@ -29,7 +29,7 @@ pub(crate) use details::{Shape as PaneShape, details_pane};
 use crate::model::layout::{self, Column};
 use crate::model::{AddFailure, Phantom, add, add_files, shown_torrent};
 use crate::service::AddRequest;
-use crate::theme::preset::Appearance;
+use crate::style::theme::Appearance;
 use crate::ui::Ui;
 
 /// What only the views keep of the main window, between frames: none of it is the model's to

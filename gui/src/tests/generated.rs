@@ -2792,7 +2792,7 @@ fn focused_path(rt: &Runtime<Phantom>) -> Option<String> {
     rt.elements().into_iter().find(|e| e.focused && !e.exiting).map(|e| e.path)
 }
 
-/// A bar's label as the Phantom theme draws it: the percentage rounded down, or "—" with no number.
+/// A bar's label as the Phantom style draws it: the percentage rounded down, or "—" with no number.
 fn percent(fraction: Option<f32>) -> String {
     fraction.map_or_else(|| "—".into(), |f| format!("{:.0}%", (f * 100.0).floor()))
 }

@@ -154,7 +154,7 @@ impl Ui {
             };
         }
         // The kit draws a checked item's mark at the right edge; Phantom's is the icon in the gutter
-        // (the theme's `Icon::Check`), so the kit's is blanked (its state stays, for screen readers).
+        // (the style's `Icon::Check`), so the kit's is blanked (its state stays, for screen readers).
         let mut kit = self.k.clone();
         kit.glyph.check_small = &BLANK;
         menu.on_close(on_close).build(&kit, layer)
@@ -337,7 +337,7 @@ const EDGE: f32 = 8.0;
 /// with its margins each separator, the frame's padding.
 ///
 /// These numbers (28 pt a row, 5 a separator, 4 of padding) copy rune-kit's menu metrics, which
-/// the kit doesn't expose to measure or theme: if they change there, this drifts, and the
+/// the kit doesn't expose to measure or style: if they change there, this drifts, and the
 /// 640×320 test (`a_row_menu_near_the_bottom_moves_up_inside_the_window`) and the generated
 /// model's small-window menus (`assert_inside_window`) are what fail.
 fn menu_height(entries: &[Entry]) -> f32 {

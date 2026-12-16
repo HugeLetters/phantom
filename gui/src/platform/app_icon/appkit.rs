@@ -55,10 +55,10 @@ use super::{
 struct State {
     manifest: Manifest,
     bundle: PathBuf,
-    /// `None` follows the theme.
+    /// `None` follows the style.
     choice: Option<Icons>,
-    /// What following the theme shows: each Appearance's look's own.
-    theme: Icons,
+    /// What following the style shows: each Appearance's look's own.
+    style: Icons,
     /// The icon the Dock shows; `None`, the bundle's own, at launch. A drawing's is [`drawn_id`].
     dock: Option<String>,
     /// The SVG of the icon each half shows, Light then Dark, when it's drawn from the tints kept.
@@ -89,14 +89,14 @@ pub(crate) enum DockImage<'a> {
 pub(crate) fn dock_image<'a>(
     manifest: &'a Manifest,
     choice: Option<&Icons>,
-    theme: &Icons,
+    style: &Icons,
     drawn: &'a [Option<String>; 2],
     dark: bool,
 ) -> DockImage<'a> {
     if let Some(svg) = &drawn[usize::from(dark)] {
         return DockImage::Drawn(svg);
     }
-    match resolve(choice, manifest, theme, dark) {
+    match resolve(choice, manifest, style, dark) {
         icon if manifest.is_default(icon) => DockImage::Bundle,
         icon => DockImage::Icon(icon),
     }
@@ -212,13 +212,13 @@ define_class!(
     }
 );
 
-/// Before Rune's event loop starts, on the main thread, with what following the theme shows.
+/// Before Rune's event loop starts, on the main thread, with what following the style shows.
 /// Does nothing outside a bundle, without its manifest, or if called again.
-pub fn install(theme: Icons) {
+pub fn install(style: Icons) {
     if MainThreadMarker::new().is_none() || STATE.with_borrow(Option::is_some) {
         return;
     }
-    let Some(state) = State::load(theme) else { return };
+    let Some(state) = State::load(style) else { return };
     STATE.set(Some(state));
     // SAFETY: `init` on a fresh NSObject subclass with no ivars (objc2's way to make one).
     let observer: Retained<Observer> = unsafe { msg_send![Observer::alloc(), init] };
@@ -281,11 +281,11 @@ pub fn drawn(light: Option<&str>, dark: Option<&str>) {
     }
 }
 
-/// Shows what following the theme now shows, if that's what's chosen; the bundle too.
-pub fn follow(theme: &Icons) {
+/// Shows what following the style now shows, if that's what's chosen; the bundle too.
+pub fn follow(style: &Icons) {
     let changed = STATE.with_borrow_mut(|state| {
-        let state = state.as_mut().filter(|state| state.theme != *theme)?;
-        state.theme = theme.clone();
+        let state = state.as_mut().filter(|state| state.style != *style)?;
+        state.style = style.clone();
         Some(())
     });
     if changed.is_some() {
@@ -294,17 +294,17 @@ pub fn follow(theme: &Icons) {
 }
 
 impl State {
-    fn load(theme: Icons) -> Option<State> {
+    fn load(style: Icons) -> Option<State> {
         let bundle = bundle_of(&std::env::current_exe().ok()?)?;
         let manifest = Manifest::load(&bundle.join("Contents/Resources"))?;
         // An image file the choice names shows once it's read ([`loaded`]), off the main thread;
-        // until then its half shows the theme's icon.
+        // until then its half shows the style's icon.
         let choice: Option<Icons> = file::read_at(&file::path(), SETTING);
         Some(State {
             manifest,
             bundle,
             choice,
-            theme,
+            style,
             dock: None,
             drawn: [None, None],
             drawn_known: false,
@@ -320,8 +320,8 @@ impl State {
         // The bundle waits to hear of the drawings: its own icon would reset a drawing written last time.
         let bundle = if self.drawn_known { bundle } else { Bundle::Keep };
         // `None`: the bundle's own icon, which Phantom shows by touching nothing.
-        let target = Some(resolve(self.choice.as_ref(), &self.manifest, &self.theme, dark)).filter(|icon| !self.manifest.is_default(icon));
-        let drawn = match dock_image(&self.manifest, self.choice.as_ref(), &self.theme, &self.drawn, dark) {
+        let target = Some(resolve(self.choice.as_ref(), &self.manifest, &self.style, dark)).filter(|icon| !self.manifest.is_default(icon));
+        let drawn = match dock_image(&self.manifest, self.choice.as_ref(), &self.style, &self.drawn, dark) {
             DockImage::Drawn(svg) => Some(svg.to_owned()),
             DockImage::Bundle | DockImage::Icon(_) => None,
         };

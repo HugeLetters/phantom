@@ -1,4 +1,4 @@
-//! How a Look Preset's editor ends, whatever the two windows have run of each other by then
+//! How a theme's editor ends, whatever the two windows have run of each other by then
 //! (`changes::session`, *What the end of a sheet changes, and when*).
 //!
 //! Settings and the main window each run their own frames: what one posts the other runs a frame
@@ -7,10 +7,10 @@
 //! frame of one window at a time, so every order of "Settings did this" and "the main window
 //! heard of that" comes up. After each step:
 //!
-//! - the Look Presets are what the person's own acts make them: a discard leaves what its sheet
+//! - the themes are what the person's own acts make them: a discard leaves what its sheet
 //!   opened on, Done what its sheet showed, and nothing changes them later but a ⌘Z pressed in the
 //!   sheet that's still open, which goes back to a state that sheet has been in;
-//! - a Look sheet is open exactly when the person opened one and hasn't ended it;
+//! - a Theme sheet is open exactly when the person opened one and hasn't ended it;
 //! - what's kept (`gui.json`'s part) is what the last Done or change outside a sheet left, checked
 //!   at a quit and at the end.
 //!
@@ -25,25 +25,25 @@ use proptest::prelude::*;
 
 use super::super::{Desk, FRAME, desk};
 use super::{cmd, config, open_with_shortcut};
-use crate::changes::{Presets, Target};
+use crate::changes::{Target, Themes};
 use crate::model::palette::{Host, Place};
-use crate::model::settings::{self as st, Side, Tab, presets};
+use crate::model::settings::{self as st, Side, Tab, themes};
 use crate::service::MemoryService;
-use crate::theme::ThemeLook;
-use crate::theme::preset::{Appearance, LookPreset, Looks};
-use crate::theme::saved::{Name, Saved, SavedPreset};
-use crate::theme::setting::{Rgb, Value};
+use crate::style::ThemeHalf;
+use crate::style::saved::{Name, Saved, SavedTheme};
+use crate::style::setting::{Rgb, Value};
+use crate::style::theme::{Appearance, Looks, Theme};
 
 /// What the person does, or a frame of one window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Step {
-    /// Edit… on the Active look, in Settings.
+    /// Edit… on the current theme, in Settings.
     EditActive,
-    /// Edit… on the saved preset, if it's there.
+    /// Edit… on the saved theme, if it's there.
     EditSaved,
     /// The Accent of what the sheet edits set to the color `0`.
     Set(u8),
-    /// ⌘Z in Settings: with a Look sheet open, its newest step; with no sheet open, the newest
+    /// ⌘Z in Settings: with a Theme sheet open, its newest step; with no sheet open, the newest
     /// change of all.
     Undo,
     Done,
@@ -58,9 +58,9 @@ pub(super) enum Step {
     PaletteTab,
     PaletteAppIcon,
     PaletteEdit,
-    /// The saved preset's ◐ chip, with no sheet open.
+    /// The saved theme's ◐ chip, with no sheet open.
     Chip,
-    /// The saved preset's Delete, with no sheet open.
+    /// The saved theme's Delete, with no sheet open.
     Delete,
     /// A frame of Settings alone: it runs what the main window posted.
     Settings,
@@ -90,79 +90,79 @@ fn step() -> impl Strategy<Value = Step> {
     ]
 }
 
-/// A Look sheet the person opened and hasn't ended.
+/// A Theme sheet the person opened and hasn't ended.
 struct Open {
     /// Which, of those opened.
     no: usize,
     target: Target,
-    /// The Look Presets as it opened.
-    opened: Presets,
+    /// The themes as it opened.
+    opened: Themes,
     /// Every state it has been in: one of its ⌘Z goes back to one of them.
-    history: Vec<Presets>,
+    history: Vec<Themes>,
 }
 
 /// A ⌘Z pressed in Settings that the main window hasn't run.
 enum Pressed {
     /// In the sheet `0`: its newest step, if it has one.
     Sheet(usize),
-    /// With no sheet open: the newest change, which was from these Look Presets.
-    Outside(Presets),
+    /// With no sheet open: the newest change, which was from these themes.
+    Outside(Themes),
 }
 
 /// What the main window posted to Settings and Settings hasn't run.
 enum Posted {
     /// The undo of a step of the sheet `0`, if a ⌘Z found one.
     Undo(usize),
-    /// The undo of a change, back to these Look Presets: it shows at the Look Presets, so the sheet
+    /// The undo of a change, back to these themes: it shows at the themes, so the sheet
     /// open by then, if any, ends as any going elsewhere does.
-    UndoOutside(Presets),
+    UndoOutside(Themes),
     Place(Place),
 }
 
 /// What the app must show and keep, by the person's acts alone.
 struct Model {
-    presets: Presets,
+    themes: Themes,
     open: Option<Open>,
     opened: usize,
     /// The ⌘Zs pressed, which the main window hasn't run.
     pressed: Vec<Pressed>,
     posted: Vec<Posted>,
-    /// The Look Presets before each change ⌘Z has a step for, oldest first.
-    steps: Vec<Presets>,
+    /// The themes before each change ⌘Z has a step for, oldest first.
+    steps: Vec<Themes>,
 }
 
 impl Model {
     /// What `gui.json` holds: what the open sheet opened on, as only its Done keeps; else what's
     /// shown.
-    fn kept(&self) -> &Presets {
-        self.open.as_ref().map_or(&self.presets, |open| &open.opened)
+    fn kept(&self) -> &Themes {
+        self.open.as_ref().map_or(&self.themes, |open| &open.opened)
     }
 
     fn discard(&mut self) {
         if let Some(open) = self.open.take() {
-            self.presets = open.opened;
+            self.themes = open.opened;
         }
     }
 
     fn edit(&mut self, target: Target) {
-        if self.presets.get(&target).is_none() || self.open.as_ref().is_some_and(|open| open.target == target) {
+        if self.themes.get(&target).is_none() || self.open.as_ref().is_some_and(|open| open.target == target) {
             return;
         }
         self.discard();
         self.opened += 1;
-        self.open = Some(Open { no: self.opened, target, opened: self.presets.clone(), history: vec![self.presets.clone()] });
+        self.open = Some(Open { no: self.opened, target, opened: self.themes.clone(), history: vec![self.themes.clone()] });
     }
 
     /// A change outside a sheet: a step if it changed anything.
-    fn change(&mut self, to: Presets) {
-        if to != self.presets {
-            let was = std::mem::replace(&mut self.presets, to);
+    fn change(&mut self, to: Themes) {
+        if to != self.themes {
+            let was = std::mem::replace(&mut self.themes, to);
             self.step(was);
         }
     }
 
     /// A step listed, back to `was`: the list keeps the last 20.
-    fn step(&mut self, was: Presets) {
+    fn step(&mut self, was: Themes) {
         self.steps.push(was);
         if self.steps.len() > crate::changes::machine::KEPT {
             self.steps.remove(0);
@@ -174,47 +174,47 @@ fn color(i: u8) -> Value {
     Value::Color(Some(Rgb::Srgb([[0x33, 0x66, 0xff], [0xff, 0x00, 0x00], [0x00, 0x99, 0x33]][i as usize])))
 }
 
-fn with_accent(mut presets: Presets, target: &Target, value: Value) -> Presets {
-    let preset = match target {
-        Target::Active => &mut presets.active,
-        Target::Saved(name) => &mut presets.saved.iter_mut().find(|p| p.name == *name).expect("the sheet's preset").preset,
+fn with_accent(mut themes: Themes, target: &Target, value: Value) -> Themes {
+    let theme = match target {
+        Target::Active => &mut themes.active,
+        Target::Saved(name) => &mut themes.saved.iter_mut().find(|p| p.name == *name).expect("the sheet's preset").theme,
     };
     for appearance in Appearance::BOTH {
-        assert!(preset.get_mut(appearance).settings.set("accent", value), "the sample theme has an Accent");
+        assert!(theme.get_mut(appearance).settings.set("accent", value), "the sample theme has an Accent");
     }
-    presets
+    themes
 }
 
 fn night() -> Name {
     Name::parse("Night").unwrap()
 }
 
-/// What the app keeps of the Look Presets, as it keeps it.
-type Kept = (Rc<RefCell<LookPreset>>, Rc<RefCell<Vec<SavedPreset>>>);
+/// What the app keeps of the themes, as it keeps it.
+type Kept = (Rc<RefCell<Theme>>, Rc<RefCell<Vec<SavedTheme>>>);
 
-/// Settings on Appearance, a saved preset Night beside the Active look, nothing open over it.
+/// Settings on Appearance, a saved theme Night beside the current theme, nothing open over it.
 fn start() -> (Desk, Kept, Model) {
     let look = |rgb| {
-        let mut look = ThemeLook::defaults(crate::theme::find("sample").unwrap());
+        let mut look = ThemeHalf::defaults(crate::style::find("sample").unwrap());
         assert!(look.settings.set("accent", Value::Color(Some(Rgb::Srgb(rgb)))));
-        LookPreset { light: look.clone(), dark: look }
+        Theme { light: look.clone(), dark: look }
     };
-    let presets = Presets { active: look([0, 0, 0]), saved: vec![SavedPreset { name: night(), preset: look([0x10, 0x10, 0x40]) }] };
-    let kept: Kept = (Rc::new(RefCell::new(presets.active.clone())), Rc::new(RefCell::new(presets.saved.clone())));
+    let themes = Themes { active: look([0, 0, 0]), saved: vec![SavedTheme { name: night(), theme: look([0x10, 0x10, 0x40]) }] };
+    let kept: Kept = (Rc::new(RefCell::new(themes.active.clone())), Rc::new(RefCell::new(themes.saved.clone())));
     let mut d = desk(MemoryService::new());
     let (active, saved) = kept.clone();
-    *d.main.state.looks.borrow_mut() = Looks::new(presets.active.clone(), move |preset: &LookPreset| *active.borrow_mut() = preset.clone());
-    d.settings.state.saved = Saved::new(presets.saved.clone(), move |list: &[SavedPreset]| *saved.borrow_mut() = list.to_vec());
+    *d.main.state.looks.borrow_mut() = Looks::new(themes.active.clone(), move |theme: &Theme| *active.borrow_mut() = theme.clone());
+    d.settings.state.saved = Saved::new(themes.saved.clone(), move |list: &[SavedTheme]| *saved.borrow_mut() = list.to_vec());
     d.settle();
     open_with_shortcut(&mut d);
     d.settings.update(|s, _| st::show_tab(s, Tab::Appearance));
     d.settle();
-    let model = Model { presets, open: None, opened: 0, pressed: Vec::new(), posted: Vec::new(), steps: Vec::new() };
+    let model = Model { themes, open: None, opened: 0, pressed: Vec::new(), posted: Vec::new(), steps: Vec::new() };
     (d, kept, model)
 }
 
-fn shown(d: &Desk) -> Presets {
-    Presets::of(&d.settings.state.looks.borrow(), &d.settings.state.saved)
+fn shown(d: &Desk) -> Themes {
+    Themes::of(&d.settings.state.looks.borrow(), &d.settings.state.saved)
 }
 
 fn target(d: &Desk) -> Option<Target> {
@@ -243,19 +243,19 @@ fn act(d: &mut Desk, m: &mut Model, step: Step) {
     match step {
         Step::EditActive => {
             settings(d);
-            d.settings.update(|s, _| presets::edit_active(s));
+            d.settings.update(|s, _| themes::edit_active(s));
             m.edit(Target::Active);
         }
         Step::EditSaved => {
             settings(d);
-            d.settings.update(|s, _| presets::edit(s, 0));
+            d.settings.update(|s, _| themes::edit(s, 0));
             m.edit(Target::Saved(night()));
         }
         Step::Set(i) => {
             let Some(open) = &mut m.open else { return };
-            d.settings.update(move |s, _| st::set_theme(s, Side::Both, "accent", color(i)));
-            m.presets = with_accent(m.presets.clone(), &open.target, color(i));
-            open.history.push(m.presets.clone());
+            d.settings.update(move |s, _| st::set_style(s, Side::Both, "accent", color(i)));
+            m.themes = with_accent(m.themes.clone(), &open.target, color(i));
+            open.history.push(m.themes.clone());
         }
         Step::Undo => match &m.open {
             Some(open) => {
@@ -278,17 +278,17 @@ fn act(d: &mut Desk, m: &mut Model, step: Step) {
         Step::Done => {
             // The App icon's sheet, if that's the one open, closes.
             d.settings.update(|s, _| {
-                presets::close(s);
+                themes::close(s);
                 st::close_icons(s);
             });
             if let Some(open) = m.open.take()
-                && m.presets != open.opened
+                && m.themes != open.opened
             {
                 m.step(open.opened);
             }
         }
         Step::Cancel => {
-            d.settings.update(|s, _| presets::cancel(s));
+            d.settings.update(|s, _| themes::cancel(s));
             m.discard();
         }
         Step::Escape => {
@@ -320,23 +320,23 @@ fn act(d: &mut Desk, m: &mut Model, step: Step) {
         }
         Step::PaletteTab => post(d, m, Place::Tab(Tab::Network)),
         Step::PaletteAppIcon => post(d, m, Place::AppIcon),
-        Step::PaletteEdit => post(d, m, Place::EditLook),
+        Step::PaletteEdit => post(d, m, Place::EditTheme),
         Step::Chip => {
-            if over(d) || m.open.is_some() || m.presets.saved.is_empty() {
+            if over(d) || m.open.is_some() || m.themes.saved.is_empty() {
                 return;
             }
             settings(d);
-            d.settings.update(|s, _| presets::apply(s, 0, None));
-            let to = Presets { active: m.presets.saved[0].preset.clone(), saved: m.presets.saved.clone() };
+            d.settings.update(|s, _| themes::apply(s, 0, None));
+            let to = Themes { active: m.themes.saved[0].theme.clone(), saved: m.themes.saved.clone() };
             m.change(to);
         }
         Step::Delete => {
-            if over(d) || m.open.is_some() || m.presets.saved.is_empty() {
+            if over(d) || m.open.is_some() || m.themes.saved.is_empty() {
                 return;
             }
             settings(d);
-            d.settings.update(|s, _| presets::delete(s, 0));
-            let to = Presets { active: m.presets.active.clone(), saved: Vec::new() };
+            d.settings.update(|s, _| themes::delete(s, 0));
+            let to = Themes { active: m.themes.active.clone(), saved: Vec::new() };
             m.change(to);
         }
         Step::Main => {
@@ -356,9 +356,9 @@ fn act(d: &mut Desk, m: &mut Model, step: Step) {
                     Posted::UndoOutside(was) => {
                         undone = false;
                         m.discard();
-                        m.presets = was;
+                        m.themes = was;
                     }
-                    Posted::Place(Place::EditLook) => {
+                    Posted::Place(Place::EditTheme) => {
                         if m.open.as_ref().is_none_or(|open| open.target != Target::Active) {
                             undone = false;
                         }
@@ -373,7 +373,7 @@ fn act(d: &mut Desk, m: &mut Model, step: Step) {
             if let (true, Some(open)) = (undone, &m.open) {
                 let now = shown(d);
                 assert!(open.history.contains(&now), "{step:?}: a ⌘Z in the open sheet goes back to a state that sheet was in");
-                m.presets = now;
+                m.themes = now;
             }
         }
     }
@@ -386,12 +386,12 @@ fn post(d: &mut Desk, m: &mut Model, place: Place) {
 }
 
 fn check(d: &Desk, m: &Model, after: &str) {
-    assert_eq!(shown(d), m.presets, "{after}: the Themes are what the person's acts make them");
+    assert_eq!(shown(d), m.themes, "{after}: the Themes are what the person's acts make them");
     assert_eq!(target(d), m.open.as_ref().map(|open| open.target.clone()), "{after}: the Theme sheet open");
 }
 
 fn check_kept(kept: &Kept, m: &Model, after: &str) {
-    let now = Presets { active: kept.0.borrow().clone(), saved: kept.1.borrow().clone() };
+    let now = Themes { active: kept.0.borrow().clone(), saved: kept.1.borrow().clone() };
     assert_eq!(&now, m.kept(), "{after}: what's kept");
 }
 
@@ -431,17 +431,17 @@ pub(super) fn run(steps: &[Step]) {
 proptest! {
     #![proptest_config(config())]
 
-    /// Whatever the person does and whenever each window runs its frames, a Look sheet's end is
+    /// Whatever the person does and whenever each window runs its frames, a Theme sheet's end is
     /// settled as it ends: see the module's doc.
     #[test]
-    fn a_look_sheets_end_is_settled_at_once_whenever_the_windows_run(steps in proptest::collection::vec(step(), 1..40)) {
+    fn a_theme_sheets_end_is_settled_at_once_whenever_the_windows_run(steps in proptest::collection::vec(step(), 1..40)) {
         run(&steps);
     }
 }
 
 use Step::{Cancel, Chip, CmdW, Delete, Done, EditActive, EditSaved, Main, PaletteEdit, Set, Settings, Undo};
 
-/// ⌘W, then Edit… on the same preset and an edit before the main window has run a frame: the edit
+/// ⌘W, then Edit… on the same theme and an edit before the main window has run a frame: the edit
 /// stays, in the open sheet.
 #[test]
 fn an_edit_in_the_sheet_reopened_after_a_discard_stays() {
@@ -456,9 +456,9 @@ fn done_in_the_sheet_reopened_after_a_discard_keeps_its_edit() {
     run(&[EditActive, Set(0), CmdW, EditActive, Set(1), Done, Main, Settings, Main, Settings]);
 }
 
-/// A saved preset's sheet discarded by Edit… on the Active look (the palette's, and the button's),
+/// A saved theme's sheet discarded by Edit… on the current theme (the palette's, and the button's),
 /// that one edited and Done, all before the main window has run a frame: Done keeps the Active
-/// look's edit, and the saved preset is as it was.
+/// look's edit, and the saved theme is as it was.
 #[test]
 fn done_in_the_sheet_that_opened_in_another_ones_place_keeps_its_edit() {
     run(&[EditSaved, Set(0), Undo, EditActive, Set(1), Done, Main, Settings, Main, Settings]);

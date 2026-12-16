@@ -1,12 +1,12 @@
-//! Stand-in, a second theme for debug builds only (#87): the Look Preset editor's halves can show
-//! two themes, each with its own rows, before a second real theme exists. Never in a release build
-//! (`cfg(debug_assertions)`), nor in tests (they have their own second theme). Three
+//! Stand-in, a second style for debug builds only (#87): the theme editor's halves can show
+//! two styles, each with its own rows, before a second real style exists. Never in a release build
+//! (`cfg(debug_assertions)`), nor in tests (they have their own second style). Three
 //! settings of its own: Shade (a choice), Accent (a color) and Animations (a toggle).
 
 use rune_kit::Kit;
 
 use super::setting::{Choice, Kind, Resolved, Rgb, Setting, Show, Value, Values};
-use super::{Built, Colors, Spacing, Theme, phantom};
+use super::{Built, Colors, Spacing, Style, phantom};
 
 pub struct StandIn;
 
@@ -29,7 +29,7 @@ static SETTINGS: [Setting; 3] = [
 /// Its Accent until one is picked.
 const ACCENT: Rgb = Rgb::Srgb([0xd9, 0x4f, 0x8a]);
 
-impl Theme for StandIn {
+impl Style for StandIn {
     fn id(&self) -> &'static str {
         "stand-in"
     }
@@ -38,7 +38,7 @@ impl Theme for StandIn {
         "Stand-in"
     }
 
-    fn parent(&self) -> Option<&'static dyn Theme> {
+    fn parent(&self) -> Option<&'static dyn Style> {
         Some(&phantom::PHANTOM)
     }
 

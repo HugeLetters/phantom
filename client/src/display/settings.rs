@@ -1,4 +1,4 @@
-//! Settings: their labels and values, their changes and undo, what was reset, the Look Presets, the App icon and `gui.json`.
+//! Settings: their labels and values, their changes and undo, what was reset, the themes, the App icon and `gui.json`.
 
 use super::*;
 
@@ -80,20 +80,20 @@ pub fn setting_undone(name: proto::SettingName, settings: &proto::Settings) -> S
     back_to(setting_short(name.key()), &setting_value(name, settings))
 }
 
-/// What the bar says of an undo of a change to the saved Look Presets: the preset's name, which the
-/// user chose, is the list's ([`preset_change`]).
-pub fn look_preset_undone() -> &'static str {
+/// What the bar says of an undo of a change to the saved themes: the theme's name, which the
+/// user chose, is the list's ([`theme_change`]).
+pub fn theme_undone() -> &'static str {
     "Theme change undone"
 }
 
-/// A theme setting of a saved Look Preset, as the bar's line names it: no name the user chose,
+/// A style setting of a saved theme, as the bar's line names it: no name the user chose,
 /// "Accent color (Dark) of a saved theme".
-pub fn of_a_saved_preset(short: &str) -> String {
+pub fn of_a_saved_theme(short: &str) -> String {
     format!("{short} of a saved theme")
 }
 
 /// What an undo of a setting tells, short: "Download limit undone"; `short` is [`setting_short`]'s,
-/// or a theme setting's name ("Accent color (Dark)").
+/// or a style setting's name ("Accent color (Dark)").
 pub fn setting_undone_short(short: &str) -> String {
     format!("{short} undone")
 }
@@ -163,23 +163,23 @@ pub fn settings_reset(names: &[String]) -> Option<String> {
     }
 }
 
-/// What a settings-reset notice calls a theme setting reset in one Appearance's look, by its
-/// label ("Tone in Light"), or, without one, that look's theme ("Style in Dark").
-pub fn theme_reset(setting: Option<&str>, appearance: &str) -> String {
+/// What a settings-reset notice calls a style setting reset in one Appearance's look, by its
+/// label ("Tone in Light"), or, without one, that look's style ("Style in Dark").
+pub fn style_reset(setting: Option<&str>, appearance: &str) -> String {
     format!("{} in {appearance}", setting.unwrap_or("Style"))
 }
 
-/// What a settings-reset notice calls something reset in the saved Look Preset `preset`: `what`
-/// of it ("Tone in Dark of Calm"), or, without, the preset, dropped ("Theme Calm").
-pub fn saved_reset(preset: &str, what: Option<&str>) -> String {
+/// What a settings-reset notice calls something reset in the saved theme `theme`: `what`
+/// of it ("Tone in Dark of Calm"), or, without, the theme, dropped ("Theme Calm").
+pub fn saved_reset(theme: &str, what: Option<&str>) -> String {
     match what {
-        Some(what) => format!("{what} of {preset}"),
-        None => format!("Theme {preset}"),
+        Some(what) => format!("{what} of {theme}"),
+        None => format!("Theme {theme}"),
     }
 }
 
 /// [`saved_reset`] for the status bar's line, which holds no name the user chose: "Tone in Dark of a
-/// saved Look Preset", "A saved Look Preset".
+/// saved theme", "A saved theme".
 pub fn saved_reset_line(what: Option<&str>) -> String {
     match what {
         Some(what) => format!("{what} of a saved theme"),
@@ -187,51 +187,51 @@ pub fn saved_reset_line(what: Option<&str>) -> String {
     }
 }
 
-/// A change of the saved Look Presets, or an Apply of one, as Edit ▸ Undo and its undo name it:
+/// A change of the saved themes, or an Apply of one, as Edit ▸ Undo and its undo name it:
 /// "Apply Evening", "Apply Evening's Dark", "Save Evening", "Replace Evening", "Delete Evening".
-pub fn preset_change(verb: &str, preset: &str, half: Option<&str>) -> String {
+pub fn theme_change(verb: &str, theme: &str, half: Option<&str>) -> String {
     match half {
-        Some(half) => format!("{verb} {preset}'s {half}"),
-        None => format!("{verb} {preset}"),
+        Some(half) => format!("{verb} {theme}'s {half}"),
+        None => format!("{verb} {theme}"),
     }
 }
 
-/// What the bar says when the palette applied a saved Look Preset (or a half of one): its name is
+/// What the bar says when the palette applied a saved theme (or a half of one): its name is
 /// the person's, so it's the list's.
-pub fn preset_applied() -> &'static str {
+pub fn theme_applied() -> &'static str {
     "Theme applied"
 }
 
-/// A setting `short` of the saved Look Preset `preset`, as an undo of it names it: "Accent color
+/// A setting `short` of the saved theme `theme`, as an undo of it names it: "Accent color
 /// (Dark) of Evening".
-pub fn of_preset(short: &str, preset: &str) -> String {
-    format!("{short} of {preset}")
+pub fn of_theme(short: &str, theme: &str) -> String {
+    format!("{short} of {theme}")
 }
 
-/// What a chip of a saved Look Preset's half says it does: "Apply Evening's Light to the current theme".
-pub fn apply_half(preset: &str, half: &str) -> String {
-    format!("Apply {preset}'s {half} to the current theme")
+/// What a chip of a saved theme's half says it does: "Apply Evening's Light to the current theme".
+pub fn apply_half(theme: &str, half: &str) -> String {
+    format!("Apply {theme}'s {half} to the current theme")
 }
 
-/// Why a chip of a saved Look Preset's half that's in use does nothing: "Evening's Light is the
-/// active look's Light already".
-pub fn half_in_use(preset: &str, half: &str) -> String {
-    format!("{preset}'s {half} is the current theme's {half} already")
+/// Why a chip of a saved theme's half that's in use does nothing: "Evening's Light is the
+/// current theme's Light already".
+pub fn half_in_use(theme: &str, half: &str) -> String {
+    format!("{theme}'s {half} is the current theme's {half} already")
 }
 
-/// What the ◐ chip of a saved Look Preset says it does: "Apply Evening (Light and Dark) to the
-/// active look".
-pub fn apply_both(preset: &str) -> String {
-    format!("Apply {preset} (Light and Dark) to the current theme")
+/// What the ◐ chip of a saved theme says it does: "Apply Evening (Light and Dark) to the
+/// current theme".
+pub fn apply_both(theme: &str) -> String {
+    format!("Apply {theme} (Light and Dark) to the current theme")
 }
 
-/// Why the ◐ chip of a saved Look Preset that's in use does nothing: "Evening is the active look
+/// Why the ◐ chip of a saved theme that's in use does nothing: "Evening is the current theme
 /// already".
-pub fn both_in_use(preset: &str) -> String {
-    format!("{preset} is the current theme already")
+pub fn both_in_use(theme: &str) -> String {
+    format!("{theme} is the current theme already")
 }
 
-/// What a chip of the Active look's half says it does: "Edit the current theme's Light".
+/// What a chip of the current theme's half says it does: "Edit the current theme's Light".
 pub fn edit_active_half(half: &str) -> String {
     format!("Edit the current theme's {half}")
 }
@@ -246,18 +246,18 @@ pub fn use_icon_pair(light: &str, dark: &str) -> String {
     format!("Use the pair: ☀ {light} · ☾ {dark}")
 }
 
-/// What Follow theme's ◐ chip does.
+/// What Follow style's ◐ chip does.
 pub fn follow_theme_help() -> &'static str {
     "Follow theme in Light and Dark"
 }
 
-/// Why a Look Preset can't be saved under what's typed: there's no name.
-pub fn preset_name_blank() -> &'static str {
+/// Why a theme can't be saved under what's typed: there's no name.
+pub fn theme_name_blank() -> &'static str {
     "A theme needs a name"
 }
 
-/// What Save as… asks for a name a saved Look Preset has: "Replace Evening?".
-pub fn replace_preset(name: &str) -> String {
+/// What Save as… asks for a name a saved theme has: "Replace Evening?".
+pub fn replace_theme(name: &str) -> String {
     format!("Replace {name}?")
 }
 
@@ -376,7 +376,7 @@ pub fn not_a_color() -> &'static str {
     "A color is # and six hex digits, like #3366ff"
 }
 
-/// The App icon that follows the theme: its tile's name.
+/// The App icon that follows the style: its tile's name.
 pub fn follow_theme() -> &'static str {
     "Follow theme"
 }
@@ -386,17 +386,17 @@ pub fn icon_pair(light: &str, dark: &str) -> String {
     format!("{light} · {dark}")
 }
 
-/// A theme setting `label` set on one `half` only, as an undo tells it: "Tone (Light)".
-pub fn theme_named(label: &str, half: &str) -> String {
+/// A style setting `label` set on one `half` only, as an undo tells it: "Tone (Light)".
+pub fn style_named(label: &str, half: &str) -> String {
     format!("{label} ({half})")
 }
 
-/// The Look Preset the person uses now, as the palette heads its settings.
-pub fn active_look() -> &'static str {
+/// The theme the person uses now, as the palette heads its settings.
+pub fn current_theme() -> &'static str {
     "Current theme"
 }
 
-/// The Look Preset's theme, as an undo names its change: "Style".
-pub fn theme() -> &'static str {
+/// The theme's style, as an undo names its change: "Style".
+pub fn style() -> &'static str {
     "Style"
 }

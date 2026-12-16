@@ -7,7 +7,7 @@ use rune_kit::Progress;
 use super::{Tone, Ui};
 
 /// What a progress bar shows: how far, or that the torrent is halted with no number (ADR 0015,
-/// rule 3), and why. Each theme draws a halted one its own way.
+/// rule 3), and why. Each style draws a halted one its own way.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Bar {
     /// From 0.0 to 1.0.

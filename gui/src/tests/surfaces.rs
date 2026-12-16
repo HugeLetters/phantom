@@ -14,8 +14,8 @@ use crate::model::palette::{self, Entry};
 use crate::model::settings::Tab;
 use crate::model::{common_priority, recent};
 use crate::shortcuts::command_of;
-use crate::theme::preset::Appearance;
-use crate::theme::setting::Value;
+use crate::style::setting::Value;
+use crate::style::theme::Appearance;
 use crate::ui;
 
 const AROUNDS: [(&str, Around); 4] = [
@@ -291,10 +291,10 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     });
     step(&mut d, "Customize, in the App icon sheet's place", &mut at);
     d.settings.update(|s, _| crate::model::settings::close_over(s));
-    d.settings.update(|s, _| crate::model::settings::presets::edit_active(s));
+    d.settings.update(|s, _| crate::model::settings::themes::edit_active(s));
     step(&mut d, "the Theme sheet, of the current theme", &mut at);
     let set = |d: &mut Desk, half, key: &'static str, value| {
-        let mut look = d.main.state.looks.borrow().preset().get(half).clone();
+        let mut look = d.main.state.looks.borrow().theme().get(half).clone();
         let _ = look.settings.set(key, value);
         d.main.state.looks.borrow_mut().set(half, look);
         d.settle();
@@ -302,20 +302,20 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     set(&mut d, Appearance::Light, "corners", Value::Choice("round"));
     set(&mut d, Appearance::Dark, "tone", Value::Choice("light"));
     step(&mut d, "the Theme sheet, the halves differing", &mut at);
-    d.main.state.looks.borrow_mut().set(Appearance::Dark, crate::theme::ThemeLook::defaults(&crate::theme::tests::SAMPLE));
+    d.main.state.looks.borrow_mut().set(Appearance::Dark, crate::style::ThemeHalf::defaults(&crate::style::tests::SAMPLE));
     step(&mut d, "the Theme sheet, a theme in each half", &mut at);
     // Done: the looks set above are kept for Save as…; closing any other way discards them.
-    d.settings.update(|s, _| crate::model::settings::presets::close(s));
-    d.settings.update(|s, _| crate::model::settings::presets::save_as(s));
+    d.settings.update(|s, _| crate::model::settings::themes::close(s));
+    d.settings.update(|s, _| crate::model::settings::themes::save_as(s));
     step(&mut d, "Save as…", &mut at);
     d.settings.update(|s, tx| {
         if let Some(save_as) = s.sheet.as_mut().and_then(|sheet| sheet.save_as.as_mut()) {
             save_as.name = rune::TextEdit::new("Night");
         }
-        crate::model::settings::presets::save(s, tx);
+        crate::model::settings::themes::save(s, tx);
     });
     step(&mut d, "Settings with a saved theme", &mut at);
-    d.settings.update(|s, _| crate::model::settings::presets::edit(s, 0));
+    d.settings.update(|s, _| crate::model::settings::themes::edit(s, 0));
     step(&mut d, "the Theme sheet, of the saved theme", &mut at);
     d.settings.update(|s, _| crate::model::settings::close_over(s));
     step(&mut d, "Settings again, nothing over it", &mut at);
@@ -392,7 +392,7 @@ fn every_command_is_offered_only_within_its_scope() {
         }
         if step == "the Theme sheet, a theme in each half" {
             // Something to restore in Dark too.
-            let mut look = d.main.state.looks.borrow().preset().get(Appearance::Dark).clone();
+            let mut look = d.main.state.looks.borrow().theme().get(Appearance::Dark).clone();
             let _ = look.settings.set("pulse", Value::Toggle(false));
             d.main.state.looks.borrow_mut().set(Appearance::Dark, look);
             d.settle();

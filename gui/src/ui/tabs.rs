@@ -1,5 +1,5 @@
-//! Tabs over an area (the details pane's Files · Info, #33), and what a theme puts in the titlebar
-//! band's free room (a logo). Both are blocks a theme can draw ([`super::blocks`]); the screen
+//! Tabs over an area (the details pane's Files · Info, #33), and what a style puts in the titlebar
+//! band's free room (a logo). Both are blocks a style can draw ([`super::blocks`]); the screen
 //! gives each tab its key and its press.
 
 use rune::{El, el, row, text};
@@ -56,7 +56,7 @@ impl Ui {
         (self.blocks.tab_bar)(self, tabs)
     }
 
-    /// What the look draws in the band's free room on `side` (a theme's logo); the screen
+    /// What the look draws in the band's free room on `side` (a style's logo); the screen
     /// keeps the room a place to drag the window by.
     pub fn band(&self, side: BandSide) -> El {
         (self.blocks.band)(self, side)

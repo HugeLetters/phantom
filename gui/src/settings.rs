@@ -1,6 +1,6 @@
 //! The GUI's own settings, `gui.json` in the data dir: what [`GuiSettings`] names. Settings are
 //! the defaults plus whatever the file overrides ([`proto::tolerant`]), and the Active Look
-//! Preset and each saved one are read as their themes declare their settings ([`LookPreset::read`],
+//! Theme and each saved one are read as their styles declare their settings ([`Theme::read`],
 //! [`saved::read`]): at startup
 //! [`repair`] keeps a copy of a bad file as `gui.invalid.json` and writes the valid values back,
 //! so the stores that read it afterwards (Rune's `Prefs`) see a good file and no valid value is
@@ -19,13 +19,13 @@ use crate::model::recent::RecentFolders;
 use crate::model::settings::size::{Size, WindowSize};
 use crate::model::zoom::{Zoom, Zooms};
 use crate::platform::app_icon::{Icons, Written};
-use crate::theme::icon::IconSettings;
-use crate::theme::preset::{LookPreset, Looks, Stored};
-use crate::theme::saved::{self, Saved};
+use crate::style::icon::IconSettings;
+use crate::style::saved::{self, Saved};
+use crate::style::theme::{Looks, Stored, Theme};
 
 /// Every key of `gui.json`: [`crate::platform::app_icon::SETTING`],
-/// [`crate::platform::app_icon::WRITTEN`], [`crate::theme::icon::SETTING`], [`crate::theme::preset::SETTING`],
-/// [`crate::theme::saved::SETTING`], and the main window's [`crate::model::layout::COLUMN_ORDER`],
+/// [`crate::platform::app_icon::WRITTEN`], [`crate::style::icon::SETTING`], [`crate::style::theme::SETTING`],
+/// [`crate::style::saved::SETTING`], and the main window's [`crate::model::layout::COLUMN_ORDER`],
 /// [`crate::model::layout::HIDDEN_COLUMNS`], [`crate::model::layout::COLUMN_WIDTHS`],
 /// [`crate::model::layout::PANE_HEIGHT`] and
 /// [`crate::model::layout::PANE_TAB`], and Settings' [`crate::model::settings::size::SETTING`], and every window's [`crate::model::zoom::SETTING`].
@@ -34,11 +34,14 @@ use crate::theme::saved::{self, Saved};
 pub struct GuiSettings {
     pub app_icon: Option<Icons>,
     pub app_icon_written: Option<Written>,
-    /// The icons' own settings ([`crate::theme::icon::SETTING`]).
+    /// The icons' own settings ([`crate::style::icon::SETTING`]).
     pub app_icon_settings: IconSettings,
-    pub look_preset: Stored,
+    /// Stored as `"look_preset"`: keys keep their names, so no setup resets.
+    #[serde(rename = "look_preset")]
+    pub theme: Stored,
     /// Each as [`saved::read`] reads it: one that's off is repaired or dropped alone.
-    pub saved_presets: Vec<serde_json::Value>,
+    #[serde(rename = "saved_presets")]
+    pub saved_themes: Vec<serde_json::Value>,
     /// The list's columns in the person's order (#33).
     pub column_order: ColumnOrder,
     /// The list's columns the person hid (#33).
@@ -70,7 +73,7 @@ pub struct Stores {
 }
 
 impl Stores {
-    /// The stores of the `gui.json` at `path`. Headless, only the Active Look Preset is read (so a
+    /// The stores of the `gui.json` at `path`. Headless, only the current theme is read (so a
     /// still can show a setting); nothing is kept anywhere, and the rest are as a fresh install's.
     pub fn open(path: &Path, headless: bool) -> Stores {
         if headless {
@@ -113,14 +116,14 @@ fn repair_file(path: &Path) -> io::Result<tolerant::Decoded<GuiSettings>> {
 }
 
 /// `bytes` as settings, and the names of those reset: each key as [`tolerant::decode`] reads it,
-/// the Look Presets, active and saved, as their themes do.
+/// the themes, active and saved, as their styles do.
 fn decode(bytes: &[u8]) -> (GuiSettings, Vec<String>) {
     let mut decoded = tolerant::decode::<GuiSettings>(bytes, &INTERNAL);
-    let (preset, reset) = LookPreset::read(&decoded.value.look_preset);
-    decoded.value.look_preset = preset.stored();
+    let (theme, reset) = Theme::read(&decoded.value.theme);
+    decoded.value.theme = theme.stored();
     decoded.reset.extend(reset);
-    let (presets, reset) = saved::read(&decoded.value.saved_presets);
-    decoded.value.saved_presets = saved::stored(&presets).into_iter().map(|s| serde_json::to_value(s).expect("JSON")).collect();
+    let (themes, reset) = saved::read(&decoded.value.saved_themes);
+    decoded.value.saved_themes = saved::stored(&themes).into_iter().map(|s| serde_json::to_value(s).expect("JSON")).collect();
     decoded.reset.extend(reset);
     (decoded.value, decoded.reset)
 }
@@ -136,11 +139,11 @@ mod tests {
     use crate::model::settings::size::SETTING as SETTINGS_SIZE;
     use crate::model::zoom::SETTING as ZOOM;
     use crate::platform::app_icon::{SETTING, WRITTEN};
-    use crate::theme::icon::SETTING as TINTS;
-    use crate::theme::preset::SETTING as LOOK;
-    use crate::theme::saved::SETTING as SAVED;
-    use crate::theme::saved::tests::saved;
-    use crate::theme::tests::preset;
+    use crate::style::icon::SETTING as TINTS;
+    use crate::style::saved::SETTING as SAVED;
+    use crate::style::saved::tests::saved;
+    use crate::style::tests::theme;
+    use crate::style::theme::SETTING as THEME;
 
     fn icons() -> impl Strategy<Value = Option<Icons>> {
         prop_oneof![
@@ -152,8 +155,8 @@ mod tests {
 
     /// Phantom's Tile in each half, as kept: Original isn't.
     fn tints() -> impl Strategy<Value = IconSettings> {
-        use crate::theme::icon::{IconHalves, Tint, stored};
-        let tint = prop_oneof![Just(Tint::Original), Just(Tint::Follow), crate::theme::setting::tests::rgb().prop_map(Tint::Color)];
+        use crate::style::icon::{IconHalves, Tint, stored};
+        let tint = prop_oneof![Just(Tint::Original), Just(Tint::Follow), crate::style::setting::tests::rgb().prop_map(Tint::Color)];
         (tint.clone(), tint).prop_map(|(light, dark)| {
             let halves = IconHalves { light: [("tile".into(), light)].into(), dark: [("tile".into(), dark)].into() };
             stored(&[("phantom".to_owned(), halves)].into())
@@ -184,13 +187,13 @@ mod tests {
         let zoom =
             proptest::option::of(proptest::sample::select(crate::model::zoom::STEPS.to_vec()).prop_map(|p| Zoom::try_from(p).unwrap()));
         let size = proptest::option::of((1u16..4000, 1u16..4000).prop_map(|(w, h)| Size::try_from([f32::from(w), f32::from(h)]).unwrap()));
-        (icons(), written(), tints(), preset(), saved(), layout(), recent, size, zoom).prop_map(
+        (icons(), written(), tints(), theme(), saved(), layout(), recent, size, zoom).prop_map(
             |(
                 app_icon,
                 app_icon_written,
                 app_icon_settings,
-                preset,
-                presets,
+                theme,
+                themes,
                 (order, hidden, widths, height, tab),
                 recent_folders,
                 settings_window_size,
@@ -200,8 +203,8 @@ mod tests {
                     app_icon,
                     app_icon_written,
                     app_icon_settings,
-                    look_preset: preset.stored(),
-                    saved_presets: saved::stored(&presets).into_iter().map(|s| serde_json::to_value(s).unwrap()).collect(),
+                    theme: theme.stored(),
+                    saved_themes: saved::stored(&themes).into_iter().map(|s| serde_json::to_value(s).unwrap()).collect(),
                     column_order: order,
                     hidden_columns: hidden,
                     column_widths: widths,
@@ -220,7 +223,7 @@ mod tests {
         fn the_fields_are_the_keys_the_stores_use(settings in settings()) {
             let value = serde_json::to_value(settings).unwrap();
             let keys: std::collections::BTreeSet<_> = value.as_object().unwrap().keys().cloned().collect();
-            let expected = [SETTING, WRITTEN, TINTS, LOOK, SAVED, COLUMN_ORDER, HIDDEN_COLUMNS, COLUMN_WIDTHS, PANE_HEIGHT, PANE_TAB, RECENT, SETTINGS_SIZE, ZOOM].map(String::from).into_iter().collect();
+            let expected = [SETTING, WRITTEN, TINTS, THEME, SAVED, COLUMN_ORDER, HIDDEN_COLUMNS, COLUMN_WIDTHS, PANE_HEIGHT, PANE_TAB, RECENT, SETTINGS_SIZE, ZOOM].map(String::from).into_iter().collect();
             prop_assert_eq!(keys, expected);
         }
 
@@ -284,31 +287,31 @@ mod tests {
                     SETTING.to_owned()
                 }
                 1 => {
-                    file[LOOK] = json!("dark");
-                    expected.look_preset = Stored::default();
-                    LOOK.to_owned()
+                    file[THEME] = json!("dark");
+                    expected.theme = Stored::default();
+                    THEME.to_owned()
                 }
-                // A theme setting its theme doesn't have, and a theme there isn't.
+                // A style setting its style doesn't have, and a style there isn't.
                 2 => {
-                    file[LOOK]["light"]["settings"]["nonsense"] = json!(1);
-                    format!("{LOOK}.light.nonsense")
+                    file[THEME]["light"]["settings"]["nonsense"] = json!(1);
+                    format!("{THEME}.light.nonsense")
                 }
                 3 => {
-                    file[LOOK]["dark"]["theme"] = json!("gone");
-                    expected.look_preset.dark = Stored::default().dark;
-                    format!("{LOOK}.dark")
+                    file[THEME]["dark"]["theme"] = json!("gone");
+                    expected.theme.dark = Stored::default().dark;
+                    format!("{THEME}.dark")
                 }
-                // The saved presets: not a list; a saved one's theme there isn't, or setting of
+                // The saved themes: not a list; a saved one's style there isn't, or setting of
                 // the wrong kind.
                 4 => {
                     file[SAVED] = json!({"Calm": 1});
-                    expected.saved_presets = Vec::new();
+                    expected.saved_themes = Vec::new();
                     SAVED.to_owned()
                 }
                 5 => {
                     file[SAVED] = json!([{"name": "Calm", "light": {"theme": "gone"}, "dark": Stored::default().dark}]);
                     let fresh = Stored::default();
-                    expected.saved_presets = vec![json!({"name": "Calm", "light": fresh.light, "dark": fresh.dark})];
+                    expected.saved_themes = vec![json!({"name": "Calm", "light": fresh.light, "dark": fresh.dark})];
                     format!("{SAVED}.\"Calm\".light")
                 }
                 // A column there isn't; a height that isn't a number.
@@ -383,7 +386,7 @@ mod tests {
                     dark.settings.insert("tone".into(), json!(7));
                     file[SAVED] = json!([{"name": "Calm", "light": Stored::default().light, "dark": dark}]);
                     let fresh = Stored::default();
-                    expected.saved_presets = vec![json!({"name": "Calm", "light": fresh.light, "dark": fresh.dark})];
+                    expected.saved_themes = vec![json!({"name": "Calm", "light": fresh.light, "dark": fresh.dark})];
                     format!("{SAVED}.\"Calm\".dark.tone")
                 }
             };
@@ -426,7 +429,7 @@ mod tests {
         let reopened = Stores::open(&path, false);
         assert_eq!(reopened.prefs.kept, Kept::read_at(&path), "what's kept is what the next start reads");
         assert_eq!(reopened.recent.list().len(), 2);
-        assert_eq!(reopened.looks.preset(), &LookPreset::fresh(), "no Theme kept is a fresh install's");
+        assert_eq!(reopened.looks.theme(), &Theme::fresh(), "no Theme kept is a fresh install's");
         let kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(kept[HIDDEN_COLUMNS], json!(["size"]), "the other keys stay");
 

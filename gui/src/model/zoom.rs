@@ -1,9 +1,9 @@
-//! The app's zoom (#1018): ⌘+, ⌘− and ⌘0 scale every window, for every theme, as a browser's page
+//! The app's zoom (#1018): ⌘+, ⌘− and ⌘0 scale every window, for every style, as a browser's page
 //! zoom does (`Cx::zoom`). One zoom for all windows, kept in `gui.json` under [`SETTING`] as a
-//! percent, one of [`STEPS`]; not part of a Look, so no theme or preset carries it.
+//! percent, one of [`STEPS`]; not part of a Look, so no style or theme carries it.
 //!
 //! A zoomed view lays out in window points ÷ zoom, so a window's room in view points shrinks as
-//! the zoom grows: at 200% a window behaves like one half its size. The themes assume at least
+//! the zoom grows: at 200% a window behaves like one half its size. The styles assume at least
 //! the smallest window the layout supports (`MAIN_MIN`, `SETTINGS_MIN`), so a window never
 //! shows a zoom that would leave its view smaller than its own minimum ([`Zoom::shown`]). The
 //! zoom kept is unchanged by this: the same window made larger shows it in full. (Rune can't

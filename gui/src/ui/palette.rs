@@ -1,7 +1,7 @@
 //! A command palette: `ui.palette("palette", field, rows, at, on_pick, on_close, &mut layer)`, a
 //! panel over the top of the window with a search field and the commands under it, each with its
 //! icon and key, one highlighted, a group of them under a muted heading ([`PaletteRow::heading`]). Screens say what's listed and what a pick or a dismissal does;
-//! the look is the theme's.
+//! the look is the style's.
 
 use rune::{El, Tx, col, el, icon, row, text};
 

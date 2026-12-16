@@ -20,7 +20,7 @@ use crate::pane::{self, DetailsPane};
 use crate::platform::OpenRefusal;
 use crate::platform::{Desktop, Shown};
 use crate::service::{AddError, AddRequest, Connection, Done, Live, Service};
-use crate::theme::preset::Looks;
+use crate::style::theme::Looks;
 use crate::windows::{Inbox, Link, Shared, Which, Window};
 use client::display::undo::UndoOff;
 use proto::Leave;
@@ -78,7 +78,7 @@ pub struct Phantom {
     pub front: Which,
     /// What Settings last told of itself: whether it shows, and its field, palette and editing.
     pub settings_told: settings::Told,
-    /// The Active Look Preset, and the look each Appearance shows: Settings' too.
+    /// The current theme, and the look each Appearance shows: Settings' too.
     pub looks: Shared<Looks>,
     /// The zoom of both windows ([`zoom`]), and the one this window last showed.
     pub zoom: Shared<zoom::Zooms>,

@@ -10,9 +10,9 @@ use rune::{FileDialogOptions, Tx};
 use crate::platform::app_icon::loader::Loader;
 use crate::platform::app_icon::wide::wide;
 use crate::platform::app_icon::{FILE, FOLLOW, Icons, Manifest};
-use crate::theme::icon::{IconSettings, Tint};
-use crate::theme::preset::Appearance;
-use crate::theme::preset::Looks;
+use crate::style::icon::{IconSettings, Tint};
+use crate::style::theme::Appearance;
+use crate::style::theme::Looks;
 
 use super::*;
 
@@ -21,16 +21,16 @@ pub struct IconSheet {
     pub opened: Option<Icons>,
 }
 
-/// The App icon: what's chosen, what following the theme shows, and what can be chosen. Choosing
-/// applies it at once and keeps it in `gui.json`, and a theme's icon that changes shows at once,
+/// The App icon: what's chosen, what following the style shows, and what can be chosen. Choosing
+/// applies it at once and keeps it in `gui.json`, and a style's icon that changes shows at once,
 /// both through `show`.
 pub struct AppIcon {
     /// What the picker offers; `None` when the icons can't be read, and there's nothing to pick.
     pub manifest: Option<Manifest>,
-    /// `None` follows the theme.
+    /// `None` follows the style.
     pub choice: Option<Icons>,
-    /// What following the theme shows: the App icon of the look each Appearance shows.
-    pub theme: Icons,
+    /// What following the style shows: the App icon of the look each Appearance shows.
+    pub style: Icons,
     /// Each icon drawn, by id, once decoded; the picker names those not (yet) drawn.
     pub images: Vec<(String, rune::Image)>,
     /// The image files added as icons of their own, by id ([`crate::platform::app_icon::FILE`]),
@@ -41,13 +41,13 @@ pub struct AppIcon {
     /// Reads the image files, off the main thread in the app ([`Self::load_in_background`]).
     loader: Loader,
     /// The image files kept (in the choice, or among those added) that aren't read yet: a half
-    /// naming one shows the theme's icon, and its tile is a placeholder, until it is.
+    /// naming one shows the style's icon, and its tile is a placeholder, until it is.
     loading: Vec<String>,
     /// The image files just added, being read and checked: a tile once they are, refused else.
     adding: Vec<String>,
-    /// The kept images that couldn't be read: their halves follow the theme, as no step of the user's.
+    /// The kept images that couldn't be read: their halves follow the style, as no step of the user's.
     gone: Vec<String>,
-    /// Each icon's own settings ([`crate::theme::icon`]), as `gui.json` keeps them.
+    /// Each icon's own settings ([`crate::style::icon`]), as `gui.json` keeps them.
     pub tints: IconSettings,
     /// How many sheets are open over the tints: while any is, a change is shown but not kept.
     tints_held: usize,
@@ -150,7 +150,7 @@ fn shown(cache: &rune::ImageCache, bytes: &[u8]) -> rune::Image {
 pub enum Arrival {
     /// An image kept is read: its tile and the halves naming it show it.
     Loaded,
-    /// An image kept can't be read: its tile is gone, and its half follows the theme.
+    /// An image kept can't be read: its tile is gone, and its half follows the style.
     Gone,
     /// An image just added is a tile now.
     Added,
@@ -160,12 +160,12 @@ pub enum Arrival {
 
 /// What changed about the App icon, for the Dock and the bundle.
 pub enum IconChange<'a> {
-    /// A new choice, to keep; `None` follows the theme. `Theme` and `Loaded` are only the
+    /// A new choice, to keep; `None` follows the style. `Style` and `Loaded` are only the
     /// Dock's and the bundle's, macOS's (the tests watch them).
     Chose(Option<&'a Icons>),
-    /// What following the theme shows.
+    /// What following the style shows.
     #[cfg(any(target_os = "macos", test))]
-    Theme(&'a Icons),
+    Style(&'a Icons),
     /// The images added as icons, to keep.
     Added(&'a [String]),
     /// An added image has been read: the Dock and the bundle show it if they were waiting for it.
@@ -176,13 +176,13 @@ pub enum IconChange<'a> {
 }
 
 impl AppIcon {
-    /// `manifest`, with `choice` as kept and `theme` what following the theme shows, and `show` to
+    /// `manifest`, with `choice` as kept and `style` what following the style shows, and `show` to
     /// show (and keep) each change. An image file the choice names is read by [`Self::load`].
-    pub fn new(manifest: Option<Manifest>, choice: Option<Icons>, theme: Icons, show: impl FnMut(IconChange<'_>) + 'static) -> Self {
+    pub fn new(manifest: Option<Manifest>, choice: Option<Icons>, style: Icons, show: impl FnMut(IconChange<'_>) + 'static) -> Self {
         let mut icon = Self {
             manifest,
             choice,
-            theme,
+            style,
             images: Vec::new(),
             added: Vec::new(),
             cache: None,
@@ -201,7 +201,7 @@ impl AppIcon {
             hold_renders: false,
             show: Box::new(show),
         };
-        // A half whose icon isn't there (a shipped one that's gone) follows the theme; an image
+        // A half whose icon isn't there (a shipped one that's gone) follows the style; an image
         // file's is known once it's read.
         if let (Some(choice), Some(manifest)) = (icon.choice.clone(), &icon.manifest) {
             let known = halves(Some(&choice)).map(|half| half.filter(|id| id.starts_with(FILE) || manifest.icon(id).is_some()));
@@ -233,14 +233,14 @@ impl AppIcon {
 
     /// With the icons' own settings `tints`, as `gui.json` keeps them; drawn by [`Self::redraw`].
     pub fn with_tints(mut self, tints: IconSettings) -> Self {
-        self.tints = crate::theme::icon::stored(&tints);
+        self.tints = crate::style::icon::stored(&tints);
         self.tints_kept = self.tints.clone();
         self
     }
 
     /// What the setting `key` of the icon `id` holds in `half`.
     pub fn tint(&self, id: &str, half: Appearance, key: &str) -> Tint {
-        crate::theme::icon::tint(&self.tints, id, half, key)
+        crate::style::icon::tint(&self.tints, id, half, key)
     }
 
     /// The setting `key` of the icon `id` holds `tint` in `half` from now on, kept; drawn once
@@ -250,7 +250,7 @@ impl AppIcon {
             return;
         }
         self.tints.entry(id.to_owned()).or_default().get_mut(half).insert(key.to_owned(), tint);
-        self.tints = crate::theme::icon::stored(&self.tints);
+        self.tints = crate::style::icon::stored(&self.tints);
         self.keep_tints();
     }
 
@@ -319,10 +319,10 @@ impl AppIcon {
     /// icon at its Original draws none.
     fn drawings(tints: &IconSettings, looks: &Looks) -> Vec<(&'static str, Appearance, String)> {
         let mut drawn = Vec::new();
-        for theme in crate::theme::themes() {
-            for icon in theme.icons() {
+        for style in crate::style::styles() {
+            for icon in style.icons() {
                 for half in Appearance::BOTH {
-                    let look = crate::theme::icon::of_theme(*theme, looks.shown(half));
+                    let look = crate::style::icon::of_style(*style, looks.shown(half));
                     let values = tints.get(icon.id).map(|h| h.get(half).clone()).unwrap_or_default();
                     if let Some(svg) = (icon.draw)(&values, look, half) {
                         drawn.push((icon.id, half, svg));
@@ -377,7 +377,7 @@ impl AppIcon {
     }
 
     /// Reads the image files kept: what [`Self::poll`] then takes as they're read. One that can't
-    /// be read is no tile, and its half follows the theme.
+    /// be read is no tile, and its half follows the style.
     pub fn load(&mut self) {
         for id in self.loading.clone() {
             self.loader.request(id);
@@ -404,7 +404,7 @@ impl AppIcon {
 
     /// Takes what's been read, as each image is: an icon the Dock and the app icon show from now
     /// on, a tile and an image to draw; what can't be one is refused if it was just added, else
-    /// it's gone from the tiles and its half follows the theme.
+    /// it's gone from the tiles and its half follows the style.
     pub fn poll(&mut self) -> Vec<Arrival> {
         let mut arrived = Vec::new();
         while let Some((id, read)) = self.loader.next() {
@@ -453,7 +453,7 @@ impl AppIcon {
     }
 
     /// The icon the App icon sheet opened on, as it is now: without the kept images that couldn't
-    /// be read since, whose halves follow the theme without the user having changed anything.
+    /// be read since, whose halves follow the style without the user having changed anything.
     pub(super) fn opened_now(&self, opened: Option<Icons>) -> Option<Icons> {
         choice_of(halves(opened.as_ref()).map(|half| half.filter(|h| !self.gone.contains(h))))
     }
@@ -481,12 +481,12 @@ impl AppIcon {
         }
     }
 
-    /// Follows the theme's icon `theme` from now on; shown at once when it's another.
-    pub fn follow(&mut self, theme: Icons) {
-        if theme != self.theme {
-            self.theme = theme;
+    /// Follows the style's icon `style` from now on; shown at once when it's another.
+    pub fn follow(&mut self, style: Icons) {
+        if style != self.style {
+            self.style = style;
             #[cfg(any(target_os = "macos", test))]
-            (self.show)(IconChange::Theme(&self.theme));
+            (self.show)(IconChange::Style(&self.style));
         }
     }
 
@@ -519,24 +519,24 @@ impl AppIcon {
         self.images.iter().find(|(i, _)| i == id).map(|(_, image)| image)
     }
 
-    /// The id of the icon Follow theme shows in the Appearance `dark` says: the theme's, else the
+    /// The id of the icon Follow style shows in the Appearance `dark` says: the style's, else the
     /// default's.
-    pub fn theme_icon(&self, dark: bool) -> Option<String> {
+    pub fn style_icon(&self, dark: bool) -> Option<String> {
         let manifest = self.manifest.as_ref()?;
-        Some(crate::platform::app_icon::resolve(None, manifest, &self.theme, dark).id.clone())
+        Some(crate::platform::app_icon::resolve(None, manifest, &self.style, dark).id.clone())
     }
 
     /// The icon each Appearance shows now: `[dark, light]`.
     pub fn sides(&self) -> Option<[String; 2]> {
         let manifest = self.manifest.as_ref()?;
-        Some([true, false].map(|dark| crate::platform::app_icon::resolve(self.choice.as_ref(), manifest, &self.theme, dark).id.clone()))
+        Some([true, false].map(|dark| crate::platform::app_icon::resolve(self.choice.as_ref(), manifest, &self.style, dark).id.clone()))
     }
 
     /// What the Dock shows in each half, Light then Dark, as a picture of its own (Linux's dock,
     /// [`crate::platform::dock_icon`]; macOS's drawings, `appkit::drawn`): an icon drawn from the
     /// tints kept (not a sheet's picks until Done), an icon's own image, or the shipped picture of
     /// the default one. `None` while an image the choice names is still being read: until then
-    /// its half shows the theme's icon, which isn't worth writing.
+    /// its half shows the style's icon, which isn't worth writing.
     #[cfg(any(target_os = "linux", target_os = "macos", test))]
     pub fn shown(&self) -> Option<[crate::platform::dock_icon::Shown<'_>; 2]> {
         use crate::platform::dock_icon::Shown;
@@ -545,7 +545,7 @@ impl AppIcon {
             return None;
         }
         Some([false, true].map(|dark| {
-            let icon = crate::platform::app_icon::resolve(self.choice.as_ref(), manifest, &self.theme, dark);
+            let icon = crate::platform::app_icon::resolve(self.choice.as_ref(), manifest, &self.style, dark);
             let half = Appearance::of(dark);
             match self.drawn_kept.iter().find(|(id, h, _)| *id == icon.id && *h == half) {
                 Some((_, _, svg)) => Shown::Drawn(svg),
@@ -559,11 +559,11 @@ impl AppIcon {
 impl Default for AppIcon {
     /// Nothing to pick from, as without the icons, following a fresh install's look.
     fn default() -> Self {
-        Self::new(None, None, crate::theme::preset::Looks::default().app_icons(), |_| {})
+        Self::new(None, None, crate::style::theme::Looks::default().app_icons(), |_| {})
     }
 }
 
-/// Shows and keeps `choice`; `None` follows the theme. Another than chosen is a change to undo.
+/// Shows and keeps `choice`; `None` follows the style. Another than chosen is a change to undo.
 pub fn choose_icon(s: &mut SettingsWindow, choice: Option<Icons>) {
     follow_focus(s);
     if choice != s.app_icon.choice {
@@ -646,7 +646,7 @@ pub fn close_icons(s: &mut SettingsWindow) {
 }
 
 /// Each half of the App icon `choice`, `[dark, light]`: an icon's id, or `None` following the
-/// theme.
+/// style.
 pub fn halves(choice: Option<&Icons>) -> [Option<String>; 2] {
     let id = |id: &String| (id != FOLLOW).then(|| id.clone());
     match choice {
@@ -656,7 +656,7 @@ pub fn halves(choice: Option<&Icons>) -> [Option<String>; 2] {
     }
 }
 
-/// The App icon choice with these halves, `[dark, light]`: both following the theme is no
+/// The App icon choice with these halves, `[dark, light]`: both following the style is no
 /// choice, the same in both one icon.
 fn choice_of(halves: [Option<String>; 2]) -> Option<Icons> {
     let id = |half: Option<String>| half.unwrap_or_else(|| FOLLOW.to_owned());
@@ -667,7 +667,7 @@ fn choice_of(halves: [Option<String>; 2]) -> Option<Icons> {
     }
 }
 
-/// What a chip under an icon's tile (`id`; `None`, Follow theme's) chooses: ◐ (`half` `None`) it in
+/// What a chip under an icon's tile (`id`; `None`, Follow style's) chooses: ◐ (`half` `None`) it in
 /// both halves, ☀ in Light and ☾ in Dark, the other half as it is.
 pub fn chip_choice(icon: &AppIcon, id: Option<&str>, half: Option<Appearance>) -> Option<Icons> {
     let mut halves = halves(icon.choice.as_ref());
@@ -680,7 +680,7 @@ pub fn chip_choice(icon: &AppIcon, id: Option<&str>, half: Option<Appearance>) -
     choice_of(halves)
 }
 
-/// Whether a chip under an icon's tile (`id`; `None`, Follow theme's) is in use: ◐ while both
+/// Whether a chip under an icon's tile (`id`; `None`, Follow style's) is in use: ◐ while both
 /// halves are it, else ☀ while the Light half is and ☾ while the Dark half is.
 pub fn chip_in_use(icon: &AppIcon, id: Option<&str>, half: Option<Appearance>) -> bool {
     let [dark, light] = halves(icon.choice.as_ref());
@@ -693,7 +693,7 @@ pub fn chip_in_use(icon: &AppIcon, id: Option<&str>, half: Option<Appearance>) -
     }
 }
 
-/// An icon's ◐, ☀ or ☾ chip (`id`; `None`, Follow theme's): the App icon [`chip_choice`] gives, a
+/// An icon's ◐, ☀ or ☾ chip (`id`; `None`, Follow style's): the App icon [`chip_choice`] gives, a
 /// change ⌘Z takes back.
 pub fn choose_chip(s: &mut SettingsWindow, id: Option<&str>, half: Option<Appearance>) {
     let choice = chip_choice(&s.app_icon, id, half);
@@ -753,7 +753,7 @@ pub fn poll_icons(s: &mut SettingsWindow) -> bool {
     any
 }
 
-/// An added image's ×: its tile goes. A half showing it follows the theme from then, never the
+/// An added image's ×: its tile goes. A half showing it follows the style from then, never the
 /// other half's icon: a change ⌘Z takes back (the tile stays gone).
 pub fn remove_image(s: &mut SettingsWindow, id: &str) {
     follow_focus(s);

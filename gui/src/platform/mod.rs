@@ -106,7 +106,7 @@ pub fn show_app_icon(change: crate::model::settings::IconChange<'_>) {
     use crate::model::settings::IconChange;
     match change {
         IconChange::Chose(choice) => app_icon::appkit::choose(choice),
-        IconChange::Theme(theme) => app_icon::appkit::follow(theme),
+        IconChange::Style(style) => app_icon::appkit::follow(style),
         IconChange::Loaded(icon) => app_icon::appkit::loaded(icon),
         IconChange::Added(_) | IconChange::Tints(_) => {}
     }

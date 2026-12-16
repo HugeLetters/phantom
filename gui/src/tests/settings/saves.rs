@@ -12,9 +12,9 @@ use super::{accent_sheet_keeping, from_the_palette, manifest, press, press_now, 
 use crate::model::settings::{AppIcon, IconChange};
 use crate::platform::app_icon::{self, Icons};
 use crate::settings::file;
-use crate::theme::icon::{self, IconSettings, Tint};
-use crate::theme::preset::{self, Appearance, LookPreset, Looks};
-use crate::theme::setting::Rgb;
+use crate::style::icon::{self, IconSettings, Tint};
+use crate::style::setting::Rgb;
+use crate::style::theme::{self, Appearance, Looks, Theme};
 use crate::windows::Which;
 
 /// Something else's key in `gui.json`, written as the app writes its own.
@@ -26,22 +26,22 @@ fn gui_json() -> (tempfile::TempDir, PathBuf) {
     (dir, path)
 }
 
-/// The Look Preset's Accent in each half, as `gui.json` holds it.
+/// The theme's Accent in each half, as `gui.json` holds it.
 fn kept_accents(path: &Path) -> Vec<String> {
-    let stored: preset::Stored = file::read_at(path, preset::SETTING).expect("kept");
+    let stored: theme::Stored = file::read_at(path, theme::SETTING).expect("kept");
     let json = serde_json::to_value(stored).unwrap();
     ["light", "dark"].map(|half| json[half]["settings"]["accent"].to_string()).to_vec()
 }
 
-/// The Active look's sheet open, its Accent kept in `path` as it changes; black in `gui.json`.
-fn look_sheet(path: &Path) -> Desk {
+/// The current theme's sheet open, its Accent kept in `path` as it changes; black in `gui.json`.
+fn theme_sheet(path: &Path) -> Desk {
     let at = path.to_owned();
-    let mut d = accent_sheet_keeping(move |preset: &LookPreset| file::keep_at(&at, preset::SETTING, Some(&preset.stored())).unwrap());
+    let mut d = accent_sheet_keeping(move |theme: &Theme| file::keep_at(&at, theme::SETTING, Some(&theme.stored())).unwrap());
     // The App icon has its icons, for the palette's App icon….
     d.settings.state.app_icon = AppIcon::new(Some(manifest()), None, Looks::default().app_icons(), |_| {});
     // What the app started with is in the file, as startup leaves it.
     let looks = d.main.state.looks.borrow();
-    file::keep_at(path, preset::SETTING, Some(&looks.preset().stored())).unwrap();
+    file::keep_at(path, theme::SETTING, Some(&looks.theme().stored())).unwrap();
     drop(looks);
     d
 }
@@ -59,13 +59,13 @@ fn steps(d: &Desk) -> usize {
 }
 
 fn shown_accent(d: &Desk) -> String {
-    d.main.state.looks.borrow().preset().light.settings.get("accent").map(|v| format!("{v:?}")).unwrap()
+    d.main.state.looks.borrow().theme().light.settings.get("accent").map(|v| format!("{v:?}")).unwrap()
 }
 
 #[test]
-fn the_look_sheet_shows_a_color_at_once_and_keeps_it_on_done() {
+fn the_theme_sheet_shows_a_color_at_once_and_keeps_it_on_done() {
     let (_dir, path) = gui_json();
-    let mut d = look_sheet(&path);
+    let mut d = theme_sheet(&path);
     let before = kept_accents(&path);
     let old = shown_accent(&d);
     edit_color(&mut d);
@@ -77,10 +77,10 @@ fn the_look_sheet_shows_a_color_at_once_and_keeps_it_on_done() {
 }
 
 #[test]
-fn the_look_sheets_cancel_and_escape_keep_nothing() {
+fn the_theme_sheets_cancel_and_escape_keep_nothing() {
     for escape in [false, true] {
         let (_dir, path) = gui_json();
-        let mut d = look_sheet(&path);
+        let mut d = theme_sheet(&path);
         let before = std::fs::read(&path).unwrap();
         edit_color(&mut d);
         if escape {
@@ -95,9 +95,9 @@ fn the_look_sheets_cancel_and_escape_keep_nothing() {
 }
 
 #[test]
-fn quitting_with_the_look_sheet_open_keeps_nothing() {
+fn quitting_with_the_theme_sheet_open_keeps_nothing() {
     let (_dir, path) = gui_json();
-    let mut d = look_sheet(&path);
+    let mut d = theme_sheet(&path);
     let before = std::fs::read(&path).unwrap();
     let accents_before = kept_accents(&path);
     edit_color(&mut d);
@@ -114,10 +114,10 @@ fn quitting_with_the_look_sheet_open_keeps_nothing() {
 /// How a sheet with a change made ends: Done keeps it as one undo step; Cancel, Escape, ⌘W and the
 /// close button put the look back and leave no step.
 #[test]
-fn the_look_sheet_leaves_one_undo_step_on_done_and_none_otherwise() {
+fn the_theme_sheet_leaves_one_undo_step_on_done_and_none_otherwise() {
     for end in ["done", "cancel", "escape", "cmd-w", "close-button"] {
         let (_dir, path) = gui_json();
-        let mut d = look_sheet(&path);
+        let mut d = theme_sheet(&path);
         let before = std::fs::read(&path).unwrap();
         let old = shown_accent(&d);
         edit_color(&mut d);
@@ -148,9 +148,9 @@ fn the_look_sheet_leaves_one_undo_step_on_done_and_none_otherwise() {
 }
 
 #[test]
-fn closing_the_settings_window_with_the_look_sheet_open_keeps_nothing() {
+fn closing_the_settings_window_with_the_theme_sheet_open_keeps_nothing() {
     let (_dir, path) = gui_json();
-    let mut d = look_sheet(&path);
+    let mut d = theme_sheet(&path);
     let before = std::fs::read(&path).unwrap();
     let old = shown_accent(&d);
     edit_color(&mut d);
@@ -161,9 +161,9 @@ fn closing_the_settings_window_with_the_look_sheet_open_keeps_nothing() {
 }
 
 #[test]
-fn another_write_to_gui_json_while_the_look_sheet_is_open_carries_none_of_its_edits() {
+fn another_write_to_gui_json_while_the_theme_sheet_is_open_carries_none_of_its_edits() {
     let (_dir, path) = gui_json();
-    let mut d = look_sheet(&path);
+    let mut d = theme_sheet(&path);
     let before = kept_accents(&path);
     edit_color(&mut d);
     file::keep_at(&path, OTHER, Some(&vec!["/tmp"])).unwrap();
@@ -242,14 +242,14 @@ fn the_customize_sheet_keeps_on_done_only() {
     }
 }
 
-/// Going elsewhere with the Look sheet open (a tab, App icon…) ends it as Cancel does: the look is
+/// Going elsewhere with the Theme sheet open (a tab, App icon…) ends it as Cancel does: the look is
 /// back, `gui.json` is as it was, and there's no step for ⌘Z once what opened has closed. Only
 /// Done keeps.
 #[test]
-fn going_elsewhere_with_the_look_sheet_open_discards_its_changes() {
+fn going_elsewhere_with_the_theme_sheet_open_discards_its_changes() {
     for place in ["network", "app icon"] {
         let (_dir, path) = gui_json();
-        let mut d = look_sheet(&path);
+        let mut d = theme_sheet(&path);
         let before = std::fs::read(&path).unwrap();
         let old = shown_accent(&d);
         edit_color(&mut d);
@@ -266,14 +266,14 @@ fn going_elsewhere_with_the_look_sheet_open_discards_its_changes() {
     }
 }
 
-/// Edit look… from the palette with a saved preset's sheet open ends it as Cancel does and opens the
-/// Active look's. Ending that one as well, by Cancel or by Done with nothing changed, leaves the
-/// Active look, `gui.json` and the saved preset as they were, and no step but the save's.
+/// Edit look… from the palette with a saved theme's sheet open ends it as Cancel does and opens the
+/// current theme's. Ending that one as well, by Cancel or by Done with nothing changed, leaves the
+/// current theme, `gui.json` and the saved theme as they were, and no step but the save's.
 #[test]
-fn another_sheet_opening_ends_the_look_sheet_open_and_the_one_that_opens_starts_clean() {
+fn another_sheet_opening_ends_the_theme_sheet_open_and_the_one_that_opens_starts_clean() {
     for done in [false, true] {
         let (_dir, path) = gui_json();
-        let mut d = look_sheet(&path);
+        let mut d = theme_sheet(&path);
         // Night, saved as a person saves it; its sheet open.
         press(&mut d, "edit-cancel");
         press(&mut d, "save-as-open");
@@ -286,7 +286,7 @@ fn another_sheet_opening_ends_the_look_sheet_open_and_the_one_that_opens_starts_
         let old = shown_accent(&d);
         press(&mut d, "preset-0-edit");
         edit_color(&mut d);
-        // Edit… (the Active look's) from the palette.
+        // Edit… (the current theme's) from the palette.
         from_the_palette(&mut d, "edit");
         let on = d.settings.state.sheet.as_ref().and_then(|sheet| sheet.target().cloned());
         assert_eq!(on, Some(crate::changes::Target::Active), "the current theme's sheet is open");
@@ -310,7 +310,7 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
     for way in ["done", "edit", "edit and done"] {
         let edit = way != "done";
         let (_dir, path) = gui_json();
-        let mut d = look_sheet(&path);
+        let mut d = theme_sheet(&path);
         press(&mut d, "edit-cancel");
         press(&mut d, "save-as-open");
         press(&mut d, "save-as-field");
@@ -321,7 +321,7 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
         let old = shown_accent(&d);
         press(&mut d, "preset-0-edit");
         edit_color(&mut d);
-        // Edit… (the Active look's) from the palette: the main window asks, Settings runs it, and
+        // Edit… (the current theme's) from the palette: the main window asks, Settings runs it, and
         // the main window runs nothing Settings posted since.
         d.front(Which::Main);
         d.key(crate::shortcuts::keys(crate::commands::InApp::Palette)[0].event());
@@ -395,7 +395,7 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
 #[test]
 fn cmd_z_then_cmd_w_before_the_next_frame_leaves_nothing_of_either_sheet() {
     let (_dir, path) = gui_json();
-    let mut d = look_sheet(&path);
+    let mut d = theme_sheet(&path);
     let before = std::fs::read(&path).unwrap();
     let old = shown_accent(&d);
     edit_color(&mut d);
@@ -415,14 +415,14 @@ fn cmd_z_then_cmd_w_before_the_next_frame_leaves_nothing_of_either_sheet() {
     assert_eq!(steps(&d), 0);
 }
 
-/// ⌘W, then Edit… on the same preset, an edit and Done, all before the main window has run a
+/// ⌘W, then Edit… on the same theme, an edit and Done, all before the main window has run a
 /// frame: Done keeps that edit, in `gui.json` too, as one step, and nothing of the sheet that was
 /// discarded comes back.
 #[test]
 fn done_in_the_sheet_reopened_before_the_next_frame_keeps_its_edit() {
     for undo_first in [false, true] {
         let (_dir, path) = gui_json();
-        let mut d = look_sheet(&path);
+        let mut d = theme_sheet(&path);
         let (old, kept_before) = (shown_accent(&d), kept_accents(&path));
         edit_color(&mut d);
         if undo_first {
@@ -526,9 +526,9 @@ fn going_elsewhere_with_the_customize_sheet_open_discards_its_changes() {
 /// ⌘W closes the front-most thing: a sheet over Settings first (discarding), then, pressed again,
 /// Settings.
 #[test]
-fn a_second_cmd_w_closes_settings_after_the_look_sheet() {
+fn a_second_cmd_w_closes_settings_after_the_theme_sheet() {
     let (_dir, path) = gui_json();
-    let mut d = look_sheet(&path);
+    let mut d = theme_sheet(&path);
     edit_color(&mut d);
     d.key(super::cmd('w'));
     d.settle();
@@ -544,14 +544,14 @@ fn a_second_cmd_w_closes_settings_after_the_look_sheet() {
 fn an_app_icon_picked_is_kept_and_comes_back() {
     let (_dir, path) = gui_json();
     let mut d = super::appearance_tab();
-    let theme = Looks::default().app_icons();
-    d.settings.state.app_icon = crate::kept_app_icon(&path, Some(manifest()), theme.clone(), |_| {});
+    let style = Looks::default().app_icons();
+    d.settings.state.app_icon = crate::kept_app_icon(&path, Some(manifest()), style.clone(), |_| {});
     press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-3");
     press(&mut d, "icons-done");
     let picked = manifest().pairs()[3].icons();
     let kept: Option<Icons> = file::read_at(&path, app_icon::SETTING);
     assert_eq!(kept, Some(picked.clone()), "kept in gui.json");
-    let again = crate::kept_app_icon(&path, Some(manifest()), theme, |_| {});
+    let again = crate::kept_app_icon(&path, Some(manifest()), style, |_| {});
     assert_eq!(again.choice, Some(picked), "read back");
 }

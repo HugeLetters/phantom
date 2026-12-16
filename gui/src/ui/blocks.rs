@@ -1,9 +1,9 @@
-//! The building blocks a theme can draw itself ([ADR 0004]): [`BlockOverrides`] is what one
-//! theme draws, [`Blocks`] every block resolved, each whole from the first theme along
-//! theme → parent → Phantom that draws it ([`Blocks::over`]). Each icon is a block of its own.
+//! The building blocks a style can draw itself ([ADR 0004]): [`BlockOverrides`] is what one
+//! style draws, [`Blocks`] every block resolved, each whole from the first style along
+//! style → parent → Phantom that draws it ([`Blocks::over`]). Each icon is a block of its own.
 //!
-//! A slot is a closure the theme builds from its Theme Look's settings, so a block draws with
-//! whatever the theme resolved for that look (a setting, fonts it loaded, a texture it cached),
+//! A slot is a closure the style builds from its style half's settings, so a block draws with
+//! whatever the style resolved for that look (a setting, fonts it loaded, a texture it cached),
 //! captured, not only with the tokens. A block that's here is drawn through its slot, so an
 //! override replaces it for every screen. A block becomes overridable by moving its drawing into
 //! a slot here.
@@ -12,11 +12,11 @@
 //! - memory between frames and the frame time: a component's eased amounts (hovered, pressed,
 //!   selected) spring toward their targets across frames ([ADR 0010]);
 //! - slots for blocks that take handlers (a button, a list row), the handlers attached around
-//!   what the theme draws;
+//!   what the style draws;
 //! - selection as a progress input: P5 draws its bar by selection too (the torrent's halted
 //!   status it has: [`super::Bar`]).
 //!
-//! [ADR 0004]: ../../../docs/adr/0004-themes-override-building-blocks.md
+//! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
 //! [ADR 0010]: ../../../docs/adr/0010-component-state-as-eased-amounts.md
 
 use std::rc::Rc;
@@ -41,10 +41,10 @@ pub type Band = Rc<dyn Fn(&Ui, BandSide) -> El>;
 /// own), over `behind`, the color of the row it's in. It's opaque: the field covers the cell's
 /// own text.
 pub type FieldFocus = Rc<dyn Fn(&Ui, El, rune::Color) -> El>;
-/// The icons a theme draws: `None` for one it leaves to its parent.
+/// The icons a style draws: `None` for one it leaves to its parent.
 pub type Icons = Rc<dyn Fn(Icon) -> Option<&'static rune::Icon>>;
 
-/// What one theme draws itself; `None` is its parent's.
+/// What one style draws itself; `None` is its parent's.
 #[derive(Clone, Default)]
 pub struct BlockOverrides {
     pub icons: Option<Icons>,
@@ -70,7 +70,7 @@ pub struct Blocks {
 
 impl Blocks {
     /// The blocks every chain ends at: Phantom's, complete, its icons drawn by `icon`. Phantom's
-    /// blocks are the ones written in this module's siblings; its icons are its theme's assets.
+    /// blocks are the ones written in this module's siblings; its icons are its style's assets.
     pub fn phantom(icon: fn(Icon) -> &'static rune::Icon) -> Blocks {
         Blocks {
             icons: Icon::every().into_iter().map(|i| (i, icon(i))).collect(),
@@ -83,21 +83,21 @@ impl Blocks {
         }
     }
 
-    /// These blocks with what `theme` draws over them, each block whole.
-    pub fn over(mut self, theme: &BlockOverrides) -> Blocks {
-        if let Some(icons) = &theme.icons {
+    /// These blocks with what `style` draws over them, each block whole.
+    pub fn over(mut self, style: &BlockOverrides) -> Blocks {
+        if let Some(icons) = &style.icons {
             for (icon, drawing) in &mut self.icons {
                 *drawing = icons(*icon).unwrap_or(*drawing);
             }
         }
         Blocks {
             icons: self.icons,
-            progress_bar: theme.progress_bar.clone().unwrap_or(self.progress_bar),
-            status_dot: theme.status_dot.clone().unwrap_or(self.status_dot),
-            tab: theme.tab.clone().unwrap_or(self.tab),
-            tab_bar: theme.tab_bar.clone().unwrap_or(self.tab_bar),
-            band: theme.band.clone().unwrap_or(self.band),
-            field_focus: theme.field_focus.clone().unwrap_or(self.field_focus),
+            progress_bar: style.progress_bar.clone().unwrap_or(self.progress_bar),
+            status_dot: style.status_dot.clone().unwrap_or(self.status_dot),
+            tab: style.tab.clone().unwrap_or(self.tab),
+            tab_bar: style.tab_bar.clone().unwrap_or(self.tab_bar),
+            band: style.band.clone().unwrap_or(self.band),
+            field_focus: style.field_focus.clone().unwrap_or(self.field_focus),
         }
     }
 

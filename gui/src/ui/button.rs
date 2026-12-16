@@ -5,7 +5,7 @@ use rune::{El, Tx, text};
 use rune_kit::ButtonVariant;
 
 use super::{Ui, keyed};
-use crate::theme::Colors;
+use crate::style::Colors;
 
 pub struct Button<'a> {
     ui: &'a Ui,

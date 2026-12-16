@@ -150,7 +150,7 @@ pub fn phantom_focus(ui: &Ui, field: El, behind: rune::Color) -> El {
 
 impl Ui {
     /// `field`, built [`plain`](TextField::plain), as the look draws a field edited in place, over
-    /// `behind`: the theme's [`Blocks::field_focus`](super::Blocks).
+    /// `behind`: the style's [`Blocks::field_focus`](super::Blocks).
     pub fn in_place(&self, field: El, behind: rune::Color) -> El {
         (self.blocks.field_focus)(self, field, behind)
     }

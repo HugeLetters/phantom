@@ -1,4 +1,4 @@
-//! Every command the app offers, each declared once (#33, #486): its name, the icon a theme draws
+//! Every command the app offers, each declared once (#33, #486): its name, the icon a style draws
 //! for it, its keys, its keywords, where it can appear at all ([`Scope`]), when it can be done there
 //! (`when`) and what it does (`run`), in one [`Decl`]. The menu bar (`menu_bar`), the row menu, the
 //! file menu, the command palette, the empty list's hint, the tooltips, the keys (`shortcuts`) and
@@ -14,7 +14,7 @@
 //! | [`OnTorrents`] | the selected torrents                      | the row menu, the palette, keys |
 //! | [`OnFiles`]    | the selected files of the pane's torrent   | the file menu, keys in the list |
 //! | [`InApp`]      | nothing selected: the app                  | the palette, the toolbar, keys  |
-//! | [`OnSheet`]    | the Look sheet open over Settings          | the palette, in Settings        |
+//! | [`OnSheet`]    | the Theme sheet open over Settings          | the palette, in Settings        |
 //!
 //! Where a command is offered is graded ([`Command::offer`], an [`Offer`]) from the [`Context`] a
 //! surface is in:
@@ -36,7 +36,7 @@
 //! comes on by itself once they're back.
 //!
 //! `when` rests on three things: the part of the screen that offers it being shown ([`Mounted`]:
-//! each view registers its commands as it's built, so a theme's screen that leaves one out leaves it
+//! each view registers its commands as it's built, so a style's screen that leaves one out leaves it
 //! offered nowhere), the selection, and what the service lists as each torrent's actions
 //! (`proto::Actions`), never on a guess: Open and Reveal also on the disk, looked at once as the
 //! menu or the palette opens (`model::Looked`, #307). What a command does is Phantom's
@@ -53,7 +53,7 @@ use crate::model::settings::{SettingsWindow, Side, Tab};
 use crate::model::zoom::{Step, Zoom};
 use crate::model::{Looked, Phantom, details_torrent, on_disk, selected_in_pane, selected_torrents};
 use crate::shortcuts::{Chord, Keys, Named, PLATFORM, chord};
-use crate::theme::preset::{Appearance, LookPreset};
+use crate::style::theme::{Appearance, Theme};
 use crate::ui::Icon;
 use crate::windows::Which;
 
@@ -70,7 +70,7 @@ pub struct Decl<C: 'static, H: 'static> {
     /// Its name: what the palette filters by, and the menus show unless they word it for the
     /// selection ([`OnTorrents::wording`]).
     pub name: &'static str,
-    /// What a theme draws beside it, by `ui::Icon`, never a drawing: each theme resolves it
+    /// What a style draws beside it, by `ui::Icon`, never a drawing: each style resolves it
     /// (`Ui::icon`). None where it has none: the priorities, which the file menu marks with a check.
     pub icon: Option<Icon>,
     /// Its keys, the one shown first; none for most. A few are others off macOS.
@@ -114,13 +114,13 @@ listed_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Sheet {
         Closed,
-        /// A Look Preset's editor sheet.
-        Look,
+        /// A theme's editor sheet.
+        Theme,
         /// The App icon's sheet.
         AppIcon,
         /// The App icon's Customize, over its sheet.
         Customize,
-        /// Save as…, naming the Active look.
+        /// Save as…, naming the current theme.
         SaveAs,
     }
 }
@@ -139,12 +139,12 @@ impl Scope {
     /// Both windows, with nothing over Settings: what's behind a sheet isn't offered, the sheet
     /// being modal.
     pub const CLOSED: Scope = Scope { windows: &Which::ALL, sheets: &[Sheet::Closed] };
-    /// Both windows, and over the Look sheet, which edits it: a setting of the Look.
-    pub const LOOK: Scope = Scope { windows: &Which::ALL, sheets: &[Sheet::Closed, Sheet::Look] };
-    /// The Look sheet's own.
-    pub const LOOK_SHEET: Scope = Scope { windows: &[Which::Settings], sheets: &[Sheet::Look] };
-    /// The Look sheet's and Customize's: what both have, Restore Defaults.
-    pub const RESTORE_SHEET: Scope = Scope { windows: &[Which::Settings], sheets: &[Sheet::Look, Sheet::Customize] };
+    /// Both windows, and over the Theme sheet, which edits it: a setting of the Look.
+    pub const STYLE_SETTINGS: Scope = Scope { windows: &Which::ALL, sheets: &[Sheet::Closed, Sheet::Theme] };
+    /// The Theme sheet's own.
+    pub const THEME_SHEET: Scope = Scope { windows: &[Which::Settings], sheets: &[Sheet::Theme] };
+    /// The Theme sheet's and Customize's: what both have, Restore Defaults.
+    pub const RESTORE_SHEET: Scope = Scope { windows: &[Which::Settings], sheets: &[Sheet::Theme, Sheet::Customize] };
     /// Anywhere.
     pub const EVERYWHERE: Scope = Scope { windows: &Which::ALL, sheets: &Sheet::ALL };
 
@@ -239,8 +239,8 @@ pub struct Context<'a> {
     pub palette: bool,
     /// The zoom of every window.
     pub zoom: Zoom,
-    /// The Look sheet's preset and rows, while it's open.
-    pub look: Option<LookSheet>,
+    /// The Theme sheet's theme and rows, while it's open.
+    pub look: Option<ThemeSheet>,
     /// What Customize's Restore Defaults has to restore, while its sheet is open.
     pub customize: Option<CustomizeSheet>,
     /// The selected torrents an undo is putting back, as their actions say ([`put_back`]).
@@ -259,11 +259,11 @@ fn coming_back(answer: &Answer) -> bool {
     matches!(answer, Answer::Refused { why: TorrentRefusal::BeingPutBack })
 }
 
-/// What the Look sheet over Settings shows: its preset, and with one theme in both halves each row
-/// by its key and name, joined or not (the Theme row first).
+/// What the Theme sheet over Settings shows: its theme, and with one style in both halves each row
+/// by its key and name, joined or not (the Style row first).
 #[derive(Clone)]
-pub struct LookSheet {
-    pub preset: LookPreset,
+pub struct ThemeSheet {
+    pub theme: Theme,
     pub rows: Option<Vec<(&'static str, &'static str, bool)>>,
 }
 
@@ -405,22 +405,22 @@ impl<'a> Context<'a> {
     /// The open sheet (the Look's or Customize's) has something to restore in `side`.
     pub fn restorable(&self, side: Side) -> bool {
         match (&self.look, &self.customize) {
-            (Some(l), _) => crate::model::settings::restorable(&l.preset, side),
+            (Some(l), _) => crate::model::settings::restorable(&l.theme, side),
             (None, Some(c)) => side.appearances().iter().any(|&a| c.restorable[usize::from(a == Appearance::Dark)]),
             (None, None) => false,
         }
     }
 
-    /// The open sheet shows another theme (the Look's) or icon (Customize's) in each half.
-    pub fn two_themes(&self) -> bool {
+    /// The open sheet shows another style (the Look's) or icon (Customize's) in each half.
+    pub fn two_styles(&self) -> bool {
         match (&self.look, &self.customize) {
-            (Some(l), _) => l.preset.light.theme.id() != l.preset.dark.theme.id(),
+            (Some(l), _) => l.theme.light.style.id() != l.theme.dark.style.id(),
             (None, Some(c)) => c.apart,
             (None, None) => false,
         }
     }
 
-    /// Whether the Look sheet's row `key` is joined; none while it shows no such row.
+    /// Whether the Theme sheet's row `key` is joined; none while it shows no such row.
     pub fn joined(&self, key: &str) -> Option<bool> {
         let rows = self.look.as_ref()?.rows.as_ref()?;
         rows.iter().find(|(k, ..)| *k == key).map(|(.., joined)| *joined)
@@ -1062,7 +1062,7 @@ impl InApp {
 }
 
 listed_enum! {
-    /// What the Look sheet over Settings offers (#434): leaving it, resetting it, and each row's Split
+    /// What the Theme sheet over Settings offers (#434): leaving it, resetting it, and each row's Split
     /// or Join. Each acts in the Settings window, on what the sheet edits.
     ///
     /// `ALL` has one of each, for what is the same in every use (the name, the icon, the keys): the
@@ -1071,11 +1071,11 @@ listed_enum! {
     pub enum OnSheet {
         /// Done: keeps what was edited.
         Done,
-        /// Cancel: puts the Look Presets back as they were when the sheet opened.
+        /// Cancel: puts the themes back as they were when the sheet opened.
         Cancel,
-        /// Restore Defaults in this half (or both), on the Look sheet and on Customize.
+        /// Restore Defaults in this half (or both), on the Theme sheet and on Customize.
         Restore(Side) => [Side::Only(Appearance::Light), Side::Only(Appearance::Dark), Side::Both],
-        /// A row's Split, by the row's key ([`THEME`](crate::model::settings::THEME) for the Theme row).
+        /// A row's Split, by the row's key ([`STYLE`](crate::model::settings::STYLE) for the Style row).
         Split(&'static str) => [""],
         /// A row's Join.
         Join(&'static str) => [""],
@@ -1084,10 +1084,10 @@ listed_enum! {
 
 impl OnSheet {
     /// Restore Defaults is offered only where there's something to restore, in one half while a
-    /// theme is in each; Split and Join for each row the sheet shows, with one theme in both halves.
+    /// style is in each; Split and Join for each row the sheet shows, with one style in both halves.
     pub fn decl(self) -> Decl<OnSheet, SettingsWindow> {
-        use crate::model::settings::{self as st, presets};
-        let (scope, keys, icon) = (Scope::LOOK_SHEET, Keys::NONE, None);
+        use crate::model::settings::{self as st, themes};
+        let (scope, keys, icon) = (Scope::THEME_SHEET, Keys::NONE, None);
         match self {
             OnSheet::Done => Decl {
                 id: "done",
@@ -1098,7 +1098,7 @@ impl OnSheet {
                 keywords: &["save", "apply", "ok", "close", "finish"],
                 scope,
                 when: Some(|ctx, _| ctx.look.is_some()),
-                run: |w, _, _| presets::close(w),
+                run: |w, _, _| themes::close(w),
             },
             OnSheet::Cancel => Decl {
                 id: "cancel",
@@ -1109,7 +1109,7 @@ impl OnSheet {
                 keywords: &["discard", "dismiss", "revert"],
                 scope,
                 when: Some(|ctx, _| ctx.look.is_some()),
-                run: |w, _, _| presets::cancel(w),
+                run: |w, _, _| themes::cancel(w),
             },
             OnSheet::Restore(Side::Both) => Decl {
                 id: "restore-both",
@@ -1130,7 +1130,7 @@ impl OnSheet {
                 keys,
                 keywords: &["reset", "factory", "original", "light", "sun"],
                 scope: Scope::RESTORE_SHEET,
-                when: Some(|ctx, _| ctx.two_themes() && ctx.restorable(Side::Only(Appearance::Light))),
+                when: Some(|ctx, _| ctx.two_styles() && ctx.restorable(Side::Only(Appearance::Light))),
                 run: |w, _, _| st::customize::restore_sheet_defaults(w, Side::Only(Appearance::Light)),
             },
             OnSheet::Restore(Side::Only(Appearance::Dark)) => Decl {
@@ -1141,7 +1141,7 @@ impl OnSheet {
                 keys,
                 keywords: &["reset", "factory", "original", "dark", "moon"],
                 scope: Scope::RESTORE_SHEET,
-                when: Some(|ctx, _| ctx.two_themes() && ctx.restorable(Side::Only(Appearance::Dark))),
+                when: Some(|ctx, _| ctx.two_styles() && ctx.restorable(Side::Only(Appearance::Dark))),
                 run: |w, _, _| st::customize::restore_sheet_defaults(w, Side::Only(Appearance::Dark)),
             },
             OnSheet::Split(_) => Decl {

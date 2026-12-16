@@ -1,6 +1,6 @@
-//! Restore Defaults on the Look sheet (#417): a footer button that sets each half's settings back
-//! to a fresh install's, keeping its Theme and which rows are split; a pull-down of Light, Dark
-//! and Both while the halves show different themes. Previewed, kept by Done, dropped by Cancel.
+//! Restore Defaults on the Theme sheet (#417): a footer button that sets each half's settings back
+//! to a fresh install's, keeping its Style and which rows are split; a pull-down of Light, Dark
+//! and Both while the halves show different styles. Previewed, kept by Done, dropped by Cancel.
 
 use std::path::{Path, PathBuf};
 
@@ -10,14 +10,14 @@ use super::super::Desk;
 use super::super::focus_path;
 use super::{appearance_tab, cmd, press, tab_to};
 use crate::settings::file;
-use crate::theme::ThemeLook;
-use crate::theme::preset::{self, Appearance, LookPreset, Looks};
-use crate::theme::setting::{Rgb, Value};
+use crate::style::ThemeHalf;
+use crate::style::setting::{Rgb, Value};
+use crate::style::theme::{self, Appearance, Looks, Theme};
 
 const BLACK: Value = Value::Color(Some(Rgb::Srgb([0, 0, 0])));
 
-fn look(d: &Desk, a: Appearance) -> ThemeLook {
-    d.main.state.looks.borrow().preset().get(a).clone()
+fn look(d: &Desk, a: Appearance) -> ThemeHalf {
+    d.main.state.looks.borrow().theme().get(a).clone()
 }
 
 fn accent(d: &Desk, a: Appearance) -> Option<Value> {
@@ -32,24 +32,24 @@ fn blacken(d: &mut Desk, a: Appearance) {
     d.settle();
 }
 
-/// The Active look's sheet open over a fresh look kept in `path` (if any) as it changes.
+/// The current theme's sheet open over a fresh look kept in `path` (if any) as it changes.
 fn sheet(path: Option<&Path>) -> Desk {
     let mut d = appearance_tab();
     if let Some(path) = path {
         let at = path.to_owned();
-        let fresh = LookPreset::fresh();
-        file::keep_at(path, preset::SETTING, Some(&fresh.stored())).unwrap();
+        let fresh = Theme::fresh();
+        file::keep_at(path, theme::SETTING, Some(&fresh.stored())).unwrap();
         *d.main.state.looks.borrow_mut() =
-            Looks::new(fresh, move |p: &LookPreset| file::keep_at(&at, preset::SETTING, Some(&p.stored())).unwrap());
+            Looks::new(fresh, move |p: &Theme| file::keep_at(&at, theme::SETTING, Some(&p.stored())).unwrap());
     }
     d.settle();
     press(&mut d, "active-edit");
     d
 }
 
-/// Dark's theme the tests' second one, in its own column.
+/// Dark's style the tests' second one, in its own column.
 fn apart(d: &mut Desk) {
-    let sample = crate::theme::themes().iter().position(|t| t.id() == "sample").expect("the tests' second theme");
+    let sample = crate::style::styles().iter().position(|t| t.id() == "sample").expect("the tests' second theme");
     press(d, "edit-theme-split");
     press(d, "edit-theme-dark-trigger");
     press(d, &format!("option{sample}"));
@@ -66,18 +66,18 @@ fn gui_json(dir: &tempfile::TempDir) -> PathBuf {
 }
 
 #[test]
-fn one_button_restores_both_halves_while_the_theme_is_joined() {
+fn one_button_restores_both_halves_while_the_style_is_joined() {
     let mut d = sheet(None);
     for a in Appearance::BOTH {
         blacken(&mut d, a);
     }
     assert!(enabled(&d, "edit-restore"));
-    let themes = Appearance::BOTH.map(|a| look(&d, a).theme.id());
+    let styles = Appearance::BOTH.map(|a| look(&d, a).style.id());
     press(&mut d, "edit-restore");
     for a in Appearance::BOTH {
         assert_eq!(accent(&d, a), Some(Value::Color(None)), "{a:?} back to its default");
     }
-    assert_eq!(Appearance::BOTH.map(|a| look(&d, a).theme.id()), themes, "themes kept");
+    assert_eq!(Appearance::BOTH.map(|a| look(&d, a).style.id()), styles, "themes kept");
     assert!(!enabled(&d, "edit-restore"), "greyed at the defaults");
 }
 
@@ -94,14 +94,14 @@ fn restore_keeps_split_and_each_halfs_tone() {
 }
 
 #[test]
-fn a_theme_in_each_half_restores_light_dark_or_both() {
+fn a_style_in_each_half_restores_light_dark_or_both() {
     for (pick, light, dark) in [(0, true, false), (1, false, true), (2, true, true)] {
         let mut d = sheet(None);
         apart(&mut d);
         for a in Appearance::BOTH {
             blacken(&mut d, a);
         }
-        let themes = Appearance::BOTH.map(|a| look(&d, a).theme.id());
+        let styles = Appearance::BOTH.map(|a| look(&d, a).style.id());
         press(&mut d, "edit-restore");
         let (x, y) = {
             let e = d.settings.elements();
@@ -113,7 +113,7 @@ fn a_theme_in_each_half_restores_light_dark_or_both() {
         d.settle();
         let reset = |a| accent(&d, a) == Some(Value::Color(None));
         assert_eq!((reset(Appearance::Light), reset(Appearance::Dark)), (light, dark), "entry {pick}");
-        assert_eq!(Appearance::BOTH.map(|a| look(&d, a).theme.id()), themes, "themes kept");
+        assert_eq!(Appearance::BOTH.map(|a| look(&d, a).style.id()), styles, "themes kept");
     }
 }
 

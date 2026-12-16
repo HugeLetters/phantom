@@ -2,11 +2,11 @@
 
 > **Words (#87):** written before the rename: "theme" here is what is now a **Style**, and "Look" or "Theme Look" a theme's **half** ([ADR 0011's amendment](../docs/adr/0011-look-presets.md#amendment-new-names)).
 
-Survey before the Phantom theme gets settings for Colours, Corners, Density and Motion. Facts come from `gui/src/ui`, `gui/src/views`, `gui/src/theme` and rune-kit (rev 5986ab7, `crates/rune-kit/src/tokens/{kit,neutral}.rs`, `crates/rune-core/src/tok.rs`). Contrast ratios and derived values were computed (OKLab → sRGB, blended in sRGB as Rune does by default).
+Survey before the Phantom theme gets settings for Colours, Corners, Density and Motion. Facts come from `gui/src/ui`, `gui/src/views`, `gui/src/style` and rune-kit (rev 5986ab7, `crates/rune-kit/src/tokens/{kit,neutral}.rs`, `crates/rune-core/src/tok.rs`). Contrast ratios and derived values were computed (OKLab → sRGB, blended in sRGB as Rune does by default).
 
 ## 0. How tokens work today
 
-- The token struct is rune-kit's `Kit`, **owned by rune, not Phantom**: `Kit::neutral(dark)` is Phantom's whole palette (`gui/src/theme/phantom/mod.rs:42`). Phantom's only setting is `tone` (Light/Dark).
+- The token struct is rune-kit's `Kit`, **owned by rune, not Phantom**: `Kit::neutral(dark)` is Phantom's whole palette (`gui/src/style/phantom/mod.rs:42`). Phantom's only setting is `tone` (Light/Dark).
 - `Kit` has: `c` (Palette, about 95 colour fields), `elevation` (shadow layers), `ty` (12 text styles), `radius` (xs..xl), `motion` (3 springs), `glyph`, and flags (`dark`, `blend_over`, `ring`, `invalid_text`, `forced`).
 - There is **no spacing token** in `Kit`. Spacing and sizes are literals and local `const`s in the blocks and screens.
 - `Kit::neutral` builds nearly all of the palette from 16 values in `tok::theme(dark)` plus one accent plus a `state(hue)` function for the four status roles.
@@ -247,7 +247,7 @@ Drives `k.motion` (overlay, control, disclosure): "off" = `INSTANT` (0.1 s) or z
 
 ## 4. What a theme setting can express today
 
-`Kind` (`gui/src/theme/setting.rs`): `Toggle(bool)`, `Choice(id from a fixed list)`, `Colour(Rgb)` (opaque `#rrggbb`). Values are per setting, per Look, per Appearance, stored by key in `gui.json`; unknown keys are dropped, wrong kinds reset with a notice. The generic sheet draws each (`views/settings.rs:429` for Colour: a hex field and swatch).
+`Kind` (`gui/src/style/setting.rs`): `Toggle(bool)`, `Choice(id from a fixed list)`, `Colour(Rgb)` (opaque `#rrggbb`). Values are per setting, per Look, per Appearance, stored by key in `gui.json`; unknown keys are dropped, wrong kinds reset with a notice. The generic sheet draws each (`views/settings.rs:429` for Colour: a hex field and swatch).
 
 | Need for #417 | Today | Missing |
 |---|---|---|

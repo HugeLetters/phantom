@@ -1,12 +1,12 @@
 //! Phantom's building blocks: every screen draws with these, never with rune-kit or raw styling,
-//! so a theme can override them one at a time ([ADR 0004]). Every color, font, radius and
-//! timing a block uses is a token of the look (a rune-kit [`Kit`]); the blocks a theme can draw
+//! so a style can override them one at a time ([ADR 0004]). Every color, font, radius and
+//! timing a block uses is a token of the look (a rune-kit [`Kit`]); the blocks a style can draw
 //! itself are in [`blocks`].
 //!
-//! [`Ui`] carries one resolved look (`crate::theme`). Blocks return Rune elements, which screens
+//! [`Ui`] carries one resolved look (`crate::style`). Blocks return Rune elements, which screens
 //! lay out (grow, gaps, keys) and give behaviour (handlers, help).
 //!
-//! [ADR 0004]: ../../../docs/adr/0004-themes-override-building-blocks.md
+//! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
 
 pub mod blocks;
 mod button;
@@ -29,7 +29,7 @@ mod text_field;
 use rune::{El, col, el, row};
 use rune_kit::Kit;
 
-use crate::theme::{Colors, Motion, Spacing};
+use crate::style::{Colors, Motion, Spacing};
 
 pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
@@ -43,7 +43,7 @@ pub use palette::PaletteRow;
 pub use progress::Bar;
 #[cfg(test)]
 pub(crate) use sheet::NAME_LINE;
-pub use sheet::{Fit, HEADER, Halves, IMAGES, LookChip, titlebar};
+pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, titlebar};
 pub use status::Tone;
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
@@ -72,7 +72,7 @@ pub fn icon_radius(side: f32) -> f32 {
 }
 
 impl Ui {
-    /// The look of `tokens` and `blocks`, as a theme resolved them, moving as `motion` says.
+    /// The look of `tokens` and `blocks`, as a style resolved them, moving as `motion` says.
     pub fn new(tokens: Kit, colors: Colors, spacing: Spacing, blocks: Blocks, motion: Motion) -> Self {
         Self { k: tokens, colors, spacing, blocks, motion }
     }
@@ -95,7 +95,7 @@ impl Ui {
         &self.blocks
     }
 
-    /// The look's tokens, as a block of another look's reads them (a Look Preset's editor draws
+    /// The look's tokens, as a block of another look's reads them (a theme's editor draws
     /// each half's column on its own card color).
     pub fn tokens(&self) -> &Kit {
         &self.k
@@ -105,7 +105,7 @@ impl Ui {
     /// draw a block alone.
     #[cfg(test)]
     pub fn phantom(dark: bool) -> Self {
-        crate::theme::phantom::look(dark).ui
+        crate::style::phantom::look(dark).ui
     }
 
     /// The window's background, holding everything else, edge to edge: the content runs under a

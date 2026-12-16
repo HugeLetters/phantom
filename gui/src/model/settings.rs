@@ -4,12 +4,12 @@
 //! keeping the Mac awake, listening port, UPnP, speed limits) are asked for when it opens and changed one at a time, each applied at
 //! once: the service answers with all of them as they now are, which the sheet then shows. They
 //! stream too, so another client's change shows at once ([`SettingsSheet::observe`]). The App
-//! icon is the GUI's own, in [`AppIcon`], and so is the look, the Active Look Preset in
-//! [`Looks`](crate::theme::preset::Looks), whose theme settings the editor sheet sets ([`set_theme`]).
+//! icon is the GUI's own, in [`AppIcon`], and so is the look, the current theme in
+//! [`Looks`](crate::style::theme::Looks), whose style settings the editor sheet sets ([`set_style`]).
 //! A value that can't be used is refused with why, under its row, and nothing changes. Each change
 //! that takes effect is one step of Undo ([`crate::changes`], #221, #255).
 //!
-//! A text setting (port, speed limits, seeding limits, theme colors; one path, [`Row`]) is applied by Return, or when its field
+//! A text setting (port, speed limits, seeding limits, style colors; one path, [`Row`]) is applied by Return, or when its field
 //! loses focus ([`follow_focus`], and by hand on closing the sheet or the window losing the front,
 //! [`left_window`]) (#254): a value
 //! that can't be used isn't kept then, the stored one comes back with the reason under the row.
@@ -19,11 +19,11 @@ mod app_icon;
 pub mod customize;
 mod editor;
 pub mod palette;
-pub mod presets;
 mod service;
 pub mod size;
 #[cfg(test)]
 mod tests;
+pub mod themes;
 
 use client::display;
 use proto::{Direction, SeedingLimit, Setting, SettingName, Settings};
@@ -34,14 +34,14 @@ pub use editor::*;
 pub use service::*;
 
 use super::Phantom;
-use crate::changes::{Presets, Target};
+use crate::changes::{Target, Themes};
 use crate::listed::listed_enum;
 use crate::notice::{Notice, NoticeAction};
-use crate::theme::oklab::{Gamut, Okhsl};
-use crate::theme::preset::Appearance;
-use crate::theme::preset::Looks;
-use crate::theme::saved::{Name, Saved};
-use crate::theme::setting::{Rgb, Space, Value};
+use crate::style::oklab::{Gamut, Okhsl};
+use crate::style::saved::{Name, Saved};
+use crate::style::setting::{Rgb, Space, Value};
+use crate::style::theme::Appearance;
+use crate::style::theme::Looks;
 use crate::windows::{Inbox, Link, Shared, Window};
 /// The Settings window's state: the sheet while it's open, the App icon, and the way to the main
 /// window, which has the service and the undo list.
@@ -49,12 +49,12 @@ pub struct SettingsWindow {
     /// While the window is open.
     pub sheet: Option<SettingsSheet>,
     pub app_icon: AppIcon,
-    /// The Active Look Preset, and the look each Appearance shows: the main window's too.
+    /// The current theme, and the look each Appearance shows: the main window's too.
     pub looks: Shared<Looks>,
     /// The zoom of both windows ([`super::zoom`]), and the one this window last showed.
     pub zoom: Shared<super::zoom::Zooms>,
     pub zoomed: super::zoom::Applied,
-    /// The saved Look Presets, which only Settings shows.
+    /// The saved themes, which only Settings shows.
     pub saved: Saved,
     /// Why the default destination can't be reached, as the main window's latest snapshot says
     /// (#209): the folder's row shows it as it changes.
@@ -146,7 +146,7 @@ pub struct SettingsSheet {
     pub refused: Vec<Refused>,
     /// The sheet over the window, while one is open: one at a time ([`open_over`]).
     pub over: Option<Over>,
-    /// The chip an undo of an Apply focuses, with `focus` naming the saved presets.
+    /// The chip an undo of an Apply focuses, with `focus` naming the saved themes.
     pub chip: Option<Chip>,
     /// Changes sent and not answered yet, oldest first: a control shows what was last asked of it.
     pub waiting: Vec<Setting>,
@@ -157,7 +157,7 @@ pub struct SettingsSheet {
     /// Save as…, while it's open.
     pub save_as: Option<SaveAs>,
     /// Where an edit goes that's for a color field no longer shown (an Apply or an undo changed
-    /// the theme under it, and the window still had it focused): nowhere.
+    /// the style under it, and the window still had it focused): nowhere.
     gone: TextEdit,
 }
 
@@ -165,8 +165,8 @@ pub struct SettingsSheet {
 /// ([`open_over`]). Each is an undo session of its own ([`crate::changes::session`]). Save as… is
 /// no sheet: it's a line on the Appearance tab, which one can cover.
 pub enum Over {
-    /// A Look Preset being edited.
-    Look(EditSheet),
+    /// A theme being edited.
+    Theme(EditSheet),
     /// The App icon's: a tile for every icon, each with its chips.
     Icons(IconSheet),
     /// The App icon's Customize.
@@ -178,21 +178,21 @@ impl Over {
     fn session(&self) -> crate::changes::session::Sheet {
         use crate::changes::session::Sheet;
         match self {
-            Over::Look(_) => Sheet::Editor,
+            Over::Theme(_) => Sheet::Editor,
             Over::Icons(_) => Sheet::Icons,
             Over::Customize(_) => Sheet::Customize,
         }
     }
 }
 
-/// A chip of a saved Look Preset's row: ◐ (`half` is `None`), ☀ or ☾.
+/// A chip of a saved theme's row: ◐ (`half` is `None`), ☀ or ☾.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chip {
     pub name: Name,
     pub half: Option<Appearance>,
 }
 
-/// Save as…: the name typed, and, for a name a saved preset has, the question whether to replace
+/// Save as…: the name typed, and, for a name a saved theme has, the question whether to replace
 /// it.
 pub struct SaveAs {
     pub name: TextEdit,
@@ -208,7 +208,7 @@ listed_enum! {
         General,
         /// The listening port, UPnP and the speed limits.
         Network,
-        /// The Look Presets (the Active look and the saved ones, whose editor sheet sets a theme in each
+        /// The themes (the current theme and the saved ones, whose editor sheet sets a style in each
         /// Appearance and its settings), then the App icon section.
         Appearance,
     }
@@ -243,7 +243,7 @@ pub const SETTINGS: [&str; SERVICE.len() + APPEARANCE.len()] = {
     out
 };
 
-/// The tab a setting is on; a name of something in one (`look_preset.light.tone`), its tab.
+/// The tab a setting is on; a name of something in one (`theme.light.tone`), its tab.
 pub fn tab_of(setting: &str) -> Option<Tab> {
     let setting = setting_of(setting);
     match service_setting(setting) {
@@ -252,7 +252,7 @@ pub fn tab_of(setting: &str) -> Option<Tab> {
     }
 }
 
-/// The setting a reset name is in: `look_preset` for `look_preset.light.tone`.
+/// The setting a reset name is in: `theme` for `theme.light.tone`.
 fn setting_of(name: &str) -> &str {
     name.split('.').next().unwrap_or(name)
 }
@@ -264,10 +264,10 @@ pub enum Row {
     All,
     /// A service setting's row.
     Service(SettingName),
-    /// A color theme setting's field, in the sheet's editor, on a side.
+    /// A color style setting's field, in the sheet's editor, on a side.
     Color(Side, &'static str),
-    /// The name to save the active Look Preset as.
-    PresetName,
+    /// The name to save the active theme as.
+    ThemeName,
     /// The App icon's sheet: an image added that can't be read.
     Image,
 }
@@ -321,7 +321,7 @@ impl SettingsSheet {
         match row {
             Row::Service(name) => self.text(name),
             Row::Color(side, key) => self.editor()?.color(side, key).map(|f| &f.text),
-            Row::PresetName => self.save_as.as_ref().map(|a| &a.name),
+            Row::ThemeName => self.save_as.as_ref().map(|a| &a.name),
             Row::All | Row::Image => None,
         }
     }
@@ -330,7 +330,7 @@ impl SettingsSheet {
         match row {
             Row::Service(name) => self.text_mut(name),
             Row::Color(side, key) => self.editor_mut()?.color_mut(side, key).map(|f| &mut f.text),
-            Row::PresetName => self.save_as.as_mut().map(|a| &mut a.name),
+            Row::ThemeName => self.save_as.as_mut().map(|a| &mut a.name),
             Row::All | Row::Image => None,
         }
     }
@@ -374,22 +374,22 @@ impl SettingsSheet {
         &mut self.editor_mut().expect("it's shown").colors[i].text
     }
 
-    /// Whether a sheet is open over the window: a Look Preset's, the App icon's, or its Customize.
+    /// Whether a sheet is open over the window: a theme's, the App icon's, or its Customize.
     pub fn over(&self) -> bool {
         self.over.is_some()
     }
 
-    /// The Look Preset's sheet, while it's the one open.
+    /// The theme's sheet, while it's the one open.
     pub fn edit(&self) -> Option<&EditSheet> {
         match &self.over {
-            Some(Over::Look(edit)) => Some(edit),
+            Some(Over::Theme(edit)) => Some(edit),
             Some(Over::Icons(_) | Over::Customize(_)) | None => None,
         }
     }
 
     pub fn edit_mut(&mut self) -> Option<&mut EditSheet> {
         match &mut self.over {
-            Some(Over::Look(edit)) => Some(edit),
+            Some(Over::Theme(edit)) => Some(edit),
             Some(Over::Icons(_) | Over::Customize(_)) | None => None,
         }
     }
@@ -398,7 +398,7 @@ impl SettingsSheet {
     pub fn icons(&self) -> Option<&IconSheet> {
         match &self.over {
             Some(Over::Icons(icons)) => Some(icons),
-            Some(Over::Look(_) | Over::Customize(_)) | None => None,
+            Some(Over::Theme(_) | Over::Customize(_)) | None => None,
         }
     }
 
@@ -406,14 +406,14 @@ impl SettingsSheet {
     pub fn customize(&self) -> Option<&customize::Customize> {
         match &self.over {
             Some(Over::Customize(customize)) => Some(customize),
-            Some(Over::Look(_) | Over::Icons(_)) | None => None,
+            Some(Over::Theme(_) | Over::Icons(_)) | None => None,
         }
     }
 
     pub fn customize_mut(&mut self) -> Option<&mut customize::Customize> {
         match &mut self.over {
             Some(Over::Customize(customize)) => Some(customize),
-            Some(Over::Look(_) | Over::Icons(_)) | None => None,
+            Some(Over::Theme(_) | Over::Icons(_)) | None => None,
         }
     }
 
@@ -447,21 +447,21 @@ impl SettingsSheet {
     /// the service has answered.
     fn stored_text(&self, row: Row, looks: &Looks, saved: &Saved) -> Option<String> {
         if let Row::Color(side, key) = row {
-            let presets = Presets::of(looks, saved);
-            return shown_color(presets.get(self.target()?)?, side, key)
+            let themes = Themes::of(looks, saved);
+            return shown_color(themes.get(self.target()?)?, side, key)
                 .map(|rgb| rgb.hex_kept(self.field(row).map_or("", |f| f.text.as_str()), self.hex_space(row, rgb)));
         }
         let settings = self.service.as_ref()?;
         match row {
             Row::Service(name) => service(name).field().map(|field| (field.text)(settings)),
-            Row::All | Row::Color(..) | Row::PresetName | Row::Image => None,
+            Row::All | Row::Color(..) | Row::ThemeName | Row::Image => None,
         }
     }
 
     /// The text field being edited: focused, with text other than what it shows of what's stored;
-    /// the preset's name, with any.
+    /// the theme's name, with any.
     fn edited(&self, looks: &Looks, saved: &Saved) -> Option<Row> {
-        let name = self.save_as.as_ref().filter(|a| a.name.focused && !a.name.text.is_empty()).map(|_| Row::PresetName);
+        let name = self.save_as.as_ref().filter(|a| a.name.focused && !a.name.text.is_empty()).map(|_| Row::ThemeName);
         let stored = self.text_rows().into_iter().find(|&row| {
             let field = self.field(row).expect("a text row has a field");
             field.focused && self.stored_text(row, looks, saved).is_some_and(|stored| field.text != stored)
@@ -600,13 +600,13 @@ pub fn show_service(s: &mut SettingsWindow, key: &'static str, tx: &mut Tx) {
     }
 }
 
-/// The saved Look Presets' section, on Appearance.
-pub fn show_presets(s: &mut SettingsWindow, tx: &mut Tx) {
-    show(s, presets::SETTING, None, Some(tx));
+/// The saved themes' section, on Appearance.
+pub fn show_themes(s: &mut SettingsWindow, tx: &mut Tx) {
+    show(s, themes::SETTING, None, Some(tx));
 }
 
 /// The App icon's Choose…: Settings at Appearance with the sheet of every icon open, its first chip
-/// (◐ of Follow theme) focused.
+/// (◐ of Follow style) focused.
 pub fn show_icons(s: &mut SettingsWindow, tx: &mut Tx) {
     if s.sheet.is_none() {
         open(s);
@@ -623,7 +623,7 @@ pub fn show_icons(s: &mut SettingsWindow, tx: &mut Tx) {
     tx.focus_when_shown("icon-follow-both", true);
 }
 
-/// [`show_setting`], with `chip` the one of the saved Look Presets that takes the focus, if the
+/// [`show_setting`], with `chip` the one of the saved themes that takes the focus, if the
 /// setting is them.
 fn show(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, tx: Option<&mut Tx>) {
     // It's not in a sheet over the window: that closes, so it shows.
@@ -649,7 +649,7 @@ fn show(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, tx: Optio
 
 /// After an undo, the setting `key` (a settings file's name) on its tab, its control focused: a
 /// field through its text, any other as the sheet's first in the Tab order, which the sheet
-/// focuses once nothing has the focus; `chip`, the saved Look Presets' one that takes it. With the
+/// focuses once nothing has the focus; `chip`, the saved themes' one that takes it. With the
 /// sheet closed, nothing.
 fn focus_setting(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, tx: Option<&mut Tx>) {
     let Some(sheet) = &mut s.sheet else { return };
@@ -676,17 +676,17 @@ fn focus_setting(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, 
 /// if anything: a warning that explains, with Reveal in Finder for the copy of the file as it was,
 /// and Open settings ([`open_reset`]) (#72).
 pub fn reset_notice(reset: &[String], file: &str) -> Option<Notice> {
-    // A theme setting is worded here, by its theme; the rest by `display`.
-    // The status bar's line holds no name the user chose (a saved Look Preset's): those are the list's.
-    let lines: Vec<String> = reset.iter().map(|name| crate::theme::preset::reset_line(name).unwrap_or_else(|| name.clone())).collect();
+    // A style setting is worded here, by its style; the rest by `display`.
+    // The status bar's line holds no name the user chose (a saved theme's): those are the list's.
+    let lines: Vec<String> = reset.iter().map(|name| crate::style::theme::reset_line(name).unwrap_or_else(|| name.clone())).collect();
     if lines.is_empty() {
         return None;
     }
-    // The list names every setting reset, as Settings labels it, a saved Look Preset by its name.
+    // The list names every setting reset, as Settings labels it, a saved theme by its name.
     let names: Vec<String> = reset
         .iter()
         .zip(&lines)
-        .map(|(name, line)| crate::theme::preset::reset_label(name).unwrap_or_else(|| display::settings::setting_label(line).to_owned()))
+        .map(|(name, line)| crate::style::theme::reset_label(name).unwrap_or_else(|| display::settings::setting_label(line).to_owned()))
         .collect();
     let copy = proto::files::invalid_copy(&proto::files::data_dir().join(file));
     let name = copy.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -751,11 +751,11 @@ fn unfocus_fields(sheet: &mut SettingsSheet) {
 }
 
 /// The sheet over the window closes without Done (⌘W, or Settings going elsewhere: a tab, the App
-/// icon's sheet, another preset): a Look Preset's and the Customize sheet drop their changes, as
+/// icon's sheet, another theme): a theme's and the Customize sheet drop their changes, as
 /// Cancel does (only Done keeps them); the App icon's keeps its picks, as they're made.
 pub fn close_over(s: &mut SettingsWindow) {
     match s.sheet.as_ref().and_then(|sheet| sheet.over.as_ref()) {
-        Some(Over::Look(_)) => presets::cancel(s),
+        Some(Over::Theme(_)) => themes::cancel(s),
         Some(Over::Icons(_)) => close_icons(s),
         Some(Over::Customize(_)) => customize::cancel(s),
         None => {}
@@ -778,14 +778,14 @@ pub fn close_front(s: &mut SettingsWindow) {
 pub fn closed(s: &mut SettingsWindow) {
     // The palette goes with the window, its preview with it.
     super::palette::close(s);
-    // A Look Preset's sheet and the Customize sheet drop what was done in them, as Cancel does;
+    // A theme's sheet and the Customize sheet drop what was done in them, as Cancel does;
     // the App icon's sheet keeps its picks.
     close_over(s);
     leave_all(s);
     s.sheet = None;
     tell(s);
-    // A saved preset's sheet goes with it, and so does its preview.
-    presets::preview(s);
+    // A saved theme's sheet goes with it, and so does its preview.
+    themes::preview(s);
 }
 
 /// The window lost the front, to the main window or another app: that leaves the field being edited,
@@ -854,11 +854,11 @@ fn change_of(sheet: &SettingsSheet, row: Row) -> Option<Result<Change, String>> 
         Row::Color(..) => Rgb::parse(text, sheet.hex_space(row, Rgb::Srgb([0; 3])))
             .map(Change::Color)
             .ok_or_else(|| display::settings::not_a_color().to_owned()),
-        Row::All | Row::PresetName | Row::Image => return None,
+        Row::All | Row::ThemeName | Row::Image => return None,
     })
 }
 
-/// Makes the change: sent to the service, or set in the theme.
+/// Makes the change: sent to the service, or set in the style.
 fn apply(s: &mut SettingsWindow, row: Row, change: Change) {
     match (change, row) {
         (Change::Send(setting), _) => send_field(s, setting),
@@ -886,7 +886,7 @@ pub(super) fn apply_color(s: &mut SettingsWindow, row: Row, rgb: Rgb, typed: &st
             }
         }
     }
-    set_theme(s, side, key, Value::Color(Some(rgb)));
+    set_style(s, side, key, Value::Color(Some(rgb)));
 }
 
 /// Return in a text field: its value applied, or why it can't be, under its row, the text kept.
@@ -964,13 +964,13 @@ fn leave(s: &mut SettingsWindow, row: Row) {
 }
 
 /// Escape: in a field being edited, its text goes, the stored value shows again, and the field
-/// keeps the focus; else the Look Preset's sheet closes; else Save as…, on its tab, is cancelled (its
+/// keeps the focus; else the theme's sheet closes; else Save as…, on its tab, is cancelled (its
 /// question first, back to the name). Whether it did one; else Escape closes the window.
 pub fn escape(s: &mut SettingsWindow) -> bool {
     let Some(sheet) = &mut s.sheet else { return false };
     if let Some(row) = sheet.edited(&s.looks.borrow(), &s.saved) {
         // Save as…'s name has nothing stored: it's cancelled.
-        if row == Row::PresetName {
+        if row == Row::ThemeName {
             sheet.save_as = None;
             sheet.refused.retain(|r| r.row != row);
             return true;
@@ -987,9 +987,9 @@ pub fn escape(s: &mut SettingsWindow) -> bool {
         close_picker(s);
         return true;
     }
-    // A Look Preset's sheet is cancelled; the App icon's closes.
+    // A theme's sheet is cancelled; the App icon's closes.
     let close: Option<fn(&mut SettingsWindow)> = sheet.over.as_ref().map(|over| match over {
-        Over::Look(_) => presets::cancel,
+        Over::Theme(_) => themes::cancel,
         Over::Icons(_) => close_icons,
         Over::Customize(_) => customize::escape,
     });
@@ -1005,7 +1005,7 @@ pub fn escape(s: &mut SettingsWindow) -> bool {
         }
         Some(_) => {
             sheet.save_as = None;
-            sheet.refused.retain(|r| r.row != Row::PresetName);
+            sheet.refused.retain(|r| r.row != Row::ThemeName);
         }
         None => return false,
     }
@@ -1070,23 +1070,23 @@ pub(crate) fn app_changed(s: &SettingsWindow, was: crate::changes::Was) {
 }
 
 /// ⌘Z undid an app setting, which was `was`: it's back, shown here at its control, opened if
-/// Settings was closed, and the status bar tells what it went back to. A theme setting shows in
-/// the sheet of the Look Preset it's of, opened if it was closed.
+/// Settings was closed, and the status bar tells what it went back to. A style setting shows in
+/// the sheet of the theme it's of, opened if it was closed.
 ///
 /// `sheet` is the number of the sheet it was a step of, if it was one's. A step of a sheet
-/// (a Look Preset's editor, Customize, the App icon's) whose sheet has ended since the ⌘Z was pressed is dropped: the sheet
+/// (a theme's editor, Customize, the App icon's) whose sheet has ended since the ⌘Z was pressed is dropped: the sheet
 /// settled everything as it ended ([`crate::changes::session`]), and what was done here since is
 /// not this step's to change.
 pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<u64>, tx: &mut Tx) {
     use crate::changes::Was;
     let ended = sheet.is_some_and(|id| open_sheet(s) != Some(id));
-    if ended && matches!(was, Was::Theme { .. } | Was::Tints(_) | Was::Icon(..)) {
+    if ended && matches!(was, Was::Style { .. } | Was::Tints(_) | Was::Icon(..)) {
         return;
     }
     let told = match was {
         Was::Icon(choice, _) => {
             // The App icon's sheet, open, shows the pick it went back to and stays open: ⌘Z in it
-            // is its own, as in a Look Preset's editor. Any other sheet ends first, as going
+            // is its own, as in a theme's editor. Any other sheet ends first, as going
             // elsewhere ends it, so what it puts back isn't put over the undo, and a ⌘Z pressed
             // just before it opened isn't lost.
             let icons_open = s.sheet.as_ref().is_some_and(|sheet| sheet.icons().is_some());
@@ -1102,47 +1102,47 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<
             }
             Notice::setting_undone(display::settings::setting_short("app_icon"), &undone, &icon_name(&s.app_icon, choice.as_ref()))
         }
-        Was::Theme { key, label, was, target, side } => {
-            let value = |presets: &Presets| presets.get(&target).map(|p| theme_value(p, side, key)).unwrap_or_default();
-            let undone = value(&Presets::of(&s.looks.borrow(), &s.saved));
+        Was::Style { key, label, was, target, side } => {
+            let value = |themes: &Themes| themes.get(&target).map(|p| style_value(p, side, key)).unwrap_or_default();
+            let undone = value(&Themes::of(&s.looks.borrow(), &s.saved));
             let back = value(&was);
             restore(s, was);
-            // A saved Look Preset's name is the user's: the list's, not the line's.
+            // A saved theme's name is the user's: the list's, not the line's.
             let (named, of) = match &target {
-                Target::Active => (theme_named(label, side), None),
-                Target::Saved(name) => (display::settings::of_a_saved_preset(&theme_named(label, side)), Some(name.as_str().to_owned())),
+                Target::Active => (style_named(label, side), None),
+                Target::Saved(name) => (display::settings::of_a_saved_theme(&style_named(label, side)), Some(name.as_str().to_owned())),
             };
-            presets::show_setting(s, target, key, side, tx);
+            themes::show_setting(s, target, key, side, tx);
             // A restore changed many settings: nothing one value tells.
             let told = match key {
                 RESTORE => Notice::new(display::settings::setting_undone_short(&named)).brief(),
                 _ => Notice::setting_undone(&named, &undone, &back),
             };
             match of {
-                Some(preset) => {
-                    Notice { more: told.more.map(|list| list.then(vec![crate::notice::Line::Muted(format!("In {preset}"))])), ..told }
+                Some(theme) => {
+                    Notice { more: told.more.map(|list| list.then(vec![crate::notice::Line::Muted(format!("In {theme}"))])), ..told }
                 }
                 None => told,
             }
         }
-        // It shows at the Look Presets: the sheet open by then (a ⌘Z pressed just before it opened
+        // It shows at the themes: the sheet open by then (a ⌘Z pressed just before it opened
         // comes back after) ends first, as going elsewhere ends it, so what it puts back isn't
         // put over the undo.
-        Was::Presets(was, change) => {
+        Was::Themes(was, change) => {
             close_over(s);
             restore(s, was);
-            presets::show_change(s, &change, tx);
-            Notice::new(display::settings::look_preset_undone()).brief().with_names(change.words())
+            themes::show_change(s, &change, tx);
+            Notice::new(display::settings::theme_undone()).brief().with_names(change.words())
         }
-        // An editor's Done: the Look Presets as it opened on them, shown at the Look Presets.
+        // An editor's Done: the themes as it opened on them, shown at the themes.
         Was::Edit(was, target) => {
             close_over(s);
             restore(s, was);
-            show_setting(s, presets::SETTING, Some(tx));
-            // A saved Look Preset's name is the user's: the list's, not the line's.
+            show_setting(s, themes::SETTING, Some(tx));
+            // A saved theme's name is the user's: the list's, not the line's.
             match &target {
                 Target::Active => Notice::new(display::settings::setting_undone_short(&crate::changes::edit_words(&target))).brief(),
-                Target::Saved(name) => Notice::new(display::settings::setting_undone_short(&display::settings::of_a_saved_preset("Edit")))
+                Target::Saved(name) => Notice::new(display::settings::setting_undone_short(&display::settings::of_a_saved_theme("Edit")))
                     .brief()
                     .with_names(name.as_str()),
             }
@@ -1174,10 +1174,10 @@ pub fn undone(s: &mut SettingsWindow, name: SettingName, settings: Settings, tx:
     show_setting(s, name.key(), Some(tx));
 }
 
-/// The Active Look Preset and the saved ones back to `was`, as an undo does: each look it changes
+/// The current theme and the saved ones back to `was`, as an undo does: each look it changes
 /// rebuilt and kept, the App icon the looks give shown, and the fields showing the values they went
-/// back to, whatever was typed in them. A saved preset's sheet whose preset is gone closes.
-pub fn restore(s: &mut SettingsWindow, was: Presets) {
+/// back to, whatever was typed in them. A saved theme's sheet whose theme is gone closes.
+pub fn restore(s: &mut SettingsWindow, was: Themes) {
     for appearance in Appearance::BOTH {
         s.looks.borrow_mut().set(appearance, was.active.get(appearance).clone());
     }
@@ -1188,7 +1188,7 @@ pub fn restore(s: &mut SettingsWindow, was: Presets) {
             edit.editor.refocus |= edit.editor.picker.take().is_some();
         }
         sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
-        // A saved preset that's gone has its sheet closed.
+        // A saved theme that's gone has its sheet closed.
         if let Some(Target::Saved(name)) = sheet.target()
             && s.saved.get(name).is_none()
         {

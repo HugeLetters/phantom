@@ -1,6 +1,6 @@
 # gui
 
-The app: windows, a model with no drawing, views, themes, commands and Undo's list, over a seam to
+The app: windows, a model with no drawing, views, styles, themes, commands and Undo's list, over a seam to
 the service with a socket and an in-memory fake. Words follow [GLOSSARY.md](GLOSSARY.md); the rules
 (wording, layout, platforms, sheets, palette): [GUIDELINES.md](GUIDELINES.md); how to add a command
 or a setting: [RECIPES.md](RECIPES.md). Each module's interface is documented at the top of its own
@@ -12,7 +12,7 @@ flowchart TD
   windows["windows: main + Settings, Link"]
   model["model: Phantom (state, no drawing)"]
   views["views + ui: drawing"]
-  theme["theme: looks, presets"]
+  style["style: styles, themes, looks"]
   commands["commands: every command, declared once"]
   changes["changes: Undo's list"]
   bar["bar, pane, menu, overlay: GUI machines"]
@@ -23,7 +23,7 @@ flowchart TD
   model --> changes
   model --> bar
   views --> model
-  views --> theme
+  views --> style
   views --> commands
   main --> platform
 ```
@@ -50,7 +50,7 @@ The main window's state, `Phantom` (the service connection, the list, the undo l
 
 `model/settings/editor.rs`: the theme editor's rows, themes, color fields and `ColorPicker`, Restore Defaults.
 
-`model/settings/presets.rs`: a saved theme applied (both halves, or one), a theme, the current theme's or a saved one's (`Target`), edited in the one theme sheet (on a saved one both windows show it meanwhile through `Looks`' preview; on the current theme its edits are the real settings), saved, replaced and deleted, each a change ⌘Z takes back whole. A disk short of space has no notice: its place is the rows it affects (`views/space.rs`, #209).
+`model/settings/themes.rs`: a saved theme applied (both halves, or one), a theme, the current theme's or a saved one's (`Target`), edited in the one theme sheet (on a saved one both windows show it meanwhile through `Looks`' preview; on the current theme its edits are the real settings), saved, replaced and deleted, each a change ⌘Z takes back whole. A disk short of space has no notice: its place is the rows it affects (`views/space.rs`, #209).
 
 `model/picker.rs`: the folder picker's queue as a machine (#321): adds refused for want of a destination, asked about one at a time, first in first out.
 
@@ -94,13 +94,13 @@ Every command the app offers, each declared once (#33, #486): a `Decl` with its 
 
 ## Drawing (`views/`, `ui/`)
 
-Screens: what's shown and which actions exist, drawn through `ui`; `Screen` (`Phantom::screen`): what only they keep between frames (the row under the pointer, the list's height and columns as drawn, the open submenus, where the focus is), which the model never reads, and the model calls nothing in them. `row_menu` and `file_menu`: the context menus of the selected torrents and files, from the command list; `palette`: the command palette, a theme's screen slot (`Screens::palette`); `toolbar`: the band, laid out from the `Ends` alone, its two ends swapping with the window buttons' side; `main_menu`: the main menu (☰) off the Mac, the menu bar's menus from `menu_bar::build`, opened by a click, Alt or F10.
+Screens: what's shown and which actions exist, drawn through `ui`; `Screen` (`Phantom::screen`): what only they keep between frames (the row under the pointer, the list's height and columns as drawn, the open submenus, where the focus is), which the model never reads, and the model calls nothing in them. `row_menu` and `file_menu`: the context menus of the selected torrents and files, from the command list; `palette`: the command palette, a style's screen slot (`Screens::palette`); `toolbar`: the band, laid out from the `Ends` alone, its two ends swapping with the window buttons' side; `main_menu`: the main menu (☰) off the Mac, the menu bar's menus from `menu_bar::build`, opened by a click, Alt or F10.
 
-Building blocks every screen draws with, from a look's tokens (a rune-kit `Kit`); `sheet`: a window's page, a card of rows, the Themes' rows and their chips (`look_chip`: a glyph over the look it stands for, no theme name), the theme sheet (two columns, ☀ and ☾, drawn each in its half's look) and the App icon's sheet (Pairs, Icons, the added images); `blocks`: those a theme can draw itself (icons, the progress bar, the status dot), closures it builds from its theme half's settings, each resolved whole ([ADR 0004](../docs/adr/0004-themes-override-building-blocks.md)).
+Building blocks every screen draws with, from a look's tokens (a rune-kit `Kit`); `sheet`: a window's page, a card of rows, the Themes' rows and their chips (`half_chip`: a glyph over the half it stands for, no style name), the theme sheet (two columns, ☀ and ☾, drawn each in its half's look) and the App icon's sheet (Pairs, Icons, the added images); `blocks`: those a style can draw itself (icons, the progress bar, the status dot), closures it builds from its theme half's settings, each resolved whole ([ADR 0004](../docs/adr/0004-themes-override-building-blocks.md)).
 
-## Themes (`theme/`, `settings.rs`)
+## Styles and themes (`style/`, `settings.rs`)
 
-Themes ([ADR 0011](../docs/adr/0011-look-presets.md)): the `Theme` trait (given its settings, a theme builds tokens, block and screen overrides and its App icon), `Look::build` (blocks and screens through theme → parent → Phantom), `setting` (typed descriptors: toggle, choice, color; values by key, a bad one reset and named), `preset` (the Active theme in `gui.json`, and `Looks`: the two resolved looks, a change rebuilding only its half, shared by both windows, and a preview shown over them while a saved preset's sheet is open, never kept), `saved` (the saved themes in `gui.json`, each repaired as the active one, named by its name in the reset notice; only Settings holds them), `phantom/` (the default theme: Tone, its icons), `standin` (a second theme for the editor's two lists, compiled only into debug builds, never a release or a test build). `gui/src/settings.rs`: `gui.json`, repaired at startup; `settings/file.rs`, the one place that reads a key of it and changes one afterwards (the App icon, the icon written, the theme), re-reading and writing it whole each time.
+Styles and themes ([ADR 0011](../docs/adr/0011-look-presets.md) and its amendment): the `Style` trait (given its settings, a style builds tokens, block and screen overrides and its App icon), `Look::build` (blocks and screens through style → parent → Phantom), `setting` (typed descriptors: toggle, choice, color; values by key, a bad one reset and named), `theme` (the current `Theme` in `gui.json`, and `Looks`: the two resolved looks, a change rebuilding only its half, shared by both windows, and a preview shown over them while a saved theme's sheet is open, never kept), `saved` (the saved themes in `gui.json`, each repaired as the current one, named by its name in the reset notice; only Settings holds them), `phantom/` (the default style: Tone, its icons), `standin` (a second style for the editor's two lists, compiled only into debug builds, never a release or a test build). `gui/src/settings.rs`: `gui.json`, repaired at startup; `settings/file.rs`, the one place that reads a key of it and changes one afterwards (the App icon, the icon written, the theme), re-reading and writing it whole each time.
 
 ## Platform (`platform/`)
 

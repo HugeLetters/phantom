@@ -113,14 +113,14 @@ mod macos {
         use crate::app_icon::Icons;
         use crate::app_icon::appkit::{DockImage, dock_image};
         let manifest = manifest();
-        let theme = Icons::One { icon: "phantom".into() };
+        let style = Icons::One { icon: "phantom".into() };
         let drawn = [None, Some("<svg/>".to_owned())];
-        assert_eq!(dock_image(&manifest, None, &theme, &drawn, true), DockImage::Drawn("<svg/>"), "Dark drawn");
-        assert_eq!(dock_image(&manifest, None, &theme, &drawn, false), DockImage::Bundle, "Light as shipped");
+        assert_eq!(dock_image(&manifest, None, &style, &drawn, true), DockImage::Drawn("<svg/>"), "Dark drawn");
+        assert_eq!(dock_image(&manifest, None, &style, &drawn, false), DockImage::Bundle, "Light as shipped");
         let moon = Icons::One { icon: "full-moon".into() };
         let none = [None, None];
         assert!(
-            matches!(dock_image(&manifest, Some(&moon), &theme, &none, false), DockImage::Icon(icon) if icon.id == "full-moon"),
+            matches!(dock_image(&manifest, Some(&moon), &style, &none, false), DockImage::Icon(icon) if icon.id == "full-moon"),
             "another icon"
         );
     }

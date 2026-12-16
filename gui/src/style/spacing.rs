@@ -1,6 +1,6 @@
 //! The room Phantom's screens and blocks leave between and around things, and the fixed heights
 //! they draw at: a small scale of steps for gaps and padding, and a size named for each fixed
-//! height or inset that isn't on it. A theme sets them ([`Spacing::phantom`] is today's); screens
+//! height or inset that isn't on it. A style sets them ([`Spacing::phantom`] is today's); screens
 //! and blocks read these and never write a length of their own for room.
 //!
 //! Some sizes are also the model's, which lays out the pane before anything is drawn

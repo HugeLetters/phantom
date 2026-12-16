@@ -1,9 +1,9 @@
-//! The App icon's Customize sheet (#417), laid out as a Look Preset's: a ☀ Light and a ☾ Dark
+//! The App icon's Customize sheet (#417), laid out as a theme's: a ☀ Light and a ☾ Dark
 //! column, each drawn in its half's look. Its rows: the icon as each half draws it, then a swatch
 //! per half for each of its color settings (Tile), which opens the color picker beside it. The
 //! picker's buttons are Original (the icon's own colors) and Follow the look, off with why on
-//! hover where that half's look isn't the icon's theme's. With the same icon in both halves a row is
-//! joined (one swatch for both) while its two colors agree, as a Look Preset's editor's, with the
+//! hover where that half's look isn't the icon's style's. With the same icon in both halves a row is
+//! joined (one swatch for both) while its two colors agree, as a theme's editor's, with the
 //! same Join or Split; with another icon in each half, every row is split and has none.
 
 use rune::{El, col, el, row};
@@ -13,9 +13,9 @@ use crate::model::settings::customize::{
     self, Customize, can_follow, close_picker, escape_picker, follow, open_picker, original, pick, shown, shown_on, submit_hex,
 };
 use crate::model::settings::{SettingsWindow, Side};
-use crate::theme::icon::{IconSetting, ThemeIcon, Tint, find};
-use crate::theme::oklab::Gamut;
-use crate::theme::preset::Appearance;
+use crate::style::icon::{IconSetting, StyleIcon, Tint, find};
+use crate::style::oklab::Gamut;
+use crate::style::theme::Appearance;
 use crate::ui::{FIELD_HEIGHT, Fit, Halves, PopupParts, Ui};
 
 /// How wide the sheet gets.
@@ -89,7 +89,7 @@ fn index(half: Appearance) -> usize {
 }
 
 /// The icon as `half` draws it.
-fn picture(s: &SettingsWindow, icon: &ThemeIcon, half: Appearance, ui: &Ui) -> El {
+fn picture(s: &SettingsWindow, icon: &StyleIcon, half: Appearance, ui: &Ui) -> El {
     let tile = el().key(format!("customize-icon-{}-picture", half.key())).size(PREVIEW, PREVIEW).a11y_hidden();
     let tile = match s.app_icon.image_in(icon.id, half) {
         Some(image) => tile.pixels(image.pixels()),
@@ -119,7 +119,7 @@ fn not_followed(half: Appearance) -> String {
 fn swatch(
     s: &SettingsWindow,
     open: &Customize,
-    icon: &ThemeIcon,
+    icon: &StyleIcon,
     setting: &'static IconSetting,
     side: Side,
     ui: &Ui,
@@ -130,7 +130,7 @@ fn swatch(
     let first = halves[0];
     let control = format!("customize-{key}-{}", side.key());
     let swatch_key = format!("{control}-swatch");
-    let color = shown_on(s, icon.id, side, key).unwrap_or(crate::theme::setting::Rgb::Srgb([0; 3]));
+    let color = shown_on(s, icon.id, side, key).unwrap_or(crate::style::setting::Rgb::Srgb([0; 3]));
     let tints: Vec<Tint> = halves.iter().map(|&half| s.app_icon.tint(icon.id, half, key)).collect();
     let label = match side {
         Side::Both => setting.label.to_owned(),
