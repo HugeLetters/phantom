@@ -574,7 +574,7 @@ impl Actor {
             paths.iter().enumerate().filter_map(|(i, path)| Some((i, path.clone(), noted(i, path)?))).collect()
         });
         let location = torrent.and_then(|t| t.record.location()).unwrap_or_default();
-        let (hash, storage, trash) = (entry.info_hash.clone(), self.guard.storage().clone(), self.trash.clone());
+        let (hash, storage, trash) = (entry.info_hash.clone(), self.factory.storage().clone(), self.trash.clone());
         move |path: &std::path::Path| {
             let Some((i, path, seen)) = ours.iter().find(|(_, p, _)| p == path) else { return false };
             // Still the one noted: nothing else is ever taken for it.
@@ -778,7 +778,7 @@ impl Actor {
             self.torrents.values().filter_map(|t| t.aside.as_ref()),
         );
         let listed = self.torrents.values().map(|t| t.record.info_hash.clone()).collect();
-        self.guard.storage().keep_parts_of(self.steps.machine(), &listed);
+        self.factory.storage().keep_parts_of(self.steps.machine(), &listed);
     }
 }
 

@@ -34,7 +34,7 @@
 //!   can be reached then. Code past that never checks it again.
 //! - Before its files, a torrent's destination: [`unavailable`] says why it can't be reached (a
 //!   drive not connected, a folder gone, no permission). Its files are then not missing, just out of reach.
-//!   [`Guard`] keeps librqbit off the files of a torrent whose destination is unavailable, even one
+//!   [`Factory`] keeps librqbit off the files of a torrent whose destination is unavailable, even one
 //!   that goes while its storage opens them (it makes none, #374). It also keeps librqbit off a torrent's files
 //!   once its Delete begins, through the storage librqbit already has too: a file in the Trash
 //!   stays as it went, so Undo can tell it's the one.
@@ -175,15 +175,16 @@ pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
     }
 }
 
-/// Phantom's storage for librqbit ([`Files`]), each add's ([`Guard::for_add`]), which knows the
-/// torrent's destination, its folder and its priorities: those set Off aren't made (#67, #158).
+/// The storage factory librqbit gets: it makes Phantom's storage ([`Files`]), each add's
+/// ([`Factory::for_add`]), which knows the torrent's destination, its folder and its priorities:
+/// those set Off aren't made (#67, #158).
 /// A torrent whose destination can't be reached when librqbit creates its storage gets storage that
 /// touches nothing on disk: for a drive that isn't connected a file made would be a folder of its
 /// name on the internal disk. Reading and writing fail, so a torrent added that way has nothing
 /// until it's checked again, once its destination is back. The destination can still go while the
 /// storage opens the files ([`init_in`]): the storage then touches nothing either.
 #[derive(Clone)]
-pub struct Guard {
+pub struct Factory {
     /// Whether each torrent's storage touches nothing, wherever its destination: one a Delete is
     /// trashing, or left partly in the Trash. Shared with the storage librqbit has already.
     untouched: Arc<Mutex<HashMap<String, Untouched>>>,
@@ -192,17 +193,17 @@ pub struct Guard {
     /// librqbit off (`storage.rs`).
     storage: Storage,
     /// How an add says where its files go, and waits for an undo putting files back there to be
-    /// over: through the actor, which has none until it hands the guard to an add task
-    /// ([`Guard::claiming`]).
+    /// over: through the actor, which has none until it hands the factory to an add task
+    /// ([`Factory::claiming`]).
     claims: Option<super::places::Claims>,
     /// The one torrent's destination and layout, for its add.
     layout: Option<(AbsolutePath, Layout)>,
     /// How many storages it made that aren't Phantom's own (`Files`), for a test.
     #[cfg(test)]
-    unguarded: Arc<std::sync::atomic::AtomicUsize>,
+    librqbits_own: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-/// Where a test holds librqbit's storage ([`Guard::with_gate`]): a check's reads, say, wait here
+/// Where a test holds librqbit's storage ([`Factory::with_gate`]): a check's reads, say, wait here
 /// while the gate is held, so the check stays under way (Checking) until the test opens it.
 #[cfg(test)]
 #[derive(Default)]
@@ -241,13 +242,13 @@ impl Gate {
 /// [`init_in`], or a test's hold on it.
 pub type InitIn = Arc<dyn Fn(&Path, &mut dyn FnMut() -> Result<()>) -> Result<bool> + Send + Sync>;
 
-impl Default for Guard {
+impl Default for Factory {
     fn default() -> Self {
         Self::new(Arc::new(|destination, init| init_in(destination, init)))
     }
 }
 
-impl Guard {
+impl Factory {
     /// With librqbit creating the files through `init_in`.
     pub fn new(init_in: InitIn) -> Self {
         Self {
@@ -257,15 +258,15 @@ impl Guard {
             claims: None,
             layout: None,
             #[cfg(test)]
-            unguarded: Arc::default(),
+            librqbits_own: Arc::default(),
         }
     }
 
     /// How many storages it made that aren't Phantom's own: librqbit's, which knows nothing of a
     /// file moved from its path.
     #[cfg(test)]
-    pub fn unguarded(&self) -> usize {
-        self.unguarded.load(std::sync::atomic::Ordering::SeqCst)
+    pub fn librqbits_own(&self) -> usize {
+        self.librqbits_own.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// With librqbit's storage waiting at `gate` while it's held, at `at`: every read of a file (a
@@ -340,7 +341,7 @@ impl Guard {
         Self { storage: self.storage.clone().keeping_parts_in(dir), ..self }
     }
 
-    /// This guard, for an add task, claiming through the actor ([`super::places::Claims`]).
+    /// This factory, for an add task, claiming through the actor ([`super::places::Claims`]).
     pub(super) fn claiming(self, claims: super::places::Claims) -> Self {
         Self { claims: Some(claims), ..self }
     }
@@ -398,7 +399,7 @@ impl Guard {
     }
 }
 
-impl StorageFactory for Guard {
+impl StorageFactory for Factory {
     type Storage = Box<dyn TorrentStorage>;
 
     fn create(&self, shared: &ManagedTorrentShared, metadata: &TorrentMetadata) -> Result<Self::Storage> {
@@ -421,24 +422,24 @@ impl StorageFactory for Guard {
     }
 }
 
-impl Guard {
+impl Factory {
     /// The storage of torrent `hash` while it may touch its files.
     fn create_touching(&self, hash: &str, shared: &ManagedTorrentShared, metadata: &TorrentMetadata) -> Result<Box<dyn TorrentStorage>> {
         let Some((destination, layout)) = self.layout.clone() else {
             // librqbit's own, for an add that isn't Phantom's: there's none.
             #[cfg(test)]
-            self.unguarded.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.librqbits_own.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             return Ok(Box::new(FilesystemStorageFactory::default().create(shared, metadata)?));
         };
         if unavailable(&destination).is_some() {
             return Ok(Box::new(UnavailableStorage));
         }
         let files = Box::new(self.storage.files(hash, layout, destination.to_path_buf()));
-        Ok(Box::new(Guarded { destination: destination.to_path_buf(), storage: files, init_in: self.init_in.clone() }))
+        Ok(Box::new(Reached { destination: destination.to_path_buf(), storage: files, init_in: self.init_in.clone() }))
     }
 }
 
-/// Whether a torrent's storage touches nothing on disk now ([`Guard::keep_untouched`]).
+/// Whether a torrent's storage touches nothing on disk now ([`Factory::keep_untouched`]).
 type Untouched = Arc<UntouchedFlag>;
 
 #[derive(Default)]
@@ -447,7 +448,7 @@ struct UntouchedFlag {
     /// Held to read by each change to a file while it's made, to write once `on` is set: so that
     /// waits for the change under way.
     touches: RwLock<()>,
-    /// A [`Guard::keep_untouched`] waits for the change under way, for tests to wait on.
+    /// A [`Factory::keep_untouched`] waits for the change under way, for tests to wait on.
     #[cfg(test)]
     keeping: std::sync::atomic::AtomicBool,
 }
@@ -524,13 +525,13 @@ impl TorrentStorage for Untouchable {
 
 /// librqbit's file storage for a torrent whose destination was there when its storage was created,
 /// until it turns out to have gone before librqbit created the files.
-struct Guarded {
+struct Reached {
     destination: PathBuf,
     storage: Box<dyn TorrentStorage>,
     init_in: InitIn,
 }
 
-impl TorrentStorage for Guarded {
+impl TorrentStorage for Reached {
     fn init(&mut self, shared: &ManagedTorrentShared, metadata: &TorrentMetadata) -> Result<()> {
         let storage = &mut self.storage;
         if !(self.init_in)(&self.destination, &mut || storage.init(shared, metadata))? {
@@ -564,7 +565,7 @@ impl TorrentStorage for Guarded {
     }
 
     fn take(&self) -> Result<Box<dyn TorrentStorage>> {
-        Ok(Box::new(Guarded { destination: self.destination.clone(), storage: self.storage.take()?, init_in: self.init_in.clone() }))
+        Ok(Box::new(Reached { destination: self.destination.clone(), storage: self.storage.take()?, init_in: self.init_in.clone() }))
     }
 }
 
@@ -1381,10 +1382,10 @@ mod tests {
             std::fs::write(&path, [0; 4096]).unwrap();
             let file = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
             let hold = Hold::new(under_way.is_some());
-            let guard = Guard::default();
+            let factory = Factory::default();
             let storage = Arc::new(Untouchable {
                 storage: Box::new(OnDisk { file, path: path.clone(), hold: hold.clone() }),
-                untouched: guard.untouched_of("hash"),
+                untouched: factory.untouched_of("hash"),
             });
 
             if let Some(under_way) = under_way {
@@ -1395,15 +1396,15 @@ mod tests {
                 hold.wait_for_a_touch();
                 let returned = Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let keeping = std::thread::spawn({
-                    let (guard, returned) = (guard.clone(), returned.clone());
+                    let (factory, returned) = (factory.clone(), returned.clone());
                     move || {
-                        guard.keep_untouched("hash", true);
+                        factory.keep_untouched("hash", true);
                         returned.store(true, std::sync::atomic::Ordering::SeqCst);
                     }
                 });
                 // At the touch's lock: it waits there, or (the bug) is past it.
                 let until = std::time::Instant::now() + Duration::from_secs(10);
-                while !guard.untouched_of("hash").keeping.load(std::sync::atomic::Ordering::SeqCst)
+                while !factory.untouched_of("hash").keeping.load(std::sync::atomic::Ordering::SeqCst)
                     && !returned.load(std::sync::atomic::Ordering::SeqCst)
                 {
                     proptest::prop_assert!(std::time::Instant::now() < until, "never at the touch's lock");
@@ -1414,7 +1415,7 @@ mod tests {
                 proptest::prop_assert!(touching.join().unwrap().is_ok(), "the touch under way ends as it would have");
                 keeping.join().unwrap();
             } else {
-                guard.keep_untouched("hash", true);
+                factory.keep_untouched("hash", true);
             }
 
             // To the Trash, as it is now.
@@ -1428,7 +1429,7 @@ mod tests {
             proptest::prop_assert!(!path.exists(), "nothing made at its path");
 
             std::fs::rename(&trashed, &path).unwrap();
-            guard.keep_untouched("hash", false);
+            factory.keep_untouched("hash", false);
             proptest::prop_assert!(touch(&*storage, again, &path).is_ok(), "{:?} once back", again);
         }
     }
@@ -1441,10 +1442,10 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [0; 4096]).unwrap();
         let file = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
-        let guard = Guard::default();
+        let factory = Factory::default();
         let on_disk = || Box::new(OnDisk { file: file.try_clone().unwrap(), path: path.clone(), hold: Hold::new(false) });
-        let mut storage = Untouchable { storage: on_disk(), untouched: guard.untouched_of("hash") };
-        guard.keep_untouched("hash", true);
+        let mut storage = Untouchable { storage: on_disk(), untouched: factory.untouched_of("hash") };
+        factory.keep_untouched("hash", true);
         let mut created = false;
         storage
             .init_with(|_| {
@@ -1453,12 +1454,12 @@ mod tests {
             })
             .unwrap();
         assert!(!created, "no file created");
-        guard.keep_untouched("hash", false);
+        factory.keep_untouched("hash", false);
         let before = crate::engine::trash::identity(&path);
         assert!(touch(&storage, Touch::SetLength, &path).is_err(), "nothing touched once touched again");
         assert_eq!(crate::engine::trash::identity(&path), before);
 
-        let mut storage = Untouchable { storage: on_disk(), untouched: guard.untouched_of("hash") };
+        let mut storage = Untouchable { storage: on_disk(), untouched: factory.untouched_of("hash") };
         storage
             .init_with(|_| {
                 created = true;

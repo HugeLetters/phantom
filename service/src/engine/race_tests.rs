@@ -67,7 +67,7 @@ use tokio::sync::{oneshot, watch};
 
 use super::actor::Actor;
 use super::actor::{AddInto, add_into};
-use super::files::{self, Guard, InitIn};
+use super::files::{self, Factory, InitIn};
 use super::{Config as EngineConfig, Destination, Engine};
 use lifecycle::Phase;
 
@@ -263,14 +263,14 @@ fn going(disk: Disk, dir: std::path::PathBuf) -> InitIn {
 
 /// [`add_into`] between two gates. A gate dropped unopened stays shut.
 fn gated(adds: Adds) -> AddInto {
-    Arc::new(move |session, id, add, destination, download_dir, guard| {
+    Arc::new(move |session, id, add, destination, download_dir, factory| {
         let (before, wait_before) = oneshot::channel();
         let (after, wait_after) = oneshot::channel();
         let (done, in_librqbit) = oneshot::channel();
         adds.lock().unwrap().push(Gates { id, before: Some(before), in_librqbit: Some(in_librqbit), after: Some(after) });
         Box::pin(async move {
             shut_unless_opened(wait_before).await;
-            let added = add_into(session, id, add, destination, download_dir, guard).await;
+            let added = add_into(session, id, add, destination, download_dir, factory).await;
             let _ = done.send(());
             shut_unless_opened(wait_after).await;
             added
@@ -568,8 +568,9 @@ impl Sut {
             speed_limits: Default::default(),
             seeding: Default::default(),
         };
-        let guard = Guard::new(going(self.disk.clone(), self.dir.path().to_owned())).with_gate(super::files::At::Read, self.checks.clone());
-        self.engine = Some(self.rt.block_on(Engine::start_with(config, gated(self.adds.clone()), guard, super::Probes::real())).unwrap());
+        let factory =
+            Factory::new(going(self.disk.clone(), self.dir.path().to_owned())).with_gate(super::files::At::Read, self.checks.clone());
+        self.engine = Some(self.rt.block_on(Engine::start_with(config, gated(self.adds.clone()), factory, super::Probes::real())).unwrap());
     }
 
     fn engine(&self) -> &Engine {

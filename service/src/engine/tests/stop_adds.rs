@@ -58,7 +58,7 @@ async fn a_stop_waits_for_the_add_it_aborts() {
             })
         })
     };
-    let engine = Engine::start_with(config, add_into, super::super::files::Guard::default(), super::super::Probes::real()).await.unwrap();
+    let engine = Engine::start_with(config, add_into, super::super::files::Factory::default(), super::super::Probes::real()).await.unwrap();
     held.drop_gate.hold(true);
     let _opens = Opens(held.drop_gate.clone());
     add(&engine, &dir.path().join("downloads"), torrent_file("a"), false).await.unwrap();

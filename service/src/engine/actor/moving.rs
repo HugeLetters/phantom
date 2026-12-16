@@ -831,7 +831,7 @@ impl Actor {
                 stages::Do::Copy => {
                     mover.task = Some(Task::Copy { stopping: false });
                     let stop = mover.stop.clone();
-                    let storage = self.guard.storage().clone();
+                    let storage = self.factory.storage().clone();
                     let (earlier, trash, progress) = (mover.earlier.take(), self.trash.clone(), self.progress.clone());
                     #[cfg(test)]
                     let gate = self.hooks.move_hold.gate.clone();

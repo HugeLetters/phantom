@@ -456,8 +456,8 @@ async fn reads_that_hang_on_a_drive_hold_up_no_other_drive() {
             at.wait();
         }
     };
-    let guard = super::super::files::Guard::default().holding_reads_of(Arc::new(reads_of));
-    let (server, id, _, url, _) = half_added(dir.path(), engine_guarded(dir.path(), guard).await).await;
+    let factory = super::super::files::Factory::default().holding_reads_of(Arc::new(reads_of));
+    let (server, id, _, url, _) = half_added(dir.path(), engine_factory(dir.path(), factory).await).await;
     *of.lock().unwrap() = find(&server.engine, id).await.info_hash;
     gate.hold(true);
     let mut reading = Vec::new();

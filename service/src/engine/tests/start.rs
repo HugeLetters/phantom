@@ -3,7 +3,7 @@
 //! with a file that differs from its note is checked in full, and every other one resumes at once
 //! from the pieces librqbit saved (ADR 0015).
 //!
-//! Full checks wait at a gate held through each start (`Guard::holding_full_checks`), while librqbit's
+//! Full checks wait at a gate held through each start (`Factory::holding_full_checks`), while librqbit's
 //! sampling of the pieces it saved never does: a torrent checked at the start is Checking until the
 //! test opens it, and one that resumes never is.
 
@@ -37,11 +37,11 @@ pub(super) async fn engine_at(dir: &Path, gate: &Arc<super::super::files::Gate>,
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
-    let guard = super::super::files::Guard::default().holding_full_checks(gate.clone(), dir.join("data/session"));
-    Engine::start_with(config, add_into, guard, super::super::Probes::real()).await.unwrap()
+    let factory = super::super::files::Factory::default().holding_full_checks(gate.clone(), dir.join("data/session"));
+    Engine::start_with(config, add_into, factory, super::super::Probes::real()).await.unwrap()
 }
 
 /// A torrent of three files of two pieces in `folder/pack`, its bytes its own (`by`): all of them

@@ -51,8 +51,8 @@ async fn a_made_file_deleted_as_its_torrent_is_added_back_is_missing() {
         std::fs::create_dir_all(&to).unwrap();
         let destination = if matches!(back, AddedBy::Move) { to.clone() } else { downloads.clone() };
         let armed = Arc::new(AtomicBool::new(false));
-        let guard = || super::super::files::Guard::new(deleting(destination.clone(), armed.clone(), opened));
-        let mut engine = engine_guarded(dir, guard()).await;
+        let factory = || super::super::files::Factory::new(deleting(destination.clone(), armed.clone(), opened));
+        let mut engine = engine_factory(dir, factory()).await;
         let id = add(&engine, &downloads, complete_torrent(dir).await, false).await.unwrap().id;
         wait_for(&engine, id, Status::Seeding).await;
         let (a, c) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "c.bin").await);
@@ -72,7 +72,7 @@ async fn a_made_file_deleted_as_its_torrent_is_added_back_is_missing() {
             AddedBy::Restart => {
                 engine.stop().await;
                 armed.store(true, Ordering::SeqCst);
-                engine = engine_guarded(dir, guard()).await;
+                engine = engine_factory(dir, factory()).await;
             }
             // a.bin set Off and deleted: it's let go of, and the torrent added back without it.
             AddedBy::LetGo => {

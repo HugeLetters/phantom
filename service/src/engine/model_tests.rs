@@ -5120,7 +5120,7 @@ impl Sut {
             }
             super::files::init_in(destination, init)
         });
-        let guard = super::files::Guard::new(init_in).holding_full_checks(self.checks.clone(), session.clone());
+        let factory = super::files::Factory::new(init_in).holding_full_checks(self.checks.clone(), session.clone());
         // Nothing waits for what's held at a gate, nor for the magnet's info, which never comes.
         let (gate, checks) = (self.gate.clone(), self.checks.clone());
         let held: super::actor::landing::Held = Arc::new(move |actor| {
@@ -5135,10 +5135,10 @@ impl Sut {
             super::trash::held_at(&gate) + actor.torrents.values().filter(|t| held(t)).count()
         });
         let probes = super::Probes { disks: roomy_disks(), landing: Some(held), ..super::Probes::real() };
-        let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-            Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
+        let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+            Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
         });
-        self.engine = Some(self.rt.block_on(Engine::start_with(config, add_into, guard, probes)).unwrap());
+        self.engine = Some(self.rt.block_on(Engine::start_with(config, add_into, factory, probes)).unwrap());
     }
 
     /// Starts a tick, and waits until it's held after `at` looks at the disk, or over: how it ends, and the

@@ -69,7 +69,7 @@ impl Drive {
     /// Waits until something waits for the write to end, to act on `film`'s files.
     async fn waits(&self) {
         let hash = self.hash.clone();
-        until_actor(&self.engine, "waits for the write", move |a| a.guard.waits(&hash)).await;
+        until_actor(&self.engine, "waits for the write", move |a| a.factory.waits(&hash)).await;
     }
 
     /// The drive answers.
@@ -397,7 +397,7 @@ impl Reads {
                 reads.gate.wait();
             }
         });
-        engine_guarded(dir, super::super::files::Guard::default().with_hook(hook)).await
+        engine_factory(dir, super::super::files::Factory::default().with_hook(hook)).await
     }
 
     fn hold(&self, n: usize) {

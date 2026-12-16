@@ -17,7 +17,7 @@ async fn engine_saving_late(dir: &Path) -> Engine {
         write_saves_again(&session);
         super::super::files::init_in(destination, init)
     });
-    engine_guarded(dir, super::super::files::Guard::new(init_in)).await
+    engine_factory(dir, super::super::files::Factory::new(init_in)).await
 }
 
 fn write_saves_again(session: &Path) {

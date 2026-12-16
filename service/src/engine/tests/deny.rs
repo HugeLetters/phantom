@@ -107,9 +107,9 @@ async fn engine_seeing_adds_checked(dir: &Path) -> Engine {
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
         Box::pin(async move {
-            let added = super::super::actor::add_into(session, id, add, destination, download_dir, guard).await?;
+            let added = super::super::actor::add_into(session, id, add, destination, download_dir, factory).await?;
             if let librqbit::AddTorrentResponse::Added(_, handle) = &added.0 {
                 let deadline = std::time::Instant::now() + Duration::from_secs(20);
                 while matches!(handle.stats().state, librqbit::TorrentStatsState::Initializing { .. }) {
@@ -152,8 +152,8 @@ async fn engine_never_polling(dir: &Path) -> Engine {
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
     Engine::start_with(config, add_into, Default::default(), super::super::Probes::real()).await.unwrap()
 }
@@ -285,7 +285,7 @@ async fn a_file_busy_as_a_check_ends_is_judged_by_the_next_check() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(engine.inspect(move |a| a.check_over_unnoted(id)).await, "librqbit's check never ended");
-    let storage = engine.inspect(move |a| (a.guard.storage().clone(), a.torrents[&id].record.info_hash.clone())).await;
+    let storage = engine.inspect(move |a| (a.factory.storage().clone(), a.torrents[&id].record.info_hash.clone())).await;
     let (writing, held) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let busy = std::thread::spawn(move || {
@@ -588,11 +588,11 @@ async fn engine_held(dir: &Path, trash: &super::super::trash::Gate, checks: &Arc
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
-        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, factory))
     });
-    let guard = super::super::files::Guard::default().with_gate(super::super::files::At::Read, checks.clone());
-    Engine::start_with(config, add_into, guard, super::super::Probes::real()).await.unwrap()
+    let factory = super::super::files::Factory::default().with_gate(super::super::files::At::Read, checks.clone());
+    Engine::start_with(config, add_into, factory, super::super::Probes::real()).await.unwrap()
 }
 
 /// Waits until something waits at the Trash's `gate`.

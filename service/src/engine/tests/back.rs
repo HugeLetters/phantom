@@ -2,7 +2,7 @@
 //! them. One with no file that differs from its note resumes from the pieces librqbit saved, which were
 //! kept aside as the destination went; one with a file that differs is checked in full.
 //!
-//! Full checks wait at a gate held throughout (`Guard::holding_full_checks`), while librqbit's sampling
+//! Full checks wait at a gate held throughout (`Factory::holding_full_checks`), while librqbit's sampling
 //! of the pieces it saved never does: a torrent checked once its destination is back is Checking until
 //! the test opens the gate, and one that resumes never is.
 

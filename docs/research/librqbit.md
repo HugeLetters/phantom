@@ -169,7 +169,7 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
 - **A check ends by setting each selected file to its full length**, through the file it opened
   (`torrent_state/initializing.rs:~275`; `ensure_file_length` is `fs.rs:94`). That moves the file's
   modification time. *Phantom:* a file already in the Trash must stay as it went, so
-  `Guard::keep_untouched` stops the storage librqbit already has touching files once a Delete begins
+  `Factory::keep_untouched` stops the storage librqbit already has touching files once a Delete begins
   (`engine/files.rs`, #186).
 - **librqbit counts what a torrent has of each file in `per_file_bytes`, apart from the have bits, and
   can get it wrong.** A pause between a piece's hash passing and its per-file update leaves the piece
@@ -200,12 +200,12 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   (`engine/files.rs`, `machine/`, #15).
 - **Storage is a seam**: `StorageFactory` and `TorrentStorage` (`init`, `pread_exact`, `pwrite_all`,
   `ensure_file_length`, `remove_file`, `take`), set per session (`default_storage_factory`) or per
-  add. *Phantom:* its own storage, `Guard` and `Slots`, is the gate every write to a torrent's files
+  add. *Phantom:* its own storage, `Factory` and `Slots`, is the gate every write to a torrent's files
   passes through (`engine/files.rs`, `engine/slots.rs`, #374,
   [ADR 0014](../adr/0014-surprises-stop-check-decides.md)). What librqbit writes into a file the gate
   has closed is kept aside and written in at the grant (`engine/parts.rs`).
 - **The JSON persistence saves only torrents whose storage factory is `FilesystemStorageFactory`**
-  (`session_persistence/json.rs:135`, checked by `is_type_id`). *Phantom:* its `Guard` answers
+  (`session_persistence/json.rs:135`, checked by `is_type_id`). *Phantom:* its `Factory` answers
   `is_type_id` as if it were that factory (`engine/files.rs`), so librqbit keeps saving the `.bitv`.
 - **Selected or not (`only_files`; `update_only_files`, `session.rs:1654`), and an order, the fork's
   (`set_file_order`)**, are all the file priorities there are. The picker (`iter_queued_pieces` in
