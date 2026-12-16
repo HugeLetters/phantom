@@ -745,7 +745,9 @@ fn every_notice_line_fits_whole(service: MemoryService) {
     lines.truncate(6);
     for line in lines {
         let undo = crate::notice::NoticeAction { undo: true, ..crate::notice::NoticeAction::new("Undo", |_| {}) };
-        rt.update(|s, _| s.bar.tell(Notice::error(line.clone()).with_actions(vec![undo.clone()])));
+        // A receipt ("… undone") has no Undo of its own.
+        let actions = if line.ends_with(" undone") { Vec::new() } else { vec![undo.clone()] };
+        rt.update(|s, _| s.bar.tell(Notice::error(line.clone()).with_actions(actions)));
         for _ in 0..3 {
             settle(&mut rt);
         }

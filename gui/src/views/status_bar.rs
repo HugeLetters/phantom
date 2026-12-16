@@ -70,7 +70,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
 const CONNECTION_ROOM: f32 = 100.0;
 
 /// What "Hard to reach" takes besides its words: its padding and ›.
-const REACH_ROOM: f32 = 40.0;
+const REACH_ROOM: f32 = 24.0;
 
 /// What a button of the popover's does.
 type Run = fn(&mut Phantom);
