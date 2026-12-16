@@ -406,7 +406,6 @@ pub fn pane_reason(status: &Status, missing: usize, mismatched: usize) -> Option
         Status::MissingFiles => Some((files_gone(missing), None)),
         Status::FilesDontMatch => Some((files_dont_match(mismatched, missing), None)),
         Status::DestinationUnavailable { reason } => Some((short_unavailable(reason), Some(unavailable(reason)))),
-        Status::WaitingForDrive => Some((short_unavailable(&Unavailable::WaitingForDrive), None)),
         Status::Error { failure } => Some(short_failure(failure)),
         _ => None,
     }
