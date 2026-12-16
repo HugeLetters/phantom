@@ -22,7 +22,9 @@ for answers: every open question goes to the desk with a recommendation.
    4. paused work (WIP branches)
 
    Leave out anything a pending desk decision could throw away.
-4. **Post one desk entry, "Night shift: the plan":** the queue, and what waits for the user.
+4. **Give the Mac a second build slot:** create `coordination/night-shift` in the main checkout
+   (git-ignored; first line an optional note). `scripts/heavy.sh` then runs 2 Mac runs at once, else 1.
+5. **Post one desk entry, "Night shift: the plan":** the queue, and what waits for the user.
 
 ## Work the queue
 
@@ -64,8 +66,9 @@ desk. Start a fresh agent when one grows large.
 
 ## Morning
 
-The night ends when the queue is done, the quota reaches its floor, or the rest waits on the user. Post one
-desk entry, **"Morning summary"**:
+The night ends when the queue is done, the quota reaches its floor, or the rest waits on the user. First delete
+`coordination/night-shift`, once no run holds the second slot (`/tmp/phantom-heavy.2`: `lsof` shows no
+holder). Post one desk entry, **"Morning summary"**:
 1. **to review,** most important first: PRs with stills, design write-ups, decisions
 2. **merged:** PR numbers, one line each
 3. **paused,** and why

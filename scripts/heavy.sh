@@ -6,7 +6,7 @@
 # before pushing, where CI is the fallback.
 #
 # Runs a heavy command (a whole test suite, a long property run, a release build) in one of the
-# machine's SLOTS (default 1 on the Mac), waiting for a free one, then under scripts/with-timeout.sh SECONDS.
+# machine's SLOTS (1 on the Mac, 2 during a night shift: coordination/night-shift), waiting for a free one, then under scripts/with-timeout.sh SECONDS.
 # Several agents share this Mac (8 cores): each nextest run starts up to 24 test processes, so three
 # at once drive the load past 300 and every timing-sensitive test fails. The timeout starts once a
 # slot is held. Slots are lockf(1) locks on /tmp/phantom-heavy.N, released when the command ends,
@@ -36,7 +36,9 @@
 # checkout or the main one, or by PHANTOM_REMOTE_HOST, _DIR, _SLOTS and _NICE. Without a host,
 # every run stays on the Mac.
 #   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
-#   PHANTOM_HEAVY_SLOTS              the Mac's slots (1)
+#   PHANTOM_HEAVY_SLOTS              the Mac's slots; wins over the file below (1, or 2 while
+#                                    coordination/night-shift exists in the main checkout: git-ignored,
+#                                    first line an optional note; the night-shift skill makes and deletes it)
 #   PHANTOM_HEAVY_LOCK, _QUEUE       the Mac slots' lock path prefix (/tmp/phantom-heavy; slot N is
 #                                    <prefix>.N) and the queues' folder (/tmp/phantom-heavy.queues); tests
 #                                    set both to a temp dir
@@ -80,7 +82,11 @@ remote=${PHANTOM_REMOTE_HOST:-$host}
 remote_dir=${PHANTOM_REMOTE_DIR:-$dir}
 remote_slots=${PHANTOM_REMOTE_SLOTS:-${slots:-2}}
 remote_nice=${PHANTOM_REMOTE_NICE:-${nice:-10}}
-slots=${PHANTOM_HEAVY_SLOTS:-1}
+slots=${PHANTOM_HEAVY_SLOTS:-}
+if [[ -z $slots ]]; then
+    slots=1
+    [[ -e ${main:-$here/..}/coordination/night-shift ]] && slots=2
+fi
 where=${PHANTOM_HEAVY_WHERE:-}
 ssh_opts=(-T -o BatchMode=yes -o ConnectTimeout=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
 
