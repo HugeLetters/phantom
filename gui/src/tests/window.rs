@@ -988,6 +988,63 @@ fn the_info_tab_has_the_seeding_limit_and_the_original_name() {
     assert!(rt.find("details-reason").is_none(), "not a problem: nothing on the header's second line");
 }
 
+/// Editing moves nothing (#87): the pane keeps its height in every frame while a torrent stopped at
+/// its seeding limit, renamed before, is renamed again from its file's menu and then moved: Moving
+/// keeps the limit's line on Info, which the user saw go for the moment a rename ran. (The fake's
+/// Rename is done at once; its Move shows Moving, as the engine's Rename does.)
+#[test]
+fn a_rename_or_a_move_keeps_the_panes_height_in_every_frame() {
+    let ratio = proto::Ratio::new(200).unwrap();
+    let stopped = TorrentInfo {
+        status: Status::Done { reached: Some(proto::Reached::Ratio(ratio)) },
+        content: Some(Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: Some(1 << 30) }),
+        original_name: Some("Movie (2025).mkv".into()),
+        ..torrent(1, "Movie.mkv")
+    };
+    let movie = File {
+        original: None,
+        index: 0,
+        path: "Movie.mkv".into(),
+        size_bytes: 1 << 30,
+        progress_bytes: Some(1 << 30),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: true,
+        too_big: None,
+    };
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "a"), stopped]).with_files(1, vec![movie]).moves_take(1.0);
+    let mut rt = app(service);
+    resize(&mut rt, 960.0, 700.0);
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    let height = rect(&rt, "details")[3];
+    let mut heights = Vec::new();
+    let frames = |rt: &mut Runtime<Phantom>, n: usize, heights: &mut Vec<f32>| {
+        for _ in 0..n {
+            rt.frame(FRAME);
+            heights.push(rect(rt, "details")[3]);
+        }
+    };
+    super::placing::file_pick(&mut rt, 0, "Rename…");
+    rt.paste("Film");
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    frames(&mut rt, 30, &mut heights);
+    assert_eq!(status_of(&rt, 1), Status::Done { reached: Some(proto::Reached::Ratio(ratio)) });
+    assert_eq!(rt.state.torrents.iter().find(|t| t.id == 1).unwrap().display_name(), "Film.mkv", "renamed");
+
+    rt.update(|s, _| crate::model::moving::start(s, vec![1], proto::AbsolutePath::new("/Films").unwrap()));
+    let mut moving = false;
+    for _ in 0..120 {
+        frames(&mut rt, 1, &mut heights);
+        moving |= matches!(status_of(&rt, 1), Status::Moving { .. });
+    }
+    assert!(moving, "it showed Moving");
+    assert!(matches!(status_of(&rt, 1), Status::Done { .. }), "{:?}", status_of(&rt, 1));
+    let moved: Vec<(usize, f32)> = heights.iter().copied().enumerate().filter(|(_, h)| (h - height).abs() > 0.5).collect();
+    assert!(moved.is_empty(), "the pane was {height} tall; frames where it wasn't: {moved:?}");
+}
+
 /// With nothing selected, a click on a toggle still selects nothing, and no pane opens.
 #[test]
 fn a_toggle_clicked_with_nothing_selected_selects_nothing() {
