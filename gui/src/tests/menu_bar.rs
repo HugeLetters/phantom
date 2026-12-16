@@ -448,7 +448,7 @@ fn copy_magnet_link_is_offered_and_run_for_several_selected() {
     let sub = |rt: &mut Runtime<Phantom>| {
         right_click_row(rt, 1);
         pick_choice(rt, "row-menu", "Copy");
-        drawn_menu(rt, "row-menu").unwrap().into_iter().flatten().filter(|l| l.starts_with("Magnet")).collect::<Vec<_>>()
+        super::copying::sub_labels(rt).into_iter().filter(|l| l.starts_with("Magnet")).collect::<Vec<_>>()
     };
     assert_eq!(sub(&mut rt), ["Magnet link"], "one: singular");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });

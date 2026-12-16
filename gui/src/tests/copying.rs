@@ -29,7 +29,7 @@ fn open_copy(rt: &mut Runtime<Phantom>, id: TorrentId) {
 }
 
 /// Copy ▸'s items as drawn: empty while it's closed.
-fn sub_labels(rt: &Runtime<Phantom>) -> Vec<String> {
+pub(super) fn sub_labels(rt: &Runtime<Phantom>) -> Vec<String> {
     let elements = rt.elements();
     let Some(surface) = elements.iter().find(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.ends_with("-sub-menu"))) else {
         return Vec::new();
