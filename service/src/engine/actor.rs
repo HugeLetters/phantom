@@ -647,6 +647,12 @@ impl Actor {
         actor
     }
 
+    /// Ends the file watcher, so a test sees only what the other ways of noticing do.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn stop_watching(&mut self) {
+        self.watcher = None;
+    }
+
     /// If torrent `id` is Waiting for drive, has its drive tell the actor as it answers, in turn after the question
     /// it's stuck on, so its files are size-checked then (as the watcher's news is).
     fn check_when_drive_answers(&self, id: TorrentId) {

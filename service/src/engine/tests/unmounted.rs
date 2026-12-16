@@ -155,7 +155,8 @@ async fn a_drive_slow_to_answer_at_start_is_waited_for_not_waited_on() {
 
 const HOUR: Duration = Duration::from_secs(3600);
 
-/// The torrent leaves Waiting for drive as the drive answers, not at the next size check (here an hour away).
+/// The torrent leaves Waiting for drive as the drive answers, not at the next size check or poll (here an hour away),
+/// and with no watcher to notice it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_leaves_waiting_for_drive_as_its_drive_answers() {
     let dir = temp();
@@ -167,6 +168,10 @@ async fn a_torrent_leaves_waiting_for_drive_as_its_drive_answers() {
         engine_polling(dir.path(), HOUR, HOUR, super::super::trash::into(dir.path().join("trash"), Default::default(), Default::default()))
             .await;
     wait_for(&engine, id, Status::WaitingForDrive).await;
+    // The start's own size checks are over: one still waiting on the drive would end as it answers.
+    until_actor(&engine, "the first size check", |a| a.size_checks >= 1).await;
+    // The watcher sees the drive's own read as a change on some platforms, and would size-check it: not here.
+    engine.inspect(|a| a.stop_watching()).await;
     let answered = std::time::Instant::now();
     silence.answers(true);
     wait_for(&engine, id, Status::Seeding).await;
