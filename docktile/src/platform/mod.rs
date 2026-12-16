@@ -6,6 +6,6 @@ mod appkit;
 mod oslog;
 
 #[cfg(target_os = "macos")]
-pub use appkit::{dark_icon_data, icon_data};
+pub use appkit::{dark_icon_data, icon_data, tile_view};
 #[cfg(target_os = "macos")]
 pub use oslog::log;

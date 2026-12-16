@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{AnyThread, ClassType, MainThreadMarker, Message, define_class, sel};
-use objc2_app_kit::{NSApplication, NSDockTile, NSDockTilePlugIn, NSImage, NSImageView, NSView, NSWorkspace};
+use objc2_app_kit::{NSApplication, NSDockTile, NSDockTilePlugIn, NSImage, NSImageScaling, NSImageView, NSView, NSWorkspace};
 use objc2_foundation::{
     NSBundle, NSData, NSDictionary, NSDistributedNotificationCenter, NSKeyValueObservingOptions, NSNotification,
-    NSNotificationSuspensionBehavior, NSObject, NSObjectNSKeyValueObserverRegistration, NSString, NSUserDefaults,
+    NSNotificationSuspensionBehavior, NSObject, NSObjectNSKeyValueObserverRegistration, NSPoint, NSRect, NSSize, NSString, NSUserDefaults,
 };
 
 use super::log;
@@ -230,15 +230,20 @@ fn show() {
             image
         });
         let image = kept_image.or_else(|| app.as_deref().and_then(own_icon));
-        let view = image.map(|image| {
-            let view = NSImageView::initWithFrame(mtm.alloc(), objc2_foundation::NSRect::new(objc2_foundation::NSPoint::ZERO, tile.size()));
-            view.setWantsLayer(true);
-            view.setImage(Some(&image));
-            view
-        });
+        let view = image.map(|image| tile_view(mtm, &image, tile.size()));
         tile.setContentView(view.as_deref().map(|v| -> &NSView { v }));
         tile.display();
     });
+}
+
+/// A view of `image` filling a tile of `size`, whatever the image's own size: the app's own icon
+/// comes at 32 points, which an image view's default scaling (down only) would leave a speck in the
+/// middle of a 128-point tile.
+pub fn tile_view(mtm: MainThreadMarker, image: &NSImage, size: NSSize) -> Retained<NSImageView> {
+    let view = NSImageView::initWithFrame(mtm.alloc(), NSRect::new(NSPoint::ZERO, size));
+    view.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
+    view.setImage(Some(image));
+    view
 }
 
 #[link(name = "System", kind = "dylib")]
