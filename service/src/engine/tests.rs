@@ -21,7 +21,7 @@ use super::{Config, Destination, Engine, Failure, Fetched, Source, first_failure
 /// waited for later; the rest are those two, spelled for what they ask.
 impl Engine {
     /// `message` sent now, so it comes before anything sent after: its answer, to wait on later.
-    pub async fn send<T: Send + 'static>(
+    pub(super) async fn send<T: Send + 'static>(
         &self,
         message: impl FnOnce(oneshot::Sender<T>) -> Message,
     ) -> impl Future<Output = Result<T, Failure>> + Send + 'static {
@@ -34,7 +34,7 @@ impl Engine {
     }
 
     /// `message` sent as the future is first polled: its answer, to wait on later.
-    pub fn send_later<T: Send + 'static>(
+    pub(super) fn send_later<T: Send + 'static>(
         &self,
         message: impl FnOnce(oneshot::Sender<T>) -> Message + Send + 'static,
     ) -> impl Future<Output = Result<T, Failure>> + Send + 'static {
