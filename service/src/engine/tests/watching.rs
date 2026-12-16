@@ -120,16 +120,16 @@ async fn a_poll_finds_a_drive_that_stops_answering() {
     let (engine, _) = watched_pack(dir.path()).await;
     let patience = super::super::drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
     // Size checks are an hour apart: only a poll asks the drive.
-    let stall = stalled(&dir.path().join("downloads"), patience).await;
+    let silence = silenced(&dir.path().join("downloads"), patience).await;
     for _ in 0..2000 {
-        if stall.waited_out() == 1 {
+        if silence.waited_out() == 1 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    assert_eq!(stall.waited_out(), 1, "the poll's question was held up");
-    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
-    drop(stall);
+    assert_eq!(silence.waited_out(), 1, "the poll's question was held up");
+    assert_eq!(silence.outside(), 0, "every stat of the drive on its own thread");
+    drop(silence);
     engine.stop().await;
 }
 

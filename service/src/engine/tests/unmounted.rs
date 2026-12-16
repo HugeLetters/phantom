@@ -102,9 +102,9 @@ fn destinations_on_a_drive_share_it_wherever_its_mounted() {
         assert_ne!(drives::name(&nas.join("films")), drives::name(&other));
     }
     let patience = drives::Patience { wait: Duration::from_millis(100), unavailable_after: Duration::from_secs(60) };
-    let _stall = drives::stall(&nas, patience);
+    let _stall = drives::silence(&nas, patience);
     let on = nas.clone();
-    assert!(drives::ask(&nas.join("films"), move || drives::stalls(&on)).is_err(), "silent");
+    assert!(drives::ask(&nas.join("films"), move || drives::wait_if_silenced(&on)).is_err(), "silent");
     assert!(drives::ask(&nas.join("music"), || ()).is_err(), "and so for every folder on it");
     assert!(drives::ask(&other, || ()).is_ok());
 }

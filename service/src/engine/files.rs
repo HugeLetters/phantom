@@ -74,7 +74,7 @@ pub fn disk_of(files: &[Expected], notes: &BTreeMap<usize, Note>, shared: &[u64]
 
 /// What's at `file`'s path: the file there, its names, or something else, and what `note` says of it.
 fn found(file: &Expected, note: Option<&Note>) -> Found {
-    super::drives::stalls(&file.path);
+    super::drives::wait_if_silenced(&file.path);
     let meta = fs::symlink_metadata(&file.path).ok();
     let there = meta.as_ref().filter(|m| m.is_file());
     let at = there.map(|m| Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() });
@@ -96,7 +96,7 @@ pub fn seen(destination: &AbsolutePath, check: impl FnOnce() -> Disk) -> Result<
 
 /// The regular file at `path`, if there is one: a symbolic link there, even to one, isn't (#267).
 pub fn stamp(path: &Path) -> Option<Stamp> {
-    super::drives::stalls(path);
+    super::drives::wait_if_silenced(path);
     let m = fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
     Some(Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() })
 }
@@ -142,7 +142,7 @@ pub fn unavailable(destination: &AbsolutePath) -> Option<Unavailable> {
 /// away. Asked on the drive's own thread ([`drives::ask`](super::drives::ask)), it finds a drive that
 /// has stopped answering without opening anything.
 pub fn feel(destination: &AbsolutePath) {
-    super::drives::stalls(destination);
+    super::drives::wait_if_silenced(destination);
     let _ = std::fs::metadata(destination);
 }
 
@@ -163,7 +163,7 @@ pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
         return Some(Unavailable::DriveNotConnected { name });
     }
     let path = destination.to_owned();
-    super::drives::stalls(destination);
+    super::drives::wait_if_silenced(destination);
     match std::fs::read_dir(destination) {
         Ok(_) => None,
         Err(e) => Some(match e.kind() {

@@ -177,7 +177,7 @@ async fn a_pause_and_a_stop_let_go_of_the_files_off_the_actor() {
         let open = opens(&dir.path().join("downloads/pack"));
         become_open(&open, 1, "seeding").await;
         let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
-        let stall = drives::stall(&dir.path().join("downloads"), patience);
+        let silence = drives::silence(&dir.path().join("downloads"), patience);
         let answered = tokio::time::timeout(Duration::from_secs(10), async {
             match stop {
                 false => {
@@ -188,12 +188,12 @@ async fn a_pause_and_a_stop_let_go_of_the_files_off_the_actor() {
             }
         })
         .await;
-        let outside = stall.outside();
-        stall.answers(true);
+        let outside = silence.outside();
+        silence.answers(true);
         assert!(answered.is_ok(), "answered, stop {stop}");
         assert_eq!(outside, 0, "nothing of the drive asked on the actor, stop {stop}");
         become_open(&open, 0, "let go of once the drive answers").await;
-        drop(stall);
+        drop(silence);
         if !stop {
             engine.stop().await;
         }

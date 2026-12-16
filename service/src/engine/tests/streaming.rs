@@ -389,11 +389,11 @@ async fn a_read_under_way_that_hangs_holds_up_no_pause() {
     let patience = super::super::drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(1) };
     let downloads = dir.path().join("downloads");
     server.engine.command(id, TorrentCommand::Resume).await.unwrap();
-    let stall = stalled(&downloads, patience).await;
+    let silence = silenced(&downloads, patience).await;
     let path = proto::AbsolutePath::new(&downloads).unwrap();
     wait_for(&server.engine, id, Status::DestinationUnavailable { reason: proto::Unavailable::CantOpen { path } }).await;
     assert!(gate.waiting(), "still reading");
-    stall.answers(true);
+    silence.answers(true);
     gate.hold(false);
     until(&server.engine, id, |s| !matches!(s, Status::DestinationUnavailable { .. })).await;
     server.engine.stop().await;

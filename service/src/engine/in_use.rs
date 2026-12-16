@@ -406,7 +406,7 @@ impl File {
 
     fn rest_unless(&self, woken: Option<u64>) {
         // Where a drive that doesn't answer holds it up, in a test: never on the actor (#835).
-        super::drives::stalls(&self.path);
+        super::drives::wait_if_silenced(&self.path);
         let mut state = self.state();
         // Under its lock, which [`Handles::wake`] takes after it counts: either it's woken after, or not rested.
         if woken.is_some_and(|woken| woken != self.handles.woken()) {
@@ -467,7 +467,7 @@ impl File {
 impl Drop for File {
     fn drop(&mut self) {
         if self.state.get_mut().unwrap_or_else(PoisonError::into_inner).handle.is_some() {
-            super::drives::stalls(&self.path);
+            super::drives::wait_if_silenced(&self.path);
         }
     }
 }

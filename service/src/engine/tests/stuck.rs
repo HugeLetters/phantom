@@ -24,7 +24,7 @@ struct Drive {
     /// Lets the write go however the test ends.
     _opens: Opens,
     /// Keeps the drive's patience.
-    _patience: drives::Stall,
+    _patience: drives::Silence,
     _seeder: Arc<librqbit::Session>,
     downloads: PathBuf,
     film: u64,
@@ -53,7 +53,7 @@ async fn drive(dir: &Path, patience: drives::Patience) -> Drive {
     wait_for(&engine, elsewhere, Status::Paused).await;
     let film = add(&engine, &downloads, AddSource::TorrentFile(torrent), true).await.unwrap().id;
     wait_for(&engine, film, Status::Paused).await;
-    let held = drives::stall(&downloads, patience);
+    let held = drives::silence(&downloads, patience);
     held.answers(true);
     Drive { engine: Arc::new(engine), gate, _opens: opens, _patience: held, _seeder: seeder, downloads, film, hash, pack, elsewhere, whole }
 }

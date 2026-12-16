@@ -90,18 +90,18 @@ impl Actor {
     }
 
     /// Both ticks, the size checks' held at one of its looks.
-    async fn tick(&mut self, at_look: Option<(usize, Arc<files::Gate>)>) {
+    async fn tick(&mut self, at_size_check: Option<(usize, Arc<files::Gate>)>) {
         if self.polling() {
             self.poll_tick().await;
         }
-        self.hooks.at_look = at_look;
+        self.hooks.at_size_check = at_size_check;
         self.size_check_tick().await;
-        self.hooks.at_look = None;
+        self.hooks.at_size_check = None;
     }
 
     /// [`Message::Tick`]: what it starts is over once it's answered, and hasn't landed.
-    pub(super) async fn tick_by_hand(&mut self, at_look: Option<(usize, Arc<files::Gate>)>, inbox: &mut mpsc::Receiver<Message>) {
-        self.tick(at_look).await;
+    pub(super) async fn tick_by_hand(&mut self, at_size_check: Option<(usize, Arc<files::Gate>)>, inbox: &mut mpsc::Receiver<Message>) {
+        self.tick(at_size_check).await;
         self.jobs_over(inbox).await;
     }
 

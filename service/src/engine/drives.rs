@@ -6,7 +6,7 @@
 //! thread and waits at most [`Patience::wait`] for it; [`tell`] hands it something to do there, and waits
 //! for none of it. Past that the drive is [`Silent`], and every
 //! later question to it is answered so at once, without running, until the stuck one returns: the
-//! drive holds up its caller once per stall, for at most that long. A question asked inside one runs
+//! drive holds up its caller once per silence, for at most that long. A question asked inside one runs
 //! where it is.
 //!
 //! A drive is what's mounted where a destination is ([`crate::platform::drive_at`]), or on the disk the
@@ -162,8 +162,8 @@ fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'st
                 return Ok(answer.recv().expect("sent as it ended"));
             }
             #[cfg(test)]
-            if let Some(stalled) = stalled(&drive) {
-                stalled.waited_out.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some(silenced) = silenced(&drive) {
+                silenced.waited_out.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
             let d = drives.get_mut(&drive).expect("its thread runs the question");
             let stuck = *d.stuck.get_or_insert(Stuck { since, asked });
@@ -213,7 +213,7 @@ pub fn name(destination: &Path) -> String {
 pub fn names(folder: &Path) -> Names {
     let at = folder.to_owned();
     ask(folder, move || {
-        stalls(&at);
+        wait_if_silenced(&at);
         Names::of(&at)
     })
     .unwrap_or_default()
@@ -230,100 +230,100 @@ fn patience(_: &Path) -> Patience {
 }
 
 /// A drive that stops answering without going away, for a test: every stat and read of the engine's
-/// size checks under a path [`stall`]ed, on a drive's thread, waits, as on a network volume whose
+/// size checks under a path [`silence`]ed, on a drive's thread, waits, as on a network volume whose
 /// server is paused, until it's let answer or dropped.
 #[cfg(test)]
-static STALLED: Mutex<Vec<(PathBuf, Arc<Stalled>)>> = Mutex::new(Vec::new());
+static SILENCED: Mutex<Vec<(PathBuf, Arc<Silenced>)>> = Mutex::new(Vec::new());
 
 #[cfg(test)]
-struct Stalled {
+struct Silenced {
     gate: super::files::Gate,
     patience: Patience,
-    /// Stats and reads made off a drive's thread while it was stalled.
+    /// Stats and reads made off a drive's thread while it was silenced.
     outside: std::sync::atomic::AtomicUsize,
     /// Questions to it whose caller waited out its [`Patience::wait`].
     waited_out: std::sync::atomic::AtomicUsize,
 }
 
-/// A drive stalled under a path, for a test: answers again as it's dropped.
+/// A drive silenced under a path, for a test: answers again as it's dropped.
 #[cfg(test)]
-pub struct Stall {
+pub struct Silence {
     at: Vec<PathBuf>,
-    stalled: Arc<Stalled>,
+    silenced: Arc<Silenced>,
 }
 
 #[cfg(test)]
-impl Stall {
-    /// Whether something waits on the stalled drive now.
+impl Silence {
+    /// Whether something waits on the silenced drive now.
     pub fn waiting(&self) -> bool {
-        self.stalled.gate.waiting()
+        self.silenced.gate.waiting()
     }
 
-    /// Lets it answer, or stalls it again.
+    /// Lets it answer, or wait_if_silenced it again.
     pub fn answers(&self, answers: bool) {
-        self.stalled.gate.hold(!answers);
+        self.silenced.gate.hold(!answers);
     }
 
     /// How many questions held up their caller for the whole of [`Patience::wait`]: those found silent
     /// at once aren't counted.
     pub fn waited_out(&self) -> usize {
-        self.stalled.waited_out.load(std::sync::atomic::Ordering::SeqCst)
+        self.silenced.waited_out.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// How many stats and reads of it were made off its drive's thread: each would have held up its caller.
     pub fn outside(&self) -> usize {
-        self.stalled.outside.load(std::sync::atomic::Ordering::SeqCst)
+        self.silenced.outside.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
 #[cfg(test)]
-impl Drop for Stall {
+impl Drop for Silence {
     fn drop(&mut self) {
-        STALLED.lock().unwrap().retain(|(at, _)| !self.at.contains(at));
-        self.stalled.gate.hold(false);
+        SILENCED.lock().unwrap().retain(|(at, _)| !self.at.contains(at));
+        self.silenced.gate.hold(false);
     }
 }
 
 /// Stalls the drive under `folder` (as named, and as its links resolve) until the result is dropped,
 /// its questions waited for and its destination unavailable as `patience` says.
 #[cfg(test)]
-pub fn stall(folder: &Path, patience: Patience) -> Stall {
-    let stalled = Arc::new(Stalled { gate: Default::default(), patience, outside: Default::default(), waited_out: Default::default() });
-    stalled.gate.hold(true);
+pub fn silence(folder: &Path, patience: Patience) -> Silence {
+    let silenced = Arc::new(Silenced { gate: Default::default(), patience, outside: Default::default(), waited_out: Default::default() });
+    silenced.gate.hold(true);
     let mut at = vec![folder.to_owned()];
     at.extend(folder.canonicalize().ok().filter(|c| c != folder));
-    STALLED.lock().unwrap().extend(at.iter().map(|a| (a.clone(), stalled.clone())));
-    Stall { at, stalled }
+    SILENCED.lock().unwrap().extend(at.iter().map(|a| (a.clone(), silenced.clone())));
+    Silence { at, silenced }
 }
 
 #[cfg(test)]
-fn stalled(path: &Path) -> Option<Arc<Stalled>> {
-    STALLED.lock().unwrap().iter().find(|(at, _)| path.starts_with(at)).map(|(_, s)| s.clone())
+fn silenced(path: &Path) -> Option<Arc<Silenced>> {
+    SILENCED.lock().unwrap().iter().find(|(at, _)| path.starts_with(at)).map(|(_, s)| s.clone())
 }
 
 #[cfg(test)]
 fn patience(drive: &Path) -> Patience {
-    stalled(drive).map_or(PATIENCE, |s| s.patience)
+    silenced(drive).map_or(PATIENCE, |s| s.patience)
 }
 
-/// Waits while the drive under `path` is [`stall`]ed: where a stat or read of it is made. One made
-/// off a drive's thread is counted instead ([`Stall::outside`]), and not held: held, it would hold up
+/// Waits while the drive under `path` is [`silence`]ed: where a stat or read of it is made. One made
+/// off a drive's thread is counted instead ([`Silence::outside`]), and not held: held, it would hold up
 /// the engine for good, and the test would only time out.
 #[cfg(test)]
-pub fn stalls(path: &Path) {
-    let Some(stalled) = stalled(path) else { return };
+pub fn wait_if_silenced(path: &Path) {
+    let Some(silenced) = silenced(path) else { return };
     if !INSIDE.get() {
-        if stalled.gate.is_held() {
-            stalled.outside.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if silenced.gate.is_held() {
+            silenced.outside.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
         return;
     }
-    stalled.gate.wait();
+    silenced.gate.wait();
 }
 
 #[cfg(not(test))]
 #[inline]
-pub fn stalls(_: &Path) {}
+pub fn wait_if_silenced(_: &Path) {}
 
 #[cfg(test)]
 mod tests {
@@ -340,18 +340,18 @@ mod tests {
     fn a_silent_drive_holds_up_one_question_and_answers_the_rest_at_once_until_it_answers() {
         let dir = tempfile::tempdir().unwrap();
         let patience = Patience { wait: Duration::from_millis(100), unavailable_after: Duration::from_secs(60) };
-        let stall = stall(dir.path(), patience);
+        let silence = silence(dir.path(), patience);
         let path = dir.path().to_owned();
         let first = ask(dir.path(), move || {
-            stalls(&path);
+            wait_if_silenced(&path);
             1
         });
-        let silent = first.expect_err("stalled");
+        let silent = first.expect_err("silenced");
         assert!(!silent.unavailable());
         let again = ask(dir.path(), || 2);
         assert_eq!(again.map_err(|s| s.since), Err(silent.since), "the same silence");
-        assert_eq!(stall.waited_out(), 1, "at once: not waited for");
-        stall.answers(true);
+        assert_eq!(silence.waited_out(), 1, "at once: not waited for");
+        silence.answers(true);
         let mut answered = None;
         for _ in 0..2000 {
             if let Ok(n) = ask(dir.path(), || 3) {

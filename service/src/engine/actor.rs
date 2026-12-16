@@ -94,7 +94,7 @@ pub(super) mod moving;
 mod over;
 mod steps;
 mod streams;
-pub use steps::Carried;
+pub use steps::WaitingMoves;
 mod undoing;
 
 use inflight::{InFlight, TaskEnd};
@@ -199,10 +199,10 @@ pub(super) enum Message {
     DefaultFolderProbe(default_folder::Report),
     /// Record what's missing, pause what runs, stop the session, answer and end: with the pieces
     /// each torrent has, and (a restart for new settings) the Moves it didn't start.
-    Stop(Ending, oneshot::Sender<steps::Carried>),
+    Stop(Ending, oneshot::Sender<steps::WaitingMoves>),
     /// The Moves the engine before this one didn't start as it restarted for new settings: they
     /// arrive, in their order, each with its client. Answered once they're in.
-    Resume(steps::Carried, oneshot::Sender<()>),
+    Resume(steps::WaitingMoves, oneshot::Sender<()>),
     /// New seeding limits, from the settings.
     Seeding(seeding::Limits),
     /// Why peers on the internet likely can't connect, if they can't (`reach.rs`).
@@ -212,7 +212,7 @@ pub(super) enum Message {
     /// Lands what a background job came to, where a test does it by hand ([`landing`]).
     #[cfg(test)]
     Land(bool, oneshot::Sender<landing::Landed>),
-    /// Ticks, where a test does it by hand, held at a look of its own: [`Hooks::at_look`].
+    /// Ticks, where a test does it by hand, held at a size check of its own: [`Hooks::at_size_check`].
     #[cfg(test)]
     Tick(Option<(usize, Arc<files::Gate>)>, oneshot::Sender<()>),
     /// Runs the closure on the actor, for tests to look inside.
@@ -745,8 +745,8 @@ impl Actor {
                         let _ = reply.send(landed);
                     }
                     #[cfg(test)]
-                    Some(Message::Tick(at_look, reply)) => {
-                        self.tick_by_hand(at_look, inbox).await;
+                    Some(Message::Tick(at_size_check, reply)) => {
+                        self.tick_by_hand(at_size_check, inbox).await;
                         let _ = reply.send(());
                     }
                     Some(message) => {
@@ -1037,7 +1037,7 @@ impl Actor {
 
     /// Stops everything; returns the pieces each torrent (by info hash) has, for `Engine::stop`,
     /// and the Moves a restart for new settings didn't start.
-    async fn stop(&mut self, ending: Ending, inbox: &mut mpsc::Receiver<Message>) -> steps::Carried {
+    async fn stop(&mut self, ending: Ending, inbox: &mut mpsc::Receiver<Message>) -> steps::WaitingMoves {
         // At a shutdown, what waits on a lane doesn't start: its client hears the service is
         // stopping, and an action leaves the stack as one that never started. The undos, pressed,
         // still run: an Undo never waits. At a restart for new settings the service carries on, so
@@ -2005,10 +2005,10 @@ impl Actor {
         self.note_made(id);
         let seen = self.size_checked(id);
         #[cfg(test)]
-        self.hooks.look();
+        self.hooks.size_check();
         self.size_check_files(id, seen.as_ref());
         #[cfg(test)]
-        self.hooks.look();
+        self.hooks.size_check();
         let Some(seen) = seen else { return };
         if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow the torrent's files");
@@ -2016,7 +2016,7 @@ impl Actor {
         // A file set Off found gone, or not the torrent's, is let go of now, if the torrent is free (rule 6);
         // one changed since noted is read first.
         #[cfg(test)]
-        self.hooks.look();
+        self.hooks.size_check();
         self.read_off_files(id);
         self.let_go_of(id, None).await;
     }

@@ -43,7 +43,7 @@ pub(crate) trait Effects: Send + Sync + 'static {
     fn ask_restart(&self) -> impl Future<Output = ()> + Send;
 
     /// Starts the next engine as `settings` say ([`Running::start`]).
-    fn start(&self, settings: &mut Settings, carried: engine::Carried) -> impl Future<Output = Result<Running>> + Send;
+    fn start(&self, settings: &mut Settings, carried: engine::WaitingMoves) -> impl Future<Output = Result<Running>> + Send;
 }
 
 /// The handle: every change is a message to the actor's task.
@@ -61,7 +61,7 @@ enum Message {
 /// A restart's ask: the next engine, started as the settings say, with the Moves the one before
 /// didn't start.
 struct Start {
-    carried: engine::Carried,
+    carried: engine::WaitingMoves,
     reply: oneshot::Sender<Result<Running>>,
 }
 
@@ -91,7 +91,7 @@ impl SettingsActor {
     }
 
     /// The next engine: the first, or a restart's, which the actor asked for and waits for.
-    pub async fn start(&self, carried: engine::Carried) -> Result<Running> {
+    pub async fn start(&self, carried: engine::WaitingMoves) -> Result<Running> {
         let (reply, started) = oneshot::channel();
         let _ = self.starts.send(Start { carried, reply });
         started.await.map_err(|_| anyhow::anyhow!("the settings are gone"))?
