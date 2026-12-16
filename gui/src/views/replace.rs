@@ -6,7 +6,7 @@
 //! or × is Cancel, which skips only this torrent. It's modal as the clash dialog is.
 
 use client::display;
-use rune::{El, KeyEvent, Tx, col};
+use rune::{El, KeyEvent, Tx, col, el, row};
 
 use super::clash::return_does;
 use crate::model::Phantom;
@@ -67,6 +67,6 @@ fn body(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
         row().w_full().gap(ui.spacing().s4).center_y().child(path).child(el().grow(1.0)).child(button)
     });
     let more = yours.len().saturating_sub(PATHS);
-    let more = (more > 0).then(|| ui.dialog_line(&display::moving::clash_more(more)));
+    let more = (more > 0).then(|| ui.dialog_line(&display::moving::replace_more(more)));
     col().key("replace-body").w_full().gap(ui.spacing().s1).children(lines).children(more)
 }

@@ -102,6 +102,11 @@ pub fn clash_show_in_list() -> &'static str {
     "Show in list"
 }
 
+/// Under the paths the Replace dialog shows, for those it leaves out: "and 2 more".
+pub fn replace_more(more: usize) -> String {
+    format!("and {more} more")
+}
+
 /// What the clash dialog asks once Rename… is pressed: "A new name for Album in Films".
 pub fn clash_new_name(name: &str, to: &AbsolutePath) -> String {
     format!("A new name for {name} in {}", folder_name(to))
