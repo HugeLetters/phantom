@@ -6,7 +6,8 @@
 # is passed over; a remote run isn't blocked by an older Mac waiter, nor the reverse; a run that falls back
 # from the worker to the Mac keeps its turn; a dropped connection is tried again; a run that ends leaves no ticket. No worker
 # needed: a stand-in for ssh holds the worker's slot, a stand-in for cargo the Mac's (with temp lock
-# paths, never the real /tmp/phantom-heavy.N), and the repo is a throwaway one.
+# paths, never the real /tmp/phantom-heavy.N), and the repo is a throwaway one. Also: the Mac has two
+# slots with coordination/night-shift, one without.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/phantom-queue-test.XXXXXX") && tmp=$(cd "$tmp" && pwd -P) || exit 1
@@ -180,3 +181,30 @@ rm -f /tmp/phantom-heavy.down.queue_test "$tmp/down"
 got=$(tr '\n' ' ' <"$tmp/morder")
 [[ $got == "f-holder f-fallback f-young " ]] || { echo "BAD  fallback order: $got"; cat "$tmp/log"; exit 1; }
 echo "ok   a fallback keeps its turn: $got"
+
+# Night shift: with coordination/night-shift in the main checkout the Mac has two slots, without it one.
+# PHANTOM_HEAVY_SLOTS wins over the file.
+rm -f "$tmp/go3" "$tmp/order" "$tmp/morder"
+find "$tmp/queue" -type f -delete
+mkdir -p "$tmp/repo/coordination"
+holds() { # holds N [VAR=value]: start two Mac runs, wait, and check N of them hold a slot
+    local n=$1 p
+    rm -f "$tmp/go3" "$tmp/morder"
+    for r in n-1 n-2; do
+        env "${@:2}" PHANTOM_HEAVY_WHERE=mac RUN=$r scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+        sleep 1
+    done
+    sleep 2
+    got=$(wc -l <"$tmp/morder")
+    touch "$tmp/go3"
+    for p in $(jobs -p); do wait "$p"; done
+    find "$tmp/queue" -type f -delete
+    [[ $got -eq $n ]] || { echo "BAD  $n Mac slots expected, ${got} runs held one ($*)"; cat "$tmp/log"; exit 1; }
+}
+holds 1
+echo "night shift: test" >"$tmp/repo/coordination/night-shift"
+holds 2
+holds 1 PHANTOM_HEAVY_SLOTS=1
+rm -f "$tmp/repo/coordination/night-shift"
+holds 2 PHANTOM_HEAVY_SLOTS=2
+echo "ok   the Mac has two slots with coordination/night-shift, one without; PHANTOM_HEAVY_SLOTS wins"
