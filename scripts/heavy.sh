@@ -372,12 +372,13 @@ fi
 # offline worker costs one 3 s probe a minute, not one per run.
 
 # The queues: a folder per target (remote, mac), a file per waiting run, named by its turn (0 for a
-# landing, else 1; when it came; its pid). Each run touches its own every second, so a file untouched
+# landing, else 1; when it came; its pid, which breaks a tie
+# between runs queued in the same second). Each run touches its own every second, so a file untouched
 # for 20 s is a run that was killed, and is passed over. Only the first in turn tries its target.
 queue=${PHANTOM_HEAVY_QUEUE:-/tmp/phantom-heavy.queues}
 turn=1
 [[ $PWD =~ /land-[0-9]+$ ]] && turn=0
-tname=$turn-$(date +%s)-$
+tname=$turn-$(date +%s)-$(printf %07d $$)
 target=
 ticket=
 goto() { # join the queue of a target, moving the ticket (same name, so same turn) if it's in another
