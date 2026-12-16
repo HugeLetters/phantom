@@ -273,6 +273,15 @@ fn pane_status(s: &Phantom) -> &Status {
 
 /// The files; with `settable`, a click on a file's priority turns it Off, or Normal once it's Off (High
 /// and Low are set from the menus, #10): for the selected files if it's one of them, else for it alone.
+/// A file's bar: under Files don't match and Missing files only the files at fault are red, and they
+/// say so in their own cell, so the others show an empty bar, as Unchecked does.
+fn file_bar(bar: Bar) -> Bar {
+    match bar {
+        Bar::Halted(proto::Halted::FilesDontMatch | proto::Halted::MissingFiles) => Bar::Halted(proto::Halted::Unchecked),
+        bar => bar,
+    }
+}
+
 fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     // The Files list offers the file commands, for its selection.
     s.mounted.offer(crate::commands::OnFiles::ALL);
@@ -321,7 +330,9 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
             "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
             "progress" if f.mismatched => cui.cell(cui.cell_text(display::app::doesnt_match(), Tone::Error, false), Align::Start),
             // A halted torrent's files show no number, as it does (ADR 0015, rule 3).
-            "progress" => cui.cell(cui.progress_bar(Bar::of(f.progress(), pane_status(s))), Align::Start),
+            // Beside the files at fault (Files don't match, Missing files), the others show it as
+            // Unchecked does: an empty bar, so only "Doesn't match" and "Missing" are red.
+            "progress" => cui.cell(cui.progress_bar(file_bar(Bar::of(f.progress(), pane_status(s)))), Align::Start),
             "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
             _ => {
                 let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };
@@ -402,5 +413,24 @@ fn home_relative(path: &Path) -> String {
     match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) => Path::new("~").join(rest).display().to_string(),
         None => path.display().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proto::Halted::*;
+
+    use super::{Bar, file_bar};
+
+    /// Under Files don't match and Missing files the files not at fault show an empty bar; every other
+    /// bar is drawn as it is (Destination unavailable: the whole folder is at fault).
+    #[test]
+    fn only_the_files_at_fault_are_red() {
+        for at_fault in [FilesDontMatch, MissingFiles] {
+            assert_eq!(file_bar(Bar::Halted(at_fault)), Bar::Halted(Unchecked));
+        }
+        for same in [Bar::Halted(Unchecked), Bar::Halted(DestinationUnavailable), Bar::Halted(Error), Bar::Fraction(0.5)] {
+            assert_eq!(file_bar(same), same);
+        }
     }
 }

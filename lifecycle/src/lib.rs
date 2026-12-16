@@ -850,7 +850,9 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // and then it downloads the rest.
         // A Resume there asks first (rule 4): only Replace answers it. Not once a listed or missing file
         // changed since read and is full size: that's checked (rule 2). With nothing listed, nothing is asked.
-        (P::FilesDontMatch { files, resume_checks: false, .. }, Command(C::Resume)) if !files.is_empty() => Err(Refusal::AsksFirst),
+        (P::FilesDontMatch { files, resume_checks: false, .. }, Command(C::Resume)) if !files.is_empty() => {
+            Err(Refusal::AsksFirst { yours: Vec::new() })
+        }
         (P::FilesDontMatch { .. }, Command(C::Resume)) => to(Wants::Run, asked(&s.phase)),
         (P::FilesDontMatch { .. }, Command(C::Check)) => phase(asked(&s.phase)),
         (P::FilesDontMatch { .. }, Command(C::CancelCheck)) => Err(Refusal::NotChecking),
@@ -1414,7 +1416,9 @@ mod tests {
                 when: |s, e| is(Action::Resume)(s, e) && !partly(&s.phase),
                 then: |s, e, r| match &s.phase {
                     Phase::DestinationUnavailable { .. } => unavailable(s, e, r),
-                    Phase::FilesDontMatch { files, resume_checks: false, .. } if !files.is_empty() => *r == Err(Refusal::AsksFirst),
+                    Phase::FilesDontMatch { files, resume_checks: false, .. } if !files.is_empty() => {
+                        matches!(r, Err(Refusal::AsksFirst { .. }))
+                    }
                     Phase::FilesDontMatch { .. } | Phase::Unchecked | Phase::Error { .. } => {
                         *r == Ok(State::new(Wants::Run, Phase::CheckDue { was: Box::new(s.phase.clone()) }))
                     }

@@ -142,7 +142,9 @@ async fn a_longer_file_and_an_incomplete_hard_link_stop_the_torrent_and_are_neve
     for command in [TorrentCommand::Check, TorrentCommand::Resume] {
         let sent = engine.command(id, command.clone()).await;
         match command {
-            TorrentCommand::Resume => assert_eq!(super::deny::refusal_of(sent.unwrap_err()), TorrentRefusal::AsksFirst, "it asks first"),
+            TorrentCommand::Resume => {
+                assert!(matches!(super::deny::refusal_of(sent.unwrap_err()), TorrentRefusal::AsksFirst { .. }), "it asks first")
+            }
             _ => sent.unwrap(),
         }
         size_checks(&engine, 4).await;

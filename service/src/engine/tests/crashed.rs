@@ -453,7 +453,7 @@ async fn moved_missing(then: MovedThen) {
     // Resume asks first (rule 4); a Check finds again: the file it took as a.bin is the person's, nothing
     // of which matched (#374). Its files don't match, and neither of the person's is written.
     let asked = engine.command(id, TorrentCommand::Resume).await.unwrap_err();
-    assert_eq!(super::deny::refusal_of(asked), proto::TorrentRefusal::AsksFirst, "{then:?}");
+    assert!(matches!(super::deny::refusal_of(asked), proto::TorrentRefusal::AsksFirst { .. }), "{then:?}");
     engine.command(id, TorrentCommand::Check).await.unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
     assert_eq!(std::fs::read(&b).unwrap(), other(), "{then:?}: as it was put there");

@@ -63,7 +63,7 @@ async fn an_add_over_files_that_dont_match_stops_and_writes_nothing() {
     for command in [TorrentCommand::Check, TorrentCommand::Resume] {
         let sent = engine.command(id, command.clone()).await;
         match command {
-            TorrentCommand::Resume => assert_eq!(refusal_of(sent.unwrap_err()), TorrentRefusal::AsksFirst, "it asks first"),
+            TorrentCommand::Resume => assert!(matches!(refusal_of(sent.unwrap_err()), TorrentRefusal::AsksFirst { .. }), "it asks first"),
             _ => sent.unwrap(),
         }
         wait_for(&engine, id, Status::FilesDontMatch).await;
@@ -411,7 +411,7 @@ async fn a_file_replaced_by_one_holding_other_bytes_doesnt_match() {
     let was = as_it_is(&file(dir.path(), "a.bin"));
     engine.command(id, TorrentCommand::Check).await.unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
-    assert_eq!(refusal_of(engine.command(id, TorrentCommand::Resume).await.unwrap_err()), TorrentRefusal::AsksFirst);
+    assert!(matches!(refusal_of(engine.command(id, TorrentCommand::Resume).await.unwrap_err()), TorrentRefusal::AsksFirst { .. }));
     wait_for(&engine, id, Status::FilesDontMatch).await;
     settled(&engine).await;
     assert_eq!(as_it_is(&file(dir.path(), "a.bin")), was, "as the person left it");
@@ -558,7 +558,11 @@ async fn resume_at_files_dont_match_asks_first_and_replace_runs_it() {
     wait_for(&engine, id, Status::FilesDontMatch).await;
     engine.command(id, TorrentCommand::Pause).await.unwrap();
     let asked = engine.command(id, TorrentCommand::Resume).await.unwrap_err();
-    assert_eq!(refusal_of(asked), TorrentRefusal::AsksFirst);
+    assert_eq!(
+        refusal_of(asked),
+        TorrentRefusal::AsksFirst { yours: vec!["pack/a.bin".into()] },
+        "it names the person's file below the folder the torrent was added into"
+    );
     settled(&engine).await;
     assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs, "nothing moved");
     wait_for(&engine, id, Status::FilesDontMatch).await;

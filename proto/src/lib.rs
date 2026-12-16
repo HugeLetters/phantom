@@ -1042,8 +1042,13 @@ pub enum TorrentRefusal {
     NothingToReplace,
     /// Resume on a torrent whose files don't match: it asks first (rule 4), "Replace your files
     /// with the torrent's? Yours go to the Trash." Only Replace answers yes. Not refused once a file
-    /// changed since it was read: it's checked.
-    AsksFirst,
+    /// changed since it was read: it's checked. `yours`: the files of the person's that go to the
+    /// Trash, as it says (those that don't match, not the missing), each below the folder the torrent
+    /// was added into, so it starts with the torrent's own folder; a single-file torrent's is its
+    /// file name. The service fills it as it refuses; the lifecycle's own refusal has none.
+    AsksFirst {
+        yours: Vec<PathBuf>,
+    },
     /// Replace on a torrent whose file at `path`, which doesn't match, is another torrent
     /// in the list's own, `other`'s (its note names it, #374): trashing it would take it from that
     /// one. Nothing moved.

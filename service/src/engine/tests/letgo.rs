@@ -986,7 +986,7 @@ async fn a_peer_is_sent_of_a_file_written_by_hand_only_what_the_undo_of_its_move
         if !valid && !refused {
             wait_for(&engine, id, Status::FilesDontMatch).await;
             let asked = engine.command(id, TorrentCommand::Resume).await.unwrap_err();
-            assert_eq!(super::deny::refusal_of(asked), TorrentRefusal::AsksFirst, "{case}");
+            assert!(matches!(super::deny::refusal_of(asked), TorrentRefusal::AsksFirst { .. }), "{case}");
             wait_for(&engine, id, Status::FilesDontMatch).await;
             assert_eq!(std::fs::read(&first).unwrap(), written, "{case}: as it was written");
             engine.stop().await;
