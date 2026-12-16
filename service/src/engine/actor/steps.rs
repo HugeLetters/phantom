@@ -872,16 +872,14 @@ impl Actor {
 
     /// Why torrent `id`'s files can't be reached, if its drive doesn't answer now ([`files::sight`]).
     pub(super) fn silent(&self, id: TorrentId) -> Option<proto::Unavailable> {
-        let torrent = self.torrents.get(&id)?;
-        let destination = &torrent.record.destination;
-        super::files::sight(destination).err().map(|_| {
-            // Still the start's wait for it: what a command says (#1267).
-            if let lifecycle::Phase::DestinationUnavailable { reason: reason @ proto::Unavailable::WaitingForDrive, .. } =
-                &torrent.lifecycle.phase
-            {
-                return reason.clone();
+        let destination = &self.torrents.get(&id)?.record.destination;
+        // In its first seconds of silence it's still waited for, as at the start; past rule 3's limit it's out of reach.
+        super::files::sight(destination).err().map(|silent| {
+            if silent.unavailable() {
+                proto::Unavailable::CantOpen { path: destination.clone() }
+            } else {
+                proto::Unavailable::WaitingForDrive
             }
-            proto::Unavailable::CantOpen { path: destination.clone() }
         })
     }
 

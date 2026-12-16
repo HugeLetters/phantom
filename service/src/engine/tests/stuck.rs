@@ -5,7 +5,7 @@
 use std::os::unix::fs::MetadataExt as _;
 use std::time::Instant;
 
-use proto::{FileName, FilePath, Unavailable};
+use proto::{Action, FileName, FilePath, Unavailable};
 
 use super::super::drives;
 use super::moving::{bytes_in, move_to};
@@ -127,6 +127,24 @@ async fn a_pause_over_a_stuck_write_is_answered_and_its_drive_is_unavailable_til
     wait_for(&d.engine, d.pack, Status::Seeding).await;
     d.command(TorrentCommand::Resume).await.unwrap();
     d.downloads_whole(&d.engine, &d.downloads.join("film"), ["a.bin", "b.bin"]).await;
+    d.engine.stop().await;
+}
+
+/// A drive of a running service that goes silent answers a command with Waiting for drive during its first
+/// seconds, as the start's does (#1267); the row holds what it last found (rule 3).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_in_a_drives_first_seconds_of_silence_is_told_it_is_waiting() {
+    let dir = temp();
+    let d = drive(dir.path(), LATER).await;
+    d.sticks().await;
+    d.command(TorrentCommand::Pause).await.unwrap();
+    let resume = d.command(TorrentCommand::Resume).await;
+    assert_eq!(
+        refusal(resume),
+        (d.film, TorrentRefusal::DestinationUnavailable { action: Action::Resume, reason: Unavailable::WaitingForDrive })
+    );
+    assert_eq!(find(&d.engine, d.pack).await.status, Status::Seeding, "the row holds what it last found");
+    d.answers();
     d.engine.stop().await;
 }
 

@@ -153,6 +153,28 @@ async fn a_drive_slow_to_answer_at_start_is_waited_for_not_waited_on() {
     engine.stop().await;
 }
 
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// The torrent leaves Waiting for drive as the drive answers, not at the next size check (here an hour away).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_leaves_waiting_for_drive_as_its_drive_answers() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let id = stopped_seeding(dir.path(), &downloads).await;
+    let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+    let silence = drives::silence(&downloads, patience);
+    let engine =
+        engine_polling(dir.path(), HOUR, HOUR, super::super::trash::into(dir.path().join("trash"), Default::default(), Default::default()))
+            .await;
+    wait_for(&engine, id, Status::WaitingForDrive).await;
+    let answered = std::time::Instant::now();
+    silence.answers(true);
+    wait_for(&engine, id, Status::Seeding).await;
+    let took = answered.elapsed();
+    assert!(took < Duration::from_secs(3), "it left Waiting for drive {took:?} after the drive answered");
+    engine.stop().await;
+}
+
 /// A drive silent for the whole of rule 3's limit isn't waited for any more: its torrent is Destination
 /// unavailable (*Can't open the folder*), and comes back as it was once the drive answers.
 #[tokio::test(flavor = "multi_thread")]
