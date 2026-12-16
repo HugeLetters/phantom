@@ -135,6 +135,27 @@ echo "ok   a Mac run isn't blocked by an older remote waiter"
 touch "$tmp/go"
 for p in $(jobs -p); do wait "$p"; done
 
+# Two runs queued in the same second get distinct tickets and keep their order (the pid breaks the tie).
+rm -f "$tmp/go3" "$tmp/order" "$tmp/morder"
+find "$tmp/queue" -type f -delete
+printf '#!/bin/bash\n[[ $* == +%%s ]] && { echo 1000; exit 0; }\nexec /bin/date "$@"\n' >"$tmp/bin/date"
+chmod +x "$tmp/bin/date"
+PHANTOM_HEAVY_WHERE=mac RUN=s-holder scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok test -e "$tmp/morder"
+PHANTOM_HEAVY_WHERE=mac RUN=s-1 scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok waiting 1
+PHANTOM_HEAVY_WHERE=mac RUN=s-2 scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok waiting 2
+[[ $(find "$tmp/queue" -type f -name '1-1000-*' | wc -l) -eq 2 ]] || { echo "BAD  same-second runs share a ticket"; ls "$tmp/queue/mac"; exit 1; }
+touch "$tmp/go3"
+same() { [[ $(wc -l <"$tmp/morder") -eq 3 ]]; }
+until_ok same
+for p in $(jobs -p); do wait "$p"; done
+rm -f "$tmp/bin/date"
+got=$(tr '\n' ' ' <"$tmp/morder")
+[[ $got == "s-holder s-1 s-2 " ]] || { echo "BAD  same-second order: $got"; cat "$tmp/log"; exit 1; }
+echo "ok   same-second runs keep distinct tickets and their order: $got"
+
 # A fallback keeps its turn: the Mac's slot is held; f (older) starts for the worker, which is down,
 # so it joins the Mac's queue with its own time; a younger Mac-only run must not pass it.
 rm -f "$tmp/go" "$tmp/go3" "$tmp/order" "$tmp/morder"
