@@ -21,6 +21,11 @@ const DEEP: &str = "Season 1/Extras/Subs/en/Forced/Signs and Songs";
 /// A season pack: `poster.jpg` first (the file that moves), two seasons, one of them six folders
 /// deep, and `more` folders (`More 00`…) at the top, to make the list scroll.
 fn pack(more: usize) -> MemoryService {
+    pack_in(ROOT, more)
+}
+
+/// [`pack`] in a torrent called `root`.
+fn pack_in(root: &str, more: usize) -> MemoryService {
     let mut paths: Vec<String> = ["poster.jpg", "Season 1/Episodes/e01.mkv", "Season 1/Extras/Subs/en/Forced/Signs and Songs/forced.srt"]
         .iter()
         .map(|p| p.to_string())
@@ -43,7 +48,7 @@ fn pack(more: usize) -> MemoryService {
             too_big: None,
         })
         .collect();
-    MemoryService::new().with_torrents(vec![torrent(1, ROOT)]).with_files(1, files)
+    MemoryService::new().with_torrents(vec![torrent(1, root)]).with_files(1, files)
 }
 
 /// Move to Folder… of `poster.jpg`, open, in a window of `size`.
@@ -132,18 +137,19 @@ fn it_opens_at_the_torrents_root_listing_only_the_folders_in_it() {
 /// last part, and no press.
 #[test]
 fn a_click_goes_in_and_the_path_bar_goes_back() {
-    let mut rt = open(pack(0), WIDE);
+    // A short name, so the whole path shows and every part of it can be pressed.
+    let mut rt = open(pack_in("Pack", 0), WIDE);
     let one = index_of(&rt, "Season 1");
     tap(&mut rt, &format!("folders-row-{one}"));
     assert_eq!(
         (here(&rt), bar(&rt), listed(&rt)),
-        ("Season 1".into(), vec![ROOT.into(), "Season 1".into()], vec!["Episodes".into(), "Extras".into()])
+        ("Season 1".into(), vec!["Pack".into(), "Season 1".into()], vec!["Episodes".into(), "Extras".into()])
     );
     go_to(&mut rt, "Season 1/Extras/Subs");
-    assert_eq!((bar(&rt).first().map(String::as_str), bar(&rt).last().map(String::as_str)), (Some(ROOT), Some("Subs")));
-    let one = index_of(&rt, "Season 1");
+    assert_eq!(bar(&rt), ["Pack", "Season 1", "Extras", "Subs"]);
     tap(&mut rt, &format!("folders-crumb-{one}"));
     assert_eq!(here(&rt), "Season 1");
+    go_to(&mut rt, "Season 1/Extras");
     tap(&mut rt, "folders-crumb-0");
     assert_eq!((here(&rt), listed(&rt)), (String::new(), vec!["Season 1".into(), "Season 2".into()]));
 }
