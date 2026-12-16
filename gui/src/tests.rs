@@ -1424,6 +1424,8 @@ fn add_clicked_with_text_that_isnt_a_link_says_why_in_a_neutral_tooltip() {
     tap(&mut rt, "add");
     assert_eq!(neutral(&rt, "add-note-content"), "Not a magnet link, a .torrent URL or an info hash");
     assert!(rt.find("add-note-icon").is_some(), "the error icon before the text");
+    let note = generated::rect_of(&rt, "add-note-content").expect("the note");
+    assert!(note[3] < 40.0, "Add's note is still one line: {note:?}");
 }
 
 #[test]

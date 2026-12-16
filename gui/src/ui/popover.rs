@@ -13,6 +13,8 @@ const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500)
 /// The widest a note gets before its text wraps; its space either side of the text is the look's
 /// `s5`.
 const MAX_WIDTH: f32 = 320.0;
+/// The error icon of a [refusal](Ui::refusal), in points.
+const ICON: f32 = 14.0;
 
 impl Ui {
     /// How Rune draws every `.help` tooltip: the notices popover's fill, an edge that is the popover's
@@ -89,10 +91,18 @@ impl Ui {
     /// its text. The text stays the text color, it says what's so; only the icon is the error's.
     fn refusal(&self, key: &str, message: &str) -> El {
         let k = &self.k;
-        let mark = icon(self.icon(Icon::Error), 14.0).color(k.c.danger.icon).key(format!("{key}-icon"));
+        let mark = icon(self.icon(Icon::Error), ICON).color(k.c.danger.icon).key(format!("{key}-icon"));
         let message = text(message.to_owned()).font(k.ty.text_small).color(k.c.text_base).max_lines(3).shrink().min_w(0.0);
-        let line = row().gap(self.spacing.s3).center_y().child(mark).child(message);
-        let body = col().key(format!("{key}-content")).role("tooltip").max_w(MAX_WIDTH).px(self.spacing.s5).py(self.spacing.s3).child(line);
+        // The text keeps the room it had before the icon came.
+        let gap = self.spacing.s3;
+        let line = row().gap(gap).center_y().child(mark).child(message);
+        let body = col()
+            .key(format!("{key}-content"))
+            .role("tooltip")
+            .max_w(MAX_WIDTH + ICON + gap)
+            .px(self.spacing.s5)
+            .py(self.spacing.s3)
+            .child(line);
         popover::raised(k, body, k.radius.md).border(1.0, self.colors.border_on_page)
     }
 
