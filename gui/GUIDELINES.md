@@ -114,7 +114,8 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   closes back to the item with ← or Escape, takes a slanting move into it, and opens to the left or
   moves up where there's no room. It checks the one every selected file has (none for a mix), and the
   column shows the word, muted only for Off, sorting High, Normal, Low, Off. A click sends Off
-  from High, Normal or Low, and Normal from Off; it never steps through High and Low.
+  from High, Normal or Low, and Normal from Off; it never steps through High and Low. The cell
+  looks the same hovered; only the cursor over it is the pointing hand.
   Enforced: `the_file_menu_offers_what_its_selection_allows`,
   `a_pick_in_the_file_menu_sets_every_selected_file_and_a_mix_has_no_check`,
   `priority_is_one_item_that_opens_its_submenu_on_hover`, `a_diagonal_move_into_the_priority_submenu_keeps_it_open`,

@@ -10,8 +10,8 @@
 //! original name after a Rename, #331; Rename… turns it into a field, in place, as wide), and on its right the Size and how much is Off when some
 //! files are. Under it, where it is, always, shortened in the middle as well (whole on hover), and
 //! on its right the problem it has, short and in the error color, when it has one. Where the
-//! window is short the header is one line (name · size · where), the problem on its hover. Then
-//! two tabs: Files, its files with their progress (or Missing) and priority (High, Normal, Low or Off), which a click turns off or, once Off, on
+//! window is short the header is one line (name · size · where), the problem on its hover, with the
+//! tabs at its right; whole, they're a row under it. The two tabs: Files, its files with their progress (or Missing) and priority (High, Normal, Low or Off), which a click turns off or, once Off, on
 //! (a placed file's original path on its hover, and Rename… a field in its row, #358);
 //! and Info, what it uploaded, its ratio, the seeding limit it stopped at, its info hash and magnet
 //! link (with Copy) and, when renamed, its original name. Everything else that can be done to it is
@@ -117,79 +117,90 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         let shown = crate::ui::shorten_middle(&location, |text| ui.caption_fits(text, room));
         ui.caption(shown).key("details-location").truncate().min_w(0.0).shrink().help(location.clone())
     };
+    let tab = s.prefs.tab();
+    let tab_els = || {
+        PaneTab::ALL
+            .into_iter()
+            .map(|each| {
+                ui.tab(each.title(), each == tab).key(format!("tab-{}", each.id())).on_press(move |s: &mut Phantom| s.prefs.set_tab(each))
+            })
+            .collect::<Vec<_>>()
+    };
     // Another torrent's name is a new title, not this one resizing: the sides land at once
     // instead of sliding over a longer name.
-    let header = match shape.header {
-        Header::Whole => {
-            // The name's line: the size (and Off) whole, the name in what it leaves.
-            let side = display::app::size_and_off(t.content.as_ref());
-            let side_width = ui.caption_width(&side);
-            let side = ui.caption(side).key("details-side");
-            let gap = || el().grow(1.0).min_w(ui.spacing().s7);
-            let first = row()
-                .w_full()
-                .h(ui.spacing().pane_name_line)
-                .center_y()
-                .child(heading((room - side_width - ui.spacing().s7).min(room * NAME_CAP), false))
-                .child(gap())
-                .child(side);
-            // The path's line: the problem whole, the path shortened to what it leaves.
-            let reason = reason.map(|(line, more)| {
-                let width = ui.caption_width(&line).min(room * REASON_CAP);
-                let text = ui.error_caption(line).key("details-reason").truncate().min_w(0.0).max_w(width + 1.0);
-                (
-                    width,
-                    match more {
-                        Some(more) => text.help(more),
-                        None => text,
-                    },
-                )
-            });
-            let path_room = room - ui.spacing().s7 - reason.as_ref().map_or(0.0, |(w, _)| *w);
-            let second = row()
-                .w_full()
-                .h(ui.spacing().pane_line)
-                .center_y()
-                .child(where_(path_room.min(room * NAME_CAP)))
-                .child(gap())
-                .children(reason.map(|(_, r)| r));
-            col()
-                .key("details-header")
-                .instant_changes()
-                .w_full()
-                .px(ui.spacing().s5)
-                .pt(ui.spacing().s4)
-                .pb(ui.spacing().s3)
-                .child(first)
-                .child(second)
-        }
-        // One line: name · size · where; the problem it has on hover.
-        Header::OneLine | Header::Collapsed => {
-            let name_room = (room * 0.45).max(120.0);
-            let size = ui.caption(size_label(t)).key("details-side");
-            let line = row()
-                .w_full()
-                .h(ui.spacing().pane_name_line)
-                .gap(ui.spacing().s4)
-                .center_y()
-                .child(heading(name_room, true))
-                .child(size)
-                .child(row().gap(ui.spacing().s4).min_w(0.0).shrink().grow(1.0).child(ui.caption("·")).child(where_(room - name_room)));
-            let line = col()
-                .key("details-header")
-                .instant_changes()
-                .w_full()
-                .px(ui.spacing().s5)
-                .pt(ui.spacing().s4)
-                .pb(ui.spacing().s3)
-                .child(line);
-            match (reason, shape.header) {
-                (_, Header::Collapsed) => line,
-                (Some((line_, _)), _) => line.help(line_),
-                (None, _) => line,
+    let header =
+        match shape.header {
+            Header::Whole => {
+                // The name's line: the size (and Off) whole, the name in what it leaves.
+                let side = display::app::size_and_off(t.content.as_ref());
+                let side_width = ui.caption_width(&side);
+                let side = ui.caption(side).key("details-side");
+                let gap = || el().grow(1.0).min_w(ui.spacing().s7);
+                let first = row()
+                    .w_full()
+                    .h(ui.spacing().pane_name_line)
+                    .center_y()
+                    .child(heading((room - side_width - ui.spacing().s7).min(room * NAME_CAP), false))
+                    .child(gap())
+                    .child(side);
+                // The path's line: the problem whole, the path shortened to what it leaves.
+                let reason = reason.map(|(line, more)| {
+                    let width = ui.caption_width(&line).min(room * REASON_CAP);
+                    let text = ui.error_caption(line).key("details-reason").truncate().min_w(0.0).max_w(width + 1.0);
+                    (
+                        width,
+                        match more {
+                            Some(more) => text.help(more),
+                            None => text,
+                        },
+                    )
+                });
+                let path_room = room - ui.spacing().s7 - reason.as_ref().map_or(0.0, |(w, _)| *w);
+                let second = row()
+                    .w_full()
+                    .h(ui.spacing().pane_line)
+                    .center_y()
+                    .child(where_(path_room.min(room * NAME_CAP)))
+                    .child(gap())
+                    .children(reason.map(|(_, r)| r));
+                col()
+                    .key("details-header")
+                    .instant_changes()
+                    .w_full()
+                    .px(ui.spacing().s5)
+                    .pt(ui.spacing().s4)
+                    .pb(ui.spacing().s3)
+                    .child(first)
+                    .child(second)
             }
-        }
-    };
+            // One line: name · size · where, the tabs at its right; the problem it has on hover.
+            Header::OneLine | Header::Collapsed => {
+                let collapsed = shape.header == Header::Collapsed;
+                let tabs_room =
+                    if collapsed { 0.0 } else { ui.caption_width("Files") + ui.caption_width("Info") + 3.0 * ui.spacing().tabs_gap };
+                let room = room - tabs_room;
+                let name_room = (room * 0.45).max(120.0);
+                let size = ui.caption(size_label(t)).key("details-side");
+                let line =
+                    row().grow(1.0).min_w(0.0).h_full().gap(ui.spacing().s4).center_y().child(heading(name_room, true)).child(size).child(
+                        row().gap(ui.spacing().s4).min_w(0.0).shrink().grow(1.0).child(ui.caption("·")).child(where_(room - name_room)),
+                    );
+                let line = match reason {
+                    Some((line_, _)) if !collapsed => line.help(line_),
+                    _ => line,
+                };
+                let mut top = vec![line];
+                if !collapsed {
+                    top.extend(tab_els());
+                }
+                ui.tab_bar(top)
+                    .key("details-header")
+                    .instant_changes()
+                    .w_full()
+                    .h(ui.spacing().pane_name_line + ui.spacing().s4 + ui.spacing().s3)
+            }
+        };
+
     // Collapsed: only the header, which a click opens.
     if shape.header == Header::Collapsed {
         let open = header
@@ -200,26 +211,19 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         return ui.panel().key("details").w_full().child(open);
     }
 
-    let tab = s.prefs.tab();
-    let tabs = ui.tab_bar(
-        PaneTab::ALL
-            .into_iter()
-            .map(|each| {
-                ui.tab(each.title(), each == tab).key(format!("tab-{}", each.id())).on_press(move |s: &mut Phantom| s.prefs.set_tab(each))
-            })
-            .collect(),
-    );
-    let tabs = tabs.key("pane-tabs").w_full().h(ui.spacing().pane_tabs);
+    let tabs = ui.tab_bar(tab_els()).key("pane-tabs").w_full().h(ui.spacing().pane_tabs);
+    let tabs = (shape.header == Header::Whole).then_some(tabs);
     let body = match tab {
         PaneTab::Files if fetching => {
-            ui.empty_state("No files yet", "They show once the torrent's info arrives").key("no-files").h(ui.spacing().no_files)
+            // The header's line already says why: not on disk until its info arrives.
+            ui.empty_state("No files yet", "").key("no-files").h(ui.spacing().no_files)
         }
         PaneTab::Files if s.pane.details.is_some() => file_table(s, ui, t.actions.does(Action::SetPriority)),
         PaneTab::Files => el().grow(1.0),
         PaneTab::Info => info(ui, t),
     };
 
-    ui.panel().key("details").w_full().child(col().w_full().h_full().child(header).child(tabs).child(body.grow(1.0).min_h(0.0)))
+    ui.panel().key("details").w_full().child(col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0)))
 }
 
 /// The rename field (#331), in place of the header's name, with a box of its own. The name's place

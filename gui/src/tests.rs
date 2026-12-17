@@ -917,6 +917,17 @@ fn switching_to_a_torrent_fetching_info_shows_it_at_once() {
     assert_eq!(rt.state.pane.watching, [fetching], "only it is watched");
 }
 
+/// The header says why there are no files (not on disk until its info arrives); the Files tab says
+/// only that there are none, so the reason isn't told twice.
+#[test]
+fn a_torrent_fetching_info_gives_its_reason_once() {
+    let (mut rt, fetching) = with_an_album_and_a_magnet_fetching();
+    tap(&mut rt, &format!("rows/{fetching}"));
+    settle(&mut rt);
+    assert_eq!(texts(&rt, "no-files"), ["No files yet"]);
+    assert_eq!(texts(&rt, "details-location"), ["Not on disk until its info arrives"]);
+}
+
 #[test]
 fn switching_from_a_torrent_fetching_info_to_one_with_info_shows_it_whole() {
     let (mut rt, fetching) = with_an_album_and_a_magnet_fetching();

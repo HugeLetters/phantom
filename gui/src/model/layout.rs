@@ -13,7 +13,7 @@
 //! room at the right end is empty until the next hidden column fits whole; no width changes to make
 //! room but the one being dragged.
 //!
-//! **The pane** is as tall as its header, its tabs and its content, up to [`PANE_SHARE`] of the
+//! **The pane** is as tall as its header (with its tabs) and its content, up to [`PANE_SHARE`] of the
 //! room, or the room the list's rows leave when that's more (or the height the divider was dragged
 //! to); the list always keeps its header and [`LIST_ROWS`] rows. Where the room can't give the pane
 //! its least ([`PANE_LEAST`]) as well, the pane is only its header line, **collapsed**; a click on it
@@ -221,9 +221,10 @@ pub enum Header {
 }
 
 impl Header {
+    /// Its height with the tabs: a row under a whole header, at the right of a one-line one.
     pub fn height(self) -> f32 {
         match self {
-            Header::Whole => HEADER_PAD + NAME_LINE + LINE,
+            Header::Whole => HEADER_PAD + NAME_LINE + LINE + TABS,
             Header::OneLine | Header::Collapsed => HEADER_PAD + NAME_LINE,
         }
     }
@@ -248,7 +249,7 @@ pub struct PaneContent {
 impl PaneContent {
     fn height(self, header: Header) -> f32 {
         let files = self.files.map_or(NO_FILES, |n| TABLE_HEADER + n.max(1) as f32 * ROW);
-        header.height() + TABS + files.max(2.0 * INFO_PAD + self.info as f32 * INFO_LINE)
+        header.height() + files.max(2.0 * INFO_PAD + self.info as f32 * INFO_LINE)
     }
 }
 
@@ -257,8 +258,8 @@ pub fn pane_most(room: f32) -> f32 {
     (room - LIST_MIN - DIVIDER).max(0.0)
 }
 
-/// The least the divider can make the pane: a one-line header and the tabs over one file.
-pub const PANE_LEAST: f32 = HEADER_PAD + NAME_LINE + TABS + TABLE_HEADER + ROW;
+/// The least the divider can make the pane: a one-line header, holding the tabs, over one file.
+pub const PANE_LEAST: f32 = HEADER_PAD + NAME_LINE + TABLE_HEADER + ROW;
 
 /// The pane in `room` points over a list of `rows` rows, holding `content`, and the height its
 /// divider was dragged to, if it was: as tall as its content, up to [`PANE_SHARE`] of the room or
@@ -274,11 +275,11 @@ pub fn pane(room: f32, content: PaneContent, dragged: Option<f32>, rows: usize, 
     let most = most.max(PANE_LEAST);
     // At least a one-line header over two files where the room has it, so a small window still
     // shows files; at most what the list leaves.
-    let least_useful = Header::OneLine.height() + TABS + TABLE_HEADER + 2.0 * ROW;
+    let least_useful = Header::OneLine.height() + TABLE_HEADER + 2.0 * ROW;
     let spare = room - DIVIDER - (TABLE_HEADER + rows.max(LIST_ROWS) as f32 * ROW);
     let cap = dragged.unwrap_or((room * PANE_SHARE).max(least_useful).max(spare)).min(most);
     let full = content.height(Header::Whole);
-    let shows_two = cap - Header::Whole.height() - TABS - TABLE_HEADER >= 2.0 * ROW;
+    let shows_two = cap - Header::Whole.height() - TABLE_HEADER >= 2.0 * ROW;
     let header = if full <= cap || shows_two { Header::Whole } else { Header::OneLine };
     Pane { height: content.height(header).min(cap), header }
 }
@@ -694,7 +695,7 @@ mod tests {
                 prop_assert_eq!(p, Pane { height: whole, header: Header::Whole }, "all of it, when it fits");
             }
             if p.header == Header::OneLine {
-                prop_assert!(p.height - Header::Whole.height() - TABS - TABLE_HEADER < 2.0 * ROW);
+                prop_assert!(p.height - Header::Whole.height() - TABLE_HEADER < 2.0 * ROW);
             }
         }
     }
@@ -702,7 +703,7 @@ mod tests {
     #[test]
     fn a_one_file_torrent_takes_its_header_tabs_and_info() {
         let p = pane(800.0, PaneContent { files: Some(1), info: 3 }, None, 3, false);
-        assert_eq!(p.height, Header::Whole.height() + TABS + 2.0 * INFO_PAD + 3.0 * INFO_LINE);
+        assert_eq!(p.height, Header::Whole.height() + 2.0 * INFO_PAD + 3.0 * INFO_LINE);
     }
 
     /// Over a list of two rows the pane takes the room the list doesn't need, past its 40 %.

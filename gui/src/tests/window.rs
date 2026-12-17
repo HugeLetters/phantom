@@ -12,7 +12,7 @@ use super::{FRAME, MIB, app, on_screen, settle, tap, toggle, torrent};
 use crate::model::Phantom;
 use crate::model::layout::{
     self, COLUMN_ORDER, COLUMN_WIDTHS, Column, ColumnOrder, ColumnWidths, HIDDEN_COLUMNS, Header, INFO_LINE, INFO_PAD, Kept, NAME_MIN,
-    PaneTab, ROW, TABLE_HEADER, TABS, WindowPrefs,
+    PaneTab, ROW, TABLE_HEADER, WindowPrefs,
 };
 use crate::service::{DiskChange, MemoryService};
 use crate::settings::{Stores, file};
@@ -154,8 +154,7 @@ fn pane_is_as_tall_as_its_content(w: f32, h: f32, n: usize) -> Result<(), TestCa
     let room = rect(&rt, "body")[3];
     let pane = rect(&rt, "details")[3];
     let list = rect(&rt, "list")[3];
-    let under =
-        |header: Header| header.height() + TABS + (TABLE_HEADER + n as f32 * ROW).max(2.0 * INFO_PAD + INFO_LINES as f32 * INFO_LINE);
+    let under = |header: Header| header.height() + (TABLE_HEADER + n as f32 * ROW).max(2.0 * INFO_PAD + INFO_LINES as f32 * INFO_LINE);
     let whole = under(Header::Whole);
     prop_assert!(pane <= whole + 0.5, "no blank under the files: {} of {}", pane, whole);
     prop_assert!(list >= layout::LIST_MIN - 0.5, "the list keeps its header and three rows: {}", list);
@@ -164,7 +163,7 @@ fn pane_is_as_tall_as_its_content(w: f32, h: f32, n: usize) -> Result<(), TestCa
     }
     let header = rect(&rt, "details-header")[3];
     if (header - Header::OneLine.height()).abs() < 0.5 {
-        prop_assert!(pane - Header::Whole.height() - TABS - TABLE_HEADER < 2.0 * ROW + SNAP, "one line only when short: {pane}");
+        prop_assert!(pane - Header::Whole.height() - TABLE_HEADER < 2.0 * ROW + SNAP, "one line only when short: {pane}");
         prop_assert!(pane <= under(Header::OneLine) + 0.5);
     }
     Ok(())
@@ -464,7 +463,7 @@ fn a_one_file_torrent_has_no_blank_under_it() {
     tap(&mut rt, "rows/0");
     settle(&mut rt);
     let pane = rect(&rt, "details")[3];
-    let expected = Header::Whole.height() + TABS + (TABLE_HEADER + ROW).max(2.0 * INFO_PAD + INFO_LINES as f32 * INFO_LINE);
+    let expected = Header::Whole.height() + (TABLE_HEADER + ROW).max(2.0 * INFO_PAD + INFO_LINES as f32 * INFO_LINE);
     assert!((pane - expected).abs() < 0.5, "{pane} of {expected}");
 }
 
@@ -1543,16 +1542,16 @@ fn a_short_window_collapses_the_pane_to_its_header_and_a_click_opens_it() {
     let (pane, list) = (rect(&rt, "details")[3], rect(&rt, "list")[3]);
     assert!((pane - Header::Collapsed.height()).abs() < 0.5, "the header line only: {pane}");
     assert!(list >= layout::LIST_MIN - 0.5, "the list keeps five rows: {list}");
-    assert!(rt.find("pane-tabs").is_none(), "no tabs while it's collapsed");
+    assert!(rt.find("tab-files").is_none(), "no tabs while it's collapsed");
 
     tap(&mut rt, "details-header");
     settle(&mut rt);
-    assert!(rt.find("pane-tabs").is_some(), "a click opens it");
+    assert!(rt.find("tab-files").is_some(), "a click opens it");
     assert!((rect(&rt, "details")[3] - layout::PANE_LEAST).abs() < 0.5, "at its least");
 
     resize(&mut rt, 640.0, 700.0);
     resize(&mut rt, 640.0, 320.0);
-    assert!(rt.find("pane-tabs").is_none(), "collapsed again after the room was there");
+    assert!(rt.find("tab-files").is_none(), "collapsed again after the room was there");
 }
 
 /// A drag of the divider opens a collapsed pane.
@@ -1562,7 +1561,7 @@ fn a_drag_of_the_divider_opens_a_collapsed_pane() {
     resize(&mut rt, 640.0, 320.0);
     tap(&mut rt, "rows/1");
     settle(&mut rt);
-    assert!(rt.find("pane-tabs").is_none());
+    assert!(rt.find("tab-files").is_none());
     let (x, y) = rt.find("divider").expect("a divider");
     rt.pointer_down(x, y);
     for step in 1..=10 {
@@ -1571,7 +1570,7 @@ fn a_drag_of_the_divider_opens_a_collapsed_pane() {
     }
     rt.pointer_up(x, y - 100.0);
     settle(&mut rt);
-    assert!(rt.find("pane-tabs").is_some(), "the pane is open");
+    assert!(rt.find("tab-files").is_some(), "the pane is open");
 }
 
 /// While the service isn't connected the list's area says so, with its button; no "No torrents", no
@@ -1657,4 +1656,30 @@ fn pause_on_an_unavailable_destination_says_what_it_stops() {
     resize(&mut rt, 960.0, 600.0);
     assert_eq!(toggle(&rt, 0).as_deref(), Some("Pause"));
     assert_eq!(button_of(&rt, 0).help.as_deref(), Some(crate::views::table::PAUSE_UNAVAILABLE_TIP));
+}
+
+/// Where the header is one line (a short window) it holds Files · Info at its right, and the row
+/// under it is gone; whole, the tabs are a row of their own under the header.
+#[test]
+fn a_one_line_header_holds_the_tabs_at_its_right() {
+    let mut rt = app(album(3));
+    tap(&mut rt, "rows/1");
+    resize(&mut rt, 960.0, 800.0);
+    assert!(rt.find("pane-tabs").is_some(), "whole: the tabs have their row");
+    let (header, files) = (rect(&rt, "details-header"), rect(&rt, "tab-files"));
+    assert!(files[1] >= header[1] + header[3] - 0.5, "under the header: {files:?} {header:?}");
+
+    // At the minimum size the pane is collapsed to its header line; a click opens it.
+    resize(&mut rt, 640.0, 320.0);
+    tap(&mut rt, "details-header");
+    settle(&mut rt);
+    assert!((rect(&rt, "details-header")[3] - Header::OneLine.height()).abs() < 0.5, "one line");
+    assert!(rt.find("pane-tabs").is_none(), "no row of their own");
+    let (header, info, place, size) =
+        (rect(&rt, "details-header"), rect(&rt, "tab-info"), rect(&rt, "details-location"), rect(&rt, "details-side"));
+    assert!(info[1] >= header[1] && info[1] + info[3] <= header[1] + header[3] + 0.5, "inside the line: {info:?} {header:?}");
+    assert!(info[0] + info[2] <= header[0] + header[2] + 0.5, "inside the pane's width");
+    assert!(place[0] + place[2] <= rect(&rt, "tab-files")[0] + 0.5 && size[0] < info[0], "the path ends before the tabs");
+    tap(&mut rt, "tab-info");
+    assert!(rt.find("info").is_some(), "the tabs work in the line");
 }

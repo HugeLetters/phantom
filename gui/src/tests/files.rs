@@ -92,6 +92,21 @@ fn a_click_on_a_files_priority_turns_high_normal_and_low_off_and_off_normal() {
     assert_eq!(priorities(&rt)[2], Priority::Off, "Normal goes Off too");
 }
 
+/// The Priority word turns a file on or off, so the pointer over its cell is the pointing hand (the
+/// look doesn't change); over the name beside it, it isn't.
+#[test]
+fn the_pointer_over_a_files_priority_is_the_pointing_hand() {
+    let mut rt = selected(album_of([Priority::High, Priority::Off, Priority::Normal], [false; 3], None), 0, 1);
+    for row in 0..3 {
+        let (x, y) = rt.find(&format!("files/viewport/rows/{row}/priority")).expect("a priority cell");
+        rt.pointer_move(x, y);
+        assert_eq!(rt.cursor(), rune::Cursor::Pointer, "row {row}");
+    }
+    let (x, y) = rt.find("files/viewport/rows/0/path").expect("a path");
+    rt.pointer_move(x, y);
+    assert_ne!(rt.cursor(), rune::Cursor::Pointer, "not over the name");
+}
+
 /// Files with different priorities show no check, and a pick sets all of them; then the pick is checked.
 #[test]
 fn a_pick_in_the_file_menu_sets_every_selected_file_and_a_mix_has_no_check() {
