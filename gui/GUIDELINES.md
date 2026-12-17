@@ -61,7 +61,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   (`tests/settings.rs`: `a_long_default_folder_is_cut_in_the_middle_with_the_whole_path_on_hover`,
   `the_default_folder_row_keeps_its_height_when_its_drive_goes`, `with_no_default_folder_the_row_says_none`).
 - **A Settings note that would wrap is worded short, the whole sentence on hover** (taken port:
-  "Port in use: on 54321"); only where even that doesn't fit does it wrap, to two lines at
+  "Port in use: listening on 54321"); only where even that doesn't fit does it wrap, to two lines at
   most. One width, 120, for every text field of General and Network
   (`a_taken_port_is_noted_on_one_line_with_the_whole_sentence_on_hover`,
   `every_text_field_of_general_and_network_is_120_wide`).

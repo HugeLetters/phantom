@@ -3125,10 +3125,11 @@ fn every_text_field_of_general_and_network_is_120_wide() {
     assert_eq!(seen, 5, "the five fields");
 }
 
-/// A pinned port another app has is noted in a few words on one line, even in the smallest
-/// window at 100%, the whole sentence on hover (#87).
+/// A pinned port another app has is noted in a few words, the whole sentence on hover (#87). In the
+/// smallest window it may wrap to two lines; the row grows with it, and the note stays clear of the
+/// field and inside the row.
 #[test]
-fn a_taken_port_is_noted_on_one_line_with_the_whole_sentence_on_hover() {
+fn a_taken_port_is_noted_in_a_few_words_with_the_whole_sentence_on_hover() {
     let mut d = typing_port_in(MemoryService::new().port_taken(TAKEN), &TAKEN.to_string());
     d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     d.settle();
@@ -3137,17 +3138,18 @@ fn a_taken_port_is_noted_on_one_line_with_the_whole_sentence_on_hover() {
         d.settle();
         let note = element(&d.settings, "listen_port-problem");
         let text = note.text.clone().unwrap_or_default();
-        assert!(text.starts_with("Port in use: on "), "{size:?}: {text}");
+        assert!(text.starts_with("Port in use: listening on "), "{size:?}: {text}");
         let one_line = element(&d.settings, "upnp-note").rect[3];
+        assert!(note.rect[3] <= 2.0 * one_line + 1.0, "{size:?}: at most two lines ({one_line} each), not {}", note.rect[3]);
+        let row = element(&d.settings, "listen_port").rect;
+        for control in ["port-field", "pick-port"] {
+            let c = element(&d.settings, control).rect;
+            assert!(!super::generated::overlaps(note.rect, c), "{size:?}: the note clears {control}: {:?} {c:?}", note.rect);
+        }
         assert!(
-            note.rect[3] <= one_line + 0.5,
-            "{size:?}: one line ({}), not {}: note {:?} field {:?} button {:?} row {:?}",
-            one_line,
-            note.rect[3],
-            note.rect,
-            element(&d.settings, "port-field").rect,
-            element(&d.settings, "pick-port").rect,
-            element(&d.settings, "listen_port").rect
+            row[1] <= note.rect[1] && note.rect[1] + note.rect[3] <= row[1] + row[3] + 0.5,
+            "{size:?}: the note is inside the row, not clipped: {row:?} {:?}",
+            note.rect
         );
         let hover = note.help.unwrap_or_default();
         assert!(hover.starts_with("Set by you, but another app has it: listening on "), "{size:?}: {hover}");
