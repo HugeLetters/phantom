@@ -105,7 +105,7 @@ drawn as the half it stands for: its glyph in that half's text color on its page
 the diagonal from bottom-left to top-right, the Light's page top-left and the Dark's bottom-right;
 its glyph is one ring on the same diagonal, the top-left half an arc in the Light's text color,
 the bottom-right half an arc in the Dark's, nothing along the seam, for every theme alike). It carries no style name; its hover says what a press does ("Apply Evening's
-Light to the current theme"). In use, it's outlined 3 pt in that half's accent, 2 pt out from it.
+Light to the current theme"). In use, it's outlined 2 pt in that half's accent, 1 pt out from it.
 The App icon's sheet has the same chips under each icon, ☀ on a light page and ☾ on a dark one. Like the theme sheet, the sheet is an **undo session**: ⌘Z in it takes back this visit's picks one at a time and it stays open; with none left ⌘Z does nothing; closing it makes the visit one undo step ("App icon: Dark Hour → Memento Mori").
 _Avoid_: look chip, swatch, badge, pill
 
@@ -113,15 +113,15 @@ _Avoid_: look chip, swatch, badge, pill
 The icon Phantom shows in the Dock, Finder and launchers (on Linux, the dock and the app grid,
 through the menu entry's icon). It is not part of a theme. Either it
 follows the current theme, or it's one icon always, or a light icon and a dark icon that swap with
-the Appearance; any icon from any style can be picked for either half (its ☀ or ☾ chip), or for both (its ◐ chip, or a press anywhere else on its tile), and so can
+the Appearance; any icon from any style can be picked for either half (its ☀ or ☾ chip), or for both (its ◐ chip, or a press anywhere else on its row), and so can
 an image a person adds, or either half can follow the theme alone (Follow theme's ☀ or ☾). On a Mac the Dock keeps showing it on a pinned tile once Phantom has quit: the app keeps the Dock's picture in its preferences and a Dock tile plugin in the bundle (the `docktile` crate) shows it (#71). Following
-the theme is the default; a half whose image is gone (removed, or moved on disk) follows it. An added image, of any size, must decode as an image (not just have an image extension); otherwise it's refused with a line under the tiles and never becomes a tile. Added images are read off the main thread and kept scaled to 1024 px on the long side: until one is read, a half naming it shows the theme's icon and its tile is a placeholder. Follow theme's tile shows the theme's icon for the window's Appearance. A chip
+the theme is the default; a half whose image is gone (removed, or moved on disk) follows it. An added image, of any size, must decode as an image (not just have an image extension); otherwise it's refused with a line under the list and never becomes a row. Added images are read off the main thread and kept scaled to 1024 px on the long side: until one is read, a half naming it shows the theme's icon and its row's picture is a placeholder. Follow theme's row shows the theme's icon for the window's Appearance. A chip
 is in use as the Themes' are: ◐ while both halves are that icon, else ☀ under the Light
 half's and ☾ under the Dark half's.
 
 **Designed pair**:
 A dark icon and a light icon made to go together, with a short name of its own ("Memento Mori"):
-its tile in the App icon's sheet's Pairs (as wide as an icon's tile but shorter, with no chips, on the same grid), its two icons
+its row in the App icon's sheet's Pairs (as tall and wide as an icon's, with no chips, on the same grid), its two icons
 split on the diagonal, picks both, and is in use while both halves are its icons, when the ☀ chip
 under its Light icon and the ☾ chip under its Dark one are in use too; any two icons can also be picked one per half.
 _Avoid_: icon set, icon variant

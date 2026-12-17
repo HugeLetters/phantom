@@ -167,7 +167,7 @@ pub struct SettingsSheet {
 pub enum Over {
     /// A theme being edited.
     Theme(EditSheet),
-    /// The App icon's: a tile for every icon, each with its chips.
+    /// The App icon's: a row for every icon, each with its chips.
     Icons(IconSheet),
     /// The App icon's Customize.
     Customize(customize::Customize),
