@@ -68,6 +68,15 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **Settings rows** put their controls after the label; where they don't fit, the row is compact,
   then stacked. A segmented control never cuts: too long even stacked, it becomes a dropdown, which
   never stacks (`tests/settings/fit.rs`).
+- **A scrolling box hints with an edge fade, never a line** (the user, 2026-12-17): its top edge
+  fades while there's more above, its bottom while there's more below, nothing when all of it shows.
+  One block, `ui::fading` (`ui/scroll_fade.rs`): the folder browser, a clash's paths, the notices'
+  list and every sheet's body use it. Enforced: `a_sheet_fades_only_where_there_is_more` in `tests/settings.rs`.
+- **A sheet's headings sit on bands** of the window's color across the card, in the one-style layout
+  and in the two columns alike: they show which rows are headings and not settings. Enforced:
+  `headings_sit_on_a_band_in_both_layouts`.
+- **Save as…'s buttons stand where the theme rows' do**: Cancel under Edit…, Save or Replace under
+  Delete and Save as…, at one right edge. Enforced: `save_as_buttons_line_up_with_the_rows_above`.
 - **A menu has a gutter only for what it shows.** The column left of a menu's labels, for an icon
   or a ✓, is drawn only where one of that menu's items shows an icon or can be checked; each
   submenu decides for itself. The main menu's top level (File, Edit, Torrent, View, Window,

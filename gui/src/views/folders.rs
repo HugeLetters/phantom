@@ -25,8 +25,6 @@ const LIST_MIN: f32 = 84.0;
 const AROUND: f32 = 205.0;
 /// Inside the scrolling list, so the name field's focus ring isn't cut off at its edges.
 const RING_ROOM: f32 = 4.0;
-/// How far the list's edges fade while there's more under them.
-const FADE: f32 = 16.0;
 /// Between the parts of the path, as the path bar sets them.
 const SEPARATOR: &str = "  ›  ";
 
@@ -42,15 +40,15 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let go = ui.button("folders-move", move_).primary().first_focus(f.naming.is_none()).on_press(placing::move_files);
     let go = presses(go.build(), placing::move_files);
     let foot = DialogButtons::new(go).cancel(cancel).other(new);
-    let list = col()
-        .key("folders-body")
-        .w_full()
-        .max_h(window.map_or(LIST_MAX, |(_, h)| (h - AROUND).clamp(LIST_MIN, LIST_MAX)))
-        .scroll(ScrollSpec { stick_bottom: false })
-        .scroll_edge_fade(FADE)
-        .scroll_margin(FADE)
-        .padding(RING_ROOM)
-        .children(rows(f, ui, folder_name));
+    let list = crate::ui::fading(
+        col()
+            .key("folders-body")
+            .w_full()
+            .max_h(window.map_or(LIST_MAX, |(_, h)| (h - AROUND).clamp(LIST_MIN, LIST_MAX)))
+            .scroll(ScrollSpec { stick_bottom: false }),
+    )
+    .padding(RING_ROOM)
+    .children(rows(f, ui, folder_name));
     let body = col().key("folders-all").w_full().gap(4.0).child(path_bar(f, ui, ui.dialog_room(window))).child(list);
     let on_key = |s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx| {
         // The name field has the arrows for its text; only Return means something else there.

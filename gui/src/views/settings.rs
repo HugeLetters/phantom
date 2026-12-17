@@ -608,7 +608,7 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         let replace = ui.button(themes::REPLACE, "Replace").first_focus(first(sheet, themes::REPLACE)).on_press(themes::replace).build();
         let cancel = ui.button("save-as-cancel", "Cancel").on_press(themes::cancel_replace).build();
         // Together at the right, the verb last; Replace keeps the focus, an undoable step.
-        return Some(line.child(ask).child(cancel).child(replace));
+        return Some(line.child(ask).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(replace)));
     }
     let field = ui
         .text_field("save-as-field", &save_as.name, "Name of the theme")
@@ -617,9 +617,22 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         .on_submit(themes::save)
         .on_key(escape_key)
         .width(SAVE_AS_WIDTH)
+        // As tall as the buttons beside it, so it has their room between the hairlines.
+        .height(crate::ui::FIELD_HEIGHT)
         .build();
     let save = ui.button("save-as-save", "Save").on_press_tx(themes::save).build();
-    let mut open = col().w_full().gap(ui.spacing().s2).items_end().child(line.child(field).child(save));
+    // Together at the right, the verb last, as Replace? has them; Cancel does what Escape does.
+    let cancel = ui
+        .button("save-as-close", "Cancel")
+        .on_press(|s: &mut SettingsWindow| {
+            escape(s);
+        })
+        .build();
+    let mut open = col()
+        .w_full()
+        .gap(ui.spacing().s2)
+        .items_end()
+        .child(line.child(field).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(save)));
     if let Some(why) = sheet.refused(Row::ThemeName) {
         open = open.child(ui.error_caption(why).key("save-as-refused"));
     }

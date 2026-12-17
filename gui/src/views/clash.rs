@@ -151,22 +151,20 @@ fn paths(clash: &Clash, ui: &Ui, window: Option<(f32, f32)>) -> El {
         let button = el().key(key).child(button);
         row().w_full().gap(ui.spacing().s4).center_y().child(path).child(el().grow(1.0)).child(button)
     });
-    col()
-        .key("clash-files")
-        .w_full()
-        .gap(ui.spacing().s1)
-        .max_h(window.map_or(PATHS_MAX, |(_, h)| (h - NAMES_AROUND).clamp(PATHS_MIN, PATHS_MAX)))
-        .scroll(ScrollSpec { stick_bottom: false })
-        .scroll_edge_fade(FADE)
-        .scroll_margin(FADE)
-        .children(lines.collect::<Vec<_>>())
+    crate::ui::fading(
+        col()
+            .key("clash-files")
+            .w_full()
+            .gap(ui.spacing().s1)
+            .max_h(window.map_or(PATHS_MAX, |(_, h)| (h - NAMES_AROUND).clamp(PATHS_MIN, PATHS_MAX)))
+            .scroll(ScrollSpec { stick_bottom: false }),
+    )
+    .children(lines.collect::<Vec<_>>())
 }
 
 /// The tallest the list of paths grows before it scrolls (about seven lines), and at least (one).
 const PATHS_MAX: f32 = 150.0;
 const PATHS_MIN: f32 = 30.0;
-/// How far the list's edges fade while there's more under them.
-const FADE: f32 = 16.0;
 
 /// The tallest the name fields grow before they scroll, and at least, however short the window; what
 /// the dialog takes around them (its title, its buttons, its padding): as the list of folders.

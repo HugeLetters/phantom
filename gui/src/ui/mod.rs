@@ -20,6 +20,7 @@ mod palette;
 mod path;
 mod popover;
 mod progress;
+mod scroll_fade;
 mod sheet;
 mod status;
 mod table;
@@ -42,6 +43,9 @@ pub use menu::{At, Entry, off_key};
 pub use notice::NOTICES_REST;
 pub use palette::PaletteRow;
 pub use progress::Bar;
+pub use scroll_fade::fading;
+#[cfg(test)]
+pub use sheet::CHIP_REACH;
 #[cfg(test)]
 pub use sheet::CHIP_REACH;
 pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, titlebar};
