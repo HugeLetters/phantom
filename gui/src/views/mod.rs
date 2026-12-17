@@ -7,7 +7,7 @@ pub(crate) mod columns_menu;
 pub(crate) mod details;
 mod empty;
 pub(crate) mod file_menu;
-mod folders;
+pub(crate) mod folders;
 pub(crate) mod main_menu;
 mod open_many;
 pub(crate) mod palette;

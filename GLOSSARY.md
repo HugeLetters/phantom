@@ -192,9 +192,10 @@ _Avoid_: delete (a file), discard
 
 **Move to Folder…**:
 Put the chosen files of a torrent of several files into a folder inside its own, each under its
-name (the file menu and the palette; `phantom move-files`). It asks in Phantom's own list of the
-torrent's folders, its own first, each folder under the one it's in, with **New Folder…** for one
-inside the chosen (made as the files go there): files never leave the torrent's folder this way.
+name (the file menu and the palette; `phantom move-files`). It asks in Phantom's own folder browser:
+it opens in the torrent's own folder, shows the folders in the one it's in (a click goes in, the path
+bar goes back), and Move moves into the folder it's in, with **New Folder…** for one inside it (made as
+the files go there): files never leave the torrent's folder this way.
 Done as a **Rename…** of the torrent is (rule 7): its own files are renamed, never copied, and it
 keeps what it had, without a check; it's **Moving** meanwhile. A missing file stays missing at its
 new path, the person's stays where it is, and the torrent's own already there (moved in Finder) is

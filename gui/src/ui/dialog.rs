@@ -169,6 +169,12 @@ impl Ui {
         }
     }
 
+    /// Small text in a dialog, `muted` or not, one line that never shrinks.
+    pub fn dialog_small(&self, s: &str, muted: bool) -> El {
+        let k = &self.k;
+        text(s.to_owned()).font(k.ty.text_small).color(if muted { k.c.text_muted } else { k.c.text_base })
+    }
+
     /// `names` one to a line, each cut in the middle where it's too long for the dialog (whole on
     /// hover), then `more` under them when there is any.
     pub fn dialog_names(&self, key: &str, names: &[String], more: Option<String>) -> El {

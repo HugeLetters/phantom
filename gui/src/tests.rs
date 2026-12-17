@@ -3,6 +3,7 @@
 mod band;
 mod copying;
 mod files;
+mod folders;
 mod generated;
 mod lights;
 // The menu bar is macOS's alone, its keys and names too.

@@ -66,12 +66,12 @@ pub(super) fn file_pick(rt: &mut Runtime<Phantom>, row: usize, label: &str) {
     settle(rt);
 }
 
-fn places_sent(probe: &crate::service::Probe) -> Vec<(Vec<TorrentId>, TorrentCommand)> {
+pub(super) fn places_sent(probe: &crate::service::Probe) -> Vec<(Vec<TorrentId>, TorrentCommand)> {
     probe.commands().into_iter().filter(|(_, c)| matches!(c, TorrentCommand::PlaceFiles { .. })).collect()
 }
 
 /// A `PlaceFiles` of these files to these paths, unanswered.
-fn place(to: &[(usize, &str)]) -> TorrentCommand {
+pub(super) fn place(to: &[(usize, &str)]) -> TorrentCommand {
     TorrentCommand::PlaceFiles { to: to.iter().map(|(i, p)| (*i, proto::FilePath::new(*p).unwrap())).collect(), clash: None }
 }
 
@@ -241,8 +241,8 @@ fn renaming_the_file_of_a_torrent_of_one_file_renames_the_torrent() {
     assert_eq!(find_torrent(&rt, 2).display_name(), "Film.mkv");
 }
 
-/// Move to Folder… lists the torrent's own folder and those in it, the first chosen; a click
-/// chooses another, and Move places every selected file there under its name.
+/// Move to Folder… opens in the torrent's own folder, listing those in it; a click goes into one, and
+/// Move places every selected file there under its name.
 #[test]
 fn move_to_folder_lists_the_torrents_folders_and_moves_the_files_into_one() {
     let service = album_and_movie();
@@ -261,8 +261,8 @@ fn move_to_folder_lists_the_torrents_folders_and_moves_the_files_into_one() {
     assert_eq!(notice(&rt), Some("Moved 2 files"));
 }
 
-/// ↑ and ↓ in Move to Folder… scroll the chosen folder into view, as they do in the palette: a list
-/// that scrolls (a short window, many folders) never leaves the choice out of sight.
+/// ↑ and ↓ in Move to Folder… scroll the picked folder into view, as they do in the palette: a list
+/// that scrolls (a short window, many folders) never leaves the picked row out of sight.
 #[test]
 fn the_arrows_scroll_the_chosen_folder_into_view() {
     let file = |index, path: String| File {
@@ -290,12 +290,12 @@ fn the_arrows_scroll_the_chosen_folder_into_view() {
     for _ in 0..12 {
         key(&mut rt, Key::Down);
     }
-    assert_eq!(rt.state.placing.folders.as_ref().map(|f| f.chosen), Some(12));
-    assert!(inside(rect(&rt, "folders-row-12"), rect(&rt, "folders-body")), "scrolled to the chosen folder");
+    assert_eq!(rt.state.placing.folders.as_ref().and_then(|f| f.cursor), Some(12));
+    assert!(inside(rect(&rt, "folders-row-12"), rect(&rt, "folders-body")), "scrolled to the picked folder");
     for _ in 0..12 {
         key(&mut rt, Key::Up);
     }
-    assert!(inside(rect(&rt, "folders-row-0"), rect(&rt, "folders-body")), "and back up to the first");
+    assert!(inside(rect(&rt, "folders-row-1"), rect(&rt, "folders-body")), "and back up to the first");
 }
 
 /// New Folder… opens a name field in the list, inside the folder chosen; Return adds it there,
