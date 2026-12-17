@@ -3967,7 +3967,12 @@ fn headings_sit_on_a_band_in_both_layouts() {
 /// under Edit…, Save and Replace under Delete and Save as…, at one right edge.
 #[test]
 fn save_as_buttons_line_up_with_the_rows_above() {
-    let rect = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{key}"));
+    // The button as drawn: its focusable face, not the box its key is on.
+    let rect = |d: &Desk, key: &str| {
+        let els = d.settings.elements();
+        let own = els.iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key}"));
+        els.iter().find(|e| e.focusable && !e.exiting && e.path.starts_with(&own.path)).unwrap_or(own).rect
+    };
     let mut d = appearance_tab();
     let (edit, delete, open) = (rect(&d, "preset-0-edit"), rect(&d, "preset-0-delete"), rect(&d, "save-as-open"));
     press(&mut d, "save-as-open");

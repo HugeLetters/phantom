@@ -605,8 +605,9 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         row().key("save-as").w_full().min_h(ui.spacing().setting_row).gap(ui.spacing().s3).center_y().justify_end().px(ui.spacing().s4);
     if let Some(name) = &save_as.replace {
         let ask = ui.caption(display::settings::replace_theme(name.as_str())).key("save-as-replace-ask");
-        let replace = ui.button(themes::REPLACE, "Replace").first_focus(first(sheet, themes::REPLACE)).on_press(themes::replace).build();
-        let cancel = ui.button("save-as-cancel", "Cancel").on_press(themes::cancel_replace).build();
+        let replace =
+            ui.button(themes::REPLACE, "Replace").fill().first_focus(first(sheet, themes::REPLACE)).on_press(themes::replace).build();
+        let cancel = ui.button("save-as-cancel", "Cancel").fill().on_press(themes::cancel_replace).build();
         // Together at the right, the verb last; Replace keeps the focus, an undoable step.
         return Some(line.child(ask).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(replace)));
     }
@@ -620,10 +621,11 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         // As tall as the buttons beside it, so it has their room between the hairlines.
         .height(crate::ui::FIELD_HEIGHT)
         .build();
-    let save = ui.button("save-as-save", "Save").on_press_tx(themes::save).build();
+    let save = ui.button("save-as-save", "Save").fill().on_press_tx(themes::save).build();
     // Together at the right, the verb last, as Replace? has them; Cancel does what Escape does.
     let cancel = ui
         .button("save-as-close", "Cancel")
+        .fill()
         .on_press(|s: &mut SettingsWindow| {
             escape(s);
         })
@@ -806,7 +808,8 @@ fn themes(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
             ui.half_chip(key, chip, focus, Some(apply))
         };
         let button = |what: &str, label: &str, accessible: String| ui.button(format!("preset-{i}-{what}"), label).accessible(&accessible);
-        let edit = button("edit", "Edit…", format!("Edit {name}")).on_press(move |s: &mut SettingsWindow| themes::edit(s, i)).build();
+        let edit =
+            button("edit", "Edit…", format!("Edit {name}")).fill().on_press(move |s: &mut SettingsWindow| themes::edit(s, i)).build();
         let delete = button("delete", "Delete", format!("Delete {name}"))
             .fill()
             .on_press(move |s: &mut SettingsWindow| themes::delete(s, i))
