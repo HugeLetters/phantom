@@ -710,8 +710,9 @@ fn every_notice_line() -> Vec<String> {
 }
 
 /// A notice's line is short and known in advance: every one fits whole in the status bar at the
-/// 640 pt minimum width, with its Undo and the pill, beside the connection and the totals (a worst
-/// case of them), and no text in the bar is cut.
+/// 640 pt minimum width, with the pill, beside the connection (or "Peers can't connect") and the totals
+/// (a worst case of them), and no text in the bar is cut. The bar has no Undo (#1244): the longest line is
+/// a receipt, and the test fails if one is ever cut.
 #[test]
 fn every_notice_line_fits_whole_in_the_status_bar_at_the_minimum_width() {
     for service in [MemoryService::new(), MemoryService::new().hard_to_reach(proto::HardToReach::NoRouter)] {
@@ -743,11 +744,9 @@ fn every_notice_line_fits_whole(service: MemoryService) {
     lines.sort_by(|a, b| ui.caption_width(b).total_cmp(&ui.caption_width(a)));
     lines.dedup();
     lines.truncate(6);
+    assert!(lines.iter().any(|l| l.contains("undone") || l.contains(" back")), "the longest are receipts: {lines:?}");
     for line in lines {
-        let undo = crate::notice::NoticeAction { undo: true, ..crate::notice::NoticeAction::new("Undo", |_| {}) };
-        // A receipt ("… undone") has no Undo of its own.
-        let actions = if line.ends_with(" undone") { Vec::new() } else { vec![undo.clone()] };
-        rt.update(|s, _| s.bar.tell(Notice::error(line.clone()).with_actions(actions)));
+        rt.update(|s, _| s.bar.tell(Notice::error(line.clone())));
         for _ in 0..3 {
             settle(&mut rt);
         }

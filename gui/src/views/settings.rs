@@ -180,8 +180,8 @@ fn reach_card(ui: &Ui, cause: proto::HardToReach, port: std::num::NonZeroU16) ->
         .gap(ui.spacing().s2)
         .grow(1.0)
         .min_w(0.0)
-        .child(ui.notice_title(r::hard_to_reach(), Tone::Warning).key("reach-line"))
-        .child(ui.notice_listing(&listing));
+        .child(ui.notice_title(r::hard_to_reach()).key("reach-line"))
+        .child(ui.notice_listing(&listing, ui.notice_room(480.0)));
     let button = (cause == proto::HardToReach::LocalNetwork).then(|| {
         let open = ui.button("reach-action", r::open_system_settings()).small().primary().on_press(|s: &mut SettingsWindow| {
             s.main.post(|s, _| s.desktop.open_privacy_settings());
