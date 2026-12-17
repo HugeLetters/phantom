@@ -1,5 +1,5 @@
 //! The status bar: the connection to the service, its notices ([`crate::bar`]), and the totals.
-//! The bar shows the newest notice's line in its own color, its Undo while there is one, a pill
+//! The bar shows the newest notice's line in the text's own color after a mark of its severity (none for a receipt), a pill
 //! (from two notices up) with how many there are tinted by the worst of them, and ›; a click always opens a popover above it, attached by a tail,
 //! showing one notice at a time, newest first: its mark, its line and ×, the names, why, and its
 //! buttons. Only × dismisses (#87). The popover opens over the other overlays ([`crate::overlay`]).
@@ -33,7 +33,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     let (words, words_room) = match s.hard_to_reach() {
         Some(cause) => {
             let line = display::hard_to_reach();
-            (hard_to_reach(s, ui, cause, room, layer), ui.caption_width(line) + REACH_ROOM)
+            (hard_to_reach(s, ui, cause, width, room, layer), ui.caption_width(line) + REACH_ROOM)
         }
         None => {
             let words = match tone {
@@ -54,12 +54,13 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     } else {
         String::new()
     };
-    let left = words_room + CONNECTION_ROOM + s.bar.newest().map_or(0.0, |n| notice_need(s, ui, n));
+    let line_room = width - words_room - CONNECTION_ROOM - MARK_ROOM;
+    let left = words_room + CONNECTION_ROOM + s.bar.newest().map_or(0.0, |n| notice_need(ui, n, line_room));
     let totals = if left + ui.caption_width(&speeds) <= width { speeds } else { String::new() };
 
     let mut bar = row().key("status").w_full().gap(ui.spacing().s4).center_y().child(ui.status_dot(tone)).child(words);
     if let Some(newest) = s.bar.newest() {
-        bar = bar.child(notices(s, newest.short.clone(), tone_of(newest.severity), ui, room, layer));
+        bar = bar.child(notices(s, newest, ui, width, line_room, room, layer));
     }
     bar.child(el().grow(1.0)).child(ui.bar_figures(totals).key("totals"))
 }
@@ -76,9 +77,9 @@ type Run = fn(&mut Phantom);
 
 /// "Hard to reach", a button as the bar's notice is, its cause on the hover; and the popover with the
 /// cause and what to do, while open.
-fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, room: f32, layer: &mut Vec<El>) -> El {
+fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, window: f32, room: f32, layer: &mut Vec<El>) -> El {
     let line = ui
-        .notice_button("reach", display::hard_to_reach(), Tone::Warning, None, None, client::display::app::notices_open_glyph())
+        .notice_button("reach", display::hard_to_reach(), None, None, client::display::app::notices_open_glyph())
         .help(display::cause(cause))
         .on_press(crate::overlay::press_reach);
     let why = vec![Line::Name(display::meaning().into()), Line::Muted(display::cause(cause).into())];
@@ -92,7 +93,7 @@ fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, room: f32, layer: &mu
         HardToReach::NoRouter | HardToReach::NoPublicAddress => None,
     };
     let labels: Vec<_> = button.iter().map(|(label, _)| ((*label).to_owned(), None)).collect();
-    let width = ui.popover_width([ui.notice_need(display::hard_to_reach(), Some(&listing), &labels)]);
+    let width = ui.popover_width([ui.notice_need(display::hard_to_reach(), Some(&listing), &labels)], window);
     let buttons = button.map(|(label, run)| {
         let button = ui.button("reach-action", label).small().primary().on_press(move |s: &mut Phantom| {
             s.reach_open = false;
@@ -100,12 +101,12 @@ fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, room: f32, layer: &mu
         });
         row().key("reach-actions").w_full().justify_end().child(button.build())
     });
-    let title = ui.notice_title(display::hard_to_reach(), Tone::Warning).key("reach-line");
+    let title = ui.notice_title(display::hard_to_reach()).key("reach-line");
     let body = col()
         .key("reach-shown")
         .w_full()
         .gap(ui.spacing().s5)
-        .child(card(ui, Icon::Warning, Tone::Warning, title, Some(&listing)))
+        .child(card(ui, Icon::Warning, Tone::Warning, title, Some(&listing), ui.notice_room(width)))
         .children(buttons);
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Reach);
     let close = |s: &mut Phantom| s.reach_open = false;
@@ -120,55 +121,52 @@ fn open_settings(s: &mut Phantom, setting: &'static str) {
     s.settings.post(move |w, _| crate::model::settings::open_reset(w, &[setting.to_owned()]));
 }
 
-/// What a popover says: its mark, its `title`, and its list under it.
-fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>) -> El {
-    let text = col().gap(ui.spacing().s2).grow(1.0).min_w(0.0).child(title).children(listing.map(|listing| ui.notice_listing(listing)));
+/// What a popover says: its mark, its `title`, and its list under it, whose paths get `room`.
+fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>, room: f32) -> El {
+    let text =
+        col().gap(ui.spacing().s2).grow(1.0).min_w(0.0).child(title).children(listing.map(|listing| ui.notice_listing(listing, room)));
     row().gap(ui.spacing().s4).items_start().w_full().child(ui.notice_mark(mark, tone).mt(2.0)).child(text)
 }
 
-/// How wide the bar's notice is: its line, and its Undo.
-fn notice_need(s: &Phantom, ui: &Ui, newest: &crate::notice::Notice) -> f32 {
-    let undo = s.bar.newest_undo().map_or(0.0, |(_, u)| ui.caption_width(&u.title) + 24.0);
-    ui.caption_width(&newest.short) + undo
+/// The bar's line of `newest`: whole, or with the torrent's name cut in the middle to fit `line_room`.
+fn bar_line(ui: &Ui, newest: &crate::notice::Notice, line_room: f32) -> String {
+    ui.fit_line(&newest.short, newest.named.as_deref(), line_room)
 }
 
-/// The bar's Undo, right after the newest notice's words: the newest action's notice's Undo, in the
-/// small button the connection's are, for as long as that notice lasts and its Undo can be pressed;
-/// its hover tip ⌘Z.
-fn bar_undo(s: &Phantom, ui: &Ui) -> Option<El> {
-    let (notice, undo) = s.bar.newest_undo()?;
-    if undo.off.as_ref().and_then(|off| off(s)).is_some() {
-        return None;
-    }
-    let run = undo.run.clone();
-    let hint = undo.hint.as_ref().and_then(|hint| hint(s));
-    let tip = hint.map(|hint| format!("{}  {hint}", undo.title));
-    let button =
-        ui.button("bar-undo", &undo.title).small().on_press_tx(move |s: &mut Phantom, tx: &mut rune::Tx| run(s, tx, notice)).build();
-    Some(match tip {
-        Some(tip) => button.help(tip),
-        None => button,
-    })
+/// How wide the bar's notice is: its line, as the bar shows it.
+fn notice_need(ui: &Ui, newest: &crate::notice::Notice, line_room: f32) -> f32 {
+    ui.caption_width(&bar_line(ui, newest, line_room)) + MARK_ROOM
 }
 
-/// The bar's notice, a button: the newest's line in its color, its Undo, the pill (how many, in the color
+/// What the mark before a notice's words takes (16 pt and its gap), kept for a receipt too.
+const MARK_ROOM: f32 = 20.0;
+
+/// The bar's notice, a button: the newest's line in its color, the pill (how many, in the color
 /// of the worst; none for one) and ›; and the popover, while open.
-fn notices(s: &Phantom, newest: String, tone: Tone, ui: &Ui, room: f32, layer: &mut Vec<El>) -> El {
+fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, line_room: f32, room: f32, layer: &mut Vec<El>) -> El {
     let pill = s.bar.pill().map(|(count, worst)| (client::display::app::notices_count(count), tone_of(worst)));
-    let line = ui
-        .notice_button("notice", newest, tone, bar_undo(s, ui), pill, client::display::app::notices_open_glyph())
-        .on_press(crate::overlay::press_notices);
+    // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
+    let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
+    let shown = bar_line(ui, newest, line_room);
+    let cut = shown != newest.short;
+    let line =
+        ui.notice_button("notice", shown, mark, pill, client::display::app::notices_open_glyph()).on_press(crate::overlay::press_notices);
+    // A cut line has its whole on the hover.
+    let line = if cut { line.help(newest.short.clone()) } else { line };
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Notices);
-    let width = ui.popover_width(s.bar.entries().iter().filter(|_| open).map(|entry| {
-        let n = &entry.notice;
-        let buttons: Vec<_> =
-            n.actions.iter().filter(|a| offered(s, a)).map(|a| (a.title.clone(), a.hint.as_ref().and_then(|hint| hint(s)))).collect();
-        ui.notice_need(&n.short, n.more.as_ref(), &buttons)
-    }));
+    let width = ui.popover_width(
+        s.bar.entries().iter().filter(|_| open).map(|entry| {
+            let n = &entry.notice;
+            let buttons: Vec<_> =
+                n.actions.iter().filter(|a| offered(s, a)).map(|a| (a.title.clone(), a.hint.as_ref().and_then(|hint| hint(s)))).collect();
+            ui.notice_need(&n.short, n.more.as_ref(), &buttons)
+        }),
+        window,
+    );
     let (head, body) = match s.bar.shown() {
-        Some((entry, at, total)) => popover_of(s, ui, entry, at, total),
+        Some((entry, at, total)) => popover_of(s, ui, entry, at, total, ui.notice_room(width)),
         None => (None, el()),
     };
     ui.notice_panel(
@@ -191,7 +189,7 @@ fn notices(s: &Phantom, newest: String, tone: Tone, ui: &Ui, room: f32, layer: &
 /// head, only while there are several: ‹ 2 of 3 › and Dismiss all, then a hairline; × is on the
 /// notice's own line, with one notice too. The body: the notice's mark, its line, what its list says, and
 /// its buttons, right-aligned.
-fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize) -> (Option<El>, El) {
+fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room: f32) -> (Option<El>, El) {
     let id = entry.id;
     let dismiss = || {
         ui.glyph(
@@ -231,12 +229,11 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize) -> (
             .child(ui.rule("notices-head-rule"))
     });
     let notice = &entry.notice;
-    let tone = tone_of(notice.severity);
     // × beside the notice's line, pinned outside the notice's own subtree: the focus on it stays
     // as the next notice shows.
-    let title = ui.notice_title(notice.short.clone(), tone).key("notice-line").pr(CROSS_ROOM);
+    let title = ui.notice_title(notice.short.clone()).key("notice-line").pr(CROSS_ROOM);
     let (mark, mark_tone) = mark_of(notice);
-    let card = card(ui, mark, mark_tone, title, notice.more.as_ref());
+    let card = card(ui, mark, mark_tone, title, notice.more.as_ref(), room);
     let actions: Vec<NoticeAction> = notice.actions.iter().filter(|a| offered(s, a)).cloned().collect();
     let (buttons, why_off) = buttons(s, ui, &actions, id);
     let shown = col().key(format!("notice/{id}")).w_full().gap(ui.spacing().s5).child(card).children(buttons).children(why_off);

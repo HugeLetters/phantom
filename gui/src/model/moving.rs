@@ -1016,10 +1016,10 @@ fn tell(s: &mut Phantom, id: TorrentId, why: &str, actions: Vec<NoticeAction>) {
     told(s, AddFailure { what: name(s, id), why: display::sentence(why).into(), request: None }, actions);
 }
 
-/// A Move that failed, as any failed command is told: "Couldn't move the torrent", the torrent and
-/// why under it.
+/// A Move that failed, as any failed command is told: "Couldn't move “name”", and why under it.
 fn told(s: &mut Phantom, failed: AddFailure, actions: Vec<NoticeAction>) {
-    let title = display::commands_failed(Action::Move, 1, 1);
-    let list = Listing::of_entries([(failed.what.as_str(), &failed.why)]);
-    s.bar.tell(Notice { more: Some(list), ..Notice::error(title) }.with_actions(actions));
+    let title = display::torrents::command_failed_of(Action::Move, &failed.what);
+    s.bar.tell(
+        Notice { more: Some(Listing::reason(&failed.why)), ..Notice::error(title).naming(failed.what.as_str()) }.with_actions(actions),
+    );
 }

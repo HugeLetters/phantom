@@ -1149,8 +1149,16 @@ fn command_holding(
                 })
                 .collect();
             let total = total - (all_failed - failed.len());
-            let title = display::commands_failed(action, failed.len(), total);
-            let list = Listing::of_entries(failed.iter().map(|f| (f.what.as_str(), &f.why)));
+            // One torrent: its name is in the title, and the list says why. Several: the list names each.
+            let one = (total == 1 && failed.len() == 1).then(|| failed[0].what.clone());
+            let title = match &one {
+                Some(name) => display::torrents::command_failed_of(action, name),
+                None => display::commands_failed(action, failed.len(), total),
+            };
+            let list = match &one {
+                Some(_) => Listing::reason(&failed[0].why),
+                None => Listing::of_entries(failed.iter().map(|f| (f.what.as_str(), &f.why))),
+            };
             // Tells of the entries its failures left, if each left one: else a notice that went with
             // one's undo would take another's failure with it.
             let entries = |id: TorrentId| -> Vec<u64> {
@@ -1176,7 +1184,12 @@ fn command_holding(
                 | Action::Reveal
                 | Action::Replace => Vec::new(),
             };
-            s.bar.tell(Notice { more: Some(list), of, ..Notice::error(title) }.with_actions(again));
+            let notice = Notice { more: Some(list), of, ..Notice::error(title) };
+            let notice = match one {
+                Some(name) => notice.naming(name),
+                None => notice,
+            };
+            s.bar.tell(notice.with_actions(again));
         }),
     );
 }

@@ -1216,6 +1216,28 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             "The folder it was going into was moved, renamed or deleted while it waited",
         )));
     }),
+    // A Move that failed, the torrent's name long: the title is Phantom's words and the name, which the bar
+    // cuts in the middle; the drive, the path and the reason are in the list. One notice, and two of one kind.
+    ("notice-named-lone", |s| {
+        s.service = Box::new(demo_service());
+        named_move_failed(s, LONG_NAME, "/Volumes/Backup/Films");
+    }),
+    ("notice-named-lone-open", |s| {
+        s.service = Box::new(demo_service());
+        named_move_failed(s, LONG_NAME, "/Volumes/Backup/Films");
+        s.bar.press();
+    }),
+    ("notice-named-two", |s| {
+        s.service = Box::new(demo_service());
+        named_move_failed(s, LONG_NAME, "/Volumes/Backup/Films");
+        named_move_failed(s, LONG_NAME_2, "/Volumes/Archive/Cartoons");
+    }),
+    ("notice-named-two-open", |s| {
+        s.service = Box::new(demo_service());
+        named_move_failed(s, LONG_NAME, "/Volumes/Backup/Films");
+        named_move_failed(s, LONG_NAME_2, "/Volumes/Archive/Cartoons");
+        s.bar.press();
+    }),
     ("notice-width-mixed", |s| {
         s.service = Box::new(demo_service());
         s.bar.tell(
@@ -2013,4 +2035,19 @@ fn undo_failed_notice(s: &mut Phantom, buttons: bool) {
     let list = notice::Listing::new("", display::sentence("the connection to the service was lost"));
     let actions = if buttons { vec![model::retry::undo(seq)] } else { Vec::new() };
     s.bar.tell(Notice::error(display::undo::undo_failed()).with_listing(list).with_actions(actions));
+}
+
+const LONG_NAME: &str = "Sintel (4K) — The Director's Cut, with commentary and subtitles";
+const LONG_NAME_2: &str = "Big Buck Bunny (2008) — Remastered Edition, with all the extras and the making-of";
+
+/// A Move of the torrent called `name` that failed because its drive went away, to `to`.
+fn named_move_failed(s: &mut Phantom, name: &str, to: &str) {
+    let why = client::display::notice::Reason::at("The drive was unplugged while it was copying", std::path::Path::new(to));
+    s.bar.tell(
+        Notice {
+            more: Some(notice::Listing::reason(&why)),
+            ..Notice::error(display::torrents::command_failed_of(proto::Action::Move, name))
+        }
+        .naming(name),
+    );
 }

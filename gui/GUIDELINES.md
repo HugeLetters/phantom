@@ -36,7 +36,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   any other text keeps both ends. Build it with `ui.dialog_value` (`ui/dialog.rs`), which does both.
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
   a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
-  cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). Still wrapping or cut at the end, and to move to the block: [#1250](https://github.com/HugeLetters/phantom/issues/1250).
+  cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). A notice's list cuts a path, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).
 - **A dialog's buttons are placed by role, the same everywhere.** The dialog's own action (its verb:
   Replace, Open, Move…) is rightmost, where the eye ends; Cancel is just left of it, and the two are
   never split apart. Which of them is the default (the focus ring, the bright button, Return) is the
@@ -48,8 +48,9 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   dialog the default is Rename…, which only opens a name field: nothing goes to the Trash unless the
   person picks Replace or Use existing. Enforced: `one_dialog_never_splits_its_buttons` in `gui/src/tests/resuming.rs`,
   `the_choices_are_one_row_at_the_bottom_right`, `return_opens_rename_and_answers_nothing` in `gui/src/tests/moving.rs`.
-- **A notice's line fits whole in the status bar** at the 640 pt minimum width; the totals give
-  way first (`views/status_bar.rs`). Anything from outside (paths, names, errors) goes in the list.
+- **A notice's title is Phantom's own words and the torrent's name** (#87): `Couldn't move “Sintel (4K)”`. Phantom's own words in it stay short (at most 40 characters without the name); paths, the drive and the reason go in the list under the title. It fits whole in the status bar at the 640 pt minimum width: the totals give way first (`views/status_bar.rs`), then a long name is cut in the middle with "…" (its start and its end kept) and the whole title is on the hover. The popover shows the title whole, wrapped. Enforced: `a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar` in `gui/src/tests/notices.rs`. Any other name, path or error from outside is in the list.
+- **A notice's severity is its mark's, not its words'** (#87): the popover's title and the bar's words are in the text's own color; the icon (ⓘ, ⚠, ⛔) carries the severity, in the bar as a small mark before the words (none for a ✓ receipt), and the pill is tinted by the worst. The connection's words stay as they are, with their colored dot (`gui/src/tests/notices.rs`).
+- **Button size:** Small for the status bar, notices and popovers; Regular for dialogs and sheets. Mini and Large are not used.
 - **Settings rows** put their controls after the label; where they don't fit, the row is compact,
   then stacked. A segmented control never cuts: too long even stacked, it becomes a dropdown, which
   never stacks (`tests/settings/fit.rs`).

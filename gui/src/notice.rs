@@ -4,8 +4,10 @@
 //!
 //! # What goes in the line
 //!
-//! The line holds only words Phantom writes: short, and known in advance ("Added the torrent",
-//! "Can't open the file", "Download limit undone"; a setting's name is Phantom's own). Anything
+//! The line holds the words Phantom writes: short, and known in advance ("Added the torrent",
+//! "Can't open the file", "Download limit undone"; a setting's name is Phantom's own), and, for a
+//! command that failed for one torrent, that torrent's name ([`Notice::naming`]: `Couldn't move “Sintel”`),
+//! which the bar cuts in the middle when it doesn't fit. Anything else
 //! from outside goes in the list, as [`Notice::with_names`], [`Notice::with_text`] or a [`Listing`]: file paths, file names,
 //! torrent names (and the names a user gave a theme), errors from macOS or a peer, and a change as
 //! "old → new". A notice whose line leaves something out has more to read, so it has a list, and a
@@ -84,6 +86,9 @@ pub struct Notice {
     pub lasts: Lasts,
     /// A receipt of something that didn't happen ("Already in the list"): a neutral ⓘ instead of ✓.
     pub nothing: bool,
+    /// A torrent's name inside `short` (“…” and all, as `client::display` words it): the bar cuts
+    /// it in the middle when the line doesn't fit, and the whole line is on the hover.
+    pub named: Option<String>,
 }
 
 impl Notice {
@@ -97,6 +102,7 @@ impl Notice {
             of: Vec::new(),
             lasts: Lasts::UntilDismissed,
             nothing: false,
+            named: None,
         }
     }
 
@@ -132,6 +138,7 @@ impl Notice {
     }
 
     /// Its Undo, if it's an action's notice.
+    #[cfg(test)]
     pub fn undo(&self) -> Option<&NoticeAction> {
         self.actions.iter().find(|a| a.undo)
     }
@@ -154,6 +161,11 @@ impl Notice {
 
     pub fn warning(short: impl Into<String>) -> Self {
         Self { severity: Severity::Warning, ..Self::new(short) }
+    }
+
+    /// The line has the torrent's `name` in it, which the bar may cut.
+    pub fn naming(self, name: impl Into<String>) -> Self {
+        Self { named: Some(name.into()), ..self }
     }
 
     pub fn error(short: impl Into<String>) -> Self {

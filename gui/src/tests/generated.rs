@@ -406,7 +406,7 @@ impl Note {
         match (self.undo, self.moved) {
             (Some(Press::Remove), _) => "Couldn't undo the Remove".into(),
             (Some(Press::Delete), _) => "Couldn't undo the Delete".into(),
-            (None, true) => client::display::commands_failed(Do::Move, 1, 1),
+            (None, true) => client::display::torrents::command_failed_of(Do::Move, &self.failed[0].0),
             (None, false) => client::display::torrents::adds_failed(self.failed.len(), self.total),
         }
     }
@@ -434,7 +434,9 @@ impl Note {
     fn lines(&self) -> Vec<String> {
         let mut lines = vec![self.title()];
         lines.extend(self.failed.iter().flat_map(|(what, why)| {
-            let lines = std::iter::once(client::display::app::add_what(what)).chain(why.lines());
+            // A Move's title has the torrent's name, so its list has only the reason.
+            let name = (!self.moved).then(|| client::display::app::add_what(what));
+            let lines = name.into_iter().chain(why.lines());
             lines.map(|l| l.text().to_owned()).collect::<Vec<_>>()
         }));
         lines

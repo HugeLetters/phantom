@@ -3,7 +3,7 @@
 //! in it; around it, rows selected and the row menu opened. A reference model knows the notices,
 //! whether the popover is open, the selection and the menu. After
 //! every step, through what's drawn:
-//! - the bar shows the newest notice's short line in its own color, then (elements of their own,
+//! - the bar shows the newest notice's short line in the text's color after a mark of its severity (none for a receipt), then (elements of their own,
 //!   which never shrink) a pill counting them, tinted by the worst severity among them, when there
 //!   are several, and ›; nothing when there are none;
 //! - the popover is drawn exactly while it's open, and shows one notice, the one the model says, under a head: ‹ n of m › when
@@ -316,12 +316,19 @@ fn color(severity: u8) -> rune::Color {
     crate::ui::Ui::phantom(true).tone_color(crate::views::status_bar::tone_of(severity))
 }
 
+fn normal() -> rune::Color {
+    crate::ui::Ui::phantom(true).tone_color(crate::ui::Tone::Normal)
+}
+
 fn check(rt: &Runtime<Phantom>, m: &Model) {
     // The line, the pill and › are elements of their own (the pill and › never shrink), read apart.
     let newest = m.shown.last();
     assert_eq!(drawn_text(rt, "notice-text"), newest.map(|n| n.short.clone()), "the bar shows the newest");
     if let Some(newest) = newest {
-        assert_eq!(drawn_color(rt, "notice-text"), Some(color(newest.severity)), "in its own color, a receipt never amber");
+        assert_eq!(drawn_color(rt, "notice-text"), Some(normal()), "in the text's own color: the mark carries the severity");
+        if newest.severity > 0 {
+            assert!(rt.find("notice-mark").is_some(), "a warning or an error has its mark before the words");
+        }
     }
     let pill = m.pill();
     assert_eq!(
@@ -701,7 +708,21 @@ const FOLDER: &str = "/Volumes/An External Drive With a Long Name/Downloads/A Fo
 /// What a notice's list shows: its texts, once the popover is open on it.
 fn list_of(rt: &mut Runtime<Phantom>, id: crate::bar::machine::NoticeId) -> String {
     super::generated::show_notice(rt, id);
-    let list = super::generated::texts_under(rt, &format!("notice/{id}")).join("\n");
+    let mut list = super::generated::texts_under(rt, &format!("notice/{id}")).join("\n");
+    // A path or a link cut in the middle is whole on its hover.
+    let cut: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.key.as_deref() == Some("notice-path") && e.text.as_deref().is_some_and(|t| t.contains('…')))
+        .collect();
+    for path in cut {
+        rt.pointer_move(path.rect[0] + path.rect[2] / 2.0, path.rect[1] + path.rect[3] / 2.0);
+        super::wait(rt, 1.0);
+        if let (Some(shown), Some((whole, _))) = (path.text.as_deref(), rt.help_tooltip().map(|(t, r)| (t.to_owned(), r))) {
+            list = list.replace(shown, &whole);
+        }
+        rt.pointer_move(1.0, 1.0);
+    }
     super::generated::close_popover(rt);
     list
 }
@@ -831,8 +852,7 @@ fn a_torrent_list_set_aside_is_told_in_a_warning_with_its_path_in_the_list() {
     assert_eq!(notice.severity, crate::notice::Severity::Warning);
     assert_eq!(notice.lasts, crate::notice::Lasts::UntilDismissed);
     let id = rt.state.bar.entries()[0].id;
-    super::generated::show_notice(&mut rt, id);
-    let list = super::generated::texts_under(&rt, &format!("notice/{id}")).join("\n");
+    let list = list_of(&mut rt, id);
     assert!(list.contains(KEPT), "{list}");
     assert!(list.contains("kept aside") && list.contains("empty list"), "{list}");
     assert!(list.ends_with(REVEAL), "the kept file can be shown: {list}");
@@ -1124,7 +1144,7 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
     }
 }
 
-/// Rule 1: a failed magnet add shows the link's `dn=` name if it has one, else the link, whole on a line of its own.
+/// Rule 1: a failed magnet add shows the link's `dn=` name if it has one, else the link, on a line of its own (cut in the middle when it's long, its whole on the hover).
 #[test]
 fn a_failed_magnet_add_shows_its_name_or_the_whole_link() {
     let hash = "00000000000000000000000000000000000000ff";
@@ -1147,10 +1167,14 @@ fn a_failed_magnet_add_shows_its_name_or_the_whole_link() {
         settle(&mut rt);
     }
     let shown = super::generated::texts_under(&rt, &format!("notice/{second}"));
-    assert!(shown.iter().any(|t| t == &bare), "the link is a line of its own: {shown:?}");
     let drawn = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("notice-path")).expect("the link's line");
-    assert_eq!(drawn.text.as_deref(), Some(bare.as_str()), "the whole link");
+    let text = drawn.text.clone().expect("its text");
+    assert!(shown.contains(&text), "the link is a line of its own: {shown:?}");
+    assert!(text.contains('…') && text.starts_with("magnet:?xt="), "too long for one line: cut in the middle: {text:?}");
     assert!(drawn.rect[2] <= 480.0, "within the popover: {:?}", drawn.rect);
+    rt.pointer_move(drawn.rect[0] + drawn.rect[2] / 2.0, drawn.rect[1] + drawn.rect[3] / 2.0);
+    super::wait(&mut rt, 1.0);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t.to_owned()).as_deref(), Some(bare.as_str()), "the whole link on its hover");
 }
 
 /// Rule 2: a Remove lists the torrent and nothing of why its files stay; a Delete keeps its one note.
@@ -1415,4 +1439,42 @@ fn escape_closes_the_notices_popover_first() {
     rt.key(escape);
     settle(&mut rt);
     assert_eq!(rt.state.table.selected_len(), 0, "the next Escape clears it");
+}
+
+/// A notice's title is Phantom's own few words and the torrent's name (#87): at the 640 pt minimum a
+/// long name is cut in the middle with "…" so the line fits whole next to the mark, the pill and ›,
+/// and the whole title is on the hover; a short one is shown whole. Two of one kind with different long
+/// names stay apart by the name's two ends.
+#[test]
+fn a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar() {
+    use proto::Action;
+    let words = [Action::Pause, Action::SetPriority, Action::TrashFiles, Action::Move, Action::PlaceFiles, Action::Rename, Action::Replace];
+    let second = format!("{LONG} — the Director's Cut");
+    for action in words {
+        let mut rt = app(MemoryService::new());
+        rt.set_viewport((640.0, 400.0), 2.0);
+        let title = |name: &str| client::display::torrents::command_failed_of(action, name);
+        let fixed = title("");
+        assert!(fixed.chars().count() <= 40, "Phantom's own words stay short: {fixed:?}");
+        rt.update(|s, _| s.bar.tell(Notice::error(title("Sintel (4K)")).naming("Sintel (4K)")));
+        settle(&mut rt);
+        let drawn = |rt: &Runtime<Phantom>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("notice-text")).expect("the line");
+        assert_eq!(drawn(&rt).text.as_deref(), Some(title("Sintel (4K)").as_str()), "a short name is whole");
+        for name in [LONG, second.as_str()] {
+            rt.update(|s, _| {
+                s.bar.dismiss_all();
+                s.bar.tell(Notice::error(title(name)).naming(name));
+            });
+            settle(&mut rt);
+            let line = drawn(&rt);
+            let text = line.text.clone().expect("its text");
+            assert!(text.starts_with(&fixed[..fixed.find('“').unwrap()]), "{text:?}");
+            assert!(text.contains('…') && text.ends_with('”'), "{action:?}: the name is cut in the middle: {text:?}");
+            let (pill, open) = (super::generated::rect_of(&rt, "notice-open").expect("›"), line.rect);
+            assert!(open[0] + open[2] <= pill[0] + 0.5, "{action:?}: the line {open:?} fits before › {pill:?}");
+            rt.pointer_move(line.rect[0] + line.rect[2] / 2.0, line.rect[1] + line.rect[3] / 2.0);
+            super::wait(&mut rt, 1.0);
+            assert_eq!(rt.help_tooltip().map(|(t, _)| t.to_owned()), Some(title(name)), "{action:?}: the whole title on the hover");
+        }
+    }
 }
