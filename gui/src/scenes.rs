@@ -1316,6 +1316,20 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     ("settings-no-default", |s| {
         settings_scene(s, Tab::General, Settings { default_destination: None, ..demo_settings(false) });
     }),
+    // A default folder too long for its line: cut in the middle, the whole path on hover.
+    ("settings-long-path", |s| settings_scene(s, Tab::General, long_path())),
+    // The same at 200%, as the window's zoom (in a window with room for it).
+    ("settings-z200", |s| settings_zoomed(s, Tab::General, demo_settings(false))),
+    ("settings-network-z200", |s| settings_zoomed(s, Tab::Network, demo_settings(false))),
+    ("settings-taken-z200", |s| settings_zoomed(s, Tab::Network, demo_settings(true))),
+    ("settings-folder-gone-z200", |s| {
+        settings_zoomed(s, Tab::General, long_path());
+        s.default_unavailable = Some(Unavailable::DriveNotConnected { name: "MyDisk".into() });
+    }),
+    ("settings-long-path-z200", |s| settings_zoomed(s, Tab::General, long_path())),
+    ("settings-no-default-z200", |s| {
+        settings_zoomed(s, Tab::General, Settings { default_destination: None, ..demo_settings(false) });
+    }),
     // A fresh install's look: Tone split, Light in Light and Dark in Dark; the App icons under it.
     ("settings-appearance", |s| settings_scene(s, Tab::Appearance, demo_settings(false))),
     // Two saved themes, the active one one of them.
@@ -2030,6 +2044,20 @@ fn demo_themes() -> Vec<saved::SavedTheme> {
 /// Settings open on `tab`, as already answered.
 fn settings_scene(s: &mut SettingsWindow, tab: Tab, settings: Settings) {
     s.sheet = Some(SettingsSheet::showing(tab, settings));
+}
+
+/// [`settings_scene`] with the window's zoom at 200%.
+fn settings_zoomed(s: &mut SettingsWindow, tab: Tab, settings: Settings) {
+    for _ in 0..5 {
+        s.zoom.borrow_mut().step(model::zoom::Step::In);
+    }
+    settings_scene(s, tab, settings);
+}
+
+/// The demo settings with a default folder far longer than its line.
+fn long_path() -> Settings {
+    let folder = "/Volumes/Archive/Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished";
+    Settings { default_destination: Some(AbsolutePath::new(folder).unwrap()), ..demo_settings(false) }
 }
 
 /// The demo list, a torrent selected, under Linux's band with the window buttons as `layout`

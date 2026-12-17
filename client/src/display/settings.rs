@@ -302,6 +302,15 @@ pub fn listen_port(port: ListenPort, listening_on: NonZeroU16) -> String {
     }
 }
 
+/// A pinned port that another app has, in a few words for a row's note, the whole sentence
+/// ([`listen_port`]) on hover: "Port in use: listening on 51234". `None` while it isn't taken.
+pub fn listen_port_in_use(port: ListenPort, listening_on: NonZeroU16) -> Option<String> {
+    match port {
+        ListenPort::Pinned(pinned) if pinned != listening_on => Some(format!("Port in use: listening on {listening_on}")),
+        ListenPort::Pinned(_) | ListenPort::Picked(_) => None,
+    }
+}
+
 /// A ratio, exactly, with one decimal at least: "2.0", "1.25".
 pub fn ratio(ratio: Ratio) -> String {
     let h = ratio.hundredths();

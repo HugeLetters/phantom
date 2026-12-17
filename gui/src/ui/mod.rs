@@ -17,6 +17,7 @@ mod icon;
 mod menu;
 mod notice;
 mod palette;
+mod path;
 mod popover;
 mod progress;
 mod sheet;

@@ -91,11 +91,9 @@ impl Ui {
     /// its text. The text stays the text color, it says what's so; only the icon is the error's.
     fn refusal(&self, key: &str, message: &str) -> El {
         let k = &self.k;
-        let mark = icon(self.icon(Icon::Error), ICON).color(k.c.danger.icon).key(format!("{key}-icon"));
-        let message = text(message.to_owned()).font(k.ty.text_small).color(k.c.text_base).max_lines(3).shrink().min_w(0.0);
         // The text keeps the room it had before the icon came.
         let gap = self.spacing.s3;
-        let line = row().gap(gap).center_y().child(mark).child(message);
+        let line = self.refusal_line(format!("{key}-icon"), None, message, Some(3));
         let body = col()
             .key(format!("{key}-content"))
             .role("tooltip")
@@ -104,6 +102,25 @@ impl Ui {
             .py(self.spacing.s3)
             .child(line);
         popover::raised(k, body, k.radius.md).border(1.0, self.colors.border_on_page)
+    }
+
+    /// A [refusal](Self::refusal)'s line without a surface: the error icon (keyed `icon_key`) before
+    /// the text (keyed `text_key`, if any), in at most `lines` lines (all it needs, if none). A setting's note under its label
+    /// (`setting_row`) is this line, so a note about text that isn't allowed looks the same in a
+    /// tooltip and in a row.
+    pub(super) fn refusal_line(&self, icon_key: String, text_key: Option<String>, message: &str, lines: Option<usize>) -> El {
+        let k = &self.k;
+        let mark = icon(self.icon(Icon::Error), ICON).color(k.c.danger.icon).key(icon_key);
+        let message = text(message.to_owned()).font(k.ty.text_small).color(k.c.text_base).shrink().min_w(0.0);
+        let message = match lines {
+            Some(lines) => message.max_lines(lines),
+            None => message.wrap(),
+        };
+        let message = match text_key {
+            Some(key) => message.key(key),
+            None => message,
+        };
+        row().gap(self.spacing.s3).center_y().child(mark).child(message)
     }
 
     /// The tooltip's surface: raised, in the text's own color, as wide as its text up to

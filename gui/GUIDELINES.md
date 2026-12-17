@@ -51,6 +51,20 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A notice's title is Phantom's own words and the torrent's name** (#87): `Couldn't move “Sintel (4K)”`. Phantom's own words in it stay short (at most 40 characters without the name); paths, the drive and the reason go in the list under the title. It fits whole in the status bar at the 640 pt minimum width: the totals give way first (`views/status_bar.rs`), then a long name is cut in the middle with "…" (its start and its end kept) and the whole title is on the hover. The popover shows the title whole, wrapped. Enforced: `a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar` in `gui/src/tests/notices.rs`. Any other name, path or error from outside is in the list.
 - **A notice's severity is its mark's, not its words'** (#87): the popover's title and the bar's words are in the text's own color; the icon (ⓘ, ⚠, ⛔) carries the severity, in the bar as a small mark before the words (none for a ✓ receipt), and the pill is tinted by the worst. The connection's words stay as they are, with their colored dot (`gui/src/tests/notices.rs`).
 - **Button size:** Small for the status bar, notices and popovers; Regular for dialogs and sheets. Mini and Large are not used.
+- **A path is drawn by `Ui::path`, everywhere** (the user, 2026-12-16): small, muted, regular weight,
+  one line, cut so its file name and its folder stay (`shorten_path`, as a dialog's values are), the whole path on hover. The block writes the
+  home folder as `~` itself, where the platform has one (not Windows, which shows the path as is). A
+  folder icon marks it only where the path is a value a person can change (Settings' default
+  folder), not in lists or notices. In Settings the path is under the label, not beside the
+  buttons; with no folder set the row says just "None"; while the folder can't be reached the
+  warning (icon, why) takes the path's place and the path is on hover, so the row never grows
+  (`tests/settings.rs`: `a_long_default_folder_is_cut_in_the_middle_with_the_whole_path_on_hover`,
+  `the_default_folder_row_keeps_its_height_when_its_drive_goes`, `with_no_default_folder_the_row_says_none`).
+- **A Settings note that would wrap is worded short, the whole sentence on hover** (taken port:
+  "Port in use: listening on 54321"); only where even that doesn't fit does it wrap, to two lines at
+  most. One width, 120, for every text field of General and Network
+  (`a_taken_port_is_noted_on_one_line_with_the_whole_sentence_on_hover`,
+  `every_text_field_of_general_and_network_is_120_wide`).
 - **Settings rows** put their controls after the label; where they don't fit, the row is compact,
   then stacked. A segmented control never cuts: too long even stacked, it becomes a dropdown, which
   never stacks (`tests/settings/fit.rs`).
@@ -74,9 +88,14 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `gui/src/tests/band.rs`.
 - **A tooltip is neutral**, the same in Light and Dark, never the error color (`ui/popover.rs`). The one
   exception is the small error icon before the text of a note about text that isn't allowed (Add's link,
-  a name in Rename, Move/Place, New Folder, a file's Rename…): one block, `Ui::refusal`, for all of them;
+  a name in Rename, Move/Place, New Folder, a file's Rename…, a Settings value under its label): one
+  block, `Ui::refusal` (`refusal_line` without its surface), for all of them;
   the text keeps its color, the field no error outline. Enforced: the `…-note-icon` checks in
-  `gui/src/tests.rs`, `tests/renaming.rs` and `tests/placing.rs`.
+  `gui/src/tests.rs`, `tests/renaming.rs`, `tests/placing.rs` and `tests/settings.rs`.
+- **A setting row's notes sit tight under its label**, and its control is centred beside the two
+  together (`Ui::setting_row`); a row with no note is one line. A note doesn't hang a line below the row.
+  Enforced: `a_refused_value_is_noted_under_its_label_with_the_error_icon_and_the_control_centred` in
+  `gui/src/tests/settings.rs`.
 - **A field that opens in place of text moves nothing**: the text stays at the same x and y, the header
   keeps its height, nothing else in the pane shifts, and closing it puts everything back; its box grows
   outward round the text. Enforced: `opening_the_field_moves_nothing` in `gui/src/tests/renaming.rs`.

@@ -71,6 +71,9 @@ pub enum Control {
     Field(Field),
 }
 
+/// How wide every text field of General and Network is (#87): one width, so the values line up on both edges.
+pub const FIELD: f32 = 120.0;
+
 /// A service setting's text field: how it's drawn, what it shows of the settings, and its text
 /// read as the change it asks for. Only the text is read here: what the change then does, and
 /// what's refused, the service's `settings_changes` decides (the fake's too).
@@ -157,7 +160,7 @@ pub const SERVICE: [ServiceSetting; 8] = [
         Tab::General,
         Control::Field(Field {
             key: "seed-ratio-field",
-            width: 84.0,
+            width: FIELD,
             placeholder: Some("Never"),
             text: |settings| seeding_text(settings, SeedingLimit::Ratio),
             parse: |text| seeding_change(SeedingLimit::Ratio, text),
@@ -171,7 +174,7 @@ pub const SERVICE: [ServiceSetting; 8] = [
         Tab::General,
         Control::Field(Field {
             key: "seed-time-field",
-            width: 100.0,
+            width: FIELD,
             placeholder: Some("Never"),
             text: |settings| seeding_text(settings, SeedingLimit::Time),
             parse: |text| seeding_change(SeedingLimit::Time, text),
@@ -185,7 +188,7 @@ pub const SERVICE: [ServiceSetting; 8] = [
         Tab::Network,
         Control::Field(Field {
             key: "port-field",
-            width: 84.0,
+            width: FIELD,
             placeholder: None,
             text: port_text,
             parse: |text| setting::port(text).map(|port| Setting::ListenPort(Some(port))),
@@ -210,7 +213,7 @@ pub const SERVICE: [ServiceSetting; 8] = [
         Tab::Network,
         Control::Field(Field {
             key: "download-limit-field",
-            width: 120.0,
+            width: FIELD,
             placeholder: Some("Unlimited"),
             text: |settings| limit_text(settings, Direction::Download),
             parse: |text| limit_change(Direction::Download, text),
@@ -224,7 +227,7 @@ pub const SERVICE: [ServiceSetting; 8] = [
         Tab::Network,
         Control::Field(Field {
             key: "upload-limit-field",
-            width: 120.0,
+            width: FIELD,
             placeholder: Some("Unlimited"),
             text: |settings| limit_text(settings, Direction::Upload),
             parse: |text| limit_change(Direction::Upload, text),

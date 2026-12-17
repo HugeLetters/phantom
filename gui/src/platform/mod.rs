@@ -55,6 +55,12 @@ impl OpenRefusal {
 
 /// Rune's `on_open_url`: macOS hands us a link; bring the window back and add it (asking where,
 /// without a default destination: the picker shows with the window).
+/// The user's home folder, to write as `~` in a path: only where the platform writes it so. Windows has
+/// no `~`, so a path there is shown as it is.
+pub fn tilde_home() -> Option<PathBuf> {
+    if cfg!(windows) { None } else { proto::platform::home() }
+}
+
 pub fn open_url(s: &mut Phantom, url: &str, _: &mut Tx) {
     // Linux: a launch's magnet reaches Rune as `magnet://?…` (`launch_args`).
     #[cfg(target_os = "linux")]
