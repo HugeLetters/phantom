@@ -1951,6 +1951,7 @@ impl Status {
             | Status::MissingFiles
             | Status::FilesDontMatch
             | Status::DestinationUnavailable { .. }
+            | Status::WaitingForDrive
             | Status::Error { .. } => None,
         }
     }
