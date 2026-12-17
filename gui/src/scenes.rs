@@ -920,7 +920,8 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     }),
     // What the service does after it set the list aside: it starts with no torrents, so the still has none.
     ("records-set-aside", |s| {
-        s.service = Box::new(MemoryService::new().with_records_set_aside("/Users/me/Library/Application Support/Phantom/records.invalid.db"));
+        s.service =
+            Box::new(MemoryService::new().with_records_set_aside("/Users/me/Library/Application Support/Phantom/records.invalid.db"));
     }),
     // The same, its notice open: what the list says of the damaged file.
     ("records-set-aside-open", |s| {
