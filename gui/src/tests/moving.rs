@@ -306,7 +306,7 @@ fn moves_run_in_the_lists_order_each_waiting_to_move_and_cancel_move_takes_one_o
     wait(&mut rt, 0.5);
     let status = |rt: &Runtime<Phantom>, id| find_torrent(rt, id).status.clone();
     assert!(matches!(status(&rt, 0), Status::Moving { .. }), "{:?}", status(&rt, 0));
-    assert_eq!((status(&rt, 1), status(&rt, 2)), (Status::WaitingToMove, Status::WaitingToMove));
+    assert_eq!((status(&rt, 1), status(&rt, 2)), (Status::WaitingToMove { reached: None }, Status::WaitingToMove { reached: None }));
     assert_eq!(client::display::status(&status(&rt, 1)), "Waiting to move");
     assert!(find_torrent(&rt, 2).actions.does(Action::CancelMove));
     let b = find_torrent(&rt, 1);

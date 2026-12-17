@@ -798,7 +798,7 @@ impl World {
         let stable = loop {
             let now = self.listed().await.map(|t| (t.status, t.content));
             let busy = now.as_ref().is_some_and(|(s, _)| {
-                let busy = matches!(s, Status::Checking | Status::FetchingInfo | Status::Moving { .. } | Status::WaitingToMove);
+                let busy = matches!(s, Status::Checking | Status::FetchingInfo | Status::Moving { .. } | Status::WaitingToMove { .. });
                 // Its peer is on its way.
                 busy || (*s == Status::Downloading && self.open.load(Ordering::SeqCst))
             });
@@ -1403,7 +1403,7 @@ impl World {
     /// Where the torrent is now, and what it gets.
     async fn refresh(&mut self) {
         let Some(listed) = self.listed().await else { return };
-        if matches!(listed.status, Status::Moving { .. } | Status::WaitingToMove) {
+        if matches!(listed.status, Status::Moving { .. } | Status::WaitingToMove { .. }) {
             return;
         }
         if let Some(location) = listed.location {

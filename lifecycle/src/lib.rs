@@ -285,6 +285,15 @@ impl State {
         State::new(self.wants, self.phase.was().clone())
     }
 
+    /// The seeding limit it stopped at, while it's whole: what Done says, and Moving keeps, so a
+    /// Rename or a Move of it doesn't take the limit off its Info for the moment it runs.
+    fn reached(&self, complete: bool) -> Option<proto::Reached> {
+        match self.wants {
+            Wants::Seeded { reached } if complete => Some(reached),
+            Wants::Run | Wants::Stop | Wants::Seeded { .. } => None,
+        }
+    }
+
     /// What clients see. `complete`: it has every file it's getting. None while its Delete is under
     /// way or done: it's not listed from the moment the Delete came (#190).
     pub fn status(&self, complete: bool) -> Option<Status> {
@@ -306,8 +315,10 @@ impl State {
             (Phase::DeleteFailed { kept, away: None, .. }, _) => {
                 Status::Error { failure: TorrentFailure::NotTrashed { kept: kept.clone() } }
             }
-            (Phase::Moving { stage: moving::Stage::Copying { done, total }, .. }, _) => Status::Moving { done: *done, total: *total },
-            (Phase::Moving { .. }, _) => Status::Moving { done: 0, total: 0 },
+            (Phase::Moving { stage: moving::Stage::Copying { done, total }, .. }, _) => {
+                Status::Moving { done: *done, total: *total, reached: self.reached(complete) }
+            }
+            (Phase::Moving { .. }, _) => Status::Moving { done: 0, total: 0, reached: self.reached(complete) },
             (Phase::Deleting { .. } | Phase::Deleted, _) => return None,
         })
     }

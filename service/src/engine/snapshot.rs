@@ -113,7 +113,7 @@ mod tests {
             Status::Done { reached: Some(proto::Reached::Ratio(proto::Ratio::new(200).unwrap())) },
             Status::MissingFiles,
             Status::DestinationUnavailable { reason },
-            Status::Moving { done: 0, total: 0 },
+            Status::Moving { done: 0, total: 0, reached: None },
             Status::Error { failure: proto::TorrentFailure::Librqbit { detail: "x".into() } },
         ])
     }

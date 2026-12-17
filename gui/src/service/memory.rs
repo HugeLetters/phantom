@@ -2198,7 +2198,7 @@ fn seeded(status: &Status) -> (State, Pretend, Option<Unavailable>) {
         }
         Status::MissingFiles => panic!("seed it running and give it missing files with `with_missing`"),
         Status::FilesDontMatch => panic!("seed it running and give it files not its own with `with_not_its_own`"),
-        Status::Moving { .. } | Status::WaitingToMove => panic!("seed it as it is, and move it with a Move"),
+        Status::Moving { .. } | Status::WaitingToMove { .. } => panic!("seed it as it is, and move it with a Move"),
     }
 }
 

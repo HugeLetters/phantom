@@ -788,7 +788,7 @@ async fn moves_run_one_after_another_in_the_order_asked_the_rest_waiting_to_move
     assert!(at(dir.path(), "to_a", "A").exists() && !at(dir.path(), "downloads", "A").exists(), "the first moved");
     let (second, third) = (find(&engine, b).await, find(&engine, c).await);
     assert!(matches!(second.status, Status::Moving { .. }));
-    assert_eq!(third.status, Status::WaitingToMove, "the third waits for the second");
+    assert!(matches!(third.status, Status::WaitingToMove { .. }), "the third waits for the second");
     assert_eq!(third.actions.get(Action::Move), &proto::Answer::Refused { why: TorrentRefusal::WaitingToMove });
     assert_eq!(third.actions.get(Action::CancelMove), &proto::Answer::Does);
     assert_eq!(second.actions.get(Action::CancelMove), &proto::Answer::Refused { why: TorrentRefusal::NotWaitingToMove });
@@ -821,7 +821,7 @@ async fn cancelling_a_waiting_move_takes_it_out_of_the_queue_and_the_others_go_o
     std::fs::create_dir_all(&to).unwrap();
     let answers = moves_into(&engine, &to, &[a, b, c]);
     until(&engine, a, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
-    until(&engine, c, |s| *s == Status::WaitingToMove).await;
+    until(&engine, c, |s| matches!(s, Status::WaitingToMove { .. })).await;
 
     let (id, why) = refusal(engine.command(a, TorrentCommand::CancelMove).await);
     assert_eq!((id, why), (a, TorrentRefusal::NotWaitingToMove), "it runs");
@@ -857,7 +857,7 @@ async fn a_remove_of_a_waiting_torrent_doesnt_wait_for_the_moves_before_it() {
     let to = dir.path().join("elsewhere");
     std::fs::create_dir_all(&to).unwrap();
     let answers = moves_into(&engine, &to, &[a, b]);
-    until(&engine, b, |s| *s == Status::WaitingToMove).await;
+    until(&engine, b, |s| matches!(s, Status::WaitingToMove { .. })).await;
     engine.command(b, TorrentCommand::Remove).await.unwrap();
     assert!(engine.listing().await.iter().all(|t| t.id != b), "removed while the first still moves");
     super::super::trash::hold(&gate, false);
@@ -881,7 +881,7 @@ async fn a_shutdown_puts_back_the_move_under_way_and_the_waiting_ones_never_star
     std::fs::create_dir_all(&to).unwrap();
     let answers = moves_into(&engine, &to, &[a, b, c]);
     until(&engine, a, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
-    until(&engine, c, |s| *s == Status::WaitingToMove).await;
+    until(&engine, c, |s| matches!(s, Status::WaitingToMove { .. })).await;
     let engine = Arc::new(engine);
     let stopping = tokio::spawn({
         let engine = engine.clone();
@@ -1061,7 +1061,7 @@ async fn a_file_put_in_the_new_folder_while_a_move_waits_refuses_its_answered_cl
     std::fs::write(&theirs, b"theirs").unwrap();
     let answers = answered_moves(&engine, &to, &[a, b], proto::Clash::Replace).await;
     until(&engine, a, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
-    until(&engine, b, |s| *s == Status::WaitingToMove).await;
+    until(&engine, b, |s| matches!(s, Status::WaitingToMove { .. })).await;
     std::fs::write(&appears, b"new").unwrap();
     super::super::trash::hold(&gate, false);
 
@@ -1295,13 +1295,13 @@ async fn a_command_for_a_torrent_waiting_to_move_is_carried_out_at_once() {
     std::fs::create_dir_all(&to).unwrap();
     let answers = moves_into(&engine, &to, &[a, b]);
     until(&engine, a, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
-    until(&engine, b, |s| *s == Status::WaitingToMove).await;
+    until(&engine, b, |s| matches!(s, Status::WaitingToMove { .. })).await;
 
     let paused = tokio::time::timeout(Duration::from_secs(10), engine.command(b, TorrentCommand::Pause)).await;
     assert!(matches!(paused, Ok(Ok(()))), "answered while A still copies: {paused:?}");
     assert!(engine.inspect(move |actor| actor.steps.machine().idle(b)).await, "nothing left on B's lane");
     let waiting = find(&engine, b).await;
-    assert_eq!(waiting.status, Status::WaitingToMove);
+    assert!(matches!(waiting.status, Status::WaitingToMove { .. }), "{:?}", waiting.status);
     assert_eq!(waiting.actions.get(Action::Resume), &proto::Answer::Does, "paused already");
 
     super::super::trash::hold(&gate, false);
@@ -1329,7 +1329,7 @@ async fn a_restart_for_new_settings_waits_only_for_the_move_under_way_and_the_ne
     std::fs::create_dir_all(&to).unwrap();
     let answers = moves_into(&old, &to, &[a, b, c]);
     until(&old, a, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
-    until(&old, c, |s| *s == Status::WaitingToMove).await;
+    until(&old, c, |s| matches!(s, Status::WaitingToMove { .. })).await;
     let old = Arc::new(old);
     let stopping = tokio::spawn({
         let old = old.clone();
@@ -1377,7 +1377,7 @@ async fn a_move_whose_destination_went_while_it_waited_is_refused_at_its_turn() 
     std::fs::create_dir_all(&to).unwrap();
     let answers = moves_into(&engine, &to, &[a, b]);
     until(&engine, a, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
-    until(&engine, b, |s| *s == Status::WaitingToMove).await;
+    until(&engine, b, |s| matches!(s, Status::WaitingToMove { .. })).await;
     std::fs::rename(&own, &away).unwrap();
     let gone =
         move |a: &mut super::super::actor::Actor| matches!(a.torrents[&b].lifecycle.phase, lifecycle::Phase::DestinationUnavailable { .. });
@@ -1427,7 +1427,7 @@ async fn a_waiting_move_under_a_new_name_lands_at_that_name() {
     let first = tokio::spawn(engine.command_later(a, move_to(&to_a)));
     until(&engine, a, |s| matches!(s, Status::Moving { .. })).await;
     let second = tokio::spawn(engine.command_later(b, move_named(&elsewhere, "B 2")));
-    until(&engine, b, |s| *s == Status::WaitingToMove).await;
+    until(&engine, b, |s| matches!(s, Status::WaitingToMove { .. })).await;
 
     super::super::trash::hold(&gate, false);
     first.await.unwrap().unwrap();
@@ -1461,7 +1461,7 @@ async fn something_put_at_the_new_name_while_the_move_waits_refuses_it_at_its_tu
     let first = tokio::spawn(engine.command_later(a, move_to(&to_a)));
     until(&engine, a, |s| matches!(s, Status::Moving { .. })).await;
     let second = tokio::spawn(engine.command_later(b, move_named(&elsewhere, "B 2")));
-    until(&engine, b, |s| *s == Status::WaitingToMove).await;
+    until(&engine, b, |s| matches!(s, Status::WaitingToMove { .. })).await;
     std::fs::create_dir_all(elsewhere.join("B 2")).unwrap();
     std::fs::write(elsewhere.join("B 2/x.bin"), b"theirs").unwrap();
 

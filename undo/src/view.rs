@@ -217,11 +217,12 @@ pub fn put_back(mut info: TorrentInfo, why: TorrentRefusal) -> TorrentInfo {
     info
 }
 
-/// `info` as it's shown while its Move waits its turn (#270): Waiting to move, its rates and peers
+/// `info` as it's shown while its Move waits its turn (#270): Waiting to move, with the seeding limit
+/// it stopped at, if it did (so Info keeps it), its rates and peers
 /// as they are, as it runs meanwhile; its Move is refused (it's in the queue), and Cancel move takes
 /// it out.
 fn waits(mut info: TorrentInfo) -> TorrentInfo {
-    info.status = proto::Status::WaitingToMove;
+    info.status = proto::Status::WaitingToMove { reached: info.status.reached() };
     info.actions.move_to = proto::Answer::Refused { why: proto::TorrentRefusal::WaitingToMove };
     info.actions.cancel_move = proto::Answer::Does;
     info

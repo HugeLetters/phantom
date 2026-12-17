@@ -368,8 +368,8 @@ fn space_matches_the_row_button_in_every_status() {
         Status::MissingFiles,
         Status::FilesDontMatch,
         Status::DestinationUnavailable { reason: Unavailable::DriveNotConnected { name: "MyDisk".into() } },
-        Status::Moving { done: 1, total: 2 },
-        Status::WaitingToMove,
+        Status::Moving { done: 1, total: 2, reached: None },
+        Status::WaitingToMove { reached: None },
         Status::Error { failure: TorrentFailure::DiskFull },
     ];
     for status in statuses {

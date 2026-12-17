@@ -17,7 +17,7 @@ pub fn status(status: &Status) -> &'static str {
         Status::DestinationUnavailable { .. } => "Destination unavailable",
         Status::WaitingForDrive => "Waiting for drive",
         Status::Moving { .. } => "Moving",
-        Status::WaitingToMove => "Waiting to move",
+        Status::WaitingToMove { .. } => "Waiting to move",
         Status::Error { .. } => "Error",
     }
 }
@@ -32,7 +32,7 @@ pub fn restoring() -> &'static str {
 /// nothing is copied (a rename on the same drive, a move ending or going back).
 pub fn move_progress(status: &Status) -> Option<String> {
     match status {
-        Status::Moving { done, total } if *total > 0 => Some(format!("{} of {}", bytes(*done), bytes(*total))),
+        Status::Moving { done, total, .. } if *total > 0 => Some(format!("{} of {}", bytes(*done), bytes(*total))),
         _ => None,
     }
 }

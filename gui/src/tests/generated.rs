@@ -1816,7 +1816,7 @@ impl StateMachineTest for Screen {
             // Its progress is what it has, but while it moves: what's copied of what it copies (#24); "—"
             // while it's halted (ADR 0015, rule 3).
             let fraction = match (&t.status, t.content) {
-                (Status::Moving { done, total }, _) if *total > 0 => Some(Some((*done as f64 / *total as f64) as f32)),
+                (Status::Moving { done, total, .. }, _) if *total > 0 => Some(Some((*done as f64 / *total as f64) as f32)),
                 (_, Some(c)) => Some(c.progress()),
                 (_, None) => None,
             };

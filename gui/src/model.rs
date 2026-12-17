@@ -572,7 +572,7 @@ pub fn toggle_icon(t: &TorrentInfo) -> Action {
         | DestinationUnavailable { .. }
         | WaitingForDrive
         | Moving { .. }
-        | WaitingToMove => does(Action::Pause).or(does(Action::Resume)),
+        | WaitingToMove { .. } => does(Action::Pause).or(does(Action::Resume)),
     };
     let stopped = matches!(t.actions.get(Action::Pause), proto::Answer::DoesNothing { why: proto::Why::AlreadyStopped });
     next.unwrap_or(if stopped { Action::Resume } else { Action::Pause })
