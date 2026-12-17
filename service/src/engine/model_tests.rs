@@ -10427,3 +10427,22 @@ fn a_gone_file_it_had_is_missing_after_a_delete_cut_short_that_moved_nothing() {
         Kill,
     ]);
 }
+
+/// #1299 (`cc eaf5dc02…`): the test's Kill was wrong. A Delete held at the trash's gate is killed with
+/// the service: a dead process does nothing more, so the next start finds its folder (holding only
+/// Finder's litter, its files moved away in Finder) as it was, the trash refuses it, and nothing moved
+/// leaves the torrent listed (rule 10). The killed engine's trashing thread went on once the gate gave
+/// way, tidied that folder away, and the start had nothing left to move: the Delete looked finished.
+#[test]
+fn a_delete_held_at_the_trash_and_killed_leaves_its_folder_to_the_start() {
+    use Step::*;
+    replay(&[
+        Relocate { pack: 0 },
+        WriteLitter { pack: 0 },
+        Refuse(Some((0, None))),
+        Add { pack: Some(0), paused: true },
+        HoldTrash,
+        Delete(0),
+        Kill,
+    ]);
+}

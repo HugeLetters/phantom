@@ -743,6 +743,7 @@ impl Actor {
                     #[cfg(test)]
                     Some(Message::Kill(reply)) => {
                         self.hooks.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+                        self.work.crashed();
                         self.session.stop().await;
                         // Gone before the answer, the records' connection with it, as a process
                         // that died closed it: the next start opens them at once (#643).
