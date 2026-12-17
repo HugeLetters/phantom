@@ -345,6 +345,18 @@ impl Work {
         !self.held.is_empty()
     }
 
+    /// The process dies, as a test's kill has it: each Delete's trashing stops after the item in flight
+    /// and does nothing more, its folder not tidied (#1299). A thread of a dead process does nothing.
+    #[cfg(test)]
+    pub(super) fn crashed(&self) {
+        for doing in self.doing.values() {
+            match doing {
+                Doing::Deleting { stop, .. } => stop.store(true, Ordering::SeqCst),
+                Doing::TrashingFiles(_) | Doing::Replacing { .. } | Doing::Moving(_) | Doing::Starting { .. } => {}
+            }
+        }
+    }
+
     /// Aborts running step `seq`: each trashing of it (a Delete's, a Move to Trash's) stops after the
     /// item in flight, and its parts held are held no more: their torrents, whose parts never started.
     pub(super) fn abort(&mut self, seq: u64) -> Vec<TorrentId> {
