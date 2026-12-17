@@ -26,6 +26,7 @@ use client::display::undo::UndoOff;
 use proto::Leave;
 use undone::Undos;
 
+pub mod copying;
 pub mod layout;
 pub mod moving;
 pub mod opening;

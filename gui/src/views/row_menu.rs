@@ -1,8 +1,10 @@
 //! A torrent row's context menu: the torrent commands available for the selection (`commands`),
 //! in the list's order, each with its icon and key. What it offers is the list's call; this groups
 //! the items and runs the one picked. Move to ▸ opens a submenu (#87): the default folder, the
-//! recent ones (`model::recent`), Other… (the folder picker). It opens on a click or Return, or
-//! when the pointer rests on it a moment, as macOS's do; the pointer on another item closes it.
+//! recent ones (`model::recent`), Other… (the folder picker). Copy ▸ opens another: the torrent's
+//! name, path, info hash, magnet link and, once renamed, original name (#87). Each opens on a click or
+//! Return, or when the pointer rests on it a moment, as macOS's do; the pointer on another item
+//! closes it, on the other submenu's item opens that one instead.
 
 use proto::{AbsolutePath, TorrentId};
 use rune::{Align, El, PointerPress, Side, Tx, el};
@@ -20,7 +22,17 @@ pub fn open(s: &mut Phantom, id: TorrentId, press: PointerPress, _: &mut Tx) {
     crate::overlay::open_menu(s, Open::Row { id, at: (press.x, press.y) });
 }
 
-/// How long the pointer rests on Move to ▸ before it opens, as long as macOS waits.
+/// A submenu of the row menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sub {
+    MoveTo,
+    Copy,
+}
+
+/// The id of Copy ▸, the one item that holds the copies.
+const COPY: &str = "copy-sub";
+
+/// How long the pointer rests on a submenu's item before it opens, as long as macOS waits.
 const OPEN_AFTER: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// The open row menu, in `layer`.
@@ -30,13 +42,13 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
     let Menu::Open(open @ Open::Row { at, .. }) = s.menu else { return };
     let entries = drawn(s, open);
     // Which entries are rows the pointer can rest on, by their place: the kit keys each
-    // "row-menu-item<place>". Move to ▸ is the one that opens.
-    let rows: Vec<(usize, bool)> = entries
+    // "row-menu-item<place>". Move to ▸ and Copy ▸ are the ones that open.
+    let rows: Vec<(usize, Option<Sub>)> = entries
         .iter()
         .enumerate()
         .filter_map(|(i, e)| match e {
-            Entry::Choice { .. } | Entry::Disabled { .. } => Some((i, false)),
-            Entry::Sub { .. } => Some((i, true)),
+            Entry::Choice { .. } | Entry::Disabled { .. } => Some((i, None)),
+            Entry::Sub { id, .. } => Some((i, Some(if id == COPY { Sub::Copy } else { Sub::MoveTo }))),
             Entry::Separator => None,
         })
         .collect();
@@ -69,17 +81,17 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
             ui.off_note("row-menu", id, why, layer);
         }
         layer.push(match opens {
-            true => zone
+            Some(sub) => zone
                 .on_hover_change(move |s: &mut Phantom, inside, _: &mut Tx| {
                     if inside && s.menu == Menu::Open(open) {
-                        s.screen.move_sub = Some(open);
+                        s.screen.row_sub = Some((open, sub));
                     }
                 })
                 .hover_delays(OPEN_AFTER, std::time::Duration::ZERO),
-            false => {
+            None => {
                 let zone = zone.on_hover_change(move |s: &mut Phantom, inside, _: &mut Tx| {
-                    if inside && s.screen.move_sub == Some(open) {
-                        s.screen.move_sub = None;
+                    if inside && s.screen.row_sub.is_some_and(|(o, _)| o == open) {
+                        s.screen.row_sub = None;
                     }
                 });
                 // A greyed row that says why takes a press, as a greyed button does: the reason shows.
@@ -94,16 +106,21 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
 
 /// The entries of the row menu `open`, as it's drawn now.
 pub fn drawn(s: &Phantom, open: Open) -> Vec<Entry> {
-    let sub = s.screen.move_sub == Some(open);
+    let sub = s.screen.row_sub.filter(|(o, _)| *o == open).map(|(_, sub)| sub);
     entries(&on_torrents_offered(s), &Selected::of(&s.table, &s.torrents), &recent::offered(s), sub)
 }
 
-/// What a pick in the menu does: Move to opens or closes its submenu; a folder of it moves the
-/// selection there, Other… asks for one; any other item runs its command and closes the menu.
+/// What a pick in the menu does: Move to and Copy open or close their submenus; a folder of Move to
+/// moves the selection there, Other… asks for one; any other item runs its command and closes the menu.
 pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
-    if picked == OnTorrents::MoveTo.spec().id {
+    let toggled = match picked {
+        id if id == OnTorrents::MoveTo.spec().id => Some(Sub::MoveTo),
+        COPY => Some(Sub::Copy),
+        _ => None,
+    };
+    if let Some(sub) = toggled {
         let Menu::Open(open) = s.menu else { return };
-        s.screen.move_sub = (s.screen.move_sub != Some(open)).then_some(open);
+        s.screen.row_sub = (s.screen.row_sub != Some((open, sub))).then_some((open, sub));
         return;
     }
     s.menu = s.menu.then(Event::Close);
@@ -154,13 +171,21 @@ fn move_to_entries(folders: &[recent::Offered]) -> Vec<Entry> {
 /// The menu's entries for the `selected` torrents: the items, a separator between groups, those an
 /// undo putting the selection back keeps off greyed, saying so in their tip
 /// (`Offer::comes_back`, #468); Move to with its
-/// submenu of `folders`, open if `sub`.
-pub fn entries(items: &[(OnTorrents, Offer)], selected: &Selected, folders: &[recent::Offered], sub: bool) -> Vec<Entry> {
+/// submenu of `folders` and Copy with its submenu of the copies, whichever is `open`.
+pub fn entries(items: &[(OnTorrents, Offer)], selected: &Selected, folders: &[recent::Offered], open: Option<Sub>) -> Vec<Entry> {
     let can_delete = items.iter().any(|(item, _)| *item == OnTorrents::Delete);
     let mut entries = Vec::new();
     for (i, (item, offer)) in items.iter().enumerate() {
         if i > 0 && item.group() != items[i - 1].0.group() {
             entries.push(Entry::Separator);
+        }
+        // The copies are one item, Copy ▸, where the first of them is.
+        if item.is_copy() {
+            if !items[..i].iter().any(|(c, _)| c.is_copy()) {
+                let copies: Vec<(OnTorrents, Offer)> = items.iter().filter(|(c, _)| c.is_copy()).cloned().collect();
+                entries.push(copy_sub(&copies, selected.torrents.len(), open == Some(Sub::Copy)));
+            }
+            continue;
         }
         let spec = item.spec();
         let label = match item {
@@ -171,11 +196,44 @@ pub fn entries(items: &[(OnTorrents, Offer)], selected: &Selected, folders: &[re
             (_, Offer::Disabled(_) | Offer::Hidden) => {
                 Entry::Disabled { id: spec.id.into(), label, hint: None, icon: spec.icon, checked: None, why: offer.why() }
             }
-            (OnTorrents::MoveTo, Offer::Enabled) => {
-                Entry::Sub { id: spec.id.into(), label, icon: spec.icon, entries: move_to_entries(folders), open: sub }
-            }
+            (OnTorrents::MoveTo, Offer::Enabled) => Entry::Sub {
+                id: spec.id.into(),
+                label,
+                icon: spec.icon,
+                entries: move_to_entries(folders),
+                open: open == Some(Sub::MoveTo),
+            },
             (_, Offer::Enabled) => Entry::Choice { id: spec.id.into(), label, hint: spec.hint(), icon: spec.icon, checked: None },
         });
     }
     entries
+}
+
+/// Copy ▸ for the `copies` the list offers: a submenu of them, each worded for what it copies
+/// (Name, Path, Info hash, Magnet link, Original name) and the magnet link with its key; greyed, with
+/// the first one's tip, while an undo puts the torrents back and none can be done.
+fn copy_sub(copies: &[(OnTorrents, Offer)], torrents: usize, open: bool) -> Entry {
+    use client::display::app::{copy_item, copy_magnet_item, copy_submenu};
+    let (id, label, icon) = (COPY.into(), copy_submenu().to_owned(), Some(crate::ui::Icon::Copy));
+    if !copies.iter().any(|(_, offer)| offer.enabled()) {
+        let why = copies.iter().find_map(|(_, offer)| offer.why());
+        return Entry::Disabled { id, label, hint: None, icon, checked: None, why };
+    }
+    let entries = copies
+        .iter()
+        .map(|(item, offer)| {
+            let spec = item.spec();
+            let label = match item.copies() {
+                Some(what) => copy_item(what).to_owned(),
+                None => copy_magnet_item(torrents).to_owned(),
+            };
+            match offer {
+                Offer::Enabled => Entry::Choice { id: spec.id.into(), label, hint: spec.hint(), icon: None, checked: None },
+                Offer::Disabled(_) | Offer::Hidden => {
+                    Entry::Disabled { id: spec.id.into(), label, hint: None, icon: None, checked: None, why: offer.why() }
+                }
+            }
+        })
+        .collect();
+    Entry::Sub { id, label, icon, entries, open }
 }

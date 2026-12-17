@@ -438,18 +438,25 @@ fn copy_copies_every_selected_torrents_link() {
     assert_eq!(copied.lines().collect::<Vec<_>>(), links);
 }
 
-/// Copy magnet link acts on all selected, so the row menu offers it with several selected, worded
-/// for them: "link" for one, "links" for several. Picking it copies every link, a line each.
+/// Copy magnet link acts on all selected, so Copy ▸ in the row menu offers it with several selected,
+/// worded for them: "Magnet link" for one, "Magnet links" for several. Picking it copies every link,
+/// a line each.
 #[test]
 fn copy_magnet_link_is_offered_and_run_for_several_selected() {
     let mut rt = three();
     select(&mut rt, 1);
-    assert!(row_menu(&mut rt, 1).contains(&"Copy magnet link".to_owned()), "one: singular");
+    let sub = |rt: &mut Runtime<Phantom>| {
+        right_click_row(rt, 1);
+        pick_choice(rt, "row-menu", "Copy");
+        super::copying::sub_labels(rt).into_iter().filter(|l| l.starts_with("Magnet")).collect::<Vec<_>>()
+    };
+    assert_eq!(sub(&mut rt), ["Magnet link"], "one: singular");
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
     press(&mut rt, cmd('a'));
-    let menu = row_menu(&mut rt, 1);
-    assert!(menu.contains(&"Copy magnet links".to_owned()), "several, plural: {menu:?}");
-    assert!(!menu.contains(&"Copy magnet link".to_owned()), "not both: {menu:?}");
-    row_pick(&mut rt, 1, "Copy magnet links");
+    assert_eq!(sub(&mut rt), ["Magnet links"], "several, plural");
+    pick_choice(&mut rt, "row-menu", "Magnet links");
     let links: Vec<String> = rt.state.torrents.iter().map(client::magnet_link).collect();
     let copied = rt.copy_request.take().expect("copied");
     assert_eq!(copied.lines().collect::<Vec<_>>(), links, "every link, a line each");

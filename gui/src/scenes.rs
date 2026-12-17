@@ -818,6 +818,20 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         overlay::open_menu(s, menu::Open::Row { id: 8, at: (240.0, 110.0) });
         s.screen.menu_off = Some(commands::OnTorrents::MoveTo.spec().id.to_owned());
     }),
+    // Copy ▸ (#87): the row menu of a renamed torrent with it open; the file menu of a selection with a
+    // placed file, Copy ▸ open; the palette filtered to "copy"; the status bar after a copy.
+    ("copy-row-menu", copy_row_menu_scene),
+    ("copy-file-menu", copy_file_menu_scene),
+    ("copy-palette", |s| {
+        copy_selected(s);
+        model::palette::open(s);
+        s.palette.query = rune::TextEdit::new("copy");
+        s.palette.query.focused = true;
+    }),
+    ("copy-status", |s| {
+        copy_selected(s);
+        s.bar.tell(Notice::new(client::display::app::copied(client::display::app::Copied::InfoHash, 1)).brief());
+    }),
     ("notice", |s| {
         s.service = Box::new(demo_service());
         s.bar.tell(Notice::error("Not a magnet link or .torrent URL"));
@@ -1575,12 +1589,18 @@ fn short_of_space() -> MemoryService {
 }
 
 fn demo_service() -> MemoryService {
+    demo_service_renamed(None)
+}
+
+/// [`demo_service`], its second torrent renamed from `original` (#331).
+fn demo_service_renamed(original: Option<&str>) -> MemoryService {
     let mib = MIB;
     MemoryService::new()
         .with_torrents(vec![
             t(0, "debian-13.7.0-amd64-netinst.iso", Status::Downloading, 412 * mib, 756 * mib, 68 * mib, 0, 32),
             TorrentInfo {
                 uploaded_bytes: 3277 * mib,
+                original_name: original.map(str::to_owned),
                 ..t(1, "ubuntu-24.04.3-desktop-amd64.iso", Status::Seeding, 6100 * mib, 6100 * mib, 0, 3 * mib / 2, 7)
             },
             t(2, "archlinux-2026.11.01-x86_64.iso", Status::Paused, 300 * mib, 1200 * mib, 0, 0, 0),
@@ -1718,8 +1738,36 @@ fn row_menu_scene(s: &mut Phantom, move_to: bool) {
     let open = menu::Open::Row { id: 1, at: (240.0, 110.0) };
     overlay::open_menu(s, open);
     if move_to {
-        s.screen.move_sub = Some(open);
+        s.screen.row_sub = Some((open, crate::views::row_menu::Sub::MoveTo));
     }
+}
+
+/// The second torrent, renamed, selected.
+fn copy_selected(s: &mut Phantom) {
+    listed(s, demo_service_renamed(Some("Ubuntu Noble Numbat 24.04.3.iso")));
+    s.table.select("1");
+    model::look_at_disk(s);
+    s.mounted.offer(commands::OnTorrents::ALL);
+}
+
+/// Its row menu open, with Copy ▸ open.
+fn copy_row_menu_scene(s: &mut Phantom) {
+    copy_selected(s);
+    let open = menu::Open::Row { id: 1, at: (240.0, 110.0) };
+    overlay::open_menu(s, open);
+    s.screen.row_sub = Some((open, crate::views::row_menu::Sub::Copy));
+}
+
+/// Big Buck Bunny's files, one placed, selected, the file menu open with Copy ▸ open.
+fn copy_file_menu_scene(s: &mut Phantom) {
+    let mut files = bunny_files();
+    files[5].original = Some("Extras/Interview.mp4".into());
+    bunny(s, demo_service().with_files(4, files), 5);
+    model::look_at_disk(s);
+    s.mounted.offer(commands::OnFiles::ALL);
+    s.mounted.offer(commands::OnTorrents::ALL);
+    overlay::open_menu(s, menu::Open::File { at: (420.0, 330.0) });
+    s.screen.file_sub = Some(crate::views::file_menu::Sub::Copy);
 }
 
 /// The row menu of a torrent in its first check, Phantom's own: no Move to… or Rename until it ends

@@ -16,7 +16,7 @@
 use proto::TorrentId;
 use rune::Tx;
 
-use crate::commands::{self, Command, Context, Focus, InApp, OnTorrents, Spec, TOGGLE_KEY};
+use crate::commands::{self, Command, Context, Focus, InApp, OnFiles, OnTorrents, Spec, TOGGLE_KEY};
 use crate::model::layout::Column;
 use crate::model::{Phantom, selected_torrents};
 use crate::overlay::{self, Overlay};
@@ -224,17 +224,24 @@ fn main_field(s: &Phantom) -> bool {
     s.palette.is_open() || (s.rename.id.is_some() && s.rename.field.focused) || s.magnet.focused || naming || names || file || folder
 }
 
-/// ⌘C and ⌘Z are a field's while one has the focus; else Copy is Copy Magnet Link and Undo the
-/// app's, as `Command::offer` offers them.
+/// ⌘C and ⌘Z are a field's while one has the focus; else Copy is Copy Magnet Link, or with the file
+/// list focused Copy File Path (`shortcuts::on_file_key`), and Undo the app's, as `Command::offer`
+/// offers them.
 fn edit(s: &Phantom, ctx: &Context, field: bool, settings: bool) -> Menu {
     let live = ctx.live();
     let offered = |c: Command| c.offer(ctx).enabled();
-    let copies = !field && offered(OnTorrents::CopyMagnet.into());
+    let files = s.screen.files_focused && s.mounted.offers(OnFiles::CopyPath);
+    let copy_command: Command = if files { OnFiles::CopyPath.into() } else { OnTorrents::CopyMagnet.into() };
+    let copies = !field && offered(copy_command);
     let list = live && !field;
     // A main window's field has its own undo; Settings' only while it's edited (`menu_title`).
     let undo = if field && !settings { client::display::app::undo().to_owned() } else { crate::changes::menu_title(s) };
     let undoes = field || (live || settings) && offered(InApp::Undo.into());
-    let copy = if copies { title_case(client::display::app::copy_magnet_choice(ctx.selected.torrents.len())) } else { "Copy".into() };
+    let copy = match (copies, files) {
+        (false, _) => "Copy".into(),
+        (true, true) => title_case(client::display::app::copy_command(client::display::app::Copied::Path, true)),
+        (true, false) => title_case(client::display::app::copy_magnet_choice(ctx.selected.torrents.len())),
+    };
     let redo = chord(Named::Letter('z'), true, true);
     Menu {
         name: "Edit",

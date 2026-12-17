@@ -63,6 +63,9 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `a_main_menu_has_a_gutter_only_where_an_item_shows_an_icon_or_a_check` and
   `the_main_menus_columns_keep_their_check_column` in `gui/src/tests/band.rs`,
   `move_to_has_no_gutter` in `gui/src/tests/moving.rs`.
+- **Copy ▸ holds the copies, and shows its icon once**: the row menu's and the file menu's Copy item has
+  the copy icon; the items in its submenu have none, so it has no gutter (the same rule as Move to ▸'s
+  folders). Enforced: `copy_has_no_gutter` in `gui/src/tests/copying.rs`.
 - **A command shows its icon wherever a menu of Phantom's lists it**, the one its declaration names
   (`commands.rs`): ☰ ▸ Torrent shows the row menu's; File ▸ Add File… and View ▸ Command
   Palette… show theirs. Items that are macOS's (Edit's, Window's) and those with no command
@@ -244,5 +247,12 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 - **Every command is declared once**, in `gui/src/commands.rs`; the menu bar, the menus, the palette,
   tooltips and keys read that declaration.
 - **Recent comes first** when nothing is typed, and holds 3 entries (`RECENT` in `model/palette.rs`).
+- **A choice is one row that opens a second step, not a row each** (Move to a folder, Sort by, the
+  settings' choices; the user, 2026-12-15): the palette finds and does things fast, and has no row per
+  value. *The one exception, by the user's decision (#87, 2026-12-16): the copies.* Copy ▸ in the row and
+  file menus is a submenu, but the palette lists each as its own command ("Copy name", "Copy info hash",
+  "Copy file path"), only where it applies: a person who types "copy" wants the thing at once, and
+  there's no value to pick after it. Enforced: `the_palette_lists_each_copy_only_where_it_applies` in
+  `gui/src/tests/copying.rs`.
 - **Ten rows show at a time** (`VISIBLE_ROWS` in `ui/palette.rs`); the rest scroll.
   *The code differs:* ten is the panel's height, not a cap on the entries.

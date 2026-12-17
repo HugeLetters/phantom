@@ -44,6 +44,7 @@
 
 use std::collections::BTreeSet;
 
+use client::display::app::Copied;
 use proto::{Action, Answer, Priority, TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal};
 use rune::Tx;
 use rune_kit::TableState;
@@ -345,6 +346,12 @@ impl<'a> Context<'a> {
         self.live() && self.offers(c) && self.selected.torrents.iter().any(|t| self.does(t, c))
     }
 
+    /// A command that copies a value some selected torrent has (`has`): live and mounted, as
+    /// [`Context::any`], for those torrents alone.
+    pub fn some(&self, c: OnTorrents, has: fn(&TorrentInfo) -> bool) -> bool {
+        self.live() && self.offers(c) && self.selected.torrents.iter().any(|t| self.does(t, c) && has(t))
+    }
+
     /// One that some selected torrent does and whose location was on disk at the last look: Open and
     /// Reveal show those, and skip the others.
     pub fn shown(&self, c: OnTorrents) -> bool {
@@ -366,7 +373,12 @@ impl<'a> Context<'a> {
 
     /// A file command, live and mounted, that the pane's torrent does with files selected.
     pub fn pane(&self, c: OnFiles) -> bool {
-        self.live() && self.offers(c) && self.files.as_ref().is_some_and(|(t, _)| self.acts(t, c.action()))
+        self.live() && self.offers(c) && self.files.as_ref().is_some_and(|(t, _)| c.action().is_none_or(|a| self.acts(t, a)))
+    }
+
+    /// A file command that copies a value some selected file has (`has`).
+    pub fn some_file(&self, c: OnFiles, has: fn(&proto::File) -> bool) -> bool {
+        self.pane(c) && self.files.as_ref().is_some_and(|(_, files)| files.iter().any(|f| has(f)))
     }
 
     /// Whether torrent `t` does command `c`: as the service lists its actions; asked as if the
@@ -388,8 +400,8 @@ impl<'a> Context<'a> {
     /// file is the torrent, which Rename… renames (Q5); of several, a Place.
     pub fn one_file_renames(&self, c: OnFiles) -> bool {
         let one = self.files.as_ref().is_some_and(|(_, files)| files.len() == 1);
-        let action = if self.pane_files == 1 { Action::Rename } else { c.action() };
-        one && self.live() && self.offers(c) && self.files.as_ref().is_some_and(|(t, _)| self.acts(t, action))
+        let action = if self.pane_files == 1 { Some(Action::Rename) } else { c.action() };
+        one && self.live() && self.offers(c) && self.files.as_ref().is_some_and(|(t, _)| action.is_none_or(|a| self.acts(t, a)))
     }
 
     /// Some selected file is on disk (#276: what's at its path, not what it downloaded) and was at
@@ -457,8 +469,14 @@ listed_enum! {
         Reveal,
         MoveTo,
         Rename,
-        /// Not the service's to decide: the link is made from what the listing has.
+        /// The copies are not the service's to decide: what they copy is in the listing. Copy ▸ in the
+        /// row menu holds them, in this order; the palette lists each.
+        CopyName,
+        CopyPath,
+        CopyHash,
         CopyMagnet,
+        /// Only for a renamed torrent.
+        CopyOriginalName,
         /// Remove (keeping files), at once.
         Remove,
         Delete,
@@ -598,6 +616,20 @@ impl OnTorrents {
                 when: Some(|ctx, c| ctx.one(c)),
                 run: |s, _, _| single(s).into_iter().for_each(|id| crate::model::renaming::open(s, id)),
             },
+            OnTorrents::CopyName => copy_decl("copy-name", Copied::Name, &["title", "clipboard"], |ctx, c| ctx.any(c)),
+            OnTorrents::CopyPath => {
+                copy_decl("copy-path", Copied::Path, &["location", "folder", "destination", "directory", "clipboard"], |ctx, c| {
+                    ctx.some(c, |t| t.location.is_some())
+                })
+            }
+            OnTorrents::CopyHash => {
+                copy_decl("copy-hash", Copied::InfoHash, &["btih", "id", "identifier", "clipboard"], |ctx, c| ctx.any(c))
+            }
+            OnTorrents::CopyOriginalName => {
+                copy_decl("copy-original-name", Copied::OriginalName, &["renamed", "before", "clipboard"], |ctx, c| {
+                    ctx.some(c, |t| t.original_name.is_some())
+                })
+            }
             OnTorrents::CopyMagnet => Decl {
                 id: "copy-magnet",
                 hide_when_off: false,
@@ -650,7 +682,9 @@ impl OnTorrents {
             OnTorrents::Reveal => Action::Reveal,
             OnTorrents::MoveTo => Action::Move,
             OnTorrents::Rename => Action::Rename,
-            OnTorrents::CopyMagnet => return None,
+            OnTorrents::CopyName | OnTorrents::CopyPath | OnTorrents::CopyHash | OnTorrents::CopyMagnet | OnTorrents::CopyOriginalName => {
+                return None;
+            }
             OnTorrents::Remove => Action::Remove,
             OnTorrents::Delete => Action::Delete,
         })
@@ -675,9 +709,87 @@ impl OnTorrents {
         match self {
             OnTorrents::Resume | OnTorrents::Pause | OnTorrents::Check | OnTorrents::CancelCheck | OnTorrents::CancelMove => 0,
             OnTorrents::Open | OnTorrents::Reveal | OnTorrents::MoveTo | OnTorrents::Rename => 1,
-            OnTorrents::CopyMagnet => 2,
+            OnTorrents::CopyName | OnTorrents::CopyPath | OnTorrents::CopyHash | OnTorrents::CopyMagnet | OnTorrents::CopyOriginalName => 2,
             OnTorrents::Remove | OnTorrents::Delete => 3,
         }
+    }
+}
+
+impl OnTorrents {
+    /// What a copy copies; none for the others, and for the magnet link, which has its own words.
+    pub fn copies(self) -> Option<Copied> {
+        match self {
+            OnTorrents::CopyName => Some(Copied::Name),
+            OnTorrents::CopyPath => Some(Copied::Path),
+            OnTorrents::CopyHash => Some(Copied::InfoHash),
+            OnTorrents::CopyOriginalName => Some(Copied::OriginalName),
+            OnTorrents::Resume
+            | OnTorrents::Pause
+            | OnTorrents::Check
+            | OnTorrents::CancelCheck
+            | OnTorrents::CancelMove
+            | OnTorrents::Open
+            | OnTorrents::Reveal
+            | OnTorrents::MoveTo
+            | OnTorrents::Rename
+            | OnTorrents::CopyMagnet
+            | OnTorrents::Remove
+            | OnTorrents::Delete => None,
+        }
+    }
+
+    /// Whether it's one of Copy ▸'s items (the magnet link too).
+    pub fn is_copy(self) -> bool {
+        self.copies().is_some() || self == OnTorrents::CopyMagnet
+    }
+}
+
+/// A copy of a torrent's value (#87): all alike but their id, words and what they need.
+fn copy_decl(
+    id: &'static str,
+    what: Copied,
+    keywords: &'static [&'static str],
+    when: fn(&Context, OnTorrents) -> bool,
+) -> Decl<OnTorrents, Phantom> {
+    Decl {
+        id,
+        hide_when_off: false,
+        name: client::display::app::copy_command(what, false),
+        icon: Some(Icon::Copy),
+        keys: Keys::NONE,
+        keywords,
+        scope: Scope::MAIN,
+        when: Some(when),
+        run: |s, c, tx| {
+            if let Some(what) = c.copies() {
+                crate::model::copying::torrents(s, what, tx)
+            }
+        },
+    }
+}
+
+/// A copy of the selected files' value (#87), as [`copy_decl`].
+fn copy_file_decl(
+    id: &'static str,
+    what: Copied,
+    keys: Keys,
+    keywords: &'static [&'static str],
+    when: fn(&Context, OnFiles) -> bool,
+) -> Decl<OnFiles, Phantom> {
+    Decl {
+        id,
+        hide_when_off: false,
+        name: client::display::app::copy_command(what, true),
+        icon: Some(Icon::Copy),
+        keys,
+        keywords,
+        scope: Scope::MAIN,
+        when: Some(when),
+        run: |s, c, tx| {
+            if let Some(what) = c.copies() {
+                crate::model::copying::files(s, what, tx)
+            }
+        },
     }
 }
 
@@ -781,6 +893,13 @@ listed_enum! {
         Rename,
         /// Places the selected files in a folder of their torrent's (#358).
         MoveToFolder,
+        /// The copies, in the file menu's Copy ▸ in this order; the palette lists each. What they copy is
+        /// in the listing, so the service decides nothing.
+        CopyName,
+        CopyPath,
+        /// Only for a placed file: its name and path inside the torrent as published.
+        CopyOriginalName,
+        CopyOriginalPath,
         /// Sets every selected file to this priority; checked while they all have it.
         Priority(Priority) => [Priority::High, Priority::Normal, Priority::Low, Priority::Off],
         /// Sets them Off, then moves those on disk to the Trash.
@@ -898,6 +1017,25 @@ impl OnFiles {
                 when: Some(|ctx, c| ctx.pane_files > 1 && ctx.pane(c)),
                 run: |s, _, _| crate::model::placing::open_folders(s),
             },
+            OnFiles::CopyName => copy_file_decl("copy-file-name", Copied::Name, Keys::NONE, &["title", "clipboard"], |ctx, c| ctx.pane(c)),
+            OnFiles::CopyPath => {
+                let words: &[&str] = &["location", "folder", "directory", "clipboard"];
+                copy_file_decl("copy-file-path", Copied::Path, COPY_KEYS, words, |ctx, c| ctx.pane(c))
+            }
+            OnFiles::CopyOriginalName => copy_file_decl(
+                "copy-original-file-name",
+                Copied::OriginalName,
+                Keys::NONE,
+                &["renamed", "before", "clipboard"],
+                |ctx, c| ctx.some_file(c, |f| f.original.is_some()),
+            ),
+            OnFiles::CopyOriginalPath => copy_file_decl(
+                "copy-original-file-path",
+                Copied::OriginalPath,
+                Keys::NONE,
+                &["renamed", "moved", "before", "clipboard"],
+                |ctx, c| ctx.some_file(c, |f| f.original.is_some()),
+            ),
             OnFiles::MoveToTrash => Decl {
                 id: "trash",
                 hide_when_off: false,
@@ -916,25 +1054,38 @@ impl OnFiles {
         self.decl().spec()
     }
 
-    /// The service's action it rests on.
-    pub fn action(self) -> Action {
-        match self {
+    /// The service's action it rests on; none for the copies, which only read the listing.
+    pub fn action(self) -> Option<Action> {
+        Some(match self {
             OnFiles::Open => Action::Open,
             OnFiles::Reveal => Action::Reveal,
             OnFiles::Priority(_) => Action::SetPriority,
             OnFiles::Rename | OnFiles::MoveToFolder => Action::PlaceFiles,
+            OnFiles::CopyName | OnFiles::CopyPath | OnFiles::CopyOriginalName | OnFiles::CopyOriginalPath => return None,
             OnFiles::MoveToTrash => Action::TrashFiles,
+        })
+    }
+
+    /// What a copy copies; none for the others.
+    pub fn copies(self) -> Option<Copied> {
+        match self {
+            OnFiles::CopyName => Some(Copied::Name),
+            OnFiles::CopyPath => Some(Copied::Path),
+            OnFiles::CopyOriginalName => Some(Copied::OriginalName),
+            OnFiles::CopyOriginalPath => Some(Copied::OriginalPath),
+            OnFiles::Open | OnFiles::Reveal | OnFiles::Rename | OnFiles::MoveToFolder | OnFiles::Priority(_) | OnFiles::MoveToTrash => None,
         }
     }
 
-    /// The file menu's groups: where it is, where it goes (its name, its folder), the priorities
-    /// under their title, the Trash.
+    /// The file menu's groups: where it is, where it goes (its name, its folder), the copies
+    /// (Copy ▸), the priorities under their title, the Trash.
     pub fn group(self) -> u8 {
         match self {
             OnFiles::Open | OnFiles::Reveal => 0,
             OnFiles::Rename | OnFiles::MoveToFolder => 1,
-            OnFiles::Priority(_) => 2,
-            OnFiles::MoveToTrash => 3,
+            OnFiles::CopyName | OnFiles::CopyPath | OnFiles::CopyOriginalName | OnFiles::CopyOriginalPath => 2,
+            OnFiles::Priority(_) => 3,
+            OnFiles::MoveToTrash => 4,
         }
     }
 }
@@ -1270,7 +1421,7 @@ impl Command {
     fn answer(self, ctx: &Context) -> Option<Answer> {
         let (action, torrents) = match self {
             Command::Torrents(c) => (c.action()?, ctx.selected.torrents.clone()),
-            Command::Files(c) => (c.action(), ctx.files.iter().map(|(t, _)| *t).collect()),
+            Command::Files(c) => (c.action()?, ctx.files.iter().map(|(t, _)| *t).collect()),
             Command::App(_) | Command::Sheet(_) => return None,
         };
         let off: Vec<&Answer> = torrents.iter().map(|t| t.actions.get(action)).filter(|a| **a != Answer::Does).collect();
@@ -1402,6 +1553,9 @@ mod tests {
                             OnTorrents::Open => torrents.iter().enumerate().any(|(i, t)| pick(there, i) && does(t)),
                             OnTorrents::Reveal => torrents.iter().enumerate().any(|(i, t)| (pick(there, i) || pick(beside, i)) && does(t)),
                             OnTorrents::Rename => n == 1 && all,
+                            // The copies of a value only some torrents have.
+                            OnTorrents::CopyPath => torrents.iter().any(|t| t.location.is_some()),
+                            OnTorrents::CopyOriginalName => torrents.iter().any(|t| t.original_name.is_some()),
                             _ => any,
                         };
                         let enabled = Command::from(c).offer(&ctx) == Offer::Enabled;

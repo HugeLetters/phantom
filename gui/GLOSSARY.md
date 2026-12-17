@@ -265,13 +265,24 @@ and a jump focuses the control in place. Every entry says once where it applies;
 list of its own.
 _Avoid_: launcher, quick open, command bar
 
+**Copy ▸**:
+The row menu's and the file menu's submenu of copies (#87), the palette's a command each. A torrent's:
+**Name**, **Path**, **Info hash**, **Magnet link** and, only once it was renamed, **Original name**;
+a selected file's: **Name**, **Path** (on disk), and, only for a placed file, **Original name** and
+**Original path** (its name and path inside the torrent as published). Each copies the whole value,
+never what a cell or the header cut with "…", a line for each selected torrent or file that has one,
+and the status bar says what was copied ("Copied the info hash", "Copied 3 paths"). The torrent list's
+⌘C stays Copy Magnet Link; with the Files list focused it is Copy File Path (a line each), also as Edit ▸
+Copy words it. In the palette they're worded for what they act on: "Copy info hash", "Copy file path".
+_Avoid_: share, export
+
 **Menu bar**:
 macOS's, at the top of the screen: Phantom, File, Edit, Torrent, View, Window, Help. What doesn't
 apply is greyed there; Redo and Cut are left out instead when no field has the focus. The
 right-click menus and the palette leave out what doesn't apply, but the right-click menus grey a
 torrent's commands while an Undo puts it back (#468). Copy copies the selected torrents' magnet links, a line each, and Paste
 adds what's pasted (Copy Magnet Link, or Copy Magnet Links with several selected; Paste and Add),
-in a field the text. Copy magnet link acts on all selected, so the row menu, the palette, Edit ▸ Copy
+in a field the text. Copy magnet link acts on all selected, so Copy ▸ in the row menu, the palette, Edit ▸ Copy
 and ⌘C all offer and word it alike, from its one declaration.
 
 **Case in menus**: One name per command (its declaration in `commands.rs`), cased by where it's shown: title

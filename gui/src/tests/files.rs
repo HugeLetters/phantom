@@ -67,7 +67,7 @@ pub(super) fn selected(service: MemoryService, start: usize, len: usize) -> Runt
 
 /// Right-clicks file row `row`, scrolled into view first as a person would: the pane is only as
 /// tall as its share of the window (#33).
-fn right_click_file(rt: &mut Runtime<Phantom>, row: usize) {
+pub(super) fn right_click_file(rt: &mut Runtime<Phantom>, row: usize) {
     rt.update(move |_, tx| tx.scroll_into_view_in("files", row.to_string()));
     settle(rt);
     let (x, y) = rt.find(&format!("files/viewport/rows/{row}/path")).unwrap_or_else(|| panic!("no file row {row}"));
@@ -304,7 +304,7 @@ fn priority_is_greyed_with_its_tip_while_the_torrent_comes_back() {
     use proto::{Answer, TorrentRefusal};
     let off = Offer::Disabled(Some(Answer::Refused { why: TorrentRefusal::BeingPutBack }));
     let items: Vec<(OnFiles, Offer)> = Priority::ALL.map(|p| (OnFiles::Priority(p), off.clone())).to_vec();
-    let entries = crate::views::file_menu::entries(&items, None, false);
+    let entries = crate::views::file_menu::entries(&items, None, None);
     let [Entry::Disabled { label, why, .. }] = entries.as_slice() else { panic!("one greyed item, {}", entries.len()) };
     assert_eq!(label, "Priority");
     assert_eq!(why.as_deref(), Some("Coming back from an Undo"));
@@ -406,6 +406,8 @@ fn expected(
         items.push(Some(("Rename…", None, None)));
     }
     items.extend([Some(("Move to Folder…", None, None)), None]);
+    // Copy ▸ holds the copies (#87), always there for a selected file.
+    items.extend([Some(("Copy", None, None)), None]);
     // The four priorities are one item that opens a submenu (`priority_sub`).
     items.push(Some((client::display::app::priority_title(), None, None)));
     // Hidden with no selected file on disk, as Open is.
@@ -642,7 +644,7 @@ fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_puts_the_old_co
     right_click_file(&mut rt, 0);
     let menu: Vec<String> = drawn(&rt).into_iter().flatten().map(|(label, ..)| label).collect();
     // Placed elsewhere, it would only change where its torrent looks for it (#358).
-    assert_eq!(menu, [REVEAL, "Rename…", "Move to Folder…", "Priority"], "nothing to trash or open, its folder to show");
+    assert_eq!(menu, [REVEAL, "Rename…", "Move to Folder…", "Copy", "Priority"], "nothing to trash or open, its folder to show");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
     tap(&mut rt, "files/viewport/rows/0/priority");

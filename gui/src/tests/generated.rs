@@ -1245,7 +1245,7 @@ impl StateMachineTest for Screen {
                         Pick::Command(Do::Resume) => "Resume",
                         Pick::Command(Do::CancelCheck) => "Cancel check",
                         Pick::Command(_) => "Check",
-                        Pick::CopyMagnet => "Copy magnet link",
+                        Pick::CopyMagnet => "Copy",
                         Pick::Open => "Open",
                         Pick::Reveal => REVEAL,
                         Pick::Remove { delete: true } if offered.iter().any(|l| l.starts_with("Delete")) => "Delete",
@@ -1319,6 +1319,10 @@ impl StateMachineTest for Screen {
                 // Move to ▸ opened its folders: Other… asks for one.
                 if label.as_deref().is_some_and(|l| l.starts_with("Move to")) && rt.state.menu.is_open() {
                     pick_in(rt, "row-menu", client::display::moving::other_folder());
+                }
+                // Copy ▸ opened its copies: the magnet link is the one picked.
+                if label.as_deref() == Some("Copy") && rt.state.menu.is_open() {
+                    pick_in(rt, "row-menu", "Magnet link");
                 }
                 // Other… asks where, starting where the torrent is, and the person answers.
                 if let (Some(label), Leave::Click(Pick::Move(folder)) | Leave::Keys(Pick::Move(folder)) | Leave::Hint(Pick::Move(folder))) =
@@ -2127,7 +2131,7 @@ fn double_click(rt: &mut Runtime<Phantom>, key: &str) {
 }
 
 /// The row menu's choices, in order: the label they start with, the action the service must list
-/// for it (Copy magnet link has none), and its group.
+/// for it (Copy ▸, which holds the copies, has none), and its group.
 const MENU_ITEMS: [(&str, Option<Do>, u8); 12] = [
     ("Resume", Some(Do::Resume), 0),
     ("Pause", Some(Do::Pause), 0),
@@ -2138,7 +2142,7 @@ const MENU_ITEMS: [(&str, Option<Do>, u8); 12] = [
     (REVEAL, Some(Do::Reveal), 1),
     ("Move to", Some(Do::Move), 1),
     ("Rename…", Some(Do::Rename), 1),
-    ("Copy magnet link", None, 2),
+    ("Copy", None, 2),
     ("Remove", Some(Do::Remove), 3),
     ("Delete", Some(Do::Delete), 3),
 ];
@@ -2230,6 +2234,16 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
                     "Delete" => offered.push(client::display::app::delete_choice(1)),
                     // Move to ▸: one Move to…, whose folders are a second step.
                     "Move to" => offered.push(client::display::moving::move_to().into()),
+                    // Copy ▸ is a command each in the palette (#87): those a torrent has the value of.
+                    "Copy" => {
+                        offered.extend(["Copy name", "Copy info hash", "Copy magnet link"].map(String::from));
+                        if t.location.is_some() {
+                            offered.push("Copy path".into());
+                        }
+                        if t.original_name.is_some() {
+                            offered.push("Copy original name".into());
+                        }
+                    }
                     other => offered.push(other.into()),
                 }
             }
@@ -2257,6 +2271,11 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
                 (files.iter().any(on_disk) && t.actions.does(Do::TrashFiles), "Move to Trash"),
             ];
             offered.extend(names.into_iter().filter(|(shown, _)| *shown).map(|(_, name)| name.to_owned()));
+            // The file menu's Copy ▸ is a command each (#87): the originals only of a placed file.
+            offered.extend(["Copy file name", "Copy file path"].map(String::from));
+            if files.iter().any(|f| f.original.is_some()) {
+                offered.extend(["Copy original file name", "Copy original file path"].map(String::from));
+            }
         }
     }
     offered.push("Add file…".into());

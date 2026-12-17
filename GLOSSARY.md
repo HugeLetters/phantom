@@ -119,6 +119,12 @@ The folder a torrent's files go into. A torrent of several files gets its own fo
 named after it; a torrent of one file goes straight in.
 _Avoid_: location, output folder, save path, download dir
 
+**Path** (of a torrent or a file):
+Where it is on disk: a torrent's own folder inside its destination (the file itself for a torrent of one
+file), what the details pane's header shows; a file's, its place in that folder. The row menu's and the
+palette's Copy ▸ Path copies it; the destination is the folder it's in, and is only worded as such.
+_Avoid_: location (for the person's words: it's `TorrentInfo::location` in the code)
+
 **Default destination**:
 The destination of every add, set in the settings. Without one, every add asks for a destination
 first.

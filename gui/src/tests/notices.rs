@@ -736,7 +736,7 @@ fn a_bar_line_holds_only_fixed_words_and_the_names_are_in_the_list() {
 
     tap(&mut rt, "rows/0");
     let from = at(&rt);
-    super::row_pick(&mut rt, 0, "Copy magnet link");
+    super::row_copy(&mut rt, 0, "Magnet link");
     only_fixed_words(&mut rt, from, &[LONG], "Copy magnet link");
     dismiss(&mut rt);
 

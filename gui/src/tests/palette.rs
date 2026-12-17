@@ -118,6 +118,18 @@ fn the_palette_lists_what_the_row_menu_offers_and_the_apps_commands() {
         // Move to ▸ is one Move to… here, whose folders are a second step.
         let mut want: Vec<(String, Option<String>)> = Vec::new();
         for (label, hint) in menu {
+            if label == "Copy" {
+                // Copy ▸ is a command each in the palette (#87), the magnet link with its key.
+                let magnet = if selection == "all" { "Copy magnet links" } else { "Copy magnet link" };
+                let key = Some(shortcuts::keys(OnTorrents::CopyMagnet)[0].hint());
+                want.extend([
+                    ("Copy name".to_owned(), None),
+                    ("Copy path".into(), None),
+                    ("Copy info hash".into(), None),
+                    (magnet.into(), key),
+                ]);
+                continue;
+            }
             if label != "Move to" {
                 want.push((label, hint));
                 continue;
@@ -238,7 +250,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         .collect();
     drop(elements);
     let wording: Vec<&str> = file_menu.iter().map(|(l, _)| l.as_str()).collect();
-    assert_eq!(wording, ["Open", REVEAL, "Rename…", "Move to Folder…", "Priority", "Move to Trash"]);
+    assert_eq!(wording, ["Open", REVEAL, "Rename…", "Move to Folder…", "Copy", "Priority", "Move to Trash"]);
     press(&mut rt, Key::Escape);
 
     cmd_p(&mut rt);
@@ -251,6 +263,11 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         .flat_map(|(l, k)| match l.as_str() {
             // The menu's Priority ▸ is the palette's four.
             "Priority" => ["High", "Normal", "Low", "Off"].map(|p| (format!("Priority: {p}"), None)).to_vec(),
+            // Copy ▸ is a command each in the palette (#87), the path with ⌘C.
+            "Copy" => vec![
+                ("Copy file name".to_owned(), None),
+                ("Copy file path".to_owned(), Some(shortcuts::keys(crate::commands::OnFiles::CopyPath)[0].hint())),
+            ],
             _ => vec![(l.clone(), k.clone())],
         })
         .collect();
@@ -932,7 +949,7 @@ fn a_command_is_found_by_keywords_across_our_words() {
     let found = search(&mut rt, "delete");
     assert!(found[0].starts_with("Delete") && found[1].starts_with("Remove"), "{found:?}");
     let found = search(&mut rt, "copy torrent");
-    assert_eq!(found.first().map(String::as_str), Some("Copy magnet link"), "{found:?}");
+    assert_eq!(found.first().map(String::as_str), Some("Copy name"), "natural order, no ranking of its own: {found:?}");
     let found = search(&mut rt, "sto");
     assert!(found.iter().any(|l| l == "Pause"), "{found:?}");
     let found = search(&mut rt, "re");
@@ -993,14 +1010,14 @@ fn a_name_match_ranks_above_a_keyword_match() {
     assert!(at("Open") < at("Add file…"), "{found:?}");
 }
 
-/// Names match as in VS Code (#434): the letters in order, the first starting a word: "cp", "cml" and
+/// Names match as in VS Code (#434): the letters in order, the first starting a word: "cml" and
 /// "comli" put Copy magnet link first, "opy" finds it by no letters.
 #[test]
 fn a_name_is_found_by_letters_in_order_from_a_word_start() {
     let mut rt = app(with_an_album());
     select(&mut rt, 1);
     cmd_p(&mut rt);
-    for query in ["cp", "cml", "comli", "COML"] {
+    for query in ["cml", "comli", "COML"] {
         if rt.state.palette.is_open() {
             press(&mut rt, Key::Escape);
         }

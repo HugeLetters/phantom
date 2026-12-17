@@ -1,7 +1,7 @@
 //! The context menu of the selected files, in the details pane (#151): the file commands available
 //! (`commands`): Open and Reveal in Finder for one file on disk, Rename… for one file and Move to
-//! Folder… (#358), Priority ▸ with a submenu of the priorities, the current one checked (none for a
-//! mixed selection), and Move to Trash, each with its icon
+//! Folder… (#358), Copy ▸ with a submenu of the copies (#87), Priority ▸ with a submenu of the
+//! priorities, the current one checked (none for a mixed selection), and Move to Trash, each with its icon
 //! and key. What it offers is the list's call; this groups the items and runs the one picked.
 
 use proto::Priority;
@@ -24,10 +24,14 @@ pub fn open(s: &mut Phantom, index: usize, press: PointerPress, _: &mut Tx) {
 /// `layout` is where an element was drawn at the last frame, by key: a greyed item's, for a press on it.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn(&str) -> Option<[f32; 4]>, layer: &mut Vec<El>) {
     let Menu::Open(Open::File { at }) = s.menu else { return };
-    // Priority ▸ is a submenu the kit drives, as the main menu's are: the pointer's rest on its row, →, ←.
+    // Priority ▸ and Copy ▸ are submenus the kit drives, as the main menu's are: the pointer's rest on
+    // their row, →, ←. One is open at a time.
     let on_sub = |s: &mut Phantom, id: &str, open: bool| {
-        if id == PRIORITY {
-            s.screen.priority_sub = open;
+        let Some(sub) = Sub::of(id) else { return };
+        match open {
+            true => s.screen.file_sub = Some(sub),
+            false if s.screen.file_sub == Some(sub) => s.screen.file_sub = None,
+            false => {}
         }
     };
     ui.context_menu_subs(
@@ -47,17 +51,36 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
 
 /// The file menu's entries, as it's drawn now.
 pub fn drawn(s: &Phantom) -> Vec<Entry> {
-    entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane), s.screen.priority_sub)
+    entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane), s.screen.file_sub)
+}
+
+/// A submenu of the file menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sub {
+    Priority,
+    Copy,
 }
 
 /// The id of Priority ▸, the one item that holds the four priorities.
 const PRIORITY: &str = "priority-sub";
+/// The id of Copy ▸, the one item that holds the copies.
+const COPY: &str = "copy-sub";
+
+impl Sub {
+    fn of(id: &str) -> Option<Sub> {
+        match id {
+            PRIORITY => Some(Sub::Priority),
+            COPY => Some(Sub::Copy),
+            _ => None,
+        }
+    }
+}
 
 /// What a pick in the menu does: closes it and runs the item, if it's still offered.
 pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
-    // A click or Return on Priority ▸ opens its submenu; the pick closed it with the rest, so open it again.
-    if picked == PRIORITY {
-        s.screen.priority_sub = true;
+    // A click or Return on Priority ▸ or Copy ▸ opens its submenu; the pick closed it with the rest, so open it again.
+    if let Some(sub) = Sub::of(picked) {
+        s.screen.file_sub = Some(sub);
         return;
     }
     s.menu = s.menu.then(Event::Close);
@@ -66,15 +89,18 @@ pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
     }
 }
 
-/// The menu's entries: Open and Reveal, then Rename… and Move to Folder…, then Priority ▸, then Move
-/// to Trash, a separator between the groups that are there. Priority ▸ opens a submenu of High,
-/// Normal, Low and Off (`sub`: open), the current one checked: a check in the icon gutter, left of
-/// its label (the priorities keep the gutter, `ui::menu::gutter`), none for a mix. Those an undo
+/// The menu's entries: Open and Reveal, then Rename… and Move to Folder…, then Copy ▸, then Priority ▸,
+/// then Move to Trash, a separator between the groups that are there. Copy ▸ opens a submenu of the
+/// copies the selection allows (Name, Path, and Original name and Original path of a placed file).
+/// Priority ▸ opens a submenu of High,
+/// Normal, Low and Off, the current one checked: a check in the icon gutter, left of
+/// its label (the priorities keep the gutter, `ui::menu::gutter`), none for a mix. `open` is the
+/// submenu that's open. Those an undo
 /// putting the torrent back keeps off are greyed and say so in their tip (`Offer::comes_back`,
-/// #468): for the priorities, Priority ▸ itself, which then opens nothing.
-pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>, sub: bool) -> Vec<Entry> {
+/// #468): for a submenu, the item itself, which then opens nothing.
+pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: Option<Sub>) -> Vec<Entry> {
     let mut entries = Vec::new();
-    for group in 0..4u8 {
+    for group in 0..5u8 {
         let in_group: Vec<(OnFiles, Offer)> = items.iter().filter(|(i, _)| i.group() == group).cloned().collect();
         if in_group.is_empty() {
             continue;
@@ -82,9 +108,16 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>, sub: bool)
         if !entries.is_empty() {
             entries.push(Entry::Separator);
         }
-        if group == 2 {
-            entries.push(priorities(&in_group, checked, sub));
-            continue;
+        match group {
+            2 => {
+                entries.push(copies(&in_group, open == Some(Sub::Copy)));
+                continue;
+            }
+            3 => {
+                entries.push(priorities(&in_group, checked, open == Some(Sub::Priority)));
+                continue;
+            }
+            _ => {}
         }
         for (item, offer) in in_group {
             let spec = item.spec();
@@ -113,7 +146,15 @@ fn priorities(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: bool)
             let spec = item.spec();
             let current = match item {
                 OnFiles::Priority(p) => checked == Some(*p),
-                OnFiles::Open | OnFiles::Reveal | OnFiles::Rename | OnFiles::MoveToFolder | OnFiles::MoveToTrash => false,
+                OnFiles::Open
+                | OnFiles::Reveal
+                | OnFiles::Rename
+                | OnFiles::MoveToFolder
+                | OnFiles::CopyName
+                | OnFiles::CopyPath
+                | OnFiles::CopyOriginalName
+                | OnFiles::CopyOriginalPath
+                | OnFiles::MoveToTrash => false,
             };
             let icon = current.then_some(Icon::Check);
             let (id, label) = (spec.id.into(), spec.name.into());
@@ -126,4 +167,28 @@ fn priorities(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: bool)
         })
         .collect();
     Entry::Sub { id, label, icon: None, entries, open }
+}
+
+/// Copy ▸ for the copy `items`: a submenu of them, each by what it copies ("Path" with its key),
+/// greyed with the first one's tip while none can be done.
+fn copies(items: &[(OnFiles, Offer)], open: bool) -> Entry {
+    let (id, label, icon) = (COPY.into(), client::display::app::copy_submenu().to_owned(), Some(Icon::Copy));
+    if !items.iter().any(|(_, offer)| offer.enabled()) {
+        let why = items.iter().find_map(|(_, offer)| offer.why());
+        return Entry::Disabled { id, label, hint: None, icon, checked: None, why };
+    }
+    let entries = items
+        .iter()
+        .map(|(item, offer)| {
+            let spec = item.spec();
+            let label = item.copies().map(client::display::app::copy_item).unwrap_or(spec.name).to_owned();
+            match offer {
+                Offer::Enabled => Entry::Choice { id: spec.id.into(), label, hint: spec.hint(), icon: None, checked: None },
+                Offer::Disabled(_) | Offer::Hidden => {
+                    Entry::Disabled { id: spec.id.into(), label, hint: None, icon: None, checked: None, why: offer.why() }
+                }
+            }
+        })
+        .collect();
+    Entry::Sub { id, label, icon, entries, open }
 }
