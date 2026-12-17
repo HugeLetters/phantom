@@ -847,6 +847,7 @@ fn a_torrent_list_set_aside_is_told_in_a_warning_with_its_path_in_the_list() {
     settle(&mut rt);
     settle(&mut rt);
     assert_eq!(rt.state.bar.entries().len(), 1, "told once");
+    assert!(rt.state.torrents.is_empty(), "Phantom started with an empty list");
     let notice = rt.state.bar.newest().cloned().expect("a notice");
     assert_eq!(notice.short, "Couldn't read the torrent list");
     assert_eq!(notice.severity, crate::notice::Severity::Warning);
