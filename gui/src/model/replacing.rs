@@ -64,6 +64,11 @@ impl Ask {
         self.queue.front().map_or(&[], |a| a.yours.as_slice())
     }
 
+    /// The folder the torrent asked about was added into, which [`yours`](Self::yours) are below.
+    pub fn folder(&self) -> &Path {
+        self.queue.front().map_or(Path::new(""), |a| a.folder.as_path())
+    }
+
     /// Where it is among those asked about, 1 first, and how many there are.
     pub fn at(&self) -> usize {
         self.of - self.queue.len() + 1

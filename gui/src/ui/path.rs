@@ -1,6 +1,6 @@
 //! A path shown as a value: [`Ui::path`], and the line that takes its place when it can't be reached.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rune::{El, icon, row, text};
 
@@ -20,17 +20,23 @@ impl Ui {
     ///
     /// `changeable`: the path is a value a person can change (Settings' default folder), so a
     /// folder icon marks it; a path in a list or a notice has none.
+    ///
+    /// [`path_of`](Self::path_of) shows one where its place sets the size, or shows less of it.
     pub fn path(&self, key: &str, path: &Path, room: Option<f32>, changeable: bool) -> El {
-        let whole = path.display().to_string();
-        let mut shown = with_tilde(path, crate::platform::tilde_home().as_deref());
-        if let Some(room) = room {
-            let room = room - if changeable { ICON + self.spacing.s3 } else { 0.0 };
-            shown = super::shorten_path(&shown, |t| self.caption_fits(t, room));
+        let shown = self.path_of(key, path);
+        let shown = if changeable { shown.changeable() } else { shown };
+        match room {
+            Some(room) => shown.room(room),
+            None => shown,
         }
-        let mark = changeable.then_some((Icon::Folder, self.k.c.text_muted));
-        self.path_line(key, mark, self.caption(shown).key(key.to_owned()).truncate_middle().help(whole))
+        .build()
     }
 
+    /// [`Ui::path`] as a builder, for a path shown as its place shows text: in a table's cells, or
+    /// below a folder the place already names.
+    pub fn path_of<'a>(&'a self, key: &str, path: &'a Path) -> PathView<'a> {
+        PathView { ui: self, key: key.to_owned(), path, whole: None, room: None, changeable: false, cell: false, note: None }
+    }
     /// The line of a path that can't be reached, in its place and as tall as it: the warning icon
     /// and `why`, the path on hover. A row with a path never grows when its folder goes.
     pub fn path_unreachable(&self, key: &str, why: String, path: &Path) -> El {
@@ -46,12 +52,83 @@ impl Ui {
 
     /// An icon (if any) and `words`, one line as tall as the others of its kind.
     fn path_line(&self, key: &str, mark: Option<(Icon, rune::Color)>, words: El) -> El {
-        let height = rune::text::measure("Ag", &[], self.k.ty.text_small, None).1.max(ICON);
+        self.path_line_in(key, self.k.ty.text_small, mark, words)
+    }
+
+    /// [`path_line`](Self::path_line) for words set in `font`.
+    fn path_line_in(&self, key: &str, font: rune::TextStyle, mark: Option<(Icon, rune::Color)>, words: El) -> El {
+        let height = rune::text::measure("Ag", &[], font, None).1.max(ICON);
         let mut line = row().key(format!("{key}-line")).w_full().h(height).gap(self.spacing.s3).center_y();
         if let Some((glyph, color)) = mark {
             line = line.child(icon(self.icon(glyph), ICON).color(color).key(format!("{key}-icon")));
         }
         line.child(words.min_w(0.0).shrink())
+    }
+}
+
+/// A path to show, as [`Ui::path`] shows one: [`Ui::path_of`]'s builder.
+pub struct PathView<'a> {
+    ui: &'a Ui,
+    key: String,
+    path: &'a Path,
+    whole: Option<PathBuf>,
+    room: Option<f32>,
+    changeable: bool,
+    cell: bool,
+    note: Option<String>,
+}
+
+impl PathView<'_> {
+    /// Cut to fit `room` points, the icon's room too.
+    pub fn room(mut self, room: f32) -> Self {
+        self.room = Some(room);
+        self
+    }
+
+    /// A value a person can change: a folder icon marks it.
+    pub fn changeable(mut self) -> Self {
+        self.changeable = true;
+        self
+    }
+
+    /// The path shown is part of `whole`, the path on disk (a file below its torrent's folder), which
+    /// the hover shows.
+    pub fn whole(mut self, whole: PathBuf) -> Self {
+        self.whole = Some(whole);
+        self
+    }
+
+    /// In a table's cell: its font and ink, its row's height, where it's the row's own name.
+    pub fn in_cell(mut self) -> Self {
+        self.cell = true;
+        self
+    }
+
+    /// A line the hover adds under the whole path (a placed file's original path).
+    pub fn note(mut self, note: String) -> Self {
+        self.note = Some(note);
+        self
+    }
+
+    pub fn build(self) -> El {
+        let ui = self.ui;
+        let home = crate::platform::tilde_home();
+        let whole = self.whole.as_deref().unwrap_or(self.path).display().to_string();
+        let mut shown = with_tilde(self.path, home.as_deref());
+        let (font, ink) = if self.cell { (ui.cell_font(), ui.cell_ink()) } else { (ui.k.ty.text_small, ui.k.c.text_muted) };
+        if let Some(room) = self.room {
+            let room = room - if self.changeable { ICON + ui.spacing.s3 } else { 0.0 };
+            shown = super::shorten_path(&shown, |t| rune::text::measure(t, &[], font, None).0 <= room);
+        }
+        let words = text(shown).font(font).color(ink).key(self.key.clone()).truncate_middle().help(whole);
+        // In a cell, the whole cell shows the hover, as a table's text does.
+        let words = if self.cell { words.w_full() } else { words };
+        let words = match self.note {
+            Some(note) => words.help_row(note),
+            None => words,
+        };
+        let mark = self.changeable.then_some((Icon::Folder, ui.k.c.text_muted));
+        ui.path_line_in(&self.key, font, mark, words)
     }
 }
 
