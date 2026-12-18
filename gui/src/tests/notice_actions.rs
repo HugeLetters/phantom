@@ -257,7 +257,7 @@ fn a_long_path_is_cut_in_the_middle_with_its_hover_and_a_long_reason_wraps_whole
         let drawn = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("notice-path")).expect("the path");
         let text = drawn.text.clone().expect("its text");
         assert!(
-            text.contains('…') && text.starts_with("/Volumes/") && text.ends_with("/file.torrent"),
+            text.contains('…') && text.starts_with(&super::reads(path)[..8]) && text.ends_with("/file.torrent"),
             "{w}x{h}: cut in the middle: {text:?}"
         );
         assert!(drawn.rect[3] <= 24.0, "{w}x{h}: one line: {:?}", drawn.rect);

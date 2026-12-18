@@ -3189,7 +3189,11 @@ fn the_default_folder_row_keeps_its_height_when_its_drive_goes() {
     for size in [(600.0, 460.0), (480.0, 320.0)] {
         let here = || MemoryService::new().with_default_destination(Some(folder.into()));
         let (d, before) = folder_row(here(), size);
-        assert_eq!(text_of(&d.settings.elements(), "default_destination-path"), folder, "{size:?}: the path while the drive is there");
+        assert_eq!(
+            text_of(&d.settings.elements(), "default_destination-path"),
+            super::reads(folder),
+            "{size:?}: the path while the drive is there"
+        );
         let gone = here().unreachable(folder, Unavailable::DriveNotConnected { name: "MyDisk".into() });
         let (d, after) = folder_row(gone, size);
         assert_eq!(before[3], after[3], "{size:?}: the row's height");

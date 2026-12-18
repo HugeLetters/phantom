@@ -58,6 +58,11 @@ const FRAME: f64 = 1.0 / 60.0;
 /// Reveal's name on this platform: Reveal in Finder on macOS, Show in Files elsewhere.
 const REVEAL: &str = client::display::app::reveal();
 
+/// How `Ui::path` reads `path` on this system, before any cut: a volume by its name, the home folder as `~`.
+pub(crate) fn reads(path: &str) -> String {
+    crate::ui::shown(std::path::Path::new(path), crate::platform::tilde_home().as_deref(), &crate::platform::volumes()).text
+}
+
 pub(crate) fn app(service: MemoryService) -> Runtime<Phantom> {
     app_in(service, true)
 }

@@ -42,6 +42,8 @@ pub use icon::Icon;
 pub use menu::{At, Entry, off_key};
 pub use notice::NOTICES_REST;
 pub use palette::PaletteRow;
+#[cfg(test)]
+pub(crate) use path::shown;
 pub use progress::Bar;
 pub use scroll_fade::fading;
 #[cfg(test)]
