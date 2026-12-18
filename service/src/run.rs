@@ -377,9 +377,10 @@ async fn serve_until_stopped() -> Result<()> {
                     decide(&mut state, &lifetime, &event);
                     if watched.is_none() && lifetime::admit(&state, Needs::Nothing) == Admit::Refused(Refusal::Stopping) {
                         // No progress to go by: the engine's start or restart is one step.
-                        watched = Some(service.watch_exit(&socket, engine::Progress::default(), Patience::SHUTDOWN, every(LOOK_EVERY), || {
-                            platform::exit_now(1)
-                        }));
+                        watched =
+                            Some(service.watch_exit(&socket, engine::Progress::default(), Patience::SHUTDOWN, every(LOOK_EVERY), || {
+                                platform::exit_now(1)
+                            }));
                     }
                 }
             }
