@@ -530,7 +530,12 @@ impl Ui {
             })
             .child(body);
         let rule = col().key("body-rule-pad").w_full().px(self.spacing.s7).a11y_hidden().child(
-            el().key("body-rule").w_full().h(1.0).fill(k.c.border_strong).a11y_hidden().live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
+            el().key("body-rule")
+                .w_full()
+                .h(1.0)
+                .fill(k.c.text_base.alpha(0.2))
+                .a11y_hidden()
+                .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
         );
         let done = self.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
         let mut buttons = super::DialogButtons::new(done).other_all(leading);
