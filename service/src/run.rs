@@ -1484,3 +1484,7 @@ mod reach_tests {
         assert_eq!(answered.settings.default_destination_unavailable, None, "the answer is the new folder's");
     }
 }
+
+/// The service's start, stop and replace, with its clients, explored with Stateright (#1307).
+#[cfg(test)]
+mod explore;

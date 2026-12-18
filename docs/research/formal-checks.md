@@ -1,10 +1,13 @@
-# Formal checks: Stateright on the connection, Verus on the gate
+# Formal checks: Stateright on the connection and the lifecycle, Verus on the gate
 
-The pilot of [#617](https://github.com/HugeLetters/phantom/issues/617), as of 2026-12-06. Two checks
-over code that already runs, each audited by seeding bugs:
+The pilot of [#617](https://github.com/HugeLetters/phantom/issues/617), as of 2026-12-06, and the
+service's lifecycle after it ([#1307](https://github.com/HugeLetters/phantom/issues/1307),
+2026-12-18). Checks over code that already runs, each audited by seeding bugs:
 
 - **Stateright** explores the client's connection machine (`client/src/connection.rs`, the "link":
   replacing, telling to quit, starting, losing a service) in every small world.
+- **Stateright** explores the service's lifecycle with its clients (`service/src/run/explore.rs`):
+  two starts racing, an old service asked to make way, an update while an old app runs, a crash.
 - **Verus** proves the gate's tables (`lifecycle/src/gate.rs`: `may`, `grant`, `judge`, `may_all`)
   for every input.
 
@@ -13,8 +16,9 @@ over code that already runs, each audited by seeding bugs:
 | Check | Command | Time | Where |
 |---|---|---|---|
 | Stateright | any run of `client`'s tests (it's `connection::explore`, a normal `#[test]`) | 0.2 s, 7,013 states | CI already runs it, like every other test |
+| Stateright, lifecycle | any run of `service`'s tests (`run::explore`, a normal `#[test]`; two more `#[ignore]`d until #1308 is fixed) | 0.3 s, 91,903 states | CI already runs it |
 | Verus | `formal/gate/verify.sh` (--local in CI) | 2 s | CI's Linux tests job on every PR; the Linux worker over ssh by default |
-| Mutation audit | `formal/mutate.py link` / `formal/mutate.py gate [NAME...]` | ~1 min a mutant on a loaded laptop | the Linux worker (`scripts/heavy.sh`, then ssh) |
+| Mutation audit | `formal/mutate.py link` / `formal/mutate.py life` / `formal/mutate.py gate [NAME...]` | ~1 min a mutant on a loaded laptop | the Linux worker (`scripts/heavy.sh`, then ssh) |
 
 On the laptop, Verus and its toolchain are: the release zip unpacked in `~/tools/verus`
 (`0.2026.11.29.f823b28`, 141 MB), and the Rust toolchain it pins (`rustup install
@@ -68,6 +72,86 @@ which keeps the states finite.
   connection Lost, and from there it may ask the same service again. The property tests'
   fake doesn't fail hellos either.
 - *`Requests` and `turn` aren't in the model.* The property tests cover them.
+
+## Stateright: the service's lifecycle
+
+`service/src/run/explore.rs` puts the service processes of one data dir and two clients together.
+Each client is the real `client::connection` machine, and each service's lifetime is the real
+`lifetime` machine (`decide`, `next`, `admit`). What carries them out is written in the model after
+the code that does it, and has to follow that code by hand:
+- `serve_until_stopped`: the lock (tried for 5 s), then the socket (removed, bound), then `main`'s
+  loop. The loop decides what comes in only while it isn't restarting or stopping the engine. A stop
+  is watched (`watch_stop`). The socket goes when the loop ends, then what still runs has
+  `RUNS_OUT_WITHIN`, and the lock goes with the process.
+- `serve_requests`: a Shutdown's connection closes only once the service refuses.
+- The client's `Socket`: a hello, else whether a live process holds the lock, and which build
+  answered. Telling to quit (SIGTERM, read by the loop as a Shutdown) only after a hello. A start
+  runs the build installed now.
+
+**The worlds.**
+- Two clients racing to start one.
+- One client, with crashes and slow starts.
+- An old service, idle or starting its engine, that the new app replaces.
+- The old app on its own service, while Phantom is updated and the new app opened.
+- The old app starting its service while Phantom is updated.
+
+**Faults**, one at most a run: a process crashes, or its engine fails to start. Or a step is slow:
+its start, its engine's stop (with one rise of progress), or what runs out at its end.
+
+**Time.** A step takes no time unless a fault makes it slow. The clock moves only when nothing is
+left to do now, to the next deadline anyone has. A connection looks again only when it would see
+something new, so the looks of a wait that see the same are skipped. A deadline that has passed is
+heard before the next look, as the real `Wait` and `Tick` order it.
+
+**Proven for every state reached**, each a written rule:
+
+- One service per data dir: one process holds the lock, from taking it until it's gone, and only it
+  is on the socket (#1116). No lock is held by a process that's gone.
+- A service that took the lock gets on the socket, unless it crashes: nothing a dead one left (a
+  stale socket) keeps it out.
+- A client is connected only to the data dir's service, of its own build.
+- A client starts a service only once it saw none holding the data dir (ADR 0001).
+- A stopping service never answers a hello as itself. A client whose Shutdown was answered never
+  meets that service answering again (`serve_requests`).
+- A service asked to stop, or stopping, is gone within `STOP_WITHIN` of its last progress, and
+  `RUNS_OUT_WITHIN` after.
+- A service with a client connected never stops by itself (ADR 0001).
+- **Liveness, as bounds**, when nothing but a crash went wrong:
+  - A client that wants a service has one of its build, or is outdated, within 107 s, and is never
+    stuck.
+  - At rest, every client that wants a service is connected or outdated, and every service has a
+    client.
+  - The clock moves within 40 steps.
+- **`sometimes`:** connected, outdated, an old service replaced, a start that lost the race,
+  connected again after a crash, a stale socket, a slow stop, a stop's progress rising, an idle
+  service stopping, a Shutdown waiting for a restart, stuck, and lost.
+
+**Found: [#1308](https://github.com/HugeLetters/phantom/issues/1308).** `main`'s loop awaits the
+engine's start or restart outside its `select!`. A Shutdown or SIGTERM that comes meanwhile waits
+unread, and hellos are answered as before. Nothing watches the wait. With a slow first engine
+start, the old service is asked at 0 s, still there at 22 s (the stop rule broken), and the new app
+is Stuck at 40 s. Two checks stay `#[ignore]`d until it's fixed:
+
+| Check | What it adds | Fails on |
+|---|---|---|
+| `a_stop_asked_during_a_slow_engine_start_ends` | an engine's start or restart may be slow | a service asked to stop is gone within `STOP_WITHIN` |
+| `a_service_asked_to_stop_never_answers_as_itself_again` | "asked" counts from the Shutdown's arrival, not its decision | the same, for a hello |
+
+**Found on the way, not filed:** a client that told an old service to quit can end Stuck on a
+service another client just started, if that one is slow to bind (`Terminating` reads the lock as
+"still there"). It takes a slow start, a fault here, and the person's Try again recovers.
+
+**What it doesn't see:**
+- *It follows `run.rs` by hand.* A change to the order of the service's start, its loop or its end
+  needs the same change in the model. Mutants seeded there (below) show the properties would catch
+  the bug, not that `run.rs` is free of it.
+- *Two copies of different builds open at once* (`dist/` and `/Applications`) aren't modelled.
+  Each takes the other's service for another build. Nothing in the rules stops them from replacing
+  each other for as long as both run.
+- *A setting's restart* (`Command::Restart`) isn't driven; only the first engine's start is.
+- *A hello's own connection* isn't counted by the service: it would only move the idle grace.
+- *Events at the same instant* are taken processes first, then clients.
+- *Bounds:* three services started a run, and four things queued for a busy loop.
 
 ## Verus: the gate
 
@@ -152,6 +236,28 @@ The existing tests ran beside each check for comparison.
 | 12 | lost looks again at once | the clock moves within 8 steps | 1 |
 | 13 | a request runs while a service starts | requests held, run, refused | 3 |
 | 14 | a crash exactly `STABLE_AFTER` after connecting counts as early | **survived** | **survived** |
+
+**The lifecycle: Stateright catches 14 of 14.** Bugs 1 to 9 are seeded into the machines the model
+runs. Bugs 10 to 14 are seeded into the model's copy of `run.rs` and have no other test. Four
+properties were added after a first round, which they survived: 4, 7, 11 and 14 (what a stopping
+service answers, starting only on none, a stale socket, a Shutdown's close).
+
+| # | Bug seeded | Stateright: the property that failed | The machine's own tests that failed |
+|---|---|---|---|
+| 1 | an idle service doesn't count a connection that opens: it stops under its client | a service with a client never stops by itself | 2 |
+| 2 | a Shutdown (or SIGTERM) to a running service is ignored | gone within `STOP_WITHIN` | 2 |
+| 3 | its engine stopped, the service stays stopping | the clock moves within 40 steps | 1 |
+| 4 | a stopping service answers hellos as itself | a stopping service never answers as itself | 1 |
+| 5 | a client takes an old service, after an update, as its own | connected only to its own build | 3 |
+| 6 | a client whose start was taken by another build connects to it | connected only to its own build | 1 |
+| 7 | a client starts a service while one still holds the data dir | starts only on seeing none | 3 |
+| 8 | the last client closing leaves the service serving none | at rest, every service has a client | 1 |
+| 9 | a connection whose service went after a while is stuck, not started again | has one within 107 s | 2 |
+| 10 | #1116 back: the lock let go when the loop ends, before what runs has run out | one service per data dir | n/a |
+| 11 | a start doesn't remove a socket a crash left | a service that took the lock gets on the socket | n/a |
+| 12 | a stop that sticks is never cut short (no watchdog) | gone within `STOP_WITHIN` | n/a |
+| 13 | the lock is a file a crash leaves held | no lock held by a process that's gone | n/a |
+| 14 | a Shutdown's connection closes at once, not once the service refuses | the asker never meets it answering again | n/a |
 
 **The gate: Verus catches 17 of 17, the unit tables 15 of 17.**
 
@@ -301,7 +407,7 @@ tests catch them.
 
 ## What it costs to keep
 
-- **Stateright.** A dev-dependency of `client`, and nothing outside its tests. Seven crates are new
+- **Stateright.** A dev-dependency of `client` and `service`, and nothing outside their tests. Seven crates are new
   to the lockfile, all dev-only: `stateright`, `choice`, `id-set`, `nohash-hasher`, and `tiny_http`
   (its web explorer, unused here) with `ascii` and `chunked_transfer`. The rest it needs were
   already there.
@@ -309,6 +415,10 @@ tests catch them.
   - A new state or `Do` fails to compile in the model until it's handled. A new observation compiles
     but goes unexplored until the world says when it happens.
   - A new property is a line, and a timing constant change needs nothing.
+  - The lifecycle's model reads the machines' times from the machines themselves. `acquire_lock`'s
+    5 s is a literal in `run.rs`, copied. `lifetime::State` doesn't derive `Hash`, so the model wraps it.
+  - The lifecycle's model follows `run.rs` by hand: a change to the service's start, loop or end
+    changes the model too.
 - **Verus.**
   - **A table change.** It's picked up at the next run. A new item the lemmas need is one line in
     `extract.py`'s list.
@@ -323,7 +433,8 @@ tests catch them.
 
 - **Keep Stateright, in CI as it is.** It's a 0.2 s unit test. It caught everything the property
   tests caught, and it states each guarantee by name with the shortest path to a failure. It already
-  runs everywhere the tests do. Next candidate, as #617 planned: the service's lifecycle machine.
+  runs everywhere the tests do. The service's lifecycle, the next candidate #617 planned, is
+  explored now too: 0.3 s in CI, and it found #1308.
 - **Keep Verus, in CI on every PR.** The user's choice. It's the only check here that found bugs
   the existing tests miss: mutants 16 and 17, inputs between the tables' sample rows. The Linux
   tests job runs it (verify.sh --local) with Verus and its Rust cached on their versions; the

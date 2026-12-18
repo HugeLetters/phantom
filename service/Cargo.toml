@@ -76,3 +76,5 @@ cases.workspace = true
 proptest = "1.12"
 proptest-state-machine = "0.9"
 client.workspace = true
+# Exhaustive exploration of the service's lifecycle with its clients (#1307): `run/explore.rs`.
+stateright = "0.31"

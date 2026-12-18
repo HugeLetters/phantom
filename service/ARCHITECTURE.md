@@ -55,4 +55,5 @@ What the service asks of the OS, one thin function each: keeping the machine awa
 ## Tests
 
 `service/tests/` go end to end through `client` (a dev-dependency); `cases` runs the slow
-properties side by side.
+properties side by side. `run::explore` explores the service's start, stop and replace with its clients, with
+Stateright ([docs/research/formal-checks.md](../docs/research/formal-checks.md)).
