@@ -1479,6 +1479,21 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());
         model::settings::choose_icons(s);
     }),
+    // The App icon's sheet in a tinted theme: its chips and the row's marks draw its pages and texts.
+    ("settings-icons-tinted", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        set_colors(
+            s,
+            &[
+                (theme::Appearance::Light, "background", "#e6d6ff"),
+                (theme::Appearance::Light, "text", "#3b1d6e"),
+                (theme::Appearance::Dark, "background", "#12304a"),
+                (theme::Appearance::Dark, "text", "#ffd27a"),
+            ],
+        );
+        s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());
+        model::settings::choose_icons(s);
+    }),
     // The App icon's sheet: a pair's Light icon in Light, the Dark half following the style.
     ("settings-icons-follow", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
