@@ -2807,8 +2807,12 @@ fn m_tile_key(icon: &AppIcon, tile: &IconTile) -> String {
 fn lit(rt: &Runtime<SettingsWindow>, key: &str) -> bool {
     let accent = |a: Appearance| rt.state.looks().shown(a).ui.tokens().c.border_focus;
     let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key}"));
-    // The accent, at the row's fill or a little more under the pointer; a plain hover is the text's color.
-    Appearance::BOTH.iter().any(|a| (e.fill.r, e.fill.g, e.fill.b) == (accent(*a).r, accent(*a).g, accent(*a).b) && e.fill.a > 0.1)
+    // The accent over the tile: the row's `lit` layer, its fill at the accent; a plain hover is the text's color.
+    let layer =
+        rt.elements().into_iter().find(|l| l.key.as_deref() == Some("lit") && l.path.starts_with(&format!("{}/", e.path)) && !l.exiting);
+    layer.is_some_and(|l| {
+        Appearance::BOTH.iter().any(|a| (l.fill.r, l.fill.g, l.fill.b) == (accent(*a).r, accent(*a).g, accent(*a).b) && l.fill.a > 0.1)
+    })
 }
 
 /// Every designed pair's row, filled while both halves are its icons; every icon row's chips in
@@ -4691,6 +4695,40 @@ fn cmd_z_then_close_at_once_ends_the_editor_as_it_showed() {
     assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "none of its steps left");
 }
 
+/// The App icon's chips (the sheet's ☀ ☾ and the row's preview marks) are drawn in the current
+/// theme's Light and Dark page and text colors, as the themes' chips are, and follow it live.
+#[test]
+fn the_app_icons_chips_follow_the_current_theme() {
+    let mut d = appearance_tab();
+    press(&mut d, "app-icon-choose");
+    let tint = |d: &mut Desk, hex: &str| {
+        for half in Appearance::BOTH {
+            let mut look = d.main.state.looks.borrow().theme().get(half).clone();
+            look.settings.set("background", Value::Color(Rgb::parse(hex, Space::Srgb)));
+            look.settings.set("text", Value::Color(Rgb::parse("#ff00aa", Space::Srgb)));
+            d.main.state.looks.borrow_mut().set(half, look);
+        }
+        d.settle();
+    };
+    let check = |d: &Desk| {
+        let theme = d.main.state.looks.borrow().theme().clone();
+        let [light, dark] = Appearance::BOTH.map(|a| Look::build(theme.get(a)).ui.tokens().c);
+        for (key, c) in [("icon-phantom-light", &light), ("icon-phantom-dark", &dark)] {
+            assert_eq!(face(d, key), Some(c.page), "{key}'s page");
+            let glyph =
+                d.settings.elements().into_iter().find(|e| e.path.contains(&format!("{key}/#0")) && e.text_color.is_some() && !e.exiting);
+            assert_eq!(glyph.and_then(|e| e.text_color), Some(c.text_base), "{key}'s text");
+        }
+    };
+    check(&d);
+    tint(&mut d, "#3a7bd5");
+    let fresh = Theme::fresh();
+    assert_ne!(d.main.state.looks.borrow().theme().get(Appearance::Light).settings, fresh.get(Appearance::Light).settings);
+    check(&d);
+    tint(&mut d, "#2e9e5b");
+    check(&d);
+}
+
 /// A click on an icon's tile, away from its chips, picks it for both halves, as its ◐ does; a chip
 /// picks only its half. The tile is a button, named for what it does.
 #[test]
@@ -5268,6 +5306,25 @@ fn what_is_in_use_is_filled_down_the_list() {
         got.contains(&"icon-phantom".to_owned()) && !got.contains(&"icon-pair-1".to_owned()),
         "☀ alone: that icon's row, no pair's: {got:?}"
     );
+}
+
+/// Every row of the App icon's list has the quiet tile fill, the colour the old grid's cells had,
+/// so a chip the colour of the sheet still stands off its row; a row in use has the accent over it.
+#[test]
+fn a_row_not_in_use_has_the_tile_fill() {
+    let mut d = icons_sheet_at((960.0, 600.0));
+    press(&mut d, "icon-pair-1");
+    let tiles = Appearance::BOTH.map(|a| d.settings.state.looks().shown(a).ui.tile_fill());
+    let mut plain = 0;
+    for (key, _) in icon_rows() {
+        if lit(&d.settings, &key) {
+            continue;
+        }
+        let row = d.settings.elements().into_iter().find(|e| e.key.as_deref() == Some(&key) && !e.exiting).expect("a row");
+        assert!(tiles.contains(&row.fill), "{key}: a row not in use is filled with the tile fill, not {:?}", row.fill);
+        plain += 1;
+    }
+    assert!(plain > 3, "rows not in use: {plain}");
 }
 
 /// A designed pair in use marks the ☀ chip under its Light icon and the ☾ chip under its Dark one

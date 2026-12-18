@@ -104,7 +104,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
             .map(|a| cx.layout_with(&format!("{EDIT}-theme-{}-row", Side::Only(a).key()), floor_width).map(|w| w as f32)),
     };
     let mut overlays = edit_sheet(s, sheet, ui, room);
-    overlays.extend(icon_sheet(&s.app_icon, sheet, ui, appearance));
+    overlays.extend(icon_sheet(&s.app_icon, sheet, ui, appearance, chip_faces(s.looks().theme())));
     if let Some(open) = sheet.customize() {
         overlays.extend(customize::sheet(s, open, ui));
     }
@@ -144,7 +144,7 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
             .w_full()
             .gap(ui.spacing().s6)
             .child(section(ui, display::settings::setting_label(themes::SETTING), themes(s, sheet, ui, appearance)))
-            .child(ui.card([app_icon(&s.app_icon, sheet, ui)]))
+            .child(ui.card([app_icon(&s.app_icon, sheet, ui, chip_faces(s.looks().theme()))]))
             .child(ui.card([zoom_row(s, ui)])),
         (Tab::Network, Some(settings)) => {
             let rows = ui.card(service_rows(Tab::Network, settings, s, sheet, ui, folder_room));
@@ -986,7 +986,7 @@ const ICONS_WIDTH: f32 = 600.0;
 /// The App icon's row, one line: what it is, the icon each Appearance shows now, small (both,
 /// each with a ☀ or ☾ at its corner, while they differ; one while they're the same), Edit… (the icon's settings) and Choose… (which
 /// opens its sheet of every icon).
-fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui) -> El {
+fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color, rune::Color); 2]) -> El {
     let label = display::settings::setting_label("app_icon");
     if icon.manifest.is_none() {
         let unread = vec![("The icons can't be read".to_owned(), Tone::Error)];
@@ -999,7 +999,7 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui) -> El {
         true => vec![(icon.image_in(&light, Appearance::Light), None)],
         false => vec![(icon.image_in(&light, Appearance::Light), Some(false)), (icon.image_in(&dark, Appearance::Dark), Some(true))],
     };
-    let preview = ui.icon_preview(&shown, chip_faces());
+    let preview = ui.icon_preview(&shown, faces);
     // Only an icon with settings of its own has them to edit.
     let customize = crate::model::settings::customize::customizable(icon).map(|_| {
         ui.button("app-icon-edit", "Edit…").accessible("Edit the App icon").on_press(crate::model::settings::customize::open).build()
@@ -1016,12 +1016,11 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui) -> El {
     ui.setting_row("app_icon", label, controls, Vec::new())
 }
 
-/// The faces of the App icon's chips and marks, `(page, text)` of ☀ then ☾: a fresh install's Light
-/// look and Dark one, whatever the current theme is.
-fn chip_faces() -> [(rune::Color, rune::Color); 2] {
-    let fresh = Theme::fresh();
+/// The faces of the App icon's chips and marks, `(page, text)` of ☀ then ☾: the current theme's
+/// Light look and Dark one, as the themes' own chips draw them, so they follow its colors.
+fn chip_faces(theme: &Theme) -> [(rune::Color, rune::Color); 2] {
     Appearance::BOTH.map(|a| {
-        let c = fresh.get(a).style.build(&fresh.get(a).settings).tokens.c;
+        let c = theme.get(a).style.build(&theme.get(a).settings).tokens.c;
         (c.page, c.text_base)
     })
 }
@@ -1033,13 +1032,12 @@ fn chip_faces() -> [(rune::Color, rune::Color); 2] {
 /// then "+ Add image…". Rows are in two columns where two fit; a row with anything in use is filled.
 /// An added image's row has an × on hover. An image file dropped on the sheet is added too. Done
 /// closes it.
-fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance) -> Vec<El> {
+fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance, faces: [(rune::Color, rune::Color); 2]) -> Vec<El> {
     if sheet.icons().is_none() {
         return Vec::new();
     }
     let Some(manifest) = &icon.manifest else { return Vec::new() };
     let name = |id: &str| icon.name(id);
-    let faces = chip_faces();
     let pairs = manifest.pairs().iter().enumerate().map(|(i, pair)| {
         let help = display::settings::use_icon_pair(&name(&pair.light), &name(&pair.dark));
         let in_use = pair_in_use(icon, i);

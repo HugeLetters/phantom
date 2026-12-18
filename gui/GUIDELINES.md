@@ -289,8 +289,12 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   out) stay 4 pt apart and clear of the name above. Enforced in `tests/settings.rs`:
   `the_icon_list_is_two_columns_where_two_fit`, `an_icon_is_as_tall_as_its_rows_content`,
   `no_name_in_the_icon_sheet_is_shortened_at_960_by_600`, `a_chips_outline_keeps_clear_of_the_name`.
-- **What's in use is the row's fill**: a row with anything in use (a pair with both halves, an icon with
-  ◐, ☀ or ☾) is filled with the accent at 16 % (24 % under the pointer), and the chip says which half;
+- **Every row of that list is a quiet tile** (the user, 2026-12-17): filled with the grid's old cell
+  colour (`tile_fill`), so a chip the colour of the sheet doesn't vanish on it; the chips draw the current
+  theme's Light and Dark pages and texts (`a_row_not_in_use_has_the_tile_fill`,
+  `the_app_icons_chips_follow_the_current_theme`).
+- **What's in use is the accent over that fill**: a row with anything in use (a pair with both halves, an icon with
+  ◐, ☀ or ☾) is covered with the accent at 16 % (24 % under the pointer), and the chip says which half;
   no ring round a picture (`what_is_in_use_is_filled_down_the_list`).
 - **An icon's row in that sheet is a button**: a click anywhere on it but its ☀ and ☾ chips (and an
   added image's ×) picks the icon for both halves, as ◐ does, and a chip picks only its half. Its
