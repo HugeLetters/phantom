@@ -439,7 +439,7 @@ tests catch them.
   the existing tests miss: mutants 16 and 17, inputs between the tables' sample rows. The Linux
   tests job runs it (verify.sh --local) with Verus and its Rust cached on their versions; the
   proofs take 2 s. The gate's adversarial review ([docs/review.md](../review.md)) still reads the lemmas when a rule changes.
-- **cargo-mutants: once, not in CI.** It ran over the gate and the machines (above), and the
-  gate's own tests caught every viable mutant. A run takes too long for CI. Rerun it by hand after
-  a large change to a machine. `undo` and `settings_changes` have been run too (above). Not run
-  yet: the GUI's machines.
+- **cargo-mutants: dropped, the user's choice.** It ran once over the gate, the machines, `undo`
+  and `settings_changes` (above), and the tests it showed missing were added. A run takes hours, too
+  long for CI, and isn't worth running by hand. The GUI's machines were never run. The commands
+  above stay as a record, not as a step to repeat.
