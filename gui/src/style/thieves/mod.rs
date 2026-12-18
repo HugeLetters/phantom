@@ -1,0 +1,59 @@
+//! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
+//! begun: its button, the first block a style builds itself ([ADR 0016]). Everything else is
+//! still Phantom's, its parent, in the Tone its own Tone says. In debug builds and tests only,
+//! until it's whole.
+//!
+//! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
+
+mod button;
+mod shapes;
+
+use std::rc::Rc;
+
+use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
+use super::{Built, Style, phantom};
+use crate::ui::BlockOverrides;
+
+pub struct Thieves;
+
+pub static THIEVES: Thieves = Thieves;
+
+static SETTINGS: [Setting; 1] = [Setting::new(
+    phantom::TONE,
+    "Tone",
+    Kind::Choice {
+        choices: &[Choice { id: "light", label: "Light" }, Choice { id: "dark", label: "Dark" }],
+        default: "dark",
+        show: Show::Segments,
+    },
+)];
+
+impl Style for Thieves {
+    fn id(&self) -> &'static str {
+        "phantom-thieves"
+    }
+
+    fn name(&self) -> &'static str {
+        "Persona 5: Phantom Thieves"
+    }
+
+    fn parent(&self) -> Option<&'static dyn Style> {
+        Some(&phantom::PHANTOM)
+    }
+
+    fn settings(&self) -> &'static [Setting] {
+        &SETTINGS
+    }
+
+    fn build(&self, settings: &Values) -> Built {
+        let dark = settings.get(phantom::TONE) != Some(Value::Choice("light"));
+        let half = phantom::theme_half(dark);
+        let parent = phantom::PHANTOM.build(&half.settings);
+        Built {
+            blocks: BlockOverrides { button: Some(Rc::new(button::slab)), ..Default::default() },
+            screens: Default::default(),
+            resolved: Resolved::default(),
+            ..parent
+        }
+    }
+}

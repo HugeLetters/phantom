@@ -23,6 +23,8 @@ mod spacing;
 #[cfg(all(debug_assertions, not(test)))]
 pub mod standin;
 pub mod theme;
+#[cfg(any(test, debug_assertions))]
+pub mod thieves;
 
 use std::fmt;
 use std::rc::Rc;
@@ -204,12 +206,22 @@ pub fn styles() -> &'static [&'static dyn Style] {
     #[cfg(all(not(test), not(debug_assertions)))]
     static STYLES: [&dyn Style; 1] = [&phantom::PHANTOM];
     // A second style to see the editor's two lists with (#87), in debug builds only.
+    // Phantom Thieves too, begun (#1012), until it's whole.
     #[cfg(all(not(test), debug_assertions))]
-    static STYLES: [&dyn Style; 2] = [&phantom::PHANTOM, &standin::STAND_IN];
+    static STYLES: [&dyn Style; 3] = [&phantom::PHANTOM, &standin::STAND_IN, &thieves::THIEVES];
     // A second style, so tests meet a look that isn't Phantom's.
     #[cfg(test)]
     static STYLES: [&dyn Style; 2] = [&phantom::PHANTOM, &tests::SAMPLE];
     &STYLES
+}
+
+/// The styles begun but not whole (#1012): debug builds list them in [`styles`], tests don't,
+/// since their generated Settings steps read a button's label as one text, and a style's name
+/// must fit Settings' Style pop-up. What every style must pass, they pass too.
+#[cfg(test)]
+pub fn begun() -> &'static [&'static dyn Style] {
+    static BEGUN: [&dyn Style; 1] = [&thieves::THIEVES];
+    &BEGUN
 }
 
 /// The style `gui.json` names `id`.

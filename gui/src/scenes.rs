@@ -25,6 +25,21 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service());
         s.table.select("0");
     }),
+    // The demo in Phantom Thieves, each half in its own Tone, a link in the field so Add can
+    // take it, in a debug build (#1012: only its button is its own so far); the demo unchanged in a
+    // release one, which has no Phantom Thieves.
+    ("thieves", |s| {
+        s.service = Box::new(demo_service());
+        s.table.select("0");
+        s.magnet = rune::TextEdit::new(NOBODY);
+        if let Some(style) = style::find("phantom-thieves") {
+            for (half, tone) in [(theme::Appearance::Light, "light"), (theme::Appearance::Dark, "dark")] {
+                let mut settings = style::setting::Values::defaults(style.settings());
+                assert!(settings.set(style::phantom::TONE, style::setting::Value::Choice(tone)));
+                s.looks.borrow_mut().set(half, style::ThemeHalf { style, settings });
+            }
+        }
+    }),
     // Nothing selected; a selected torrent's details come 2 s after it's selected.
     ("slow-details", |s| s.service = Box::new(demo_service().details_after(2.0))),
     ("details", |s| {
