@@ -101,14 +101,10 @@ impl Ui {
         col().key("notice-listing").w_full().gap(if listing.is_apart() { 6.0 } else { 2.0 }).children(groups)
     }
 
-    /// A path or a link in a list: a line of its own, cut in the middle with "…" when it doesn't fit in
-    /// `room` (its end, the file's name, stays), and then the whole of it on the hover.
+    /// A path or a link in a list: a line of its own, as [`Ui::path`] shows a path: cut in the middle with
+    /// "…" when it doesn't fit in `room` (its end, the file's name, stays), the whole of it on the hover.
     fn listing_path(&self, path: &str, room: f32) -> El {
-        let k = &self.k;
-        let shown = self.cut_middle(path, room);
-        let cut = shown != path;
-        let line = text(shown).key("notice-path").font(k.ty.text_small).color(k.c.text_base).w_full().shrink().min_w(0.0);
-        if cut { line.help(path.to_owned()) } else { line }
+        self.path("notice-path", std::path::Path::new(path), Some(room), false)
     }
 
     /// A notice's `line` (the bar's, in the small text) as it fits in `room`: whole, else with the torrent's `name` in
@@ -119,12 +115,6 @@ impl Ui {
         let (before, after) = (&line[..at], &line[at + name.len()..]);
         let cut = super::shorten_middle(name, |n| self.caption_fits(&format!("{before}{n}{after}"), room));
         format!("{before}{cut}{after}")
-    }
-
-    /// A path or a link as it fits in `room` (a line of the small text): whole, else cut as
-    /// [`dialog_value`](Self::dialog_value) cuts a path, its file's name and its folder kept, its start cut.
-    fn cut_middle(&self, path: &str, room: f32) -> String {
-        super::shorten_path(path, |t| self.caption_fits(t, room))
     }
 
     /// How wide the popover is for a list of notices: as the widest of them needs, within
