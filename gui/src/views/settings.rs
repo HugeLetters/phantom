@@ -843,6 +843,7 @@ fn active_row(
     let edit = ui
         .button("active-edit", "Edit…")
         .accessible("Edit the current theme")
+        .fill()
         .first_focus(first(sheet, "look_preset"))
         .on_press(themes::edit_active)
         .build();

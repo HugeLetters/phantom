@@ -46,8 +46,6 @@ pub use progress::Bar;
 pub use scroll_fade::fading;
 #[cfg(test)]
 pub use sheet::CHIP_REACH;
-#[cfg(test)]
-pub use sheet::CHIP_REACH;
 pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, titlebar};
 #[cfg(test)]
 pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};

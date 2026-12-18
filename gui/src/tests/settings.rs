@@ -3891,30 +3891,78 @@ fn in_use_outlines_of_neighbouring_chips_never_touch() {
     }
 }
 
-/// A sheet's body fades at the edge it has more past, and not otherwise: a sheet that fits shows
-/// no fade, a short window's at the top shows one below.
+/// The hairline under a sheet's body: its box and how opaque it's drawn, if it's in the tree.
+fn body_rule(d: &Desk) -> Option<([f32; 4], f32)> {
+    d.settings.elements().into_iter().find(|e| e.key.as_deref() == Some("body-rule") && !e.exiting).map(|e| (e.rect, e.opacity))
+}
+
+/// A sheet shows a hairline between its body and its buttons only while the body can scroll.
 #[test]
-fn a_sheet_fades_only_where_there_is_more() {
-    let fades = |d: &Desk| {
-        let mut edges = [0.0f32; 2];
-        for i in &d.settings.instances {
-            let (w, _) = rune::render::unpack_fade(i.fade);
-            edges = [edges[0].max(w[1]), edges[1].max(w[3])];
-        }
-        edges
-    };
+fn a_sheet_has_its_hairline_only_while_its_body_scrolls() {
+    let shown = |d: &Desk| body_rule(d).is_some_and(|(_, opacity)| opacity > 0.5);
     let mut d = appearance_tab();
     press(&mut d, "active-edit");
     d.settings.set_viewport((600.0, 2000.0), 2.0);
     d.settle();
-    assert_eq!(fades(&d), [0.0, 0.0], "everything fits: no fade");
+    assert!(!shown(&d), "everything fits: no hairline: {:?}", body_rule(&d));
     d.settings.set_viewport((480.0, 320.0), 2.0);
     d.settle();
-    assert!(fades(&d)[0] == 0.0 && fades(&d)[1] > 0.0, "at the top, more below only: {:?}", fades(&d));
+    assert!(shown(&d), "the body scrolls: a hairline: {:?}", body_rule(&d));
     let (x, y) = d.settings.find("body").expect("the body");
     d.settings.wheel(x, y, -100_000.0);
     d.settle();
-    assert!(fades(&d)[0] > 0.0 && fades(&d)[1] == 0.0, "at the end, more above only: {:?}", fades(&d));
+    assert!(shown(&d), "still while it's at its end");
+    d.settings.set_viewport((600.0, 2000.0), 2.0);
+    d.settle();
+    assert!(!shown(&d), "gone again once it fits");
+}
+
+/// The hairline spans the card exactly, and sits right under the body, with no gap.
+#[test]
+fn a_sheets_hairline_spans_the_card_with_no_gap() {
+    let mut d = appearance_tab();
+    press(&mut d, "active-edit");
+    d.settings.set_viewport((480.0, 320.0), 2.0);
+    d.settle();
+    let (rule, _) = body_rule(&d).expect("the hairline");
+    let els = d.settings.elements();
+    let body = els.iter().find(|e| e.key.as_deref() == Some("body") && !e.exiting).expect("the body");
+    let depth = body.path.matches('/').count() + 1;
+    let cards: Vec<_> = els
+        .iter()
+        .filter(|e| {
+            !e.exiting && e.path.starts_with(&format!("{}/", body.path)) && e.path.matches('/').count() == depth && e.rect[2] > 100.0
+        })
+        .collect();
+    assert!(!cards.is_empty(), "the card");
+    for card in cards {
+        assert_eq!(
+            (card.rect[0], card.rect[2]),
+            (rule[0], rule[2]),
+            "the hairline's ends are the card's edges: {:?} vs {rule:?}",
+            card.rect
+        );
+    }
+    assert_eq!(rule[1], body.rect[1] + body.rect[3], "right under the body: {rule:?} vs {:?}", body.rect);
+}
+
+/// Every Edit… of the themes section is as wide as the others, and so is every last button.
+#[test]
+fn every_edit_button_is_as_wide() {
+    let rect = |d: &Desk, key: &str| {
+        let els = d.settings.elements();
+        let own = els.iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key}"));
+        els.iter().find(|e| e.focusable && !e.exiting && e.path.starts_with(&own.path)).unwrap_or(own).rect
+    };
+    let d = appearance_tab();
+    let edits = ["active-edit", "preset-0-edit", "preset-1-edit"].map(|k| rect(&d, k));
+    for e in &edits {
+        assert_eq!((e[0], e[2]), (edits[0][0], edits[0][2]), "one x and width: {edits:?}");
+    }
+    let lasts = ["save-as-open", "preset-0-delete", "preset-1-delete"].map(|k| rect(&d, k));
+    for l in &lasts {
+        assert_eq!((l[0], l[2]), (lasts[0][0], lasts[0][2]), "one x and width: {lasts:?}");
+    }
 }
 
 /// The editor's headings sit on a band of the half's window colour across the card, in the one-style

@@ -3,7 +3,7 @@
 //! `ui.window_page("settings", "Settings", tabs, Some(body), close)`.
 
 use super::menu::{At, Entry};
-use rune::{El, ScrollSpec, col, el, icon, row, text};
+use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row, text};
 use rune_kit::{ControlSize, SegmentedControl, Select, Switch};
 
 /// How tall the tabs are.
@@ -515,11 +515,28 @@ impl Ui {
             .pt(self.spacing.s7)
             .pb(self.spacing.s4)
             .child(text(title.to_owned()).font(k.ty.ui_medium.lh(16.0)).color(k.c.text_base));
-        // The body's top and bottom edges fade while there's more past them (as a folder list's do),
-        // and nothing shows when it all fits.
-        let body =
-            super::fading(col().key("body").w_full().shrink().min_h(0.0).px(self.spacing.s7).scroll(ScrollSpec { stick_bottom: false }))
-                .child(body);
+        // A hairline right under the body, the card's width, drawn only while the body can scroll.
+        let scrolls = rune::runtime_slot(|| BodyScrolls(Live::new(0.0)), None).borrow().0.clone();
+        let watch = scrolls.clone();
+        let body = col()
+            .key("body")
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .px(self.spacing.s7)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .on_scroll_offset(move |at| {
+                watch.set(if at.max[1] > 0.5 { 1.0 } else { 0.0 });
+            })
+            .child(body);
+        let rule = col().key("body-rule-pad").w_full().px(self.spacing.s7).a11y_hidden().child(
+            el().key("body-rule")
+                .w_full()
+                .h(1.0)
+                .fill(self.colors.border_on_page)
+                .a11y_hidden()
+                .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
+        );
         let done = self.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
         let mut buttons = super::DialogButtons::new(done).other_all(leading);
         if let Some(cancel) = on_cancel {
@@ -540,6 +557,7 @@ impl Ui {
             .box_shadow(rune::Shadow { spread: 0.5, color: k.c.border_base, ..Default::default() })
             .child(header)
             .child(body)
+            .child(rule)
             .child(done)
             .token_motion(k.motion.overlay)
             .modal(true, on_escape)
@@ -1174,3 +1192,7 @@ const LIT_OVER: f32 = 0.24;
 
 /// The kinds of image file the App icon's sheet takes as an icon.
 pub const IMAGES: [&str; 6] = ["png", "jpg", "jpeg", "icns", "tiff", "heic"];
+
+/// Whether the open sheet's body can scroll (1) or not (0): what its hairline's opacity follows. One
+/// per window, as one sheet is open at a time.
+struct BodyScrolls(Live<f32>);
