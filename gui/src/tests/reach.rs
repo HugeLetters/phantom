@@ -1,17 +1,26 @@
-//! "Hard to reach" (#9): the status bar's warning while peers on the internet likely can't connect,
-//! and the popover a click opens with the likely cause and what to do.
+//! "Peers can't connect", hard to reach (#9): the status bar's word while peers on the internet likely
+//! can't connect, with the cause and what to do on its hover, and Settings ▸ Network's card with the whole.
 
 use proto::HardToReach;
 
 use super::generated::{rect_of, texts_under};
-use super::notices::{drawn_text, focused};
 use super::*;
 use crate::model::settings::Tab;
-use crate::model::zoom::MAIN_MIN;
 use crate::platform::Shown;
 use crate::service::Connection;
 
-const WARNING: &str = "Hard to reach";
+const WARNING: &str = "Peers can't connect";
+
+/// The texts under the element keyed `key`, in any window's runtime.
+fn texts_in<S: 'static>(rt: &Runtime<S>, key: &str) -> Vec<String> {
+    let elements = rt.elements();
+    let Some(at) = elements.iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.path.clone()) else { return Vec::new() };
+    elements.into_iter().filter(|e| e.path.starts_with(&at) && !e.exiting).filter_map(|e| e.text).collect()
+}
+
+fn rect_in<S: 'static>(rt: &Runtime<S>, key: &str) -> Option<[f32; 4]> {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).map(|e| e.rect)
+}
 
 fn hard(cause: HardToReach) -> Runtime<Phantom> {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "A")]).hard_to_reach(cause));
@@ -20,12 +29,7 @@ fn hard(cause: HardToReach) -> Runtime<Phantom> {
 }
 
 fn warned(rt: &Runtime<Phantom>) -> bool {
-    texts_under(rt, "reach-trigger").iter().any(|t| t == WARNING)
-}
-
-/// What the popover says, while it's open.
-fn popover(rt: &Runtime<Phantom>) -> Vec<String> {
-    texts_under(rt, "reach-panel")
+    super::notices::drawn_text(rt, "reach").as_deref() == Some(WARNING)
 }
 
 /// What the service says of it next.
@@ -38,33 +42,29 @@ fn now(rt: &mut Runtime<Phantom>, cause: Option<HardToReach>) {
     settle(rt);
 }
 
-fn press(rt: &mut Runtime<Phantom>, key: Key) {
-    rt.key(KeyEvent { key, mods: Mods::default() });
-    settle(rt);
+/// What the hover over the word says, once the pointer rests on it.
+fn hover(rt: &mut Runtime<Phantom>) -> Option<String> {
+    let at = rect_of(rt, "reach").unwrap();
+    rt.pointer_move(at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
+    wait(rt, 0.1);
+    wait(rt, 0.9);
+    rt.help_tooltip().map(|(text, _)| text.to_owned())
 }
 
 #[test]
-fn the_warning_takes_the_place_of_connected_while_it_is_hard_to_reach() {
+fn the_word_takes_the_place_of_connected_while_it_is_hard_to_reach() {
     let mut rt = app(MemoryService::new());
     wait(&mut rt, 0.5);
-    assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Connected"), "nothing said while it isn't");
+    assert_eq!(super::notices::drawn_text(&rt, "connection").as_deref(), Some("Connected"), "nothing said while it isn't");
     assert!(!warned(&rt));
 
     now(&mut rt, Some(HardToReach::NoRouter));
     assert!(warned(&rt));
-    assert_eq!(drawn_text(&rt, "connection"), None);
-    let at = rect_of(&rt, "reach-trigger").unwrap();
-    rt.pointer_move(at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
-    wait(&mut rt, 0.1);
-    wait(&mut rt, 0.9);
-    assert_eq!(rt.help_tooltip().map(|(text, _)| text), Some("No router answered Phantom"), "its hover says why");
-
-    tap(&mut rt, "reach-trigger");
-    assert!(!popover(&rt).is_empty());
+    assert_eq!(super::notices::drawn_text(&rt, "connection"), None);
     now(&mut rt, None);
-    assert!(!warned(&rt) && popover(&rt).is_empty(), "reachable: the warning goes, and the popover with it");
+    assert!(!warned(&rt), "reachable: the word goes");
     now(&mut rt, Some(HardToReach::NoRouter));
-    assert!(warned(&rt) && popover(&rt).is_empty(), "hard to reach again: it doesn't open by itself");
+    assert!(warned(&rt));
 
     let connected = rt.state.connection.clone();
     rt.update(|s, _| s.apply(crate::service::Live::Connection(Connection::Connecting)));
@@ -75,32 +75,24 @@ fn the_warning_takes_the_place_of_connected_while_it_is_hard_to_reach() {
     assert!(!warned(&rt), "nor one just reached, before it does");
 }
 
+/// The word is only a word; the cause and what to do are on its hover.
 #[test]
-fn the_popover_says_the_cause_and_what_to_do() {
+fn the_hover_says_the_cause_and_what_to_do() {
     for cause in HardToReach::ALL {
         let mut rt = hard(cause);
-        assert!(popover(&rt).is_empty(), "closed until it's clicked");
-        tap(&mut rt, "reach-trigger");
         let port = rt.state.service_settings.as_ref().unwrap().listening_on;
-        let said = popover(&rt);
-        use client::display::reach::{cause as why, fix, meaning};
-        let mut expected = vec![WARNING.to_owned(), meaning().into(), why(cause).into(), fix(cause, port)];
-        expected.extend(match cause {
-            HardToReach::LocalNetwork => Some("Open System Settings".to_owned()),
-            HardToReach::UpnpOff | HardToReach::Refused => Some("Open settings".to_owned()),
-            HardToReach::NoRouter | HardToReach::NoPublicAddress => None,
-        });
-        assert_eq!(said, expected, "{cause:?}");
+        use client::display::reach::{cause as why, fix};
+        let tip = hover(&mut rt);
+        assert_eq!(tip, Some(format!("{}. {}. More in Settings ▸ Network", why(cause), fix(cause, port))), "{cause:?}");
     }
 }
 
-/// At the smallest window and at a zoomed one, with a notice beside the warning: the popover is
-/// inside the window, above the bar, and nothing in either is cut.
+/// At the smallest window and at a zoomed one, with a notice beside the word: nothing is cut.
 #[test]
-fn the_warning_and_its_popover_fit_whole_at_every_size() {
-    let zoomed = (MAIN_MIN.0 * 2.0, MAIN_MIN.1 * 2.0);
+fn the_word_fits_whole_at_every_size() {
+    let zoomed = (crate::model::zoom::MAIN_MIN.0 * 2.0, crate::model::zoom::MAIN_MIN.1 * 2.0);
     for cause in HardToReach::ALL {
-        for (size, zoom) in [((960.0, 600.0), false), (MAIN_MIN, false), (zoomed, true)] {
+        for (size, zoom) in [((960.0, 600.0), false), (crate::model::zoom::MAIN_MIN, false), (zoomed, true)] {
             let mut rt = hard(cause);
             rt.set_viewport(size, 2.0);
             if zoom {
@@ -110,79 +102,59 @@ fn the_warning_and_its_popover_fit_whole_at_every_size() {
             }
             rt.update(|s, _| s.bar.tell(crate::notice::Notice::new("Added the torrent")));
             settle(&mut rt);
-            tap(&mut rt, "reach-trigger");
-            // Twice: the room above the bar is measured from the frame before.
-            settle(&mut rt);
-            settle(&mut rt);
             let at = format!("{cause:?} at {size:?}");
-            let texts = [popover(&rt), texts_under(&rt, "reach-trigger"), texts_under(&rt, "notice")].concat();
+            let texts = [texts_under(&rt, "reach"), texts_under(&rt, "notice")].concat();
             assert!(texts.iter().any(|t| t == WARNING) && texts.iter().all(|t| !t.contains('…')), "{at}: {texts:?}");
-            let window = rect_of(&rt, "app").unwrap();
-            let (panel, bar) = (rect_of(&rt, "reach-panel").unwrap(), rect_of(&rt, "totals").unwrap());
-            assert!(panel[0] >= 0.0 && panel[1] >= 0.0 && panel[0] + panel[2] <= window[2], "{at}: {panel:?} in {window:?}");
-            assert!(panel[1] + panel[3] <= bar[1] + 0.5, "{at}: {panel:?} above {bar:?}");
-            let inner = rt.elements().into_iter().filter(|e| e.path.contains("reach-panel") && e.text.is_some());
-            for text in inner {
-                assert!(text.rect[1] + text.rect[3] <= panel[1] + panel[3], "{at}: {:?} in {panel:?}", text.text);
-            }
         }
     }
 }
 
-/// From the keyboard: Tab reaches the warning, Space opens the popover and the focus goes in it, Escape
-/// closes it first (the selection stays) and the focus goes back.
+/// Settings ▸ Network says the whole, as the notices do: the title, what it means, the cause, what to
+/// do; a button only where Phantom can open the place (System Settings). None while it isn't hard to reach.
 #[test]
-fn the_keyboard_opens_and_closes_the_popover() {
-    // One with a button, one with no control at all.
-    for cause in [HardToReach::UpnpOff, HardToReach::NoRouter] {
-        opens_and_closes_from_the_keyboard(cause);
+fn settings_network_says_why_and_what_to_do() {
+    for cause in HardToReach::ALL {
+        let mut d = desk(MemoryService::new().hard_to_reach(cause));
+        d.settle();
+        crate::model::settings::open(&mut d.settings.state);
+        crate::model::settings::show_tab(&mut d.settings.state, Tab::Network);
+        d.settle();
+        let port = d.settings.state.sheet.as_ref().unwrap().service.as_ref().unwrap().listening_on;
+        use client::display::reach::{cause as why, fix, meaning};
+        let mut expected = vec![WARNING.to_owned(), meaning().into(), why(cause).into(), fix(cause, port)];
+        expected.extend((cause == HardToReach::LocalNetwork).then(|| "Open System Settings".to_owned()));
+        assert_eq!(texts_in(&d.settings, "reach-card"), expected, "{cause:?}");
+        // The mark doesn't touch the card's edge.
+        let (card, mark) = (rect_in(&d.settings, "reach-card").unwrap(), rect_in(&d.settings, "notice-mark").unwrap());
+        assert!(mark[0] - card[0] >= 8.0 && mark[1] - card[1] >= 8.0, "{cause:?}: {mark:?} in {card:?}");
     }
-}
-
-fn opens_and_closes_from_the_keyboard(cause: HardToReach) {
-    let mut rt = hard(cause);
-    tap(&mut rt, "rows/0");
-    let mut tabs = 0;
-    while !focused(&rt).is_some_and(|f| f.contains("reach-trigger")) {
-        press(&mut rt, Key::Tab);
-        tabs += 1;
-        assert!(tabs < 60, "Tab reaches the warning");
-    }
-    press(&mut rt, Key::Text(" ".into()));
-    assert!(!popover(&rt).is_empty(), "Space opens it");
-    assert!(focused(&rt).is_some_and(|f| f.contains("reach-panel")), "the focus is in it: {:?}", focused(&rt));
-    press(&mut rt, Key::Escape);
-    assert!(popover(&rt).is_empty(), "Escape closes it");
-    assert_eq!(rt.state.table.selected_len(), 1, "and nothing else");
-    assert!(focused(&rt).is_some_and(|f| f.contains("reach-trigger")), "the focus is back: {:?}", focused(&rt));
-    press(&mut rt, Key::Escape);
-    assert_eq!(rt.state.table.selected_len(), 0, "the next Escape is the page's");
+    let mut d = desk(MemoryService::new());
+    d.settle();
+    crate::model::settings::open(&mut d.settings.state);
+    crate::model::settings::show_tab(&mut d.settings.state, Tab::Network);
+    d.settle();
+    assert!(texts_in(&d.settings, "reach-card").is_empty(), "reachable: nothing said");
+    // It's told as it changes, while Settings is open.
+    d.main.update(|s, _| {
+        let (epoch, version) = s.latest;
+        let snapshot = proto::Snapshot { epoch, version: version + 1, hard_to_reach: Some(HardToReach::UpnpOff), ..Default::default() };
+        s.apply(crate::service::Live::Snapshot(snapshot));
+    });
+    d.settle();
+    assert!(!texts_in(&d.settings, "reach-card").is_empty(), "told while it's open");
 }
 
 #[test]
 fn open_system_settings_opens_it_at_local_network() {
-    let mut rt = hard(HardToReach::LocalNetwork);
+    let mut d = desk(MemoryService::new().hard_to_reach(HardToReach::LocalNetwork));
+    d.settle();
     let shown = Shown::default();
-    rt.state.desktop = Box::new(shown.clone());
-    tap(&mut rt, "reach-trigger");
-    tap(&mut rt, "reach-action");
+    d.main.state.desktop = Box::new(shown.clone());
+    crate::model::settings::open(&mut d.settings.state);
+    crate::model::settings::show_tab(&mut d.settings.state, Tab::Network);
+    d.settle();
+    tap(&mut d.settings, "reach-action");
+    d.settle();
     let opened = shown.all();
     assert!(opened.len() == 1 && opened[0].0.to_string_lossy().ends_with("?Privacy_LocalNetwork"), "{opened:?}");
-    assert!(popover(&rt).is_empty(), "the popover closes");
-}
-
-#[test]
-fn open_settings_opens_settings_at_what_to_change() {
-    for (cause, key) in [(HardToReach::UpnpOff, "upnp"), (HardToReach::Refused, "listen_port")] {
-        let mut d = desk(MemoryService::new().hard_to_reach(cause));
-        d.settle();
-        tap(&mut d.main, "reach-trigger");
-        tap(&mut d.main, "reach-action");
-        d.settle();
-        let sheet = d.settings.state.sheet.as_ref().expect("Settings opens");
-        assert_eq!(sheet.tab, Tab::Network);
-        assert!(d.shown().settings, "in front");
-        assert_eq!(sheet.focus, Some(key), "{cause:?}: the focus goes to its control");
-        assert!(popover(&d.main).is_empty(), "the popover closes");
-    }
 }

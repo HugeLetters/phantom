@@ -12,6 +12,11 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **"…" asks first.** It ends a command's label only when the command needs more input before
   acting (Edit…, Save as…, Add…, Move to…), never one that acts at once (Apply, Delete). Enforced:
   `an_ellipsis_ends_only_a_command_that_asks_first` in `gui/src/commands.rs`.
+- **A notice's text has no trailing period, and every line has its subject** (the user, #87): "Its
+  files are in the Trash", "Their priority is now Off", "Something changed since", "Undo the newer
+  change first", not "Set to Off" or "Changed since". Enforced: `client/src/display/tests.rs`.
+- **A count of failed items that "of" would double reads as a count:** "Couldn't move the files of 2
+  torrents to the Trash", never "…of 2 of 3" (`display::commands_failed`).
 - **US spelling:** "color", "gray", "behavior".
 - **Case:** sentence case in our menus and buttons, except the names the glossary gives a command
   ("Move to Trash", "Zoom In…", "Copy Magnet Link"); an Undo's title keeps those names too ("Undo
@@ -22,7 +27,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **Words come from `client::display`**, one place for every line the GUI and the CLI share.
 - **A connection state that won't change by itself says so plainly and offers the one action that
   moves it; never a progress word ("Restarting…") with no end.** A service that won't go ends in
-  "Another Phantom is still running" with Try again. Enforced:
+  "An older Phantom service won't stop" with Try again. Enforced:
   `a_wrong_connection_offers_its_button_after_its_words` in `gui/src/tests/notices.rs` (the words
   and their button) and `a_service_that_wont_go_is_told_to_quit_then_stuck` in
   `client/src/connection/tests.rs` (the connection gets there, and stops).
@@ -205,7 +210,7 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   the menu (the row, file and main menus; the main menu's submenus too, as the menu bar's keys work
   while one of its menus is open). Other shortcuts wait until the menu is closed; the palette and
   the clash dialog take none (`shortcuts::in_menu`, `gui/src/tests/menu_keys.rs`, #612).
-- **The status bar's popovers (the notices', and "Hard to reach"'s) are modal for the list's keys**: while one's open a torrent's or a file's
+- **The status bar's popovers (the notices', and "Peers can't connect"'s) are modal for the list's keys**: while one's open a torrent's or a file's
   shortcut and Space do nothing, and Escape closes it first; the app's keys (⌘Z, ⌘P) still run.
   One rule decides which overlay holds which keys (`overlay::blocks_keys`,
   `gui/src/tests/notices.rs`, #789).

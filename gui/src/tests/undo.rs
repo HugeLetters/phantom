@@ -596,7 +596,7 @@ fn delete_a_delete_b_cmd_z_cmd_z_changes_the_list_at_once() {
     );
     let mut back = shorts(&rt)[told..].to_vec();
     back.sort();
-    assert_eq!(back, ["Back, with its files", "Back, with its files"]);
+    assert_eq!(back, ["Back in the list, with its files", "Back in the list, with its files"]);
 }
 
 // An undone action's notice leaves; each reason an Undo is off has its own words (#200).
@@ -823,7 +823,7 @@ fn an_undone_deletes_notice_leaves_and_the_open_popover_moves_on() {
     open_notice(&mut rt, "Deleted");
     assert_eq!(shown_short(&rt), Some(("Deleted".into(), 0, 2)));
     cmd_z(&mut rt);
-    assert_eq!(shorts(&rt), ["Removed", "Back, with its files"]);
+    assert_eq!(shorts(&rt), ["Removed", "Back in the list, with its files"]);
     assert_eq!(shown_short(&rt), Some(("Removed".into(), 1, 2)), "the popover moved to the next, and counts what's left");
 }
 
@@ -834,7 +834,7 @@ fn the_popover_closes_when_the_last_notice_it_shows_is_undone() {
     delete_row(&mut rt, 0);
     open_notice(&mut rt, "Deleted");
     cmd_z(&mut rt);
-    assert_eq!(shorts(&rt), ["Back, with its files"]);
+    assert_eq!(shorts(&rt), ["Back in the list, with its files"]);
     assert!(!rt.state.bar.is_open(), "closed: no notice was left to show");
 }
 
@@ -1041,7 +1041,7 @@ fn a_partly_failed_deletes_error_leaves_when_it_is_undone() {
     assert_eq!(shorts(&rt), ["Couldn't delete “Zero”"]);
     cmd_z(&mut rt);
     assert_eq!(listed(&rt), [0], "still listed");
-    assert_eq!(shorts(&rt), ["Back, with its files"], "the error went with its Delete; what came back is told");
+    assert_eq!(shorts(&rt), ["Back in the list, with its files"], "the error went with its Delete; what came back is told");
 }
 
 /// Move to… goes ahead while files of the torrent are in the Trash for an undo (#24): as it comes, it
@@ -1064,7 +1064,7 @@ fn a_move_drops_the_undo_of_a_move_to_trash_of_its_torrent_and_its_notice_says_w
     quiet(&mut rt);
     assert_eq!(rt.state.torrents[0].location.as_deref(), Some(std::path::Path::new("/Films/Zero")), "moved");
     assert!(rt.state.undo.is_empty(), "the Move to Trash left the stack");
-    assert_eq!(press_undo_of(&mut rt, &trashed), Some("Changed since".to_owned()));
+    assert_eq!(press_undo_of(&mut rt, &trashed), Some("Something changed since".to_owned()));
 }
 
 /// A Move to Trash that failed partway: its "Moved…" notice and its error both go with its undo.
@@ -1154,7 +1154,7 @@ fn a_notice_leaves_the_moment_cmd_z_is_pressed_and_is_back_comes_after() {
     cmd_z(&mut rt);
     assert!(shorts(&rt).is_empty(), "gone at once, the undo not done: {:?}", shorts(&rt));
     wait(&mut rt, 1.5);
-    assert_eq!(shorts(&rt), ["Back, with its files"]);
+    assert_eq!(shorts(&rt), ["Back in the list, with its files"]);
 }
 
 /// The notice's own Undo does the same, and the popover moves on to the next notice, or closes.
@@ -1176,7 +1176,7 @@ fn a_notice_leaves_the_moment_its_own_undo_is_pressed_and_the_popover_moves_on()
     wait(&mut rt, 2.0);
     let mut back = shorts(&rt);
     back.sort();
-    assert_eq!(back, ["Back in the list", "Back, with its files"]);
+    assert_eq!(back, ["Back in the list", "Back in the list, with its files"]);
 }
 
 /// ⌘Z refused: the notice was gone, and is back in its place, its Undo off saying why.

@@ -156,8 +156,8 @@ A notice's **line** (in the status bar) holds only words Phantom writes, short a
 A line fits the bar whole (Layout in [GUIDELINES.md](GUIDELINES.md)). A reason, however long, is the list's ("Couldn't add the
 torrent"; "The folder it was going into was moved, renamed or deleted while it waited" under it).
 Anything from outside goes in the **list** behind it: file paths, file names, torrent names (and
-names a user gave a theme), errors from macOS or a peer, a change as "old → new" ("10 MB/s →
-2 MB/s"; the setting's name stays in the line), the settings a reset reset ("Settings reset"). A
+names a user gave a Look Preset), errors from macOS or a peer, a change as "old → new" ("10 MB/s →
+2 MB/s"; the setting's name stays in the line), the settings a reset reset ("Invalid settings were reset"). A
 **path or a link** has a line of its own in the list, cut in the middle with "…" when it's longer than the popover's width (its start and its last part stay, the whole of it on the hover), never inside a
 sentence; a failed magnet add shows the link's name (`dn=`) if it has one, else the
 link so. A **reason** is short words under the name that never repeat the line ("The new
@@ -186,21 +186,23 @@ dismisses. The list shows one notice at a time: with several, a top row (‹ 2 o
 all) over a hairline, with none for a lone notice; then the notice, its mark (✓ done, ⓘ nothing was done ("Already in the list"), ⚠, ⛔), its line
 and × on its own line, the names, why, and its buttons, the first the default. The popover is as wide as the widest notice in the list needs, the same
 on every page (it changes when a notice arrives or leaves): a path counts for its real width, and at 480 pt (or 70 % of the window, whichever is less) it is cut in the middle; never under 320 pt (less in a window under 460 pt), which fits the pager and Dismiss all. The bar has no Undo: "Undo ⌘Z" is in the list, and ⌘Z does it anywhere.
-The connection's words beside it are short and fixed too ("Connecting…", "Service unavailable",
-"Another Phantom is still running", "Phantom was updated"), with no ›, red while the dot is, as an
+The connection's words beside it are short and fixed too ("Connecting…", "Disconnected",
+"An older Phantom service won't stop", "Phantom was updated"), with no ›, red while the dot is, as an
 error notice's line is. While the connection is wrong the list's area says so in its place (never
 "No torrents": the app doesn't know what the service holds), with why and a button (Show log; Try
-again, which connects anew once the service of another build that wouldn't go is ended; Restart, which
+again, which connects anew once the older service that wouldn't go is ended (the list says how:
+quit phantom-service in Activity Monitor, or restart the Mac; the technical reason is the CLI's and
+the log's); Restart, which
 starts the app again once this one has quit); the toolbar is off and the totals empty. The totals
 are the speeds alone (↓ and ↑), none with no torrents.
 _Avoid_: alert, message (the thing is a notice; its button says Dismiss all), live notice
 
 **Hard to reach**:
-The status bar's warning, in "Connected"'s place, amber, while peers on the internet likely can't connect
+The status bar's word, in "Connected"'s place beside an amber dot, worded "Peers can't connect" (the condition keeps its name here), while peers on the internet likely can't connect
 (**Reachable** in the [root glossary](../GLOSSARY.md)). A condition, not a notice: nothing dismisses it, and it's
-gone once it no longer holds. A click opens a popover as the notices' with the likely cause and what to
-do, and a button where Phantom can open where it's done (System Settings, Settings). Reachable, or not
-known yet, the window says nothing.
+gone once it no longer holds. Not a button: no ›, no popover. Its hover says the likely cause and what to
+do; Settings ▸ Network has the whole, a card above the settings that mend it, with a button where
+Phantom can open the place (System Settings, for Local Network). Reachable, or not known yet, the window says nothing.
 _Avoid_: offline, unreachable, firewalled
 
 **Timed notice**:

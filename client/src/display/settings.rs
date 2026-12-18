@@ -126,10 +126,10 @@ pub fn records_set_aside() -> &'static str {
     "Couldn't read the torrent list"
 }
 
-/// What the list behind [`records_set_aside`] says: that the database was kept aside, where, and
-/// that Phantom started without torrents.
+/// What the list behind [`records_set_aside`] says: that Phantom started without torrents, and
+/// where the damaged database was saved.
 pub fn records_set_aside_why(kept: &std::path::Path) -> String {
-    format!("The torrent list was kept aside as it was, at {}. Phantom started with an empty list.", kept.display())
+    format!("Phantom started with an empty list. The damaged file was saved as {}", kept.display())
 }
 
 /// What the bar says when the service couldn't read a torrent's saved record; the list has which
@@ -145,11 +145,16 @@ pub fn records_unreadable_listing(name: Option<&str>) -> Listing {
     Listing { groups: vec![vec![Line::Muted(format!("Couldn't read {which}, so it's no longer in the list. Its files weren't touched."))]] }
 }
 
-/// What the list behind [`records_set_aside`] says as data: where the database was kept, on a line
-/// of its own, and that Phantom started with an empty list.
+/// What the list behind [`records_set_aside`] says as data: that Phantom started with an empty list,
+/// and where the damaged database was saved, on a line of its own.
 pub fn records_set_aside_listing(kept: &std::path::Path) -> Listing {
-    Listing { groups: vec![vec![Line::Muted("The torrent list was kept aside as it was:".into()), Line::Path(kept.display().to_string())]] }
-        .then(vec![Line::Muted("Phantom started with an empty list.".into())])
+    Listing {
+        groups: vec![vec![
+            Line::Muted("Phantom started with an empty list".into()),
+            Line::Muted("The damaged file was saved as:".into()),
+            Line::Path(kept.display().to_string()),
+        ]],
+    }
 }
 
 /// What reading a settings file did when some values were invalid: "2 settings were reset to their
@@ -271,7 +276,7 @@ pub fn settings_reset_listing(names: &[String], copy: &str) -> Listing {
 
 /// The status bar's line of a settings-reset notice: the settings are named in its list (#87).
 pub fn settings_reset_line() -> &'static str {
-    "Settings reset"
+    "Invalid settings were reset"
 }
 
 /// Why typed text can't be a setting's value.

@@ -28,9 +28,10 @@ pub fn happened(action: UndoAction, torrents: usize) -> String {
 /// out: a Delete's files are in the Trash, a moved file is Off.
 pub fn happened_listing(action: UndoAction, count: usize, names: &[String]) -> Listing {
     let note = match (action, count) {
-        (UndoAction::Delete, 1) => "Its files are in the Trash.",
-        (UndoAction::Delete, _) => "Their files are in the Trash.",
-        (UndoAction::TrashFiles { .. }, _) => "Set to Off",
+        (UndoAction::Delete, 1) => "Its files are in the Trash",
+        (UndoAction::Delete, _) => "Their files are in the Trash",
+        (UndoAction::TrashFiles { count: 1 }, _) => "Its priority is now Off",
+        (UndoAction::TrashFiles { .. }, _) => "Their priority is now Off",
         (UndoAction::Remove | UndoAction::Rename | UndoAction::PlaceFiles { .. } | UndoAction::SetPriority { .. }, _) => "",
     };
     Listing::new(&names_listed(names), note)
@@ -54,12 +55,12 @@ pub enum UndoOff {
 /// `torrents` are the ones the app knows by name, for a refusal about one.
 pub fn undo_off(why: &UndoOff, torrents: &[proto::Named]) -> String {
     match why {
-        UndoOff::Newer => "A newer change comes first: undo that one before this".into(),
+        UndoOff::Newer => "Undo the newer change first".into(),
         UndoOff::PastLimit => {
             format!("Only the last {} changes can be undone", proto::UNDO_DEPTH)
         }
         UndoOff::Refused(why) => couldnt_undo(&cant_undo_why(why, torrents)),
-        UndoOff::Changed => "Changed since".into(),
+        UndoOff::Changed => "Something changed since".into(),
     }
 }
 
@@ -102,15 +103,15 @@ pub fn undone(undo: &Undoable) -> String {
         (UndoAction::Rename, _) => format!("{name} has its old name back"),
         (UndoAction::PlaceFiles { count: 1 }, _) => format!("A file of {name} is back where it was"),
         (UndoAction::PlaceFiles { count }, _) => format!("{count} files of {name} are back where they were"),
-        (UndoAction::SetPriority { count: 1 }, _) => format!("A file of {name} has its priority back"),
-        (UndoAction::SetPriority { count }, _) => format!("{count} files of {name} have their priorities back"),
+        (UndoAction::SetPriority { count: 1 }, _) => format!("The priority of a file of {name} is back"),
+        (UndoAction::SetPriority { count }, _) => format!("The priorities of {count} files of {name} are back"),
     }
 }
 
-/// An undo that couldn't be done, as the CLI prints it: "Couldn't undo Delete of Album", and why.
+/// An undo that couldn't be done, as the CLI prints it: "Couldn't undo the Delete of Album", and why.
 pub(crate) fn cant_undo(undo: &Undoable, why: &CantUndo) -> (String, String) {
     let more = sentence(&cant_undo_why(why, &undo.torrents));
-    (format!("Couldn't undo {} of {}", undo_action(undo.action), undo_names(undo)), with_magnet(more, why))
+    (format!("Couldn't undo the {} of {}", undo_action(undo.action), undo_names(undo)), with_magnet(more, why))
 }
 
 /// `said`, a refusal in words, with the link to add the torrent again when another torrent has its
@@ -132,12 +133,12 @@ pub fn not_back(not: &proto::NotBack) -> (String, String) {
 }
 
 /// A file or folder an undo didn't put back, as the CLI prints it (ADR 0015, rule 9): "/d/Album/a.flac
-/// stayed in the Trash: something is already at its path." One emptied from the Trash stays gone.
+/// stayed in the Trash: something is already at its path". One emptied from the Trash stays gone.
 pub fn stayed(item: &proto::InTrash) -> String {
     let path = item.path.display();
     match &item.why {
-        proto::Stayed::Emptied => format!("{path} isn't in the Trash any more."),
-        why => format!("{path} stayed in the Trash: {}.", stayed_why(why)),
+        proto::Stayed::Emptied => format!("{path} isn't in the Trash any more"),
+        why => format!("{path} stayed in the Trash: {}", stayed_why(why)),
     }
 }
 
@@ -170,21 +171,21 @@ pub fn stayed_lines(stayed: &[proto::InTrash]) -> Vec<Line> {
     lines
 }
 
-/// What an undo did, as the bar's line: "Back in the list", "Back, with its files", "3 torrents
+/// What an undo did, as the bar's line: "Back in the list", "Back in the list, with its files", "3 torrents
 /// are back", "A file is back from the Trash". The torrents' names are the list's ([`undone_more`]).
 /// The CLI prints [`undone`].
 pub fn undone_line(undo: &Undoable) -> String {
     match (undo.action, &undo.torrents[..]) {
         (UndoAction::Remove | UndoAction::Delete, [_, _, ..]) => several_undone(undo.torrents.len()),
         (UndoAction::Remove, _) => "Back in the list".into(),
-        (UndoAction::Delete, _) => "Back, with its files".into(),
+        (UndoAction::Delete, _) => "Back in the list, with its files".into(),
         (UndoAction::TrashFiles { count: 1 }, _) => "A file is back from the Trash".into(),
         (UndoAction::TrashFiles { count }, _) => format!("{count} files are back from the Trash"),
         (UndoAction::Rename, _) => "Renamed back".into(),
         (UndoAction::PlaceFiles { count: 1 }, _) => "A file is back where it was".into(),
         (UndoAction::PlaceFiles { count }, _) => format!("{count} files are back where they were"),
-        (UndoAction::SetPriority { count: 1 }, _) => "A file has its priority back".into(),
-        (UndoAction::SetPriority { count }, _) => format!("{count} files have their priorities back"),
+        (UndoAction::SetPriority { count: 1 }, _) => "A file's priority is back".into(),
+        (UndoAction::SetPriority { count }, _) => format!("The priorities of {count} files are back"),
     }
 }
 

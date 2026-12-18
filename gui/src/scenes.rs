@@ -918,8 +918,16 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service());
         s.bar.tell(model::settings::reset_notice(&["app_icon".into()], "gui.json").expect("a reset"));
     }),
+    // What the service does after it set the list aside: it starts with no torrents, so the still has none.
     ("records-set-aside", |s| {
-        s.service = Box::new(demo_service().with_records_set_aside("/Users/me/Library/Application Support/Phantom/records.invalid.db"));
+        s.service =
+            Box::new(MemoryService::new().with_records_set_aside("/Users/me/Library/Application Support/Phantom/records.invalid.db"));
+    }),
+    // The same, its notice open: what the list says of the damaged file.
+    ("records-set-aside-open", |s| {
+        s.service = Box::new(MemoryService::new());
+        s.bar.tell(Notice::records_set_aside(std::path::Path::new("/Users/me/Library/Application Support/Phantom/records.invalid.db")));
+        s.bar.press();
     }),
     ("records-unreadable", |s| {
         s.service = Box::new(demo_service());
@@ -1036,40 +1044,12 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.bar.tell(model::settings::reset_notice(&["app_icon".into()], "gui.json").expect("a reset"));
         s.bar.tell(Notice::new("Added the torrent").with_text("Big Buck Bunny (2008)"));
     }),
-    // Peers on the internet likely can't connect (#9): the warning in the bar, and what it opens for
-    // each cause.
+    // Peers on the internet likely can't connect (#9): the word in the bar (Settings' Network page
+    // says why, for each cause: `settings-network-reach-*`).
     ("reach", |s| s.service = Box::new(demo_service().hard_to_reach(HardToReach::NoRouter))),
     ("reach-notice", |s| {
         s.service = Box::new(demo_service().hard_to_reach(HardToReach::NoRouter));
         s.bar.tell(Notice::error("Not a magnet link or .torrent URL"));
-    }),
-    // At 150%, in a window with room for it.
-    ("reach-zoomed", |s| {
-        listed(s, demo_service().hard_to_reach(HardToReach::LocalNetwork));
-        for _ in 0..3 {
-            s.zoom.borrow_mut().step(model::zoom::Step::In);
-        }
-        overlay::press_reach(s);
-    }),
-    ("reach-local-network", |s| {
-        listed(s, demo_service().hard_to_reach(HardToReach::LocalNetwork));
-        overlay::press_reach(s);
-    }),
-    ("reach-no-router", |s| {
-        listed(s, demo_service().hard_to_reach(HardToReach::NoRouter));
-        overlay::press_reach(s);
-    }),
-    ("reach-refused", |s| {
-        listed(s, demo_service().hard_to_reach(HardToReach::Refused));
-        overlay::press_reach(s);
-    }),
-    ("reach-no-public-address", |s| {
-        listed(s, demo_service().hard_to_reach(HardToReach::NoPublicAddress));
-        overlay::press_reach(s);
-    }),
-    ("reach-upnp-off", |s| {
-        listed(s, demo_service().hard_to_reach(HardToReach::UpnpOff));
-        overlay::press_reach(s);
     }),
     ("many-errors", |s| {
         s.service = Box::new(failing_adds());
@@ -1306,6 +1286,11 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         s.default_unavailable = Some(Unavailable::DriveNotConnected { name: "MyDisk".into() });
     }),
     ("settings-network", |s| settings_scene(s, Tab::Network, demo_settings(false))),
+    ("settings-network-reach-local-network", |s| reach_scene(s, HardToReach::LocalNetwork)),
+    ("settings-network-reach-no-router", |s| reach_scene(s, HardToReach::NoRouter)),
+    ("settings-network-reach-refused", |s| reach_scene(s, HardToReach::Refused)),
+    ("settings-network-reach-no-public-address", |s| reach_scene(s, HardToReach::NoPublicAddress)),
+    ("settings-network-reach-upnp-off", |s| reach_scene(s, HardToReach::UpnpOff)),
     // A pinned port another program has: a temporary one for now.
     ("settings-taken", |s| settings_scene(s, Tab::Network, demo_settings(true))),
     ("settings-refused", |s| {
@@ -2058,6 +2043,12 @@ fn settings_zoomed(s: &mut SettingsWindow, tab: Tab, settings: Settings) {
 fn long_path() -> Settings {
     let folder = "/Volumes/Archive/Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished";
     Settings { default_destination: Some(AbsolutePath::new(folder).unwrap()), ..demo_settings(false) }
+}
+
+/// Settings' Network page, with `cause` why peers on the internet likely can't connect.
+fn reach_scene(s: &mut SettingsWindow, cause: HardToReach) {
+    settings_scene(s, Tab::Network, demo_settings(false));
+    s.reach = Some(cause);
 }
 
 /// The demo list, a torrent selected, under Linux's band with the window buttons as `layout`

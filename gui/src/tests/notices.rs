@@ -847,6 +847,7 @@ fn a_torrent_list_set_aside_is_told_in_a_warning_with_its_path_in_the_list() {
     settle(&mut rt);
     settle(&mut rt);
     assert_eq!(rt.state.bar.entries().len(), 1, "told once");
+    assert!(rt.state.torrents.is_empty(), "Phantom started with an empty list");
     let notice = rt.state.bar.newest().cloned().expect("a notice");
     assert_eq!(notice.short, "Couldn't read the torrent list");
     assert_eq!(notice.severity, crate::notice::Severity::Warning);
@@ -854,7 +855,9 @@ fn a_torrent_list_set_aside_is_told_in_a_warning_with_its_path_in_the_list() {
     let id = rt.state.bar.entries()[0].id;
     let list = list_of(&mut rt, id);
     assert!(list.contains(KEPT), "{list}");
-    assert!(list.contains("kept aside") && list.contains("empty list"), "{list}");
+    let (empty, saved) = (list.find("Phantom started with an empty list"), list.find("The damaged file was saved as:"));
+    assert!(empty.is_some() && saved > empty && list.find(KEPT) > saved, "the empty list, then where the damaged file went: {list}");
+    assert!(!list.contains("kept aside"), "{list}");
     assert!(list.ends_with(REVEAL), "the kept file can be shown: {list}");
 
     let mut rt = app(MemoryService::new());
@@ -991,7 +994,7 @@ fn a_wrong_connection_offers_its_button_in_the_list() {
 
     rt.update(|s, _| s.connection = Connection::Lost { why: Lost::DidNotStart, retry_at: std::time::Instant::now() });
     settle(&mut rt);
-    assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Service unavailable"), "why is the hover's, not the line's");
+    assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Disconnected"), "why is the hover's, not the line's");
     let shown = Shown::default();
     rt.state.desktop = Box::new(shown.clone());
     tap(&mut rt, "show-log");
@@ -999,7 +1002,16 @@ fn a_wrong_connection_offers_its_button_in_the_list() {
 
     rt.update(|s, _| s.connection = Connection::Stuck { refused: None });
     settle(&mut rt);
-    assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Another Phantom is still running"));
+    assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("An older Phantom service won't stop"));
+    assert_eq!(
+        super::generated::texts_under(&rt, "unavailable"),
+        [
+            "An older Phantom service won't stop",
+            "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again",
+            "Try again"
+        ],
+        "what to do, in words a person can act on"
+    );
     assert!(rt.find("try-again").is_some() && rt.find("show-log").is_none(), "Try again, in the list");
     tap(&mut rt, "try-again");
     assert_eq!(probe.retries(), 1, "Try again asks the link to connect anew");
@@ -1183,7 +1195,7 @@ fn a_remove_lists_no_note_and_a_delete_keeps_its_files_note() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Album"), torrent(1, "Film")]));
     for (command, step, expected) in [
         (OnTorrents::Remove, "Remove", format!("Removed\nAlbum\nUndo\n{}", shortcuts::shown("⌘Z"))),
-        (OnTorrents::Delete, "Delete", format!("Deleted\nFilm\nIts files are in the Trash.\nUndo\n{}", shortcuts::shown("⌘Z"))),
+        (OnTorrents::Delete, "Delete", format!("Deleted\nFilm\nIts files are in the Trash\nUndo\n{}", shortcuts::shown("⌘Z"))),
     ] {
         tap(&mut rt, &format!("rows/{}", if step == "Remove" { 0 } else { 1 }));
         let from = rt.state.bar.entries().len();
@@ -1366,8 +1378,8 @@ fn the_connections_words_are_red_when_its_dot_is() {
         words(&rt)
     };
     for (state, said) in [
-        (Connection::Lost { why: Lost::DidNotStart, retry_at: std::time::Instant::now() }, "Service unavailable"),
-        (Connection::Stuck { refused: None }, "Another Phantom is still running"),
+        (Connection::Lost { why: Lost::DidNotStart, retry_at: std::time::Instant::now() }, "Disconnected"),
+        (Connection::Stuck { refused: None }, "An older Phantom service won't stop"),
         (Connection::Outdated, "Phantom was updated"),
     ] {
         rt.update(|s, _| s.connection = state);
