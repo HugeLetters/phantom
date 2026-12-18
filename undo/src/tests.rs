@@ -1508,6 +1508,127 @@ fn the_record_of_why_entries_left_is_bounded_to_the_newest() {
     assert_eq!(s.left.back().map(|l| l.seq), Some(s.stack[0].seq - 1), "the newest to leave is the one just under the stack");
 }
 
+/// An action behind a step on a torrent's lane is found by what it does there: one that removes
+/// the torrent cancels what it waits behind; one that doesn't, or nothing behind, cancels nothing.
+#[test]
+fn an_action_that_removes_a_torrent_is_found_behind_the_step_it_waits_for() {
+    let s = decide(&decide(&S::default(), &command(1)).unwrap(), &action(&[1])).unwrap();
+    let lane: Vec<u64> = s.lane(1).map(|(seq, _)| seq).collect();
+    let [first, behind] = lane[..] else { panic!("a command, then an action behind it: {lane:?}") };
+    assert!(s.removed_behind(first, 1, |_| true), "the action waits behind the command, and removes it");
+    assert!(!s.removed_behind(first, 1, |_| false), "one that doesn't remove it");
+    assert!(!s.removed_behind(behind, 1, |_| true), "nothing waits behind the action itself");
+}
+
+/// The actor is told to stop an aborting action once: news of its part while it stops doesn't
+/// tell it again.
+#[test]
+fn an_aborting_action_is_told_to_stop_once() {
+    let s = decide(&S::default(), &action(&[1])).unwrap();
+    let seq = s.lane(1).next().map(|(seq, _)| seq).expect("on its lane");
+    let mut world = World::default();
+    assert_eq!(super::next(&s, &world), Some(Do::Start(seq, 1)));
+    world.started.insert((seq, 1));
+    let s = decide(&s, &UNDO).unwrap();
+    world.follow(&UNDO, &s);
+    assert_eq!(super::next(&s, &world), Some(Do::Abort(seq)), "a ⌘Z while it runs stops it");
+    world.aborted.insert(seq);
+    let moved = Event::Observed(Observed::Moved(seq, 1, Run(1, false)));
+    let s = decide(&s, &moved).unwrap();
+    world.follow(&moved, &s);
+    assert_eq!(super::next(&s, &world), None, "still stopping: told once");
+}
+
+/// A torrent an undo puts back behind a command of it that doesn't run alone is refused as being
+/// put back: only a Move before the undo makes it the Move's refusal.
+#[test]
+fn a_put_back_behind_a_command_that_doesnt_run_alone_is_refused_as_being_put_back() {
+    let s = decide(&S::default(), &action(&[1])).unwrap();
+    let seq = s.lane(1).next().map(|(seq, _)| seq).expect("on its lane");
+    let s = decide(&s, &finished(seq, 1, 1)).unwrap();
+    let s = decide(&decide(&s, &command(1)).unwrap(), &UNDO).unwrap();
+    let lane: Vec<bool> = s.lane(1).map(|(_, step)| matches!(step.what, What::Undo { .. })).collect();
+    assert_eq!(lane, [false, true], "the command, then the undo behind it");
+    assert_eq!(view::put_back_why(&s, 1), Some(proto::TorrentRefusal::BeingPutBack));
+}
+
+/// Being put back, a torrent's actions are refused for why, but Cancel move behind a Move
+/// waiting there: it still takes the Move out.
+#[test]
+fn being_put_back_refuses_all_but_cancel_move_behind_a_move() {
+    let info = proto::TorrentInfo {
+        id: 1,
+        info_hash: "hash1".into(),
+        name: None,
+        status: proto::Status::Paused,
+        content: None,
+        uploaded_bytes: 0,
+        download_bytes_per_sec: 0,
+        upload_bytes_per_sec: 0,
+        live_peers: 0,
+        original_name: None,
+        trackers: Vec::new(),
+        location: None,
+        actions: proto::Actions::new(|_| proto::Answer::Does),
+    };
+    let refused = |why| proto::Answer::Refused { why };
+    let behind_move = view::put_back(info.clone(), proto::TorrentRefusal::WaitingToMove);
+    assert_eq!(behind_move.actions.cancel_move, proto::Answer::Does, "Cancel move takes the Move out");
+    assert_eq!(behind_move.actions.move_to, refused(proto::TorrentRefusal::WaitingToMove));
+    let put_back = view::put_back(info, proto::TorrentRefusal::BeingPutBack);
+    assert_eq!(put_back.actions.cancel_move, refused(proto::TorrentRefusal::BeingPutBack), "no Move to take out");
+}
+
+/// A Move queued on its lane at its turn, behind an action that runs there, isn't shown done: it's
+/// judged at its turn. Not even as a command run shows a check due: under way.
+#[test]
+fn a_move_queued_at_its_turn_is_not_shown_done() {
+    use proto::{AbsolutePath, TorrentCommand};
+    use view::{Acting, Torrents, Undoing};
+    struct One(lifecycle::State);
+    impl Torrents<Run, Entry> for One {
+        fn ids(&self) -> BTreeSet<TorrentId> {
+            BTreeSet::from([1])
+        }
+        fn now(&self, id: TorrentId) -> Option<lifecycle::State> {
+            (id == 1).then(|| self.0.clone())
+        }
+        fn row(&self, _: TorrentId, _: &BTreeMap<usize, proto::Priority>, _: Option<&lifecycle::State>) -> Option<proto::TorrentInfo> {
+            None
+        }
+        // The action before the Move leaves the row as it is.
+        fn acting<'a>(&'a self, _: &'a Run) -> Acting<'a> {
+            Acting::Renames
+        }
+        fn undoing<'a>(&'a self, _: &'a Entry) -> Undoing<'a> {
+            Undoing::Renames
+        }
+    }
+    let run = Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Action(BTreeMap::from([(1, Run(0, false))])) });
+    let move_to = TorrentCommand::Move { to: AbsolutePath::new("/to").unwrap(), clash: None, name: None };
+    let move_to = Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(1, move_to) });
+    let m: State<Run, Entry, TorrentCommand> = decide(&decide(&State::default(), &run).unwrap(), &move_to).unwrap();
+    let lane: Vec<(bool, StepPhase)> = m.lane(1).map(|(_, step)| (step.alone(), step.phase)).collect();
+    assert_eq!(lane, [(false, StepPhase::Running), (true, StepPhase::Queued)], "the action runs, the Move queued behind it");
+    let due = lifecycle::State::new(lifecycle::Wants::Run, lifecycle::Phase::CheckDue { was: Box::new(lifecycle::Phase::Ready) });
+    let torrents = One(due.clone());
+    let shown = view::shown(&torrents, &m, 1).expect("listed");
+    assert_eq!(shown.state, Some(due), "its check still due");
+}
+
+/// A record restored from what's kept holds the last [`Left::KEPT`] too, the newest: one of exactly
+/// that many is kept whole, a longer one loses its oldest.
+#[test]
+fn a_restored_record_of_why_entries_left_is_bounded_to_the_newest() {
+    let record = |n: u64| (1..=n).map(|seq| left(seq, Leave::Aged)).collect::<Vec<_>>();
+    let seqs = |s: &S| s.why_left().map(|l| l.seq).collect::<Vec<_>>();
+    let kept = Left::KEPT as u64;
+    let whole = S::restored(Vec::new(), BTreeMap::new(), record(kept), kept);
+    assert_eq!(seqs(&whole), (1..=kept).collect::<Vec<_>>(), "as many as kept: all of them");
+    let over = S::restored(Vec::new(), BTreeMap::new(), record(kept + 1), kept + 1);
+    assert_eq!(seqs(&over), (2..=kept + 1).collect::<Vec<_>>(), "one over: the oldest goes");
+}
+
 /// The undo of a selection with one part refused: the entry left undone, saying which part didn't
 /// come back and why, for every client to read (#235).
 #[test]
@@ -1575,6 +1696,8 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         (R::AnothersFiles { path: path("/to/t") }, Some(taken.clone())),
         (not_renamed(NotMoved::Taken { path: path("/to/t") }), Some(taken.clone())),
         (R::Clash { files: vec![found] }, Some(taken)),
+        // A clash that names no path has none to say is taken: refused as it is.
+        (R::Clash { files: vec![] }, None),
         (R::NotInList, Some(CantUndo::NotInList)),
         (R::Deleting, Some(CantUndo::Deleting)),
         (R::PartlyDeleted, Some(CantUndo::Deleting)),
