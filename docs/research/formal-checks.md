@@ -16,7 +16,7 @@ service's lifecycle after it ([#1307](https://github.com/HugeLetters/phantom/iss
 | Check | Command | Time | Where |
 |---|---|---|---|
 | Stateright | any run of `client`'s tests (it's `connection::explore`, a normal `#[test]`) | 0.2 s, 7,013 states | CI already runs it, like every other test |
-| Stateright, lifecycle | any run of `service`'s tests (`run::explore`, a normal `#[test]`; two more `#[ignore]`d until #1308 is fixed) | 0.3 s, 91,903 states | CI already runs it |
+| Stateright, lifecycle | any run of `service`'s tests (`run::explore`: three normal `#[test]`s, the two after #1308 with slow engine starts and the asked rule) | 0.3 s each, about 92,000 states | CI already runs it |
 | Verus | `formal/gate/verify.sh` (--local in CI) | 2 s | CI's Linux tests job on every PR; the Linux worker over ssh by default |
 | Mutation audit | `formal/mutate.py link` / `formal/mutate.py life` / `formal/mutate.py gate [NAME...]` | ~1 min a mutant on a loaded laptop | the Linux worker (`scripts/heavy.sh`, then ssh) |
 
@@ -80,8 +80,10 @@ Each client is the real `client::connection` machine, and each service's lifetim
 `lifetime` machine (`decide`, `next`, `admit`). What carries them out is written in the model after
 the code that does it, and has to follow that code by hand:
 - `serve_until_stopped`: the lock (tried for 5 s), then the socket (removed, bound), then `main`'s
-  loop. The loop decides what comes in only while it isn't restarting or stopping the engine. A stop
-  is watched (`watch_stop`). The socket goes when the loop ends, then what still runs has
+  loop. The loop decides what comes in except while it stops the engine; while it starts or
+  restarts it, it decides as things come (#1308). A stop is watched (`watch_stop`): from its start,
+  or from a Shutdown during the engine's start or restart until the engine is back, whose end is
+  progress. The socket goes when the loop ends, then what still runs has
   `RUNS_OUT_WITHIN`, and the lock goes with the process.
 - `serve_requests`: a Shutdown's connection closes only once the service refuses.
 - The client's `Socket`: a hello, else whether a live process holds the lock, and which build
@@ -96,7 +98,8 @@ the code that does it, and has to follow that code by hand:
 - The old app starting its service while Phantom is updated.
 
 **Faults**, one at most a run: a process crashes, or its engine fails to start. Or a step is slow:
-its start, its engine's stop (with one rise of progress), or what runs out at its end.
+its start, its engine's stop (with one rise of progress), or what runs out at its end. Its engine's
+start or restart may be slow in a run of its own.
 
 **Time.** A step takes no time unless a fault makes it slow. The clock moves only when nothing is
 left to do now, to the next deadline anyone has. A connection looks again only when it would see
@@ -124,15 +127,17 @@ heard before the next look, as the real `Wait` and `Tick` order it.
   - The clock moves within 40 steps.
 - **`sometimes`:** connected, outdated, an old service replaced, a start that lost the race,
   connected again after a crash, a stale socket, a slow stop, a stop's progress rising, an idle
-  service stopping, a Shutdown waiting for a restart, stuck, and lost.
+  service stopping, a Shutdown during the engine's start or restart, stuck, and lost. In a run of its own,
+  a service asked to stop never again answers a hello as itself, "asked" counting from the Shutdown's arrival.
 
 **Found: [#1308](https://github.com/HugeLetters/phantom/issues/1308).** `main`'s loop awaits the
 engine's start or restart outside its `select!`. A Shutdown or SIGTERM that comes meanwhile waits
 unread, and hellos are answered as before. Nothing watches the wait. With a slow first engine
 start, the old service is asked at 0 s, still there at 22 s (the stop rule broken), and the new app
-is Stuck at 40 s. Two checks stay `#[ignore]`d until it's fixed:
+is Stuck at 40 s. Fixed: the loop decides what comes in while the engine starts or restarts, and a
+stop asked meanwhile is watched. Two checks, `#[ignore]`d until then, guard it:
 
-| Check | What it adds | Fails on |
+| Check | What it adds | Failed on |
 |---|---|---|
 | `a_stop_asked_during_a_slow_engine_start_ends` | an engine's start or restart may be slow | a service asked to stop is gone within `STOP_WITHIN` |
 | `a_service_asked_to_stop_never_answers_as_itself_again` | "asked" counts from the Shutdown's arrival, not its decision | the same, for a hello |
@@ -434,7 +439,7 @@ tests catch them.
 - **Keep Stateright, in CI as it is.** It's a 0.2 s unit test. It caught everything the property
   tests caught, and it states each guarantee by name with the shortest path to a failure. It already
   runs everywhere the tests do. The service's lifecycle, the next candidate #617 planned, is
-  explored now too: 0.3 s in CI, and it found #1308.
+  explored now too: 0.3 s in CI, and it found #1308 (fixed).
 - **Keep Verus, in CI on every PR.** The user's choice. It's the only check here that found bugs
   the existing tests miss: mutants 16 and 17, inputs between the tables' sample rows. The Linux
   tests job runs it (verify.sh --local) with Verus and its Rust cached on their versions; the

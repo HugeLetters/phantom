@@ -362,8 +362,28 @@ async fn serve_until_stopped() -> Result<()> {
                 observed(Observed::EngineStopped)
             }
             // Meanwhile `serve` tasks read the published state: they answer what needs no engine,
-            // and hold the rest; connections opening and closing wait in the inbox.
-            Some(Do::RestartEngine) => observed(Observed::EngineRestarted { ok: service.restart().await }),
+            // and hold the rest. What comes in is decided as it comes: a Shutdown, or SIGTERM, has
+            // the service refuse from then on, and its stop watched from then on too (#1308).
+            Some(Do::RestartEngine) => {
+                let restart = service.restart();
+                tokio::pin!(restart);
+                let mut watched = None;
+                loop {
+                    let event = tokio::select! {
+                        ok = &mut restart => break observed(Observed::EngineRestarted { ok }),
+                        Some(event) = inbox.recv() => event,
+                        how = quit.asked() => { info!("{how}"); Event::Command(Command::Shutdown) }
+                    };
+                    decide(&mut state, &lifetime, &event);
+                    if watched.is_none() && lifetime::admit(&state, Needs::Nothing) == Admit::Refused(Refusal::Stopping) {
+                        // No progress to go by: the engine's start or restart is one step.
+                        watched =
+                            Some(service.watch_exit(&socket, engine::Progress::default(), Patience::SHUTDOWN, every(LOOK_EVERY), || {
+                                platform::exit_now(1)
+                            }));
+                    }
+                }
+            }
             wake => {
                 let due = async {
                     match wake {
@@ -378,25 +398,30 @@ async fn serve_until_stopped() -> Result<()> {
                 }
             }
         };
-        // Only a request, which `serve` decides on its own, can be refused.
-        if let Ok(decided) = lifetime::decide(&state, &event) {
-            if decided != state && matches!(decided, State::Stopping | State::Exiting) {
-                match &event {
-                    Event::Command(command) => info!("{decided:?}: {command:?}"),
-                    Event::Observed { what, .. } => info!("{decided:?}: {what:?}"),
-                }
-            } else if decided != state {
-                debug!("{decided:?} after {event:?}");
-            }
-            state = decided;
-            lifetime.send_replace(state.clone());
-        }
+        decide(&mut state, &lifetime, &event);
     }
 
     // The socket goes last: until then a client meets a service that refuses, and waits for it to go.
     let _ = fs::remove_file(&socket);
     info!("stopped");
     Ok(())
+}
+
+/// `main`'s loop decides `event`, and publishes the lifetime it leads to.
+fn decide(state: &mut State, lifetime: &watch::Sender<State>, event: &Event) {
+    // Only a request, which `serve` decides on its own, can be refused.
+    if let Ok(decided) = lifetime::decide(state, event) {
+        if decided != *state && matches!(decided, State::Stopping | State::Exiting | State::Restarting { stop: true, .. }) {
+            match event {
+                Event::Command(command) => info!("{decided:?}: {command:?}"),
+                Event::Observed { what, .. } => info!("{decided:?}: {what:?}"),
+            }
+        } else if decided != *state {
+            debug!("{decided:?} after {event:?}");
+        }
+        *state = decided;
+        lifetime.send_replace(state.clone());
+    }
 }
 
 /// How often a stop's watchdog looks at its progress.
@@ -506,6 +531,22 @@ fn watch_stop(
 }
 
 impl Service {
+    /// [`watch_stop`], whose `exit` removes the socket first.
+    fn watch_exit(
+        &self,
+        socket: &std::path::Path,
+        progress: engine::Progress,
+        patience: Patience,
+        look: impl FnMut(&std::sync::mpsc::Receiver<()>) -> bool + Send + 'static,
+        exit: impl FnOnce() + Send + 'static,
+    ) -> Watched {
+        let socket = socket.to_owned();
+        watch_stop(progress, patience, look, move || {
+            let _ = fs::remove_file(&socket);
+            exit();
+        })
+    }
+
     /// A Shutdown's stop of the engine, under [`watch_stop`]: one that makes no progress for
     /// `patience`'s looks has the service exit without it (`exit`), its socket removed first, so a
     /// client starts another service rather than wait on this one.
@@ -518,11 +559,7 @@ impl Service {
     ) {
         let progress = self.running.borrow().as_ref().map(|r| r.engine.progress()).unwrap_or_default();
         let _ = self.stop_progress.set(progress.clone());
-        let socket = socket.to_owned();
-        let watched = watch_stop(progress, patience, look, move || {
-            let _ = fs::remove_file(&socket);
-            exit();
-        });
+        let watched = self.watch_exit(socket, progress, patience, look, exit);
         self.awake.stop().await;
         self.streaming.close();
         let running = self.running.send_replace(None);
