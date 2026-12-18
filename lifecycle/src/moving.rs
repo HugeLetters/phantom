@@ -137,28 +137,6 @@ pub fn next(stage: &Stage, world: World) -> Option<Do> {
     }
 }
 
-/// The move as a [`Machine`](machine::Machine): its state is the stage, `None` once it's over.
-/// Only the tests' harness takes a machine by its type.
-#[cfg(any(test, feature = "harness"))]
-pub struct Move;
-
-#[cfg(any(test, feature = "harness"))]
-impl machine::Machine for Move {
-    type State = Option<Stage>;
-    type Event = Event;
-    type Refusal = std::convert::Infallible;
-    type World = World;
-    type Do = Do;
-
-    fn decide(state: &Option<Stage>, event: &Event) -> Result<Option<Stage>, Self::Refusal> {
-        Ok(state.as_ref().and_then(|s| decide(s, event)))
-    }
-
-    fn next(state: &Option<Stage>, world: &World) -> Option<Do> {
-        state.as_ref().and_then(|s| next(s, *world))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use machine::{Row, every, table};

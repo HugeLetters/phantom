@@ -114,11 +114,6 @@ pub enum Phase {
 }
 
 impl Phase {
-    /// Whether a check of it is due or under way: its end says what's there.
-    pub fn being_checked(&self) -> bool {
-        matches!(self, Phase::CheckDue { .. } | Phase::Checking { .. })
-    }
-
     /// The phase it was in before its Delete or Move began, while one is under way; else itself.
     pub fn was(&self) -> &Phase {
         match self {
