@@ -2090,6 +2090,32 @@ mod tests {
         }
     }
 
+    /// What clients see of one Ready, or Moving, by what's wanted and whether it has every file it's
+    /// getting: a seeding limit it stopped at shows only while it's whole, and a Move keeps it.
+    #[test]
+    fn a_status_says_whats_wanted_and_a_limit_while_its_whole() {
+        for s in State::every() {
+            for complete in [false, true] {
+                let limit = match s.wants {
+                    Wants::Seeded { reached } if complete => Some(reached),
+                    Wants::Run | Wants::Stop | Wants::Seeded { .. } => None,
+                };
+                let shown = match (&s.phase, s.wants) {
+                    (Phase::Ready, Wants::Run) => Some(if complete { Status::Seeding } else { Status::Downloading }),
+                    (Phase::Ready, Wants::Stop | Wants::Seeded { .. }) => {
+                        Some(if complete { Status::Done { reached: limit } } else { Status::Paused })
+                    }
+                    (Phase::Moving { stage: moving::Stage::Copying { done, total }, .. }, _) => {
+                        Some(Status::Moving { done: *done, total: *total, reached: limit })
+                    }
+                    (Phase::Moving { .. }, _) => Some(Status::Moving { done: 0, total: 0, reached: limit }),
+                    _ => continue,
+                };
+                assert_eq!(s.status(complete), shown, "{s:?}, complete: {complete}");
+            }
+        }
+    }
+
     /// Every state × action: what it answers, in exactly one row with its property.
     #[test]
     fn every_action_is_answered_as_its_row_says() {

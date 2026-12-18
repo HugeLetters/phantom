@@ -122,6 +122,7 @@ every!(Phase {
             Phase::Unchecked,
             Phase::missing(gone()),
             Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new(), resume_checks: false },
+            Phase::Error { failure: Broke::Librqbit { detail: "disk full".into() } },
         ];
         let at = |stage: Stage| from.clone().into_iter().map(move |was| Phase::Moving { to: elsewhere(), stage: stage.clone(), was: Box::new(was) });
         stages().into_iter().flat_map(at).collect::<Vec<_>>()
