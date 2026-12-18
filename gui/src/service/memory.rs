@@ -998,6 +998,16 @@ impl MemoryService {
         found
     }
 
+    /// Torrent `id` was added into `folder`.
+    pub fn with_destination(mut self, id: TorrentId, folder: PathBuf) -> Self {
+        self.destinations.insert(id, folder);
+        for i in 0..self.torrents.len() {
+            let location = self.location(&self.torrents[i]);
+            self.torrents[i].location = location;
+        }
+        self
+    }
+
     /// Where adds that name no destination go; `None`: they're refused, so the app asks first.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn with_default_destination(self, folder: Option<PathBuf>) -> Self {
