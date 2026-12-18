@@ -591,6 +591,8 @@ fn a_long_path_is_shortened_in_the_middle_and_whole_on_hover() {
     let whole = location.help.clone().expect("whole on hover");
     assert!(shown.contains('…') && shown.chars().count() < whole.chars().count(), "{shown:?} of {whole:?}");
     assert!(whole.ends_with(shown.rsplit('…').next().unwrap()), "its end: {shown:?}");
+    assert!(super::generated::rect_of(&rt, "details-location-line").is_some(), "shown by Ui::path, with no folder icon");
+    assert!(super::generated::rect_of(&rt, "details-location-icon").is_none(), "not a value to change");
 }
 
 /// The name and the path stop at 60 % of the header's width however wide the window gets, a long

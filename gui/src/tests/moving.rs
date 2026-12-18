@@ -1018,6 +1018,10 @@ fn every_clashing_file_is_listed_in_a_list_that_scrolls() {
     assert_eq!(listed(&rt)[11], "/Films/Album/011 Song.flac");
     assert!(!listed(&rt).iter().any(|t| t.starts_with("and ")), "no \"and N more\"");
     let list = super::generated::rect_of(&rt, "clash-files").expect("the list");
+    // Each path is `Ui::path`: its line, the whole path on hover.
+    assert!(super::generated::rect_of(&rt, "clash-path-11-line").is_some(), "a path line of Ui::path");
+    let first = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clash-path-0")).expect("the first path");
+    assert_eq!(first.help.as_deref(), Some("/Films/Album/00 Song.flac"), "whole on hover");
     let last = super::generated::rect_of(&rt, "clash-reveal-11").expect("the last file's button");
     assert!(last[1] >= list[1] + list[3], "the last line is below the fold: {last:?} in {list:?}");
     assert!(list[3] <= 160.0, "the list stops growing and scrolls: {list:?}");

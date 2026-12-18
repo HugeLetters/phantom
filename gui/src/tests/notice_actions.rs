@@ -261,6 +261,8 @@ fn a_long_path_is_cut_in_the_middle_with_its_hover_and_a_long_reason_wraps_whole
             "{w}x{h}: cut in the middle: {text:?}"
         );
         assert!(drawn.rect[3] <= 24.0, "{w}x{h}: one line: {:?}", drawn.rect);
+        assert!(drawn.help.as_deref().is_some_and(|whole| whole.starts_with("/Volumes/")), "{w}x{h}: whole on hover: {:?}", drawn.help);
+        assert!(super::generated::rect_of(&rt, "notice-path-line").is_some(), "{w}x{h}: shown by Ui::path");
         assert!(
             drawn.rect[0] >= panel[0] && drawn.rect[0] + drawn.rect[2] <= panel[0] + panel[2],
             "{w}x{h}: path {:?} in {panel:?}",

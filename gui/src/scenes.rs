@@ -929,6 +929,14 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.bar.tell(Notice::records_set_aside(std::path::Path::new("/Users/me/Library/Application Support/Phantom/records.invalid.db")));
         s.bar.press();
     }),
+    // The same with a damaged file deep under the home folder: `~`, cut in the middle (#1250).
+    ("notice-long-path", |s| {
+        s.service = Box::new(MemoryService::new());
+        let home = proto::platform::home().unwrap_or_else(|| "/home/me".into());
+        let path = home.join("Library/Application Support/Phantom/An unusually long folder name for a data folder/records.invalid.db");
+        s.bar.tell(Notice::records_set_aside(&path));
+        s.bar.press();
+    }),
     ("records-unreadable", |s| {
         s.service = Box::new(demo_service());
         s.bar.tell(Notice::record_unreadable(None));

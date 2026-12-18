@@ -20,7 +20,7 @@
 //! [`layout::pane`]: crate::model::layout::pane
 
 use std::borrow::Cow;
-use std::path::Path;
+use std::path::PathBuf;
 
 use client::display;
 use proto::{Action, File, Priority, Status, TorrentInfo};
@@ -81,9 +81,9 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     let fetching = t.content.is_none();
     let name = t.display_name();
     let location = match reveal_target(t) {
-        Some(path) => home_relative(path),
-        None if fetching => "Not on disk until its info arrives".into(),
-        None => String::new(),
+        Some(path) => Location::Path(path.to_owned()),
+        None if fetching => Location::Words("Not on disk until its info arrives"),
+        None => Location::Words(""),
     };
     let reason = reason(s, t);
     // The header's text runs from the pane's inset (its side padding) to its edge.
@@ -113,9 +113,10 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             None => heading,
         }
     };
-    let where_ = |room: f32| {
-        let shown = crate::ui::shorten_middle(&location, |text| ui.caption_fits(text, room));
-        ui.caption(shown).key("details-location").truncate().min_w(0.0).shrink().help(location.clone())
+    // A path is a value, shown as `Ui::path` shows one, no icon: it isn't a setting. Words in its place are a label.
+    let where_ = |room: f32| match &location {
+        Location::Path(path) => ui.path("details-location", path, Some(room), false).max_w(room),
+        Location::Words(words) => ui.caption(*words).key("details-location").truncate().min_w(0.0).shrink(),
     };
     let tab = s.prefs.tab();
     let tab_els = || {
@@ -443,13 +444,12 @@ fn files(s: &Phantom) -> &[File] {
     s.pane.details.as_ref().map_or(&[], |d| &d.files)
 }
 
-/// `~/Downloads/…` rather than `/Users/name/Downloads/…`.
-fn home_relative(path: &Path) -> String {
-    let home = proto::platform::home();
-    match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) => Path::new("~").join(rest).display().to_string(),
-        None => path.display().to_string(),
-    }
+/// What the header says of where the torrent is.
+enum Location {
+    /// Its folder or file, a value.
+    Path(PathBuf),
+    /// Why there's none yet, a label.
+    Words(&'static str),
 }
 
 #[cfg(test)]

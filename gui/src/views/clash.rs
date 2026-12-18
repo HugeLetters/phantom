@@ -139,7 +139,7 @@ fn paths(clash: &Clash, ui: &Ui, window: Option<(f32, f32)>) -> El {
     };
     let room = ui.dialog_room(window) - REVEAL;
     let lines = files.iter().enumerate().map(|(i, f)| {
-        let path = ui.dialog_value(&f.display().to_string(), room);
+        let path = ui.path(&format!("clash-path-{i}"), f, Some(room), false).shrink().min_w(0.0);
         let name = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
         let key = format!("clash-reveal-{i}");
         let button = ui.glyph_button(Icon::Reveal, &display::app::reveal_file(&name)).on_press(move |s: &mut Phantom| reveal(s, i));
