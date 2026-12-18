@@ -232,6 +232,44 @@ fn the_dialog_lists_the_persons_files_that_go_to_the_trash() {
         assert!(rt.find(key).is_some(), "{key}");
     }
     assert!(rt.find("replace-reveal-3").is_none());
+    // Each path is `Ui::path`'s: its line, and the whole path on disk on hover.
+    assert!(super::generated::rect_of(&rt, "replace-path-0-line").is_some(), "a path line of Ui::path");
+    let first = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path-0")).expect("the first path");
+    let whole = first.help.expect("whole on hover");
+    assert!(whole.ends_with("Album/disc/0.flac") && std::path::Path::new(&whole).is_absolute(), "{whole}");
+}
+
+/// A path longer than the dialog's line is cut in the middle, its file's name and its folder kept,
+/// at the smallest window too (#1250).
+#[test]
+fn a_long_path_in_the_dialog_keeps_its_name_and_folder() {
+    let long = "disc one of the collector's edition with a very long folder name indeed/Bonus/Track.flac";
+    let file = |index: usize, path: &str| File {
+        original: None,
+        index,
+        path: path.into(),
+        size_bytes: 10 * MIB,
+        progress_bytes: Some(0),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: false,
+        too_big: None,
+    };
+    let service = MemoryService::new()
+        .with_torrents(vec![torrent(1, "Album")])
+        .with_files(1, vec![file(0, long), file(1, "Cover.jpg")])
+        .with_not_its_own(1, &[0]);
+    let mut rt = app(service);
+    rt.set_viewport((640.0, 320.0), 2.0);
+    settle(&mut rt);
+    tap(&mut rt, "rows/1");
+    row_pick(&mut rt, 1, "Resume");
+    let path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path-0")).expect("the path, by Ui::path");
+    let text = path.text.unwrap_or_default();
+    assert!(text.contains('…') && text.ends_with("/Bonus/Track.flac"), "cut in the middle, name and folder kept: {text:?}");
+    let whole = path.help.unwrap_or_default();
+    assert!(whole.ends_with(&format!("Album/{long}")) && std::path::Path::new(&whole).is_absolute(), "whole on hover: {whole:?}");
 }
 
 /// Each torrent asked about lists its own files, not the selected one's.

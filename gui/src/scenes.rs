@@ -54,6 +54,12 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("files-priorities", |s| {
         priorities_demo(s);
     }),
+    // The Files list with paths longer than its File column: cut in the middle, each file's name and
+    // folder kept, the whole path on disk on hover (#1250).
+    ("files-long-path", |s| {
+        s.service = Box::new(demo_service().with_files(4, long_files()));
+        s.table.select("4");
+    }),
     // Open with many torrents selected (more than 10): the dialog asks first.
     ("open-many", |s| {
         s.service = Box::new(demo_service());
@@ -316,6 +322,14 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // Resume at Files don't match asks (rule 4): the person's copy of Big Buck Bunny's interview is at its path.
     ("resume-asks", |s| {
         listed(s, dont_match());
+        s.table.select("4");
+        model::replacing::resume(s, &[4]);
+    }),
+    // The same with the person's files deep in long folders: each path cut in the middle, its name
+    // and folder kept, the whole path on hover (#1250).
+    ("resume-asks-long", |s| {
+        let files = long_files();
+        listed(s, demo_service().with_files(4, files).with_not_its_own(4, &[0, 1, 2, 3]));
         s.table.select("4");
         model::replacing::resume(s, &[4]);
     }),
@@ -1842,6 +1856,33 @@ fn few_rows_files() -> Vec<File> {
         too_big: None,
     };
     (0..24).map(file).collect()
+}
+
+/// Files deep in folders with long names, longer than the File column and a dialog's line.
+fn long_files() -> Vec<File> {
+    let file = |index: usize, path: &str| File {
+        original: None,
+        index,
+        path: path.into(),
+        size_bytes: (120 + index as u64 * 40) * MIB,
+        progress_bytes: Some((index as u64 % 3) * 40 * MIB),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: false,
+        too_big: None,
+    };
+    [
+        "Extras and bonus material from the collector's edition box set/Interviews/The director on the opening sequence.mkv",
+        "Extras and bonus material from the collector's edition box set/Interviews/Composer.mkv",
+        "Extras and bonus material from the collector's edition box set/Storyboards and concept art/Act one.pdf",
+        "Subtitles for the hearing impaired, all languages/English (SDH).srt",
+        "Big Buck Bunny (2008) 1080p.mkv",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, p)| file(i, p))
+    .collect()
 }
 
 /// Folders torrents were moved to, for Move to ▸ in scenes: Films last.
