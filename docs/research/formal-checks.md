@@ -201,8 +201,8 @@ against the lifecycle, service and undo tests.
 | **all** | **410** | **285** | **81** | **44** | **18** |
 
 The whole-suite column is `lifecycle`'s misses run against the lifecycle, service and undo tests; the
-other rows repeat their own-tests count. The GUI's tests are left out: four GUI builds at once ran
-the laptop out of memory.
+other rows repeat their own-tests count. The GUI's tests were left out: four GUI builds at once ran
+the laptop out of memory. They were run later, one build at a time (below).
 
 **The 18, and what became of them:**
 - **Killed by new tests (12):**
@@ -233,6 +233,10 @@ expectations directly.
 **After the fix:** the connection and `disk.rs` miss nothing against their own tests. `lifecycle`'s
 own tests miss 15: the 6 above, and 9 only the service tests catch (`Phase::unchecked`,
 `Wants::runs`, `State::halted`, and three `decide` guards).
+
+**Against the GUI's tests** (a later pass, `-j 1`): the 15 ran against the GUI's tests alone. They catch 3:
+`Phase::unchecked` to `true`, `State::halted` to `None`, and `State::status`'s
+`!files.is_empty()` guard. They catch none of the 6, so the whole suite's survivors stay as above.
 
 **Running it again.** About 20 min on the laptop for the own-crate runs; the whole-suite pass over
 40 mutants took 42 min at `-j 2`. Three things the laptop needs:
