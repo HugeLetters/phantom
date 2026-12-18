@@ -3,7 +3,7 @@
 //! `ui.window_page("settings", "Settings", tabs, Some(body), close)`.
 
 use super::menu::{At, Entry};
-use rune::{El, ScrollSpec, col, el, icon, row, text};
+use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row, text};
 use rune_kit::{ControlSize, SegmentedControl, Select, Switch};
 
 /// How tall the tabs are.
@@ -417,7 +417,7 @@ impl Ui {
         };
         let face = face.radius(k.radius.sm).clip_rounded(k.radius.sm);
         // A hairline over the look, so a chip the color of the window doesn't vanish; in use, an
-        // outline 3 pt wide in the half's accent, 2 pt out from the chip.
+        // outline 2 pt wide in the half's accent, 1 pt out from the chip.
         let edge = el().key("edge").absolute(0.0, 0.0).size(CHIP, CHIP).radius(k.radius.sm).border(1.0, c.border_base).a11y_hidden();
         let ring = chip.in_use.then(|| {
             el().key("in-use")
@@ -441,6 +441,24 @@ impl Ui {
         el().key(key).child(chip_el)
     }
 
+    /// The column of a theme row's Edit…, as wide as the "Cancel" under it in Save as…'s line, so the
+    /// two stand at one x; `edit` fills it.
+    pub fn theme_edit_column(&self, edit: El) -> El {
+        self.button_column("edit-column", "edit-sizer", edit, "Cancel")
+    }
+
+    /// The last column of a theme row, as wide as a "Save as…" button, the widest it holds; Save as…'s
+    /// line puts its Save or Replace in the same column. `last` fills it.
+    pub fn theme_last_column(&self, last: El) -> El {
+        self.button_column("last", "last-sizer", last, "Save as…")
+    }
+
+    /// `button`, filling a column as wide as a button labelled `widest` (an unseen one in the same cell).
+    fn button_column(&self, key: &str, sizer: &str, button: El, widest: &str) -> El {
+        let sizer = self.button(sizer, widest).disabled(true).build().opacity(0.0).a11y_hidden().inert().grid_cell(0);
+        el().key(key.to_owned()).equal_columns(1).child(button.w_full().grid_cell(0)).child(sizer)
+    }
+
     /// A row of the themes: `name`, then columns: `both` (◐; empty for the current theme),
     /// `light`, `dark`, `edit` and `last`, which go under the name, right-aligned, when the window is
     /// too narrow for one line. The columns are the same width in every row, so they line up; the
@@ -451,9 +469,10 @@ impl Ui {
         let name = text(name.to_owned()).font(k.ty.ui).color(k.c.text_base).grow(1.0).min_w(96.0).wrap();
         let both = both.unwrap_or_else(|| el().key("no-both").size(CHIP, CHIP).a11y_hidden());
         // An unseen "Save as…" in the same cell sets its width; the real button fills it.
-        let sizer = self.button("last-sizer", "Save as…").disabled(true).build().opacity(0.0).a11y_hidden().inert().grid_cell(0);
-        let last = el().key("last").equal_columns(1).child(last.w_full().grid_cell(0)).child(sizer);
-        let controls = row().gap(self.spacing.s3).center_y().child(both).child(light).child(dark).child(edit).child(last);
+        let last = self.theme_last_column(last);
+        let edit = self.theme_edit_column(edit);
+        let chips = row().gap(CHIPS_APART).center_y().child(both).child(light).child(dark);
+        let controls = row().gap(self.spacing.s3).center_y().child(chips).child(edit).child(last);
         row()
             .key(key.to_owned())
             .w_full()
@@ -492,17 +511,39 @@ impl Ui {
         let header = row()
             .key("header")
             .w_full()
-            .padding(self.spacing.s7)
+            .px(self.spacing.s7)
+            .pt(self.spacing.s7)
+            .pb(self.spacing.s4)
             .child(text(title.to_owned()).font(k.ty.ui_medium.lh(16.0)).color(k.c.text_base));
-        let body =
-            col().key("body").w_full().shrink().min_h(0.0).px(self.spacing.s7).scroll(ScrollSpec { stick_bottom: false }).child(body);
+        // A hairline right under the body, the card's width, drawn only while the body can scroll.
+        let scrolls = rune::runtime_slot(|| BodyScrolls(Live::new(0.0)), None).borrow().0.clone();
+        let watch = scrolls.clone();
+        let body = col()
+            .key("body")
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .px(self.spacing.s7)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .on_scroll_offset(move |at| {
+                watch.set(if at.max[1] > 0.5 { 1.0 } else { 0.0 });
+            })
+            .child(body);
+        let rule = col().key("body-rule-pad").w_full().px(self.spacing.s7).a11y_hidden().child(
+            el().key("body-rule")
+                .w_full()
+                .h(1.0)
+                .fill(k.c.text_base.alpha(0.2))
+                .a11y_hidden()
+                .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
+        );
         let done = self.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
         let mut buttons = super::DialogButtons::new(done).other_all(leading);
         if let Some(cancel) = on_cancel {
             buttons =
                 buttons.cancel(self.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
         }
-        let done = col().w_full().padding(self.spacing.s7).child(self.dialog_buttons(buttons));
+        let done = col().w_full().px(self.spacing.s7).py(self.spacing.s5).child(self.dialog_buttons(buttons));
         let panel = col()
             .key(format!("{key}-sheet"))
             .role("dialog")
@@ -516,6 +557,7 @@ impl Ui {
             .box_shadow(rune::Shadow { spread: 0.5, color: k.c.border_base, ..Default::default() })
             .child(header)
             .child(body)
+            .child(rule)
             .child(done)
             .token_motion(k.motion.overlay)
             .modal(true, on_escape)
@@ -552,15 +594,31 @@ impl Ui {
     /// hairline above or below it; rows keep theirs between them.
     pub fn card_with_headers(&self, lines: impl IntoIterator<Item = (El, bool)>) -> El {
         let k = &self.k;
+        let lines: Vec<(El, bool)> = lines.into_iter().collect();
+        let (first, last) = (lines.first().is_some_and(|l| l.1), lines.last().is_some_and(|l| l.1));
+        // A header sits on a band of the window's color across the whole card, as in the one-style
+        // layout ([`Ui::halves_card`]); rows keep the card's padding.
         let mut card =
-            col().w_full().padding(self.spacing.s2).radius(k.radius.md).fill(k.c.bg_base).border(1.0, self.colors.border_on_page);
+            col().w_full().radius(k.radius.md).clip_rounded(k.radius.md).fill(k.c.bg_base).border(1.0, self.colors.border_on_page);
+        if !first {
+            card = card.child(el().w_full().h(self.spacing.s2).a11y_hidden());
+        }
         let mut header_before = true;
         for (line, header) in lines {
-            if !header && !header_before {
-                card = card.child(el().h(1.0).mx(self.spacing.s4).fill(k.c.border_weak).a11y_hidden());
+            if header {
+                card = card.child(col().w_full().px(self.spacing.s2).fill(k.c.page).child(line));
+            } else {
+                if !header_before {
+                    card = card.child(
+                        col().w_full().px(self.spacing.s2).child(el().h(1.0).mx(self.spacing.s4).fill(k.c.border_weak).a11y_hidden()),
+                    );
+                }
+                card = card.child(col().w_full().px(self.spacing.s2).child(line));
             }
             header_before = header;
-            card = card.child(line);
+        }
+        if !last {
+            card = card.child(el().w_full().h(self.spacing.s2).a11y_hidden());
         }
         card
     }
@@ -1134,3 +1192,7 @@ const LIT_OVER: f32 = 0.24;
 
 /// The kinds of image file the App icon's sheet takes as an icon.
 pub const IMAGES: [&str; 6] = ["png", "jpg", "jpeg", "icns", "tiff", "heic"];
+
+/// Whether the open sheet's body can scroll (1) or not (0): what its hairline's opacity follows. One
+/// per window, as one sheet is open at a time.
+struct BodyScrolls(Live<f32>);

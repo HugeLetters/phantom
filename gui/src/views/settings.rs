@@ -640,10 +640,11 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         row().key("save-as").w_full().min_h(ui.spacing().setting_row).gap(ui.spacing().s3).center_y().justify_end().px(ui.spacing().s4);
     if let Some(name) = &save_as.replace {
         let ask = ui.caption(display::settings::replace_theme(name.as_str())).key("save-as-replace-ask");
-        let replace = ui.button(themes::REPLACE, "Replace").first_focus(first(sheet, themes::REPLACE)).on_press(themes::replace).build();
-        let cancel = ui.button("save-as-cancel", "Cancel").on_press(themes::cancel_replace).build();
+        let replace =
+            ui.button(themes::REPLACE, "Replace").fill().first_focus(first(sheet, themes::REPLACE)).on_press(themes::replace).build();
+        let cancel = ui.button("save-as-cancel", "Cancel").fill().on_press(themes::cancel_replace).build();
         // Together at the right, the verb last; Replace keeps the focus, an undoable step.
-        return Some(line.child(ask).child(cancel).child(replace));
+        return Some(line.child(ask).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(replace)));
     }
     let field = ui
         .text_field("save-as-field", &save_as.name, "Name of the theme")
@@ -652,9 +653,23 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         .on_submit(themes::save)
         .on_key(escape_key)
         .width(SAVE_AS_WIDTH)
+        // As tall as the buttons beside it, so it has their room between the hairlines.
+        .height(crate::ui::FIELD_HEIGHT)
         .build();
-    let save = ui.button("save-as-save", "Save").on_press_tx(themes::save).build();
-    let mut open = col().w_full().gap(ui.spacing().s2).items_end().child(line.child(field).child(save));
+    let save = ui.button("save-as-save", "Save").fill().on_press_tx(themes::save).build();
+    // Together at the right, the verb last, as Replace? has them; Cancel does what Escape does.
+    let cancel = ui
+        .button("save-as-close", "Cancel")
+        .fill()
+        .on_press(|s: &mut SettingsWindow| {
+            escape(s);
+        })
+        .build();
+    let mut open = col()
+        .w_full()
+        .gap(ui.spacing().s2)
+        .items_end()
+        .child(line.child(field).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(save)));
     if let Some(why) = sheet.refused(Row::ThemeName) {
         open = open.child(ui.error_caption(why).key("save-as-refused"));
     }
@@ -828,7 +843,8 @@ fn themes(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
             ui.half_chip(key, chip, focus, Some(apply))
         };
         let button = |what: &str, label: &str, accessible: String| ui.button(format!("preset-{i}-{what}"), label).accessible(&accessible);
-        let edit = button("edit", "Edit…", format!("Edit {name}")).on_press(move |s: &mut SettingsWindow| themes::edit(s, i)).build();
+        let edit =
+            button("edit", "Edit…", format!("Edit {name}")).fill().on_press(move |s: &mut SettingsWindow| themes::edit(s, i)).build();
         let delete = button("delete", "Delete", format!("Delete {name}"))
             .fill()
             .on_press(move |s: &mut SettingsWindow| themes::delete(s, i))
@@ -862,6 +878,7 @@ fn active_row(
     let edit = ui
         .button("active-edit", "Edit…")
         .accessible("Edit the current theme")
+        .fill()
         .first_focus(first(sheet, "look_preset"))
         .on_press(themes::edit_active)
         .build();

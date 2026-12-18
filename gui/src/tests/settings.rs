@@ -3865,6 +3865,222 @@ fn saving_a_theme_moves_nothing_under_the_list() {
     }
 }
 
+/// A chip's in-use outline reaches [`crate::ui::CHIP_REACH`] beyond it: neighbouring chips' outlines
+/// never touch, even on a theme whose three chips are all in use, in the themes' rows and in the
+/// App icon's tiles, at any zoom.
+#[test]
+fn in_use_outlines_of_neighbouring_chips_never_touch() {
+    let reach = crate::ui::CHIP_REACH;
+    let apart = |d: &Desk, keys: [String; 3]| {
+        let rects = keys.map(|k| super::generated::rect_of(&d.settings, &k).unwrap_or_else(|| panic!("{k}")));
+        for pair in rects.windows(2) {
+            let gap = pair[1][0] - (pair[0][0] + pair[0][2]);
+            assert!(gap > 2.0 * reach, "{pair:?}: {gap} pt between chips whose outlines reach {reach} pt each");
+        }
+    };
+    for scale in [1.0, 2.0] {
+        let mut d = appearance_tab_saving(&["System"]);
+        d.settings.set_viewport((600.0 / scale, 900.0), 2.0 * scale);
+        d.settle();
+        for half in ["both", "light", "dark"] {
+            assert!(d.settings.find(&format!("preset-0-{half}/#0/in-use")).is_some(), "{half} is in use");
+        }
+        apart(&d, ["both", "light", "dark"].map(|h| format!("preset-0-{h}")));
+        press(&mut d, "app-icon-choose");
+        apart(&d, ["both", "light", "dark"].map(|h| format!("icon-follow-{h}")));
+    }
+}
+
+/// The hairline under a sheet's body: its box and how opaque it's drawn, if it's in the tree.
+fn body_rule(d: &Desk) -> Option<([f32; 4], f32)> {
+    d.settings.elements().into_iter().find(|e| e.key.as_deref() == Some("body-rule") && !e.exiting).map(|e| (e.rect, e.opacity))
+}
+
+/// A sheet shows a hairline between its body and its buttons only while the body can scroll.
+#[test]
+fn a_sheet_has_its_hairline_only_while_its_body_scrolls() {
+    let shown = |d: &Desk| body_rule(d).is_some_and(|(_, opacity)| opacity > 0.5);
+    let mut d = appearance_tab();
+    press(&mut d, "active-edit");
+    d.settings.set_viewport((600.0, 2000.0), 2.0);
+    d.settle();
+    assert!(!shown(&d), "everything fits: no hairline: {:?}", body_rule(&d));
+    d.settings.set_viewport((480.0, 320.0), 2.0);
+    d.settle();
+    assert!(shown(&d), "the body scrolls: a hairline: {:?}", body_rule(&d));
+    let (x, y) = d.settings.find("body").expect("the body");
+    d.settings.wheel(x, y, -100_000.0);
+    d.settle();
+    assert!(shown(&d), "still while it's at its end");
+    d.settings.set_viewport((600.0, 2000.0), 2.0);
+    d.settle();
+    assert!(!shown(&d), "gone again once it fits");
+    // A sheet that opens already too tall for its window has it at once, with no scroll or resize.
+    let mut d = appearance_tab();
+    d.settings.set_viewport((480.0, 320.0), 2.0);
+    d.settle();
+    press(&mut d, "active-edit");
+    assert!(shown(&d), "opened scrolling: {:?}", body_rule(&d));
+}
+
+/// The hairline spans the card exactly, and sits right under the body, with no gap.
+#[test]
+fn a_sheets_hairline_spans_the_card_with_no_gap() {
+    let mut d = appearance_tab();
+    press(&mut d, "active-edit");
+    d.settings.set_viewport((480.0, 320.0), 2.0);
+    d.settle();
+    let (rule, _) = body_rule(&d).expect("the hairline");
+    let els = d.settings.elements();
+    let body = els.iter().find(|e| e.key.as_deref() == Some("body") && !e.exiting).expect("the body");
+    let depth = body.path.matches('/').count() + 1;
+    let cards: Vec<_> = els
+        .iter()
+        .filter(|e| {
+            !e.exiting && e.path.starts_with(&format!("{}/", body.path)) && e.path.matches('/').count() == depth && e.rect[2] > 100.0
+        })
+        .collect();
+    assert!(!cards.is_empty(), "the card");
+    for card in cards {
+        assert_eq!(
+            (card.rect[0], card.rect[2]),
+            (rule[0], rule[2]),
+            "the hairline's ends are the card's edges: {:?} vs {rule:?}",
+            card.rect
+        );
+    }
+    assert_eq!(rule[1], body.rect[1] + body.rect[3], "right under the body: {rule:?} vs {:?}", body.rect);
+}
+
+/// Every Edit… of the themes section is as wide as the others, and so is every last button.
+#[test]
+fn every_edit_button_is_as_wide() {
+    let rect = |d: &Desk, key: &str| {
+        let els = d.settings.elements();
+        let own = els.iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key}"));
+        els.iter().find(|e| e.focusable && !e.exiting && e.path.starts_with(&own.path)).unwrap_or(own).rect
+    };
+    let d = appearance_tab();
+    let edits = ["active-edit", "preset-0-edit", "preset-1-edit"].map(|k| rect(&d, k));
+    for e in &edits {
+        assert_eq!((e[0], e[2]), (edits[0][0], edits[0][2]), "one x and width: {edits:?}");
+    }
+    let lasts = ["save-as-open", "preset-0-delete", "preset-1-delete"].map(|k| rect(&d, k));
+    for l in &lasts {
+        assert_eq!((l[0], l[2]), (lasts[0][0], lasts[0][2]), "one x and width: {lasts:?}");
+    }
+}
+
+/// The editor's headings sit on a band of the half's window colour across the card, in the one-style
+/// layout and in the two columns (a style in each half) alike.
+#[test]
+fn headings_sit_on_a_band_in_both_layouts() {
+    let page = |light: bool| {
+        let fresh = Theme::fresh();
+        Look::build(fresh.get(if light { Appearance::Light } else { Appearance::Dark })).ui.tokens().c.page
+    };
+    let bands = |d: &Desk, layout: &str| {
+        let els = d.settings.elements();
+        let headings: Vec<_> = els
+            .iter()
+            .filter(|e| {
+                !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("edit-") && (k.ends_with("-title") || k.ends_with("-section")))
+            })
+            .collect();
+        assert!(!headings.is_empty(), "{layout}: headings");
+        for h in headings {
+            // The smallest page-coloured box round it is a band (a line tall), not the window.
+            let on = els
+                .iter()
+                .filter(|b| {
+                    !b.exiting
+                        && (b.fill == page(true) || b.fill == page(false))
+                        && b.rect[0] <= h.rect[0]
+                        && b.rect[1] <= h.rect[1]
+                        && b.rect[0] + b.rect[2] >= h.rect[0] + h.rect[2]
+                        && b.rect[1] + b.rect[3] >= h.rect[1] + h.rect[3]
+                })
+                .map(|b| b.rect[3])
+                .fold(f32::MAX, f32::min)
+                < 80.0;
+            assert!(on, "{layout}: {:?} sits on a band", h.key);
+        }
+    };
+    let mut d = appearance_tab();
+    press(&mut d, "active-edit");
+    bands(&d, "one style");
+    let sample = crate::style::styles().iter().position(|t| t.id() == "sample").expect("the tests' second theme");
+    press(&mut d, "edit-theme-split");
+    press(&mut d, "edit-theme-dark-trigger");
+    press(&mut d, &format!("option{sample}"));
+    assert!(d.settings.find("halves-columns").is_some(), "two columns");
+    bands(&d, "two columns");
+}
+
+/// Save as…'s Cancel, and Save or Replace, stand where the buttons of the rows above do: Cancel
+/// under Edit…, Save and Replace under Delete and Save as…, at one right edge.
+#[test]
+fn save_as_buttons_line_up_with_the_rows_above() {
+    // The button as drawn: its focusable face, not the box its key is on.
+    let rect = |d: &Desk, key: &str| {
+        let els = d.settings.elements();
+        let own = els.iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key}"));
+        els.iter().find(|e| e.focusable && !e.exiting && e.path.starts_with(&own.path)).unwrap_or(own).rect
+    };
+    let mut d = appearance_tab();
+    let (edit, delete, open) = (rect(&d, "preset-0-edit"), rect(&d, "preset-0-delete"), rect(&d, "save-as-open"));
+    press(&mut d, "save-as-open");
+    type_into(&mut d, "save-as-field", "Day");
+    d.settle();
+    let aligned = |d: &Desk, cancel: &str, verb: &str, what: &str| {
+        let (cancel, verb) = (rect(d, cancel), rect(d, verb));
+        assert_eq!((cancel[0], cancel[2]), (edit[0], edit[2]), "{what}: Cancel under Edit…");
+        assert_eq!((verb[0], verb[2]), (delete[0], delete[2]), "{what}: the verb under Delete");
+        assert_eq!((verb[0], verb[2]), (open[0], open[2]), "{what}: the verb under Save as…");
+    };
+    aligned(&d, "save-as-close", "save-as-save", "Save as…");
+    press(&mut d, "save-as-close");
+    press(&mut d, "save-as-open");
+    type_into(&mut d, "save-as-field", "Night");
+    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.wait(1.0);
+    d.settle();
+    assert!(d.settings.find("save-as-replace").is_some(), "the question");
+    aligned(&d, "save-as-cancel", "save-as-replace", "Replace?");
+}
+
+/// Save as…'s field has as much room between the hairlines as a button in a row of the list has:
+/// it doesn't crowd the hairline above or below.
+#[test]
+fn the_save_as_field_has_a_rows_room_between_the_hairlines() {
+    let mut d = appearance_tab();
+    press(&mut d, "save-as-open");
+    d.settle();
+    let rect = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{key}"));
+    let (line, field, button) = (rect(&d, "save-as"), rect(&d, "save-as-field"), rect(&d, "preset-0-edit"));
+    // The hairline under the line is 1 pt, right under it: a row's button has its room under it.
+    let row_room = button[1] - (line[1] + line[3] + 1.0);
+    let (above, below) =
+        (field[1] - (rect(&d, "look_preset")[1] + rect(&d, "look_preset")[3] + 1.0), line[1] + line[3] - (field[1] + field[3]));
+    assert!(above >= row_room && below >= row_room, "room {above} over and {below} under the field, a row's button has {row_room}");
+}
+
+/// Save as…'s Cancel, just left of Save, closes the line and saves nothing, as Escape does.
+#[test]
+fn save_as_cancel_closes_it_and_saves_nothing() {
+    let mut d = appearance_tab();
+    let saved = d.settings.state.saved.list().len();
+    press(&mut d, "save-as-open");
+    type_into(&mut d, "save-as-field", "Day");
+    d.settle();
+    let x = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{key}"))[0];
+    assert!(x(&d, "save-as-close") < x(&d, "save-as-save"), "Cancel just left of Save");
+    press(&mut d, "save-as-close");
+    assert!(d.settings.find("save-as").is_none(), "the line is closed");
+    assert!(d.settings.find("save-as-open").is_some(), "Save as… is back");
+    assert_eq!(d.settings.state.saved.list().len(), saved, "nothing saved");
+}
+
 /// The Active look's ☀ and ☾ chips open its sheet (#87).
 #[test]
 fn the_active_looks_chips_open_its_sheet() {
