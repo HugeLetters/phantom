@@ -256,20 +256,35 @@ fn a_long_path_in_the_dialog_keeps_its_name_and_folder() {
         on_disk: false,
         too_big: None,
     };
-    let service = MemoryService::new()
-        .with_torrents(vec![torrent(1, "Album")])
-        .with_files(1, vec![file(0, long), file(1, "Cover.jpg")])
-        .with_not_its_own(1, &[0]);
-    let mut rt = app(service);
-    rt.set_viewport((640.0, 320.0), 2.0);
-    settle(&mut rt);
-    tap(&mut rt, "rows/1");
-    row_pick(&mut rt, 1, "Resume");
-    let path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path-0")).expect("the path, by Ui::path");
-    let text = path.text.unwrap_or_default();
-    assert!(text.contains('…') && text.ends_with("/Bonus/Track.flac"), "cut in the middle, name and folder kept: {text:?}");
-    let whole = path.help.unwrap_or_default();
-    assert!(whole.ends_with(&format!("Album/{long}")) && std::path::Path::new(&whole).is_absolute(), "whole on hover: {whole:?}");
+    let service = || {
+        MemoryService::new()
+            .with_torrents(vec![torrent(1, "Album")])
+            .with_files(1, vec![file(0, long), file(1, "Cover.jpg")])
+            .with_not_its_own(1, &[0])
+    };
+    let font = crate::style::Look::build(crate::style::theme::Theme::fresh().get(crate::style::theme::Appearance::Light))
+        .ui
+        .tokens()
+        .ty
+        .text_small;
+    for (w, h) in [(960.0, 600.0), (640.0, 320.0)] {
+        let mut rt = app(service());
+        rt.set_viewport((w, h), 2.0);
+        settle(&mut rt);
+        tap(&mut rt, "rows/1");
+        row_pick(&mut rt, 1, "Resume");
+        let path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path-0")).expect("the path, by Ui::path");
+        let text = path.text.clone().unwrap_or_default();
+        assert!(text.contains('…') && text.ends_with("/Bonus/Track.flac"), "{w}x{h}: cut in the middle, name and folder kept: {text:?}");
+        // Cut once, by Ui::path: what it shows fits the line it's drawn in, so the text cuts no more.
+        let (needs, _) = rune::text::measure(&text, &[], font, None);
+        assert!(needs <= path.rect[2] + 0.5, "{w}x{h}: {text:?} needs {needs} but is drawn {} wide", path.rect[2]);
+        let whole = path.help.unwrap_or_default();
+        assert!(
+            whole.ends_with(&format!("Album/{long}")) && std::path::Path::new(&whole).is_absolute(),
+            "{w}x{h}: whole on hover: {whole:?}"
+        );
+    }
 }
 
 /// Each torrent asked about lists its own files, not the selected one's.

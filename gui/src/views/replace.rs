@@ -8,7 +8,7 @@
 use client::display;
 use rune::{El, KeyEvent, Tx, col, el, row};
 
-use super::clash::return_does;
+use super::clash::{REVEAL, return_does};
 use crate::model::Phantom;
 use crate::model::replacing::{Ask, answer, apply_to_rest, explain, reveal, shown};
 use crate::ui::{DialogButtons, Icon, Ui};
@@ -50,7 +50,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
 /// at the end of each. The torrent's name when none is named.
 fn body(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
     let yours = ask.yours();
-    let room = ui.dialog_room(window) - ui.spacing().dismiss - ui.spacing().s4;
+    let room = ui.dialog_room(window) - REVEAL;
     if yours.is_empty() {
         return col().key("replace-body").w_full().child(ui.dialog_value(ask.name(), ui.dialog_room(window)));
     }
