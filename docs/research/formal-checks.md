@@ -249,6 +249,52 @@ cargo mutants --test-tool nextest -j 2 --iterate -o <last run> --test-workspace=
   -- -E 'package(lifecycle) | package(service) | package(undo)'
 ```
 
+### `undo` and `settings_changes`
+
+Run 2026-12-18 on the laptop, cargo-mutants 27.1.0, over master at `fcf03746b`: `undo/src/lib.rs`,
+`view.rs`, `settings_changes/src/lib.rs` and `port.rs`. Each mutant ran against its own crate's tests,
+and each one missed then ran against the whole workspace, the GUI's tests included (`-j 2`).
+
+| Files | Mutants | Caught | Unviable | Missed, own tests | Missed, whole suite |
+|---|---|---|---|---|---|
+| `undo` | 155 | 83 + 4 hung | 31 | 37 | 9 |
+| `settings_changes` | 41 | 23 | 11 | 7 | 1 |
+| **all** | **196** | **106 + 4 hung** | **42** | **44** | **10** |
+
+Most own-test misses are accessors and `view`, which only the engine and the GUI's fake call; their
+tests catch them.
+
+**The 10:**
+- **Killed by new tests (9),** all in `undo/src/tests.rs`:
+  - `State::restored` trims the record of why entries left to `Left::KEPT`, but no test restored
+    a record that long. `a_restored_record_of_why_entries_left_is_bounded_to_the_newest` does.
+  - `removed_behind` was never called on its own: one test now finds an action that removes
+    the torrent behind a step on its lane, one that doesn't, and nothing behind.
+  - `World::follow` keeping an aborting action's stop: no test had news of an aborting action's
+    part arrive after the stop was sent. `an_aborting_action_is_told_to_stop_once` does.
+  - `rename_undo_refused`: no row for a `Clash` that names no file.
+  - `view`: `put_back_why` behind a command that doesn't run alone, `put_back` keeping Cancel move
+    behind a Move, and `shown` not counting a Move queued on its lane as done: a check due stays
+    due behind it.
+- **Equivalent (1):** `carried_out`'s Restart keeping the world's `keep_awake`: `next` keeps the
+  computer awake before it restarts, so at a Restart the two are equal.
+
+**Running it again.** The own-tests run takes 5 min; the whole-workspace pass takes 2 h for 48 mutants at
+`-j 2`, most of it the GUI's build. Three more things the laptop needs:
+- **The tests' temp dir.** A `[env]` entry in the copy's `.cargo/config.toml` doesn't override the
+  `TMPDIR` cargo-mutants runs under unless it's forced: `TMPDIR = { value = "/tmp", force = true }`.
+  Without that, the engine model tests fail on btrfs, and their failures pass for catches. The
+  first pass here counted 24 that way; rerun, 10 of them were misses.
+- **The wrapper's exec bit.** In cargo-mutants' copy of the tree, `scripts/own-folder.sh` can't be run
+  (exit 126), so every test fails in the baseline. The copy's `.config/nextest.toml` runs it with
+  `/bin/bash`.
+- **Orphaned services.** A mutant that hangs leaves the `phantom-service` processes its tests
+  started running, at about 70% of a core each. Kill them between runs: they slowed this run's
+  second half, and timing tests fail under that load.
+
+`--test-workspace=true` runs the baseline with `--package` but each mutant with `--workspace`, so
+`--cargo-test-arg=--exclude` breaks the baseline. Skip it with `--baseline=skip` once the tree is green.
+
 ## What it costs to keep
 
 - **Stateright.** A dev-dependency of `client`, and nothing outside its tests. Seven crates are new
@@ -280,4 +326,5 @@ cargo mutants --test-tool nextest -j 2 --iterate -o <last run> --test-workspace=
   proofs take 2 s. The gate's adversarial review ([docs/review.md](../review.md)) still reads the lemmas when a rule changes.
 - **cargo-mutants: once, not in CI.** It ran over the gate and the machines (above), and the
   gate's own tests caught every viable mutant. A run takes too long for CI. Rerun it by hand after
-  a large change to a machine. Not run yet: `undo`, `settings_changes`, and the GUI's machines.
+  a large change to a machine. `undo` and `settings_changes` have been run too (above). Not run
+  yet: the GUI's machines.
