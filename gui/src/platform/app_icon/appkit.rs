@@ -16,8 +16,9 @@
 //! side from launch or the last icon change, since each write is a stall of some 50-100 ms that
 //! rewrites the signed bundle. Run outside a bundle (`cargo run`), nothing happens.
 //!
-//! Whatever the Dock shows is also kept in the app's preferences ([`tile`]), for the Dock tile plugin
-//! (the `docktile` crate) to show on a pinned tile once Phantom has quit (#71).
+//! Both halves' pictures are also kept in the app's preferences ([`tile`]), for the Dock tile plugin
+//! (the `docktile` crate) to show on a pinned tile once Phantom has quit, the half of the Appearance it
+//! watches (#71).
 //!
 //! The bundle icon is re-applied at every launch, as an install replaces the bundle. A custom
 //! icon makes `codesign --verify --strict` refuse the bundle (FinderInfo detritus) while plain
@@ -129,7 +130,7 @@ thread_local! {
     /// Main thread only.
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
     /// The thread drawing the Dock's drawings ([`draw_for_dock`]), once started.
-    static DRAWER: RefCell<Option<Sender<String>>> = const { RefCell::new(None) };
+    static DRAWER: RefCell<Option<Sender<Vec<String>>>> = const { RefCell::new(None) };
     /// The thread drawing and writing the bundle's drawings ([`write_drawn`]), once started.
     static WRITER: RefCell<Option<Sender<Write>>> = const { RefCell::new(None) };
 }
@@ -332,6 +333,7 @@ impl State {
         // The bundle may lag the Dock (an Appearance change only swaps the Dock), so a write
         // goes ahead even when the Dock already shows the icon.
         if id == self.dock && bundle == Bundle::Keep {
+            self.keep_for_tile();
             return;
         }
         let image = match target {
@@ -345,19 +347,14 @@ impl State {
             self.dock = id;
             match &drawn {
                 Some(svg) => match self.rendered.iter().find(|(s, _)| s == svg) {
-                    Some((_, png)) => {
-                        set_dock_icon(dock_picture(png).as_deref());
-                        tile::keep(Some(png));
-                    }
-                    None => draw_for_dock(svg.clone()),
+                    Some((_, png)) => set_dock_icon(dock_picture(png).as_deref()),
+                    None => draw_for_dock(vec![svg.clone()]),
                 },
-                None => {
-                    set_dock_icon(image.as_deref());
-                    // The bundle's own icon keeps none: the pinned tile shows it by itself.
-                    tile::keep(target.map(|icon| icon.bytes.as_slice()));
-                }
+                None => set_dock_icon(image.as_deref()),
             }
         }
+        // After the Dock's own ask: the newest ask wins, and this one has the other half too.
+        self.keep_for_tile();
         if bundle == Bundle::Write {
             match drawn {
                 Some(svg) => write_drawn(file::path(), self.bundle.clone(), svg),
@@ -371,22 +368,54 @@ impl State {
     }
 }
 
-/// Has the drawing `svg` drawn for the Dock, on a thread of its own that draws the newest asked
-/// for; it shows once drawn ([`drawn_arrived`]) if the Dock is still to show it.
-fn draw_for_dock(svg: String) {
+impl State {
+    /// Keeps both halves' pictures for the Dock tile plugin ([`tile`]), which picks by the Appearance it
+    /// watches once Phantom has quit. A drawing not yet drawn is asked for, and kept when it arrives
+    /// ([`drawn_arrived`]); nothing is kept until the drawings are known and every half is there.
+    fn keep_for_tile(&self) {
+        if !self.drawn_known {
+            return;
+        }
+        let (mut pictures, mut missing) = ([None, None], Vec::new());
+        for dark in [false, true] {
+            pictures[usize::from(dark)] = match dock_image(&self.manifest, self.choice.as_ref(), &self.style, &self.drawn, dark) {
+                DockImage::Bundle => None,
+                DockImage::Icon(icon) => Some(icon.bytes.as_slice()),
+                DockImage::Drawn(svg) => match self.rendered.iter().find(|(s, _)| s == svg) {
+                    Some((_, png)) => Some(png.as_slice()),
+                    None => {
+                        missing.push(svg.to_owned());
+                        None
+                    }
+                },
+            };
+        }
+        if missing.is_empty() {
+            tile::keep(pictures[0], pictures[1], &self.manifest.default().bytes);
+        } else {
+            draw_for_dock(missing);
+        }
+    }
+}
+
+/// Has the drawings `svgs` drawn for the Dock, on a thread of its own that draws the newest asked
+/// for; each shows once drawn ([`drawn_arrived`]) if the Dock is still to show it.
+fn draw_for_dock(svgs: Vec<String>) {
     DRAWER.with_borrow_mut(|drawer| {
         if drawer.is_none() {
-            let (to_drawer, asked) = std::sync::mpsc::channel::<String>();
+            let (to_drawer, asked) = std::sync::mpsc::channel::<Vec<String>>();
             let spawned = std::thread::Builder::new().name("phantom-dock-drawing".into()).spawn(move || {
                 let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
-                while let Ok(mut svg) = asked.recv() {
-                    // Only the newest counts.
+                while let Ok(mut svgs) = asked.recv() {
+                    // Only the newest ask counts.
                     while let Ok(newer) = asked.try_recv() {
-                        svg = newer;
+                        svgs = newer;
                     }
-                    match drawn_png(&svg, &cache) {
-                        Some(png) => main_thread::run(move || drawn_arrived(svg, png)),
-                        None => eprintln!("phantom: the app icon's drawing can't be drawn"),
+                    for svg in svgs {
+                        match drawn_png(&svg, &cache) {
+                            Some(png) => main_thread::run(move || drawn_arrived(svg, png)),
+                            None => eprintln!("phantom: the app icon's drawing can't be drawn"),
+                        }
                     }
                 }
             });
@@ -396,7 +425,7 @@ fn draw_for_dock(svg: String) {
             }
         }
         if let Some(drawer) = drawer {
-            let _ = drawer.send(svg);
+            let _ = drawer.send(svgs);
         }
     });
 }
@@ -408,12 +437,12 @@ fn drawn_arrived(svg: String, png: Vec<u8>) {
             let Some(state) = state else { return };
             if state.dock.as_deref() == Some(drawn_id(&svg).as_str()) {
                 set_dock_icon(dock_picture(&png).as_deref());
-                tile::keep(Some(&png));
             }
             // The two last, a pair's halves.
             state.rendered.retain(|(s, _)| *s != svg);
             state.rendered.insert(0, (svg, png));
             state.rendered.truncate(2);
+            state.keep_for_tile();
         });
     });
 }
