@@ -245,16 +245,6 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             );
         s.table.select("5");
     }),
-    // A long location, under the home folder: `~`, cut in the middle, whole on hover (#1250).
-    ("details-long-path", |s| {
-        let home = proto::platform::home().unwrap_or_else(|| "/home/me".into());
-        let location = home.join("Downloads/Films and series/Documentaries about the history of the long and winding road/Season 01");
-        s.service = Box::new(few_rows().with_torrents(vec![TorrentInfo {
-            location: Some(AbsolutePath::new(location).expect("absolute")),
-            ..t(5, "Big Buck Bunny (2008)", Status::Downloading, 0, 0, 24 * MIB, 0, 18)
-        }]));
-        s.table.select("5");
-    }),
     ("few-rows", |s| {
         s.service = Box::new(few_rows());
         s.table.select("4");
