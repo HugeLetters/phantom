@@ -974,11 +974,12 @@ fn chip_faces() -> [(rune::Color, rune::Color); 2] {
     })
 }
 
-/// The App icon's sheet (#87): Pairs, a tile for each designed pair, its two icons split on the
-/// diagonal, which a press applies (both halves), outlined while both halves are its icons; then
-/// Icons, a tile for Follow style, every icon there is and each image added, each with ◐ ☀ ☾
-/// under it ([`chip_choice`](crate::model::settings::chip_choice), [`chip_in_use`]), ☀ drawn light and ☾ dark; then "+ Add image…". An
-/// added image's tile has an × on hover. An image file dropped on the sheet is added too. Done
+/// The App icon's sheet (#87): Pairs, a row for each designed pair, its two icons split on the
+/// diagonal, which a press applies (both halves); then Icons, a row for Follow style, every icon
+/// there is and each image added, each with ◐ ☀ ☾ under its name
+/// ([`chip_choice`](crate::model::settings::chip_choice), [`chip_in_use`]), ☀ drawn light and ☾ dark;
+/// then "+ Add image…". Rows are in two columns where two fit; a row with anything in use is filled.
+/// An added image's row has an × on hover. An image file dropped on the sheet is added too. Done
 /// closes it.
 fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance) -> Vec<El> {
     if sheet.icons().is_none() {
@@ -989,19 +990,24 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
     let faces = chip_faces();
     let pairs = manifest.pairs().iter().enumerate().map(|(i, pair)| {
         let help = display::settings::use_icon_pair(&name(&pair.light), &name(&pair.dark));
-        ui.pair_tile(
+        let in_use = pair_in_use(icon, i);
+        ui.list_row(
             format!("icon-pair-{i}"),
-            icon.image_in(&pair.light, Appearance::Light),
-            icon.image_in(&pair.dark, Appearance::Dark),
+            ui.row_pair(icon.image_in(&pair.light, Appearance::Light), icon.image_in(&pair.dark, Appearance::Dark)),
+            &pair.name,
             &pair.name,
             &help,
-            pair_in_use(icon, i),
+            in_use,
+            in_use,
+            Vec::new(),
+            None,
             move |s: &mut SettingsWindow| choose_pair(s, i),
         )
     });
-    let tile = |key: String, id: Option<&str>, image: Option<&rune::Image>, label: &str, help: &str, remove: Option<El>| {
+    let row = |key: String, id: Option<&str>, image: Option<&rune::Image>, label: &str, help: &str, remove: Option<El>| {
         let shown = id.map_or_else(|| "the theme's icon".to_owned(), name);
-        let chips = [None, Some(Appearance::Light), Some(Appearance::Dark)].map(|half| {
+        let halves = [None, Some(Appearance::Light), Some(Appearance::Dark)];
+        let chips = halves.map(|half| {
             let in_use = chip_in_use(icon, id, half);
             let help = match (half, id) {
                 (None, None) => display::settings::follow_theme_help().to_owned(),
@@ -1023,19 +1029,21 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
             Some(_) => display::settings::use_icon(&shown, "Light and Dark"),
         };
         let both = id.map(str::to_owned);
-        ui.icon_tile(
+        let lit = halves.iter().any(|half| chip_in_use(icon, id, *half));
+        ui.list_row(
             key,
-            image,
+            ui.row_icon(image),
             label,
             &action,
             help,
             chip_in_use(icon, id, None),
+            lit,
             chips.to_vec(),
             remove,
             move |s: &mut SettingsWindow| choose_chip(s, both.as_deref(), None),
         )
     };
-    let mut tiles = vec![tile(
+    let mut rows = vec![row(
         "icon-follow".into(),
         None,
         icon.image_in(&icon.style_icon(appearance == Appearance::Dark).unwrap_or_else(|| manifest.default().id.clone()), appearance),
@@ -1044,7 +1052,7 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
         None,
     )];
     for one in manifest.icons() {
-        tiles.push(tile(format!("icon-{}", one.id), Some(&one.id), icon.image_in(&one.id, appearance), &one.name, &one.name, None));
+        rows.push(row(format!("icon-{}", one.id), Some(&one.id), icon.image_in(&one.id, appearance), &one.name, &one.name, None));
     }
     for (i, id) in icon.added.iter().enumerate() {
         let gone = id.clone();
@@ -1054,17 +1062,17 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
             .accessible(&format!("Remove {}", name(id)))
             .on_press(move |s: &mut SettingsWindow| remove_image(s, &gone))
             .build();
-        tiles.push(tile(format!("icon-image-{i}"), Some(id), icon.image(id), &name(id), &name(id), Some(remove)));
+        rows.push(row(format!("icon-image-{i}"), Some(id), icon.image(id), &name(id), &name(id), Some(remove)));
     }
-    tiles.push(ui.add_tile("icon-add", choose_image));
+    rows.push(ui.list_add("icon-add", choose_image));
     let mut body = col()
         .key("app_icon_tiles")
         .w_full()
         .gap(ui.spacing().s4)
         .child(ui.heading("Pairs"))
-        .child(ui.tile_grid(pairs.collect()))
+        .child(ui.list_grid(pairs.collect()))
         .child(ui.heading("Icons"))
-        .child(ui.tile_grid(tiles))
+        .child(ui.list_grid(rows))
         .on_drop_files(|s: &mut SettingsWindow, files, _| files.iter().for_each(|f| add_image(s, f)))
         .accepts_extensions(&crate::ui::IMAGES);
     if let Some(why) = sheet.refused(Row::Image) {

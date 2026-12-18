@@ -47,8 +47,13 @@ const DISC: f32 = 12.0;
 const STROKE: f32 = GLYPH / 12.0;
 
 /// How wide an in-use chip's outline is, and how far out from the chip.
-const IN_USE: f32 = 3.0;
-const IN_USE_GAP: f32 = 2.0;
+const IN_USE: f32 = 2.0;
+const IN_USE_GAP: f32 = 1.0;
+/// How far an in-use outline reaches beyond its chip.
+pub const CHIP_REACH: f32 = IN_USE + IN_USE_GAP;
+/// The gap between neighbouring chips: their outlines (a chip's, with all three in use) leave 4 pt
+/// between them, never touching.
+const CHIPS_APART: f32 = 2.0 * CHIP_REACH + 4.0;
 
 /// What a sheet runs on a press, on its state `S`.
 type OnSheet<S> = Box<dyn Fn(&mut S)>;
@@ -875,60 +880,6 @@ impl Ui {
         if first_focus { switch.tab_index(1) } else { switch }
     }
 
-    /// An App icon in the App icon's sheet: its drawing, `label` under it, its hover `help`, and
-    /// under them `chips` (◐ ☀ ☾, [`Ui::icon_chip`]). An icon a person added has `remove`, an ×
-    /// in its corner that shows while the pointer is on the tile. A side not drawn yet shows as a
-    /// blank. Every tile is as wide and as tall as every other, so the grid lines up in columns.
-    ///
-    /// The tile is a button too: a press on it, away from its chips and ×, calls `on_press` (the ◐
-    /// chip's pick, both halves), the way a pair's tile does, and does nothing while `in_use` (both
-    /// halves are this icon). Its accessible name is `action` ("Use Dark Hour in Light and Dark"),
-    /// not the name drawn on it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn icon_tile<S: 'static>(
-        &self,
-        key: String,
-        image: Option<&rune::Image>,
-        label: &str,
-        action: &str,
-        help: &str,
-        in_use: bool,
-        chips: Vec<El>,
-        remove: Option<El>,
-        on_press: impl Fn(&mut S) + 'static,
-    ) -> El {
-        let k = &self.k;
-        let picture = el().size(PICTURE, PICTURE).radius(super::icon_radius(PICTURE));
-        let picture = match image {
-            Some(image) => picture.pixels(image.pixels()),
-            None => picture.fill(k.c.layer_04),
-        };
-        let remove = remove.map(|remove| el().absolute(TILE_W - 30.0, 0.0).group_opacity(0.0, 1.0).child(remove));
-        let mut tile = col()
-            .key(key)
-            .role("button")
-            .label(action.to_owned())
-            .help(help.to_owned())
-            .w(TILE_W)
-            .h(TILE_H)
-            .padding(TILE_PAD)
-            .gap(TILE_GAP)
-            .items_center()
-            .radius(k.radius.md)
-            .fill(self.colors.tile_fill)
-            .focusable(true)
-            .focus_ring(2.0, 1.0, k.c.border_focus)
-            .hover_group()
-            .child(picture)
-            .child(self.tile_name(label))
-            .child(row().gap(CHIP_GAP).mt(CHIPS_MARGIN).children(chips))
-            .children(remove);
-        if !in_use {
-            tile = tile.hover(k.c.hover).press(self.colors.pressed_over_hover).on_press(on_press);
-        }
-        tile
-    }
-
     /// A chip under an App icon's tile: ◐ both halves (`half` `None`), ☀ Light, ☾ Dark (`Some(true)`),
     /// drawn as the themes' chips are, ☀ on `faces`' Light page and ☾ on its Dark one (each
     /// `(page, text)`), ◐ split between them; outlined while it's in use, when a press does
@@ -952,39 +903,71 @@ impl Ui {
         self.half_chip(key, chip, false, Some(Box::new(on_press)))
     }
 
-    /// A tile's name: centred over up to two lines, cut with "…" only past the second (the whole of
-    /// it is the tile's hover). Its box is two lines tall for any name, so what's under it stays put.
-    fn tile_name(&self, label: &str) -> El {
-        let k = &self.k;
-        text(label.to_owned())
-            .key("name")
-            .font(k.ty.text_xsmall.lh(NAME_LINE))
-            .color(k.c.text_muted)
-            .align(rune::Align::Center)
-            .max_lines(2)
-            .w(TILE_W - 2.0 * TILE_PAD)
-            .h(NAME_H)
-            .a11y_hidden()
-    }
-
-    /// A designed pair's tile in the App icon's sheet: its two icons split along the diagonal from
-    /// bottom-left to top-right (the light one top-left, the dark one bottom-right, as ◐ is), its
-    /// name under them (no chips, so it's shorter than an icon's tile), its hover `help`; a press calls `on_press`, outlined while it's in use
-    /// (keyed `in-use`), when a press does nothing.
+    /// A row of the App icon's list (a designed pair, or an icon): its `picture`, as tall as the
+    /// row's content, its `label` on one line (cut in the middle when it doesn't fit, whole in the
+    /// hover) and, for an icon, `chips` (◐ ☀ ☾, [`Ui::icon_chip`]) under it. An image a person added
+    /// has `remove`, an × at the row's end that shows while the pointer is on the row.
+    ///
+    /// The row is a button: a press away from its chips and × calls `on_press`, and does nothing
+    /// while `in_use` (both halves are this row's). `lit` fills it with the accent: it has anything
+    /// in use, a pair or an icon, so what's in use reads down the list. Its accessible name is
+    /// `action` ("Use Dark Hour in Light and Dark"), not the name drawn on it.
     #[allow(clippy::too_many_arguments)]
-    pub fn pair_tile<S: 'static>(
+    pub fn list_row<S: 'static>(
         &self,
         key: String,
-        light: Option<&rune::Image>,
-        dark: Option<&rune::Image>,
+        picture: El,
         label: &str,
+        action: &str,
         help: &str,
         in_use: bool,
+        lit: bool,
+        chips: Vec<El>,
+        remove: Option<El>,
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
         let k = &self.k;
+        let name =
+            text(label.to_owned()).key("name").font(k.ty.text_small.lh(NAME_LH)).color(k.c.text_base).truncate_middle().a11y_hidden();
+        let chips = (!chips.is_empty()).then(|| row().gap(CHIPS_APART).children(chips).mt(NAME_CHIPS));
+        let words = col().grow(1.0).shrink().min_w(0.0).child(name).children(chips);
+        let remove = remove.map(|remove| el().group_opacity(0.0, 1.0).child(remove));
+        let mut body = row()
+            .key(key)
+            .role("button")
+            .label(action.to_owned())
+            .help(help.to_owned())
+            .w_full()
+            .h(ROW_H)
+            .px(ROW_PAD)
+            .gap(ROW_PAD * 2.0 + 2.0)
+            .center_y()
+            .radius(k.radius.md)
+            .focusable(true)
+            .focus_ring(2.0, 1.0, k.c.border_focus)
+            .hover_group()
+            .child(picture)
+            .child(words)
+            .children(remove);
+        if lit {
+            body = body.fill(k.c.border_focus.alpha(LIT));
+        }
+        if !in_use {
+            // Over a filled row the hover stays the accent, a little stronger, so what's in use
+            // still reads under the pointer.
+            let over = if lit { k.c.border_focus.alpha(LIT_OVER) } else { k.c.hover };
+            body = body.hover(over).press(self.colors.pressed_over_hover).on_press(on_press);
+        }
+        body
+    }
+
+    /// Two icons split along the diagonal from bottom-left to top-right (the light one top-left, the
+    /// dark one bottom-right, as ◐ is), as a row's picture.
+    pub fn row_pair(&self, light: Option<&rune::Image>, dark: Option<&rune::Image>) -> El {
+        let k = &self.k;
+        let side = ROW_PIC;
         let picture = |image: Option<&rune::Image>, blank: rune::Color| {
-            let tile = el().size(PICTURE, PICTURE);
+            let tile = el().size(side, side);
             match image {
                 Some(image) => tile.pixels(image.pixels()),
                 None => tile.fill(blank),
@@ -992,72 +975,66 @@ impl Ui {
         };
         // The dark icon in a square turned 45°, whose clip is the half-plane past the diagonal: the
         // icon turned back, its centre on the middle of the square's edge along the seam.
-        let size = 2.0 * PICTURE;
+        let size = 2.0 * side;
         let away = size / 2.0 / std::f32::consts::SQRT_2;
-        let at = PICTURE / 2.0 + away - size / 2.0;
-        let dark_half =
-            el().key("dark").absolute(at, at).size(size, size).clip_rounded(0.0).rotate(-std::f32::consts::FRAC_PI_4).child(
-                picture(dark, k.c.layer_03).absolute(size / 2.0 - PICTURE / 2.0, -PICTURE / 2.0).rotate(std::f32::consts::FRAC_PI_4),
-            );
-        let both = el()
-            .size(PICTURE, PICTURE)
-            .radius(super::icon_radius(PICTURE))
-            .clip_rounded(super::icon_radius(PICTURE))
+        let at = side / 2.0 + away - size / 2.0;
+        let dark_half = el()
+            .key("dark")
+            .absolute(at, at)
+            .size(size, size)
+            .clip_rounded(0.0)
+            .rotate(-std::f32::consts::FRAC_PI_4)
+            .child(picture(dark, k.c.layer_03).absolute(size / 2.0 - side / 2.0, -side / 2.0).rotate(std::f32::consts::FRAC_PI_4));
+        el().key("picture")
+            .size(side, side)
+            .radius(super::icon_radius(side))
+            .clip_rounded(super::icon_radius(side))
             .child(picture(light, k.c.layer_04).key("light").absolute(0.0, 0.0))
             .child(dark_half)
-            .a11y_hidden();
-        let ring = in_use.then(|| {
-            el().key("in-use")
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .radius(k.radius.md)
-                .outline(IN_USE, IN_USE_GAP, k.c.border_focus)
-                .a11y_hidden()
-        });
-        let mut tile = col()
-            .key(key)
-            .role("button")
-            .label(label.to_owned())
-            .help(help.to_owned())
-            .w(TILE_W)
-            .h(PAIR_H)
-            .padding(TILE_PAD)
-            .gap(TILE_GAP)
-            .items_center()
-            .radius(k.radius.md)
-            .fill(self.colors.tile_fill)
-            .focusable(true)
-            .focus_ring(2.0, 1.0, k.c.border_focus)
-            .child(both)
-            .child(self.tile_name(label))
-            .children(ring);
-        if !in_use {
-            tile = tile.hover(k.c.hover).press(self.colors.pressed_over_hover).on_press(on_press);
-        }
-        tile
+            .a11y_hidden()
     }
 
-    /// The App icon sheet's last tile: "+ Add image…", which `on_press` follows with a file dialog.
-    pub fn add_tile<S: 'static>(&self, key: &str, on_press: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
+    /// One icon (a blank while its image isn't drawn yet), rounded as an app icon, as a row's picture.
+    pub fn row_icon(&self, image: Option<&rune::Image>) -> El {
+        let picture = el().key("picture").size(ROW_PIC, ROW_PIC).radius(super::icon_radius(ROW_PIC));
+        match image {
+            Some(image) => picture.pixels(image.pixels()),
+            None => picture.fill(self.k.c.layer_04),
+        }
+        .a11y_hidden()
+    }
+
+    /// The list's last row: "+ Add image…", which `on_press` follows with a file dialog.
+    pub fn list_add<S: 'static>(&self, key: &str, on_press: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
         let k = &self.k;
-        col()
+        row()
             .key(key.to_owned())
             .role("button")
             .label("Add image…".to_owned())
-            .w(TILE_W)
-            .h(TILE_H)
-            .padding(TILE_PAD)
-            .gap(TILE_GAP)
-            .center()
+            .w_full()
+            .h(ROW_H)
+            .px(ROW_PAD)
+            .gap(ROW_PAD * 2.0 + 2.0)
+            .center_y()
             .radius(k.radius.md)
-            .border(1.0, k.c.border_strong)
             .hover(k.c.hover)
             .focusable(true)
-            .focus_ring(2.0, 2.0, k.c.border_focus)
+            .focus_ring(2.0, 1.0, k.c.border_focus)
             .on_press_tx(on_press)
-            .child(text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden())
-            .child(text("Add image…".to_owned()).font(k.ty.text_xsmall).color(k.c.text_muted).a11y_hidden())
+            .child(
+                el().key("picture")
+                    .size(ROW_PIC, ROW_PIC)
+                    .radius(super::icon_radius(ROW_PIC))
+                    .border(1.0, k.c.border_strong)
+                    .center()
+                    .child(text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden()),
+            )
+            .child(text("Add image…".to_owned()).font(k.ty.text_small).color(k.c.text_muted).a11y_hidden())
+    }
+
+    /// The list's rows in two columns, the most that fit the sheet; one column where two don't.
+    pub fn list_grid(&self, rows: Vec<El>) -> El {
+        el().w_full().auto_fill_columns(ROW_MIN_W).gap(self.spacing.s3).children(rows)
     }
 
     /// A card's row holding only `text`, muted: what a list without entries says in their place.
@@ -1106,11 +1083,6 @@ impl Ui {
         });
         row().gap(self.spacing.s2).center_y().a11y_hidden().children(drawings.collect::<Vec<_>>())
     }
-
-    /// Tiles in rows, as many to a row as fit.
-    pub fn tile_grid(&self, tiles: Vec<El>) -> El {
-        row().w_full().flex_wrap().gap(self.spacing.s2).children(tiles)
-    }
 }
 
 /// What a theme's editor row holds: one control for both halves, built in each half's
@@ -1146,24 +1118,19 @@ fn widest(texts: &[&str], font: rune::TextStyle) -> f32 {
     texts.iter().map(|t| rune::text::measure(t, &[], font, None).0).fold(0.0, f32::max).ceil()
 }
 
-/// How big an App icon's tiles are: every one as wide, so the grid lines up in columns; an icon's
-/// (and "+ Add image…") as tall as its drawing, name and chips need; a designed pair's, with no
-/// chips, as tall as its drawing and name (two lines) need. The padding, and the gap between the parts.
-const TILE_W: f32 = 96.0;
-const PICTURE: f32 = 40.0;
-const TILE_PAD: f32 = 4.0;
-const TILE_GAP: f32 = 3.0;
-/// A name's line height; its box holds two lines.
-pub(crate) const NAME_LINE: f32 = 13.0;
-const NAME_H: f32 = 2.0 * NAME_LINE;
-/// Extra room over the chips, so an in-use outline (3 pt wide, 2 pt out) clears the name above.
-const CHIPS_MARGIN: f32 = IN_USE + IN_USE_GAP - TILE_GAP;
-const PAIR_H: f32 = 2.0 * TILE_PAD + PICTURE + TILE_GAP + NAME_H;
-const TILE_H: f32 = PAIR_H + TILE_GAP + CHIPS_MARGIN + CHIP;
-
-/// The gap between an App icon's chips: their in-use outlines, 3 pt wide and 2 pt out, never meet;
-/// three chips and two gaps fill a tile's width less its padding.
-const CHIP_GAP: f32 = (TILE_W - 2.0 * TILE_PAD - 3.0 * CHIP) / 2.0;
+/// How big a row of the App icon's list is. Its picture is as tall as the row's content, a name's
+/// line, `NAME_CHIPS` and the chips; the row is that and its padding, so no row is taller than its
+/// picture needs. Rows share the sheet's width in as many equal columns of at least `ROW_MIN_W` as
+/// fit: two in the sheet's widest, one where the window is at its smallest.
+pub(crate) const NAME_LH: f32 = 18.0;
+const NAME_CHIPS: f32 = 6.0;
+pub(crate) const ROW_PIC: f32 = NAME_LH + NAME_CHIPS + CHIP;
+pub(crate) const ROW_PAD: f32 = 4.0;
+const ROW_H: f32 = ROW_PIC + 2.0 * ROW_PAD;
+const ROW_MIN_W: f32 = 220.0;
+/// How opaque the accent is over a row with anything in use, and under the pointer.
+const LIT: f32 = 0.16;
+const LIT_OVER: f32 = 0.24;
 
 /// The kinds of image file the App icon's sheet takes as an icon.
 pub const IMAGES: [&str; 6] = ["png", "jpg", "jpeg", "icns", "tiff", "heic"];

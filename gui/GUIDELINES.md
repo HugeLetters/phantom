@@ -264,9 +264,21 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   (`a_late_icon_undo_does_not_end_a_look_sheet_opened_after_the_icon_sheet`,
   `the_icon_sheets_step_is_older_than_a_look_sheets_done_that_came_after`,
   `a_late_icon_undo_does_not_land_in_the_next_icon_sheet` in `tests/settings.rs`).
-- **An icon's tile in that sheet is a button**: a click anywhere on it but its ☀ and ☾ chips (and an
+- **The App icon's sheet is a list of rows, two columns where two fit** (the user, 2026-12-17):
+  a pair or an icon is a row with its picture at the start, the name beside it on one line (cut in the
+  middle only where it doesn't fit, the full name on hover) and, for an icon, ◐ ☀ ☾ under the name.
+  The picture is as tall as the row's content (name line, gap, chips) and the row is that plus a small
+  padding, so no row looks taller than its icon. Rows share the sheet's width in equal columns of at
+  least 220 pt: two at the sheet's widest, one at the Settings minimum. Chip outlines (2 pt, 1 pt
+  out) stay 4 pt apart and clear of the name above. Enforced in `tests/settings.rs`:
+  `the_icon_list_is_two_columns_where_two_fit`, `an_icon_is_as_tall_as_its_rows_content`,
+  `no_name_in_the_icon_sheet_is_shortened_at_960_by_600`, `a_chips_outline_keeps_clear_of_the_name`.
+- **What's in use is the row's fill**: a row with anything in use (a pair with both halves, an icon with
+  ◐, ☀ or ☾) is filled with the accent at 16 % (24 % under the pointer), and the chip says which half;
+  no ring round a picture (`what_is_in_use_is_filled_down_the_list`).
+- **An icon's row in that sheet is a button**: a click anywhere on it but its ☀ and ☾ chips (and an
   added image's ×) picks the icon for both halves, as ◐ does, and a chip picks only its half. Its
-  accessible name is what ◐ does ("Use Dark Hour in Light and Dark"), and it hovers as a pair's tile
+  accessible name is what ◐ does ("Use Dark Hour in Light and Dark"), and it hovers as a pair's row
   does (`a_click_on_an_icons_tile_picks_both_halves_and_a_chip_only_its_half`).
 - **A picture that re-renders keeps showing its last finished render** until the new one is
   ready, never an empty tile; a color dragged renders the first change and the last, not each

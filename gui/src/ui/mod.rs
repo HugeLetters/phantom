@@ -43,8 +43,10 @@ pub use notice::NOTICES_REST;
 pub use palette::PaletteRow;
 pub use progress::Bar;
 #[cfg(test)]
-pub(crate) use sheet::NAME_LINE;
+pub use sheet::CHIP_REACH;
 pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, titlebar};
+#[cfg(test)]
+pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 pub use status::Tone;
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;

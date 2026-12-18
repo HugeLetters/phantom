@@ -2802,16 +2802,26 @@ fn m_tile_key(icon: &AppIcon, tile: &IconTile) -> String {
     }
 }
 
-/// Every designed pair's tile, outlined while both halves are its icons; every tile's chips in
+/// Whether the row keyed `key` in the App icon's sheet is filled with the accent: it has something
+/// in use.
+fn lit(rt: &Runtime<SettingsWindow>, key: &str) -> bool {
+    let accent = |a: Appearance| rt.state.looks().shown(a).ui.tokens().c.border_focus;
+    let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key}"));
+    // The accent, at the row's fill or a little more under the pointer; a plain hover is the text's color.
+    Appearance::BOTH.iter().any(|a| (e.fill.r, e.fill.g, e.fill.b) == (accent(*a).r, accent(*a).g, accent(*a).b) && e.fill.a > 0.1)
+}
+
+/// Every designed pair's row, filled while both halves are its icons; every icon row's chips in
 /// the App icon's sheet (Follow style's too), outlined while in use: ◐ while both halves are that
-/// icon (or follow the style), else ☀ while the Light half is and ☾ while the Dark half is.
+/// icon (or follow the style), else ☀ while the Light half is and ☾ while the Dark half is; and the
+/// row filled while any of its chips is.
 fn check_icon_chips(rt: &Runtime<SettingsWindow>, m: &Model) {
     let in_use = |key: &str| rt.find(&format!("{key}/#0/in-use")).is_some();
     let [dark, light] = m.icon_halves();
     for (i, pair) in m.pairs.iter().enumerate() {
         let Icons::Pair { dark: d, light: l } = pair else { unreachable!("a pair") };
         let used = dark.as_ref() == Some(d) && light.as_ref() == Some(l);
-        assert_eq!(rt.find(&format!("icon-pair-{i}/in-use")).is_some(), used, "pair {i} in use");
+        assert_eq!(lit(rt, &format!("icon-pair-{i}")), used, "pair {i} in use");
     }
     for tile in m.tiles() {
         let (id, key) = m.tile(&tile);
@@ -2820,6 +2830,7 @@ fn check_icon_chips(rt: &Runtime<SettingsWindow>, m: &Model) {
         assert_eq!(in_use(&format!("{key}-both")), both, "{key}'s ◐");
         assert_eq!(in_use(&format!("{key}-light")), !both && light == id, "{key}'s ☀");
         assert_eq!(in_use(&format!("{key}-dark")), !both && dark == id, "{key}'s ☾");
+        assert_eq!(lit(rt, &key), light == id || dark == id, "{key}'s row filled while any chip is in use");
     }
     assert!(rt.find(&format!("icon-image-{}", m.added.len())).is_none(), "no more added");
     assert!(rt.find("icon-add").is_some(), "+ Add image…");
@@ -4106,8 +4117,8 @@ fn a_style_in_each_half_has_its_own_column() {
     assert!(d.settings.find("edit-tone-join").is_some(), "Tone joins again");
 }
 
-/// The App icon's sheet (#87): first Pairs, a tile for each designed pair, which one click
-/// applies (both halves), outlined while both halves are its icons; then Icons: Follow style and
+/// The App icon's sheet (#87): first Pairs, a row for each designed pair, which one click
+/// applies (both halves), filled while both halves are its icons; then Icons: Follow style and
 /// every icon, each with ◐ ☀ ☾ (Follow style too, so one half can follow it), ◐ that icon (or
 /// following) in both, ☀ in Light and ☾ in Dark, the other half as it is. In use means one thing:
 /// ◐ outlined only while both halves are that icon, else ☀ under the Light half's and ☾ under the
@@ -4130,7 +4141,7 @@ fn the_app_icons_sheet() {
         }
         press(&mut d, "icon-pair-1");
         assert_eq!(choice(&d), Some(pairs[1].icons()), "a pair's tile: both halves");
-        assert!(d.settings.find("icon-pair-1/in-use").is_some() && d.settings.find("icon-pair-0/in-use").is_none(), "it in use");
+        assert!(lit(&d.settings, "icon-pair-1") && !lit(&d.settings, "icon-pair-0"), "it in use");
         assert_eq!(marked(&d, &format!("icon-{}", pairs[1].light)), [false, true, false], "its Light icon's ☀");
         assert_eq!(marked(&d, &format!("icon-{}", pairs[1].dark)), [false, false, true], "its Dark icon's ☾");
         press(&mut d, "icon-follow-dark");
@@ -4140,13 +4151,13 @@ fn the_app_icons_sheet() {
             "☾ of Follow theme: the Dark half follows it"
         );
         assert_eq!(marked(&d, "icon-follow"), [false, false, true]);
-        assert!(d.settings.find("icon-pair-1/in-use").is_none(), "the pair no longer in use");
+        assert!(!lit(&d.settings, "icon-pair-1"), "the pair no longer in use");
         press(&mut d, "icon-dark-hour-both");
         assert_eq!(choice(&d), Some(Icons::One { icon: "dark-hour".into() }), "◐ of an icon of a pair: it alone, in both");
         assert_eq!(marked(&d, "icon-dark-hour"), [true, false, false], "◐ alone in use");
         press(&mut d, "icon-full-moon-light");
         assert_eq!(choice(&d), Some(Icons::Pair { dark: "dark-hour".into(), light: "full-moon".into() }), "☀: the Light half alone");
-        assert!(d.settings.find("icon-pair-0/in-use").is_some(), "the designed pair it makes, in use");
+        assert!(lit(&d.settings, "icon-pair-0"), "the designed pair it makes, in use");
         // ☀ drawn light and ☾ dark, apart.
         let fresh = Theme::fresh();
         let [light, dark] = Appearance::BOTH.map(|a| Look::build(fresh.get(a)).ui.tokens().c.page);
@@ -4155,7 +4166,11 @@ fn the_app_icons_sheet() {
         let rect = |key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{key}"));
         for (left, right) in [("both", "light"), ("light", "dark")] {
             let (a, b) = (rect(&format!("icon-phantom-{left}")), rect(&format!("icon-phantom-{right}")));
-            assert!(b[0] - (a[0] + a[2]) >= 2.0 * 5.0, "{left} and {right}: outlines 5 pt out never meet ({a:?}, {b:?})");
+            let reach = crate::ui::CHIP_REACH;
+            assert!(
+                b[0] - (a[0] + a[2]) >= 2.0 * reach + 4.0,
+                "{left} and {right}: outlines {reach} pt out stay 4 pt apart ({a:?}, {b:?})"
+            );
         }
         match close {
             "escape" => d.key(KeyEvent { key: Key::Escape, mods: Mods::default() }),
@@ -4882,29 +4897,161 @@ fn seven_pairs() -> Manifest {
     Manifest::parse(&json, |_| Ok(bytes.clone())).expect("a manifest")
 }
 
-/// The App icon sheet's Pairs are tiles of the Icons' width, but shorter (no chips), on the Icons' grid: pair `i` has the
-/// column of icon `i`, and a seventh wraps to another row, as the number of pairs isn't fixed
-/// (#87).
+/// Every row of the App icon's sheet, in order: the pairs, Follow theme, the icons, "+ Add image…".
+fn icon_rows() -> Vec<(String, String)> {
+    let m = manifest();
+    m.pairs()
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (format!("icon-pair-{i}"), p.name.clone()))
+        .chain(std::iter::once(("icon-follow".to_owned(), "Follow theme".to_owned())))
+        .chain(m.icons().iter().map(|i| (format!("icon-{}", i.id), i.name.clone())))
+        .collect()
+}
+
+/// The sheet's list, opened at `size`.
+fn icons_sheet_at(size: (f32, f32)) -> Desk {
+    let mut d = appearance_tab();
+    d.settings.set_viewport(size, 2.0);
+    d.settle();
+    press(&mut d, "app-icon-choose");
+    d
+}
+
+/// What a row's part (`picture`, `name`) is drawn as: its box.
+fn part(d: &Desk, row: &str, key: &str) -> [f32; 4] {
+    let inside = format!("{row}/");
+    let e = d.settings.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && e.path.contains(&inside) && !e.exiting);
+    e.unwrap_or_else(|| panic!("{row}'s {key}")).rect
+}
+
+/// The App icon's rows are in two columns: at 960 pt wide as at any width that fits two, every row
+/// one height and the pairs on the icons' grid; one column where two don't fit, at the 480 pt
+/// minimum (#87).
 #[test]
-fn pair_tiles_are_on_the_icons_grid() {
+fn the_icon_list_is_two_columns_where_two_fit() {
+    let columns = |d: &Desk| {
+        let mut xs: Vec<f32> =
+            icon_rows().iter().map(|(k, _)| super::generated::rect_of(&d.settings, k).unwrap_or_else(|| panic!("{k}"))[0]).collect();
+        xs.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+        xs.sort_by(f32::total_cmp);
+        xs.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+        xs
+    };
+    for size in [(960.0, 600.0), (640.0, 600.0), (960.0, 900.0)] {
+        let d = icons_sheet_at(size);
+        let xs = columns(&d);
+        assert_eq!(xs.len(), 2, "{size:?}: two columns, {xs:?}");
+        let rect = |k: &str| super::generated::rect_of(&d.settings, k).unwrap_or_else(|| panic!("{k}"));
+        let (first, second) = (rect("icon-pair-0"), rect("icon-pair-1"));
+        assert_eq!(first[1], second[1], "{size:?}: pairs 0 and 1 side by side");
+        assert!(second[0] >= first[0] + first[2], "{size:?}: the second column after the first");
+        for (key, _) in icon_rows() {
+            assert!((rect(&key)[3] - rect("icon-follow")[3]).abs() < 0.01, "{size:?}: {key} is as tall as every row");
+        }
+        let add = rect("icon-add");
+        assert!((add[3] - first[3]).abs() < 0.01 && add[2] == first[2], "{size:?}: + Add image… is a row like the others");
+    }
+    let d = icons_sheet_at((480.0, 320.0));
+    assert_eq!(columns(&d).len(), 1, "one column at the minimum");
+    // However many pairs there are, pair `i` is in column `i % 2`, and the Icons come below the last.
     let mut d = appearance_tab();
     d.settings.state.app_icon = AppIcon::new(Some(seven_pairs()), None, Looks::default().app_icons(), |_| {});
     d.settle();
     press(&mut d, "app-icon-choose");
-    let rect = |key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{key}"));
-    let icons: Vec<[f32; 4]> =
-        std::iter::once("icon-follow".to_owned()).chain((0..8).map(|i| format!("icon-i{i}"))).map(|k| rect(&k)).collect();
-    let columns = icons.iter().take_while(|r| r[1] == icons[0][1]).count();
-    assert!((2..7).contains(&columns), "the icons wrap too, in {columns} columns");
-    let pairs: Vec<[f32; 4]> = (0..7).map(|i| rect(&format!("icon-pair-{i}"))).collect();
+    let rect = |k: String| super::generated::rect_of(&d.settings, &k).unwrap_or_else(|| panic!("{k}"));
+    let pairs: Vec<[f32; 4]> = (0..7).map(|i| rect(format!("icon-pair-{i}"))).collect();
     for (i, pair) in pairs.iter().enumerate() {
-        assert_eq!(pair[2], icons[0][2], "pair {i} is as wide as an icon's tile");
-        assert!(pair[3] < icons[0][3], "pair {i} is shorter: no chips, no empty room for them");
-        assert_eq!(pair[0], icons[i % columns][0], "pair {i} in the column of icon {}", i % columns);
-        assert_eq!(pair[1], pairs[i - i % columns][1], "pair {i} on its row");
+        assert_eq!(pair[0], pairs[i % 2][0], "pair {i} in column {}", i % 2);
+        assert_eq!(pair[1], pairs[i - i % 2][1], "pair {i} on its row");
     }
-    assert!(pairs[6][1] > pairs[0][1], "seven pairs wrap to a second row");
-    assert!(icons[0][1] > pairs[6][1] + pairs[6][3], "the Icons below the last row of pairs");
+    assert!(pairs[6][1] > pairs[0][1], "seven pairs wrap to more rows");
+    assert!(rect("icon-follow".into())[1] > pairs[6][1] + pairs[6][3], "the Icons below the last row of pairs");
+}
+
+/// An icon is as tall as its row's content: its row is that and a small padding, with the name
+/// at its top and the chips ending at its bottom, so no row is taller than its icon needs; pairs'
+/// rows are the same height (#87).
+#[test]
+fn an_icon_is_as_tall_as_its_rows_content() {
+    let d = icons_sheet_at((960.0, 600.0));
+    let pad = crate::ui::ROW_PAD;
+    for (key, _) in icon_rows() {
+        let row = super::generated::rect_of(&d.settings, &key).unwrap_or_else(|| panic!("{key}"));
+        let picture = part(&d, &key, "picture");
+        assert!((picture[3] - crate::ui::ROW_PIC).abs() < 0.01 && (picture[2] - picture[3]).abs() < 0.01, "{key}: a square, {picture:?}");
+        assert!(
+            (picture[1] - row[1] - pad).abs() < 0.01 && (row[1] + row[3] - picture[1] - picture[3] - pad).abs() < 0.01,
+            "{key}: {pad} pt above and below the icon, row {row:?}, icon {picture:?}"
+        );
+        if !key.starts_with("icon-pair-") {
+            let name = part(&d, &key, "name");
+            let chip = super::generated::rect_of(&d.settings, &format!("{key}-both")).expect("a chip");
+            assert!((name[1] - picture[1]).abs() < 0.01, "{key}: the name at the icon's top, {name:?} {picture:?}");
+            assert!(
+                (chip[1] + chip[3] - picture[1] - picture[3]).abs() < 0.01,
+                "{key}: the chips end at the icon's bottom, {chip:?} {picture:?}"
+            );
+        }
+    }
+}
+
+/// Every pair's and icon's name is drawn whole at 960×600: no "…" for a name of the shipped icons.
+/// A name too long for its row is cut in the middle, and its row's hover has it whole (#87).
+#[test]
+fn no_name_in_the_icon_sheet_is_shortened_at_960_by_600() {
+    let d = icons_sheet_at((960.0, 600.0));
+    let font = Look::build(Theme::fresh().get(Appearance::Light)).ui.tokens().ty.text_small.lh(crate::ui::NAME_LH);
+    for (key, name) in icon_rows() {
+        let rect = part(&d, &key, "name");
+        let (wide, _) = rune::text::measure(&name, &[], font, None);
+        assert!(wide <= rect[2] + 0.5, "{key}: {name:?} is {wide} pt wide, past its box {rect:?}");
+    }
+}
+
+/// An in-use chip's outline never reaches the name above it, whatever the name's length (#87).
+#[test]
+fn a_chips_outline_keeps_clear_of_the_name() {
+    let mut d = appearance_tab();
+    let bytes = std::fs::read(manifest_dir().join("full-moon.icns")).expect("a shipped icon");
+    let json = r#"{"default": "a", "icons": [{"id": "a", "name": "An icon with a name far too long to show in one line at all, not even in two columns", "file": "a.icns"},
+        {"id": "b", "name": "Moon", "file": "b.icns"}], "pairs": []}"#;
+    let long = Manifest::parse(json, |_| Ok(bytes.clone())).expect("a manifest");
+    d.settings.state.app_icon = AppIcon::new(Some(long), None, Looks::default().app_icons(), |_| {});
+    d.settle();
+    press(&mut d, "app-icon-choose");
+    for id in ["a", "b"] {
+        let name = part(&d, &format!("icon-{id}"), "name");
+        let row = super::generated::rect_of(&d.settings, &format!("icon-{id}")).expect("a row");
+        for half in ["both", "light", "dark"] {
+            let chip = super::generated::rect_of(&d.settings, &format!("icon-{id}-{half}")).expect("a chip");
+            let reach = crate::ui::CHIP_REACH;
+            assert!(chip[1] - reach >= name[1] + name[3], "icon {id}'s {half} chip {chip:?}: its outline reaches the name {name:?}");
+            assert!(chip[1] + chip[3] + reach <= row[1] + row[3], "icon {id}'s {half} chip {chip:?}: its outline leaves the row {row:?}");
+        }
+    }
+}
+
+/// What's in use shows on its row, down the list: a row with anything in use (a pair with both
+/// halves, an icon with ◐, ☀ or ☾) is filled with the accent, no other is (#87).
+#[test]
+fn what_is_in_use_is_filled_down_the_list() {
+    let mut d = icons_sheet_at((960.0, 600.0));
+    let filled = |d: &Desk| -> Vec<String> { icon_rows().into_iter().map(|(k, _)| k).filter(|k| lit(&d.settings, k)).collect() };
+    assert_eq!(filled(&d), ["icon-follow"], "a fresh install follows the theme");
+    let pairs = manifest().pairs().to_vec();
+    press(&mut d, "icon-pair-1");
+    let mut want = vec!["icon-pair-1".to_owned(), format!("icon-{}", pairs[1].light), format!("icon-{}", pairs[1].dark)];
+    want.sort();
+    let mut got = filled(&d);
+    got.sort();
+    assert_eq!(got, want, "a pair: its row and its two icons'");
+    press(&mut d, "icon-phantom-light");
+    let got = filled(&d);
+    assert!(
+        got.contains(&"icon-phantom".to_owned()) && !got.contains(&"icon-pair-1".to_owned()),
+        "☀ alone: that icon's row, no pair's: {got:?}"
+    );
 }
 
 /// A designed pair in use marks the ☀ chip under its Light icon and the ☾ chip under its Dark one
@@ -5019,58 +5166,6 @@ fn the_app_icon_rows_caption_names_what_the_halves_show() {
     let (light, dark) = both.split_once(" · ").expect("both names");
     assert_eq!(light, "Full Moon");
     assert!(dark.contains('…') && dark.chars().count() <= 24, "a long one shortened in the middle: {dark}");
-}
-
-/// The name drawn in the tile keyed `tile`: its text and its box.
-fn tile_name_of(d: &Desk, tile: &str) -> (String, [f32; 4]) {
-    let end = format!("{tile}/name");
-    let e = d.settings.elements().into_iter().find(|e| e.path.ends_with(&end) && !e.exiting).unwrap_or_else(|| panic!("{end}"));
-    (e.text.unwrap_or_default(), e.rect)
-}
-
-/// No icon's or pair's name in the sheet is shortened: each is drawn whole, in the two lines its box
-/// holds (#87).
-#[test]
-fn no_name_in_the_icon_sheet_is_shortened() {
-    let mut d = appearance_tab();
-    press(&mut d, "app-icon-choose");
-    let m = manifest();
-    let tiles: Vec<(String, String)> = m
-        .pairs()
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (format!("icon-pair-{i}"), p.name.clone()))
-        .chain(m.icons().iter().map(|i| (format!("icon-{}", i.id), i.name.clone())))
-        .collect();
-    assert!(tiles.len() >= 20);
-    let font = Look::build(Theme::fresh().get(Appearance::Light)).ui.tokens().ty.text_xsmall.lh(crate::ui::NAME_LINE);
-    for (tile, name) in tiles {
-        let (shown, rect) = tile_name_of(&d, &tile);
-        assert_eq!(shown, name, "{tile}: the name whole");
-        let (_, wrapped) = rune::text::measure(&name, &[], font, Some(rect[2]));
-        assert!(wrapped <= rect[3] + 0.5, "{tile}: {name:?} wraps to {wrapped} pt, past its box {rect:?}");
-    }
-}
-
-/// An in-use chip's outline (3 pt, 2 pt out) never reaches the name above it, whatever the name's
-/// length (#87).
-#[test]
-fn a_chips_outline_keeps_clear_of_the_name() {
-    let mut d = appearance_tab();
-    let bytes = std::fs::read(manifest_dir().join("full-moon.icns")).expect("a shipped icon");
-    let json = r#"{"default": "a", "icons": [{"id": "a", "name": "An icon with a name far too long to show in two lines at all", "file": "a.icns"},
-        {"id": "b", "name": "Moon", "file": "b.icns"}], "pairs": []}"#;
-    let long = Manifest::parse(json, |_| Ok(bytes.clone())).expect("a manifest");
-    d.settings.state.app_icon = AppIcon::new(Some(long), None, Looks::default().app_icons(), |_| {});
-    d.settle();
-    press(&mut d, "app-icon-choose");
-    for id in ["a", "b"] {
-        let (_, name) = tile_name_of(&d, &format!("icon-{id}"));
-        for half in ["both", "light", "dark"] {
-            let chip = super::generated::rect_of(&d.settings, &format!("icon-{id}-{half}")).expect("a chip");
-            assert!(chip[1] - 5.0 >= name[1] + name[3], "icon {id}'s {half} chip {chip:?}: its outline reaches the name {name:?}");
-        }
-    }
 }
 
 /// The tab's App icon row is one line: the label, then in a row the caption, the previews and Edit…,
