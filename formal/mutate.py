@@ -4,6 +4,7 @@ runs the checks, and says which caught it. A bug no check catches means the spec
 
     formal/mutate.py link [NAME...]   the Stateright model, beside the connection's property tests
     formal/mutate.py gate [NAME...]   the Verus proofs, beside the gate's unit tables
+    formal/mutate.py life [NAME...]   the lifecycle's Stateright model, beside the machine's own tests
 
 Run from the worktree, tree committed or not: each mutant is written into the file, run on the Linux
 worker (scripts/heavy.sh, formal/gate/verify.sh's ssh), and the file put back, however the run ends.
@@ -20,7 +21,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from mutants import GATE, LINK  # noqa: E402
+from mutants import GATE, LIFE, LINK  # noqa: E402
 
 repo = Path(__file__).resolve().parents[1]
 logs = Path(os.environ.get("TMPDIR", "/tmp")) / "mutants"
@@ -106,9 +107,11 @@ def main():
     # Killed, the file is still put back (`finally`).
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     target, only = sys.argv[1], set(sys.argv[2:])
-    mutants = {"link": LINK, "gate": GATE}[target]
+    mutants = {"link": LINK, "gate": GATE, "life": LIFE}[target]
     if target == "link":
         print("| # | Bug seeded | Stateright (`explore`) | Property tests (`connection::tests`) |")
+    elif target == "life":
+        print("| # | Bug seeded | Stateright (`run::explore`) | The machine's own tests |")
     else:
         print("| # | Bug seeded | Verus lemmas failing | Unit tables (`gate::tests`) |")
     print("|---|---|---|---|")
@@ -130,6 +133,24 @@ def main():
             props = re.findall(r'Unexpected "([^"]+)" counterexample|Expected a "([^"]+)" example', log)
             caught = "; ".join(a or f"no example of {b}" for a, b in props)
             print(f"| {i} | {says} | {caught or short(model, '')} | {short(tests, 'connection::tests::')} |", flush=True)
+        elif target == "life":
+            service = ["-p", "service", "--bin", "phantom-service"]
+            # The machine the bug is in: its tables and property tests. One in the model's copy of
+            # run.rs has none.
+            own = {
+                "service/src/lifetime.rs": lambda: cargo(f"{name}.tests", 600, [*service, "lifetime::tests"]),
+                "client/src/connection.rs": lambda: cargo(f"{name}.tests", 300, ["-p", "client", "--lib", "connection::tests"]),
+            }.get(path)
+            model, tests = with_mutant(
+                path,
+                text,
+                lambda: (cargo(f"{name}.explore", 900, [*service, "run::explore"]), own() if own else None),
+            )
+            log = (logs / f"{name}.explore.log").read_text()
+            props = re.findall(r'Unexpected "([^"]+)" counterexample|Expected a "([^"]+)" example', log)
+            caught = "; ".join(a or f"no example of {b}" for a, b in props)
+            mine = "n/a (the model's own copy)" if tests is None else short([t.split("::")[-1] for t in tests], "")
+            print(f"| {i} | {says} | {caught or short(model, '')} | {mine} |", flush=True)
         else:
             lemmas = verus(name, {path: text})
             tests = with_mutant(path, text, lambda: cargo(name, 600, ["-p", "lifecycle", "--lib", "gate::"]))

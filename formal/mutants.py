@@ -4,6 +4,9 @@ the code that moves it fails the audit loudly rather than skipping the mutant.""
 
 C = "client/src/connection.rs"
 G = "lifecycle/src/gate.rs"
+L = "service/src/lifetime.rs"
+# The model's own copy of what run.rs does: a bug there is one the model would catch if run.rs had it.
+E = "service/src/run/explore.rs"
 
 LINK = [
     (
@@ -225,5 +228,106 @@ GATE = [
         G,
         "ResumeWithoutCheck if !torrent.pieces => Deny(S::CheckDue),",
         "ResumeWithoutCheck if !torrent.pieces && !torrent.away => Deny(S::CheckDue),",
+    ),
+]
+
+LIFE = [
+    (
+        "idle-under-client",
+        "an idle service doesn't count a connection that opens: it stops under its client",
+        L,
+        "(Idle { .. }, Opened) => Serving { clients: 1 },",
+        "(Idle { .. }, Opened) => state.clone(),",
+    ),
+    (
+        "shutdown-ignored",
+        "a Shutdown (or SIGTERM) to a running service is ignored",
+        L,
+        "(Starting | Idle { .. } | Serving { .. }, Shutdown) => Ok(Stopping),",
+        "(Starting | Idle { .. } | Serving { .. }, Shutdown) => Ok(state.clone()),",
+    ),
+    (
+        "never-exits",
+        "its engine stopped, the service stays stopping",
+        L,
+        "(Stopping, EngineStopped) => Exiting,",
+        "(Stopping, EngineStopped) => Stopping,",
+    ),
+    (
+        "stopping-answers",
+        "a stopping service answers hellos as itself",
+        L,
+        "(State::Restarting { stop: true, .. } | State::Stopping | State::Exiting, Needs::Engine | Needs::Nothing) => {",
+        "(State::Stopping, _) => Admit::Now,\n        (State::Restarting { stop: true, .. } | State::Exiting, Needs::Engine | Needs::Nothing) => {",
+    ),
+    (
+        "takes-other",
+        "a client takes a service of another build (the old one, after an update) as its own",
+        C,
+        "(Connecting, Hello { build: Build::Other }) => replacing(Step::Act, true),",
+        "(Connecting, Hello { build: Build::Other }) => Connected { since: at },",
+    ),
+    (
+        "taken-connects",
+        "a client whose start was taken by a service of another build connects to it",
+        C,
+        "(Spawning { .. }, Hello { build: Build::Other }) => lost(Lost::Taken),",
+        "(Spawning { .. }, Hello { build: Build::Other }) => Connected { since: at },",
+    ),
+    (
+        "spawn-while-held",
+        "a client starts a service while one still holds the data dir",
+        C,
+        "(Connecting, Going { .. }) => replacing(look, false),",
+        "(Connecting, Going { .. }) => spawning,",
+    ),
+    (
+        "last-close-uncounted",
+        "the last client closing leaves the service serving none: it never goes idle",
+        L,
+        "(Serving { clients: 1 }, Closed) => Idle { since: at },",
+        "(Serving { clients: 1 }, Closed) => Serving { clients: 0 },",
+    ),
+    (
+        "closed-stuck",
+        "a connection whose service went after a while is stuck, not started again",
+        C,
+        "(Connected { .. }, Closed | Gone) => Connecting,",
+        "(Connected { .. }, Closed | Gone) => Stuck { refused: None },",
+    ),
+    (
+        "pre-1116",
+        "#1116 back: the lock let go when the loop ends, before what still runs has run out",
+        E,
+        "proc.phase = Phase::Draining { until: now + super::RUNS_OUT_WITHIN };",
+        "proc.locked = false;\n                proc.phase = Phase::Draining { until: now + super::RUNS_OUT_WITHIN };",
+    ),
+    (
+        "stale-socket",
+        "a start doesn't remove a socket a crash left: binding fails, and the service exits",
+        E,
+        "                // The socket removed, whatever left it, and bound.\n",
+        "                if w.socket == Sock::Stale {\n                    Self::gone(&mut w, p, false);\n                    return Some(w);\n                }\n",
+    ),
+    (
+        "no-watchdog",
+        "a stop that sticks is never cut short",
+        E,
+        "Some(lifetime::State::Stopping) if p.slow => p.watch.map(|at| at + proto::STOP_WITHIN),",
+        "Some(lifetime::State::Stopping) if p.slow => None,",
+    ),
+    (
+        "lock-file",
+        "the lock is a file a crash leaves held, not the OS's lock that ends with the process",
+        E,
+        "                w.fault = Some(Fault::Crash);\n",
+        "                w.fault = Some(Fault::Crash);\n                w.procs[p].phase = Phase::Gone;\n                w.procs[p].slow = false;\n                return Some(w);\n",
+    ),
+    (
+        "shutdown-closes-at-once",
+        "a Shutdown's connection closes at once, not once the service refuses",
+        E,
+        "if client.wants() && client.call.is_some() && client.on.is_none_or(|p| !w.procs[p].admits()) {",
+        "if client.wants() && client.call.is_some() {",
     ),
 ]
