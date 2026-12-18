@@ -3669,6 +3669,20 @@ fn a_swatch_partly_shown_opens_its_picker_where_it_is() {
     replay(m, &[Step::Done, Step::EditActive, Step::TypeColor(light, "focus_ring", "#3366ff".into())]);
 }
 
+/// #1311: in the current theme's sheet opened again (Phantom's long list in the Light column), a
+/// swatch at the bottom edge opens its picker and "#123" is typed; ⌘Z in the main window leaves the
+/// field, whose note grows the row: the sheet scrolls so the swatch beside the open picker shows.
+#[test]
+fn a_note_under_an_open_pickers_row_keeps_its_swatch_in_sight() {
+    let sample = &crate::style::tests::SAMPLE;
+    let dark =
+        crate::style::ThemeHalf { style: sample, settings: crate::style::setting::Values::defaults(crate::style::Style::settings(sample)) };
+    let mut m = start_model(true, Theme { light: crate::style::phantom::theme_half(false), dark }, Vec::new(), false, 0);
+    m.open_editor(Target::Active);
+    let light = Side::Only(Appearance::Light);
+    replay(m, &[Step::Done, Step::EditActive, Step::TypeColor(light, "warning_edge", "#123".into()), Step::Undo(Which::Main)]);
+}
+
 /// The label a style setting is shown under.
 fn shown_label(m: &Model, key: &str) -> &'static str {
     let theme = m.theme_edited();
