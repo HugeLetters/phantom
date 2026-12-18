@@ -290,6 +290,6 @@ mod tests {
                 then: |_, _, d| d.is_none(),
             },
         ];
-        table(next, &todo, &[]);
+        table(<Add as Machine>::next, &todo, &[]);
     }
 }

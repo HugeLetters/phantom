@@ -2243,7 +2243,7 @@ mod tests {
                 then: |_, _, todo| todo.is_none(),
             },
         ];
-        table(|s, lib| next(s, *lib), &rows, &[]);
+        table(<Torrent as machine::Machine>::next, &rows, &[]);
     }
 
     /// What the person's Check or Resume keeps to put back at a Cancel check (rule 5): every phase.
