@@ -73,7 +73,6 @@ enum Step {
     /// Pin a port another program has, so the service listens on a temporary one; change the
     /// folder, which mustn't restart the engine; then let the port go and the service pick it.
     FolderWhilePinnedTaken {
-        port: NonZeroU16,
         folder: usize,
     },
     /// Stop the service and start a new one.
@@ -111,7 +110,7 @@ fn step() -> impl Strategy<Value = Step> {
         )
             .prop_map(|(at, value)| Step::Seeding { at, value }),
         1 => port().prop_map(Step::ConnectDuringRestart),
-        1 => (port(), 0..2usize).prop_map(|(port, folder)| Step::FolderWhilePinnedTaken { port, folder }),
+        1 => (0..2usize).prop_map(|folder| Step::FolderWhilePinnedTaken { folder }),
         1 => Just(Step::Restart),
     ]
 }
@@ -442,8 +441,10 @@ impl Case {
                 prop_assert_eq!(service_pid(), self.pid.clone(), "the same service");
                 change.join().unwrap().unwrap()
             }
-            Step::FolderWhilePinnedTaken { port, folder: i } => {
-                let held = std::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, port.get())).unwrap();
+            Step::FolderWhilePinnedTaken { folder: i } => {
+                // The test takes the port itself, from the OS: a fixed one may already be held by another program.
+                let held = std::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).unwrap();
+                let port = NonZeroU16::new(held.local_addr().unwrap().port()).unwrap();
                 let pinned = self.client.set_setting(Setting::ListenPort(Some(port))).unwrap();
                 prop_assert_ne!(pinned.listening_on, port, "a temporary port while it's taken");
                 let restarts = engine_restarts();
