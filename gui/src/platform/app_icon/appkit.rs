@@ -378,7 +378,7 @@ impl State {
         }
         let (mut pictures, mut missing) = ([None, None], Vec::new());
         for dark in [false, true] {
-            pictures[usize::from(dark)] = match dock_image(&self.manifest, self.choice.as_ref(), &self.theme, &self.drawn, dark) {
+            pictures[usize::from(dark)] = match dock_image(&self.manifest, self.choice.as_ref(), &self.style, &self.drawn, dark) {
                 DockImage::Bundle => None,
                 DockImage::Icon(icon) => Some(icon.bytes.as_slice()),
                 DockImage::Drawn(svg) => match self.rendered.iter().find(|(s, _)| s == svg) {
