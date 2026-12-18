@@ -747,7 +747,7 @@ fn style_control(
                 let field = ui
                     .text_field(control_key.clone(), &field.text, &format!("{} hex", setting.label))
                     .on_edit(move |s: &mut SettingsWindow| s.sheet.as_mut().expect("the sheet is open").color_edit(side, key))
-                    .on_submit(move |s: &mut SettingsWindow, _| submit_color(s, side, key))
+                    .on_submit(move |s: &mut SettingsWindow, tx| submit_color(s, side, key, tx))
                     // As tall as the button beside it; the popup gives it the row's room.
                     .height(FIELD_HEIGHT)
                     .build();
