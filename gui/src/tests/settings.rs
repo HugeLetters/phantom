@@ -3216,11 +3216,10 @@ fn a_long_default_folder_is_cut_in_the_middle_with_the_whole_path_on_hover() {
     assert!(path.rect[3] <= element(&d.settings, "keep_awake-note").rect[3].max(20.0), "one line");
 }
 
-/// The home folder is written `~` by the path block, the whole path on hover; with no home folder (Windows)
-/// the path is shown as it is.
+/// The home folder is written `~` by the path block, the whole path on hover.
 #[test]
 fn a_default_folder_in_the_home_folder_shows_as_tilde() {
-    let Some(home) = (!cfg!(windows)).then(proto::platform::home).flatten() else { return };
+    let Some(home) = proto::platform::home() else { return };
     let folder = home.join("Torrents");
     let (d, _) = folder_row(MemoryService::new().with_default_destination(Some(folder.clone())), (600.0, 460.0));
     let path = element(&d.settings, "default_destination-path");

@@ -1,6 +1,6 @@
 //! A path shown as a value: [`Ui::path`], and the line that takes its place when it can't be reached.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use rune::{El, icon, row, text};
 
@@ -15,8 +15,9 @@ impl Ui {
     /// the whole path on hover. The text is keyed `key`, its line `{key}-line` (its width is `room`
     /// as laid out last, `None` before the first layout), the icon `{key}-icon`.
     ///
-    /// The home folder is shown as `~`, by this block, where the platform has one. On Windows there's
-    /// no `~`: the path is shown as it is.
+    /// The block writes where the path is, kept whole by the cut: the home folder as `~` (`~\\` on
+    /// Windows), and a volume of the person's (`/Volumes/<Name>`, `/media/<me>/<Name>`,
+    /// `/run/media/<me>/<Name>`) as its name after a drive glyph, keyed `{key}-drive`.
     ///
     /// `changeable`: the path is a value a person can change (Settings' default folder), so a
     /// folder icon marks it; a path in a list or a notice has none.
@@ -114,11 +115,11 @@ impl PathView<'_> {
         let ui = self.ui;
         let home = crate::platform::tilde_home();
         let whole = self.whole.as_deref().unwrap_or(self.path).display().to_string();
-        let mut shown = with_tilde(self.path, home.as_deref());
+        let Shown { text: mut shown, drive, place } = shown(self.path, home.as_deref(), &crate::platform::volumes());
         let (font, ink) = if self.cell { (ui.cell_font(), ui.cell_ink()) } else { (ui.k.ty.text_small, ui.k.c.text_muted) };
         if let Some(room) = self.room {
-            let room = room - if self.changeable { ICON + ui.spacing.s3 } else { 0.0 };
-            shown = super::shorten_path(&shown, |t| rune::text::measure(t, &[], font, None).0 <= room);
+            let icons = usize::from(self.changeable) as f32 * (ICON + ui.spacing.s3) + usize::from(drive) as f32 * (ICON + ui.spacing.s2);
+            shown = super::shorten_path_after(&shown, place, |t| rune::text::measure(t, &[], font, None).0 <= room - icons);
         }
         let words = text(shown).font(font).color(ink).key(self.key.clone()).truncate_middle().help(whole);
         // In a cell, the whole cell shows the hover, as a table's text does.
@@ -127,17 +128,36 @@ impl PathView<'_> {
             Some(note) => words.help_row(note),
             None => words,
         };
+        // A volume: its drive glyph before its name, as the folder icon is before the path.
+        let words = match drive {
+            true => row()
+                .gap(ui.spacing.s2)
+                .center_y()
+                .min_w(0.0)
+                .shrink()
+                .child(icon(ui.icon(Icon::Drive), ICON).color(ink).key(format!("{}-drive", self.key)))
+                .child(words.min_w(0.0).shrink()),
+            false => words,
+        };
         let mark = self.changeable.then_some((Icon::Folder, ui.k.c.text_muted));
         ui.path_line_in(&self.key, font, mark, words)
     }
 }
 
-/// `path` with `home` as `~`: `~/Downloads` for `/Users/me/Downloads`; as it is when it's not under `home`.
+/// `path` with `home` as `~`: `~/Downloads` for `/Users/me/Downloads`, `~\\Downloads` for
+/// `C:\\Users\\me\\Downloads`; as it is when it's not under `home`. Read as text, so a Windows path reads the
+/// same wherever this runs.
 pub(crate) fn with_tilde(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Some(rest) => Path::new("~").join(rest).display().to_string(),
-        None => path.display().to_string(),
+    let whole = path.display().to_string();
+    let Some(home) = home.map(|h| h.display().to_string()) else { return whole };
+    let home = home.trim_end_matches(['/', '\\']);
+    if home.is_empty() {
+        return whole;
+    }
+    match whole.strip_prefix(home) {
+        Some("") => "~".into(),
+        Some(rest) if rest.starts_with(['/', '\\']) => format!("~{rest}"),
+        _ => whole,
     }
 }
 
@@ -152,8 +172,25 @@ pub(crate) struct Shown {
 
 /// `path` as it reads: the home folder as `~`; a volume of the person's (a folder in one of `volumes`,
 /// where the system mounts them) as its name after a drive glyph.
-pub(crate) fn shown(path: &Path, home: Option<&Path>, _volumes: &[PathBuf]) -> Shown {
-    Shown { text: with_tilde(path, home), drive: false, place: 0 }
+pub(crate) fn shown(path: &Path, home: Option<&Path>, volumes: &[PathBuf]) -> Shown {
+    let text = with_tilde(path, home);
+    if text.starts_with('~') {
+        return Shown { text, drive: false, place: 1 };
+    }
+    for root in volumes {
+        let Ok(rest) = path.strip_prefix(root) else { continue };
+        let mut parts = rest.components();
+        let Some(Component::Normal(name)) = parts.next() else { continue };
+        let rest = parts.as_path();
+        let place = name.to_string_lossy().chars().count();
+        let text = if rest.as_os_str().is_empty() {
+            name.to_string_lossy().into_owned()
+        } else {
+            Path::new(name).join(rest).display().to_string()
+        };
+        return Shown { text, drive: true, place };
+    }
+    Shown { text, drive: false, place: 0 }
 }
 
 #[cfg(test)]

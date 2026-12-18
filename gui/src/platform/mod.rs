@@ -55,16 +55,23 @@ impl OpenRefusal {
 
 /// Rune's `on_open_url`: macOS hands us a link; bring the window back and add it (asking where,
 /// without a default destination: the picker shows with the window).
-/// The user's home folder, to write as `~` in a path: only where the platform writes it so. Windows has
-/// no `~`, so a path there is shown as it is.
+/// The user's home folder, to write as `~` in a path, on every platform (`~\\` on Windows).
 pub fn tilde_home() -> Option<PathBuf> {
-    if cfg!(windows) { None } else { proto::platform::home() }
+    proto::platform::home()
 }
 
 /// The folders the system mounts the person's volumes in (USB drives, disk images): a folder in one
-/// of them is a volume, shown by its name.
+/// of them is a volume, shown by its name. macOS: `/Volumes`; Linux: the user's own `/media/<me>` and
+/// `/run/media/<me>`; Windows: none (its drive letters are short already).
 pub fn volumes() -> Vec<PathBuf> {
-    Vec::new()
+    if cfg!(target_os = "macos") {
+        return vec![PathBuf::from("/Volumes")];
+    }
+    if cfg!(windows) {
+        return Vec::new();
+    }
+    let me = std::env::var_os("USER").map(PathBuf::from).or_else(|| proto::platform::home()?.file_name().map(PathBuf::from));
+    me.map_or_else(Vec::new, |me| vec![PathBuf::from("/media").join(&me), PathBuf::from("/run/media").join(&me)])
 }
 
 pub fn open_url(s: &mut Phantom, url: &str, _: &mut Tx) {
