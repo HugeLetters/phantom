@@ -30,6 +30,8 @@ pub struct Colors {
     pub grip_active: Color,
     /// A quiet tile's fill in a sheet.
     pub tile_fill: Color,
+    /// A tile under the pointer: the hover over the tile's fill, so it still reads as hovered.
+    pub tile_hover: Color,
     /// The press overlay that replaces the hover one (see [`pressed_over`]).
     pub pressed_over_hover: Color,
     /// The palette's highlighted row: the style's Hover in Light; in Dark Hover is too faint on the
@@ -68,6 +70,7 @@ impl Colors {
             ],
             grip_active: k.alpha(c.text_accent, 0.16),
             tile_fill: k.alpha(c.text_base, 0.04),
+            tile_hover: stacked(c.hover, k.alpha(c.text_base, 0.04)),
             pressed_over_hover: pressed_over(c.hover, c.pressed),
             palette_selected: if k.dark { k.alpha(c.text_base, 0.09) } else { c.hover },
             field_sheen: (k.light(0.06), k.light(0.02)),
@@ -95,6 +98,16 @@ pub(crate) fn opaque_over(color: Color, behind: Color) -> Color {
     let decode = |c: f32| c.signum() * if c.abs() <= 0.04045 { c.abs() / 12.92 } else { ((c.abs() + 0.055) / 1.055).powf(2.4) };
     let mix = |top: f32, under: f32| decode(encode(top) * color.a + encode(under) * (1.0 - color.a));
     Color { r: mix(color.r, behind.r), g: mix(color.g, behind.g), b: mix(color.b, behind.b), a: 1.0 }
+}
+
+/// `top` over `under`, both translucent, as one translucent color.
+pub(crate) fn stacked(top: Color, under: Color) -> Color {
+    let a = top.a + under.a * (1.0 - top.a);
+    if a <= 0.0 {
+        return top;
+    }
+    let mix = |t: f32, u: f32| (t * top.a + u * under.a * (1.0 - top.a)) / a;
+    Color { r: mix(top.r, under.r), g: mix(top.g, under.g), b: mix(top.b, under.b), a }
 }
 
 /// The press overlay that, over the hover one the runtime already shows, gives `pressed` over the
@@ -138,6 +151,7 @@ mod tests {
             }
             assert_eq!(t.grip_active, k.alpha(c.text_accent, 0.16));
             assert_eq!(t.tile_fill, k.alpha(c.text_base, 0.04));
+            assert!(t.tile_hover.a > t.tile_fill.a && t.tile_hover.a > c.hover.a, "a hovered tile reads over a plain one");
             assert_eq!(t.pressed_over_hover, pressed_over(c.hover, c.pressed));
             assert_eq!(t.field_sheen, (k.light(0.06), k.light(0.02)));
             // The palette's highlighted row: Hover in Light, stronger than it in Dark.

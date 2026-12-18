@@ -1016,7 +1016,7 @@ impl Ui {
         if !in_use {
             // Over a filled row the hover stays the accent, a little stronger, so what's in use
             // still reads under the pointer.
-            let over = if lit { k.c.border_focus.alpha(LIT_OVER - LIT) } else { k.c.hover };
+            let over = if lit { k.c.border_focus.alpha(LIT_OVER - LIT) } else { self.colors.tile_hover };
             body = body.hover(over).press(self.colors.pressed_over_hover).on_press(on_press);
         }
         body
