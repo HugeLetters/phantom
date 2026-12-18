@@ -418,7 +418,10 @@ impl Ui {
         let face = face.radius(k.radius.sm).clip_rounded(k.radius.sm);
         // A hairline over the look, so a chip the color of the window doesn't vanish; in use, an
         // outline 2 pt wide in the half's accent, 1 pt out from the chip.
-        let edge = el().key("edge").absolute(0.0, 0.0).size(CHIP, CHIP).radius(k.radius.sm).border(1.0, c.border_base).a11y_hidden();
+        let b = demo_variant() == 'b';
+        let edge_color = if b { c.text_base.alpha(0.55) } else { c.border_base };
+        let edge = el().key("edge").absolute(0.0, 0.0).size(CHIP, CHIP).radius(k.radius.sm).border(1.0, edge_color).a11y_hidden();
+        let edge = if b && chip.in_use { el().key("edge") } else { edge };
         let ring = chip.in_use.then(|| {
             el().key("in-use")
                 .absolute(0.0, 0.0)
@@ -1004,16 +1007,21 @@ impl Ui {
             .focusable(true)
             .focus_ring(2.0, 1.0, k.c.border_focus)
             .hover_group()
+            .children((lit && demo_variant() == 'a').then(|| {
+                el().key("lit").absolute(0.0, 0.0).w_full().h_full().radius(k.radius.md).fill(k.c.border_focus.alpha(LIT)).a11y_hidden()
+            }))
             .child(picture)
             .child(words)
             .children(remove);
-        if lit {
+        if demo_variant() == 'a' {
+            body = body.fill(self.colors.tile_fill);
+        } else if lit {
             body = body.fill(k.c.border_focus.alpha(LIT));
         }
         if !in_use {
             // Over a filled row the hover stays the accent, a little stronger, so what's in use
             // still reads under the pointer.
-            let over = if lit { k.c.border_focus.alpha(LIT_OVER) } else { k.c.hover };
+            let over = if lit { k.c.border_focus.alpha(if demo_variant() == 'a' { LIT_OVER - LIT } else { LIT_OVER }) } else { k.c.hover };
             body = body.hover(over).press(self.colors.pressed_over_hover).on_press(on_press);
         }
         body
@@ -1196,3 +1204,8 @@ pub const IMAGES: [&str; 6] = ["png", "jpg", "jpeg", "icns", "tiff", "heic"];
 /// Whether the open sheet's body can scroll (1) or not (0): what its hairline's opacity follows. One
 /// per window, as one sheet is open at a time.
 struct BodyScrolls(Live<f32>);
+
+/// Demo only: `PHANTOM_CHIP_VARIANT` = `a` (row backgrounds) or `b` (stronger chip outline).
+fn demo_variant() -> char {
+    std::env::var("PHANTOM_CHIP_VARIANT").ok().and_then(|v| v.chars().next()).unwrap_or('-')
+}
