@@ -2807,8 +2807,12 @@ fn m_tile_key(icon: &AppIcon, tile: &IconTile) -> String {
 fn lit(rt: &Runtime<SettingsWindow>, key: &str) -> bool {
     let accent = |a: Appearance| rt.state.looks().shown(a).ui.tokens().c.border_focus;
     let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key}"));
-    // The accent, at the row's fill or a little more under the pointer; a plain hover is the text's color.
-    Appearance::BOTH.iter().any(|a| (e.fill.r, e.fill.g, e.fill.b) == (accent(*a).r, accent(*a).g, accent(*a).b) && e.fill.a > 0.1)
+    // The accent over the tile: the row's `lit` layer, its fill at the accent; a plain hover is the text's color.
+    let layer =
+        rt.elements().into_iter().find(|l| l.key.as_deref() == Some("lit") && l.path.starts_with(&format!("{}/", e.path)) && !l.exiting);
+    layer.is_some_and(|l| {
+        Appearance::BOTH.iter().any(|a| (l.fill.r, l.fill.g, l.fill.b) == (accent(*a).r, accent(*a).g, accent(*a).b) && l.fill.a > 0.1)
+    })
 }
 
 /// Every designed pair's row, filled while both halves are its icons; every icon row's chips in
@@ -5302,6 +5306,25 @@ fn what_is_in_use_is_filled_down_the_list() {
         got.contains(&"icon-phantom".to_owned()) && !got.contains(&"icon-pair-1".to_owned()),
         "☀ alone: that icon's row, no pair's: {got:?}"
     );
+}
+
+/// Every row of the App icon's list has the quiet tile fill, the colour the old grid's cells had,
+/// so a chip the colour of the sheet still stands off its row; a row in use has the accent over it.
+#[test]
+fn a_row_not_in_use_has_the_tile_fill() {
+    let mut d = icons_sheet_at((960.0, 600.0));
+    press(&mut d, "icon-pair-1");
+    let tiles = Appearance::BOTH.map(|a| d.settings.state.looks().shown(a).ui.tile_fill());
+    let mut plain = 0;
+    for (key, _) in icon_rows() {
+        if lit(&d.settings, &key) {
+            continue;
+        }
+        let row = d.settings.elements().into_iter().find(|e| e.key.as_deref() == Some(&key) && !e.exiting).expect("a row");
+        assert!(tiles.contains(&row.fill), "{key}: a row not in use is filled with the tile fill, not {:?}", row.fill);
+        plain += 1;
+    }
+    assert!(plain > 3, "rows not in use: {plain}");
 }
 
 /// A designed pair in use marks the ☀ chip under its Light icon and the ☾ chip under its Dark one

@@ -1004,16 +1004,19 @@ impl Ui {
             .focusable(true)
             .focus_ring(2.0, 1.0, k.c.border_focus)
             .hover_group()
+            // Every row is a quiet tile, so a chip the color of the sheet still stands off it.
+            .fill(self.colors.tile_fill)
+            // What's in use is the accent over the tile.
+            .children(lit.then(|| {
+                el().key("lit").absolute(0.0, 0.0).w_full().h_full().radius(k.radius.md).fill(k.c.border_focus.alpha(LIT)).a11y_hidden()
+            }))
             .child(picture)
             .child(words)
             .children(remove);
-        if lit {
-            body = body.fill(k.c.border_focus.alpha(LIT));
-        }
         if !in_use {
             // Over a filled row the hover stays the accent, a little stronger, so what's in use
             // still reads under the pointer.
-            let over = if lit { k.c.border_focus.alpha(LIT_OVER) } else { k.c.hover };
+            let over = if lit { k.c.border_focus.alpha(LIT_OVER - LIT) } else { k.c.hover };
             body = body.hover(over).press(self.colors.pressed_over_hover).on_press(on_press);
         }
         body

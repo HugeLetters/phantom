@@ -100,6 +100,12 @@ impl Ui {
         &self.blocks
     }
 
+    /// A quiet tile's fill in a sheet (what a row of the App icon's list is filled with).
+    #[cfg(test)]
+    pub fn tile_fill(&self) -> rune::Color {
+        self.colors.tile_fill
+    }
+
     /// The look's tokens, as a block of another look's reads them (a theme's editor draws
     /// each half's column on its own card color).
     pub fn tokens(&self) -> &Kit {
