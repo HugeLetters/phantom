@@ -10,9 +10,10 @@
 //! step after the code that does it, and has to follow that code by hand:
 //! - the service's start in [`serve_until_stopped`](super::serve_until_stopped): the data dir's lock
 //!   (`acquire_lock`: tries for [`LOCK_WITHIN`], else exits), then the socket (removed, bound), then
-//!   `main`'s loop, which decides what comes in only while it isn't restarting or stopping the
-//!   engine, a stop watched ([`watch_stop`](super::watch_stop): no progress for
-//!   [`proto::STOP_WITHIN`], and it removes the socket and exits), the socket removed once the loop
+//!   `main`'s loop, which decides what comes in except while it stops the engine (while it starts
+//!   or restarts it too, #1308), a stop watched from its start, or from a Shutdown during the
+//!   engine's start or restart, until the engine is back ([`watch_stop`](super::watch_stop): no
+//!   progress for [`proto::STOP_WITHIN`], and it removes the socket and exits), the socket removed once the loop
 //!   ends, and what still runs given [`RUNS_OUT_WITHIN`](super::RUNS_OUT_WITHIN). The lock is let go
 //!   only when the process is gone ([`std::mem::forget`], #1116);
 //! - a Shutdown's connection closed only once the service refuses (`serve_requests`), or at the
@@ -30,7 +31,7 @@
 //! so the states are finite.
 //!
 //! **Faults**, one at most a run: a process crashes, a step of one is slow (its start, its engine's
-//! stop, what runs out at its end; its engine's start or restart only in the run of the known bug),
+//! stop, what runs out at its end; its engine's start or restart in a run of its own),
 //! or its engine fails to start.
 //!
 //! **What's checked**, by name below, each from a written rule: one service per data dir (the lock,
@@ -356,9 +357,9 @@ fn deadline(state: &link::State) -> Option<Instant> {
 struct Lifecycle {
     now: Instant,
     times: Times,
-    /// An engine's start or restart may be slow: only in the run of the known bug (#1308).
+    /// An engine's start or restart may be slow: in a run of its own (#1308).
     slow_restarts: bool,
-    /// [`ASKED_REFUSES`] is checked: only in the run of the known bug (#1308).
+    /// [`ASKED_REFUSES`] is checked: in a run of its own (#1308).
     asked_refuses: bool,
     /// The longest a client may wait: [`HAS_ONE`].
     waits_within: Duration,
@@ -557,11 +558,15 @@ impl Lifecycle {
         let now = self.now;
         loop {
             let proc = &mut w.procs[p];
-            if proc.busy() == Some(lifetime::Do::StopEngine) && proc.watch.is_none() {
+            // A stop is watched from its start, or from a Shutdown during the engine's start or
+            // restart.
+            let stops = matches!(proc.life(), Some(lifetime::State::Stopping | lifetime::State::Restarting { stop: true, .. }));
+            if stops && proc.watch.is_none() {
                 proc.watch = Some(now);
                 proc.asked.get_or_insert(now);
             }
-            if proc.busy().is_some() {
+            // While it stops the engine; during a start or restart what comes is decided.
+            if proc.busy() == Some(lifetime::Do::StopEngine) {
                 return;
             }
             let Phase::Up { life, queued } = &mut proc.phase else { return };
@@ -590,18 +595,25 @@ impl Lifecycle {
 
     fn observe(&self, w: &mut World, p: usize, what: lifetime::Observed) {
         let proc = &mut w.procs[p];
+        let restarted = matches!(what, lifetime::Observed::EngineRestarted { .. });
         if let Phase::Up { life, .. } = &mut proc.phase {
             life.0 = lifetime::decide(&life.0, &lifetime::Event::Observed { what, at: self.now }).expect("observed");
+        }
+        if restarted && proc.watch.take().is_some() {
+            // The restart's watchdog is over; the stop's starts afresh, the restart's end its progress.
+            proc.asked = Some(self.now);
         }
         proc.slow = false;
         self.settle(w, p);
     }
 
-    /// When the stop's watchdog exits the process: a stop that sticks (a slow one), no progress for
-    /// `STOP_WITHIN`.
+    /// When the stop's watchdog exits the process: a stop that sticks (a slow one, or a slow engine
+    /// start or restart once asked to stop), no progress for `STOP_WITHIN`.
     fn watchdog(p: &Proc) -> Option<Instant> {
         match p.life() {
-            Some(lifetime::State::Stopping) if p.slow => p.watch.map(|at| at + proto::STOP_WITHIN),
+            Some(lifetime::State::Stopping | lifetime::State::Restarting { stop: true, .. }) if p.slow => {
+                p.watch.map(|at| at + proto::STOP_WITHIN)
+            }
             Some(_) | None => None,
         }
     }
@@ -738,7 +750,7 @@ impl Lifecycle {
                     self.settle(w, p);
                 }
                 // The watchdog: the socket removed, and out.
-                Phase::Up { life: Life(lifetime::State::Stopping), .. } if watchdog => {
+                Phase::Up { .. } if watchdog => {
                     if w.socket == Sock::By(p) {
                         w.socket = Sock::None;
                     }
@@ -1046,7 +1058,7 @@ impl Model for Lifecycle {
     }
 
     fn within_boundary(&self, w: &World) -> bool {
-        // A loop busy for good (a slow engine start) would queue what comes for ever.
+        // A loop busy for good (a slow stop) would queue what comes for ever.
         w.spawns <= MAX_SPAWNS && w.procs.iter().all(|p| !matches!(&p.phase, Phase::Up { queued, .. } if queued.len() > MAX_QUEUED))
     }
 
@@ -1097,8 +1109,8 @@ impl Model for Lifecycle {
             Property::sometimes("an idle service stops", |_, w: &World| {
                 w.procs.iter().any(|p| p.life() == Some(&lifetime::State::Stopping)) && w.clients.iter().all(|c| c.who != Who::On)
             }),
-            Property::sometimes("a Shutdown waits for a restart", |_, w: &World| {
-                w.procs.iter().any(|p| matches!(&p.phase, Phase::Up { queued, .. } if queued.contains(&Ev::Shutdown)))
+            Property::sometimes("a Shutdown during the engine's start or restart", |_, w: &World| {
+                w.procs.iter().any(|p| matches!(p.life(), Some(lifetime::State::Restarting { stop: true, .. })))
             }),
             Property::sometimes("stuck", |_, w: &World| w.clients.iter().any(|c| matches!(c.link, link::State::Stuck { .. }))),
             Property::sometimes("lost", |_, w: &World| w.clients.iter().any(|c| matches!(c.link, link::State::Lost { .. }))),
@@ -1113,8 +1125,7 @@ impl Model for Lifecycle {
 fn explore(slow_restarts: bool, asked_refuses: bool) {
     let model = Lifecycle::new(slow_restarts, asked_refuses);
     eprintln!("{:?}, waits within {:?}", model.times, model.waits_within);
-    // One thread for the run of a known bug, so its trace is the shortest.
-    let threads = if slow_restarts || asked_refuses { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let checker = model.checker().threads(threads).spawn_bfs().join();
     eprintln!("{} states, {} unique", checker.state_count(), checker.unique_state_count());
     checker.assert_properties();
@@ -1127,18 +1138,16 @@ fn the_lifecycle_explored_in_every_world_keeps_its_properties() {
     explore(false, false);
 }
 
-/// An engine's start or restart may be slow too. Fails until #1308 is fixed: a Shutdown that comes
-/// meanwhile waits for it, unwatched, so the stop never ends while it sticks.
+/// An engine's start or restart may be slow too: a Shutdown that comes meanwhile is watched, so the
+/// stop ends even while it sticks (#1308).
 #[test]
-#[ignore = "fails: #1308, a Shutdown waits for the engine's start or restart, which no watchdog ends"]
 fn a_stop_asked_during_a_slow_engine_start_ends() {
     explore(true, false);
 }
 
-/// A service asked to stop never answers as itself again. Fails until #1308 is fixed: until the
-/// engine's start or restart is over, a Shutdown isn't decided, and hellos are answered as before.
+/// A service asked to stop never answers as itself again: a Shutdown during the engine's start or
+/// restart is decided at once (#1308).
 #[test]
-#[ignore = "fails: #1308, a Shutdown waits for the engine's start or restart, and hellos are answered meanwhile"]
 fn a_service_asked_to_stop_never_answers_as_itself_again() {
     explore(false, true);
 }
