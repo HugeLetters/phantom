@@ -4691,6 +4691,40 @@ fn cmd_z_then_close_at_once_ends_the_editor_as_it_showed() {
     assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "none of its steps left");
 }
 
+/// The App icon's chips (the sheet's ☀ ☾ and the row's preview marks) are drawn in the current
+/// theme's Light and Dark page and text colors, as the themes' chips are, and follow it live.
+#[test]
+fn the_app_icons_chips_follow_the_current_theme() {
+    let mut d = appearance_tab();
+    press(&mut d, "app-icon-choose");
+    let tint = |d: &mut Desk, hex: &str| {
+        for half in Appearance::BOTH {
+            let mut look = d.main.state.looks.borrow().theme().get(half).clone();
+            look.settings.set("background", Value::Color(Rgb::parse(hex, Space::Srgb)));
+            look.settings.set("text", Value::Color(Rgb::parse("#ff00aa", Space::Srgb)));
+            d.main.state.looks.borrow_mut().set(half, look);
+        }
+        d.settle();
+    };
+    let check = |d: &Desk| {
+        let theme = d.main.state.looks.borrow().theme().clone();
+        let [light, dark] = Appearance::BOTH.map(|a| Look::build(theme.get(a)).ui.tokens().c);
+        for (key, c) in [("icon-phantom-light", &light), ("icon-phantom-dark", &dark)] {
+            assert_eq!(face(d, key), Some(c.page), "{key}'s page");
+            let glyph =
+                d.settings.elements().into_iter().find(|e| e.path.contains(&format!("{key}/#0")) && e.text_color.is_some() && !e.exiting);
+            assert_eq!(glyph.and_then(|e| e.text_color), Some(c.text_base), "{key}'s text");
+        }
+    };
+    check(&d);
+    tint(&mut d, "#3a7bd5");
+    let fresh = Theme::fresh();
+    assert_ne!(d.main.state.looks.borrow().theme().get(Appearance::Light).settings, fresh.get(Appearance::Light).settings);
+    check(&d);
+    tint(&mut d, "#2e9e5b");
+    check(&d);
+}
+
 /// A click on an icon's tile, away from its chips, picks it for both halves, as its ◐ does; a chip
 /// picks only its half. The tile is a button, named for what it does.
 #[test]
