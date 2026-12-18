@@ -143,6 +143,15 @@ mod tests {
         proptest::collection::vec((0..2000u64, any::<bool>(), 0..3u64, any::<bool>()), 0..40)
     }
 
+    /// The settings' limits, as the meter takes them: the ratio as it is, the time in minutes.
+    #[test]
+    fn the_settings_limits_are_the_meters() {
+        let (ratio, time) = (Ratio::new(150).unwrap(), SeedTime::new(90).unwrap());
+        let limits = Limits::from(SeedingLimits { ratio: Some(ratio), time: Some(time) });
+        assert_eq!(limits, Limits { ratio: Some(ratio), time: Some((Duration::from_secs(90 * 60), time)) });
+        assert_eq!(Limits::from(SeedingLimits { ratio: None, time: None }), Limits::default());
+    }
+
     proptest! {
         /// Every byte librqbit reports is counted once, across its counter starting again when it
         /// starts the torrent; the time counted is that between polls that both found it seeding,
@@ -194,6 +203,8 @@ mod tests {
                 live += more;
                 now += Duration::from_secs(secs);
                 let said = meter.poll(live, &status, size, &limits, now);
+                // Every poll counts what was uploaded, whatever the status.
+                prop_assert_eq!(meter.round.uploaded, live);
                 match status {
                     Status::Seeding => prop_assert_eq!(said, reached(&meter.round, size, &limits)),
                     _ => prop_assert_eq!(said, None, "{:?} stopped at a limit", status),
@@ -212,16 +223,24 @@ mod tests {
             prop_assert_eq!(reached(&round(at - 1), size, &limits), None);
         }
 
+        /// A torrent of size 0 has no ratio: it never reaches a ratio limit, however much it uploaded.
+        #[test]
+        fn size_0_never_reaches_a_ratio(uploaded in 0..10_000u64, h in 1..=Ratio::MAX_HUNDREDTHS) {
+            let limits = Limits { ratio: Some(Ratio::new(h).unwrap()), time: None };
+            prop_assert_eq!(reached(&Round { uploaded, seeded: Duration::ZERO }, 0, &limits), None);
+        }
+
         /// A Resume after a limit starts a new round, which reached nothing yet: it isn't stopped
         /// straight away. Any other change of what's wanted keeps the round.
         #[test]
         fn a_resume_after_a_limit_is_not_undone_straight_away(uploaded in 0..10_000u64, secs in 0..200u64, limits in limits(), size in 1..2_000u64) {
             let reached_now = reached(&Round { uploaded, seeded: Duration::from_secs(secs) }, size, &limits);
             let seeded = Wants::Seeded { reached: reached_now.unwrap_or(Reached::Ratio(Ratio::new(100).unwrap())) };
-            for (before, after) in [(seeded, Wants::Run), (Wants::Stop, Wants::Run), (Wants::Run, Wants::Stop), (Wants::Run, seeded)] {
+            let changes = [(seeded, Wants::Run, true), (Wants::Stop, Wants::Run, false), (Wants::Run, Wants::Stop, false), (Wants::Run, seeded, false)];
+            for (before, after, starts) in changes {
                 let mut meter = Meter::new(Round { uploaded, seeded: Duration::from_secs(secs) });
                 meter.wants_changed(before, after);
-                if starts_round(before, after) {
+                if starts {
                     prop_assert_eq!(meter.round, Round::default());
                     prop_assert_eq!(reached(&meter.round, size, &limits), None);
                 } else {

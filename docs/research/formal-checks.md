@@ -179,6 +179,76 @@ Before the completeness lemmas, mutant 15 was caught by only one lemma, and only
 That's the weakness #617 warned of: a spec that says only "never wrongly allowed" passes a gate
 that allows nothing.
 
+## cargo-mutants: the gate and the machines
+
+Run 2026-12-18 on the Linux laptop, cargo-mutants 27.1.0, over master at `0a60653ac`. It mutates
+each function and operator of a file in its own copy of the tree, then runs the tests.
+
+**What ran.** The gate and what its tables read (`lifecycle/src/gate.rs`, `disk.rs`), the connection
+(`client/src/connection.rs`), the rest of `lifecycle` (`lib.rs`, `moving.rs`, `moving/ladder.rs`,
+`seeding.rs`, `counting.rs`, `streaming.rs`) and the engine's own machines
+(`service/src/engine/machine/add.rs`, `librqbit.rs`). Each mutant ran first against its own crate's
+tests (the engine's machines: their unit tests only). Each mutant missed in `lifecycle` then ran
+against the lifecycle, service and undo tests.
+
+| Files | Mutants | Caught | Unviable | Missed, own tests | Missed, whole suite |
+|---|---|---|---|---|---|
+| `gate.rs` | 69 | 62 | 7 | 0 | 0 |
+| `disk.rs` | 72 | 62 | 2 | 8 | 0 |
+| `connection.rs` | 62 | 30 + 4 hung | 25 | 3 | 3 |
+| the rest of `lifecycle` | 183 | 113 | 38 | 32 | 14 |
+| the engine's machines | 24 | 14 | 9 | 1 | 1 |
+| **all** | **410** | **285** | **81** | **44** | **18** |
+
+The whole-suite column is `lifecycle`'s misses run against the lifecycle, service and undo tests; the
+other rows repeat their own-tests count. The GUI's tests are left out: four GUI builds at once ran
+the laptop out of memory.
+
+**The 18, and what became of them:**
+- **Killed by new tests (12):**
+  - The connection: no test said when a lost connection tries again, nor that a service gone exactly
+    `STABLE_AFTER` after connecting didn't crash (#14 of the audit above, again). Rows in
+    `connection/tests.rs` now say both. A `Cant` shown as an error is worded as the window words it.
+  - `Torrent`'s and `Add`'s `Machine::next` were never called: their tables called the free
+    function. The tables now go through the trait.
+  - Status: no test read a seeding limit off Done or Moving while whole, nor a Seeded torrent not
+    whole as Paused. `a_status_says_whats_wanted_and_a_limit_while_its_whole` does.
+  - A Move ending at Restoring from Error: no sample moved from Error. Now one does.
+  - Seeding: the settings' limits converted to the meter's (`Limits::from`) were never compared, and
+    a size-0 torrent reaching a ratio limit was a 1-in-2,000 draw.
+- **Equivalent (2):**
+  - `answer`'s `(FilesDontMatch, Resume) if !files.is_empty()` guard: with no files listed,
+    `decide` gives Resume the same `Does`.
+  - `decide`'s `known` at Destination unavailable (`!files.is_empty() && …` to `||`): `known` only
+    picks `files` over the empty set, and with no files listed, they're the same.
+- **Dead code (4):** `Phase::being_checked` has no caller, and `moving::Move`'s `Machine` impl
+  has no user. They're left for the user: deleting them changes non-test code.
+
+**Weak oracles found on the way.** Some mutants survived because the test's expectation called the
+function the mutant broke: `Found::replaced` in `replaced_while_it_runs`, `Wants::runs`
+in the librqbit table, `starts_round` in the round test, and `meter.round` in the seeding poll test.
+The service tests caught some of these. `disk.rs`, `seeding.rs` and `counting.rs` now state those
+expectations directly.
+
+**After the fix:** the connection and `disk.rs` miss nothing against their own tests. `lifecycle`'s
+own tests miss 15: the 6 above, and 9 only the service tests catch (`Phase::unchecked`,
+`Wants::runs`, `State::halted`, and three `decide` guards).
+
+**Running it again.** About 20 min on the laptop for the own-crate runs; the whole-suite pass over
+40 mutants took 42 min at `-j 2`. Three things the laptop needs:
+- `TMPDIR` off `/tmp`: `/tmp` is a 7 GB tmpfs with a quota, and every worker copies the tree there.
+- The tests' own temp dir on `/tmp`. On the home btrfs, compression changes what a file takes on
+  disk, and the engine model tests' space needs fail there, unmutated.
+- `--test-package` was ignored by 27.1.0. Use `--test-workspace=true -- -E '<filter>'` instead.
+
+```sh
+# Own tests: one file's crate.
+cargo mutants --test-tool nextest -j 4 --timeout 60 -f lifecycle/src/gate.rs -f lifecycle/src/disk.rs
+# A crate's misses against the suites that use it: --iterate retests only what the last run in -o missed.
+cargo mutants --test-tool nextest -j 2 --iterate -o <last run> --test-workspace=true -f lifecycle/src/lib.rs \
+  -- -E 'package(lifecycle) | package(service) | package(undo)'
+```
+
 ## What it costs to keep
 
 - **Stateright.** A dev-dependency of `client`, and nothing outside its tests. Seven crates are new
@@ -208,6 +278,6 @@ that allows nothing.
   the existing tests miss: mutants 16 and 17, inputs between the tables' sample rows. The Linux
   tests job runs it (verify.sh --local) with Verus and its Rust cached on their versions; the
   proofs take 2 s. The gate's adversarial review ([docs/review.md](../review.md)) still reads the lemmas when a rule changes.
-- **Not done:** `cargo-mutants` over the gate and the machines, which #617 also names. The
-  hand-seeded audit above covers the gate and the connection; `cargo-mutants` would add the rest
-  mechanically.
+- **cargo-mutants: once, not in CI.** It ran over the gate and the machines (above), and the
+  gate's own tests caught every viable mutant. A run takes too long for CI. Rerun it by hand after
+  a large change to a machine. Not run yet: `undo`, `settings_changes`, and the GUI's machines.

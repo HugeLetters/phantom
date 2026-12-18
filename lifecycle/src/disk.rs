@@ -288,6 +288,34 @@ mod tests {
         assert!(!changed_since_noted(Noted::Differs, kept(10, at(5)), None), "gone");
     }
 
+    /// Replaced by hand (rule 3): a file is at its path, and its note names another. Not one its note
+    /// names, one with no note, nothing there, or something other than a file.
+    #[test]
+    fn a_file_is_replaced_only_when_one_is_there_that_its_note_doesnt_name() {
+        let noted = |noted, at: bool, taken| Found { noted, taken, at: if at { found(SIZE).at } else { None }, ..found(SIZE) };
+        assert!(noted(Noted::Differs, true, false).replaced());
+        assert!(!noted(Noted::Same, true, false).replaced(), "the one its note names");
+        assert!(!noted(Noted::None, true, false).replaced(), "no note");
+        assert!(!noted(Noted::Differs, false, false).replaced(), "nothing there: gone, not replaced");
+        assert!(!noted(Noted::Differs, true, true).replaced(), "a folder or a link there");
+    }
+
+    /// A torrent's files don't match when any one of them doesn't.
+    #[test]
+    fn a_disk_doesnt_match_when_any_file_doesnt() {
+        let disk = |lens: &[u64]| Disk {
+            files: lens
+                .iter()
+                .enumerate()
+                .map(|(i, &len)| (i, Found { file: Expected { index: i, ..found(len).file }, ..found(len) }))
+                .collect(),
+            ..Disk::default()
+        };
+        assert!(!disk(&[]).any_doesnt_match());
+        assert!(!disk(&[SIZE, PROGRESS]).any_doesnt_match());
+        assert!(disk(&[SIZE, SIZE + 1]).any_doesnt_match());
+    }
+
     /// Nothing at its path: missing once some of it was had or a file of it was noted, or when
     /// something else is there.
     #[test]

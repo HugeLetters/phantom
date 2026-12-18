@@ -561,7 +561,10 @@ every!(State {
     State::Stuck { .. } => [None, Some(cant())].map(|refused| State::Stuck { refused }),
     State::Spawning { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Spawning { deadline: base(), step }),
     State::Connected { .. } => [State::Connected { since: base() }],
-    State::Lost { .. } => losses().into_iter().map(|why| State::Lost { why, retry_at: base() }),
+    // Due at once, or only after the ticks at `base`: a tick before it changes nothing.
+    State::Lost { .. } => [base(), base() + STABLE_AFTER]
+        .into_iter()
+        .flat_map(|retry_at| losses().into_iter().map(move |why| State::Lost { why, retry_at })),
     State::Outdated => [State::Outdated],
 });
 
@@ -701,6 +704,30 @@ fn wont_go() -> Vec<DecideRow<Connection>> {
     ]
 }
 
+/// When a lost connection tries again, and when a service that went is taken for one that crashed.
+fn timing() -> Vec<DecideRow<Connection>> {
+    vec![
+        Row::always("lost tries again at a tick from its retry_at on, and not before", |s, e, out| match (s, e) {
+            (State::Lost { retry_at, .. }, Event::Observed { what: Observed::Tick, at }) => {
+                *out == Ok(if at >= retry_at { State::Connecting } else { s.clone() })
+            }
+            _ => true,
+        }),
+        Row::always("a service gone within STABLE_AFTER of connecting crashed: lost, and only that one", |s, e, out| match (s, e) {
+            (State::Connected { since }, Event::Observed { what: Observed::Closed | Observed::Gone | Observed::Going { .. }, at }) => {
+                let early = *out == Ok(State::Lost { why: Lost::StoppedEarly, retry_at: *at + RETRY_AFTER });
+                early == (*at < *since + STABLE_AFTER)
+            }
+            _ => true,
+        }),
+    ]
+}
+
+/// Every row that holds whatever the state and event.
+fn always() -> Vec<DecideRow<Connection>> {
+    wont_go().into_iter().chain(timing()).collect()
+}
+
 fn route_rows() -> Vec<Row<State, Command, Route>> {
     vec![
         Row { says: "connected: run it now", when: |s, _| matches!(s, State::Connected { .. }), then: |_, _, r| *r == Route::Run },
@@ -731,6 +758,12 @@ fn a_request_routes_by_the_state() {
 /// Something the connection couldn't do, any: the machine only carries it.
 fn cant() -> Cant {
     Cant::Spawn { exe: "phantom-service".into(), error: OsError { kind: std::io::ErrorKind::NotFound, code: None } }
+}
+
+/// A `Cant` shown as an error (the CLI, a log) says what the window says.
+#[test]
+fn a_cant_as_an_error_is_worded_as_shown() {
+    assert_eq!(cant().to_string(), crate::display::connection::cant(&cant()));
 }
 
 /// A world that keeps every state the connection told it of.
@@ -788,12 +821,12 @@ proptest! {
 
 #[test]
 fn decide_by_the_table() {
-    decide_table::<Connection>(&decide_rows(), &wont_go());
+    decide_table::<Connection>(&decide_rows(), &always());
 }
 
 #[test]
 fn decide_by_generated_sequences() {
-    sequences::<Connection>(State::every(), 12, &decide_rows(), &wont_go());
+    sequences::<Connection>(State::every(), 12, &decide_rows(), &always());
 }
 
 /// A request in the driver: the number it came as.

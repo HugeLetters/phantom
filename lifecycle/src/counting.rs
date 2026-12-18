@@ -256,7 +256,10 @@ mod tests {
             Row {
                 says: "with no check due or under way, the bar is the files set Normal, as counted",
                 when: |w, _| !w.halted && w.check == Check::Done,
-                then: |_, f, c| c.progress == Shown::Bytes(if f.wanted.gets() { c.files[0].unwrap_or(u64::MAX) } else { 0 }),
+                then: |_, f, c| {
+                    let shown = if f.wanted.gets() { c.files[0].unwrap_or(u64::MAX) } else { 0 };
+                    c.progress == Shown::Bytes(shown) && c.progress.bytes() == Some(shown)
+                },
             },
             Row {
                 says: "a check under way shows how far it got, up to the size of the files set Normal",
@@ -264,7 +267,7 @@ mod tests {
                 then: |w, f, c| {
                     let Check::UnderWay { checked } = w.check else { return false };
                     let size = if f.wanted.gets() { f.size } else { 0 };
-                    c.progress == Shown::Checking(checked.min(size))
+                    c.progress == Shown::Checking(checked.min(size)) && c.progress.bytes() == Some(checked.min(size))
                 },
             },
             Row {
