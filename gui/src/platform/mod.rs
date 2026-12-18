@@ -61,6 +61,12 @@ pub fn tilde_home() -> Option<PathBuf> {
     if cfg!(windows) { None } else { proto::platform::home() }
 }
 
+/// The folders the system mounts the person's volumes in (USB drives, disk images): a folder in one
+/// of them is a volume, shown by its name.
+pub fn volumes() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 pub fn open_url(s: &mut Phantom, url: &str, _: &mut Tx) {
     // Linux: a launch's magnet reaches Rune as `magnet://?…` (`launch_args`).
     #[cfg(target_os = "linux")]

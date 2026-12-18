@@ -3228,6 +3228,25 @@ fn a_default_folder_in_the_home_folder_shows_as_tilde() {
     assert_eq!(path.help, Some(folder.display().to_string()));
 }
 
+/// A default folder on a volume of the person's reads as the volume's name after a drive glyph, after
+/// the folder icon; cut narrow, the name stays whole and the cut comes after it; the whole path on
+/// hover (#1250).
+#[test]
+fn a_default_folder_on_a_volume_shows_its_name_after_a_drive_glyph() {
+    let root = crate::platform::volumes().into_iter().next().expect("macOS and Linux mount volumes in a folder of their own");
+    let folder = root.join("Archive").join("Films and series/Documentaries about the long and winding road/Season 01");
+    for size in [(600.0, 460.0), (480.0, 320.0)] {
+        let (d, _) = folder_row(MemoryService::new().with_default_destination(Some(folder.clone())), size);
+        let path = element(&d.settings, "default_destination-path");
+        let text = path.text.clone().unwrap_or_default();
+        assert!(text.starts_with("Archive/") || text.starts_with("Archive…"), "{size:?}: the volume's name first: {text}");
+        assert!(text.ends_with("/Season 01"), "{size:?}: its end kept: {text}");
+        assert!(d.settings.find("default_destination-path-drive").is_some(), "{size:?}: the drive glyph");
+        assert!(d.settings.find("default_destination-path-icon").is_some(), "{size:?}: and the folder icon");
+        assert_eq!(path.help, Some(folder.display().to_string()), "{size:?}: the whole path on hover");
+    }
+}
+
 /// With no default folder, the row says just "None" (#87).
 #[test]
 fn with_no_default_folder_the_row_says_none() {

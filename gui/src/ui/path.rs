@@ -141,11 +141,47 @@ pub(crate) fn with_tilde(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// How a path reads: its text, whether a drive glyph comes before it, and how much of its start is its
+/// place (`~`, a volume's name), which the cut keeps whole.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Shown {
+    pub text: String,
+    pub drive: bool,
+    pub place: usize,
+}
+
+/// `path` as it reads: the home folder as `~`; a volume of the person's (a folder in one of `volumes`,
+/// where the system mounts them) as its name after a drive glyph.
+pub(crate) fn shown(path: &Path, home: Option<&Path>, _volumes: &[PathBuf]) -> Shown {
+    Shown { text: with_tilde(path, home), drive: false, place: 0 }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
-    use super::with_tilde;
+    use super::{Shown, shown, with_tilde};
+
+    fn read(text: &str, drive: bool, place: usize) -> Shown {
+        Shown { text: text.to_owned(), drive, place }
+    }
+
+    /// A volume of the person's reads as its name after a drive glyph; the cut keeps the name whole
+    /// (#1250). Another user's mount, or the mount folder itself, is a path as it is.
+    #[test]
+    fn a_volume_reads_as_its_name_after_a_drive_glyph() {
+        let mac = [PathBuf::from("/Volumes")];
+        assert_eq!(shown(Path::new("/Volumes/Archive/Films"), None, &mac), read("Archive/Films", true, 7));
+        assert_eq!(shown(Path::new("/Volumes/Archive"), None, &mac), read("Archive", true, 7));
+        assert_eq!(shown(Path::new("/Volumes"), None, &mac), read("/Volumes", false, 0));
+        let linux = [PathBuf::from("/media/me"), PathBuf::from("/run/media/me")];
+        assert_eq!(shown(Path::new("/media/me/My Disk/Films"), None, &linux), read("My Disk/Films", true, 7));
+        assert_eq!(shown(Path::new("/run/media/me/My Disk/Films"), None, &linux), read("My Disk/Films", true, 7));
+        assert_eq!(shown(Path::new("/media/them/My Disk/Films"), None, &linux), read("/media/them/My Disk/Films", false, 0));
+        let home = Some(Path::new("/home/me"));
+        assert_eq!(shown(Path::new("/home/me/Films"), home, &linux), read("~/Films", false, 1));
+        assert_eq!(shown(Path::new("/home/me"), home, &linux), read("~", false, 1));
+    }
 
     /// The home folder is `~`, only as a whole folder name, and only where there is one.
     #[test]
@@ -156,5 +192,15 @@ mod tests {
         assert_eq!(with_tilde(Path::new("/Users/mea/Downloads"), home), "/Users/mea/Downloads", "another folder that starts the same");
         assert_eq!(with_tilde(Path::new("/Volumes/Disk"), home), "/Volumes/Disk");
         assert_eq!(with_tilde(Path::new("/Users/me/Downloads"), None), "/Users/me/Downloads", "no home: as it is");
+    }
+
+    /// Windows writes the home folder `~` too, with its own separator: `~\Downloads` (#1250).
+    #[test]
+    fn the_windows_home_folder_is_written_as_tilde() {
+        let home = Some(Path::new(r"C:\Users\me"));
+        assert_eq!(with_tilde(Path::new(r"C:\Users\me\Downloads\x"), home), r"~\Downloads\x");
+        assert_eq!(with_tilde(Path::new(r"C:\Users\me"), home), "~");
+        assert_eq!(with_tilde(Path::new(r"C:\Users\mea\Downloads"), home), r"C:\Users\mea\Downloads");
+        assert_eq!(with_tilde(Path::new(r"D:\Films"), home), r"D:\Films");
     }
 }
