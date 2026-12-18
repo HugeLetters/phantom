@@ -3915,6 +3915,12 @@ fn a_sheet_has_its_hairline_only_while_its_body_scrolls() {
     d.settings.set_viewport((600.0, 2000.0), 2.0);
     d.settle();
     assert!(!shown(&d), "gone again once it fits");
+    // A sheet that opens already too tall for its window has it at once, with no scroll or resize.
+    let mut d = appearance_tab();
+    d.settings.set_viewport((480.0, 320.0), 2.0);
+    d.settle();
+    press(&mut d, "active-edit");
+    assert!(shown(&d), "opened scrolling: {:?}", body_rule(&d));
 }
 
 /// The hairline spans the card exactly, and sits right under the body, with no gap.
