@@ -129,6 +129,15 @@ impl Ui {
     }
 
     #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
+    /// The window's clock, in seconds (virtual in a headless run), for a block drawn from time
+    /// itself, as a shape whose corners drift: reading it draws the window again next frame, so
+    /// a block reads it only while it moves.
+    pub fn clock(&self) -> f64 {
+        self.locals.keep_drawing();
+        self.locals.now()
+    }
+
+    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
     /// `name`'s value for the element keyed `key`, gliding toward `target` on `spring` and kept
     /// as its local state: it starts at its first target, and the window draws frames while it's
     /// on its way, on the window's clock (virtual in a headless run).

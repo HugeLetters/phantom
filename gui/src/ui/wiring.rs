@@ -43,8 +43,8 @@ thread_local! {
     pub static BUILT: RefCell<Vec<(String, Flags)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// How long a press with no hold of its own shows as pressed, in seconds: Return on a default
-/// button the focus isn't on, or an assistive press. About a quick click's.
+/// How long a press with no pointer held on it shows as pressed at least, in seconds: a key, Return
+/// on a default button the focus isn't on, or an assistive press. About a quick click's.
 pub const TAP: f64 = 0.12;
 
 /// What a control is doing now, as the wiring last saw it, for the slot to draw from.
@@ -53,8 +53,9 @@ pub struct Flags {
     /// The pointer is over the part that took the wiring.
     pub hovered: bool,
     /// It's being pressed: a pointer press held on it, the pointer still over it; Space (or
-    /// Return, on the default button) held while it has the focus; or, for [`TAP`] seconds, a
-    /// press that came with no hold (Return with the focus elsewhere).
+    /// Return, on the default button) held while it has the focus; or, for [`TAP`] seconds, any
+    /// press that came with no pointer held on it (a key, Return with the focus elsewhere), even
+    /// one that turned the control off.
     pub pressed: bool,
     /// It has the keyboard focus: focus the keyboard gave it, or that shows as if it had
     /// (Rune's focus-visible, as the focus came).
@@ -203,9 +204,10 @@ impl Wiring {
         let key = self.key.clone();
         Some(TxHandler::from_erased(move |state, tx| {
             let mut t = tracked.borrow_mut();
-            // A press with no hold of its own (Return on the default button from elsewhere, an
-            // assistive press) still shows, briefly.
-            if !t.held && !t.key {
+            // A press with no pointer held on it (Space, Return, an assistive press) shows for a
+            // tap at least, the key held or not: a press that turns the control off lets the key
+            // go at once, and would show nothing.
+            if !t.held {
                 t.tap_until = locals.now() + TAP;
             }
             (t.flags.pressed, t.held) = (false, false);

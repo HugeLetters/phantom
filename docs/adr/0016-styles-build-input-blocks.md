@@ -10,8 +10,9 @@ same size. Phantom keeps the behaviour, and hands it over in one piece.
 kind and size, its shortcut hint) and its **flags**, what it's doing now as the wiring last saw
 it: hovered, pressed, focused, disabled, the default button. Pressed is the same from the pointer
 and the keyboard: down while a pointer press is held on it, or while Space (Return, for the default
-button) is held with the focus on it; a press that comes with no hold of its own (Return on the
-default button from elsewhere, an assistive press) shows as pressed for 0.12 s. The slot is called each time the
+button) is held with the focus on it; and any press with no pointer held on it (a key, Return on
+the default button from elsewhere, an assistive press) shows as pressed for 0.12 s at least, even
+one that turns the control off as it lands (Add, taking the field's link), which lets the key go. The slot is called each time the
 view is built, so a change of flag shows at once; what the style does with it (snap, ease,
 wobble) is its own business.
 
@@ -51,7 +52,9 @@ other than Phantom would draw their own, so a ring by default would be the one m
 window it's drawn in: made on first use, dropped once the window's view no longer builds the
 element. A style may as well keep its own state by closing over it. A helper on it,
 `ui.spring(key, name, target, spring)`, returns a value gliding to its target on a spring
-(stiffness and bounce: ω and ζ), on the window's clock, and keeps frames coming until it settles.
+(stiffness and bounce: ω and ζ), on the window's clock, and keeps frames coming until it settles;
+`ui.clock()` is that clock, for a block drawn from time itself (a shape whose corners drift), and
+reading it draws another frame, so a block reads it only while it moves.
 That's how [ADR 0010](0010-component-state-as-eased-amounts.md)'s eased amounts are drawn now: a
 helper a style may use, no longer a store every themed block goes through. Local state is view
 state: it never reaches the model or `gui.json`.
