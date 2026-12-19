@@ -618,6 +618,8 @@ fn in_every_style_every_row_takes_a_click_a_shift_click_and_a_right_click_where_
             rt.frame(FRAME);
             rt.pointer_down(ox + ow / 2.0, oy + oh / 2.0);
             rt.pointer_up(ox + ow / 2.0, oy + oh / 2.0);
+            // The press reaches the row at the next frame, with the modifiers held then.
+            rt.frame(FRAME);
             shift(&mut rt, false);
             settle(&mut rt);
             let span = id.abs_diff(other) as usize + 1;
@@ -694,6 +696,8 @@ fn in_every_style_the_rows_cursor_draws_otherwise_than_a_row_it_isnt_on() {
             settle(&mut rt);
             shift(&mut rt, true);
             click(&mut rt, to);
+            // The press reaches the row at the next frame, with the modifiers held then.
+            rt.frame(FRAME);
             shift(&mut rt, false);
             rt.pointer_move(1.0, 1.0);
             super::wait(&mut rt, 0.8);
