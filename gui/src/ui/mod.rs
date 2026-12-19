@@ -14,6 +14,7 @@ mod color_picker;
 mod dialog;
 mod empty;
 mod icon;
+mod local;
 mod menu;
 mod notice;
 mod palette;
@@ -27,6 +28,7 @@ mod table;
 mod tabs;
 mod text;
 mod text_field;
+pub mod wiring;
 
 use rune::{El, col, el, row};
 use rune_kit::Kit;
@@ -36,9 +38,15 @@ use crate::style::{Colors, Motion, Spacing};
 pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use blocks::{ProgressBar, StatusDot};
+pub use button::ButtonData;
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::DialogButtons;
 pub use icon::Icon;
+#[cfg_attr(
+    not(any(test, debug_assertions)),
+    allow(unused_imports, reason = "Phantom Thieves' alone so far, begun in debug builds only")
+)]
+pub use local::{Locals, Spring};
 pub use menu::{At, Entry, off_key};
 pub use notice::NOTICES_REST;
 pub use palette::PaletteRow;
@@ -56,6 +64,7 @@ pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use text::{shorten_middle, shorten_path, shorten_path_after};
 pub use text_field::TEXT_INSET;
+pub use wiring::Wiring;
 
 #[derive(Clone)]
 pub struct Ui {
@@ -67,6 +76,8 @@ pub struct Ui {
     spacing: Spacing,
     blocks: Blocks,
     motion: Motion,
+    /// The local state of the window it draws in ([`Ui::in_window`]); the look's own until then.
+    locals: Locals,
 }
 
 /// How round the App icon's picture is, as a share of its side: the icon's own squircle, the same
@@ -81,7 +92,7 @@ pub fn icon_radius(side: f32) -> f32 {
 impl Ui {
     /// The look of `tokens` and `blocks`, as a style resolved them, moving as `motion` says.
     pub fn new(tokens: Kit, colors: Colors, spacing: Spacing, blocks: Blocks, motion: Motion) -> Self {
-        Self { k: tokens, colors, spacing, blocks, motion }
+        Self { k: tokens, colors, spacing, blocks, motion, locals: Locals::default() }
     }
 
     /// The look's spacing, which screens lay out with.

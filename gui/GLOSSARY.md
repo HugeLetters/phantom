@@ -11,6 +11,28 @@ default), Persona 5: Phantom Thieves, Persona 5: Jose's shop, or Persona 3 Reloa
 styles are Phantom Thieves and Jose's shop for short. A **Theme** is made from a style and its settings.
 _Avoid_: skin, design, palette; theme (that's a Theme, below); All-Out (for Phantom Thieves); Jose palette (for Jose's shop)
 
+**Slot**:
+A building block a style may build its own way (a panel, a row, a button), resolved whole through
+the style, its parent, then Phantom. A slot for a block that takes input gets the block's data,
+its **flags** (hovered, pressed, focused, disabled, the default button) and its wiring, and
+returns an element of its own size and shape
+([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)).
+_Avoid_: face, skin, override (for the slot itself)
+
+**Wiring**:
+What makes a block a control, which Phantom keeps and a slot attaches: its key, its press (pointer,
+Space, Return for the default button), its Tab stop, accessibility, and the handlers that keep its
+flags. Attached to the whole element unless the slot attaches it to a part; the slot may turn off
+any of it and do that part itself. Focus isn't drawn by
+the wiring: each style shows it its own way from the focused flag.
+_Avoid_: behaviour, handlers, hit area
+
+**Local state**:
+What a block keeps between frames for one element in one window (a spring's position, an
+activation's seed), made on first use and dropped once the window no longer draws the element.
+View state: never stored.
+_Avoid_: component state, animation state
+
 **Zoom**:
 How large every window draws, as a browser's page zoom does: 50, 75, 90, 100, 110, 125, 150, 175 or
 200%, one for both windows and every style, kept apart from any theme (it's no Style setting).

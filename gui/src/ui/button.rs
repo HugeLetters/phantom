@@ -1,21 +1,29 @@
 //! Button: `ui.button("add", "Add").primary().on_press(…).build()`. The key names it for tests,
 //! scripts and anchoring menus.
+//!
+//! A button is a block a style draws itself ([ADR 0016]): `build` hands the style's button slot
+//! the button's data ([`ButtonData`]) and its [`Wiring`], Phantom's behaviour, which the slot
+//! attaches to the part that takes the pointer, or Phantom to all it returns. [`phantom`] is
+//! Phantom's own: rune-kit's button, its focus ring 2.5 points out.
+//!
+//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
-use rune::{El, Tx, text};
+use rune::{El, Tx, TxHandler, text};
 use rune_kit::ButtonVariant;
 
-use super::{Ui, keyed};
+use super::Ui;
+use super::wiring::{Flags, Parts, Tracked, Wiring};
 use crate::style::Colors;
 
 pub struct Button<'a> {
     ui: &'a Ui,
     key: String,
     label: String,
-    inner: rune_kit::Button,
-    /// Borderless, its label in the muted text color.
-    muted: bool,
+    kind: Kind,
+    small: bool,
+    press: Option<TxHandler>,
     /// What a press on the button does while it's disabled.
-    when_disabled: Option<Box<dyn FnOnce(El) -> El>>,
+    when_disabled: Option<TxHandler>,
     first_focus: bool,
     /// Tab reaches it with Full Keyboard Access off ([`super::tab_stop`]).
     tab_stop: bool,
@@ -30,14 +38,45 @@ pub struct Button<'a> {
     disabled: bool,
 }
 
+/// How much a button stands out, before it's primary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A fill and a border.
+    Plain,
+    /// Text only, a fill only under the pointer.
+    Ghost,
+    /// [`Kind::Ghost`], its label in the muted text color.
+    Muted,
+}
+
+/// What a style's button slot draws ([`super::blocks::Button`]): the button's data, and what it's
+/// doing now.
+pub struct ButtonData<'a> {
+    /// What tests and menus find it by; the key of its local state ([`Ui::local`]).
+    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
+    pub key: &'a str,
+    pub label: &'a str,
+    /// The action its group leads with.
+    pub primary: bool,
+    pub kind: Kind,
+    /// Small, as AppKit's small controls: inside a notice, a popover or the status bar.
+    pub small: bool,
+    /// As wide as the room it's given, its label centred.
+    pub fill: bool,
+    /// Its shortcut ("⌘Z"), shown after the label.
+    pub hint: Option<&'a str>,
+    pub flags: Flags,
+}
+
 impl Ui {
     pub fn button(&self, key: impl Into<String>, label: &str) -> Button<'_> {
         Button {
             ui: self,
             key: key.into(),
             label: label.to_owned(),
-            inner: rune_kit::Button::new(label),
-            muted: false,
+            kind: Kind::Plain,
+            small: false,
+            press: None,
             when_disabled: None,
             first_focus: false,
             tab_stop: false,
@@ -61,29 +100,28 @@ impl Button<'_> {
 
     /// Text only, a fill only under the pointer: lighter than a plain button.
     pub fn ghost(mut self) -> Self {
-        self.inner = self.inner.variant(ButtonVariant::Ghost);
+        self.kind = Kind::Ghost;
         self
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
-        self.inner = self.inner.disabled(disabled);
         self
     }
 
     pub fn on_press<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.inner = self.inner.on_press(f);
+        self.press = Some(TxHandler::new(move |s: &mut S, _: &mut Tx| f(s)));
         self
     }
 
     pub fn on_press_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.inner = self.inner.on_press_tx(f);
+        self.press = Some(TxHandler::new(f));
         self
     }
 
     /// A disabled button takes no presses itself; this one catches them on its key, to say why.
     pub fn on_press_disabled<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.when_disabled = Some(Box::new(move |e| e.on_press(f)));
+        self.when_disabled = Some(TxHandler::new(move |s: &mut S, _: &mut Tx| f(s)));
         self
     }
 
@@ -122,19 +160,19 @@ impl Button<'_> {
 
     /// Small, as AppKit's small controls: for buttons inside a notice, a popover or the status bar.
     pub fn small(mut self) -> Self {
-        self.inner = self.inner.control_size(rune_kit::ControlSize::Small);
+        self.small = true;
         self
     }
 
     /// No fill or border until it's hovered: a text button.
     pub fn borderless(mut self) -> Self {
-        self.inner = self.inner.variant(ButtonVariant::Ghost);
+        self.kind = Kind::Ghost;
         self
     }
 
     /// A text button in the muted color, for what shouldn't draw the eye (Dismiss all).
     pub fn muted(mut self) -> Self {
-        self.muted = true;
+        self.kind = Kind::Muted;
         self
     }
 
@@ -144,46 +182,70 @@ impl Button<'_> {
         self
     }
 
+    /// The button as the look's style draws it, with Phantom's behaviour attached: to the part
+    /// the slot picked, or to all it drew.
     pub fn build(self) -> El {
-        let k = &self.ui.k;
-        let mut inner = self.inner;
-        if self.primary && !self.disabled {
-            inner = inner.variant(ButtonVariant::Contrast);
-        }
-        if let Some(hint) = self.hint {
-            let label = self.label.clone();
-            let muted = k.ty.text_xsmall;
-            let gap = self.ui.spacing.s3;
-            inner = inner.label_with(move |font, ink| {
-                rune::row()
-                    .gap(gap)
-                    .center_y()
-                    .child(text(label).font(font).color(ink))
-                    .child(text(hint).key("notice-action-hint").font(muted).color(ink.alpha(Colors::HINT_INK)))
-            });
-        }
-        if self.muted {
-            let color = k.c.text_muted;
-            let label = self.label.clone();
-            inner = inner.variant(ButtonVariant::Ghost).label_with(move |font, _| text(label).font(font).color(color));
-        }
-        let mut built = super::ringed(inner.build(k), k);
-        if self.fill {
-            built = built.w_full();
-        }
-        if let Some(label) = self.accessible {
-            built = built.label(label);
-        }
-        if self.tab_stop {
-            built = super::tab_stop(built);
-        }
-        if self.default {
-            built = built.default_button();
-        }
-        let button = keyed(self.key, if self.first_focus { built.tab_index(1) } else { built });
-        match self.when_disabled {
-            Some(attach) => attach(button),
-            None => button,
-        }
+        let ui = self.ui;
+        let parts = Parts {
+            key: self.key.clone(),
+            label: self.accessible.unwrap_or_else(|| self.label.clone()),
+            disabled: self.disabled,
+            press: self.press,
+            when_disabled: self.when_disabled,
+            first_focus: self.first_focus,
+            tab_stop: self.tab_stop,
+            default: self.default,
+        };
+        let wiring = Wiring::new(parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
+        let data = ButtonData {
+            key: &self.key,
+            label: &self.label,
+            primary: self.primary,
+            kind: self.kind,
+            small: self.small,
+            fill: self.fill,
+            hint: self.hint.as_deref(),
+            flags: wiring.flags(),
+        };
+        #[cfg(test)]
+        super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
+        let drawn = (ui.blocks.button)(ui, &data, &wiring);
+        if wiring.attached() { drawn } else { wiring.attach(drawn) }
     }
+}
+
+/// Phantom's button: rune-kit's, its focus ring 2.5 points out ([`super::ringed`]). It leaves the
+/// wiring to be attached to all of it.
+pub fn phantom(ui: &Ui, b: &ButtonData, _: &Wiring) -> El {
+    let k = &ui.k;
+    let disabled = b.flags.disabled;
+    let mut inner = rune_kit::Button::new(b.label).disabled(disabled);
+    if b.kind != Kind::Plain {
+        inner = inner.variant(ButtonVariant::Ghost);
+    }
+    if b.small {
+        inner = inner.control_size(rune_kit::ControlSize::Small);
+    }
+    if b.primary && !disabled {
+        inner = inner.variant(ButtonVariant::Contrast);
+    }
+    if let Some(hint) = b.hint {
+        let (label, hint) = (b.label.to_owned(), hint.to_owned());
+        let muted = k.ty.text_xsmall;
+        let gap = ui.spacing.s3;
+        inner = inner.label_with(move |font, ink| {
+            rune::row()
+                .gap(gap)
+                .center_y()
+                .child(text(label).font(font).color(ink))
+                .child(text(hint).key("notice-action-hint").font(muted).color(ink.alpha(Colors::HINT_INK)))
+        });
+    }
+    if b.kind == Kind::Muted {
+        let color = k.c.text_muted;
+        let label = b.label.to_owned();
+        inner = inner.variant(ButtonVariant::Ghost).label_with(move |font, _| text(label).font(font).color(color));
+    }
+    let built = super::ringed(inner.build(k), k);
+    if b.fill { built.w_full() } else { built }
 }
