@@ -124,11 +124,12 @@ struct Draws {
     icons: u8,
     details: bool,
     button: bool,
+    toggle: bool,
 }
 
 fn draws() -> impl Strategy<Value = Draws> {
-    (any::<bool>(), any::<bool>(), any::<(bool, bool, bool)>(), 0..3u8, any::<bool>(), any::<bool>())
-        .prop_map(|(bar, dot, tabs, icons, details, button)| Draws { button, bar, dot, tabs, icons, details })
+    (any::<bool>(), any::<bool>(), any::<(bool, bool, bool)>(), 0..3u8, any::<bool>(), any::<bool>(), any::<bool>())
+        .prop_map(|(bar, dot, tabs, icons, details, button, toggle)| Draws { button, toggle, bar, dot, tabs, icons, details })
 }
 
 impl Draws {
@@ -144,6 +145,9 @@ impl Draws {
             button: self
                 .button
                 .then(|| Rc::new(|_: &Ui, _: &crate::ui::ButtonData, _: &crate::ui::Wiring| rune::el()) as crate::ui::blocks::Button),
+            toggle: self
+                .toggle
+                .then(|| Rc::new(|_: &Ui, _: &crate::ui::ToggleData, _: &crate::ui::Wiring| rune::el()) as crate::ui::blocks::Toggle),
             progress_bar: self.bar.then(|| Rc::new(|_: &Ui, _| rune::el()) as ProgressBar),
             status_dot: self.dot.then(|| Rc::new(|_: &Ui, _| rune::el()) as StatusDot),
             tab: self.tabs.0.then(|| Rc::new(|_: &Ui, _: &str, _| rune::el()) as Tab),
@@ -186,6 +190,7 @@ proptest! {
         let look = Look::build(&ThemeHalf::defaults(style));
         let blocks = look.ui.blocks();
         prop_assert!(nearest(&blocks.button, drawn.iter().map(|(b, _)| b.button.as_ref()).collect()), "the button");
+        prop_assert!(nearest(&blocks.toggle, drawn.iter().map(|(b, _)| b.toggle.as_ref()).collect()), "the toggle");
         prop_assert!(nearest(&blocks.progress_bar, drawn.iter().map(|(b, _)| b.progress_bar.as_ref()).collect()), "the progress bar");
         prop_assert!(nearest(&blocks.status_dot, drawn.iter().map(|(b, _)| b.status_dot.as_ref()).collect()), "the status dot");
         prop_assert!(nearest(&blocks.tab, drawn.iter().map(|(b, _)| b.tab.as_ref()).collect()), "a tab");

@@ -103,6 +103,9 @@ struct Glide {
     speed: f32,
     stepped: f64,
     started: bool,
+    /// Landed: it sets off toward a new target from when it's handed one, however long the view
+    /// went unbuilt.
+    resting: bool,
 }
 
 #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
@@ -146,8 +149,11 @@ impl Ui {
         let mut g = glide.borrow_mut();
         let now = self.locals.0.now.get();
         if !g.started {
-            *g = Glide { at: target, speed: 0.0, stepped: now, started: true };
+            *g = Glide { at: target, speed: 0.0, stepped: now, started: true, resting: true };
             return target;
+        }
+        if g.resting {
+            g.stepped = now;
         }
         let mut left = (now - g.stepped).clamp(0.0, CATCH_UP);
         g.stepped = now;
@@ -162,7 +168,9 @@ impl Ui {
         if (g.at - target).abs() < REST && g.speed.abs() < REST {
             g.at = target;
             g.speed = 0.0;
+            g.resting = true;
         } else {
+            g.resting = false;
             self.locals.0.moving.set(true);
         }
         g.at
