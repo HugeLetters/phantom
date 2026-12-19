@@ -251,6 +251,12 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             );
         s.table.select("5");
     }),
+    // Big Buck Bunny on a volume of the person's (`/Volumes/Archive`, `/media/<me>/Archive`): the details
+    // header reads the volume's name after a drive glyph, the whole path on hover (#1250).
+    ("volume-path", |s| {
+        s.service = Box::new(demo_service().with_destination(4, on_a_volume("Films and series")));
+        s.table.select("4");
+    }),
     ("few-rows", |s| {
         s.service = Box::new(few_rows());
         s.table.select("4");
@@ -1325,6 +1331,13 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     }),
     // A default folder too long for its line: cut in the middle, the whole path on hover.
     ("settings-long-path", |s| settings_scene(s, Tab::General, long_path())),
+    // A default folder on a volume of the person's, too long for its line: the volume's name after a
+    // drive glyph, kept whole, the cut after it (#1250).
+    ("settings-volume-path", |s| {
+        let folder = on_a_volume("Films and series/Documentaries about the long and winding road/Season 01");
+        let settings = Settings { default_destination: Some(AbsolutePath::new(folder).unwrap()), ..demo_settings(false) };
+        settings_scene(s, Tab::General, settings)
+    }),
     // The same at 200%, as the window's zoom (in a window with room for it).
     ("settings-z200", |s| settings_zoomed(s, Tab::General, demo_settings(false))),
     ("settings-network-z200", |s| settings_zoomed(s, Tab::Network, demo_settings(false))),
@@ -2101,6 +2114,11 @@ fn settings_zoomed(s: &mut SettingsWindow, tab: Tab, settings: Settings) {
         s.zoom.borrow_mut().step(model::zoom::Step::In);
     }
     settings_scene(s, tab, settings);
+}
+
+/// `inside` the volume Archive, where this system mounts the person's volumes.
+fn on_a_volume(inside: &str) -> std::path::PathBuf {
+    platform::volumes().into_iter().next().unwrap_or_else(|| "/Volumes".into()).join("Archive").join(inside)
 }
 
 /// The demo settings with a default folder far longer than its line.

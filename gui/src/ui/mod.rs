@@ -42,6 +42,8 @@ pub use icon::Icon;
 pub use menu::{At, Entry, off_key};
 pub use notice::NOTICES_REST;
 pub use palette::PaletteRow;
+#[cfg(test)]
+pub(crate) use path::shown;
 pub use progress::Bar;
 pub use scroll_fade::fading;
 #[cfg(test)]
@@ -52,7 +54,7 @@ pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 pub use status::Tone;
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
-pub use text::{shorten_middle, shorten_path};
+pub use text::{shorten_middle, shorten_path, shorten_path_after};
 pub use text_field::TEXT_INSET;
 
 #[derive(Clone)]

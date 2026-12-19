@@ -3189,7 +3189,11 @@ fn the_default_folder_row_keeps_its_height_when_its_drive_goes() {
     for size in [(600.0, 460.0), (480.0, 320.0)] {
         let here = || MemoryService::new().with_default_destination(Some(folder.into()));
         let (d, before) = folder_row(here(), size);
-        assert_eq!(text_of(&d.settings.elements(), "default_destination-path"), folder, "{size:?}: the path while the drive is there");
+        assert_eq!(
+            text_of(&d.settings.elements(), "default_destination-path"),
+            super::reads(folder),
+            "{size:?}: the path while the drive is there"
+        );
         let gone = here().unreachable(folder, Unavailable::DriveNotConnected { name: "MyDisk".into() });
         let (d, after) = folder_row(gone, size);
         assert_eq!(before[3], after[3], "{size:?}: the row's height");
@@ -3216,16 +3220,34 @@ fn a_long_default_folder_is_cut_in_the_middle_with_the_whole_path_on_hover() {
     assert!(path.rect[3] <= element(&d.settings, "keep_awake-note").rect[3].max(20.0), "one line");
 }
 
-/// The home folder is written `~` by the path block, the whole path on hover; with no home folder (Windows)
-/// the path is shown as it is.
+/// The home folder is written `~` by the path block, the whole path on hover.
 #[test]
 fn a_default_folder_in_the_home_folder_shows_as_tilde() {
-    let Some(home) = (!cfg!(windows)).then(proto::platform::home).flatten() else { return };
+    let Some(home) = proto::platform::home() else { return };
     let folder = home.join("Torrents");
     let (d, _) = folder_row(MemoryService::new().with_default_destination(Some(folder.clone())), (600.0, 460.0));
     let path = element(&d.settings, "default_destination-path");
     assert_eq!(path.text.as_deref(), Some("~/Torrents"));
     assert_eq!(path.help, Some(folder.display().to_string()));
+}
+
+/// A default folder on a volume of the person's reads as the volume's name after a drive glyph, after
+/// the folder icon; cut narrow, the name stays whole and the cut comes after it; the whole path on
+/// hover (#1250).
+#[test]
+fn a_default_folder_on_a_volume_shows_its_name_after_a_drive_glyph() {
+    let root = crate::platform::volumes().into_iter().next().expect("macOS and Linux mount volumes in a folder of their own");
+    let folder = root.join("Archive").join("Films and series/Documentaries about the long and winding road/Season 01");
+    for size in [(600.0, 460.0), (480.0, 320.0)] {
+        let (d, _) = folder_row(MemoryService::new().with_default_destination(Some(folder.clone())), size);
+        let path = element(&d.settings, "default_destination-path");
+        let text = path.text.clone().unwrap_or_default();
+        assert!(text.starts_with("Archive/") || text.starts_with("Archive…"), "{size:?}: the volume's name first: {text}");
+        assert!(text.ends_with("/Season 01"), "{size:?}: its end kept: {text}");
+        assert!(d.settings.find("default_destination-path-drive").is_some(), "{size:?}: the drive glyph");
+        assert!(d.settings.find("default_destination-path-icon").is_some(), "{size:?}: and the folder icon");
+        assert_eq!(path.help, Some(folder.display().to_string()), "{size:?}: the whole path on hover");
+    }
 }
 
 /// With no default folder, the row says just "None" (#87).

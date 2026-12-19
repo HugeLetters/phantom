@@ -1205,14 +1205,10 @@ fn a_clashing_path_too_long_for_a_line_is_cut_in_the_middle() {
         rt.set_viewport(size, 2.0);
         settle(&mut rt);
         let elements = rt.elements();
-        let path = elements
-            .iter()
-            .filter(|e| e.text.as_deref().is_some_and(|t| t.starts_with("/Volumes")))
-            .find(|e| !e.exiting)
-            .expect("the path");
+        let path = elements.iter().filter(|e| e.key.as_deref() == Some("clash-path-0")).find(|e| !e.exiting).expect("the path");
         let shown = path.text.as_deref().unwrap();
         assert!(
-            shown.contains('…') && shown.starts_with("/Volumes") && shown.ends_with("/Season 01/A"),
+            shown.contains('…') && shown.starts_with(&super::reads(folder)[..7]) && shown.ends_with("/Season 01/A"),
             "{size:?}: cut, its end kept: {shown}"
         );
         assert!(path.help.as_deref().is_some_and(|h| h.starts_with(folder)), "{size:?}: the whole path on hover: {:?}", path.help);

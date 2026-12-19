@@ -25,7 +25,7 @@ pub fn shorten_middle(text: &str, fits: impl Fn(&str) -> bool) -> String {
     }
     let chars: Vec<char> = text.chars().collect();
     // The last part, from its separator, kept whole while there's room for it.
-    let tail_from = text.rfind('/').map_or(0, |i| text[..i].chars().count());
+    let tail_from = text.rfind(['/', '\\']).map_or(0, |i| text[..i].chars().count());
     let joined = |head: usize, tail: usize| -> String {
         chars[..head].iter().chain(['…'].iter()).chain(chars[chars.len() - tail..].iter()).collect()
     };
@@ -42,18 +42,26 @@ pub fn shorten_middle(text: &str, fits: impl Fn(&str) -> bool) -> String {
 /// folder (more while they fit), and as much of the start as fits, the cut ("…") in the earlier part.
 /// It cuts whole components first: the start's own, then characters inside the component the cut falls
 /// in. Only when even the last two parts don't fit does the start give way further, and the file's
-/// name is cut last, from its middle ([`shorten_middle`]). A text with no "/" is cut as
-/// [`shorten_middle`] cuts it.
+/// name is cut last, from its middle ([`shorten_middle`]). A Windows path's "\\" is a "/" here. A text
+/// with no "/" is cut as [`shorten_middle`] cuts it.
 pub fn shorten_path(path: &str, fits: impl Fn(&str) -> bool) -> String {
+    shorten_path_after(path, 0, fits)
+}
+
+/// [`shorten_path`] for a path whose first `place` characters are where it is (`~`, a volume's name):
+/// those are kept whole and the cut comes after them, down to `place…` and as much of the file's name
+/// as fits. With `place` 0, [`shorten_path`].
+pub fn shorten_path_after(path: &str, place: usize, fits: impl Fn(&str) -> bool) -> String {
     if fits(path) {
         return path.to_owned();
     }
     let chars: Vec<char> = path.chars().collect();
-    // Where each part starts: its "/", but not a leading one.
-    let seps: Vec<usize> = chars.iter().enumerate().filter(|&(i, &c)| c == '/' && i > 0).map(|(i, _)| i).collect();
+    let place = place.min(chars.len());
+    // Where each part starts: its "/" (a Windows "\\" too), but not a leading one.
+    let seps: Vec<usize> = chars.iter().enumerate().filter(|&(i, &c)| (c == '/' || c == '\\') && i > 0).map(|(i, _)| i).collect();
     let joined = |head: usize, tail: usize| -> String { chars[..head].iter().chain(['…'].iter()).chain(chars[tail..].iter()).collect() };
     // The start kept at least, so the drive or the first folder still says where: up to the second "/".
-    let anchor = seps.first().copied().unwrap_or(0);
+    let anchor = seps.first().copied().unwrap_or(0).max(place);
     // The longest tail of two parts or more (each starting at a "/"), with the most of the start that fits.
     let tails = || seps.iter().copied().take(seps.len().saturating_sub(1));
     for tail in tails() {
@@ -62,18 +70,22 @@ pub fn shorten_path(path: &str, fits: impl Fn(&str) -> bool) -> String {
         }
     }
     for tail in tails() {
-        if let Some(head) = (0..tail).rev().find(|&head| fits(&joined(head, tail))) {
+        if let Some(head) = (place..tail).rev().find(|&head| fits(&joined(head, tail))) {
             return joined(head, tail);
         }
     }
-    shorten_middle(path, fits)
+    if place == 0 {
+        return shorten_middle(path, fits);
+    }
+    // The place, then as much of the end as fits.
+    (place..chars.len()).map(|tail| joined(place, tail)).find(|t| fits(t)).unwrap_or_else(|| joined(place, chars.len()))
 }
 
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
 
-    use super::{shorten_middle, shorten_path};
+    use super::{shorten_middle, shorten_path, shorten_path_after};
 
     proptest! {
         /// The text as it is when it fits; otherwise it fits, has one "…", and keeps its last part
@@ -136,6 +148,35 @@ mod tests {
         assert!(cut(path, 24).contains('…') && cut(path, 24).matches('…').count() == 1);
         let tiny = cut(path, 3);
         assert!(tiny.chars().count() <= 3);
+    }
+
+    /// A Windows path is cut at its `\` as a path is at its `/`: its file's name and folder stay (#1250).
+    #[test]
+    fn a_windows_path_keeps_its_name_and_folder() {
+        let path = r"C:\Users\me\Some very long folder name\Another long one\deeper\file.torrent";
+        for room in 26..=60 {
+            let short = cut(path, room);
+            assert!(short.chars().count() <= room && short.matches('…').count() == 1, "{room}: {short}");
+            assert!(short.ends_with(r"\deeper\file.torrent"), "{room}: the folder and the name stay: {short}");
+            assert!(short.starts_with("C:"), "{room}: its start stays: {short}");
+        }
+    }
+
+    /// A path that starts at a place (`~`, a volume's name) keeps that place whole, the cut after it,
+    /// however narrow, until the file's name alone is left to cut (#1250).
+    #[test]
+    fn a_place_at_the_start_is_kept_whole() {
+        let path = "Archive/Films and series/Documentaries about the long and winding road/Season 01";
+        for room in 20..60 {
+            let short = shorten_path_after(path, "Archive".len(), |t| t.chars().count() <= room);
+            assert!(short.chars().count() <= room, "{room}: {short}");
+            assert!(short.starts_with("Archive") && short.matches('…').count() == 1, "{room}: the place kept whole: {short}");
+        }
+        let home = "~/Films and series/Documentaries about the long and winding road/Season 01";
+        let short = shorten_path_after(home, 1, |t| t.chars().count() <= 24);
+        assert!(short.starts_with('~') && short.chars().count() <= 24, "{short}");
+        // With no place, as `shorten_path`.
+        assert_eq!(shorten_path_after(path, 0, |t| t.chars().count() <= 30), cut(path, 30));
     }
 
     #[test]

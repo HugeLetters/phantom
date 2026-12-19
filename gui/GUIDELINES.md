@@ -57,8 +57,13 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A notice's severity is its mark's, not its words'** (#87): the popover's title and the bar's words are in the text's own color; the icon (ⓘ, ⚠, ⛔) carries the severity, in the bar as a small mark before the words (none for a ✓ receipt), and the pill is tinted by the worst. The connection's words stay as they are, with their colored dot (`gui/src/tests/notices.rs`).
 - **Button size:** Small for the status bar, notices and popovers; Regular for dialogs and sheets. Mini and Large are not used.
 - **A path is drawn by `Ui::path`, everywhere** (the user, 2026-12-16): small, muted, regular weight,
-  one line, cut so its file name and its folder stay (`shorten_path`, as a dialog's values are), the whole path on hover. The block writes the
-  home folder as `~` itself, where the platform has one (not Windows, which shows the path as is). A
+  one line, cut so its file name and its folder stay (`shorten_path`, as a dialog's values are), the whole path on hover. The block writes
+  where the path is, kept whole with the cut after it (the user, 2026-12-18): the home folder as `~`
+  on every platform (`~\Downloads` on Windows), and a volume of the person's (macOS `/Volumes/<Name>`,
+  Linux `/media/<me>/<Name>` and `/run/media/<me>/<Name>`; another user's mount is shown as it is) as
+  its name after a drive glyph, the whole path on hover; drive letters stay as they are. A Windows
+  path is cut at its `\` as at a `/` (`ui/path.rs` and `ui/text.rs` tests,
+  `a_default_folder_on_a_volume_shows_its_name_after_a_drive_glyph`). A
   folder icon marks it only where the path is a value a person can change (Settings' default
   folder), not in lists or notices. Where its place sets its own size it keeps it, and only the cut
   and the hover are `Ui::path`'s (`Ui::path_of`): the Files list's File column, in the list's font
