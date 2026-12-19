@@ -918,7 +918,7 @@ fn menu_row(
                 bg = bg.fill(flag, jose_shop_yellow().alpha(0.25 * ha.min(1.0) + 0.15 * pa));
                 let r = 4.5 * ha.clamp(0.0, 1.2);
                 if r > 0.3 {
-                    bg = bg.fill(star_soft(13.0, h / 2.0, r, s.t * 1.5), jose_shop_yellow().alpha(ha.min(1.0)));
+                    bg = bg.fill(star_soft(5.0, h / 2.0, r * 0.8, s.t * 1.5), jose_shop_yellow().alpha(ha.min(1.0)));
                 }
                 nudge = 6.0 * ha;
             }
@@ -976,7 +976,7 @@ fn menu_row(
 fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32) -> El {
     let _ = s;
     let font = ui(12.5, if pt() { 700.0 } else { 600.0 });
-    let tw = (msg.chars().count() as f32 * 6.9).min(320.0) + if refusal { 22.0 } else { 0.0 };
+    let tw = (msg.chars().count() as f32 * if pt() { 7.7 } else { 6.9 }).min(340.0) + if refusal { 22.0 } else { 0.0 };
     let (w, h) = (tw + 24.0, 28.0);
     let (ink, sh, a, dx, dy, k, turn) = if pt() {
         match n {
@@ -1161,7 +1161,9 @@ fn popover(s: &S, p: &Parts, st: &Stage) -> El {
     );
     let warn = if pt() {
         let star = burst(10.0, 10.0, 5.5, 10.0, 7, 0.3 + s.t * 0.8, 9);
-        el().size(20.0, 20.0).center().child(layer(Shape::new().fill(star, red()), 20.0, 20.0)).child(text("!").font(TextStyle::new(12.0, 900.0)).color(paper()))
+        // Black on option 3's red title strip, where a red burst would vanish.
+        let c = if n == 3 { black() } else { red() };
+        el().size(20.0, 20.0).center().child(layer(Shape::new().fill(star, c), 20.0, 20.0)).child(text("!").font(TextStyle::new(12.0, 900.0)).color(paper()))
     } else {
         el().size(20.0, 20.0).center().child(layer(Shape::new().fill(circle(10.0, 10.0, 9.0), error_c()), 20.0, 20.0)).child(text("!").font(TextStyle::new(12.0, 900.0)).color(glass()))
     };
