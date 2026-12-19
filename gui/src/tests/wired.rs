@@ -54,6 +54,8 @@ struct Window {
     target: Option<f32>,
     /// The button is the window's default: Return presses it wherever the focus is.
     default: bool,
+    /// Its press turns it off, as Add's does, taking the link from the field.
+    off_once_pressed: bool,
 }
 
 fn slot(place: Place) -> crate::ui::blocks::Button {
@@ -100,6 +102,7 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
     let mut root = el().w_full().h_full();
     if s.shown {
         let button = ui.button("b", "Go").on_press(|s: &mut Window| s.presses += 1);
+        let button = button.disabled(s.off_once_pressed && s.presses > 0);
         let button = if s.default { button.default_button() } else { button }.build();
         root = root.child(button.absolute(AT.0 - DECOR, AT.1));
     }
@@ -119,7 +122,7 @@ fn window(place: Place) -> Runtime<Window> {
     let k = rune_kit::Kit::neutral(true);
     let blocks = Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { button: Some(slot(place)), ..Default::default() });
     let ui = Ui::new(k.clone(), Colors::of(&k), Spacing::phantom(), blocks, Motion::default());
-    let state = Window { ui, locals: Locals::default(), presses: 0, shown: true, target: None, default: false };
+    let state = Window { ui, locals: Locals::default(), presses: 0, shown: true, target: None, default: false, off_once_pressed: false };
     let mut rt = Runtime::new(state, view, (400.0, 200.0), Env { system_dark: true, scale: 1.0 });
     rt.poll = Some(poll);
     SEEN.with(|s| s.borrow_mut().clear());
@@ -205,6 +208,8 @@ fn without_the_key_and_the_press_the_style_puts_them_on_its_own_elements() {
     assert!(last_seen().pressed, "the wiring still shows the key held");
     rt.key_up(space());
     rt.frame(FRAME);
+    // A key press shows for a tap at least, however quickly the key comes up.
+    super::wait(&mut rt, TAP);
     assert!(!last_seen().pressed);
 }
 
@@ -259,6 +264,25 @@ fn a_key_press_shows_pressed_while_the_key_is_down_as_a_pointer_press_does() {
     rt.frame(FRAME);
     assert!(!last_seen().pressed, "Space up lets it go");
     assert_eq!(rt.state.presses, 1, "once");
+}
+
+#[test]
+fn a_key_press_that_turns_the_control_off_still_shows_briefly() {
+    let mut rt = window(Place::Default);
+    rt.update(|s, tx| {
+        s.off_once_pressed = true;
+        tx.focus("b", true);
+    });
+    rt.frame(FRAME);
+    rt.key(space());
+    rt.frame(FRAME);
+    assert_eq!(rt.state.presses, 1);
+    let seen = last_seen();
+    assert!(seen.disabled && seen.pressed, "off at once, the key let go, and still shown pressed: {seen:?}");
+    rt.frame(FRAME);
+    assert!(last_seen().pressed, "still");
+    super::wait(&mut rt, TAP);
+    assert!(!last_seen().pressed, "for a tap");
 }
 
 #[test]
