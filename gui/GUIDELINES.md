@@ -60,7 +60,12 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   one line, cut so its file name and its folder stay (`shorten_path`, as a dialog's values are), the whole path on hover. The block writes the
   home folder as `~` itself, where the platform has one (not Windows, which shows the path as is). A
   folder icon marks it only where the path is a value a person can change (Settings' default
-  folder), not in lists or notices. In Settings the path is under the label, not beside the
+  folder), not in lists or notices. Where its place sets its own size it keeps it, and only the cut
+  and the hover are `Ui::path`'s (`Ui::path_of`): the Files list's File column, in the list's font
+  and ink, cut to the column, the whole path on disk on hover; the Replace dialog's paths, below the
+  torrent's folder, the whole path on hover (`tests/files.rs`:
+  `a_long_path_in_the_files_list_keeps_its_name_and_folder_and_is_whole_on_hover`, `tests/resuming.rs`:
+  `a_long_path_in_the_dialog_keeps_its_name_and_folder`). In Settings the path is under the label, not beside the
   buttons; with no folder set the row says just "None"; while the folder can't be reached the
   warning (icon, why) takes the path's place and the path is on hover, so the row never grows
   (`tests/settings.rs`: `a_long_default_folder_is_cut_in_the_middle_with_the_whole_path_on_hover`,

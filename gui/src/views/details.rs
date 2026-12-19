@@ -342,22 +342,19 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 cui.cell(file_rename_field(s, &cui), Align::Start)
             }
             "path" => {
-                let path = f.path.to_string_lossy().into_owned();
-                let text = cui.cell_text(path.clone(), Tone::Normal, false);
-                // Placed elsewhere (#358, Q8): its original path on hover, the whole path above it
-                // where it's cut.
-                let text = match &f.original {
-                    Some(original) => {
-                        let original = display::moving::original_path(&original.to_string_lossy());
-                        row().w_full().min_w(0.0).child(text.key("text").help("")).help_when_descendant_truncated(
-                            "text",
-                            path,
-                            Some(&original),
-                        )
-                    }
-                    None => text,
+                // As `Ui::path` shows a path, in the list's own font: cut to the column (as laid out
+                // last) keeping the file's name and folder, the whole path on disk on hover, and a placed
+                // file's original path under it (#358, Q8).
+                let path = cui.path_of("file-path", &f.path).in_cell().whole(on_disk_at(s, f));
+                let path = match s.pane.files.laid_out_width("path") {
+                    Some(column) => path.room(column - 2.0 * cui.spacing().cell_pad),
+                    None => path,
                 };
-                cui.cell(text, Align::Start)
+                let path = match &f.original {
+                    Some(original) => path.note(display::moving::original_path(&original.to_string_lossy())),
+                    None => path,
+                };
+                cui.cell(path.build(), Align::Start)
             }
             // Just "Too big", which the column holds; the whole reason on hover.
             "progress" if f.too_big.is_some() => {
@@ -439,6 +436,15 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
 
 /// The key of a file's Rename… field's place in its row, which its tooltip hangs under.
 pub const FILE_RENAME_FIELD: &str = "file-rename-over";
+
+/// Where file `f` of the pane's torrent is on disk: the torrent's location for a torrent of one file.
+fn on_disk_at(s: &Phantom, f: &File) -> PathBuf {
+    match &s.pane.details {
+        Some(d) if d.files.len() == 1 => d.location.to_path_buf(),
+        Some(d) => d.location.join(&f.path),
+        None => f.path.clone(),
+    }
+}
 
 fn files(s: &Phantom) -> &[File] {
     s.pane.details.as_ref().map_or(&[], |d| &d.files)

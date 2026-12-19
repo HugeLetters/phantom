@@ -33,8 +33,8 @@ use crate::model::moving::{
 };
 use crate::ui::{DialogButtons, Icon, Ui};
 
-/// What a line's Reveal in Finder button and the gap before it take.
-const REVEAL: f32 = 36.0;
+/// What a line's Reveal in Finder button and the gaps before it take (the Replace dialog's too).
+pub(super) const REVEAL: f32 = 36.0;
 
 /// The open clash dialog, in `layer`. `window` is the window's size, when known.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {

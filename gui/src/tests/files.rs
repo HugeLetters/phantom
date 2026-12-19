@@ -844,3 +844,52 @@ fn the_file_list_has_no_ring_of_its_own_while_the_keys_move_its_selection() {
         rt.instances.iter().filter(|q| q.params[0] > 0.0 && q.border[3] > 0.4 && q.rect[3] > 100.0).map(|q| q.rect).collect();
     assert!(rings.is_empty(), "rings drawn around more than a row: {rings:?}");
 }
+
+/// A path too long for the File column is shown as `Ui::path` shows one: cut in the middle so the
+/// file's name and its folder stay, the whole path on disk (below the torrent's folder) on hover, in
+/// the list's own font and row. Wide enough, it's whole, still with the whole path on hover (#1250).
+#[test]
+fn a_long_path_in_the_files_list_keeps_its_name_and_folder_and_is_whole_on_hover() {
+    const LONG: &str = "Season 01/Extras and bonus material from the collector's edition box set/Interviews/Director.mkv";
+    let file = |index: usize, path: &str| File {
+        original: None,
+        index,
+        path: path.into(),
+        size_bytes: 100 * MIB,
+        progress_bytes: Some(0),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: false,
+        too_big: None,
+    };
+    let service = MemoryService::new()
+        .with_torrents(vec![torrent(1, "Series")])
+        .with_files(1, vec![file(0, LONG), file(1, "Season 01/Episode 1.mkv")]);
+    let mut rt = selected(service, 0, 1);
+    let whole = rt.state.pane.details.as_ref().unwrap().location.join(LONG).display().to_string();
+    let cell = |rt: &Runtime<Phantom>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("file-path") && e.path.contains("rows/0/"))
+            .expect("the path, by Ui::path")
+    };
+    for (w, cut) in [(640.0, true), (2400.0, false)] {
+        rt.set_viewport((w, 600.0), 2.0);
+        for _ in 0..3 {
+            settle(&mut rt);
+        }
+        let shown = cell(&rt);
+        let text = shown.text.clone().unwrap_or_default();
+        assert_eq!(shown.help.as_deref(), Some(whole.as_str()), "{w}: the whole path on hover");
+        if cut {
+            assert!(
+                text.contains('…') && text.ends_with("/Interviews/Director.mkv"),
+                "{w}: cut in the middle, name and folder kept: {text:?}"
+            );
+            assert!(text.starts_with("Season 01"), "{w}: its start kept: {text:?}");
+        } else {
+            assert_eq!(text, LONG, "{w}: whole where it fits");
+        }
+    }
+}

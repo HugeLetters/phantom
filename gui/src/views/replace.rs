@@ -8,7 +8,7 @@
 use client::display;
 use rune::{El, KeyEvent, Tx, col, el, row};
 
-use super::clash::return_does;
+use super::clash::{REVEAL, return_does};
 use crate::model::Phantom;
 use crate::model::replacing::{Ask, answer, apply_to_rest, explain, reveal, shown};
 use crate::ui::{DialogButtons, Icon, Ui};
@@ -50,7 +50,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
 /// at the end of each. The torrent's name when none is named.
 fn body(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
     let yours = ask.yours();
-    let room = ui.dialog_room(window) - ui.spacing().dismiss - ui.spacing().s4;
+    let room = ui.dialog_room(window) - REVEAL;
     if yours.is_empty() {
         return col().key("replace-body").w_full().child(ui.dialog_value(ask.name(), ui.dialog_room(window)));
     }
@@ -63,7 +63,7 @@ fn body(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
         let button = ui.glyph_el(button).on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s, i)));
         let button = ui.explained(button, display::app::reveal(), move |s: &mut Phantom, resting| explain(s, key, resting));
         let button = el().key(key).child(button);
-        let path = ui.dialog_value(&f.display().to_string(), room);
+        let path = ui.path_of(&format!("replace-path-{i}"), f).whole(ask.folder().join(f)).room(room).build().shrink().min_w(0.0);
         row().w_full().gap(ui.spacing().s4).center_y().child(path).child(el().grow(1.0)).child(button)
     });
     let more = yours.len().saturating_sub(PATHS);
