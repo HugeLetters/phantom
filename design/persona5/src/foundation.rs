@@ -1381,7 +1381,9 @@ fn tabs(s: &S, st: &Stage) -> El {
             .child(line("Info hash", "0000000000000000000000000000000000000004", false))
             .child(line("Magnet link", "magnet:?xt=urn:btih:0000000000000000000000000000000000000004&dn=Big%20Buck%20Bunny%20%282008%29", true))
     };
-    let content = col().pin(Some(20.0), Some(14.0), None, None).w(w - 40.0).gap(10.0).child(head).child(bar).child(body.mt(4.0));
+    // The body swaps at once, as today's: without `instant_changes` the Info values glide in from
+    // the Files columns' places.
+    let content = col().pin(Some(20.0), Some(14.0), None, None).w(w - 40.0).gap(10.0).child(head).child(bar).child(body.mt(4.0).instant_changes());
     let pane = el().size(w, h).child(back).child(content).rotate(if pt() { -0.004 } else { 0.0 });
     el().w(W).h(H).child(pane.pin(Some(x0), Some(y0), None, None))
 }
