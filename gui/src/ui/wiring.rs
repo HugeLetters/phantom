@@ -60,15 +60,18 @@ pub const TAP: f64 = 0.12;
 /// builders take closures of `S`, gets it back ([`Wiring::on_press`]).
 pub(super) type Handler = Rc<dyn Any>;
 
+/// What a kit component's builder is given: a function of the window's state `S`.
+type Act<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+
 /// A [`Handler`] of `f`.
 pub(super) fn handler<S: 'static>(f: impl Fn(&mut S, &mut Tx) + 'static) -> Handler {
-    Rc::new(Rc::new(f) as Rc<dyn Fn(&mut S, &mut Tx)>)
+    Rc::new(Rc::new(f) as Act<S>)
 }
 
 /// `handler` as a function of `S`.
-fn lift<S: 'static>(handler: &Handler) -> Rc<dyn Fn(&mut S, &mut Tx)> {
+fn lift<S: 'static>(handler: &Handler) -> Act<S> {
     handler
-        .downcast_ref::<Rc<dyn Fn(&mut S, &mut Tx)>>()
+        .downcast_ref::<Act<S>>()
         .unwrap_or_else(|| panic!("the kit component's state is {}, not the one the control's handler was written for", std::any::type_name::<S>()))
         .clone()
 }
