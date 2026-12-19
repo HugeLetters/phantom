@@ -13,6 +13,7 @@ mod noise;
 mod paint;
 mod phantom_thieves;
 mod shapes;
+mod status;
 mod themes;
 
 use rune::{AppSpec, Color, Cx, El, Tx, col, el, row, text};
@@ -63,14 +64,15 @@ pub fn button_w(label: &str) -> f32 {
 
 /// The cells of a torrent row, in `w`: the name takes what the fixed columns leave.
 pub fn cells(s: &S, p: &Parts, t: &Torrent, w: f32, name: Color, muted: Color, status: Color) -> El {
-    let fixed: f32 = COLS.iter().map(|c| c.1).sum();
+    let cols = common::cols(s);
+    let fixed: f32 = cols.iter().map(|c| c.1).sum();
     let name_w = w - fixed - 16.0;
     let mut r = row().w(w).h(ROW_H).items_center().px(8.0);
     let name_font = (p.list_font)(14.0, 800.0);
     let status_font = (p.list_font)(12.5, 800.0);
     let own = |col: &str, cw: f32| (p.cell)(s, t, col, cw);
     r = r.child(own("Name", name_w).unwrap_or_else(|| text(t.name).font(name_font).color(name).truncate().w(name_w)));
-    for (col, cw) in COLS {
+    for &(col, cw) in cols {
         let cell = match col {
             _ if let Some(e) = own(col, cw - 6.0) => e,
             "Progress" => (p.progress)(s, t, cw - 12.0),
@@ -261,7 +263,13 @@ fn sheet(s: &S, p: &Parts) -> El {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let p = &themes::PARTS;
-    if s.sheet { sheet(s, p) } else { window(s, p) }
+    if s.board.is_some() {
+        status::view(s, p)
+    } else if s.sheet {
+        sheet(s, p)
+    } else {
+        window(s, p)
+    }
 }
 
 fn poll(s: &mut S, t: f64, _: &mut Tx) -> bool {
@@ -296,11 +304,17 @@ const SYSTEM_FONTS: &[&str] = &[
     "/System/Library/Fonts/SFCompactRounded.ttf",
 ];
 
+/// The faces above that exist here, then every file in `P5_FONT_DIR`: off the Mac, free stand-ins
+/// renamed to the families the sketches name (the set #1304 uses; the font choice is pending).
 fn system_fonts() -> &'static [&'static [u8]] {
-    let files: Vec<&'static [u8]> = SYSTEM_FONTS
-        .iter()
-        .map(|path| &*Box::leak(std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}")).into_boxed_slice()))
-        .collect();
+    let mut paths: Vec<std::path::PathBuf> = SYSTEM_FONTS.iter().map(std::path::PathBuf::from).collect();
+    if let Ok(dir) = std::env::var("P5_FONT_DIR") {
+        let mut extra: Vec<_> = std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{dir}: {e}")).map(|e| e.unwrap().path()).collect();
+        extra.sort();
+        paths.extend(extra);
+    }
+    let files: Vec<&'static [u8]> =
+        paths.iter().filter_map(|path| std::fs::read(path).ok()).map(|b| &*Box::leak(b.into_boxed_slice())).collect();
     Box::leak(files.into_boxed_slice())
 }
 
@@ -375,6 +389,45 @@ fn main() {
                 common::set_theme(Theme::JoseShop);
                 s.status_flip = true;
             }),
+            // Today's statuses the design predates (#1012, step 5): `<theme>-status-<group>-<option>`, see status.rs.
+            ("phantom-thieves-status-done-1", |s| status::scene(s, Theme::PhantomThieves, status::Group::Done, 1)),
+            ("phantom-thieves-status-done-2", |s| status::scene(s, Theme::PhantomThieves, status::Group::Done, 2)),
+            ("phantom-thieves-status-done-3", |s| status::scene(s, Theme::PhantomThieves, status::Group::Done, 3)),
+            ("phantom-thieves-status-halted-1", |s| status::scene(s, Theme::PhantomThieves, status::Group::Halted, 1)),
+            ("phantom-thieves-status-halted-2", |s| status::scene(s, Theme::PhantomThieves, status::Group::Halted, 2)),
+            ("phantom-thieves-status-halted-3", |s| status::scene(s, Theme::PhantomThieves, status::Group::Halted, 3)),
+            ("phantom-thieves-status-drive-1", |s| status::scene(s, Theme::PhantomThieves, status::Group::Drive, 1)),
+            ("phantom-thieves-status-drive-2", |s| status::scene(s, Theme::PhantomThieves, status::Group::Drive, 2)),
+            ("phantom-thieves-status-drive-3", |s| status::scene(s, Theme::PhantomThieves, status::Group::Drive, 3)),
+            ("phantom-thieves-status-move-1", |s| status::scene(s, Theme::PhantomThieves, status::Group::Move, 1)),
+            ("phantom-thieves-status-move-2", |s| status::scene(s, Theme::PhantomThieves, status::Group::Move, 2)),
+            ("phantom-thieves-status-move-3", |s| status::scene(s, Theme::PhantomThieves, status::Group::Move, 3)),
+            ("phantom-thieves-status-change-1", |s| status::scene(s, Theme::PhantomThieves, status::Group::Change, 1)),
+            ("phantom-thieves-status-change-2", |s| status::scene(s, Theme::PhantomThieves, status::Group::Change, 2)),
+            ("phantom-thieves-status-change-3", |s| status::scene(s, Theme::PhantomThieves, status::Group::Change, 3)),
+            ("phantom-thieves-status-change-4", |s| status::scene(s, Theme::PhantomThieves, status::Group::Change, 4)),
+            ("phantom-thieves-status-space-1", |s| status::scene(s, Theme::PhantomThieves, status::Group::Space, 1)),
+            ("phantom-thieves-status-space-2", |s| status::scene(s, Theme::PhantomThieves, status::Group::Space, 2)),
+            ("phantom-thieves-status-space-3", |s| status::scene(s, Theme::PhantomThieves, status::Group::Space, 3)),
+            ("jose-shop-status-done-1", |s| status::scene(s, Theme::JoseShop, status::Group::Done, 1)),
+            ("jose-shop-status-done-2", |s| status::scene(s, Theme::JoseShop, status::Group::Done, 2)),
+            ("jose-shop-status-done-3", |s| status::scene(s, Theme::JoseShop, status::Group::Done, 3)),
+            ("jose-shop-status-halted-1", |s| status::scene(s, Theme::JoseShop, status::Group::Halted, 1)),
+            ("jose-shop-status-halted-2", |s| status::scene(s, Theme::JoseShop, status::Group::Halted, 2)),
+            ("jose-shop-status-halted-3", |s| status::scene(s, Theme::JoseShop, status::Group::Halted, 3)),
+            ("jose-shop-status-drive-1", |s| status::scene(s, Theme::JoseShop, status::Group::Drive, 1)),
+            ("jose-shop-status-drive-2", |s| status::scene(s, Theme::JoseShop, status::Group::Drive, 2)),
+            ("jose-shop-status-drive-3", |s| status::scene(s, Theme::JoseShop, status::Group::Drive, 3)),
+            ("jose-shop-status-move-1", |s| status::scene(s, Theme::JoseShop, status::Group::Move, 1)),
+            ("jose-shop-status-move-2", |s| status::scene(s, Theme::JoseShop, status::Group::Move, 2)),
+            ("jose-shop-status-move-3", |s| status::scene(s, Theme::JoseShop, status::Group::Move, 3)),
+            ("jose-shop-status-change-1", |s| status::scene(s, Theme::JoseShop, status::Group::Change, 1)),
+            ("jose-shop-status-change-2", |s| status::scene(s, Theme::JoseShop, status::Group::Change, 2)),
+            ("jose-shop-status-change-3", |s| status::scene(s, Theme::JoseShop, status::Group::Change, 3)),
+            ("jose-shop-status-change-4", |s| status::scene(s, Theme::JoseShop, status::Group::Change, 4)),
+            ("jose-shop-status-space-1", |s| status::scene(s, Theme::JoseShop, status::Group::Space, 1)),
+            ("jose-shop-status-space-2", |s| status::scene(s, Theme::JoseShop, status::Group::Space, 2)),
+            ("jose-shop-status-space-3", |s| status::scene(s, Theme::JoseShop, status::Group::Space, 3)),
         ],
         ..AppSpec::new("Phantom · Persona 5 sketches", (W, H), S::new, view)
     };

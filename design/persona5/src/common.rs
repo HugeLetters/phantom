@@ -146,6 +146,10 @@ pub struct S {
     pub status_flip: bool,
     /// The `play` scene: the primary button reads Switch and swaps the two themes.
     pub play: bool,
+    /// A status board (#1012 step 5, src/status.rs): its rows instead of the six.
+    pub board: Option<std::rc::Rc<crate::status::Board>>,
+    /// When `hovered` last changed, for a tooltip's delay.
+    pub hovered_at: f32,
 }
 
 impl S {
@@ -165,6 +169,8 @@ impl S {
             progress_demo: None,
             status_flip: false,
             play: false,
+            board: None,
+            hovered_at: 0.0,
         }
     }
 
@@ -210,6 +216,7 @@ pub fn interactive(e: El, key: String, on_up: impl Fn(&mut S) + 'static) -> El {
         .on_hover_change(move |s: &mut S, inside, _| {
             if inside {
                 s.hovered = Some(k1.clone());
+                s.hovered_at = s.t;
                 s.activations += 1;
                 s.activated.insert(k1.clone(), s.activations);
             } else if s.hovered.as_deref() == Some(&k1) {
@@ -243,6 +250,34 @@ pub enum Kind {
     Paused,
     Fetching,
     Error,
+    // Today's Phantom's statuses the P5 design predates (#1012, src/status.rs).
+    Done,
+    Unchecked,
+    MissingFiles,
+    FilesDontMatch,
+    /// Destination unavailable: its drive isn't connected.
+    DestUnavailable,
+    WaitingForDrive,
+    Moving,
+    WaitingToMove,
+}
+
+impl Kind {
+    /// Halted (ADR 0015): no number, "—" in the pill.
+    pub fn halted(self) -> bool {
+        matches!(
+            self,
+            Kind::Error | Kind::Unchecked | Kind::MissingFiles | Kind::FilesDontMatch | Kind::DestUnavailable | Kind::WaitingForDrive
+        )
+    }
+    /// Phantom words these in the error tone: they need the person.
+    pub fn error_tone(self) -> bool {
+        matches!(self, Kind::Error | Kind::MissingFiles | Kind::FilesDontMatch | Kind::DestUnavailable)
+    }
+    /// Drawn by src/status.rs, not the six bars' code.
+    pub fn new_status(self) -> bool {
+        !matches!(self, Kind::Downloading | Kind::Seeding | Kind::Checking | Kind::Paused | Kind::Fetching | Kind::Error)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -349,16 +384,25 @@ pub const MANY: [&str; 16] = [
 
 /// Whether row `i` is selected: the primary selection or one of the others.
 pub fn row_selected(s: &S, i: usize) -> bool {
+    if let Some(b) = &s.board {
+        return b.sel.contains(&i);
+    }
     s.selected == Some(i)
 }
 
 /// How many torrents the list shows.
 pub fn count(s: &S) -> usize {
+    if let Some(b) = &s.board {
+        return b.rows.len();
+    }
     if s.scrolling { MANY.len() * 4 } else { TORRENTS.len() }
 }
 
 /// The torrent at `i`: with a long list, the six repeat under other names.
 pub fn torrent(s: &S, i: usize) -> Torrent {
+    if let Some(b) = &s.board {
+        return b.torrent(s.t, i);
+    }
     let t = TORRENTS[i % TORRENTS.len()];
     let t = if s.scrolling { Torrent { name: MANY[i % MANY.len()], ..t } } else { t };
     let t = if let Some(demo) = s.progress_demo { Torrent { progress: demo_progress(demo, s.t), ..t } } else { t };
@@ -377,5 +421,10 @@ pub const ERRORS: &[(&str, &str)] = &[
 ];
 
 /// Column widths of the torrent list (Name takes the rest).
+/// The columns a scene shows: a status board's are wider for today's longest words.
+pub fn cols(s: &S) -> &'static [(&'static str, f32)] {
+    if s.board.is_some() { &crate::status::COLS } else { &COLS }
+}
+
 pub const COLS: [(&str, f32); 7] =
     [("Progress", 150.0), ("Status", 116.0), ("Size", 70.0), ("Down", 78.0), ("Up", 78.0), ("Peers", 48.0), ("ETA", 44.0)];

@@ -226,6 +226,8 @@ pub(crate) fn jose_shop_pattern(
                 x += 8.0;
             }
         }
+        // Today's other statuses are src/status.rs's.
+        _ => {}
     }
     sh
 }

@@ -412,6 +412,9 @@ pub(crate) fn straight_fill(s: &S, t: &Torrent, mut sh: Shape, quad: &[[f32; 2]]
             ink = hex("#777777");
         }
         Kind::Error => {
+            // On a status board's selection, deep red, so a full bar doesn't melt into the red
+            // band (#1012 step 5).
+            let error_c = || if s.board.is_some() && crate::themes::is_selected(s, t) { deep() } else { error_c() };
             // The torn edge and its bolt stop short of the end; past them the bolt stretches
             // right, filling to the end at 100.
             let xt = fw.min(bw - 20.0);
@@ -456,6 +459,8 @@ pub(crate) fn straight_fill(s: &S, t: &Torrent, mut sh: Shape, quad: &[[f32; 2]]
             let sx = place([x * (bw - sw) + sw / 2.0, h / 2.0])[0] - sw / 2.0;
             sh = sh.fill(vec![[sx + 5.0, 1.0], [sx + sw, 1.0], [sx + sw - 5.0, h - 1.0], [sx, h - 1.0]], paper());
         }
+        // Today's other statuses are src/status.rs's.
+        _ => {}
     }
     (sh, ink)
 }

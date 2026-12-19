@@ -173,15 +173,15 @@ pub(crate) fn heading(word: &str, seed: u32) -> El {
     r
 }
 
-pub(crate) fn header(_: &S, w: f32) -> El {
+pub(crate) fn header(s: &S, w: f32) -> El {
     let w = w - 10.0;
     let strip = if jose_shop() { moved(&tape_strip(w, 24.0, 5), -2.0, 2.0) } else { moved(&cut(w, 24.0, 12.0, 5), -2.0, 2.0) };
-    let fixed: f32 = crate::common::COLS.iter().map(|c| c.1).sum();
+    let fixed: f32 = cols(s).iter().map(|c| c.1).sum();
     // As wide as the rows' cells, which leave room to step right.
     let cells_w = w - STEP * 7.0;
     let mut r = row().w(cells_w).h(26.0).mt(1.0).items_center().px(8.0);
     r = r.child(row().w(cells_w - fixed - 16.0).child(heading("NAME", 101)));
-    for (k, (col, cw)) in crate::common::COLS.iter().enumerate() {
+    for (k, (col, cw)) in cols(s).iter().enumerate() {
         let right = !matches!(*col, "Progress" | "Status");
         let mut c = row().w(*cw).pl(if *col == "Progress" { 4.0 } else { 6.0 });
         if right {
@@ -210,7 +210,7 @@ pub(crate) fn torrent_row(s: &S, i: usize, look: Look, selected: bool, w: f32) -
     // The text turns to the selection's colors once the band is half in (or half out).
     let shown_sel = sa > 0.5;
     let (name, muted, mut status_c) = if shown_sel { (on_select(), on_select(), on_select()) } else { (paper(), muted(), hex("#e2e2e2")) };
-    if t.kind == Kind::Error && !shown_sel {
+    if t.kind.error_tone() && !shown_sel {
         status_c = error_c();
     }
     let mut turn = 0.0;
@@ -329,6 +329,9 @@ pub(crate) fn selection_seed(s: &S, t: &Torrent) -> u32 {
 /// The cells drawn their own way: the selected name (with one letter inverted on the Phantom
 /// Thieves; plain in the row's black on Jose's shop), and the speeds on slabs.
 pub(crate) fn cell(s: &S, t: &Torrent, col: &str, w: f32) -> Option<El> {
+    if let Some(e) = crate::status::cell(s, t, col, w) {
+        return Some(e);
+    }
     match col {
         "Name" if is_selected(s, t) && jose_shop() => {
             Some(text(t.name.to_owned()).font(list_font(14.0, 800.0)).color(on_select()).truncate().w(w))
@@ -364,12 +367,18 @@ pub(crate) fn muted() -> Color {
 
 /// A different bar for each state, so the state reads at a glance, and the percent beside it.
 pub(crate) fn progress(s: &S, t: &Torrent, w: f32) -> El {
+    if t.kind.new_status() {
+        return crate::status::progress(s, t, w);
+    }
     let bw = w - 52.0;
     let h = 12.0;
     let (pw, ph) = (46.0, 17.0);
     // The pill reports the client's number as it is; only the bar is smoothed. A torrent still
     // fetching its info shows "??" while the report is 0, not while the smoothed bar is.
-    let pct = if t.kind == Kind::Fetching && reported_progress(s, t) <= 0.0 {
+    let pct = if s.board.is_some() && t.kind.halted() {
+        // Today's Phantom: a halted bar has no number (ADR 0015).
+        "—".to_owned()
+    } else if t.kind == Kind::Fetching && reported_progress(s, t) <= 0.0 {
         "??".to_owned()
     } else {
         format!("{:.0}%", (reported_progress(s, t) * 100.0).floor())
@@ -386,6 +395,9 @@ pub(crate) fn progress(s: &S, t: &Torrent, w: f32) -> El {
     let level = vec![[0.5, 0.0], [bw + 5.0, 0.0], [bw + 0.5, h], [-9.0, h]];
     let sh = match t.kind {
         Kind::Seeding => Shape::new().fill(level.clone(), black()),
+        // On a board's selection a full red bar would melt into the red band: a black rim and the
+        // paper shadow keep it apart (#1012 step 5).
+        Kind::Error if s.board.is_some() && is_selected(s, t) => crate::status::pt_rimmed(&level),
         Kind::Error => Shape::new().fill(moved(&level, 2.5, 2.5), error_c()).fill(level.clone(), black()),
         _ => Shape::new().fill(moved(&level, 2.5, 2.5), paper()).fill(level.clone(), black()),
     };
