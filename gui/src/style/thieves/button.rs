@@ -9,10 +9,9 @@
 //! - **pressed:** a red slab wipes in from the right, the letters turning paper on its side of the
 //!   wipe, and it shrinks to 92%; let go, the wipe goes back out to the right;
 //! - **focused** (the spec has none): a cyan copy held under its lower right, and a slight swell;
-//! - **disabled:** the hover goes, the face and rim fade to deep red, a hatch comes in and the
-//!   letters dim. A press that turns the button off (Add, taking the link) leaves the red wipe in
-//!   as it dims, so the letters never sit on a face passing through pink; it goes out to the
-//!   right once the button is on again.
+//! - **disabled:** the hover goes, the face and rim fade to deep red, a hatch comes in over the
+//!   slab's whole box, its corners past the cut, and the letters dim. A press that turns the
+//!   button off (Add, taking the link) shows as any press, its wipe going back out as it dims.
 //!
 //! The wiring goes on the slab's idle shape, leaned as its cut leans, and reaches the shape the
 //! hover gives it ([`Wiring::reach`]): the pointer is taken where the slab is at rest or is now,
@@ -21,8 +20,9 @@
 //! focus. The idle slab is a leaned parallelogram, where the sketch cuts a looser quad: Rune
 //! hit-tests a leaned box, and the idle shape is the one that takes the pointer ([ADR 0016]).
 //!
-//! The spec's faces are macOS's (Superclarendon, Arial Rounded MT Bold, Futura and the rest);
-//! elsewhere the letters fall back to DejaVu, a stand-in.
+//! The serif is Besley Black (OFL), not bundled yet: where it isn't installed, macOS's
+//! Superclarendon, then DejaVu. The other faces are the spec's, macOS's (Arial Rounded MT Bold,
+//! Futura and the rest); elsewhere they fall back to DejaVu, a stand-in.
 //!
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
@@ -66,13 +66,12 @@ fn cyan() -> Color {
     hex("#3fe0f0")
 }
 
-/// What a button keeps between frames, besides its springs: how many times it was activated,
-/// whether it was active last frame, and whether a press is keeping its wipe in while it's off.
+/// What a button keeps between frames, besides its springs: how many times it was activated, and
+/// whether it was active last frame.
 #[derive(Default)]
 struct Activations {
     count: u32,
     active: bool,
-    spent: bool,
 }
 
 /// A drawing that takes no pointer, pinned over the `w` × `h` box at its top left.
@@ -97,25 +96,19 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &Wiring) -> El {
     let active = f.hovered || f.pressed;
     let on = !f.disabled;
     let memory = ui.local::<Activations>(b.key);
-    let (seed, spent) = {
+    let seed = {
         let mut m = memory.borrow_mut();
         if active && !m.active {
             m.count += 1;
         }
         m.active = active;
-        // A press keeps its wipe in if the button goes off with it; on again, it goes.
-        if f.pressed {
-            m.spent = true;
-        } else if on {
-            m.spent = false;
-        }
-        (activation_seed(b.key, m.count), m.spent)
+        activation_seed(b.key, m.count)
     };
     // Off, it's drawn neither hovered nor pressed, as the sketch's disabled look wants.
     let hovering = active && on;
     let hov = ui.spring(b.key, "hovered", f32::from(u8::from(hovering)), if hovering { HOVER_IN } else { HOVER_OUT });
-    let prs = ui.spring(b.key, "pressed", f32::from(u8::from(f.pressed && on)), PRESS).clamp(0.0, 1.0);
-    let wipe = ui.spring(b.key, "wipe", f32::from(u8::from(f.pressed || (f.disabled && spent))), PRESS).clamp(0.0, 1.0);
+    // A press shows even as it turns the button off: the wipe comes in, then goes as it dims.
+    let prs = ui.spring(b.key, "pressed", f32::from(u8::from(f.pressed)), PRESS).clamp(0.0, 1.0);
     let dis = ui.spring(b.key, "disabled", f32::from(u8::from(f.disabled)), DISABLED).clamp(0.0, 1.0);
     let foc = ui.spring(b.key, "focused", f32::from(u8::from(f.focused)), FOCUS);
 
@@ -157,10 +150,10 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &Wiring) -> El {
     // sides dim to the deep red under a hatch.
     let (rest_fill, rest_edge) = if b.primary { (paper(), black()) } else { (black(), paper()) };
     let fill = rest_fill.mix(deep(), dis);
-    let edge = rest_edge.mix(black(), wipe).mix(deep(), dis);
+    let edge = rest_edge.mix(black(), prs).mix(deep(), dis);
     let rim = inflate(&face_pts, 2.0);
     let mut face = Shape::new().fill(rim.clone(), edge).fill(face_pts.clone(), fill);
-    let wipe_x = w * (1.0 - wipe);
+    let wipe_x = w * (1.0 - prs);
     if wipe_x < w {
         let pressed = vec![[wipe_x, -5.0], [w + 5.0, -5.0], [w + 5.0, h + 5.0], [wipe_x, h + 5.0]];
         for (clip, color) in [(&rim, black().mix(deep(), dis)), (&face_pts, red().mix(deep(), dis))] {
@@ -170,8 +163,10 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &Wiring) -> El {
             }
         }
     }
+    // The hatch is its own layer over the slab's whole box, as the sketch draws it: its corners
+    // stand out past the slanted cut.
     if dis > 0.001 {
-        for line in hatch(w, h, 5.0 * k, 1.2 * k, &face_pts) {
+        for line in hatch(w, h, 5.0 * k, 1.2 * k, &[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]) {
             face = face.fill(line, hex("#8a0a12").alpha(dis));
         }
     }
@@ -225,7 +220,7 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &Wiring) -> El {
 /// sketch's set. Elsewhere than macOS each falls back to DejaVu.
 const MIXED: [(&str, f32, f32); 6] = [
     ("Futura, DejaVu Sans", 800.0, 0.70),
-    ("Superclarendon, DejaVu Serif", 900.0, 0.72),
+    ("Besley, Superclarendon, DejaVu Serif", 900.0, 0.72),
     ("Arial Rounded MT Bold, DejaVu Sans", 700.0, 0.72),
     ("Times New Roman, DejaVu Serif", 700.0, 0.66),
     ("Arial Black, DejaVu Sans", 900.0, 0.72),
@@ -258,9 +253,9 @@ fn lettered(word: &str, hint: Option<(&str, f32)>, ink: Color, ground: Color, k:
     for (i, ch) in chars.iter().enumerate() {
         let n = seed.wrapping_add(i as u32 * 13);
         let (glyph, font) = if i == 0 {
-            (ch.to_string(), face("Superclarendon, DejaVu Serif", 18.0, 900.0))
+            (ch.to_string(), face("Besley, Superclarendon, DejaVu Serif", 18.0, 900.0))
         } else if lower.contains(&i) {
-            (ch.to_lowercase().collect(), face("Superclarendon, DejaVu Serif", 14.5, 900.0))
+            (ch.to_lowercase().collect(), face("Besley, Superclarendon, DejaVu Serif", 14.5, 900.0))
         } else if noise(n) > 0.6 {
             let (name, weight, ratio) = MIXED[(noise(n + 4) * MIXED.len() as f32) as usize % MIXED.len()];
             (ch.to_string(), face(name, cap / ratio, weight))
