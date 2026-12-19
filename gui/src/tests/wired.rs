@@ -1,13 +1,15 @@
 //! Styles build their own controls, Phantom wires them (ADR 0016): where the wiring goes, what
 //! it hands the slot, an element's local state and the spring helper; then, for every style, that
-//! every wired control can be pressed where it's drawn and draws its focus.
+//! every wired control can be pressed where it's drawn and draws its focus, and that each toggle
+//! flips Phantom's value from the pointer and from Space and draws the value it's handed.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use rune::{Color, El, Env, Key, KeyEvent, Mods, Runtime, Tx, el};
 
-use super::{FRAME, app, settle, torrent};
+use super::{Desk, FRAME, app, settle, torrent};
+use crate::model::settings::{Switch, Tab};
 use crate::service::MemoryService;
 use crate::style::setting::{Setting, Values};
 use crate::style::theme::Appearance;
@@ -511,7 +513,7 @@ fn in_every_style_every_wired_control_takes_a_press_where_its_drawn_and_from_spa
 /// `key`'s flags at every build over `frames` frames, the pointer resting at `x`, `y` as a hand
 /// does, a twentieth of a point either way each frame (Rune finds what's under a pointer when it
 /// moves), and its flags at their end.
-fn builds_of(rt: &mut Runtime<crate::model::Phantom>, key: &str, (x, y): (f32, f32), frames: usize) -> (Vec<Flags>, Flags) {
+fn builds_of<S: 'static>(rt: &mut Runtime<S>, key: &str, (x, y): (f32, f32), frames: usize) -> (Vec<Flags>, Flags) {
     let from = BUILT.with(|b| b.borrow().len());
     for i in 0..frames {
         rt.pointer_move(x + if i % 2 == 0 { 0.05 } else { -0.05 }, y);
@@ -650,7 +652,7 @@ fn in_every_style_a_click_on_add_hands_the_focus_to_the_field_once_its_link_is_a
 }
 
 /// The window's pixels around `rect`, `margin` points out.
-fn pixels_around(rt: &mut Runtime<crate::model::Phantom>, rect: [f32; 4], margin: f32) -> Vec<u8> {
+fn pixels_around<S: 'static>(rt: &mut Runtime<S>, rect: [f32; 4], margin: f32) -> Vec<u8> {
     let root = rt
         .elements()
         .into_iter()
@@ -684,7 +686,7 @@ fn in_every_style_a_focused_control_draws_otherwise_than_an_unfocused_one() {
             let k = key.clone();
             rt.update(move |_, tx| tx.focus(k, true));
             super::wait(&mut rt, 0.5);
-            let part_focused = rt.elements().into_iter().any(|e| e.focused && e.role == "button");
+            let part_focused = rt.elements().into_iter().any(|e| e.focused && ["button", "switch", "checkbox"].contains(&e.role));
             assert!(part_focused, "{}: {key} took the focus", style.id());
             let focused = pixels_around(&mut rt, rect, 8.0);
             assert!(unfocused != focused, "{}: {key} focused draws as unfocused", style.id());
@@ -748,4 +750,151 @@ fn a_control_given_to_a_kit_component_and_then_attached_is_refused() {
 #[should_panic(expected = "its press is handed out once")]
 fn a_controls_press_goes_to_one_handler() {
     window(Place::KitTwice);
+}
+
+/// Settings open on `tab`, both halves in `style`.
+fn settings_in(style: &'static dyn Style, tab: Tab) -> Desk {
+    let mut d = super::desk(MemoryService::new());
+    d.main.update(move |s, _| {
+        for half in [Appearance::Light, Appearance::Dark] {
+            s.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
+        }
+    });
+    d.main.set_viewport((960.0, 900.0), 2.0);
+    d.settings.set_viewport((600.0, 900.0), 2.0);
+    d.settle();
+    d.main.update(|_, tx| tx.blur());
+    d.key(KeyEvent { key: Key::Command(','), mods: Mods { cmd: true, ..Default::default() } });
+    d.wait(0.5);
+    d.settle();
+    d.settings.update(move |s, _| s.sheet.as_mut().expect("Settings is open").tab = tab);
+    d.settle();
+    d
+}
+
+/// The clash dialog of a Move of three torrents into a folder holding a file of each, its "Apply
+/// to the remaining 2" checkbox showing, in `style`.
+fn clash_in(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
+    let torrents = vec![torrent(0, "A"), torrent(1, "B"), torrent(2, "C")];
+    let mut rt = in_style_with(style, MemoryService::new().with_torrents(torrents).moves_take(2.0).holding("/Films"));
+    let to = proto::AbsolutePath::new("/Films").expect("a path");
+    rt.update(move |s, _| crate::model::moving::start(s, vec![0, 1, 2], to.clone()));
+    settle(&mut rt);
+    rt
+}
+
+/// The part of the toggle keyed `key`, as `rt` draws it.
+fn part<S: 'static>(rt: &Runtime<S>, key: &str) -> [f32; 4] {
+    wired(rt).into_iter().find(|(k, _)| k == key).unwrap_or_else(|| panic!("{key} is wired")).1
+}
+
+/// A click at `x`, `y`, the pointer left there.
+fn click_at<S: 'static>(rt: &mut Runtime<S>, (x, y): (f32, f32)) {
+    rt.pointer_move(x, y);
+    rt.frame(FRAME);
+    rt.pointer_down(x, y);
+    rt.frame(FRAME);
+    rt.pointer_up(x, y);
+    rt.frame(FRAME);
+}
+
+/// That the toggle keyed `key` in `rt` flips `value` from a click on its part and from Space with
+/// the focus on it, draws on and off differently once its springs land, and draws its focus.
+/// `settle` lets the value come back (from the service, for a setting).
+fn flips<S: 'static, D>(d: &mut D, rt: fn(&mut D) -> &mut Runtime<S>, settle: fn(&mut D), key: &str, value: impl Fn(&D) -> bool, at: &str) {
+    let before = value(d);
+    let rect = part(rt(d), key);
+    rt(d).pointer_move(1.0, 1.0);
+    super::wait(rt(d), 1.5);
+    let drawn_before = pixels_around(rt(d), rect, 8.0);
+    click_at(rt(d), (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0));
+    settle(d);
+    assert_eq!(value(d), !before, "{at}: a click flips it");
+    rt(d).update(|_, tx| tx.blur());
+    rt(d).pointer_move(1.0, 1.0);
+    super::wait(rt(d), 1.5);
+    assert!(pixels_around(rt(d), rect, 8.0) != drawn_before, "{at}: it draws on as it draws off");
+    let k = key.to_owned();
+    rt(d).update(move |_, tx| tx.focus(k, true));
+    rt(d).frame(FRAME);
+    rt(d).key(space());
+    rt(d).frame(FRAME);
+    rt(d).key_up(space());
+    settle(d);
+    assert_eq!(value(d), before, "{at}: Space, focused, flips it back");
+    // Focused from the keyboard, and not.
+    super::wait(rt(d), 1.5);
+    let focused = pixels_around(rt(d), rect, 8.0);
+    rt(d).update(|_, tx| tx.blur());
+    super::wait(rt(d), 1.5);
+    assert!(pixels_around(rt(d), rect, 8.0) != focused, "{at}: focused, it draws as unfocused");
+}
+
+/// The value of the switch `which` the service sent Settings.
+fn stored(d: &Desk, which: Switch) -> bool {
+    d.settings.state.sheet.as_ref().and_then(|s| s.service.as_ref()).map(|s| which.stored(s)).expect("the service's settings")
+}
+
+#[test]
+fn in_every_style_a_click_and_space_flip_each_switch_and_the_stored_setting_and_it_draws_both() {
+    for style in every_style() {
+        for (tab, which) in [(Tab::General, Switch::KeepAwake), (Tab::Network, Switch::Upnp)] {
+            let mut d = settings_in(style, tab);
+            let at = format!("{}: {}", style.id(), which.key());
+            flips(&mut d, |d| &mut d.settings, Desk::settle, which.key(), move |d| stored(d, which), &at);
+        }
+    }
+}
+
+#[test]
+fn in_every_style_a_click_and_space_tick_the_clash_dialogs_checkbox_and_it_draws_both() {
+    for style in every_style() {
+        let mut rt = clash_in(style);
+        let at = format!("{}: the clash's checkbox", style.id());
+        let ticked = |rt: &Runtime<crate::model::Phantom>| rt.state.moving.dialog().expect("the clash dialog").apply_to_rest;
+        flips(&mut rt, |rt| rt, settle, "clash-apply-to-rest", ticked, &at);
+    }
+}
+
+/// That the pointer just inside either end of `key`'s part, near its corners and at its middle,
+/// keeps it hovered and pressed, frame after frame, and that the press lands (`pressed` counts).
+fn steady_at_edges<S: 'static>(rt: &mut Runtime<S>, key: &str, pressed: impl Fn(&Runtime<S>) -> usize, at: &str) {
+    for (fx, fy) in [0, 1].into_iter().flat_map(|fx| [0.1, 0.5, 0.9].map(|fy| (fx, fy))) {
+        let rect = part(rt, key);
+        let (left, right, py) = ends(rt, key, rect, fy);
+        let px = if fx == 0 { left + 0.75 } else { right - 0.75 };
+        let at = format!("{at} at its {} end, {fy} down", ["left", "right"][fx]);
+        rt.pointer_move(px, py);
+        rt.frame(FRAME);
+        let (during, last) = builds_of(rt, key, (px, py), 40);
+        assert!(during.iter().all(|f| f.hovered) && last.hovered, "{at}: hovered, steadily: {during:?}");
+        rt.pointer_down(px, py);
+        rt.frame(FRAME);
+        let (during, last) = builds_of(rt, key, (px, py), 40);
+        assert!(during.iter().all(|f| f.pressed) && last.pressed, "{at}: pressed, steadily: {during:?}");
+        let before = pressed(rt);
+        rt.pointer_up(px, py);
+        rt.frame(FRAME);
+        assert_eq!(pressed(rt), before + 1, "{at}: let go, it's pressed");
+        // Away, so the next point comes in from outside.
+        rt.pointer_move(1.0, 1.0);
+        super::wait(rt, 0.5);
+    }
+}
+
+/// How many times `key`'s press ran.
+fn presses_of<S>(key: &'static str) -> impl Fn(&Runtime<S>) -> usize {
+    move |_| PRESSED.with(|p| p.borrow().iter().filter(|k| *k == key).count())
+}
+
+#[test]
+fn in_every_style_a_pointer_at_a_toggles_edge_keeps_its_hover_and_press_steady() {
+    for style in every_style() {
+        let mut d = settings_in(style, Tab::Network);
+        let key = Switch::Upnp.key();
+        steady_at_edges(&mut d.settings, key, presses_of(key), &format!("{}: {key}", style.id()));
+        let mut rt = clash_in(style);
+        let key = "clash-apply-to-rest";
+        steady_at_edges(&mut rt, key, presses_of(key), &format!("{}: {key}", style.id()));
+    }
 }

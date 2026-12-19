@@ -8,7 +8,7 @@
 //! override replaces it for every screen. A block becomes overridable by moving its drawing into
 //! a slot here.
 //!
-//! A block that takes input (the button) is built whole by its slot ([ADR 0016]): the slot gets
+//! A block that takes input (the button, the toggle) is built whole by its slot ([ADR 0016]): the slot gets
 //! the block's data, its flags (hovered, pressed, focused, disabled, the default button) and its
 //! wiring (a button's: [`ButtonWiring`]), and returns an element of its own size and shape.
 //! Phantom attaches the wiring to all of it unless the slot attaches it to a part. Focus is the slot's to draw: the wiring draws
@@ -26,12 +26,16 @@ use std::rc::Rc;
 use machine::Every;
 use rune::El;
 
-use super::{BandSide, Bar, ButtonData, ButtonWiring, Icon, Tone, Ui};
+use super::{BandSide, Bar, ButtonData, ButtonWiring, Icon, ToggleData, ToggleWiring, Tone, Ui};
 
 /// Draws a button of its own size and shape from its data and what it's doing now
 /// ([`ButtonData`]). Phantom's behaviour comes with it in the [`ButtonWiring`]: the slot attaches it to
 /// the part that takes the pointer, or leaves it to Phantom to attach to all it returns.
 pub type Button = Rc<dyn Fn(&Ui, &ButtonData, &ButtonWiring) -> El>;
+/// Draws a switch or a checkbox from its data, its value and what it's doing now
+/// ([`ToggleData`]), as [`Button`] draws a button: Phantom keeps the value and flips it on a press
+/// through the [`ToggleWiring`].
+pub type Toggle = Rc<dyn Fn(&Ui, &ToggleData, &ToggleWiring) -> El>;
 /// Draws a progress bar: a fraction, or a torrent halted with no number and why ([`Bar`]).
 pub type ProgressBar = Rc<dyn Fn(&Ui, Bar) -> El>;
 /// Draws a dot in the color of `tone`.
@@ -55,6 +59,7 @@ pub type Icons = Rc<dyn Fn(Icon) -> Option<&'static rune::Icon>>;
 pub struct BlockOverrides {
     pub icons: Option<Icons>,
     pub button: Option<Button>,
+    pub toggle: Option<Toggle>,
     pub progress_bar: Option<ProgressBar>,
     pub status_dot: Option<StatusDot>,
     pub tab: Option<Tab>,
@@ -68,6 +73,7 @@ pub struct BlockOverrides {
 pub struct Blocks {
     pub icons: Vec<(Icon, &'static rune::Icon)>,
     pub button: Button,
+    pub toggle: Toggle,
     pub progress_bar: ProgressBar,
     pub status_dot: StatusDot,
     pub tab: Tab,
@@ -83,6 +89,7 @@ impl Blocks {
         Blocks {
             icons: Icon::every().into_iter().map(|i| (i, icon(i))).collect(),
             button: Rc::new(super::button::phantom),
+            toggle: Rc::new(super::toggle::phantom),
             progress_bar: Rc::new(super::progress::phantom),
             status_dot: Rc::new(super::status::phantom_dot),
             tab: Rc::new(super::tabs::phantom_tab),
@@ -102,6 +109,7 @@ impl Blocks {
         Blocks {
             icons: self.icons,
             button: style.button.clone().unwrap_or(self.button),
+            toggle: style.toggle.clone().unwrap_or(self.toggle),
             progress_bar: style.progress_bar.clone().unwrap_or(self.progress_bar),
             status_dot: style.status_dot.clone().unwrap_or(self.status_dot),
             tab: style.tab.clone().unwrap_or(self.tab),

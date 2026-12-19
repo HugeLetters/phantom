@@ -2,10 +2,10 @@
 //! The style's slot builds the element, of its own size and shape; the [`Wiring`] it's handed
 //! puts Phantom's behaviour on it:
 //! - the key tests, scripts and menus find it by;
-//! - the press, by pointer, Space and (for the default button) Return;
+//! - the press, by pointer, Space and (for the default button and a switch) Return;
 //! - focus: a Tab stop, first in the Tab order, the default button;
 //! - the press on a dim control that says why it's off;
-//! - accessibility: its role, its name, whether it's off;
+//! - accessibility: its role ([`Part::role`]), its name, whether it's off, and a toggle's value;
 //! - the [`Flags`] it hands the slot next frame: hovered, pressed, focused.
 //!
 //! By default Phantom attaches it to the whole element the slot returns. A slot that wants a
@@ -42,7 +42,7 @@ use std::rc::Rc;
 
 use rune::{AnyPressHandler, BoolHandler, El, Key, KeyEvent, KeyHandler, PointerButton, Tx, TxHandler, el};
 
-use super::Locals;
+use super::{Locals, ToggleKind};
 
 /// The test id of a wired control's part, the one that took its wiring.
 #[cfg(test)]
@@ -155,6 +155,16 @@ pub(super) struct Tracked {
 pub trait Part {
     /// What assistive technology calls it.
     fn role(&self) -> &'static str;
+
+    /// Its value, for assistive technology: a toggle's, on or off.
+    fn checked(&self) -> Option<bool> {
+        None
+    }
+
+    /// Return presses it too while it has the focus (a switch).
+    fn returns(&self) -> bool {
+        false
+    }
 }
 
 /// The button's part: its press, for a kit component ([`ButtonWiring::on_press`]).
@@ -179,6 +189,47 @@ impl Part for Press {
 
 /// A button's wiring: the core, and the button's own.
 pub type ButtonWiring = Wiring<Press>;
+
+/// A toggle's part: its value, which Phantom keeps, and what sets it ([`ToggleWiring::on_toggle`]).
+/// A toggle carries its value: the wiring says it, the slot draws it, a press asks Phantom to flip
+/// it ([ADR 0016]).
+///
+/// [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+pub struct Flip {
+    kind: ToggleKind,
+    checked: bool,
+    /// The flip as the builder was given it.
+    kit: Option<Handler>,
+    /// It was handed out.
+    out: Cell<bool>,
+}
+
+impl Flip {
+    pub(super) fn new(kind: ToggleKind, checked: bool, kit: Option<Handler>) -> Flip {
+        Flip { kind, checked, kit, out: Cell::new(false) }
+    }
+}
+
+impl Part for Flip {
+    fn role(&self) -> &'static str {
+        match self.kind {
+            ToggleKind::Switch => "switch",
+            ToggleKind::Checkbox => "checkbox",
+        }
+    }
+
+    fn checked(&self) -> Option<bool> {
+        Some(self.checked)
+    }
+
+    /// On or off, a switch flips on Return too, while it has the focus.
+    fn returns(&self) -> bool {
+        self.kind == ToggleKind::Switch
+    }
+}
+
+/// A toggle's wiring: the core, its value, and what sets it.
+pub type ToggleWiring = Wiring<Flip>;
 
 /// A control's behaviour, handed to the slot that draws it, to attach to the part that takes
 /// the pointer. It attaches once. The core is every part's; `P` is what's the part's alone.
@@ -215,11 +266,12 @@ pub(super) struct Parts {
     pub default: bool,
 }
 
-/// Whether `ev` is a key that presses a focused control: Space, or Return on the default button.
-fn presses(ev: &KeyEvent, default: bool) -> bool {
+/// Whether `ev` is a key that presses a focused control: Space, or Return on one it `returns` (the
+/// default button, a switch).
+fn presses(ev: &KeyEvent, returns: bool) -> bool {
     match &ev.key {
         Key::Text(t) => t == " ",
-        Key::Enter => default,
+        Key::Enter => returns,
         _ => false,
     }
 }
@@ -307,7 +359,6 @@ impl<P: Part> Wiring<P> {
 
     /// The control's key, for a style that turned off [`Attach::key`] to key an element of its
     /// own with, around the part that took the wiring.
-    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships keys an element of its own yet"))]
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -368,6 +419,12 @@ impl<P: Part> Wiring<P> {
         }))
     }
 
+    /// Return presses it while it has the focus: the default button (wherever the focus is), a
+    /// switch.
+    fn returns(&self) -> bool {
+        self.default || self.part.returns()
+    }
+
     /// Puts all of Phantom's behaviour on `part`, the part of the control that takes the
     /// pointer; place what it returns where `part` was.
     pub fn attach(&self, part: El) -> El {
@@ -380,7 +437,13 @@ impl<P: Part> Wiring<P> {
         self.press_attached.set(attach.press);
         let enabled = !self.disabled;
         let mut part = part.role(self.part.role()).label(self.label.clone());
+        if let Some(checked) = self.part.checked() {
+            part = part.checked(checked);
+        }
         part = if enabled { part.focusable(true).disabled(false) } else { part.focusable(false).disabled(true) };
+        if enabled && self.part.returns() {
+            part = part.press_on_return();
+        }
         if let (true, true, Some(press)) = (attach.press, enabled, self.press()) {
             part = part.on_press_handler(press);
         }
@@ -447,7 +510,7 @@ impl<P: Part> Wiring<P> {
             // A key press shows as a pointer press does: down while the key is. Rune presses on
             // the key going down, after these see it; they never take the key. A preview, as
             // `on_key` would make the part a Tab stop and focus it on a click.
-            let default = self.default;
+            let default = self.returns();
             let key_down = self.tracked.clone();
             part = part.chain_on_key_preview_handler(KeyHandler::any(move |ev, tx| {
                 if presses(ev, default) && !tx.key_repeat() {
@@ -483,6 +546,35 @@ impl ButtonWiring {
                 #[cfg(test)]
                 PRESSED.with(|p| p.borrow_mut().push(key.clone()));
                 press(state, tx);
+            }
+        }
+    }
+}
+
+impl ToggleWiring {
+    /// On: Phantom's value, as it is now.
+    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a toggle from a kit component yet"))]
+    pub fn checked(&self) -> bool {
+        self.part.checked
+    }
+
+    /// What sets the value, for a kit component that has a handler of its own for it, carrying
+    /// the new value: `Switch::new(on).on_toggle_tx(move |s, tx| set(s, !on, tx))` with
+    /// `let set = wiring.on_toggle()`. A value it already has changes nothing. `S`, off, and taking
+    /// the control from Phantom as [`ButtonWiring::on_press`].
+    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a toggle from a kit component yet"))]
+    pub fn on_toggle<S: 'static>(&self) -> impl Fn(&mut S, bool, &mut Tx) + 'static {
+        self.claim(Claim::Kit);
+        assert!(!self.part.out.replace(true), "control {}: its toggle is handed out once", self.key);
+        let flip = self.part.kit.as_ref().filter(|_| !self.disabled).map(lift::<S>);
+        let checked = self.part.checked;
+        #[cfg(test)]
+        let key = self.key.clone();
+        move |state, on, tx| {
+            if let Some(flip) = flip.as_ref().filter(|_| on != checked) {
+                #[cfg(test)]
+                PRESSED.with(|p| p.borrow_mut().push(key.clone()));
+                flip(state, tx);
             }
         }
     }
