@@ -149,7 +149,10 @@ mod tests {
         assert_eq!(at(1.5), at(1.5), "the same at the same time: a still repeats");
         for t in (0..200).map(|i| i as f32 * 0.05) {
             for [x, y] in at(t) {
-                assert!((-4.0 * reach..=w + 4.0 * reach).contains(&x) && (-2.0 * reach..=h + 2.0 * reach).contains(&y), "({x}, {y}) at {t}");
+                assert!(
+                    (-4.0 * reach..=w + 4.0 * reach).contains(&x) && (-2.0 * reach..=h + 2.0 * reach).contains(&y),
+                    "({x}, {y}) at {t}"
+                );
             }
         }
     }
@@ -159,7 +162,14 @@ mod tests {
         let shape = cut(80.0, 26.0, 9.0, 0.0, 1);
         let lines = hatch(80.0, 26.0, 5.0, 1.2, &shape);
         assert!(lines.len() > 10, "lines across it: {}", lines.len());
-        let inside = |p: [f32; 2]| clip_convex(&[[p[0] - 0.01, p[1] - 0.01], [p[0] + 0.01, p[1] - 0.01], [p[0] + 0.01, p[1] + 0.01], [p[0] - 0.01, p[1] + 0.01]], &shape).len() >= 3;
+        let inside = |p: [f32; 2]| {
+            clip_convex(
+                &[[p[0] - 0.01, p[1] - 0.01], [p[0] + 0.01, p[1] - 0.01], [p[0] + 0.01, p[1] + 0.01], [p[0] - 0.01, p[1] + 0.01]],
+                &shape,
+            )
+            .len()
+                >= 3
+        };
         for line in &lines {
             let n = line.len() as f32;
             let centre = [line.iter().map(|p| p[0]).sum::<f32>() / n, line.iter().map(|p| p[1]).sum::<f32>() / n];

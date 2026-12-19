@@ -246,8 +246,7 @@ fn lettered(word: &str, hint: Option<(&str, f32)>, ink: Color, ground: Color, k:
     let boxed = (!after.is_empty()).then(|| after[seed as usize % after.len()]);
     // Which letters go lowercase: some vowels, by chance, and always at least one.
     let vowel = |i: &usize| "AEIOU".contains(chars[*i]);
-    let mut lower: Vec<usize> =
-        after.iter().copied().filter(|i| vowel(i) && noise(seed.wrapping_add(*i as u32 * 13) + 9) > 0.35).collect();
+    let mut lower: Vec<usize> = after.iter().copied().filter(|i| vowel(i) && noise(seed.wrapping_add(*i as u32 * 13) + 9) > 0.35).collect();
     if lower.is_empty() && !after.is_empty() {
         let vowels: Vec<usize> = after.iter().copied().filter(vowel).collect();
         let pool = if vowels.is_empty() { &after } else { &vowels };
