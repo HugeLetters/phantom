@@ -70,6 +70,37 @@ style's `Spacing` ([ADR 0004](0004-themes-override-building-blocks.md)'s tokens)
 needs a taller band sets its `toolbar` height there, as Phantom Thieves does (54 points, Phantom's
 40): no new seam. The window buttons stay centred in whatever height it sets.
 
+## Kit components
+
+A style may build a control out of a UI-kit component that has handlers of its own: rune-kit's
+`Switch::new(checked).on_toggle_tx(..)`, its button, checkbox, text input. Besides `attach`, the
+wiring hands its parts out for it (the user's decision B):
+- `wiring.on_press::<S>()` is the press as a closure for the kit's `on_click` / `on_toggle_tx`;
+  `wiring.on_change::<S>()` is the same for a value's changes, for inputs. `S` is the window's state;
+  a mismatch panics at build, as a handler of the wrong state does in Rune.
+- `wiring.flags()` is readable for the kit's builder: `disabled`, and the block's data carries
+  `checked`, `value`. Hover, pressed and focused are the kit's to draw, so they stay false.
+- `wiring.hand_over(el)` puts the finished element in place: it takes the control's key, its Tab
+  stop, first focus and default button. The kit supplies its role, name, focus and press.
+- The style turns attach off by never calling it: taking a part (`on_press`, `on_change`,
+  `hand_over`) is the hand-out, and Phantom then attaches nothing. A control is wired one way: both
+  attached and handed out would give it two press handlers (a press runs twice) and two focus owners,
+  so the second call **panics**, as does a part handed out twice or an element not put in place.
+- A style mixes: one control from the kit, another plain, Phantom Thieves keeps `attach`. A disabled
+  control does nothing; the press that says why it's off is attach's alone.
+
+**Rejected, A: wrapping the kit's element in the wiring** (`attach(kit_element)`). The kit's element
+owns the focus and the keyboard: it's the focusable element, with Space, Return and the focus ring
+already on it, and a second focusable wrapper would be a second Tab stop and a second press. A text
+input is worse: it owns its keys (typing, selection, Return), and a wrapper that presses on Space
+would take the space out of what's typed. The kit also draws its own hover, press and focus, so the
+flags the wrapper tracks would only duplicate them. Handing the parts to the kit keeps one owner for
+each of them.
+
+The per-style tests run for a test-only style built from rune-kit's button, and a kit `Switch` is
+tested the same way: a mouse press and Space each run the command once, focus is drawn, a disabled
+control does nothing.
+
 ## Considered options
 
 - **Face slots** (Phantom builds the element, the style paints inside it): one code path for every
