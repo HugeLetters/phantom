@@ -235,6 +235,8 @@ fn what_reaches_past_the_part_takes_the_pointer_while_its_there() {
     rt.pointer_up(PAST.0, PAST.1);
     rt.frame(FRAME);
     assert_eq!(rt.state.presses, 1, "a press there is the button's");
+    let focused = rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.test_id);
+    assert_eq!(focused.as_deref(), Some(WIRED), "and leaves the focus on it, as a press on the slab does");
 }
 
 fn space() -> KeyEvent {
@@ -316,7 +318,12 @@ fn a_spring_glides_past_its_target_and_lands_on_it_drawing_frames_until_it_does(
 
 /// The main window in `style`, both Appearances, with Add able to add and a torrent listed.
 fn in_style(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
-    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "A")]));
+    in_style_with(style, MemoryService::new().with_torrents(vec![torrent(0, "A")]))
+}
+
+/// [`in_style`] on `service`.
+fn in_style_with(style: &'static dyn Style, service: MemoryService) -> Runtime<crate::model::Phantom> {
+    let mut rt = app(service);
     rt.update(move |s, _| {
         for half in [Appearance::Light, Appearance::Dark] {
             s.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
@@ -477,6 +484,27 @@ fn phantom_thieves_add_takes_the_pointer_where_its_hover_swelled_it() {
     rt.pointer_up(px, py);
     rt.frame(FRAME);
     assert_eq!(PRESSED.with(|p| p.borrow().clone()), ["add"], "and is Add's");
+}
+
+#[test]
+fn in_every_style_a_click_on_add_hands_the_focus_to_the_field_once_its_link_is_added() {
+    // Phantom's rule (the link field takes the focus back from Add, `refocus_link`) holds only
+    // if a click on Add leaves the focus on it, wherever on Add it lands.
+    for style in every_style() {
+        let mut rt = in_style_with(style, MemoryService::new().with_default_destination(Some("/srv/torrents".into())));
+        let rect = wired(&rt).into_iter().find(|(k, _)| k == "add").expect("Add").1;
+        let (left, right, py) = ends(&rt, "add", rect, 0.5);
+        let px = (left + right) / 2.0;
+        rt.pointer_move(px, py);
+        rt.frame(FRAME);
+        rt.pointer_down(px, py);
+        rt.frame(FRAME);
+        rt.pointer_up(px, py);
+        super::settle(&mut rt);
+        assert_eq!(rt.state.torrents.len(), 1, "{}: the add landed", style.id());
+        let focused = rt.elements().into_iter().find(|e| e.focused && !e.exiting).map(|e| e.path);
+        assert!(focused.as_deref().is_some_and(|p| p.contains("magnet-field")), "{}: the field has the focus: {focused:?}", style.id());
+    }
 }
 
 /// The window's pixels around `rect`, `margin` points out.
