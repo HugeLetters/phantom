@@ -280,6 +280,21 @@ fn a_press_with_no_hold_of_its_own_shows_pressed_briefly() {
 }
 
 #[test]
+fn a_spring_at_rest_sets_off_when_its_target_changes_however_long_it_rested() {
+    let mut rt = window(Place::Default);
+    rt.update(|s, _| s.target = Some(0.0));
+    rt.frame(FRAME);
+    // Landed, and nothing to draw for a while.
+    super::wait(&mut rt, 2.0);
+    GLIDED.with(|g| g.borrow_mut().clear());
+    rt.update(|s, _| s.target = Some(1.0));
+    rt.frame(FRAME);
+    rt.frame(FRAME);
+    let glided = GLIDED.with(|g| g.borrow().clone());
+    assert!(glided.iter().all(|&x| x < 0.3), "it starts from where it rested, a frame at a time: {glided:?}");
+}
+
+#[test]
 fn an_elements_local_state_goes_when_the_element_does() {
     let mut rt = window(Place::Default);
     assert_eq!(rt.state.locals.len(), 1, "the button's flags");
