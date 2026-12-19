@@ -1328,7 +1328,7 @@ fn pick_tab(i: usize) -> impl Fn(&mut S) + 'static {
 /// tab bar (Files, Info) and the start of the Files list. On the theme's sheet.
 fn tabs(s: &S, st: &Stage) -> El {
     let n = st.opt;
-    let (x0, y0, w, h) = (crate::PAD + 6.0, 352.0, W - 2.0 * crate::PAD - 12.0, 196.0);
+    let (x0, y0, w, h) = (crate::PAD + 6.0, 346.0, W - 2.0 * crate::PAD - 12.0, 214.0);
     let back = if pt() {
         let sheet = jagged(0.0, 0.0, w, h, 1.2, 40.0, 177);
         layer(Shape::new().fill(moved(&sheet, 9.0, 8.0), black()).fill(inflate(&sheet, 3.5), paper()).fill(sheet, black()), w, h)
@@ -1339,10 +1339,11 @@ fn tabs(s: &S, st: &Stage) -> El {
     };
     let ink = if pt() { paper() } else { jose_shop_pale() };
     let muted = if pt() { hex("#bdbdbd") } else { hex("#f3eeb6").alpha(0.75) };
+    // Today's details pane for Big Buck Bunny (2008), as the `details` and `info-tab` scenes show it.
     let head = col()
         .gap(2.0)
-        .child(row().w(w - 40.0).child(text("ubuntu-24.04.3-desktop-amd64.iso").font(ui(14.5, 800.0)).color(ink)).child(el().grow(1.0)).child(text("6.0 GiB").font(figures(13.0)).color(muted)))
-        .child(text("~/Downloads/ubuntu-24.04.3-desktop-amd64.iso").font(ui(12.5, 600.0)).color(muted));
+        .child(row().w(w - 40.0).child(text("Big Buck Bunny (2008)").font(ui(14.5, 800.0)).color(ink)).child(el().grow(1.0)).child(text("1.7 GiB · 4.1 GiB Off").font(figures(13.0)).color(muted)))
+        .child(text("~/Downloads/Big Buck Bunny (2008)").font(ui(12.5, 600.0)).color(muted));
     let bar = tab_bar(s, st, n, w - 40.0);
     let files_head = row()
         .w(w - 40.0)
@@ -1350,17 +1351,35 @@ fn tabs(s: &S, st: &Stage) -> El {
         .child(text("Progress").font(ui(12.0, 700.0)).color(muted).w(160.0))
         .child(text("Size").font(ui(12.0, 700.0)).color(muted).w(80.0))
         .child(text("Priority").font(ui(12.0, 700.0)).color(muted));
+    let file = |name: &str, pct: &str, size: &str, prio: &str| {
+        row()
+            .w(w - 40.0)
+            .child(text(name.to_owned()).font(ui(13.0, 700.0)).color(ink).w(w - 40.0 - 330.0))
+            .child(text(pct.to_owned()).font(figures(13.0)).color(muted).w(160.0))
+            .child(text(size.to_owned()).font(figures(13.0)).color(muted).w(80.0))
+            .child(text(prio.to_owned()).font(ui(13.0, 700.0)).color(ink))
+    };
     let body = if st.tab == 0 {
-        col().gap(8.0).child(files_head).child(
-            row()
-                .w(w - 40.0)
-                .child(text("ubuntu-24.04.3-desktop-amd64.iso").font(ui(13.0, 700.0)).color(ink).w(w - 40.0 - 330.0))
-                .child(text("100%").font(figures(13.0)).color(muted).w(160.0))
-                .child(text("6.0 GiB").font(figures(13.0)).color(muted).w(80.0))
-                .child(text("Normal").font(ui(13.0, 700.0)).color(ink)),
-        )
+        col()
+            .gap(6.0)
+            .child(files_head)
+            .child(file("Big Buck Bunny (2008) 1080p.mkv", "62%", "1.4 GiB", "Normal"))
+            .child(file("Big Buck Bunny (2008) 2160p.mkv", "0%", "4.1 GiB", "Off"))
     } else {
-        col().gap(6.0).child(text("Info hash   3b245504cf5f11bbdbe1201cea6a6bf45aee1bc0").font(ui(12.5, 600.0)).color(muted)).child(text("Pieces   24,576 × 256 KiB").font(ui(12.5, 600.0)).color(muted))
+        // The Info tab's lines (`info_lines`): what each is, then its text; the magnet link cut, with Copy.
+        let line = |label: &str, value: &str, copy: bool| {
+            let mut r = row().w(w - 40.0).items_center().child(text(label.to_owned()).font(ui(12.5, 600.0)).color(muted).w(120.0)).child(text(value.to_owned()).font(ui(12.5, 600.0)).color(ink).truncate().w(w - 40.0 - 120.0 - if copy { 70.0 } else { 0.0 }));
+            if copy {
+                r = r.child(el().grow(1.0)).child(text("Copy").font(ui(12.5, 700.0)).color(ink));
+            }
+            r
+        };
+        col()
+            .gap(3.0)
+            .child(line("Uploaded", "960.0 MiB", false))
+            .child(line("Ratio", "0.54", false))
+            .child(line("Info hash", "0000000000000000000000000000000000000004", false))
+            .child(line("Magnet link", "magnet:?xt=urn:btih:0000000000000000000000000000000000000004&dn=Big%20Buck%20Bunny%20%282008%29", true))
     };
     let content = col().pin(Some(20.0), Some(14.0), None, None).w(w - 40.0).gap(10.0).child(head).child(bar).child(body.mt(4.0));
     let pane = el().size(w, h).child(back).child(content).rotate(if pt() { -0.004 } else { 0.0 });
