@@ -218,26 +218,32 @@ impl Wiring {
 
     /// Makes `el`, drawn inside the part that took the wiring and past its shape (a slab swollen
     /// on hover), take the pointer for the control too: over it, the control is hovered, and a
-    /// press on it is the control's. So the control takes the pointer wherever its part is or
-    /// `el` is: a style keeps the part at the control's idle shape and gives `el` the shape it
-    /// shows now, and the area never shrinks from under a pointer that was in it ([ADR 0016]).
+    /// press on it is the control's, and focuses it as one on the part does. So the control takes
+    /// the pointer wherever its part is or `el` is: a style keeps the part at the control's idle
+    /// shape and gives `el` the shape it shows now, and the area never shrinks from under a
+    /// pointer that was in it ([ADR 0016]).
     ///
     /// [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
     pub fn reach(&self, el: El) -> El {
         // A handler makes it an element the pointer lands on, and its hover the part's.
         let el = el.chain_on_hover_change_handler(BoolHandler::any(|_, _| {}));
-        match self.press() {
-            // As the part does: with the press turned off, the style puts it.
-            Some(press) if !self.disabled => {
-                let on = self.press_attached.clone();
-                el.on_press_handler(TxHandler::from_erased(move |state, tx| {
-                    if on.get() {
-                        press.call(state, tx);
-                    }
-                }))
+        let Some(press) = self.press().filter(|_| !self.disabled) else { return el };
+        // Rune focuses only a focusable element it presses, and this isn't one: the control takes
+        // the focus as the press goes down, as a press on its part gives it.
+        let (tracked, key) = (self.tracked.clone(), self.key.clone());
+        let el = el.on_any_press_handler(AnyPressHandler::any(move |button, _, tx| {
+            if button == PointerButton::Primary && tracked.borrow().over {
+                tx.focus(key.clone(), false);
             }
-            _ => el,
-        }
+        }));
+        let on = self.press_attached.clone();
+        // As the part does: with the press turned off, the style puts it.
+        el.on_press_handler(TxHandler::from_erased(move |state, tx| {
+            if on.get() {
+                press.call(state, tx);
+            }
+        }))
     }
 
     /// Puts all of Phantom's behaviour on `part`, the part of the control that takes the

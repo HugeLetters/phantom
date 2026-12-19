@@ -53,6 +53,7 @@ pub enum Kind {
 /// doing now.
 pub struct ButtonData<'a> {
     /// What tests and menus find it by; the key of its local state ([`Ui::local`]).
+    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
     pub key: &'a str,
     pub label: &'a str,
     /// The action its group leads with.

@@ -42,6 +42,10 @@ pub use button::ButtonData;
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::DialogButtons;
 pub use icon::Icon;
+#[cfg_attr(
+    not(any(test, debug_assertions)),
+    allow(unused_imports, reason = "Phantom Thieves' alone so far, begun in debug builds only")
+)]
 pub use local::{Locals, Spring};
 pub use menu::{At, Entry, off_key};
 pub use notice::NOTICES_REST;
