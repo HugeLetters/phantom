@@ -1,12 +1,13 @@
 //! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
-//! begun: its button, the first block a style builds itself ([ADR 0016]), and a band tall enough
-//! for it to swell and tilt in. Everything else is still Phantom's, its parent, in the Tone its own Tone says. In debug builds and tests only,
+//! begun: its button, the first block a style builds itself ([ADR 0016]), its switch and checkbox,
+//! and a band tall enough for the button to swell and tilt in. Everything else is still Phantom's, its parent, in the Tone its own Tone says. In debug builds and tests only,
 //! until it's whole.
 //!
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
 mod button;
 mod shapes;
+mod toggle;
 
 use std::rc::Rc;
 
@@ -50,7 +51,7 @@ impl Style for Thieves {
         let half = phantom::theme_half(dark);
         let parent = phantom::PHANTOM.build(&half.settings);
         Built {
-            blocks: BlockOverrides { button: Some(Rc::new(button::slab)), ..Default::default() },
+            blocks: BlockOverrides { button: Some(Rc::new(button::slab)), toggle: Some(Rc::new(toggle::toggle)), ..Default::default() },
             // Room in the band for a hovered button, swollen and tilted, below the window's top.
             spacing: Spacing { toolbar: button::BAND, ..parent.spacing },
             screens: Default::default(),

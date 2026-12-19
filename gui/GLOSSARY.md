@@ -21,11 +21,18 @@ _Avoid_: face, skin, override (for the slot itself)
 
 **Wiring**:
 What makes a block a control, which Phantom keeps and a slot attaches: its key, its press (pointer,
-Space, Return for the default button), its Tab stop, accessibility, and the handlers that keep its
+Space, Return for the default button and a switch), its Tab stop, accessibility (a toggle's value too), and the handlers that keep its
 flags. Attached to the whole element unless the slot attaches it to a part; the slot may turn off
 any of it and do that part itself. Focus isn't drawn by
 the wiring: each style shows it its own way from the focused flag.
 _Avoid_: behaviour, handlers, hit area
+
+**Toggle**:
+A switch or a checkbox: a block a style draws from Phantom's value (`checked`) and the flags, whose
+press asks Phantom to flip the value; the slot never flips it
+([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)). A switch sets a setting at once; a
+checkbox is a choice a dialog applies with its answer.
+_Avoid_: check, toggle button
 
 **Local state**:
 What a block keeps between frames for one element in one window (a spring's position, an

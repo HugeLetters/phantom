@@ -12,7 +12,7 @@ use rune::{El, Tx, TxHandler, text};
 use rune_kit::ButtonVariant;
 
 use super::Ui;
-use super::wiring::{Flags, Parts, Tracked, Wiring};
+use super::wiring::{Flags, Parts, Role, Tracked, Wiring};
 use crate::style::Colors;
 
 pub struct Button<'a> {
@@ -188,6 +188,7 @@ impl Button<'_> {
         let ui = self.ui;
         let parts = Parts {
             key: self.key.clone(),
+            role: Role::Button,
             label: self.accessible.unwrap_or_else(|| self.label.clone()),
             disabled: self.disabled,
             press: self.press,

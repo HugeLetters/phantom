@@ -2,10 +2,10 @@
 //! The style's slot builds the element, of its own size and shape; the [`Wiring`] it's handed
 //! puts Phantom's behaviour on it:
 //! - the key tests, scripts and menus find it by;
-//! - the press, by pointer, Space and (for the default button) Return;
+//! - the press, by pointer, Space and (for the default button and a switch) Return;
 //! - focus: a Tab stop, first in the Tab order, the default button;
 //! - the press on a dim control that says why it's off;
-//! - accessibility: its role, its name, whether it's off;
+//! - accessibility: its role ([`Role`]), its name, whether it's off, and a toggle's value;
 //! - the [`Flags`] it hands the slot next frame: hovered, pressed, focused.
 //!
 //! By default Phantom attaches it to the whole element the slot returns. A slot that wants a
@@ -65,6 +65,40 @@ pub struct Flags {
     pub is_default: bool,
 }
 
+/// What a control is, for assistive technology and the keys that press it. A toggle carries its
+/// value, which Phantom keeps: the wiring says it, the slot draws it, a press asks Phantom to flip
+/// it ([ADR 0016]).
+///
+/// [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Button,
+    /// On or off; Return flips it too, while it has the focus.
+    Switch {
+        checked: bool,
+    },
+    Checkbox {
+        checked: bool,
+    },
+}
+
+impl Role {
+    fn name(self) -> &'static str {
+        match self {
+            Role::Button => "button",
+            Role::Switch { .. } => "switch",
+            Role::Checkbox { .. } => "checkbox",
+        }
+    }
+
+    fn checked(self) -> Option<bool> {
+        match self {
+            Role::Button => None,
+            Role::Switch { checked } | Role::Checkbox { checked } => Some(checked),
+        }
+    }
+}
+
 /// What the wiring puts on the part it's attached to. Each is on in [`Attach::ALL`]; one turned
 /// off is the style's to do, or not to have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +141,7 @@ pub(super) struct Tracked {
 /// the pointer. It attaches once.
 pub struct Wiring {
     key: String,
+    role: Role,
     /// What assistive technology reads.
     label: String,
     disabled: bool,
@@ -126,6 +161,7 @@ pub struct Wiring {
 /// What a control's wiring is made of: its builder's ([`super::Button`]).
 pub(super) struct Parts {
     pub key: String,
+    pub role: Role,
     pub label: String,
     pub disabled: bool,
     pub press: Option<TxHandler>,
@@ -135,20 +171,22 @@ pub(super) struct Parts {
     pub default: bool,
 }
 
-/// Whether `ev` is a key that presses a focused control: Space, or Return on the default button.
-fn presses(ev: &KeyEvent, default: bool) -> bool {
+/// Whether `ev` is a key that presses a focused control: Space, or Return on one it `returns` (the
+/// default button, a switch).
+fn presses(ev: &KeyEvent, returns: bool) -> bool {
     match &ev.key {
         Key::Text(t) => t == " ",
-        Key::Enter => default,
+        Key::Enter => returns,
         _ => false,
     }
 }
 
 impl Wiring {
     pub(super) fn new(parts: Parts, tracked: Rc<RefCell<Tracked>>, locals: Locals) -> Wiring {
-        let Parts { key, label, disabled, press, when_disabled, first_focus, tab_stop, default } = parts;
+        let Parts { key, role, label, disabled, press, when_disabled, first_focus, tab_stop, default } = parts;
         Wiring {
             key,
+            role,
             label,
             disabled,
             press,
@@ -185,7 +223,6 @@ impl Wiring {
 
     /// The control's key, for a style that turned off [`Attach::key`] to key an element of its
     /// own with, around the part that took the wiring.
-    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships keys an element of its own yet"))]
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -246,6 +283,12 @@ impl Wiring {
         }))
     }
 
+    /// Return presses it while it has the focus: the default button (wherever the focus is), a
+    /// switch.
+    fn returns(&self) -> bool {
+        self.default || matches!(self.role, Role::Switch { .. })
+    }
+
     /// Puts all of Phantom's behaviour on `part`, the part of the control that takes the
     /// pointer; place what it returns where `part` was.
     pub fn attach(&self, part: El) -> El {
@@ -257,8 +300,14 @@ impl Wiring {
         assert!(!self.attached.replace(true), "a control's wiring attaches to one part");
         self.press_attached.set(attach.press);
         let enabled = !self.disabled;
-        let mut part = part.role("button").label(self.label.clone());
+        let mut part = part.role(self.role.name()).label(self.label.clone());
+        if let Some(checked) = self.role.checked() {
+            part = part.checked(checked);
+        }
         part = if enabled { part.focusable(true).disabled(false) } else { part.focusable(false).disabled(true) };
+        if enabled && matches!(self.role, Role::Switch { .. }) {
+            part = part.press_on_return();
+        }
         if let (true, true, Some(press)) = (attach.press, enabled, self.press()) {
             part = part.on_press_handler(press);
         }
@@ -325,7 +374,7 @@ impl Wiring {
             // A key press shows as a pointer press does: down while the key is. Rune presses on
             // the key going down, after these see it; they never take the key. A preview, as
             // `on_key` would make the part a Tab stop and focus it on a click.
-            let default = self.default;
+            let default = self.returns();
             let key_down = self.tracked.clone();
             part = part.chain_on_key_preview_handler(KeyHandler::any(move |ev, tx| {
                 if presses(ev, default) && !tx.key_repeat() {

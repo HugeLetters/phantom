@@ -28,6 +28,7 @@ mod table;
 mod tabs;
 mod text;
 mod text_field;
+mod toggle;
 pub mod wiring;
 
 use rune::{El, col, el, row};
@@ -64,6 +65,7 @@ pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use text::{shorten_middle, shorten_path, shorten_path_after};
 pub use text_field::TEXT_INSET;
+pub use toggle::{ToggleData, ToggleKind};
 pub use wiring::Wiring;
 
 #[derive(Clone)]

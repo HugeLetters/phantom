@@ -4,7 +4,7 @@
 
 use super::menu::{At, Entry};
 use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row, text};
-use rune_kit::{ControlSize, SegmentedControl, Select, Switch};
+use rune_kit::{SegmentedControl, Select};
 
 /// How tall the tabs are.
 const TABS: f32 = 28.0;
@@ -32,7 +32,7 @@ pub fn titlebar(band: f32, zoom: f32) -> rune::Titlebar {
 /// ([`HEADER`]) free: it fits its content up to the window less these, then scrolls.
 const SHEET_MARGIN: f32 = 20.0;
 
-use super::{Icon, Tone, Ui, keyed};
+use super::{Icon, ToggleKind, Tone, Ui, keyed};
 
 /// How big a chip is, square.
 const CHIP: f32 = 22.0;
@@ -903,9 +903,8 @@ impl Ui {
         text(short).key(format!("{key}-{which}")).font(self.k.ty.text_small).color(self.tone_color(tone)).max_lines(2).help(whole)
     }
 
-    /// On or off; a press calls `on_toggle`, which flips it in the app's state. `first_focus`: first
-    /// in the Tab order, so the page focuses it as it opens. Off, its track is the look's strong
-    /// border color, so it shows on a light card too.
+    /// A switch ([`Ui::toggle`]): on or off; a press calls `on_toggle`, which flips it in the app's
+    /// state. `first_focus`: first in the Tab order, so the page focuses it as it opens.
     pub fn switch<S: 'static>(
         &self,
         key: impl Into<String>,
@@ -914,7 +913,7 @@ impl Ui {
         first_focus: bool,
         on_toggle: impl Fn(&mut S) + 'static,
     ) -> El {
-        keyed(key, self.switch_el(label, on, first_focus, on_toggle))
+        self.toggle(key, label, on, ToggleKind::Switch).first_focus(first_focus).on_toggle(on_toggle).build()
     }
 
     /// [`Ui::switch`] that Tab reaches with Full Keyboard Access off, for a sheet's controls, which
@@ -927,15 +926,7 @@ impl Ui {
         first_focus: bool,
         on_toggle: impl Fn(&mut S) + 'static,
     ) -> El {
-        keyed(key, super::tab_stop(self.switch_el(label, on, first_focus, on_toggle)))
-    }
-
-    /// The switch itself, unkeyed.
-    fn switch_el<S: 'static>(&self, label: &str, on: bool, first_focus: bool, on_toggle: impl Fn(&mut S) + 'static) -> El {
-        let mut k = self.k.clone();
-        k.c.layer_04 = k.c.border_strong;
-        let switch = Switch::new(on).label(label).hide_label().control_size(ControlSize::Small).on_toggle(on_toggle).build(&k);
-        if first_focus { switch.tab_index(1) } else { switch }
+        self.toggle(key, label, on, ToggleKind::Switch).first_focus(first_focus).tab_stop().on_toggle(on_toggle).build()
     }
 
     /// A chip under an App icon's tile: ◐ both halves (`half` `None`), ☀ Light, ☾ Dark (`Some(true)`),
