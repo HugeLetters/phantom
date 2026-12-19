@@ -8,11 +8,13 @@
 //!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
+use std::rc::Rc;
+
 use rune::{El, Tx, TxHandler, text};
 use rune_kit::ButtonVariant;
 
 use super::Ui;
-use super::wiring::{Flags, Parts, Tracked, Wiring};
+use super::wiring::{Flags, Handler, Parts, Tracked, Wiring, handler};
 use crate::style::Colors;
 
 pub struct Button<'a> {
@@ -22,6 +24,8 @@ pub struct Button<'a> {
     kind: Kind,
     small: bool,
     press: Option<TxHandler>,
+    /// The same press as written, for a kit component ([`Wiring::on_press`]).
+    kit_press: Option<Handler>,
     /// What a press on the button does while it's disabled.
     when_disabled: Option<TxHandler>,
     first_focus: bool,
@@ -77,6 +81,7 @@ impl Ui {
             kind: Kind::Plain,
             small: false,
             press: None,
+            kit_press: None,
             when_disabled: None,
             first_focus: false,
             tab_stop: false,
@@ -109,13 +114,15 @@ impl Button<'_> {
         self
     }
 
-    pub fn on_press<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.press = Some(TxHandler::new(move |s: &mut S, _: &mut Tx| f(s)));
-        self
+    pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_press_tx(move |s: &mut S, _: &mut Tx| f(s))
     }
 
     pub fn on_press_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.press = Some(TxHandler::new(f));
+        let f = Rc::new(f);
+        let g = f.clone();
+        self.press = Some(TxHandler::new(move |s: &mut S, tx: &mut Tx| g(s, tx)));
+        self.kit_press = Some(handler(move |s: &mut S, tx: &mut Tx| f(s, tx)));
         self
     }
 
@@ -191,6 +198,8 @@ impl Button<'_> {
             label: self.accessible.unwrap_or_else(|| self.label.clone()),
             disabled: self.disabled,
             press: self.press,
+            kit_press: self.kit_press,
+            kit_change: None,
             when_disabled: self.when_disabled,
             first_focus: self.first_focus,
             tab_stop: self.tab_stop,
@@ -210,7 +219,8 @@ impl Button<'_> {
         #[cfg(test)]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
         let drawn = (ui.blocks.button)(ui, &data, &wiring);
-        if wiring.attached() { drawn } else { wiring.attach(drawn) }
+        assert!(!wiring.left_in_hand(), "control {}: a kit component was given the control's parts and not put in place with `hand_over`", self.key);
+        if wiring.claimed() { drawn } else { wiring.attach(drawn) }
     }
 }
 
