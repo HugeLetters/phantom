@@ -230,8 +230,14 @@ pub fn scene(s: &mut S, theme: Theme, group: Group, opt: u8) {
     s.board = Some(Rc::new(board(group, opt)));
 }
 
+/// The option the board's bars are drawn in. The transition boards' option is the transition's:
+/// their halted bars keep option 2's look, so only the change differs between them.
 fn opt(s: &S) -> u8 {
-    s.board.as_ref().map_or(1, |b| b.opt)
+    match &s.board {
+        Some(b) if b.group == Group::Change => 2,
+        Some(b) => b.opt,
+        None => 1,
+    }
 }
 
 fn navy() -> Color {
@@ -308,6 +314,8 @@ fn tooltip(s: &S, b: &Board, list_w: f32) -> El {
     let w = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f32 * 7.6 + 24.0;
     let th = 10.0 + 17.0 * lines.len() as f32;
     let x = x.min(BW - w - 14.0);
+    // Past the board's bottom it opens above the row instead, as a tooltip does at a screen edge.
+    let y = if y + th + 8.0 > b.height() { y - ROW_H - th - 2.0 } else { y };
     let (sh, ink) = if jose_shop() {
         let r = rounded(w, th, 7.0);
         let ring: Vec<[f32; 2]> = r.iter().copied().chain(std::iter::once(r[0])).collect();
@@ -1118,7 +1126,12 @@ fn changing(s: &S, b: &Board, i: usize, t: &Torrent, w: f32) -> El {
     const M: f32 = 14.0;
     let span = |x: f32| -M + (x / w) * (w + 2.0 * M);
     let part = |x: &Torrent, r: (f32, f32), dx: f32| {
-        let (x0, x1) = (span(r.0.clamp(0.0, w)), span(r.1.clamp(0.0, w)));
+        let (x0, mut x1) = (span(r.0.clamp(0.0, w)), span(r.1.clamp(0.0, w)));
+        // A bar slid right would show its own middle in the margin, over the Status word: it stops
+        // at the cell's edge while it moves.
+        if dx > 0.5 {
+            x1 = x1.min(w);
+        }
         el().pin(Some(x0), Some((h - bh) / 2.0), None, None)
             .size((x1 - x0).max(0.0), bh)
             .clip_rounded(0.0)
