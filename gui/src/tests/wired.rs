@@ -5,13 +5,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{Color, El, Env, Runtime, Tx, el};
+use rune::{Color, El, Env, Key, KeyEvent, Mods, Runtime, Tx, el};
 
 use super::{FRAME, app, settle, torrent};
 use crate::service::MemoryService;
 use crate::style::theme::Appearance;
 use crate::style::{Colors, Motion, Spacing, Style, ThemeHalf, begun, styles};
-use crate::ui::wiring::{Attach, Flags, PRESSED, WIRED};
+use crate::ui::wiring::{Attach, BUILT, Flags, PRESSED, TAP, WIRED};
 use crate::ui::{BlockOverrides, Blocks, ButtonData, Locals, Spring, Ui, Wiring};
 
 /// Where a test's slot puts the wiring.
@@ -23,12 +23,19 @@ enum Place {
     Inner,
     /// On the slab, tracking no hover.
     NoHover,
+    /// On the slab, reaching a copy of it that swells to [`SWELL`] while it's hovered.
+    Reach,
+    /// On the slab, without the key or the press: the style keys the slab and its decoration
+    /// together and puts the press on both.
+    Own,
 }
 
 /// Where the slab is in the window, and its size; what overflows it is left of it.
 const AT: (f32, f32) = (100.0, 50.0);
 const SLAB: (f32, f32) = (100.0, 40.0);
 const DECOR: f32 = 60.0;
+/// How much a [`Place::Reach`] slab's copy swells, hovered.
+const SWELL: f32 = 1.3;
 
 thread_local! {
     /// The flags each build of the button handed its slot.
@@ -45,6 +52,8 @@ struct Window {
     shown: bool,
     /// The spring's target, when there's one.
     target: Option<f32>,
+    /// The button is the window's default: Return presses it wherever the focus is.
+    default: bool,
 }
 
 fn slot(place: Place) -> crate::ui::blocks::Button {
@@ -53,14 +62,33 @@ fn slot(place: Place) -> crate::ui::blocks::Button {
         let slab = el().size(SLAB.0, SLAB.1).fill(Color::WHITE);
         match place {
             Place::Default => slab,
-            Place::Inner | Place::NoHover => {
+            Place::Reach => {
+                let swell = if b.flags.hovered { SWELL } else { 1.0 };
+                let copy = wiring.reach(el().size(SLAB.0, SLAB.1).scale(swell).instant_changes());
+                let part = wiring.attach(slab.child(copy.absolute(0.0, 0.0)));
+                el().size(DECOR + SLAB.0, SLAB.1).child(part.absolute(DECOR, 0.0))
+            }
+            Place::Inner | Place::NoHover | Place::Own => {
                 let part = match place {
                     Place::NoHover => wiring.attach_with(slab, Attach { hover: false, ..Attach::ALL }),
+                    // The press on the slab, as the wiring would, and on the decoration too.
+                    Place::Own => wiring
+                        .attach_with(slab, Attach { key: false, press: false, ..Attach::ALL })
+                        .on_press_handler(wiring.press().expect("the button has a press")),
                     _ => wiring.attach(slab),
                 };
-                el().size(DECOR + SLAB.0, SLAB.1)
-                    .child(el().absolute(0.0, 0.0).size(DECOR, SLAB.1).fill(Color::BLACK))
-                    .child(part.absolute(DECOR, 0.0))
+                let decoration = el().absolute(0.0, 0.0).size(DECOR, SLAB.1).fill(Color::BLACK);
+                let whole = el()
+                    .size(DECOR + SLAB.0, SLAB.1)
+                    .child(match place {
+                        Place::Own => decoration.on_press_handler(wiring.press().expect("the button has a press")),
+                        _ => decoration,
+                    })
+                    .child(part.absolute(DECOR, 0.0));
+                match place {
+                    Place::Own => whole.key(wiring.key()),
+                    _ => whole,
+                }
             }
         }
     })
@@ -71,7 +99,8 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
     let ui = s.ui.in_window(&s.locals);
     let mut root = el().w_full().h_full();
     if s.shown {
-        let button = ui.button("b", "Go").on_press(|s: &mut Window| s.presses += 1).build();
+        let button = ui.button("b", "Go").on_press(|s: &mut Window| s.presses += 1);
+        let button = if s.default { button.default_button() } else { button }.build();
         root = root.child(button.absolute(AT.0 - DECOR, AT.1));
     }
     if let Some(target) = s.target {
@@ -90,7 +119,7 @@ fn window(place: Place) -> Runtime<Window> {
     let k = rune_kit::Kit::neutral(true);
     let blocks = Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { button: Some(slot(place)), ..Default::default() });
     let ui = Ui::new(k.clone(), Colors::of(&k), Spacing::phantom(), blocks, Motion::default());
-    let state = Window { ui, locals: Locals::default(), presses: 0, shown: true, target: None };
+    let state = Window { ui, locals: Locals::default(), presses: 0, shown: true, target: None, default: false };
     let mut rt = Runtime::new(state, view, (400.0, 200.0), Env { system_dark: true, scale: 1.0 });
     rt.poll = Some(poll);
     SEEN.with(|s| s.borrow_mut().clear());
@@ -158,6 +187,97 @@ fn attached_without_hover_the_flag_stays_off_and_the_press_still_works() {
 }
 
 #[test]
+fn without_the_key_and_the_press_the_style_puts_them_on_its_own_elements() {
+    let mut rt = window(Place::Own);
+    let keyed = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("b")).expect("its key").rect;
+    assert_eq!((keyed[0], keyed[2]), (AT.0 - DECOR, DECOR + SLAB.0), "the key is on the slab and its decoration");
+    click(&mut rt, DECOR_AT.0, DECOR_AT.1);
+    assert_eq!(rt.state.presses, 1, "the press is where the style put it: the decoration too");
+    click(&mut rt, SLAB_AT.0, SLAB_AT.1);
+    assert_eq!(rt.state.presses, 2, "and the slab");
+    // The decoration's press had no hold on the slab: it showed as a tap.
+    super::wait(&mut rt, TAP);
+    rt.update(|_, tx| tx.focus("b", true));
+    rt.frame(FRAME);
+    rt.key(space());
+    rt.frame(FRAME);
+    assert_eq!(rt.state.presses, 3, "Space, on the press the style put on the part");
+    assert!(last_seen().pressed, "the wiring still shows the key held");
+    rt.key_up(space());
+    rt.frame(FRAME);
+    assert!(!last_seen().pressed);
+}
+
+/// Past the slab's right edge, inside its copy swollen to [`SWELL`].
+const PAST: (f32, f32) = (AT.0 + SLAB.0 + SLAB.0 * (SWELL - 1.0) / 4.0, SLAB_AT.1);
+
+/// The flags each build handed the slot over `frames` frames, and at their end: once `flag` is
+/// on, it stays on.
+fn steady(rt: &mut Runtime<Window>, frames: usize, flag: fn(&Flags) -> bool) -> bool {
+    let from = SEEN.with(|s| s.borrow().len());
+    for _ in 0..frames {
+        rt.frame(FRAME);
+    }
+    SEEN.with(|s| s.borrow()[from..].iter().all(flag)) && flag(&last_seen())
+}
+
+#[test]
+fn what_reaches_past_the_part_takes_the_pointer_while_its_there() {
+    let mut rt = window(Place::Reach);
+    rt.pointer_move(PAST.0, PAST.1);
+    assert!(steady(&mut rt, 20, |f| !f.hovered), "at rest the copy is the slab's size: past it, no hover");
+    rt.pointer_move(SLAB_AT.0, SLAB_AT.1);
+    assert!(steady(&mut rt, 5, |f| f.hovered), "the slab takes it");
+    rt.pointer_move(PAST.0, PAST.1);
+    assert!(steady(&mut rt, 30, |f| f.hovered), "the swollen copy keeps it, frame after frame");
+    rt.pointer_down(PAST.0, PAST.1);
+    assert!(steady(&mut rt, 30, |f| f.pressed && f.hovered), "and takes a press, held");
+    rt.pointer_up(PAST.0, PAST.1);
+    rt.frame(FRAME);
+    assert_eq!(rt.state.presses, 1, "a press there is the button's");
+}
+
+fn space() -> KeyEvent {
+    KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() }
+}
+
+#[test]
+fn a_key_press_shows_pressed_while_the_key_is_down_as_a_pointer_press_does() {
+    let mut rt = window(Place::Default);
+    rt.update(|_, tx| tx.focus("b", true));
+    rt.frame(FRAME);
+    assert!(last_seen().focused);
+    rt.key(space());
+    rt.frame(FRAME);
+    assert_eq!(rt.state.presses, 1, "Space presses it as it goes down");
+    assert!(last_seen().pressed, "and it shows pressed while Space is down");
+    super::wait(&mut rt, 0.5);
+    assert!(last_seen().pressed, "held");
+    rt.key_up(space());
+    rt.frame(FRAME);
+    assert!(!last_seen().pressed, "Space up lets it go");
+    assert_eq!(rt.state.presses, 1, "once");
+}
+
+#[test]
+fn a_press_with_no_hold_of_its_own_shows_pressed_briefly() {
+    let mut rt = window(Place::Default);
+    rt.update(|s, _| s.default = true);
+    rt.frame(FRAME);
+    let ret = KeyEvent { key: Key::Enter, mods: Mods::default() };
+    // Return presses the default button with the focus nowhere near it: one event, no hold.
+    rt.key(ret.clone());
+    rt.frame(FRAME);
+    assert_eq!(rt.state.presses, 1);
+    assert!(last_seen().pressed, "pressed, at once");
+    rt.key_up(ret);
+    rt.frame(FRAME);
+    assert!(last_seen().pressed, "still: a tap lasts {TAP} s, whenever the key comes up");
+    super::wait(&mut rt, TAP);
+    assert!(!last_seen().pressed, "then it's let go, with no input to draw it again");
+}
+
+#[test]
 fn an_elements_local_state_goes_when_the_element_does() {
     let mut rt = window(Place::Default);
     assert_eq!(rt.state.locals.len(), 1, "the button's flags");
@@ -207,16 +327,18 @@ fn in_style(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
     rt
 }
 
-/// Each wired control's key and the rect of the part that took its wiring, if it's on.
+/// Each wired control's key and the rect of the part that took its wiring, if it's on. The key
+/// is on the part or an element around it, wherever the style put it.
 fn wired<S: 'static>(rt: &Runtime<S>) -> Vec<(String, [f32; 4])> {
     let elements = rt.elements();
     elements
         .iter()
-        .enumerate()
-        .filter(|(_, e)| e.test_id.as_deref() == Some(WIRED) && !e.exiting)
-        .filter_map(|(i, e)| {
-            let part = elements.iter().find(|p| p.parent == Some(i))?;
-            part.focusable.then(|| (e.key.clone().expect("a wired control has its key"), part.rect))
+        .filter(|e| e.test_id.as_deref() == Some(WIRED) && !e.exiting && e.focusable)
+        .map(|part| {
+            let key = std::iter::successors(Some(part), |e| e.parent.map(|p| &elements[p]))
+                .find_map(|e| e.key.clone())
+                .expect("a wired control has its key, on its part or around it");
+            (key, part.rect)
         })
         .collect()
 }
@@ -227,7 +349,7 @@ fn every_style() -> impl Iterator<Item = &'static dyn Style> {
 }
 
 #[test]
-fn in_every_style_every_wired_control_takes_a_press_where_its_drawn() {
+fn in_every_style_every_wired_control_takes_a_press_where_its_drawn_and_from_space() {
     for style in every_style() {
         let keys = wired(&in_style(style));
         assert!(keys.iter().any(|(k, _)| k == "add"), "{}: Add is wired and on: {keys:?}", style.id());
@@ -249,8 +371,112 @@ fn in_every_style_every_wired_control_takes_a_press_where_its_drawn() {
                 // Back to as it was, for the next point: the press may have changed the window.
                 rt = in_style(style);
             }
+            // And Space on it, focused: a style that turned off the wiring's press presses it
+            // itself.
+            PRESSED.with(|p| p.borrow_mut().clear());
+            let k = key.clone();
+            rt.update(move |_, tx| tx.focus(k, true));
+            rt.frame(FRAME);
+            rt.key(space());
+            rt.frame(FRAME);
+            rt.key_up(space());
+            rt.frame(FRAME);
+            let pressed = PRESSED.with(|p| p.borrow().clone());
+            assert_eq!(pressed, std::slice::from_ref(&key), "{}: Space on {key}, focused", style.id());
         }
     }
+}
+
+/// `key`'s flags at every build over `frames` frames, the pointer resting at `x`, `y` as a hand
+/// does, a twentieth of a point either way each frame (Rune finds what's under a pointer when it
+/// moves), and its flags at their end.
+fn builds_of(rt: &mut Runtime<crate::model::Phantom>, key: &str, (x, y): (f32, f32), frames: usize) -> (Vec<Flags>, Flags) {
+    let from = BUILT.with(|b| b.borrow().len());
+    for i in 0..frames {
+        rt.pointer_move(x + if i % 2 == 0 { 0.05 } else { -0.05 }, y);
+        rt.frame(FRAME);
+    }
+    BUILT.with(|b| {
+        let b = b.borrow();
+        let of_key = |e: &&(String, Flags)| e.0 == key;
+        let during = b[from..].iter().filter(of_key).map(|e| e.1).collect();
+        (during, b.iter().rev().find(of_key).expect("it was built").1)
+    })
+}
+
+/// Whether the pointer at `x`, `y` lands on the control keyed `key`, as it's drawn now.
+fn lands<S: 'static>(rt: &Runtime<S>, key: &str, x: f32, y: f32) -> bool {
+    rt.element_at_in_with(key, x, y, rune::Pick::new().interactive(true)).is_some()
+}
+
+/// Where the control keyed `key`, its part's rect `rect`, ends at `fy` of its height, left and
+/// right: the first points in from the rect's sides it lands on (a leaned part's rect is wider).
+fn ends<S: 'static>(rt: &Runtime<S>, key: &str, [x, y, w, h]: [f32; 4], fy: f32) -> (f32, f32, f32) {
+    let mid = y + h * fy;
+    let steps = (0..(w * 4.0) as usize).map(|i| i as f32 / 4.0);
+    let left = steps.clone().map(|d| x + d).find(|&px| lands(rt, key, px, mid)).expect("it lands somewhere");
+    let right = steps.map(|d| x + w - d).find(|&px| lands(rt, key, px, mid)).expect("it lands somewhere");
+    (left, right, mid)
+}
+
+#[test]
+fn in_every_style_a_pointer_at_a_controls_edge_keeps_its_hover_and_press_steady() {
+    // Just inside the part that took the wiring, at either end, near its corners and at its
+    // middle, where a tilt or a press shrinking what's drawn (Phantom Thieves') would move the
+    // shape out from under it.
+    for style in every_style() {
+        for (key, _) in wired(&in_style(style)) {
+            for (fx, fy) in [0, 1].into_iter().flat_map(|fx| [0.1, 0.5, 0.9].map(|fy| (fx, fy))) {
+                let mut rt = in_style(style);
+                let rect = wired(&rt).into_iter().find(|(k, _)| *k == key).expect("still there").1;
+                let (left, right, py) = ends(&rt, &key, rect, fy);
+                // A point just in from its end.
+                let px = if fx == 0 { left + 0.75 } else { right - 0.75 };
+                let at = format!("{}: {key} at its {} end, {fy} down", style.id(), ["left", "right"][fx]);
+                rt.pointer_move(px, py);
+                rt.frame(FRAME);
+                let (during, last) = builds_of(&mut rt, &key, (px, py), 40);
+                assert!(during.iter().all(|f| f.hovered) && last.hovered, "{at}: hovered, steadily: {during:?}");
+                rt.pointer_down(px, py);
+                rt.frame(FRAME);
+                let (during, last) = builds_of(&mut rt, &key, (px, py), 40);
+                assert!(during.iter().all(|f| f.pressed) && last.pressed, "{at}: pressed, steadily: {during:?}");
+                PRESSED.with(|p| p.borrow_mut().clear());
+                rt.pointer_up(px, py);
+                rt.frame(FRAME);
+                assert_eq!(PRESSED.with(|p| p.borrow().clone()), std::slice::from_ref(&key), "{at}: let go, it's pressed");
+            }
+        }
+    }
+}
+
+#[test]
+fn phantom_thieves_add_takes_the_pointer_where_its_hover_swelled_it() {
+    let thieves = begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
+    let mut rt = in_style(thieves);
+    let rect = wired(&rt).into_iter().find(|(k, _)| k == "add").expect("Add").1;
+    let (left, right, py) = ends(&rt, "add", rect, 0.5);
+    // Hovered, the slab swells 4% of its width past either end: a point past the idle shape's
+    // right end, on the swell, at mid-height.
+    let px = right + 1.0;
+    rt.pointer_move(px, py);
+    rt.frame(FRAME);
+    let (_, last) = builds_of(&mut rt, "add", (px, py), 30);
+    assert!(!last.hovered, "at rest, past the slab takes no pointer");
+    let _ = builds_of(&mut rt, "add", ((left + right) / 2.0, py), 40);
+    assert!(lands(&rt, "add", px, py), "hovered, the swell is past the idle end");
+    rt.pointer_move(px, py);
+    rt.frame(FRAME);
+    let (during, last) = builds_of(&mut rt, "add", (px, py), 40);
+    assert!(during.iter().all(|f| f.hovered) && last.hovered, "the swell keeps the hover, steadily: {during:?}");
+    rt.pointer_down(px, py);
+    rt.frame(FRAME);
+    let (during, last) = builds_of(&mut rt, "add", (px, py), 40);
+    assert!(during.iter().all(|f| f.pressed) && last.pressed, "and a press there holds, though the slab shrinks: {during:?}");
+    PRESSED.with(|p| p.borrow_mut().clear());
+    rt.pointer_up(px, py);
+    rt.frame(FRAME);
+    assert_eq!(PRESSED.with(|p| p.borrow().clone()), ["add"], "and is Add's");
 }
 
 /// The window's pixels around `rect`, `margin` points out.

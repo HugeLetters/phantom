@@ -59,6 +59,16 @@ impl Locals {
         moving
     }
 
+    /// The window's clock as its poll last read it, in seconds.
+    pub(super) fn now(&self) -> f64 {
+        self.0.now.get()
+    }
+
+    /// Something drawn from the clock is still changing: the window draws another frame.
+    pub(super) fn keep_drawing(&self) {
+        self.0.moving.set(true);
+    }
+
     /// How many elements have local state now.
     #[cfg(test)]
     pub fn len(&self) -> usize {

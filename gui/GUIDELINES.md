@@ -205,6 +205,18 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `the_palette_asks_before_opening_eleven_torrents` in `gui/src/tests/palette.rs`; and the generated
   test's `ListReturn` and `FileOpen` steps.
 
+- **A control takes the pointer where it is at rest and where it's drawn now** (ADR 0016): a style
+  whose control changes shape on hover or press (Phantom Thieves' slab swells, tilts and shrinks)
+  keeps the area that takes the pointer to the union of the two, so a shape change never moves the
+  area out from under a pointer that was in it. Otherwise the control flickers: it loses the hover,
+  shrinks back under the pointer, takes the hover again. The wiring stays on the idle shape, and
+  `Wiring::reach` lets the drawn shape take the pointer too. A press held on it keeps it pressed and
+  lands as the control's, wherever the shape went. A keyboard press (Space, or Return on the
+  default button) shows the press as the pointer's does. Enforced, for every style and every style
+  begun: `in_every_style_a_pointer_at_a_controls_edge_keeps_its_hover_and_press_steady`, and
+  `phantom_thieves_add_takes_the_pointer_where_its_hover_swelled_it` and
+  `what_reaches_past_the_part_takes_the_pointer_while_its_there`, in `gui/src/tests/wired.rs`.
+
 ## Platforms
 
 Off macOS the app says what that platform says (`shortcuts.rs`, `client::display::app::reveal`):

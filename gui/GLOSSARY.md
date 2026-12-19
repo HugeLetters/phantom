@@ -22,7 +22,8 @@ _Avoid_: face, skin, override (for the slot itself)
 **Wiring**:
 What makes a block a control, which Phantom keeps and a slot attaches: its key, its press (pointer,
 Space, Return for the default button), its Tab stop, accessibility, and the handlers that keep its
-flags. Attached to the whole element unless the slot attaches it to a part. Focus isn't drawn by
+flags. Attached to the whole element unless the slot attaches it to a part; the slot may turn off
+any of it and do that part itself. Focus isn't drawn by
 the wiring: each style shows it its own way from the focused flag.
 _Avoid_: behaviour, handlers, hit area
 
