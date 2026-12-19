@@ -1,5 +1,7 @@
 //! Rune hit-tests a turned, leaned or scaled element by its drawn shape, not by its upright box
-//! (ADR 0016): a style's button may tilt, and its corners then take no clicks that miss it.
+//! (ADR 0016): a style's button may tilt, and its corners then take no clicks that miss it. What
+//! a child drawn past its button does: hover reaches the button, a press doesn't, which is why
+//! the wiring's `reach` puts the press on such a child itself.
 
 use rune::{Color, El, Env, Runtime, Shape, canvas, el};
 
@@ -90,53 +92,93 @@ fn a_canvas_shape_takes_presses_by_its_box() {
     assert!(click(&mut rt, x, y), "the box's corner, outside the triangle, still takes the press");
 }
 
-mod probe {
-    use rune::{Color, Drag, El, Env, Phase, Runtime, el};
+/// A W×H button at [`AT`] that takes the press, drawing nothing of its own, with `child` in it.
+fn holding(child: fn() -> El) -> Runtime<Presses> {
+    fn view(s: &Presses, _: &mut rune::Cx<Presses>) -> El {
+        let b = el().key("b").size(W, H).on_press(|s: &mut Presses| s.0 += 1);
+        el().w_full().h_full().child((s.1)(b).absolute(AT.0, AT.1))
+    }
+    fn with(b: El) -> El {
+        b.child(CHILD.with(|c| (c.get().expect("a child"))()))
+    }
+    thread_local! {
+        static CHILD: std::cell::Cell<Option<fn() -> El>> = const { std::cell::Cell::new(None) };
+    }
+    CHILD.with(|c| c.set(Some(child)));
+    let mut rt = Runtime::new(Presses(0, with), view, (400.0, 300.0), Env { system_dark: true, scale: 1.0 });
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt
+}
+
+#[test]
+fn a_child_drawn_past_its_button_takes_no_press_for_it_and_the_buttons_own_box_does() {
+    // Rune's hit area for a press is the pressed element's own shape: a child swollen past it,
+    // filled or not, doesn't widen it; a child leaned or shrunk inside it doesn't narrow it.
+    let past = (AT.0 + W + 8.0, centre().1);
+    for child in [|| el().size(W, H).fill(Color::WHITE).scale(1.3), || el().size(W, H).scale(1.3)] {
+        let mut rt = holding(child);
+        assert!(!click(&mut rt, past.0, past.1), "past the box, on the swollen child, misses");
+    }
+    let (x, y) = corner(2.0);
+    for child in [|| el().size(W, H).fill(Color::WHITE).slant(0.5), || el().size(W, H).fill(Color::WHITE).scale(0.8).inert()] {
+        let mut rt = holding(child);
+        assert!(click(&mut rt, x, y), "the box's corner, which the child leaves, still presses it");
+    }
+}
+
+/// How a child that takes the pointer reaches its button: hover does, a press doesn't.
+mod reaching {
+    use rune::{Color, El, Env, Runtime, el};
 
     #[derive(Default)]
     struct St {
         presses: u32,
-        downs: u32,
-        ups: u32,
-        with_drag: bool,
+        hovered: bool,
+        child: u8,
     }
 
     fn view(s: &St, _: &mut rune::Cx<St>) -> El {
-        let mut b = el().key("b").size(100.0, 40.0).fill(Color::WHITE).focusable(true).on_press(|s: &mut St| s.presses += 1);
-        if s.with_drag {
-            b = b.on_drag(|s: &mut St, d: &mut Drag, _| match d.phase {
-                Phase::Down => s.downs += 1,
-                Phase::Up => s.ups += 1,
-                _ => {}
-            });
+        let child = el().size(100.0, 40.0).fill(Color::WHITE).scale(1.3);
+        let child = match s.child {
+            0 => child.on_hover_change(|_: &mut St, _: bool, _: &mut rune::Tx| {}),
+            1 => child.hit(),
+            _ => child,
+        };
+        let b = el()
+            .key("b")
+            .size(100.0, 40.0)
+            .on_press(|s: &mut St| s.presses += 1)
+            .on_hover_change(|s: &mut St, h: bool, _: &mut rune::Tx| s.hovered = h)
+            .child(child);
+        el().key("app").w_full().h_full().child(b.absolute(100.0, 100.0))
+    }
+
+    /// Hovered, and pressed, with the pointer at `x`, `y`.
+    fn at(child: u8, x: f32, y: f32) -> (bool, u32) {
+        let mut rt = Runtime::new(St { child, ..Default::default() }, view, (400.0, 300.0), Env { system_dark: true, scale: 1.0 });
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
         }
-        el().key("app").w_full().h_full().fill(Color::WHITE).child(b.absolute(50.0, 50.0))
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        let hovered = rt.state.hovered;
+        rt.pointer_down(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(x, y);
+        for _ in 0..5 {
+            rt.frame(1.0 / 60.0);
+        }
+        (hovered, rt.state.presses)
     }
 
     #[test]
-    fn probe_rune() {
-        for with_drag in [false, true] {
-            let mut rt = Runtime::new(St { with_drag, ..Default::default() }, view, (300.0, 200.0), Env { system_dark: true, scale: 1.0 });
-            rt.frame(0.0);
-            rt.frame(0.1);
-            rt.pointer_move(60.0, 60.0);
-            rt.frame(0.1);
-            rt.pointer_down(60.0, 60.0);
-            rt.frame(0.02);
-            rt.pointer_move(120.0, 75.0);
-            rt.frame(0.02);
-            rt.pointer_up(120.0, 75.0);
-            rt.frame(0.1);
-            eprintln!("PROBE drag={with_drag} moved-inside presses={} downs={} ups={}", rt.state.presses, rt.state.downs, rt.state.ups);
-            rt.pointer_down(60.0, 60.0);
-            rt.frame(0.02);
-            rt.pointer_move(250.0, 150.0);
-            rt.frame(0.02);
-            rt.pointer_move(70.0, 65.0);
-            rt.frame(0.02);
-            rt.pointer_up(70.0, 65.0);
-            rt.frame(0.1);
-            eprintln!("PROBE drag={with_drag} out-and-back presses={} downs={} ups={}", rt.state.presses, rt.state.downs, rt.state.ups);
-        }
+    fn a_child_past_its_button_that_takes_the_pointer_hovers_the_button_but_takes_no_press_for_it() {
+        // 1.3 × 100 reaches 15 points past either side: x 215 at most.
+        let past = (208.0, 120.0);
+        assert_eq!(at(0, past.0, past.1), (true, 0), "a child with a hover handler: the button is hovered, not pressed");
+        assert_eq!(at(1, past.0, past.1), (true, 0), "a hit child: the same");
+        assert_eq!(at(2, past.0, past.1), (false, 0), "a child that takes nothing: neither");
     }
 }

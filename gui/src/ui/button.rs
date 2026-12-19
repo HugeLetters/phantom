@@ -195,7 +195,7 @@ impl Button<'_> {
             tab_stop: self.tab_stop,
             default: self.default,
         };
-        let wiring = Wiring::new(parts, ui.local::<Tracked>(&self.key));
+        let wiring = Wiring::new(parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
         let data = ButtonData {
             key: &self.key,
             label: &self.label,
@@ -206,6 +206,8 @@ impl Button<'_> {
             hint: self.hint.as_deref(),
             flags: wiring.flags(),
         };
+        #[cfg(test)]
+        super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
         let drawn = (ui.blocks.button)(ui, &data, &wiring);
         if wiring.attached() { drawn } else { wiring.attach(drawn) }
     }

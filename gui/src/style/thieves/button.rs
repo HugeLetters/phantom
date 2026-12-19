@@ -9,13 +9,17 @@
 //! - **focused** (the spec has none): a cyan copy held under its lower right, and a slight swell;
 //! - **disabled:** the face and rim fade to deep red, the letters dim.
 //!
-//! The wiring goes on the slab alone, leaned as its cut leans, so the copies, the shadow and the
-//! swell past its box take no clicks. It turns Rune's ring off: the cyan copy is the focus.
+//! The wiring goes on the slab's idle shape, leaned as its cut leans, and reaches the shape the
+//! hover gives it ([`Wiring::reach`]): the pointer is taken where the slab is at rest or is now,
+//! so a press shrinking it or a tilt can't move the area out from under the pointer, and the
+//! copies, the shadow and the letters take none. It turns Rune's ring off: the cyan copy is the
+//! focus.
 //!
 //! The spec's faces are macOS's (Superclarendon, Arial Rounded MT Bold); elsewhere the letters
 //! fall back to DejaVu, a stand-in.
 //!
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
+//! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
 use rune::{Color, El, Family, Shape, TextStyle, canvas, el, row, text};
 
@@ -32,6 +36,10 @@ const FOCUS: Spring = HOVER_IN;
 
 /// The room around the slab for its copies, its shadow and its swell.
 const PAD: f32 = 6.0;
+
+/// The band's height: a hovered button, swollen to 108% and tilted, with its copies, stays
+/// clear of the window's top edge. Phantom's is 40.
+pub const BAND: f32 = 54.0;
 
 fn hex(s: &str) -> Color {
     rune::color::hex(s).expect("a hex color")
@@ -95,6 +103,8 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &Wiring) -> El {
     let e = hov.max(0.0);
     let mut scale = 1.0 + 0.08 * e + 0.03 * foc * (1.0 - e.min(1.0));
     let mut turn = tilt(seed, 0.04, 0.11) * e;
+    // The pose before the press: the shape that takes the pointer past the idle one.
+    let reach_pose = (scale, turn);
     scale += (0.92 - scale) * prs;
     turn += (tilt(seed, 0.02, 0.05) - turn) * prs;
 
@@ -145,15 +155,23 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &Wiring) -> El {
         .instant_changes()
         .inert();
 
-    // The slab takes the pointer, leaned as it's cut; nothing around it does.
-    let part = el().size(w, h).slant((lean / h).atan()).child(layer(face, w, h)).child(labels);
-    let part = wiring.attach(part).pin(Some(PAD), Some(PAD), None, None);
-    el().size(w + 2.0 * PAD, h + 2.0 * PAD)
+    // What takes the pointer is the slab's idle shape, leaned as it's cut, and the shape the hover
+    // gives it, swollen and tilted, never shrunk by the press: the area under a pointer that was
+    // in it never goes (ADR 0016). Nothing drawn takes it: the copies, the shadow, the letters.
+    let angle = (lean / h).atan();
+    let slab_box = || el().size(w, h).slant(angle).pin(Some(PAD), Some(PAD), None, None);
+    let posed = |(scale, turn): (f32, f32)| {
+        el().size(w + 2.0 * PAD, h + 2.0 * PAD).pin(Some(-PAD), Some(-PAD), None, None).scale(scale).rotate(turn).instant_changes()
+    };
+    let drawn = posed((scale, turn))
         .child(layer(back, w, h).pin(Some(PAD), Some(PAD), None, None))
-        .child(part)
-        .scale(scale)
-        .rotate(turn)
-        .instant_changes()
+        .child(slab_box().child(layer(face, w, h)).child(labels))
+        .inert();
+    let reach = posed(reach_pose).child(wiring.reach(slab_box()));
+    // Inside the leaned part, the same box leaned back, so what's in it stands as drawn.
+    let upright = el().size(w, h).slant(-angle).child(drawn).child(reach);
+    let part = wiring.attach(el().size(w, h).slant(angle).child(upright));
+    el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD), Some(PAD), None, None))
 }
 
 /// `word` as ransom letters in `ink` on a face of `ground`: a serif capital, the rest rounded with
