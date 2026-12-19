@@ -6,6 +6,7 @@
 //! (toolbar, list, status bar), and as a component sheet.
 
 mod common;
+mod foundation;
 mod jose_shop;
 mod motion;
 mod nebula;
@@ -114,7 +115,7 @@ fn button(s: &S, p: &Parts, key: &str, label: &str, primary: bool, disabled: boo
     if disabled { b.key(key.to_owned()) } else { interactive(b, key.to_owned(), |_| {}) }
 }
 
-fn window(s: &S, p: &Parts) -> El {
+pub(crate) fn window(s: &S, p: &Parts) -> El {
     let inner = W - PAD * 2.0;
     // Resume and Remove act on the selection; Pause only while it's running.
     let selected = s.selected.map(|i| common::torrent(s, i));
@@ -130,7 +131,9 @@ fn window(s: &S, p: &Parts) -> El {
     // before Resume.
     let used: f32 = buttons.iter().map(|b| button_w(b.1) + 6.0 + 8.0).sum::<f32>() + 6.0 + 8.0;
     let mut bar = row().key("toolbar").w(inner).h(BAR_H).items_center().gap(8.0);
-    bar = bar.child((p.field)(s, inner - used, "Paste a magnet link, .torrent URL or info hash"));
+    // The tooltip scenes have "hello" typed in the field, refused.
+    let typed = s.stage.as_ref().is_some_and(|st| st.part == foundation::Part::Tooltip);
+    bar = bar.child((p.field)(s, inner - used, if typed { "hello" } else { "Paste a magnet link, .torrent URL or info hash" }));
     for (i, (key, label, primary, disabled)) in buttons.into_iter().enumerate() {
         if i == 2 {
             bar = bar.child(el().w(6.0));
@@ -261,11 +264,18 @@ fn sheet(s: &S, p: &Parts) -> El {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let p = &themes::PARTS;
-    if s.sheet { sheet(s, p) } else { window(s, p) }
+    if s.stage.is_some() {
+        foundation::view(s, p)
+    } else if s.sheet {
+        sheet(s, p)
+    } else {
+        window(s, p)
+    }
 }
 
 fn poll(s: &mut S, t: f64, _: &mut Tx) -> bool {
     s.t = t as f32;
+    foundation::tick(s);
     // A sketch: the motion is driven by time, so draw every frame.
     true
 }
@@ -296,11 +306,17 @@ const SYSTEM_FONTS: &[&str] = &[
     "/System/Library/Fonts/SFCompactRounded.ttf",
 ];
 
+/// The faces above that exist here, then every file in `P5_FONT_DIR`: off the Mac, free stand-ins
+/// renamed to the families the sketches name (the set #1304 uses; the font choice is pending).
 fn system_fonts() -> &'static [&'static [u8]] {
-    let files: Vec<&'static [u8]> = SYSTEM_FONTS
-        .iter()
-        .map(|path| &*Box::leak(std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}")).into_boxed_slice()))
-        .collect();
+    let mut paths: Vec<std::path::PathBuf> = SYSTEM_FONTS.iter().map(std::path::PathBuf::from).collect();
+    if let Ok(dir) = std::env::var("P5_FONT_DIR") {
+        let mut extra: Vec<_> = std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{dir}: {e}")).map(|e| e.unwrap().path()).collect();
+        extra.sort();
+        paths.extend(extra);
+    }
+    let files: Vec<&'static [u8]> =
+        paths.iter().filter_map(|path| std::fs::read(path).ok()).map(|b| &*Box::leak(b.into_boxed_slice())).collect();
     Box::leak(files.into_boxed_slice())
 }
 
@@ -375,6 +391,39 @@ fn main() {
                 common::set_theme(Theme::JoseShop);
                 s.status_flip = true;
             }),
+            // The foundation parts (#1012, step 1): `<theme>-<part>-<option>`, see foundation.rs.
+            ("phantom-thieves-dialog-1", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 1)),
+            ("phantom-thieves-dialog-2", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 2)),
+            ("phantom-thieves-dialog-3", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 3)),
+            ("phantom-thieves-dialog-4", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 4)),
+            ("phantom-thieves-menu-1", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 1)),
+            ("phantom-thieves-menu-2", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 2)),
+            ("phantom-thieves-menu-3", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 3)),
+            ("phantom-thieves-popover-1", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Popover, 1)),
+            ("phantom-thieves-popover-2", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Popover, 2)),
+            ("phantom-thieves-popover-3", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Popover, 3)),
+            ("phantom-thieves-tooltip-1", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Tooltip, 1)),
+            ("phantom-thieves-tooltip-2", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Tooltip, 2)),
+            ("phantom-thieves-tooltip-3", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Tooltip, 3)),
+            ("phantom-thieves-tabs-1", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Tabs, 1)),
+            ("phantom-thieves-tabs-2", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Tabs, 2)),
+            ("phantom-thieves-tabs-3", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Tabs, 3)),
+            ("jose-shop-dialog-1", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Dialog, 1)),
+            ("jose-shop-dialog-2", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Dialog, 2)),
+            ("jose-shop-dialog-3", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Dialog, 3)),
+            ("jose-shop-dialog-4", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Dialog, 4)),
+            ("jose-shop-menu-1", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Menu, 1)),
+            ("jose-shop-menu-2", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Menu, 2)),
+            ("jose-shop-menu-3", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Menu, 3)),
+            ("jose-shop-popover-1", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Popover, 1)),
+            ("jose-shop-popover-2", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Popover, 2)),
+            ("jose-shop-popover-3", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Popover, 3)),
+            ("jose-shop-tooltip-1", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Tooltip, 1)),
+            ("jose-shop-tooltip-2", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Tooltip, 2)),
+            ("jose-shop-tooltip-3", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Tooltip, 3)),
+            ("jose-shop-tabs-1", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Tabs, 1)),
+            ("jose-shop-tabs-2", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Tabs, 2)),
+            ("jose-shop-tabs-3", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Tabs, 3)),
         ],
         ..AppSpec::new("Phantom · Persona 5 sketches", (W, H), S::new, view)
     };

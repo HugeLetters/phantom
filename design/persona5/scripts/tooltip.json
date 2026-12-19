@@ -1,0 +1,5 @@
+[
+  {"t": 3.4, "type": "move", "key": "pause-zone"},
+  {"t": 3.8, "type": "tap", "key": "pause-zone", "hold": 0.15},
+  {"t": 5.6, "type": "move", "key": "row-5"}
+]

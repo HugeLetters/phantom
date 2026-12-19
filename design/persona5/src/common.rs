@@ -146,6 +146,8 @@ pub struct S {
     pub status_flip: bool,
     /// The `play` scene: the primary button reads Switch and swaps the two themes.
     pub play: bool,
+    /// A foundation part's scene (`foundation`): which part and option, and its panel's life.
+    pub stage: Option<crate::foundation::Stage>,
 }
 
 impl S {
@@ -165,6 +167,7 @@ impl S {
             progress_demo: None,
             status_flip: false,
             play: false,
+            stage: None,
         }
     }
 

@@ -1,0 +1,1488 @@
+//! The foundation parts every later surface uses (#1012, step 1 of the gap inventory): the dialog
+//! frame, the menu panel, the popover panel with its tail, the tooltip, and tabs. Each part has a
+//! few numbered options per theme, drawn over the sketch's window with today's Phantom content
+//! and layout (`gui/src/ui/{dialog,menu,popover,notice,tabs}.rs`); only the look and the motion
+//! differ. A scene is `<theme>-<part>-<n>`; its pointer script is `scripts/<part>.json`.
+//!
+//! Every element is drawn from eased amounts (ADR 0010) or from the time since its panel opened
+//! or closed, and keeps all its layers at every state: a closed panel is still in the tree, at
+//! zero opacity and inert.
+
+use rune::{Color, El, Family, LineCap, Shape, TextStyle, col, el, row, text};
+
+use crate::common::*;
+use crate::motion::*;
+use crate::noise::*;
+use crate::paint::*;
+use crate::phantom_thieves::*;
+use crate::shapes::*;
+use crate::themes::list_font;
+use crate::{BAR_H, H, Parts, W, button_w};
+
+/// The parts this module draws.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    Dialog,
+    Menu,
+    Popover,
+    Tooltip,
+    Tabs,
+}
+
+impl Part {
+    pub const ALL: [Part; 5] = [Part::Dialog, Part::Menu, Part::Popover, Part::Tooltip, Part::Tabs];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Part::Dialog => "dialog",
+            Part::Menu => "menu",
+            Part::Popover => "popover",
+            Part::Tooltip => "tooltip",
+            Part::Tabs => "tabs",
+        }
+    }
+
+    /// How many options each theme has for it.
+    pub fn options(self) -> u8 {
+        match self {
+            Part::Dialog => 4,
+            _ => 3,
+        }
+    }
+}
+
+/// A part's stage: which option, and its panel's life.
+#[derive(Clone)]
+pub struct Stage {
+    pub part: Part,
+    pub opt: u8,
+    /// When the panel last opened; before it, it's closed.
+    pub opened_at: f32,
+    /// When it last closed, if it's closed now.
+    pub closed_at: Option<f32>,
+    /// How many times it has closed: the menu's second opening is the file menu.
+    pub closes: u32,
+    /// A greyed item's or a disabled button's reason, as a tooltip under it: its key, since when.
+    pub tip: Option<(String, f32)>,
+    /// When the tip last went.
+    pub tip_gone: f32,
+    /// The submenu: open since, or closed since.
+    pub sub: (bool, f32),
+    /// The selected tab, the one before it, and when it changed.
+    pub tab: usize,
+    pub tab_was: usize,
+    pub tab_at: f32,
+    /// Since when the pointer has rested on the explained control (tooltips).
+    pub rest: Option<(String, f32)>,
+}
+
+impl Stage {
+    pub fn new(part: Part, opt: u8) -> Stage {
+        Stage {
+            part,
+            opt,
+            opened_at: match part {
+                Part::Popover => 99.0,
+                _ => 0.5,
+            },
+            closed_at: None,
+            closes: 0,
+            tip: None,
+            tip_gone: -10.0,
+            sub: (false, -10.0),
+            tab: 0,
+            tab_was: 0,
+            tab_at: -10.0,
+            rest: None,
+        }
+    }
+}
+
+/// How long a dialog or menu stays closed before the walk opens it again.
+const REOPEN: f32 = 1.0;
+
+/// Runs every frame: reopens a closed dialog or menu, opens and closes the submenu as the pointer
+/// moves, and notes where the pointer rests.
+pub fn tick(s: &mut S) {
+    let t = s.t;
+    let hovered = s.hovered.clone();
+    let Some(st) = s.stage.as_mut() else { return };
+    if matches!(st.part, Part::Dialog | Part::Menu)
+        && let Some(c) = st.closed_at
+        && t >= c + REOPEN
+    {
+        st.opened_at = c + REOPEN;
+        st.closed_at = None;
+        st.closes += 1;
+        st.sub = (false, -10.0);
+    }
+    if st.part == Part::Menu {
+        let h = hovered.as_deref().unwrap_or("");
+        let on_parent = h == "m-move" || h == "m-priority";
+        let in_sub = h.starts_with("m-sub-");
+        let want = (on_parent || in_sub || (st.sub.0 && h.is_empty())) && st.closed_at.is_none();
+        if want != st.sub.0 {
+            st.sub = (want, t);
+        }
+    }
+    // A greyed item's tip goes when the pointer leaves for another control.
+    if let Some((k, _)) = &st.tip
+        && hovered.as_deref().is_some_and(|h| h != k)
+    {
+        st.tip = None;
+        st.tip_gone = t;
+    }
+    match (&st.rest, &hovered) {
+        (Some((k, _)), Some(h)) if k == h => {}
+        (_, Some(h)) => st.rest = Some((h.clone(), t)),
+        (_, None) => st.rest = None,
+    }
+}
+
+/// The scenes: `<theme>-<part>-<n>`.
+pub fn scene(s: &mut S, theme: Theme, part: Part, opt: u8) {
+    set_theme(theme);
+    s.stage = Some(Stage::new(part, opt));
+    s.selected = Some(1);
+    if part == Part::Tooltip {
+        // Paused, so Pause is greyed and says why on a press.
+        s.selected = Some(3);
+    }
+}
+
+pub fn view(s: &S, p: &Parts) -> El {
+    let st = s.stage.as_ref().expect("a stage");
+    let base = crate::window(s, p);
+    let over = match st.part {
+        Part::Dialog => dialog(s, p, st),
+        Part::Menu => menu(s, st),
+        Part::Popover => popover(s, p, st),
+        Part::Tooltip => tooltips(s, st),
+        Part::Tabs => tabs(s, st),
+    };
+    el().w(W).h(H).child(base).child(over.pin(Some(0.0), Some(0.0), None, None))
+}
+
+// ------------------------------------------------------------------ shared
+
+fn pt() -> bool {
+    !jose_shop()
+}
+
+/// The part's own UI text: the list face, Optima-like for Phantom Thieves, rounded for Jose's.
+fn ui(size: f32, weight: f32) -> TextStyle {
+    list_font(size, weight)
+}
+
+/// Jose's lemon and navy.
+fn navy() -> Color {
+    hex("#0b1f5c")
+}
+fn glass() -> Color {
+    hex("#020a2c")
+}
+fn cream() -> Color {
+    hex("#fff6c8")
+}
+
+/// An amount easing toward `goal` on a spring: `up` (ω, ζ) as it rises, `down` as it falls.
+fn eased(s: &S, key: &str, goal: f32, up: (f32, f32), down: (f32, f32)) -> f32 {
+    thread_local! {
+        static ST: std::cell::RefCell<std::collections::HashMap<String, (f32, f32, f32)>> = Default::default();
+    }
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let (x, v, at) = st.entry(key.to_owned()).or_insert((goal, 0.0, s.t));
+        let mut left = (s.t - *at).clamp(0.0, 1.0);
+        *at = s.t;
+        while left > 0.0 {
+            let dt = left.min(1.0 / 240.0);
+            left -= dt;
+            let (w, z) = if goal > *x { up } else { down };
+            let a = w * w * (goal - *x) - 2.0 * z * w * *v;
+            *v += a * dt;
+            *x += *v * dt;
+        }
+        *x
+    })
+}
+
+/// A control's hovered and pressed amounts (pressed counts as hovered).
+fn hp(s: &S, key: &str) -> (f32, f32) {
+    let hov = s.hovered.as_deref() == Some(key) || s.pressed.as_deref() == Some(key);
+    let prs = s.pressed.as_deref() == Some(key);
+    (eased(s, &format!("{key}#h"), if hov { 1.0 } else { 0.0 }, (17.0, 0.62), (16.0, 1.0)), eased(s, &format!("{key}#p"), if prs { 1.0 } else { 0.0 }, (24.0, 1.0), (24.0, 1.0)))
+}
+
+fn ease_out(x: f32) -> f32 {
+    1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
+}
+
+/// Where a panel is in its life: `Some(u)` open for `u` seconds, or `Err(v)` closed for `v`.
+fn life(st: &Stage, t: f32) -> Result<f32, f32> {
+    match st.closed_at {
+        Some(c) => Err(t - c),
+        None if t >= st.opened_at => Ok(t - st.opened_at),
+        // Before it first opens: closed long ago.
+        None => Err(99.0),
+    }
+}
+
+/// A polygon as a layer.
+fn poly_layer(pts: Vec<[f32; 2]>, c: Color, w: f32, h: f32) -> El {
+    layer(Shape::new().fill(pts, c), w, h)
+}
+
+/// A box with its top-left and bottom-right corners cut by `c`, as the window is.
+fn cut_corners(w: f32, h: f32, c: f32) -> Vec<[f32; 2]> {
+    vec![[c, 0.0], [w, 0.0], [w, h - c], [w - c, h], [0.0, h], [0.0, c]]
+}
+
+/// A zigzag under a label, as the list's hover draws it.
+fn zigzag(x0: f32, x1: f32, y: f32, pitch: f32, amp: f32) -> Vec<[f32; 2]> {
+    let n = ((x1 - x0) / pitch).max(1.0) as usize;
+    (0..=n).map(|k| [x0 + k as f32 * pitch, y + if k % 2 == 0 { 0.0 } else { amp }]).collect()
+}
+
+/// Two copies of a label, `a` left of `x` and `b` right of it, so a swap of colors moves as a
+/// wipe and never blends through low contrast. `w` × `h` is the label's box.
+fn wiped(a: El, b: El, x: f32, w: f32, h: f32) -> El {
+    let x = x.clamp(0.0, w);
+    let left = el().pin(Some(0.0), Some(0.0), None, None).size(x, h).clip_rounded(0.0).child(a.pin(Some(0.0), Some(0.0), None, None));
+    let right = el()
+        .pin(Some(x), Some(0.0), None, None)
+        .size(w - x, h)
+        .clip_rounded(0.0)
+        .child(el().size(w, h).pin(Some(-x), Some(0.0), None, None).child(b.pin(Some(0.0), Some(0.0), None, None)));
+    el().size(w, h).child(left).child(right).instant_changes()
+}
+
+/// A small folder glyph with a magnifier: Show in Files.
+fn folder_glyph(c: Color) -> El {
+    let sh = Shape::new()
+        .stroke(vec![[1.0, 4.0], [6.0, 4.0], [7.5, 6.0], [15.0, 6.0], [15.0, 14.0], [1.0, 14.0], [1.0, 4.0]], 1.4, c)
+        .stroke(circle(11.0, 11.5, 2.4).into_iter().chain(std::iter::once([13.4, 11.5])).collect::<Vec<_>>(), 1.2, c)
+        .line([12.8, 13.3], [14.6, 15.2], 1.2, LineCap::Round, c);
+    el().size(16.0, 16.0).child(layer(sh, 16.0, 16.0))
+}
+
+/// The theme's button, hoverable and pressable, with `on_up` on a release inside.
+fn button(s: &S, p: &Parts, key: &str, label: &str, primary: bool, on_up: impl Fn(&mut S) + 'static) -> El {
+    let look = s.look(key, false);
+    interactive((p.button)(s, key, label, primary, look), key.to_owned(), on_up)
+}
+
+/// How wide the theme's button box is for `label`.
+fn button_box(label: &str) -> f32 {
+    button_w(label) + 6.0
+}
+
+/// The keyboard focus on a button, drawn at its idle shape (the hit area never moves away): a
+/// cyan cut outline for Phantom Thieves, a lemon glow for Jose's shop. `k` fades it.
+fn focus_ring(label: &str, key: &str, k: f32) -> El {
+    let w = button_w(label);
+    let h = BAR_H - 6.0;
+    let bw = button_box(label);
+    if pt() {
+        let slab = cut(w, h, 14.0, key_seed(key));
+        let ring = inflate(&slab, 5.0);
+        let sh = Shape::new().stroke(ring.iter().copied().chain(std::iter::once(ring[0])).collect::<Vec<_>>(), 2.2, cyan().alpha(k));
+        return el().size(bw, BAR_H).child(layer(sh, bw, BAR_H).pin(Some(0.0), Some(3.0), None, None));
+    }
+    let w = w + 6.0;
+    let r: Vec<[f32; 2]> = rounded(w + 6.0, h + 6.0, 9.0).into_iter().map(|q| [q[0] - 3.0, q[1] - 3.0]).collect();
+    let ring = r.iter().copied().chain(std::iter::once(r[0])).collect::<Vec<_>>();
+    let glow = layer(Shape::new().stroke(ring.clone(), 4.0, jose_shop_yellow_glow().alpha(0.6 * k)), w, h).blur(4.0);
+    let line = layer(Shape::new().stroke(ring, 1.6, jose_shop_yellow().alpha(k)), w, h);
+    el().size(bw, BAR_H).child(el().size(w, h).pin(Some(0.0), Some(3.0), None, None).child(glow).child(line))
+}
+
+// ------------------------------------------------------------------ the dialog frame
+
+/// The clash dialog, today's content: the question as its title, the path there with its
+/// Show in Files, then Replace and Use existing at the left (they don't answer the move as
+/// asked), Cancel and Rename… (the default: focused, filled, Return) together at the right.
+const D_W: f32 = 520.0;
+/// Taller for Phantom Thieves, whose wider face wraps the title to two lines, as Phantom wraps it.
+fn d_h() -> f32 {
+    if pt() { 196.0 } else { 176.0 }
+}
+const D_TITLE: &str = "ubuntu-24.04.3-desktop-amd64.iso is already in Clash";
+const D_PATH: &str = "/Volumes/Archive/Clash/ubuntu-24.04.3-desktop-amd64.iso";
+
+fn close_dialog(s: &mut S) {
+    let t = s.t;
+    if let Some(st) = s.stage.as_mut()
+        && st.closed_at.is_none()
+    {
+        st.closed_at = Some(t);
+    }
+}
+
+fn dialog(s: &S, p: &Parts, st: &Stage) -> El {
+    let n = st.opt;
+    let lf = life(st, s.t);
+    let (x0, y0) = ((W - D_W) / 2.0, (H - d_h()) / 2.0 + 10.0);
+    // How the panel and the scrim are posed now: (opacity, dx, dy, scale, turn), and the scrim's.
+    let (a, dx, dy, k, turn, scrim) = dialog_motion(pt(), n, lf);
+    let open = lf.is_ok();
+    let fg = dialog_ink(n);
+    let muted = dialog_muted(n);
+
+    // The title, wrapped, and the × at its right.
+    let (ch, cp) = hp(s, "d-close");
+    let x_mark = {
+        let mut sh = Shape::new();
+        if pt() {
+            let slab = cut(24.0, 24.0, 6.0, 9);
+            sh = sh.fill(slab, red().alpha(ch));
+        } else {
+            sh = sh.fill(circle(12.0, 12.0, 12.0), jose_shop_yellow().alpha(ch));
+        }
+        let ink = match (pt(), n) {
+            (true, 2) => paper(),
+            (true, _) => fg,
+            (false, 3) => black(),
+            (false, _) => fg.mix(black(), ch),
+        };
+        el().size(24.0, 24.0)
+            .center()
+            .child(layer(sh, 24.0, 24.0))
+            .child(text("✕").font(TextStyle::new(14.0, 700.0)).color(ink))
+            .scale(1.0 - 0.1 * cp)
+            .instant_changes()
+    };
+    let x_mark = interactive(x_mark, "d-close".into(), close_dialog);
+    let title_font = if pt() { ui(15.5, 800.0) } else { ui(16.0, 700.0) };
+    let title_c = match (pt(), n) {
+        (true, 2) => paper(),
+        (false, 3) => black(),
+        _ => fg,
+    };
+    let title = text(D_TITLE).font(title_font).color(title_c).wrap().w(D_W - 36.0 - 40.0);
+    let head = row().w(D_W - 36.0).items_start().child(title).child(el().grow(1.0)).child(x_mark);
+    let (rh, _) = hp(s, "d-reveal");
+    let reveal = interactive(
+        el().size(22.0, 22.0).center().child(folder_glyph(muted.mix(fg, rh))).scale(1.0 + 0.12 * rh).instant_changes(),
+        "d-reveal".into(),
+        |_| {},
+    );
+    let path = row()
+        .w(D_W - 36.0)
+        .items_center()
+        .gap(8.0)
+        .child(text(D_PATH).font(ui(13.0, 600.0)).color(muted).truncate_middle().shrink().min_w(0.0))
+        .child(el().grow(1.0))
+        .child(reveal);
+    // The default's focus, from the moment the dialog opens.
+    let focus_k = if open { 1.0 } else { 0.0 };
+    let rename = el()
+        .size(button_box("RENAME…"), BAR_H)
+        .child(focus_ring("RENAME…", "d-rename", focus_k).pin(Some(0.0), Some(0.0), None, None))
+        .child(button(s, p, "d-rename", "RENAME…", true, close_dialog).pin(Some(0.0), Some(0.0), None, None));
+    let buttons = row()
+        .w(D_W - 36.0)
+        .items_center()
+        .gap(8.0)
+        .child(button(s, p, "d-replace", "REPLACE", false, |_| {}))
+        .child(button(s, p, "d-use", "USE EXISTING", false, |_| {}))
+        .child(el().grow(1.0))
+        .child(button(s, p, "d-cancel", "CANCEL", false, close_dialog))
+        .child(rename);
+    let content = col()
+        .pin(Some(18.0), Some(if !pt() && n == 3 { 14.0 } else { 18.0 }), None, None)
+        .w(D_W - 36.0)
+        .gap(0.0)
+        .child(head.h(if pt() { 62.0 } else { 44.0 }))
+        .child(path.h(26.0).mt(if !pt() && n == 3 { 12.0 } else { 6.0 }))
+        .child(buttons.mt(22.0));
+    let card = dialog_card(s, n);
+    let mut panel = el().size(D_W, d_h()).child(card).child(content);
+    if !open {
+        panel = panel.inert();
+    }
+    let panel = panel.offset(dx, dy).scale(k).rotate(turn).opacity(a).instant_changes();
+    let scrim_el = dialog_scrim(s, n, scrim);
+    el().w(W).h(H).child(scrim_el).child(panel.pin(Some(x0), Some(y0), None, None))
+}
+
+/// The dialog's text color, per option.
+fn dialog_ink(n: u8) -> Color {
+    match (pt(), n) {
+        (true, 2) => black(),
+        (true, _) => paper(),
+        (false, 2) => navy(),
+        (false, _) => jose_shop_pale(),
+    }
+}
+
+fn dialog_muted(n: u8) -> Color {
+    match (pt(), n) {
+        (true, 2) => hex("#555555"),
+        (true, _) => hex("#bdbdbd"),
+        (false, 2) => navy().alpha(0.72),
+        (false, _) => hex("#f3eeb6").alpha(0.8),
+    }
+}
+
+/// The panel's pose over its life, and the scrim's strength.
+fn dialog_motion(pt: bool, n: u8, lf: Result<f32, f32>) -> (f32, f32, f32, f32, f32, f32) {
+    match (pt, n, lf) {
+        // 1: slams in from the left with an overshoot (the rows' slam), slides back out.
+        (true, 1, Ok(u)) => (ease_out(u / 0.08), -140.0 * (1.0 - snap(u, 0.38)), 0.0, 1.0, -0.012, ease_out(u / 0.2)),
+        (true, 1, Err(v)) => {
+            let x = ease_out(v / 0.22);
+            (1.0 - x, -140.0 * x * x, 0.0, 1.0, -0.012, 1.0 - ease_out(v / 0.25))
+        }
+        // 2: stamped down: big and turned, landing with an overshoot.
+        (true, 2, Ok(u)) => {
+            let x = snap(u, 0.3);
+            (ease_out(u / 0.08), 0.0, 0.0, 1.12 - 0.12 * x, -0.06 + 0.05 * x, ease_out(u / 0.2))
+        }
+        (true, 2, Err(v)) => {
+            let x = ease_out(v / 0.16);
+            (1.0 - x, 0.0, 0.0, 1.0 - 0.06 * x, -0.01, 1.0 - ease_out(v / 0.2))
+        }
+        // 3: drops from above with an overshoot; the copies slide out after it (in the card).
+        (true, 3, Ok(u)) => (ease_out(u / 0.08), 0.0, -36.0 * (1.0 - snap(u, 0.34)), 1.0, 0.0, ease_out(u / 0.2)),
+        (true, 3, Err(v)) => {
+            let x = ease_out(v / 0.18);
+            (1.0 - x, 0.0, 18.0 * x, 1.0, 0.0, 1.0 - ease_out(v / 0.22))
+        }
+        // 4 and Jose's 1, 4: a short fade and settle, as Phantom's own.
+        (true, _, Ok(u)) => (ease_out(u / 0.15), 0.0, 0.0, 0.97 + 0.03 * ease_out(u / 0.15), 0.0, ease_out(u / 0.15)),
+        (true, _, Err(v)) => (1.0 - ease_out(v / 0.12), 0.0, 0.0, 1.0, 0.0, 1.0 - ease_out(v / 0.12)),
+        // Jose 1: fades in with a short drift up, as rows are added.
+        (false, 1, Ok(u)) => (ease_out(u / 0.25), 0.0, 28.0 * (1.0 - ease_out(u / 0.3)), 1.0, 0.0, ease_out(u / 0.25)),
+        (false, 1, Err(v)) => (1.0 - ease_out(v / 0.2), 0.0, 12.0 * ease_out(v / 0.2), 1.0, 0.0, 1.0 - ease_out(v / 0.22)),
+        // Jose 2: the cream flag unfurls from its left.
+        (false, 2, Ok(u)) => (ease_out(u / 0.12), -D_W * 0.2 * (1.0 - ease_out(u / 0.32)), 0.0, 1.0, 0.0, ease_out(u / 0.25)),
+        (false, 2, Err(v)) => (1.0 - ease_out(v / 0.18), 0.0, 0.0, 1.0, 0.0, 1.0 - ease_out(v / 0.2)),
+        // Jose 3: the board lifts in, swollen, and settles (the button's hover pose).
+        (false, 3, Ok(u)) => {
+            let x = snap(u, 0.32);
+            (ease_out(u / 0.12), 0.0, 10.0 * (1.0 - x), 1.06 - 0.06 * x, 0.0, ease_out(u / 0.25))
+        }
+        (false, 3, Err(v)) => {
+            let x = ease_out(v / 0.18);
+            (1.0 - x, 0.0, 4.0 * x, 1.0 - 0.06 * x, 0.0, 1.0 - ease_out(v / 0.2))
+        }
+        (false, _, Ok(u)) => (ease_out(u / 0.3), 0.0, 0.0, 0.96 + 0.04 * ease_out(u / 0.3), 0.0, ease_out(u / 0.3)),
+        (false, _, Err(v)) => (1.0 - ease_out(v / 0.2), 0.0, 0.0, 1.0, 0.0, 1.0 - ease_out(v / 0.2)),
+    }
+}
+
+fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
+    let k = k.clamp(0.0, 1.0);
+    let mut sh = Shape::new();
+    let full = vec![[0.0, 0.0], [W, 0.0], [W, H], [0.0, H]];
+    if pt() {
+        match n {
+            // Black, with the halftone dots growing in from the corners.
+            1 => {
+                sh = sh.fill(full, black().alpha(0.5 * k));
+                sh = halftone(sh, W, H, 12.0, black().alpha(k), |x, y| {
+                    // From the corners only.
+                    let d = [(0.0, 0.0), (W, 0.0), (0.0, H), (W, H)].iter().map(|(cx, cy)| (x - cx).hypot(y - cy)).fold(f32::MAX, f32::min);
+                    (7.0 - d / 32.0).max(0.0) * k
+                });
+            }
+            // Deep red with a black hatch, swept in from the left.
+            2 => {
+                let x = W * k;
+                sh = sh.fill(vec![[0.0, 0.0], [x + 80.0, 0.0], [x, H], [0.0, H]], hex("#3a0006").alpha(0.62));
+                sh = hatch(sh, x + 80.0, H, 14.0, 2.0, black().alpha(0.35 * k), 0.0);
+            }
+            // Black, with the red rays turning behind the dialog.
+            3 => {
+                sh = sh.fill(full, black().alpha(0.62 * k));
+                let (cx, cy) = (W / 2.0, H / 2.0 + 10.0);
+                for i in 0..14 {
+                    let a0 = s.t * 0.12 + i as f32 * std::f32::consts::TAU / 14.0;
+                    let a1 = a0 + std::f32::consts::TAU / 28.0;
+                    let r = 900.0;
+                    sh = sh.fill(vec![[cx, cy], [cx + a0.cos() * r, cy + a0.sin() * r], [cx + a1.cos() * r, cy + a1.sin() * r]], deep().alpha(0.35 * k));
+                }
+            }
+            _ => sh = sh.fill(full, black().alpha(0.5 * k)),
+        }
+        return layer(sh, W, H).inert();
+    }
+    let a = match n {
+        2 => 0.45,
+        4 => 0.65,
+        _ => 0.55,
+    };
+    sh = sh.fill(full, glass().alpha(a * k));
+    let l = layer(sh, W, H).inert();
+    if n == 4 { l } else { el().w(W).h(H).backdrop_blur(4.0 * k).child(l).inert() }
+}
+
+/// The panel's own drawing, under its content.
+fn dialog_card(s: &S, n: u8) -> El {
+    let (w, h) = (D_W, d_h());
+    if pt() {
+        return match n {
+            1 => {
+                let sheet = jagged(0.0, 0.0, w, h, 1.6, 40.0, 131);
+                let sh = Shape::new().fill(moved(&sheet, 10.0, 9.0), black()).fill(inflate(&sheet, 3.5), paper()).fill(sheet.clone(), black());
+                let sh = halftone(sh, w, h, 6.0, hex("#1e1e1e"), |x, y| ((x / w) * (y / h) * 3.4 - 0.6).max(0.0));
+                layer(sh, w, h)
+            }
+            2 => {
+                let card = cut_corners(w, h, 16.0);
+                let strip = cut(w - 10.0, 64.0, 12.0, 3);
+                let sh = Shape::new()
+                    .fill(moved(&card, 8.0, 7.0), black())
+                    .fill(inflate(&card, 3.0), black())
+                    .fill(card, paper())
+                    .fill(moved(&strip, 0.0, 8.0), black());
+                // The title sits on the black strip, in paper; the rest is black on the paper.
+                layer(sh, w, h)
+            }
+            3 => {
+                let card = cut_corners(w, h, 18.0);
+                // The copies slide out from behind the card as it lands.
+                let st = s.stage.as_ref().unwrap();
+                let e = match life(st, s.t) {
+                    Ok(u) => ease_out((u - 0.12) / 0.25),
+                    Err(v) => 1.0 - ease_out(v / 0.12),
+                };
+                let d = |b: f32| b * e;
+                let zig = zigzag(18.0, w - 60.0, 74.0, 9.0, 3.5);
+                let sh = Shape::new()
+                    .fill(moved(&card, -d(8.0), -d(6.0)), cyan())
+                    .fill(moved(&card, d(10.0), d(8.0)), red())
+                    .fill(inflate(&card, 2.0), paper())
+                    .fill(card, black())
+                    .stroke(zig, 2.4, red());
+                layer(sh, w, h)
+            }
+            _ => {
+                let card = vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
+                let bar = vec![[0.0, 0.0], [10.0, 0.0], [4.0, h], [0.0, h]];
+                let sh = Shape::new().fill(inflate(&card, 1.5), paper().alpha(0.85)).fill(card, black()).fill(bar, red());
+                layer(sh, w, h)
+            }
+        };
+    }
+    match n {
+        1 => {
+            let card = rounded(w, h, 10.0);
+            let ring = card.iter().copied().chain(std::iter::once(card[0])).collect::<Vec<_>>();
+            el().size(w, h)
+                .child(layer(Shape::new().stroke(ring.clone(), 5.0, jose_shop_yellow_glow().alpha(0.55)), w, h).blur(6.0))
+                .child(layer(Shape::new().fill(card, glass().alpha(0.9)), w, h))
+                .child(layer(Shape::new().stroke(ring, 1.4, jose_shop_pale()), w, h))
+        }
+        2 => {
+            // The footer's cream flag, dialog-sized, swaying gently at its edges.
+            let sway = |x: f32, k: f32| (s.t * 1.3 + x * 0.008 + k).sin() * 1.5;
+            let m = 16;
+            let mut pts = vec![];
+            for i in 0..=m {
+                let x = w * i as f32 / m as f32;
+                pts.push([x, sway(x, 0.0)]);
+            }
+            for i in (0..=m).rev() {
+                let x = w * i as f32 / m as f32;
+                pts.push([x, h + sway(x, 1.3)]);
+            }
+            el().size(w, h)
+                .child(layer(Shape::new().fill(moved(&pts, 3.0, 5.0), black().alpha(0.35)), w, h + 8.0).blur(5.0))
+                .child(layer(Shape::new().fill(pts, cream().alpha(0.93)), w, h + 4.0))
+        }
+        3 => {
+            let card = rounded(w, h, 9.0);
+            let strip = moved(&tape_strip(w - 16.0, 40.0, 7), 2.0, 8.0);
+            let mut sh = Shape::new().fill(card.clone(), glass().alpha(0.84));
+            for q in rim_pieces(&card, 3.2) {
+                sh = sh.fill(q, cream());
+            }
+            let glow = layer(Shape::new().fill(inflate(&strip, 3.0), jose_shop_yellow_glow().alpha(0.35)), w, h).blur(5.0);
+            el().size(w, h).child(layer(sh, w, h)).child(glow).child(layer(Shape::new().fill(strip, jose_shop_yellow().alpha(0.95)), w, h))
+        }
+        _ => {
+            let card = rounded(w, h, 12.0);
+            let mut sh = Shape::new().fill(card.clone(), hex("#041038"));
+            for k in 0..40u32 {
+                let (x, y) = (noise(k * 3 + 1) * w, noise(k * 3 + 2) * h);
+                let tw = 0.35 + 0.65 * (0.5 + 0.5 * (s.t * (1.0 + noise(k) * 2.0) + k as f32).sin());
+                sh = sh.fill(circle(x, y, 0.6 + noise(k * 3 + 3) * 0.9), jose_shop_pale().alpha(0.55 * tw));
+            }
+            // A lemon moon hanging on the card's bottom-left corner.
+            for q in moon_pieces(6.0, h - 8.0, 15.0, 0.4) {
+                sh = sh.fill(q, jose_shop_yellow().alpha(0.9));
+            }
+            let ring = card.iter().copied().chain(std::iter::once(card[0])).collect::<Vec<_>>();
+            sh = sh.stroke(ring, 1.0, jose_shop_pale().alpha(0.8));
+            layer(sh, w, h)
+        }
+    }
+}
+
+// ------------------------------------------------------------------ the menu panel
+
+/// One menu row: today's row menu and file menu items.
+#[derive(Clone, Copy)]
+enum Item {
+    /// key, icon, label, key hint, greyed, checked, opens a submenu
+    Row(&'static str, &'static str, &'static str, &'static str, bool, bool, bool),
+    Sep,
+}
+
+const ROW_MENU: [Item; 12] = [
+    Item::Row("m-pause", "❙❙", "Pause", "", false, false, false),
+    Item::Row("m-check", "✓", "Check", "", true, false, false),
+    Item::Sep,
+    Item::Row("m-open", "↗", "Open", "Ctrl+O", false, false, false),
+    Item::Row("m-show", "▤", "Show in Files", "Ctrl+Shift+O", false, false, false),
+    Item::Row("m-move", "➜", "Move to", "", false, false, true),
+    Item::Row("m-rename", "✎", "Rename…", "", false, false, false),
+    Item::Sep,
+    Item::Row("m-copy", "❐", "Copy", "", false, false, true),
+    Item::Sep,
+    Item::Row("m-remove", "≡", "Remove (keep files)", "Delete", false, false, false),
+    Item::Row("m-delete", "✕", "Delete (files to the Trash)", "Ctrl+Delete", false, false, false),
+];
+
+/// Move to ▸: no icon and nothing to check, so no gutter.
+const MOVE_TO: [Item; 6] = [
+    Item::Row("m-sub-downloads", "", "Downloads", "Default", false, false, false),
+    Item::Row("m-sub-films", "", "Films", "", false, false, false),
+    Item::Row("m-sub-isos", "", "Isos", "", false, false, false),
+    Item::Row("m-sub-clash", "", "Clash", "", false, false, false),
+    Item::Sep,
+    Item::Row("m-sub-other", "", "Other…", "", false, false, false),
+];
+
+/// The file menu, the walk's second opening: Priority ▸ has the ✓ gutter.
+const FILE_MENU: [Item; 6] = [
+    Item::Row("m-fopen", "↗", "Open", "Ctrl+O", false, false, false),
+    Item::Row("m-fshow", "▤", "Show in Files", "Ctrl+Shift+O", false, false, false),
+    Item::Row("m-priority", "⇅", "Priority", "", false, false, true),
+    Item::Row("m-frename", "✎", "Rename…", "", false, false, false),
+    Item::Sep,
+    Item::Row("m-fcopy", "❐", "Copy", "", false, false, true),
+];
+
+const PRIORITY: [Item; 4] = [
+    Item::Row("m-sub-high", "", "High", "", false, false, false),
+    Item::Row("m-sub-normal", "", "Normal", "", false, true, false),
+    Item::Row("m-sub-low", "", "Low", "", false, false, false),
+    Item::Row("m-sub-off", "", "Off", "", false, false, false),
+];
+
+const M_ROW: f32 = 28.0;
+const M_SEP: f32 = 9.0;
+const M_PAD: f32 = 6.0;
+/// Wider than Phantom's 280 minimum: the stand-in faces are wider, and a menu grows to fit.
+const M_W: f32 = 344.0;
+const M_SUB_W: f32 = 190.0;
+/// Where a right-click opened the menu.
+const M_AT: (f32, f32) = (250.0, 128.0);
+
+fn menu_h(items: &[Item]) -> f32 {
+    M_PAD * 2.0 + items.iter().map(|i| if matches!(i, Item::Sep) { M_SEP } else { M_ROW }).sum::<f32>()
+}
+
+fn pick(s: &mut S) {
+    close_dialog(s);
+}
+
+fn grey_press(key: &'static str) -> impl Fn(&mut S) + 'static {
+    move |s: &mut S| {
+        let t = s.t;
+        if let Some(st) = s.stage.as_mut() {
+            st.tip = Some((key.to_owned(), t));
+        }
+    }
+}
+
+fn menu(s: &S, st: &Stage) -> El {
+    let n = st.opt;
+    let lf = life(st, s.t);
+    let second = st.closes % 2 == 1;
+    let (items, sub, sub_key): (&[Item], &[Item], &str) =
+        if second { (&FILE_MENU, &PRIORITY, "m-priority") } else { (&ROW_MENU, &MOVE_TO, "m-move") };
+    let mh = menu_h(items);
+    let (a, k) = match lf {
+        Ok(u) => (ease_out(u / 0.1), if pt() { 0.86 + 0.14 * snap(u, 0.22) } else { 0.96 + 0.04 * ease_out(u / 0.2) }),
+        Err(v) => (1.0 - ease_out(v / 0.1), 1.0),
+    };
+    let dy = if !pt() { if let Ok(u) = lf { 6.0 * (1.0 - ease_out(u / 0.2)) } else { 0.0 } } else { 0.0 };
+    let main = menu_panel(s, n, items, M_W, mh, sub_key, st);
+    let mut main = main.origin(0.0, 0.0).scale(k).offset(0.0, dy).opacity(a).instant_changes();
+    if lf.is_err() {
+        main = main.inert();
+    }
+    // The submenu: beside its item, sliding out from behind it.
+    let sub_y = {
+        let mut y = M_PAD;
+        for i in items {
+            match i {
+                Item::Row(key, ..) if *key == sub_key => break,
+                Item::Sep => y += M_SEP,
+                _ => y += M_ROW,
+            }
+        }
+        y
+    };
+    let (open_sub, since) = st.sub;
+    let sk = if open_sub && lf.is_ok() { ease_out((s.t - since - 0.05) / 0.14) } else if lf.is_ok() { 1.0 - ease_out((s.t - since) / 0.1) } else { 0.0 };
+    let sh = menu_h(sub);
+    let mut subp = menu_panel(s, n, sub, M_SUB_W, sh, "", st).offset(-14.0 * (1.0 - sk), 0.0).opacity(sk * a).instant_changes();
+    if sk < 0.5 {
+        subp = subp.inert();
+    }
+    // A greyed item's reason, under it, on a press.
+    let tip = st.tip.as_ref().map(|(key, at)| {
+        let mut y = M_PAD;
+        for i in items {
+            match i {
+                Item::Row(k2, ..) if k2 == key => break,
+                Item::Sep => y += M_SEP,
+                _ => y += M_ROW,
+            }
+        }
+        (y + M_ROW + 2.0, *at)
+    });
+    let tip_el = match tip {
+        Some((y, at)) => tip_box(s, 1, "Drive MyDisk isn't connected", false, s.t - at).pin(Some(M_AT.0 + 34.0), Some(M_AT.1 + y), None, None),
+        None => el(),
+    };
+    el().w(W)
+        .h(H)
+        .child(main.pin(Some(M_AT.0), Some(M_AT.1), None, None))
+        .child(subp.pin(Some(M_AT.0 + M_W - 6.0), Some(M_AT.1 + sub_y - M_PAD), None, None))
+        .child(tip_el)
+}
+
+/// A menu panel `w` × `h` of `items`, in option `n`'s look. `gutter` is whether its items show
+/// icons or checks; each panel decides for itself.
+#[allow(clippy::too_many_arguments)]
+fn menu_panel(s: &S, n: u8, items: &[Item], w: f32, h: f32, sub_key: &str, st: &Stage) -> El {
+    let gutter = items.iter().any(|i| matches!(i, Item::Row(_, icon, _, _, _, check, _) if !icon.is_empty() || *check))
+        || items.iter().any(|i| matches!(i, Item::Row(_, _, _, _, _, true, _)));
+    let back = menu_back(s, n, w, h);
+    let mut list = col().pin(Some(0.0), Some(M_PAD), None, None).w(w);
+    for it in items {
+        match *it {
+            Item::Sep => list = list.child(menu_sep(n, w)),
+            Item::Row(key, icon, label, hint, greyed, checked, opens) => {
+                let open_sub = opens && st.sub.0 && key == sub_key;
+                list = list.child(menu_row(s, n, w, key, icon, label, hint, greyed, checked, opens, open_sub, gutter));
+            }
+        }
+    }
+    el().size(w, h).child(back).child(list)
+}
+
+fn menu_ink(n: u8) -> (Color, Color, Color) {
+    // (text, hint, greyed): greyed keeps today's contrast, about half the text's.
+    match (pt(), n) {
+        (true, 2) => (black(), hex("#6a6a6a"), hex("#9b9b9b")),
+        (true, _) => (paper(), hex("#a9a9a9"), hex("#6e6e6e")),
+        (false, 2) => (navy(), navy().alpha(0.6), navy().alpha(0.4)),
+        (false, _) => (jose_shop_pale(), hex("#f3eeb6").alpha(0.6), hex("#f3eeb6").alpha(0.4)),
+    }
+}
+
+fn menu_back(s: &S, n: u8, w: f32, h: f32) -> El {
+    let _ = s;
+    if pt() {
+        let sh = match n {
+            2 => {
+                let card = cut_corners(w, h, 10.0);
+                Shape::new().fill(moved(&card, 7.0, 6.0), black()).fill(inflate(&card, 2.5), black()).fill(card, paper())
+            }
+            _ => {
+                let card = cut_corners(w, h, 10.0);
+                Shape::new().fill(moved(&card, 7.0, 6.0), black().alpha(0.7)).fill(inflate(&card, 2.5), paper()).fill(card, black())
+            }
+        };
+        return layer(sh, w, h);
+    }
+    let card = rounded(w, h, 9.0);
+    let ring = card.iter().copied().chain(std::iter::once(card[0])).collect::<Vec<_>>();
+    match n {
+        2 => el()
+            .size(w, h)
+            .child(layer(Shape::new().fill(moved(&card, 3.0, 5.0), black().alpha(0.35)), w, h + 8.0).blur(5.0))
+            .child(layer(Shape::new().fill(card, cream().alpha(0.98)), w, h)),
+        _ => el()
+            .size(w, h)
+            .child(layer(Shape::new().stroke(ring.clone(), 4.0, jose_shop_yellow_glow().alpha(0.5)), w, h).blur(5.0))
+            .child(layer(Shape::new().fill(card, glass().alpha(0.97)), w, h))
+            .child(layer(Shape::new().stroke(ring, 1.3, jose_shop_pale()), w, h)),
+    }
+}
+
+fn menu_sep(n: u8, w: f32) -> El {
+    let c = match (pt(), n) {
+        (true, 2) => black().alpha(0.35),
+        (true, _) => paper().alpha(0.3),
+        (false, 2) => navy().alpha(0.25),
+        (false, _) => jose_shop_pale().alpha(0.25),
+    };
+    let sh = if pt() {
+        Shape::new().line([10.0, M_SEP / 2.0 + 1.0], [w - 10.0, M_SEP / 2.0 - 1.0], 1.2, LineCap::Butt, c)
+    } else {
+        Shape::new().line([12.0, M_SEP / 2.0], [w - 12.0, M_SEP / 2.0], 1.0, LineCap::Round, c)
+    };
+    el().w(w).h(M_SEP).child(layer(sh, w, M_SEP))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn menu_row(
+    s: &S,
+    n: u8,
+    w: f32,
+    key: &'static str,
+    icon: &str,
+    label: &str,
+    hint: &str,
+    greyed: bool,
+    checked: bool,
+    opens: bool,
+    sub_open: bool,
+    gutter: bool,
+) -> El {
+    let (ink, hint_c, grey) = menu_ink(n);
+    // Hovered, or the item whose submenu is open; a greyed item takes no highlight.
+    let lit = !greyed && (s.hovered.as_deref() == Some(key) || s.pressed.as_deref() == Some(key) || sub_open);
+    let ha = eased(s, &format!("{key}#h"), if lit { 1.0 } else { 0.0 }, (20.0, 0.62), (24.0, 1.0)).max(0.0);
+    let pa = eased(s, &format!("{key}#p"), if s.pressed.as_deref() == Some(key) { 1.0 } else { 0.0 }, (26.0, 1.0), (26.0, 1.0));
+    let seed = active_seed(s, key);
+    let h = M_ROW;
+    // Where the highlight has wiped to, and in what ink the label reads over it.
+    let (mut bg, mut over_ink) = (Shape::new(), ink);
+    let mut nudge = 0.0;
+    let mut wipe = 0.0;
+    if pt() {
+        match n {
+            1 => {
+                // A red band with a wedge past the panel's left edge, stretching in with an
+                // overshoot, as the list's selection.
+                let lean = 3.0 + 4.0 * noise(seed);
+                let band = vec![[-16.0, h / 2.0 + 1.0], [-6.0 + lean, 1.0], [w + 4.0 + lean, 0.0], [w - 2.0 - lean, h - 1.0], [-8.0 - lean, h - 1.0]];
+                let band: Vec<[f32; 2]> = band.into_iter().map(|p| [-16.0 + (p[0] + 16.0) * ha, p[1]]).collect();
+                bg = bg.fill(band, red().alpha(ha.min(1.0) * (1.0 - 0.25 * pa)));
+                over_ink = paper();
+                wipe = 0.0;
+            }
+            2 => {
+                // A black slab wiping in from the left; the label swaps at the wipe.
+                let x = (w + 10.0) * ha.min(1.0);
+                let slab = vec![[-4.0, 1.0], [x, 0.0], [x - 6.0, h - 1.0], [-4.0, h]];
+                if x > 1.0 {
+                    bg = bg.fill(slab, if pa > 0.5 { red() } else { black() });
+                }
+                over_ink = paper();
+                wipe = x - 3.0;
+            }
+            _ => {
+                // The list's hover: a red shard points at the row, a zigzag runs under it, and
+                // the row steps in.
+                let shard = blade(10.0, h - 12.0, 3.0, seed);
+                bg = bg.fill(moved(&shard, -8.0, 6.0), red().alpha(ha.min(1.0)));
+                bg = bg.stroke(zigzag(30.0, w - 20.0, h - 5.0, 7.0, 2.6), 2.0, red().alpha(ha.min(1.0)));
+                nudge = 8.0 * ha;
+            }
+        }
+    } else {
+        match n {
+            1 | 2 => {
+                // 1: the selection's lemon flag; 2: a navy band on the cream. Both wipe in from
+                // the left, the label swapping at the wipe.
+                let x = (w + 8.0) * ha.min(1.0);
+                let c = if n == 1 { jose_shop_yellow() } else { navy() };
+                if x > 1.0 {
+                    let flag = if n == 1 {
+                        let sway = |q: f32, k: f32| (s.t * 2.2 + q * 0.012 + k).sin() * 1.2;
+                        vec![[2.0, 1.0 + sway(0.0, 0.0)], [x - 6.0, 1.0 + sway(x, 0.0)], [x, h / 2.0], [x - 6.0, h - 1.0 + sway(x, 1.3)], [2.0, h - 1.0 + sway(0.0, 1.3)], [10.0, h / 2.0]]
+                    } else {
+                        round_poly(&[[4.0, 2.0], [x.max(10.0) - 4.0, 2.0], [x.max(10.0) - 4.0, h - 2.0], [4.0, h - 2.0]], 5.0)
+                    };
+                    // Pressed deepens it.
+                    let c = if pa > 0.01 { c.mix(if n == 1 { jose_shop_yellow_glow() } else { black() }, 0.35 * pa) } else { c };
+                    bg = bg.fill(flag, c);
+                }
+                over_ink = if n == 1 { black() } else { cream() };
+                wipe = x - 4.0;
+                nudge = if n == 1 { 4.0 * ha } else { 0.0 };
+            }
+            _ => {
+                // The list's hover flag at a quarter strength, and a star twinkling in at the left.
+                let flag = vec![[2.0, 1.0], [w - 8.0, 1.0], [w - 2.0, h / 2.0], [w - 8.0, h - 1.0], [2.0, h - 1.0], [10.0, h / 2.0]];
+                bg = bg.fill(flag, jose_shop_yellow().alpha(0.25 * ha.min(1.0) + 0.15 * pa));
+                let r = 4.5 * ha.clamp(0.0, 1.2);
+                if r > 0.3 {
+                    bg = bg.fill(star_soft(13.0, h / 2.0, r, s.t * 1.5), jose_shop_yellow().alpha(ha.min(1.0)));
+                }
+                nudge = 6.0 * ha;
+            }
+        }
+    }
+    let text_c = if greyed { grey } else { ink };
+    let gut = if gutter { 26.0 } else { 0.0 };
+    // The ✓ and ▸ in the theme's accent, or in the label's ink over a highlight.
+    let accent = match (pt(), n) {
+        (true, 2) => red(),
+        (true, _) => red(),
+        (false, 2) => navy(),
+        (false, _) => jose_shop_yellow(),
+    };
+    let line = |c: Color, hint_ink: Color, acc: Color| {
+        let mut r = row().w(w).h(h).items_center().pl(12.0 + nudge).pr(14.0);
+        if gutter {
+            let (mark, mc) = if checked { ("✓", acc) } else { (icon, c) };
+            r = r.child(el().w(gut).child(text(mark.to_owned()).font(TextStyle::new(13.0, 700.0)).color(mc)));
+        }
+        r = r.child(text(label.to_owned()).font(ui(13.5, if pt() { 800.0 } else { 600.0 })).color(c)).child(el().grow(1.0));
+        if !hint.is_empty() {
+            r = r.child(text(hint.to_owned()).font(figures(12.0)).color(hint_ink));
+        }
+        if opens {
+            r = r.child(text("▸").font(TextStyle::new(12.0, 700.0)).color(acc).ml(8.0));
+        }
+        r
+    };
+    let over_hint = over_ink.alpha(0.75);
+    let label_el = if greyed {
+        line(grey, grey, grey)
+    } else if wipe > 0.0 {
+        wiped(line(over_ink, over_hint, over_ink), line(text_c, hint_c, accent), wipe, w, h)
+    } else if pt() && n == 1 {
+        // Paper over the red band and the black panel alike; the accent turns paper on the band.
+        let lit = ha > 0.5;
+        line(paper(), if lit { paper().alpha(0.8) } else { hint_c }, if lit { paper() } else { accent })
+    } else {
+        line(text_c, hint_c, accent)
+    };
+    let r = el().w(w).h(h).child(layer(bg, w, h)).child(label_el.pin(Some(0.0), Some(0.0), None, None)).instant_changes();
+    if greyed {
+        // Takes a press, as a greyed button does: its reason shows under it.
+        interactive(r, key.to_owned(), grey_press(key))
+    } else {
+        interactive(r, key.to_owned(), if opens { Box::new(|_: &mut S| {}) as Box<dyn Fn(&mut S)> } else { Box::new(pick) })
+    }
+}
+
+// ------------------------------------------------------------------ tooltips
+
+/// A tooltip's box, `age` seconds after it was asked for (negative: not yet), in option `n`'s
+/// look. Neutral: never the error color; a refusal has the error icon before its text.
+fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32) -> El {
+    let _ = s;
+    let font = ui(12.5, if pt() { 700.0 } else { 600.0 });
+    let tw = (msg.chars().count() as f32 * 6.9).min(320.0) + if refusal { 22.0 } else { 0.0 };
+    let (w, h) = (tw + 24.0, 28.0);
+    let (ink, sh, a, dx, dy, k, turn) = if pt() {
+        match n {
+            2 => {
+                let slip = jagged(0.0, 0.0, w, h, 1.4, 9.0, 61);
+                let sh = Shape::new().fill(moved(&slip, 3.0, 3.0), black()).fill(slip, paper());
+                let x = snap(age, 0.26);
+                (black(), sh, ease_out(age / 0.06), 0.0, -6.0 * (1.0 - x), 1.0, -0.03 - 0.06 * (1.0 - x))
+            }
+            3 => {
+                let slab = cut(w, h, 7.0, 62);
+                let e = ease_out((age - 0.06) / 0.16);
+                let sliver = moved(&living(w * 0.4 * e.max(0.01), 8.0, 2.0, s.t, 63), w * 0.62, h - 4.0);
+                let sh = Shape::new().fill(sliver, cyan().alpha(e)).fill(inflate(&slab, 1.5), paper()).fill(slab, black());
+                (paper(), sh, ease_out(age / 0.08), 0.0, 0.0, 1.0, 0.0)
+            }
+            _ => {
+                let slab = cut(w, h, 7.0, 64);
+                let sh = Shape::new().fill(inflate(&slab, 1.5), paper()).fill(slab, black());
+                (paper(), sh, ease_out(age / 0.06), 0.0, 0.0, 0.9 + 0.1 * snap(age, 0.16), 0.0)
+            }
+        }
+    } else {
+        match n {
+            2 => {
+                let strip = tape_strip(w, h, 65);
+                let sh = Shape::new().fill(moved(&strip, 2.0, 3.0), black().alpha(0.4)).fill(strip, cream().alpha(0.95));
+                (navy(), sh, ease_out(age / 0.15), 0.0, -6.0 * (1.0 - ease_out(age / 0.2)), 1.0, -0.012)
+            }
+            3 => {
+                let flag = vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h], [8.0, h / 2.0]];
+                let sh = Shape::new().fill(round_poly(&[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], 6.0), glass().alpha(0.92)).fill(
+                    vec![flag[0], [6.0, 0.0], [12.0, h / 2.0], [6.0, h], flag[3], flag[4]],
+                    jose_shop_yellow(),
+                );
+                (jose_shop_pale(), sh, ease_out(age / 0.15), 0.0, 0.0, 1.0, 0.0)
+            }
+            _ => {
+                let card = rounded(w, h, 7.0);
+                let ring = card.iter().copied().chain(std::iter::once(card[0])).collect::<Vec<_>>();
+                let sh = Shape::new().fill(card, glass().alpha(0.94)).stroke(ring, 1.2, jose_shop_pale());
+                (jose_shop_pale(), sh, ease_out(age / 0.12), 0.0, 0.0, 1.0, 0.0)
+            }
+        }
+    };
+    let mut line = row().pin(Some(if !pt() && n == 3 { 18.0 } else { 12.0 }), Some(0.0), None, None).h(h).items_center().gap(6.0);
+    if refusal {
+        // The one error-colored thing: the icon.
+        let mark = if pt() {
+            let star = burst(8.0, 8.0, 4.5, 8.0, 7, 0.3, 3);
+            el().size(16.0, 16.0).center().child(layer(Shape::new().fill(star, red()), 16.0, 16.0)).child(text("×").font(TextStyle::new(11.0, 900.0)).color(paper()))
+        } else {
+            el().size(16.0, 16.0)
+                .center()
+                .child(layer(Shape::new().fill(circle(8.0, 8.0, 7.5), error_c()), 16.0, 16.0))
+                .child(text("×").font(TextStyle::new(11.0, 900.0)).color(glass()))
+        };
+        line = line.child(mark);
+    }
+    line = line.child(text(msg.to_owned()).font(font).color(ink));
+    let shown = age >= 0.0;
+    el().size(w + 6.0, h + 6.0)
+        .child(layer(sh, w + 6.0, h + 6.0))
+        .child(line)
+        .origin(0.1, 0.0)
+        .offset(dx, dy)
+        .scale(k)
+        .rotate(turn)
+        .opacity(if shown { a } else { 0.0 })
+        .instant_changes()
+        .inert()
+}
+
+/// The tooltip stage: a refusal under the link field ("hello", then Add), then Pause, greyed
+/// for a paused torrent, saying why on a press.
+fn tooltips(s: &S, st: &Stage) -> El {
+    let n = st.opt;
+    // The refusal: from 0.6 s to 3.0 s, under the field, at its left.
+    let (r_at, r_end) = (0.6, 3.0);
+    let refusal = if s.t >= r_end {
+        let v = s.t - r_end;
+        tip_box(s, n, "Not a magnet link, a .torrent URL or an info hash", true, 1.0).opacity(1.0 - ease_out(v / 0.12))
+    } else {
+        tip_box(s, n, "Not a magnet link, a .torrent URL or an info hash", true, s.t - r_at)
+    };
+    let pause_tip = match &st.tip {
+        Some((_, at)) => tip_box(s, n, "Already paused", false, s.t - at),
+        None => tip_box(s, n, "Already paused", false, 1.0).opacity(1.0 - ease_out((s.t - st.tip_gone) / 0.12)),
+    };
+    // The greyed Pause takes a press: a zone over it, as the app's.
+    let zone = interactive(el().size(button_w("PAUSE") + 6.0, BAR_H), "pause-zone".into(), grey_press("pause-zone"));
+    let pause_x = pause_x();
+    el().w(W)
+        .h(H)
+        .child(refusal.pin(Some(PADL + 8.0), Some(crate::TOP + BAR_H + 2.0), None, None))
+        .child(zone.pin(Some(pause_x), Some(crate::TOP), None, None))
+        .child(pause_tip.pin(Some(pause_x - 20.0), Some(crate::TOP + BAR_H + 2.0), None, None))
+}
+
+const PADL: f32 = crate::PAD;
+
+/// Where the toolbar's Pause is, as `window` lays the toolbar out.
+fn pause_x() -> f32 {
+    let inner = W - crate::PAD * 2.0;
+    let labels = ["ADD", "OPEN…", "RESUME", "PAUSE", "REMOVE…"];
+    let used: f32 = labels.iter().map(|l| button_w(l) + 6.0 + 8.0).sum::<f32>() + 6.0 + 8.0;
+    let field = inner - used;
+    // field, gap, Add, gap, Open…, gap, spacer 6, gap, Resume, gap, Pause
+    let mut x = crate::PAD + field + 8.0;
+    for (i, l) in labels.iter().enumerate() {
+        if i == 2 {
+            x += 6.0 + 8.0;
+        }
+        if *l == "PAUSE" {
+            return x;
+        }
+        x += button_w(l) + 6.0 + 8.0;
+    }
+    x
+}
+
+// ------------------------------------------------------------------ the popover with its tail
+
+const P_W: f32 = 456.0;
+const P_H: f32 = 140.0;
+/// The notice line in the status bar, and the popover's tail's tip under it.
+const NOTICE_X: f32 = 190.0;
+
+fn open_popover(s: &mut S) {
+    let t = s.t;
+    if let Some(st) = s.stage.as_mut() {
+        if st.closed_at.is_none() && t >= st.opened_at {
+            st.closed_at = Some(t);
+        } else {
+            st.opened_at = t;
+            st.closed_at = None;
+        }
+    }
+}
+
+fn popover(s: &S, p: &Parts, st: &Stage) -> El {
+    let n = st.opt;
+    let lf = life(st, s.t);
+    let open = lf.is_ok();
+    let bar_y = H - crate::PAD - crate::STATUS_H;
+    // The notice line: an error mark, the newest notice, ›.
+    let (nh, _) = hp(s, "p-notice");
+    let line_ink = if pt() { paper() } else { navy() };
+    let mark = if pt() {
+        let star = burst(8.0, 8.0, 4.5, 8.0, 7, 0.3, 5);
+        el().size(16.0, 16.0).center().child(layer(Shape::new().fill(star, red()), 16.0, 16.0)).child(text("!").font(TextStyle::new(11.0, 900.0)).color(paper()))
+    } else {
+        el().size(16.0, 16.0)
+            .center()
+            .child(layer(Shape::new().fill(circle(8.0, 8.0, 7.5), error_c()), 16.0, 16.0))
+            .child(text("!").font(TextStyle::new(11.0, 900.0)).color(glass()))
+    };
+    let notice = row()
+        .h(crate::STATUS_H)
+        .items_center()
+        .gap(6.0)
+        .px(6.0)
+        .child(mark)
+        .child(text("Couldn't read the torrent list").font(ui(13.0, 800.0)).color(line_ink))
+        .child(text("›").font(TextStyle::new(14.0, 700.0)).color(line_ink))
+        .offset(0.0, -1.5 * nh)
+        .instant_changes();
+    let notice = interactive(notice, "p-notice".into(), open_popover);
+    // Where the popover is posed, by option.
+    let (a, dx, dy, kx, ky) = popover_motion(n, lf);
+    let fg = if (pt() && n == 2) || (!pt() && n == 2) { if pt() { black() } else { navy() } } else if pt() { paper() } else { jose_shop_pale() };
+    let muted = if pt() && n == 2 { hex("#555555") } else if !pt() && n == 2 { navy().alpha(0.72) } else if pt() { hex("#c2c2c2") } else { hex("#f3eeb6").alpha(0.8) };
+    let (ch, _) = hp(s, "p-close");
+    let x_mark = interactive(
+        el().size(22.0, 22.0)
+            .center()
+            .child(layer(if pt() { Shape::new().fill(cut(22.0, 22.0, 5.0, 4), red().alpha(ch)) } else { Shape::new().fill(circle(11.0, 11.0, 11.0), jose_shop_yellow().alpha(ch)) }, 22.0, 22.0))
+            .child(text("✕").font(TextStyle::new(13.0, 700.0)).color(if pt() { fg } else { fg.mix(black(), ch) }))
+            .instant_changes(),
+        "p-close".into(),
+        open_popover,
+    );
+    let warn = if pt() {
+        let star = burst(10.0, 10.0, 5.5, 10.0, 7, 0.3 + s.t * 0.8, 9);
+        el().size(20.0, 20.0).center().child(layer(Shape::new().fill(star, red()), 20.0, 20.0)).child(text("!").font(TextStyle::new(12.0, 900.0)).color(paper()))
+    } else {
+        el().size(20.0, 20.0).center().child(layer(Shape::new().fill(circle(10.0, 10.0, 9.0), error_c()), 20.0, 20.0)).child(text("!").font(TextStyle::new(12.0, 900.0)).color(glass()))
+    };
+    let title_c = if pt() && n == 3 { paper() } else { fg };
+    let content = col()
+        .pin(Some(16.0), Some(12.0), None, None)
+        .w(P_W - 32.0)
+        .child(row().w(P_W - 32.0).items_center().gap(10.0).child(warn).child(text("Couldn't read the torrent list").font(ui(14.5, 800.0)).color(title_c)).child(el().grow(1.0)).child(x_mark))
+        .child(
+            col()
+                .pl(30.0)
+                .gap(2.0)
+                .mt(4.0)
+                .child(text("Phantom started with an empty list").font(ui(12.5, 600.0)).color(muted))
+                .child(text("The damaged file was saved as:").font(ui(12.5, 600.0)).color(muted))
+                .child(text("~/Library/Application Support/Phantom/records.invalid.db").font(ui(12.5, 600.0)).color(muted).truncate_middle().w(P_W - 62.0)),
+        )
+        .child(row().w(P_W - 32.0).mt(6.0).child(el().grow(1.0)).child(button(s, p, "p-show", "SHOW IN FILES", false, |_| {})));
+    let (card, tail_h) = popover_card(s, n);
+    let mut pop = el().size(P_W, P_H + tail_h).child(card).child(content);
+    if !open {
+        pop = pop.inert();
+    }
+    // It opens from its tail's tip.
+    let tip_x = (NOTICE_X + 30.0 - 40.0) / P_W;
+    let pop = pop.origin(tip_x.max(0.05), 1.0).scale(kx).offset(dx, dy).opacity(a).instant_changes();
+    let pop_top = bar_y - 4.0 - P_H - tail_h;
+    let _ = ky;
+    el().w(W)
+        .h(H)
+        .child(notice.pin(Some(NOTICE_X), Some(bar_y), None, None))
+        .child(pop.pin(Some(40.0), Some(pop_top), None, None))
+        .child(outside_catcher(open))
+}
+
+/// A press outside an open popover closes it; the walk presses here.
+fn outside_catcher(open: bool) -> El {
+    let c = interactive(el().size(60.0, 40.0), "p-outside".into(), |s: &mut S| {
+        let t = s.t;
+        if let Some(st) = s.stage.as_mut()
+            && st.closed_at.is_none()
+        {
+            st.closed_at = Some(t);
+        }
+    });
+    let c = if open { c } else { c.inert() };
+    c.pin(Some(W - 200.0), Some(300.0), None, None)
+}
+
+/// (opacity, dx, dy, scale, _)
+fn popover_motion(n: u8, lf: Result<f32, f32>) -> (f32, f32, f32, f32, f32) {
+    match (pt(), n, lf) {
+        // Pops out of its tail with an overshoot.
+        (true, 1, Ok(u)) => (ease_out(u / 0.06), 0.0, 0.0, 0.6 + 0.4 * snap(u, 0.28), 1.0),
+        (true, 2, Ok(u)) => (ease_out(u / 0.08), 0.0, 16.0 * (1.0 - snap(u, 0.3)), 1.0, 1.0),
+        (true, _, Ok(u)) => (ease_out(u / 0.06), -30.0 * (1.0 - snap(u, 0.3)), 0.0, 1.0, 1.0),
+        (true, _, Err(v)) => (1.0 - ease_out(v / 0.12), 0.0, 0.0, 1.0 - 0.06 * ease_out(v / 0.12), 1.0),
+        (false, 2, Ok(u)) => (ease_out(u / 0.12), 0.0, 0.0, 0.85 + 0.15 * ease_out(u / 0.3), 1.0),
+        (false, _, Ok(u)) => (ease_out(u / 0.2), 0.0, 10.0 * (1.0 - ease_out(u / 0.25)), 1.0, 1.0),
+        (false, _, Err(v)) => (1.0 - ease_out(v / 0.16), 0.0, 6.0 * ease_out(v / 0.16), 1.0, 1.0),
+    }
+}
+
+/// The popover's panel and its tail, pointing down at the notice line; and how tall the tail is.
+fn popover_card(s: &S, n: u8) -> (El, f32) {
+    let (w, h) = (P_W, P_H);
+    // The tail's tip, over the notice line's mark.
+    let tx = NOTICE_X + 14.0 - 40.0;
+    if pt() {
+        return match n {
+            1 => {
+                let card = jagged(0.0, 0.0, w, h, 1.4, 36.0, 141);
+                let tail = vec![[tx - 18.0, h - 4.0], [tx + 14.0, h - 4.0], [tx - 2.0, h + 18.0]];
+                let sh = Shape::new()
+                    .fill(moved(&card, 8.0, 7.0), black())
+                    .fill(inflate(&tail, 3.0), paper())
+                    .fill(inflate(&card, 3.0), paper())
+                    .fill(card, black())
+                    .fill(tail, black());
+                (layer(sh, w + 10.0, h + 24.0), 20.0)
+            }
+            2 => {
+                let card = cut_corners(w, h, 12.0);
+                let tail = vec![[tx - 10.0, h - 3.0], [tx + 16.0, h - 3.0], [tx - 4.0, h + 16.0]];
+                let sh = Shape::new()
+                    .fill(moved(&card, 7.0, 6.0), black())
+                    .fill(inflate(&card, 2.5), black())
+                    .fill(inflate(&tail, 2.5), black())
+                    .fill(card, paper())
+                    .fill(tail, paper());
+                (layer(sh, w + 10.0, h + 22.0), 18.0)
+            }
+            _ => {
+                let card = cut_corners(w, h, 14.0);
+                let tail = vec![[tx - 14.0, h - 3.0], [tx + 12.0, h - 3.0], [tx, h + 16.0]];
+                let strip = cut(w - 40.0, 34.0, 10.0, 8);
+                let sh = Shape::new()
+                    .fill(moved(&card, 9.0, 7.0), red())
+                    .fill(moved(&tail, 4.0, 2.0), cyan())
+                    .fill(inflate(&card, 2.0), paper())
+                    .fill(card, black())
+                    .fill(tail, black())
+                    .fill(moved(&strip, 6.0, 6.0), red());
+                let _ = s;
+                (layer(sh, w + 10.0, h + 22.0), 18.0)
+            }
+        };
+    }
+    match n {
+        2 => {
+            // A cream flag with a swallowtail ribbon hanging to the line.
+            let card = rounded(w, h, 6.0);
+            let tail = vec![[tx - 8.0, h - 2.0], [tx + 8.0, h - 2.0], [tx + 8.0, h + 16.0], [tx, h + 10.0], [tx - 8.0, h + 16.0]];
+            let sh = Shape::new().fill(card, cream().alpha(0.94)).fill(tail, cream().alpha(0.94));
+            let shadow = layer(Shape::new().fill(moved(&rounded(w, h, 6.0), 3.0, 5.0), black().alpha(0.35)), w + 8.0, h + 10.0).blur(5.0);
+            (el().size(w, h + 18.0).child(shadow).child(layer(sh, w + 4.0, h + 18.0)), 16.0)
+        }
+        3 => {
+            let card = rounded(w, h, 10.0);
+            let tail = vec![[tx - 9.0, h - 1.0], [tx + 9.0, h - 1.0], [tx, h + 12.0]];
+            let mut sh = Shape::new().fill(card.clone(), hex("#041038")).fill(tail.clone(), hex("#041038"));
+            for k in 0..30u32 {
+                let (x, y) = (noise(k * 3 + 11) * w, noise(k * 3 + 12) * h);
+                let tw = 0.35 + 0.65 * (0.5 + 0.5 * (s.t * (1.0 + noise(k) * 2.0) + k as f32).sin());
+                sh = sh.fill(circle(x, y, 0.6 + noise(k * 3 + 13) * 0.8), jose_shop_pale().alpha(0.5 * tw));
+            }
+            let ring = card.iter().copied().chain(std::iter::once(card[0])).collect::<Vec<_>>();
+            sh = sh.stroke(ring, 1.0, jose_shop_pale().alpha(0.8)).fill(star_soft(tx, h + 13.0, 4.0, s.t), jose_shop_yellow());
+            (layer(sh, w + 4.0, h + 18.0), 14.0)
+        }
+        _ => {
+            let card = rounded(w, h, 10.0);
+            let tail = vec![[tx - 9.0, h - 1.0], [tx + 9.0, h - 1.0], [tx, h + 11.0]];
+            let ring = card.iter().copied().chain(std::iter::once(card[0])).collect::<Vec<_>>();
+            let tail_ring = vec![[tx - 9.0, h], [tx, h + 11.0], [tx + 9.0, h]];
+            let sh = Shape::new().fill(card, glass().alpha(0.92)).fill(tail, glass().alpha(0.92));
+            let rim = Shape::new().stroke(ring.clone(), 1.3, jose_shop_pale()).stroke(tail_ring.clone(), 1.3, jose_shop_pale());
+            let glow = Shape::new().stroke(ring, 4.0, jose_shop_yellow_glow().alpha(0.45)).stroke(tail_ring, 4.0, jose_shop_yellow_glow().alpha(0.45));
+            (el().size(w, h + 12.0).child(layer(glow, w + 4.0, h + 14.0).blur(5.0)).child(layer(sh, w + 4.0, h + 14.0)).child(layer(rim, w + 4.0, h + 14.0)), 11.0)
+        }
+    }
+}
+
+// ------------------------------------------------------------------ tabs
+
+const TABS: [&str; 2] = ["Files", "Info"];
+
+fn pick_tab(i: usize) -> impl Fn(&mut S) + 'static {
+    move |s: &mut S| {
+        let t = s.t;
+        if let Some(st) = s.stage.as_mut()
+            && st.tab != i
+        {
+            st.tab_was = st.tab;
+            st.tab = i;
+            st.tab_at = t;
+        }
+    }
+}
+
+/// The details pane's head, as today's: the name, its path, the size at the right, then the
+/// tab bar (Files, Info) and the start of the Files list. On the theme's sheet.
+fn tabs(s: &S, st: &Stage) -> El {
+    let n = st.opt;
+    let (x0, y0, w, h) = (crate::PAD + 6.0, 352.0, W - 2.0 * crate::PAD - 12.0, 196.0);
+    let back = if pt() {
+        let sheet = jagged(0.0, 0.0, w, h, 1.2, 40.0, 177);
+        layer(Shape::new().fill(moved(&sheet, 9.0, 8.0), black()).fill(inflate(&sheet, 3.5), paper()).fill(sheet, black()), w, h)
+    } else {
+        let card = rounded(w, h, 10.0);
+        let ring = card.iter().copied().chain(std::iter::once(card[0])).collect::<Vec<_>>();
+        el().size(w, h).child(layer(Shape::new().fill(card, glass().alpha(0.9)).stroke(ring, 1.3, jose_shop_pale()), w, h))
+    };
+    let ink = if pt() { paper() } else { jose_shop_pale() };
+    let muted = if pt() { hex("#bdbdbd") } else { hex("#f3eeb6").alpha(0.75) };
+    let head = col()
+        .gap(2.0)
+        .child(row().w(w - 40.0).child(text("ubuntu-24.04.3-desktop-amd64.iso").font(ui(14.5, 800.0)).color(ink)).child(el().grow(1.0)).child(text("6.0 GiB").font(figures(13.0)).color(muted)))
+        .child(text("~/Downloads/ubuntu-24.04.3-desktop-amd64.iso").font(ui(12.5, 600.0)).color(muted));
+    let bar = tab_bar(s, st, n, w - 40.0);
+    let files_head = row()
+        .w(w - 40.0)
+        .child(text("File").font(ui(12.0, 700.0)).color(muted).w(w - 40.0 - 330.0))
+        .child(text("Progress").font(ui(12.0, 700.0)).color(muted).w(160.0))
+        .child(text("Size").font(ui(12.0, 700.0)).color(muted).w(80.0))
+        .child(text("Priority").font(ui(12.0, 700.0)).color(muted));
+    let body = if st.tab == 0 {
+        col().gap(8.0).child(files_head).child(
+            row()
+                .w(w - 40.0)
+                .child(text("ubuntu-24.04.3-desktop-amd64.iso").font(ui(13.0, 700.0)).color(ink).w(w - 40.0 - 330.0))
+                .child(text("100%").font(figures(13.0)).color(muted).w(160.0))
+                .child(text("6.0 GiB").font(figures(13.0)).color(muted).w(80.0))
+                .child(text("Normal").font(ui(13.0, 700.0)).color(ink)),
+        )
+    } else {
+        col().gap(6.0).child(text("Info hash   3b245504cf5f11bbdbe1201cea6a6bf45aee1bc0").font(ui(12.5, 600.0)).color(muted)).child(text("Pieces   24,576 × 256 KiB").font(ui(12.5, 600.0)).color(muted))
+    };
+    let content = col().pin(Some(20.0), Some(14.0), None, None).w(w - 40.0).gap(10.0).child(head).child(bar).child(body.mt(4.0));
+    let pane = el().size(w, h).child(back).child(content).rotate(if pt() { -0.004 } else { 0.0 });
+    el().w(W).h(H).child(pane.pin(Some(x0), Some(y0), None, None))
+}
+
+const TAB_H: f32 = 30.0;
+
+/// The tab bar: the tabs at the left, a hairline under them.
+fn tab_bar(s: &S, st: &Stage, n: u8, w: f32) -> El {
+    let widths: Vec<f32> = TABS.iter().map(|l| if pt() { l.len() as f32 * 13.0 + 26.0 } else { l.len() as f32 * 9.0 + 28.0 }).collect();
+    let gap = 6.0;
+    let xs: Vec<f32> = widths.iter().scan(0.0, |x, w| {
+        let at = *x;
+        *x += w + gap;
+        Some(at)
+    }).collect();
+    // The selection's shape slides from the old tab to the new, with an overshoot.
+    let u = s.t - st.tab_at;
+    let m = if pt() { snap(u, 0.32) } else { ease_out(u / 0.28) };
+    let (fx, fw) = (xs[st.tab_was], widths[st.tab_was]);
+    let (tx, tw) = (xs[st.tab], widths[st.tab]);
+    let sx = fx + (tx - fx) * m;
+    let sw = fw + (tw - fw) * m.clamp(0.0, 1.0);
+    let pressed = TABS.iter().enumerate().any(|(i, _)| s.pressed.as_deref() == Some(&*format!("tab-{i}")));
+    let pk = eased(s, "tab#p", if pressed { 1.0 } else { 0.0 }, (24.0, 1.0), (24.0, 1.0));
+    // Keyboard focus on the selected tab, as Tab would land on it: from 5.6 s.
+    let focus = ease_out((s.t - 5.6) / 0.12);
+    let mut sh = Shape::new();
+    let rule = if pt() { paper().alpha(0.25) } else { jose_shop_pale().alpha(0.25) };
+    sh = sh.line([0.0, TAB_H - 0.5], [w, TAB_H - 0.5], 1.0, LineCap::Butt, rule);
+    let ink = if pt() { paper() } else { cream() };
+    let dim = if pt() { hex("#9a9a9a") } else { hex("#f3eeb6").alpha(0.6) };
+    // What the selection's shape is, by option.
+    let (sel_ink, wipe_kind) = match (pt(), n) {
+        (true, 1) => (paper(), false),
+        (true, 2) => (black(), true),
+        (true, _) => (paper(), false),
+        (false, 1) => (black(), true),
+        (false, 2) => (jose_shop_yellow(), false),
+        (false, _) => (navy(), true),
+    };
+    let shrink = 1.0 - 0.08 * pk;
+    let (cx, cw) = (sx + sw * (1.0 - shrink) / 2.0, sw * shrink);
+    let slab: Vec<[f32; 2]> = match (pt(), n) {
+        (true, 1) => vec![[cx + 6.0, 2.0], [cx + cw + 4.0, 0.0], [cx + cw - 4.0, TAB_H - 3.0], [cx - 4.0, TAB_H - 1.0]],
+        (true, 2) => vec![[cx + 2.0, 0.0], [cx + cw - 2.0, 2.0], [cx + cw + 3.0, TAB_H], [cx - 3.0, TAB_H]],
+        (true, _) => vec![],
+        (false, 1) => {
+            let sway = |x: f32, k: f32| (s.t * 2.2 + x * 0.02 + k).sin() * 1.2;
+            vec![[cx - 4.0, 3.0 + sway(cx, 0.0)], [cx + cw + 2.0, 3.0 + sway(cx + cw, 0.0)], [cx + cw + 8.0, TAB_H / 2.0], [cx + cw + 2.0, TAB_H - 3.0 + sway(cx + cw, 1.3)], [cx - 4.0, TAB_H - 3.0 + sway(cx, 1.3)], [cx + 4.0, TAB_H / 2.0]]
+        }
+        (false, 2) => vec![],
+        (false, _) => moved(&tape_strip(cw + 8.0, TAB_H - 6.0, 17), cx - 4.0, 2.0),
+    };
+    match (pt(), n) {
+        (true, 1) => sh = sh.fill(slab.clone(), red()),
+        (true, 2) => sh = sh.fill(moved(&slab, 3.0, 3.0), red()).fill(slab.clone(), paper()),
+        (true, _) => {
+            // A red zigzag under the selected label, with the cyan sliver at its end.
+            sh = sh.stroke(zigzag(cx, cx + cw, TAB_H - 6.0, 6.0, 3.0), 2.4, red());
+            sh = sh.fill(moved(&living(cw * 0.35, 5.0, 1.5, s.t, 5), cx + cw * 0.7, TAB_H - 5.0), cyan());
+        }
+        (false, 1) => {
+            sh = sh.fill(inflate(&slab, 2.0), jose_shop_yellow_glow().alpha(0.3)).fill(slab.clone(), jose_shop_yellow());
+        }
+        (false, 2) => {
+            sh = sh.line([cx + 4.0, TAB_H - 2.5], [cx + cw - 4.0, TAB_H - 2.5], 3.0, LineCap::Round, jose_shop_yellow());
+            sh = sh.fill(star_soft(cx + cw - 2.0, TAB_H - 2.5, 4.0, s.t), jose_shop_yellow());
+        }
+        (false, _) => sh = sh.fill(slab.clone(), cream().alpha(0.95)),
+    }
+    let mut glow = Shape::new();
+    if !pt() && n == 2 {
+        glow = glow.line([cx + 4.0, TAB_H - 2.5], [cx + cw - 4.0, TAB_H - 2.5], 7.0, LineCap::Round, jose_shop_yellow_glow().alpha(0.6));
+    }
+    // Focus: the theme's ring round the selected tab.
+    if focus > 0.0 {
+        let ring = vec![[cx - 6.0, -3.0], [cx + cw + 6.0, -3.0], [cx + cw + 6.0, TAB_H + 2.0], [cx - 6.0, TAB_H + 2.0], [cx - 6.0, -3.0]];
+        sh = sh.stroke(ring, 2.0, if pt() { cyan().alpha(focus) } else { jose_shop_yellow().alpha(focus) });
+    }
+    let mut r = el().w(w).h(TAB_H + 4.0).child(layer(glow, w, TAB_H + 4.0).blur(3.0)).child(layer(sh, w, TAB_H + 4.0));
+    for (i, l) in TABS.iter().enumerate() {
+        let key = format!("tab-{i}");
+        let (ha, _) = hp(s, &key);
+        let selected = st.tab == i;
+        // Labels: ransom letters for Phantom Thieves, the rounded face for Jose's.
+        let label = |c: Color, bgc: Color| -> El {
+            if pt() {
+                let lw = lettered(&l.to_uppercase(), c, bgc, key_seed(l)).scale(0.82);
+                el().size(widths[i], TAB_H).center().child(lw)
+            } else {
+                el().size(widths[i], TAB_H).center().child(text(l.to_string()).font(TextStyle::new(14.0, 700.0).family(Family::Named(JOSE_SHOP_FAMILY))).color(c))
+            }
+        };
+        let rest_c = if selected { ink } else { dim.mix(ink, 0.6 * ha) };
+        let lab = if wipe_kind {
+            // The label's ink on the selection's shape, the rest ink off it: as two copies cut at
+            // the shape's edges, so the swap is a wipe.
+            let a0 = (cx - xs[i]).clamp(0.0, widths[i]);
+            let a1 = (cx + cw - xs[i]).clamp(0.0, widths[i]);
+            let base = label(dim.mix(ink, 0.6 * ha), black());
+            let on = label(sel_ink, if pt() { paper() } else { jose_shop_yellow() });
+            let mid = el()
+                .pin(Some(a0), Some(0.0), None, None)
+                .size((a1 - a0).max(0.0), TAB_H)
+                .clip_rounded(0.0)
+                .child(on.pin(Some(-a0), Some(0.0), None, None));
+            el().size(widths[i], TAB_H).child(base.pin(Some(0.0), Some(0.0), None, None)).child(mid).instant_changes()
+        } else {
+            label(if selected && !pt() && n == 2 { jose_shop_yellow() } else { rest_c }, if pt() { red() } else { glass() })
+        };
+        // Hover on an unselected tab: a short zigzag (PT) or a faint lemon underline (Jose).
+        let mut hov = Shape::new();
+        if !selected && ha > 0.01 {
+            if pt() {
+                hov = hov.stroke(zigzag(6.0, widths[i] - 6.0, TAB_H - 5.0, 6.0, 2.5), 2.0, red().alpha(ha.min(1.0)));
+            } else {
+                hov = hov.line([8.0, TAB_H - 2.5], [widths[i] - 8.0, TAB_H - 2.5], 2.0, LineCap::Round, jose_shop_yellow().alpha(0.5 * ha.min(1.0)));
+            }
+        }
+        let tab = el().size(widths[i], TAB_H).child(layer(hov, widths[i], TAB_H)).child(lab.pin(Some(0.0), Some(0.0), None, None)).instant_changes();
+        r = r.child(interactive(tab, key, pick_tab(i)).pin(Some(xs[i]), Some(0.0), None, None));
+    }
+    r
+}
+
