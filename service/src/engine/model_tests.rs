@@ -632,6 +632,10 @@ struct TrashRun {
     items: Vec<usize>,
     moved_as: BTreeMap<usize, usize>,
     kept: usize,
+    /// The torrent's other files set Off, read before it started (it waits for those reads) and found to
+    /// take the torrent out: each with the file read (inode, writes). Such a read stands while the file
+    /// stays as read; none is made while it runs (rule 6).
+    read: Vec<(usize, u32, u32)>,
 }
 
 /// The pack torrent `id` is.
@@ -2143,6 +2147,11 @@ impl Model {
         let changed = files.iter().any(|&f| !p.off[f]);
         let replaced: [bool; FILES] =
             std::array::from_fn(|f| self.disk[pack][f] != OnDisk::Absent && p.open[f] != Some(self.inodes[pack][f]));
+        let (disk, inodes) = (&self.disk[pack], &self.inodes[pack]);
+        let read: Vec<(usize, u32, u32)> = (0..FILES)
+            .filter(|&f| p.off[f] && !p.stubbed[f] && !files.contains(&f) && takes_out(p, f, disk, inodes, &self.stamps))
+            .map(|f| (f, inodes[f], stamp(&self.stamps, inodes[f])))
+            .collect();
         for &f in files {
             p.set_priority(f, Priority::Off);
             // Missing, set Off: no longer missing, as by a priority.
@@ -2162,7 +2171,7 @@ impl Model {
             p.regrant(&mut self.disk[pack], &mut self.folder[pack], &mut self.inodes[pack], &self.stamps, &mut self.made, self.checks_held);
         }
         let mut run =
-            TrashRun { asked: asked.clone(), previous, left: files.to_vec(), items: Vec::new(), moved_as: BTreeMap::new(), kept: 0 };
+            TrashRun { asked: asked.clone(), previous, left: files.to_vec(), items: Vec::new(), moved_as: BTreeMap::new(), kept: 0, read };
         // Into a held trash, the first file goes and the rest wait for the gate; ⌘Z meanwhile waits
         // for it (ADR 0015), and a crash drops it.
         if self.held && !run.left.is_empty() {
@@ -4631,6 +4640,11 @@ impl Model {
             .filter_map(|w| Some((w.id, w.trash.as_ref()?)))
             .flat_map(|(id, run)| run.previous.iter().map(move |(f, _)| (id, *f)))
             .collect();
+        // Those whose files go to the Trash (a Delete, a Move to Trash; a Move is never held here): none of
+        // their Off files is read till that ends (rule 6, `letgo::files_on_the_way`), but what was read before
+        // stands, by torrent.
+        let on_the_way: BTreeMap<TorrentId, Vec<(usize, u32, u32)>> =
+            self.pending.iter().map(|w| (w.id, w.trash.as_ref().map(|run| run.read.clone()).unwrap_or_default())).collect();
         for (id, t) in &mut self.torrents {
             let Torrent::Pack(p) = t else { continue };
             if only.is_some_and(|only| only != *id) {
@@ -4639,10 +4653,14 @@ impl Model {
             if !p.runs() {
                 continue;
             }
-            // Rule 6, the gate's `Start` row: not while a file set Off that librqbit has is gone (to the
-            // Trash, say) or being taken there, till it's let go of (`let_go_off_and_gone`): after a Move
-            // to Trash, once it ends.
-            // A stubbed one's file is its stub (rule 6): gone only once it's lost what it held.
+            // Rule 6, the gate's `Start` row (`off_gone(id) || off_takes_out(id)`): not while a file set Off
+            // is to be let go of first, once the torrent is free (`let_go_off_and_gone`).
+            // - `off_gone`: one librqbit has that's gone (to the Trash, say) or being taken there: after a
+            //   Move to Trash, once it ends (#918). A stubbed one's file is its stub: gone only once it's lost
+            //   what it held.
+            // - `off_takes_out`: one that changed since noted, read and found not the torrent's, or with less
+            //   of it hashing (`letgo::takes_out`). None is read while its torrent's files are on the way: one
+            //   read before stands while it's as read.
             let gone = |f: usize| {
                 let lost = match p.stubbed[f] {
                     true => p.have[f] > p.stub[f],
@@ -4650,15 +4668,16 @@ impl Model {
                 };
                 lost || going.contains(&(*id, f))
             };
-            if (0..FILES).any(|f| p.off[f] && p.have[f].any() && gone(f)) {
-                continue;
-            }
-            // Nor while one set Off that changed since noted is to be let go of: read and found not the
-            // torrent's, or with less of it hashing (`letgo::takes_out`). The let-go comes first, once the
-            // torrent is free (rule 6).
             let (disk, inodes, stamps) = (&self.disk[p.pack], &self.inodes[p.pack], &self.stamps);
-            let takes_out = |f: usize| matches!(off_file(p.noted[f], disk[f], inodes[f], stamps), OffFile::Read { own } if !own || disk[f].held() < p.have[f]);
-            if !self.unheard && (0..FILES).any(|f| p.off[f] && !p.stubbed[f] && takes_out(f)) {
+            let off_gone = (0..FILES).any(|f| p.off[f] && p.have[f].any() && gone(f));
+            let off_takes_out = !self.unheard
+                && match on_the_way.get(id) {
+                    None => (0..FILES).any(|f| p.off[f] && !p.stubbed[f] && takes_out(p, f, disk, inodes, stamps)),
+                    Some(read) => read
+                        .iter()
+                        .any(|&(f, inode, writes)| p.off[f] && !p.stubbed[f] && inodes[f] == inode && stamp(stamps, inode) == writes),
+                };
+            if off_gone || off_takes_out {
                 continue;
             }
             // One a note names that's gone isn't made: the grant refuses it, and a size check finds it
@@ -4845,6 +4864,12 @@ fn off_and_gone(model: &Model) -> Vec<(usize, usize)> {
 /// File `inode`'s stamp: how many times it was written (`Model::stamps`).
 fn stamp(stamps: &BTreeMap<u32, u32>, inode: u32) -> u32 {
     stamps.get(&inode).copied().unwrap_or(0)
+}
+
+/// Whether `p`'s file `f`, set Off, is to be taken out once read (`letgo::takes_out`): it changed since
+/// noted, and its read finds it not the torrent's, or with less of it hashing.
+fn takes_out(p: &Pack, f: usize, disk: &[OnDisk; FILES], inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>) -> bool {
+    matches!(off_file(p.noted[f], disk[f], inodes[f], stamps), OffFile::Read { own } if !own || disk[f].held() < p.have[f])
 }
 
 /// Whether a torrent is missing files: a crash then forgets which (ADR 0014).
@@ -9986,6 +10011,23 @@ fn a_torrent_freed_by_an_off_file_waits_for_another_off_file_to_be_let_go_of() {
             SetPriority { id: 0, file: 1, priority: Priority::Off },
             AtOnce(vec![Edit { pack: 0, file: 0 }, Edit { pack: 0, file: 1 }]),
         ]),
+    ]);
+}
+
+/// #1316 (`cc ffa8bce5…`), decided B: a file set Off frees a torrent from Files don't match while a held Move to
+/// Trash has another still to take, a person's file at its path. That one counts as gone (#918) and isn't read
+/// while the move runs (rule 6), and librqbit has none of it: nothing to wait for, so the torrent starts at once.
+#[test]
+fn a_torrent_freed_while_a_held_move_to_trash_takes_a_persons_file_starts_at_once() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
+        Delete(0),
+        Add { pack: Some(0), paused: false },
+        HoldTrash,
+        Overwrite { pack: 0, file: 1 },
+        TrashFiles { id: 1, files: vec![0, 1] },
     ]);
 }
 

@@ -113,6 +113,10 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    read. If a crash cuts this short, the torrent is added back fresh at the next start and checked. The
    Off file shows Off, with no error, and only what is kept.
 
+   While a torrent's files move (Move to Trash, Delete, Move), Phantom puts off reading its other Off
+   files until the move ends; the size check after the move reads them. A file a Move to Trash is
+   taking counts as gone from the moment it's set Off, and is never read.
+
    A read doesn't vouch for a file written within half a second (`files::WRITE_LAG`, plus its file
    system's tick) before the read started: its time may be new with its bytes not all in. It's read
    again at the next pass (#961).
