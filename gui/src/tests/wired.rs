@@ -554,7 +554,6 @@ fn in_every_style_a_focused_control_draws_otherwise_than_an_unfocused_one() {
 /// Rows (ADR 0016): the list's three torrents in `style`, nothing selected.
 fn rows_in(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
     let mut rt = in_style_with(style, MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "B"), torrent(2, "C")]));
-    rt.set_modifier_keys(true);
     rt.update(|s, _| s.table.clear_selection());
     settle(&mut rt);
     rt
@@ -586,9 +585,9 @@ fn row_builds(rt: &mut Runtime<crate::model::Phantom>, id: u64, (x, y): (f32, f3
     })
 }
 
-fn modifier(rt: &mut Runtime<crate::model::Phantom>, modifier: rune::Modifier, pressed: bool) {
-    let mods = Mods { shift: pressed && matches!(modifier, rune::Modifier::ShiftLeft), ..Mods::default() };
-    rt.key(KeyEvent { key: Key::Modifier { modifier, pressed }, mods });
+/// Holds Shift down (`pressed`) or lets it go, as the window reports modifiers.
+fn shift(rt: &mut Runtime<crate::model::Phantom>, pressed: bool) {
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods { shift: pressed, ..Mods::default() }));
 }
 
 #[test]
@@ -614,12 +613,12 @@ fn in_every_style_every_row_takes_a_click_a_shift_click_and_a_right_click_where_
             }
             // ⇧-click another: the rows between too.
             let [ox, oy, ow, oh] = row_rect(&rt, other);
-            modifier(&mut rt, rune::Modifier::ShiftLeft, true);
+            shift(&mut rt, true);
             rt.pointer_move(ox + ow / 2.0, oy + oh / 2.0);
             rt.frame(FRAME);
             rt.pointer_down(ox + ow / 2.0, oy + oh / 2.0);
             rt.pointer_up(ox + ow / 2.0, oy + oh / 2.0);
-            modifier(&mut rt, rune::Modifier::ShiftLeft, false);
+            shift(&mut rt, false);
             settle(&mut rt);
             let span = id.abs_diff(other) as usize + 1;
             assert_eq!(rt.state.table.selected_len(), span, "{at}: ⇧-click on {other} selects from {id} to it");
@@ -693,9 +692,9 @@ fn in_every_style_the_rows_cursor_draws_otherwise_than_a_row_it_isnt_on() {
             };
             click(&mut rt, from);
             settle(&mut rt);
-            modifier(&mut rt, rune::Modifier::ShiftLeft, true);
+            shift(&mut rt, true);
             click(&mut rt, to);
-            modifier(&mut rt, rune::Modifier::ShiftLeft, false);
+            shift(&mut rt, false);
             rt.pointer_move(1.0, 1.0);
             super::wait(&mut rt, 0.8);
             assert_eq!(rt.state.table.cursor(), Some(to.to_string().as_str()), "{}: the cursor on {to}", style.id());
