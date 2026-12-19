@@ -16,14 +16,16 @@ A building block a style may build its own way (a panel, a row, a button), resol
 the style, its parent, then Phantom. A slot for a block that takes input gets the block's data,
 its **flags** (hovered, pressed, focused, disabled, the default button) and its wiring, and
 returns an element of its own size and shape
-([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)).
+([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)). A list row's slot gets the row's
+cells as the list laid them out, and its flags are hovered, selected and focused (the list's cursor).
 _Avoid_: face, skin, override (for the slot itself)
 
 **Wiring**:
 What makes a block a control, which Phantom keeps and a slot attaches: its key, its press (pointer,
 Space, Return for the default button), its Tab stop, accessibility, and the handlers that keep its
 flags. Attached to the whole element unless the slot attaches it to a part; the slot may turn off
-any of it and do that part itself. Focus isn't drawn by
+any of it and do that part itself. A row's wiring is its menu and its hover; its selection, Open and
+keys are the list's. Focus isn't drawn by
 the wiring: each style shows it its own way from the focused flag.
 _Avoid_: behaviour, handlers, hit area
 

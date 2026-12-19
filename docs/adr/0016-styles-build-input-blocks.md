@@ -1,6 +1,6 @@
 # A style builds its input blocks; Phantom wires them
 
-A building block that takes input (a button today; a list row next) is a slot a style fills
+A building block that takes input (a button, a torrent list row) is a slot a style fills
 ([ADR 0004](0004-themes-override-building-blocks.md)), and the style builds the whole element:
 its size, its shape, what it draws past its edges. A Persona 5 button is a slanted paper slab
 that swells and tilts; a small Phantom button and a small Phantom Thieves button needn't be the
@@ -70,6 +70,49 @@ style's `Spacing` ([ADR 0004](0004-themes-override-building-blocks.md)'s tokens)
 needs a taller band sets its `toolbar` height there, as Phantom Thieves does (54 points, Phantom's
 40): no new seam. The window buttons stay centred in whatever height it sets.
 
+## A list row
+
+A torrent list row is the second block through the same seam, and the list keeps more of it than
+a button keeps of a button.
+
+**What the row slot gets.** `Fn(&Ui, &RowData, cells: El, &RowWiring) -> El`. The data is the
+row's key (the torrent's id), its place in the list, the size the list lays it out at, whether the
+list selects several, and its flags: hovered (a press held on it counts), selected, and focused,
+the list's cursor (the row the keys move from, and the one the Menu key opens a menu for). The
+cells are the row as the list lays it out: each column's cell at its width, keyed by the
+torrent. The table draws no fill, tint or outline on them (`Ui::row_table`); the look is the
+slot's. Phantom's own slot puts back the table's: the selected fill, the tint under the pointer,
+the 1-point outline round the cursor while the list selects several.
+
+**The cells are the part, and the list's.** The list owns what a row does to the selection, and
+puts it on the cells: a click selects, ⌘ and ⇧ with a click add or extend, a double-click opens,
+and the keys (arrows, ⌘A, Return) live on the list, which holds the focus, not on a row. A style
+can't turn these off or move them: rune-kit's table keeps the click's selection rules to itself,
+and a row in a list is the row's place, not a shape. So the area that takes the pointer is
+always the row's place in the list. A style draws in and around the cells and may lay out what's
+inside them (padding), but never moves them (an offset, a turn, a scale): the hit area can't
+leave a pointer behind, whatever the row's look does as it's hovered or selected, and the
+pointer at a row's very ends stays on it.
+
+**The wiring is the menu and the hover.** By default Phantom attaches both to all the slot
+returns; `wiring.attach_with(part, RowAttach { menu, hover })` turns either off:
+- `menu`: the row's menu on a right-click, and on the Menu key while the row is the cursor. Off,
+  the style puts `wiring.menu()` where it wants it;
+- `hover`: the hovered flag. Off, it stays false; Phantom still hears the pointer for what it does
+  with it (the row's toggle shows stronger).
+
+A row has no `reach`: what a style draws past its cells takes no pointer. A drag of rows (out to
+the Finder, or to reorder) doesn't exist yet; when it comes, it's a part of the wiring with an
+opt-out, as the menu is.
+
+**Focus is the style's**, as a button's: the list's cursor is the focused flag, and each style
+draws it its own way. Phantom's outline shows only while several can be selected, as rune-kit's
+did; Phantom Thieves points a cyan shard at the row.
+
+**Drawings that keep moving.** A row's look may change with time, not only with its state (Phantom
+Thieves' sliver whose corners never rest). `ui.clock()` gives the window's clock and keeps frames
+coming while the row draws from it, so a style pays for such motion only while it shows it.
+
 ## Considered options
 
 - **Face slots** (Phantom builds the element, the style paints inside it): one code path for every
@@ -80,6 +123,12 @@ needs a taller band sets its `toolbar` height there, as Phantom Thieves does (54
   attach there's nothing to forget.
 - **The focus ring in the wiring, a style turning it off:** nearly every style but Phantom would
   turn it off.
+- **Rows: the selection in the wiring, on a part the style picks**, as a button's press is. The
+  click's selection rules (⇧ extends from the anchor, ⌘ toggles) are rune-kit's table's own and
+  out of reach, and a style moving the row's hit area would only buy the flicker the button's rule
+  exists to stop.
+- **Rows: the cells handed as columns, the slot laying them out.** The header and the column
+  grips are laid out by the same widths; a style that laid out its own cells would part them.
 - **A store of eased amounts Phantom keeps for every block:** a style that draws from flags alone,
   or eases its own way, pays for it anyway; the spring helper on local state gives the same.
 
@@ -109,6 +158,13 @@ needs a taller band sets its `toolbar` height there, as Phantom Thieves does (54
   by the control's own press running, whichever element took it, so a style that turned off the
   press and put it elsewhere passes, and one that dropped it fails; they find the control's key on
   the part or around it.
+- **Rows are tested for every style too:** every row takes a click at its left end, its middle and
+  its right end and is selected alone, a ⇧-click on another selects the rows between, and a
+  right-click opens the menu of the selection it's in; with the pointer just inside either end, at
+  the top, the middle and the bottom, it stays hovered, frame after frame, and after the click
+  that selects it; and a selected row with the cursor on it draws otherwise than without.
+- **Phantom's own row goes through its slot**, the table's look moved into it; its stills don't
+  change.
 - **Phantom's own button goes through its slot** as rune-kit's button with its ring; its stills
   don't change.
 - **The pressed flag** comes from a passive press observer and the hover handler, since a drag

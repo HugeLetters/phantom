@@ -21,6 +21,7 @@ mod palette;
 mod path;
 mod popover;
 mod progress;
+pub mod row;
 mod scroll_fade;
 mod sheet;
 mod status;
@@ -53,6 +54,9 @@ pub use palette::PaletteRow;
 #[cfg(test)]
 pub(crate) use path::shown;
 pub use progress::Bar;
+#[cfg(test)]
+pub use row::{RowAttach, RowFlags};
+pub use row::{RowData, RowParts, RowWiring};
 pub use scroll_fade::fading;
 #[cfg(test)]
 pub use sheet::CHIP_REACH;

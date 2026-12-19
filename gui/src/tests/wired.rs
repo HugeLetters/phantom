@@ -11,8 +11,9 @@ use super::{FRAME, app, settle, torrent};
 use crate::service::MemoryService;
 use crate::style::theme::Appearance;
 use crate::style::{Colors, Motion, Spacing, Style, ThemeHalf, begun, styles};
+use crate::ui::row::ROWS;
 use crate::ui::wiring::{Attach, BUILT, Flags, PRESSED, TAP, WIRED};
-use crate::ui::{BlockOverrides, Blocks, ButtonData, Locals, Spring, Ui, Wiring};
+use crate::ui::{BlockOverrides, Blocks, ButtonData, Locals, RowAttach, RowData, RowFlags, RowWiring, Spring, Ui, Wiring};
 
 /// Where a test's slot puts the wiring.
 #[derive(Clone, Copy)]
@@ -548,4 +549,222 @@ fn in_every_style_a_focused_control_draws_otherwise_than_an_unfocused_one() {
             assert!(unfocused != focused, "{}: {key} focused draws as unfocused", style.id());
         }
     }
+}
+
+/// Rows (ADR 0016): the list's three torrents in `style`, nothing selected.
+fn rows_in(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
+    let mut rt = in_style_with(style, MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "B"), torrent(2, "C")]));
+    rt.update(|s, _| s.table.clear_selection());
+    settle(&mut rt);
+    rt
+}
+
+/// The rect of torrent `id`'s row: its cells, as the list laid them out.
+fn row_rect<S: 'static>(rt: &Runtime<S>, id: u64) -> [f32; 4] {
+    let key = id.to_string();
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.role == "row" && e.key.as_deref() == Some(key.as_str()))
+        .unwrap_or_else(|| panic!("row {id} is drawn"))
+        .rect
+}
+
+/// The flags each build of row `id` handed its slot over `frames` frames, the pointer resting at
+/// `x`, `y` as a hand does ([`builds_of`]), and at their end.
+fn row_builds(rt: &mut Runtime<crate::model::Phantom>, id: u64, (x, y): (f32, f32), frames: usize) -> (Vec<RowFlags>, RowFlags) {
+    let key = id.to_string();
+    let from = ROWS.with(|b| b.borrow().len());
+    for i in 0..frames {
+        rt.pointer_move(x + if i % 2 == 0 { 0.05 } else { -0.05 }, y);
+        rt.frame(FRAME);
+    }
+    ROWS.with(|b| {
+        let b = b.borrow();
+        let during = b[from..].iter().filter(|e| e.0 == key).map(|e| e.1).collect();
+        (during, b.iter().rev().find(|e| e.0 == key).expect("it was built").1)
+    })
+}
+
+/// Holds Shift down (`pressed`) or lets it go, as the window reports modifiers.
+fn shift(rt: &mut Runtime<crate::model::Phantom>, pressed: bool) {
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods { shift: pressed, ..Mods::default() }));
+}
+
+#[test]
+fn in_every_style_every_row_takes_a_click_a_shift_click_and_a_right_click_where_its_drawn() {
+    for style in every_style() {
+        for (id, other) in [(0, 2), (1, 0), (2, 1)] {
+            let mut rt = rows_in(style);
+            let [x, y, w, h] = row_rect(&rt, id);
+            let at = format!("{}: row {id}", style.id());
+            // At its left end, past the toggle, and at its right end: where a hover's step and
+            // nudge or a band would draw, not only at the middle.
+            for fx in [0.12, 0.5, 0.98] {
+                let (px, py) = (x + w * fx, y + h / 2.0);
+                rt.pointer_move(px, py);
+                rt.frame(FRAME);
+                rt.pointer_down(px, py);
+                rt.frame(FRAME);
+                rt.pointer_up(px, py);
+                settle(&mut rt);
+                let key = id.to_string();
+                assert!(rt.state.table.is_selected(&key) && rt.state.table.selected_len() == 1, "{at}: a click at {fx} selects it alone");
+                assert!(last_row(id).hovered, "{at}: hovered at {fx}");
+            }
+            // ⇧-click another: the rows between too.
+            let [ox, oy, ow, oh] = row_rect(&rt, other);
+            shift(&mut rt, true);
+            rt.pointer_move(ox + ow / 2.0, oy + oh / 2.0);
+            rt.frame(FRAME);
+            rt.pointer_down(ox + ow / 2.0, oy + oh / 2.0);
+            rt.pointer_up(ox + ow / 2.0, oy + oh / 2.0);
+            // The press reaches the row at the next frame, with the modifiers held then.
+            rt.frame(FRAME);
+            shift(&mut rt, false);
+            settle(&mut rt);
+            let span = id.abs_diff(other) as usize + 1;
+            assert_eq!(rt.state.table.selected_len(), span, "{at}: ⇧-click on {other} selects from {id} to it");
+            assert!(last_row(id).selected && last_row(other).selected, "{at}: both drawn selected");
+            // A right-click opens its menu, for the selection it's in.
+            let (px, py) = (x + w * 0.98, y + h / 2.0);
+            rt.secondary_down(px, py);
+            rt.secondary_up(px, py);
+            settle(&mut rt);
+            assert_eq!(
+                rt.state.menu,
+                crate::menu::Menu::Open(crate::menu::Open::Row { id, at: (px, py) }),
+                "{at}: a right-click at its right end opens its menu"
+            );
+            assert_eq!(rt.state.table.selected_len(), span, "{at}: on a row in the selection, the menu is the selection's");
+        }
+    }
+}
+
+fn last_row(id: u64) -> RowFlags {
+    let key = id.to_string();
+    ROWS.with(|b| b.borrow().iter().rev().find(|e| e.0 == key).expect("the row was built").1)
+}
+
+#[test]
+fn in_every_style_a_pointer_at_a_rows_edge_stays_on_it_hovered_and_selected() {
+    // Just inside the row's ends, near its top and bottom and at its middle: where a style's step,
+    // nudge, band or tilt would move a shape out from under the pointer as the hover comes, or as
+    // a click selects it.
+    for style in every_style() {
+        for fy in [0.1, 0.5, 0.9] {
+            for fx in [0, 1] {
+                let mut rt = rows_in(style);
+                let [x, y, w, h] = row_rect(&rt, 1);
+                let (px, py) = (if fx == 0 { x + 0.75 } else { x + w - 0.75 }, y + h * fy);
+                let at = format!("{}: row 1 at its {} end, {fy} down", style.id(), ["left", "right"][fx]);
+                rt.pointer_move(px, py);
+                rt.frame(FRAME);
+                let (during, last) = row_builds(&mut rt, 1, (px, py), 40);
+                assert!(during.iter().all(|f| f.hovered) && last.hovered, "{at}: hovered, steadily: {during:?}");
+                rt.pointer_down(px, py);
+                rt.frame(FRAME);
+                rt.pointer_up(px, py);
+                rt.frame(FRAME);
+                let (during, last) = row_builds(&mut rt, 1, (px, py), 40);
+                assert!(during.iter().all(|f| f.hovered && f.selected) && last.selected, "{at}: selected, still hovered: {during:?}");
+                assert_eq!(rt.state.table.selected_len(), 1, "{at}: the click selected it");
+            }
+        }
+    }
+}
+
+/// The window's pixels over row `id`.
+fn row_pixels(rt: &mut Runtime<crate::model::Phantom>, id: u64) -> Vec<u8> {
+    let rect = row_rect(rt, id);
+    pixels_around(rt, rect, 0.0)
+}
+
+#[test]
+fn in_every_style_the_rows_cursor_draws_otherwise_than_a_row_it_isnt_on() {
+    // Row 0 selected in both, the pointer off the list: once with the list's cursor on it, once
+    // on row 1 (⇧-click from 1 to 0 leaves the cursor on 0; from 0 to 1, on 1).
+    for style in every_style() {
+        let mut drawn = Vec::new();
+        for (from, to) in [(1, 0), (0, 1)] {
+            let mut rt = rows_in(style);
+            let click = |rt: &mut Runtime<crate::model::Phantom>, id: u64| {
+                let [x, y, w, h] = row_rect(rt, id);
+                rt.pointer_down(x + w / 2.0, y + h / 2.0);
+                rt.pointer_up(x + w / 2.0, y + h / 2.0);
+            };
+            click(&mut rt, from);
+            settle(&mut rt);
+            shift(&mut rt, true);
+            click(&mut rt, to);
+            // The press reaches the row at the next frame, with the modifiers held then.
+            rt.frame(FRAME);
+            shift(&mut rt, false);
+            rt.pointer_move(1.0, 1.0);
+            super::wait(&mut rt, 0.8);
+            assert_eq!(rt.state.table.cursor(), Some(to.to_string().as_str()), "{}: the cursor on {to}", style.id());
+            assert_eq!(rt.state.table.selected_len(), 2, "{}: both selected", style.id());
+            assert_eq!(last_row(0).focused, to == 0, "{}: row 0's flag follows the cursor", style.id());
+            drawn.push(row_pixels(&mut rt, 0));
+        }
+        assert!(drawn[0] != drawn[1], "{}: row 0 with the cursor on it draws as without", style.id());
+    }
+}
+
+/// A style whose row slot turns off the wiring's menu and hover, and puts the menu on the row's
+/// right part only.
+struct OwnRow;
+
+static OWN_ROW: OwnRow = OwnRow;
+
+/// How wide [`OwnRow`]'s part with the menu is, at the row's right end.
+const MENU_PART: f32 = 200.0;
+
+fn own_row(_: &Ui, _: &RowData, cells: El, wiring: &RowWiring) -> El {
+    let menu = el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(MENU_PART).on_secondary_press_local_handler(wiring.menu());
+    wiring.attach_with(cells, RowAttach { menu: false, hover: false }).child(menu)
+}
+
+impl Style for OwnRow {
+    fn id(&self) -> &'static str {
+        "own-row"
+    }
+    fn name(&self) -> &'static str {
+        "Own row"
+    }
+    fn parent(&self) -> Option<&'static dyn Style> {
+        Some(&crate::style::phantom::PHANTOM)
+    }
+    fn settings(&self) -> &'static [crate::style::setting::Setting] {
+        crate::style::phantom::PHANTOM.settings()
+    }
+    fn build(&self, settings: &crate::style::setting::Values) -> crate::style::Built {
+        let mut built = crate::style::phantom::PHANTOM.build(settings);
+        built.blocks.row = Some(Rc::new(own_row));
+        built
+    }
+}
+
+#[test]
+fn a_rows_wiring_without_the_menu_or_the_hover_leaves_them_to_the_style() {
+    let mut rt = rows_in(&OWN_ROW);
+    let [x, y, w, h] = row_rect(&rt, 0);
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    super::wait(&mut rt, 0.2);
+    assert!(!last_row(0).hovered, "the hover flag stays off");
+    assert_eq!(
+        rt.state.screen.hot.map(|id| id.to_string()).as_deref(),
+        Some("0"),
+        "Phantom still hears the pointer: the toggle's strength"
+    );
+    rt.secondary_down(x + 20.0, y + h / 2.0);
+    rt.secondary_up(x + 20.0, y + h / 2.0);
+    settle(&mut rt);
+    assert_eq!(rt.state.menu, crate::menu::Menu::Closed, "no menu where the style put none");
+    rt.secondary_down(x + w - MENU_PART / 2.0, y + h / 2.0);
+    rt.secondary_up(x + w - MENU_PART / 2.0, y + h / 2.0);
+    settle(&mut rt);
+    assert!(
+        matches!(rt.state.menu, crate::menu::Menu::Open(crate::menu::Open::Row { id, .. }) if id.to_string() == "0"),
+        "the menu where it put it"
+    );
 }

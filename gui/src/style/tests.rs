@@ -144,6 +144,7 @@ impl Draws {
             button: self
                 .button
                 .then(|| Rc::new(|_: &Ui, _: &crate::ui::ButtonData, _: &crate::ui::Wiring| rune::el()) as crate::ui::blocks::Button),
+            row: None,
             progress_bar: self.bar.then(|| Rc::new(|_: &Ui, _| rune::el()) as ProgressBar),
             status_dot: self.dot.then(|| Rc::new(|_: &Ui, _| rune::el()) as StatusDot),
             tab: self.tabs.0.then(|| Rc::new(|_: &Ui, _: &str, _| rune::el()) as Tab),

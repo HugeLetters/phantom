@@ -32,6 +32,49 @@ pub fn cut(w: f32, h: f32, lean: f32, jitter: f32, seed: u32) -> Vec<[f32; 2]> {
     vec![[lean + r(1), r(2)], [w + r(3), r(4)], [w - lean + r(5), h + r(6)], [r(7), h + r(8)]]
 }
 
+/// A shard over the `w` × `h` box: a quad sheared one way or the other, its corners knocked out
+/// by up to `reach`, one of them drawn out into a spike along the box's diagonal.
+pub fn blade(w: f32, h: f32, reach: f32, seed: u32) -> Vec<[f32; 2]> {
+    let r = |k: u32| noise(seed.wrapping_mul(31).wrapping_add(k));
+    // Sheared one way or the other, so no corner comes out square.
+    let shear = reach * (0.8 + 0.8 * r(11)) * if r(12) < 0.5 { -1.0 } else { 1.0 };
+    let mut pts = vec![
+        [-reach * (0.3 + r(1)) + shear, -reach * (0.2 + 0.6 * r(2))],
+        [w + reach * (0.2 + 0.8 * r(3)) + shear, -reach * 0.5 * r(4)],
+        [w + reach * (0.1 + 0.5 * r(5)) - shear, h + reach * (0.2 + 0.6 * r(6))],
+        [-reach * (0.1 + 0.6 * r(7)) - shear, h + reach * 0.4 * r(8)],
+    ];
+    // The spike: out of one corner, along the box's diagonal, then half again.
+    let c = (r(9) * 4.0) as usize % 4;
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    let p = pts[c];
+    let (dx, dy) = (p[0] - cx, p[1] - cy);
+    let l = (dx * dx + dy * dy).sqrt().max(1e-3);
+    let len = reach * (1.4 + 1.2 * r(10));
+    pts[c] = [p[0] + dx / l * len, p[1] + dy / l * len * 0.6];
+    pts
+}
+
+/// A *living* quad, as the game draws a highlighted choice: a quad around the `w` × `h` box whose
+/// corners never rest, each drifting on its own slow wave at time `t`. `reach` is how far they go
+/// out; `seed` gives each its rhythm and lean.
+pub fn living(w: f32, h: f32, reach: f32, t: f32, seed: u32) -> Vec<[f32; 2]> {
+    let r = |k: u32| noise(seed.wrapping_mul(29).wrapping_add(k));
+    let wave = |k: u32| {
+        let speed = 2.2 + 2.4 * r(k);
+        let phase = r(k + 40) * std::f32::consts::TAU;
+        0.5 + 0.5 * (t * speed + phase).sin()
+    };
+    // Leaning one way, as a cut, and the far corners reaching the furthest.
+    let lean = reach * (0.6 + 0.6 * r(90)) * if r(91) < 0.5 { -1.0 } else { 1.0 };
+    vec![
+        [-reach * (0.2 + 0.8 * wave(1)) + lean, -reach * (0.3 + 0.9 * wave(2))],
+        [w + reach * (0.4 + 1.4 * wave(3)) + lean, -reach * (0.0 + 0.5 * wave(4))],
+        [w + reach * (0.1 + 0.6 * wave(5)) - lean, h + reach * (0.3 + 0.9 * wave(6))],
+        [-reach * (0.3 + 1.2 * wave(7)) - lean, h + reach * (0.0 + 0.5 * wave(8))],
+    ]
+}
+
 /// `pts` moved by (`dx`, `dy`).
 pub fn moved(pts: &[[f32; 2]], dx: f32, dy: f32) -> Vec<[f32; 2]> {
     pts.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()

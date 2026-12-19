@@ -9,12 +9,12 @@ use std::borrow::Cow;
 
 use client::display;
 use proto::{Status, TorrentInfo};
-use rune::{Align, Cursor, Drag, El, Phase, Tx, el, row};
+use rune::{Align, BoolHandler, Cursor, Drag, El, Phase, PointerHandler, Tx, el, row};
 
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Bar, Table, TableColumn, Tone, Ui};
+use crate::ui::{Bar, RowParts, Table, TableColumn, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -64,6 +64,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
     // header offers it, as its field is the header's name (ADR 0013).
     s.mounted.offer(crate::commands::OnTorrents::ALL.into_iter().filter(|c| *c != crate::commands::OnTorrents::Rename));
     let cui = ui.clone();
+    let rui = ui.clone();
     let mut table = Table::new(
         |s: &Phantom| &s.table,
         |s: &mut Phantom| &mut s.table,
@@ -119,17 +120,30 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
             let align = if matches!(column, "size" | "down" | "up" | "peers" | "eta") { Align::End } else { Align::Start };
             cui.cell(content, align)
         })
-        // The whole row, its padding and the gaps between cells too: a right-click opens its menu
+        // The row as the look's style draws it round its cells (ADR 0016). Its wiring puts on the
+        // whole row, its padding and the gaps between cells too: a right-click opens its menu
         // (VoiceOver's Show Context Menu as well), and the pointer on it strengthens its toggle.
-        .row(|s: &Phantom, i, row| {
+        .row(move |s: &Phantom, i, cells| {
             let id = s.torrents[i].id;
-            row.on_secondary_press(move |s: &mut Phantom, press, tx| row_menu::open(s, id, press, tx)).on_hover_change(
-                move |s: &mut Phantom, inside, tx: &mut Tx| {
-                    if !hover(id)(s, inside) {
-                        tx.live_only();
-                    }
-                },
-            )
+            let key = id.to_string();
+            let parts = RowParts {
+                key: &key,
+                index: i,
+                size: (width, rui.spacing().row),
+                // The list always selects several (`TableState::multi_select`, in `Phantom::new`).
+                multi: true,
+                selected: s.table.is_selected(&key),
+                cursor: s.table.cursor() == Some(key.as_str()),
+            };
+            let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
+                row_menu::open(s, id, press.window(), tx)
+            });
+            let hovered = BoolHandler::new(move |s: &mut Phantom, inside, tx: &mut Tx| {
+                if !hover(id)(s, inside) {
+                    tx.live_only();
+                }
+            });
+            rui.row(parts, cells, menu, hovered)
         })
         .on_sort(|s: &mut Phantom, column, dir, _| sort(&mut s.torrents, column, dir))
         // Double-click (which selects its row first), or Return: Open, for the one torrent
@@ -137,7 +151,8 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .on_open(|s: &mut Phantom, _, _| crate::shortcuts::open_by_return(s))
         .on_select(|s: &mut Phantom, _, _| follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane));
     // A right-click on the header (the rows have their own menu) lists the columns.
-    ui.table(s, table)
+    // Its rows draw their own selection and hover, as the look's style draws a row.
+    ui.row_table(s, table)
         .grow(1.0)
         .min_h(0.0)
         .on_secondary_press_local(columns_menu::open)
