@@ -27,6 +27,13 @@ any of it and do that part itself. Focus isn't drawn by
 the wiring: each style shows it its own way from the focused flag.
 _Avoid_: behaviour, handlers, hit area
 
+**Editor**:
+A text field's editing, which Phantom builds and a field's slot places: Rune's text, typing, caret,
+selection and IME with Phantom's handlers on it. A style may set its font and colors and draw the
+frame, focus and refused look around it, never its behaviour or where its text starts
+([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)). A field's wiring, in effect.
+_Avoid_: input, text box (for the editor alone)
+
 **Local state**:
 What a block keeps between frames for one element in one window (a spring's position, an
 activation's seed), made on first use and dropped once the window no longer draws the element.

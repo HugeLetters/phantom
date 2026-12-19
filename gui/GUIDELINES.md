@@ -208,6 +208,13 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   begun: `in_every_style_a_pointer_at_a_controls_edge_keeps_its_hover_and_press_steady`, and
   `phantom_thieves_add_takes_the_pointer_where_its_hover_swelled_it` and
   `what_reaches_past_the_part_takes_the_pointer_while_its_there`, in `gui/src/tests/wired.rs`.
+- **A field's text never moves for its look** (ADR 0016): in every style a field's text starts 8
+  points in from its left and sits in the middle of its height, so opening a field over a text,
+  focusing it or refusing what's in it moves nothing. A style frames the editing and may set the
+  text's font and colors; refused shows in the style's own way, never as a red outline, and the
+  screen's note (the error icon before the text) says why. Enforced, for every style and every style
+  begun: `in_every_style_a_refused_link_shows_its_note_and_moves_nothing` and
+  `in_every_style_a_focused_field_draws_its_frame_otherwise`, in `gui/src/tests/fields.rs`.
 
 ## Platforms
 

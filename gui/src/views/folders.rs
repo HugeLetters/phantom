@@ -205,6 +205,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
     if let Some((field, _)) = &f.naming {
         let field = ui
             .text_field("folders-new-field", field, label)
+            .refused(f.note().is_some())
             .placeholder(label)
             .on_edit(|s: &mut Phantom| &mut s.placing.folders.as_mut().and_then(|f| f.naming.as_mut()).expect("New Folder… is open").0)
             .on_submit(|s: &mut Phantom, _| {

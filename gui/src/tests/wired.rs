@@ -322,7 +322,7 @@ fn in_style(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
 }
 
 /// [`in_style`] on `service`.
-fn in_style_with(style: &'static dyn Style, service: MemoryService) -> Runtime<crate::model::Phantom> {
+pub(super) fn in_style_with(style: &'static dyn Style, service: MemoryService) -> Runtime<crate::model::Phantom> {
     let mut rt = app(service);
     rt.update(move |s, _| {
         for half in [Appearance::Light, Appearance::Dark] {
@@ -351,7 +351,7 @@ fn wired<S: 'static>(rt: &Runtime<S>) -> Vec<(String, [f32; 4])> {
 }
 
 /// Every style there is, and those begun.
-fn every_style() -> impl Iterator<Item = &'static dyn Style> {
+pub(super) fn every_style() -> impl Iterator<Item = &'static dyn Style> {
     styles().iter().chain(begun()).copied()
 }
 
