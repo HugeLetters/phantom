@@ -21,8 +21,16 @@ impl Ui {
         table.style(self.table_style()).build(s, &self.k).no_focus_ring()
     }
 
+    /// A table whose rows the look's style draws ([`Ui::row`], from the table's
+    /// [`Table::row`]): the table draws no fill, tint or outline of its own on them.
+    pub fn row_table<S: 'static>(&self, s: &S, table: Table<S>) -> El {
+        let clear = rune::Color::TRANSPARENT;
+        let style = TableStyle { selected: clear, stripe: clear, ..self.table_style() };
+        table.style(style).cursor_outline(false).build(s, &self.k).no_focus_ring()
+    }
+
     /// The kit's table style, with the look's row and header heights and cell padding.
-    fn table_style(&self) -> TableStyle {
+    pub(super) fn table_style(&self) -> TableStyle {
         let sp = &self.spacing;
         TableStyle { row_height: sp.row, header_height: sp.table_header, cell_pad: sp.cell_pad, ..TableStyle::from_kit(&self.k) }
     }

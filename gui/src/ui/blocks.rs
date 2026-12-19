@@ -14,9 +14,12 @@
 //! all of it unless the slot attaches it to a part. Focus is the slot's to draw: the wiring draws
 //! no ring. What a block keeps between frames is local state ([`Ui::local`], [`Ui::spring`]).
 //!
-//! Still to come with Persona 5's other blocks: a list row through the same wiring, and selection
-//! as a progress input (P5 draws its bar by selection too; the torrent's halted status it has:
-//! [`super::Bar`]).
+//! A torrent list row is one too ([`Row`]): the slot gets the row's cells as the list laid them
+//! out, the part that takes the pointer, and draws in and around them; its [`RowWiring`] puts the
+//! row's menu and hover on them.
+//!
+//! Still to come with Persona 5's other blocks: selection as a progress input (P5 draws its bar by
+//! selection too; the torrent's halted status it has: [`super::Bar`]), and the cells themselves.
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
@@ -26,12 +29,16 @@ use std::rc::Rc;
 use machine::Every;
 use rune::El;
 
-use super::{BandSide, Bar, ButtonData, Icon, Tone, Ui, Wiring};
+use super::{BandSide, Bar, ButtonData, Icon, RowData, RowWiring, Tone, Ui, Wiring};
 
 /// Draws a button of its own size and shape from its data and what it's doing now
 /// ([`ButtonData`]). Phantom's behaviour comes with it in the [`Wiring`]: the slot attaches it to
 /// the part that takes the pointer, or leaves it to Phantom to attach to all it returns.
 pub type Button = Rc<dyn Fn(&Ui, &ButtonData, &Wiring) -> El>;
+/// Draws a torrent list row from what it's doing now ([`RowData`]) and its cells, as the list laid
+/// them out at the row's place: the part that takes the pointer, which the slot draws in and
+/// around but doesn't move. Phantom's behaviour comes with it in the [`RowWiring`].
+pub type Row = Rc<dyn Fn(&Ui, &RowData, El, &RowWiring) -> El>;
 /// Draws a progress bar: a fraction, or a torrent halted with no number and why ([`Bar`]).
 pub type ProgressBar = Rc<dyn Fn(&Ui, Bar) -> El>;
 /// Draws a dot in the color of `tone`.
@@ -55,6 +62,7 @@ pub type Icons = Rc<dyn Fn(Icon) -> Option<&'static rune::Icon>>;
 pub struct BlockOverrides {
     pub icons: Option<Icons>,
     pub button: Option<Button>,
+    pub row: Option<Row>,
     pub progress_bar: Option<ProgressBar>,
     pub status_dot: Option<StatusDot>,
     pub tab: Option<Tab>,
@@ -68,6 +76,7 @@ pub struct BlockOverrides {
 pub struct Blocks {
     pub icons: Vec<(Icon, &'static rune::Icon)>,
     pub button: Button,
+    pub row: Row,
     pub progress_bar: ProgressBar,
     pub status_dot: StatusDot,
     pub tab: Tab,
@@ -83,6 +92,7 @@ impl Blocks {
         Blocks {
             icons: Icon::every().into_iter().map(|i| (i, icon(i))).collect(),
             button: Rc::new(super::button::phantom),
+            row: Rc::new(super::row::phantom),
             progress_bar: Rc::new(super::progress::phantom),
             status_dot: Rc::new(super::status::phantom_dot),
             tab: Rc::new(super::tabs::phantom_tab),
@@ -102,6 +112,7 @@ impl Blocks {
         Blocks {
             icons: self.icons,
             button: style.button.clone().unwrap_or(self.button),
+            row: style.row.clone().unwrap_or(self.row),
             progress_bar: style.progress_bar.clone().unwrap_or(self.progress_bar),
             status_dot: style.status_dot.clone().unwrap_or(self.status_dot),
             tab: style.tab.clone().unwrap_or(self.tab),
