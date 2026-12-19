@@ -63,7 +63,9 @@ pub use status::Tone;
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use text::{shorten_middle, shorten_path, shorten_path_after};
-pub use text_field::TEXT_INSET;
+#[cfg(test)]
+pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags};
+pub use text_field::{Editor, FieldData, TEXT_INSET};
 pub use wiring::Wiring;
 
 #[derive(Clone)]

@@ -240,6 +240,7 @@ fn rename_field(s: &Phantom, ui: &Ui, title: El, room: f32) -> El {
     let field = ui
         .text_field("rename-field", &s.rename.field, "Name")
         .text_style(font)
+        .refused(s.rename.note().is_some())
         .height(height)
         .on_edit(|s: &mut Phantom| &mut s.rename.field)
         .on_submit(|s: &mut Phantom, _| renaming::submit(s))

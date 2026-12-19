@@ -185,6 +185,7 @@ fn names_dialog(clash: &Clash, names: &Names, ui: &Ui, window: Option<(f32, f32)
     let foot = DialogButtons::new(ui.button("clash-move", go).primary().on_press(submit_names).build()).cancel(cancel);
     let fields = names.fields.iter().enumerate().map(|(i, f)| {
         ui.text_field(format!("clash-name-field-{i}"), &f.field, "Name")
+            .refused(f.note().is_some())
             .on_edit(move |s: &mut Phantom| {
                 &mut s.moving.dialog_mut().and_then(|c| c.names.as_mut()).expect("Rename… is open").fields[i].field
             })
@@ -222,6 +223,7 @@ fn name_field(clash: &Clash, ui: &Ui) -> El {
     let Some(naming) = &clash.renaming else { return col() };
     let field = ui
         .text_field("clash-name-field", &naming.field, "Name")
+        .refused(naming.note().is_some())
         .on_edit(|s: &mut Phantom| &mut s.moving.dialog_mut().and_then(|c| c.renaming.as_mut()).expect("Rename… is open").field)
         .on_submit(|s: &mut Phantom, _| submit_name(s))
         .on_key(|s: &mut Phantom, ev: &rune::KeyEvent, _: &mut rune::Tx| match ev.key {
