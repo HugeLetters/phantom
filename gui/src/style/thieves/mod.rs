@@ -6,6 +6,7 @@
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
 mod button;
+pub mod fonts;
 mod shapes;
 
 #[cfg(test)]

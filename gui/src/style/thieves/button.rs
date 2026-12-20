@@ -25,15 +25,15 @@
 //! shadow and the letters take none. It turns Rune's ring off: the cyan copy is the focus
 //! ([ADR 0016]).
 //!
-//! The serif is Besley Black (OFL), not bundled yet: where it isn't installed, macOS's
-//! Superclarendon, then DejaVu. The other faces are the spec's, macOS's (Arial Rounded MT Bold,
-//! Futura and the rest); elsewhere they fall back to DejaVu, a stand-in.
+//! The letters are set in three faces bundled with the style ([`super::fonts`]): Besley Black,
+//! Nunito Bold and Jost* Heavy, the same on every platform.
 //!
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 
+use super::fonts;
 use super::shapes::{Leaned, activation_seed, clip_convex, cover, hatch, inflate, key_seed, living, loose, moved, noise, tilt};
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Size, Spring, Ui};
 
@@ -306,16 +306,9 @@ struct Room {
     k: f32,
 }
 
-/// Heavy and serif faces mixed, as the pause menu mixes them, each with its cap height: the
-/// sketch's set. Elsewhere than macOS each falls back to DejaVu.
-const MIXED: [(&str, f32, f32); 6] = [
-    ("Futura, DejaVu Sans", 800.0, 0.70),
-    ("Besley, Superclarendon, DejaVu Serif", 900.0, 0.72),
-    ("Arial Rounded MT Bold, DejaVu Sans", 700.0, 0.72),
-    ("Times New Roman, DejaVu Serif", 700.0, 0.66),
-    ("Arial Black, DejaVu Sans", 900.0, 0.72),
-    ("Impact, DejaVu Sans", 400.0, 0.79),
-];
+/// The faces some letters take instead of the rounded one, as the pause menu mixes them, each with
+/// its weight and cap height: the three bundled ones.
+const MIXED: [(&str, f32, f32); 3] = [(fonts::GEOMETRIC, 800.0, 0.70), (fonts::SERIF, 900.0, 0.72), (fonts::ROUNDED, 700.0, 0.72)];
 
 /// `word` as ransom letters in `ink` on a face of `ground`, as the sketch sets them: a serif
 /// capital, the rest rounded with some letters in other faces, each tilted a little; at least one
@@ -343,14 +336,14 @@ fn lettered(word: &str, hint: Option<(&str, f32)>, ink: Color, ground: Color, k:
     for (i, ch) in chars.iter().enumerate() {
         let n = seed.wrapping_add(i as u32 * 13);
         let (glyph, font) = if i == 0 {
-            (ch.to_string(), face("Besley, Superclarendon, DejaVu Serif", 18.0, 900.0))
+            (ch.to_string(), face(fonts::SERIF, 18.0, 900.0))
         } else if lower.contains(&i) {
-            (ch.to_lowercase().collect(), face("Besley, Superclarendon, DejaVu Serif", 14.5, 900.0))
+            (ch.to_lowercase().collect(), face(fonts::SERIF, 14.5, 900.0))
         } else if noise(n) > 0.6 {
             let (name, weight, ratio) = MIXED[(noise(n + 4) * MIXED.len() as f32) as usize % MIXED.len()];
             (ch.to_string(), face(name, cap / ratio, weight))
         } else {
-            (ch.to_string(), face("Arial Rounded MT Bold, DejaVu Sans", 14.0, 700.0))
+            (ch.to_string(), face(fonts::ROUNDED, 14.0, 700.0))
         };
         let t = text(glyph).font(font);
         let letter = if Some(i) == boxed { el().fill(ink).px(1.5 * k).child(t.color(ground)) } else { el().child(t.color(ink)) };

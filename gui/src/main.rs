@@ -52,6 +52,8 @@ use windows::{Inbox, Which, Window};
 /// Rune calls this before every frame: drain what the service sent since the last one, in order:
 /// live data is applied, answers run.
 fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
+    // A style's bundled faces, for every window, at the first frame.
+    style::thieves::fonts::register(tx);
     // What Settings asked first: a change made there is older than anything the service sends now.
     let posted = Inbox::run(s, |s| &s.inbox, tx);
     let incoming = s.service.poll(now);
@@ -164,6 +166,7 @@ fn on_reopen(s: &mut Phantom, _: bool, _: &mut Tx) -> bool {
 /// Rune calls this before every frame of Settings: what the main window posted, then a field that
 /// lost the focus applies its text, and the main window hears what it should know of Settings.
 fn settings_poll(s: &mut SettingsWindow, now: f64, tx: &mut Tx) -> bool {
+    style::thieves::fonts::register(tx);
     let posted = Inbox::run(s, |s| &s.inbox, tx);
     let screen = model::settings::follow_screen(s);
     model::settings::keep_picker_in_sight(s, tx, model::settings::follow_focus);
