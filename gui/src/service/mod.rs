@@ -64,6 +64,8 @@ pub trait Service {
         to: BTreeMap<usize, proto::FilePath>,
         done: Done<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
     );
+    /// `proto::Request::Folders`: the folders on disk inside torrent `id`'s own folder.
+    fn folders(&mut self, id: TorrentId, done: Done<Result<Vec<proto::FolderOnDisk>, Failure>>);
     /// `proto::Request::Stream`: a URL to stream file `file` of torrent `id` from, if it's one to stream now.
     fn stream(&mut self, id: TorrentId, file: usize, done: Done<Result<Option<proto::StreamUrl>, Failure>>);
     /// `proto::Request::Undo`: what was undone, or why it couldn't be.

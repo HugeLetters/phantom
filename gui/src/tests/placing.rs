@@ -321,6 +321,37 @@ fn new_folder_adds_one_inside_the_chosen_and_the_files_go_there() {
     assert_eq!(paths(&rt)[2], "Cover/Scans/front.jpg");
 }
 
+/// A folder the person made inside the torrent's folder, which holds none of its files, is in the
+/// list as the torrent's own are (#1331), with what's in it; Move places the files in it. New
+/// Folder… with its name takes it rather than adding another.
+#[test]
+fn a_folder_made_by_hand_is_listed_and_the_files_go_there() {
+    let service = album_and_movie()
+        .folder_on_disk("/Users/me/Downloads/Album/haha")
+        .taken_on_disk("/Users/me/Downloads/Album/haha/mine.nfo")
+        .folder_on_disk("/Users/me/Downloads/Elsewhere");
+    let probe = service.probe();
+    let mut rt = selected(service, 2, 1);
+    file_pick(&mut rt, 2, MOVE_TO_FOLDER);
+    let folders = rt.state.placing.folders.as_ref().expect("the list");
+    let shown: Vec<(&str, usize)> = folders.folders.iter().map(|f| (f.path.as_str(), f.items)).collect();
+    assert_eq!(shown, [("", 3), ("Cover", 1), ("haha", 1)], "haha after Cover, with mine.nfo in it; nothing outside");
+    let row = placing_row(&rt, "haha");
+    assert!(texts(&rt, &format!("folders-row-{row}")).iter().any(|t| t == "1 item"), "a row as the torrent's own");
+    tap(&mut rt, "folders-new");
+    rt.paste("haha");
+    key(&mut rt, Key::Enter);
+    let folders = rt.state.placing.folders.as_ref().expect("still open");
+    assert_eq!(folders.folders.len(), 3, "no second haha");
+    assert_eq!(folders.folders[folders.chosen].path, "haha");
+    tap(&mut rt, "folders-move");
+    assert_eq!(places_sent(&probe), [(vec![1], place(&[(2, "haha/front.jpg")]))]);
+}
+
+fn placing_row(rt: &Runtime<Phantom>, path: &str) -> usize {
+    rt.state.placing.folders.as_ref().and_then(|f| f.folders.iter().position(|x| x.path == path)).expect("listed")
+}
+
 /// Something of the person's at a new path asks in the clash dialog, as a Rename's does: Use existing,
 /// Replace, Rename… (#1019) or Cancel. Replace sends the Place again, answered, and
 /// the file goes.

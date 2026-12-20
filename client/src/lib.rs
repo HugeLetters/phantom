@@ -276,6 +276,14 @@ impl Client {
         }
     }
 
+    /// The folders on disk inside torrent `id`'s own folder ([`Request::Folders`]).
+    pub fn folders(&mut self, id: TorrentId) -> Result<Vec<proto::FolderOnDisk>, Failure> {
+        match self.call(&Request::Folders { id })? {
+            Response::Folders { folders } => Ok(folders),
+            other => Err(unexpected(other)),
+        }
+    }
+
     /// A URL to stream file `file` of torrent `id` from, if it's one to stream now ([`Request::Stream`]).
     pub fn stream(&mut self, id: TorrentId, file: usize) -> Result<Option<proto::StreamUrl>, Failure> {
         match self.call(&Request::Stream { id, file })? {

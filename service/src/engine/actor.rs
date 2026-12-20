@@ -149,6 +149,11 @@ pub(super) enum Message {
         to: BTreeMap<usize, proto::FilePath>,
         reply: oneshot::Sender<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
     },
+    /// Torrent `id`'s own folder, for the folders in it (`proto::Request::Folders`).
+    OwnFolder {
+        id: TorrentId,
+        reply: oneshot::Sender<Result<std::path::PathBuf, Failure>>,
+    },
     /// File `file` of torrent `id`, to stream (`proto::Request::Stream`): none if it isn't one to stream now.
     Stream {
         id: TorrentId,
@@ -983,6 +988,7 @@ impl Actor {
             | Message::Clashes { .. }
             | Message::FreeName { .. }
             | Message::FreePlaces { .. }
+            | Message::OwnFolder { .. }
             | Message::Stream { .. }
             | Message::AddFinished { .. }
             | Message::Claim { .. }
@@ -1008,6 +1014,7 @@ impl Actor {
             Message::Clashes { ids, to, names, reply } => drop(reply.send(self.clashes(ids, to, names).await)),
             Message::FreeName { id, to, reply } => drop(reply.send(self.free_name(id, &to))),
             Message::FreePlaces { id, to, reply } => drop(reply.send(self.free_places(id, &to))),
+            Message::OwnFolder { id, reply } => drop(reply.send(self.own_folder(id))),
             Message::Stream { id, file, reply } => drop(reply.send(self.stream(id, file))),
             Message::AddFinished { id, task, added } => self.add_finished(id, task, added).await,
             Message::Claim { id, task, files, reply } => self.claim(id, task, files, reply),

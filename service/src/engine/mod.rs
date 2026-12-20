@@ -25,6 +25,7 @@ mod bitv;
 mod default_folder;
 mod drives;
 mod files;
+mod folders;
 mod held;
 mod hold;
 mod in_use;
@@ -459,6 +460,14 @@ impl Engine {
         to: std::collections::BTreeMap<usize, proto::FilePath>,
     ) -> Result<std::collections::BTreeMap<usize, proto::FilePath>, Failure> {
         self.ask(|reply| Message::FreePlaces { id, to, reply }).await?
+    }
+
+    /// What `proto::Request::Folders` says it does: the actor names the torrent's own folder, and the
+    /// disk is read on a thread of its own, so a drive slow to answer holds up nothing else.
+    pub async fn folders(&self, id: TorrentId) -> Result<Vec<proto::FolderOnDisk>, Failure> {
+        let own = self.ask(|reply| Message::OwnFolder { id, reply }).await??;
+        let found = tokio::task::spawn_blocking(move || folders::on_disk(&own)).await;
+        found.map_err(|e| Failure::from(anyhow::anyhow!("reading the folders: {e}")))
     }
 
     /// File `file` of torrent `id` (as clients number them), to stream (#126); none if it isn't one to

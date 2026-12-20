@@ -103,6 +103,16 @@ pub enum Request {
         #[serde(with = "number_keys")]
         to: BTreeMap<usize, FilePath>,
     },
+    /// The folders on disk inside torrent `id`'s own folder, for Move to Folder…'s list (#1331): real
+    /// folders only, every level down, answered with `Folders`, each as a path in the torrent's folder.
+    /// Not one that's a symlink or on another volume (a mount point), nor what's in it, so a file
+    /// placed in one stays inside the torrent's folder; nor Phantom's own (`.phantom`), nor one whose
+    /// name a file can't have ([`FileName`]). Read from the disk as it is when asked; none when the
+    /// folder isn't there. Nothing is started or changed. Refused as a Place is for a torrent of one
+    /// file or one not in the list.
+    Folders {
+        id: TorrentId,
+    },
     /// A URL to stream file `file` (its [`File::index`]) of torrent `id` from while it downloads (#126),
     /// answered with `Stream`: the same one each time, until the torrent leaves the list, the service
     /// stops, or nothing has been connected for an hour. Nothing of the torrent is started or changed: one that's paused stays so, and a player gets
@@ -412,6 +422,14 @@ pub struct Answered {
     pub found: Vec<Found>,
 }
 
+/// A folder on disk inside a torrent's own folder ([`Request::Folders`]).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct FolderOnDisk {
+    pub path: FilePath,
+    /// How many files and folders are directly in it, but those whose names start with `.`, as Finder shows it.
+    pub items: usize,
+}
+
 /// A file a Move found at a path its torrent's files take in the new destination, as it was then:
 /// its volume and inode (which a rename keeps), its length and its modification time tell it from
 /// another put at that path since, or from itself written since.
@@ -517,6 +535,10 @@ pub enum Response {
     FreePlaces {
         #[serde(with = "number_keys")]
         to: BTreeMap<usize, FilePath>,
+    },
+    /// The folders a `Folders` found, by path.
+    Folders {
+        folders: Vec<FolderOnDisk>,
     },
     /// The URL a `Stream` asked for; none: the file isn't one to stream now (it's whole, or of a kind that
     /// can't be, or set Off, or its torrent isn't Ready), and Open opens it from the disk.

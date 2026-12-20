@@ -198,6 +198,10 @@ impl Service for SocketService {
         self.run(move |c| c.free_places(id, to), done);
     }
 
+    fn folders(&mut self, id: TorrentId, done: Done<Result<Vec<proto::FolderOnDisk>, Failure>>) {
+        self.run(move |c| c.folders(id), done);
+    }
+
     fn stream(&mut self, id: TorrentId, file: usize, done: Done<Result<Option<proto::StreamUrl>, Failure>>) {
         self.run(move |c| c.stream(id, file), done);
     }

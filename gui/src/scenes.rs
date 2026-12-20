@@ -562,6 +562,17 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         model::placing::open_folders(s);
         model::placing::choose(s, 1);
     }),
+    // `place-folders-disk` (#1331): Extras and haha, folders the person made in it, among its own (`--at 0.5`).
+    ("place-folders-disk", |s| {
+        let at = "/Users/me/Downloads/Big Buck Bunny (2008)";
+        let service = demo_service()
+            .folder_on_disk(format!("{at}/haha"))
+            .taken_on_disk(format!("{at}/haha/notes.txt"))
+            .taken_on_disk(format!("{at}/Extras/Trailer.mp4"))
+            .taken_on_disk(format!("{at}/Extras/Stills/01.png"));
+        bunny(s, service, 7);
+        model::placing::open_folders(s);
+    }),
     ("place-new-folder", |s| {
         bunny(s, demo_service(), 7);
         model::placing::open_folders(s);
