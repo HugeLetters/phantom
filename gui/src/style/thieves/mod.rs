@@ -1,7 +1,8 @@
 //! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
 //! begun: its button, the first block a style builds itself ([ADR 0016]), and a band tall enough
-//! for it to swell and tilt in. Everything else is still Phantom's, its parent, in the Tone its own Tone says. In debug builds and tests only,
-//! until it's whole.
+//! for it to swell and tilt in. Everything else is still Phantom's, its parent, in the Tone its own Tone says. In every build,
+//! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
+//! only through [`super::begun`]).
 //!
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 

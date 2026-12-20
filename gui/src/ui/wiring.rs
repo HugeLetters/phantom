@@ -251,7 +251,6 @@ impl<P: Part> Wiring<P> {
     /// pointer that was in it ([ADR 0016]).
     ///
     /// [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
-    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
     pub fn reach(&self, el: El) -> El {
         // A handler makes it an element the pointer lands on, and its hover the part's.
         let el = el.chain_on_hover_change_handler(BoolHandler::any(|_, _| {}));

@@ -10,30 +10,21 @@ pub const ROUNDED: &str = "Nunito, Arial Rounded MT Bold, DejaVu Sans";
 /// The geometric sans a few letters take: Jost* Heavy, then Futura, then DejaVu.
 pub const GEOMETRIC: &str = "Jost*, Jost, Futura, DejaVu Sans";
 
-/// The font files, in a build that has Phantom Thieves ([`crate::style::styles`]).
-#[cfg(any(test, debug_assertions))]
-const FILES: [&[u8]; 3] = [
-    include_bytes!("fonts/Besley-Black.ttf"),
-    include_bytes!("fonts/Jost-800-Heavy.ttf"),
-    include_bytes!("fonts/Nunito-Bold.ttf"),
-];
+/// The font files.
+const FILES: [&[u8]; 3] =
+    [include_bytes!("fonts/Besley-Black.ttf"), include_bytes!("fonts/Jost-800-Heavy.ttf"), include_bytes!("fonts/Nunito-Bold.ttf")];
 
 /// Hands the faces to Rune's text engine, for every window, once: Rune keeps them for the
 /// process. A file Rune can't read is left out, and its names fall back to the system's.
 pub fn register(tx: &mut rune::Tx) {
-    #[cfg(any(test, debug_assertions))]
-    {
-        thread_local! {
-            static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-        }
-        if !DONE.with(|d| d.replace(true)) {
-            for file in FILES {
-                tx.add_font(file);
-            }
+    thread_local! {
+        static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if !DONE.with(|d| d.replace(true)) {
+        for file in FILES {
+            tx.add_font(file);
         }
     }
-    #[cfg(not(any(test, debug_assertions)))]
-    let _ = tx;
 }
 
 #[cfg(test)]

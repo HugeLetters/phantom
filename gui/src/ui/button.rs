@@ -74,7 +74,6 @@ pub enum Size {
 /// doing now.
 pub struct ButtonData<'a> {
     /// What tests and menus find it by; the key of its local state ([`Ui::local`]).
-    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
     pub key: &'a str,
     pub label: &'a str,
     /// How much it stands out: primary, secondary or quiet.

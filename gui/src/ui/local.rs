@@ -86,7 +86,6 @@ impl Locals {
     }
 }
 
-#[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
 /// A spring a value glides on: `omega` how quick it is (radians a second: higher is stiffer),
 /// `zeta` how it lands (1 without overshoot, below 1 with a bounce).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,7 +94,6 @@ pub struct Spring {
     pub zeta: f32,
 }
 
-#[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
 /// Where a spring is and how fast it's going, and when it was last stepped.
 #[derive(Default)]
 struct Glide {
@@ -108,13 +106,10 @@ struct Glide {
     resting: bool,
 }
 
-#[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
 /// Close enough to the target, and slow enough, to land on it.
 const REST: f32 = 1e-3;
-#[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
 /// The step a spring is integrated in, in seconds.
 const STEP: f64 = 1.0 / 240.0;
-#[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
 /// The most time a spring catches up on at once: after a long pause it has landed anyway.
 const CATCH_UP: f64 = 1.0;
 
@@ -131,7 +126,6 @@ impl Ui {
         self.locals.get(key)
     }
 
-    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
     /// The window's clock, in seconds (virtual in a headless run), for a block drawn from time
     /// itself, as a shape whose corners drift: reading it draws the window again next frame, so
     /// a block reads it only while it moves.
@@ -140,7 +134,6 @@ impl Ui {
         self.locals.now()
     }
 
-    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
     /// `name`'s value for the element keyed `key`, gliding toward `target` on `spring` and kept
     /// as its local state: it starts at its first target, and the window draws frames while it's
     /// on its way, on the window's clock (virtual in a headless run).

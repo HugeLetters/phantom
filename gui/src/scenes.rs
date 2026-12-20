@@ -26,8 +26,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("0");
     }),
     // The demo in Phantom Thieves, each half in its own Tone, a link in the field so Add can
-    // take it, in a debug build (#1012: only its button is its own so far); the demo unchanged in a
-    // release one, which has no Phantom Thieves.
+    // take it (#1012: only its button and its faces are its own so far).
     ("thieves", |s| {
         s.service = Box::new(demo_service());
         s.table.select("0");
