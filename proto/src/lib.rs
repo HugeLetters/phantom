@@ -11,6 +11,7 @@ pub mod files;
 mod fnv;
 pub mod layout;
 mod magnet;
+mod number_keys;
 pub mod platform;
 pub use fnv::fnv1a;
 pub use magnet::magnet;
@@ -78,7 +79,7 @@ pub enum Request {
     Clashes {
         ids: Vec<TorrentId>,
         to: AbsolutePath,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty", with = "number_keys")]
         names: BTreeMap<TorrentId, FileName>,
     },
     /// A name torrent `id` could take in the folder `to`, as its Move's Rename… (#270) offers: its
@@ -99,6 +100,7 @@ pub enum Request {
     /// isn't listed, or a torrent not in the list.
     FreePlaces {
         id: TorrentId,
+        #[serde(with = "number_keys")]
         to: BTreeMap<usize, FilePath>,
     },
     /// A URL to stream file `file` (its [`File::index`]) of torrent `id` from while it downloads (#126),
@@ -213,6 +215,7 @@ pub enum TorrentCommand {
     /// takes both for the same name. A file sent to
     /// the path it has does nothing. On the undo stack: an `Undo` places them back, asking no clash.
     PlaceFiles {
+        #[serde(with = "number_keys")]
         to: BTreeMap<usize, FilePath>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clash: Option<Answered>,
@@ -512,6 +515,7 @@ pub enum Response {
     },
     /// The paths a `FreePlaces` found: its files, as sent, the clashing ones numbered.
     FreePlaces {
+        #[serde(with = "number_keys")]
         to: BTreeMap<usize, FilePath>,
     },
     /// The URL a `Stream` asked for; none: the file isn't one to stream now (it's whole, or of a kind that
@@ -2211,6 +2215,30 @@ mod tests {
     fn a_relative_path_does_not_deserialize() {
         assert_eq!(serde_json::from_str::<AbsolutePath>(r#""/Users/me""#).unwrap(), AbsolutePath::new("/Users/me").unwrap());
         assert!(serde_json::from_str::<AbsolutePath>(r#""Films""#).is_err());
+    }
+
+    /// A map keyed by number arrives (#1328): JSON writes its keys as strings, and a tagged enum
+    /// reads its fields only after its tag, from what it kept of them, where a key is a string.
+    #[test]
+    fn a_map_keyed_by_number_travels() {
+        let to = BTreeMap::from([(0, FilePath::new("haha/a.srt").unwrap()), (7, FilePath::new("haha/b.srt").unwrap())]);
+        let requests = [
+            Request::Torrents { ids: vec![1], command: TorrentCommand::PlaceFiles { to: to.clone(), clash: None } },
+            Request::FreePlaces { id: 1, to: to.clone() },
+            Request::Clashes {
+                ids: vec![1],
+                to: AbsolutePath::new("/d").unwrap(),
+                names: BTreeMap::from([(1, FileName::new("haha").unwrap())]),
+            },
+        ];
+        for request in requests {
+            let json = serde_json::to_string(&request).unwrap();
+            let arrived = serde_json::from_str::<Request>(&json).unwrap_or_else(|e| panic!("{json} doesn't arrive: {e}"));
+            assert_eq!(serde_json::to_string(&arrived).unwrap(), json);
+        }
+        let json = serde_json::to_string(&Response::FreePlaces { to }).unwrap();
+        let arrived = serde_json::from_str::<Response>(&json).unwrap_or_else(|e| panic!("{json} doesn't arrive: {e}"));
+        assert_eq!(serde_json::to_string(&arrived).unwrap(), json);
     }
 
     #[test]
