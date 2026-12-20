@@ -1453,7 +1453,9 @@ fn tell_happened(s: &mut Phantom, happened: Happened, action: proto::UndoAction,
         let next = s.changes.state.top().and_then(crate::changes::machine::Change::entry);
         (next == Some(seq)).then(|| crate::shortcuts::hint(crate::commands::InApp::Undo))
     }));
-    undo.off = Some(Rc::new(move |s: &Phantom| off.off(&s.undo, &s.undos).map(|why| display::undo::undo_off(&why, &named(&s.torrents), &crate::ui::sentence_path))));
+    undo.off = Some(Rc::new(move |s: &Phantom| {
+        off.off(&s.undo, &s.undos).map(|why| display::undo::undo_off(&why, &named(&s.torrents), &crate::ui::sentence_path))
+    }));
     let count = match action {
         proto::UndoAction::TrashFiles { count } | proto::UndoAction::PlaceFiles { count } | proto::UndoAction::SetPriority { count } => {
             count

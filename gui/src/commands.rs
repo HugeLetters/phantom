@@ -1426,7 +1426,9 @@ impl Command {
         };
         let off: Vec<&Answer> = torrents.iter().map(|t| t.actions.get(action)).filter(|a| **a != Answer::Does).collect();
         let why = client::display::torrents::why_off(&off, &crate::ui::sentence_path)?;
-        off.into_iter().find(|a| client::display::torrents::why_off(&[a], &crate::ui::sentence_path).as_deref() == Some(why.as_str())).cloned()
+        off.into_iter()
+            .find(|a| client::display::torrents::why_off(&[a], &crate::ui::sentence_path).as_deref() == Some(why.as_str()))
+            .cloned()
     }
 
     /// Whether the menu bar and the main menu list it in `ctx`: not for a command that hides when

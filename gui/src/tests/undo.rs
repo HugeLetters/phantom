@@ -474,7 +474,10 @@ fn an_old_notices_undo_is_off_after_a_newer_remove_and_says_why() {
     tap(&mut rt, "notice-action");
     quiet(&mut rt);
     assert!(listed(&rt).is_empty(), "nothing came back");
-    assert_eq!(rt.state.why_off_note.as_deref(), Some(display::undo::undo_off(&display::undo::UndoOff::Newer, &[], &client::display::full).as_str()));
+    assert_eq!(
+        rt.state.why_off_note.as_deref(),
+        Some(display::undo::undo_off(&display::undo::UndoOff::Newer, &[], &client::display::full).as_str())
+    );
     assert!(rt.find("notice-action-why").is_some(), "the reason shows under the button");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
