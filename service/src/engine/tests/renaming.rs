@@ -240,7 +240,7 @@ async fn a_rename_onto_the_persons_file_asks_and_each_answer_does_as_it_says() {
         assert_eq!(bytes_in(&downloads.join("pack")), before, "{choice:?}: nothing moved");
         assert!(super::stack(&engine).await.is_empty(), "{choice:?}: nothing to undo");
 
-        let answered = TorrentCommand::Rename { name: FileName::new("New").unwrap(), clash: Some(proto::Answered { choice, found }) };
+        let answered = TorrentCommand::Rename { name: FileName::new("New").unwrap(), clash: Some(proto::Answered::all(choice, found)) };
         engine.command(id, answered).await.unwrap();
         moved(&engine, id).await;
         until(&engine, id, |s| *s != Status::Checking).await;

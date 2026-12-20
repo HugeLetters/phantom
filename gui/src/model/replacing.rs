@@ -166,7 +166,7 @@ pub fn answer(s: &mut Phantom, replace: bool) {
     }
     let Some(done) = s.replacing.ask.take() else { return };
     if !done.replace.is_empty() {
-        super::command(&mut *s.service, &done.replace, TorrentCommand::Replace);
+        super::command(&mut *s.service, &done.replace, TorrentCommand::Replace { keep: Default::default() });
     }
 }
 

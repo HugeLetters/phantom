@@ -153,7 +153,7 @@ async fn a_clash_is_refused_with_its_files_and_each_choice_does_as_it_says() {
         assert!(file(dir.path(), "a.bin").exists() && find(&engine, id).await.status == Status::Seeding, "nothing moved");
 
         let to = AbsolutePath::new(&elsewhere).unwrap();
-        engine.command(id, TorrentCommand::Move { to, clash: Some(proto::Answered { choice: clash, found }), name: None }).await.unwrap();
+        engine.command(id, TorrentCommand::Move { to, clash: Some(proto::Answered::all(clash, found)), name: None }).await.unwrap();
         moved(&engine, id).await;
         until(&engine, id, |s| *s != Status::Checking).await;
         let a = index_of(&engine, id, "a.bin").await;
@@ -196,14 +196,14 @@ async fn a_move_into_its_own_folder_spelled_another_way_moves_nothing_and_says_s
     }
     for to in &spellings {
         for clash in [None, Some(proto::Clash::UseExisting), Some(proto::Clash::Replace)] {
-            let clash = clash.map(|choice| proto::Answered { choice, found: Vec::new() });
+            let clash = clash.map(|choice| proto::Answered::all(choice, Vec::new()));
             let to = AbsolutePath::new(to).unwrap();
             let refused = engine.command(id, TorrentCommand::Move { to: to.clone(), clash: clash.clone(), name: None }).await;
             assert_eq!(refusal(refused), (id, TorrentRefusal::AlreadyThere), "{} with {clash:?}", to.display());
         }
     }
     let inside = AbsolutePath::new(dir.path().join("alias/pack")).unwrap();
-    let clash = Some(proto::Answered { choice: proto::Clash::Replace, found: Vec::new() });
+    let clash = Some(proto::Answered::all(proto::Clash::Replace, Vec::new()));
     let refused = engine.command(id, TorrentCommand::Move { to: inside, clash, name: None }).await;
     assert_eq!(refusal(refused), (id, TorrentRefusal::IntoItself));
     assert_eq!(bytes_in(&downloads), before, "nothing moved, nothing lost");
@@ -954,7 +954,7 @@ async fn a_clash_is_found_for_each_torrent_and_each_move_takes_its_own_choice() 
     assert!([a, b, c].iter().all(|id| at(dir.path(), "downloads", ["A", "B", "C"][*id as usize - a as usize]).exists()), "nothing moved");
 
     let moves = vec![
-        proto::MoveOf { id: a, clash: Some(proto::Answered { choice: proto::Clash::Replace, found: found[0].files.clone() }), name: None },
+        proto::MoveOf { id: a, clash: Some(proto::Answered::all(proto::Clash::Replace, found[0].files.clone())), name: None },
         proto::MoveOf { id: b, clash: None, name: None },
         proto::MoveOf { id: c, clash: None, name: None },
     ];
@@ -1028,7 +1028,7 @@ async fn answered_moves(
         .iter()
         .map(|id| proto::MoveOf {
             id: *id,
-            clash: found.iter().find(|c| c.id == *id).map(|c| proto::Answered { choice, found: c.files.clone() }),
+            clash: found.iter().find(|c| c.id == *id).map(|c| proto::Answered::all(choice, c.files.clone())),
             name: None,
         })
         .collect();
@@ -1149,7 +1149,7 @@ async fn a_move_never_replaces_or_takes_the_files_an_earlier_move_took_as_they_w
         }
         let to_abs = AbsolutePath::new(&to).unwrap();
         let found = engine.clashes(vec![first, second], to_abs.clone(), Default::default()).await.unwrap();
-        let answer = |i: usize, choice| Some(proto::Answered { choice, found: found[i].files.clone() });
+        let answer = |i: usize, choice| Some(proto::Answered::all(choice, found[i].files.clone()));
         let moves = vec![
             proto::MoveOf { id: first, clash: answer(0, proto::Clash::UseExisting), name: None },
             proto::MoveOf { id: second, clash: answer(1, choice), name: None },
@@ -1730,7 +1730,7 @@ async fn another_torrents_files_are_told_with_that_torrent_and_a_new_name_moves_
     assert_eq!((*id, *whose), (second, Some(first)), "the first's files are there");
     assert!(!files.is_empty());
     for choice in [proto::Clash::Replace, proto::Clash::UseExisting] {
-        let clash = Some(proto::Answered { choice, found: files.clone() });
+        let clash = Some(proto::Answered::all(choice, files.clone()));
         let failed = engine.moved(to.clone(), vec![proto::MoveOf { id: second, clash, name: None }]).await.unwrap();
         assert!(matches!(only_failed(&failed, second), TorrentRefusal::AnothersFiles { .. }), "{choice:?}");
     }

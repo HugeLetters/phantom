@@ -271,7 +271,7 @@ async fn a_persons_file_at_a_new_path_asks_and_replace_sends_it_to_the_trash() {
     assert_eq!(std::fs::read(pack.join("S1/b.bin")).unwrap(), b"mine", "nothing moved");
     let answered = TorrentCommand::PlaceFiles {
         to: [(b, FilePath::new("S1/b.bin").unwrap())].into(),
-        clash: Some(proto::Answered { choice: proto::Clash::Replace, found: files }),
+        clash: Some(proto::Answered::all(proto::Clash::Replace, files)),
     };
     engine.command(id, answered).await.unwrap();
     moved(&engine, id).await;

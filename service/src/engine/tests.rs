@@ -121,7 +121,7 @@ impl Engine {
     /// answers what it was told: none if nothing is there.
     pub async fn move_answering(&self, id: TorrentId, to: AbsolutePath, choice: proto::Clash) -> TorrentCommand {
         let found = self.clashes(vec![id], to.clone(), Default::default()).await.unwrap_or_default();
-        let clash = found.into_iter().next().map(|c| proto::Answered { choice, found: c.files });
+        let clash = found.into_iter().next().map(|c| proto::Answered::all(choice, c.files));
         TorrentCommand::Move { to, clash, name: None }
     }
 }
@@ -3436,7 +3436,7 @@ async fn a_download_on_exfat_or_fat_is_still_the_torrents_after_a_check() {
         std::fs::write(&file, vec![9; 2 << 20]).unwrap();
         engine.command(id, TorrentCommand::Check).await.unwrap();
         wait_for(&engine, id, Status::FilesDontMatch).await;
-        engine.command(id, TorrentCommand::Replace).await.unwrap();
+        engine.command(id, TorrentCommand::Replace { keep: Default::default() }).await.unwrap();
         wait_for(&engine, id, Status::Downloading).await;
         granted(&engine, id).await;
         size_checks(&engine, 1).await;

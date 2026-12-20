@@ -45,7 +45,7 @@ pub(super) fn press(rt: &mut Runtime<Phantom>, key: &str) {
 }
 
 fn moves_sent(service: &crate::service::Probe) -> Vec<(u64, Option<Clash>)> {
-    answers_sent(service).into_iter().map(|(id, answer)| (id, answer.map(|a| a.choice))).collect()
+    answers_sent(service).into_iter().map(|(id, answer)| (id, answer.map(|a| a.rest))).collect()
 }
 
 /// Each Move sent, with its clash's answer as sent: the choice and the files it holds for.

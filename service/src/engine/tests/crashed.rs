@@ -357,7 +357,7 @@ async fn move_using(engine: &Engine, dir: &Path, id: u64, choice: proto::Clash) 
     else {
         panic!("a clash")
     };
-    let answered = proto::Answered { choice, found };
+    let answered = proto::Answered::all(choice, found);
     engine.command(id, TorrentCommand::Move { to, clash: Some(answered), name: None }).await
 }
 

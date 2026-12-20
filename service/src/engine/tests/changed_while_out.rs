@@ -150,7 +150,7 @@ async fn replace_keeps_the_pieces_of_a_changed_file_that_still_match() {
         until(&engine, id, |s| matches!(s, Status::FilesDontMatch | Status::MissingFiles)).await;
         settled(&engine).await;
         assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{case}");
-        engine.command(id, TorrentCommand::Replace).await.unwrap();
+        engine.command(id, TorrentCommand::Replace { keep: Default::default() }).await.unwrap();
         assert_eq!(super::deny::trashed(dir), std::slice::from_ref(&theirs), "{case}: the person's, whole, in the Trash");
         let done = if kept == 2 * PIECE { Status::Seeding } else { Status::Downloading };
         wait_for(&engine, id, done).await;

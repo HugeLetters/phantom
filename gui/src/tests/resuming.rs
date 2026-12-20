@@ -38,7 +38,7 @@ fn resume_sent(probe: &crate::service::Probe) -> Vec<Vec<TorrentId>> {
 }
 
 fn replace_sent(probe: &crate::service::Probe) -> Vec<Vec<TorrentId>> {
-    probe.commands().into_iter().filter(|(_, c)| *c == TorrentCommand::Replace).map(|(ids, _)| ids).collect()
+    probe.commands().into_iter().filter(|(_, c)| *c == TorrentCommand::Replace { keep: Default::default() }).map(|(ids, _)| ids).collect()
 }
 
 /// Selects torrents `ids` by their rows: a click, then ⌘-clicks are not needed, they are in a run.

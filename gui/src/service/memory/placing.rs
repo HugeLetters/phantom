@@ -86,7 +86,7 @@ impl MemoryService {
             let at = folder.join(new.to_path_buf());
             let found = self.taken_on_disk.iter().any(|p| lower(p) == lower(&at));
             let path = proto::AbsolutePath::new(at).expect("absolute");
-            found.then_some(proto::Found { path, dev: 1, ino: 7000 + i as u64, len: 0, secs: 0, nanos: 0 })
+            found.then_some(proto::Found { index: i, path, dev: 1, ino: 7000 + i as u64, len: 0, secs: 0, nanos: 0 })
         };
         let own: Vec<ladder::File> = self.files_at(id, &[]);
         let indices: Vec<usize> = files.iter().map(|f| f.index).collect();
@@ -112,10 +112,29 @@ impl MemoryService {
                 return Err(TorrentRefusal::DestinationUnavailable { action: Action::PlaceFiles, reason });
             }
         }
-        if let Some(answer) = clash {
-            self.taken_on_disk.retain(|p| !found.iter().any(|f| lower(&f.path) == lower(p)));
-            if answer.choice == proto::Clash::UseExisting && !found.is_empty() {
+        if let (Some(answer), Ok(at)) = (clash, &asked.at_destination.found) {
+            // The files its answer renames go under their new names (#1332); what's at the others'
+            // paths is the torrent's from then on.
+            // Every file of it, where it'll be: those that stay are held too.
+            let listed: Vec<(usize, PathBuf)> = self.files.get(&id).into_iter().flatten().map(|f| (f.index, f.path.clone())).collect();
+            let (mut all, mut indices, mut news) = (Vec::new(), Vec::new(), Vec::new());
+            for (i, path) in listed {
+                let placed = moves.keys().position(|j| *j == i).and_then(|n| Some((at.get(n)?.clone(), moves[&i].1.clone())));
+                let (file, new) = placed.unwrap_or_else(|| {
+                    (ladder::File { kind: ladder::Kind::Own, at_target: None, own_at_target: false }, super::moving::written_path(&path))
+                });
+                (all.push(file), indices.push(i), news.push(new));
+            }
+            let renamed = self.renames(&all, &indices, &news, answer, &folder)?;
+            let gone: Vec<&proto::Found> = found.iter().filter(|f| !renamed.contains_key(&f.index)).collect();
+            self.taken_on_disk.retain(|p| !gone.iter().any(|f| lower(&f.path) == lower(p)));
+            if gone.iter().any(|f| answer.choice(f.index) == Some(proto::Choice::UseExisting)) {
                 self.event(id, Event::Command(Action::Check));
+            }
+            for (i, new) in renamed {
+                if let Some((_, to)) = moves.get_mut(&i) {
+                    *to = new;
+                }
             }
         }
         let was = moves.iter().map(|(i, (old, _))| (*i, FilePath::new(written(old)).expect("a listed file's path is one"))).collect();
@@ -288,7 +307,7 @@ mod tests {
             files.iter().map(|f| f.path.to_string_lossy().into_owned()).collect::<Vec<_>>(),
             ["/Users/me/Downloads/Show/S1/e01.mkv"]
         );
-        let answer = proto::Answered { choice: proto::Clash::Replace, found: files };
+        let answer = proto::Answered::all(proto::Clash::Replace, files);
         assert!(matches!(fake.place_files(0, &to(&[(0, "S1/e01.mkv")]), Some(&answer)), Ok(Some(_))));
         assert!(fake.taken_on_disk.is_empty(), "Replace sent it to the Trash");
     }

@@ -1212,7 +1212,7 @@ impl World {
             }
             // Of the files gone only (#374): it allows nothing over a person's.
             Do::Resume => TorrentCommand::Resume,
-            Do::Replace => TorrentCommand::Replace,
+            Do::Replace => TorrentCommand::Replace { keep: Default::default() },
             Do::Pause => TorrentCommand::Pause,
             Do::Off { file } | Do::TrashFile { file } => {
                 self.off.insert(file);
@@ -1253,7 +1253,7 @@ impl World {
                 }
                 let choice = if replace { proto::Clash::Replace } else { proto::Clash::UseExisting };
                 self.answered = Some((replace, found.iter().map(|f| f.ino).collect()));
-                let clash = (!found.is_empty()).then_some(proto::Answered { choice, found });
+                let clash = (!found.is_empty()).then_some(proto::Answered::all(choice, found));
                 TorrentCommand::Rename { name: proto::FileName::new(&name).unwrap(), clash }
             }
             Do::Move { replace } => {
@@ -1611,7 +1611,7 @@ impl World {
                 // Files that aren't its own (Phantom's own from before a Remove, say, which no note names any
                 // more) are downloaded over, to the Trash: nothing is erased (#374).
                 let press = match status {
-                    Some(Status::FilesDontMatch) => TorrentCommand::Replace,
+                    Some(Status::FilesDontMatch) => TorrentCommand::Replace { keep: Default::default() },
                     _ => TorrentCommand::Resume,
                 };
                 let _ = self.command(press).await;

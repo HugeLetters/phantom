@@ -105,7 +105,7 @@ fn the_cli_names_the_torrent_a_refusal_is_about() {
 fn every_answer_off() -> Vec<proto::Answer> {
     use proto::{Answer, Why};
     let path = || proto::AbsolutePath::new("/d/a").unwrap();
-    let found = || proto::Found { path: path(), dev: 1, ino: 2, len: 3, secs: 4, nanos: 5 };
+    let found = || proto::Found { index: 0, path: path(), dev: 1, ino: 2, len: 3, secs: 4, nanos: 5 };
     let kept = vec![Kept { path: path(), why: KeptWhy::Failed { detail: "locked".into() } }];
     let kept_files = kept.clone();
     let no_trash = vec![Kept { path: path(), why: KeptWhy::NoTrash }];

@@ -120,7 +120,7 @@ async fn a_shared_piece_counts_against_the_file_that_changed_since_noted() {
     wait_for(&engine, id, Status::FilesDontMatch).await;
     let files = engine.details(id).await.unwrap().files;
     assert!(files[readme].mismatched && !files[chapter].mismatched, "{files:?}");
-    engine.command(id, TorrentCommand::Replace).await.unwrap();
+    engine.command(id, TorrentCommand::Replace { keep: Default::default() }).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     assert_eq!(trashed(dir.path()), [edit()], "the person's README.txt, and nothing else");
     assert_eq!(std::fs::read(file(dir.path(), "chapter1.txt")).unwrap(), chapters, "never touched");

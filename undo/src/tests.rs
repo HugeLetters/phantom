@@ -1688,7 +1688,7 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
     let path = |p: &str| proto::AbsolutePath::new(p).unwrap();
     let reason = Unavailable::FolderMissing { path: path("/to") };
     let not_renamed = |why| R::NotRenamed { name: "t".into(), why };
-    let found = proto::Found { path: path("/to/t"), dev: 1, ino: 2, len: 3, secs: 0, nanos: 0 };
+    let found = proto::Found { index: 0, path: path("/to/t"), dev: 1, ino: 2, len: 3, secs: 0, nanos: 0 };
     let kept = vec![Kept { path: path("/to/t"), why: KeptWhy::NoTrash }];
     let taken = CantUndo::PathTaken { path: path("/to/t") };
     let rows: Vec<(R, Option<CantUndo>)> = vec![

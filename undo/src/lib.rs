@@ -114,7 +114,7 @@ impl Serial for TorrentCommand {
     }
 
     fn ends_chain(&self) -> bool {
-        matches!(self, TorrentCommand::Move { .. } | TorrentCommand::Replace)
+        matches!(self, TorrentCommand::Move { .. } | TorrentCommand::Replace { .. })
     }
 }
 
