@@ -68,7 +68,7 @@ impl Ui {
 }
 
 /// How many characters a path in a sentence gets before its middle is cut.
-pub const SENTENCE_PATH_CHARS: usize = 40;
+pub const SENTENCE_PATH_CHARS: usize = 56;
 
 /// A path as a sentence writes it (`client::display::Show`): as [`Ui::path`] writes one, `~` for home
 /// and the middle cut keeping the file's name and its folder, in `chars` characters. A sentence is

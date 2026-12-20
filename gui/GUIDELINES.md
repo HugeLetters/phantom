@@ -60,7 +60,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   or a tooltip's words write the home folder as `~` and cut a long path in the middle, keeping its file name
   and its folder (`/Users/me/Dow…/Album/a.mkv` is `~/Dow…/Album/a.mkv`). Every `client::display` sentence that names a path
   takes a `Show` (`display/mod.rs`): the CLI passes `display::full`, whole, since its paths are copied into a
-  terminal; the app passes `ui::sentence_path` (`ui/path.rs`: `with_tilde` and `shorten_path_after`, in 40
+  terminal; the app passes `ui::sentence_path` (`ui/path.rs`: `with_tilde` and `shorten_path_after`, in 56
   characters, since a sentence is worded in the model, before any layout). Enforced: `a_path_in_a_sentence_has_the_tilde_and_a_middle_cut`
   (`ui/path.rs`), `a_path_in_the_warning_has_the_tilde_and_a_middle_cut` (`tests/settings.rs`),
   `a_sentence_writes_its_paths_as_it_is_told` (`client/src/display/tests.rs`: `full` is the old words).
