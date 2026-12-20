@@ -89,7 +89,8 @@ own: what it keeps in local state is how it moves (a knob gliding toward where `
 so a value that changes for another reason (an undo, the service refusing it) draws the same way as
 one that came from a press. The rest is the button's: the flags, the wiring, the area that takes the
 pointer, focus as the style draws it. A kit control a style builds the toggle from works the same
-way: it's handed the value and the press as data and a handler, and draws from them.
+way: the toggle's wiring hands it the value (`checked`) and `on_toggle`, which carries the new
+value, and a value the toggle already has changes nothing.
 
 Slots still resolve whole through style → parent → Phantom, so a block never mixes two styles'
 geometry.

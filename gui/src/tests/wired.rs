@@ -898,3 +898,52 @@ fn in_every_style_a_pointer_at_a_toggles_edge_keeps_its_hover_and_press_steady()
         steady_at_edges(&mut rt, key, presses_of(key), &format!("{}: {key}", style.id()));
     }
 }
+
+/// A window with one switch keyed "t", which a style draws as rune-kit's `Switch`, handed the
+/// toggle's wiring ([ADR 0016], kit components).
+struct Switched {
+    ui: Ui,
+    locals: Locals,
+    on: bool,
+}
+
+/// rune-kit's switch, given the value and what sets it.
+fn kit_switch(ui: &Ui, t: &crate::ui::ToggleData, wiring: &crate::ui::ToggleWiring) -> El {
+    let (on, set) = (wiring.checked(), wiring.on_toggle::<Switched>());
+    let switch = rune_kit::Switch::new(on).label(t.label).on_toggle_tx(move |s, tx| set(s, !on, tx));
+    wiring.hand_over(switch.build(ui.tokens()))
+}
+
+fn switched_view(s: &Switched, _: &mut rune::Cx<Switched>) -> El {
+    s.locals.begin();
+    let ui = s.ui.in_window(&s.locals);
+    let toggle = ui.toggle("t", "Go", s.on, crate::ui::ToggleKind::Switch).on_toggle(|s: &mut Switched| s.on = !s.on).build();
+    el().w_full().h_full().child(toggle.absolute(AT.0, AT.1))
+}
+
+#[test]
+fn a_kit_switch_takes_the_wirings_toggle_from_the_mouse_and_space_once_each() {
+    let k = rune_kit::Kit::neutral(true);
+    let blocks =
+        Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { toggle: Some(Rc::new(kit_switch)), ..Default::default() });
+    let ui = Ui::new(k.clone(), Colors::of(&k), Spacing::phantom(), blocks, Motion::default());
+    let mut rt = Runtime::new(
+        Switched { ui, locals: Locals::default(), on: false },
+        switched_view,
+        (400.0, 200.0),
+        Env { system_dark: true, scale: 1.0 },
+    );
+    rt.frame(FRAME);
+    let [x, y, w, h] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t")).expect("the switch is keyed").rect;
+    click_at(&mut rt, (x + w / 2.0, y + h / 2.0));
+    // The wiring attached nothing: one flip, not two.
+    assert!(rt.state.on, "a click turns it on");
+    rt.update(|_, tx| tx.focus("t", true));
+    rt.frame(FRAME);
+    assert!(rt.elements().into_iter().any(|e| e.focused && e.test_id.as_deref() == Some(WIRED)), "it takes the focus");
+    rt.key(space());
+    rt.frame(FRAME);
+    rt.key_up(space());
+    rt.frame(FRAME);
+    assert!(!rt.state.on, "Space, focused, turns it off");
+}
