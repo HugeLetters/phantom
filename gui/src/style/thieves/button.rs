@@ -18,6 +18,10 @@
 //! the slant lies under them; off, they fade and a deep red stroke strikes them through on the
 //! slant.
 //!
+//! A button's shortcut hint (Undo's Ctrl+Z) follows its label as ransom keys, each on a red chip
+//! in white letters ([`shortcut`]); on the press's red the chips go black, and off they sink with
+//! the rest.
+//!
 //! The slab at rest is the sketch's loose cut ([`loose`]), whose top and bottom edges slope, so
 //! it looks turned a few degrees even at rest and off. Rune hit-tests a leaned box, not a drawn
 //! quad, so the wiring goes on the smallest leaned box holding the slab and its rim ([`cover`]):
@@ -71,6 +75,14 @@ fn paper() -> Color {
 }
 fn cyan() -> Color {
     hex("#3fe0f0")
+}
+/// The off slab's hatch.
+fn hatched() -> Color {
+    hex("#8a0a12")
+}
+/// A shortcut hint's letters on their red chips.
+fn white() -> Color {
+    hex("#ffffff")
 }
 
 /// What a button keeps between frames, besides its springs: how many times it was activated, and
@@ -206,15 +218,17 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     // stand out past the slanted cut.
     if dis > 0.001 {
         for line in hatch(w, h, 5.0 * k, 1.2 * k, &[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]) {
-            face = face.fill(line, hex("#8a0a12").alpha(dis));
+            face = face.fill(line, hatched().alpha(dis));
         }
     }
     // Both labels are always there, each clipped to its side of the wipe: a label changing color
     // would pass through red on red ([ADR 0010]). Off, both dim to the same ink.
     let dim = hex("#d2505a");
     let (ink, ground) = if primary { (red(), paper()) } else { (paper(), black()) };
-    let rest = lettered(b.label, hint, ink.mix(dim, dis), ground.mix(deep(), dis), k);
-    let pressed = lettered(b.label, hint, paper().mix(dim, dis), red().mix(deep(), dis), k);
+    // The hint's chips: red, black on the wipe's red; off, they sink to the hatch's red.
+    let keys = |chip: Color| Keys { chip: chip.mix(hatched(), dis), ink: white().mix(dim, dis) };
+    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(red()))), ink.mix(dim, dis), ground.mix(deep(), dis), k);
+    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(black()))), paper().mix(dim, dis), red().mix(deep(), dis), k);
     let side = |x: f32, width: f32, label: El| {
         el().pin(Some(x), Some(0.0), None, None)
             .size(width, h)
@@ -285,7 +299,10 @@ fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<
     // The boxed letter: the window's ground in the ink's box, whichever Tone.
     let lit = base.r + base.g + base.b > 1.5;
     let ground = if lit { black() } else { paper() };
-    let letters = lettered(b.label, hint, ink, ground, k);
+    // The hint's chips stay red as the letters turn red on hover; off, they fade with them.
+    let fade = 1.0 - 0.45 * a.dis;
+    let keys = Keys { chip: red().alpha(fade), ink: white().alpha(fade) };
+    let letters = lettered(b.label, hint.map(|(h, _)| (h, keys)), ink, ground, k);
     let focus = a.foc.clamp(0.0, 1.0) * (1.0 - e) * (1.0 - a.dis);
     let mut under = Shape::new();
     if focus > 0.001 {
@@ -334,9 +351,9 @@ const MIXED: [(&str, f32, f32); 3] = [(fonts::GEOMETRIC, 800.0, 0.70), (fonts::S
 /// `word` as ransom letters in `ink` on a face of `ground`, as the sketch sets them: a serif
 /// capital, the rest rounded with some letters in other faces, each tilted a little; at least one
 /// letter and at most half go lowercase (vowels first), and one letter (never the first) is boxed;
-/// then the hint, plain. The letters are picked from the word in capitals, so a label sets alike
-/// whatever its case. `k` scales it.
-fn lettered(word: &str, hint: Option<(&str, f32)>, ink: Color, ground: Color, k: f32) -> El {
+/// then the hint ([`shortcut`]). The letters are picked from the word in capitals, so a label sets
+/// alike whatever its case. `k` scales it.
+fn lettered(word: &str, hint: Option<(&str, Keys)>, ink: Color, ground: Color, k: f32) -> El {
     let upper = word.to_uppercase();
     let seed = key_seed(&upper);
     let chars: Vec<char> = upper.chars().collect();
@@ -370,8 +387,39 @@ fn lettered(word: &str, hint: Option<(&str, f32)>, ink: Color, ground: Color, k:
         let letter = if Some(i) == boxed { el().fill(ink).px(1.5 * k).child(t.color(ground)) } else { el().child(t.color(ink)) };
         r = r.child(letter.rotate((noise(n + 2) - 0.5) * 0.12).mb(if i == 0 { -1.0 } else { 0.0 }));
     }
-    if let Some((hint, _)) = hint {
-        r = r.child(text(hint).font(TextStyle::new(11.0 * k, 600.0)).color(ink.alpha(0.7)).ml(6.0 * k));
+    if let Some((hint, keys)) = hint {
+        r = r.child(shortcut(hint, keys, k).ml(6.0 * k).mb(2.0 * k));
+    }
+    r
+}
+
+/// A shortcut hint's colors: its chips and their letters.
+#[derive(Clone, Copy)]
+struct Keys {
+    chip: Color,
+    ink: Color,
+}
+
+/// How big a hint's letters are, against the ransom letters of a button's label.
+const HINT: f32 = 0.75;
+
+/// A shortcut hint as ransom keys: each key on its own chip, in another of the three faces, turned
+/// a little either way. "Ctrl+Shift+Z" is three keys; a hint without "+", as macOS shows them
+/// ("⇧⌘Z"), is a key per sign. `k` scales it.
+fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
+    let parts: Vec<String> = if hint.chars().count() > 1 && hint.contains('+') {
+        hint.split('+').map(str::to_owned).collect()
+    } else {
+        hint.chars().map(String::from).collect()
+    };
+    const FACES: [(&str, f32, f32); 3] = [(fonts::SERIF, 11.5, 900.0), (fonts::GEOMETRIC, 10.5, 800.0), (fonts::ROUNDED, 11.0, 700.0)];
+    let s = k * HINT;
+    let mut r = row().items_center().gap(2.0 * s);
+    for (i, key) in parts.into_iter().enumerate() {
+        let (name, size, weight) = FACES[i % FACES.len()];
+        let t = text(key).font(TextStyle::new(size * s, weight).family(Family::Named(name))).color(keys.ink);
+        let turn = if i % 2 == 0 { -0.065 } else { 0.078 };
+        r = r.child(el().fill(keys.chip).px(2.5 * s).child(t).rotate(turn));
     }
     r
 }
