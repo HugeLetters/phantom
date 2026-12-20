@@ -414,7 +414,7 @@ fn prepare(s: &Phantom, ids: Vec<TorrentId>, to: AbsolutePath, leaves: Option<No
             Some(t) => skipped.push(Unmoved {
                 id: *id,
                 name: t.display_name().to_owned(),
-                why: display::torrents::why_off(&[t.actions.get(Action::Move)]).unwrap_or_default().into(),
+                why: display::torrents::why_off(&[t.actions.get(Action::Move)], &crate::ui::sentence_path).unwrap_or_default().into(),
             }),
             // Not listed yet (a scene before its first snapshot): the service says whether it moves.
             None => order.push(*id),

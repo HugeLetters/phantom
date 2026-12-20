@@ -171,7 +171,7 @@ impl Offer {
     /// answer, "Already paused", "Coming back from an Undo"; none where it isn't the service's.
     pub fn why(&self) -> Option<String> {
         match self {
-            Offer::Disabled(Some(answer)) => client::display::torrents::why_off(&[answer]),
+            Offer::Disabled(Some(answer)) => client::display::torrents::why_off(&[answer], &crate::ui::sentence_path),
             Offer::Disabled(None) | Offer::Hidden | Offer::Enabled => None,
         }
     }
@@ -1425,8 +1425,8 @@ impl Command {
             Command::App(_) | Command::Sheet(_) => return None,
         };
         let off: Vec<&Answer> = torrents.iter().map(|t| t.actions.get(action)).filter(|a| **a != Answer::Does).collect();
-        let why = client::display::torrents::why_off(&off)?;
-        off.into_iter().find(|a| client::display::torrents::why_off(&[a]).as_deref() == Some(why.as_str())).cloned()
+        let why = client::display::torrents::why_off(&off, &crate::ui::sentence_path)?;
+        off.into_iter().find(|a| client::display::torrents::why_off(&[a], &crate::ui::sentence_path).as_deref() == Some(why.as_str())).cloned()
     }
 
     /// Whether the menu bar and the main menu list it in `ctx`: not for a command that hides when

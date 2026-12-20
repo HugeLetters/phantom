@@ -205,7 +205,7 @@ pub fn service_error(error: &ServiceError) -> String {
 /// note under it says: just the reason, naming no torrent and counting none. `None` while the
 /// action does something to one of them. With several reasons, the most common one; a tie goes to
 /// a refusal, which the user can act on, then to the reason that sorts first.
-pub fn why_off(selected: &[&Answer]) -> Option<String> {
+pub fn why_off(selected: &[&Answer], show: Show) -> Option<String> {
     if selected.is_empty() {
         return Some("No torrent selected".into());
     }
@@ -215,7 +215,7 @@ pub fn why_off(selected: &[&Answer]) -> Option<String> {
         let (reason, refused) = match answer {
             Answer::Does => return None,
             Answer::DoesNothing { why } => (does_nothing(*why), false),
-            Answer::Refused { why } => (torrent_reason(why), true),
+            Answer::Refused { why } => (torrent_reason(why, show), true),
         };
         match reasons.iter_mut().find(|(r, _, _)| *r == reason) {
             Some((_, _, n)) => *n += 1,
@@ -434,7 +434,7 @@ pub fn command_failure(name: &str, failure: &Failure, show: Show) -> (String, Re
         Failure::Refused(Refusal::Torrent { why: TorrentRefusal::UsedBy { other, path }, .. }) if other.name == name => {
             (name.to_owned(), Reason::at("Used by another torrent with the same name", path))
         }
-        Failure::Refused(Refusal::Torrent { why, .. }) => (name.to_owned(), refused_why(why)),
+        Failure::Refused(Refusal::Torrent { why, .. }) => (name.to_owned(), refused_why(why, show)),
         other => (name.to_owned(), Reason::new(sentence(&failure_words(other, show)))),
     }
 }
@@ -481,8 +481,8 @@ pub(crate) fn files_not_trashed(name: &str, kept: &[Kept], show: Show) -> String
 fn not_placed(why: &NotPlaced, show: Show) -> String {
     match why {
         NotPlaced::OneFile => "A torrent of one file has no folder: rename the torrent instead".into(),
-        NotPlaced::SamePath { path } => format!("Another of its files is at {}", show(Path::new(path))),
-        NotPlaced::OnTheWay { path } => format!("Another of its files is in the way at {}", show(Path::new(path))),
+        NotPlaced::SamePath { path } => format!("Another of its files is at {}", path),
+        NotPlaced::OnTheWay { path } => format!("Another of its files is in the way at {}", path),
         NotPlaced::Failed { why } => format!("Not moved: {}", lower(&not_moved(why, show))),
     }
 }
