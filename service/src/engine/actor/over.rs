@@ -14,6 +14,10 @@
 //!
 //! Each file made again is the torrent's to write, as its note says: a crash between the trashing
 //! and the check leaves nothing of the person's at its path.
+//!
+//! The files the person keeps (`keep`, #1332) are set Off first, as Set priority does, and aren't
+//! trashed: one Off that isn't the torrent's stops nothing, and gets a stub, never a file at its path
+//! (rule 6, ADR 0015 #912). The Off stays whatever the Replace does next.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -40,23 +44,29 @@ pub(super) struct Ended {
 impl Actor {
     /// Replace the files of torrent `id` that aren't its own, step `seq`: refused as the command
     /// is, before anything moves; else its trashing starts, and [`Actor::over_ended`] answers.
-    pub(super) async fn replace(&mut self, id: TorrentId, seq: u64) {
-        if let Err(e) = self.start_replace(id).await {
+    pub(super) async fn replace(&mut self, id: TorrentId, seq: u64, keep: BTreeSet<usize>) {
+        if let Err(e) = self.start_replace(id, keep).await {
             self.step_ended(seq, id, Over::Finished(None), Err(e));
             return;
         }
         self.work.replace(id, seq);
     }
 
-    async fn start_replace(&mut self, id: TorrentId) -> Result<(), Failure> {
+    async fn start_replace(&mut self, id: TorrentId, keep: BTreeSet<usize>) -> Result<(), Failure> {
         // As any command: decided on librqbit and the disk as they are now.
         self.poll_torrent(id).await;
         self.size_check(id).await;
         let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
         lifecycle::decide(&torrent.lifecycle, &Event::Command(Action::Replace)).map_err(|why| Failure::torrent(id, why))?;
         let record = self.with_info(id)?;
-        let theirs = lifecycle::gate::over(&torrent.lifecycle.phase, &self.used_by_others(id, &record.paths()))
+        let mut theirs = lifecycle::gate::over(&torrent.lifecycle.phase, &self.used_by_others(id, &record.paths()))
             .map_err(|why| Failure::torrent(id, why))?;
+        let kept: Vec<usize> = theirs.intersection(&keep).copied().collect();
+        if !kept.is_empty() {
+            self.set_priority(id, &kept, proto::Priority::Off).await?;
+            theirs.retain(|i| !keep.contains(i));
+        }
+        let record = self.with_info(id)?;
         let hash = record.info_hash.clone();
         let destination = record.destination.to_path_buf();
         let layout = record.info.as_ref().and_then(reuse::Layout::of);

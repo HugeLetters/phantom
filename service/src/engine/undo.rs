@@ -111,7 +111,8 @@ pub struct Placing {
 
 /// A Rename under way: the name it gives the torrent on disk, what its clash dialog answered for
 /// what's there (none if it wasn't asked), and the name it had there as it started (none until
-/// then), which its undo gives it back.
+/// then) with where each of its files was in its own folder (`layout`, the record's map), which its
+/// undo gives back: a file the answer renamed on the way (#1332) goes back to its name too.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Renaming {
     pub to: String,
@@ -119,6 +120,8 @@ pub struct Renaming {
     pub clash: Option<proto::Answered>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout: BTreeMap<usize, proto::FilePath>,
 }
 
 impl Running {
@@ -203,8 +206,9 @@ pub enum Back {
     },
     /// A Rename (#331): the torrent never left the list, and its undo renames it back to `name` on
     /// disk, from where it is and whatever name it has then (#1032), as a Rename does: never over
-    /// anything at that name.
-    Renamed { name: String },
+    /// anything at that name. The files its clash's answer renamed on the way (#1332) go back where
+    /// they `placed` in the same move, as a Place's undo puts them.
+    Renamed { name: String, placed: Places },
     /// A Place (#358): its undo places the files back where they `was`, from wherever they are then
     /// (#1032), as a Place does, asking no clash.
     Placed { was: Places },

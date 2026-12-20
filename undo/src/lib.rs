@@ -940,6 +940,7 @@ pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> 
         | R::OnlyCase
         | R::OnlyNormalization
         | R::ClashChanged { .. }
+        | R::NameTaken { .. }
         | R::NotWaitingToMove
         // Never met: its undo runs on the lane before a Move of it, which dropped its entry as it
         // came, and no two steps of a torrent run at once.
@@ -986,6 +987,7 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
             | R::NotPlaced { .. }
             | R::WaitingToMove
             | R::ClashChanged { .. }
+            | R::NameTaken { .. }
             | R::AnothersFiles { .. }
             | R::NotWaitingToMove
             // The lifecycle never says it: the steps do (`undo::view`).

@@ -2245,7 +2245,7 @@ impl Actor {
             | TorrentCommand::Move { .. }
             | TorrentCommand::Rename { .. }
             | TorrentCommand::PlaceFiles { .. }
-            | TorrentCommand::Replace => {
+            | TorrentCommand::Replace { .. } => {
                 unreachable!("a step is its lane's (`steps.rs`)")
             }
             TorrentCommand::CancelMove => unreachable!("answered as it comes, on no lane (`steps.rs`)"),

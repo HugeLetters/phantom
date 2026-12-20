@@ -1,7 +1,7 @@
 //! Whether a Move or a Rename starts at all (#526): its refusals in their order, over facts the engine
 //! reads on disk and the GUI's fake on its pretend one ([`Asked`]), one copy of them both call.
 
-use proto::{AbsolutePath, Answered, Found, NotMoved, Unavailable};
+use proto::{AbsolutePath, Answered, FileName, FilePath, Found, NotMoved, Unavailable};
 
 use crate::Refusal;
 
@@ -171,9 +171,11 @@ pub fn ladder(asked: &Asked) -> Result<Go, Refused> {
 }
 /// Whether the files at a move's new paths let it go, with `answer` about them: the torrent's own
 /// there are used as they are (#517); of the rest, none, or all of them answered for as they were
-/// then (#270). Anything else there, or one of them changed, refuses it, whatever the choice: nothing
-/// goes to the Trash, or is taken as the torrent's, that the person wasn't asked about. One of them
-/// gone since is no clash any more.
+/// then (#270), each at the same file's new path. Anything else there, or one of them changed, refuses
+/// it, whatever the choices: nothing goes to the Trash, or is taken as the torrent's, that the person
+/// wasn't asked about. One of them gone since is no clash any more. What each answered for becomes is
+/// its own choice, else the rest's ([`Answered::choice`]): a file renamed goes under its new name,
+/// where nothing may be (the caller asks again there).
 pub fn clash(files: &[File], answer: Option<&Answered>) -> Result<(), Refusal> {
     let found: Vec<Found> = files.iter().filter_map(File::clashing).cloned().collect();
     match answer {
@@ -186,6 +188,18 @@ pub fn clash(files: &[File], answer: Option<&Answered>) -> Result<(), Refusal> {
     }
 }
 
+/// Where a clashing file at `at` goes under its answer's Rename (#1332): `name` in the same folder,
+/// else `at` numbered (` (2)`, ` (3)`…), the first that `held` doesn't hold (what's on disk, another
+/// torrent's path, another of its files' or a folder on their way: the caller's facts). A name given
+/// that's held is `Err` with its path, which refuses the command ([`crate::Refusal::NameTaken`]);
+/// `Err(None)`: no number is free.
+pub fn renamed(at: &FilePath, name: Option<&FileName>, mut held: impl FnMut(&FilePath) -> bool) -> Result<FilePath, Option<FilePath>> {
+    match name {
+        Some(name) => Some(at.beside(name)).filter(|path| !held(path)).ok_or_else(|| Some(at.beside(name))),
+        None => (2..=FileName::MAX_NUMBER).filter_map(|n| at.numbered(n)).find(|path| !held(path)).ok_or(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,9 +209,9 @@ mod tests {
     #[test]
     fn a_move_or_a_rename_is_refused_by_the_first_rung_that_holds() {
         let path = |p: &str| AbsolutePath::new(p).unwrap();
-        let found = Found { path: path("/to/t/a"), dev: 1, ino: 2, len: 3, secs: 0, nanos: 0 };
-        let answered = Answered { choice: proto::Clash::Replace, found: vec![found.clone()] };
-        let other = Answered { choice: proto::Clash::Replace, found: Vec::new() };
+        let found = Found { index: 0, path: path("/to/t/a"), dev: 1, ino: 2, len: 3, secs: 0, nanos: 0 };
+        let answered = Answered::all(proto::Clash::Replace, vec![found.clone()]);
+        let other = Answered::all(proto::Clash::Replace, Vec::new());
         let reason = Unavailable::FolderMissing { path: path("/to") };
         let no = |why| Err(Refused::Torrent(why));
         let mut a = Asked {
@@ -257,6 +271,20 @@ mod tests {
         for (says, asked, then) in rows {
             assert_eq!(ladder(&asked), then, "{says}");
         }
+    }
+
+    /// A Rename's file goes under the name given, or its own numbered past what's held; a name given
+    /// that's held refuses it.
+    #[test]
+    fn a_renamed_file_takes_its_name_or_the_first_free_number() {
+        let path = |p: &str| FilePath::new(p).unwrap();
+        let at = path("S1/e01.mkv");
+        let free = |_: &FilePath| false;
+        assert_eq!(renamed(&at, Some(&FileName::new("x.mkv").unwrap()), free), Ok(path("S1/x.mkv")));
+        assert_eq!(renamed(&at, Some(&FileName::new("x.mkv").unwrap()), |_| true), Err(Some(path("S1/x.mkv"))));
+        assert_eq!(renamed(&at, None, |p| p == &path("S1/e01 (2).mkv")), Ok(path("S1/e01 (3).mkv")));
+        assert_eq!(renamed(&path("Show"), None, free), Ok(path("Show (2)")));
+        assert_eq!(renamed(&at, None, |_| true), Err(None));
     }
 
     /// Something not a folder on the way refuses a Move as not moved and a Rename as not renamed,

@@ -132,6 +132,7 @@ fn every_answer_off() -> Vec<proto::Answer> {
         TorrentRefusal::BeingPutBack,
         TorrentRefusal::Clash { files: vec![found()] },
         TorrentRefusal::ClashChanged { path: path() },
+        TorrentRefusal::NameTaken { path: path() },
         TorrentRefusal::AnothersFiles { path: path() },
         TorrentRefusal::IntoItself,
         TorrentRefusal::AlreadyThere,
@@ -177,6 +178,7 @@ fn every_answer_off() -> Vec<proto::Answer> {
             | TorrentRefusal::BeingPutBack
             | TorrentRefusal::Clash { .. }
             | TorrentRefusal::ClashChanged { .. }
+            | TorrentRefusal::NameTaken { .. }
             | TorrentRefusal::AnothersFiles { .. }
             | TorrentRefusal::IntoItself
             | TorrentRefusal::AlreadyThere

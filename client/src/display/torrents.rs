@@ -235,6 +235,7 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
             Reason::new("Already in the new destination:").still("", Found::paths(files).iter().map(|f| f.display().to_string()).collect())
         }
         TorrentRefusal::ClashChanged { path } => Reason::at("Its new folder changed while it waited", path),
+        TorrentRefusal::NameTaken { path } => Reason::at("The name chosen for one of its files is taken", path),
         TorrentRefusal::AnothersFiles { path } => Reason::at("Another torrent has its files at", path),
         TorrentRefusal::Unchecked => Reason::new(unchecked()),
         TorrentRefusal::AsksFirst { .. } => Reason::new(replace_question()),
@@ -288,6 +289,7 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::BeingPutBack => "Coming back from an Undo".into(),
         TorrentRefusal::Clash { files } => format!("Already in the new destination: {}", paths(&Found::paths(files))),
         TorrentRefusal::ClashChanged { path } => format!("Its new folder changed while it waited: {}", path.display()),
+        TorrentRefusal::NameTaken { path } => format!("The name chosen for one of its files is taken: {}", path.display()),
         TorrentRefusal::AnothersFiles { path } => format!("Another torrent has its files there: {}", path.display()),
         TorrentRefusal::IntoItself => "That folder is inside its own".into(),
         TorrentRefusal::AlreadyThere => "It's in that folder already".into(),
@@ -503,6 +505,7 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::BeingPutBack => format!("{name} is coming back from an Undo"),
         TorrentRefusal::Clash { files } => format!("{name}: already in the new destination: {}", paths(&Found::paths(files))),
         TorrentRefusal::ClashChanged { path } => format!("{name}: its new folder changed while it waited: {}", path.display()),
+        TorrentRefusal::NameTaken { path } => format!("{name}: the name chosen for one of its files is taken: {}", path.display()),
         TorrentRefusal::AnothersFiles { path } => format!("{name}: another torrent has its files there: {}", path.display()),
         TorrentRefusal::IntoItself => format!("{name} can't move into a folder inside its own"),
         TorrentRefusal::AlreadyThere => format!("{name} is in that folder already"),

@@ -1726,6 +1726,7 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         (R::OnlyCase, None),
         (R::OnlyNormalization, None),
         (R::ClashChanged { path: path("/to/t") }, None),
+        (R::NameTaken { path: path("/to/t") }, None),
         (R::NotWaitingToMove, None),
         // Never met: its undo runs on the lane before a Move of it, which dropped its entry as it
         // came (#1032), and no two steps of a torrent run at once.
@@ -1771,10 +1772,11 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
             R::AsksFirst { .. } => 27,
             R::Checking => 28,
             R::NotPlaced { .. } => 29,
+            R::NameTaken { .. } => 30,
         }
     }
     let kinds: BTreeSet<u8> = rows.iter().map(|(why, _)| kind(why)).collect();
-    assert_eq!(kinds, (0..=29).collect(), "a row for every refusal");
+    assert_eq!(kinds, (0..=30).collect(), "a row for every refusal");
     for (why, want) in rows {
         let want = want.unwrap_or_else(|| CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id: 7, why: why.clone() }) });
         assert_eq!(rename_undo_refused(7, why.clone()), want, "{why:?}");

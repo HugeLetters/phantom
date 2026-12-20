@@ -83,7 +83,8 @@ enum Command {
         folder: PathBuf,
         /// What to do with files of a torrent's already in FOLDER, for every torrent: use-existing
         /// keeps them (the torrent is checked there; its own copies go to the Trash), replace moves
-        /// them to the Trash and puts the torrent's in their place. It applies to the files there
+        /// them to the Trash and puts the torrent's in their place, rename leaves them and puts each of
+        /// the torrent's beside its own under its name numbered (" (2)"). It applies to the files there
         /// as the command is given, and only those: one put there before that torrent's turn (by
         /// an earlier Move of the list, say) leaves it unmoved, and says so. Without it, a Move
         /// that meets one says which, and moves that torrent nothing
@@ -209,6 +210,7 @@ enum SettingName {
 enum ClashArg {
     UseExisting,
     Replace,
+    Rename,
 }
 
 impl ClashArg {
@@ -216,6 +218,7 @@ impl ClashArg {
         match self {
             ClashArg::UseExisting => Clash::UseExisting,
             ClashArg::Replace => Clash::Replace,
+            ClashArg::Rename => Clash::Rename,
         }
     }
 }
@@ -449,9 +452,9 @@ fn rename(name: String) -> Result<TorrentCommand> {
     Ok(TorrentCommand::Rename { name, clash: None })
 }
 
-/// What a refused clash tells the person to pass: --clash use-existing or --clash replace.
+/// What a refused clash tells the person to pass: --clash use-existing, replace or rename.
 fn clash_advice() -> &'static str {
-    "pass --clash use-existing to keep them, or --clash replace to send them to the Trash and put its own in their place"
+    "pass --clash use-existing to keep them, --clash replace to send them to the Trash and put its own in their place, or --clash rename to put its own beside them, numbered"
 }
 
 /// `command` to torrent `id`, a Rename or a Place of files (#358): with `choice`, a clash it's refused
@@ -466,7 +469,7 @@ fn answered(client: &mut Client, id: TorrentId, command: TorrentCommand, choice:
         return Err(refused.into());
     };
     let Some(choice) = choice else { anyhow::bail!("{refused}: {}", clash_advice()) };
-    let clash = Some(proto::Answered { choice, found: files.clone() });
+    let clash = Some(proto::Answered::all(choice, files.clone()));
     let again = match command {
         TorrentCommand::Rename { name, .. } => TorrentCommand::Rename { name, clash },
         TorrentCommand::PlaceFiles { to, .. } => TorrentCommand::PlaceFiles { to, clash },
@@ -528,7 +531,7 @@ fn moves(client: &mut Client, ids: &[TorrentId], to: proto::AbsolutePath, choice
     };
     let answered = |id: TorrentId| {
         let found = found.iter().find(|c| c.id == id)?;
-        Some(proto::Answered { choice: choice?, found: found.files.clone() })
+        Some(proto::Answered::all(choice?, found.files.clone()))
     };
     let moves = ids.iter().map(|&id| proto::MoveOf { id, clash: answered(id), name: name.clone() }).collect();
     let mut failed = client.moves(to, moves)?;
@@ -546,7 +549,7 @@ fn moves(client: &mut Client, ids: &[TorrentId], to: proto::AbsolutePath, choice
 
 /// Resume, or Replace where `replace` answers its question (rule 4) yes.
 fn resume(replace: bool) -> TorrentCommand {
-    if replace { TorrentCommand::Replace } else { TorrentCommand::Resume }
+    if replace { TorrentCommand::Replace { keep: Default::default() } } else { TorrentCommand::Resume }
 }
 
 /// A Resume that asked first says how to answer.
@@ -796,7 +799,7 @@ mod settings_tests {
         assert_eq!(parse(&["phantom", "resume", "3"]), (3, false));
         assert_eq!(parse(&["phantom", "resume", "--replace", "3"]), (3, true));
         assert_eq!(resume(false), proto::TorrentCommand::Resume);
-        assert_eq!(resume(true), proto::TorrentCommand::Replace);
+        assert_eq!(resume(true), proto::TorrentCommand::Replace { keep: Default::default() });
         let asked = Failure::Refused(Refusal::Torrent { id: 3, why: TorrentRefusal::AsksFirst { yours: Vec::new() } });
         let said = resume_fix(asked).to_string();
         assert!(said.contains("Replace your files with the torrent's? Yours go to the Trash."), "{said}");
@@ -985,7 +988,7 @@ mod words_tests {
     fn a_clash_says_replace_sends_the_files_there_to_the_trash() {
         assert_eq!(
             clash_advice(),
-            "pass --clash use-existing to keep them, or --clash replace to send them to the Trash and put its own in their place"
+            "pass --clash use-existing to keep them, --clash replace to send them to the Trash and put its own in their place, or --clash rename to put its own beside them, numbered"
         );
     }
 
