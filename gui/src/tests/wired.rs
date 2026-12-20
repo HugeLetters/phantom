@@ -526,6 +526,33 @@ fn phantom_thieves_add_takes_the_pointer_where_its_hover_swelled_it() {
 }
 
 #[test]
+fn phantom_thieves_add_takes_the_pointer_on_every_corner_of_its_loose_slab_and_holds_it() {
+    // The slab is the sketch's loose quad, whose corners stand past a leaned box by up to 4.4
+    // points; the part that takes the pointer is the leaned box holding it and its rim. Just in
+    // from each corner of the face and of the rim, at rest, the pointer lands and stays.
+    let thieves = begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
+    let rt = in_style(thieves);
+    let [x, y, w, h] = wired(&rt).into_iter().find(|(k, _)| k == "add").expect("Add").1;
+    let (slab, hit): (Vec<[f32; 2]>, crate::style::thieves::Leaned) = crate::style::thieves::idle("add", 57.6, 26.0);
+    assert!((hit.w - w).abs() < 0.6 && (hit.h - h).abs() < 0.6, "the part is the cover: {hit:?} against {w} × {h}");
+    let (cx, cy) = (slab.iter().map(|p| p[0]).sum::<f32>() / 4.0, slab.iter().map(|p| p[1]).sum::<f32>() / 4.0);
+    let rim = crate::style::thieves::inflate(&slab, 2.0);
+    for (name, pts) in [("face", &slab), ("rim", &rim)] {
+        for (i, p) in pts.iter().enumerate() {
+            // 1.5 points in toward the centre, in the window.
+            let l = ((cx - p[0]).powi(2) + (cy - p[1]).powi(2)).sqrt();
+            let (px, py) = (x + p[0] + (cx - p[0]) / l * 1.5 - hit.x, y + p[1] + (cy - p[1]) / l * 1.5 - hit.y);
+            let mut rt = in_style(thieves);
+            assert!(lands(&rt, "add", px, py), "the {name}'s corner {i} at ({px}, {py}) takes the pointer");
+            rt.pointer_move(px, py);
+            rt.frame(FRAME);
+            let (during, last) = builds_of(&mut rt, "add", (px, py), 40);
+            assert!(during.iter().all(|f| f.hovered) && last.hovered, "the {name}'s corner {i}: hovered, steadily: {during:?}");
+        }
+    }
+}
+
+#[test]
 fn in_every_style_a_click_on_add_hands_the_focus_to_the_field_once_its_link_is_added() {
     // Phantom's rule (the link field takes the focus back from Add, `refocus_link`) holds only
     // if a click on Add leaves the focus on it, wherever on Add it lands.

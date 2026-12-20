@@ -39,7 +39,7 @@ use crate::style::{Colors, Motion, Spacing};
 pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use blocks::{ProgressBar, StatusDot};
-pub use button::ButtonData;
+pub use button::{ButtonData, Emphasis, Size};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::DialogButtons;
 pub use icon::Icon;

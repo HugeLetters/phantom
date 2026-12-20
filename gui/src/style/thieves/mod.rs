@@ -8,6 +8,11 @@
 mod button;
 mod shapes;
 
+#[cfg(test)]
+pub use button::idle;
+#[cfg(test)]
+pub use shapes::{Leaned, inflate};
+
 use std::rc::Rc;
 
 use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};

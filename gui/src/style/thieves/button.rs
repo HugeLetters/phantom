@@ -13,12 +13,17 @@
 //!   slab's whole box, its corners past the cut, and the letters dim. A press that turns the
 //!   button off (Add, taking the link) shows as any press, its wipe going back out as it dims.
 //!
-//! The wiring goes on the slab's idle shape, leaned as its cut leans, and reaches the shape the
-//! hover gives it ([`ButtonWiring::reach`]): the pointer is taken where the slab is at rest or is now,
-//! so a press shrinking it or a tilt can't move the area out from under the pointer, and the
-//! copies, the shadow and the letters take none. It turns Rune's ring off: the cyan copy is the
-//! focus. The idle slab is a leaned parallelogram, where the sketch cuts a looser quad: Rune
-//! hit-tests a leaned box, and the idle shape is the one that takes the pointer ([ADR 0016]).
+//! A small button is the same slab at 80% ([`Size::Small`]). A quiet one ([`Emphasis::Quiet`]) is
+//! only its letters, turning red over the list's red zigzag on hover.
+//!
+//! The slab at rest is the sketch's loose cut ([`loose`]), whose top and bottom edges slope, so
+//! it looks turned a few degrees even at rest and off. Rune hit-tests a leaned box, not a drawn
+//! quad, so the wiring goes on the smallest leaned box holding the slab and its rim ([`cover`]):
+//! a click on any part of it lands. It reaches the shape the hover gives it
+//! ([`ButtonWiring::reach`]): the pointer is taken where the slab is at rest or is now, so a press
+//! shrinking it or a tilt can't move the area out from under the pointer, and the copies, the
+//! shadow and the letters take none. It turns Rune's ring off: the cyan copy is the focus
+//! ([ADR 0016]).
 //!
 //! The serif is Besley Black (OFL), not bundled yet: where it isn't installed, macOS's
 //! Superclarendon, then DejaVu. The other faces are the spec's, macOS's (Arial Rounded MT Bold,
@@ -27,10 +32,10 @@
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
-use rune::{Color, El, Family, Shape, TextStyle, canvas, el, row, text};
+use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 
-use super::shapes::{activation_seed, clip_convex, cut, hatch, inflate, key_seed, living, moved, noise, tilt};
-use crate::ui::{ButtonData, ButtonWiring, Spring, Ui};
+use super::shapes::{Leaned, activation_seed, clip_convex, cover, hatch, inflate, key_seed, living, loose, moved, noise, tilt};
+use crate::ui::{ButtonData, ButtonWiring, Emphasis, Size, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
 const HOVER_IN: Spring = Spring { omega: 17.0, zeta: 0.62 };
@@ -84,15 +89,36 @@ fn kick() -> rune::Spring {
     rune::Spring::new(0.28, 0.45)
 }
 
-/// The button's slot ([`crate::ui::blocks::Button`]).
-pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
-    let f = b.flags;
-    let k = if b.small { 0.8 } else { 1.0 };
+/// How big a button is drawn: its box `w` × `h`, the scale of its size, and its hint with the
+/// room it takes.
+fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str, f32)>) {
+    let k = match b.size {
+        Size::Regular => 1.0,
+        Size::Small => 0.8,
+    };
     let h = 26.0 * k;
-    let lean = h * 0.34;
     let hint = b.hint.map(|hint| (hint, hint.chars().count() as f32 * 7.0 * k + 6.0));
-    let w = (b.label.chars().count() as f32 * 9.2 + 30.0) * k + hint.map_or(0.0, |(_, w)| w);
+    // A quiet button is its letters, with a little room either side for the zigzag's ends.
+    let room = if matches!(b.emphasis, Emphasis::Quiet { .. }) { 10.0 } else { 30.0 };
+    let w = (b.label.chars().count() as f32 * 9.2 + room) * k + hint.map_or(0.0, |(_, w)| w);
+    (w, h, k, hint)
+}
 
+/// The slab's idle shape in its `w` × `h` box, the sketch's loose cut, and the leaned box that
+/// takes the pointer: the smallest that holds the slab and its rim.
+pub fn idle(key: &str, w: f32, h: f32) -> (Vec<[f32; 2]>, Leaned) {
+    let slab = loose(w, h, h * 0.5, key_seed(key));
+    let hit = cover(&inflate(&slab, RIM));
+    (slab, hit)
+}
+
+/// The slab's rim, out from its face.
+const RIM: f32 = 2.0;
+
+/// The button's slot ([`crate::ui::blocks::Button`]): the slab, or for a quiet button its letters.
+pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
+    let (w, h, k, hint) = measure(b);
+    let f = b.flags;
     let active = f.hovered || f.pressed;
     let on = !f.disabled;
     let memory = ui.local::<Activations>(b.key);
@@ -111,8 +137,13 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let prs = ui.spring(b.key, "pressed", f32::from(u8::from(f.pressed)), PRESS).clamp(0.0, 1.0);
     let dis = ui.spring(b.key, "disabled", f32::from(u8::from(f.disabled)), DISABLED).clamp(0.0, 1.0);
     let foc = ui.spring(b.key, "focused", f32::from(u8::from(f.focused)), FOCUS);
+    let amounts = Amounts { hov, prs, dis, foc };
+    if let Emphasis::Quiet { muted } = b.emphasis {
+        return quiet(ui, b, wiring, Room { w, h, k }, hint, amounts, muted);
+    }
+    let primary = b.emphasis == Emphasis::Primary;
 
-    let slab = cut(w, h, lean, 1.5 * k, key_seed(b.key));
+    let (slab, hit) = idle(b.key, w, h);
     // The pose: swollen and tilted as the hover comes in, a little swollen while focused, shrunk
     // and tilting less while pressed.
     let e = hov.max(0.0);
@@ -148,10 +179,10 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
 
     // The face, in its rest colors, the red coming in as the wipe from the right; off, both
     // sides dim to the deep red under a hatch.
-    let (rest_fill, rest_edge) = if b.primary { (paper(), black()) } else { (black(), paper()) };
+    let (rest_fill, rest_edge) = if primary { (paper(), black()) } else { (black(), paper()) };
     let fill = rest_fill.mix(deep(), dis);
     let edge = rest_edge.mix(black(), prs).mix(deep(), dis);
-    let rim = inflate(&face_pts, 2.0);
+    let rim = inflate(&face_pts, RIM);
     let mut face = Shape::new().fill(rim.clone(), edge).fill(face_pts.clone(), fill);
     let wipe_x = w * (1.0 - prs);
     if wipe_x < w {
@@ -173,7 +204,7 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     // Both labels are always there, each clipped to its side of the wipe: a label changing color
     // would pass through red on red ([ADR 0010]). Off, both dim to the same ink.
     let dim = hex("#d2505a");
-    let (ink, ground) = if b.primary { (red(), paper()) } else { (paper(), black()) };
+    let (ink, ground) = if primary { (red(), paper()) } else { (paper(), black()) };
     let rest = lettered(b.label, hint, ink.mix(dim, dis), ground.mix(deep(), dis), k);
     let pressed = lettered(b.label, hint, paper().mix(dim, dis), red().mix(deep(), dis), k);
     let side = |x: f32, width: f32, label: El| {
@@ -190,11 +221,12 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         .instant_changes()
         .inert();
 
-    // What takes the pointer is the slab's idle shape, leaned as it's cut, and the shape the hover
-    // gives it, swollen and tilted, never shrunk by the press: the area under a pointer that was
-    // in it never goes (ADR 0016). Nothing drawn takes it: the copies, the shadow, the letters.
-    let angle = (lean / h).atan();
-    let slab_box = || el().size(w, h).slant(angle).pin(Some(PAD), Some(PAD), None, None);
+    // What takes the pointer is the leaned box that holds the slab's idle shape and its rim, and
+    // that box as the hover poses it, swollen and tilted, never shrunk by the press: the area under
+    // a pointer that was in it never goes (ADR 0016). Nothing drawn takes it: the copies, the
+    // shadow, the letters. Rune hit-tests a leaned box, not a drawn quad, so the box holds all of
+    // it: a click on any part of the slab lands, a little past its looser corners too.
+    let hit_box = || el().size(hit.w, hit.h).slant(hit.angle).pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None);
     let frame = || el().size(w + 2.0 * PAD, h + 2.0 * PAD).pin(Some(-PAD), Some(-PAD), None, None);
     // The drawn pose eases on the sketch's kick, over the amounts' own springs. It isn't snapped
     // to whole pixels: Phantom moves it every frame, and a snap landing as a spring settles shows
@@ -207,13 +239,71 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         .pixel_snap(false)
         .child(layer(back, w, h).pin(Some(PAD), Some(PAD), None, None))
         .child(layer(behind, w, h).pin(Some(PAD), Some(PAD), None, None))
-        .child(slab_box().child(layer(face, w, h)).child(labels))
+        .child(el().size(w, h).pin(Some(PAD), Some(PAD), None, None).child(layer(face, w, h)).child(labels))
         .inert();
-    let reach = frame().scale(reach_pose.0).rotate(reach_pose.1).instant_changes().child(wiring.reach(slab_box()));
-    // Inside the leaned part, the same box leaned back, so what's in it stands as drawn.
-    let upright = el().size(w, h).slant(-angle).child(drawn).child(reach);
-    let part = wiring.attach(el().size(w, h).slant(angle).child(upright));
-    el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD), Some(PAD), None, None))
+    let reach = frame().scale(reach_pose.0).rotate(reach_pose.1).instant_changes().child(wiring.reach(hit_box()));
+    // Inside the leaned part, the same box leaned back, so what's in it stands as drawn; in it,
+    // the slab's box where it sits.
+    let slab_box = el().size(w, h).pin(Some(-hit.x), Some(-hit.y), None, None).child(drawn).child(reach);
+    let upright = el().size(hit.w, hit.h).slant(-hit.angle).child(slab_box);
+    let part = wiring.attach(el().size(hit.w, hit.h).slant(hit.angle).child(upright));
+    el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None))
+}
+
+/// A button's springs, each 0–1 but for the hover's overshoot.
+#[derive(Clone, Copy)]
+struct Amounts {
+    hov: f32,
+    prs: f32,
+    dis: f32,
+    foc: f32,
+}
+
+/// A quiet button ([`Emphasis::Quiet`]): only its ransom letters, in the window's ink (muted, for
+/// what shouldn't draw the eye). Hovered, they turn red over the list's red zigzag, which thickens
+/// while it's pressed. Focused, the zigzag is held in cyan; off, the letters fade to the faint
+/// ink and the hover goes: both until a look is picked (#1012).
+fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<(&str, f32)>, a: Amounts, muted: bool) -> El {
+    let Room { w, h, k } = at;
+    let c = &ui.tokens().c;
+    let e = a.hov.clamp(0.0, 1.0);
+    let base = if muted { c.text_muted } else { c.text_base };
+    let ink = base.mix(red(), e).mix(c.text_faint, a.dis);
+    // The boxed letter: the window's ground in the ink's box, whichever Tone.
+    let lit = base.r + base.g + base.b > 1.5;
+    let ground = if lit { black() } else { paper() };
+    let letters = lettered(b.label, hint, ink, ground, k);
+    let focus = a.foc.clamp(0.0, 1.0) * (1.0 - e) * (1.0 - a.dis);
+    let mut zig = Shape::new();
+    for (color, amount, width) in [(cyan(), focus, 2.0), (red(), e, 2.0 + a.prs)] {
+        if amount > 0.001 {
+            zig = zigzag(zig, w, h, k, width * k, color.alpha(amount));
+        }
+    }
+    let drawn = el()
+        .size(w, h)
+        .child(layer(zig, w, h))
+        .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).center().child(letters).instant_changes())
+        .inert();
+    wiring.attach(el().size(w, h).child(drawn))
+}
+
+/// The list's red zigzag under a `w` × `h` box, in steps about 6 points long, its lines `width`
+/// thick.
+fn zigzag(shape: Shape, w: f32, h: f32, k: f32, width: f32, color: Color) -> Shape {
+    let n = ((w - 8.0 * k) / (6.0 * k)).max(2.0) as usize;
+    let y = h - 3.0 * k;
+    let pts: Vec<[f32; 2]> =
+        (0..=n).map(|i| [4.0 * k + i as f32 * (w - 8.0 * k) / n as f32, if i % 2 == 0 { y } else { y + 3.5 * k }]).collect();
+    pts.windows(2).fold(shape, |s, p| s.line(p[0], p[1], width, LineCap::Round, color))
+}
+
+/// A quiet button's box and the scale of its size.
+#[derive(Clone, Copy)]
+struct Room {
+    w: f32,
+    h: f32,
+    k: f32,
 }
 
 /// Heavy and serif faces mixed, as the pause menu mixes them, each with its cap height: the

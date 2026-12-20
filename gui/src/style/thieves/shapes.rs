@@ -25,11 +25,57 @@ pub fn tilt(seed: u32, min: f32, max: f32) -> f32 {
     if noise(seed.wrapping_add(17)) < 0.5 { -a } else { a }
 }
 
-/// A slab cut on the slant over the `w` × `h` box: the parallelogram leaning `lean` points
-/// (its top edge right, its bottom left), each corner knocked by up to `jitter` points.
-pub fn cut(w: f32, h: f32, lean: f32, jitter: f32, seed: u32) -> Vec<[f32; 2]> {
-    let r = |k: u32| (noise(seed.wrapping_mul(53).wrapping_add(k)) - 0.5) * 2.0 * jitter;
-    vec![[lean + r(1), r(2)], [w + r(3), r(4)], [w - lean + r(5), h + r(6)], [r(7), h + r(8)]]
+/// The design sketch's loose cut over the `w` × `h` box (its `cut`): every corner moves in or out
+/// by up to `slant` points, the sides leaning the same way so the slab reads as one cut. Its top
+/// edge always falls to the right and its bottom edge rises to the left, so it looks turned a
+/// few degrees, by how much `seed` says.
+pub fn loose(w: f32, h: f32, slant: f32, seed: u32) -> Vec<[f32; 2]> {
+    let r = |k: u32| noise(seed.wrapping_mul(53).wrapping_add(k));
+    let lean = slant * (0.5 + 0.5 * r(1));
+    vec![
+        [lean * (0.6 + 0.4 * r(2)), -slant * 0.25 * r(3)],
+        [w + slant * 0.2 * r(4), slant * (0.15 + 0.25 * r(5))],
+        [w - lean * (0.6 + 0.4 * r(6)), h + slant * 0.2 * r(7)],
+        [-slant * 0.2 * r(8), h - slant * (0.1 + 0.25 * r(9))],
+    ]
+}
+
+/// A box leaned as Rune's `El::slant` leans one: at `x`, `y`, `w` × `h`, its top edge moved right
+/// by `tan(angle) · h` and each horizontal edge shortened by as much, so it stays in its box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leaned {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub angle: f32,
+}
+
+impl Leaned {
+    /// Its four corners, clockwise from the top left.
+    #[cfg(test)]
+    pub fn corners(&self) -> [[f32; 2]; 4] {
+        let lean = self.angle.tan() * self.h;
+        let (x, y, w, h) = (self.x, self.y, self.w, self.h);
+        [[x + lean, y], [x + w, y], [x + w - lean, y + h], [x, y + h]]
+    }
+}
+
+/// The smallest leaned box, at the lean of the quad's own sides, that holds every point of the
+/// quad `pts` (clockwise from the top left): a hit area Rune can test that covers a shape it
+/// can't.
+pub fn cover(pts: &[[f32; 2]]) -> Leaned {
+    let [a, b, c, d] = [pts[0], pts[1], pts[2], pts[3]];
+    // The lean: the mean of the left side's and the right side's, as x per y going up.
+    let t = ((a[0] - d[0]) / (d[1] - a[1]) + (b[0] - c[0]) / (c[1] - b[1])) / 2.0;
+    let top = pts.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
+    let bottom = pts.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max);
+    // Each point slid along the lean down to the bottom edge: the box's left and right there.
+    let along = |p: &[f32; 2]| p[0] - t * (bottom - p[1]);
+    let left = pts.iter().map(along).fold(f32::INFINITY, f32::min);
+    let right = pts.iter().map(along).fold(f32::NEG_INFINITY, f32::max);
+    let h = bottom - top;
+    Leaned { x: left, y: top, w: right - left + t * h, h, angle: t.atan() }
 }
 
 /// A *living* quad, as the game draws a highlighted choice: a quad around the `w` × `h` box whose
@@ -157,9 +203,54 @@ mod tests {
         }
     }
 
+    /// Whether `p` is inside the convex polygon `poly`, or within `slack` of its edge.
+    fn holds(poly: &[[f32; 2]], p: [f32; 2], slack: f32) -> bool {
+        let n = poly.len();
+        let (cx, cy) = (poly.iter().map(|q| q[0]).sum::<f32>() / n as f32, poly.iter().map(|q| q[1]).sum::<f32>() / n as f32);
+        (0..n).all(|i| {
+            let (a, b) = (poly[i], poly[(i + 1) % n]);
+            let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            let side = |q: [f32; 2]| ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / l;
+            side(p) * side([cx, cy]).signum() >= -slack
+        })
+    }
+
+    #[test]
+    fn a_cover_holds_every_corner_of_the_loose_cut_and_leans_as_rune_leans() {
+        for seed in 0..200 {
+            for (w, h) in [(57.6, 26.0), (120.0, 26.0), (40.0, 20.8)] {
+                let quad = inflate(&loose(w, h, h * 0.5, seed), 2.0);
+                let c = cover(&quad);
+                assert!(c.angle > 0.0 && c.angle.tan() * c.h < c.w, "seed {seed}: it leans right and stays a parallelogram: {c:?}");
+                for p in &quad {
+                    assert!(holds(&c.corners(), *p, 1e-3), "seed {seed}: {p:?} is outside {c:?}");
+                }
+                // No bigger than it needs to be: each of its sides touches a corner of the quad.
+                let k = c.corners();
+                for i in 0..4 {
+                    let (a, b) = (k[i], k[(i + 1) % 4]);
+                    let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+                    let gap = quad
+                        .iter()
+                        .map(|q| ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])).abs() / l)
+                        .fold(f32::INFINITY, f32::min);
+                    assert!(gap < 1e-2, "seed {seed}: side {i} of {c:?} is {gap} from the quad");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_loose_cut_looks_turned_the_same_way_whatever_its_seed() {
+        for seed in 0..200 {
+            let q = loose(57.6, 26.0, 13.0, seed);
+            assert!(q[1][1] > q[0][1] && q[2][1] > q[3][1], "seed {seed}: the top falls and the bottom rises to the left: {q:?}");
+        }
+    }
+
     #[test]
     fn a_hatch_stays_inside_its_shape() {
-        let shape = cut(80.0, 26.0, 9.0, 0.0, 1);
+        let shape = loose(80.0, 26.0, 13.0, 1);
         let lines = hatch(80.0, 26.0, 5.0, 1.2, &shape);
         assert!(lines.len() > 10, "lines across it: {}", lines.len());
         let inside = |p: [f32; 2]| {

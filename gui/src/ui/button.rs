@@ -38,15 +38,36 @@ pub struct Button<'a> {
     disabled: bool,
 }
 
-/// How much a button stands out, before it's primary.
+/// How much a button stands out before it's primary: Phantom's builder's word, which
+/// [`Emphasis`] carries to the slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
+enum Kind {
     /// A fill and a border.
     Plain,
     /// Text only, a fill only under the pointer.
     Ghost,
     /// [`Kind::Ghost`], its label in the muted text color.
     Muted,
+}
+
+/// How much a button stands out: the kit Button's emphasis ([design/ui-kit.md](../../../design/ui-kit.md)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Emphasis {
+    /// The action its group leads with.
+    Primary,
+    /// Any other button: Phantom's has a fill and a border.
+    Secondary,
+    /// Text only: Phantom's has a fill only under the pointer. `muted`: in the muted text color,
+    /// for what shouldn't draw the eye (Dismiss all).
+    Quiet { muted: bool },
+}
+
+/// How big a button is: the kit Button's size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    Regular,
+    /// As AppKit's small controls: inside a notice, a popover or the status bar.
+    Small,
 }
 
 /// What a style's button slot draws ([`super::blocks::Button`]): the button's data, and what it's
@@ -56,11 +77,9 @@ pub struct ButtonData<'a> {
     #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
     pub key: &'a str,
     pub label: &'a str,
-    /// The action its group leads with.
-    pub primary: bool,
-    pub kind: Kind,
-    /// Small, as AppKit's small controls: inside a notice, a popover or the status bar.
-    pub small: bool,
+    /// How much it stands out: primary, secondary or quiet.
+    pub emphasis: Emphasis,
+    pub size: Size,
     /// As wide as the room it's given, its label centred.
     pub fill: bool,
     /// Its shortcut ("⌘Z"), shown after the label.
@@ -200,9 +219,14 @@ impl Button<'_> {
         let data = ButtonData {
             key: &self.key,
             label: &self.label,
-            primary: self.primary,
-            kind: self.kind,
-            small: self.small,
+            // No button is both primary and text only; one that were would lead as primary.
+            emphasis: match (self.primary, self.kind) {
+                (true, _) => Emphasis::Primary,
+                (false, Kind::Plain) => Emphasis::Secondary,
+                (false, Kind::Ghost) => Emphasis::Quiet { muted: false },
+                (false, Kind::Muted) => Emphasis::Quiet { muted: true },
+            },
+            size: if self.small { Size::Small } else { Size::Regular },
             fill: self.fill,
             hint: self.hint.as_deref(),
             flags: wiring.flags(),
@@ -220,13 +244,13 @@ pub fn phantom(ui: &Ui, b: &ButtonData, _: &ButtonWiring) -> El {
     let k = &ui.k;
     let disabled = b.flags.disabled;
     let mut inner = rune_kit::Button::new(b.label).disabled(disabled);
-    if b.kind != Kind::Plain {
+    if matches!(b.emphasis, Emphasis::Quiet { .. }) {
         inner = inner.variant(ButtonVariant::Ghost);
     }
-    if b.small {
+    if b.size == Size::Small {
         inner = inner.control_size(rune_kit::ControlSize::Small);
     }
-    if b.primary && !disabled {
+    if b.emphasis == Emphasis::Primary && !disabled {
         inner = inner.variant(ButtonVariant::Contrast);
     }
     if let Some(hint) = b.hint {
@@ -241,7 +265,7 @@ pub fn phantom(ui: &Ui, b: &ButtonData, _: &ButtonWiring) -> El {
                 .child(text(hint).key("notice-action-hint").font(muted).color(ink.alpha(Colors::HINT_INK)))
         });
     }
-    if b.kind == Kind::Muted {
+    if b.emphasis == (Emphasis::Quiet { muted: true }) {
         let color = k.c.text_muted;
         let label = b.label.to_owned();
         inner = inner.variant(ButtonVariant::Ghost).label_with(move |font, _| text(label).font(font).color(color));
