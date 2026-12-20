@@ -521,6 +521,32 @@ async fn replace_moves_the_persons_file_to_the_trash_and_downloads_the_torrents(
     engine.stop().await;
 }
 
+/// Replace keeps the person's files in `keep` (#1332): not trashed, set Off, so the torrent doesn't stop
+/// for them (rule 6) and seeds the rest; the others go to the Trash as ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn replace_keeps_the_files_it_is_told_to_and_sets_them_off() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    let (theirs_a, theirs_b) = (bytes(3 * PIECE, 0x5a), bytes(3 * PIECE, 0x6b));
+    std::fs::write(downloads.join("pack/a.bin"), &theirs_a).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), &theirs_b).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    let (ia, ib) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
+    engine.command(id, TorrentCommand::Replace { keep: [ib].into() }).await.unwrap();
+    assert_eq!(trashed(dir.path()), [theirs_a], "only the one not kept in the Trash");
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a, "the torrent's own downloaded");
+    assert_eq!(std::fs::read(file(dir.path(), "b.bin")).unwrap(), theirs_b, "the kept one untouched");
+    let files = engine.details(id).await.unwrap().files;
+    assert_eq!((files[ia].priority, files[ib].priority), (proto::Priority::Normal, proto::Priority::Off), "the kept one set Off");
+    assert_eq!(notes(&engine, id).await[&ia].why, Why::Chosen);
+    engine.stop().await;
+}
+
 /// #1032: a torrent's undo entries are a chain, and Replace ends it: as it comes, it drops every entry
 /// of its torrent (changed), and nothing else's.
 #[tokio::test(flavor = "multi_thread")]
