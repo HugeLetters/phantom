@@ -39,7 +39,9 @@ pub use blocks::{ProgressBar, StatusDot};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::DialogButtons;
 pub use icon::Icon;
-pub use menu::{At, Entry, off_key};
+#[cfg(test)]
+pub use menu::off_key;
+pub use menu::{At, Entry};
 pub use notice::NOTICES_REST;
 pub use palette::PaletteRow;
 #[cfg(test)]
