@@ -1,0 +1,435 @@
+# Phantom's UI kit (#87, #1012)
+
+The small set of parts every screen is built from. A style draws each part once, and a screen is
+a composition of parts: it lays parts out and gives them their data, and draws nothing of its own.
+
+Today's code and the Persona 5 designs were made screen by screen and component by component, so the
+same element is drawn, and designed, several times. The hovered or selected row is the clearest
+case: it's drawn eight ways in Phantom, and the Persona 5 designs give it a different look in the
+list, the menus and the tabs. This doc lists what exists ([inventory](#1-inventory)), groups it
+into parts by role ([the kit](#2-the-kit)), lists the duplication ([duplication](#3-duplication)),
+maps the work in flight onto the parts ([in-flight work](#4-in-flight-work-on-the-kit)), and
+proposes how a style implements the kit and in what order design goes from here
+([proposal](#5-proposal)).
+
+Words: a **style** draws parts in **slots**, with **flags** and **wiring**
+([GUI glossary](../gui/GLOSSARY.md), [ADR 0016 in #1304](https://github.com/HugeLetters/phantom/pull/1304)).
+A **kit part** is one entry of the kit below. "Kit" alone would clash with rune-kit, whose `Kit`
+holds the tokens and whose components (`Menu`, `Select`, `Table`…) Phantom wraps today; this doc
+always says "kit part" for ours and "rune-kit" for theirs.
+
+Surveyed at `origin/master` 1bbc8b1c8, with the open PRs #1304, #1319–#1322 and the Persona 5
+entries on the design desk.
+
+## 1. Inventory
+
+Every visual element of today's app, by screen, with the code that draws it. Paths are under
+`gui/src/`.
+
+### Main window
+
+| Element | Drawn by | Notes |
+|---|---|---|
+| Window ground | `ui/mod.rs` `page` | `k.c.page`, edge to edge under the transparent titlebar |
+| Band (toolbar) | `views/toolbar.rs`; free room: slot `Blocks::band` (`ui/tabs.rs`) | link field, Add, Add file…, ☰ off the Mac |
+| Link field | `ui/text_field.rs` (rune-kit `TextInput` + sheen + 1 pt outline inside on focus) | placeholder shortened to fit |
+| Add (primary), Add file… | `ui/button.rs` (rune-kit `Button`, ring 2.5 pt out) | Add's "why it's off" is a note |
+| Add's note | `ui/popover.rs` `note` → `refusal` | tooltip surface with the error icon |
+| ☰ main menu button | `ui/notice.rs` `ghost_icon_button` (rune-kit `IconButton`, Ghost) | |
+| Main menu | `ui/menu.rs` `pull_down` (rune-kit `Menu`) | submenus |
+| Torrent list | `ui/table.rs` `table` (rune-kit `Table`, `TableStyle`) | rows' hover and selection are rune-kit's |
+| Column header, sort mark | rune-kit `Table`; grip `ui/table.rs` `column_grip` | grip tinted `grip_active` |
+| Cells: text, figures | `ui/table.rs` `cell_text` | `Tone` picks the ink |
+| Status with ⚠ | `ui/table.rs` `warned_text` (`Icon::Warning`, 14 pt) | short of space |
+| Status with a reason | `ui/table.rs` `text_with_help` | Rune's help tooltip |
+| Progress bar | slot `Blocks::progress_bar` (`ui/progress.rs`) | fraction or halted |
+| Row toggle (▶ / ❚❚) | `ui/table.rs` `row_toggle`: drawn by hand | own hover and press colors |
+| Row menu, file menu, columns menu | `ui/menu.rs` `context_menu(_subs)` (rune-kit `Menu`) | greyed items' notes: `off_notes` |
+| Divider (list / details) | `ui/mod.rs` `divider` | a grip |
+| Details pane | `ui/mod.rs` `panel`; `views/details.rs` | |
+| Name, renamed in place | `ui/text.rs` `heading`; slot `Blocks::field_focus` (`ui/text_field.rs`) | accent line under the text |
+| Files · Info tabs | slots `Blocks::tab`, `Blocks::tab_bar` (`ui/tabs.rs`) | underline in the accent |
+| Files list | `ui/table.rs` `table` | as the torrent list |
+| Info lines, paths | `ui/status.rs` `caption`; `ui/path.rs` `path` | |
+| Empty list, unavailable | `ui/empty.rs` `empty_state`, `unavailable_state` | |
+| Status bar | `views/status_bar.rs`: `status_dot` slot, `bar_caption`, `bar_figures` | |
+| Newest notice's line | `ui/notice.rs` `notice_button`: drawn by hand, `k.interactive` | holds the count pill and › |
+| Count pill | `ui/notice.rs` `notice_pill` | `count_fill` per tone |
+| Notices popover | `ui/notice.rs` `notice_panel`: raised, tail, scrolls | |
+| Notice mark, line, list | `ui/notice.rs` `notice_mark`, `notice_title`, `notice_listing` | |
+| ×, ‹, › | `ui/notice.rs` `glyph_button` (rune-kit `IconButton`, GhostMuted, small) | |
+| Undo, Show log, Try again | `ui/button.rs`, `.small()` | |
+| Help tooltips (`.help`) | `ui/popover.rs` `help_look`: Rune draws them | |
+| Explained tooltips | `ui/popover.rs` `explained`, `tooltip_below` | |
+
+### Overlays over the main window
+
+| Element | Drawn by | Notes |
+|---|---|---|
+| Command palette | `ui/palette.rs` `palette` | own panel; rows highlighted in `palette_selected` |
+| Palette's field | `views/palette.rs` via `text_field` | |
+| Palette headings, keys, places, values | `ui/palette.rs` | four text styles |
+| Dialogs: clash, replace, open many | `ui/dialog.rs` `dialog`, `Choices`, `checkbox` | panel, scrim, × |
+| × of a dialog | `ui/dialog.rs`: rune-kit `IconButton` with `k.glyph.close` | not the style's `Icon::Close` |
+| Dialog text | `ui/dialog.rs` `dialog_value`, `dialog_small`, `dialog_names`, `dialog_line` | |
+| Folder browser | `views/folders.rs` in a `dialog` | rows drawn in the view: `selected_fill`, `c.hover` |
+| New Folder's field | `views/folders.rs` via `text_field` | |
+| Refusals | `ui/popover.rs` `refusal`, `tooltip_under` | error icon + text |
+
+### Settings window and its sheets
+
+| Element | Drawn by | Notes |
+|---|---|---|
+| Window page | `ui/sheet.rs` `window_page` | `layer_01` |
+| Tabs (General, Appearance…) | `ui/sheet.rs` `tabs`: rune-kit `SegmentedControl` | not the details pane's tabs |
+| Cards of rows | `ui/sheet.rs` `card`, `card_with_headers` | hairlines between rows |
+| Setting row and its notes | `ui/sheet.rs` `setting_row(_in, _under)`, `setting_note` | refused note in `danger.fg` |
+| Section title (folds) | `ui/sheet.rs` `section_title` | rune-kit chevrons, not the style's icons |
+| Group header | `ui/sheet.rs` `group_header` | |
+| Switch | `ui/sheet.rs` `switch`, `sheet_switch` (rune-kit `Switch`) | |
+| Segmented choice | `ui/sheet.rs` `choice`: drawn by hand | indicator slides on `motion.control` |
+| Pop-up (short options) | `ui/sheet.rs` `popup_button` (rune-kit `Select`) | its list ≤ 160 pt |
+| Dropdown (long options) | `ui/sheet.rs` `dropdown` (`Select` trigger + `ui.menu`) | its list is a menu |
+| Color swatch, color popup | `ui/color_picker.rs` | sliders, hex field |
+| Hex / OKLCH switch | `ui/color_picker.rs` `space_switch`: drawn by hand | a third segmented control |
+| Path (default folder) | `ui/path.rs` | folder or drive glyph |
+| Look Preset rows, half chips | `ui/sheet.rs` `theme_row`, `half_chip` | in use: outlined in the accent |
+| Editor sheet, App icon sheet | `ui/sheet.rs` `over_sheet` | own panel and scrim |
+| Halves (Light / Dark columns) | `ui/sheet.rs` `halves_*`, `half_heading` | |
+| Join / Split | `ui/sheet.rs` `join_toggle` (small button) | |
+| App icon list rows, + Add image… | `ui/sheet.rs` `list_row`, `list_add` | own hover, press and "lit" fill |
+| Icon chips | `ui/sheet.rs` `icon_chip` | |
+
+### Across the app
+
+| Element | Drawn by |
+|---|---|
+| Icons (34) | `ui/icon.rs` `Icon`, slot `Blocks::icons` (each icon on its own) |
+| rune-kit glyphs used directly | `k.glyph.close` (dialog ×), `chevron_down` / `caret_right` (section title), rune-kit's menu chevron, sort mark, `Select` chevron; menu checks blanked (`ui/menu.rs` `BLANK`) |
+| Focus rings | `ui/mod.rs` `ringed` (2 pt, 2.5 out), and per block: see [§3](#3-duplication) |
+| Scroll fade | `ui/scroll_fade.rs` `fading` |
+| Motion | `k.motion.overlay` (dialog, palette, sheet), `k.motion.control` (choice indicator), rune-kit's own (menu, popovers, `Select`, `Switch`), Rune's color tween, `group_opacity` reveal (an App icon's ×) |
+
+Outside the kit, as [ADR 0004](../docs/adr/0004-themes-override-building-blocks.md) already
+says: the menu bar, the folder picker, the Dock icon and the App icon's pictures.
+
+## 2. The kit
+
+Fourteen kit parts in seven groups, and a set of motion primitives. Each takes **variants as
+parameters**, a small set per part, so things that look different but have one role are one part
+(a primary and a secondary button are one Button with an emphasis). A style draws a part once and
+reads the variant.
+
+| # | Kit part | Variants (parameters) | States (flags) | Where it's used | Slot today |
+|---|---|---|---|---|---|
+| 1 | **Ground** | window: main, settings | — | both windows' backgrounds; under the band | — (`page`, `window_page`) |
+| 2 | **Surface** | level: panel, card, float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | panel: details pane · card: settings cards · float: menus, notices popover, pop-up lists · modal (draws its scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | — |
+| 3 | **Highlight** | shape: row, item, tab, segment · on: ground, float · several (the list selects several) | hovered, pressed, selected, focused (the cursor), in use, off | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | `tab` (part); #1320 `row` |
+| 4 | **Button** | emphasis: primary, secondary, quiet · content: label, icon, picture · size: regular, small, in-row · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
+| 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | `field_focus`; #1321 `field` |
+| 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
+| 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | `tab_bar` |
+| 8 | **Progress bar** | value: fraction, halted (why), done, moving, waiting · in a highlight (selected) | changing status | torrent list, files list, details | `progress_bar` |
+| 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot` |
+| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, the divider, column grips | — |
+| 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
+| 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
+| 13 | **Text** | role: title, heading, label, caption, figures, key, group, placeholder · tone · on a highlight | — | every text: see [§3 text](#text) for today's 20 styles | — |
+| 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
+| — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
+
+### Compositions, not parts
+
+These are built from kit parts and need no slot of their own:
+
+| Composition | Built from |
+|---|---|
+| Torrent list, files list | Highlight (row) + Text + Progress bar + Mark + Button (in-row toggle) + list header |
+| List header | Text (caption) + Icons (sort) + Rule (grip) |
+| Menu (row, file, columns, main) | Surface (float) + Highlight (item) + Text (label, key) + Icons + Rule |
+| Pop-up and dropdown | Button (secondary, chevron) + the menu above |
+| Command palette | Surface (modal) + Field (bare) + Highlight (item) + Text (group, key) |
+| Dialog | Surface (modal) + Text (title) + Button (× quiet icon; the choices) |
+| Folder browser | Dialog + Highlight (row) + Field |
+| Notices popover | Surface (float, anchored tail) + Mark + Text + Button |
+| Newest notice in the status bar | Button (quiet, label is the line) + Mark (count) |
+| Tooltip, note, refusal | Surface (tip) + Text + Mark (refusal: error) |
+| Setting row | Text (label, caption) + a control + Mark for its note |
+| Path | Text (caption) + Icons (folder, drive) |
+| Empty state, unavailable | Text (heading, caption) + Button |
+| Look Preset row, halves | Text + Button (chips) + Rule |
+| Color popup | Surface (float) + Field + Segments + two sliders (Phantom's only, see below) |
+
+### Merged by variant
+
+- **Buttons:** primary, secondary, text (`ghost`, `borderless`, `muted`), small, icon (☰, ×, ‹, ›),
+  the row toggle, the notice line and the chips are one Button: emphasis, content, size.
+- **Surfaces:** panel, card, menu, notices popover, pop-up list, dialog, sheet, palette and
+  tooltip are one Surface: level, tail, size. A modal surface draws its own scrim.
+- **Highlights:** list row, file row, folder row, App icon row, menu item, palette row, pop-up
+  item, tab and segment are one Highlight: shape and what it sits on.
+- **Marks:** status dot, ✓ ⚠ ⛔ ⓘ, the refusal's icon and the count pill are one Mark: shape and tone.
+- **Fields:** link, rename in place, port, hex, New Folder, search are one Field: frame and width.
+- **Tabs and segmented controls** are one Segments part: use (tabs or a choice). Settings' tabs are
+  already a segmented control.
+- **Pop-up and dropdown** are one composition; Phantom draws two today.
+- **Notices, tooltips and popovers** are one Surface: the notices popover is `float` with a tail, a
+  tooltip `tip`.
+
+### Kept apart, and why
+
+- **Toggle and Button:** they share wiring and flags (#1322 reuses the button's), but a toggle
+  carries a value it shows at rest, and screen readers hear a checked state.
+- **Highlight and Focus mark:** the highlight says which row is hovered or chosen; the focus mark
+  says where the keys go. In a list that selects one, they are the same row, and the Highlight's
+  `focused` flag draws it. Anywhere else they can both show at once.
+- **Setting row and Highlight row:** a setting row is never hovered or selected; it's a layout of a
+  label, a control and notes.
+- **Progress bar and Mark:** the bar has a value and changes with it; a mark is a fixed sign.
+- **Ground and Surface:** the ground is where a style puts its art (Phantom Thieves' halftone, Jose's
+  sky with its moons) and is drawn once a window; surfaces sit on it.
+- **The color popup's sliders** have no other use. They stay Phantom's and every style falls back
+  to them.
+
+## 3. Duplication
+
+Where today's code draws one part in several ways. Most of these are why a Persona 5 part built for
+one screen doesn't reach the others.
+
+### Highlight: eight drawings, six colors
+
+| Where | How | Color |
+|---|---|---|
+| Torrent list, files list | rune-kit `Table` | `TableStyle.selected`, rune-kit's hover |
+| Folder browser | `views/folders.rs:247`, by hand in the view | `selected_fill`, `c.hover` |
+| Palette | `ui/palette.rs:163` | `palette_selected`, its own token |
+| Menus | rune-kit `Menu` | `surface_raised_hover` |
+| Pop-up list | rune-kit `Select` | rune-kit's own |
+| App icon list | `ui/sheet.rs` `list_row` | `tile_fill`, `tile_hover`, accent "lit" |
+| Segmented choices | `ui/sheet.rs:183`, `ui/color_picker.rs:153`, rune-kit `SegmentedControl` | an indicator; `hover` + `pressed_over_hover` |
+| Details tabs | `ui/tabs.rs` | accent underline |
+
+"In use" is outlined two ways: `border_focus` on a look chip (`ui/sheet.rs:427`), `bg_accent` on a
+swatch (`ui/color_picker.rs:105`).
+
+### Focus: seven ways
+
+| Ring | Where |
+|---|---|
+| 2 pt, 2.5 out | buttons, glyph buttons (`ui/mod.rs` `ringed`) |
+| 2 pt, 2 out | the notice line (`ui/notice.rs:47`), + Add image… |
+| 2 pt, 1 out | segments, chips, swatches, sliders, section titles, App icon rows |
+| 1 pt inside the edge | text fields (`ui/text_field.rs:114`) |
+| an accent line under the text | a field in place (`Blocks::field_focus`) |
+| none, the cursor's outline | lists (`no_focus_ring`; #1320 draws a 1 pt outline when several are selected) |
+| rune-kit's own | switch, checkbox, pop-up, menu items |
+
+### Controls
+
+- **Three segmented controls:** rune-kit `SegmentedControl` (settings tabs), `ui.choice`, and
+  `space_switch`. `choice`'s comment says the rune-kit one "is drawn the same, but takes no Tab
+  order".
+- **Two kinds of tabs:** the details pane's underline (a slot) and Settings' segmented control.
+- **Two dropdowns:** `popup_button` (rune-kit `Select`, its own list) and `dropdown` (a `Select`
+  trigger opening `ui.menu`): two list looks for one control.
+- **`ghost()` and `borderless()`** set the same rune-kit variant (`ui/button.rs`).
+- **Two ×:** a dialog's is a rune-kit `IconButton` with `k.glyph.close`, regular size; the notices'
+  is `glyph_button(Icon::Close)`, small. A style's `Icon::Close` never reaches the dialog.
+- **Buttons drawn by hand** with their own hover and press: the row toggle (`c.hover`, `c.pressed`),
+  the notice line (`k.interactive`), chips and tiles (`hover`, `pressed_over_hover`), App icon rows
+  (`tile_hover`). Four recipes for one press.
+
+### Surfaces
+
+| Surface | Fill | Edge | Shadow | Corner | Scrim |
+|---|---|---|---|---|---|
+| Dialog | `dialog_fill` / `dialog_wash` | `dialog_edge` | rune-kit raised | lg | `c.scrim` |
+| Sheet | `layer_01` | ring in `border_base` | none | md | `c.scrim` |
+| Palette | `layer_01` | `border_on_page` | `elevation.overlay` | lg | none (catches presses) |
+| Notices popover | `raised_fill` | `raised_edge` | `elevation.overlay` | lg | none |
+| Menu, pop-up list | rune-kit `surface_raised` | rune-kit | rune-kit | rune-kit | none |
+| Note, refusal | rune-kit raised | `border_on_page` | rune-kit | md | none |
+| Help tooltip | `raised_fill` | `tooltip_edge` | `elevation.md` | md | — |
+| Panel | `bg_base` | none | none | md | — |
+| Card | `bg_base` | `border_on_page` | none | md | — |
+
+The three modal surfaces (dialog, sheet, palette) differ in fill, edge, shadow and corner; the two
+tooltips (Rune's help and Phantom's note) differ in edge and shadow.
+
+### Marks and tones
+
+- The error red is `tone_color(Error)` (`danger.icon`) everywhere but a refused setting's note,
+  which is `danger.fg` (`ui/sheet.rs` `setting_row_in`).
+- Four marks, four sizes: status dot 7 pt, notice mark 16, ⚠ in a cell 14, refusal's icon in its
+  line.
+
+### Rules
+
+`border_weak` (tab bar, popover rule, card hairlines, halves, divider grip) and `border_muted`
+(palette rule): one hairline, two colors.
+
+### Text
+
+About twenty font and color pairs for eight roles. The ones that are one role:
+
+- **Title:** `ui_medium` at line height 20 (dialog), 16 (sheet).
+- **Heading:** `ui_medium` in `heading`, `section_title`, a field in place.
+- **Caption (small, muted):** `caption`, `dialog_line`, `dialog_small`, `dialog_value`, the empty
+  state's hint, the path.
+- **Key (a shortcut):** `small_medium` dimmed in menus, `small_medium` in `text_faint` in the
+  palette, `text_xsmall` at `HINT_INK` in a button.
+- **Group:** the palette's headings (`small_medium`, faint), Settings' group headers
+  (`text_small_medium`, muted).
+
+### Icons
+
+Five glyphs bypass the style's icons: the dialog's ×, the section title's chevrons, rune-kit's
+submenu chevron, the sort mark and the pop-up's chevron. A style can't redraw them.
+
+### Motion
+
+Only modal surfaces share a timing (`motion.overlay`). Menus, popovers, pop-up lists, the switch and
+rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator alone uses
+`motion.control`. Nothing animates a row added or removed.
+
+## 4. In-flight work on the kit
+
+### Which PR and which design defines which part
+
+| Kit part | Code (PRs, `blocks.rs`) | Design (desk) |
+|---|---|---|
+| Ground | — | SPEC: ground and window (both styles) |
+| Surface | — | dialog `7608d4f8` (round 2 `1abb1d5e`), menu panel `abdb5816`, popover `866a207c`, tooltip `e91c773f` |
+| Highlight | #1320 `row` (the torrent list only); `tab` slot | row `774a1711`, menu hover row `abdb5816`, tabs `b77e16b5` |
+| Button | #1304 `button`; #1319 rune-kit hand-out | `2287c94d`, `762e3d0a` (focus 1a–1f, text buttons 3a–3f), `5b287655` |
+| Field | #1321 `field`; `field_focus` slot | `e02e41f2` |
+| Toggle | #1322 `toggle` | `d24f21ad` |
+| Segments | `tab_bar` slot | tabs `b77e16b5` |
+| Progress bar | `progress_bar` slot | `03bc628c`, `3af0ae86`, `746a62a8`; SPEC |
+| Mark | `status_dot` slot | ⚠ `2f682739`; SPEC (status bar, footer) |
+| Rule, Bar | `band` slot | SPEC (toolbar, status bar) |
+| Focus mark | each slot draws its own (ADR 0016) | button 1a–1f, field, toggle, tabs, row's cyan shard |
+| Text | — | SPEC: type, per style |
+| Icons | `icons` slot | the folder icon, noted on #1012 |
+| Motion | `ui.local`, `ui.spring`, `ui.clock` (#1304); ADR 0010 | each entry's own open, close and hover motion |
+
+What ADR 0016 brings becomes the kit's shared machinery, not a part: slots, flags, wiring, local
+state, `reach`, the rune-kit hand-out (#1319). Of `blocks.rs`: `progress_bar` and `status_dot` are
+parts 8 and 9; `tab` becomes Highlight's `tab` shape; `tab_bar` becomes Segments; `band` becomes
+Bar; `field_focus` folds into Field's `in place` frame; `icons` stays.
+
+### Where the designs disagree on one part
+
+**Highlight, Phantom Thieves:**
+- list row hover: red shard, zigzag, 8 pt step-in (`774a1711`);
+- menu hover: the red band with its wedge (`abdb5816` option 1), which is the list's *selected* look;
+- tab hover: a zigzag; tab selected: the red slab (`b77e16b5`).
+
+**Highlight, Jose's shop:**
+- list row hover: the flag at 25% (SPEC);
+- menu hover: the full lemon flag wiping in (`abdb5816` option 1); the user's answer asks it to
+  match the list's: "same way to highlight a hovered/focused row";
+- tab selected: the swaying flag (`b77e16b5`).
+
+**Focus mark, Phantom Thieves:** four looks for one thing. A cyan shard on the list's cursor
+(`774a1711`), a cyan rectangle on tabs (`b77e16b5`), a cyan copy under a field, toggle or button
+(`e02e41f2`, `d24f21ad`, `762e3d0a` 1a), and a cyan cut outline on the dialog's default button
+(`7608d4f8`, which is `762e3d0a` 1d). Jose's shop has a lemon glow (proposed) and a lemon
+rectangle (tabs).
+
+**Surface:** Phantom Thieves' dialog is a black card with cyan and red copies (`7608d4f8` option 3,
+the user's pick); the menu, popover and tooltip recommend the black torn sheet (`7608d4f8` option
+1's). Jose's shop's dialog is a glass board with a cream rim; its menu, popover and tooltip are the
+list's lemon-rimmed glass, and the user calls the plain navy "boring" in the menu entry.
+
+**Motion:** appear takes 0.38 s (dialog), 0.28 (popover), 0.22 (menu), 0.16 (tooltip); leave 0.22,
+0.12, 0.1, 0.12. Each was picked per entry, not as one scale.
+
+**Marks:** one sign used for different meanings. Jose's crescent is Paused (SPEC), a ⚠ option
+(`2f682739` 2) and a Moving option (`03bc628c` 2, which the entry flags). Phantom Thieves' red
+burst is a Done option, a ⚠ option and a status change option. Cyan is both Moving and focus in
+Phantom Thieves.
+
+**Button, text role:** `762e3d0a` recommends letters at rest with the slab on hover (3b), while the
+dialog and popover renders draw Cancel and Show in Files as full slabs.
+
+## 5. Proposal
+
+### How a style implements the kit
+
+1. **One slot per kit part**, resolved whole through style → parent → Phantom, as
+   [ADR 0004](../docs/adr/0004-themes-override-building-blocks.md) has it. `BlockOverrides` gets one
+   field per part in §2; a slot takes the part's data (its variants), its flags, and its wiring or
+   editor ([ADR 0016](https://github.com/HugeLetters/phantom/pull/1304)).
+2. **A slot reads the variant.** A style that wants a primary button to differ draws it from
+   `emphasis`; it never gets a second slot for it. New variants are added to the part, for every
+   style, when a screen needs one, as an icon is today.
+3. **Compositions draw through the parts.** Phantom's menu, palette, dialog and lists call
+   `ui.highlight`, `ui.surface`, `ui.button`… and nothing else. A style that draws only Highlight
+   then changes every list, menu, tab and segment at once, while Phantom still lays them out.
+4. **What that changes in ADR 0004:** "a block never mixes two styles' geometry" holds per part, not
+   per screen. A Phantom menu drawn with Phantom Thieves' Surface and Highlight is the point. An
+   amendment says so.
+5. **Focus is one part a slot calls.** Each control slot calls `ui.focus_mark(shape)` with its own
+   outline, so a style draws focus once; a slot may still draw its own where its shape needs it
+   (ADR 0016 keeps that freedom). Highlight's `focused` flag (the cursor) is drawn to match.
+6. **Parts inside a highlight get its flags.** Text, a Progress bar or an in-row Button inside a
+   selected row are told so (`on a highlight`), so a style can turn the name's ink, as Jose's black
+   name on the lemon flag and Phantom Thieves' inverted letter need. `row_toggle`'s `strong` is the
+   first case of this today; `blocks.rs`'s note on "selection as a progress input" is the second.
+
+### Motion primitives
+
+Each part's slot moves as it likes (ADR 0010, `ui.spring`), but the timings are named once per style
+and read by every part:
+
+| Primitive | Read by |
+|---|---|
+| appear, leave (per Surface level: tip, float, modal) | Surface |
+| highlight move (hover in and out, select, deselect) | Highlight, Segments |
+| press | Button, Toggle, Highlight |
+| value change | Toggle, Segments' indicator |
+| status change | Progress bar, Mark |
+| list add and remove | lists (none today) |
+| reveal on hover | an App icon row's ×, the in-row toggle |
+
+Then a style's open and close times form one scale, not one per entry.
+
+### Order of design work
+
+1. **Kit parts first, each designed once per style** with all its variants on one sheet: the
+   Highlight in its four shapes, the Surface at its five levels, the Focus mark on a button, a field,
+   a segment and a row.
+2. **Then screens, checked as compositions:** the main window, a dialog, the palette, a menu over the
+   list, Settings, rendered from the parts. A screen that looks wrong is fixed in a part or a variant,
+   not on the screen.
+3. **Order of parts**, the most shared first: Highlight, Surface, Focus mark; then Button, Field,
+   Toggle (in flight); then Segments, Mark, Progress bar; then Text roles, Rule, Bar, Ground.
+
+### Desk threads to fold
+
+| Fold into | Threads |
+|---|---|
+| **Highlight** | row `774a1711`, the menu's hover row in `abdb5816`, tabs `b77e16b5` |
+| **Surface** | dialog `7608d4f8` / `1abb1d5e`, the menu panel in `abdb5816`, popover `866a207c`, tooltip `e91c773f` |
+| **Focus mark** | button focus 1a–1f in `762e3d0a`, field `e02e41f2`'s focus, toggle `d24f21ad`'s focus, tabs' focus |
+| **Mark** | ⚠ `2f682739`, with the signs of `03bc628c` and `3af0ae86` checked against it |
+
+The rest stay as they are: Button (`762e3d0a`, `5b287655`), Toggle (`d24f21ad` A/B), Progress bar
+(`03bc628c`, `3af0ae86`, `746a62a8`).
+
+### How far to go
+
+- **A. The kit doc only.** This doc steers design; code changes come part by part as P5 needs them.
+  Cheapest. The palette, folder browser, menus and Settings stay Phantom-drawn inside a P5 style until
+  someone builds their slot.
+- **B. The kit, then Phantom's own screens moved onto it, before more P5 work.** Every screen goes
+  through the fourteen parts, with Phantom's look kept or unified (a desk question per unification:
+  one highlight color, one focus ring, one modal surface). The menus, pop-up list, segmented control
+  and tables stop using rune-kit's own drawing, which is the large part. P5 waits weeks.
+- **C. The kit now; each part's refactor done when its P5 part is built** (recommended). The PR that
+  builds a part's P5 slot moves *every* Phantom use of that part onto it: the Highlight PR takes the
+  torrent and files lists, the folder browser, the palette, the App icon list, menu items and tabs.
+  Phantom's stills stay the same, or the PR lists what it unifies. #1320 becomes that Highlight PR
+  (its `row` slot gains the `shape` variant) before it merges. P5 keeps moving, and nothing is
+  refactored that no style draws yet.
