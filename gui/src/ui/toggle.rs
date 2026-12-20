@@ -42,7 +42,6 @@ pub struct Toggle<'a> {
 /// what it's doing now.
 pub struct ToggleData<'a> {
     /// What tests and menus find it by; the key of its local state ([`Ui::local`]).
-    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code, reason = "Phantom Thieves' alone so far, begun in debug builds only"))]
     pub key: &'a str,
     /// What it sets: a switch's row shows it beside it, so the switch draws none; a checkbox
     /// draws it.

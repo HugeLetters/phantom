@@ -2153,8 +2153,7 @@ fn demo_themes() -> Vec<saved::SavedTheme> {
 }
 
 /// Settings open on `tab`, as already answered.
-/// Phantom Thieves in both halves, each in its own Tone, in a debug build; nothing in a release one,
-/// which has no Phantom Thieves.
+/// Phantom Thieves in both halves, each in its own Tone.
 fn in_thieves(looks: &crate::windows::Shared<theme::Looks>) {
     if let Some(style) = style::find("phantom-thieves") {
         for (half, tone) in [(theme::Appearance::Light, "light"), (theme::Appearance::Dark, "dark")] {
