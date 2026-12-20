@@ -208,9 +208,8 @@ started it, else Move), each holding a free name, the part before the extension 
 service as they open (`Request::FreePlaces`). Return sends all, Tab goes to the next field, Escape goes
 back to the choices, Cancel moves nothing, not even files that didn't clash; a name not allowed (empty,
 `/`, another file of the torrent's, two fields alike, only the case differing) sends nothing and is said
-under its field. The Place is sent again at the new paths with no answer to a clash, so nothing is
-replaced or used: a name taken by now refuses it whole, and the dialog asks only about the files still
-clashing, the other new names kept. A placed file shows its new path in the Files list, and its info's on hover ("Original:
+under its field. The Place is sent again as asked, each clashing file's Rename under its field's name
+(`Choice::Rename`, #1332): a name taken by now refuses it whole (`NameTaken`). A placed file shows its new path in the Files list, and its info's on hover ("Original:
 Season 1/e01.mkv"). One step of Undo, which puts them back, asking nothing (anything at an old path
 refuses it).
 _Avoid_: organize, relocate (a file)
@@ -268,6 +267,13 @@ _Avoid_: cancel
 Verify a torrent's files on disk against its info, keeping what's valid. A torrent that was
 running downloads whatever is missing; a paused or done one stays so.
 _Avoid_: recheck, verify, force recheck
+
+**Clash answer** (#1332):
+What a clash dialog sends with the command it asked about (`proto::Answered`): a choice for the
+rest (Use existing, Replace, or Rename: each such file goes beside what's there under its name
+numbered, ` (2)`), per-file choices by the torrent's file index that override it (Use existing,
+Replace, or Rename under a given name in the same folder), and the files it was shown. The same for a
+Move, a Rename and a Place; a file renamed so is placed on the way, its path in the record's map.
 
 **Replace**:
 One word for what a clash asks, and the only one: in a Move's or a Rename's clash dialog, and for a torrent whose **Files don't match** (no menu or palette item: the clash dialog asks it, and so does Resume). Its tooltip in a clash dialog (a Move's, a Rename's, a file's Place): "The files there go to the Trash, and the torrent's own take their place." For a torrent whose **Files don't match** (its question: "Replace your files with the torrent's? Yours go to the Trash.", under which are the paths of those files, up to three then "and N more", each below the folder the torrent was added into with a Reveal in Finder icon; the service names them in the refusal, `AsksFirst { yours }`): each
