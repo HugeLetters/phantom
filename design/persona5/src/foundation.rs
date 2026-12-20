@@ -700,7 +700,9 @@ fn grey_press(key: &'static str) -> impl Fn(&mut S) + 'static {
 }
 
 fn menu(s: &S, st: &Stage) -> El {
-    let n = st.opt;
+    // The settled look, option 0, is option 4 in both themes: Phantom Thieves' option 1 with the
+    // list's selected-row band, and Jose's option 1 with the list's flag on its plain glass.
+    let n = if st.opt == 0 { 4 } else { st.opt };
     let lf = life(st, s.t);
     let second = st.closes % 2 == 1;
     let (items, sub, sub_key): (&[Item], &[Item], &str) =
@@ -805,7 +807,37 @@ fn menu_back(s: &S, n: u8, w: f32, h: f32) -> El {
     }
     let card = rounded(w, h, 9.0);
     let ring = card.iter().copied().chain(std::iter::once(card[0])).collect::<Vec<_>>();
+    // Option 1's lemon glow and rim, over each ground.
+    let glow = || layer(Shape::new().stroke(ring.clone(), 4.0, jose_shop_yellow_glow().alpha(0.5)), w, h).blur(5.0);
+    let rim = || layer(Shape::new().stroke(ring.clone(), 1.3, jose_shop_pale()), w, h);
+    // The buttons' ground: the dark navy glass at 58%, frosting what's behind it.
+    let frosted = |a: f32| el().size(w, h).clip_rounded(9.0).backdrop_blur(10.0).child(layer(Shape::new().fill(card.clone(), glass().alpha(a)), w, h)).pin(Some(0.0), Some(0.0), None, None);
     match n {
+        5 => el().size(w, h).child(glow()).child(frosted(0.58)).child(rim()),
+        6 => {
+            // The night sky inside the card: its deep bands, its nebula texture, a few stars.
+            let bands = ["#00031a", "#010a2a", "#02123a", "#031a4a", "#05225a", "#082a66", "#0c3474"];
+            let mut sky = Shape::new();
+            for (k, c) in bands.iter().enumerate() {
+                let (y0, y1) = (h * k as f32 / bands.len() as f32, h * (k + 1) as f32 / bands.len() as f32 + 1.0);
+                sky = sky.fill(vec![[0.0, y0 + 10.0], [w, y0 - 10.0], [w, y1 - 10.0], [0.0, y1 + 10.0]], hex(c));
+            }
+            let inside = el()
+                .size(w, h)
+                .clip_rounded(9.0)
+                .child(layer(Shape::new().fill(card.clone(), hex("#00031a")), w, h))
+                .child(layer(sky, w, h))
+                .child(crate::nebula::nebula_texture(s, w, h).pin(Some(0.0), Some(0.0), None, None))
+                .child(menu_stars(s, w, h, 0.55).pin(Some(0.0), Some(0.0), None, None));
+            el().size(w, h).child(glow()).child(inside.pin(Some(0.0), Some(0.0), None, None)).child(rim())
+        }
+        // A darker frost, so less of the list shows through, dusted with the sky's stars.
+        7 => el()
+            .size(w, h)
+            .child(glow())
+            .child(frosted(0.78))
+            .child(el().size(w, h).clip_rounded(9.0).child(menu_stars(s, w, h, 1.0)).pin(Some(0.0), Some(0.0), None, None))
+            .child(rim()),
         2 => el()
             .size(w, h)
             .child(layer(Shape::new().fill(moved(&card, 3.0, 5.0), black().alpha(0.35)), w, h + 8.0).blur(5.0))
@@ -816,6 +848,23 @@ fn menu_back(s: &S, n: u8, w: f32, h: f32) -> El {
             .child(layer(Shape::new().fill(card, glass().alpha(0.97)), w, h))
             .child(layer(Shape::new().stroke(ring, 1.3, jose_shop_pale()), w, h)),
     }
+}
+
+/// A sparse dust of the sky's stars over a `w` × `h` card, twinkling slowly and only partway:
+/// white and pale cyan, one in four lemon, at most `a` strong.
+fn menu_stars(s: &S, w: f32, h: f32, a: f32) -> El {
+    let (mut halo, mut core) = (Shape::new(), Shape::new());
+    let count = (w * h / 900.0) as u32;
+    for i in 0..count {
+        let (x, y) = (noise(i * 5 + 701) * w, noise(i * 5 + 702) * h);
+        let tw = 0.6 + 0.4 * (s.t * (0.4 + 0.8 * noise(i * 5 + 703)) + i as f32 * 1.7).sin();
+        let b = (0.3 + 0.7 * noise(i * 5 + 704).powi(2)) * tw * a;
+        let c = if noise(i * 5 + 705) < 0.25 { jose_shop_yellow() } else if i % 2 == 0 { hex("#ffffff") } else { hex("#bff6ff") };
+        let r = 0.9 + 1.3 * noise(i * 5 + 706).powi(3);
+        halo = halo.fill(circle(x, y, r * 3.5), c.alpha(0.5 * b));
+        core = core.fill(circle(x, y, r), c.alpha(b));
+    }
+    el().size(w, h).child(layer(halo, w, h).blur(2.5)).child(layer(core, w, h))
 }
 
 fn menu_sep(n: u8, w: f32) -> El {
@@ -851,7 +900,10 @@ fn menu_row(
     let (ink, hint_c, grey) = menu_ink(n);
     // Hovered, or the item whose submenu is open; a greyed item takes no highlight.
     let lit = !greyed && (s.hovered.as_deref() == Some(key) || s.pressed.as_deref() == Some(key) || sub_open);
-    let ha = eased(s, &format!("{key}#h"), if lit { 1.0 } else { 0.0 }, (20.0, 0.62), (24.0, 1.0)).max(0.0);
+    // Option 4 (both themes) takes the list's own springs for its selection: in with an
+    // overshoot, out quick and settled (`row_amounts`).
+    let springs = if n == 4 || (!pt() && (5..=7).contains(&n)) { ((20.0, 0.55), (30.0, 1.0)) } else { ((20.0, 0.62), (24.0, 1.0)) };
+    let ha = eased(s, &format!("{key}#h"), if lit { 1.0 } else { 0.0 }, springs.0, springs.1).max(0.0);
     let pa = eased(s, &format!("{key}#p"), if s.pressed.as_deref() == Some(key) { 1.0 } else { 0.0 }, (26.0, 1.0), (26.0, 1.0));
     let seed = active_seed(s, key);
     let h = M_ROW;
@@ -859,8 +911,27 @@ fn menu_row(
     let (mut bg, mut over_ink) = (Shape::new(), ink);
     let mut nudge = 0.0;
     let mut wipe = 0.0;
+    // The list row's tilt, and Jose's flag glow (a layer only Jose's options 4–7 have).
+    let mut turn = 0.0;
+    let mut glow_sh: Option<Shape> = None;
     if pt() {
         match n {
+            4 => {
+                // The list's selected row (`torrent_row`), at the menu row's height: its band and
+                // wedge out past the left edge, the cyan sliver under it, stretched in from the
+                // wedge's point with the overshoot, and the slight tilt. Pressed dims it, as in 1.
+                let f = ha;
+                let lean = 4.0 + 6.0 * noise(seed);
+                let band = vec![[-26.0, h / 2.0 + 2.0], [-10.0 + lean, 2.0], [w + 10.0 + lean, 0.0], [w + 4.0 - lean, h - 3.0], [-12.0 - lean, h - 1.0]];
+                let band: Vec<[f32; 2]> = band.into_iter().map(|p| [-26.0 + (p[0] + 26.0) * f, p[1]]).collect();
+                let sliver: Vec<[f32; 2]> =
+                    living(w * 0.4, h - 10.0, 4.0, s.t, seed).into_iter().map(|p| [-26.0 + (w * 0.6 + p[0] + 26.0) * f, p[1] + 5.0]).collect();
+                if f > 0.001 {
+                    bg = bg.fill(sliver, cyan()).fill(band, red().alpha(1.0 - 0.25 * pa));
+                }
+                over_ink = paper();
+                turn = tilt(seed, 0.004, 0.012) * ha.min(1.0);
+            }
             1 => {
                 // A red band with a wedge past the panel's left edge, stretching in with an
                 // overshoot, as the list's selection.
@@ -892,6 +963,48 @@ fn menu_row(
         }
     } else {
         match n {
+            4..=7 => {
+                // The list's selected-row flag (`torrent_row`): a swallowtail at the left, a
+                // point at the right, the top and bottom edges swaying and bowed, a lemon glow
+                // and a pale sliver under it. The list fades its flag in; here it stretches in
+                // from the swallowtail with the list's overshoot, and the label swaps to black
+                // at its edge, so the cream label never sits on a half-faded flag.
+                let f = ha;
+                let sway = |x: f32, k: f32| (s.t * 2.2 + x * 0.012 + k).sin() * 3.0;
+                let segs = 12;
+                let mut pts = vec![[-4.0, sway(-4.0, 0.0)]];
+                for k in 1..=segs {
+                    let x = -4.0 + (w + 12.0) * k as f32 / segs as f32;
+                    pts.push([x, 1.0 + sway(x, 0.0)]);
+                }
+                pts.push([w + 2.0, h * 0.5]);
+                for k in (0..=segs).rev() {
+                    let x = -4.0 + (w + 12.0) * k as f32 / segs as f32;
+                    pts.push([x - 8.0, h - 1.0 + sway(x, 1.3)]);
+                }
+                pts.push([12.0, h * 0.5]);
+                let bow = |p: [f32; 2]| {
+                    let u = ((p[0] + 4.0) / (w + 12.0)).clamp(0.0, 1.0);
+                    [p[0], p[1] - 4.0 * (1.0 - (2.0 * u - 1.0).powi(2)) + 2.0]
+                };
+                let stretch = |p: [f32; 2]| [-4.0 + (p[0] + 4.0) * f, p[1]];
+                let band: Vec<[f32; 2]> = pts.into_iter().map(bow).map(stretch).collect();
+                let sliver: Vec<[f32; 2]> =
+                    living(w * 0.4, h - 10.0, 4.0, s.t, seed).into_iter().map(|p| stretch([w * 0.6 + p[0], p[1] + 5.0])).collect();
+                if f > 0.001 {
+                    let k = f.min(1.0);
+                    glow_sh = Some(Shape::new().fill(inflate(&band, 2.0), jose_shop_yellow_glow().alpha(0.32 * k)));
+                    let c = jose_shop_yellow().alpha(0.94);
+                    let c = if pa > 0.01 { c.mix(jose_shop_yellow_glow(), 0.35 * pa) } else { c };
+                    bg = bg.fill(sliver, jose_shop_pale().alpha(0.5 * k)).fill(band, c);
+                } else {
+                    glow_sh = Some(Shape::new());
+                }
+                over_ink = black();
+                // Where the flag covers the label's whole height: its bottom edge's end.
+                wipe = -4.0 + (w + 4.0) * f - 6.0;
+                nudge = 8.0 * ha;
+            }
             1 | 2 => {
                 // 1: the selection's lemon flag; 2: a navy band on the cream. Both wipe in from
                 // the left, the label swapping at the wipe.
@@ -953,14 +1066,21 @@ fn menu_row(
         line(grey, grey, grey)
     } else if wipe > 0.0 {
         wiped(line(over_ink, over_hint, over_ink), line(text_c, hint_c, accent), wipe, w, h)
-    } else if pt() && n == 1 {
+    } else if pt() && (n == 1 || n == 4) {
         // Paper over the red band and the black panel alike; the accent turns paper on the band.
         let lit = ha > 0.5;
         line(paper(), if lit { paper().alpha(0.8) } else { hint_c }, if lit { paper() } else { accent })
     } else {
         line(text_c, hint_c, accent)
     };
-    let r = el().w(w).h(h).child(layer(bg, w, h)).child(label_el.pin(Some(0.0), Some(0.0), None, None)).instant_changes();
+    let mut r = el().w(w).h(h);
+    if let Some(g) = glow_sh {
+        r = r.child(layer(g, w, h).blur(6.0));
+    }
+    let mut r = r.child(layer(bg, w, h)).child(label_el.pin(Some(0.0), Some(0.0), None, None)).instant_changes();
+    if n == 4 && pt() {
+        r = r.rotate(turn).rotate_motion(kick());
+    }
     if greyed {
         // Takes a press, as a greyed button does: its reason shows under it.
         interactive(r, key.to_owned(), grey_press(key))
