@@ -32,6 +32,21 @@ that keep the flags.
     part without one presses on Space itself;
   - `hover`, `pressed`: the flag stays false.
 
+**One wiring per kit part.** Each kind of control, a part of the UI kit, has a wiring of its own,
+and a slot gets only its part's: a button's slot can't reach a field's change, because the compiler
+refuses it, and a test needn't. Every part's wiring has the same core:
+- the key, the focus (Tab stop, first in the Tab order, the default button), and the flags
+  (hovered, pressed, focused, off);
+- `attach`, `attach_with` and `reach`;
+- the hand-over to a kit component that has handlers of its own.
+
+Each part adds only what's its alone: the button its press; the toggle its value and a toggle
+that carries the new one; the field its text, its change carrying the new text, and its submit;
+the highlight (a list row) whether it's selected, and its select, open and menu. In the code a
+part's wiring is `Wiring<P>`, the core once for every part `P`, and what's a part's alone on its
+own `impl` (`ButtonWiring` is `Wiring<Press>`): a core struct inside each part's wiring would need
+every core method forwarded, or a `Deref` standing for inheritance.
+
 **The area that takes the pointer is the idle shape and the shape shown now.** A control whose
 shape changes with its state (a slab that swells and tilts on hover and shrinks on a press) takes
 the pointer wherever it is at rest and wherever it's drawn now: people aim at what they see, and a

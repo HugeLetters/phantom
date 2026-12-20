@@ -14,7 +14,7 @@
 //!   button off (Add, taking the link) shows as any press, its wipe going back out as it dims.
 //!
 //! The wiring goes on the slab's idle shape, leaned as its cut leans, and reaches the shape the
-//! hover gives it ([`Wiring::reach`]): the pointer is taken where the slab is at rest or is now,
+//! hover gives it ([`ButtonWiring::reach`]): the pointer is taken where the slab is at rest or is now,
 //! so a press shrinking it or a tilt can't move the area out from under the pointer, and the
 //! copies, the shadow and the letters take none. It turns Rune's ring off: the cyan copy is the
 //! focus. The idle slab is a leaned parallelogram, where the sketch cuts a looser quad: Rune
@@ -30,7 +30,7 @@
 use rune::{Color, El, Family, Shape, TextStyle, canvas, el, row, text};
 
 use super::shapes::{activation_seed, clip_convex, cut, hatch, inflate, key_seed, living, moved, noise, tilt};
-use crate::ui::{ButtonData, Spring, Ui, Wiring};
+use crate::ui::{ButtonData, ButtonWiring, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
 const HOVER_IN: Spring = Spring { omega: 17.0, zeta: 0.62 };
@@ -85,7 +85,7 @@ fn kick() -> rune::Spring {
 }
 
 /// The button's slot ([`crate::ui::blocks::Button`]).
-pub fn slab(ui: &Ui, b: &ButtonData, wiring: &Wiring) -> El {
+pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let f = b.flags;
     let k = if b.small { 0.8 } else { 1.0 };
     let h = 26.0 * k;

@@ -67,7 +67,7 @@ pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use text::{shorten_middle, shorten_path, shorten_path_after};
 pub use text_field::TEXT_INSET;
-pub use wiring::Wiring;
+pub use wiring::ButtonWiring;
 
 #[derive(Clone)]
 pub struct Ui {

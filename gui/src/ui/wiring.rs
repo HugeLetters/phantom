@@ -22,6 +22,11 @@
 //! a control shows only the focus its style draws, from [`Flags::focused`] or as a ring it sets on
 //! the part itself (Phantom's own button).
 //!
+//! Each kind of control (a kit part: the button, the toggle, the field, the list row's highlight)
+//! has a wiring of its own, `Wiring<P>` for its part `P` ([`ButtonWiring`]): the core above is
+//! every part's, and what only one part has (a toggle's value, a field's text) is on its wiring
+//! alone, so a slot can't reach another part's handlers.
+//!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::cell::{Cell, RefCell};
@@ -104,9 +109,28 @@ pub(super) struct Tracked {
     tap_until: f64,
 }
 
+/// A kind of control, a kit part, as its wiring sees it: what's its alone ([`Wiring`]).
+pub trait Part {
+    /// What assistive technology calls it.
+    fn role(&self) -> &'static str;
+}
+
+/// The button's part: it has nothing past the core yet.
+pub struct Press;
+
+impl Part for Press {
+    fn role(&self) -> &'static str {
+        "button"
+    }
+}
+
+/// A button's wiring: the core, and the button's own.
+pub type ButtonWiring = Wiring<Press>;
+
 /// A control's behaviour, handed to the slot that draws it, to attach to the part that takes
-/// the pointer. It attaches once.
-pub struct Wiring {
+/// the pointer. It attaches once. The core is every part's; `P` is what's the part's alone.
+pub struct Wiring<P> {
+    part: P,
     key: String,
     /// What assistive technology reads.
     label: String,
@@ -124,7 +148,7 @@ pub struct Wiring {
     press_attached: Rc<Cell<bool>>,
 }
 
-/// What a control's wiring is made of: its builder's ([`super::Button`]).
+/// What every control's wiring is made of, past its part: its builder's ([`super::Button`]).
 pub(super) struct Parts {
     pub key: String,
     pub label: String,
@@ -145,10 +169,11 @@ fn presses(ev: &KeyEvent, default: bool) -> bool {
     }
 }
 
-impl Wiring {
-    pub(super) fn new(parts: Parts, tracked: Rc<RefCell<Tracked>>, locals: Locals) -> Wiring {
+impl<P: Part> Wiring<P> {
+    pub(super) fn new(part: P, parts: Parts, tracked: Rc<RefCell<Tracked>>, locals: Locals) -> Wiring<P> {
         let Parts { key, label, disabled, press, when_disabled, first_focus, tab_stop, default } = parts;
         Wiring {
+            part,
             key,
             label,
             disabled,
@@ -259,7 +284,7 @@ impl Wiring {
         assert!(!self.attached.replace(true), "a control's wiring attaches to one part");
         self.press_attached.set(attach.press);
         let enabled = !self.disabled;
-        let mut part = part.role("button").label(self.label.clone());
+        let mut part = part.role(self.part.role()).label(self.label.clone());
         part = if enabled { part.focusable(true).disabled(false) } else { part.focusable(false).disabled(true) };
         if let (true, true, Some(press)) = (attach.press, enabled, self.press()) {
             part = part.on_press_handler(press);

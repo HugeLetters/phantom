@@ -10,8 +10,8 @@
 //!
 //! A block that takes input (the button) is built whole by its slot ([ADR 0016]): the slot gets
 //! the block's data, its flags (hovered, pressed, focused, disabled, the default button) and its
-//! [`Wiring`], and returns an element of its own size and shape. Phantom attaches the wiring to
-//! all of it unless the slot attaches it to a part. Focus is the slot's to draw: the wiring draws
+//! wiring (a button's: [`ButtonWiring`]), and returns an element of its own size and shape.
+//! Phantom attaches the wiring to all of it unless the slot attaches it to a part. Focus is the slot's to draw: the wiring draws
 //! no ring. What a block keeps between frames is local state ([`Ui::local`], [`Ui::spring`]).
 //!
 //! Still to come with Persona 5's other blocks: a list row through the same wiring, and selection
@@ -26,12 +26,12 @@ use std::rc::Rc;
 use machine::Every;
 use rune::El;
 
-use super::{BandSide, Bar, ButtonData, Icon, Tone, Ui, Wiring};
+use super::{BandSide, Bar, ButtonData, ButtonWiring, Icon, Tone, Ui};
 
 /// Draws a button of its own size and shape from its data and what it's doing now
-/// ([`ButtonData`]). Phantom's behaviour comes with it in the [`Wiring`]: the slot attaches it to
+/// ([`ButtonData`]). Phantom's behaviour comes with it in the [`ButtonWiring`]: the slot attaches it to
 /// the part that takes the pointer, or leaves it to Phantom to attach to all it returns.
-pub type Button = Rc<dyn Fn(&Ui, &ButtonData, &Wiring) -> El>;
+pub type Button = Rc<dyn Fn(&Ui, &ButtonData, &ButtonWiring) -> El>;
 /// Draws a progress bar: a fraction, or a torrent halted with no number and why ([`Bar`]).
 pub type ProgressBar = Rc<dyn Fn(&Ui, Bar) -> El>;
 /// Draws a dot in the color of `tone`.

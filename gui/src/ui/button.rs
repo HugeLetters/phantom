@@ -2,7 +2,7 @@
 //! scripts and anchoring menus.
 //!
 //! A button is a block a style draws itself ([ADR 0016]): `build` hands the style's button slot
-//! the button's data ([`ButtonData`]) and its [`Wiring`], Phantom's behaviour, which the slot
+//! the button's data ([`ButtonData`]) and its [`ButtonWiring`], Phantom's behaviour, which the slot
 //! attaches to the part that takes the pointer, or Phantom to all it returns. [`phantom`] is
 //! Phantom's own: rune-kit's button, its focus ring 2.5 points out.
 //!
@@ -12,7 +12,7 @@ use rune::{El, Tx, TxHandler, text};
 use rune_kit::ButtonVariant;
 
 use super::Ui;
-use super::wiring::{Flags, Parts, Tracked, Wiring};
+use super::wiring::{ButtonWiring, Flags, Parts, Press, Tracked};
 use crate::style::Colors;
 
 pub struct Button<'a> {
@@ -196,7 +196,7 @@ impl Button<'_> {
             tab_stop: self.tab_stop,
             default: self.default,
         };
-        let wiring = Wiring::new(parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
+        let wiring = ButtonWiring::new(Press, parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
         let data = ButtonData {
             key: &self.key,
             label: &self.label,
@@ -216,7 +216,7 @@ impl Button<'_> {
 
 /// Phantom's button: rune-kit's, its focus ring 2.5 points out ([`super::ringed`]). It leaves the
 /// wiring to be attached to all of it.
-pub fn phantom(ui: &Ui, b: &ButtonData, _: &Wiring) -> El {
+pub fn phantom(ui: &Ui, b: &ButtonData, _: &ButtonWiring) -> El {
     let k = &ui.k;
     let disabled = b.flags.disabled;
     let mut inner = rune_kit::Button::new(b.label).disabled(disabled);

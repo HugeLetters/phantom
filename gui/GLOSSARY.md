@@ -24,7 +24,8 @@ What makes a block a control, which Phantom keeps and a slot attaches: its key, 
 Space, Return for the default button), its Tab stop, accessibility, and the handlers that keep its
 flags. Attached to the whole element unless the slot attaches it to a part; the slot may turn off
 any of it and do that part itself. Focus isn't drawn by
-the wiring: each style shows it its own way from the focused flag.
+the wiring: each style shows it its own way from the focused flag. One per kit part (a button's,
+a toggle's, a field's, a highlight's): the same core in each, plus what's the part's alone.
 _Avoid_: behaviour, handlers, hit area
 
 **Local state**:

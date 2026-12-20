@@ -12,7 +12,7 @@ use crate::service::MemoryService;
 use crate::style::theme::Appearance;
 use crate::style::{Colors, Motion, Spacing, Style, ThemeHalf, begun, styles};
 use crate::ui::wiring::{Attach, BUILT, Flags, PRESSED, TAP, WIRED};
-use crate::ui::{BlockOverrides, Blocks, ButtonData, Locals, Spring, Ui, Wiring};
+use crate::ui::{BlockOverrides, Blocks, ButtonData, ButtonWiring, Locals, Spring, Ui};
 
 /// Where a test's slot puts the wiring.
 #[derive(Clone, Copy)]
@@ -59,7 +59,7 @@ struct Window {
 }
 
 fn slot(place: Place) -> crate::ui::blocks::Button {
-    Rc::new(move |_: &Ui, b: &ButtonData, wiring: &Wiring| {
+    Rc::new(move |_: &Ui, b: &ButtonData, wiring: &ButtonWiring| {
         SEEN.with(|s| s.borrow_mut().push(b.flags));
         let slab = el().size(SLAB.0, SLAB.1).fill(Color::WHITE);
         match place {
