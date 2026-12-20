@@ -45,24 +45,28 @@ proptest! {
 fn what_delete_left_says_why_and_where() {
     let at = |p: &str| proto::AbsolutePath::new(p).unwrap();
     let no_trash = [Kept { path: at("/Volumes/USB/pack"), why: KeptWhy::NoTrash }];
-    assert_eq!(not_trashed("Album", &no_trash), "Couldn't delete Album: the drive has no Trash");
+    assert_eq!(not_trashed("Album", &no_trash, &crate::display::full), "Couldn't delete Album: the drive has no Trash");
     let locked = [
         Kept { path: at("/d/pack/a"), why: KeptWhy::Failed { detail: "it's locked".into() } },
         Kept { path: at("/d/pack/b"), why: KeptWhy::NoTrash },
     ];
     assert_eq!(
-        not_trashed("Pack", &locked),
+        not_trashed("Pack", &locked, &crate::display::full),
         "couldn't move everything to the Trash: it's locked (they are still there: /d/pack/a, /d/pack/b)"
     );
     let why = TorrentRefusal::NotTrashed { name: "Album".into(), kept: no_trash.to_vec() };
     let refused = Refusal::Torrent { id: 3, why };
-    assert_eq!(refusal(&refused), "Couldn't delete Album: the drive has no Trash");
+    assert_eq!(refusal(&refused, &crate::display::full), "Couldn't delete Album: the drive has no Trash");
     let failure = crate::Failure::Refused(refused);
-    assert_eq!(command_failure("Album", &failure), ("Album".to_owned(), Reason::new("The drive has no Trash")), "the name, then why");
+    assert_eq!(
+        command_failure("Album", &failure, &crate::display::full),
+        ("Album".to_owned(), Reason::new("The drive has no Trash")),
+        "the name, then why"
+    );
     let waiting = Status::Error { failure: TorrentFailure::NotTrashed { kept: no_trash.to_vec() } };
-    assert_eq!(status_reason("Album", &waiting).as_deref(), Some("Couldn't delete Album: the drive has no Trash"));
+    assert_eq!(status_reason("Album", &waiting, &crate::display::full).as_deref(), Some("Couldn't delete Album: the drive has no Trash"));
     let two = Refusal::Torrent { id: 4, why: TorrentRefusal::NotTrashed { name: "Film".into(), kept: no_trash.to_vec() } };
-    assert_eq!(refusal(&two), "Couldn't delete Film: the drive has no Trash");
+    assert_eq!(refusal(&two, &crate::display::full), "Couldn't delete Film: the drive has no Trash");
 }
 
 #[test]
@@ -77,18 +81,26 @@ fn a_button_off_says_just_the_reason() {
         },
     };
     let (disk, usb) = (away("MyDisk"), away("USB"));
-    assert_eq!(why_off(&[]).as_deref(), Some("No torrent selected"));
-    assert_eq!(why_off(&[&paused]).as_deref(), Some("Already paused"));
-    assert_eq!(why_off(&[&running, &running]).as_deref(), Some("Already running"));
-    assert_eq!(why_off(&[&disk]).as_deref(), Some("Drive MyDisk isn't connected"));
-    assert_eq!(why_off(&[&disk, &disk]).as_deref(), Some("Drive MyDisk isn't connected"));
-    assert_eq!(why_off(&[&paused, &disk, &disk]).as_deref(), Some("Drive MyDisk isn't connected"), "the most common");
-    assert_eq!(why_off(&[&disk, &paused, &paused]).as_deref(), Some("Already paused"), "the most common");
-    assert_eq!(why_off(&[&paused, &disk]).as_deref(), Some("Drive MyDisk isn't connected"), "a tie: the refusal");
-    assert_eq!(why_off(&[&disk, &paused]).as_deref(), Some("Drive MyDisk isn't connected"), "in either order");
-    assert_eq!(why_off(&[&usb, &disk]).as_deref(), Some("Drive MyDisk isn't connected"), "equal refusals: the one that sorts first");
-    assert_eq!(why_off(&[&disk, &usb]).as_deref(), Some("Drive MyDisk isn't connected"));
-    assert_eq!(why_off(&[&paused, &Answer::Does]), None, "on: it does something to one of them");
+    assert_eq!(why_off(&[], &crate::display::full).as_deref(), Some("No torrent selected"));
+    assert_eq!(why_off(&[&paused], &crate::display::full).as_deref(), Some("Already paused"));
+    assert_eq!(why_off(&[&running, &running], &crate::display::full).as_deref(), Some("Already running"));
+    assert_eq!(why_off(&[&disk], &crate::display::full).as_deref(), Some("Drive MyDisk isn't connected"));
+    assert_eq!(why_off(&[&disk, &disk], &crate::display::full).as_deref(), Some("Drive MyDisk isn't connected"));
+    assert_eq!(
+        why_off(&[&paused, &disk, &disk], &crate::display::full).as_deref(),
+        Some("Drive MyDisk isn't connected"),
+        "the most common"
+    );
+    assert_eq!(why_off(&[&disk, &paused, &paused], &crate::display::full).as_deref(), Some("Already paused"), "the most common");
+    assert_eq!(why_off(&[&paused, &disk], &crate::display::full).as_deref(), Some("Drive MyDisk isn't connected"), "a tie: the refusal");
+    assert_eq!(why_off(&[&disk, &paused], &crate::display::full).as_deref(), Some("Drive MyDisk isn't connected"), "in either order");
+    assert_eq!(
+        why_off(&[&usb, &disk], &crate::display::full).as_deref(),
+        Some("Drive MyDisk isn't connected"),
+        "equal refusals: the one that sorts first"
+    );
+    assert_eq!(why_off(&[&disk, &usb], &crate::display::full).as_deref(), Some("Drive MyDisk isn't connected"));
+    assert_eq!(why_off(&[&paused, &Answer::Does], &crate::display::full), None, "on: it does something to one of them");
 }
 
 #[test]
@@ -96,9 +108,15 @@ fn the_cli_names_the_torrent_a_refusal_is_about() {
     let away =
         TorrentRefusal::DestinationUnavailable { action: Action::Resume, reason: Unavailable::DriveNotConnected { name: "MyDisk".into() } };
     let refused = Refusal::Torrent { id: 3, why: away };
-    assert_eq!(refusal(&refused), "torrent 3 can't start: its destination is unavailable. Drive MyDisk isn't connected");
-    assert_eq!(refusal(&Refusal::Torrent { id: 3, why: TorrentRefusal::NoInfoYet }), "torrent 3 has no info yet");
-    assert_eq!(refusal(&Refusal::Torrent { id: 3, why: TorrentRefusal::NotChecking }), "torrent 3 isn't being checked");
+    assert_eq!(
+        refusal(&refused, &crate::display::full),
+        "torrent 3 can't start: its destination is unavailable. Drive MyDisk isn't connected"
+    );
+    assert_eq!(refusal(&Refusal::Torrent { id: 3, why: TorrentRefusal::NoInfoYet }, &crate::display::full), "torrent 3 has no info yet");
+    assert_eq!(
+        refusal(&Refusal::Torrent { id: 3, why: TorrentRefusal::NotChecking }, &crate::display::full),
+        "torrent 3 isn't being checked"
+    );
 }
 
 /// Every reason a button can be off, each kind once: a new one fails to compile here.
@@ -216,8 +234,8 @@ proptest::proptest! {
             other => other,
         };
         let selected: Vec<&proto::Answer> = (0..n).map(|_| &named).collect();
-        let text = why_off(&selected).expect("off");
-        proptest::prop_assert_eq!(&text, &why_off(&selected[..1]).expect("off"));
+        let text = why_off(&selected, &crate::display::full).expect("off");
+        proptest::prop_assert_eq!(&text, &why_off(&selected[..1], &crate::display::full).expect("off"));
         proptest::prop_assert!(!text.contains("Movie 0") && !text.contains("All"), "{text}");
     }
 
@@ -239,7 +257,7 @@ proptest::proptest! {
         keyed.sort_by_key(|(key, _)| *key);
         let selected: Vec<&proto::Answer> = keyed.into_iter().map(|(_, a)| a).collect();
 
-        let text = why_off(&selected).expect("off");
+        let text = why_off(&selected, &crate::display::full).expect("off");
         let most = counts.iter().copied().max().unwrap();
         let top_refused = answers
             .iter()
@@ -250,7 +268,7 @@ proptest::proptest! {
             .iter()
             .zip(&counts)
             .filter(|(a, n)| **n == most && matches!(a, proto::Answer::Refused { .. }) == top_refused)
-            .map(|(a, _)| why_off(&[a]).unwrap())
+            .map(|(a, _)| why_off(&[a], &crate::display::full).unwrap())
             .collect();
         proptest::prop_assert!(winners.contains(&text), "{text} not among {winners:?}");
     }

@@ -1143,7 +1143,7 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
             &client::display::torrents::refused_why(&proto::TorrentRefusal::NameOfAnother {
                 path: path("/d/Album 2"),
                 other: "Beta".into(),
-            }),
+            }, &client::display::full),
         )])),
     ];
     for notice in notices {
@@ -1296,7 +1296,7 @@ fn couldnt_undo_is_an_error_for_torrents_and_settings_alike() {
     let (_, list) = client::display::undo::cant_undo_line(
         &proto::Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![Named { id: 2, name: "Sintel".into() }] },
         &CantUndo::NotInList,
-    );
+    , &client::display::full);
     let refused = crate::model::undo_notices(
         &Err(client::Failure::Refused(proto::Refusal::Undo {
             undo: proto::Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![Named { id: 2, name: "Sintel".into() }] },

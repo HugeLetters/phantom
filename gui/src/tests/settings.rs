@@ -2425,7 +2425,7 @@ impl StateMachineTest for Sheet {
             if let Some(i) = gone {
                 assert_eq!(
                     text_of(&els, "default_destination-problem"),
-                    client::display::unavailable(&reasons()[i]),
+                    client::display::unavailable(&reasons()[i], &client::display::full),
                     "why, worded by display"
                 );
             }
