@@ -1091,18 +1091,48 @@ fn menu_row(
 
 // ------------------------------------------------------------------ tooltips
 
+/// Phantom's shared small error icon, the one its notices and refused fields draw
+/// (`Icon::Error`): the drawing copied verbatim from `gui/src/style/phantom/icons.rs` (Lucide's
+/// octagon-x, ISC), drawn by Rune's `icon` as the app draws it, 14 points (`popover.rs`'s `ICON`).
+static ERROR_ICON: rune::Icon = rune::Icon {
+    name: "phantom-error",
+    view: 24.0,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m15 9-6 6M9 9l6 6"/>"#,
+};
+
+/// How far in from its layer's edge the paper slip is drawn, for its rim, shadow or ground.
+const TIP_PAD: f32 = 12.0;
+
+/// A tooltip's width, without the room its look leaves for a shadow.
+fn tip_w(msg: &str, refusal: bool) -> f32 {
+    let icon = if refusal { 22.0 } else { 0.0 };
+    (msg.chars().count() as f32 * if pt() { 7.7 } else { 6.9 }).min(340.0) + icon + 24.0
+}
+
 /// A tooltip's box, `age` seconds after it was asked for (negative: not yet), in option `n`'s
 /// look. Neutral: never the error color; a refusal has the error icon before its text.
+///
+/// Phantom Thieves: 0 is the chosen look, the torn paper slip (2). 4–6 make the slip stand out
+/// from the window (round 2): 4 a black rim, 5 a deeper shadow, 6 a torn black ground under it.
 fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32) -> El {
     let _ = s;
     let font = ui(12.5, if pt() { 700.0 } else { 600.0 });
-    let tw = (msg.chars().count() as f32 * if pt() { 7.7 } else { 6.9 }).min(340.0) + if refusal { 22.0 } else { 0.0 };
-    let (w, h) = (tw + 24.0, 28.0);
+    let (w, h) = (tip_w(msg, refusal), 28.0);
     let (ink, sh, a, dx, dy, k, turn) = if pt() {
         match n {
-            2 => {
-                let slip = jagged(0.0, 0.0, w, h, 1.4, 9.0, 61);
-                let sh = Shape::new().fill(moved(&slip, 3.0, 3.0), black()).fill(slip, paper());
+            0 | 2 | 4 | 5 | 6 => {
+                // Drawn `TIP_PAD` in from the layer's edge, so a rim or a ground isn't cut off.
+                let slip = jagged(TIP_PAD, TIP_PAD, w, h, 1.4, 9.0, 61);
+                let sh = match n {
+                    // A black rim, 2.5 points, all round, with the shadow beyond it.
+                    4 => Shape::new().fill(moved(&inflate(&slip, 2.5), 3.0, 3.0), black()).fill(inflate(&slip, 2.5), black()),
+                    // The shadow twice as far, and a point wider.
+                    5 => Shape::new().fill(moved(&inflate(&slip, 1.0), 6.0, 6.0), black()),
+                    // A torn black ground, 6 points bigger all round and torn on its own line.
+                    6 => Shape::new().fill(jagged(TIP_PAD - 6.0, TIP_PAD - 5.0, w + 12.0, h + 11.0, 2.4, 7.0, 66), black()),
+                    _ => Shape::new().fill(moved(&slip, 3.0, 3.0), black()),
+                }
+                .fill(slip, paper());
                 let x = snap(age, 0.26);
                 (black(), sh, ease_out(age / 0.06), 0.0, -6.0 * (1.0 - x), 1.0, -0.03 - 0.06 * (1.0 - x))
             }
@@ -1144,22 +1174,14 @@ fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32) -> El {
     };
     let mut line = row().pin(Some(if !pt() && n == 3 { 18.0 } else { 12.0 }), Some(0.0), None, None).h(h).items_center().gap(6.0);
     if refusal {
-        // The one error-colored thing: the icon.
-        let mark = if pt() {
-            let star = burst(8.0, 8.0, 4.5, 8.0, 7, 0.3, 3);
-            el().size(16.0, 16.0).center().child(layer(Shape::new().fill(star, red()), 16.0, 16.0)).child(text("×").font(TextStyle::new(11.0, 900.0)).color(paper()))
-        } else {
-            el().size(16.0, 16.0)
-                .center()
-                .child(layer(Shape::new().fill(circle(8.0, 8.0, 7.5), error_c()), 16.0, 16.0))
-                .child(text("×").font(TextStyle::new(11.0, 900.0)).color(glass()))
-        };
-        line = line.child(mark);
+        // The one error-colored thing: the icon, Phantom's own.
+        line = line.child(rune::icon(&ERROR_ICON, 14.0).color(error_c()));
     }
     line = line.child(text(msg.to_owned()).font(font).color(ink));
     let shown = age >= 0.0;
+    let pad = if pt() && matches!(n, 0 | 2 | 4 | 5 | 6) { TIP_PAD } else { 0.0 };
     el().size(w + 6.0, h + 6.0)
-        .child(layer(sh, w + 6.0, h + 6.0))
+        .child(layer(sh, w + 6.0 + 2.0 * pad, h + 6.0 + 2.0 * pad).pin(Some(-pad), Some(-pad), None, None))
         .child(line)
         .origin(0.1, 0.0)
         .offset(dx, dy)
@@ -1189,9 +1211,13 @@ fn tooltips(s: &S, st: &Stage) -> El {
     // The greyed Pause takes a press: a zone over it, as the app's.
     let zone = interactive(el().size(button_w("PAUSE") + 6.0, BAR_H), "pause-zone".into(), grey_press("pause-zone"));
     let pause_x = pause_x();
+    // The refusal is Add's note, as Phantom's (`ui.note`): centred under Add, 4 points below it,
+    // kept inside the window.
+    let w = tip_w("Not a magnet link, a .torrent URL or an info hash", true);
+    let refusal_x = (button_x("ADD") + button_w("ADD") / 2.0 - w / 2.0).clamp(PADL, W - PADL - w - 6.0);
     el().w(W)
         .h(H)
-        .child(refusal.pin(Some(PADL + 8.0), Some(crate::TOP + BAR_H + 2.0), None, None))
+        .child(refusal.pin(Some(refusal_x), Some(crate::TOP + BAR_H + 4.0), None, None))
         .child(zone.pin(Some(pause_x), Some(crate::TOP), None, None))
         .child(pause_tip.pin(Some(pause_x - 20.0), Some(crate::TOP + BAR_H + 2.0), None, None))
 }
@@ -1200,6 +1226,11 @@ const PADL: f32 = crate::PAD;
 
 /// Where the toolbar's Pause is, as `window` lays the toolbar out.
 fn pause_x() -> f32 {
+    button_x("PAUSE")
+}
+
+/// Where the toolbar's button `label` is, as `window` lays the toolbar out.
+fn button_x(label: &str) -> f32 {
     let inner = W - crate::PAD * 2.0;
     let labels = ["ADD", "OPEN…", "RESUME", "PAUSE", "REMOVE…"];
     let used: f32 = labels.iter().map(|l| button_w(l) + 6.0 + 8.0).sum::<f32>() + 6.0 + 8.0;
@@ -1210,7 +1241,7 @@ fn pause_x() -> f32 {
         if i == 2 {
             x += 6.0 + 8.0;
         }
-        if *l == "PAUSE" {
+        if *l == label {
             return x;
         }
         x += button_w(l) + 6.0 + 8.0;
