@@ -9,8 +9,9 @@ use rune::{Color, El, Env, Key, KeyEvent, Mods, Runtime, Tx, el};
 
 use super::{FRAME, app, settle, torrent};
 use crate::service::MemoryService;
+use crate::style::setting::{Setting, Values};
 use crate::style::theme::Appearance;
-use crate::style::{Colors, Motion, Spacing, Style, ThemeHalf, begun, styles};
+use crate::style::{Built, Colors, Motion, Spacing, Style, ThemeHalf, begun, styles};
 use crate::ui::wiring::{Attach, BUILT, Flags, PRESSED, TAP, WIRED};
 use crate::ui::{BlockOverrides, Blocks, ButtonData, ButtonWiring, Locals, Spring, Ui};
 
@@ -28,6 +29,14 @@ enum Place {
     /// On the slab, without the key or the press: the style keys the slab and its decoration
     /// together and puts the press on both.
     Own,
+    /// A kit button, given the control's press ([ADR 0016], kit components).
+    KitButton,
+    /// Both attached and given to a kit button: refused.
+    AttachThenKit,
+    /// Given to a kit button, then attached: refused.
+    KitThenAttach,
+    /// A kit button given the press twice: refused.
+    KitTwice,
 }
 
 /// Where the slab is in the window, and its size; what overflows it is left of it.
@@ -52,6 +61,8 @@ struct Window {
     shown: bool,
     /// The spring's target, when there's one.
     target: Option<f32>,
+    /// The button is off.
+    disabled: bool,
     /// The button is the window's default: Return presses it wherever the focus is.
     default: bool,
     /// Its press turns it off, as Add's does, taking the link from the field.
@@ -59,11 +70,25 @@ struct Window {
 }
 
 fn slot(place: Place) -> crate::ui::blocks::Button {
-    Rc::new(move |_: &Ui, b: &ButtonData, wiring: &ButtonWiring| {
+    Rc::new(move |ui: &Ui, b: &ButtonData, wiring: &ButtonWiring| {
         SEEN.with(|s| s.borrow_mut().push(b.flags));
         let slab = el().size(SLAB.0, SLAB.1).fill(Color::WHITE);
         match place {
             Place::Default => slab,
+            Place::KitButton => kit_button::<Window>(ui, b, wiring),
+            Place::AttachThenKit => {
+                let part = wiring.attach(slab);
+                let _ = wiring.on_press::<Window>();
+                part
+            }
+            Place::KitThenAttach => {
+                let _ = wiring.on_press::<Window>();
+                wiring.attach(slab)
+            }
+            Place::KitTwice => {
+                let _ = (wiring.on_press::<Window>(), wiring.on_press::<Window>());
+                slab
+            }
             Place::Reach => {
                 let swell = if b.flags.hovered { SWELL } else { 1.0 };
                 let copy = wiring.reach(el().size(SLAB.0, SLAB.1).scale(swell).instant_changes());
@@ -96,13 +121,54 @@ fn slot(place: Place) -> crate::ui::blocks::Button {
     })
 }
 
+/// A button built from rune-kit's own: the wiring hands it the press, the kit draws hover, press
+/// and focus, and the control is put in place.
+fn kit_button<S: 'static>(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
+    let button = rune_kit::Button::new(b.label).disabled(b.flags.disabled).on_press_tx(wiring.on_press::<S>());
+    wiring.hand_over(button.build(ui.tokens()))
+}
+
+/// A style whose buttons are rune-kit's own, with the kit's handlers ([ADR 0016]): what the
+/// wiring hands out instead of attaching.
+struct KitStyle;
+
+static KIT: KitStyle = KitStyle;
+
+impl Style for KitStyle {
+    fn id(&self) -> &'static str {
+        "kit-sample"
+    }
+    fn name(&self) -> &'static str {
+        "Kit sample"
+    }
+    fn parent(&self) -> Option<&'static dyn Style> {
+        Some(&crate::style::phantom::PHANTOM)
+    }
+    fn settings(&self) -> &'static [Setting] {
+        &[]
+    }
+    fn build(&self, _: &Values) -> Built {
+        let tokens = rune_kit::Kit::neutral(false);
+        Built {
+            colors: Colors::of(&tokens),
+            spacing: Spacing::phantom(),
+            tokens,
+            blocks: BlockOverrides { button: Some(Rc::new(kit_button::<crate::model::Phantom>)), ..Default::default() },
+            screens: Default::default(),
+            app_icon: "phantom",
+            motion: Default::default(),
+            resolved: Default::default(),
+        }
+    }
+}
+
 fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
     s.locals.begin();
     let ui = s.ui.in_window(&s.locals);
     let mut root = el().w_full().h_full();
     if s.shown {
         let button = ui.button("b", "Go").on_press(|s: &mut Window| s.presses += 1);
-        let button = button.disabled(s.off_once_pressed && s.presses > 0);
+        let button = button.disabled(s.disabled || (s.off_once_pressed && s.presses > 0));
         let button = if s.default { button.default_button() } else { button }.build();
         root = root.child(button.absolute(AT.0 - DECOR, AT.1));
     }
@@ -122,7 +188,16 @@ fn window(place: Place) -> Runtime<Window> {
     let k = rune_kit::Kit::neutral(true);
     let blocks = Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { button: Some(slot(place)), ..Default::default() });
     let ui = Ui::new(k.clone(), Colors::of(&k), Spacing::phantom(), blocks, Motion::default());
-    let state = Window { ui, locals: Locals::default(), presses: 0, shown: true, target: None, default: false, off_once_pressed: false };
+    let state = Window {
+        ui,
+        locals: Locals::default(),
+        presses: 0,
+        shown: true,
+        target: None,
+        disabled: false,
+        default: false,
+        off_once_pressed: false,
+    };
     let mut rt = Runtime::new(state, view, (400.0, 200.0), Env { system_dark: true, scale: 1.0 });
     rt.poll = Some(poll);
     SEEN.with(|s| s.borrow_mut().clear());
@@ -391,7 +466,7 @@ fn wired<S: 'static>(rt: &Runtime<S>) -> Vec<(String, [f32; 4])> {
 
 /// Every style there is, and those begun.
 fn every_style() -> impl Iterator<Item = &'static dyn Style> {
-    styles().iter().chain(begun()).copied()
+    styles().iter().chain(begun()).copied().chain([&KIT as &'static dyn Style])
 }
 
 #[test]
@@ -470,7 +545,8 @@ fn in_every_style_a_pointer_at_a_controls_edge_keeps_its_hover_and_press_steady(
     // Just inside the part that took the wiring, at either end, near its corners and at its
     // middle, where a tilt or a press shrinking what's drawn (Phantom Thieves') would move the
     // shape out from under it.
-    for style in every_style() {
+    // Not a kit component's: the kit draws hover and press itself, and the wiring tracks none.
+    for style in every_style().filter(|s| s.id() != KIT.id()) {
         for (key, _) in wired(&in_style(style)) {
             for (fx, fy) in [0, 1].into_iter().flat_map(|fx| [0.1, 0.5, 0.9].map(|fy| (fx, fy))) {
                 let mut rt = in_style(style);
@@ -614,4 +690,62 @@ fn in_every_style_a_focused_control_draws_otherwise_than_an_unfocused_one() {
             assert!(unfocused != focused, "{}: {key} focused draws as unfocused", style.id());
         }
     }
+}
+
+/// The middle of the control keyed "b".
+fn middle(rt: &Runtime<Window>) -> (f32, f32) {
+    let [x, y, w, h] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("b")).expect("the control is keyed").rect;
+    (x + w / 2.0, y + h / 2.0)
+}
+
+/// What a mouse press and Space do to the control in `place`, which is a kit component; `presses`
+/// is how many it ran, `focused` whether the focus took.
+fn kit_control(place: Place, disabled: bool) -> (u32, bool) {
+    let mut rt = window(place);
+    rt.update(move |s, _| s.disabled = disabled);
+    rt.frame(FRAME);
+    let (x, y) = middle(&rt);
+    click(&mut rt, x, y);
+    let after_click = rt.state.presses;
+    rt.update(|_, tx| tx.focus("b", true));
+    rt.frame(FRAME);
+    let focused = rt.elements().into_iter().any(|e| e.focused && e.test_id.as_deref() == Some(WIRED));
+    rt.key(space());
+    rt.frame(FRAME);
+    rt.key_up(space());
+    rt.frame(FRAME);
+    let total = rt.state.presses;
+    assert_eq!(total, after_click + u32::from(!disabled), "Space presses once as the click did");
+    (after_click, focused)
+}
+
+#[test]
+fn a_kit_button_takes_the_wirings_press_from_the_mouse_and_space_once_each() {
+    // The wiring attached nothing: one press each, not two.
+    assert_eq!(kit_control(Place::KitButton, false), (1, true));
+}
+
+#[test]
+fn a_disabled_kit_control_does_nothing() {
+    let (presses, focused) = kit_control(Place::KitButton, true);
+    assert_eq!(presses, 0);
+    assert!(!focused, "it takes no focus");
+}
+
+#[test]
+#[should_panic(expected = "two press handlers and two focus owners")]
+fn a_control_attached_and_then_given_to_a_kit_component_is_refused() {
+    window(Place::AttachThenKit);
+}
+
+#[test]
+#[should_panic(expected = "two press handlers and two focus owners")]
+fn a_control_given_to_a_kit_component_and_then_attached_is_refused() {
+    window(Place::KitThenAttach);
+}
+
+#[test]
+#[should_panic(expected = "its press is handed out once")]
+fn a_controls_press_goes_to_one_handler() {
+    window(Place::KitTwice);
 }
