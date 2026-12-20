@@ -261,7 +261,9 @@ fn default_destination(
         .child(ui.button("clear-folder", "Clear").disabled(settings.default_destination.is_none()).on_press(clear_folder).build());
     let line = match (&settings.default_destination, unavailable) {
         (None, _) => ui.path_none(&format!("{key}-none"), "None"),
-        (Some(folder), Some(why)) => ui.path_unreachable(&format!("{key}-problem"), display::unavailable(why), folder),
+        (Some(folder), Some(why)) => {
+            ui.path_unreachable(&format!("{key}-problem"), display::unavailable(why, &crate::ui::sentence_path), folder)
+        }
         (Some(folder), None) => ui.path(FOLDER_PATH, folder, room, true),
     };
     let mut lines = vec![line];

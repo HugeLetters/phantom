@@ -137,7 +137,7 @@ pub enum Cant {
 /// Words the error as the OS does, through [`crate::display::connection::cant`].
 impl std::fmt::Display for Cant {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::display::connection::cant(self))
+        f.write_str(&crate::display::connection::cant(self, &crate::display::full))
     }
 }
 

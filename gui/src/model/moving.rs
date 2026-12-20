@@ -904,9 +904,11 @@ fn send(s: &mut Phantom, move_: Move, chosen: BTreeMap<TorrentId, (Choice, Vec<F
     let mut moves = Vec::new();
     for id in order {
         match chosen.get(&id) {
-            Some((Choice::Skip, _)) => {
-                skipped.push(Unmoved { id, name: name(s, id), why: display::moving::not_moved(&NotMoved::Cancelled).into() })
-            }
+            Some((Choice::Skip, _)) => skipped.push(Unmoved {
+                id,
+                name: name(s, id),
+                why: display::moving::not_moved(&NotMoved::Cancelled, &crate::ui::sentence_path).into(),
+            }),
             Some((Choice::Use(choice), found)) => moves.push(MoveOf {
                 id,
                 clash: Some(proto::Answered { choice: *choice, found: found.clone() }),
@@ -973,7 +975,7 @@ fn one(s: &mut Phantom, id: TorrentId, failed: Vec<(TorrentId, Failure)>, to: &A
         return;
     }
     let name = name(s, id);
-    let (what, why) = display::torrents::command_failure(&name, &failure);
+    let (what, why) = display::torrents::command_failure(&name, &failure, &crate::ui::sentence_path);
     told(s, AddFailure { what, why, request: None }, retry::moving(s, &[id], to.clone()));
 }
 
@@ -981,10 +983,14 @@ fn one(s: &mut Phantom, id: TorrentId, failed: Vec<(TorrentId, Failure)>, to: &A
 /// more ("Its new folder changed while it waited: …").
 fn unmoved_by(s: &Phantom, id: TorrentId, failure: &Failure) -> Unmoved {
     match failure {
-        _ if cancelled(failure) => Unmoved { id, name: name(s, id), why: display::moving::not_moved(&NotMoved::Cancelled).into() },
-        Failure::Refused(Refusal::Torrent { why, .. }) => Unmoved { id, name: name(s, id), why: display::torrents::refused_why(why) },
+        _ if cancelled(failure) => {
+            Unmoved { id, name: name(s, id), why: display::moving::not_moved(&NotMoved::Cancelled, &crate::ui::sentence_path).into() }
+        }
+        Failure::Refused(Refusal::Torrent { why, .. }) => {
+            Unmoved { id, name: name(s, id), why: display::torrents::refused_why(why, &crate::ui::sentence_path) }
+        }
         Failure::Refused(_) | Failure::Failed(_) | Failure::Lost(_) | Failure::Stuck { .. } | Failure::Error(_) => {
-            let (what, why) = display::torrents::command_failure(&name(s, id), failure);
+            let (what, why) = display::torrents::command_failure(&name(s, id), failure, &crate::ui::sentence_path);
             Unmoved { id, name: what, why }
         }
     }

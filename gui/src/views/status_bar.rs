@@ -43,7 +43,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
                 _ => ui.bar_caption(said),
             }
             .key("connection");
-            let why = client::display::connection::connection_why(&s.connection);
+            let why = client::display::connection::connection_why(&s.connection, &crate::ui::sentence_path);
             (why.into_iter().fold(words, El::help), ui.caption_width(said))
         }
     };

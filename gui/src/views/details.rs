@@ -65,7 +65,7 @@ fn info_lines(t: &TorrentInfo) -> Vec<(&'static str, String, &'static str)> {
 fn reason(s: &Phantom, t: &TorrentInfo) -> Option<(String, Option<String>)> {
     let files = s.pane.details.as_ref().filter(|d| d.id == t.id).map_or(&[][..], |d| &d.files[..]);
     let count = |marked: fn(&proto::File) -> bool| files.iter().filter(|f| marked(f)).count();
-    display::app::pane_reason(&t.status, count(|f| f.missing), count(|f| f.mismatched))
+    display::app::pane_reason(&t.status, count(|f| f.missing), count(|f| f.mismatched), &crate::ui::sentence_path)
 }
 
 /// The name and the path stop at this share of the header's width, however wide it is: shortened

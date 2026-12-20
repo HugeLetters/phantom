@@ -53,13 +53,13 @@ pub enum UndoOff {
 }
 
 /// `torrents` are the ones the app knows by name, for a refusal about one.
-pub fn undo_off(why: &UndoOff, torrents: &[proto::Named]) -> String {
+pub fn undo_off(why: &UndoOff, torrents: &[proto::Named], show: Show) -> String {
     match why {
         UndoOff::Newer => "Undo the newer change first".into(),
         UndoOff::PastLimit => {
             format!("Only the last {} changes can be undone", proto::UNDO_DEPTH)
         }
-        UndoOff::Refused(why) => couldnt_undo(&cant_undo_why(why, torrents)),
+        UndoOff::Refused(why) => couldnt_undo(&cant_undo_why(why, torrents, show)),
         UndoOff::Changed => "Something changed since".into(),
     }
 }
@@ -109,8 +109,8 @@ pub fn undone(undo: &Undoable) -> String {
 }
 
 /// An undo that couldn't be done, as the CLI prints it: "Couldn't undo the Delete of Album", and why.
-pub(crate) fn cant_undo(undo: &Undoable, why: &CantUndo) -> (String, String) {
-    let more = sentence(&cant_undo_why(why, &undo.torrents));
+pub(crate) fn cant_undo(undo: &Undoable, why: &CantUndo, show: Show) -> (String, String) {
+    let more = sentence(&cant_undo_why(why, &undo.torrents, show));
     (format!("Couldn't undo the {} of {}", undo_action(undo.action), undo_names(undo)), with_magnet(more, why))
 }
 
@@ -125,17 +125,17 @@ pub(super) fn with_magnet(said: String, why: &CantUndo) -> String {
 
 /// A torrent of an undo of several that didn't come back, as the CLI prints it; one added again
 /// since: "Album is already in the list", and nothing more (nothing was touched).
-pub fn not_back(not: &proto::NotBack) -> (String, String) {
+pub fn not_back(not: &proto::NotBack, show: Show) -> (String, String) {
     match &not.why {
         CantUndo::InList => (format!("{} is already in the list", not.torrent.name), String::new()),
-        why => cant_undo(&Undoable { seq: 0, action: not.action, torrents: vec![not.torrent.clone()] }, why),
+        why => cant_undo(&Undoable { seq: 0, action: not.action, torrents: vec![not.torrent.clone()] }, why, show),
     }
 }
 
 /// A file or folder an undo didn't put back, as the CLI prints it (ADR 0015, rule 9): "/d/Album/a.flac
 /// stayed in the Trash: something is already at its path". One emptied from the Trash stays gone.
-pub fn stayed(item: &proto::InTrash) -> String {
-    let path = item.path.display();
+pub fn stayed(item: &proto::InTrash, show: Show) -> String {
+    let path = show(&item.path);
     match &item.why {
         proto::Stayed::Emptied => format!("{path} isn't in the Trash any more"),
         why => format!("{path} stayed in the Trash: {}", stayed_why(why)),
@@ -212,14 +212,14 @@ pub(super) fn undo_names(undo: &Undoable) -> String {
 
 /// An undo that couldn't be done, as a notice: "Couldn't undo the Delete" for the bar's line; the
 /// list has the torrents' names, then why.
-pub fn cant_undo_line(undo: &Undoable, why: &CantUndo) -> (String, Listing) {
+pub fn cant_undo_line(undo: &Undoable, why: &CantUndo, show: Show) -> (String, Listing) {
     let names: Vec<String> = undo.torrents.iter().map(|t| t.name.clone()).collect();
     let reason = match why {
         // The other torrent's name is a line of its own, so the two names read apart (#371).
         CantUndo::AnotherHasFiles { other, path, .. } => {
             vec![Line::Muted(files_would_clash().into()), Line::Name(other.name.clone()), Line::Path(path.display().to_string())]
         }
-        why => cant_undo_reason(why, &undo.torrents).lines(),
+        why => cant_undo_reason(why, &undo.torrents, show).lines(),
     };
     (format!("Couldn't undo the {}", undo_action(undo.action)), Listing::new(&names_listed(&names), "").then(reason))
 }
@@ -232,58 +232,58 @@ pub(super) fn files_would_clash() -> &'static str {
 
 /// A torrent of an undo of several that didn't come back, as [`cant_undo_line`] words it; one added
 /// again since: "Already in the list", its name in the list (nothing was touched).
-pub fn not_back_line(not: &proto::NotBack) -> (String, Listing) {
+pub fn not_back_line(not: &proto::NotBack, show: Show) -> (String, Listing) {
     match &not.why {
         CantUndo::InList => (already_in_list().into(), Listing::new(&not.torrent.name, "")),
-        why => cant_undo_line(&Undoable { seq: 0, action: not.action, torrents: vec![not.torrent.clone()] }, why),
+        why => cant_undo_line(&Undoable { seq: 0, action: not.action, torrents: vec![not.torrent.clone()] }, why, show),
     }
 }
 
 /// Why an undo couldn't be done, as a list says it: short words, the path of what's in the way on
 /// a line of its own.
-pub fn cant_undo_reason(why: &CantUndo, torrents: &[proto::Named]) -> Reason {
+pub fn cant_undo_reason(why: &CantUndo, torrents: &[proto::Named], show: Show) -> Reason {
     match why {
         CantUndo::NotInTrash { path } => Reason::at("Not in the Trash any more", path),
         CantUndo::PathTaken { path } => Reason::at("Something is already at", path),
         CantUndo::NotAFolder { path } => Reason::at("A link or a file is where a folder should be", path),
         CantUndo::Destination { reason } => unavailable_reason(reason),
-        other => Reason::new(sentence(&cant_undo_why(other, torrents))),
+        other => Reason::new(sentence(&cant_undo_why(other, torrents, show))),
     }
 }
 
 /// `torrents` are the undo's own: a refusal about one is worded with its name, as the app words it.
-pub(super) fn cant_undo_why(why: &CantUndo, torrents: &[proto::Named]) -> String {
+pub(super) fn cant_undo_why(why: &CantUndo, torrents: &[proto::Named], show: Show) -> String {
     match why {
         // As the app says it ("Already in the list"): added again since, nothing touched.
         CantUndo::InList => already_in_list().to_lowercase(),
         CantUndo::AnotherHasFiles { other, path, .. } => {
-            format!("its files would clash with another torrent's, {}, at {}", other.name, path.display())
+            format!("its files would clash with another torrent's, {}, at {}", other.name, show(path))
         }
         CantUndo::NotInList => "it isn't in the list any more".into(),
         CantUndo::Deleting => "it's being deleted".into(),
-        CantUndo::NotInTrash { path } => format!("{} isn't in the Trash any more", path.display()),
-        CantUndo::PathTaken { path } => format!("something else is at {} now", path.display()),
-        CantUndo::NotAFolder { path } => format!("{} isn't a folder: a link or a file is there now", path.display()),
+        CantUndo::NotInTrash { path } => format!("{} isn't in the Trash any more", show(path)),
+        CantUndo::PathTaken { path } => format!("something else is at {} now", show(path)),
+        CantUndo::NotAFolder { path } => format!("{} isn't a folder: a link or a file is there now", show(path)),
         CantUndo::Changed => "something changed since".into(),
         CantUndo::NoDestination => "Phantom doesn't know where its files go".into(),
         CantUndo::NotKept => "what Phantom kept of it can't be read".into(),
         CantUndo::AddFailed { detail } => format!("adding it again failed ({detail})"),
         CantUndo::PriorityFailed { detail } => format!("setting the priorities of its files again failed ({detail})"),
-        CantUndo::Destination { reason } => format!("its destination is unavailable. {}", unavailable(reason)),
+        CantUndo::Destination { reason } => format!("its destination is unavailable. {}", unavailable(reason, show)),
         CantUndo::Failed { detail } => format!("it failed ({detail})"),
         CantUndo::Error { error } => format!("it failed: {}", service_error(error).to_lowercase()),
-        CantUndo::Refused { refusal: why } => format!("it was refused: {}", refused_of_undo(why, torrents)),
+        CantUndo::Refused { refusal: why } => format!("it was refused: {}", refused_of_undo(why, torrents, show)),
     }
 }
 
 /// A refusal of an undo's part, as the CLI words it, its torrent by name when the undo knows it.
-pub(super) fn refused_of_undo(why: &Refusal, torrents: &[proto::Named]) -> String {
+pub(super) fn refused_of_undo(why: &Refusal, torrents: &[proto::Named], show: Show) -> String {
     match why {
         Refusal::Torrent { id, why } => match torrents.iter().find(|t| t.id == *id) {
-            Some(named) => torrent(&named.name, why),
-            None => refusal(&Refusal::Torrent { id: *id, why: why.clone() }),
+            Some(named) => torrent(&named.name, why, show),
+            None => refusal(&Refusal::Torrent { id: *id, why: why.clone() }, show),
         },
-        other => refusal(other),
+        other => refusal(other, show),
     }
 }
 

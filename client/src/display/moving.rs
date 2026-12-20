@@ -144,17 +144,17 @@ pub fn clash_renaming() -> [&'static str; 2] {
 }
 
 /// Why a Move didn't happen, as a sentence's tail: "the new destination's disk is full".
-pub fn not_moved(why: &NotMoved) -> String {
+pub fn not_moved(why: &NotMoved, show: Show) -> String {
     match why {
-        NotMoved::Unavailable { reason } => unavailable(reason),
+        NotMoved::Unavailable { reason } => unavailable(reason, show),
         NotMoved::DiskFull => "The new destination's disk is full".into(),
-        NotMoved::CopyGone { path } => format!("{} went from the new destination while it was copied", path.display()),
-        NotMoved::NotAFolder { path } => format!("Something at {} is in the way", path.display()),
-        NotMoved::Taken { path } => format!("Something was put at {} while it moved", path.display()),
+        NotMoved::CopyGone { path } => format!("{} went from the new destination while it was copied", show(path)),
+        NotMoved::NotAFolder { path } => format!("Something at {} is in the way", show(path)),
+        NotMoved::Taken { path } => format!("Something was put at {} while it moved", show(path)),
         NotMoved::Cancelled => "Cancelled".into(),
         NotMoved::Interrupted => "Phantom stopped while it moved".into(),
         NotMoved::TooBig { path, largest } => {
-            format!("{}: the new destination's drive can't hold files over {}", path.display(), super::app::size_limit(*largest))
+            format!("{}: the new destination's drive can't hold files over {}", show(path), super::app::size_limit(*largest))
         }
         NotMoved::Failed { detail } => detail.clone(),
     }
@@ -170,7 +170,8 @@ pub(crate) fn not_moved_reason(why: &NotMoved) -> Reason {
             Reason::at(format!("This drive can't hold files over {}", super::app::size_limit(*largest)), path)
         }
         NotMoved::Taken { path } => Reason::at("Something was put there while it moved", path),
-        other => Reason::new(not_moved(other)),
+        // The rest name no path.
+        other => Reason::new(not_moved(other, &full)),
     }
 }
 
@@ -211,6 +212,6 @@ pub fn original_path(path: &str) -> String {
 
 /// Why files can't go where they were asked to, known before anything is sent: under the field or
 /// the button that asked, as the service would refuse it ("Another of its files is at b.mkv").
-pub fn place_refused(why: &TorrentRefusal) -> String {
-    super::torrents::torrent_reason(why)
+pub fn place_refused(why: &TorrentRefusal, show: Show) -> String {
+    super::torrents::torrent_reason(why, show)
 }

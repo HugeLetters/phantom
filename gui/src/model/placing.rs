@@ -45,7 +45,7 @@ impl Refused {
     pub fn words(&self) -> String {
         match self {
             Refused::Name(problem) => display::name_problem(*problem),
-            Refused::Placed(why) => display::moving::place_refused(why),
+            Refused::Placed(why) => display::moving::place_refused(why, &crate::ui::sentence_path),
         }
     }
 }

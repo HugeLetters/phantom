@@ -92,10 +92,10 @@ impl From<serde_json::Error> for Failure {
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Refused(refusal) => f.write_str(&display::torrents::refusal(refusal)),
+            Self::Refused(refusal) => f.write_str(&display::torrents::refusal(refusal, &display::full)),
             Self::Failed(error) => f.write_str(&display::service_error(error)),
-            Self::Lost(why) => f.write_str(&display::connection::lost(why)),
-            Self::Stuck { refused } => f.write_str(&display::connection::stuck(refused.as_ref())),
+            Self::Lost(why) => f.write_str(&display::connection::lost(why, &display::full)),
+            Self::Stuck { refused } => f.write_str(&display::connection::stuck(refused.as_ref(), &display::full)),
             Self::Error(e) => std::fmt::Display::fmt(e, f),
         }
     }

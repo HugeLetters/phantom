@@ -317,10 +317,10 @@ fn main() -> Result<()> {
             let undone = client.undo()?;
             println!("{}", display::undone(&undone.undo));
             for item in &undone.stayed {
-                eprintln!("{}", display::undo::stayed(item));
+                eprintln!("{}", display::undo::stayed(item, &display::full));
             }
             for not in &undone.refused {
-                match display::not_back(not) {
+                match display::not_back(not, &display::full) {
                     (short, why) if why.is_empty() => eprintln!("{short}"),
                     (short, why) => eprintln!("{short}: {why}"),
                 }
@@ -583,7 +583,10 @@ fn destination_lines(settings: &Settings) -> Vec<String> {
     };
     let mut lines = vec![format!("default-destination  {destination}")];
     lines.extend(
-        settings.default_destination_unavailable.iter().map(|reason| format!("                     {}", display::unavailable(reason))),
+        settings
+            .default_destination_unavailable
+            .iter()
+            .map(|reason| format!("                     {}", display::unavailable(reason, &display::full))),
     );
     lines
 }
@@ -646,7 +649,9 @@ fn print_listing(torrents: &[TorrentInfo]) {
             t.display_name(),
         );
         // Why, under the row: e.g. "Drive MyDisk isn't connected", or the error; or how far a move is.
-        if let Some(reason) = display::status_reason(t.display_name(), &t.status).or_else(|| display::move_progress(&t.status)) {
+        if let Some(reason) =
+            display::status_reason(t.display_name(), &t.status, &display::full).or_else(|| display::move_progress(&t.status))
+        {
             println!("     {reason}");
         }
     }

@@ -67,6 +67,24 @@ impl Ui {
     }
 }
 
+/// How many characters a path in a sentence gets before its middle is cut.
+pub const SENTENCE_PATH_CHARS: usize = 40;
+
+/// A path as a sentence writes it (`client::display::Show`): as [`Ui::path`] writes one, `~` for home
+/// and the middle cut keeping the file's name and its folder, in `chars` characters. A sentence is
+/// worded where the app's state is, before any layout, so its room is a count of characters, not points.
+pub fn in_sentence(path: &Path, home: Option<&Path>, chars: usize) -> String {
+    let text = with_tilde(path, home);
+    let place = usize::from(text.starts_with('~'));
+    super::shorten_path_after(&text, place, |t| t.chars().count() <= chars)
+}
+
+/// [`in_sentence`] for this machine's home folder and [`SENTENCE_PATH_CHARS`]: what the app passes to
+/// `client::display`'s sentences.
+pub fn sentence_path(path: &Path) -> String {
+    in_sentence(path, crate::platform::tilde_home().as_deref(), SENTENCE_PATH_CHARS)
+}
+
 /// A path to show, as [`Ui::path`] shows one: [`Ui::path_of`]'s builder.
 pub struct PathView<'a> {
     ui: &'a Ui,
