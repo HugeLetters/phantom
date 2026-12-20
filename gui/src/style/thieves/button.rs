@@ -14,7 +14,9 @@
 //!   button off (Add, taking the link) shows as any press, its wipe going back out as it dims.
 //!
 //! A small button is the same slab at 80% ([`Size::Small`]). A quiet one ([`Emphasis::Quiet`]) is
-//! only its letters, turning red over the list's red zigzag on hover.
+//! only its letters, turning red over the list's red zigzag on hover; focused, a cyan tape cut on
+//! the slant lies under them; off, they fade and a deep red stroke strikes them through on the
+//! slant.
 //!
 //! The slab at rest is the sketch's loose cut ([`loose`]), whose top and bottom edges slope, so
 //! it looks turned a few degrees even at rest and off. Rune hit-tests a leaned box, not a drawn
@@ -84,10 +86,16 @@ fn layer(shape: Shape, w: f32, h: f32) -> El {
     canvas(shape).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert()
 }
 
-/// The sketch's springs on the pose itself, over the amounts': a quick kick with a bounce.
-fn kick() -> rune::Spring {
-    rune::Spring::new(0.28, 0.45)
+/// The sketch's spring on the pose itself, over the amounts': a quick kick with a bounce, its
+/// `Spring::new(0.28, 0.45)`.
+fn kick() -> Spring {
+    let kick = rune::Spring::new(0.28, 0.45);
+    Spring { omega: kick.omega(), zeta: kick.zeta() }
 }
+
+/// The pose's springs glide in thousandths of their unit, so a spring landing on its target, within
+/// [`Ui::spring`]'s thousandth, moves the slab by a millionth: nothing shows.
+const FINE: f32 = 1000.0;
 
 /// How big a button is drawn: its box `w` × `h`, the scale of its size, and its hint with the
 /// room it takes.
@@ -228,14 +236,18 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     // it: a click on any part of the slab lands, a little past its looser corners too.
     let hit_box = || el().size(hit.w, hit.h).slant(hit.angle).pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None);
     let frame = || el().size(w + 2.0 * PAD, h + 2.0 * PAD).pin(Some(-PAD), Some(-PAD), None, None);
-    // The drawn pose eases on the sketch's kick, over the amounts' own springs. It isn't snapped
-    // to whole pixels: Phantom moves it every frame, and a snap landing as a spring settles shows
-    // as the letters jumping a pixel (Rune: `El::pixel_snap`).
+    // The drawn pose eases on the sketch's kick, over the amounts' own springs, and is drawn as
+    // one matrix: the slab and its letters turn and scale as one picture. Under Rune's `scale`,
+    // text set at a scale other than 1 lands on whole pixels as the scale comes to rest, each
+    // letter its own way, and leaves them as it moves off: the letters hopped half a pixel as a
+    // hover or a press settled, and as the next began. It isn't snapped to whole pixels either:
+    // Phantom moves it every frame, and a snap landing as a spring settles shows as the same hop
+    // (Rune: `El::pixel_snap`). At rest the matrix is the identity, and Rune draws it as it is.
+    let scale = 1.0 + ui.spring(b.key, "pose scale", (scale - 1.0) * FINE, kick()) / FINE;
+    let turn = ui.spring(b.key, "pose turn", turn * FINE, kick()) / FINE;
+    let (sin, cos) = turn.sin_cos();
     let drawn = frame()
-        .scale(scale)
-        .scale_motion(kick())
-        .rotate(turn)
-        .rotate_motion(kick())
+        .transform_matrix([scale * cos, scale * sin, -scale * sin, scale * cos, 0.0, 0.0])
         .pixel_snap(false)
         .child(layer(back, w, h).pin(Some(PAD), Some(PAD), None, None))
         .child(layer(behind, w, h).pin(Some(PAD), Some(PAD), None, None))
@@ -261,29 +273,38 @@ struct Amounts {
 
 /// A quiet button ([`Emphasis::Quiet`]): only its ransom letters, in the window's ink (muted, for
 /// what shouldn't draw the eye). Hovered, they turn red over the list's red zigzag, which thickens
-/// while it's pressed. Focused, the zigzag is held in cyan; off, the letters fade to the faint
-/// ink and the hover goes: both until a look is picked (#1012).
+/// while it's pressed. Focused, a cyan tape cut on the slant lies under them, as the slab's focus
+/// is its cyan copy. Off, the hover goes, the letters fade to half and a deep red stroke strikes
+/// them through on the slant, rising to the right.
 fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<(&str, f32)>, a: Amounts, muted: bool) -> El {
     let Room { w, h, k } = at;
     let c = &ui.tokens().c;
     let e = a.hov.clamp(0.0, 1.0);
     let base = if muted { c.text_muted } else { c.text_base };
-    let ink = base.mix(red(), e).mix(c.text_faint, a.dis);
+    let ink = base.mix(red(), e).mix(base.alpha(0.55), a.dis);
     // The boxed letter: the window's ground in the ink's box, whichever Tone.
     let lit = base.r + base.g + base.b > 1.5;
     let ground = if lit { black() } else { paper() };
     let letters = lettered(b.label, hint, ink, ground, k);
     let focus = a.foc.clamp(0.0, 1.0) * (1.0 - e) * (1.0 - a.dis);
-    let mut zig = Shape::new();
-    for (color, amount, width) in [(cyan(), focus, 2.0), (red(), e, 2.0 + a.prs)] {
-        if amount > 0.001 {
-            zig = zigzag(zig, w, h, k, width * k, color.alpha(amount));
-        }
+    let mut under = Shape::new();
+    if focus > 0.001 {
+        let (top, foot) = (h - 6.0 * k, h - 1.0 * k);
+        let tape = vec![[3.0 * k, top], [w - 1.0 * k, top - 1.0 * k], [w - 3.0 * k, foot], [1.0 * k, foot + 0.5 * k]];
+        under = under.fill(tape, cyan().alpha(focus));
+    }
+    if e > 0.001 {
+        under = zigzag(under, w, h, k, (2.0 + a.prs) * k, red().alpha(e));
+    }
+    let mut over = Shape::new();
+    if a.dis > 0.001 {
+        over = over.line([2.0 * k, h * 0.62], [w - 2.0 * k, h * 0.42], 2.0 * k, LineCap::Butt, deep().alpha(a.dis));
     }
     let drawn = el()
         .size(w, h)
-        .child(layer(zig, w, h))
+        .child(layer(under, w, h))
         .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).center().child(letters).instant_changes())
+        .child(layer(over, w, h))
         .inert();
     wiring.attach(el().size(w, h).child(drawn))
 }
