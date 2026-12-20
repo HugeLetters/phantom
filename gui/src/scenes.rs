@@ -957,6 +957,19 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.bar.tell(Notice::records_set_aside(&path));
         s.bar.press();
     }),
+    // A path inside a notice's sentence: `~` for home and the middle cut, as a path line reads (#1330).
+    ("notice-sentence-path", |s| {
+        s.service = Box::new(demo_service());
+        let folder = proto::AbsolutePath::new(
+            "/Users/me/Library/Mobile Documents/Archive of Films/Season One Complete/Extras and Bonus Features/Behind the Scenes",
+        )
+        .expect("absolute");
+        let failure = client::Failure::Refused(proto::Refusal::Destination { reason: proto::Unavailable::FolderMissing { path: folder } });
+        let (name, why) = display::torrents::command_failure("Sintel (2010)", &failure, &crate::ui::sentence_path);
+        let list = notice::Listing::of_entries([(name.as_str(), &why)]);
+        s.bar.tell(Notice::error(display::commands_failed(proto::Action::Move, 1, 1)).with_listing(list));
+        s.bar.press();
+    }),
     ("records-unreadable", |s| {
         s.service = Box::new(demo_service());
         s.bar.tell(Notice::record_unreadable(None));
