@@ -215,10 +215,28 @@ pub(crate) fn shown(path: &Path, home: Option<&Path>, volumes: &[PathBuf]) -> Sh
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{Shown, shown, with_tilde};
+    use super::{Shown, in_sentence, shown, with_tilde};
 
     fn read(text: &str, drive: bool, place: usize) -> Shown {
         Shown { text: text.to_owned(), drive, place }
+    }
+
+    /// A path in a sentence has `~` for home and a middle cut that keeps the file's name and its folder.
+    #[test]
+    fn a_path_in_a_sentence_has_the_tilde_and_a_middle_cut() {
+        let home = Path::new("/Users/me");
+        let short = Path::new("/Users/me/Downloads");
+        assert_eq!(in_sentence(short, Some(home), 40), "~/Downloads");
+        assert_eq!(in_sentence(Path::new("/srv/films"), Some(home), 40), "/srv/films");
+        let long = Path::new("/Users/me/Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished");
+        let cut = in_sentence(long, Some(home), 40);
+        assert!(cut.starts_with("~/") && cut.contains('…') && cut.ends_with("/Downloads/Finished"), "{cut}");
+        assert!(cut.chars().count() <= 40, "{cut}");
+        let elsewhere = in_sentence(Path::new("/Volumes/Archive/Torrents/Some very long folder name/Another one/Finished"), Some(home), 40);
+        assert!(
+            elsewhere.starts_with("/Volumes/") && elsewhere.contains('…') && elsewhere.ends_with("/Another one/Finished"),
+            "{elsewhere}"
+        );
     }
 
     /// A volume of the person's reads as its name after a drive glyph; the cut keeps the name whole

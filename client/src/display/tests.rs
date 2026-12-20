@@ -481,3 +481,26 @@ fn the_name_problem_for_phantoms_own_names_says_both() {
 fn replace_in_a_clash_dialog_says_where_the_files_go() {
     assert_eq!(clash_choice_help()[1], "The files there go to the Trash, and the torrent's own take their place.");
 }
+
+/// A sentence writes its paths as it's told to: the CLI whole (what's copied and pasted in a terminal),
+/// the app as it writes a path line. With `full`, the words are what they were before the formatter.
+#[test]
+fn a_sentence_writes_its_paths_as_it_is_told() {
+    let long = at("/Users/me/Downloads/Some/very/long/folder/Album");
+    let short = |path: &std::path::Path| format!("«{}»", path.file_name().unwrap().to_string_lossy());
+    let missing = Unavailable::FolderMissing { path: long.clone() };
+    assert_eq!(unavailable(&missing, &full), "Folder /Users/me/Downloads/Some/very/long/folder/Album doesn't exist");
+    assert_eq!(unavailable(&missing, &short), "Folder «Album» doesn't exist");
+    let taken = NotMoved::Taken { path: long.clone() };
+    assert_eq!(not_moved(&taken, &full), "Something was put at /Users/me/Downloads/Some/very/long/folder/Album while it moved");
+    assert_eq!(not_moved(&taken, &short), "Something was put at «Album» while it moved");
+    let used = TorrentRefusal::UsedBy { other: proto::Named { id: 2, name: "Beta".into() }, path: long.clone() };
+    assert_eq!(torrent_reason(&used, &short), "Used by Beta: «Album»");
+    assert_eq!(torrent("Alpha", &used, &full), "Alpha can't replace /Users/me/Downloads/Some/very/long/folder/Album: Beta uses it");
+    assert_eq!(torrent("Alpha", &used, &short), "Alpha can't replace «Album»: Beta uses it");
+    let kept = [Kept { path: long, why: KeptWhy::Interrupted }];
+    assert_eq!(
+        files_not_trashed("Pack", &kept, &short),
+        "Phantom stopped before moving every file to the Trash (it is still there, set to Off: «Album»)"
+    );
+}

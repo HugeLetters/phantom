@@ -3205,6 +3205,23 @@ fn the_default_folder_row_keeps_its_height_when_its_drive_goes() {
     }
 }
 
+/// A path in the warning's sentence reads as a path line does: `~` for home, cut in the middle with its
+/// file name and folder kept; the whole path is on hover (the user, 2026-12-20).
+#[test]
+fn a_path_in_the_warning_has_the_tilde_and_a_middle_cut() {
+    let Some(home) = proto::platform::home() else { return };
+    let folder = home.join("Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished");
+    let gone = MemoryService::new()
+        .with_default_destination(Some(folder.clone()))
+        .unreachable(folder.clone(), Unavailable::FolderMissing { path: proto::AbsolutePath::new(folder.clone()).unwrap() });
+    let (d, _) = folder_row(gone, (600.0, 460.0));
+    let warning = element(&d.settings, "default_destination-problem");
+    let said = warning.text.clone().unwrap_or_default();
+    assert!(said.starts_with("Folder ~/") && said.contains('…') && said.ends_with("/Downloads/Finished doesn't exist"), "{said}");
+    assert!(!said.contains(&home.display().to_string()), "home is `~`: {said}");
+    assert_eq!(warning.help.as_deref(), Some(folder.display().to_string().as_str()), "the whole path on hover");
+}
+
 /// A long default folder is one line cut in the middle, its file name and folder kept, the whole path on
 /// hover, a folder icon before it: it's a value you can change (#87).
 #[test]
