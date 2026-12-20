@@ -1357,3 +1357,38 @@ fn a_move_of_a_torrent_whose_file_doesnt_match_leaves_it_and_downloads_it_there(
     wait(&mut rt, 1.5);
     assert_eq!(find_torrent(&rt, 0).status, Status::Downloading, "its own downloaded there");
 }
+
+/// Every enabled item of the row menu lights under the pointer, as it does for the keys (one
+/// highlight for both), and Move to ▸ still opens when the pointer rests on it and closes when it
+/// goes to another item (#1326: a zone over each item took the pointer from the kit's items).
+#[test]
+fn the_pointer_lights_every_enabled_row_menu_item_and_move_to_still_opens() {
+    let mut rt = app(three());
+    wait(&mut rt, 0.5);
+    super::right_click_row(&mut rt, 1);
+    let items: Vec<(String, f32, f32)> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.role.starts_with("menuitem") && e.key.as_deref().is_some_and(|k| k.starts_with("row-menu-item")))
+        .filter_map(|e| Some((e.label.clone()?, e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0)))
+        .collect();
+    assert!(items.iter().any(|(l, ..)| l == "Check") && items.iter().any(|(l, ..)| l.starts_with("Move to")), "{items:?}");
+    let lit = |rt: &Runtime<Phantom>| rt.elements().into_iter().find(|e| e.focused && e.role.starts_with("menuitem")).and_then(|e| e.label);
+    for (label, x, y) in &items {
+        rt.pointer_move(*x, *y);
+        wait(&mut rt, 0.05);
+        assert_eq!(lit(&rt).as_deref(), Some(label.as_str()), "the pointer on {label} lights it");
+    }
+    let (_, mx, my) = items.iter().find(|(l, ..)| l.starts_with("Move to")).unwrap().clone();
+    let (_, cx, cy) = items.iter().find(|(l, ..)| l == "Check").unwrap().clone();
+    rt.pointer_move(cx, cy);
+    wait(&mut rt, 0.4);
+    assert!(move_to_menu(&rt).is_empty(), "closed");
+    rt.pointer_move(mx, my);
+    wait(&mut rt, 0.4);
+    assert!(!move_to_menu(&rt).is_empty(), "Move to ▸ opens when the pointer rests on it");
+    rt.pointer_move(cx, cy);
+    wait(&mut rt, 0.4);
+    assert!(move_to_menu(&rt).is_empty(), "and closes on another item");
+    assert!(rt.state.menu.is_open());
+}
