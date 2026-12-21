@@ -1334,7 +1334,7 @@ fn a_move_of_an_unchecked_torrent_is_refused_check_first() {
     settle(&mut rt);
     let t = find_torrent(&rt, 0);
     assert!(!t.actions.does(Action::Move), "Move to… off");
-    let why = client::display::torrents::why_off(&[t.actions.get(Action::Move)]).unwrap_or_default();
+    let why = client::display::torrents::why_off(&[t.actions.get(Action::Move)], &client::display::full).unwrap_or_default();
     assert_eq!(why, "Its files haven't been checked: Check first");
     let was = t.location.clone();
     rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Volumes/Big")));

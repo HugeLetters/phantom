@@ -466,11 +466,11 @@ pub(crate) fn off(c: &proto::Content) -> Option<String> {
 /// being on its left. `missing` is how many of its files are gone, `mismatched` how many aren't its own
 /// (#374). The longer wording, where
 /// there's one, is its hover: `(line, hover)`. `None` when there's nothing to say.
-pub fn pane_reason(status: &Status, missing: usize, mismatched: usize) -> Option<(String, Option<String>)> {
+pub fn pane_reason(status: &Status, missing: usize, mismatched: usize, show: Show) -> Option<(String, Option<String>)> {
     match status {
         Status::MissingFiles => Some((files_gone(missing), None)),
         Status::FilesDontMatch => Some((files_dont_match(mismatched, missing), None)),
-        Status::DestinationUnavailable { reason } => Some((short_unavailable(reason), Some(unavailable(reason)))),
+        Status::DestinationUnavailable { reason } => Some((short_unavailable(reason), Some(unavailable(reason, show)))),
         Status::Error { failure } => Some(short_failure(failure)),
         _ => None,
     }

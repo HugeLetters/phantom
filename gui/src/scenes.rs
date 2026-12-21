@@ -957,6 +957,19 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.bar.tell(Notice::records_set_aside(&path));
         s.bar.press();
     }),
+    // A path inside a notice's sentence: `~` for home and the middle cut, as a path line reads (#1330).
+    ("notice-sentence-path", |s| {
+        s.service = Box::new(demo_service());
+        let folder = proto::AbsolutePath::new(
+            "/Users/me/Library/Mobile Documents/Archive of Films/Season One Complete/Extras and Bonus Features/Behind the Scenes",
+        )
+        .expect("absolute");
+        let failure = client::Failure::Refused(proto::Refusal::Destination { reason: proto::Unavailable::FolderMissing { path: folder } });
+        let (name, why) = display::torrents::command_failure("Sintel (2010)", &failure, &crate::ui::sentence_path);
+        let list = notice::Listing::of_entries([(name.as_str(), &why)]);
+        s.bar.tell(Notice::error(display::commands_failed(proto::Action::Move, 1, 1)).with_listing(list));
+        s.bar.press();
+    }),
     ("records-unreadable", |s| {
         s.service = Box::new(demo_service());
         s.bar.tell(Notice::record_unreadable(None));
@@ -1161,7 +1174,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         let checking = t(9, "Elephants Dream (2006)", Status::Checking, 0, 1100 * MIB, 0, 0, 0);
         listed(s, demo_service().with_torrents(vec![checking]));
         let to = proto::AbsolutePath::new("/Users/me/Films").expect("absolute");
-        let why = display::torrents::refused_why(&proto::TorrentRefusal::Checking);
+        let why = display::torrents::refused_why(&proto::TorrentRefusal::Checking, &crate::ui::sentence_path);
         let list = notice::Listing::of_entries([("Elephants Dream (2006)", &why)]);
         let actions = model::retry::moving(s, &[9], to);
         s.bar.tell(Notice::warning(display::moving::moved_of(1, 2)).with_listing(list).with_actions(actions));
@@ -1169,7 +1182,10 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("notice-rename-clash", |s| {
         listed(s, demo_service());
         let path = proto::AbsolutePath::new("/Users/me/Downloads/Big Buck Bunny (2008) (1)").expect("absolute");
-        let why = display::torrents::refused_why(&proto::TorrentRefusal::NameOfAnother { path: path.clone(), other: "Sintel".into() });
+        let why = display::torrents::refused_why(
+            &proto::TorrentRefusal::NameOfAnother { path: path.clone(), other: "Sintel".into() },
+            &crate::ui::sentence_path,
+        );
         let list = notice::Listing::of_entries([("Big Buck Bunny (2008)", &why)]);
         let way = notice::NoticeAction::reveal(std::path::Path::new(&path.display().to_string()));
         s.bar.tell(

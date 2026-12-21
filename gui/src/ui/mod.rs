@@ -18,6 +18,7 @@ mod menu;
 mod notice;
 mod palette;
 mod path;
+pub use path::sentence_path;
 mod popover;
 mod progress;
 mod scroll_fade;

@@ -56,6 +56,14 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A notice's title is Phantom's own words and the torrent's name** (#87): `Couldn't move “Sintel (4K)”`. Phantom's own words in it stay short (at most 40 characters without the name); paths, the drive and the reason go in the list under the title. It fits whole in the status bar at the 640 pt minimum width: the totals give way first (`views/status_bar.rs`), then a long name is cut in the middle with "…" (its start and its end kept) and the whole title is on the hover. The popover shows the title whole, wrapped. Enforced: `a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar` in `gui/src/tests/notices.rs`. Any other name, path or error from outside is in the list.
 - **A notice's severity is its mark's, not its words'** (#87): the popover's title and the bar's words are in the text's own color; the icon (ⓘ, ⚠, ⛔) carries the severity, in the bar as a small mark before the words (none for a ✓ receipt), and the pill is tinted by the worst. The connection's words stay as they are, with their colored dot (`gui/src/tests/notices.rs`).
 - **Button size:** Small for the status bar, notices and popovers; Regular for dialogs and sheets. Mini and Large are not used.
+- **A path inside a sentence reads as a path line does** (the user, 2026-12-20, #1330): a notice's, a refusal's
+  or a tooltip's words write the home folder as `~` and cut a long path in the middle, keeping its file name
+  and its folder (`/Users/me/Dow…/Album/a.mkv` is `~/Dow…/Album/a.mkv`). Every `client::display` sentence that names a path
+  takes a `Show` (`display/mod.rs`): the CLI passes `display::full`, whole, since its paths are copied into a
+  terminal; the app passes `ui::sentence_path` (`ui/path.rs`: `with_tilde` and `shorten_path_after`, in 56
+  characters, since a sentence is worded in the model, before any layout). Enforced: `a_path_in_a_sentence_has_the_tilde_and_a_middle_cut`
+  (`ui/path.rs`), `a_path_in_the_warning_has_the_tilde_and_a_middle_cut` (`tests/settings.rs`),
+  `a_sentence_writes_its_paths_as_it_is_told` (`client/src/display/tests.rs`: `full` is the old words).
 - **A path is drawn by `Ui::path`, everywhere** (the user, 2026-12-16): small, muted, regular weight,
   one line, cut so its file name and its folder stay (`shorten_path`, as a dialog's values are), the whole path on hover. The block writes
   where the path is, kept whole with the cut after it (the user, 2026-12-18): the home folder as `~`

@@ -18,7 +18,7 @@ pub fn state(s: &crate::model::Phantom, ui: &Ui) -> El {
     let hint = match &s.connection {
         // Its why repeats the title.
         Connection::Outdated => connection::outdated_hint().to_owned(),
-        _ => connection::connection_why(&s.connection).unwrap_or_else(|| connection::waiting().to_owned()),
+        _ => connection::connection_why(&s.connection, &crate::ui::sentence_path).unwrap_or_else(|| connection::waiting().to_owned()),
     };
     ui.unavailable_state(connection::connection(&s.connection), &hint, action(s, ui)).key("unavailable")
 }

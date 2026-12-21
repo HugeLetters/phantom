@@ -214,7 +214,7 @@ fn keep_selection_in_view(s: &mut Phantom, at: [f32; 4], tx: &mut Tx) {
 /// Why the torrent's status needs the user, if it says: "Drive MyDisk isn't connected", or the
 /// error. The list shows it on hover, the details pane in its header.
 fn status_reason(t: &TorrentInfo) -> Option<String> {
-    client::display::status_reason(t.display_name(), &t.status)
+    client::display::status_reason(t.display_name(), &t.status, &crate::ui::sentence_path)
 }
 
 fn speed(bytes_per_sec: u64) -> String {
