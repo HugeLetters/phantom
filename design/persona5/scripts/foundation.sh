@@ -26,14 +26,16 @@ case $part in
   *) echo "unknown part $part" >&2; exit 2 ;;
 esac
 read -r s0 s1 <<<"$slow"
-enc() { nice -n 10 ffmpeg -loglevel error -y "$@"; }
+# The laptop is shared: lowest CPU and I/O priority, ffmpeg on 4 threads, and one job at a time
+# (never run several of these in parallel).
+enc() { nice -n 19 ionice -c3 ffmpeg -loglevel error -y -threads 4 -filter_threads 4 "${@:1:$#-1}" -threads 4 "${@: -1}"; }
 for th in $themes; do
-  n=$(case $part in dialog) echo 4 ;; *) echo 3 ;; esac)
+  n=$(case $part:$th in dialog:jose-shop) echo 8 ;; dialog:*) echo 10 ;; *) echo 3 ;; esac)
   for o in ${opts:-$(seq 1 "$n")}; do
     scene=$th-$part-$o
     f=$WORK/$scene
     rm -rf "$f" "$f-slow"; mkdir -p "$f" "$f-slow"
-    run() { nice -n 10 "$BIN" --scene "$scene" --script "scripts/$part.json" --size 960x600 --scale 2 --pointer "$@" >/dev/null 2>>"$OUT/err.log"; }
+    run() { nice -n 19 ionice -c3 "$BIN" --scene "$scene" --script "scripts/$part.json" --size 960x600 --scale 2 --pointer "$@" >/dev/null 2>>"$OUT/err.log"; }
     run --out "$f" --fps 60 --duration "$dur"
     run --out "$f-slow" --fps 240 --start "$s0" --duration "$(awk "BEGIN{print $s1-$s0}")"
     enc -framerate 60 -i "$f/frame_%04d.png" -vf "crop=$crop,format=yuv420p" -c:v libx264 -crf 18 -preset slow \

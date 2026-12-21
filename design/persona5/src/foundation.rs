@@ -45,7 +45,8 @@ impl Part {
     /// How many options each theme has for it.
     pub fn options(self) -> u8 {
         match self {
-            Part::Dialog => 4,
+            // Phantom Thieves has 10, Jose's shop 8 (round 2 added 5–10 and 5–8).
+            Part::Dialog => 10,
             _ => 3,
         }
     }
@@ -342,7 +343,7 @@ fn dialog(s: &S, p: &Parts, st: &Stage) -> El {
         let ink = match (pt(), n) {
             (true, 2) => paper(),
             (true, _) => fg,
-            (false, 3) => black(),
+            (false, n) if jose_tape(n) => black(),
             (false, _) => fg.mix(black(), ch),
         };
         el().size(24.0, 24.0)
@@ -356,11 +357,27 @@ fn dialog(s: &S, p: &Parts, st: &Stage) -> El {
     let title_font = if pt() { ui(15.5, 800.0) } else { ui(16.0, 700.0) };
     let title_c = match (pt(), n) {
         (true, 2) => paper(),
-        (false, 3) => black(),
+        (false, n) if jose_tape(n) => black(),
         _ => fg,
     };
     let title = text(D_TITLE).font(title_font).color(title_c).wrap().w(D_W - 36.0 - 40.0);
-    let head = row().w(D_W - 36.0).items_start().child(title).child(el().grow(1.0)).child(x_mark);
+    let head_h = if pt() { 62.0 } else { 44.0 };
+    let head = row().w(D_W - 36.0).h(head_h).items_start().child(title).child(el().grow(1.0)).child(x_mark);
+    // Jose's 5 and 6 carry the title's lemon strip with the title, so it moves as one piece and
+    // the black title never sits on the glass.
+    let head = match (pt(), n) {
+        (false, 5 | 6) => {
+            let (hdx, hdy, hk, hturn) = jose_head_pose(n, lf);
+            el().size(D_W - 36.0, head_h)
+                .child(jose_title_strip(n))
+                .child(head.pin(Some(0.0), Some(0.0), None, None))
+                .offset(hdx, hdy)
+                .scale(hk)
+                .rotate(hturn)
+                .instant_changes()
+        }
+        _ => head,
+    };
     let (rh, _) = hp(s, "d-reveal");
     let reveal = interactive(
         el().size(22.0, 22.0).center().child(folder_glyph(muted.mix(fg, rh))).scale(1.0 + 0.12 * rh).instant_changes(),
@@ -390,11 +407,11 @@ fn dialog(s: &S, p: &Parts, st: &Stage) -> El {
         .child(button(s, p, "d-cancel", "CANCEL", false, close_dialog))
         .child(rename);
     let content = col()
-        .pin(Some(18.0), Some(if !pt() && n == 3 { 14.0 } else { 18.0 }), None, None)
+        .pin(Some(18.0), Some(if !pt() && jose_tape(n) { 14.0 } else { 18.0 }), None, None)
         .w(D_W - 36.0)
         .gap(0.0)
-        .child(head.h(if pt() { 62.0 } else { 44.0 }))
-        .child(path.h(26.0).mt(if !pt() && n == 3 { 12.0 } else { 6.0 }))
+        .child(head)
+        .child(path.h(26.0).mt(if !pt() && jose_tape(n) { 12.0 } else { 6.0 }))
         .child(buttons.mt(22.0));
     let card = dialog_card(s, n);
     let mut panel = el().size(D_W, d_h()).child(card).child(content);
@@ -444,8 +461,9 @@ fn dialog_motion(pt: bool, n: u8, lf: Result<f32, f32>) -> (f32, f32, f32, f32, 
             (1.0 - x, 0.0, 0.0, 1.0 - 0.06 * x, -0.01, 1.0 - ease_out(v / 0.2))
         }
         // 3: drops from above with an overshoot; the copies slide out after it (in the card).
-        (true, 3, Ok(u)) => (ease_out(u / 0.08), 0.0, -36.0 * (1.0 - snap(u, 0.34)), 1.0, 0.0, ease_out(u / 0.2)),
-        (true, 3, Err(v)) => {
+        // Round 2's 5–10 keep 3's drop.
+        (true, 3 | 5..=10, Ok(u)) => (ease_out(u / 0.08), 0.0, -36.0 * (1.0 - snap(u, 0.34)), 1.0, 0.0, ease_out(u / 0.2)),
+        (true, 3 | 5..=10, Err(v)) => {
             let x = ease_out(v / 0.18);
             (1.0 - x, 0.0, 18.0 * x, 1.0, 0.0, 1.0 - ease_out(v / 0.22))
         }
@@ -458,12 +476,31 @@ fn dialog_motion(pt: bool, n: u8, lf: Result<f32, f32>) -> (f32, f32, f32, f32, 
         // Jose 2: the cream flag unfurls from its left.
         (false, 2, Ok(u)) => (ease_out(u / 0.12), -D_W * 0.2 * (1.0 - ease_out(u / 0.32)), 0.0, 1.0, 0.0, ease_out(u / 0.25)),
         (false, 2, Err(v)) => (1.0 - ease_out(v / 0.18), 0.0, 0.0, 1.0, 0.0, 1.0 - ease_out(v / 0.2)),
-        // Jose 3: the board lifts in, swollen, and settles (the button's hover pose).
-        (false, 3, Ok(u)) => {
+        // Jose 7: the board drops in on its hook and swings to rest, swollen a touch.
+        (false, 7, Ok(u)) => {
+            let x = snap(u, 0.34);
+            let swing = 0.05 * (-4.5 * u).exp() * (12.0 * u).cos();
+            (ease_out(u / 0.12), 0.0, -26.0 * (1.0 - x), 1.04 - 0.04 * x, swing, ease_out(u / 0.25))
+        }
+        (false, 7, Err(v)) => {
+            let x = ease_out(v / 0.18);
+            (1.0 - x, 0.0, 10.0 * x, 1.0, -0.02 * x, 1.0 - ease_out(v / 0.2))
+        }
+        // Jose 8: the board springs up out of the heap, swollen, and settles.
+        (false, 8, Ok(u)) => {
+            let x = snap(u, 0.36);
+            (ease_out(u / 0.1), 0.0, 34.0 * (1.0 - x), 1.06 - 0.06 * x, 0.0, ease_out(u / 0.25))
+        }
+        (false, 8, Err(v)) => {
+            let x = ease_out(v / 0.18);
+            (1.0 - x, 0.0, 12.0 * x, 1.0 - 0.04 * x, 0.0, 1.0 - ease_out(v / 0.2))
+        }
+        // Jose 3, 5, 6: the board lifts in, swollen, and settles (the button's hover pose).
+        (false, 3 | 5 | 6, Ok(u)) => {
             let x = snap(u, 0.32);
             (ease_out(u / 0.12), 0.0, 10.0 * (1.0 - x), 1.06 - 0.06 * x, 0.0, ease_out(u / 0.25))
         }
-        (false, 3, Err(v)) => {
+        (false, 3 | 5 | 6, Err(v)) => {
             let x = ease_out(v / 0.18);
             (1.0 - x, 0.0, 4.0 * x, 1.0 - 0.06 * x, 0.0, 1.0 - ease_out(v / 0.2))
         }
@@ -477,7 +514,16 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
     let mut sh = Shape::new();
     let full = vec![[0.0, 0.0], [W, 0.0], [W, H], [0.0, H]];
     if pt() {
-        match n {
+        // Round 2: 5 is 2's red hatch drifting, 6 the same in black, 7 is 1's; the shapes 8–10
+        // take the recommended one.
+        let kind = match n {
+            5 => 21,
+            6 => 22,
+            7 => 1,
+            8..=10 => PT_SHAPE_SCRIM,
+            k => k,
+        };
+        match kind {
             // Black, with the halftone dots growing in from the corners.
             1 => {
                 sh = sh.fill(full, black().alpha(0.5 * k));
@@ -492,6 +538,13 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
                 let x = W * k;
                 sh = sh.fill(vec![[0.0, 0.0], [x + 80.0, 0.0], [x, H], [0.0, H]], hex("#3a0006").alpha(0.62));
                 sh = hatch(sh, x + 80.0, H, 14.0, 2.0, black().alpha(0.35 * k), 0.0);
+            }
+            // 2's sweep, its hatch drifting slowly along its slant; deep red or black.
+            21 | 22 => {
+                let x = W * k;
+                let (tint, hatch_a) = if kind == 21 { (hex("#3a0006").alpha(0.62), 0.35) } else { (black().alpha(0.62), 0.5) };
+                sh = sh.fill(vec![[0.0, 0.0], [x + 80.0, 0.0], [x, H], [0.0, H]], tint);
+                sh = hatch(sh, x + 80.0, H, 14.0, 2.0, black().alpha(hatch_a * k), s.t * 6.0);
             }
             // Black, with the red rays turning behind the dialog.
             3 => {
@@ -558,6 +611,7 @@ fn dialog_card(s: &S, n: u8) -> El {
                     .stroke(zig, 2.4, red());
                 layer(sh, w, h)
             }
+            5..=10 => pt_card_r2(s, n, w, h),
             _ => {
                 let card = vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
                 let bar = vec![[0.0, 0.0], [10.0, 0.0], [4.0, h], [0.0, h]];
@@ -602,6 +656,7 @@ fn dialog_card(s: &S, n: u8) -> El {
             let glow = layer(Shape::new().fill(inflate(&strip, 3.0), jose_shop_yellow_glow().alpha(0.35)), w, h).blur(5.0);
             el().size(w, h).child(layer(sh, w, h)).child(glow).child(layer(Shape::new().fill(strip, jose_shop_yellow().alpha(0.95)), w, h))
         }
+        5..=8 => jose_card_r2(s, n, w, h),
         _ => {
             let card = rounded(w, h, 12.0);
             let mut sh = Shape::new().fill(card.clone(), hex("#041038"));
@@ -619,6 +674,234 @@ fn dialog_card(s: &S, n: u8) -> El {
             layer(sh, w, h)
         }
     }
+}
+
+// ------------------------------------------------------------------ the dialog, round 2
+
+/// The scrim Phantom Thieves' shape options (8–10) use: 21 the red hatch drifting, 22 the black.
+const PT_SHAPE_SCRIM: u8 = 22;
+
+/// Jose's options with the title on lemon (black title and ×).
+fn jose_tape(n: u8) -> bool {
+    matches!(n, 3 | 5..=8)
+}
+
+/// How far an opened or closed panel's extras have come out, from `delay` s after it opened:
+/// overshooting a touch as they land, going with the panel's own fade as it closes.
+fn come_out(s: &S, delay: f32, dur: f32) -> f32 {
+    let st = s.stage.as_ref().unwrap();
+    match life(st, s.t) {
+        Ok(u) => snap((u - delay).max(0.0), dur),
+        Err(v) => 1.0 - ease_out(v / 0.14),
+    }
+}
+
+/// Phantom Thieves round 2: option 3's card without the zigzag (5–7), and three shapes after
+/// the game's modals (8–10). The content always sits on the cut black card; every slanted
+/// shape is behind it, decoration only, and every shape is convex.
+fn pt_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
+    let card = cut_corners(w, h, 18.0);
+    let st = s.stage.as_ref().unwrap();
+    // 3's copies: sliding out from behind as the card lands.
+    let e = match life(st, s.t) {
+        Ok(u) => ease_out((u - 0.12) / 0.25),
+        Err(v) => 1.0 - ease_out(v / 0.12),
+    };
+    let d = |b: f32| b * e;
+    // The shapes swing out a beat later, overshooting a touch.
+    let g = come_out(s, 0.14, 0.36);
+    let toward = |from: &[[f32; 2]], to: &[[f32; 2]]| -> Vec<[f32; 2]> {
+        from.iter().zip(to).map(|(a, b)| [a[0] + (b[0] - a[0]) * g, a[1] + (b[1] - a[1]) * g]).collect()
+    };
+    let rect = [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
+    let mut sh = Shape::new();
+    match n {
+        // A second slab, red, skewed out behind the card, larger at the right and the bottom
+        // (the tutorial card's stacked slabs, without the grey); the cyan copy at the top left.
+        8 => {
+            let slab = toward(&rect, &[[60.0, -8.0], [w + 46.0, -36.0], [w + 30.0, h + 18.0], [40.0, h + 30.0]]);
+            sh = sh.fill(inflate(&slab, 2.0), paper()).fill(slab, red()).fill(moved(&card, -d(8.0), -d(6.0)), cyan());
+            sh = sh.fill(inflate(&card, 2.0), paper()).fill(card, black());
+        }
+        // A see-through cyan slab tilted out to the top left, a red tab out at the bottom
+        // right, and the card's rim in cyan (the info card).
+        9 => {
+            let slab = toward(&rect, &[[-34.0, -20.0], [w - 60.0, -10.0], [w - 48.0, h + 4.0], [-26.0, h + 16.0]]);
+            let ring = slab.iter().copied().chain(std::iter::once(slab[0])).collect::<Vec<_>>();
+            let tab = moved(&[[w - 130.0, h - 8.0], [w + 20.0, h - 18.0], [w + 8.0, h + 16.0], [w - 138.0, h + 22.0]], -70.0 * (1.0 - g), -14.0 * (1.0 - g));
+            sh = sh.fill(slab.clone(), cyan().alpha(0.3)).stroke(ring, 2.0, cyan()).fill(inflate(&tab, 2.0), paper()).fill(tab, red());
+            sh = sh.fill(inflate(&card, 3.0), cyan()).fill(card, black());
+        }
+        // Shards shooting out from behind the left and right edges (the den's spikes), with 3's
+        // copies.
+        10 => {
+            let shard = |a: [f32; 2], b: [f32; 2], tip: [f32; 2]| {
+                let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                vec![a, b, [m[0] + (tip[0] - m[0]) * g, m[1] + (tip[1] - m[1]) * g]]
+            };
+            let shards = [
+                (shard([w - 30.0, 26.0], [w - 30.0, 52.0], [w + 84.0, -4.0]), paper()),
+                (shard([w - 30.0, 64.0], [w - 30.0, 84.0], [w + 64.0, 92.0]), red()),
+                (shard([w - 30.0, 98.0], [w - 30.0, 112.0], [w + 40.0, 134.0]), paper()),
+                (shard([30.0, h - 76.0], [30.0, h - 50.0], [-80.0, h - 24.0]), red()),
+                (shard([30.0, h - 44.0], [30.0, h - 28.0], [-52.0, h + 22.0]), paper()),
+            ];
+            for (q, c) in shards {
+                if g > 0.01 {
+                    sh = sh.fill(q, c);
+                }
+            }
+            sh = sh.fill(moved(&card, -d(8.0), -d(6.0)), cyan()).fill(moved(&card, d(10.0), d(8.0)), red());
+            sh = sh.fill(inflate(&card, 2.0), paper()).fill(card, black());
+        }
+        // 5–7: 3's card, without the zigzag.
+        _ => {
+            sh = sh.fill(moved(&card, -d(8.0), -d(6.0)), cyan()).fill(moved(&card, d(10.0), d(8.0)), red());
+            sh = sh.fill(inflate(&card, 2.0), paper()).fill(card, black());
+        }
+    }
+    layer(sh, w, h)
+}
+
+/// Jose's 5 and 6: the title's pose, its strip carried with it (`dx`, `dy`, scale, turn).
+fn jose_head_pose(n: u8, lf: Result<f32, f32>) -> (f32, f32, f32, f32) {
+    match (n, lf) {
+        // 5: the tape is slapped on: big and turned, flattening down.
+        (5, Ok(u)) => {
+            let x = snap((u - 0.08).max(0.0), 0.3);
+            (0.0, -4.0 * (1.0 - x), 1.16 - 0.16 * x, -0.06 * (1.0 - x))
+        }
+        // 6: the flag runs in from the left, as a row's selection does.
+        (6, Ok(u)) => (-40.0 * (1.0 - ease_out((u - 0.04) / 0.34)), 0.0, 1.0, 0.0),
+        _ => (0.0, 0.0, 1.0, 0.0),
+    }
+}
+
+/// The title's lemon strip, in the head's points (the head sits at 18, 14 on the card): 5 the
+/// torn tape, 6 the selection's swallowtail flag, run out past the board's left edge, with its
+/// pale sliver under the right part.
+fn jose_title_strip(n: u8) -> El {
+    let (w, h) = (D_W - 36.0, 44.0);
+    let yellow = jose_shop_yellow();
+    if n == 5 {
+        let strip = moved(&tape_strip(D_W - 16.0, 40.0, 7), -16.0, -6.0);
+        let glow = layer(Shape::new().fill(inflate(&strip, 3.0), jose_shop_yellow_glow().alpha(0.35)), w, h).blur(5.0);
+        return el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(glow).child(layer(Shape::new().fill(strip, yellow.alpha(0.95)), w, h));
+    }
+    let (xl, xr, y0, y1, notch) = (-46.0, w + 10.0, -9.0, 37.0, 18.0);
+    let ym = (y0 + y1) / 2.0;
+    // Two convex halves meeting at the notch's point, overlapping a hair so no seam shows.
+    let upper = vec![[xl, y0], [xr, y0], [xr - 4.0, ym + 0.5], [xl + notch, ym + 0.5]];
+    let lower = vec![[xl + notch, ym - 0.5], [xr - 4.0, ym - 0.5], [xr - 8.0, y1], [xl, y1]];
+    let sliver = vec![[w - 180.0, y0 + 6.0], [xr + 6.0, y0 + 6.0], [xr - 2.0, y1 + 5.0], [w - 188.0, y1 + 5.0]];
+    let glow = layer(Shape::new().fill(inflate(&upper, 3.0), jose_shop_yellow_glow().alpha(0.35)).fill(inflate(&lower, 3.0), jose_shop_yellow_glow().alpha(0.35)), w, h).blur(5.0);
+    let sh = Shape::new().fill(sliver, jose_shop_pale()).fill(upper, yellow).fill(lower, yellow);
+    el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(glow).child(layer(sh, w, h))
+}
+
+/// Jose's round 2 boards, all on 3's glass and cream rim: 5 with a moon and stars popping out
+/// at its corners, 6 plain (its flag is with the title), 7 a night window on a hook, 8 risen
+/// out of a heap of moons and stars.
+fn jose_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
+    let card = rounded(w, h, 9.0);
+    let yellow = jose_shop_yellow();
+    let mut back = Shape::new();
+    let mut sh = Shape::new().fill(card.clone(), glass().alpha(0.84));
+    // Lemon pieces drawn in front of the board, and their glow.
+    let mut lemon = Shape::new();
+    let mut glow = Shape::new();
+    let star = |lemon: Shape, glow: Shape, x: f32, y: f32, r: f32, turn: f32, k: f32| {
+        if k <= 0.01 {
+            return (lemon, glow);
+        }
+        let p = grown(&star_soft(x, y, r, turn), x, y, k);
+        (lemon.fill(p.clone(), yellow), glow.fill(grown(&p, x, y, 1.2), jose_shop_yellow_glow().alpha(0.5)))
+    };
+    let moon = |mut lemon: Shape, mut glow: Shape, x: f32, y: f32, r: f32, turn: f32, k: f32| {
+        if k <= 0.01 {
+            return (lemon, glow);
+        }
+        for q in moon_pieces(x, y, r, turn) {
+            let q = grown(&q, x, y, k);
+            glow = glow.fill(inflate(&q, 2.0), jose_shop_yellow_glow().alpha(0.4));
+            lemon = lemon.fill(q, yellow);
+        }
+        (lemon, glow)
+    };
+    match n {
+        5 => {
+            // A moon hooked under the bottom-left corner, three stars at the top right, each
+            // popping out, spinning, one after another.
+            let k = come_out(s, 0.12, 0.32);
+            (lemon, glow) = moon(lemon, glow, -16.0, h + 6.0, 34.0, 0.4 - 0.8 * (1.0 - k), k);
+            for (i, (x, y, r, t0)) in [(w + 6.0, -8.0, 21.0, 0.2), (w - 40.0, -22.0, 12.0, -0.3), (w + 30.0, 34.0, 10.0, 0.5)].into_iter().enumerate() {
+                let k = come_out(s, 0.18 + 0.07 * i as f32, 0.32);
+                (lemon, glow) = star(lemon, glow, x, y, r, t0 + 1.4 * (1.0 - k), k);
+            }
+        }
+        7 => {
+            // The glass is a night window: faint stars twinkling, a comet crossing it, and a
+            // moon hooked on its top-left corner, under the tape.
+            for k in 0..90u32 {
+                let (x, y) = (12.0 + noise(k * 3 + 101) * (w - 24.0), 52.0 + noise(k * 3 + 102) * (h - 58.0));
+                // None under the path or the buttons' labels.
+                if (y > 66.0 && y < 100.0 && x < 420.0) || (y > 116.0 && y < 156.0) {
+                    continue;
+                }
+                let tw = 0.35 + 0.65 * (0.5 + 0.5 * (s.t * (1.0 + noise(k) * 2.0) + k as f32).sin());
+                sh = sh.fill(circle(x, y, 0.7 + noise(k * 3 + 103) * 1.0), jose_shop_pale().alpha(0.6 * tw));
+            }
+            // Two comets behind the board, sweeping up past its right side and over the top.
+            back = back.fill(comet(w - 260.0, h + 160.0, 446.0, -0.55, -1.0, 12.0), jose_shop_pale().alpha(0.85));
+            back = back.fill(comet(w - 260.0, h + 160.0, 416.0, -0.62, -1.06, 8.0), hex("#7fe3ff").alpha(0.75));
+            (back, glow) = moon(back, glow, 4.0, -8.0, 30.0, 0.8, 1.0);
+        }
+        8 => {
+            // A heap of moons and stars piled under the board's bottom edge, bouncing in from
+            // the corners in.
+            // Mounds at the two corners, outside the content; star or moon, where, how big.
+            let heap: [(bool, f32, f32, f32); 16] = [
+                (false, -30.0, 10.0, 22.0),
+                (true, -6.0, 18.0, 15.0),
+                (false, 16.0, 22.0, 12.0),
+                (true, -46.0, -12.0, 13.0),
+                (false, -22.0, -24.0, 17.0),
+                (false, -54.0, 22.0, 12.0),
+                (true, 36.0, 20.0, 8.0),
+                (false, -38.0, -42.0, 10.0),
+                (false, w + 28.0, 12.0, 21.0),
+                (true, w + 2.0, 20.0, 14.0),
+                (false, w - 20.0, 22.0, 11.0),
+                (true, w + 48.0, -16.0, 15.0),
+                (false, w + 22.0, -26.0, 15.0),
+                (true, w + 58.0, 20.0, 10.0),
+                (false, w - 38.0, 18.0, 8.0),
+                (true, w + 36.0, -46.0, 9.0),
+            ];
+            for (i, (is_star, x, dy, r)) in heap.into_iter().enumerate() {
+                let i = i as u32;
+                let k = come_out(s, 0.1 + 0.035 * (i % 8) as f32, 0.3);
+                let (y, k) = (h + dy + 18.0 * (1.0 - k), 0.5 + 0.5 * k);
+                let turn = (noise(i * 7 + 4) - 0.5) * 2.0;
+                if is_star {
+                    (lemon, glow) = star(lemon, glow, x, y, r * 0.9, turn, k);
+                } else {
+                    (lemon, glow) = moon(lemon, glow, x, y, r, turn + 0.8, k);
+                }
+            }
+        }
+        _ => {}
+    }
+    for q in rim_pieces(&card, 3.2) {
+        sh = sh.fill(q, cream());
+    }
+    let mut out = el().size(w, h).child(layer(glow.clone(), w, h).blur(5.0)).child(layer(back, w, h)).child(layer(sh, w, h));
+    if matches!(n, 7 | 8) {
+        let strip = moved(&tape_strip(w - 16.0, 40.0, 7), 2.0, 8.0);
+        let tglow = layer(Shape::new().fill(inflate(&strip, 3.0), jose_shop_yellow_glow().alpha(0.35)), w, h).blur(5.0);
+        out = out.child(tglow).child(layer(Shape::new().fill(strip, yellow.alpha(0.95)), w, h));
+    }
+    out.child(layer(lemon, w, h))
 }
 
 // ------------------------------------------------------------------ the menu panel
