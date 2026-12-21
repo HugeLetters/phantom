@@ -99,25 +99,6 @@ pub fn living(w: f32, h: f32, reach: f32, t: f32, seed: u32) -> Vec<[f32; 2]> {
     ]
 }
 
-/// Screentone over the `w` × `h` box: lines at 45°, `pitch` apart and `width` thick, each cut to
-/// the convex `clip`, as convex pieces to fill.
-pub fn hatch(w: f32, h: f32, pitch: f32, width: f32, clip: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
-    let half = width / (2.0 * std::f32::consts::SQRT_2);
-    let mut lines = Vec::new();
-    let mut x = -h - pitch;
-    while x < w + pitch {
-        // The line through (x + u, h - u), long enough to cross the box, as a thin quad.
-        let (a, b) = ([x - pitch, h + pitch], [x + h + pitch, -pitch]);
-        let quad = [[a[0] - half, a[1] - half], [b[0] - half, b[1] - half], [b[0] + half, b[1] + half], [a[0] + half, a[1] + half]];
-        let piece = clip_convex(&quad, clip);
-        if piece.len() >= 3 {
-            lines.push(piece);
-        }
-        x += pitch;
-    }
-    lines
-}
-
 /// `pts` moved by (`dx`, `dy`).
 pub fn moved(pts: &[[f32; 2]], dx: f32, dy: f32) -> Vec<[f32; 2]> {
     pts.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()
@@ -245,26 +226,6 @@ mod tests {
         for seed in 0..200 {
             let q = loose(57.6, 26.0, 13.0, seed);
             assert!(q[1][1] > q[0][1] && q[2][1] > q[3][1], "seed {seed}: the top falls and the bottom rises to the left: {q:?}");
-        }
-    }
-
-    #[test]
-    fn a_hatch_stays_inside_its_shape() {
-        let shape = loose(80.0, 26.0, 13.0, 1);
-        let lines = hatch(80.0, 26.0, 5.0, 1.2, &shape);
-        assert!(lines.len() > 10, "lines across it: {}", lines.len());
-        let inside = |p: [f32; 2]| {
-            clip_convex(
-                &[[p[0] - 0.01, p[1] - 0.01], [p[0] + 0.01, p[1] - 0.01], [p[0] + 0.01, p[1] + 0.01], [p[0] - 0.01, p[1] + 0.01]],
-                &shape,
-            )
-            .len()
-                >= 3
-        };
-        for line in &lines {
-            let n = line.len() as f32;
-            let centre = [line.iter().map(|p| p[0]).sum::<f32>() / n, line.iter().map(|p| p[1]).sum::<f32>() / n];
-            assert!(inside(centre), "a piece at {centre:?} is outside the slab");
         }
     }
 }

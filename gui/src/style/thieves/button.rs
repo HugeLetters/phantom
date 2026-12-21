@@ -9,9 +9,10 @@
 //! - **pressed:** a red slab wipes in from the right, the letters turning paper on its side of the
 //!   wipe, and it shrinks to 92%; let go, the wipe goes back out to the right;
 //! - **focused** (the spec has none): a cyan copy held under its lower right, and a slight swell;
-//! - **disabled:** the hover goes, the face and rim fade to deep red, a hatch comes in over the
-//!   slab's whole box, its corners past the cut, and the letters dim. A press that turns the
-//!   button off (Add, taking the link) shows as any press, its wipe going back out as it dims.
+//! - **disabled:** the hover goes, the slab and its letters grey out (lightness kept but pulled
+//!   toward the middle, the hue gone), the shadow stays, and a red stroke strikes it through on the
+//!   slant, past the slab's ends. A press that turns the button off (Add, taking the link) shows as
+//!   any press, its wipe going back out as it greys.
 //!
 //! A small button is the same slab at 80% ([`Size::Small`]). A quiet one ([`Emphasis::Quiet`]) is
 //! only its letters, turning red over the list's red zigzag on hover; focused, a cyan tape cut on
@@ -40,7 +41,7 @@
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 
 use super::fonts;
-use super::shapes::{Leaned, activation_seed, clip_convex, cover, hatch, inflate, key_seed, living, loose, moved, noise, tilt};
+use super::shapes::{Leaned, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Size, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
@@ -67,6 +68,11 @@ fn red() -> Color {
 fn deep() -> Color {
     hex("#a8000c")
 }
+/// A color greyed for the off slab: its lightness kept but pulled toward the middle, its hue gone.
+fn grey(c: Color) -> Color {
+    let [l, _, _, a] = c.to_oklab();
+    Color::from_oklab([0.47 + (l - 0.5) * 0.6, 0.0, 0.0, a])
+}
 fn black() -> Color {
     hex("#0b0b0b")
 }
@@ -75,10 +81,6 @@ fn paper() -> Color {
 }
 fn cyan() -> Color {
     hex("#3fe0f0")
-}
-/// The off slab's hatch.
-fn hatched() -> Color {
-    hex("#8a0a12")
 }
 /// A shortcut hint's letters on their red chips.
 fn white() -> Color {
@@ -194,41 +196,42 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if focus_copy > 0.001 {
         behind = behind.fill(moved(&slab, 4.0, 4.0), cyan().alpha(focus_copy));
     }
-    let shadow = (1.0 - e.clamp(0.0, 1.0)) * (1.0 - dis) * (1.0 - focus_copy);
-    behind = behind.fill(moved(&slab, 4.0, 4.0), black().alpha(shadow));
+    // Off, the shadow stays, greyed with the slab.
+    let shadow = (1.0 - e.clamp(0.0, 1.0)) * (1.0 - focus_copy);
+    behind = behind.fill(moved(&slab, 4.0, 4.0), black().mix(grey(black()), dis).alpha(shadow));
 
     // The face, in its rest colors, the red coming in as the wipe from the right; off, both
-    // sides dim to the deep red under a hatch.
+    // sides grey out.
+    let off = |c: Color| c.mix(grey(c), dis);
     let (rest_fill, rest_edge) = if primary { (paper(), black()) } else { (black(), paper()) };
-    let fill = rest_fill.mix(deep(), dis);
-    let edge = rest_edge.mix(black(), prs).mix(deep(), dis);
+    let fill = off(rest_fill);
+    let edge = off(rest_edge.mix(black(), prs));
     let rim = inflate(&face_pts, RIM);
     let mut face = Shape::new().fill(rim.clone(), edge).fill(face_pts.clone(), fill);
     let wipe_x = w * (1.0 - prs);
     if wipe_x < w {
         let pressed = vec![[wipe_x, -5.0], [w + 5.0, -5.0], [w + 5.0, h + 5.0], [wipe_x, h + 5.0]];
-        for (clip, color) in [(&rim, black().mix(deep(), dis)), (&face_pts, red().mix(deep(), dis))] {
+        for (clip, color) in [(&rim, off(black())), (&face_pts, off(red()))] {
             let part = clip_convex(&pressed, clip);
             if part.len() >= 3 {
                 face = face.fill(part, color);
             }
         }
     }
-    // The hatch is its own layer over the slab's whole box, as the sketch draws it: its corners
-    // stand out past the slanted cut.
+    // Off, a red stroke strikes the slab through on the slant, over the letters and past the
+    // slab's ends.
+    let mut strike = Shape::new();
     if dis > 0.001 {
-        for line in hatch(w, h, 5.0 * k, 1.2 * k, &[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]) {
-            face = face.fill(line, hatched().alpha(dis));
-        }
+        let at = |x: f32| h * 0.70 + (h * 0.36 - h * 0.70) * (x + 4.0 * k) / (w + 8.0 * k);
+        strike = strike.line([-4.0 * k, at(-4.0 * k)], [w + 4.0 * k, at(w + 4.0 * k)], 3.6 * k, LineCap::Butt, red().alpha(dis));
     }
     // Both labels are always there, each clipped to its side of the wipe: a label changing color
-    // would pass through red on red ([ADR 0010]). Off, both dim to the same ink.
-    let dim = hex("#d2505a");
+    // would pass through red on red ([ADR 0010]). Off, both grey out.
     let (ink, ground) = if primary { (red(), paper()) } else { (paper(), black()) };
-    // The hint's chips: red, black on the wipe's red; off, they sink to the hatch's red.
-    let keys = |chip: Color| Keys { chip: chip.mix(hatched(), dis), ink: white().mix(dim, dis) };
-    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(red()))), ink.mix(dim, dis), ground.mix(deep(), dis), k);
-    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(black()))), paper().mix(dim, dis), red().mix(deep(), dis), k);
+    // The hint's chips: red, black on the wipe's red; off, they grey out too.
+    let keys = |chip: Color| Keys { chip: off(chip), ink: off(white()) };
+    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(red()))), off(ink), off(ground), k);
+    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(black()))), off(paper()), off(red()), k);
     let side = |x: f32, width: f32, label: El| {
         el().pin(Some(x), Some(0.0), None, None)
             .size(width, h)
@@ -265,7 +268,7 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         .pixel_snap(false)
         .child(layer(back, w, h).pin(Some(PAD), Some(PAD), None, None))
         .child(layer(behind, w, h).pin(Some(PAD), Some(PAD), None, None))
-        .child(el().size(w, h).pin(Some(PAD), Some(PAD), None, None).child(layer(face, w, h)).child(labels))
+        .child(el().size(w, h).pin(Some(PAD), Some(PAD), None, None).child(layer(face, w, h)).child(labels).child(layer(strike, w, h)))
         .inert();
     let reach = frame().scale(reach_pose.0).rotate(reach_pose.1).instant_changes().child(wiring.reach(hit_box()));
     // Inside the leaned part, the same box leaned back, so what's in it stands as drawn; in it,
