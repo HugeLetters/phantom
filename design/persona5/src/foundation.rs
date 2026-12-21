@@ -45,8 +45,8 @@ impl Part {
     /// How many options each theme has for it.
     pub fn options(self) -> u8 {
         match self {
-            // Phantom Thieves has 10, Jose's shop 8 (round 2 added 5–10 and 5–8).
-            Part::Dialog => 10,
+            // Phantom Thieves has 11, Jose's shop 8 (round 2 added 5–10 and 5–8, round 3 PT's 11).
+            Part::Dialog => 11,
             _ => 3,
         }
     }
@@ -462,8 +462,8 @@ fn dialog_motion(pt: bool, n: u8, lf: Result<f32, f32>) -> (f32, f32, f32, f32, 
         }
         // 3: drops from above with an overshoot; the copies slide out after it (in the card).
         // Round 2's 5–10 keep 3's drop.
-        (true, 3 | 5..=10, Ok(u)) => (ease_out(u / 0.08), 0.0, -36.0 * (1.0 - snap(u, 0.34)), 1.0, 0.0, ease_out(u / 0.2)),
-        (true, 3 | 5..=10, Err(v)) => {
+        (true, 3 | 5..=11, Ok(u)) => (ease_out(u / 0.08), 0.0, -36.0 * (1.0 - snap(u, 0.34)), 1.0, 0.0, ease_out(u / 0.2)),
+        (true, 3 | 5..=11, Err(v)) => {
             let x = ease_out(v / 0.18);
             (1.0 - x, 0.0, 18.0 * x, 1.0, 0.0, 1.0 - ease_out(v / 0.22))
         }
@@ -520,7 +520,7 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
             5 => 21,
             6 => 22,
             7 => 1,
-            8..=10 => PT_SHAPE_SCRIM,
+            8..=11 => PT_SHAPE_SCRIM,
             k => k,
         };
         match kind {
@@ -542,15 +542,21 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
             // 2's sweep, its hatch drifting slowly to the right, 9 pt a second, and a faint light
             // band sliding across along the slant every 8 s. Deep red with black lines, or black
             // with charcoal lines (black lines would vanish on it).
+            // The sweep's slanted edge runs from x + 80 at the top to x at the bottom. It starts
+            // wholly off the left edge (x = -80) and ends past the right one, and nothing is
+            // drawn while it's in, so a closed dialog leaves no sliver at the top left (round 3).
             21 | 22 => {
-                let x = W * k;
+                if k <= 0.001 {
+                    return layer(sh, W, H).inert();
+                }
+                let x = (W + 80.0) * k - 80.0;
                 let (tint, lines, glow) = if kind == 21 {
                     (hex("#3a0006").alpha(0.62), black().alpha(0.35 * k), hex("#ff3344").alpha(0.07 * k))
                 } else {
                     (black().alpha(0.62), hex("#3c3c3c").alpha(0.6 * k), paper().alpha(0.05 * k))
                 };
-                sh = sh.fill(vec![[0.0, 0.0], [x + 80.0, 0.0], [x, H], [0.0, H]], tint);
-                sh = hatch(sh, x + 80.0, H, 14.0, 2.0, lines, s.t * 9.0);
+                sh = sh.fill(vec![[-1.0, 0.0], [x + 80.0, 0.0], [x, H], [-1.0, H]], tint);
+                sh = swept_hatch(sh, x, H, 14.0, 2.0, lines, s.t * 9.0);
                 let span = W + H + 400.0;
                 let b = (s.t * span / 8.0).rem_euclid(span) - H - 200.0;
                 sh = sh.fill(vec![[b + H, 0.0], [b + H + 160.0, 0.0], [b + 160.0, H], [b, H]], glow);
@@ -578,6 +584,22 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
     sh = sh.fill(full, glass().alpha(a * k));
     let l = layer(sh, W, H).inert();
     if n == 4 { l } else { el().w(W).h(H).backdrop_blur(4.0 * k).child(l).inert() }
+}
+
+/// [`hatch`] over the whole window, each line cut where it crosses the sweep's slanted edge
+/// (from `x` + 80 at the top to `x` at the bottom), so no line pokes past the tint.
+fn swept_hatch(mut sh: Shape, x: f32, h: f32, pitch: f32, width: f32, c: Color, phase: f32) -> Shape {
+    let mut x0 = -h - pitch + phase.rem_euclid(pitch);
+    while x0 < W {
+        // The line runs through (x0 + u, h - u); it's left of the edge while
+        // u < (x - x0) / (1 - 80 / h), and on screen while 0 <= x0 + u <= W.
+        let (u0, u1) = ((-x0).max(0.0), h.min(W - x0).min((x - x0) / (1.0 - 80.0 / h)));
+        if u1 > u0 {
+            sh = sh.line([x0 + u0, h - u0], [x0 + u1, h - u1], width, LineCap::Butt, c);
+        }
+        x0 += pitch;
+    }
+    sh
 }
 
 /// The panel's own drawing, under its content.
@@ -620,7 +642,7 @@ fn dialog_card(s: &S, n: u8) -> El {
                     .stroke(zig, 2.4, red());
                 layer(sh, w, h)
             }
-            5..=10 => pt_card_r2(s, n, w, h),
+            5..=11 => pt_card_r2(s, n, w, h),
             _ => {
                 let card = vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
                 let bar = vec![[0.0, 0.0], [10.0, 0.0], [4.0, h], [0.0, h]];
@@ -687,7 +709,7 @@ fn dialog_card(s: &S, n: u8) -> El {
 
 // ------------------------------------------------------------------ the dialog, round 2
 
-/// The scrim Phantom Thieves' shape options (8–10) use: 21 the red hatch drifting, 22 the black.
+/// The scrim Phantom Thieves' shape options (8–11) use: 21 the red hatch drifting, 22 the black.
 const PT_SHAPE_SCRIM: u8 = 22;
 
 /// Jose's options with the title on lemon (black title and ×).
@@ -750,6 +772,15 @@ fn pt_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
             let tab = moved(&[[w - 130.0, h - 8.0], [w + 20.0, h - 18.0], [w + 8.0, h + 16.0], [w - 138.0, h + 22.0]], -70.0 * (1.0 - g), -14.0 * (1.0 - g));
             sh = sh.fill(slab.clone(), cyan().alpha(0.3)).stroke(ring, 2.0, cyan()).fill(inflate(&tab, 2.0), paper()).fill(tab, red());
             sh = sh.fill(inflate(&card, 3.0), cyan()).fill(card, black());
+        }
+        // Round 3: no card at all. 8's two dark grey slabs are the whole background, reshaped so
+        // the panel's box (the content and its 18 pt inset) sits inside both: the back one
+        // sticks out at the top and the left, the front one, which the content is on, at the
+        // right and the bottom. They start as the box itself and swing out, as in 8.
+        11 => {
+            let back = toward(&rect, &[[-60.0, -34.0], [w + 6.0, -56.0], [w + 14.0, h - 8.0], [-44.0, h + 2.0]]);
+            let front = toward(&rect, &[[-22.0, -12.0], [w + 18.0, -24.0], [w + 26.0, h + 6.0], [-14.0, h + 14.0]]);
+            sh = sh.fill(back, hex("#222222")).fill(front, hex("#2e2e2e"));
         }
         // 5–7: 3's card, without the zigzag.
         _ => {

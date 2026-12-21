@@ -30,7 +30,7 @@ read -r s0 s1 <<<"$slow"
 # (never run several of these in parallel).
 enc() { nice -n 19 ionice -c3 ffmpeg -loglevel error -y -threads 4 -filter_threads 4 "${@:1:$#-1}" -threads 4 "${@: -1}"; }
 for th in $themes; do
-  n=$(case $part:$th in dialog:jose-shop) echo 8 ;; dialog:*) echo 10 ;; *) echo 3 ;; esac)
+  n=$(case $part:$th in dialog:jose-shop) echo 8 ;; dialog:*) echo 11 ;; *) echo 3 ;; esac)
   for o in ${opts:-$(seq 1 "$n")}; do
     scene=$th-$part-$o
     f=$WORK/$scene

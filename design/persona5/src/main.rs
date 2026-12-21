@@ -402,6 +402,7 @@ fn main() {
             ("phantom-thieves-dialog-8", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 8)),
             ("phantom-thieves-dialog-9", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 9)),
             ("phantom-thieves-dialog-10", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 10)),
+            ("phantom-thieves-dialog-11", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 11)),
             ("phantom-thieves-menu-1", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 1)),
             ("phantom-thieves-menu-2", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 2)),
             ("phantom-thieves-menu-3", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 3)),
