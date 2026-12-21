@@ -10,8 +10,9 @@
 //! - **pressed:** it shrinks to 92%;
 //! - **focused:** a cyan copy held under its lower right, and a slight swell;
 //! - **disabled:** neither a hover nor a press changes it. The checkbox greys: its box grey for
-//!   paper, its red wipe a darker grey, its label muted. The switch's disabled look is still to be
-//!   chosen, so it only stops answering the pointer.
+//!   paper, its red wipe a darker grey, its label muted. The switch greys too (the bar and wedges
+//!   grey, its word dark grey in a light grey rim) and a fat deep red strike runs through it,
+//!   rising to the right, past both ends (the user's pick, desk 7f224815).
 //!
 //! - **Switch:** a pale bar in a black and paper rim; the set value, ON or OFF, a big word in
 //!   Jost* breaking out of it askew, the other small in paper on a black wedge at its other end.
@@ -75,7 +76,8 @@ struct Amounts {
     pressed: f32,
     focused: f32,
     on: f32,
-    /// How disabled it is: the checkbox greys, and neither a hover nor a press changes it.
+    /// How disabled it is: it greys (the switch strikes through too), and neither a hover nor a
+    /// press changes it.
     off: f32,
     /// This activation's seed: its tilt.
     seed: u32,
@@ -136,7 +138,7 @@ impl Amounts {
 pub fn toggle(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
     let a = amounts(ui, t);
     match t.kind {
-        ToggleKind::Switch => switch(t, &a, wiring),
+        ToggleKind::Switch => switch(ui, t, &a, wiring),
         ToggleKind::Checkbox => checkbox(ui, t, &a, wiring),
     }
 }
@@ -197,6 +199,11 @@ fn grey() -> Color {
     hex("#c4c1ba")
 }
 
+/// The strike through a disabled switch.
+fn deep() -> Color {
+    hex("#a8000c")
+}
+
 /// The switch, borrowed from the game's settings: a slanted pale bar in a black and paper rim, the
 /// set value a big lettered word breaking out of it askew (ON at its left, OFF at its right), the
 /// other small in paper on a black wedge at the bar's other end. Off, it's all grey where it was
@@ -208,14 +215,23 @@ fn grey() -> Color {
 /// frame drops one look for another. The words grow by their type size, never by scaling, which
 /// Rune draws from a coarser raster until it rests.
 ///
+/// Disabled, the bar and wedges grey, the word is dark grey in a light grey rim (two greys far
+/// enough apart to stay lettered) and a fat deep red strike runs through the bar and the word,
+/// rising to the right, past both ends.
+///
 /// At rest the wedge is a sliver; hovered or focused (the game's selected row), it widens and
 /// shows the other word.
-fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
+fn switch(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
+    // The words grey toward the ground by colour: a narrowed, tilted word drawn under an opacity
+    // goes through a coarse layer and blurs.
+    let ground = ui.tokens().c.bg_base;
+    let d = a.off;
     let (w, h) = BAR;
     let lean = h * BAR_LEAN;
     let bar = cut(w, h, lean, 0.5, key_seed(t.key));
     let on = a.on.clamp(0.0, 1.0);
-    let pale = grey().mix(paper(), on);
+    let pale = grey().mix(paper(), on).mix(hex("#8e8b85"), d);
+    let rim_ink = black().mix(hex("#54524e"), d);
     // How selected it is: the game's selected row, here the hover or the focus.
     let picked = a.hovered.max(a.focused).clamp(0.0, 1.0);
     let wedge = w * (SLIVER + (WEDGE - SLIVER) * picked);
@@ -225,11 +241,11 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let back = h * 0.25;
     let left_wedge = vec![[-20.0, -2.0], [left + back, -2.0], [left - back, h + 2.0], [-20.0, h + 2.0]];
     let right_wedge = vec![[right - back, -2.0], [w + 20.0, -2.0], [w + 20.0, h + 2.0], [right + back, h + 2.0]];
-    let mut face = Shape::new().fill(inflate(&bar, BAR_RIM), pale).fill(inflate(&bar, BAR_RIM - 1.2), black()).fill(bar.clone(), pale);
+    let mut face = Shape::new().fill(inflate(&bar, BAR_RIM), pale).fill(inflate(&bar, BAR_RIM - 1.2), rim_ink).fill(bar.clone(), pale);
     for (side, out) in [(left_wedge, left), (right_wedge, w - right)] {
         let part = clip_convex(&side, &bar);
         if out > 0.01 && part.len() >= 3 {
-            face = face.fill(part, black());
+            face = face.fill(part, rim_ink);
         }
     }
     // About how wide a word is at `size`, narrowed: for setting a small one in its wedge's middle.
@@ -255,19 +271,28 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
         // a coarse layer and blurs, a grey ghost over the bar.
         let big_seen = if m > 0.06 { 1.0 } else { 0.0 };
         let small_seen = (1.0 - big_seen) * ((picked - 0.5) * 2.0).clamp(0.0, 1.0);
-        let rim = if word_on { paper() } else { grey() };
+        let rim = if word_on { paper() } else { grey() }.mix(hex("#aeaba4"), d);
+        let big_ink = black().mix(hex("#3b3a37"), d);
+        let faded = 0.3 * d;
         let seed = key_seed(t.key) ^ key_seed(word);
         // Askew, as the game's words sit: each its own way, a little low, breaking out of the
         // bar's foot.
         let turn = tilt(seed, 0.09, 0.15);
         let (bw, bh) = (BIG * 3.0, BIG * 2.0);
-        for (ink, rim, seen) in [(black(), rim, big_seen), (paper(), rim.alpha(0.0), small_seen)] {
+        for (ink, rim, seen) in
+            [(big_ink.mix(ground, faded), rim.mix(ground, faded), big_seen), (paper().mix(ground, faded), rim.alpha(0.0), small_seen)]
+        {
             let lettered = big_word(word, size, ink, rim, seed);
             let line =
                 row().size(bw, bh).center_y().pin(Some(if word_on { x } else { x - bw }), Some(h / 2.0 - bh / 2.0 + 1.0 * m), None, None);
             let placed = if word_on { line.origin(0.0, 0.5) } else { line.justify_end().origin(1.0, 0.5) };
             over = over.child(placed.child(lettered).scale_xy(NARROW, 1.0).rotate(turn * m).opacity(seen).instant_changes());
         }
+    }
+    if d > 0.001 {
+        // A fat deep red strike through the bar and its word, rising to the right.
+        let strike = Shape::new().line([-9.0, h * 1.15], [w + 9.0, h * -0.15], 5.0, rune::LineCap::Butt, deep().alpha(d));
+        over = over.child(layer(strike, w, h));
     }
     let posed_el =
         posed(wiring, (w, h), BAR_RIM, BAR_LEAN, a.back(&inflate(&bar, BAR_RIM), 3.5), face, Some(over.instant_changes()), a.poses(0.06));

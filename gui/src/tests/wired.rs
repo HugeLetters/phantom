@@ -949,3 +949,93 @@ fn a_kit_switch_takes_the_wirings_toggle_from_the_mouse_and_space_once_each() {
     rt.frame(FRAME);
     assert!(!rt.state.on, "Space, focused, turns it off");
 }
+
+/// A window with a switch and a checkbox, drawn by a style's own blocks.
+struct Pair {
+    ui: Ui,
+    locals: Locals,
+    on: [bool; 2],
+    off: bool,
+    flips: u32,
+}
+
+fn pair_view(s: &Pair, _: &mut rune::Cx<Pair>) -> El {
+    s.locals.begin();
+    let ui = s.ui.in_window(&s.locals);
+    let flip = |i: usize| {
+        move |s: &mut Pair| {
+            s.on[i] = !s.on[i];
+            s.flips += 1;
+        }
+    };
+    let switch = ui.toggle("sw", "Go", s.on[0], crate::ui::ToggleKind::Switch).on_toggle(flip(0)).disabled(s.off).build();
+    let checkbox = ui.toggle("ck", "Apply to all", s.on[1], crate::ui::ToggleKind::Checkbox).on_toggle(flip(1)).disabled(s.off).build();
+    el().key("pair")
+        .w_full()
+        .h_full()
+        .child(switch.absolute(AT.0, AT.1))
+        .child(el().size(220.0, 30.0).child(checkbox).absolute(AT.0, AT.1 + 70.0))
+}
+
+fn pair_poll(s: &mut Pair, now: f64, tx: &mut Tx) -> bool {
+    s.locals.poll(now, tx)
+}
+
+#[test]
+fn in_every_style_a_disabled_toggle_draws_its_off_look_and_ignores_hover_and_press() {
+    // The kit sample's blocks are written for the main window's state.
+    let mut failed: Vec<String> = Vec::new();
+    for style in every_style().filter(|s| s.id() != KIT.id()) {
+        for dark in [true, false] {
+            for on in [false, true] {
+                let ui = crate::style::Look::build(&ThemeHalf::defaults(style)).ui;
+                let mut rt = Runtime::new(
+                    Pair { ui, locals: Locals::default(), on: [on; 2], off: false, flips: 0 },
+                    pair_view,
+                    (400.0, 240.0),
+                    Env { system_dark: dark, scale: 2.0 },
+                );
+                rt.poll = Some(pair_poll);
+                rt.frame(0.0);
+                rt.frame(FRAME);
+                for key in ["sw", "ck"] {
+                    let at = format!("{}, {}, {}: {key}", style.id(), if dark { "dark" } else { "light" }, if on { "on" } else { "off" });
+                    let rect = part(&rt, key);
+                    rt.pointer_move(1.0, 1.0);
+                    super::wait(&mut rt, 1.5);
+                    let enabled = pixels_around(&mut rt, rect, 12.0);
+                    rt.update(|s, _| s.off = true);
+                    super::wait(&mut rt, 1.5);
+                    let disabled = pixels_around(&mut rt, rect, 12.0);
+                    if disabled == enabled {
+                        failed.push(format!("{at}: disabled, it draws its off look"));
+                    }
+                    let centre = (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0);
+                    rt.pointer_move(centre.0, centre.1);
+                    super::wait(&mut rt, 1.5);
+                    if pixels_around(&mut rt, rect, 12.0) != disabled {
+                        failed.push(format!("{at}: a hover changes nothing"));
+                    }
+                    rt.pointer_down(centre.0, centre.1);
+                    super::wait(&mut rt, 1.5);
+                    if pixels_around(&mut rt, rect, 12.0) != disabled {
+                        failed.push(format!("{at}: a press changes nothing"));
+                    }
+                    rt.pointer_up(centre.0, centre.1);
+                    rt.frame(FRAME);
+                    if (rt.state.flips, rt.state.on) != (0, [on; 2]) {
+                        failed.push(format!("{at}: a click flips nothing"));
+                    }
+                    // Back on, away from the pointer, it draws as it did.
+                    rt.pointer_move(1.0, 1.0);
+                    rt.update(|s, _| s.off = false);
+                    super::wait(&mut rt, 1.5);
+                    if pixels_around(&mut rt, rect, 12.0) != enabled {
+                        failed.push(format!("{at}: enabled again, it draws as it did"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}
