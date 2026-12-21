@@ -697,16 +697,16 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("1");
         model::moving::start(s, vec![1], archive("/Clash"));
     }),
-    // `clash-files` with each row chosen one by one (#1332): the first keeps what's there, the second
-    // replaces it, the third renames with its name field open, the others stay at Rename; the top row
+    // `clash-files` with each row chosen one by one (#1332): the first renames with its name field open, the second
+    // replaces it, the third keeps what's there, the others stay at Rename; the top row
     // shows nothing picked.
     ("clash-mixed", |s| {
         s.service = Box::new(moves().holding_all(format!("{ARCHIVE}/Films")));
         s.table.select("4");
         s.moving.preset(|s| {
-            model::moving::pick(s, Some(0), proto::Clash::UseExisting);
+            model::moving::pick(s, Some(0), proto::Clash::Rename);
             model::moving::pick(s, Some(1), proto::Clash::Replace);
-            model::moving::pick(s, Some(2), proto::Clash::Rename);
+            model::moving::pick(s, Some(2), proto::Clash::UseExisting);
         });
         model::moving::start(s, vec![4], archive("/Films"));
     }),
