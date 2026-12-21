@@ -8,7 +8,10 @@
 //! - **hovered:** it swells and tilts, fresh each activation, while cyan and red copies slide out
 //!   from behind it and the shadow fades;
 //! - **pressed:** it shrinks to 92%;
-//! - **focused:** a cyan copy held under its lower right, and a slight swell.
+//! - **focused:** a cyan copy held under its lower right, and a slight swell;
+//! - **disabled:** neither a hover nor a press changes it. The checkbox greys: its box grey for
+//!   paper, its red wipe a darker grey, its label muted. The switch's disabled look is still to be
+//!   chosen, so it only stops answering the pointer.
 //!
 //! - **Switch:** a pale bar in a black and paper rim; the set value, ON or OFF, a big word in
 //!   Jost* breaking out of it askew, the other small in paper on a black wedge at its other end.
@@ -72,13 +75,15 @@ struct Amounts {
     pressed: f32,
     focused: f32,
     on: f32,
+    /// How disabled it is: the checkbox greys, and neither a hover nor a press changes it.
+    off: f32,
     /// This activation's seed: its tilt.
     seed: u32,
 }
 
 fn amounts(ui: &Ui, t: &ToggleData) -> Amounts {
     let f = t.flags;
-    let active = f.hovered || f.pressed;
+    let active = (f.hovered || f.pressed) && !f.disabled;
     let memory = ui.local::<Activations>(t.key);
     let seed = {
         let mut m = memory.borrow_mut();
@@ -91,9 +96,10 @@ fn amounts(ui: &Ui, t: &ToggleData) -> Amounts {
     let amount = |b: bool| f32::from(u8::from(b));
     Amounts {
         hovered: ui.spring(t.key, "hovered", amount(active), if active { HOVER_IN } else { HOVER_OUT }).max(0.0),
-        pressed: ui.spring(t.key, "pressed", amount(f.pressed), PRESS).clamp(0.0, 1.0),
+        pressed: ui.spring(t.key, "pressed", amount(f.pressed && !f.disabled), PRESS).clamp(0.0, 1.0),
         focused: ui.spring(t.key, "focused", amount(f.focused), FOCUS),
         on: ui.spring(t.key, "on", amount(t.checked), if t.checked { ON } else { OFF }),
+        off: ui.spring(t.key, "disabled", amount(f.disabled), OFF).clamp(0.0, 1.0),
         seed,
     }
 }
@@ -296,7 +302,9 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let boxed = loose(w, h, slant, key_seed(t.key));
     // The leaned box the wiring goes on, about as the loose cut leans.
     let slope = slant * 0.75 / h;
-    let mut face = Shape::new().fill(inflate(&boxed, 1.5), black()).fill(boxed.clone(), paper());
+    // Disabled, the box goes grey instead of paper and the red wipe a darker grey; the tick stays paper.
+    let d = a.off;
+    let mut face = Shape::new().fill(inflate(&boxed, 1.5), black()).fill(boxed.clone(), paper().mix(hex("#b9b6af"), d));
     // The tick's two strokes, each a quad, from the box's lower left up past its upper right.
     let stroke = |p: [f32; 2], q: [f32; 2], thick: f32| {
         let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
@@ -306,7 +314,7 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     };
     let edge = (w + 4.0) * a.on.clamp(0.0, 1.0) - 2.0;
     let side = [[-4.0, -4.0], [edge, -4.0], [edge, h + 4.0], [-4.0, h + 4.0]];
-    for (clip, color) in [(inflate(&boxed, 1.5), black()), (boxed.clone(), red())] {
+    for (clip, color) in [(inflate(&boxed, 1.5), black()), (boxed.clone(), red().mix(hex("#77746e"), d))] {
         let part = clip_convex(&side, &clip);
         if part.len() >= 3 {
             face = face.fill(part, color);
@@ -320,7 +328,7 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     }
     let k = ui.tokens();
     let font = TextStyle::new(k.ty.text_small.size, 700.0).family(Family::Named(fonts::ROUNDED)).lh(24.0);
-    let label = text(t.label.to_owned()).font(font).color(k.c.text_base).a11y_hidden();
+    let label = text(t.label.to_owned()).font(font).color(k.c.text_base.mix(k.c.text_muted, d)).a11y_hidden();
     let boxed_el = posed(wiring, (w, h), 1.5, slope, a.back(&boxed, 3.0), face, None, a.poses(0.08));
     // The whole line takes the pointer, as Phantom's does.
     wiring.attach(row().w_full().gap(10.0).center_y().child(boxed_el).child(label))

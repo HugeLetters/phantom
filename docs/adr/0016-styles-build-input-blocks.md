@@ -92,6 +92,10 @@ pointer, focus as the style draws it. A kit control a style builds the toggle fr
 way: the toggle's wiring hands it the value (`checked`) and `on_toggle`, which carries the new
 value, and a value the toggle already has changes nothing.
 
+A toggle can be disabled like a button: `flags.disabled`, no press, and the slot draws it. Phantom
+disables none yet (its builder has no `disabled`); a style may draw the state ahead of it, as Phantom
+Thieves' checkbox does.
+
 Slots still resolve whole through style → parent → Phantom, so a block never mixes two styles'
 geometry.
 
