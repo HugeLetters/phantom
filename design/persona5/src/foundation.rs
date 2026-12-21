@@ -539,12 +539,21 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
                 sh = sh.fill(vec![[0.0, 0.0], [x + 80.0, 0.0], [x, H], [0.0, H]], hex("#3a0006").alpha(0.62));
                 sh = hatch(sh, x + 80.0, H, 14.0, 2.0, black().alpha(0.35 * k), 0.0);
             }
-            // 2's sweep, its hatch drifting slowly along its slant; deep red or black.
+            // 2's sweep, its hatch drifting slowly to the right, 9 pt a second, and a faint light
+            // band sliding across along the slant every 8 s. Deep red with black lines, or black
+            // with charcoal lines (black lines would vanish on it).
             21 | 22 => {
                 let x = W * k;
-                let (tint, hatch_a) = if kind == 21 { (hex("#3a0006").alpha(0.62), 0.35) } else { (black().alpha(0.62), 0.5) };
+                let (tint, lines, glow) = if kind == 21 {
+                    (hex("#3a0006").alpha(0.62), black().alpha(0.35 * k), hex("#ff3344").alpha(0.07 * k))
+                } else {
+                    (black().alpha(0.62), hex("#3c3c3c").alpha(0.6 * k), paper().alpha(0.05 * k))
+                };
                 sh = sh.fill(vec![[0.0, 0.0], [x + 80.0, 0.0], [x, H], [0.0, H]], tint);
-                sh = hatch(sh, x + 80.0, H, 14.0, 2.0, black().alpha(hatch_a * k), s.t * 6.0);
+                sh = hatch(sh, x + 80.0, H, 14.0, 2.0, lines, s.t * 9.0);
+                let span = W + H + 400.0;
+                let b = (s.t * span / 8.0).rem_euclid(span) - H - 200.0;
+                sh = sh.fill(vec![[b + H, 0.0], [b + H + 160.0, 0.0], [b + 160.0, H], [b, H]], glow);
             }
             // Black, with the red rays turning behind the dialog.
             3 => {
@@ -696,9 +705,10 @@ fn come_out(s: &S, delay: f32, dur: f32) -> f32 {
     }
 }
 
-/// Phantom Thieves round 2: option 3's card without the zigzag (5–7), and three shapes after
-/// the game's modals (8–10). The content always sits on the cut black card; every slanted
-/// shape is behind it, decoration only, and every shape is convex.
+/// Phantom Thieves round 2: option 3's card without the zigzag (5–7), and shapes after the
+/// game's modals: the tutorial card's stacked slabs in charcoal (8) and in red (10), and the
+/// info card (9). The content always sits on the cut black card, a straight rectangle; every
+/// slanted shape is behind it, decoration only, and every shape is convex.
 fn pt_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
     let card = cut_corners(w, h, 18.0);
     let st = s.stage.as_ref().unwrap();
@@ -716,9 +726,18 @@ fn pt_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
     let rect = [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
     let mut sh = Shape::new();
     match n {
-        // A second slab, red, skewed out behind the card, larger at the right and the bottom
-        // (the tutorial card's stacked slabs, without the grey); the cyan copy at the top left.
+        // The tutorial card's stacked slabs, in charcoal rather than its grey: one tilted out to
+        // the top left, one to the bottom right, both behind 3's copies.
         8 => {
+            let back = toward(&rect, &[[-44.0, -30.0], [w - 36.0, -56.0], [w + 2.0, h - 28.0], [-24.0, h - 8.0]]);
+            let low = toward(&rect, &[[44.0, 26.0], [w + 38.0, 8.0], [w + 50.0, h + 18.0], [62.0, h + 38.0]]);
+            sh = sh.fill(back, hex("#2e2e2e")).fill(low, hex("#222222"));
+            sh = sh.fill(moved(&card, -d(8.0), -d(6.0)), cyan()).fill(moved(&card, d(10.0), d(8.0)), red());
+            sh = sh.fill(inflate(&card, 2.0), paper()).fill(card, black());
+        }
+        // A second slab, red, skewed out behind the card, larger at the right and the bottom
+        // (the tutorial card's stacked slabs in red); the cyan copy at the top left.
+        10 => {
             let slab = toward(&rect, &[[60.0, -8.0], [w + 46.0, -36.0], [w + 30.0, h + 18.0], [40.0, h + 30.0]]);
             sh = sh.fill(inflate(&slab, 2.0), paper()).fill(slab, red()).fill(moved(&card, -d(8.0), -d(6.0)), cyan());
             sh = sh.fill(inflate(&card, 2.0), paper()).fill(card, black());
@@ -731,28 +750,6 @@ fn pt_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
             let tab = moved(&[[w - 130.0, h - 8.0], [w + 20.0, h - 18.0], [w + 8.0, h + 16.0], [w - 138.0, h + 22.0]], -70.0 * (1.0 - g), -14.0 * (1.0 - g));
             sh = sh.fill(slab.clone(), cyan().alpha(0.3)).stroke(ring, 2.0, cyan()).fill(inflate(&tab, 2.0), paper()).fill(tab, red());
             sh = sh.fill(inflate(&card, 3.0), cyan()).fill(card, black());
-        }
-        // Shards shooting out from behind the left and right edges (the den's spikes), with 3's
-        // copies.
-        10 => {
-            let shard = |a: [f32; 2], b: [f32; 2], tip: [f32; 2]| {
-                let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-                vec![a, b, [m[0] + (tip[0] - m[0]) * g, m[1] + (tip[1] - m[1]) * g]]
-            };
-            let shards = [
-                (shard([w - 30.0, 26.0], [w - 30.0, 52.0], [w + 84.0, -4.0]), paper()),
-                (shard([w - 30.0, 64.0], [w - 30.0, 84.0], [w + 64.0, 92.0]), red()),
-                (shard([w - 30.0, 98.0], [w - 30.0, 112.0], [w + 40.0, 134.0]), paper()),
-                (shard([30.0, h - 76.0], [30.0, h - 50.0], [-80.0, h - 24.0]), red()),
-                (shard([30.0, h - 44.0], [30.0, h - 28.0], [-52.0, h + 22.0]), paper()),
-            ];
-            for (q, c) in shards {
-                if g > 0.01 {
-                    sh = sh.fill(q, c);
-                }
-            }
-            sh = sh.fill(moved(&card, -d(8.0), -d(6.0)), cyan()).fill(moved(&card, d(10.0), d(8.0)), red());
-            sh = sh.fill(inflate(&card, 2.0), paper()).fill(card, black());
         }
         // 5–7: 3's card, without the zigzag.
         _ => {
