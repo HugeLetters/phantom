@@ -11,8 +11,8 @@
 //! - **focused:** a cyan copy held under its lower right, and a slight swell.
 //!
 //! - **Switch:** a pale bar in a black and paper rim; the set value, ON or OFF, a big word in
-//!   Jost* breaking out of it, the other small in paper on a black wedge at its other end. Three
-//!   ways for the value to change, until the reviewer picks (`P5_SWITCH`, see [`Variant`]).
+//!   Jost* breaking out of it askew, the other small in paper on a black wedge at its other end.
+//!   The value changing swaps them, each growing or shrinking at its own end.
 //! - **Checkbox:** a paper box, cut loose as the button's slab is; ticked, red wipes across it
 //!   from the left, a paper tick on its side of the wipe. Its label is in Nunito.
 //!
@@ -172,28 +172,6 @@ fn posed(
     el().size(w, h).slant(angle).child(el().size(w, h).slant(-angle).child(drawn).child(reached))
 }
 
-/// The switch's variants, until the reviewer picks (`P5_SWITCH=b` or `c` draws the others).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Variant {
-    /// A: as the game does it. The words swap at once: the set one pops in big, the other's black
-    /// wedge wipes in from its end. At rest the wedge is a sliver; hovered or focused (the game's
-    /// selected row), it widens and shows the other word, small.
-    Swap,
-    /// B: the paper patch slides along the bar, the words growing and shrinking with it; the
-    /// wedge always holds the other word.
-    Slide,
-    /// C: as A, with a bigger word breaking further out of the bar.
-    Big,
-}
-
-fn variant() -> Variant {
-    match std::env::var("P5_SWITCH").as_deref() {
-        Ok("b") => Variant::Slide,
-        Ok("c") => Variant::Big,
-        _ => Variant::Swap,
-    }
-}
-
 /// The switch's bar, inside its rim.
 const BAR: (f32, f32) = (76.0, 14.0);
 /// How the bar leans: less than the button's slab, as the game's do.
@@ -205,97 +183,95 @@ const WEDGE: f32 = 0.4;
 const BAR_RIM: f32 = 3.0;
 /// How narrow the big word's letters are set: the game's are tall and narrow.
 const NARROW: f32 = 0.72;
+/// The words' sizes: the set value's, breaking out of the bar, and the other's, on its wedge.
+const BIG: f32 = 24.0;
+const SMALL: f32 = 9.0;
 
 fn grey() -> Color {
     hex("#c4c1ba")
 }
 
 /// The switch, borrowed from the game's settings: a slanted pale bar in a black and paper rim, the
-/// set value a big lettered word breaking out of it (ON at its left, OFF at its right), the other
-/// small in paper on a black wedge at the bar's other end. Off, it's all grey where it was paper,
-/// as the game's are.
+/// set value a big lettered word breaking out of it askew (ON at its left, OFF at its right), the
+/// other small in paper on a black wedge at the bar's other end. Off, it's all grey where it was
+/// paper, as the game's are.
+///
+/// The value changing swaps the words, each at its own end: the new one grows big there (landing
+/// with the value's overshoot going on), the old one shrinks away (into its wedge, hovered), and
+/// the old wedge draws back as the new one wipes in. Every part follows the value's spring, so no
+/// frame drops one look for another. The words grow by their type size, never by scaling, which
+/// Rune draws from a coarser raster until it rests.
+///
+/// At rest the wedge is a sliver; hovered or focused (the game's selected row), it widens and
+/// shows the other word.
 fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let (w, h) = BAR;
-    let v = variant();
     let lean = h * BAR_LEAN;
     let bar = cut(w, h, lean, 0.5, key_seed(t.key));
     let on = a.on.clamp(0.0, 1.0);
     let pale = grey().mix(paper(), on);
-    // How far the value has come since it last changed, its overshoot past 1.
-    let p = if t.checked { a.on } else { 1.0 - a.on };
     // How selected it is: the game's selected row, here the hover or the focus.
-    let picked = if v == Variant::Slide { 1.0 } else { a.hovered.max(a.focused).clamp(0.0, 1.0) };
+    let picked = a.hovered.max(a.focused).clamp(0.0, 1.0);
     let wedge = w * (SLIVER + (WEDGE - SLIVER) * picked);
-    // The paper patch between the wedges, along the bar's foot.
-    let (left, right) = match v {
-        Variant::Slide => (wedge * (1.0 - on), w - wedge * on),
-        Variant::Swap | Variant::Big => {
-            let d = wedge * p.clamp(0.0, 1.0);
-            if t.checked { (0.0, w - d) } else { (d, w) }
-        }
-    };
+    // The paper patch between the wedges: each wedge is out as far as its word is small.
+    let (left, right) = (wedge * (1.0 - on), w - wedge * on);
     // The wedges narrow toward the bar's foot, their inner edges leaning against the bar's.
     let back = h * 0.25;
     let left_wedge = vec![[-20.0, -2.0], [left + back, -2.0], [left - back, h + 2.0], [-20.0, h + 2.0]];
     let right_wedge = vec![[right - back, -2.0], [w + 20.0, -2.0], [w + 20.0, h + 2.0], [right + back, h + 2.0]];
     let mut face = Shape::new().fill(inflate(&bar, BAR_RIM), pale).fill(inflate(&bar, BAR_RIM - 1.2), black()).fill(bar.clone(), pale);
-    for side in [left_wedge, right_wedge] {
+    for (side, out) in [(left_wedge, left), (right_wedge, w - right)] {
         let part = clip_convex(&side, &bar);
-        if part.len() >= 3 {
+        if out > 0.01 && part.len() >= 3 {
             face = face.fill(part, black());
         }
     }
-    let big = if v == Variant::Big { 32.0 } else { 24.0 };
-    let small = 9.0;
     // About how wide a word is at `size`, narrowed: for setting a small one in its wedge's middle.
     let wide = |word: &str, size: f32| word.chars().count() as f32 * size * 0.62 * NARROW;
     // Each word stands on its own end of the bar: ON's left edge, OFF's right. Big, it breaks out
     // past that end a little; small, it's in the middle of its wedge at its widest.
     let full = w * WEDGE;
     let ends = |word: &str, word_on: bool| -> (f32, f32) {
-        if word_on { (-4.0, full / 2.0 - wide(word, small) / 2.0) } else { (w + 4.0, w - full / 2.0 + wide(word, small) / 2.0) }
-    };
-    // Each word as it shows now: where its end stands, its scale against `big`, and how much
-    // its big copy (black, rimmed) and its small one (paper) show.
-    let shown = |word: &str, word_on: bool| -> (f32, f32, f32, f32) {
-        let mine = if word_on { on } else { 1.0 - on };
-        let (at_big, at_small) = ends(word, word_on);
-        match v {
-            Variant::Slide => {
-                // It takes the ground's ink as it crosses the patch's edge, halfway.
-                let k = small / big + (1.0 - small / big) * mine;
-                let lit = f32::from(u8::from(mine > 0.5));
-                (at_small + (at_big - at_small) * mine, k, lit, 1.0 - lit)
-            }
-            Variant::Swap | Variant::Big => {
-                if word_on == t.checked {
-                    // Popping in from a little larger, settling with the value's overshoot.
-                    let pop = 1.0 + 0.25 * (1.0 - p);
-                    let k = if (pop - 1.0).abs() < 0.004 { 1.0 } else { pop };
-                    (at_big, k, 1.0, 0.0)
-                } else {
-                    let seen = ((p - 0.55) / 0.45).clamp(0.0, 1.0) * ((picked - 0.5) * 2.0).clamp(0.0, 1.0);
-                    (at_small, small / big, 0.0, seen)
-                }
-            }
-        }
+        if word_on { (-4.0, full / 2.0 - wide(word, SMALL) / 2.0) } else { (w + 4.0, w - full / 2.0 + wide(word, SMALL) / 2.0) }
     };
     // Every copy is always there, in its own ink, shown by its opacity, which lands at once: Rune
     // eases a colour, and a word coming into the tree fades in, either greying a word as it comes.
     let mut over = el().size(w, h);
     for (word, word_on) in [("ON", true), ("OFF", false)] {
-        let (x, k, big_seen, small_seen) = shown(word, word_on);
-        let (bw, bh) = (big * 3.0, big * 2.0);
-        for (ink, rim, seen) in [(black(), pale, big_seen), (paper(), pale.alpha(0.0), small_seen)] {
-            let lettered = big_word(word, big, ink, rim, key_seed(t.key) ^ key_seed(word));
-            let line = row().size(bw, bh).center_y().pin(Some(if word_on { x } else { x - bw }), Some(h / 2.0 - bh / 2.0), None, None);
+        // How set this word is, with the value's overshoot: its size, place and ink follow it.
+        let mine = if word_on { a.on } else { 1.0 - a.on };
+        let m = mine.clamp(0.0, 1.0);
+        let size = SMALL + (BIG - SMALL) * mine.max(0.0);
+        let (at_big, at_small) = ends(word, word_on);
+        let x = at_small + (at_big - at_small) * m;
+        // Big, it's black in its value's own rim; small, paper. It changes ink while it's still
+        // small: the two words are at their own ends, so neither has to fade out of the other's
+        // way, and a word half faded over the pale bar reads as a grey ghost.
+        let big_seen = smooth((m - 0.04) / 0.22);
+        let small_seen = (1.0 - big_seen) * ((picked - 0.5) * 2.0).clamp(0.0, 1.0);
+        let rim = if word_on { paper() } else { grey() };
+        let seed = key_seed(t.key) ^ key_seed(word);
+        // Askew, as the game's words sit: each its own way, a little low, breaking out of the
+        // bar's foot.
+        let turn = tilt(seed, 0.09, 0.15);
+        let (bw, bh) = (BIG * 3.0, BIG * 2.0);
+        for (ink, rim, seen) in [(black(), rim, big_seen), (paper(), rim.alpha(0.0), small_seen)] {
+            let lettered = big_word(word, size, ink, rim, seed);
+            let line =
+                row().size(bw, bh).center_y().pin(Some(if word_on { x } else { x - bw }), Some(h / 2.0 - bh / 2.0 + 1.0 * m), None, None);
             let placed = if word_on { line.origin(0.0, 0.5) } else { line.justify_end().origin(1.0, 0.5) };
-            over = over.child(placed.child(lettered).scale_xy(NARROW * k, k).opacity(seen).instant_changes());
+            over = over.child(placed.child(lettered).scale_xy(NARROW, 1.0).rotate(turn * m).opacity(seen).instant_changes());
         }
     }
     let posed_el =
         posed(wiring, (w, h), BAR_RIM, BAR_LEAN, a.back(&inflate(&bar, BAR_RIM), 3.5), face, Some(over.instant_changes()), a.poses(0.06));
     wiring.attach(posed_el)
+}
+
+/// 0 to 1 over 0 to 1, easing in and out.
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 
 /// A word as the game letters its ON and OFF: heavy capitals in Jost*, the first a little larger,
