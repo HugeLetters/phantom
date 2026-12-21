@@ -1132,6 +1132,27 @@ impl Sut {
                 std::fs::rename(&here, moved_away(self.dir.path(), pack)).unwrap();
                 disk.unavailable[pack] = true;
                 disk.gone_from[pack] = Some(here);
+                drop(disk);
+                // Its move waits at its gate, its files not in place yet: a size check soon sees where they
+                // come from gone, and the move goes back for that (ADR 0014), waiting for the drive (#1157).
+                // Nothing races its copy from then on: it ends, before whatever comes next (#1335).
+                if let Some(id) = self.moving.as_ref().filter(|m| m.pack == pack).map(|m| m.id) {
+                    let deadline = Instant::now() + SETTLE;
+                    let seen = move |a: &mut Actor| {
+                        a.torrents.get(&id).is_none_or(|t| {
+                            let stage = match &t.lifecycle.phase {
+                                Phase::Moving { stage, .. } => Some(stage),
+                                _ => None,
+                            };
+                            matches!(stage, Some(lifecycle::moving::Stage::Restoring { why: proto::NotMoved::Unavailable { .. } }))
+                        })
+                    };
+                    while !self.rt.block_on(self.engine().inspect(seen)) {
+                        assert!(Instant::now() < deadline, "the engine never saw a held move's old destination go");
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    self.move_ends();
+                }
             }
             Step::DestinationBack { pack } if disk.unavailable[pack] => {
                 let back = disk.gone_from[pack].take().unwrap_or_else(|| destination(self.dir.path(), pack));
@@ -2115,6 +2136,22 @@ fn a_move_of_a_torrent_whose_destination_went_as_it_was_created_then_a_remove() 
         Move { pack: 1, held: true, copies: false },
         Remove { pack: 1, delete: false },
     ]);
+}
+
+/// #1335, from Long runs (cc 4fdbc1c2): the old destination of a move held at its gate goes, then a
+/// Remove or a Delete. Once a size check saw it go, the move was going back for that (ADR 0014), and
+/// the Remove found nothing to cancel: the test expected a cancel whichever the engine saw first.
+#[test]
+fn a_remove_after_a_held_moves_old_destination_went() {
+    for (copies, delete) in [(false, false), (false, true), (true, false), (true, true)] {
+        run(&[
+            Add { pack: 0, paused: false },
+            Arrive { pack: 0 },
+            Move { pack: 0, held: true, copies },
+            DestinationGone { pack: 0 },
+            Remove { pack: 0, delete },
+        ]);
+    }
 }
 
 /// #745, found by a long run: a Remove cut short by a crash, the torrent added again, a restart
