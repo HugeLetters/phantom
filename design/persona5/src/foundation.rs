@@ -750,7 +750,7 @@ fn menu(s: &S, st: &Stage) -> El {
         (y + M_ROW + 2.0, *at)
     });
     let tip_el = match tip {
-        Some((y, at)) => tip_box(s, 1, "Drive MyDisk isn't connected", false, s.t - at).pin(Some(M_AT.0 + 34.0), Some(M_AT.1 + y), None, None),
+        Some((y, at)) => tip_box(s, 1, "Drive MyDisk isn't connected", false, s.t - at, 0.0).pin(Some(M_AT.0 + 34.0), Some(M_AT.1 + y), None, None),
         None => el(),
     };
     el().w(W)
@@ -1109,21 +1109,78 @@ fn tip_w(msg: &str, refusal: bool) -> f32 {
     (msg.chars().count() as f32 * if pt() { 7.7 } else { 6.9 }).min(340.0) + icon + 24.0
 }
 
+/// How far in from its layer's edge option `n`'s slip is drawn: room for a rim, a shadow, a
+/// ground or a beak. 0 for the looks without a slip.
+fn tip_pad(n: u8) -> f32 {
+    match (pt(), n) {
+        (true, 7 | 8 | 9) => 28.0,
+        (true, 0 | 2 | 4 | 5 | 6) => TIP_PAD,
+        _ => 0.0,
+    }
+}
+
+/// How far option `n`'s beak reaches above the slip's top edge (0: no beak). The slip sits that
+/// much lower, less the gap it had, so the tip ends near the anchor's bottom edge.
+fn beak_len(n: u8) -> f32 {
+    match n {
+        7 => 14.0,
+        8 => 22.0,
+        9 => 16.5,
+        _ => 0.0,
+    }
+}
+
+/// Round 3's beaks on the slip's top edge (at `top`), the tip at `ax`, pointing up. Each is
+/// convex pieces that overlap each other and sink 3 points into the slip, so they fill as one
+/// outline with no seam (Rune fills concave polygons wrongly); each edge has a kink, torn as
+/// the slip's edges are. 7 a short torn wedge, 8 a long one slanting back to the right, 9 a
+/// jagged notch: the point with a smaller tooth beside it.
+fn beak(n: u8, ax: f32, top: f32) -> Vec<Vec<[f32; 2]>> {
+    // Drawn at 1.4×: at 1× the beaks barely read at the window's size.
+    let k = 1.4;
+    let p = |pts: &[[f32; 2]]| pts.iter().map(|q| [ax + q[0] * k, top + 3.0 + (q[1] - 3.0) * k]).collect::<Vec<_>>();
+    match n {
+        7 => vec![p(&[[-9.0, 3.0], [-6.6, -3.0], [-0.6, -9.0], [0.6, -8.7], [4.6, -4.4], [8.5, 3.0]])],
+        8 => vec![p(&[[5.0, 3.0], [1.6, -7.5], [-0.6, -15.0], [0.8, -15.2], [12.0, -6.8], [22.0, 3.0]])],
+        9 => vec![
+            p(&[[-8.0, 3.0], [-6.2, -4.0], [-0.5, -11.0], [0.7, -10.7], [4.0, -3.5], [5.5, 3.0]]),
+            p(&[[2.5, 3.0], [5.2, -1.8], [8.8, -5.6], [9.8, -5.2], [12.2, -1.4], [14.0, 3.0]]),
+        ],
+        _ => Vec::new(),
+    }
+}
+
 /// A tooltip's box, `age` seconds after it was asked for (negative: not yet), in option `n`'s
 /// look. Neutral: never the error color; a refusal has the error icon before its text.
 ///
 /// Phantom Thieves: 0 is the chosen look, the torn paper slip (2). 4–6 make the slip stand out
 /// from the window (round 2): 4 a black rim, 5 a deeper shadow, 6 a torn black ground under it.
-fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32) -> El {
+/// 7–9 give the slip a beak pointing up at `anchor_x` (round 3), see [`beak`].
+fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32, anchor_x: f32) -> El {
     let _ = s;
     let font = ui(12.5, if pt() { 700.0 } else { 600.0 });
     let (w, h) = (tip_w(msg, refusal), 28.0);
+    let pad = tip_pad(n);
     let (ink, sh, a, dx, dy, k, turn) = if pt() {
         match n {
-            0 | 2 | 4 | 5 | 6 => {
-                // Drawn `TIP_PAD` in from the layer's edge, so a rim or a ground isn't cut off.
-                let slip = jagged(TIP_PAD, TIP_PAD, w, h, 1.4, 9.0, 61);
+            0 | 2 | 4 | 5 | 6 | 7 | 8 | 9 => {
+                // Drawn `pad` in from the layer's edge, so a rim, a ground or a beak isn't cut off.
+                let slip = jagged(pad, pad, w, h, 1.4, 9.0, 61);
                 let sh = match n {
+                    // The beak's pieces cast the slip's shadow too, all under the paper.
+                    7 | 8 | 9 => {
+                        let pieces = beak(n, anchor_x + pad, pad);
+                        let mut sh = Shape::new().fill(moved(&slip, 3.0, 3.0), black());
+                        for q in &pieces {
+                            sh = sh.fill(moved(q, 3.0, 3.0), black());
+                        }
+                        sh = sh.fill(slip, paper());
+                        for q in pieces {
+                            sh = sh.fill(q, paper());
+                        }
+                        sh
+                    }
+                    _ => match n {
                     // A black rim, 2.5 points, all round, with the shadow beyond it.
                     4 => Shape::new().fill(moved(&inflate(&slip, 2.5), 3.0, 3.0), black()).fill(inflate(&slip, 2.5), black()),
                     // The shadow twice as far, and a point wider.
@@ -1131,8 +1188,9 @@ fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32) -> El {
                     // A torn black ground, 6 points bigger all round and torn on its own line.
                     6 => Shape::new().fill(jagged(TIP_PAD - 6.0, TIP_PAD - 5.0, w + 12.0, h + 11.0, 2.4, 7.0, 66), black()),
                     _ => Shape::new().fill(moved(&slip, 3.0, 3.0), black()),
-                }
-                .fill(slip, paper());
+                    }
+                    .fill(slip, paper()),
+                };
                 let x = snap(age, 0.26);
                 (black(), sh, ease_out(age / 0.06), 0.0, -6.0 * (1.0 - x), 1.0, -0.03 - 0.06 * (1.0 - x))
             }
@@ -1179,11 +1237,12 @@ fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32) -> El {
     }
     line = line.child(text(msg.to_owned()).font(font).color(ink));
     let shown = age >= 0.0;
-    let pad = if pt() && matches!(n, 0 | 2 | 4 | 5 | 6) { TIP_PAD } else { 0.0 };
+    // A beaked slip tilts about its beak, so the tip stays at the anchor.
+    let origin = if pt() && beak_len(n) > 0.0 { (anchor_x / (w + 6.0)).clamp(0.0, 1.0) } else { 0.1 };
     el().size(w + 6.0, h + 6.0)
         .child(layer(sh, w + 6.0 + 2.0 * pad, h + 6.0 + 2.0 * pad).pin(Some(-pad), Some(-pad), None, None))
         .child(line)
-        .origin(0.1, 0.0)
+        .origin(origin, 0.0)
         .offset(dx, dy)
         .scale(k)
         .rotate(turn)
@@ -1196,33 +1255,41 @@ fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32) -> El {
 /// for a paused torrent, saying why on a press.
 fn tooltips(s: &S, st: &Stage) -> El {
     let n = st.opt;
-    // The refusal: from 0.6 s to 3.0 s, under the field, at its left.
-    let (r_at, r_end) = (0.6, 3.0);
-    let refusal = if s.t >= r_end {
-        let v = s.t - r_end;
-        tip_box(s, n, "Not a magnet link, a .torrent URL or an info hash", true, 1.0).opacity(1.0 - ease_out(v / 0.12))
-    } else {
-        tip_box(s, n, "Not a magnet link, a .torrent URL or an info hash", true, s.t - r_at)
-    };
-    let pause_tip = match &st.tip {
-        Some((_, at)) => tip_box(s, n, "Already paused", false, s.t - at),
-        None => tip_box(s, n, "Already paused", false, 1.0).opacity(1.0 - ease_out((s.t - st.tip_gone) / 0.12)),
-    };
-    // The greyed Pause takes a press: a zone over it, as the app's.
-    let zone = interactive(el().size(button_w("PAUSE") + 6.0, BAR_H), "pause-zone".into(), grey_press("pause-zone"));
     let pause_x = pause_x();
     // The refusal is Add's note, as Phantom's (`ui.note`): centred under Add, 4 points below it,
     // kept inside the window.
     let w = tip_w("Not a magnet link, a .torrent URL or an info hash", true);
-    let refusal_x = (button_x("ADD") + button_w("ADD") / 2.0 - w / 2.0).clamp(PADL, W - PADL - w - 6.0);
+    let add_mid = button_x("ADD") + (button_w("ADD") + 6.0) / 2.0;
+    let refusal_x = (add_mid - 3.0 - w / 2.0).clamp(PADL, W - PADL - w - 6.0);
+    let pause_mid = pause_x + (button_w("PAUSE") + 6.0) / 2.0;
+    // A beaked slip sits lower by its beak, less the gap it had, so the tip reaches the anchor.
+    let drop = if pt() { (beak_len(n) - BEAK_GAP).max(0.0) } else { 0.0 };
+    // The refusal: from 0.6 s to 3.0 s, under the field, at its left.
+    let (r_at, r_end) = (0.6, 3.0);
+    let msg = "Not a magnet link, a .torrent URL or an info hash";
+    let refusal = if s.t >= r_end {
+        let v = s.t - r_end;
+        tip_box(s, n, msg, true, 1.0, add_mid - refusal_x).opacity(1.0 - ease_out(v / 0.12))
+    } else {
+        tip_box(s, n, msg, true, s.t - r_at, add_mid - refusal_x)
+    };
+    let pause_tip = match &st.tip {
+        Some((_, at)) => tip_box(s, n, "Already paused", false, s.t - at, pause_mid - (pause_x - 20.0)),
+        None => tip_box(s, n, "Already paused", false, 1.0, pause_mid - (pause_x - 20.0)).opacity(1.0 - ease_out((s.t - st.tip_gone) / 0.12)),
+    };
+    // The greyed Pause takes a press: a zone over it, as the app's.
+    let zone = interactive(el().size(button_w("PAUSE") + 6.0, BAR_H), "pause-zone".into(), grey_press("pause-zone"));
     el().w(W)
         .h(H)
-        .child(refusal.pin(Some(refusal_x), Some(crate::TOP + BAR_H + 4.0), None, None))
+        .child(refusal.pin(Some(refusal_x), Some(crate::TOP + BAR_H + 4.0 + drop), None, None))
         .child(zone.pin(Some(pause_x), Some(crate::TOP), None, None))
-        .child(pause_tip.pin(Some(pause_x - 20.0), Some(crate::TOP + BAR_H + 2.0), None, None))
+        .child(pause_tip.pin(Some(pause_x - 20.0), Some(crate::TOP + BAR_H + 2.0 + drop), None, None))
 }
 
 const PADL: f32 = crate::PAD;
+
+/// The gap a slip without a beak leaves under its anchor's bottom edge, which a beak bridges.
+const BEAK_GAP: f32 = 4.0;
 
 /// Where the toolbar's Pause is, as `window` lays the toolbar out.
 fn pause_x() -> f32 {
