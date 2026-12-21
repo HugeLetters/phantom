@@ -1,5 +1,5 @@
 //! Resume at Files don't match asks first (ADR 0015, rule 4), driven as a person would against the
-//! fake: "Replace your files with the torrent's? Yours go to the Trash." with Cancel and Replace;
+//! fake: "Replace your files with the torrent's? Those replaced go to the Trash." with Cancel and Replace;
 //! several torrents there get one dialog each in turn, "· 1 of 3", and "Apply to the remaining N";
 //! torrents that aren't there resume at once.
 
@@ -9,7 +9,7 @@ use rune::{Key, KeyEvent, Mods};
 use super::*;
 use crate::service::DiskChange;
 
-const QUESTION: &str = "Replace your files with the torrent's? Yours go to the Trash.";
+const QUESTION: &str = "Replace your files with the torrent's? Those replaced go to the Trash.";
 
 /// Torrent 0 paused, and 1 to 3, each of one file, the person's own at its path.
 fn mismatched() -> MemoryService {
@@ -38,7 +38,12 @@ fn resume_sent(probe: &crate::service::Probe) -> Vec<Vec<TorrentId>> {
 }
 
 fn replace_sent(probe: &crate::service::Probe) -> Vec<Vec<TorrentId>> {
-    probe.commands().into_iter().filter(|(_, c)| matches!(c, TorrentCommand::Replace { keep } if keep.is_empty())).map(|(ids, _)| ids).collect()
+    probe
+        .commands()
+        .into_iter()
+        .filter(|(_, c)| matches!(c, TorrentCommand::Replace { keep } if keep.is_empty()))
+        .map(|(ids, _)| ids)
+        .collect()
 }
 
 /// Every Replace sent, with the files it keeps.

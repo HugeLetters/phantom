@@ -365,7 +365,12 @@ enum Pick {
 }
 
 fn answer_strategy() -> impl Strategy<Value = Answer> {
-    let pick = prop_oneof![Just(Pick::Use(Clash::UseExisting)), Just(Pick::Use(Clash::Replace)), Just(Pick::Use(Clash::Rename)), Just(Pick::Cancel)];
+    let pick = prop_oneof![
+        Just(Pick::Use(Clash::UseExisting)),
+        Just(Pick::Use(Clash::Replace)),
+        Just(Pick::Use(Clash::Rename)),
+        Just(Pick::Cancel)
+    ];
     (pick, any::<bool>()).prop_map(|(choice, rest)| Answer { choice, rest })
 }
 
@@ -461,10 +466,7 @@ proptest! {
 
 /// The dialog's choices, by key, as drawn (Reveal in Finder, by the files, is no choice).
 pub(super) fn buttons(rt: &Runtime<Phantom>) -> Vec<&'static str> {
-    ["clash-show-in-list", "clash-cancel", "clash-move"]
-        .into_iter()
-        .filter(|k| rt.find(k).is_some())
-        .collect()
+    ["clash-show-in-list", "clash-cancel", "clash-move"].into_iter().filter(|k| rt.find(k).is_some()).collect()
 }
 
 /// The torrents whose Move was sent, in the order sent.
@@ -476,7 +478,6 @@ fn enter(rt: &mut Runtime<Phantom>) {
     rt.key(rune::KeyEvent { key: Key::Enter, mods: rune::Mods::default() });
     settle(rt);
 }
-
 
 /// A clash with another listed torrent's files (B is called A too, and is in /Films): only Show in
 /// list at the far left and Cancel, the default, at the right; its title says A can't go there, and
@@ -712,18 +713,9 @@ fn the_title_asks_with_a_counter_and_each_choice_says_what_it_does_on_hover() {
     select_all_three(&mut rt);
     start(&mut rt, "/Films");
     assert_eq!(super::texts(&rt, "clash-title"), ["A is already in Films · 1 of 3"]);
-    assert_eq!(
-        tooltip_on_segment(&mut rt, "clash-pick-0", 0),
-        ["Keep the file there; the torrent's own copy goes to the Trash"]
-    );
-    assert_eq!(
-        tooltip_on_segment(&mut rt, "clash-pick-0", 1),
-        ["The file there goes to the Trash, and the torrent's own takes its place"]
-    );
-    assert_eq!(
-        tooltip_on_segment(&mut rt, "clash-pick-0", 2),
-        ["Keep the file there, and put the torrent's beside it under another name"]
-    );
+    assert_eq!(tooltip_on_segment(&mut rt, "clash-pick-0", 0), ["Keep the file there; the torrent's own copy goes to the Trash"]);
+    assert_eq!(tooltip_on_segment(&mut rt, "clash-pick-0", 1), ["The file there goes to the Trash, and the torrent's own takes its place"]);
+    assert_eq!(tooltip_on_segment(&mut rt, "clash-pick-0", 2), ["Keep the file there, and put the torrent's beside it under another name"]);
     assert_eq!(tooltip_on(&mut rt, "clash-title"), Vec::<String>::new(), "gone once the pointer leaves");
     answer(&mut rt, Clash::Replace);
     assert_eq!(super::texts(&rt, "clash-title"), ["B is already in Films · 2 of 3"]);
@@ -760,7 +752,10 @@ fn the_verb_is_rightmost_and_cancel_just_left_of_it() {
         assert!(dialog[0] + dialog[2] - (verb[0] + verb[2]) <= 20.0, "{size:?}: Move at the right: {verb:?} in {dialog:?}");
         let rest = at("clash-apply-to-rest");
         assert!(rest[1] >= files[1] + files[3] && rest[1] + rest[3] <= cancel[1], "{size:?}: the box between: {rest:?}");
-        assert!(cancel[1] + cancel[3] <= dialog[1] + dialog[3] && verb[1] + verb[3] <= dialog[1] + dialog[3], "{size:?}: inside the dialog");
+        assert!(
+            cancel[1] + cancel[3] <= dialog[1] + dialog[3] && verb[1] + verb[3] <= dialog[1] + dialog[3],
+            "{size:?}: inside the dialog"
+        );
     }
 }
 
@@ -771,9 +766,8 @@ fn the_verb_is_rightmost_and_cancel_just_left_of_it() {
 fn every_clashing_file_is_listed_in_a_list_that_scrolls() {
     let mut rt = album_clash(12);
     assert_eq!(super::texts(&rt, "clash-title"), ["12 files of Album are already in Films"]);
-    let listed = |rt: &Runtime<Phantom>| -> Vec<String> {
-        super::texts(rt, "clash-files").into_iter().filter(|t| t.starts_with('/')).collect()
-    };
+    let listed =
+        |rt: &Runtime<Phantom>| -> Vec<String> { super::texts(rt, "clash-files").into_iter().filter(|t| t.starts_with('/')).collect() };
     assert_eq!(listed(&rt).len(), 12, "every file");
     assert_eq!(listed(&rt)[11], "/Films/Album/011 Song.flac");
     assert!(!listed(&rt).iter().any(|t| t.starts_with("and ")), "no \"and N more\"");
@@ -1244,7 +1238,11 @@ fn rename_opens_a_field_in_the_row_that_moves_nothing_and_names_only_its_file() 
     let before: Vec<_> = keys.iter().map(|k| super::generated::rect_of(&rt, k).expect(k)).collect();
     press(&mut rt, &row_segment(0, 2));
     let field = rt.state.moving.dialog().and_then(|c| c.rows[0].name.as_ref()).map(|n| n.field.clone()).expect("the name field");
-    assert_eq!((field.text.as_str(), field.anchor, field.focus, field.focused), ("00 Song (2).flac", 0, 11, true), "a free name, its stem selected");
+    assert_eq!(
+        (field.text.as_str(), field.anchor, field.focus, field.focused),
+        ("00 Song (2).flac", 0, 11, true),
+        "a free name, its stem selected"
+    );
     let after: Vec<_> = keys.iter().map(|k| super::generated::rect_of(&rt, k).expect(k)).collect();
     assert_eq!(before, after, "nothing moved when the field opened");
     assert!(super::generated::rect_of(&rt, "clash-name-field-0").is_some(), "the field is in the row");

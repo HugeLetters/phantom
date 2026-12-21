@@ -1117,7 +1117,7 @@ pub enum TorrentRefusal {
     /// another's.
     NothingToReplace,
     /// Resume on a torrent whose files don't match: it asks first (rule 4), "Replace your files
-    /// with the torrent's? Yours go to the Trash." Only Replace answers yes. Not refused once a file
+    /// with the torrent's? Those replaced go to the Trash." Only Replace answers yes. Not refused once a file
     /// changed since it was read: it's checked. `yours`: the files of the person's that go to the
     /// Trash, as it says (those that don't match, not the missing), each below the folder the torrent
     /// was added into, so it starts with the torrent's own folder; a single-file torrent's is its

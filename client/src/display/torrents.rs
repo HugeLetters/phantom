@@ -306,7 +306,7 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> String {
 
 /// What Resume asks at Files don't match (rule 4), by the dialog and by the refusal alike.
 pub fn replace_question() -> &'static str {
-    "Replace your files with the torrent's? Yours go to the Trash."
+    "Replace your files with the torrent's? Those replaced go to the Trash."
 }
 
 /// The buttons of that question, Cancel (the default) then Replace.

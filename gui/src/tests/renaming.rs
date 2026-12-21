@@ -498,7 +498,11 @@ fn a_renames_clash_dialog_has_a_row_and_a_rename_button() {
     enter(&mut rt);
     wait(&mut rt, 0.5);
     assert!(rt.state.moving.dialog().is_none());
-    assert_eq!(answers_sent(&probe), [("Live".to_owned(), None), ("Live".to_owned(), Some(proto::Clash::Rename))], "the check, then the answer");
+    assert_eq!(
+        answers_sent(&probe),
+        [("Live".to_owned(), None), ("Live".to_owned(), Some(proto::Clash::Rename))],
+        "the check, then the answer"
+    );
 }
 
 /// ⌘Z with something at the old name by then: refused, and the torrent keeps its new name; the

@@ -1,5 +1,5 @@
 //! Resume at Files don't match asks first (ADR 0015, rule 4): "Replace your files with the
-//! torrent's? Yours go to the Trash." Every Resume is sent as it is, and the service refuses those
+//! torrent's? Those replaced go to the Trash." Every Resume is sent as it is, and the service refuses those
 //! that ask first: not one at Files don't match with a file changed since read, which it checks
 //! (rule 2). So a Resume of a selection resumes at once what it can, and asks about the rest, one dialog after another in the
 //! list's order, "· 1 of 3" in the title. The dialog is the clash dialog's list (#1332): a row for each
@@ -312,5 +312,8 @@ pub fn showing_yours(names: &[&str], yours: &[&str]) -> Replacing {
             asked
         })
         .collect();
-    Replacing { ask: Some(Ask { of: queue.len(), queue, explained: None, apply_to_rest: false, replace: Vec::new() }), ..Default::default() }
+    Replacing {
+        ask: Some(Ask { of: queue.len(), queue, explained: None, apply_to_rest: false, replace: Vec::new() }),
+        ..Default::default()
+    }
 }

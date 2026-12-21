@@ -1,5 +1,5 @@
 //! The dialog Resume asks in at Files don't match (rule 4): "Replace your files with the torrent's?
-//! Yours go to the Trash." (with "· 1 of 3" among several), then the clash dialog's list (#1332): a
+//! Those replaced go to the Trash." (with "· 1 of 3" among several), then the clash dialog's list (#1332): a
 //! row for each of the person's files, its path below the torrent's destination (the whole path on
 //! hover, a Reveal icon at its end) and Keep yours | Replace under it, every row at Keep yours; a top
 //! row, "All 3 files", sets them all, nothing picked while they differ. The rows scroll past about
@@ -38,9 +38,11 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     if let Some(key) = ask.explained.as_deref().filter(|k| k.starts_with("replace-reveal-")) {
         ui.tooltip_below("replace-tip", key, display::app::reveal(), layer);
     }
-    let help = ask.explained.as_deref().and_then(|k| k.rsplit_once(':')).and_then(|(anchor, i)| {
-        Some((anchor, *display::moving::replace_pick_help().get(i.parse::<usize>().ok()?)?))
-    });
+    let help = ask
+        .explained
+        .as_deref()
+        .and_then(|k| k.rsplit_once(':'))
+        .and_then(|(anchor, i)| Some((anchor, *display::moving::replace_pick_help().get(i.parse::<usize>().ok()?)?)));
     if let Some((anchor, help)) = help {
         ui.tooltip_below("replace-tip", anchor, help, layer);
     }

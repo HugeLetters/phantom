@@ -446,15 +446,7 @@ fn prepare(s: &Phantom, ids: Vec<TorrentId>, to: AbsolutePath, leaves: Option<No
     if order.is_empty() {
         return None;
     }
-    Some(Move {
-        to,
-        order,
-        skipped,
-        selected: ids.len(),
-        leaves,
-        rename: None,
-        place: None,
-    })
+    Some(Move { to, order, skipped, selected: ids.len(), leaves, rename: None, place: None })
 }
 
 /// Renames torrent `id` to `name` on disk, as a Move of it into its own folder under that name: it
@@ -468,15 +460,7 @@ pub fn rename_torrent(s: &mut Phantom, id: TorrentId, name: FileName) {
     let Some(to) = folder.and_then(|folder| AbsolutePath::new(folder).ok()) else {
         return super::send_rename(s, id, name, None, |_, _| {});
     };
-    let move_ = Move {
-        to,
-        order: vec![id],
-        skipped: Vec::new(),
-        selected: 1,
-        leaves: None,
-        rename: Some(name),
-        place: None,
-    };
+    let move_ = Move { to, order: vec![id], skipped: Vec::new(), selected: 1, leaves: None, rename: Some(name), place: None };
     if step(s, Command::Start(move_).into()) {
         drive(s, None);
     }
@@ -499,15 +483,7 @@ pub fn place_files(s: &mut Phantom, id: TorrentId, to: BTreeMap<usize, FilePath>
         .collect();
     let renames = matches!(moved.as_slice(), [(old, new)] if old == new);
     let place = Place { to, renames };
-    let move_ = Move {
-        to: dialog,
-        order: vec![id],
-        skipped: Vec::new(),
-        selected: 1,
-        leaves: None,
-        rename: None,
-        place: Some(place),
-    };
+    let move_ = Move { to: dialog, order: vec![id], skipped: Vec::new(), selected: 1, leaves: None, rename: None, place: Some(place) };
     if step(s, Command::Start(move_).into()) {
         drive(s, None);
     }

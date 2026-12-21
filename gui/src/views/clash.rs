@@ -89,10 +89,12 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     if let Some(key) = clash.explained.as_deref().filter(|k| k.starts_with("clash-reveal-")) {
         ui.tooltip_below("clash-tip", key, display::app::reveal(), layer);
     }
-// What the choice the pointer rests on does, under its control.
-    let help = clash.explained.as_deref().and_then(|k| k.rsplit_once(':')).and_then(|(anchor, i)| {
-        Some((anchor, *display::moving::clash_pick_help().get(i.parse::<usize>().ok()?)?))
-    });
+    // What the choice the pointer rests on does, under its control.
+    let help = clash
+        .explained
+        .as_deref()
+        .and_then(|k| k.rsplit_once(':'))
+        .and_then(|(anchor, i)| Some((anchor, *display::moving::clash_pick_help().get(i.parse::<usize>().ok()?)?)));
     if let Some((anchor, help)) = help {
         ui.tooltip_below("clash-tip", anchor, help, layer);
     }
@@ -159,7 +161,12 @@ fn rows(clash: &Clash, ui: &Ui, window: Option<(f32, f32)>) -> El {
         let button = el().key(key).child(button);
         let line = row().w_full().gap(ui.spacing().s4).center_y().child(path).child(el().grow(1.0)).child(button);
         match clash.rows.get(i) {
-            Some(r) => col().key(format!("clash-row-{i}")).w_full().gap(ui.spacing().s2).child(line).child(choice_line(ui, i, r)),
+            Some(r) => col().key(format!("clash-row-{i}")).w_full().gap(ui.spacing().s2).child(line).child(choice_line(
+                ui,
+                i,
+                r,
+                ui.dialog_room(window),
+            )),
             None => line,
         }
     });
@@ -169,13 +176,21 @@ fn rows(clash: &Clash, ui: &Ui, window: Option<(f32, f32)>) -> El {
 
 /// A row's second line: the choices, and, once Rename opened it, the name field in the room beside
 /// them (the line is the choices' either way, so nothing moves when it opens).
-fn choice_line(ui: &Ui, i: usize, r: &crate::model::moving::Row) -> El {
+fn choice_line(ui: &Ui, i: usize, r: &crate::model::moving::Row, room: f32) -> El {
     let picks = picks(ui, format!("clash-pick-{i}"), Some(at(r.pick)), move |s, p| pick(s, Some(i), PICKS[p]));
+    // The field is exactly what's left of the line, so it ends where the Reveal icons do.
+    let left = (room - ui.choice_width(&display::moving::clash_picks()) - ui.spacing().s4).max(0.0);
     let tail = match r.name.as_ref().filter(|_| r.pick == Pick::Rename) {
         Some(n) => ui
             .text_field(format!("clash-name-field-{i}"), &n.field, display::moving::clash_name_label())
             .on_edit(move |s: &mut Phantom| {
-                &mut s.moving.dialog_mut().and_then(|c| c.rows.get_mut(i)).and_then(|r| r.name.as_mut()).expect("Rename's field is open").field
+                &mut s
+                    .moving
+                    .dialog_mut()
+                    .and_then(|c| c.rows.get_mut(i))
+                    .and_then(|r| r.name.as_mut())
+                    .expect("Rename's field is open")
+                    .field
             })
             .on_submit(|s: &mut Phantom, _| submit(s))
             .on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| match ev.key {
@@ -186,8 +201,10 @@ fn choice_line(ui: &Ui, i: usize, r: &crate::model::moving::Row) -> El {
                 _ => false,
             })
             .build()
-            .grow(1.0),
-        None => el().grow(1.0),
+            .w(left)
+            .min_w(0.0)
+            .max_w(left),
+        None => el().w(left),
     };
     row().w_full().gap(ui.spacing().s4).center_y().child(picks).child(tail)
 }

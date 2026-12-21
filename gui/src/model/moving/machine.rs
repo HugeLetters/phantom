@@ -414,9 +414,7 @@ mod tests {
                         after.len() == before.len() + 1 && after.last() == m.order.first() && after[..before.len()] == before[..]
                     }
                     // The floor's Move goes on as another shape of itself; those waiting stay.
-                    Event::Observed(Observed::Chosen(_) | Observed::Clashing(_)) => {
-                        after.len() == before.len() && s.queue() == n.queue()
-                    }
+                    Event::Observed(Observed::Chosen(_) | Observed::Clashing(_)) => after.len() == before.len() && s.queue() == n.queue(),
                     Event::Observed(Observed::Over) => before.split_first().is_some_and(|(_, rest)| after == rest),
                 }
             },

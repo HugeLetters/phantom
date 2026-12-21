@@ -84,7 +84,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
 4. **Resume is Check, then download.** On a halted or paused torrent, Resume checks it and downloads what's
    missing. At Files don't match, Resume asks: *"Some files aren't this torrent's. Replace
-   your files with the torrent's? Yours go to the Trash."* That's the only way in. There's no menu
+   your files with the torrent's? Those replaced go to the Trash."* That's the only way in. There's no menu
    item for it. It doesn't ask once a file changed since Phantom read it (rule 2): then it checks.
 
 5. **A Check decides from what it reads now.** It remembers nothing per file from earlier checks.
