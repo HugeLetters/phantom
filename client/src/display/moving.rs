@@ -48,11 +48,12 @@ pub fn other_folder() -> &'static str {
 }
 
 /// The clash dialog's title, the question it asks, with where it is among several: "Album is
-/// already in Films · 2 of 3". One alone has no counter.
+/// already in Films · 2 of 3". One alone has no counter. The counter never breaks across lines
+/// (no-break spaces), so a long question wraps before it, not inside it.
 pub fn clash_title(question: &str, at: usize, of: usize) -> String {
     match of {
         0 | 1 => question.to_owned(),
-        _ => format!("{question} · {at} of {of}"),
+        _ => format!("{question}\u{a0}·\u{a0}{at}\u{a0}of\u{a0}{of}"),
     }
 }
 

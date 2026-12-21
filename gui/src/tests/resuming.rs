@@ -134,14 +134,14 @@ fn several_are_asked_in_turn_with_a_counter() {
     let mut rt = app(service);
     select_rows(&mut rt, 1, 3);
     row_pick(&mut rt, 1, "Resume");
-    assert_eq!(title(&rt), Some(format!("{QUESTION} · 1 of 3")));
+    assert_eq!(title(&rt), Some(format!("{QUESTION}\u{a0}·\u{a0}1\u{a0}of\u{a0}3")));
     assert_eq!(texts(&rt, "replace-body")[0], "One", "which torrent it is");
     assert!(texts(&rt, "replace-apply-to-rest").iter().any(|t| t == "Apply to the remaining 2"));
     say_replace(&mut rt);
-    assert_eq!(title(&rt), Some(format!("{QUESTION} · 2 of 3")));
+    assert_eq!(title(&rt), Some(format!("{QUESTION}\u{a0}·\u{a0}2\u{a0}of\u{a0}3")));
     assert!(replace_sent(&probe).is_empty(), "nothing sent until the last is answered");
     tap(&mut rt, "replace-cancel");
-    assert_eq!(title(&rt), Some(format!("{QUESTION} · 3 of 3")));
+    assert_eq!(title(&rt), Some(format!("{QUESTION}\u{a0}·\u{a0}3\u{a0}of\u{a0}3")));
     assert!(rt.find("replace-apply-to-rest").is_none(), "none remain");
     say_replace(&mut rt);
     assert!(rt.find("replace-dialog").is_none());

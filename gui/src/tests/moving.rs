@@ -712,13 +712,13 @@ fn the_title_asks_with_a_counter_and_each_choice_says_what_it_does_on_hover() {
     wait(&mut rt, 0.5);
     select_all_three(&mut rt);
     start(&mut rt, "/Films");
-    assert_eq!(super::texts(&rt, "clash-title"), ["A is already in Films · 1 of 3"]);
+    assert_eq!(super::texts(&rt, "clash-title"), ["A is already in Films\u{a0}·\u{a0}1\u{a0}of\u{a0}3"]);
     assert_eq!(tooltip_on_segment(&mut rt, "clash-pick-0", 0), ["Keep the file there; the torrent's own copy goes to the Trash"]);
     assert_eq!(tooltip_on_segment(&mut rt, "clash-pick-0", 1), ["The file there goes to the Trash, and the torrent's own takes its place"]);
     assert_eq!(tooltip_on_segment(&mut rt, "clash-pick-0", 2), ["Keep the file there, and put the torrent's beside it under another name"]);
     assert_eq!(tooltip_on(&mut rt, "clash-title"), Vec::<String>::new(), "gone once the pointer leaves");
     answer(&mut rt, Clash::Replace);
-    assert_eq!(super::texts(&rt, "clash-title"), ["B is already in Films · 2 of 3"]);
+    assert_eq!(super::texts(&rt, "clash-title"), ["B is already in Films\u{a0}·\u{a0}2\u{a0}of\u{a0}3"]);
 
     // One torrent alone has no counter.
     let mut rt = app(three().holding("/Films"));
