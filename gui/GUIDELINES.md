@@ -50,9 +50,11 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   list, Use existing: they act inside it or are side choices) sit apart at the far left, even a single
   one, and are never the default. A dialog doesn't place its own buttons: it hands its
   `DialogButtons` (`ui/dialog.rs`) to `ui.dialog`, and a sheet's footer is the same block. In a clash
-  dialog the default is Rename…, which only opens a name field: nothing goes to the Trash unless the
-  person picks Replace or Use existing. Enforced: `one_dialog_never_splits_its_buttons` in `gui/src/tests/resuming.rs`,
-  `the_choices_are_one_row_at_the_bottom_right`, `return_opens_rename_and_answers_nothing` in `gui/src/tests/moving.rs`.
+  dialog the verb (Move, or Rename for a Rename) is the default, and every row starts at Rename, which trashes
+  nothing: a file goes to the Trash only where the person picked Replace or Use existing. Resume's Replace
+  dialog starts every row at Keep yours and its default is Cancel. Enforced: `one_dialog_never_splits_its_buttons`
+  in `gui/src/tests/resuming.rs`, `the_verb_is_rightmost_and_cancel_just_left_of_it`,
+  `every_row_starts_at_rename_and_the_verb_answers_with_it` in `gui/src/tests/moving.rs`.
 - **A notice's title is Phantom's own words and the torrent's name** (#87): `Couldn't move “Sintel (4K)”`. Phantom's own words in it stay short (at most 40 characters without the name); paths, the drive and the reason go in the list under the title. It fits whole in the status bar at the 640 pt minimum width: the totals give way first (`views/status_bar.rs`), then a long name is cut in the middle with "…" (its start and its end kept) and the whole title is on the hover. The popover shows the title whole, wrapped. Enforced: `a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar` in `gui/src/tests/notices.rs`. Any other name, path or error from outside is in the list.
 - **A notice's severity is its mark's, not its words'** (#87): the popover's title and the bar's words are in the text's own color; the icon (ⓘ, ⚠, ⛔) carries the severity, in the bar as a small mark before the words (none for a ✓ receipt), and the pill is tinted by the worst. The connection's words stay as they are, with their colored dot (`gui/src/tests/notices.rs`).
 - **Button size:** Small for the status bar, notices and popovers; Regular for dialogs and sheets. Mini and Large are not used.
@@ -85,10 +87,19 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   never stacks (`tests/settings/fit.rs`).
 - **A scrolling list hints with an edge fade; a sheet's body with a hairline** (the user, 2026-12-17): a
   list's top edge fades while there's more above, its bottom while there's more below, nothing when all
-  of it shows: one block, `ui::fading` (`ui/scroll_fade.rs`), used by the folder browser, a clash's paths
-  and the notices' list. A sheet's body (too strong a fade there) shows a hairline right under it, exactly
-  the card's width, only while it can scroll. Enforced: `a_sheet_has_its_hairline_only_while_its_body_scrolls`,
-  `a_sheets_hairline_spans_the_card_with_no_gap`.
+  of it shows: one block, `ui::fading` (`ui/scroll_fade.rs`), used by the folder browser and the notices' list. A sheet's body (too strong a fade there) shows a hairline
+  right under it, exactly the card's width, only while it can scroll, and so do the clash and Replace dialogs'
+  rows (`Ui::scrolling_rows`). Enforced: `a_sheet_has_its_hairline_only_while_its_body_scrolls`,
+  `a_sheets_hairline_spans_the_card_with_no_gap`, `the_rows_have_a_hairline_only_while_they_scroll`.
+- **A conflict is one list, a row per file** (the user, 2026-12-20, #1332): the clash dialog (Move, Rename,
+  Move to Folder…, a file's Rename…) and Resume's Replace show a row for each file: its path (`Ui::path`), Reveal,
+  and under it a segmented control, Use existing | Replace | Rename (Resume's: Keep yours | Replace). A top row,
+  "All N files", sets every row and shows nothing picked while they differ; with one file there is no top row. Rename
+  opens a name field on the control's own line, so nothing moves when it opens or closes. The torrent's own
+  new name is not offered there, and against another torrent's files only Show in list and Cancel are. Enforced:
+  `the_top_row_sets_every_file_and_a_mixed_answer_names_the_rows_that_differ`,
+  `rename_opens_a_field_in_the_row_that_moves_nothing_and_names_only_its_file` in `gui/src/tests/moving.rs`,
+  `replace_keeps_the_files_left_at_keep_yours` in `gui/src/tests/resuming.rs`.
 - **A sheet's headings sit on bands** of the window's color across the card, in the one-style layout
   and in the two columns alike: they show which rows are headings and not settings. Enforced:
   `headings_sit_on_a_band_in_both_layouts`.

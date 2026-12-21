@@ -133,7 +133,7 @@ fn picks(ui: &Ui, key: String, selected: Option<usize>, on_pick: impl Fn(&mut Ph
     let width = ui.choice_width(&labels);
     let tip = key.clone();
     let rest: OnRest<Phantom> = std::rc::Rc::new(move |s, i, resting| explain(s, &format!("{tip}:{i}"), resting));
-    ui.choice_of(key, "Choice", &labels, &display::moving::clash_pick_help(), Some(rest), selected, false, on_pick).w(width)
+    ui.choice_of(key, "Choice", &labels, &display::moving::clash_pick_help(), Some(rest), selected, false, on_pick).w(width).min_w(width)
 }
 
 /// A row for every clashing file, one under another, in a list that scrolls past about four, a

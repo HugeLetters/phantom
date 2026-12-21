@@ -343,3 +343,5 @@ Undo".
 The selected torrent the keyboard is on. Space in the list, and Torrent ▸ Pause or Resume, go by
 it: the one its row's button shows decides, ❚❚ pauses every selected torrent, ▶ resumes every one (an Error shows ▶: Space retries it).
 _Avoid_: current torrent, active torrent
+
+**Conflict row** (#1332): in the clash dialog, a clashing file's row: its path and Reveal, and **Use existing | Replace | Rename** under it; Rename opens a **name field** on that line holding a free numbered name. The **top row** ("All N files") sets every row and shows nothing picked (**mixed**) while they differ. A row's choice goes to the service by file index; the top row's is the **rest**. Resume's Replace dialog has the same rows with **Keep yours | Replace**; what's kept isn't trashed, and is set Off (`Replace { keep }`).
