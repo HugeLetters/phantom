@@ -426,3 +426,21 @@ fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
     }
     r
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_off_slab_loses_its_hue_and_keeps_its_order_of_lightness() {
+        let [lp, ..] = grey(paper()).to_oklab();
+        let [lr, ..] = grey(red()).to_oklab();
+        let [lb, ..] = grey(black()).to_oklab();
+        for c in [paper(), red(), black()] {
+            let [_, a, b, alpha] = grey(c).to_oklab();
+            assert!(a.abs() < 1e-3 && b.abs() < 1e-3, "{c:?} keeps a hue: {a} {b}");
+            assert!((alpha - 1.0).abs() < 1e-3, "{c:?} loses its opacity");
+        }
+        assert!(lp > lr && lr > lb, "paper {lp}, red {lr}, black {lb}: still light to dark");
+    }
+}
