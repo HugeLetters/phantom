@@ -85,6 +85,7 @@ impl Toggle<'_> {
     /// Off: it takes no press and no hover, and the style draws it so ([ADR 0016]).
     ///
     /// [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+    #[cfg_attr(not(test), allow(dead_code, reason = "Phantom disables no toggle yet"))]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
