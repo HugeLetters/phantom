@@ -16,6 +16,9 @@ use proto::{AbsolutePath, Action, FilePath, TorrentId, TorrentRefusal};
 
 use super::MemoryService;
 
+/// A Rename's name before, and where each file its answer renamed on the way was (#1332).
+type Was = (String, BTreeMap<usize, FilePath>);
+
 impl MemoryService {
     /// Something is at `path` on the pretend disk: a Rename to it, or back to it, is refused.
     #[cfg(any(test, feature = "headless"))]
@@ -37,12 +40,7 @@ impl MemoryService {
     /// name; or why not, as the engine refuses it. Answered, what was there is the torrent's from then
     /// on: Replace sent it to the Trash, and Use existing took it, which a Check follows, as after the
     /// engine's; Rename left it, and the file went beside it, numbered or as named.
-    pub(super) fn rename(
-        &mut self,
-        id: TorrentId,
-        name: &str,
-        clash: Option<&proto::Answered>,
-    ) -> Result<Option<(String, BTreeMap<usize, FilePath>)>, TorrentRefusal> {
+    pub(super) fn rename(&mut self, id: TorrentId, name: &str, clash: Option<&proto::Answered>) -> Result<Option<Was>, TorrentRefusal> {
         let m = self.machines.get(&id).ok_or(TorrentRefusal::NotInList)?;
         lifecycle::decide(&m.state, &Event::Command(Action::Rename))?;
         let was = self.disk_name(id).ok_or(TorrentRefusal::NoInfoYet)?;
@@ -184,7 +182,7 @@ mod tests {
             .with_torrents(vec![checking])
             .with_files(0, vec![file(0, "a.flac"), file(1, "b.flac")])
             .with_missing(0, &[1]);
-        assert_eq!(fake.rename(0, "Disc", None), Ok(Some("Album".into())));
+        assert_eq!(fake.rename(0, "Disc", None), Ok(Some(("Album".into(), Default::default()))));
         assert_eq!(fake.disk_name(0).as_deref(), Some("Disc"), "renamed");
     }
 }

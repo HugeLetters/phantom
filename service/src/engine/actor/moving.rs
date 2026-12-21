@@ -567,6 +567,7 @@ impl Actor {
     /// [`stages::ladder`] decides from what's on disk now, `None` if there's nothing to do. Another
     /// torrent's file at one of its new paths is never replaced nor taken (#270), whatever the
     /// clash's answer: refused before it's asked about.
+    #[allow(clippy::too_many_arguments, reason = "each is a fact the plan is made of; the engine's lints are #586's")]
     fn plan_in(
         &self,
         id: TorrentId,

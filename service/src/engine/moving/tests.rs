@@ -4,7 +4,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::engine::Progress;
-use proto::Answered;
+use proto::{Answered, Clash};
 
 /// Why a move isn't planned, as these tests tell it.
 #[derive(Debug, Clone, PartialEq)]

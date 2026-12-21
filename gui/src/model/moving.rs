@@ -885,7 +885,7 @@ pub fn reveal(s: &mut Phantom, i: usize) {
 
 /// A clash's answer (#1332): `rest` for every clashing file but those `files` names, by index, for
 /// what was `found`.
-pub(crate) fn answer(rest: proto::Clash, files: BTreeMap<usize, proto::Choice>, found: Vec<Found>) -> proto::Answered {
+pub(crate) fn answered(rest: proto::Clash, files: BTreeMap<usize, proto::Choice>, found: Vec<Found>) -> proto::Answered {
     proto::Answered { rest, files, found }
 }
 
@@ -898,13 +898,13 @@ fn send(s: &mut Phantom, move_: Move, chosen: BTreeMap<TorrentId, (Choice, Vec<F
     if let (Some(place), [id]) = (move_.place.clone(), move_.order.as_slice()) {
         match chosen.get(id).cloned() {
             Some((Choice::Use(choice), found)) => {
-                super::send_place(s, *id, place.to, Some(answer(choice, BTreeMap::new(), found)), |_, _| {});
+                super::send_place(s, *id, place.to, Some(answered(choice, BTreeMap::new(), found)), |_, _| {});
             }
             // Rename…: each file under the name its field has, beside what's there (#1019, #1332).
             Some((Choice::Place(to), found)) => {
                 let named = |path: &proto::FilePath| FileName::new(path.parts().last().unwrap_or_default()).ok();
                 let files = to.iter().filter_map(|(i, path)| Some((*i, proto::Choice::Rename { name: named(path)? }))).collect();
-                super::send_place(s, *id, place.to, Some(answer(proto::Clash::Rename, files, found)), |_, _| {});
+                super::send_place(s, *id, place.to, Some(answered(proto::Clash::Rename, files, found)), |_, _| {});
             }
             Some((Choice::Rename(_) | Choice::Skip, _)) | None => {}
         }
@@ -918,7 +918,7 @@ fn send(s: &mut Phantom, move_: Move, chosen: BTreeMap<TorrentId, (Choice, Vec<F
                 skipped.push(Unmoved { id, name: name(s, id), why: display::moving::not_moved(&NotMoved::Cancelled).into() })
             }
             Some((Choice::Use(choice), found)) => {
-                moves.push(MoveOf { id, clash: Some(answer(*choice, BTreeMap::new(), found.clone())), name: named.get(&id).cloned() })
+                moves.push(MoveOf { id, clash: Some(answered(*choice, BTreeMap::new(), found.clone())), name: named.get(&id).cloned() })
             }
             Some((Choice::Rename(name), _)) => moves.push(MoveOf { id, clash: None, name: Some(name.clone()) }),
             // Only a Place's files are renamed so.
@@ -966,7 +966,7 @@ fn send(s: &mut Phantom, move_: Move, chosen: BTreeMap<TorrentId, (Choice, Vec<F
 fn send_rename(s: &mut Phantom, id: TorrentId, name: FileName, chosen: Option<(Choice, Vec<Found>)>) {
     match chosen {
         Some((Choice::Use(choice), found)) => {
-            super::send_rename(s, id, name, Some(answer(choice, BTreeMap::new(), found)), |_, _| {});
+            super::send_rename(s, id, name, Some(answered(choice, BTreeMap::new(), found)), |_, _| {});
         }
         Some((Choice::Rename(other), _)) => rename_torrent(s, id, other),
         Some((Choice::Skip | Choice::Place(_), _)) | None => {}

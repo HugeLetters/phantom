@@ -10191,7 +10191,7 @@ fn the_persons_file_at_a_new_path_asks_and_refuses_an_undo() {
     let put = PutAside { pack: 0, file: 1, what: OnDisk::Other };
     replay(&[add.clone(), Burst(vec![put.clone(), Place { id: 0, files: vec![1], choice: None }])]);
     for choice in [proto::Clash::Replace, proto::Clash::UseExisting] {
-        replay(&[add.clone(), Burst(vec![put.clone(), Place { id: 0, files: vec![1, 2], choice: Some(choice) }])]);
+        replay(&[add.clone(), Burst(vec![put.clone(), Place { id: 0, files: vec![1, 2], choice: Some(choice.into()) }])]);
     }
     replay(&[add, Place { id: 0, files: vec![1], choice: None }, Burst(vec![put, Undo])]);
 }

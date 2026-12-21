@@ -2341,7 +2341,7 @@ mod tests {
         for request in requests {
             let json = serde_json::to_string(&request).unwrap();
             let arrived = serde_json::from_str::<Request>(&json).unwrap_or_else(|e| panic!("{json} doesn't arrive: {e}"));
-            assert_eq!(arrived, request);
+            assert_eq!(serde_json::to_string(&arrived).unwrap(), json);
         }
         assert_eq!(answer.choice(2), Some(Choice::Rename { name: FileName::new("a (2)").unwrap() }));
         assert_eq!(answer.choice(5), Some(Choice::UseExisting));

@@ -412,6 +412,7 @@ proptest! {
             match pick {
                 Pick::Use(Clash::UseExisting) => press(&mut rt, "clash-use-existing"),
                 Pick::Use(Clash::Replace) => press(&mut rt, "clash-replace"),
+                Pick::Use(Clash::Rename) => unreachable!("a Rename is Pick::Rename"),
                 Pick::Cancel => press(&mut rt, "clash-cancel"),
                 Pick::Rename => {
                     press(&mut rt, "clash-rename");

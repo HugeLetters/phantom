@@ -422,6 +422,12 @@ impl MemoryService {
     }
 }
 
+/// `path`, a file's inside its torrent's own folder, as a placed one is written.
+pub(super) fn written_path(path: &Path) -> FilePath {
+    let parts: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    FilePath::new(parts.join("/")).expect("a listed file's path is one")
+}
+
 #[cfg(test)]
 mod tests {
     use proto::{Content, Status, TorrentCommand, TorrentInfo};
@@ -561,10 +567,4 @@ mod tests {
         fake.poll(9.0);
         assert!(fake.probe().latest().unwrap().torrents.is_empty(), "removed");
     }
-}
-
-/// `path`, a file's inside its torrent's own folder, as a placed one is written.
-pub(super) fn written_path(path: &Path) -> FilePath {
-    let parts: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    FilePath::new(parts.join("/")).expect("a listed file's path is one")
 }

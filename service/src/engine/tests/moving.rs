@@ -169,6 +169,7 @@ async fn a_clash_is_refused_with_its_files_and_each_choice_does_as_it_says() {
                 assert_eq!((progress, find(&engine, id).await.status), (Some(FULL), Status::Seeding), "the torrent's own");
                 assert_eq!(trashed, vec![vec![9; 2 * PIECE]], "theirs in the Trash, not erased");
             }
+            proto::Clash::Rename => unreachable!("not drawn here"),
         }
         assert_eq!(std::fs::read(&other).unwrap(), b"mine", "{clash:?}: the person's other file stays");
         assert!(!dir.path().join("downloads/pack").exists(), "{clash:?}: nothing left in the old destination");
@@ -1109,6 +1110,7 @@ async fn a_move_never_replaces_or_takes_the_files_an_earlier_move_put_at_its_pat
         let here = bytes_in(&to.join("A"));
         match choice {
             proto::Clash::Replace => assert_eq!(here, ours, "the first's own, untouched"),
+            proto::Clash::Rename => unreachable!("not drawn here"),
             proto::Clash::UseExisting => {
                 assert_eq!(here.get(Path::new("y.bin")), ours.get(Path::new("y.bin")), "the first's own, untouched");
                 assert_eq!(here.get(Path::new("x.bin")), Some(&vec![9; 2 * PIECE]), "the old one it kept, not written by the second");

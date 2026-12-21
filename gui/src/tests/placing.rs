@@ -341,7 +341,7 @@ fn something_at_a_new_path_asks_in_the_clash_dialog() {
     settle(&mut rt);
     let sent = places_sent(&probe);
     assert!(
-        matches!(sent.last(), Some((_, TorrentCommand::PlaceFiles { clash: Some(a), .. })) if a.choice == proto::Clash::Replace),
+        matches!(sent.last(), Some((_, TorrentCommand::PlaceFiles { clash: Some(a), .. })) if a.rest == proto::Clash::Replace),
         "{sent:?}"
     );
     assert_eq!(paths(&rt)[2], "Cover/back.jpg");

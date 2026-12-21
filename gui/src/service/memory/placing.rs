@@ -123,7 +123,9 @@ impl MemoryService {
                 let (file, new) = placed.unwrap_or_else(|| {
                     (ladder::File { kind: ladder::Kind::Own, at_target: None, own_at_target: false }, super::moving::written_path(&path))
                 });
-                (all.push(file), indices.push(i), news.push(new));
+                all.push(file);
+                indices.push(i);
+                news.push(new);
             }
             let renamed = self.renames(&all, &indices, &news, answer, &folder)?;
             let gone: Vec<&proto::Found> = found.iter().filter(|f| !renamed.contains_key(&f.index)).collect();

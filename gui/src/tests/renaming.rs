@@ -428,7 +428,7 @@ fn a_name_a_file_cant_have_is_said_under_the_field() {
 /// Each Rename sent: the name, and the clash dialog's answer sent with it.
 fn answers_sent(service: &crate::service::Probe) -> Vec<(String, Option<proto::Clash>)> {
     let renames = renames_sent(service).into_iter().filter_map(|(_, c)| match c {
-        TorrentCommand::Rename { name, clash } => Some((name.to_string(), clash.map(|a| a.choice))),
+        TorrentCommand::Rename { name, clash } => Some((name.to_string(), clash.map(|a| a.rest))),
         _ => None,
     });
     renames.collect()
