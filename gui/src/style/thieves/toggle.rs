@@ -244,10 +244,10 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
         let size = SMALL + (BIG - SMALL) * mine.max(0.0);
         let (at_big, at_small) = ends(word, word_on);
         let x = at_small + (at_big - at_small) * m;
-        // Big, it's black in its value's own rim; small, paper. It changes ink while it's still
-        // small: the two words are at their own ends, so neither has to fade out of the other's
-        // way, and a word half faded over the pale bar reads as a grey ghost.
-        let big_seen = smooth((m - 0.04) / 0.22);
+        // Big, it's black in its value's own rim; small, paper. It changes ink at once, while it's
+        // hardly bigger than the small word: a narrowed, tilted word drawn half seen goes through
+        // a coarse layer and blurs, a grey ghost over the bar.
+        let big_seen = if m > 0.06 { 1.0 } else { 0.0 };
         let small_seen = (1.0 - big_seen) * ((picked - 0.5) * 2.0).clamp(0.0, 1.0);
         let rim = if word_on { paper() } else { grey() };
         let seed = key_seed(t.key) ^ key_seed(word);
@@ -266,12 +266,6 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let posed_el =
         posed(wiring, (w, h), BAR_RIM, BAR_LEAN, a.back(&inflate(&bar, BAR_RIM), 3.5), face, Some(over.instant_changes()), a.poses(0.06));
     wiring.attach(posed_el)
-}
-
-/// 0 to 1 over 0 to 1, easing in and out.
-fn smooth(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
 }
 
 /// A word as the game letters its ON and OFF: heavy capitals in Jost*, the first a little larger,
