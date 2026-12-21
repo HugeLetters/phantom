@@ -447,9 +447,7 @@ fn dialog_title(rt: &Runtime<Phantom>) -> Option<String> {
 #[test]
 fn a_name_taken_asks_the_clash_dialog_and_each_answer_does_as_it_says() {
     let taken = std::path::Path::new(crate::service::DOWNLOADS).join("Live");
-    for (key, choice) in
-        [("clash-use-existing", Some(proto::Clash::UseExisting)), ("clash-replace", Some(proto::Clash::Replace)), ("clash-cancel", None)]
-    {
+    for (key, choice) in [("use-existing", Some(proto::Clash::UseExisting)), ("replace", Some(proto::Clash::Replace)), ("cancel", None)] {
         let service = with_a_movie().taken_on_disk(&taken);
         let probe = service.probe();
         let mut rt = app(service);
@@ -458,11 +456,13 @@ fn a_name_taken_asks_the_clash_dialog_and_each_answer_does_as_it_says() {
         enter(&mut rt);
         wait(&mut rt, 0.5);
         assert_eq!(dialog_title(&rt).as_deref(), Some("Live is already in Downloads"), "{key}");
-        let buttons: Vec<_> =
-            ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"].into_iter().filter(|k| rt.find(k).is_some()).collect();
-        assert_eq!(buttons, ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"], "Move's choices");
+        let buttons: Vec<_> = ["clash-cancel", "clash-move"].into_iter().filter(|k| rt.find(k).is_some()).collect();
+        assert_eq!(buttons, ["clash-cancel", "clash-move"], "the verb and Cancel");
         assert!(rt.state.bar.entries().is_empty(), "{key}: no notice: the dialog asks");
-        tap(&mut rt, key);
+        match choice {
+            Some(choice) => super::moving::answer(&mut rt, choice),
+            None => tap(&mut rt, "clash-cancel"),
+        }
         wait(&mut rt, 0.5);
         assert!(rt.state.moving.dialog().is_none(), "{key}: answered");
         let first = ("Live".to_owned(), None);

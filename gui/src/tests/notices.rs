@@ -941,7 +941,7 @@ fn a_moves_bar_line_holds_only_fixed_words_and_the_torrents_that_didnt_move_are_
     let from = rt.state.bar.entries().len();
     rt.update(|s, _| crate::model::moving::start(s, vec![0, 1, 2], proto::AbsolutePath::new("/Films").unwrap()));
     settle(&mut rt);
-    tap(&mut rt, "clash-use-existing");
+    super::moving::answer(&mut rt, proto::Clash::UseExisting);
     tap(&mut rt, "clash-cancel");
     super::wait(&mut rt, 1.0);
     only_fixed_words(&mut rt, from, &[LONG], "a Move of a selection that moved one of three");
@@ -964,7 +964,7 @@ fn a_move_whose_new_folder_changed_while_it_waited_is_listed_with_why() {
     rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::AbsolutePath::new("/Films").unwrap()));
     settle(&mut rt);
     tap(&mut rt, "clash-apply-to-rest");
-    tap(&mut rt, "clash-replace");
+    super::moving::answer(&mut rt, proto::Clash::Replace);
     super::wait(&mut rt, 0.5);
     disk.change(crate::service::DiskChange::Rewritten("/Films".into()));
     super::wait(&mut rt, 3.0);

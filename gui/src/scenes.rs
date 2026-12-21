@@ -339,6 +339,18 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("4");
         model::replacing::resume(s, &[4]);
     }),
+    // The same with the rows chosen one by one: the first and the third replace, the others keep
+    // yours, so the top row shows nothing picked (#1332).
+    ("resume-asks-mixed", |s| {
+        let files = long_files();
+        listed(s, demo_service().with_files(4, files).with_not_its_own(4, &[0, 1, 2, 3]));
+        s.table.select("4");
+        s.replacing.preset(|s| {
+            model::replacing::pick(s, Some(0), true);
+            model::replacing::pick(s, Some(2), true);
+        });
+        model::replacing::resume(s, &[4]);
+    }),
     // The same for three torrents: "· 1 of 3" and "Apply to the remaining 2".
     ("resume-asks-several", |s| {
         let lone = |id| File {
@@ -636,10 +648,9 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         let to = proto::FilePath::new("Artwork/poster.jpg").expect("a path");
         model::moving::place_files(s, 4, std::collections::BTreeMap::from([(7, to)]));
     }),
-    // Rename… in a Place's clash dialog (#1019), which a script opens by pressing it: `place-clash-names`
-    // Deutsch.srt and English.srt going into Making of, both names taken; `place-clash-rename` the
-    // Rename… of English.srt to Spanish.srt, taken; `place-clash-many` every file going into Artwork,
-    // each name taken.
+    // A Place's clash dialog with several rows: `place-clash-names` Deutsch.srt and English.srt going
+    // into Making of, both names taken; `place-clash-rename` the Rename… of English.srt to
+    // Spanish.srt, taken; `place-clash-many` every file going into Artwork, each name taken.
     ("place-clash-names", |s| {
         let at = |name: &str| std::path::PathBuf::from(format!("/Users/me/Downloads/Big Buck Bunny (2008)/Making of/{name}"));
         let taken = demo_service().taken_on_disk(at("Deutsch.srt")).taken_on_disk(at("English.srt")).taken_on_disk(at("English (2).srt"));
@@ -686,7 +697,20 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("1");
         model::moving::start(s, vec![1], archive("/Clash"));
     }),
-    // `clash` where "Ubuntu Noble.iso" is taken too (#1019): a script presses Rename… and types that
+    // `clash-files` with each row chosen one by one (#1332): the first keeps what's there, the second
+    // replaces it, the third renames with its name field open, the others stay at Rename; the top row
+    // shows nothing picked.
+    ("clash-mixed", |s| {
+        s.service = Box::new(moves().holding_all(format!("{ARCHIVE}/Films")));
+        s.table.select("4");
+        s.moving.preset(|s| {
+            model::moving::pick(s, Some(0), proto::Clash::UseExisting);
+            model::moving::pick(s, Some(1), proto::Clash::Replace);
+            model::moving::pick(s, Some(2), proto::Clash::Rename);
+        });
+        model::moving::start(s, vec![4], archive("/Films"));
+    }),
+    // `clash` where "Ubuntu Noble.iso" is taken too: a script opens its row's Rename and types that
     // name, and the dialog asks again about it.
     ("clash-name-taken", |s| {
         s.service = Box::new(moves().taken_on_disk(format!("{ARCHIVE}/Clash/Ubuntu Noble.iso")));
@@ -804,7 +828,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("4");
         model::moving::start(s, vec![4], archive("/Films"));
     }),
-    // A clashing file whose path is longer than a line of the dialog (#420): it wraps, whole.
+    // A clashing file whose path is longer than a line of the dialog (#420): it's cut in the middle.
     ("clash-long-path", |s| {
         let folder = format!("{ARCHIVE}/Films and series/Documentaries about the history of the long and winding road/Season 01");
         s.service = Box::new(moves().holding_all(folder.clone()));

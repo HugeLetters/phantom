@@ -333,11 +333,10 @@ fn something_at_a_new_path_asks_in_the_clash_dialog() {
     rt.paste("back");
     key(&mut rt, Key::Enter);
     settle(&mut rt);
-    assert!(rt.find("clash-replace").is_some() && rt.find("clash-use-existing").is_some(), "the clash dialog");
-    assert!(rt.find("clash-rename").is_some(), "Rename… is offered (#1019)");
+    assert!(rt.find("clash-pick-0").is_some() && rt.find("clash-move").is_some(), "the clash dialog, a row for the file");
     assert!(texts(&rt, "clash").iter().any(|t| t.contains("back.jpg") && t.contains("Cover")), "{:?}", texts(&rt, "clash"));
     assert_eq!(paths(&rt)[2], "Cover/front.jpg", "nothing moved yet");
-    tap(&mut rt, "clash-replace");
+    super::moving::answer(&mut rt, proto::Clash::Replace);
     settle(&mut rt);
     let sent = places_sent(&probe);
     assert!(

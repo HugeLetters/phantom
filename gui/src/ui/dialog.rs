@@ -142,7 +142,7 @@ impl Ui {
     /// `rows` one under another, in a list at most `max_h` tall that scrolls past it, with a hairline
     /// right under it, exactly the dialog's width with no gap, drawn only while the list can scroll
     /// (the sheets' hint, #1332). The list is keyed `key`, its hairline `<key>-rule`.
-    pub fn scrolling_rows(&self, key: &str, max_h: f32, rows: Vec<El>) -> El {
+    pub fn scrolling_rows(&self, key: &str, max_h: f32, window: Option<(f32, f32)>, rows: Vec<El>) -> El {
         let k = &self.k;
         let scrolls = rune::runtime_slot(|| RowsScroll(Live::new(0.0)), None).borrow().0.clone();
         let watch = scrolls.clone();
@@ -164,7 +164,8 @@ impl Ui {
             .a11y_hidden()
             .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0)));
         // Over the dialog's padding on both sides, so it spans the card.
-        let across = col().w_full().ml(-self.spacing.s7).mr(-self.spacing.s7).a11y_hidden().child(rule);
+        let width = self.dialog_room(window) + 2.0 * self.spacing.s7;
+        let across = col().w(width).ml(-self.spacing.s7).a11y_hidden().child(rule);
         col().w_full().child(list).child(across)
     }
 

@@ -83,7 +83,7 @@ fn body(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
         col().key(format!("replace-row-{i}")).w_full().gap(ui.spacing().s2).child(line).child(row().w_full().child(choice))
     });
     let max_h = window.map_or(ROWS_MAX, |(_, h)| (h - ROWS_AROUND).clamp(ROWS_MIN, ROWS_MAX));
-    let list = ui.scrolling_rows("replace-files", max_h, lines.collect());
+    let list = ui.scrolling_rows("replace-files", max_h, window, lines.collect());
     let mut body = col().key("replace-body").w_full().gap(ui.spacing().s5);
     if yours.len() > 1 {
         let label = ui.dialog_small(&display::moving::clash_all_files(yours.len()), false).key("replace-all");

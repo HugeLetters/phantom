@@ -164,7 +164,7 @@ fn rows(clash: &Clash, ui: &Ui, window: Option<(f32, f32)>) -> El {
         }
     });
     let max_h = window.map_or(ROWS_MAX, |(_, h)| (h - ROWS_AROUND).clamp(ROWS_MIN, ROWS_MAX));
-    ui.scrolling_rows("clash-files", max_h, lines.collect())
+    ui.scrolling_rows("clash-files", max_h, window, lines.collect())
 }
 
 /// A row's second line: the choices, and, once Rename opened it, the name field in the room beside

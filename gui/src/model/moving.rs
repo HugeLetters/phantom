@@ -176,6 +176,19 @@ pub struct Moving {
     state: machine::State,
     /// What's under way for the Move on the floor: its picker open, or its check sent.
     begun: machine::Begun,
+    /// A scene's: what to do to the app once a dialog opens, to show it with choices made.
+    #[cfg(feature = "headless")]
+    preset: Option<fn(&mut Phantom)>,
+}
+
+/// A dialog was asked: the question beats what's open to look at, which closes; behind the open
+/// dialog, another question, it waits.
+fn opened(s: &mut Phantom) {
+    crate::overlay::opening(s, Overlay::Clash);
+    #[cfg(feature = "headless")]
+    if let Some(preset) = s.moving.preset {
+        preset(s);
+    }
 }
 
 impl Moving {
@@ -202,6 +215,12 @@ impl Moving {
         }
     }
 
+    /// A scene's choices: `preset` runs on the app each time a dialog opens.
+    #[cfg(feature = "headless")]
+    pub fn preset(&mut self, preset: fn(&mut Phantom)) {
+        self.preset = Some(preset);
+    }
+
     /// No Move is asked about, and none waits.
     #[cfg(test)]
     pub fn idle(&self) -> bool {
@@ -217,7 +236,7 @@ impl Moving {
         let move_ = Move { to, order, skipped: Vec::new(), selected: 1, leaves: None, rename, place };
         let clashing = VecDeque::from([(clash.id, Vec::new(), clash.other)]);
         let now = Asking { move_, clashing, chosen: BTreeMap::new(), of: 1, dialog: clash };
-        Moving { state: State::Asking { now, waiting: VecDeque::new() }, begun: machine::Begun::Nothing }
+        Moving { state: State::Asking { now, waiting: VecDeque::new() }, begun: machine::Begun::Nothing, ..Default::default() }
     }
 }
 
@@ -521,7 +540,7 @@ fn check(s: &mut Phantom, move_: Move) {
                             step(s, Observed::Clashing(Asking { move_, clashing, chosen: BTreeMap::new(), of, dialog }).into());
                             // The question beats what's open to look at, which closes; behind the
                             // open dialog, another question, it waits.
-                            crate::overlay::opening(s, Overlay::Clash);
+                            opened(s);
                         }
                         None => {
                             step(s, Observed::Over.into());
@@ -550,7 +569,7 @@ fn check_rename(s: &mut Phantom, id: TorrentId, name: FileName, move_: Move) {
         match dialog(s, &move_, &clashing, clashing.len()) {
             Some(dialog) => {
                 step(s, Observed::Clashing(Asking { move_, clashing, chosen: BTreeMap::new(), of: 1, dialog }).into());
-                crate::overlay::opening(s, Overlay::Clash);
+                opened(s);
             }
             None => {
                 step(s, Observed::Over.into());
@@ -568,7 +587,7 @@ fn check_place(s: &mut Phantom, id: TorrentId, to: BTreeMap<usize, FilePath>, mo
         match dialog(s, &move_, &clashing, clashing.len()) {
             Some(dialog) => {
                 step(s, Observed::Clashing(Asking { move_, clashing, chosen: BTreeMap::new(), of: 1, dialog }).into());
-                crate::overlay::opening(s, Overlay::Clash);
+                opened(s);
             }
             None => {
                 step(s, Observed::Over.into());

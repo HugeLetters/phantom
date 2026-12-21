@@ -1649,8 +1649,8 @@ impl StateMachineTest for Screen {
             Action::Clash(pick) => {
                 let before = sut.shown.all().len();
                 match pick {
-                    ClashPick::UseExisting => press(rt, "clash-use-existing"),
-                    ClashPick::Replace => press(rt, "clash-replace"),
+                    ClashPick::UseExisting => clash_answer(rt, 0),
+                    ClashPick::Replace => clash_answer(rt, 1),
                     ClashPick::Cancel => press(rt, "clash-cancel"),
                     ClashPick::Escape => rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }),
                     ClashPick::Reveal => press(rt, "clash-reveal-0"),
@@ -2064,6 +2064,15 @@ fn step(rt: &mut Runtime<Phantom>) {
 
 /// Presses the element at `key`, if it's there; a disabled button does nothing. A note open by
 /// Add takes the first click anywhere (it closes), so the person closes it first.
+/// The clash dialog answered for every file with choice `at` (Use existing 0, Replace 1): a press on
+/// the top row's segment (or the one row's), then on the verb; nothing happens where the dialog has
+/// no choice to make (another torrent's files).
+fn clash_answer(rt: &mut Runtime<Phantom>, at: usize) {
+    let row = if rt.find("clash-top").is_some() { "clash-top" } else { "clash-pick-0" };
+    press(rt, &format!("{row}/#0/segment{at}"));
+    press(rt, "clash-move");
+}
+
 pub(crate) fn press(rt: &mut Runtime<Phantom>, key: &str) {
     close_notes(rt);
     if let Some((x, y)) = rt.find(key) {

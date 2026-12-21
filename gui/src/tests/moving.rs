@@ -695,6 +695,14 @@ fn tooltip_on(rt: &mut Runtime<Phantom>, key: &str) -> Vec<String> {
     shown(rt)
 }
 
+/// What the tooltip says after the pointer rests on segment `i` of the three of the control keyed `key`.
+fn tooltip_on_segment(rt: &mut Runtime<Phantom>, key: &str, i: usize) -> Vec<String> {
+    let at = super::generated::rect_of(rt, key).unwrap_or_else(|| panic!("{key}"));
+    rt.pointer_move(at[0] + at[2] * (2 * i + 1) as f32 / 6.0, at[1] + at[3] / 2.0);
+    wait(rt, 0.7);
+    rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains("clash-tip-content")).filter_map(|e| e.text).collect()
+}
+
 /// The title is the question, with where the dialog is among the selection's ("· 1 of 3"); each
 /// choice says what it does only on hover, and no text explains them: the body is the paths.
 #[test]
@@ -705,15 +713,15 @@ fn the_title_asks_with_a_counter_and_each_choice_says_what_it_does_on_hover() {
     start(&mut rt, "/Films");
     assert_eq!(super::texts(&rt, "clash-title"), ["A is already in Films · 1 of 3"]);
     assert_eq!(
-        tooltip_on(&mut rt, "clash-pick-0/#0/segment0"),
+        tooltip_on_segment(&mut rt, "clash-pick-0", 0),
         ["Keep the file there; the torrent's own copy goes to the Trash"]
     );
     assert_eq!(
-        tooltip_on(&mut rt, "clash-pick-0/#0/segment1"),
+        tooltip_on_segment(&mut rt, "clash-pick-0", 1),
         ["The file there goes to the Trash, and the torrent's own takes its place"]
     );
     assert_eq!(
-        tooltip_on(&mut rt, "clash-pick-0/#0/segment2"),
+        tooltip_on_segment(&mut rt, "clash-pick-0", 2),
         ["Keep the file there, and put the torrent's beside it under another name"]
     );
     assert_eq!(tooltip_on(&mut rt, "clash-title"), Vec::<String>::new(), "gone once the pointer leaves");
@@ -1236,7 +1244,7 @@ fn rename_opens_a_field_in_the_row_that_moves_nothing_and_names_only_its_file() 
     let before: Vec<_> = keys.iter().map(|k| super::generated::rect_of(&rt, k).expect(k)).collect();
     press(&mut rt, &row_segment(0, 2));
     let field = rt.state.moving.dialog().and_then(|c| c.rows[0].name.as_ref()).map(|n| n.field.clone()).expect("the name field");
-    assert_eq!((field.text.as_str(), field.anchor, field.focus, field.focused), ("00 Song (2).flac", 0, 7, true), "a free name, its stem selected");
+    assert_eq!((field.text.as_str(), field.anchor, field.focus, field.focused), ("00 Song (2).flac", 0, 11, true), "a free name, its stem selected");
     let after: Vec<_> = keys.iter().map(|k| super::generated::rect_of(&rt, k).expect(k)).collect();
     assert_eq!(before, after, "nothing moved when the field opened");
     assert!(super::generated::rect_of(&rt, "clash-name-field-0").is_some(), "the field is in the row");

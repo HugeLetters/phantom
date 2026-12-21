@@ -27,6 +27,9 @@ use crate::platform::Show;
 #[derive(Debug, Default)]
 pub struct Replacing {
     ask: Option<Ask>,
+    /// A scene's: what to do to the app once the dialog opens, to show it with choices made.
+    #[cfg(feature = "headless")]
+    preset: Option<fn(&mut Phantom)>,
 }
 
 /// A torrent to ask about.
@@ -130,6 +133,12 @@ impl Replacing {
     pub fn dialog(&self) -> Option<&Ask> {
         self.ask.as_ref()
     }
+
+    /// A scene's choices: `preset` runs on the app each time the dialog opens.
+    #[cfg(feature = "headless")]
+    pub fn preset(&mut self, preset: fn(&mut Phantom)) {
+        self.preset = Some(preset);
+    }
 }
 
 /// The dialog, while it's drawn: it asks, and no other overlay is up over it.
@@ -195,6 +204,10 @@ fn ask(s: &mut Phantom, ids: Vec<(TorrentId, Vec<PathBuf>)>) {
             let of = ask.len();
             s.replacing.ask = Some(Ask { queue: ask.into(), explained: None, of, apply_to_rest: false, replace: Vec::new() });
             crate::overlay::opening(s, Overlay::Replace);
+            #[cfg(feature = "headless")]
+            if let Some(preset) = s.replacing.preset {
+                preset(s);
+            }
         }
     }
     // Their files' indices come with their details, which the pane has for one torrent only.
@@ -299,5 +312,5 @@ pub fn showing_yours(names: &[&str], yours: &[&str]) -> Replacing {
             asked
         })
         .collect();
-    Replacing { ask: Some(Ask { of: queue.len(), queue, explained: None, apply_to_rest: false, replace: Vec::new() }) }
+    Replacing { ask: Some(Ask { of: queue.len(), queue, explained: None, apply_to_rest: false, replace: Vec::new() }), ..Default::default() }
 }

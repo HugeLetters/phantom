@@ -38,7 +38,29 @@ fn resume_sent(probe: &crate::service::Probe) -> Vec<Vec<TorrentId>> {
 }
 
 fn replace_sent(probe: &crate::service::Probe) -> Vec<Vec<TorrentId>> {
-    probe.commands().into_iter().filter(|(_, c)| *c == TorrentCommand::Replace { keep: Default::default() }).map(|(ids, _)| ids).collect()
+    probe.commands().into_iter().filter(|(_, c)| matches!(c, TorrentCommand::Replace { keep } if keep.is_empty())).map(|(ids, _)| ids).collect()
+}
+
+/// Every Replace sent, with the files it keeps.
+fn replaces_with_keep(probe: &crate::service::Probe) -> Vec<(Vec<TorrentId>, Vec<usize>)> {
+    probe
+        .commands()
+        .into_iter()
+        .filter_map(|(ids, c)| match c {
+            TorrentCommand::Replace { keep } => Some((ids, keep.into_iter().collect())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Says yes to every file of the torrent asked about, as a person does: Replace on the top row (or
+/// the one row), then the verb.
+fn say_replace(rt: &mut Runtime<Phantom>) {
+    let key = if rt.find("replace-top").is_some() { "replace-top/#0/segment1" } else { "replace-pick-0/#0/segment1" };
+    if rt.find(key).is_some() {
+        tap(rt, key);
+    }
+    tap(rt, "replace-replace");
 }
 
 /// Selects torrents `ids` by their rows: a click, then ⌘-clicks are not needed, they are in a run.
@@ -71,7 +93,7 @@ fn resume_at_files_dont_match_asks_and_replace_answers_yes() {
     assert!(rt.find("replace-apply-to-rest").is_none(), "nothing more to ask");
     assert_eq!(resume_sent(&probe), [vec![1]], "the service was asked, and refused");
     assert!(replace_sent(&probe).is_empty(), "nothing is replaced before the answer");
-    tap(&mut rt, "replace-replace");
+    say_replace(&mut rt);
     assert!(rt.find("replace-dialog").is_none(), "answered");
     assert_eq!(replace_sent(&probe), [vec![1]]);
     assert_eq!(resume_sent(&probe).len(), 1, "Replace, not another Resume");
@@ -108,17 +130,17 @@ fn several_are_asked_in_turn_with_a_counter() {
     select_rows(&mut rt, 1, 3);
     row_pick(&mut rt, 1, "Resume");
     assert_eq!(title(&rt), Some(format!("{QUESTION} · 1 of 3")));
-    assert_eq!(texts(&rt, "replace-body"), ["One"], "which torrent it is");
+    assert_eq!(texts(&rt, "replace-body")[0], "One", "which torrent it is");
     assert!(texts(&rt, "replace-apply-to-rest").iter().any(|t| t == "Apply to the remaining 2"));
-    tap(&mut rt, "replace-replace");
+    say_replace(&mut rt);
     assert_eq!(title(&rt), Some(format!("{QUESTION} · 2 of 3")));
     assert!(replace_sent(&probe).is_empty(), "nothing sent until the last is answered");
     tap(&mut rt, "replace-cancel");
     assert_eq!(title(&rt), Some(format!("{QUESTION} · 3 of 3")));
     assert!(rt.find("replace-apply-to-rest").is_none(), "none remain");
-    tap(&mut rt, "replace-replace");
+    say_replace(&mut rt);
     assert!(rt.find("replace-dialog").is_none());
-    assert_eq!(replace_sent(&probe), [vec![1, 3]]);
+    assert_eq!(replace_sent(&probe), [vec![1], vec![3]], "one Replace each");
     assert_eq!(find_torrent(&rt, 2).status, Status::FilesDontMatch, "the one that was cancelled");
 }
 
@@ -131,9 +153,9 @@ fn apply_to_the_remaining_answers_the_rest() {
     select_rows(&mut rt, 1, 3);
     row_pick(&mut rt, 1, "Resume");
     tap(&mut rt, "replace-apply-to-rest");
-    tap(&mut rt, "replace-replace");
+    say_replace(&mut rt);
     assert!(rt.find("replace-dialog").is_none(), "all answered");
-    assert_eq!(replace_sent(&probe), [vec![1, 2, 3]]);
+    assert_eq!(replace_sent(&probe), [vec![1], vec![2], vec![3]], "one Replace each");
     let mut rt = app(mismatched());
     select_rows(&mut rt, 1, 3);
     row_pick(&mut rt, 1, "Resume");
@@ -199,11 +221,12 @@ fn a_resume_sent_without_asking_is_refused_with_the_question() {
     assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
 }
 
-/// A torrent of five files, four of them the person's own at their paths: the dialog lists three below the folder the
-/// torrent was added into (its own name first), then "and 1 more", a Reveal icon at the end of each; the torrent's name is
-/// no longer shown. The torrent's file Off isn't the person's, so it isn't listed.
+/// A torrent of five files, four of them the person's own at their paths: the dialog lists all four
+/// below the folder the torrent was added into (its own name first), in rows that scroll past about
+/// four, a Reveal icon at the end of each, each at Keep yours; the torrent's name is no longer shown.
+/// The torrent's file Off isn't the person's, so it isn't listed.
 #[test]
-fn the_dialog_lists_the_persons_files_that_go_to_the_trash() {
+fn the_dialog_lists_the_persons_files_with_keep_yours_each() {
     let file = |index: usize| File {
         original: None,
         index,
@@ -224,19 +247,53 @@ fn the_dialog_lists_the_persons_files_that_go_to_the_trash() {
     tap(&mut rt, "rows/1");
     row_pick(&mut rt, 1, "Resume");
     let said = texts(&rt, "replace-body");
-    for listed in ["Album/disc/0.flac", "Album/disc/1.flac", "Album/disc/2.flac", "and 1 more"] {
+    for listed in ["Album/disc/0.flac", "Album/disc/1.flac", "Album/disc/2.flac", "Album/disc/3.flac"] {
         assert!(said.contains(&listed.to_owned()), "{listed} in {said:?}");
     }
-    assert!(!said.iter().any(|t| t.contains("3.flac") || t.contains("4.flac") || t == "Album"), "only three, and not the name: {said:?}");
-    for key in ["replace-reveal-0", "replace-reveal-1", "replace-reveal-2"] {
-        assert!(rt.find(key).is_some(), "{key}");
+    assert!(!said.iter().any(|t| t.contains("4.flac") || t == "Album"), "only the person's, and not the name: {said:?}");
+    assert_eq!(texts(&rt, "replace-all"), ["All 4 files"]);
+    for i in 0..4 {
+        assert!(rt.find(&format!("replace-reveal-{i}")).is_some(), "reveal {i}");
     }
-    assert!(rt.find("replace-reveal-3").is_none());
+    assert!(rt.find("replace-reveal-4").is_none());
+    assert!(rt.state.replacing.dialog().is_some_and(|a| a.top() == Some(false)), "every row keeps yours");
     // Each path is `Ui::path`'s: its line, and the whole path on disk on hover.
     assert!(super::generated::rect_of(&rt, "replace-path-0-line").is_some(), "a path line of Ui::path");
     let first = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path-0")).expect("the first path");
     let whole = first.help.expect("whole on hover");
     assert!(whole.ends_with("Album/disc/0.flac") && std::path::Path::new(&whole).is_absolute(), "{whole}");
+}
+
+/// A file kept isn't trashed: Replace with two rows picked sends `keep` for the other two, by index,
+/// which the torrent's details name; the verb with every row at Keep yours replaces nothing.
+#[test]
+fn replace_keeps_the_files_left_at_keep_yours() {
+    let file = |index: usize| File {
+        original: None,
+        index,
+        path: format!("disc/{index}.flac").into(),
+        size_bytes: 10 * MIB,
+        progress_bytes: Some(0),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: false,
+        too_big: None,
+    };
+    let service = MemoryService::new()
+        .with_torrents(vec![torrent(1, "Album")])
+        .with_files(1, (0..4).map(file).collect())
+        .with_not_its_own(1, &[0, 1, 2, 3]);
+    let probe = service.probe();
+    let mut rt = app(service);
+    tap(&mut rt, "rows/1");
+    row_pick(&mut rt, 1, "Resume");
+    wait(&mut rt, 0.3);
+    tap(&mut rt, "replace-pick-0/#0/segment1");
+    tap(&mut rt, "replace-pick-2/#0/segment1");
+    assert_eq!(rt.state.replacing.dialog().and_then(|a| a.top()), None, "mixed");
+    tap(&mut rt, "replace-replace");
+    assert_eq!(replaces_with_keep(&probe), [(vec![1], vec![1, 3])]);
 }
 
 /// A path longer than the dialog's line is cut in the middle, its file's name and its folder kept,
