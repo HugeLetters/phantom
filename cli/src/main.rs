@@ -802,7 +802,7 @@ mod settings_tests {
         assert_eq!(resume(true), proto::TorrentCommand::Replace { keep: Default::default() });
         let asked = Failure::Refused(Refusal::Torrent { id: 3, why: TorrentRefusal::AsksFirst { yours: Vec::new() } });
         let said = resume_fix(asked).to_string();
-        assert!(said.contains("Replace your files with the torrent's? Yours go to the Trash."), "{said}");
+        assert!(said.contains("Replace your files with the torrent's? Those replaced go to the Trash."), "{said}");
         assert!(said.ends_with("pass --replace to say yes"), "{said}");
     }
 
