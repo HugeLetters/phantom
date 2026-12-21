@@ -208,8 +208,9 @@ started it, else Move), each holding a free name, the part before the extension 
 service as they open (`Request::FreePlaces`). Return sends all, Tab goes to the next field, Escape goes
 back to the choices, Cancel moves nothing, not even files that didn't clash; a name not allowed (empty,
 `/`, another file of the torrent's, two fields alike, only the case differing) sends nothing and is said
-under its field. The Place is sent again as asked, each clashing file's Rename under its field's name
-(`Choice::Rename`, #1332): a name taken by now refuses it whole (`NameTaken`). A placed file shows its new path in the Files list, and its info's on hover ("Original:
+under its field. The Place is sent again at the new paths with no answer to a clash, so nothing is
+replaced or used: a name taken by now refuses it whole, and the dialog asks only about the files still
+clashing, the other new names kept. A placed file shows its new path in the Files list, and its info's on hover ("Original:
 Season 1/e01.mkv"). One step of Undo, which puts them back, asking nothing (anything at an old path
 refuses it).
 _Avoid_: organize, relocate (a file)

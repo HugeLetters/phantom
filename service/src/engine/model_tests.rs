@@ -157,8 +157,11 @@ impl Held {
 }
 
 /// A clash dialog's answer as the model draws it (#1332): Use existing or Replace for every clashing
-/// file, but those `files` names (by the pack's file), which take the other. A per-file Rename is the
-/// engine tests' (`tests/moving.rs`): the model keeps two paths per file.
+/// file, but those `files` names (by the pack's file), which take the other. Rename, for the rest or a
+/// file, is the engine tests' (`tests/clash_per_file.rs`), not the model's: the model keeps each file at
+/// its name or `S/<name>`, at one of two places, and a renamed file is at a third path from then on (every
+/// Move, Place, Delete and undo after it follows it there), with the person's file at its name, which
+/// nothing tracks. Following both is a model of paths per file, not a step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Chose {
     pub rest: proto::Clash,
@@ -9296,6 +9299,21 @@ fn a_delete_undone_before_it_moved_anything_then_a_crash_leaves_the_torrent_as_i
         Undo,
         Burst(vec![Edit { pack: 0, file: 0 }, Kill]),
     ]);
+}
+
+/// A clash answered per file (#1332): the person's files at two new paths, a Move's and a Place's, one
+/// taking the rest's choice and the other the other choice, its own.
+#[test]
+fn a_clash_answered_per_file() {
+    use Step::*;
+    for rest in [proto::Clash::UseExisting, proto::Clash::Replace] {
+        let choice = Chose { rest, files: BTreeSet::from([1]) };
+        let add = Add { pack: Some(0), paused: false };
+        let away = |file| PutAway { pack: 0, file, what: OnDisk::Other };
+        replay(&[add.clone(), Burst(vec![away(0), away(1), MoveAnswered { id: 0, choice: choice.clone() }])]);
+        let aside = |file| PutAside { pack: 0, file, what: OnDisk::Other };
+        replay(&[add, Burst(vec![aside(0), aside(1), Place { id: 0, files: vec![0, 1, 2], choice: Some(choice) }])]);
+    }
 }
 
 /// Rule 7's clash dialog answered: the person's file at the new place, Use Existing takes it as it is

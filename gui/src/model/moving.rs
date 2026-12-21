@@ -900,12 +900,9 @@ fn send(s: &mut Phantom, move_: Move, chosen: BTreeMap<TorrentId, (Choice, Vec<F
             Some((Choice::Use(choice), found)) => {
                 super::send_place(s, *id, place.to, Some(answered(choice, BTreeMap::new(), found)), |_, _| {});
             }
-            // Rename…: each file under the name its field has, beside what's there (#1019, #1332).
-            Some((Choice::Place(to), found)) => {
-                let named = |path: &proto::FilePath| FileName::new(path.parts().last().unwrap_or_default()).ok();
-                let files = to.iter().filter_map(|(i, path)| Some((*i, proto::Choice::Rename { name: named(path)? }))).collect();
-                super::send_place(s, *id, place.to, Some(answered(proto::Clash::Rename, files, found)), |_, _| {});
-            }
+            // Rename…: the Place again at the new paths, asked about afresh (#1019): a name taken
+            // meanwhile asks again, which a `proto::Choice::Rename` refused as NameTaken wouldn't.
+            Some((Choice::Place(to), _)) => place_files(s, *id, to),
             Some((Choice::Rename(_) | Choice::Skip, _)) | None => {}
         }
         return;
