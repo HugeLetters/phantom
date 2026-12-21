@@ -98,7 +98,6 @@ fn reveal_is_named_for_each_platforms_file_manager() {
     );
     let mac = cfg!(target_os = "macos");
     assert_eq!((reveal(), reveal_file("a.mkv")), (reveal_on(mac), reveal_file_on("a.mkv", mac)));
-    assert_eq!(clash_choices()[3], reveal());
 }
 
 /// A Rename's clash asks about the new name: the name itself when it's the one file there, else
@@ -443,9 +442,18 @@ fn the_name_problem_for_phantoms_own_names_says_both() {
     assert_eq!(name_problem(proto::NameProblem::Phantoms), "“.phantom” and names starting with “.phantom-” are Phantom's own");
 }
 
-/// Replace in a Move's, a Rename's or a file Place's clash dialog: the files there go to the Trash,
-/// whoever's they are, and the torrent's own take their place.
+/// Replace in a Move's, a Rename's or a file Place's clash dialog: the file there goes to the Trash,
+/// whoever's it is, and the torrent's own takes its place.
 #[test]
-fn replace_in_a_clash_dialog_says_where_the_files_go() {
-    assert_eq!(clash_choice_help()[1], "The files there go to the Trash, and the torrent's own take their place.");
+fn replace_in_a_clash_dialog_says_where_the_file_goes() {
+    assert_eq!(clash_pick_help()[1], "The file there goes to the Trash, and the torrent's own takes its place");
+}
+
+/// Rename's suggestion numbers a file's name before its extension, and a dotfile or a bare name at its end.
+#[test]
+fn a_clash_renames_a_file_beside_it_with_a_number_before_its_extension() {
+    assert_eq!(clash_numbered("a.bin", 2), "a (2).bin");
+    assert_eq!(clash_numbered("a.tar.gz", 3), "a.tar (3).gz");
+    assert_eq!(clash_numbered("README", 2), "README (2)");
+    assert_eq!(clash_numbered(".hidden", 2), ".hidden (2)");
 }

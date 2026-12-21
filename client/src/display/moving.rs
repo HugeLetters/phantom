@@ -97,29 +97,34 @@ pub fn clash_show_in_list() -> &'static str {
     "Show in list"
 }
 
-/// Under the paths the Replace dialog shows, for those it leaves out: "and 2 more".
-pub fn replace_more(more: usize) -> String {
-    format!("and {more} more")
+/// The three choices of a clash's rows and of its top row, in order: use what's there, put the
+/// torrent's over it, put the torrent's file beside it under another name.
+pub fn clash_picks() -> [&'static str; 3] {
+    ["Use existing", "Replace", "Rename"]
 }
 
-/// What the clash dialog asks once Rename… is pressed: "A new name for Album in Films".
-pub fn clash_new_name(name: &str, to: &AbsolutePath) -> String {
-    format!("A new name for {name} in {}", folder_name(to))
+/// What each of those does, as its tooltip.
+pub fn clash_pick_help() -> [&'static str; 3] {
+    [
+        "Keep the file there; the torrent's own copy goes to the Trash",
+        "The file there goes to the Trash, and the torrent's own takes its place",
+        "Keep the file there, and put the torrent's beside it under another name",
+    ]
 }
 
-/// What the clash dialog asks once Rename… is pressed for a Place's clashing files (#1019): "A new name
-/// for poster.jpg in Season 1", "New names for 2 files in Season 1". `was` are the names that clash.
-pub fn clash_new_names(was: &[String], to: &AbsolutePath) -> String {
-    match was {
-        [one] => format!("A new name for {one} in {}", folder_name(to)),
-        _ => format!("New names for {} files in {}", was.len(), folder_name(to)),
-    }
+/// The clash dialog's top row, which sets every file at once: "All 18 files".
+pub fn clash_all_files(n: usize) -> String {
+    format!("All {n} files")
 }
 
-/// The choices a clash offers, in order: use what's there, put the torrent's over it, don't move,
-/// show them, and move it in under another name; and the name field's own, which moves it.
-pub fn clash_choices() -> [&'static str; 6] {
-    ["Use existing", "Replace", "Cancel", reveal(), "Rename…", "Move"]
+/// The clash dialog's buttons: Cancel, then the verb of a Move and of a Rename.
+pub fn clash_buttons() -> [&'static str; 3] {
+    ["Cancel", "Move", "Rename"]
+}
+
+/// A name field's label in a clash's row, and the hint under it when the name isn't one.
+pub fn clash_name_label() -> &'static str {
+    "New name"
 }
 
 /// The clash dialog's checkbox when `remaining` more torrents of the selection clash: "Apply to
@@ -128,19 +133,24 @@ pub fn clash_apply_to_remaining(remaining: usize) -> String {
     format!("Apply to the remaining {remaining}")
 }
 
-/// What each of a clash's choices does, as its tooltip: Use existing, Replace, Rename….
-pub fn clash_choice_help() -> [&'static str; 3] {
-    [
-        "Keep the files there; this torrent's go to the Trash",
-        "The files there go to the Trash, and the torrent's own take their place.",
-        "Move it in under another name",
-    ]
+/// The numbered name a clashing file's Rename suggests, beside the one that's there: `a.bin` →
+/// `a (2).bin`, before the extension.
+pub fn clash_numbered(name: &str, n: usize) -> String {
+    let at = match name.rfind('.') {
+        Some(0) | None => name.len(),
+        Some(dot) => dot,
+    };
+    format!("{} ({n}){}", &name[..at], &name[at..])
 }
 
-/// What differs in a Rename's clash dialog: Rename…'s tooltip, and the name field's button, which
-/// renames it.
-pub fn clash_renaming() -> [&'static str; 2] {
-    ["Give it another name", "Rename"]
+/// The Replace dialog's two choices for each of the person's files, in order: keep it, or put the
+/// torrent's over it; and what each does, as its tooltip.
+pub fn replace_picks() -> [&'static str; 2] {
+    ["Keep yours", "Replace"]
+}
+
+pub fn replace_pick_help() -> [&'static str; 2] {
+    ["Your file stays where it is, and the torrent doesn't download it", "Your file goes to the Trash, and the torrent's takes its place"]
 }
 
 /// Why a Move didn't happen, as a sentence's tail: "the new destination's disk is full".

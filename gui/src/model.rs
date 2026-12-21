@@ -482,6 +482,7 @@ impl Phantom {
                 let detailed = snapshot.details.iter().map(|d| d.id).collect();
                 let seen = pane::machine::Event::Observed(pane::machine::Observed::Snapshot { listed, detailed });
                 self.pane.state = pane::machine::decide(&self.pane.state, &seen);
+                replacing::learn(self, &snapshot.details);
                 self.show_details(snapshot.details);
             }
             Live::Connection(connection) => {
@@ -1294,6 +1295,32 @@ pub fn rename(s: &mut Phantom, id: TorrentId, name: proto::FileName) {
     moving::rename_torrent(s, id, name);
 }
 
+/// What a Rename or a Place does with its refusal: sent with no answer, a clash is the dialog's
+/// (`Some` of the files found); sent with one, a name chosen for a file that something took by now
+/// asks again (`Some` of none). Either is taken from the failures; anything else is told as ever.
+fn clash_held(
+    asks: bool,
+    clashed: impl FnOnce(&mut Phantom, Option<Vec<proto::Found>>) + Send + 'static,
+) -> impl FnOnce(&mut Phantom, &mut Vec<(TorrentId, client::Failure)>) + Send + 'static {
+    move |s, failed| {
+        let at = failed.iter().position(|(_, failure)| match failure {
+            client::Failure::Refused(proto::Refusal::Torrent { why, .. }) => match why {
+                proto::TorrentRefusal::Clash { .. } => asks,
+                proto::TorrentRefusal::NameTaken { .. } => !asks,
+                _ => false,
+            },
+            _ => false,
+        });
+        match at.map(|at| failed.remove(at).1) {
+            Some(client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::Clash { files }, .. })) => {
+                clashed(s, Some(files))
+            }
+            Some(_) => clashed(s, Some(Vec::new())),
+            None => clashed(s, None),
+        }
+    }
+}
+
 /// Sends the Rename of torrent `id` to `name`, `clash` answering what's there, if its dialog asked.
 /// What it did is told in the status bar under its new name, its notice with an Undo of it; a
 /// refusal, as any command's failure. Unanswered, a clash isn't: `clashed` has its files (and
@@ -1309,18 +1336,7 @@ pub(crate) fn send_rename(
     // The newest change from now: ⌘Z takes it even before a snapshot lists it (#255).
     let pending = crate::changes::acted(s, after, vec![id]);
     let (was, now) = (s.torrents.iter().find(|t| t.id == id).map(|t| t.display_name().to_owned()), name.to_string());
-    let asks = clash.is_none();
-    let held = move |s: &mut Phantom, failed: &mut Vec<(TorrentId, client::Failure)>| {
-        let clash = failed.iter().position(|(_, failure)| {
-            matches!(failure, client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::Clash { .. }, .. }))
-        });
-        match clash.filter(|_| asks).map(|at| failed.remove(at).1) {
-            Some(client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::Clash { files }, .. })) => {
-                clashed(s, Some(files))
-            }
-            _ => clashed(s, None),
-        }
-    };
+    let held = clash_held(clash.is_none(), clashed);
     let command = TorrentCommand::Rename { name, clash };
     command_holding(
         &mut *s.service,
@@ -1371,18 +1387,7 @@ pub(crate) fn send_place(
         false => s.torrents.iter().filter(|t| t.id == id).map(|t| t.display_name().to_owned()).collect(),
     };
     names.extend(moved.iter().map(|(old, new)| display::changed(&old.to_string_lossy(), &new.to_string_lossy())));
-    let asks = clash.is_none();
-    let held = move |s: &mut Phantom, failed: &mut Vec<(TorrentId, client::Failure)>| {
-        let clash = failed.iter().position(|(_, failure)| {
-            matches!(failure, client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::Clash { .. }, .. }))
-        });
-        match clash.filter(|_| asks).map(|at| failed.remove(at).1) {
-            Some(client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::Clash { files }, .. })) => {
-                clashed(s, Some(files))
-            }
-            _ => clashed(s, None),
-        }
-    };
+    let held = clash_held(clash.is_none(), clashed);
     let action = match renames {
         true => proto::UndoAction::Rename,
         false => proto::UndoAction::PlaceFiles { count: to.len() },

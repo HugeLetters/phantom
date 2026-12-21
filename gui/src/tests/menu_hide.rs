@@ -115,9 +115,9 @@ fn a_modal_greys_what_applies_and_does_not_make_it_vanish() {
         apply_to_rest: false,
         renames: None,
         places: false,
-        names: None,
+        rows: Vec::new(),
+        renames_file: false,
         other: None,
-        renaming: None,
         explained: None,
     });
     assert_eq!(state(&bar(&rt.state), "cancel-check"), Some(false), "greyed behind the dialog");

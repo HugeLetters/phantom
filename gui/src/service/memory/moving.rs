@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use lifecycle::moving::ladder::{AtName, Go};
+use lifecycle::moving::ladder::Go;
 use lifecycle::moving::{self as stages, Stage, ladder};
 use lifecycle::{Event, Observation, Phase};
 use proto::{AbsolutePath, Action, Choice, FilePath, NotMoved, Refusal, TorrentId, TorrentRefusal};
@@ -204,31 +204,6 @@ impl MemoryService {
             renamed.insert(indices[n], new);
         }
         Ok(renamed)
-    }
-
-    /// A name torrent `id` could take in `to`, as the engine finds one: its own with ` (2)`, ` (3)`…
-    /// (before the extension, for a torrent of one file), the first `at_name` finds free and no
-    /// other torrent has a path at.
-    pub(super) fn free_name_for(&self, id: TorrentId, to: &AbsolutePath) -> Result<proto::FileName, Failure> {
-        let gone = || Failure::Refused(Refusal::Torrent { id, why: TorrentRefusal::NotInList });
-        let t = self.torrents.iter().find(|t| t.id == id).ok_or_else(gone)?;
-        let name = t.display_name();
-        let one_file = self.files.get(&id).is_some_and(|fs| fs.len() == 1);
-        let (stem, extension) = match name.rfind('.') {
-            Some(dot) if one_file && dot > 0 && dot + 1 < name.len() => name.split_at(dot),
-            _ => (name, ""),
-        };
-        for n in 2..=proto::FileName::MAX_NUMBER {
-            let free = proto::FileName::numbered(stem, n, extension).ok_or_else(gone)?;
-            match self.at_name(id, to, &free) {
-                AtName::Free => {}
-                AtName::Own | AtName::Itself { .. } | AtName::Taken(_) | AtName::Anothers { .. } => continue,
-            }
-            if self.anothers(id, to, Some(&free)).is_none() {
-                return Ok(free);
-            }
-        }
-        Err(gone())
     }
 
     /// The torrent in the list, other than `id`, whose place is where torrent `id` would go in `to`

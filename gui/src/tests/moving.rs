@@ -3,7 +3,7 @@
 //! with "Apply to the remaining N"; the moves run one after another, each saying Waiting to move
 //! until its turn, and Cancel move takes a waiting one out of the queue.
 
-use proto::{AbsolutePath, Action, Clash, Status, TorrentCommand, TorrentInfo};
+use proto::{AbsolutePath, Action, Clash, Status, TorrentCommand};
 use rune::{Key, Runtime};
 
 use super::{REVEAL, app, find_torrent, row_menu, settle, shift, tap, torrent, wait};
@@ -42,6 +42,29 @@ fn asked(rt: &Runtime<Phantom>) -> Option<(u64, usize)> {
 pub(super) fn press(rt: &mut Runtime<Phantom>, key: &str) {
     tap(rt, key);
     settle(rt);
+}
+
+/// The key of the choice segment `pick` of the top row (or of the one row, with a single file).
+pub(super) fn segment(rt: &Runtime<Phantom>, pick: Clash) -> String {
+    let at = match pick {
+        Clash::UseExisting => 0,
+        Clash::Replace => 1,
+        Clash::Rename => 2,
+    };
+    let row = if rt.find("clash-top").is_some() { "clash-top" } else { "clash-pick-0" };
+    format!("{row}/#0/segment{at}")
+}
+
+/// Picks `pick` for every file of the dialog, as a person does: a click on the top row.
+pub(super) fn choose(rt: &mut Runtime<Phantom>, pick: Clash) {
+    let key = segment(rt, pick);
+    press(rt, &key);
+}
+
+/// Picks `pick` for every file, then the dialog's verb: the quick path.
+pub(super) fn answer(rt: &mut Runtime<Phantom>, pick: Clash) {
+    choose(rt, pick);
+    press(rt, "clash-move");
 }
 
 fn moves_sent(service: &crate::service::Probe) -> Vec<(u64, Option<Clash>)> {
@@ -107,11 +130,11 @@ fn each_clashing_torrent_is_asked_in_turn_and_apply_to_the_remaining_answers_the
     assert_eq!(asked(&rt), Some((0, 2)), "A first, two more to ask");
     assert!(rt.find("clash-apply-to-rest").is_some(), "the checkbox, with the others waiting");
     assert!(moves_sent(&probe).is_empty(), "nothing moves before every clash is answered");
-    press(&mut rt, "clash-replace");
+    answer(&mut rt, Clash::Replace);
     assert_eq!(asked(&rt), Some((1, 1)), "then B, one more");
     tap(&mut rt, "clash-apply-to-rest");
     assert!(rt.state.moving.dialog().is_some_and(|c| c.apply_to_rest), "ticked");
-    press(&mut rt, "clash-use-existing");
+    answer(&mut rt, Clash::UseExisting);
     assert_eq!(asked(&rt), None, "C was answered with B's");
     assert!(rt.state.moving.idle() && rt.state.moving.dialog().is_none());
     wait(&mut rt, 0.2);
@@ -138,9 +161,9 @@ fn a_second_move_waits_for_the_first_ones_dialogs() {
     let dialog = |rt: &Runtime<Phantom>| rt.state.moving.dialog().map(|c| (c.id, c.to.to_path_buf()));
 
     assert_eq!(dialog(&rt), Some((0, "/Films".into())), "the first Move's dialog first");
-    press(&mut rt, "clash-replace");
+    answer(&mut rt, Clash::Replace);
     assert_eq!(dialog(&rt), Some((1, "/Isos".into())), "then the second's");
-    press(&mut rt, "clash-use-existing");
+    answer(&mut rt, Clash::UseExisting);
     assert_eq!(dialog(&rt), None);
     wait(&mut rt, 0.2);
     assert_eq!(moves_sent(&probe), [(0, Some(Clash::Replace)), (1, Some(Clash::UseExisting))], "each Move with its own answer");
@@ -169,7 +192,7 @@ fn a_move_to_a_recent_folder_picked_while_another_is_checked_waits_its_turn() {
     press(&mut rt, "clash-cancel");
     wait(&mut rt, 1.2);
     assert_eq!(dialog(&rt), Some((1, "/Isos".into())), "then the second's");
-    press(&mut rt, "clash-replace");
+    answer(&mut rt, Clash::Replace);
     wait(&mut rt, 0.2);
     assert_eq!(moves_sent(&probe), [(1, Some(Clash::Replace))], "the first cancelled, the second sent");
 }
@@ -197,7 +220,7 @@ fn a_menu_opened_over_the_dialog_hides_it_and_the_dialog_comes_back_with_its_ans
     let mut rt = app(probe_service);
     wait(&mut rt, 0.5);
     start(&mut rt, "/Films");
-    press(&mut rt, "clash-replace");
+    answer(&mut rt, Clash::Replace);
     assert_eq!(asked(&rt), Some((1, 1)), "B asked, A answered");
 
     // The columns menu: drawn everywhere (the main menu is the band's, off the Mac only).
@@ -210,8 +233,8 @@ fn a_menu_opened_over_the_dialog_hides_it_and_the_dialog_comes_back_with_its_ans
     assert!(rt.find("clash-dialog").is_some(), "the dialog is back");
     assert_eq!(asked(&rt), Some((1, 1)), "still asking about B");
 
-    press(&mut rt, "clash-use-existing");
-    press(&mut rt, "clash-replace");
+    answer(&mut rt, Clash::UseExisting);
+    answer(&mut rt, Clash::Replace);
     wait(&mut rt, 0.2);
     assert_eq!(
         moves_sent(&probe),
@@ -261,8 +284,8 @@ fn the_last_dialog_has_no_checkbox() {
     wait(&mut rt, 0.5);
     select_all_three(&mut rt);
     start(&mut rt, "/Films");
-    press(&mut rt, "clash-replace");
-    press(&mut rt, "clash-replace");
+    answer(&mut rt, Clash::Replace);
+    answer(&mut rt, Clash::Replace);
     assert_eq!(asked(&rt), Some((2, 0)));
     assert!(rt.find("clash-apply-to-rest").is_none());
 }
@@ -279,8 +302,8 @@ fn cancel_skips_only_its_torrent_and_the_notice_lists_what_didnt_move() {
     start(&mut rt, "/Films");
     press(&mut rt, "clash-cancel");
     assert_eq!(asked(&rt), Some((1, 1)));
-    press(&mut rt, "clash-replace");
-    press(&mut rt, "clash-use-existing");
+    answer(&mut rt, Clash::Replace);
+    answer(&mut rt, Clash::UseExisting);
     wait(&mut rt, 7.0);
     assert_eq!(moves_sent(&probe), [(1, Some(Clash::Replace)), (2, Some(Clash::UseExisting))], "A isn't moved");
     assert_eq!(super::notice(&rt), Some("Moved 2 of 3"));
@@ -329,25 +352,20 @@ fn moves_run_in_the_lists_order_each_waiting_to_move_and_cancel_move_takes_one_o
 
 use proptest::prelude::*;
 
-/// What the person does in one clash dialog.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Answer {
-    /// Use existing, Replace, Rename… or Cancel; one not offered (Replace, for another torrent's
-    /// files) is Rename… there.
     choice: Pick,
-    /// "Apply to the remaining N" ticked, where it's there.
     rest: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Pick {
     Use(Clash),
-    Rename,
     Cancel,
 }
 
-fn answer() -> impl Strategy<Value = Answer> {
-    let pick = prop_oneof![Just(Pick::Use(Clash::UseExisting)), Just(Pick::Use(Clash::Replace)), Just(Pick::Rename), Just(Pick::Cancel)];
+fn answer_strategy() -> impl Strategy<Value = Answer> {
+    let pick = prop_oneof![Just(Pick::Use(Clash::UseExisting)), Just(Pick::Use(Clash::Replace)), Just(Pick::Use(Clash::Rename)), Just(Pick::Cancel)];
     (pick, any::<bool>()).prop_map(|(choice, rest)| Answer { choice, rest })
 }
 
@@ -362,15 +380,14 @@ proptest! {
 
     /// Over any number of torrents that all clash, some with another listed torrent's files, and
     /// any answers to their dialogs: each dialog asks about the next torrent in the list's order,
-    /// counting those still to ask, and offers Replace and Use existing only for files that aren't
-    /// another torrent's. An answer with the box ticked is every one's after it that it's offered
-    /// to (Cancel's every one's, the others' those with no other torrent's files), and a name only
-    /// its own torrent's. The Moves sent are each torrent's, in the list's order, but for those
-    /// Cancel skipped, each with its own choice or name.
+    /// counting those still to ask, and has rows only for files that aren't another torrent's. An
+    /// answer with the box ticked is every one's after it that it's offered to (Cancel's every
+    /// one's, the others' those with no other torrent's files). The Moves sent are each torrent's,
+    /// in the list's order, but for those Cancel skipped, each with its own choice.
     #[test]
     fn every_clash_is_answered_by_its_own_choice_or_the_one_applied_to_the_rest(
         theirs in prop::collection::vec(any::<bool>(), 2..=5),
-        answers in prop::collection::vec(answer(), 5),
+        answers in prop::collection::vec(answer_strategy(), 5),
     ) {
         let n = theirs.len();
         // Torrent i, and for each that clashes with another's, a torrent of the same name in /Films.
@@ -387,12 +404,11 @@ proptest! {
         let mut rt = app(service);
         wait(&mut rt, 0.5);
         let ids: Vec<u64> = (0..n as u64).collect();
-        let start_ids = ids.clone();
-        rt.update(move |s, _| crate::model::moving::start(s, start_ids, to("/Films")));
+        rt.update(move |s, _| crate::model::moving::start(s, ids, to("/Films")));
         settle(&mut rt);
 
         // The reference: a fold over the dialogs, the torrents still to be asked about in order.
-        let mut expected: Vec<(u64, Option<Clash>, Option<String>)> = Vec::new();
+        let mut expected: Vec<(u64, Clash)> = Vec::new();
         let mut left: Vec<usize> = (0..n).collect();
         let mut given = answers.into_iter().cycle();
         while let Some(&next) = left.first() {
@@ -400,44 +416,35 @@ proptest! {
             let remaining = left.len() - 1;
             prop_assert_eq!(asked(&rt), Some((next as u64, remaining)), "the dialog asks about the next, counting the rest");
             let others = theirs[next];
-            prop_assert_eq!(rt.find("clash-replace").is_some(), !others, "Replace only for files no other torrent has");
+            prop_assert_eq!(rt.find("clash-pick-0").is_some(), !others, "choices only for files no other torrent has");
+            // Another torrent's files have nothing to choose: only Cancel answers (or Show in list).
             let pick = match a.choice {
-                Pick::Use(_) if others => Pick::Rename,
+                Pick::Use(_) if others => Pick::Cancel,
                 pick => pick,
             };
             if remaining > 0 && a.rest {
                 tap(&mut rt, "clash-apply-to-rest");
             }
-            let name = format!("T{next} (2)");
             match pick {
-                Pick::Use(Clash::UseExisting) => press(&mut rt, "clash-use-existing"),
-                Pick::Use(Clash::Replace) => press(&mut rt, "clash-replace"),
-                Pick::Use(Clash::Rename) => unreachable!("a Rename is Pick::Rename"),
+                Pick::Use(c) => answer(&mut rt, c),
                 Pick::Cancel => press(&mut rt, "clash-cancel"),
-                Pick::Rename => {
-                    press(&mut rt, "clash-rename");
-                    type_name(&mut rt, &name);
-                    enter(&mut rt);
-                }
             }
             let applied: Vec<usize> = match (pick, remaining > 0 && a.rest) {
-                (Pick::Rename, _) | (_, false) => vec![next],
+                (_, false) => vec![next],
                 (Pick::Cancel, true) => left.clone(),
                 (Pick::Use(_), true) => left.iter().copied().filter(|&i| i == next || !theirs[i]).collect(),
             };
             for &i in &applied {
-                match pick {
-                    Pick::Use(c) => expected.push((i as u64, Some(c), None)),
-                    Pick::Rename => expected.push((i as u64, None, Some(name.clone()))),
-                    Pick::Cancel => {}
+                if let Pick::Use(c) = pick {
+                    expected.push((i as u64, c));
                 }
             }
             left.retain(|i| !applied.contains(i));
         }
         wait(&mut rt, 0.2);
         prop_assert_eq!(asked(&rt), None);
-        expected.sort_by_key(|(id, ..)| *id);
-        let sent: Vec<_> = moves_sent(&probe).into_iter().zip(names_sent(&probe)).map(|((id, c), (_, name))| (id, c, name)).collect();
+        expected.sort_by_key(|(id, _)| *id);
+        let sent: Vec<_> = moves_sent(&probe).into_iter().map(|(id, c)| (id, c.expect("each clashed"))).collect();
         prop_assert_eq!(sent, expected);
         // Each answer holds for the files its own torrent's dialog was told of (the fake's, found
         // with the torrent's id), and only those (#270).
@@ -454,19 +461,15 @@ proptest! {
 
 /// The dialog's choices, by key, as drawn (Reveal in Finder, by the files, is no choice).
 pub(super) fn buttons(rt: &Runtime<Phantom>) -> Vec<&'static str> {
-    ["clash-show-in-list", "clash-cancel", "clash-rename", "clash-replace", "clash-use-existing", "clash-move"]
+    ["clash-show-in-list", "clash-cancel", "clash-move"]
         .into_iter()
         .filter(|k| rt.find(k).is_some())
         .collect()
 }
 
-/// Each Move sent, with the name it takes in its new folder.
-fn names_sent(service: &crate::service::Probe) -> Vec<(u64, Option<String>)> {
-    let moves = service.commands().into_iter().filter_map(|(ids, c)| match c {
-        TorrentCommand::Move { name, .. } => Some((ids[0], name.map(|n| n.to_string()))),
-        _ => None,
-    });
-    moves.collect()
+/// The torrents whose Move was sent, in the order sent.
+fn moved_ids(service: &crate::service::Probe) -> Vec<u64> {
+    moves_sent(service).into_iter().map(|(id, _)| id).collect()
 }
 
 fn enter(rt: &mut Runtime<Phantom>) {
@@ -474,85 +477,13 @@ fn enter(rt: &mut Runtime<Phantom>) {
     settle(rt);
 }
 
-fn type_name(rt: &mut Runtime<Phantom>, name: &str) {
-    rt.update(|s, _| {
-        let naming = s.moving.dialog_mut().and_then(|c| c.renaming.as_mut()).expect("the name field is open");
-        naming.field = rune::TextEdit::new(name);
-        naming.field.focused = true;
-    });
-    settle(rt);
-}
-
-/// A clash with a file of the person's: Replace, Use existing, Rename… and Cancel. Rename… opens a
-/// name field holding the torrent's name, all of it selected (A's one file has no extension); Return
-/// sends the Move under the name typed, with no clash's answer, and the row then shows that name,
-/// in the new folder.
-#[test]
-fn a_clash_offers_rename_and_the_move_lands_under_the_name_typed() {
-    let service = three().holding("/Films");
-    let probe = service.probe();
-    let mut rt = app(service);
-    wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
-    settle(&mut rt);
-    assert_eq!(buttons(&rt), ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"]);
-
-    press(&mut rt, "clash-rename");
-    let field = rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).map(|n| n.field.clone()).expect("the name field");
-    assert_eq!(
-        (field.text.as_str(), field.anchor, field.focus, field.focused),
-        ("A (2)", 0, 5, true),
-        "a name that is free, not the one that clashes"
-    );
-    assert_eq!(buttons(&rt), ["clash-cancel", "clash-move"], "a name to give, or Cancel");
-    type_name(&mut rt, "A (2)");
-    enter(&mut rt);
-    assert!(rt.state.moving.dialog().is_none(), "answered");
-    wait(&mut rt, 3.0);
-    assert_eq!(names_sent(&probe), [(0, Some("A (2)".into()))]);
-    assert_eq!(answers_sent(&probe), [(0, None)], "nothing there to answer for under the new name");
-    let a = find_torrent(&rt, 0);
-    assert_eq!((a.name.as_deref(), a.original_name.as_deref()), (Some("A (2)"), Some("A")));
-    assert_eq!(a.location, Some(to("/Films/A (2)")));
-}
-
-/// A name typed in Rename… that's taken asks again (#1019), about the torrent under that name, with
-/// nothing sent, instead of failing at its turn; Rename… there gives another free name, and a name
-/// nothing is at moves it. Only a name taken after that, while the Move waits its turn, is a notice.
-#[test]
-fn a_taken_name_asks_again_and_a_free_one_moves() {
-    let service = three().holding("/Films").taken_on_disk("/Films/A (2)").taken_on_disk("/Films/A (3)");
-    let probe = service.probe();
-    let mut rt = app(service);
-    wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
-    settle(&mut rt);
-    press(&mut rt, "clash-rename");
-    let field = |rt: &Runtime<Phantom>| rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).map(|n| n.field.text.clone());
-    assert_eq!(field(&rt).as_deref(), Some("A (4)"), "the first free name");
-    type_name(&mut rt, "A (2)");
-    enter(&mut rt);
-    let dialog = rt.state.moving.dialog().expect("asks again");
-    assert_eq!((dialog.name.as_str(), dialog.renaming.is_none(), dialog.files.len()), ("A (2)", true, 1), "about A under that name");
-    assert!(super::texts(&rt, "clash").iter().any(|t| t == "A (2) is already in Films"), "{:?}", super::texts(&rt, "clash"));
-    assert_eq!(buttons(&rt), ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"]);
-    wait(&mut rt, 3.0);
-    assert!(names_sent(&probe).is_empty(), "nothing sent yet");
-
-    press(&mut rt, "clash-rename");
-    assert_eq!(field(&rt).as_deref(), Some("A (4)"));
-    enter(&mut rt);
-    assert!(rt.state.moving.dialog().is_none(), "answered, and nothing at the name");
-    wait(&mut rt, 3.0);
-    assert_eq!(names_sent(&probe), [(0, Some("A (4)".into()))]);
-}
 
 /// A clash with another listed torrent's files (B is called A too, and is in /Films): only Show in
-/// list, Cancel and Rename…, in that order along the bottom; its title says A can't go there, and
+/// list at the far left and Cancel, the default, at the right; its title says A can't go there, and
 /// its body that another torrent in the list keeps its files there, and the path, with no word of
-/// why. Cancel moves nothing; Rename… moves A in beside B's.
+/// why, and no choice to make. Cancel moves nothing.
 #[test]
-fn a_clash_with_another_torrents_files_offers_only_rename_and_cancel_and_shows_its_place() {
+fn a_clash_with_another_torrents_files_offers_only_show_in_list_and_cancel_and_shows_its_place() {
     let torrents = vec![torrent(0, "A"), torrent(1, "A")];
     let service = MemoryService::new().with_torrents(torrents).kept_in(1, "/Films").moves_take(2.0);
     let probe = service.probe();
@@ -560,31 +491,22 @@ fn a_clash_with_another_torrents_files_offers_only_rename_and_cancel_and_shows_i
     wait(&mut rt, 0.5);
     rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
     settle(&mut rt);
-    assert_eq!(buttons(&rt), ["clash-show-in-list", "clash-cancel", "clash-rename"]);
+    assert_eq!(buttons(&rt), ["clash-show-in-list", "clash-cancel"]);
+    assert!(rt.find("clash-pick-0").is_none() && rt.find("clash-top").is_none(), "no choice to make");
     let x = |key: &str| super::generated::rect_of(&rt, key).expect(key)[0];
-    assert!(x("clash-show-in-list") < x("clash-cancel") && x("clash-cancel") < x("clash-rename"), "Rename…, the default, rightmost");
+    assert!(x("clash-show-in-list") < x("clash-cancel"), "Cancel, the default, rightmost");
     assert_eq!(rt.state.moving.dialog().and_then(|c| c.other), Some(1));
     assert_eq!(super::texts(&rt, "clash-title"), ["A can't go into Films"]);
     let body = super::texts(&rt, "clash-body");
     assert_eq!(body[..2], ["Another torrent in the list keeps its files there:", "/Films/A"], "{body:?}");
     press(&mut rt, "clash-cancel");
     wait(&mut rt, 0.2);
-    assert!(names_sent(&probe).is_empty(), "Cancel: nothing moves");
-
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
-    settle(&mut rt);
-    press(&mut rt, "clash-rename");
-    type_name(&mut rt, "A (2)");
-    enter(&mut rt);
-    wait(&mut rt, 3.0);
-    assert_eq!(names_sent(&probe), [(0, Some("A (2)".into()))]);
-    assert_eq!(find_torrent(&rt, 0).location, Some(to("/Films/A (2)")));
-    assert_eq!(find_torrent(&rt, 1).location, Some(to("/Films/A")), "B's untouched");
+    assert!(moved_ids(&probe).is_empty(), "Cancel: nothing moves");
 }
 
 /// Two torrents of one selection with the same paths (both called A), moved into an empty folder:
 /// the first moves; the second is asked about up front, as clashing with the first's files-to-be,
-/// so only Show in list, Cancel and Rename…, its Show in list showing the first (#270).
+/// so only Show in list and Cancel, its Show in list showing the first (#270).
 #[test]
 fn two_torrents_of_one_selection_with_the_same_paths_are_asked_about_up_front() {
     let service = MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "A")]).moves_take(2.0);
@@ -592,7 +514,7 @@ fn two_torrents_of_one_selection_with_the_same_paths_are_asked_about_up_front() 
     wait(&mut rt, 0.5);
     rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], to("/Films")));
     settle(&mut rt);
-    assert_eq!(buttons(&rt), ["clash-show-in-list", "clash-cancel", "clash-rename"]);
+    assert_eq!(buttons(&rt), ["clash-show-in-list", "clash-cancel"]);
     let clash = rt.state.moving.dialog().expect("the dialog");
     assert_eq!((clash.id, clash.other, clash.remaining), (1, Some(0), 0), "only the second is asked about, the first's files");
     assert_eq!(super::texts(&rt, "clash-body")[..2], ["Another torrent in the list keeps its files there:", "/Films/A"]);
@@ -618,7 +540,7 @@ fn show_in_list_skips_this_torrent_and_selects_the_other() {
     press(&mut rt, "clash-show-in-list");
     wait(&mut rt, 3.0);
     assert!(rt.state.moving.dialog().is_none(), "the dialog closes");
-    assert_eq!(names_sent(&probe), [(2, None)], "A is skipped, the rest of the Move goes on");
+    assert_eq!(moved_ids(&probe), [2], "A is skipped, the rest of the Move goes on");
     assert_eq!(crate::model::selected_torrents(&rt.state.table), [31], "the other torrent, alone");
     let row = rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with("rows/31/name")).expect("its row").rect;
     let list = super::generated::rect_of(&rt, "list").expect("the list");
@@ -645,7 +567,7 @@ fn show_in_list_with_apply_to_the_rest_ticked_skips_only_this_torrent() {
     press(&mut rt, "clash-apply-to-rest");
     press(&mut rt, "clash-show-in-list");
     assert_eq!(rt.state.moving.dialog().map(|c| (c.id, c.other)), Some((2, None)), "the next is still asked");
-    assert!(names_sent(&probe).is_empty(), "nothing moved yet");
+    assert!(moved_ids(&probe).is_empty(), "nothing moved yet");
 }
 
 /// Return presses the button with the focus: Tab to Cancel and Return cancels, it doesn't Use
@@ -674,7 +596,7 @@ fn return_presses_the_focused_button_not_use_existing() {
     assert!(moves_sent(&probe).is_empty(), "Cancel: nothing is moved, nothing Trashed");
 }
 
-/// The dialog opens with Rename… focused; Tab round to the × and Return cancels: nothing is
+/// The dialog opens with Move focused; Tab round to the × and Return cancels: nothing is
 /// answered, nothing Trashed.
 #[test]
 fn return_on_the_close_button_cancels() {
@@ -686,7 +608,7 @@ fn return_on_the_close_button_cancels() {
     settle(&mut rt);
     let at =
         |rt: &Runtime<Phantom>, key: &str| rt.elements().iter().any(|e| e.focused && !e.exiting && e.path.contains(&format!("/{key}")));
-    assert!(at(&rt, "clash-rename/"), "opens on Rename…");
+    assert!(at(&rt, "clash-move/"), "opens on Move");
     for _ in 0..8 {
         if at(&rt, "header/close") {
             break;
@@ -750,164 +672,6 @@ fn same_named_recent_folders_show_their_parents_and_the_default_is_besides_the_f
     assert_eq!(crate::model::recent::names(&[offered(&a), offered(&b)]), ["Films — Volumes/Archive", "Films — home/me"]);
 }
 
-/// What Rename… in the clash dialog selects of the free name it opens with (#338), as the inline
-/// field does (#331): the part before the extension for a torrent of one file, all of it for a
-/// folder's, whatever the clash is with: a file of the person's, or another listed torrent's.
-#[test]
-fn rename_selects_the_stem_of_a_single_file_and_all_of_a_folders_name_in_either_clash() {
-    for (name, files, selected) in [("Movie.iso", vec!["Movie.iso"], "Movie (2)"), ("Box.set", vec!["one.iso", "two.iso"], "Box.set (2)")] {
-        let files: Vec<_> = files
-            .into_iter()
-            .enumerate()
-            .map(|(i, p)| proto::File {
-                original: None,
-                index: i,
-                path: p.into(),
-                size_bytes: 100,
-                progress_bytes: Some(0),
-                priority: proto::Priority::Normal,
-                missing: false,
-                mismatched: false,
-                on_disk: false,
-                too_big: None,
-            })
-            .collect();
-        for other in [false, true] {
-            let mut service = MemoryService::new().with_torrents(vec![torrent(0, name), torrent(1, name)]).with_files(0, files.clone());
-            service = if other { service.kept_in(1, "/Films") } else { service.holding("/Films") };
-            let mut rt = app(service);
-            wait(&mut rt, 0.5);
-            rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
-            settle(&mut rt);
-            assert_eq!(rt.state.moving.dialog().is_some_and(|c| c.other.is_some()), other, "{name}");
-            press(&mut rt, "clash-rename");
-            let f = rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).map(|n| n.field.clone()).expect("the name field");
-            let (from, to) = (f.anchor.min(f.focus), f.anchor.max(f.focus));
-            let wanted = if files.len() == 1 { format!("{} (2).iso", &name[..5]) } else { format!("{name} (2)") };
-            assert_eq!(f.text, wanted, "{name}, another torrent's: {other}");
-            assert_eq!(&f.text[from..to], selected, "{name}, another torrent's: {other}");
-        }
-    }
-}
-
-/// Rename… never opens with a name that clashes: A's own is at /Films, and another torrent is
-/// called `A (2)` there, so the field starts with `A (3)`.
-#[test]
-fn rename_opens_with_a_name_nothing_in_the_folder_has() {
-    let service = MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "A (2)")]).kept_in(1, "/Films").holding("/Films");
-    let mut rt = app(service);
-    wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
-    settle(&mut rt);
-    press(&mut rt, "clash-rename");
-    let field = rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).map(|n| n.field.text.clone());
-    assert_eq!(field.as_deref(), Some("A (3)"));
-}
-
-/// The fifth review's blocking item (#270): a name ` (2)` takes past 255 bytes gets a suggestion
-/// with its stem cut to fit, and the request ends (a timeout on the whole run would catch a loop).
-#[test]
-fn rename_opens_with_a_cut_name_when_the_torrents_is_too_long_for_a_number() {
-    let long = "L".repeat(252);
-    let service = MemoryService::new().with_torrents(vec![torrent(0, &long)]).holding("/Films");
-    let mut rt = app(service);
-    wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
-    settle(&mut rt);
-    press(&mut rt, "clash-rename");
-    let field = rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).map(|n| n.field.text.clone());
-    assert_eq!(field, Some(format!("{} (2)", "L".repeat(251))));
-}
-
-/// With `A (2)` to `A (999)` all taken in the folder there is nothing to suggest, and the field
-/// opens with the torrent's own name, at once.
-#[test]
-fn rename_opens_with_the_current_name_when_every_number_is_taken() {
-    let mut torrents = vec![torrent(0, "A")];
-    // Paused: they only hold the names, and a snapshot of 998 downloading torrents every frame
-    // would be most of the test's time.
-    torrents.extend(
-        (2..=proto::FileName::MAX_NUMBER).map(|n| TorrentInfo { status: Status::Paused, ..torrent(n as u64 - 1, &format!("A ({n})")) }),
-    );
-    let mut service = MemoryService::new().with_torrents(torrents).holding("/Films");
-    for n in 2..=proto::FileName::MAX_NUMBER {
-        service = service.kept_in(n as u64 - 1, "/Films");
-    }
-    let mut rt = app(service);
-    wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
-    settle(&mut rt);
-    press(&mut rt, "clash-rename");
-    let field = rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).map(|n| n.field.text.clone());
-    assert_eq!(field.as_deref(), Some("A"));
-}
-
-/// The name field's notes are #335's: a name a file can't have keeps the field open with what was
-/// typed, and says why under it, until the text changes. Nothing is sent. Escape closes the field,
-/// back to the dialog's choices.
-#[test]
-fn the_name_field_says_why_a_name_cant_be_and_escape_goes_back_to_the_choices() {
-    let service = three().holding("/Films");
-    let probe = service.probe();
-    let mut rt = app(service);
-    wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
-    settle(&mut rt);
-    press(&mut rt, "clash-rename");
-    let long = "x".repeat(proto::FileName::MAX_BYTES + 1);
-    for (typed, why) in [
-        ("AC/DC", "A name can't contain “/”"),
-        ("  ", "A name can't be empty"),
-        (long.as_str(), "This name is too long"),
-        (".phantom-moving", "“.phantom” and names starting with “.phantom-” are Phantom's own"),
-    ] {
-        type_name(&mut rt, typed);
-        enter(&mut rt);
-        let naming = rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).expect("still open");
-        assert_eq!(naming.field.text, typed, "kept as typed");
-        assert_eq!(super::texts(&rt, "clash-name-note"), [why], "{typed:?}");
-    }
-    rt.paste("x");
-    settle(&mut rt);
-    assert!(super::texts(&rt, "clash-name-note").is_empty(), "the note goes once the text changes");
-
-    rt.key(rune::KeyEvent { key: Key::Escape, mods: rune::Mods::default() });
-    settle(&mut rt);
-    assert!(rt.state.moving.dialog().is_some_and(|c| c.renaming.is_none()), "back to the choices");
-    assert_eq!(buttons(&rt), ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"]);
-    wait(&mut rt, 0.2);
-    assert!(names_sent(&probe).is_empty());
-}
-
-/// A name is one torrent's: while the field is open, "Apply to the remaining N" is hidden, and the
-/// name answers only that torrent, the next one being asked about. Escape brings the box back as
-/// it was.
-#[test]
-fn the_checkbox_is_hidden_while_renaming_and_a_name_answers_only_its_torrent() {
-    let service = three().holding("/Films");
-    let probe = service.probe();
-    let mut rt = app(service);
-    wait(&mut rt, 0.5);
-    select_all_three(&mut rt);
-    start(&mut rt, "/Films");
-    tap(&mut rt, "clash-apply-to-rest");
-    press(&mut rt, "clash-rename");
-    assert!(rt.find("clash-apply-to-rest").is_none(), "hidden while renaming");
-    rt.key(rune::KeyEvent { key: Key::Escape, mods: rune::Mods::default() });
-    settle(&mut rt);
-    assert!(rt.find("clash-apply-to-rest").is_some() && rt.state.moving.dialog().is_some_and(|c| c.apply_to_rest), "back, ticked");
-
-    press(&mut rt, "clash-rename");
-    type_name(&mut rt, "A (2)");
-    enter(&mut rt);
-    assert_eq!(asked(&rt), Some((1, 1)), "B is asked next: the name was A's alone");
-    press(&mut rt, "clash-replace");
-    press(&mut rt, "clash-cancel");
-    wait(&mut rt, 0.2);
-    assert_eq!(names_sent(&probe), [(0, Some("A (2)".into())), (1, None)]);
-    assert_eq!(moves_sent(&probe), [(0, None), (1, Some(Clash::Replace))]);
-}
-
 /// What the tooltip says after the pointer rests on the element keyed `key` (nothing for a pass
 /// shorter than the wait), checking it's Phantom's one shape: Rune draws no tooltip of its own,
 /// and of the tooltip's elements only its surface is filled, so there's one outline.
@@ -940,13 +704,20 @@ fn the_title_asks_with_a_counter_and_each_choice_says_what_it_does_on_hover() {
     select_all_three(&mut rt);
     start(&mut rt, "/Films");
     assert_eq!(super::texts(&rt, "clash-title"), ["A is already in Films · 1 of 3"]);
-    assert_eq!(tooltip_on(&mut rt, "clash-use-existing"), ["Keep the files there; this torrent's go to the Trash"]);
-    assert_eq!(tooltip_on(&mut rt, "clash-replace"), ["The files there go to the Trash, and the torrent's own take their place."]);
-    assert_eq!(tooltip_on(&mut rt, "clash-rename"), ["Move it in under another name"]);
+    assert_eq!(
+        tooltip_on(&mut rt, "clash-pick-0/#0/segment0"),
+        ["Keep the file there; the torrent's own copy goes to the Trash"]
+    );
+    assert_eq!(
+        tooltip_on(&mut rt, "clash-pick-0/#0/segment1"),
+        ["The file there goes to the Trash, and the torrent's own takes its place"]
+    );
+    assert_eq!(
+        tooltip_on(&mut rt, "clash-pick-0/#0/segment2"),
+        ["Keep the file there, and put the torrent's beside it under another name"]
+    );
     assert_eq!(tooltip_on(&mut rt, "clash-title"), Vec::<String>::new(), "gone once the pointer leaves");
-    let body = super::texts(&rt, "clash-body");
-    assert_eq!(body, ["/Films/A"], "the paths only");
-    press(&mut rt, "clash-replace");
+    answer(&mut rt, Clash::Replace);
     assert_eq!(super::texts(&rt, "clash-title"), ["B is already in Films · 2 of 3"]);
 
     // One torrent alone has no counter.
@@ -957,12 +728,11 @@ fn the_title_asks_with_a_counter_and_each_choice_says_what_it_does_on_hover() {
     assert_eq!(super::texts(&rt, "clash-title"), ["B is already in Films"]);
 }
 
-/// The choices are one row of buttons under the paths: Replace and Use existing, apart at the
-/// left, then Cancel and Rename…, the default, last at the right; "Apply to the remaining 2" on the
-/// line above them, at the left (four buttons and the box are wider than the dialog). So at the
-/// smallest window too.
+/// The buttons are one row under the rows: the verb, Move, the default, last at the right, Cancel
+/// just left of it, never split; "Apply to the remaining 2" on the line above them, at the left. So
+/// at the smallest window too.
 #[test]
-fn the_choices_are_one_row_at_the_bottom_right() {
+fn the_verb_is_rightmost_and_cancel_just_left_of_it() {
     let mut rt = app(three().holding("/Films"));
     wait(&mut rt, 0.5);
     select_all_three(&mut rt);
@@ -975,46 +745,27 @@ fn the_choices_are_one_row_at_the_bottom_right() {
         let at = |key| super::generated::rect_of(&rt, key).unwrap_or_else(|| panic!("{key}"));
         let dialog = at("clash-dialog");
         let files = at("clash-files");
-        let row: Vec<_> = ["clash-replace", "clash-use-existing", "clash-cancel", "clash-rename"].map(at).into();
+        let (cancel, verb) = (at("clash-cancel"), at("clash-move"));
         let mid = |r: &[f32; 4]| r[1] + r[3] / 2.0;
-        for (pair, r) in row.windows(2).zip(["Replace", "Use existing", "Cancel"]) {
-            assert!(pair[0][0] + pair[0][2] <= pair[1][0], "{size:?}: {r} left of the next: {row:?}");
-            assert!((mid(&pair[0]) - mid(&pair[1])).abs() <= 2.0, "{size:?}: {r} on the same line: {row:?}");
-        }
+        assert!(cancel[0] + cancel[2] <= verb[0] && verb[0] - (cancel[0] + cancel[2]) <= 12.0, "{size:?}: together: {cancel:?} {verb:?}");
+        assert!((mid(&cancel) - mid(&verb)).abs() <= 2.0, "{size:?}: on one line");
+        assert!(dialog[0] + dialog[2] - (verb[0] + verb[2]) <= 20.0, "{size:?}: Move at the right: {verb:?} in {dialog:?}");
         let rest = at("clash-apply-to-rest");
-        assert!(rest[1] >= files[1] + files[3] && rest[1] + rest[3] <= row[0][1], "{size:?}: the box between: {rest:?}");
-        assert!((rest[0] - files[0]).abs() <= 1.0, "{size:?}: the box at the left: {rest:?}, {files:?}");
-        let last = row[3];
-        assert!(dialog[0] + dialog[2] - (last[0] + last[2]) <= 20.0, "{size:?}: Rename… at the right: {last:?} in {dialog:?}");
-        assert!(row[1][0] + row[1][2] + 20.0 <= row[2][0], "{size:?}: the Trash choices apart from Cancel: {row:?}");
-        assert!(row.iter().all(|r| r[1] + r[3] <= dialog[1] + dialog[3]), "{size:?}: inside the dialog");
+        assert!(rest[1] >= files[1] + files[3] && rest[1] + rest[3] <= cancel[1], "{size:?}: the box between: {rest:?}");
+        assert!(cancel[1] + cancel[3] <= dialog[1] + dialog[3] && verb[1] + verb[3] <= dialog[1] + dialog[3], "{size:?}: inside the dialog");
     }
 }
 
-/// Return is Rename…, wherever the focus is in the dialog: it only opens the name field, so nothing is
-/// answered and nothing goes to the Trash.
-#[test]
-fn return_opens_rename_and_answers_nothing() {
-    let service = three().holding("/Films");
-    let probe = service.probe();
-    let mut rt = app(service);
-    wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
-    settle(&mut rt);
-    enter(&mut rt);
-    wait(&mut rt, 0.2);
-    assert!(rt.state.moving.dialog().is_some_and(|c| c.renaming.is_some()), "the name field is open");
-    assert_eq!(moves_sent(&probe), [], "nothing answered");
-}
-
 /// A torrent of several files with all of them there: "12 files of Album are already in Films" and
-/// every path, in a list that scrolls past about seven lines, not "and N more" (#87); the last is
+/// every path, in a list that scrolls past about four rows, not "and N more" (#87); the last is
 /// reached by scrolling, and at the smallest window the list keeps its height and the buttons fit.
 #[test]
 fn every_clashing_file_is_listed_in_a_list_that_scrolls() {
     let mut rt = album_clash(12);
     assert_eq!(super::texts(&rt, "clash-title"), ["12 files of Album are already in Films"]);
-    let listed = |rt: &Runtime<Phantom>| super::texts(rt, "clash-files");
+    let listed = |rt: &Runtime<Phantom>| -> Vec<String> {
+        super::texts(rt, "clash-files").into_iter().filter(|t| t.starts_with('/')).collect()
+    };
     assert_eq!(listed(&rt).len(), 12, "every file");
     assert_eq!(listed(&rt)[11], "/Films/Album/011 Song.flac");
     assert!(!listed(&rt).iter().any(|t| t.starts_with("and ")), "no \"and N more\"");
@@ -1025,7 +776,7 @@ fn every_clashing_file_is_listed_in_a_list_that_scrolls() {
     assert_eq!(first.help.as_deref(), Some("/Films/Album/00 Song.flac"), "whole on hover");
     let last = super::generated::rect_of(&rt, "clash-reveal-11").expect("the last file's button");
     assert!(last[1] >= list[1] + list[3], "the last line is below the fold: {last:?} in {list:?}");
-    assert!(list[3] <= 160.0, "the list stops growing and scrolls: {list:?}");
+    assert!(list[3] <= 260.0, "the list stops growing and scrolls: {list:?}");
     // Scrolling brings it in.
     for _ in 0..6 {
         rt.wheel(list[0] + 40.0, list[1] + 40.0, -120.0);
@@ -1037,7 +788,7 @@ fn every_clashing_file_is_listed_in_a_list_that_scrolls() {
     rt.set_viewport((640.0, 320.0), 2.0);
     settle(&mut rt);
     let dialog = super::generated::rect_of(&rt, "clash-dialog").expect("the dialog");
-    for choice in ["clash-use-existing", "clash-replace", "clash-rename", "clash-cancel"] {
+    for choice in ["clash-move", "clash-cancel"] {
         let at = super::generated::rect_of(&rt, choice).expect(choice);
         assert!(
             at[1] >= dialog[1] && at[1] + at[3] <= dialog[1] + dialog[3] && at[1] + at[3] <= 320.0,
@@ -1393,4 +1144,200 @@ fn the_pointer_lights_every_enabled_row_menu_item_and_move_to_still_opens() {
     wait(&mut rt, 0.4);
     assert!(move_to_menu(&rt).is_empty(), "and closes on another item");
     assert!(rt.state.menu.is_open());
+}
+
+// The rows (#1332): a row for each clashing file with Use existing | Replace | Rename, a top row
+// for them all, Rename opening a name field in its row.
+
+/// The answer the last Move was sent with.
+fn last_answer(service: &crate::service::Probe) -> proto::Answered {
+    answers_sent(service).into_iter().last().and_then(|(_, a)| a).expect("a Move answered a clash")
+}
+
+/// The key of choice segment `at` of the row for file `i`.
+fn row_segment(i: usize, at: usize) -> String {
+    format!("clash-pick-{i}/#0/segment{at}")
+}
+
+/// Every row starts at Rename (nothing is trashed), so the top row shows Rename and Return, the
+/// verb, answers every file with it: the rest, no file named.
+#[test]
+fn every_row_starts_at_rename_and_the_verb_answers_with_it() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "Album")]).holding_all("/Films");
+    let probe = service.probe();
+    let mut rt = app(service);
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
+    settle(&mut rt);
+    let clash = rt.state.moving.dialog().expect("asked");
+    assert!(clash.rows.iter().all(|r| r.pick == Clash::Rename && r.name.is_none()));
+    assert_eq!(clash.top(), Some(Clash::Rename));
+    enter(&mut rt);
+    wait(&mut rt, 3.0);
+    let answer = last_answer(&probe);
+    assert_eq!((answer.rest, answer.files.len()), (Clash::Rename, 0), "{answer:?}");
+}
+
+/// The quick path: one click on the top row, then the verb. The top row shows nothing picked while
+/// the rows differ, and the answer is its choice for the rest with the rows that differ named.
+#[test]
+fn the_top_row_sets_every_file_and_a_mixed_answer_names_the_rows_that_differ() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "Album")]).with_files(0, files(3)).holding_all("/Films");
+    let probe = service.probe();
+    let mut rt = app(service);
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
+    settle(&mut rt);
+    assert_eq!(super::texts(&rt, "clash-all"), ["All 3 files"]);
+    choose(&mut rt, Clash::UseExisting);
+    assert!(rt.state.moving.dialog().is_some_and(|c| c.rows.iter().all(|r| r.pick == Clash::UseExisting)), "every row");
+    let indicator = |rt: &Runtime<Phantom>, of: &str| {
+        rt.elements().iter().any(|e| e.key.as_deref() == Some("indicator") && !e.exiting && e.path.contains(of))
+    };
+    assert!(indicator(&rt, "clash-top"), "the top row shows it");
+    press(&mut rt, &row_segment(1, 1));
+    assert_eq!(rt.state.moving.dialog().and_then(|c| c.top()), None, "the rows differ");
+    assert!(!indicator(&rt, "clash-top"), "the top row shows nothing picked: mixed");
+    assert!(indicator(&rt, "clash-pick-1"), "the row shows its own");
+    press(&mut rt, "clash-move");
+    wait(&mut rt, 3.0);
+    let answer = last_answer(&probe);
+    assert_eq!(answer.rest, Clash::UseExisting);
+    assert_eq!(answer.files, [(1, proto::Choice::Replace)].into(), "only the row that differs");
+}
+
+/// One click on the top row's Replace, then the verb: every file answered with the rest alone.
+#[test]
+fn one_click_on_the_top_row_then_the_verb_is_the_whole_answer() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "Album")]).with_files(0, files(3)).holding_all("/Films");
+    let probe = service.probe();
+    let mut rt = app(service);
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
+    settle(&mut rt);
+    answer(&mut rt, Clash::Replace);
+    wait(&mut rt, 3.0);
+    let a = last_answer(&probe);
+    assert_eq!((a.rest, a.files.len(), a.found.len()), (Clash::Replace, 0, 3));
+}
+
+/// Rename opens a name field in its row holding a free numbered name; nothing moves when it opens
+/// (the path, the choices and every other row stay where they were); its name is sent for that file
+/// alone.
+#[test]
+fn rename_opens_a_field_in_the_row_that_moves_nothing_and_names_only_its_file() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "Album")]).with_files(0, files(2)).holding_all("/Films");
+    let probe = service.probe();
+    let mut rt = app(service);
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
+    settle(&mut rt);
+    let keys = ["clash-path-0", "clash-pick-0", "clash-row-1", "clash-top-row", "buttons"];
+    let before: Vec<_> = keys.iter().map(|k| super::generated::rect_of(&rt, k).expect(k)).collect();
+    press(&mut rt, &row_segment(0, 2));
+    let field = rt.state.moving.dialog().and_then(|c| c.rows[0].name.as_ref()).map(|n| n.field.clone()).expect("the name field");
+    assert_eq!((field.text.as_str(), field.anchor, field.focus, field.focused), ("00 Song (2).flac", 0, 7, true), "a free name, its stem selected");
+    let after: Vec<_> = keys.iter().map(|k| super::generated::rect_of(&rt, k).expect(k)).collect();
+    assert_eq!(before, after, "nothing moved when the field opened");
+    assert!(super::generated::rect_of(&rt, "clash-name-field-0").is_some(), "the field is in the row");
+    rt.update(|s, _| {
+        let n = s.moving.dialog_mut().and_then(|c| c.rows[0].name.as_mut()).expect("open");
+        n.field = rune::TextEdit::new("first.flac");
+        n.field.focused = true;
+    });
+    enter(&mut rt);
+    wait(&mut rt, 3.0);
+    let a = last_answer(&probe);
+    assert_eq!(a.rest, Clash::Rename);
+    assert_eq!(a.files.len(), 1, "{a:?}");
+    assert!(matches!(a.files.get(&0), Some(proto::Choice::Rename { name }) if name.as_str() == "first.flac"), "{a:?}");
+    assert_eq!(find_torrent(&rt, 0).location, Some(to("/Films/Album")));
+}
+
+/// A name a file can't have keeps the dialog open with the shared error-icon note under the field
+/// (no red outline), until the text changes; Escape closes the field, back to a numbered name.
+#[test]
+fn a_name_that_is_not_one_is_noted_and_nothing_is_sent_and_escape_closes_the_field() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "Album")]).with_files(0, files(2)).holding_all("/Films");
+    let probe = service.probe();
+    let mut rt = app(service);
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
+    settle(&mut rt);
+    press(&mut rt, &row_segment(0, 2));
+    rt.update(|s, _| {
+        let n = s.moving.dialog_mut().and_then(|c| c.rows[0].name.as_mut()).expect("open");
+        n.field = rune::TextEdit::new("a/b.flac");
+        n.field.focused = true;
+    });
+    enter(&mut rt);
+    assert!(rt.state.moving.dialog().is_some(), "still asking");
+    assert!(rt.find("clash-name-note-0-icon").is_some(), "the shared error-icon note");
+    wait(&mut rt, 0.2);
+    assert!(moves_sent(&probe).is_empty(), "nothing sent");
+    rt.key(rune::KeyEvent { key: Key::Escape, mods: rune::Mods::default() });
+    settle(&mut rt);
+    assert!(rt.state.moving.dialog().is_some_and(|c| c.rows[0].name.is_none() && c.rows[0].pick == Clash::Rename), "the field is closed");
+}
+
+/// A name taken by the time the Move runs asks again, about the fresh clash: nothing moves, and the
+/// dialog is back with its rows at Rename.
+#[test]
+fn a_name_taken_by_then_asks_again() {
+    let service = MemoryService::new()
+        .with_torrents(vec![torrent(0, "Album")])
+        .with_files(0, files(2))
+        .holding_all("/Films")
+        .taken_on_disk("/Films/Album/00 Song (2).flac");
+    let mut rt = app(service);
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
+    settle(&mut rt);
+    press(&mut rt, &row_segment(0, 2));
+    rt.update(|s, _| {
+        let n = s.moving.dialog_mut().and_then(|c| c.rows[0].name.as_mut()).expect("open");
+        n.field = rune::TextEdit::new("00 Song (2).flac");
+        n.field.focused = true;
+    });
+    enter(&mut rt);
+    wait(&mut rt, 1.0);
+    let again = rt.state.moving.dialog().expect("asks again");
+    assert!(again.rows.iter().all(|r| r.pick == Clash::Rename && r.name.is_none()), "{again:?}");
+    assert!(find_torrent(&rt, 0).location.as_ref().is_none_or(|l| !l.starts_with("/Films")), "not moved");
+}
+
+/// The rows' hairline shows between them and the buttons only while they can scroll, the dialog's
+/// width and right under them.
+#[test]
+fn the_rows_have_a_hairline_only_while_they_scroll() {
+    let rule = |rt: &Runtime<Phantom>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clash-files-rule") && !e.exiting).map(|e| (e.rect, e.opacity))
+    };
+    let few = album_clash(2);
+    assert!(rule(&few).is_some_and(|(_, o)| o < 0.5), "two rows fit: no hairline {:?}", rule(&few));
+    let many = album_clash(12);
+    let (line, opacity) = rule(&many).expect("the hairline");
+    assert!(opacity > 0.5, "twelve scroll: {opacity}");
+    let dialog = super::generated::rect_of(&many, "clash-dialog").expect("dialog");
+    let list = super::generated::rect_of(&many, "clash-files").expect("list");
+    assert!((line[0] - dialog[0]).abs() <= 1.5 && (line[2] - dialog[2]).abs() <= 3.0, "the card's width: {line:?} in {dialog:?}");
+    assert!((line[1] - (list[1] + list[3])).abs() <= 1.0, "right under the rows: {line:?} {list:?}");
+}
+
+/// `n` files of an album, each there already.
+fn files(n: usize) -> Vec<proto::File> {
+    (0..n)
+        .map(|index| proto::File {
+            original: None,
+            index,
+            path: format!("0{index} Song.flac").into(),
+            size_bytes: 1 << 20,
+            progress_bytes: Some(0),
+            priority: proto::Priority::Normal,
+            missing: false,
+            mismatched: false,
+            on_disk: false,
+            too_big: None,
+        })
+        .collect()
 }

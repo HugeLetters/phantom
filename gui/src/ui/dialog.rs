@@ -2,7 +2,7 @@
 //! Its title is the question it asks; there's no message under it: what each choice does is its
 //! tooltip. Its buttons are a [`DialogButtons`]: placed by role, so no dialog orders its own.
 
-use rune::{El, KeyEvent, Tx, col, el, row, text};
+use rune::{El, KeyEvent, Live, ScrollSpec, Spring, Tx, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, popover};
 
 use super::Ui;
@@ -139,6 +139,35 @@ impl Ui {
         col().key("buttons").w_full().gap(self.spacing.s5).children(b.above).child(row)
     }
 
+    /// `rows` one under another, in a list at most `max_h` tall that scrolls past it, with a hairline
+    /// right under it, exactly the dialog's width with no gap, drawn only while the list can scroll
+    /// (the sheets' hint, #1332). The list is keyed `key`, its hairline `<key>-rule`.
+    pub fn scrolling_rows(&self, key: &str, max_h: f32, rows: Vec<El>) -> El {
+        let k = &self.k;
+        let scrolls = rune::runtime_slot(|| RowsScroll(Live::new(0.0)), None).borrow().0.clone();
+        let watch = scrolls.clone();
+        let list = col()
+            .key(key.to_owned())
+            .w_full()
+            .gap(self.spacing.s3)
+            .max_h(max_h)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .on_scroll_offset(move |at| {
+                watch.set(if at.max[1] > 0.5 { 1.0 } else { 0.0 });
+            })
+            .children(rows);
+        let rule = el()
+            .key(format!("{key}-rule"))
+            .w_full()
+            .h(1.0)
+            .fill(k.c.text_base.alpha(0.2))
+            .a11y_hidden()
+            .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0)));
+        // Over the dialog's padding on both sides, so it spans the card.
+        let across = col().w_full().ml(-self.spacing.s7).mr(-self.spacing.s7).a11y_hidden().child(rule);
+        col().w_full().child(list).child(across)
+    }
+
     /// A labelled checkbox in a dialog; a press calls `on_toggle`, which flips it in the app's state.
     pub fn checkbox<S: 'static>(&self, key: &str, label: &str, on: bool, on_toggle: impl Fn(&mut S) + 'static) -> El {
         rune_kit::Checkbox::new(on).label(label).on_toggle(on_toggle).build(&self.k).key(key.to_owned())
@@ -194,3 +223,6 @@ impl Ui {
         text(line.to_owned()).font(k.ty.text_small).color(k.c.text_muted).max_lines(1)
     }
 }
+
+/// Whether the open dialog's rows can scroll (1) or not (0): what their hairline's opacity follows.
+struct RowsScroll(Live<f32>);

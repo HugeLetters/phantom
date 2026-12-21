@@ -6,6 +6,9 @@ use super::menu::{At, Entry};
 use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row, text};
 use rune_kit::{ControlSize, SegmentedControl, Select, Switch};
 
+/// What hears the pointer rest on a segment of a choice (its index) or leave it.
+pub type OnRest<S> = std::rc::Rc<dyn Fn(&mut S, usize, bool)>;
+
 /// How tall the tabs are.
 const TABS: f32 = 28.0;
 
@@ -129,6 +132,25 @@ impl Ui {
         first_focus: bool,
         on_pick: impl Fn(&mut S, usize) + Clone + 'static,
     ) -> El {
+        self.choice_of(key, label, labels, &[], None, Some(selected), first_focus, on_pick)
+    }
+
+    /// [`Ui::choice`] with `selected` none when nothing is picked (a top row over rows that differ,
+    /// "mixed": no indicator is drawn), and with `helps`, what each segment does, in order: as its
+    /// accessible description, and, with `on_rest`, which hears the pointer rest on a segment or
+    /// leave it (its index, then `true` or `false`), for the caller's tooltip ([`Ui::explained`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn choice_of<S: 'static>(
+        &self,
+        key: String,
+        label: &str,
+        labels: &[&str],
+        helps: &[&str],
+        on_rest: Option<OnRest<S>>,
+        selected: Option<usize>,
+        first_focus: bool,
+        on_pick: impl Fn(&mut S, usize) + Clone + 'static,
+    ) -> El {
         let k = &self.k;
         let c = &k.c;
         let n = labels.len().max(1);
@@ -141,7 +163,7 @@ impl Ui {
             .box_shadow(rune::Shadow { spread: 0.5, color: c.border_strong, ..Default::default() })
             .token_motion(k.motion.control)
             .a11y_hidden()
-            .grid_cell(selected);
+            .grid_cell(selected.unwrap_or(0));
         let mut group = row()
             .role("radiogroup")
             .focus_group()
@@ -151,10 +173,12 @@ impl Ui {
             .radius(k.radius.md)
             .fill(c.layer_01)
             .box_shadow(rune::Shadow { spread: 0.5, color: c.border_base, ..Default::default() })
-            .equal_columns(n)
-            .child(indicator);
+            .equal_columns(n);
+        if selected.is_some() {
+            group = group.child(indicator);
+        }
         for (i, name) in labels.iter().enumerate() {
-            let on = i == selected;
+            let on = Some(i) == selected;
             let ink = if on { c.text_base } else { c.text_muted };
             let mut label = text((*name).to_owned()).key("label").font(font).color(ink).a11y_hidden();
             if !on {
@@ -179,6 +203,9 @@ impl Ui {
                 .child(label)
                 .on_press(move |s: &mut S| on_pick(s, i));
             let mut segment = super::tab_stop(segment);
+            if let (Some(help), Some(on_rest)) = (helps.get(i), on_rest.clone()) {
+                segment = self.explained(segment, help, move |s: &mut S, resting| on_rest(s, i, resting));
+            }
             if !on {
                 segment = segment.hover(c.hover).press(self.colors.pressed_over_hover);
             }

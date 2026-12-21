@@ -185,19 +185,6 @@ impl Service for SocketService {
         self.run(move |c| c.clashes(&ids, to, names), done);
     }
 
-    fn free_name(&mut self, id: TorrentId, to: AbsolutePath, done: Done<Result<proto::FileName, Failure>>) {
-        self.run(move |c| c.free_name(id, to), done);
-    }
-
-    fn free_places(
-        &mut self,
-        id: TorrentId,
-        to: BTreeMap<usize, proto::FilePath>,
-        done: Done<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
-    ) {
-        self.run(move |c| c.free_places(id, to), done);
-    }
-
     fn stream(&mut self, id: TorrentId, file: usize, done: Done<Result<Option<proto::StreamUrl>, Failure>>) {
         self.run(move |c| c.stream(id, file), done);
     }

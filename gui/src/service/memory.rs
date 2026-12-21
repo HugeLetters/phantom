@@ -2329,21 +2329,6 @@ impl Service for MemoryService {
         }
     }
 
-    fn free_name(&mut self, id: TorrentId, to: AbsolutePath, done: Done<Result<proto::FileName, Failure>>) {
-        let name = self.free_name_for(id, &to);
-        self.incoming.push(answer(done, name));
-    }
-
-    fn free_places(
-        &mut self,
-        id: TorrentId,
-        to: BTreeMap<usize, proto::FilePath>,
-        done: Done<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
-    ) {
-        let free = self.free_places_for(id, &to).map_err(|why| Failure::Refused(Refusal::Torrent { id, why }));
-        self.incoming.push(answer(done, free));
-    }
-
     fn stream(&mut self, id: TorrentId, file: usize, done: Done<Result<Option<proto::StreamUrl>, Failure>>) {
         let url = if self.streams_refused { Err(TorrentRefusal::NotInList) } else { self.stream_url(id, file) };
         let url = url.map_err(|why| Failure::Refused(Refusal::Torrent { id, why }));

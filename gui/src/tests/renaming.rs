@@ -480,10 +480,11 @@ fn a_name_taken_asks_the_clash_dialog_and_each_answer_does_as_it_says() {
     }
 }
 
-/// The Rename clash dialog's Rename… gives it another name, a free one offered: that Rename is
-/// sent, with no answer, and it's renamed so; its field's button is Rename, and its tooltip says so.
+/// A Rename's clash dialog is the Move's list: a row for the file at the new name, its button
+/// says Rename; Return numbers it beside the one there, the Rename sent with that answer, and it's
+/// renamed (the torrent's own name stays: the file is what's numbered).
 #[test]
-fn a_renames_clash_dialog_renames_to_another_name() {
+fn a_renames_clash_dialog_has_a_row_and_a_rename_button() {
     let taken = std::path::Path::new(crate::service::DOWNLOADS).join("Live");
     let service = with_a_movie().taken_on_disk(&taken);
     let probe = service.probe();
@@ -492,16 +493,12 @@ fn a_renames_clash_dialog_renames_to_another_name() {
     rt.paste("Live");
     enter(&mut rt);
     wait(&mut rt, 0.5);
-    tap(&mut rt, "clash-rename");
-    settle(&mut rt);
-    let field = rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).map(|n| n.field.text.clone());
-    assert_eq!(field.as_deref(), Some("Album (2)"), "a free name");
     assert_eq!(texts(&rt, "clash-move"), ["Rename"]);
+    assert!(rt.state.moving.dialog().is_some_and(|c| c.rows.len() == 1));
     enter(&mut rt);
     wait(&mut rt, 0.5);
     assert!(rt.state.moving.dialog().is_none());
-    assert_eq!(answers_sent(&probe), [("Live".to_owned(), None), ("Album (2)".to_owned(), None)]);
-    assert_eq!(find_torrent(&rt, 1).display_name(), "Album (2)");
+    assert_eq!(answers_sent(&probe), [("Live".to_owned(), None), ("Live".to_owned(), Some(proto::Clash::Rename))], "the check, then the answer");
 }
 
 /// ⌘Z with something at the old name by then: refused, and the torrent keeps its new name; the
