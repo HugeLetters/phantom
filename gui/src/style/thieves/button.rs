@@ -1,0 +1,470 @@
+//! The Phantom Thieves' button ([SPEC: Buttons](../../../../design/persona5/SPEC.md#buttons)): a
+//! slab cut on the slant over a black shadow, in ransom letters; the primary one paper with red
+//! letters, the rest black with paper ones. It's drawn from amounts that spring toward what the
+//! button is doing ([ADR 0010]), kept as its local state, as the design sketch draws it
+//! (`design/persona5/src/phantom_thieves.rs`, the reference where the spec's words fall short):
+//! - **hovered:** the face turns into a living slab whose corners drift, cyan and red copies slide
+//!   out from behind it, each drifting on its own wave, and the shadow fades; it swells to 108%
+//!   and tilts, fresh each activation (a count, so a still repeats);
+//! - **pressed:** a red slab wipes in from the right, the letters turning paper on its side of the
+//!   wipe, and it shrinks to 92%; let go, the wipe goes back out to the right;
+//! - **focused** (the spec has none): a cyan copy held under its lower right, and a slight swell;
+//! - **disabled:** the hover goes, the slab and its letters grey out (lightness kept but pulled
+//!   toward the middle, the hue gone), the shadow stays, and a red stroke strikes it through on the
+//!   slant, past the slab's ends. A press that turns the button off (Add, taking the link) shows as
+//!   any press, its wipe going back out as it greys.
+//!
+//! A small button is the same slab at 80% ([`Size::Small`]). A quiet one ([`Emphasis::Quiet`]) is
+//! only its letters, turning red over the list's red zigzag on hover; focused, a cyan tape cut on
+//! the slant lies under them; off, they fade and a deep red stroke strikes them through on the
+//! slant.
+//!
+//! A button's shortcut hint (Undo's Ctrl+Z) follows its label as ransom keys, each on a red chip
+//! in white letters ([`shortcut`]); on the press's red the chips go black, and off they sink with
+//! the rest.
+//!
+//! The slab at rest is the sketch's loose cut ([`loose`]), whose top and bottom edges slope, so
+//! it looks turned a few degrees even at rest and off. Rune hit-tests a leaned box, not a drawn
+//! quad, so the wiring goes on the smallest leaned box holding the slab and its rim ([`cover`]):
+//! a click on any part of it lands. It reaches the shape the hover gives it
+//! ([`ButtonWiring::reach`]): the pointer is taken where the slab is at rest or is now, so a press
+//! shrinking it or a tilt can't move the area out from under the pointer, and the copies, the
+//! shadow and the letters take none. It turns Rune's ring off: the cyan copy is the focus
+//! ([ADR 0016]).
+//!
+//! The letters are set in three faces bundled with the style ([`super::fonts`]): Besley Black,
+//! Nunito Bold and Jost* Heavy, the same on every platform.
+//!
+//! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
+//! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
+
+use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
+
+use super::fonts;
+use super::shapes::{Leaned, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
+use crate::ui::{ButtonData, ButtonWiring, Emphasis, Size, Spring, Ui};
+
+/// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
+const HOVER_IN: Spring = Spring { omega: 17.0, zeta: 0.62 };
+const HOVER_OUT: Spring = Spring { omega: 16.0, zeta: 1.0 };
+const PRESS: Spring = Spring { omega: 24.0, zeta: 1.0 };
+const DISABLED: Spring = Spring { omega: 13.0, zeta: 1.0 };
+/// Focus comes as the hover does.
+const FOCUS: Spring = HOVER_IN;
+
+/// The room around the slab for its copies, its shadow and its swell.
+const PAD: f32 = 6.0;
+
+/// The band's height: a hovered button, swollen to 108% and tilted, with its copies, stays
+/// clear of the window's top edge. Phantom's is 40.
+pub const BAND: f32 = 54.0;
+
+fn hex(s: &str) -> Color {
+    rune::color::hex(s).expect("a hex color")
+}
+fn red() -> Color {
+    hex("#e60012")
+}
+fn deep() -> Color {
+    hex("#a8000c")
+}
+/// A color greyed for the off slab: its lightness kept but pulled toward the middle, its hue gone.
+fn grey(c: Color) -> Color {
+    let [l, _, _, a] = c.to_oklab();
+    Color::from_oklab([0.47 + (l - 0.5) * 0.6, 0.0, 0.0, a])
+}
+fn black() -> Color {
+    hex("#0b0b0b")
+}
+fn paper() -> Color {
+    hex("#f4f2ec")
+}
+fn cyan() -> Color {
+    hex("#3fe0f0")
+}
+/// A shortcut hint's letters on their red chips.
+fn white() -> Color {
+    hex("#ffffff")
+}
+
+/// What a button keeps between frames, besides its springs: how many times it was activated, and
+/// whether it was active last frame.
+#[derive(Default)]
+struct Activations {
+    count: u32,
+    active: bool,
+}
+
+/// A drawing that takes no pointer, pinned over the `w` × `h` box at its top left.
+fn layer(shape: Shape, w: f32, h: f32) -> El {
+    canvas(shape).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert()
+}
+
+/// The sketch's spring on the pose itself, over the amounts': a quick kick with a bounce, its
+/// `Spring::new(0.28, 0.45)`.
+fn kick() -> Spring {
+    let kick = rune::Spring::new(0.28, 0.45);
+    Spring { omega: kick.omega(), zeta: kick.zeta() }
+}
+
+/// The pose's springs glide in thousandths of their unit, so a spring landing on its target, within
+/// [`Ui::spring`]'s thousandth, moves the slab by a millionth: nothing shows.
+const FINE: f32 = 1000.0;
+
+/// How big a button is drawn: its box `w` × `h`, the scale of its size, and its hint with the
+/// room it takes.
+fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str, f32)>) {
+    let k = match b.size {
+        Size::Regular => 1.0,
+        Size::Small => 0.8,
+    };
+    let h = 26.0 * k;
+    let hint = b.hint.map(|hint| (hint, hint.chars().count() as f32 * 7.0 * k + 6.0));
+    // A quiet button is its letters, with a little room either side for the zigzag's ends.
+    let room = if matches!(b.emphasis, Emphasis::Quiet { .. }) { 10.0 } else { 30.0 };
+    let w = (b.label.chars().count() as f32 * 9.2 + room) * k + hint.map_or(0.0, |(_, w)| w);
+    (w, h, k, hint)
+}
+
+/// The slab's idle shape in its `w` × `h` box, the sketch's loose cut, and the leaned box that
+/// takes the pointer: the smallest that holds the slab and its rim.
+pub fn idle(key: &str, w: f32, h: f32) -> (Vec<[f32; 2]>, Leaned) {
+    let slab = loose(w, h, h * 0.5, key_seed(key));
+    let hit = cover(&inflate(&slab, RIM));
+    (slab, hit)
+}
+
+/// The slab's rim, out from its face.
+const RIM: f32 = 2.0;
+
+/// The button's slot ([`crate::ui::blocks::Button`]): the slab, or for a quiet button its letters.
+pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
+    let (w, h, k, hint) = measure(b);
+    let f = b.flags;
+    let active = f.hovered || f.pressed;
+    let on = !f.disabled;
+    let memory = ui.local::<Activations>(b.key);
+    let seed = {
+        let mut m = memory.borrow_mut();
+        if active && !m.active {
+            m.count += 1;
+        }
+        m.active = active;
+        activation_seed(b.key, m.count)
+    };
+    // Off, it's drawn neither hovered nor pressed, as the sketch's disabled look wants.
+    let hovering = active && on;
+    let hov = ui.spring(b.key, "hovered", f32::from(u8::from(hovering)), if hovering { HOVER_IN } else { HOVER_OUT });
+    // A press shows even as it turns the button off: the wipe comes in, then goes as it dims.
+    let prs = ui.spring(b.key, "pressed", f32::from(u8::from(f.pressed)), PRESS).clamp(0.0, 1.0);
+    let dis = ui.spring(b.key, "disabled", f32::from(u8::from(f.disabled)), DISABLED).clamp(0.0, 1.0);
+    let foc = ui.spring(b.key, "focused", f32::from(u8::from(f.focused)), FOCUS);
+    let amounts = Amounts { hov, prs, dis, foc };
+    if let Emphasis::Quiet { muted } = b.emphasis {
+        return quiet(ui, b, wiring, Room { w, h, k }, hint, amounts, muted);
+    }
+    let primary = b.emphasis == Emphasis::Primary;
+
+    let (slab, hit) = idle(b.key, w, h);
+    // The pose: swollen and tilted as the hover comes in, a little swollen while focused, shrunk
+    // and tilting less while pressed.
+    let e = hov.max(0.0);
+    let mut scale = 1.0 + 0.08 * e + 0.03 * foc * (1.0 - e.min(1.0));
+    let mut turn = tilt(seed, 0.04, 0.11) * e;
+    // The pose before the press: the shape that takes the pointer past the idle one.
+    let reach_pose = (scale, turn);
+    scale += (0.92 - scale) * prs;
+    turn += (tilt(seed, 0.02, 0.05) - turn) * prs;
+
+    // Hovered, the face turns into the living slab, 4 points in from the box at the sides and 3
+    // at the top and bottom, its corners drifting at most 2 points so its edges stay clear of the
+    // letters; the copies drift out from behind it, each on its own wave. Both move with the
+    // window's clock, read only while the hover shows, so a button at rest draws no frames.
+    let mut face_pts = slab.clone();
+    let mut back = Shape::new();
+    if e > 0.001 {
+        let t = ui.clock() as f32;
+        let tight = moved(&living(w - 8.0 * k, h - 6.0 * k, 2.0 * k, t, seed), 4.0 * k, 3.0 * k);
+        let m = e.min(1.0);
+        face_pts = slab.iter().zip(tight).map(|(a, b)| [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m]).collect();
+        let d = |n: u32| e * k * (3.0 + 3.0 * (0.5 + 0.5 * (t * (2.0 + n as f32) + n as f32).sin()));
+        back = back.fill(moved(&face_pts, -d(1), -d(2) * 0.7), cyan()).fill(moved(&face_pts, d(3), d(4) * 0.7), red());
+    }
+    // Behind the slab, over the copies: the focus's cyan copy, and the shadow fading.
+    let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - e.clamp(0.0, 1.0));
+    let mut behind = Shape::new();
+    if focus_copy > 0.001 {
+        behind = behind.fill(moved(&slab, 4.0, 4.0), cyan().alpha(focus_copy));
+    }
+    // Off, the shadow stays, greyed with the slab.
+    let shadow = (1.0 - e.clamp(0.0, 1.0)) * (1.0 - focus_copy);
+    behind = behind.fill(moved(&slab, 4.0, 4.0), black().mix(grey(black()), dis).alpha(shadow));
+
+    // The face, in its rest colors, the red coming in as the wipe from the right; off, both
+    // sides grey out.
+    let off = |c: Color| c.mix(grey(c), dis);
+    let (rest_fill, rest_edge) = if primary { (paper(), black()) } else { (black(), paper()) };
+    let fill = off(rest_fill);
+    let edge = off(rest_edge.mix(black(), prs));
+    let rim = inflate(&face_pts, RIM);
+    let mut face = Shape::new().fill(rim.clone(), edge).fill(face_pts.clone(), fill);
+    let (wipe_x, to) = wipe(&rim, w, prs);
+    if prs > 0.001 {
+        let pressed = vec![[wipe_x, -5.0], [to + 1.0, -5.0], [to + 1.0, h + 5.0], [wipe_x, h + 5.0]];
+        for (clip, color) in [(&rim, off(black())), (&face_pts, off(red()))] {
+            let part = clip_convex(&pressed, clip);
+            if part.len() >= 3 {
+                face = face.fill(part, color);
+            }
+        }
+    }
+    // Off, a red stroke strikes the slab through on the slant, over the letters and past the
+    // slab's ends.
+    let mut strike = Shape::new();
+    if dis > 0.001 {
+        let at = |x: f32| h * 0.70 + (h * 0.36 - h * 0.70) * (x + 4.0 * k) / (w + 8.0 * k);
+        strike = strike.line([-4.0 * k, at(-4.0 * k)], [w + 4.0 * k, at(w + 4.0 * k)], 3.6 * k, LineCap::Butt, red().alpha(dis));
+    }
+    // Both labels are always there, each clipped to its side of the wipe: a label changing color
+    // would pass through red on red ([ADR 0010]). Off, both grey out.
+    let (ink, ground) = if primary { (red(), paper()) } else { (paper(), black()) };
+    // The hint's chips: red, black on the wipe's red; off, they grey out too.
+    let keys = |chip: Color| Keys { chip: off(chip), ink: off(white()) };
+    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(red()))), off(ink), off(ground), k);
+    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(black()))), off(paper()), off(red()), k);
+    let side = |x: f32, width: f32, label: El| {
+        el().pin(Some(x), Some(0.0), None, None)
+            .size(width, h)
+            .clip_rounded(0.0)
+            .child(el().size(w, h).pin(Some(-x), Some(0.0), None, None).center().child(label))
+    };
+    // The labels change sides where the wipe crosses the box.
+    let cut = wipe_x.clamp(0.0, w);
+    let labels = el()
+        .size(w, h)
+        .pin(Some(0.0), Some(0.0), None, None)
+        .child(side(0.0, cut, rest))
+        .child(side(cut, w - cut, pressed))
+        .instant_changes()
+        .inert();
+
+    // What takes the pointer is the leaned box that holds the slab's idle shape and its rim, and
+    // that box as the hover poses it, swollen and tilted, never shrunk by the press: the area under
+    // a pointer that was in it never goes (ADR 0016). Nothing drawn takes it: the copies, the
+    // shadow, the letters. Rune hit-tests a leaned box, not a drawn quad, so the box holds all of
+    // it: a click on any part of the slab lands, a little past its looser corners too.
+    let hit_box = || el().size(hit.w, hit.h).slant(hit.angle).pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None);
+    let frame = || el().size(w + 2.0 * PAD, h + 2.0 * PAD).pin(Some(-PAD), Some(-PAD), None, None);
+    // The drawn pose eases on the sketch's kick, over the amounts' own springs, and is drawn as
+    // one matrix: the slab and its letters turn and scale as one picture. Under Rune's `scale`,
+    // text set at a scale other than 1 lands on whole pixels as the scale comes to rest, each
+    // letter its own way, and leaves them as it moves off: the letters hopped half a pixel as a
+    // hover or a press settled, and as the next began. It isn't snapped to whole pixels either:
+    // Phantom moves it every frame, and a snap landing as a spring settles shows as the same hop
+    // (Rune: `El::pixel_snap`). At rest the matrix is the identity, and Rune draws it as it is.
+    let scale = 1.0 + ui.spring(b.key, "pose scale", (scale - 1.0) * FINE, kick()) / FINE;
+    let turn = ui.spring(b.key, "pose turn", turn * FINE, kick()) / FINE;
+    let (sin, cos) = turn.sin_cos();
+    let drawn = frame()
+        .transform_matrix([scale * cos, scale * sin, -scale * sin, scale * cos, 0.0, 0.0])
+        .pixel_snap(false)
+        .child(layer(back, w, h).pin(Some(PAD), Some(PAD), None, None))
+        .child(layer(behind, w, h).pin(Some(PAD), Some(PAD), None, None))
+        .child(el().size(w, h).pin(Some(PAD), Some(PAD), None, None).child(layer(face, w, h)).child(labels).child(layer(strike, w, h)))
+        .inert();
+    let reach = frame().scale(reach_pose.0).rotate(reach_pose.1).instant_changes().child(wiring.reach(hit_box()));
+    // Inside the leaned part, the same box leaned back, so what's in it stands as drawn; in it,
+    // the slab's box where it sits.
+    let slab_box = el().size(w, h).pin(Some(-hit.x), Some(-hit.y), None, None).child(drawn).child(reach);
+    let upright = el().size(hit.w, hit.h).slant(-hit.angle).child(slab_box);
+    let part = wiring.attach(el().size(hit.w, hit.h).slant(hit.angle).child(upright));
+    el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None))
+}
+
+/// Where the press's wipe stands at `prs`, from the right, and where it ends. It starts and ends
+/// past the rim, whose loose corners reach past the `w`-wide box, so no sliver of it is left on the
+/// rim as the press's spring settles.
+fn wipe(rim: &[[f32; 2]], w: f32, prs: f32) -> (f32, f32) {
+    let (from, to) = rim.iter().fold((0.0, w), |(lo, hi): (f32, f32), p| (lo.min(p[0]), hi.max(p[0])));
+    (to - (to - from) * prs, to)
+}
+
+/// A button's springs, each 0–1 but for the hover's overshoot.
+#[derive(Clone, Copy)]
+struct Amounts {
+    hov: f32,
+    prs: f32,
+    dis: f32,
+    foc: f32,
+}
+
+/// A quiet button ([`Emphasis::Quiet`]): only its ransom letters, in the window's ink (muted, for
+/// what shouldn't draw the eye). Hovered, they turn red over the list's red zigzag, which thickens
+/// while it's pressed. Focused, a cyan tape cut on the slant lies under them, as the slab's focus
+/// is its cyan copy. Off, the hover goes, the letters fade to half and a deep red stroke strikes
+/// them through on the slant, rising to the right.
+fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<(&str, f32)>, a: Amounts, muted: bool) -> El {
+    let Room { w, h, k } = at;
+    let c = &ui.tokens().c;
+    let e = a.hov.clamp(0.0, 1.0);
+    let base = if muted { c.text_muted } else { c.text_base };
+    let ink = base.mix(red(), e).mix(base.alpha(0.55), a.dis);
+    // The boxed letter: the window's ground in the ink's box, whichever Tone.
+    let lit = base.r + base.g + base.b > 1.5;
+    let ground = if lit { black() } else { paper() };
+    // The hint's chips stay red as the letters turn red on hover; off, they fade with them.
+    let fade = 1.0 - 0.45 * a.dis;
+    let keys = Keys { chip: red().alpha(fade), ink: white().alpha(fade) };
+    let letters = lettered(b.label, hint.map(|(h, _)| (h, keys)), ink, ground, k);
+    let focus = a.foc.clamp(0.0, 1.0) * (1.0 - e) * (1.0 - a.dis);
+    let mut under = Shape::new();
+    if focus > 0.001 {
+        let (top, foot) = (h - 6.0 * k, h - 1.0 * k);
+        let tape = vec![[3.0 * k, top], [w - 1.0 * k, top - 1.0 * k], [w - 3.0 * k, foot], [1.0 * k, foot + 0.5 * k]];
+        under = under.fill(tape, cyan().alpha(focus));
+    }
+    if e > 0.001 {
+        under = zigzag(under, w, h, k, (2.0 + a.prs) * k, red().alpha(e));
+    }
+    let mut over = Shape::new();
+    if a.dis > 0.001 {
+        over = over.line([2.0 * k, h * 0.62], [w - 2.0 * k, h * 0.42], 2.0 * k, LineCap::Butt, deep().alpha(a.dis));
+    }
+    let drawn = el()
+        .size(w, h)
+        .child(layer(under, w, h))
+        .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).center().child(letters).instant_changes())
+        .child(layer(over, w, h))
+        .inert();
+    wiring.attach(el().size(w, h).child(drawn))
+}
+
+/// The list's red zigzag under a `w` × `h` box, in steps about 6 points long, its lines `width`
+/// thick.
+fn zigzag(shape: Shape, w: f32, h: f32, k: f32, width: f32, color: Color) -> Shape {
+    let n = ((w - 8.0 * k) / (6.0 * k)).max(2.0) as usize;
+    let y = h - 3.0 * k;
+    let pts: Vec<[f32; 2]> =
+        (0..=n).map(|i| [4.0 * k + i as f32 * (w - 8.0 * k) / n as f32, if i % 2 == 0 { y } else { y + 3.5 * k }]).collect();
+    pts.windows(2).fold(shape, |s, p| s.line(p[0], p[1], width, LineCap::Round, color))
+}
+
+/// A quiet button's box and the scale of its size.
+#[derive(Clone, Copy)]
+struct Room {
+    w: f32,
+    h: f32,
+    k: f32,
+}
+
+/// The faces some letters take instead of the rounded one, as the pause menu mixes them, each with
+/// its weight and cap height: the three bundled ones.
+const MIXED: [(&str, f32, f32); 3] = [(fonts::GEOMETRIC, 800.0, 0.70), (fonts::SERIF, 900.0, 0.72), (fonts::ROUNDED, 700.0, 0.72)];
+
+/// `word` as ransom letters in `ink` on a face of `ground`, as the sketch sets them: a serif
+/// capital, the rest rounded with some letters in other faces, each tilted a little; at least one
+/// letter and at most half go lowercase (vowels first), and one letter (never the first) is boxed;
+/// then the hint ([`shortcut`]). The letters are picked from the word in capitals, so a label sets
+/// alike whatever its case. `k` scales it.
+fn lettered(word: &str, hint: Option<(&str, Keys)>, ink: Color, ground: Color, k: f32) -> El {
+    let upper = word.to_uppercase();
+    let seed = key_seed(&upper);
+    let chars: Vec<char> = upper.chars().collect();
+    let cap = 10.5;
+    let after: Vec<usize> = (1..chars.len()).filter(|&i| chars[i].is_alphabetic()).collect();
+    let boxed = (!after.is_empty()).then(|| after[seed as usize % after.len()]);
+    // Which letters go lowercase: some vowels, by chance, and always at least one.
+    let vowel = |i: &usize| "AEIOU".contains(chars[*i]);
+    let mut lower: Vec<usize> = after.iter().copied().filter(|i| vowel(i) && noise(seed.wrapping_add(*i as u32 * 13) + 9) > 0.35).collect();
+    if lower.is_empty() && !after.is_empty() {
+        let vowels: Vec<usize> = after.iter().copied().filter(vowel).collect();
+        let pool = if vowels.is_empty() { &after } else { &vowels };
+        lower.push(pool[(seed / 7) as usize % pool.len()]);
+    }
+    lower.truncate((after.len() / 2).max(1));
+    let face = |name: &'static str, size: f32, weight: f32| TextStyle::new(size * k, weight).family(Family::Named(name));
+    let mut r = row().items_end();
+    for (i, ch) in chars.iter().enumerate() {
+        let n = seed.wrapping_add(i as u32 * 13);
+        let (glyph, font) = if i == 0 {
+            (ch.to_string(), face(fonts::SERIF, 18.0, 900.0))
+        } else if lower.contains(&i) {
+            (ch.to_lowercase().collect(), face(fonts::SERIF, 14.5, 900.0))
+        } else if noise(n) > 0.6 {
+            let (name, weight, ratio) = MIXED[(noise(n + 4) * MIXED.len() as f32) as usize % MIXED.len()];
+            (ch.to_string(), face(name, cap / ratio, weight))
+        } else {
+            (ch.to_string(), face(fonts::ROUNDED, 14.0, 700.0))
+        };
+        let t = text(glyph).font(font);
+        let letter = if Some(i) == boxed { el().fill(ink).px(1.5 * k).child(t.color(ground)) } else { el().child(t.color(ink)) };
+        r = r.child(letter.rotate((noise(n + 2) - 0.5) * 0.12).mb(if i == 0 { -1.0 } else { 0.0 }));
+    }
+    if let Some((hint, keys)) = hint {
+        r = r.child(shortcut(hint, keys, k).ml(6.0 * k).mb(2.0 * k));
+    }
+    r
+}
+
+/// A shortcut hint's colors: its chips and their letters.
+#[derive(Clone, Copy)]
+struct Keys {
+    chip: Color,
+    ink: Color,
+}
+
+/// How big a hint's letters are, against the ransom letters of a button's label.
+const HINT: f32 = 0.75;
+
+/// A shortcut hint as ransom keys: each key on its own chip, in another of the three faces, turned
+/// a little either way. "Ctrl+Shift+Z" is three keys; a hint without "+", as macOS shows them
+/// ("⇧⌘Z"), is a key per sign. `k` scales it.
+fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
+    let parts: Vec<String> = if hint.chars().count() > 1 && hint.contains('+') {
+        hint.split('+').map(str::to_owned).collect()
+    } else {
+        hint.chars().map(String::from).collect()
+    };
+    const FACES: [(&str, f32, f32); 3] = [(fonts::SERIF, 11.5, 900.0), (fonts::GEOMETRIC, 10.5, 800.0), (fonts::ROUNDED, 11.0, 700.0)];
+    let s = k * HINT;
+    let mut r = row().items_center().gap(2.0 * s);
+    for (i, key) in parts.into_iter().enumerate() {
+        let (name, size, weight) = FACES[i % FACES.len()];
+        let t = text(key).font(TextStyle::new(size * s, weight).family(Family::Named(name))).color(keys.ink);
+        let turn = if i % 2 == 0 { -0.065 } else { 0.078 };
+        r = r.child(el().fill(keys.chip).px(2.5 * s).child(t).rotate(turn));
+    }
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wipe_starts_and_ends_past_every_corner_of_the_rim() {
+        for key in ["add", "add-file", "notice-action", "clash-cancel", "folders-move"] {
+            for (w, h) in [(57.6, 26.0), (120.0, 26.0), (40.0, 20.8)] {
+                let rim = inflate(&idle(key, w, h).0, RIM);
+                let left = rim.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+                let right = rim.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
+                // The spring's tail: what's left of the wipe on the rim is too thin to see.
+                assert!(wipe(&rim, w, 0.002).0 > right - 0.5, "{key} {w}: a sliver on the right as it leaves");
+                assert!(wipe(&rim, w, 1.0).0 <= left + 1e-3, "{key} {w}: a sliver on the left while held");
+            }
+        }
+    }
+
+    #[test]
+    fn the_off_slab_loses_its_hue_and_keeps_its_order_of_lightness() {
+        let [lp, ..] = grey(paper()).to_oklab();
+        let [lr, ..] = grey(red()).to_oklab();
+        let [lb, ..] = grey(black()).to_oklab();
+        for c in [paper(), red(), black()] {
+            let [_, a, b, alpha] = grey(c).to_oklab();
+            assert!(a.abs() < 1e-3 && b.abs() < 1e-3, "{c:?} keeps a hue: {a} {b}");
+            assert!((alpha - 1.0).abs() < 1e-3, "{c:?} loses its opacity");
+        }
+        assert!(lp > lr && lr > lb, "paper {lp}, red {lr}, black {lb}: still light to dark");
+    }
+}

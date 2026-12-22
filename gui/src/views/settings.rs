@@ -72,7 +72,8 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let appearance = Appearance::of(cx.system_dark());
     crate::platform::dock_icon::appearance(cx.system_dark());
     let look = s.looks().shown(appearance).clone();
-    let ui = &look.ui;
+    s.locals.begin();
+    let ui = &look.ui.in_window(&s.locals);
     cx.help_look(ui.help_look());
     ui.motion(cx);
     let zoom = s.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::SETTINGS_MIN);
