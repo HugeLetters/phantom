@@ -5,7 +5,6 @@ use rune::{Color, El, Family, LineCap, Path, Shape, TextStyle, canvas, el, row, 
 use crate::common::*;
 use crate::destructive::Amounts;
 use crate::foundation::eased;
-use crate::motion::*;
 use crate::noise::*;
 use crate::paint::*;
 use crate::shapes::*;
@@ -217,9 +216,10 @@ pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: b
     let idle = if primary { (paper(), black()) } else { (black(), paper()) };
     let rim = inflate(&face_pts, 2.0);
     let mut face_sh = Shape::new().fill(rim.clone(), off(idle.1.mix(black(), pressed_k))).fill(face_pts.clone(), off(idle.0));
-    let wipe_x = w * (1.0 - pressed_k);
-    if wipe_x < w {
-        let side = [[wipe_x, -5.0], [w + 5.0, -5.0], [w + 5.0, h + 5.0], [wipe_x, h + 5.0]];
+    // It starts and ends past the rim, so no sliver of it is left as the press's spring settles.
+    let wipe_x = w + 5.0 - (w + 10.0) * pressed_k;
+    if pressed_k > 0.001 {
+        let side = [[wipe_x, -5.0], [w + 6.0, -5.0], [w + 6.0, h + 5.0], [wipe_x, h + 5.0]];
         for (clip, c) in [(&rim, black()), (&face_pts, red())] {
             let r = clip_convex(&side, clip);
             if r.len() >= 3 {
@@ -236,7 +236,7 @@ pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: b
     // and press colors, each clipped to its side of the wipe.
     let rest = if primary { (red(), paper()) } else { (paper(), black()) };
     let labels = sides(
-        wipe_x,
+        wipe_x.clamp(0.0, w),
         w,
         h,
         lettered(label, off(rest.0), off(rest.1), key_seed(label)),

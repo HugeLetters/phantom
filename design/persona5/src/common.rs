@@ -90,19 +90,19 @@ pub fn caps(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(700.0)).family(Family::Named(JOSE_SHOP_FAMILY)).tracking(0.3);
     }
-    TextStyle::new(size, weight).family(Family::Named("Avenir Next Condensed")).tracking(0.4)
+    TextStyle::new(size, weight).family(Family::Named("Avenir Next Condensed, Nunito")).tracking(0.4)
 }
 pub fn sans(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(600.0)).family(Family::Named(JOSE_SHOP_FAMILY));
     }
-    TextStyle::new(size, weight).family(Family::Named("Avenir Next"))
+    TextStyle::new(size, weight).family(Family::Named("Avenir Next, Nunito"))
 }
 pub fn figures(size: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, 500.0).family(Family::Named(JOSE_SHOP_FAMILY)).features("'tnum' 1");
     }
-    TextStyle::new(size, 600.0).family(Family::Named("Avenir Next Condensed")).features("'tnum' 1")
+    TextStyle::new(size, 600.0).family(Family::Named("Avenir Next Condensed, Nunito")).features("'tnum' 1")
 }
 
 // ------------------------------------------------------------------ state

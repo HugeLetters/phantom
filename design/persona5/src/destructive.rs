@@ -181,9 +181,11 @@ pub fn destructive_button(s: &S, key: &str, state: &str, label: &str, opt: u8, a
         _ => {}
     }
     // The press's off-white slab, from the right.
-    let wipe_x = w * (1.0 - prs);
-    if wipe_x < w {
-        let side = [[wipe_x, -8.0], [w + 8.0, -8.0], [w + 8.0, h + 12.0], [wipe_x, h + 12.0]];
+    // It starts and ends past the rim, so none of it shows at rest and nothing of the off-white rim
+    // is left at the left when pressed.
+    let wipe_x = w + 8.0 - (w + 16.0) * prs;
+    if prs > 0.001 {
+        let side = [[wipe_x, -8.0], [w + 9.0, -8.0], [w + 9.0, h + 12.0], [wipe_x, h + 12.0]];
         for (clip, c) in [(&rim, black()), (&face_pts, paper())] {
             let part = clip_convex(&side, clip);
             if part.len() >= 3 {
@@ -196,7 +198,7 @@ pub fn destructive_button(s: &S, key: &str, state: &str, label: &str, opt: u8, a
     }
     // The striped ends are black on every face, so they stay through the wipe.
     if matches!(opt, 2 | 4) && on > 0.001 {
-        let ends = [vec![tl, along(tl, tr, 9.0), along(bl, br, 9.0), bl], vec![along(tr, tl, 9.0), tr, br, along(br, bl, 9.0)]];
+        let ends = [vec![tl, along(tl, tr, 7.0), along(bl, br, 7.0), bl], vec![along(tr, tl, 7.0), tr, br, along(br, bl, 7.0)]];
         for end in ends {
             face = stripes(face, &end, 1.0, 9.0, 4.5, ran, black().alpha(on));
         }
@@ -209,7 +211,7 @@ pub fn destructive_button(s: &S, key: &str, state: &str, label: &str, opt: u8, a
     // Both labels are always there, each on its side of the wipe.
     let (ink, box_ink) = (off(paper(), paper()), off(black(), black()));
     let seed_l = key_seed(label);
-    let labels = sides(wipe_x, w, h, lettered(label, ink, box_ink, seed_l), lettered(label, black(), paper(), seed_l));
+    let labels = sides(wipe_x.clamp(0.0, w), w, h, lettered(label, ink, box_ink, seed_l), lettered(label, black(), paper(), seed_l));
     let body = el().size(w, h).child(layer(face, w, h)).child(labels).child(layer(strike, w, h));
     let drawn = el()
         .size(w + 6.0, BAR_H)
