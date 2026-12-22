@@ -13,6 +13,7 @@ use rune::{Color, El, LineCap, Shape, col, el, row, text};
 
 use crate::common::*;
 use crate::motion::*;
+use crate::noise::*;
 use crate::paint::layer;
 use crate::phantom_thieves::*;
 use crate::shapes::*;
@@ -107,8 +108,10 @@ pub fn destructive_button(s: &S, key: &str, state: &str, label: &str, opt: u8, a
     let mut back = Shape::new();
     if e > 0.001 {
         let d = |n: u32| e * (3.0 + 3.0 * (0.5 + 0.5 * (s.t * (2.0 + n as f32) + n as f32).sin()));
-        let rim = inflate(&face_pts, 2.0);
-        back = back.fill(moved(&rim, -d(1), -d(2) * 0.7), paper()).fill(moved(&rim, d(3), d(4) * 0.7), red());
+        // Off-white and bright red, as Add's are cyan and red: cyan is only the keyboard's here.
+        // Pressed, the slab is off-white, so that copy goes deep red.
+        let far = paper().mix(deep(), prs);
+        back = back.fill(moved(&face_pts, -d(1), -d(2) * 0.7), far).fill(moved(&face_pts, d(3), d(4) * 0.7), red());
     }
     let mark = a.foc.clamp(0.0, 1.0) * (1.0 - m);
     if mark > 0.001 {

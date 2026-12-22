@@ -21,6 +21,9 @@ for n in 1 2 3 4; do
   snap clash-11-$n clash-11 960x600 2
   snap clash-16-$n clash-16 960x600 2
 done
+# Look 16 with its two slabs' colours swapped, so the grey one lies under Replace.
+export P5_DESTR=1
+P5_COL="#4a4a4a,#a8000c,#0b0b0b,-,-" snap clash-16-swapped clash-16 960x600 2
 export P5_DESTR=$clip
 [ "$clip" != 0 ] || exit 0
 enc() { lo ffmpeg -loglevel error -y -threads 4 -framerate 60 -i "$1/frame_%04d.png" -vf format=yuv420p -c:v libx264 -crf 16 -preset slow -threads 4 -movflags +faststart "$2"; }
