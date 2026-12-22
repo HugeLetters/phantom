@@ -1249,8 +1249,9 @@ impl Pack {
             // An empty file it gets is opened for librqbit to write, which gives it its length: it takes no
             // space yet, as one made. It's the torrent's to download into (rule 2): with no note naming it,
             // the grant adopts it, noted Made at its length (`Slots::grant`, #1273); a note naming it has
-            // the same stamp, as nothing wrote it since.
-            if !self.off[f] && disk[f] == OnDisk::Empty {
+            // the same stamp, as nothing wrote it since. Only the file librqbit has open: one put there since
+            // isn't the file its check read, which the grant refuses, and the check reads it first (#1343).
+            if !self.off[f] && disk[f] == OnDisk::Empty && self.open[f] == Some(inodes[f]) {
                 disk[f] = OnDisk::Sparse;
                 self.open[f] = Some(inodes[f]);
                 self.noted[f] = Note::Of(inodes[f], stamp(stamps, inodes[f]));
@@ -6275,6 +6276,23 @@ fn an_empty_file_granted_at_a_resume_keeps_its_length_after_a_cancelled_check() 
             ReleaseChecks,
             Move(0),
         ]),
+    ]);
+}
+
+/// An empty file put by hand where the torrent's file was gone, nothing noting it, isn't the file librqbit
+/// has open: the grant at a Resume refuses it and checks the torrent first, and writes nothing into it, so
+/// a cancelled check leaves it empty. Only the file the check read is given its length (#1343, seed
+/// `3fd12b88`).
+#[test]
+fn an_empty_file_put_since_the_check_read_its_path_keeps_no_length_after_a_cancelled_check() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Burst(vec![DeleteFile { pack: 0, file: 1 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks]),
+        Delete(0),
+        Undo,
+        Put { pack: 0, file: 1, what: OnDisk::Empty },
+        Burst(vec![HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks]),
     ]);
 }
 
