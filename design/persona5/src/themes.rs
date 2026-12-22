@@ -33,7 +33,7 @@ pub(crate) fn list_font(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, 600.0).family(Family::Named(JOSE_SHOP_FAMILY));
     }
-    TextStyle::new(size, weight.max(800.0)).family(Family::Named("Optima"))
+    TextStyle::new(size, weight.max(800.0)).family(Family::Named(faced("Optima")))
 }
 
 pub(crate) fn background(s: &S, w: f32, h: f32) -> El {

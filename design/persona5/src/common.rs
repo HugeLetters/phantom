@@ -84,25 +84,40 @@ pub fn cyan() -> Color {
 
 // ------------------------------------------------------------------ fonts (macOS system fonts)
 
+/// The face to ask for where the sketch names a macOS one. With `P5_FACES=bundled` it's one of the
+/// three Phantom bundles for this theme (Besley Black, Nunito Bold, Jost* Heavy, their files in
+/// `P5_FONT_DIR`), so a render off the Mac has the app's own faces, not a fallback.
+pub fn faced(name: &'static str) -> &'static str {
+    static BUNDLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("P5_FACES").is_ok_and(|v| v == "bundled"));
+    if !*BUNDLED {
+        return name;
+    }
+    match name {
+        "Superclarendon" | "Times New Roman" => "Besley",
+        "Futura" | "Impact" => "Jost*",
+        _ => "Nunito",
+    }
+}
+
 /// Condensed caps for labels: Avenir Next Condensed ships with macOS, so a theme can name it
 /// without bundling it.
 pub fn caps(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(700.0)).family(Family::Named(JOSE_SHOP_FAMILY)).tracking(0.3);
     }
-    TextStyle::new(size, weight).family(Family::Named("Avenir Next Condensed")).tracking(0.4)
+    TextStyle::new(size, weight).family(Family::Named(faced("Avenir Next Condensed"))).tracking(0.4)
 }
 pub fn sans(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(600.0)).family(Family::Named(JOSE_SHOP_FAMILY));
     }
-    TextStyle::new(size, weight).family(Family::Named("Avenir Next"))
+    TextStyle::new(size, weight).family(Family::Named(faced("Avenir Next")))
 }
 pub fn figures(size: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, 500.0).family(Family::Named(JOSE_SHOP_FAMILY)).features("'tnum' 1");
     }
-    TextStyle::new(size, 600.0).family(Family::Named("Avenir Next Condensed")).features("'tnum' 1")
+    TextStyle::new(size, 600.0).family(Family::Named(faced("Avenir Next Condensed"))).features("'tnum' 1")
 }
 
 // ------------------------------------------------------------------ state

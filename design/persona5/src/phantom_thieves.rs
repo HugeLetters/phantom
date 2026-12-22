@@ -120,7 +120,7 @@ pub fn ransom_mix(word: &str, size: f32, seed: u32, palette: &[(Color, Color)], 
             let ink = bare[(noise(n + 11) * bare.len() as f32) as usize % bare.len()];
             r = r.child(
                 text(glyph)
-                    .font(TextStyle::new(fs, weight).family(Family::Named(face)))
+                    .font(TextStyle::new(fs, weight).family(Family::Named(faced(face))))
                     .color(ink)
                     .rotate((noise(n + 2) - 0.5) * turn)
                     .offset(0.0, (noise(n + 3) - 0.5) * size * drop),
@@ -138,7 +138,7 @@ pub fn ransom_mix(word: &str, size: f32, seed: u32, palette: &[(Color, Color)], 
                 None,
                 None,
             ))
-            .child(text(glyph).font(TextStyle::new(fs, weight).family(Family::Named(face))).color(fg))
+            .child(text(glyph).font(TextStyle::new(fs, weight).family(Family::Named(faced(face)))).color(fg))
             .rotate((noise(n + 2) - 0.5) * turn)
             .offset(0.0, (noise(n + 3) - 0.5) * size * drop);
         r = r.child(tile);
@@ -248,7 +248,7 @@ pub(crate) const MIXED: [(&str, f32, f32); 6] = [
 ];
 
 pub(crate) fn face(name: &'static str, size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).family(Family::Named(name))
+    TextStyle::new(size, weight).family(Family::Named(faced(name)))
 }
 
 /// `word` set as `ink` on a button whose face is `bg`: a Superclarendon capital, the rest in
