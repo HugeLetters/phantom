@@ -34,7 +34,9 @@ use std::rc::Rc;
 use machine::Every;
 use rune::El;
 
-use super::{BandSide, Bar, ButtonData, ButtonWiring, HighlightData, HighlightWiring, Icon, TabsData, TabsWiring, ToggleData, ToggleWiring, Tone, Ui};
+use super::{
+    BandSide, Bar, ButtonData, ButtonWiring, HighlightData, HighlightWiring, Icon, TabsData, TabsWiring, ToggleData, ToggleWiring, Tone, Ui,
+};
 
 /// Draws a button of its own size and shape from its data and what it's doing now
 /// ([`ButtonData`]). Phantom's behaviour comes with it in the [`ButtonWiring`]: the slot attaches it to
