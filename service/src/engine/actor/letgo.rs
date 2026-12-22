@@ -305,11 +305,15 @@ impl Actor {
         // is dropped ([`Actor::off_read`]), so a step waiting for it would read again for ever, and a stub
         // made meanwhile would be left in its folder. The size check after a Move to Trash reads them.
         if self.files_on_the_way(id) {
+            #[cfg(test)]
+            self.skipped(id, super::landing::Skipped::OnTheWay);
             return;
         }
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Some(info) = torrent.record.info.clone() else { return };
         if files::unavailable(&torrent.record.destination).is_some() {
+            #[cfg(test)]
+            self.skipped(id, super::landing::Skipped::Unavailable);
             return;
         }
         let (own, paths, record, coarse) = (torrent.record.own_paths(), torrent.record.paths(), torrent.record.clone(), self.coarse);

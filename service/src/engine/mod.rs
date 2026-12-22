@@ -223,6 +223,9 @@ struct Probes {
     /// Where a test lands what background jobs come to by hand ([`actor::landing`]).
     #[cfg(test)]
     landing: Option<actor::landing::Held>,
+    /// Where it notes, landing by hand, each size check that found nothing and each read it skipped (#1298).
+    #[cfg(test)]
+    skips: actor::landing::Skips,
 }
 
 impl Probes {
@@ -234,6 +237,8 @@ impl Probes {
             space_every: None,
             #[cfg(test)]
             landing: None,
+            #[cfg(test)]
+            skips: Default::default(),
         }
     }
 }

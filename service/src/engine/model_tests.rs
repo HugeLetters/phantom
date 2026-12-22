@@ -4925,6 +4925,8 @@ struct Sut {
     late_saves: Arc<std::sync::atomic::AtomicBool>,
     /// The results landed, in their order.
     landed: std::cell::RefCell<Vec<(u8, TorrentId, usize)>>,
+    /// What every start of the engine skipped as results landed ([`Skipped`](super::actor::landing::Skipped)).
+    skips: super::actor::landing::Skips,
     /// A tick to come in this step, and how long till then ([`Step::Ticked`]).
     tick: std::cell::Cell<Option<usize>>,
     /// Within [`Step::LastFirst`].
@@ -5190,7 +5192,7 @@ impl Sut {
             };
             super::trash::held_at(&gate) + actor.torrents.values().filter(|t| held(t)).count()
         });
-        let probes = super::Probes { disks: roomy_disks(), landing: Some(held), ..super::Probes::real() };
+        let probes = super::Probes { disks: roomy_disks(), landing: Some(held), skips: self.skips.clone(), ..super::Probes::real() };
         let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
             Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
         });
@@ -5534,6 +5536,7 @@ impl StateMachineTest for EngineModel {
             placed: [[false; FILES]; PACKS],
             late_saves: Arc::default(),
             landed: Default::default(),
+            skips: Default::default(),
             tick: Default::default(),
             last_first: Default::default(),
             unheard: false,
@@ -6136,25 +6139,30 @@ fn the_same_steps_land_their_results_in_the_same_order() {
         // Never taken: where the results are looked at.
         HoldTrash,
     ];
+    // What landed, and what was skipped as it did, by step: (step, torrent, why). A read a tick late in one
+    // replay is one of these (#1298).
     let case = || {
-        let landed = std::cell::RefCell::default();
+        let (landed, skipped) = (std::cell::RefCell::default(), std::cell::RefCell::new(Vec::new()));
         replay_with(&steps, |n, sut| {
+            let mut skips = sut.skips.lock().unwrap();
+            skipped.borrow_mut().extend(skips.drain(..).map(|(id, why)| (n.saturating_sub(1), id, why)));
             if n + 1 == steps.len() {
                 landed.replace(sut.landed.take());
             }
         });
-        landed.into_inner()
+        (landed.into_inner(), skipped.into_inner())
     };
-    let all: Vec<Vec<_>> = std::thread::scope(|scope| {
+    let all: Vec<(Vec<_>, Vec<_>)> = std::thread::scope(|scope| {
         let cases: Vec<_> = (0..20).map(|_| scope.spawn(case)).collect();
         cases.into_iter().map(|case| case.join().unwrap()).collect()
     });
-    let kinds: BTreeSet<u8> = all[0].iter().map(|(kind, ..)| *kind).collect();
-    assert!(kinds.len() > 3, "jobs of several kinds: {:?}", all[0]);
+    let (first, first_skipped) = &all[0];
+    let kinds: BTreeSet<u8> = first.iter().map(|(kind, ..)| *kind).collect();
+    assert!(kinds.len() > 3, "jobs of several kinds: {first:?}");
     // `LastFirst`: the second torrent's read before the first's.
-    assert!(all[0].windows(2).any(|two| two == [(8, 1, 2), (8, 0, 2)]), "{:?}", all[0]);
-    for other in &all {
-        assert_eq!(*other, all[0]);
+    assert!(first.windows(2).any(|two| two == [(8, 1, 2), (8, 0, 2)]), "{first:?}\nskipped (step, torrent, why): {first_skipped:?}");
+    for (other, skipped) in &all {
+        assert_eq!(other, first, "skipped (step, torrent, why), here: {skipped:?}\nin the first replay: {first_skipped:?}");
     }
 }
 
