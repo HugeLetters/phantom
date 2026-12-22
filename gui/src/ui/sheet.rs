@@ -32,7 +32,7 @@ pub fn titlebar(band: f32, zoom: f32) -> rune::Titlebar {
 /// ([`HEADER`]) free: it fits its content up to the window less these, then scrolls.
 const SHEET_MARGIN: f32 = 20.0;
 
-use super::{Icon, ToggleKind, Tone, Ui, keyed};
+use super::{Icon, ToggleKind, Tone, Ui};
 
 /// How big a chip is, square.
 const CHIP: f32 = 22.0;
