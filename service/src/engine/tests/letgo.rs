@@ -830,17 +830,21 @@ async fn the_undo_of_a_move_to_trash_of_a_file_replaced_by_hand_before_the_let_g
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0, 1] }).await.unwrap();
     engine.undo().await.unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), vec![9u8; 65536], "the file written by hand is back");
-    // The let-go is still held: only the undo's own check can have dropped the pieces.
+    // The let-go is still held: only a check can have dropped the pieces. Waited for till both counts
+    // are as the undo's check leaves them, not the first 0 for the file put back: the check rule 3 asks
+    // of the file replaced, under way as the files go to the Trash, can read both there and end with
+    // neither counted, after the undo; librqbit counts that until the actor sees it end and checks
+    // again, for the undo (#1266).
     let mut counted = Vec::new();
     for _ in 0..1000 {
         counted = librqbit_progress(&engine, id).await;
-        if counted.first() == Some(&0) {
+        if counted == [0, 65536] {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert_eq!(counted[0], 0, "the check found none of the file put back: {counted:?}");
-    assert_eq!(counted[1], 65536, "the other file, never touched, keeps its own");
+    assert_eq!(counted.first(), Some(&0), "the check found none of the file put back: {counted:?}");
+    assert_eq!(counted.get(1), Some(&65536), "the other file, never touched, keeps its own: {counted:?}");
     engine.inspect(|a| a.hooks.letting_go_held = false).await;
     engine.stop().await;
 }
