@@ -858,15 +858,15 @@ fn slab_look(n: u8) -> SlabLook {
     match n {
         12 => l("moderate", ["#141414", "#333333", "-", "-", "-"], "#c4c4c4"),
         13 => l("bold", ["#262626", "#4a4a4a", "-", "-", "-"], "#d4d4d4"),
-        14 => l("bold", ["#a8000c", "#0b0b0b", "-", "-", "#f4f2ec"], "#dedede"),
+        14 => l("bold", ["#a8000c", "#0b0b0b", "-", "#f4f2ec", "#f4f2ec"], "#dedede"),
         15 => l("uneven", ["#2e2e2e", "#8c000a", "-", "-", "-"], "#dedede"),
         // Neither in front: the part they share is black, each one's own corners keep its colour.
         16 => l("bold", ["#a8000c", "#4a4a4a", "#0b0b0b", "-", "-"], "#dedede"),
         // Both black, both outlines whole, as in the drawing.
         17 => l("bold", ["#0b0b0b", "#0b0b0b", "-", "#f4f2ec", "#f4f2ec"], "#c4c4c4"),
-        18 => SlabLook { two_tone: true, ..l("moderate", ["#0b0b0b", "#f4f2ec", "-", "-", "-"], "#c4c4c4") },
+        18 => SlabLook { two_tone: true, ..l("bold", ["#0b0b0b", "#f4f2ec", "-", "-", "-"], "#c4c4c4") },
         19 => l("uneven", ["#0b0b0b", "#333333", "-", "#e60012", "-"], "#c4c4c4"),
-        _ => l("bold", ["#0b0b0b", "#333333", "-", "#f4f2ec", "-"], "#c4c4c4"),
+        _ => l("bold", ["#0b0b0b", "#333333", "-", "#f4f2ec", "#f4f2ec"], "#c4c4c4"),
     }
 }
 
@@ -996,15 +996,25 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
 
     // The slabs, over the whole window so nothing clips them.
     let [back, front] = slab_quads(&shape, w, h, (win_w, win_h), pose.swing).map(|q| {
-        q.into_iter().map(|[x, y]| [x0 + w / 2.0 + (x - w / 2.0) * pose.scale, y0 + h / 2.0 + (y - h / 2.0) * pose.scale]).collect::<Vec<_>>()
+        // Kept in the window, whose edge an overshoot would pass at the smallest size.
+        let place = |[x, y]: [f32; 2]| {
+            let (x, y) = (x0 + w / 2.0 + (x - w / 2.0) * pose.scale, y0 + h / 2.0 + (y - h / 2.0) * pose.scale);
+            [x.clamp(2.0, win_w - 2.0), y.clamp(2.0, win_h - 2.0)]
+        };
+        q.into_iter().map(place).collect::<Vec<_>>()
     });
     let far = win_w * 0.42 * pose.apart;
     let (back, front) = (moved(&back, -far, 0.0), moved(&front, far, 0.0));
     let mut sh = Shape::new();
-    for (q, fill, rim) in [(&back, 0, 3), (&front, 1, 4)] {
+    let slabs = [(&back, 0, 3), (&front, 1, 4)];
+    // The rims go under both fills, so they follow the pair's outer outline and no line runs
+    // through the content.
+    for (q, _, rim) in slabs {
         if let Some(c) = col_at(rim) {
             sh = sh.fill(inflate(q, look.rim), c);
         }
+    }
+    for (q, fill, _) in slabs {
         sh = sh.fill(q.clone(), col_at(fill).expect("a slab's colour"));
     }
     if let Some(c) = col_at(2) {
@@ -1013,14 +1023,13 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
             sh = sh.fill(both, c);
         }
     }
-    // 17: the back's outline runs on over the front, so neither is in front.
-    if st.opt == 17
-        && let Some(c) = col_at(3)
-    {
-        let ring = back.iter().copied().chain(std::iter::once(back[0])).collect::<Vec<_>>();
-        sh = sh.stroke(ring, look.rim, c.alpha(0.45));
-    }
-    let slabs = layer(sh, win_w, win_h).opacity(pose.alpha).instant_changes();
+    // 17: both outlines whole, as in the drawing.
+    if st.opt == 17 {
+        for (q, _, rim) in slabs {
+            let ring = q.iter().copied().chain(std::iter::once(q[0])).collect::<Vec<_>>();
+            sh = sh.stroke(ring, look.rim, col_at(rim).unwrap_or(paper()));
+        }
+    }    let slabs = layer(sh, win_w, win_h).opacity(pose.alpha).instant_changes();
 
     // The words, apart from what's pressed, so option 18 can draw them once per colour.
     let at = |e: El, x: f32, y: f32| e.pin(Some(x), Some(y), None, None);
