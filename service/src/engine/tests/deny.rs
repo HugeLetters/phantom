@@ -273,6 +273,10 @@ async fn a_file_written_while_a_check_ends_differs_from_its_note_at_the_next_sta
 /// what's at the path now isn't the file the check read, so it's neither noted nor found not the
 /// torrent's. The next check must clear the bar: holding one piece of three, it doesn't match, and
 /// nothing writes into it.
+///
+/// The person's file takes its place in the step that ends the check, and no regular size check runs:
+/// one that came first saw the file replaced and checked it, a check that waits for the busy file,
+/// so the end of the first was never noted and the test waited for it forever (#1266).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_busy_as_a_check_ends_is_judged_by_the_next_check() {
     let dir = temp();
@@ -281,7 +285,7 @@ async fn a_file_busy_as_a_check_ends_is_judged_by_the_next_check() {
     std::fs::create_dir_all(downloads.join("pack")).unwrap();
     std::fs::write(downloads.join("pack/a.bin"), &a).unwrap();
     std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
-    let engine = engine(dir.path()).await;
+    let engine = engine_size_checking_every(dir.path(), Duration::from_secs(3600)).await;
     let id = add(&engine, &downloads, source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     engine.inspect(|a| a.hooks.noting_held = true).await;
@@ -305,19 +309,21 @@ async fn a_file_busy_as_a_check_ends_is_judged_by_the_next_check() {
     held.recv().unwrap();
     let (path, theirs) = (file(dir.path(), "a.bin"), dir.path().join("theirs.bin"));
     std::fs::write(&theirs, one_piece_of(&a)).unwrap();
-    std::fs::rename(&theirs, &path).unwrap();
-    let was = as_it_is(&path);
-    // Noted with the file still busy, which librqbit lets go of right after.
+    // Noted with the file still busy, which librqbit lets go of right after. The end of the check is
+    // told first: the watcher's news of the file comes after it.
+    let at = path.clone();
     engine
         .inspect(move |a| {
             a.release_noting(id, move || {
                 let _ = release.send(());
-            })
+            });
+            std::fs::rename(&theirs, &at).unwrap();
         })
         .await;
+    let was = as_it_is(&path);
     busy.join().unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
-    settled(&engine).await;
+    polls(&engine, 2).await;
     assert_eq!(as_it_is(&path), was, "the person's file as it was");
     engine.stop().await;
 }
