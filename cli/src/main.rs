@@ -9,8 +9,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use client::setting::{self, ValueProblem};
 use client::{Client, Failure, display};
 use proto::{
-    AddSource, Clash, Details, Direction, FileName, FilePath, Priority, Reach, Refusal, SeedingLimit, Setting, Settings, TorrentCommand,
-    TorrentId, TorrentInfo, TorrentRefusal,
+    AddSource, Clash, Details, Direction, FileName, FilePath, Priority, Reach, Refusal, SeedingLimit, Setting, Settings, StartReport,
+    TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal,
 };
 
 #[derive(Parser)]
@@ -259,7 +259,11 @@ fn main() -> Result<()> {
     let mut client = Client::connect_or_spawn(&client::sibling_service_exe()?)?;
     match cli.command {
         // The first snapshot, then the connection closes.
-        Command::List => print_listing(&client.subscribe(Vec::new())?.receive()?.torrents),
+        Command::List => {
+            let snapshot = client.snapshot(Vec::new())?;
+            print_listing(&snapshot.torrents);
+            print_start_report(&snapshot.start);
+        }
         Command::Watch => {
             let mut snapshots = client.subscribe(Vec::new())?;
             loop {
@@ -341,7 +345,11 @@ fn main() -> Result<()> {
             };
             client.command(id, TorrentCommand::SetPriority { files, priority })?;
         }
-        Command::Settings { change: None } => print_settings(&client.settings()?),
+        Command::Settings { change: None } => {
+            let settings = client.settings()?;
+            print_settings(&settings);
+            print_start_report(&client.snapshot(Vec::new())?.start);
+        }
         Command::Settings { change: Some(SettingsChange::Undo) } => {
             println!("{}", undone_line(&client.undo_setting()?));
         }
@@ -376,7 +384,9 @@ fn main() -> Result<()> {
                 SettingsChange::Unset { name: SettingName::SeedTime } => Setting::StopSeeding { at: SeedingLimit::Time, value: None },
                 SettingsChange::Undo => unreachable!("undone above"),
             };
-            print_settings(&client.set_setting(setting)?);
+            let settings = client.set_setting(setting)?;
+            print_settings(&settings);
+            print_start_report(&client.snapshot(Vec::new())?.start);
         }
         Command::Keepalive => {
             println!("keeping service {} alive, Ctrl+C to release", client.service_version);
@@ -610,12 +620,19 @@ fn print_settings(settings: &Settings) {
     }
     println!("seed-ratio           {}", settings.seeding.ratio.map_or("never".into(), display::ratio));
     println!("seed-time            {}", settings.seeding.time.map_or("never".into(), display::seed_time));
-    if let Some(notice) = display::settings_reset(&settings.reset) {
+}
+
+/// What the service found wrong at its start, on stderr.
+fn print_start_report(start: &StartReport) {
+    if let Some(notice) = display::settings_reset(&start.reset) {
         let kept = proto::files::invalid_copy(Path::new("settings.json"));
         eprintln!("note: {notice} (the file is kept as {})", kept.display());
     }
-    if let Some(kept) = &settings.records_set_aside {
+    if let Some(kept) = &start.records_set_aside {
         eprintln!("warning: {}", display::records_set_aside_why(kept));
+    }
+    for name in &start.records_unreadable {
+        eprintln!("warning: {}", display::records_unreadable_why(name.as_deref()));
     }
 }
 
@@ -709,8 +726,6 @@ mod settings_tests {
             keep_awake: false,
             speed_limits: Default::default(),
             seeding: Default::default(),
-            reset: Vec::new(),
-            records_set_aside: None,
         }
     }
 

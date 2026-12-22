@@ -17,15 +17,8 @@ pub struct Published {
 }
 
 impl Published {
-    /// What a subscriber watching `watching` gets, with the settings `reset` at start and where
-    /// the records were `set_aside`, if they were, and the torrents whose records were `unreadable`.
-    pub fn for_client(
-        &self,
-        watching: &[TorrentId],
-        reset: &[String],
-        set_aside: Option<&std::path::Path>,
-        unreadable: &[Option<String>],
-    ) -> proto::Snapshot {
+    /// What a subscriber watching `watching` gets, with what the service's `start` had to tell.
+    pub fn for_client(&self, watching: &[TorrentId], start: proto::StartReport) -> proto::Snapshot {
         let Snapshot { torrents, details, volumes, undo, left, default_unavailable, hard_to_reach, saved_as } = &self.snapshot;
         proto::Snapshot {
             epoch: self.epoch,
@@ -33,9 +26,7 @@ impl Published {
             watching: watching.to_vec(),
             torrents: torrents.clone(),
             details: watching.iter().filter_map(|id| details.get(id).cloned()).collect(),
-            reset: reset.to_vec(),
-            records_set_aside: set_aside.map(Into::into),
-            records_unreadable: unreadable.to_vec(),
+            start,
             volumes: volumes.clone(),
             undo: undo.clone(),
             left: left.clone(),

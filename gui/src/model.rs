@@ -421,21 +421,21 @@ impl Phantom {
             Live::Snapshot(snapshot) if !same(&snapshot.watching, &self.pane.watching) => {}
             Live::Snapshot(snapshot) => {
                 self.latest = (snapshot.epoch, snapshot.version);
-                if snapshot.reset != self.service_reset {
-                    self.service_reset = snapshot.reset.clone();
-                    if let Some(notice) = settings::reset_notice(&snapshot.reset, "settings.json") {
+                if snapshot.start.reset != self.service_reset {
+                    self.service_reset = snapshot.start.reset.clone();
+                    if let Some(notice) = settings::reset_notice(&snapshot.start.reset, "settings.json") {
                         self.bar.tell(notice);
                     }
                 }
-                if snapshot.records_set_aside != self.service_records_set_aside {
-                    self.service_records_set_aside = snapshot.records_set_aside.clone();
-                    if let Some(kept) = &snapshot.records_set_aside {
+                if snapshot.start.records_set_aside != self.service_records_set_aside {
+                    self.service_records_set_aside = snapshot.start.records_set_aside.clone();
+                    if let Some(kept) = &snapshot.start.records_set_aside {
                         self.bar.tell(crate::notice::Notice::records_set_aside(kept));
                     }
                 }
-                if snapshot.records_unreadable != self.service_records_unreadable {
-                    self.service_records_unreadable = snapshot.records_unreadable.clone();
-                    for name in &snapshot.records_unreadable {
+                if snapshot.start.records_unreadable != self.service_records_unreadable {
+                    self.service_records_unreadable = snapshot.start.records_unreadable.clone();
+                    for name in &snapshot.start.records_unreadable {
                         self.bar.tell(crate::notice::Notice::record_unreadable(name.as_deref()));
                     }
                 }

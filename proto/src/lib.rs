@@ -1265,6 +1265,23 @@ pub struct Added {
     pub already_existed: bool,
 }
 
+/// What the service found wrong at its start: the same for the whole run, in every [`Snapshot`].
+/// All empty when nothing was.
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, Eq)]
+pub struct StartReport {
+    /// The names, as `settings.json` has them, of the settings the service found invalid when it
+    /// read the file and reset to their defaults.
+    pub reset: Vec<String>,
+    /// Where the service kept the torrents' database (`records.db`) aside, when it started because
+    /// it couldn't read it, and so with an empty list. `None` at every other start, and in a run
+    /// after the first (a restart of the engine after a setting).
+    pub records_set_aside: Option<PathBuf>,
+    /// The name of each torrent whose saved record the service couldn't read at its first start:
+    /// it's left out of the list, its row moved to `records.unreadable.json` and its files untouched.
+    /// `None` where the name can't be read either.
+    pub records_unreadable: Vec<Option<String>>,
+}
+
 /// What clients see of the torrents at one moment: the list, and the files of those a subscriber
 /// watches. Everything a client shows comes from one, so it can't contradict itself.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
@@ -1282,17 +1299,8 @@ pub struct Snapshot {
     pub torrents: Vec<TorrentInfo>,
     /// The details of the watched torrents that have info, by id.
     pub details: Vec<Details>,
-    /// The names, as `settings.json` has them, of the settings the service found invalid when it
-    /// read the file and reset to their defaults. Empty when the file was fine.
-    pub reset: Vec<String>,
-    /// Where the service kept the torrents' database (`records.db`) aside, when it started because
-    /// it couldn't read it, and so with an empty list. `None` at every other start, and in a run
-    /// after the first (a restart of the engine after a setting).
-    pub records_set_aside: Option<PathBuf>,
-    /// The name of each torrent whose saved record the service couldn't read at its first start:
-    /// it's left out of the list, its row moved to `records.unreadable.json` and its files untouched. `None` where the name can't be
-    /// read either. Empty at every other start.
-    pub records_unreadable: Vec<Option<String>>,
+    /// What the service had to tell of its start.
+    pub start: StartReport,
     /// Each disk torrents download to that still need space on it: what they need and what's
     /// free. Warnings follow from it ([`Volume::short`], [`Volume::too_big`]); none ever blocks
     /// an add.
@@ -1823,12 +1831,6 @@ pub struct Settings {
     pub speed_limits: SpeedLimits,
     /// When a finished torrent stops seeding.
     pub seeding: SeedingLimits,
-    /// The names, as `settings.json` has them, of the settings the service found invalid when it
-    /// read the file and reset to their defaults. Empty when the file was fine. Also in every
-    /// [`Snapshot`].
-    pub reset: Vec<String>,
-    /// As in [`Snapshot::records_set_aside`].
-    pub records_set_aside: Option<PathBuf>,
 }
 
 /// The port for incoming peer connections: picked once at random and kept, so a forward set up by

@@ -141,8 +141,13 @@ pub fn records_unreadable() -> &'static str {
 /// What the list behind [`records_unreadable`] says: the torrent by its name, "a torrent" when its
 /// name can't be read either, that it's no longer in the list, and that its files weren't touched.
 pub fn records_unreadable_listing(name: Option<&str>) -> Listing {
+    Listing { groups: vec![vec![Line::Muted(records_unreadable_why(name))]] }
+}
+
+/// [`records_unreadable_listing`]'s words.
+pub fn records_unreadable_why(name: Option<&str>) -> String {
     let which = name.map_or_else(|| "a torrent".to_owned(), |name| format!("\"{name}\""));
-    Listing { groups: vec![vec![Line::Muted(format!("Couldn't read {which}, so it's no longer in the list. Its files weren't touched."))]] }
+    format!("Couldn't read {which}, so it's no longer in the list. Its files weren't touched.")
 }
 
 /// What the list behind [`records_set_aside`] says as data: that Phantom started with an empty list,

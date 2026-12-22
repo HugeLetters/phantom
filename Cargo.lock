@@ -1042,9 +1042,11 @@ dependencies = [
  "anyhow",
  "clap",
  "client",
+ "libsql",
  "proptest",
  "proto",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

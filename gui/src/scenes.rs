@@ -2116,8 +2116,6 @@ fn demo_settings(taken: bool) -> Settings {
         keep_awake: false,
         speed_limits: proto::SpeedLimits { download: proto::SpeedLimit::new(2 << 20).ok(), upload: None },
         seeding: proto::SeedingLimits { ratio: proto::Ratio::new(200).ok(), time: None },
-        reset: Vec::new(),
-        records_set_aside: None,
     }
 }
 
