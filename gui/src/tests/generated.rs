@@ -1917,7 +1917,7 @@ fn on_the_latest(rt: &Runtime<Phantom>, probe: &Probe) {
     // snapshot for the old order is about to be followed by one the pane's state is decided on
     // (a frame, when it was applied just before the selection moved: Switching to a torrent whose
     // details that snapshot held, and the pane catches up on the next one).
-    if latest.watching != s.pane.watching {
+    if latest.watching != s.pane.watched() {
         return;
     }
     assert_eq!(s.latest, (latest.epoch, latest.version), "the app is on the latest snapshot");

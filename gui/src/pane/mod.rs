@@ -11,15 +11,29 @@ pub struct DetailsPane {
     pub state: machine::State,
     /// The shown torrent's details, from the latest snapshot, sorted as the files' table is.
     pub details: Option<Details>,
-    /// What the service was last told to send the details of.
+    /// What the service was last told to send the details of, for the pane.
     pub watching: Vec<TorrentId>,
+    /// The torrents another part of the app needs the details of meanwhile: those Resume's dialog asks about.
+    pub also: Vec<TorrentId>,
     /// Rows are keyed by file index.
     pub files: TableState,
 }
 
 impl DetailsPane {
     pub fn new() -> Self {
-        Self { state: machine::State::Empty, details: None, watching: Vec::new(), files: TableState::new().key("files").multi_select(true) }
+        Self {
+            state: machine::State::Empty,
+            details: None,
+            watching: Vec::new(),
+            also: Vec::new(),
+            files: TableState::new().key("files").multi_select(true),
+        }
+    }
+
+    /// Every torrent the service is to send the details of: what each snapshot is built for.
+    pub fn watched(&self) -> Vec<TorrentId> {
+        let also = self.also.iter().filter(|id| !self.watching.contains(id));
+        self.watching.iter().chain(also).copied().collect()
     }
 }
 

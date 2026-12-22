@@ -416,9 +416,9 @@ impl Phantom {
         match live {
             // One the app has a later one of, from another connection or an earlier run.
             Live::Snapshot(snapshot) if (snapshot.epoch, snapshot.version) < self.latest => {}
-            // Built for other torrents than the pane asked for: its silence on the pane's says
+            // Built for other torrents than the app asked for: its silence on the pane's says
             // nothing of them. One for these comes at once.
-            Live::Snapshot(snapshot) if !same(&snapshot.watching, &self.pane.watching) => {}
+            Live::Snapshot(snapshot) if !same(&snapshot.watching, &self.pane.watched()) => {}
             Live::Snapshot(snapshot) => {
                 self.latest = (snapshot.epoch, snapshot.version);
                 if snapshot.start.reset != self.service_reset {
@@ -826,8 +826,8 @@ pub fn follow_selection(service: &mut dyn Service, table: &TableState, torrents:
         }
     }
     if let Some(pane::machine::Do::Watch(ids)) = pane::machine::next(&pane.state, &pane.watching) {
-        pane.watching = ids.clone();
-        service.watch_details(ids);
+        pane.watching = ids;
+        service.watch_details(pane.watched());
     }
 }
 

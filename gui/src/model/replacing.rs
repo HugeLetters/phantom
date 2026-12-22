@@ -8,7 +8,8 @@
 //! files: nothing is sent for it, and it stays where it was. Nothing happens before every torrent is
 //! answered; then one Replace goes to each not cancelled (the service's Replace also runs them). The
 //! files kept are not trashed and set Off (`Replace { keep }`, by file index, which the torrent's details
-//! give: they're watched while the dialog is open). A torrent that isn't at Files don't match by then is
+//! give: they're watched while the dialog is open, and an answer given before they came waits for them).
+//! A file that stopped matching meanwhile brings the dialog back about that file, the answers given kept. A torrent that isn't at Files don't match by then is
 //! refused as any command is.
 //!
 //! Every Resume the GUI sends goes through [`resume`]: the toolbar, the menus, the palette, a row's
@@ -29,6 +30,8 @@ use crate::platform::Show;
 #[derive(Debug, Default)]
 pub struct Replacing {
     ask: Option<Ask>,
+    /// Answered, with a file kept, before the details that say which it is came: sent once they do.
+    waiting: Vec<Asked>,
 }
 
 /// A torrent to ask about.
@@ -40,10 +43,11 @@ struct Asked {
     yours: Vec<PathBuf>,
     /// The folder the torrent was added into.
     folder: PathBuf,
-    /// What was answered for `yours`, in order: the first without an answer is the one asked about.
-    given: Vec<Answer>,
-    /// The torrent's file each of `yours` is, once its details are known: what `keep` names.
-    index: Vec<Option<usize>>,
+    /// The answer to each question, in order: a file of `yours` each, or one for the torrent when the
+    /// service named none. The first without one is asked about.
+    given: Vec<Option<Answer>>,
+    /// The torrent's file each of `yours` is, if it has it: what `keep` names. None till its details come.
+    index: Option<Vec<Option<usize>>>,
 }
 
 /// What the person answers for one of their files.
@@ -66,30 +70,55 @@ impl Answer {
 }
 
 impl Asked {
-    fn new(id: TorrentId, name: String, yours: Vec<PathBuf>, folder: PathBuf) -> Self {
-        let index = vec![None; yours.len()];
-        Asked { id, name, yours, folder, given: Vec::new(), index }
+    /// `before`: what was answered already, by path, for a torrent asked about again.
+    fn new(id: TorrentId, name: String, yours: Vec<PathBuf>, folder: PathBuf, before: &[(PathBuf, Answer)]) -> Self {
+        let answered = |path: &PathBuf| before.iter().find(|(p, _)| p == path).map(|(_, answer)| *answer);
+        let mut given: Vec<_> = yours.iter().map(answered).collect();
+        // Refused with nothing new to ask, or no file named: asked from the start.
+        if given.iter().all(Option::is_some) {
+            given = vec![None; yours.len().max(1)];
+        }
+        Asked { id, name, yours, folder, given, index: None }
     }
 
     /// Which file of the torrent each of `yours` is, from its details (as the service names them:
     /// a single-file torrent's by its name, else below the torrent's folder).
     fn resolve(&mut self, details: &proto::Details) {
-        let Some(name) = details.location.file_name() else { return };
+        let Some(name) = details.location.file_name().filter(|_| !details.files.is_empty()) else { return };
         let single = details.files.len() == 1;
         let below = |f: &proto::File| if single { PathBuf::from(name) } else { Path::new(name).join(&f.path) };
-        for (at, yours) in self.yours.iter().enumerate() {
-            self.index[at] = details.files.iter().find(|f| below(f) == *yours).map(|f| f.index);
+        let index = |yours: &PathBuf| details.files.iter().find(|f| below(f) == *yours).map(|f| f.index);
+        self.index = Some(self.yours.iter().map(index).collect());
+    }
+
+    /// What its answers come to; none while one keeps a file its details haven't told the index of yet.
+    fn command(&self) -> Option<TorrentCommand> {
+        let mut keep = BTreeSet::new();
+        for at in (0..self.given.len()).filter(|&at| self.given[at] == Some(Answer::Keep)) {
+            let index = match (&self.index, self.yours.is_empty()) {
+                (None, false) => return None,
+                (Some(index), false) => index[at],
+                (_, true) => None,
+            };
+            match index {
+                Some(index) => keep.insert(index),
+                // No file of the torrent by that name (it was renamed since, or none was named): nothing
+                // can be kept, so nothing is replaced. Resume asks again, about its files as they are.
+                None => return Some(TorrentCommand::Resume),
+            };
         }
+        let asked = (!self.yours.is_empty()).then(|| self.yours.clone());
+        Some(TorrentCommand::Replace { keep, asked })
     }
 
-    /// The indices of the files kept, none if one's unknown.
-    fn keep(&self) -> Option<BTreeSet<usize>> {
-        self.given.iter().zip(&self.index).filter(|(answer, _)| **answer == Answer::Keep).map(|(_, index)| *index).collect()
+    /// The question asked now, by its place.
+    fn at(&self) -> Option<usize> {
+        self.given.iter().position(Option::is_none)
     }
 
-    /// How many questions it has: one for each file, or one when the service named none.
-    fn questions(&self) -> usize {
-        self.yours.len().max(1)
+    /// How many questions have no answer yet.
+    fn left(&self) -> usize {
+        self.given.iter().filter(|answer| answer.is_none()).count()
     }
 }
 
@@ -131,7 +160,7 @@ impl Ask {
     /// The person's file asked about, below the folder the torrent was added into; none when the
     /// service named none of the torrent's.
     pub fn yours(&self) -> Option<&Path> {
-        self.queue.front().and_then(|a| a.yours.get(a.given.len())).map(PathBuf::as_path)
+        self.queue.front().and_then(|a| a.yours.get(a.at()?)).map(PathBuf::as_path)
     }
 
     /// The folder the torrent asked about was added into, which [`yours`](Self::yours) is below.
@@ -145,13 +174,12 @@ impl Ask {
     }
 
     pub fn of(&self) -> usize {
-        self.done.iter().map(|(a, _)| a).chain(&self.queue).map(Asked::questions).sum()
+        self.done.iter().map(|(a, _)| a).chain(&self.queue).map(|a| a.given.len()).sum()
     }
 
     /// How many more are to be asked about after this one.
     pub fn remaining(&self) -> usize {
-        let left: usize = self.queue.iter().map(|a| a.questions() - a.given.len()).sum();
-        left.saturating_sub(1)
+        self.queue.iter().map(Asked::left).sum::<usize>().saturating_sub(1)
     }
 
     /// Every file asked about, in order, with its answer: what "Show all N" lists.
@@ -161,14 +189,14 @@ impl Ask {
         let mut listed = Vec::new();
         for (a, now, whole) in done.chain(asked) {
             if a.yours.is_empty() {
-                let answer = whole.or_else(|| (!now && !a.given.is_empty()).then(|| Answer::Replace.words()));
+                let answer = whole.or_else(|| a.given[0].map(Answer::words));
                 listed.push(Listed { path: a.folder.join(&a.name), below: PathBuf::from(&a.name), current: now, answer });
             }
             listed.extend(a.yours.iter().enumerate().map(|(i, yours)| Listed {
                 path: a.folder.join(yours),
                 below: yours.clone(),
-                current: now && i == a.given.len(),
-                answer: whole.or_else(|| a.given.get(i).map(|answer| answer.words())),
+                current: now && a.at() == Some(i),
+                answer: whole.or_else(|| a.given[i].map(Answer::words)),
             }));
         }
         listed
@@ -189,22 +217,23 @@ pub fn shown(s: &Phantom) -> Option<&Ask> {
 /// Resume `ids`. The service decides each on its files as they are now: those it refuses as asking
 /// first are asked about, in the order sent.
 pub fn resume(s: &mut Phantom, ids: &[TorrentId]) {
-    send(s, ids, TorrentCommand::Resume);
+    send(s, ids, TorrentCommand::Resume, Vec::new());
 }
 
-/// Sends `command` to `ids`: those refused as asking first are asked about, in the order sent.
-fn send(s: &mut Phantom, ids: &[TorrentId], command: TorrentCommand) {
+/// Sends `command` to `ids`: those refused as asking first are asked about, in the order sent, but for
+/// the files `before` has an answer for already.
+fn send(s: &mut Phantom, ids: &[TorrentId], command: TorrentCommand, before: Vec<(PathBuf, Answer)>) {
     super::command_holding(
         &mut *s.service,
         None,
         ids,
         command,
         |_, _| {},
-        |s, failed| {
+        move |s, failed| {
             let asked: Vec<(TorrentId, Vec<PathBuf>)> =
                 failed.iter().filter_map(|(id, e)| asks_first(e).map(|yours| (*id, yours.to_vec()))).collect();
             failed.retain(|(_, e)| asks_first(e).is_none());
-            ask(s, asked);
+            ask(s, asked, &before);
         },
     );
 }
@@ -217,13 +246,13 @@ fn asks_first(failure: &client::Failure) -> Option<&[PathBuf]> {
     }
 }
 
-/// Opens the dialog about `ids`, or adds them to the one open.
-fn ask(s: &mut Phantom, ids: Vec<(TorrentId, Vec<PathBuf>)>) {
+/// Opens the dialog about `ids`, or adds them to the one open; the files `before` has are answered already.
+fn ask(s: &mut Phantom, ids: Vec<(TorrentId, Vec<PathBuf>)>, before: &[(PathBuf, Answer)]) {
     let named = |(id, yours): (TorrentId, Vec<PathBuf>)| {
         s.torrents.iter().find(|t| t.id == id).map(|t| {
             // Where it's at is the file itself or its folder: either way the folder it was added into is above.
             let folder = t.location.as_deref().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
-            let mut asked = Asked::new(id, t.display_name().to_owned(), yours, folder);
+            let mut asked = Asked::new(id, t.display_name().to_owned(), yours, folder, before);
             if let Some(details) = s.pane.details.as_ref().filter(|d| d.id == id) {
                 asked.resolve(details);
             }
@@ -234,7 +263,8 @@ fn ask(s: &mut Phantom, ids: Vec<(TorrentId, Vec<PathBuf>)>) {
     if ask.is_empty() {
         return;
     }
-    let ids: Vec<TorrentId> = ask.iter().map(|a| a.id).collect();
+    // This question is the newer one: an answer still waiting for its torrent is dropped.
+    s.replacing.waiting.retain(|w| ask.iter().all(|a| a.id != w.id));
     match &mut s.replacing.ask {
         // Already asking: these join the queue.
         Some(open) => {
@@ -249,35 +279,64 @@ fn ask(s: &mut Phantom, ids: Vec<(TorrentId, Vec<PathBuf>)>) {
             crate::overlay::opening(s, Overlay::Replace);
         }
     }
-    // Their files' indices come with their details, which the pane has for one torrent only.
-    let mut watched = s.pane.watching.clone();
-    watched.extend(ids);
-    s.service.watch_details(watched);
+    watch(s);
 }
 
-/// A snapshot's details: the torrents asked about learn which file each of the person's is.
+/// Has the service send the details of every torrent asked about, or answered and waiting for them: the
+/// files' indices come with them, and the pane has them for one torrent only.
+fn watch(s: &mut Phantom) {
+    let asked = s.replacing.ask.iter().flat_map(|ask| ask.done.iter().filter(|(_, goes)| *goes).map(|(a, _)| a).chain(&ask.queue));
+    let also: Vec<TorrentId> = asked.chain(&s.replacing.waiting).map(|a| a.id).collect();
+    if also != s.pane.also {
+        s.pane.also = also;
+        s.service.watch_details(s.pane.watched());
+    }
+}
+
+/// A snapshot's details: the torrents asked about learn which file each of the person's is, and an
+/// answer that waited for that is sent; one whose torrent is gone from the list is dropped.
 pub fn learn(s: &mut Phantom, details: &[proto::Details]) {
-    let Some(ask) = s.replacing.ask.as_mut() else { return };
-    for asked in &mut ask.queue {
+    let Replacing { ask, waiting } = &mut s.replacing;
+    let asked = ask.iter_mut().flat_map(|ask| ask.done.iter_mut().map(|(a, _)| a).chain(&mut ask.queue));
+    for asked in asked.chain(waiting.iter_mut()) {
         if let Some(d) = details.iter().find(|d| d.id == asked.id) {
             asked.resolve(d);
         }
     }
+    if waiting.is_empty() {
+        return;
+    }
+    let mut waited = std::mem::take(waiting);
+    waited.retain(|w| s.torrents.iter().any(|t| t.id == w.id));
+    send_answered(s, waited);
+}
+
+/// Sends what was answered for each of `answered`, or has it wait for its details.
+fn send_answered(s: &mut Phantom, answered: Vec<Asked>) {
+    for asked in answered {
+        match asked.command() {
+            Some(command) => {
+                let before = asked.yours.iter().cloned().zip(asked.given.iter().copied().flatten()).collect();
+                send(s, &[asked.id], command, before);
+            }
+            None => s.replacing.waiting.push(asked),
+        }
+    }
+    watch(s);
 }
 
 /// Keep yours or Replace for the file asked about, and with "Apply to the remaining" ticked, for every
 /// one still to be asked about. The last answer sends the Replaces.
 pub fn answer(s: &mut Phantom, answer: Answer, tx: &mut Tx) {
     let Some(ask) = s.replacing.ask.as_mut() else { return };
-    let rest = ask.apply_to_rest;
-    while let Some(asked) = ask.queue.front_mut() {
-        let left = asked.questions() - asked.given.len();
-        asked.given.extend(std::iter::repeat_n(answer, if rest { left } else { 1 }));
-        if asked.given.len() == asked.questions() {
-            ask.done.extend(ask.queue.pop_front().map(|asked| (asked, true)));
+    let count = if ask.apply_to_rest { ask.remaining() + 1 } else { 1 };
+    for _ in 0..count {
+        let Some(asked) = ask.queue.front_mut() else { break };
+        if let Some(at) = asked.at() {
+            asked.given[at] = Some(answer);
         }
-        if !rest {
-            break;
+        if asked.at().is_none() {
+            ask.done.extend(ask.queue.pop_front().map(|asked| (asked, true)));
         }
     }
     go_on(s);
@@ -293,21 +352,14 @@ pub fn cancel(s: &mut Phantom) {
     go_on(s);
 }
 
-/// With every torrent answered, sends the Replaces of those not cancelled.
+/// With every torrent answered, sends the Replaces of those not cancelled. A file that stopped matching
+/// since brings the dialog back, about that file.
 fn go_on(s: &mut Phantom) {
     if s.replacing.ask.as_ref().is_none_or(|ask| !ask.queue.is_empty()) {
         return;
     }
     let Some(done) = s.replacing.ask.take() else { return };
-    s.service.watch_details(s.pane.watching.clone());
-    for (asked, _) in done.done.into_iter().filter(|(_, goes)| *goes) {
-        // A file kept that isn't known yet can't be kept: that torrent is left as it is.
-        if let Some(keep) = asked.keep() {
-            // A file that stopped matching since the dialog asked brings it back, about them all.
-            let yours = (!asked.yours.is_empty()).then(|| asked.yours.clone());
-            send(s, &[asked.id], TorrentCommand::Replace { keep, asked: yours });
-        }
-    }
+    send_answered(s, done.done.into_iter().filter(|(_, goes)| *goes).map(|(asked, _)| asked).collect());
 }
 
 /// "Show all N": unfolds the list of every file asked about, at the one asked about now, or folds it.
@@ -364,11 +416,11 @@ pub fn showing_yours(names: &[&str], yours: &[&str]) -> Replacing {
         .zip(1..)
         .map(|(n, i)| {
             let yours = if i == 1 { yours.iter().map(PathBuf::from).collect() } else { Vec::new() };
-            let mut asked = Asked::new(i, (*n).to_owned(), yours, PathBuf::from("/Downloads"));
+            let mut asked = Asked::new(i, (*n).to_owned(), yours, PathBuf::from("/Downloads"), &[]);
             // The files' indices, as a torrent of these files has them.
-            asked.index = (0..asked.yours.len()).map(Some).collect();
+            asked.index = Some((0..asked.yours.len()).map(Some).collect());
             asked
         })
         .collect();
-    Replacing { ask: Some(Ask::new(queue)) }
+    Replacing { ask: Some(Ask::new(queue)), waiting: Vec::new() }
 }

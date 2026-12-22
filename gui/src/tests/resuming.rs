@@ -229,6 +229,11 @@ fn a_resume_sent_without_asking_is_refused_with_the_question() {
 
 /// `n` files of a torrent, all the person's own at their paths, asked about by its Resume.
 fn asked_files(n: usize) -> (Runtime<Phantom>, crate::service::Probe) {
+    asked_files_after(n, 0.0)
+}
+
+/// The same, the torrent's details coming `secs` after they're asked for.
+fn asked_files_after(n: usize, secs: f64) -> (Runtime<Phantom>, crate::service::Probe) {
     let file = |index: usize| File {
         original: None,
         index,
@@ -246,7 +251,8 @@ fn asked_files(n: usize) -> (Runtime<Phantom>, crate::service::Probe) {
     let service = MemoryService::new()
         .with_torrents(vec![torrent(1, "Album")])
         .with_files(1, (0..=n).map(file).collect())
-        .with_not_its_own(1, &theirs);
+        .with_not_its_own(1, &theirs)
+        .details_after(secs);
     let probe = service.probe();
     let mut rt = app(service);
     tap(&mut rt, "rows/1");
@@ -287,6 +293,82 @@ fn keep_yours_applies_to_the_files_left_and_cancel_drops_the_answers() {
     tap(&mut rt, "replace-cancel");
     assert!(rt.find("replace-dialog").is_none(), "the whole torrent");
     assert!(replaces_with_keep(&probe).is_empty());
+}
+
+/// Keep yours pressed before the torrent's details came, which say which of its files are kept: the
+/// answer waits for them, then goes with every file kept, once.
+#[test]
+fn keep_yours_before_the_details_come_is_sent_once_they_do() {
+    let (mut rt, probe) = asked_files_after(3, 3.0);
+    tap(&mut rt, "replace-keep");
+    tap(&mut rt, "replace-replace");
+    tap(&mut rt, "replace-keep");
+    assert!(rt.find("replace-dialog").is_none(), "answered");
+    assert!(rt.state.pane.details.is_none() && replaces_with_keep(&probe).is_empty(), "its details are on their way");
+    wait(&mut rt, 4.0);
+    assert_eq!(replaces_with_keep(&probe), [(vec![1], vec![0, 2])]);
+    assert!(rt.state.pane.also.is_empty(), "nothing is watched for the dialog any more");
+}
+
+/// The same with several torrents selected, none of which the pane shows: Keep yours reaches each, and
+/// the list behind the dialog goes on following the service.
+#[test]
+fn keep_yours_reaches_every_torrent_of_a_selection() {
+    let service = mismatched();
+    let probe = service.probe();
+    let mut rt = app(service);
+    select_rows(&mut rt, 1, 3);
+    row_pick(&mut rt, 1, "Resume");
+    let had = find_torrent(&rt, 0).content.and_then(|c| c.progress_bytes);
+    tap(&mut rt, "replace-keep");
+    wait(&mut rt, 2.0);
+    assert_ne!(find_torrent(&rt, 0).content.and_then(|c| c.progress_bytes), had, "Zero goes on downloading in the list");
+    tap(&mut rt, "replace-apply-to-rest");
+    tap(&mut rt, "replace-keep");
+    wait(&mut rt, 1.0);
+    assert_eq!(replaces_with_keep(&probe), [(vec![1], vec![0]), (vec![2], vec![0]), (vec![3], vec![0])]);
+}
+
+/// An answer waiting for the details goes with its torrent, and one asked about again is the newer
+/// question's.
+#[test]
+fn an_answer_that_waits_goes_with_its_torrent_or_a_newer_question() {
+    let (mut rt, probe) = asked_files_after(1, 3.0);
+    tap(&mut rt, "replace-keep");
+    crate::model::command(&mut *rt.state.service, &[1], TorrentCommand::Remove);
+    wait(&mut rt, 4.0);
+    assert!(replaces_with_keep(&probe).is_empty() && rt.state.pane.also.is_empty(), "removed");
+
+    let (mut rt, probe) = asked_files_after(1, 3.0);
+    tap(&mut rt, "replace-keep");
+    row_pick(&mut rt, 1, "Resume");
+    assert!(rt.find("replace-dialog").is_some(), "asked again");
+    wait(&mut rt, 4.0);
+    assert!(replaces_with_keep(&probe).is_empty(), "the older answer isn't sent under the open question");
+    tap(&mut rt, "replace-cancel");
+    assert!(replaces_with_keep(&probe).is_empty());
+}
+
+/// A file that stopped matching while the dialog asked brings it back about that file alone: the answers
+/// given stay, shown in the list, and nothing changed meanwhile.
+#[test]
+fn a_file_that_stopped_matching_is_asked_about_alone_the_answers_kept() {
+    let (mut rt, probe) = asked_files(3);
+    tap(&mut rt, "replace-cancel");
+    // Asked while only these two didn't match: 1.flac came since.
+    rt.state.replacing = crate::model::replacing::showing_yours(&["Album"], &["Album/disc/0.flac", "Album/disc/2.flac"]);
+    settle(&mut rt);
+    tap(&mut rt, "replace-replace");
+    tap(&mut rt, "replace-keep");
+    let ask = rt.state.replacing.dialog().expect("asked again");
+    assert_eq!(ask.yours(), Some(std::path::Path::new("Album/disc/1.flac")));
+    assert_eq!((ask.at(), ask.of(), ask.remaining()), (3, 3, 0));
+    let said: Vec<_> = ask.listed().iter().map(|l| (l.current, l.answer)).collect();
+    assert_eq!(said, [(false, Some("Replace")), (true, None), (false, Some("Keep yours"))]);
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch, "nothing changed");
+    tap(&mut rt, "replace-replace");
+    assert!(rt.find("replace-dialog").is_none());
+    assert_eq!(replaces_with_keep(&probe).last(), Some(&(vec![1], vec![2])));
 }
 
 /// "Show all N" lists the files with the answers so far, as the clash dialog's does, and the dialog fits the smallest window.
