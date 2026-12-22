@@ -858,7 +858,7 @@ fn slab_look(n: u8) -> SlabLook {
     match n {
         12 => l("moderate", ["#141414", "#333333", "-", "-", "-"], "#c4c4c4"),
         13 => l("bold", ["#262626", "#4a4a4a", "-", "-", "-"], "#d4d4d4"),
-        14 => l("bold", ["#a8000c", "#0b0b0b", "-", "-", "-"], "#dedede"),
+        14 => l("bold", ["#a8000c", "#0b0b0b", "-", "-", "#f4f2ec"], "#dedede"),
         15 => l("uneven", ["#2e2e2e", "#8c000a", "-", "-", "-"], "#dedede"),
         // Neither in front: the part they share is black, each one's own corners keep its colour.
         16 => l("bold", ["#a8000c", "#4a4a4a", "#0b0b0b", "-", "-"], "#dedede"),
@@ -936,19 +936,22 @@ fn slab_quads(shape: &str, w: f32, h: f32, (win_w, win_h): (f32, f32), swing: f3
     })
 }
 
-/// `e`, a `w` × `h` box, kept only on the inner side of the line from `a` to `b` (the side
-/// `middle` is on).
-fn cut_by(e: El, a: [f32; 2], b: [f32; 2], w: f32, h: f32) -> El {
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let l = dx.hypot(dy);
-    let (mut nx, mut ny) = (-dy / l, dx / l);
-    let c = [w / 2.0, h / 2.0];
-    if (c[0] - a[0]) * nx + (c[1] - a[1]) * ny < 0.0 {
-        (nx, ny) = (-nx, -ny);
+/// `make`'s `w` × `h` drawing, kept only between two slanted lines, `top` and `bottom` (each its
+/// height at the left and right edge). In 4-point columns: Rune's slanted mask doesn't compile on
+/// Linux at this rev, and its clips are upright.
+fn between(make: impl Fn() -> El, top: [f32; 2], bottom: [f32; 2], w: f32, h: f32) -> El {
+    const STEP: f32 = 4.0;
+    let mut e = el().size(w, h);
+    let mut x = 0.0;
+    while x < w {
+        let k = (x + STEP / 2.0) / w;
+        let y0 = (top[0] + (top[1] - top[0]) * k).clamp(0.0, h);
+        let y1 = (bottom[0] + (bottom[1] - bottom[0]) * k).clamp(y0, h);
+        let column = el().size(STEP, y1 - y0).clip_rounded(0.0).child(el().size(w, h).child(make()).pin(Some(-x), Some(-y0), None, None));
+        e = e.child(column.pin(Some(x), Some(y0), None, None));
+        x += STEP;
     }
-    let len = (w * nx).abs() + (h * ny).abs();
-    let t = (((a[0] - c[0]) * nx + (a[1] - c[1]) * ny) / len + 0.5).clamp(0.0, 1.0);
-    e.mask_linear(nx.atan2(-ny), [(0.0, 0.0), (t, 0.0), (t, 1.0), (1.0, 1.0)])
+    e
 }
 
 /// The list's folders in the Move dialog: a name, and how many items it holds.
@@ -1086,9 +1089,9 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
     content = content.child(at(foot, M, foot_y)).child(words(paper(), hex(look.muted)));
     if look.two_tone {
         let q = slab_quads(&shape, w, h, (win_w, win_h), pose.swing)[1].clone();
-        let dark = words(black(), hex("#4a4a4a"));
-        let dark = cut_by(el().size(w, h).child(dark), q[0], q[1], w, h);
-        let dark = cut_by(el().size(w, h).child(dark), q[2], q[3], w, h);
+        // The front's top and bottom edges, where they pass the box's left and right.
+        let edge = |a: [f32; 2], b: [f32; 2]| [0.0, w].map(|x| a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]));
+        let dark = between(|| words(black(), hex("#4a4a4a")), edge(q[0], q[1]), edge(q[3], q[2]), w, h);
         content = content.child(dark.pin(Some(0.0), Some(0.0), None, None).inert());
     }
     let mut content = content.opacity(pose.content).instant_changes();
