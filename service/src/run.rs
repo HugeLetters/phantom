@@ -43,13 +43,10 @@ pub(crate) struct Service {
     /// [`proto::Configured::at`]: counts up with every change of the settings, and when a restart
     /// ends (the port it listens on is the new engine's), so every subscriber sends them again.
     configured: watch::Sender<u64>,
-    /// The settings reset when `settings.json` was read, reported with the settings.
+    /// The settings reset when `settings.json` was read, for the start report.
     reset: Vec<String>,
-    /// Where the torrents' database was kept aside at the first start, reported to every client of
-    /// this run: set once that start is over.
-    records_set_aside: std::sync::OnceLock<Option<PathBuf>>,
-    /// As `records_set_aside`: the names of the torrents whose records couldn't be read, from the first start.
-    records_unreadable: std::sync::OnceLock<Vec<Option<String>>>,
+    /// What every client of this run is told of its start: set once the first start is over.
+    start_report: std::sync::OnceLock<proto::StartReport>,
     /// To `main`'s loop, which owns the lifetime.
     events: mpsc::UnboundedSender<Event>,
     /// The lifetime, as `main`'s loop last decided it.
@@ -244,8 +241,11 @@ impl Service {
         // The settings' actor starts it, from the change it's carrying out: it waits for this.
         match self.settings.start(carried).await {
             Ok(running) => {
-                let _ = self.records_set_aside.set(running.engine.records_set_aside().map(Into::into));
-                let _ = self.records_unreadable.set(running.engine.records_unreadable().to_vec());
+                let _ = self.start_report.set(proto::StartReport {
+                    reset: self.reset.clone(),
+                    records_set_aside: running.engine.records_set_aside().map(Into::into),
+                    records_unreadable: running.engine.records_unreadable().to_vec(),
+                });
                 self.running.send_replace(Some(Arc::new(running)));
                 self.configured.send_modify(|at| *at += 1);
                 true
@@ -341,8 +341,7 @@ async fn serve_until_stopped() -> Result<()> {
         settings,
         configured: watch::channel(started_at()).0,
         reset,
-        records_set_aside: std::sync::OnceLock::new(),
-        records_unreadable: std::sync::OnceLock::new(),
+        start_report: std::sync::OnceLock::new(),
         events,
         lifetime: published,
         build_id,
@@ -726,12 +725,7 @@ async fn stream_snapshots(
     // What it last sent: (epoch, version, watching, settings at). `None`: send whatever is latest.
     let mut sent = None;
     loop {
-        let mut snapshot = published.borrow_and_update().for_client(
-            &watching,
-            &service.reset,
-            service.records_set_aside.get().and_then(Option::as_deref),
-            service.records_unreadable.get().map_or(&[], Vec::as_slice),
-        );
+        let mut snapshot = published.borrow_and_update().for_client(&watching, service.start_report.get().cloned().unwrap_or_default());
         configured.mark_unchanged();
         snapshot.settings = service.configured_now();
         // Not one it has: e.g. woken by another client connecting.
@@ -865,8 +859,6 @@ impl Service {
             keep_awake: settings.keep_awake,
             speed_limits: settings.speed_limits,
             seeding: settings.seeding,
-            reset: self.reset.clone(),
-            records_set_aside: self.records_set_aside.get().cloned().flatten(),
         }
     }
 
@@ -909,8 +901,7 @@ mod set_tests {
             settings,
             configured: watch::channel(1).0,
             reset: Vec::new(),
-            records_set_aside: std::sync::OnceLock::new(),
-            records_unreadable: std::sync::OnceLock::new(),
+            start_report: std::sync::OnceLock::new(),
             events,
             lifetime,
             build_id: String::new(),
@@ -976,8 +967,7 @@ mod set_tests {
             settings,
             configured: watch::channel(1).0,
             reset: Vec::new(),
-            records_set_aside: std::sync::OnceLock::new(),
-            records_unreadable: std::sync::OnceLock::new(),
+            start_report: std::sync::OnceLock::new(),
             events,
             lifetime: published,
             build_id: String::new(),

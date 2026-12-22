@@ -1117,8 +1117,6 @@ impl MemoryService {
             keep_awake: stored.keep_awake,
             speed_limits: stored.speed_limits,
             seeding: stored.seeding,
-            reset: Vec::new(),
-            records_set_aside: None,
         }
     }
 
@@ -1263,9 +1261,11 @@ impl MemoryService {
             watching: self.watching.clone(),
             torrents,
             details,
-            reset: self.reset.clone(),
-            records_set_aside: self.records_set_aside.clone(),
-            records_unreadable: self.records_unreadable.clone(),
+            start: proto::StartReport {
+                reset: self.reset.clone(),
+                records_set_aside: self.records_set_aside.clone(),
+                records_unreadable: self.records_unreadable.clone(),
+            },
             volumes: self.volumes(),
             undo,
             left,
