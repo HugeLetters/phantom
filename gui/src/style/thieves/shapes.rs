@@ -25,6 +25,14 @@ pub fn tilt(seed: u32, min: f32, max: f32) -> f32 {
     if noise(seed.wrapping_add(17)) < 0.5 { -a } else { a }
 }
 
+/// A slab cut on the slant over the `w` × `h` box: the parallelogram leaning `lean` points
+/// (its top edge right, its bottom left), each corner knocked by up to `jitter` points. The
+/// switch's bar.
+pub fn cut(w: f32, h: f32, lean: f32, jitter: f32, seed: u32) -> Vec<[f32; 2]> {
+    let r = |k: u32| (noise(seed.wrapping_mul(53).wrapping_add(k)) - 0.5) * 2.0 * jitter;
+    vec![[lean + r(1), r(2)], [w + r(3), r(4)], [w - lean + r(5), h + r(6)], [r(7), h + r(8)]]
+}
+
 /// The design sketch's loose cut over the `w` × `h` box (its `cut`): every corner moves in or out
 /// by up to `slant` points, the sides leaning the same way so the slab reads as one cut. Its top
 /// edge always falls to the right and its bottom edge rises to the left, so it looks turned a

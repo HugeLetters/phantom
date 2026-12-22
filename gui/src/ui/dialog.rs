@@ -139,9 +139,10 @@ impl Ui {
         col().key("buttons").w_full().gap(self.spacing.s5).children(b.above).child(row)
     }
 
-    /// A labelled checkbox in a dialog; a press calls `on_toggle`, which flips it in the app's state.
+    /// A labelled checkbox in a dialog ([`Ui::toggle`]); a press calls `on_toggle`, which flips it in
+    /// the app's state.
     pub fn checkbox<S: 'static>(&self, key: &str, label: &str, on: bool, on_toggle: impl Fn(&mut S) + 'static) -> El {
-        rune_kit::Checkbox::new(on).label(label).on_toggle(on_toggle).build(&self.k).key(key.to_owned())
+        self.toggle(key, label, on, super::ToggleKind::Checkbox).on_toggle(on_toggle).build()
     }
 
     /// How wide a line of a dialog's body is in a window of `window` (width, height), if known: the dialog

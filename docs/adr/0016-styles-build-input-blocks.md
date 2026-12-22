@@ -79,6 +79,26 @@ what a press does or which commands are offered
 ([ADR 0013](0013-commands-declared-once-offered-by-what-is-shown.md)). A style that needs other
 behaviour needs a screen of its own (a view slot): a later decision, made when a style needs it.
 
+**A toggle carries a value, and the value is Phantom's.** A switch or a checkbox is a block like
+the button, with one thing more: whether it's on. Phantom keeps the value and the command that
+flips it; the slot gets the value in the block's data (`checked`) and draws from it, and the wiring
+says it to assistive technology (the role, switch or checkbox, and checked). A press, by pointer,
+Space or (on a switch) Return, runs the toggle's command, which flips the value in Phantom's state;
+the next build hands the slot the new value. The slot never flips anything and keeps no value of its
+own: what it keeps in local state is how it moves (a knob gliding toward where `checked` puts it),
+so a value that changes for another reason (an undo, the service refusing it) draws the same way as
+one that came from a press. The rest is the button's: the flags, the wiring, the area that takes the
+pointer, focus as the style draws it. A kit control a style builds the toggle from works the same
+way: the toggle's wiring hands it the value (`checked`) and `on_toggle`, which carries the new
+value, and a value the toggle already has changes nothing.
+
+A toggle can be disabled like a button: `Toggle::disabled`, then `flags.disabled`, no press, no hover,
+and the slot draws it. Phantom disables none yet. Phantom's own switch and checkbox fade to half, as
+its buttons and fields do (the checkbox's label with it). Phantom Thieves' checkbox goes grey (its
+box grey for paper, its red wipe a darker grey, its label muted). Its switch goes grey too (the bar
+and wedges grey, the word dark grey in a light grey rim) with a fat deep red strike through it,
+rising to the right (the user's pick, desk 7f224815).
+
 Slots still resolve whole through style → parent → Phantom, so a block never mixes two styles'
 geometry.
 

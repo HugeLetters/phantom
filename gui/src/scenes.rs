@@ -31,13 +31,14 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service());
         s.table.select("0");
         s.magnet = rune::TextEdit::new(NOBODY);
-        if let Some(style) = style::find("phantom-thieves") {
-            for (half, tone) in [(theme::Appearance::Light, "light"), (theme::Appearance::Dark, "dark")] {
-                let mut settings = style::setting::Values::defaults(style.settings());
-                assert!(settings.set(style::phantom::TONE, style::setting::Value::Choice(tone)));
-                s.looks.borrow_mut().set(half, style::ThemeHalf { style, settings });
-            }
-        }
+        in_thieves(&s.looks);
+    }),
+    // `clashes` in Phantom Thieves (#1012): its checkbox is the style's.
+    ("clashes-thieves", |s| {
+        s.service = Box::new(moves());
+        s.table.select("1");
+        in_thieves(&s.looks);
+        model::moving::start(s, vec![0, 1, 2], archive("/Clash"));
     }),
     // Nothing selected; a selected torrent's details come 2 s after it's selected.
     ("slow-details", |s| s.service = Box::new(demo_service().details_after(2.0))),
@@ -1355,6 +1356,15 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         s.default_unavailable = Some(Unavailable::DriveNotConnected { name: "MyDisk".into() });
     }),
     ("settings-network", |s| settings_scene(s, Tab::Network, demo_settings(false))),
+    // General and Network in Phantom Thieves (#1012): their switches are the style's.
+    ("settings-thieves", |s| {
+        in_thieves(&s.looks);
+        settings_scene(s, Tab::General, demo_settings(false))
+    }),
+    ("settings-thieves-network", |s| {
+        in_thieves(&s.looks);
+        settings_scene(s, Tab::Network, demo_settings(false))
+    }),
     ("settings-network-reach-local-network", |s| reach_scene(s, HardToReach::LocalNetwork)),
     ("settings-network-reach-no-router", |s| reach_scene(s, HardToReach::NoRouter)),
     ("settings-network-reach-refused", |s| reach_scene(s, HardToReach::Refused)),
@@ -2143,6 +2153,17 @@ fn demo_themes() -> Vec<saved::SavedTheme> {
 }
 
 /// Settings open on `tab`, as already answered.
+/// Phantom Thieves in both halves, each in its own Tone.
+fn in_thieves(looks: &crate::windows::Shared<theme::Looks>) {
+    if let Some(style) = style::find("phantom-thieves") {
+        for (half, tone) in [(theme::Appearance::Light, "light"), (theme::Appearance::Dark, "dark")] {
+            let mut settings = style::setting::Values::defaults(style.settings());
+            assert!(settings.set(style::phantom::TONE, style::setting::Value::Choice(tone)));
+            looks.borrow_mut().set(half, style::ThemeHalf { style, settings });
+        }
+    }
+}
+
 fn settings_scene(s: &mut SettingsWindow, tab: Tab, settings: Settings) {
     s.sheet = Some(SettingsSheet::showing(tab, settings));
 }

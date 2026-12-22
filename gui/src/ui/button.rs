@@ -24,7 +24,7 @@ pub struct Button<'a> {
     kind: Kind,
     small: bool,
     press: Option<TxHandler>,
-    /// The same press as written, for a kit component ([`Wiring::on_press`]).
+    /// The same press as written, for a kit component ([`super::ButtonWiring::on_press`]).
     kit_press: Option<Handler>,
     /// What a press on the button does while it's disabled.
     when_disabled: Option<TxHandler>,
