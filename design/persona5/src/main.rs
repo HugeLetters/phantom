@@ -72,7 +72,7 @@ pub fn cells(s: &S, p: &Parts, t: &Torrent, w: f32, name: Color, muted: Color, s
     let status_font = (p.list_font)(12.5, 800.0);
     let own = |col: &str, cw: f32| (p.cell)(s, t, col, cw);
     r = r.child(own("Name", name_w).unwrap_or_else(|| text(t.name).font(name_font).color(name).truncate().w(name_w)));
-    for &(col, cw) in cols {
+    for (col, cw) in cols {
         let cell = match col {
             _ if let Some(e) = own(col, cw - 6.0) => e,
             "Progress" => (p.progress)(s, t, cw - 12.0),
@@ -389,7 +389,32 @@ fn main() {
                 common::set_theme(Theme::JoseShop);
                 s.status_flip = true;
             }),
+            // The six designs with no row selected and with every row selected.
+            ("phantom-thieves-idle", |s| {
+                common::set_theme(Theme::PhantomThieves);
+                s.select_all = Some(false);
+            }),
+            ("phantom-thieves-selected", |s| {
+                common::set_theme(Theme::PhantomThieves);
+                s.select_all = Some(true);
+            }),
+            ("jose-shop-idle", |s| {
+                common::set_theme(Theme::JoseShop);
+                s.select_all = Some(false);
+            }),
+            ("jose-shop-selected", |s| {
+                common::set_theme(Theme::JoseShop);
+                s.select_all = Some(true);
+            }),
             // The status boards (#1012): see status.rs.
+            ("phantom-thieves-status-selected", |s| {
+                status::scene(s, Theme::PhantomThieves, status::Group::Final, 1);
+                s.select_all = Some(true);
+            }),
+            ("jose-shop-status-selected", |s| {
+                status::scene(s, Theme::JoseShop, status::Group::Final, 1);
+                s.select_all = Some(true);
+            }),
             ("phantom-thieves-status-final", |s| status::scene(s, Theme::PhantomThieves, status::Group::Final, 1)),
             ("phantom-thieves-status-change", |s| status::scene(s, Theme::PhantomThieves, status::Group::Change, 1)),
             ("phantom-thieves-status-space-1", |s| status::scene(s, Theme::PhantomThieves, status::Group::Space, 1)),

@@ -83,13 +83,12 @@ fn plain(t: Torrent) -> Row {
     Row { t, reason: None, warn: false, change: None }
 }
 
-/// The six bars the design has, with today's words and a full error.
+/// The six bars the design has, with today's words.
 fn six() -> Vec<Row> {
     TORRENTS
         .iter()
         .map(|&t| match t.kind {
             Kind::Checking => Torrent { status: "Checking", ..t },
-            Kind::Error => Torrent { progress: 1.0, ..t },
             _ => t,
         })
         .map(plain)
@@ -114,10 +113,10 @@ pub fn board(group: Group, opt: u8) -> Board {
                 tor("Sintel (4K)", Kind::Fetching, "Fetching info", 0.0, "–", "–"),
                 tor("Elephants Dream (2006)", Kind::WaitingForDrive, "Waiting for drive", 0.0, "820 MiB", "–"),
                 tor("freebsd-15.0-amd64-dvd1.iso", Kind::Unchecked, "Unchecked", 0.0, "4.6 GiB", "–"),
-                tor("Tears of Steel (2012)", Kind::Error, "Error", 1.0, "3.3 GiB", "–"),
-                tor("Spring (2019)", Kind::MissingFiles, "Missing files", 1.0, "1.1 GiB", "–"),
-                tor("Agent 327 (2017)", Kind::FilesDontMatch, "Files don't match", 1.0, "2.5 GiB", "–"),
-                tor("Charge (2022)", Kind::DestUnavailable, "Destination unavailable", 1.0, "1.4 GiB", "–"),
+                tor("Tears of Steel (2012)", Kind::Error, "Error", 0.0, "3.3 GiB", "–"),
+                tor("Spring (2019)", Kind::MissingFiles, "Missing files", 0.0, "1.1 GiB", "–"),
+                tor("Agent 327 (2017)", Kind::FilesDontMatch, "Files don't match", 0.0, "2.5 GiB", "–"),
+                tor("Charge (2022)", Kind::DestUnavailable, "Destination unavailable", 0.0, "1.4 GiB", "–"),
             ]
             .map(plain)
             .into(),
@@ -131,13 +130,41 @@ pub fn board(group: Group, opt: u8) -> Board {
                 change: Some((1.0 + 0.5 * i as f32, 6.0 + 0.5 * i as f32, to)),
             };
             let rows = vec![
-                ch(0, d("debian-13.7.0-amd64-netinst.iso", 1.0, "756 MiB", "68 MiB/s"), tor("debian-13.7.0-amd64-netinst.iso", Kind::Seeding, "Seeding", 1.0, "756 MiB", "–")),
-                ch(1, tor("ubuntu-24.04.3-desktop-amd64.iso", Kind::Seeding, "Seeding", 1.0, "6.0 GiB", "–"), tor("ubuntu-24.04.3-desktop-amd64.iso", Kind::Done, "Done", 1.0, "6.0 GiB", "–")),
-                ch(2, d("archlinux-2026.11.01-x86_64.iso", 0.25, "1.2 GiB", "9 MiB/s"), tor("archlinux-2026.11.01-x86_64.iso", Kind::Paused, "Paused", 0.25, "1.2 GiB", "–")),
-                ch(3, d("Tears of Steel (2012)", 0.6, "3.3 GiB", "12 MiB/s"), tor("Tears of Steel (2012)", Kind::Error, "Error", 1.0, "3.3 GiB", "–")),
-                ch(4, tor("Big Buck Bunny (2008)", Kind::Checking, "Checking", 0.61, "5.9 GiB", "–"), d("Big Buck Bunny (2008)", 0.61, "5.9 GiB", "20 MiB/s")),
-                ch(5, tor("Elephants Dream (2006)", Kind::MissingFiles, "Missing files", 1.0, "820 MiB", "–"), tor("Elephants Dream (2006)", Kind::Checking, "Checking", 0.4, "820 MiB", "–")),
-                ch(6, tor("Spring (2019)", Kind::DestUnavailable, "Destination unavailable", 1.0, "1.1 GiB", "–"), d("Spring (2019)", 0.7, "1.1 GiB", "4 MiB/s")),
+                ch(
+                    0,
+                    d("debian-13.7.0-amd64-netinst.iso", 1.0, "756 MiB", "68 MiB/s"),
+                    tor("debian-13.7.0-amd64-netinst.iso", Kind::Seeding, "Seeding", 1.0, "756 MiB", "–"),
+                ),
+                ch(
+                    1,
+                    tor("ubuntu-24.04.3-desktop-amd64.iso", Kind::Seeding, "Seeding", 1.0, "6.0 GiB", "–"),
+                    tor("ubuntu-24.04.3-desktop-amd64.iso", Kind::Done, "Done", 1.0, "6.0 GiB", "–"),
+                ),
+                ch(
+                    2,
+                    d("archlinux-2026.11.01-x86_64.iso", 0.25, "1.2 GiB", "9 MiB/s"),
+                    tor("archlinux-2026.11.01-x86_64.iso", Kind::Paused, "Paused", 0.25, "1.2 GiB", "–"),
+                ),
+                ch(
+                    3,
+                    d("Tears of Steel (2012)", 0.6, "3.3 GiB", "12 MiB/s"),
+                    tor("Tears of Steel (2012)", Kind::Error, "Error", 0.0, "3.3 GiB", "–"),
+                ),
+                ch(
+                    4,
+                    tor("Big Buck Bunny (2008)", Kind::Checking, "Checking", 0.61, "5.9 GiB", "–"),
+                    d("Big Buck Bunny (2008)", 0.61, "5.9 GiB", "20 MiB/s"),
+                ),
+                ch(
+                    5,
+                    tor("Elephants Dream (2006)", Kind::MissingFiles, "Missing files", 0.0, "820 MiB", "–"),
+                    tor("Elephants Dream (2006)", Kind::Checking, "Checking", 0.4, "820 MiB", "–"),
+                ),
+                ch(
+                    6,
+                    tor("Spring (2019)", Kind::DestUnavailable, "Destination unavailable", 0.0, "1.1 GiB", "–"),
+                    d("Spring (2019)", 0.7, "1.1 GiB", "4 MiB/s"),
+                ),
                 ch(7, tor("Sintel (4K)", Kind::Fetching, "Fetching info", 0.0, "–", "–"), d("Sintel (4K)", 0.05, "3.3 GiB", "2 MiB/s")),
             ];
             (rows, vec![3])
@@ -146,8 +173,18 @@ pub fn board(group: Group, opt: u8) -> Board {
             let mut rows = six();
             rows[0].warn = true;
             rows[0].reason = Some(SHORT);
-            rows.push(Row { t: tor("Tears of Steel (2012) 4K", Kind::Downloading, "Downloading", 0.0, "6.0 GiB", "31 MiB/s"), reason: Some(SHORT), warn: true, change: None });
-            rows.push(Row { t: tor("Spring (2019)", Kind::Downloading, "Downloading", 0.3, "1.1 GiB", "4 MiB/s"), reason: Some(SHORT), warn: true, change: None });
+            rows.push(Row {
+                t: tor("Tears of Steel (2012) 4K", Kind::Downloading, "Downloading", 0.0, "6.0 GiB", "31 MiB/s"),
+                reason: Some(SHORT),
+                warn: true,
+                change: None,
+            });
+            rows.push(Row {
+                t: tor("Spring (2019)", Kind::Downloading, "Downloading", 0.3, "1.1 GiB", "4 MiB/s"),
+                reason: Some(SHORT),
+                warn: true,
+                change: None,
+            });
             (rows, vec![7])
         }
     };
@@ -213,10 +250,11 @@ fn tooltip(s: &S, b: &Board, list_w: f32) -> El {
     let Some(i) = hovered else { return el().w(0.0).h(0.0) };
     let Some(why) = b.rows[i].reason else { return el().w(0.0).h(0.0) };
     let a = ((s.t - s.hovered_at - 0.4) / 0.15).clamp(0.0, 1.0);
-    let fixed: f32 = COLS.iter().map(|c| c.1).sum();
+    let cols = cols(s);
+    let fixed: f32 = cols.iter().map(|c| c.1).sum();
     let cells_w = list_w - 10.0 - themes::STEP * 7.0;
     let name_w = cells_w - fixed - 16.0;
-    let x = PAD + 10.0 + 8.0 + name_w + COLS[0].1 + 6.0 + themes::step_offset(i);
+    let x = PAD + 10.0 + 8.0 + name_w + cols[0].1 + 6.0 + themes::step_offset(i);
     let y = list_y() + 6.0 + 30.0 + ROW_H * (i as f32 + 1.0) - 2.0;
     let font = TextStyle::new(12.5, 600.0);
     // A long explanation breaks after its "; ", as a tooltip wraps.
@@ -317,7 +355,12 @@ fn warn_mark(s: &S, sel: bool) -> El {
                 e = e
                     .child(layer(Shape::new().fill(inflate(&tri, 2.0), jose_shop_yellow_glow().alpha(0.5)), w, h).blur(3.0))
                     .child(layer(Shape::new().fill(tri, c), w, h))
-                    .child(row().pin(Some(0.0), Some(3.0), Some(0.0), None).center().child(text("!").font(themes::list_font(10.5, 900.0)).color(ink)));
+                    .child(
+                        row()
+                            .pin(Some(0.0), Some(3.0), Some(0.0), None)
+                            .center()
+                            .child(text("!").font(themes::list_font(10.5, 900.0)).color(ink)),
+                    );
             }
             // A waning moon, in the warning's orange: what's free running out.
             2 => {
@@ -335,9 +378,12 @@ fn warn_mark(s: &S, sel: bool) -> El {
                 let c = if sel { navy() } else { jose_shop_yellow() };
                 let ring: Vec<[f32; 2]> = circle(9.0, 8.0, 6.5 + 1.2 * k);
                 let ring: Vec<[f32; 2]> = ring.iter().copied().chain(std::iter::once(ring[0])).collect();
-                e = e
-                    .child(layer(Shape::new().stroke(ring, 1.4, c.alpha(0.5 + 0.5 * k)), w, h))
-                    .child(row().pin(Some(0.0), Some(1.5), Some(0.0), None).center().child(text("!").font(themes::list_font(11.0, 900.0)).color(c)));
+                e = e.child(layer(Shape::new().stroke(ring, 1.4, c.alpha(0.5 + 0.5 * k)), w, h)).child(
+                    row()
+                        .pin(Some(0.0), Some(1.5), Some(0.0), None)
+                        .center()
+                        .child(text("!").font(themes::list_font(11.0, 900.0)).color(c)),
+                );
             }
         }
         return e;
@@ -350,7 +396,11 @@ fn warn_mark(s: &S, sel: bool) -> El {
             let (c, ink) = if sel { (black(), paper()) } else { (paper(), black()) };
             el().size(w, h)
                 .center()
-                .child(layer(Shape::new().fill(moved(&star, 1.5, 1.5), black().alpha(if sel { 0.0 } else { 0.8 })).fill(star, c), w + 2.0, h + 2.0))
+                .child(layer(
+                    Shape::new().fill(moved(&star, 1.5, 1.5), black().alpha(if sel { 0.0 } else { 0.8 })).fill(star, c),
+                    w + 2.0,
+                    h + 2.0,
+                ))
                 .child(text("!").font(caps(13.0, 900.0)).color(ink))
         }
         // Phantom's amber carried over: a yellow cut triangle, a black "!".
@@ -383,17 +433,9 @@ fn caution_tag(_s: &S, _word: El, status: &str, sel: bool) -> El {
         }
     }
     let ink = if sel { red() } else { black() };
-    el().size(w + 4.0, h + 4.0)
-        .child(layer(sh, w + 4.0, h + 4.0))
-        .child(row().pin(Some(15.0), Some(0.0), None, None).h(h).items_center().child(text(label).font(themes::list_font(12.0, 800.0)).color(ink)))
-}
-
-// ------------------------------------------------------------------ bars
-
-/// A Phantom Thieves track on the selection's red band, for a bar that's red end to end: a black
-/// rim round it and the paper shadow, so it doesn't melt into the band.
-pub fn pt_rimmed(level: &[[f32; 2]]) -> Shape {
-    Shape::new().fill(moved(level, 2.5, 2.5), paper()).fill(inflate(level, 1.6), black()).fill(level.to_vec(), black())
+    el().size(w + 4.0, h + 4.0).child(layer(sh, w + 4.0, h + 4.0)).child(
+        row().pin(Some(15.0), Some(0.0), None, None).h(h).items_center().child(text(label).font(themes::list_font(12.0, 800.0)).color(ink)),
+    )
 }
 
 // ------------------------------------------------------------------ a bar changing status
@@ -433,10 +475,12 @@ fn changing(s: &S, b: &Board, i: usize, w: f32) -> El {
         let part = |x: &Torrent, open: bool| {
             let bh = if open { ROW_H * shutter } else { 0.0 };
             let top = (ROW_H - bh) / 2.0;
-            el().pin(Some(-M), Some(top), None, None)
-                .size(bw + 2.0 * M, bh)
-                .clip_rounded(0.0)
-                .child(themes::bar(s, x, bw).pin(Some(M), Some((ROW_H - h) / 2.0 - top), None, None))
+            el().pin(Some(-M), Some(top), None, None).size(bw + 2.0 * M, bh).clip_rounded(0.0).child(themes::bar(s, x, bw).pin(
+                Some(M),
+                Some((ROW_H - h) / 2.0 - top),
+                None,
+                None,
+            ))
         };
         el().w(bw).h(ROW_H).child(part(&old, k < 0.5)).child(part(&new, k >= 0.5))
     };

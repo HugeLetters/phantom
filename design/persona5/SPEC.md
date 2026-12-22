@@ -40,7 +40,8 @@ from wherever the element is, and no transition is written for a pair of states.
   Unchecked, red for the errors.
 - **One block width for every row:** the measured width of "100%" in the number's face, plus 5
   points each side (and the Phantom Thieves block's 5-point slant). It isn't a fixed number, so a
-  wider face can't overflow it. The bar takes the rest of the column.
+  wider face can't overflow it. The bar stays 86 points long: a wider block widens the column, it
+  doesn't shorten the bar.
 - **The bar follows the reports smoothly:**
   - **Speed:** it estimates the speed as the median of the last three steps.
   - **Target:** it carries on at that speed for at most one report interval past the last report.
@@ -63,7 +64,10 @@ animation stopped.
 | Checking | Checking | |
 | Paused | | Paused |
 | Fetching | Fetching info, Waiting for drive | Unchecked |
-| Error | Error, Missing files, Files don't match, Destination unavailable (all full) | |
+| Error | Error, Missing files, Files don't match, Destination unavailable | |
+
+The four errors have no number, so their bar is filled to 6%, as in the reference. On a selected row
+every bar and number block is drawn as the theme draws any selected one; no status is an exception.
 
 #### A bar changing status
 
@@ -153,7 +157,7 @@ animation stopped.
     with it.
   - **Name:** one letter of the selected name is inverted.
 - **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver.
-  A "??" pill stays paper on the selection, where its grey or red wouldn't read on deep red.
+  "??" there is paper on deep red like any number; its grey and red are for unselected rows.
 - **Speeds:** black figures on a living slab, cyan for down, magenta for up.
 - **Rows added:** slam in from the right with an overshoot (0.38 s).
 
@@ -244,7 +248,7 @@ SF Compact Rounded throughout. The column headings are hand-set capitals.
 ### Progress bars
 
 A rounded, glowing track: navy with a pale-lemon rim; on the selection, pale cream with a navy
-rim, where Paused's moons and z's and Fetching's stars turn navy.
+rim. The number is the row's text colour there, or the error red (`#ff5a6a`) as elsewhere.
 
 | status | fill |
 |---|---|

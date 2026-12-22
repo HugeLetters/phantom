@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders the progress bars' final round (src/status.rs) headless, per theme: the board of every
-# status at rest, its progress column close up, the status-change board as a clip at 60 fps and 4×
+# status at rest (and again with every row selected), its progress column close up, the status-change board as a clip at 60 fps and 4×
 # slow, and the frames from the middle of each change side by side. Run on Linux, never on the Mac.
 #
 # P5_FONT_DIR holds Phantom Thieves' three faces (gui/src/style/thieves/fonts/*.ttf) and, for
@@ -24,6 +24,7 @@ for th in "${themes[@]}"; do
   run() { low "$BIN" --scene "$th-status-$1" --size "1080x$2" "${@:3}" >/dev/null 2>>"$OUT/err.log"; }
 
   run final $((620 + extra)) --snap "$OUT/$th-board.png" --scale 2 --at 2.0
+  run selected $((620 + extra)) --snap "$OUT/$th-board-selected.png" --scale 2 --at 2.0
   run final $((620 + extra)) --snap "$WORK/$th-x3.png" --scale 3 --at 2.0
   # The progress column with the status words beside it and the names' ends before it.
   enc -i "$WORK/$th-x3.png" -vf "crop=1260:1680:820:150" -frames:v 1 "$OUT/$th-zoom.png"

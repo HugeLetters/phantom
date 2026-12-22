@@ -101,7 +101,7 @@ pub(crate) fn jose_shop_bars(layers: &[(&S, &Torrent, f32)], bw: f32, h: f32) ->
     }
     for &(s, t, fade) in layers {
         let fw = fill_w(t);
-    if t.kind == Kind::Paused {
+        if t.kind == Kind::Paused {
             // Two tiny z's rising from every other sleeping moon, fading, each a little out of step;
             // they grow in with their moon. With no moon yet (near 0) one pair rises at the start.
             let mut moons: Vec<(f32, f32)> = Vec::new();
@@ -118,7 +118,7 @@ pub(crate) fn jose_shop_bars(layers: &[(&S, &Torrent, f32)], bw: f32, h: f32) ->
                 for k in 0..2 {
                     let u = (s.t * 0.4 + k as f32 * 0.5 + j as f32 * 0.37).fract();
                     let a = (1.0 - u) * smooth_in(u) * g;
-                    e = e.child(text("z".to_owned()).font(list_font(6.5, 900.0)).color(if sel { navy.alpha(a * fade) } else { jose_shop_pale().alpha(a * fade) }).pin(
+                    e = e.child(text("z".to_owned()).font(list_font(6.5, 900.0)).color(jose_shop_pale().alpha(a * fade)).pin(
                         Some((mx + 2.0 + 3.0 * k as f32 + 2.0 * u).max(2.0)),
                         Some((h - 10.0) / 2.0 + 1.0 - 3.0 * u),
                         None,
@@ -150,9 +150,6 @@ pub(crate) fn jose_shop_pattern(
 ) -> Shape {
     let navy = hex("#0b1f5c");
     let cy = h / 2.0;
-    // Paused's moons and Fetching's stars: lemon, or navy on the selection's cream track, where
-    // lemon doesn't show.
-    let mark = if sel { navy } else { jose_shop_yellow() };
     let red = hex("#ff5a6a");
     let smooth = |e0: f32, e1: f32, x: f32| {
         let u = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
@@ -214,7 +211,7 @@ pub(crate) fn jose_shop_pattern(
             while x < fw - 2.0 {
                 let g = smooth(0.0, 10.0, fw - 2.0 - x);
                 for q in moon_pieces(x, cy, 3.5 * g.max(0.05), 0.3) {
-                    sh = sh.fill(q, mark.alpha(0.5 * g));
+                    sh = sh.fill(q, jose_shop_yellow().alpha(0.5 * g));
                 }
                 x += 10.0;
             }
@@ -222,7 +219,7 @@ pub(crate) fn jose_shop_pattern(
         Kind::Fetching => {
             // As a general bar with progress, a soft lemon fill grows under the looking stars.
             if fw > 0.0 {
-                sh = sh.fill(quad(0.0, fw), mark.alpha(if sel { 0.25 } else { 0.4 }));
+                sh = sh.fill(quad(0.0, fw), jose_shop_yellow().alpha(0.4));
             }
             let n = 9;
             let step = bw / n as f32;
@@ -231,7 +228,7 @@ pub(crate) fn jose_shop_pattern(
                 let d = head - i as f32;
                 let a = if (0.0..3.0).contains(&d) { 1.0 - d / 3.0 } else { 0.0 };
                 let x = step * (i as f32 + 0.5);
-                sh = sh.fill(star_soft(x, cy, 2.4, 0.0), mark.alpha(0.18 + 0.82 * a));
+                sh = sh.fill(star_soft(x, cy, 2.4, 0.0), jose_shop_yellow().alpha(0.18 + 0.82 * a));
             }
         }
         Kind::Error => {

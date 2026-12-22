@@ -156,6 +156,8 @@ pub struct S {
     pub play: bool,
     /// A status board (#1012 step 5, src/status.rs): its rows instead of the six.
     pub board: Option<std::rc::Rc<crate::status::Board>>,
+    /// Every row selected, or none, to compare how each status draws on the selection.
+    pub select_all: Option<bool>,
     /// When `hovered` last changed, for a tooltip's delay.
     pub hovered_at: f32,
 }
@@ -178,6 +180,7 @@ impl S {
             status_flip: false,
             play: false,
             board: None,
+            select_all: None,
             hovered_at: 0.0,
         }
     }
@@ -389,6 +392,9 @@ pub const MANY: [&str; 16] = [
 
 /// Whether row `i` is selected: the primary selection or one of the others.
 pub fn row_selected(s: &S, i: usize) -> bool {
+    if let Some(all) = s.select_all {
+        return all;
+    }
     if let Some(b) = &s.board {
         return b.sel.contains(&i);
     }
@@ -426,9 +432,16 @@ pub const ERRORS: &[(&str, &str)] = &[
 ];
 
 /// Column widths of the torrent list (Name takes the rest).
-/// The columns a scene shows: a status board's are wider for today's longest words.
-pub fn cols(s: &S) -> &'static [(&'static str, f32)] {
-    if s.board.is_some() { &crate::status::COLS } else { &COLS }
+/// The bar's length in the list, as designed; the number block's gap and the cell's own padding.
+const BAR_W: f32 = 86.0;
+const BAR_ROOM: f32 = BAR_W + 6.0 + 12.0;
+
+/// The columns a scene shows: a status board's are wider for today's longest words. Progress is as
+/// wide as the bar and the number block need, so a wider face never shortens the bar.
+pub fn cols(s: &S) -> [(&'static str, f32); 7] {
+    let mut cols = if s.board.is_some() { crate::status::COLS } else { COLS };
+    cols[0].1 = BAR_ROOM + crate::themes::block().0;
+    cols
 }
 
 pub const COLS: [(&str, f32); 7] =

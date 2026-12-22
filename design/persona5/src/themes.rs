@@ -373,6 +373,9 @@ pub(crate) fn progress(s: &S, t: &Torrent, w: f32) -> El {
 /// A bar's height.
 pub(crate) const BAR: f32 = 12.0;
 
+/// How far an error's bar is filled: as in the reference.
+const ERROR_AT: f32 = 0.06;
+
 /// Where a stopped bar's clock stands.
 const STILL: f32 = 0.55;
 
@@ -388,9 +391,10 @@ pub(crate) fn barred(s: &S, t: &Torrent) -> (S, Torrent) {
         k => (k, false),
     };
     let mut bar = Torrent { kind, ..*t };
-    // An error's bar is full (the sweep scenes still run it through its whole range).
+    // An error has no number, so its bar stands where the reference's does (the sweep scenes still
+    // run it through its whole range).
     if kind == Kind::Error && s.progress_demo.is_none() {
-        bar.progress = 1.0;
+        bar.progress = ERROR_AT;
     }
     let mut s = s.clone();
     if stopped {
@@ -409,7 +413,7 @@ pub(crate) fn block() -> (f32, rune::TextStyle) {
 }
 
 /// The number: the client's report as it is (only the bar is smoothed), or "??" where there is
-/// none, grey, or red for an error.
+/// none, grey, or red for an error. On the selection every number is drawn alike.
 pub(crate) fn pill(s: &S, t: &Torrent) -> El {
     let (pw, font) = block();
     let ph = 17.0;
@@ -421,30 +425,31 @@ pub(crate) fn pill(s: &S, t: &Torrent) -> El {
     let pct = if unknown { "??".to_owned() } else { format!("{:.0}%", (reported * 100.0).floor()) };
     let sel = is_selected(s, t);
     if jose_shop() {
-        let ink = match (unknown, t.kind.error_tone(), sel) {
-            (true, true, false) => hex("#ff5a6a"),
-            (true, true, true) => hex("#c0001f"),
-            (true, false, false) => hex("#a2a6b4"),
-            (true, false, true) => hex("#77735a"),
-            (false, _, true) => on_select(),
-            (false, _, false) => paper(),
+        let ink = if t.kind.error_tone() {
+            error_c()
+        } else if sel {
+            on_select()
+        } else if unknown {
+            hex("#a2a6b4")
+        } else {
+            paper()
         };
         return el().size(pw, ph).center().child(text(pct).font(font).color(ink));
     }
     let slab = vec![[5.0, 0.0], [pw, 0.0], [pw - 5.0, ph], [0.0, ph]];
     let mut pill = Shape::new();
-    // On the selection the block turns deep red, but stays paper for "??", whose grey and red
-    // wouldn't read on it.
-    pill = pill.fill(slab, if sel && !unknown { deep() } else { paper() });
+    pill = pill.fill(slab, if sel { deep() } else { paper() });
     if sel {
         // The cyan sliver pulses, as on the game's selected item count.
         let pulse = 3.0 + 3.0 * (0.5 + 0.5 * (s.t * 5.0).sin());
         pill = pill.fill(vec![[pw - 3.0, -1.0], [pw + pulse, ph * 0.3], [pw - 3.0 + pulse * 0.4, ph + 1.0], [pw - 8.0, ph]], cyan());
     }
-    let ink = if unknown {
-        if t.kind.error_tone() { red() } else { hex("#86868a") }
-    } else if sel {
+    let ink = if sel {
         paper()
+    } else if t.kind.error_tone() {
+        error_c()
+    } else if unknown {
+        hex("#777777")
     } else {
         match barred(s, t).1.kind {
             Kind::Downloading => red(),
@@ -472,9 +477,6 @@ pub(crate) fn bar(s: &S, t: &Torrent, bw: f32) -> El {
     let level = vec![[0.5, 0.0], [bw + 5.0, 0.0], [bw + 0.5, h], [-9.0, h]];
     let sh = match t.kind {
         Kind::Seeding => Shape::new().fill(level.clone(), black()),
-        // On a board's selection a full red bar would melt into the red band: a black rim and the
-        // paper shadow keep it apart (#1012 step 5).
-        Kind::Error if s.board.is_some() && is_selected(s, t) => crate::status::pt_rimmed(&level),
         Kind::Error => Shape::new().fill(moved(&level, 2.5, 2.5), error_c()).fill(level.clone(), black()),
         _ => Shape::new().fill(moved(&level, 2.5, 2.5), paper()).fill(level.clone(), black()),
     };
