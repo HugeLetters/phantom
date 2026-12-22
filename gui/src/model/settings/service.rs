@@ -33,7 +33,8 @@ impl Switch {
                 | Setting::Upnp(_)
                 | Setting::KeepAwake(_)
                 | Setting::SpeedLimit { .. }
-                | Setting::StopSeeding { .. },
+                | Setting::SeedRatio(_)
+                | Setting::SeedTime(_),
             ) => None,
         }
     }
@@ -241,17 +242,16 @@ pub const SERVICE: [ServiceSetting; 8] = [
 /// A speed limit's text as its change: a speed, or unlimited when it's empty.
 fn limit_change(direction: Direction, text: &str) -> Result<Setting, ValueProblem> {
     let limit = if text.trim().is_empty() { None } else { Some(setting::speed(text)?) };
-    Ok(Setting::SpeedLimit { direction, bytes_per_sec: limit.map(u64::from) })
+    Ok(Setting::SpeedLimit { direction, limit })
 }
 
 /// A seeding limit's text as its change: a ratio or a time, or never when it's empty.
 fn seeding_change(at: SeedingLimit, text: &str) -> Result<Setting, ValueProblem> {
-    let value = match (text.trim().is_empty(), at) {
-        (true, _) => None,
-        (false, SeedingLimit::Ratio) => Some(setting::ratio(text)?.hundredths()),
-        (false, SeedingLimit::Time) => Some(setting::seed_time(text)?.minutes()),
-    };
-    Ok(Setting::StopSeeding { at, value })
+    let text = (!text.trim().is_empty()).then_some(text);
+    Ok(match at {
+        SeedingLimit::Ratio => Setting::SeedRatio(text.map(setting::ratio).transpose()?),
+        SeedingLimit::Time => Setting::SeedTime(text.map(setting::seed_time).transpose()?),
+    })
 }
 
 /// The service setting keyed `key`.
@@ -281,13 +281,18 @@ pub fn seeding_text(settings: &Settings, at: SeedingLimit) -> String {
 /// A seeding limit's name in the settings file: for tests, which find its row by it.
 #[cfg(test)]
 pub fn seeding_name(at: SeedingLimit) -> &'static str {
-    Setting::StopSeeding { at, value: None }.name().key()
+    match at {
+        SeedingLimit::Ratio => Setting::SeedRatio(None),
+        SeedingLimit::Time => Setting::SeedTime(None),
+    }
+    .name()
+    .key()
 }
 
 /// A limit's name in the settings file: for tests, which find its row by it.
 #[cfg(test)]
 pub fn limit_name(direction: Direction) -> &'static str {
-    Setting::SpeedLimit { direction, bytes_per_sec: None }.name().key()
+    Setting::SpeedLimit { direction, limit: None }.name().key()
 }
 
 /// The port a person set or the service picked; while a pinned one is taken, still that one.
@@ -310,9 +315,9 @@ pub(super) fn send_field(s: &mut SettingsWindow, setting: Setting) {
 pub(crate) fn holds(settings: &Settings, setting: &Setting) -> bool {
     match setting {
         Setting::ListenPort(Some(port)) => settings.listen_port == proto::ListenPort::Pinned(*port),
-        Setting::SpeedLimit { direction, bytes_per_sec } => settings.speed_limits.get(*direction).map(u64::from) == *bytes_per_sec,
-        Setting::StopSeeding { at: SeedingLimit::Ratio, value } => settings.seeding.ratio.map(|r| r.hundredths()) == *value,
-        Setting::StopSeeding { at: SeedingLimit::Time, value } => settings.seeding.time.map(|t| t.minutes()) == *value,
+        Setting::SpeedLimit { direction, limit } => settings.speed_limits.get(*direction) == *limit,
+        Setting::SeedRatio(ratio) => settings.seeding.ratio == *ratio,
+        Setting::SeedTime(time) => settings.seeding.time == *time,
         Setting::ListenPort(None) | Setting::DefaultDestination(_) | Setting::Upnp(_) | Setting::KeepAwake(_) => false,
     }
 }

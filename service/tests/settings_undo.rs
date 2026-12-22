@@ -9,11 +9,12 @@
 
 mod fake;
 
+use std::io::{BufRead, BufReader, Write};
 use std::num::NonZeroU16;
 use std::time::{Duration, Instant};
 
 use client::{Client, Failure};
-use proto::{AbsolutePath, Direction, Refusal, Setting, SettingName, SpeedLimit, Unavailable};
+use proto::{AbsolutePath, Direction, Refusal, Response, ServiceError, Setting, SettingName, SpeedLimit, Unavailable};
 
 #[test]
 fn settings_changes_are_undone_newest_first() {
@@ -23,6 +24,25 @@ fn settings_changes_are_undone_newest_first() {
     let mut client = Client::connect_or_spawn(service.as_ref()).unwrap();
     assert!(matches!(client.undo_setting(), Err(Failure::Refused(Refusal::NothingToUndo))), "nothing yet");
     let start = client.settings().unwrap();
+    // A limit out of range, which only a hand-made message holds, is a bad request.
+    let out_of_range = [
+        r#"{"name":"speed_limit","value":{"direction":"upload","limit":1}}"#,
+        r#"{"name":"seed_ratio","value":0}"#,
+        r#"{"name":"seed_time","value":0}"#,
+    ];
+    for setting in out_of_range {
+        let mut socket = std::os::unix::net::UnixStream::connect(proto::files::socket_path()).unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        writeln!(socket, r#"{{"type":"set_setting","setting":{setting},"by":null}}"#).unwrap();
+        let mut answer = String::new();
+        BufReader::new(socket).read_line(&mut answer).unwrap();
+        let answer: Response = serde_json::from_str(&answer).unwrap();
+        assert!(
+            matches!(&answer, Response::Error { error: ServiceError::BadRequest { detail } } if detail.contains("isn't a")),
+            "{setting}: {answer:?}"
+        );
+    }
+    assert_eq!(client.settings().unwrap(), start, "nothing changed");
 
     let (films, music) = (dir.path().join("films"), dir.path().join("music"));
     std::fs::create_dir_all(&films).unwrap();
@@ -30,7 +50,7 @@ fn settings_changes_are_undone_newest_first() {
     let folder = |path: &std::path::Path| AbsolutePath::new(path).unwrap();
     let limit = SpeedLimit::new(512 * 1024).unwrap();
     let port = NonZeroU16::new(40_000 + (std::process::id() % 9_000) as u16).unwrap();
-    client.set_setting(Setting::SpeedLimit { direction: Direction::Download, bytes_per_sec: Some(limit.into()) }).unwrap();
+    client.set_setting(Setting::SpeedLimit { direction: Direction::Download, limit: Some(limit) }).unwrap();
     client.set_setting(Setting::DefaultDestination(Some(folder(&films)))).unwrap();
     client.set_setting_by(Setting::DefaultDestination(Some(folder(&music))), Some(7)).unwrap();
     // The same value again changes nothing: no change to undo.

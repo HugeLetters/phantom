@@ -1042,10 +1042,12 @@ mod set_tests {
             any::<bool>().prop_map(|on| Setting::KeepAwake(Some(on))),
             Just(Setting::DefaultDestination(None)),
             Just(Setting::DefaultDestination(Some(proto::AbsolutePath::new("/no/such/folder").unwrap()))),
-            (direction, proptest::option::of(prop_oneof![0..SpeedLimit::MIN, SpeedLimit::MIN..=SpeedLimit::MAX]))
-                .prop_map(|(direction, bytes_per_sec)| Setting::SpeedLimit { direction, bytes_per_sec }),
-            (prop_oneof![Just(proto::SeedingLimit::Ratio), Just(proto::SeedingLimit::Time)], proptest::option::of(0..2_000_000u64))
-                .prop_map(|(at, value)| Setting::StopSeeding { at, value }),
+            (direction, proptest::option::of(prop_oneof![Just(SpeedLimit::MIN), Just(SpeedLimit::MAX)]))
+                .prop_map(|(direction, limit)| Setting::SpeedLimit { direction, limit: limit.map(|b| SpeedLimit::new(b).unwrap()) }),
+            proptest::option::of(prop_oneof![Just(1), Just(proto::Ratio::MAX_HUNDREDTHS)])
+                .prop_map(|h| Setting::SeedRatio(h.map(|h| proto::Ratio::new(h).unwrap()))),
+            proptest::option::of(prop_oneof![Just(1), Just(proto::SeedTime::MAX_MINUTES)])
+                .prop_map(|m| Setting::SeedTime(m.map(|m| proto::SeedTime::new(m).unwrap()))),
         ]
     }
 

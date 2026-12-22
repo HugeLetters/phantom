@@ -297,7 +297,7 @@ enum Other {
     Port(u16),
     Upnp(bool),
     KeepAwake(bool),
-    DownloadLimit(Option<u64>),
+    DownloadLimit(Option<proto::SpeedLimit>),
     Folder(usize),
 }
 
@@ -308,7 +308,7 @@ impl Other {
             Other::Port(port) => Setting::ListenPort(NonZeroU16::new(port)),
             Other::Upnp(on) => Setting::Upnp(Some(on)),
             Other::KeepAwake(on) => Setting::KeepAwake(Some(on)),
-            Other::DownloadLimit(limit) => Setting::SpeedLimit { direction: Direction::Download, bytes_per_sec: limit },
+            Other::DownloadLimit(limit) => Setting::SpeedLimit { direction: Direction::Download, limit },
             Other::Folder(i) => Setting::DefaultDestination(Some(proto::AbsolutePath::new(FOLDERS[i]).unwrap())),
         }
     }
@@ -321,7 +321,7 @@ fn others() -> Vec<Other> {
         Other::Upnp(false),
         Other::Upnp(true),
         Other::KeepAwake(true),
-        Other::DownloadLimit(Some(512 * 1024)),
+        Other::DownloadLimit(Some(proto::SpeedLimit::new(512 * 1024).unwrap())),
         Other::DownloadLimit(None),
         Other::Folder(0),
         Other::Folder(1),
@@ -1673,7 +1673,7 @@ impl Model {
             Other::Port(port) => self.stored.port = ListenPort::Pinned(NonZeroU16::new(port).unwrap()),
             Other::Upnp(on) => self.stored.upnp = on,
             Other::KeepAwake(on) => self.stored.keep_awake = on,
-            Other::DownloadLimit(limit) => self.stored.speed_limits.download = limit.map(|b| proto::SpeedLimit::new(b).unwrap()),
+            Other::DownloadLimit(limit) => self.stored.speed_limits.download = limit,
             Other::Folder(i) if self.gone.contains_key(&PathBuf::from(FOLDERS[i])) => {}
             Other::Folder(i) => self.stored.folder = Some(FOLDERS[i].into()),
         }

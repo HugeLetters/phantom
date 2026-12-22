@@ -5,7 +5,7 @@ use std::num::NonZeroU16;
 
 use machine::{DecideRow, Every, Row, decide_table, every, sequences, table};
 use proptest::prelude::*;
-use proto::Direction;
+use proto::{Direction, Ratio, SeedTime, SpeedLimit};
 
 use super::*;
 
@@ -21,6 +21,14 @@ fn folder(path: &str) -> AbsolutePath {
 
 fn limit(bytes_per_sec: u64) -> SpeedLimit {
     SpeedLimit::new(bytes_per_sec).unwrap()
+}
+
+fn ratio(hundredths: u64) -> Ratio {
+    Ratio::new(hundredths).unwrap()
+}
+
+fn minutes(minutes: u64) -> SeedTime {
+    SeedTime::new(minutes).unwrap()
 }
 
 /// A fresh data dir's, as the first start picked its port.
@@ -96,30 +104,18 @@ every!(Event {
         set(Setting::Upnp(None)),
         set(Setting::KeepAwake(Some(true))),
         set(Setting::KeepAwake(None)),
-        set(Setting::SpeedLimit { direction: Direction::Download, bytes_per_sec: Some(SpeedLimit::MIN) }),
-        set(Setting::SpeedLimit { direction: Direction::Download, bytes_per_sec: Some(0) }),
-        set(Setting::SpeedLimit { direction: Direction::Upload, bytes_per_sec: Some(SpeedLimit::MAX + 1) }),
-        set(Setting::SpeedLimit { direction: Direction::Upload, bytes_per_sec: Some(SpeedLimit::MAX) }),
-        set(Setting::SpeedLimit { direction: Direction::Download, bytes_per_sec: None }),
-        set(Setting::StopSeeding { at: SeedingLimit::Ratio, value: Some(150) }),
-        set(Setting::StopSeeding { at: SeedingLimit::Ratio, value: Some(0) }),
-        set(Setting::StopSeeding { at: SeedingLimit::Time, value: Some(60) }),
-        set(Setting::StopSeeding { at: SeedingLimit::Time, value: Some(SeedTime::MAX_MINUTES + 1) }),
-        set(Setting::StopSeeding { at: SeedingLimit::Time, value: None }),
+        set(Setting::SpeedLimit { direction: Direction::Download, limit: Some(limit(SpeedLimit::MIN)) }),
+        set(Setting::SpeedLimit { direction: Direction::Upload, limit: Some(limit(SpeedLimit::MAX)) }),
+        set(Setting::SpeedLimit { direction: Direction::Download, limit: None }),
+        set(Setting::SeedRatio(Some(ratio(150)))),
+        set(Setting::SeedRatio(Some(ratio(Ratio::MAX_HUNDREDTHS)))),
+        set(Setting::SeedTime(Some(minutes(60)))),
+        set(Setting::SeedTime(Some(minutes(SeedTime::MAX_MINUTES)))),
+        set(Setting::SeedTime(None)),
     ],
     Event::Command(Command::Undo) => [Event::Command(Command::Undo)],
     Event::Observed(Observed::Started(_)) => [true, false].map(|free| Event::Observed(Observed::Started(port::Observed::Starting { free, fresh: p(50000) }))),
 });
-
-/// Whether `setting`'s value is out of range for its kind.
-fn out_of_range(setting: &Setting) -> bool {
-    match setting {
-        Setting::SpeedLimit { bytes_per_sec: Some(b), .. } => SpeedLimit::new(*b).is_err(),
-        Setting::StopSeeding { at: SeedingLimit::Ratio, value: Some(v) } => Ratio::new(*v).is_err(),
-        Setting::StopSeeding { at: SeedingLimit::Time, value: Some(v) } => SeedTime::new(*v).is_err(),
-        _ => false,
-    }
-}
 
 /// Whether `now` holds the value `setting` gives, from `before`: what each kind's `None` is, and
 /// the port as set or unset.
@@ -132,11 +128,9 @@ fn holds(setting: &Setting, before: &Settings, now: &Settings) -> bool {
         }
         Setting::Upnp(on) => now.upnp == on.unwrap_or(true),
         Setting::KeepAwake(on) => now.keep_awake == on.unwrap_or(false),
-        Setting::SpeedLimit { direction, bytes_per_sec } => {
-            now.speed_limits.get(*direction).map(|l| u64::from(l.bytes_per_sec().get())) == *bytes_per_sec
-        }
-        Setting::StopSeeding { at: SeedingLimit::Ratio, value } => now.seeding.ratio.map(Ratio::hundredths) == *value,
-        Setting::StopSeeding { at: SeedingLimit::Time, value } => now.seeding.time.map(SeedTime::minutes) == *value,
+        Setting::SpeedLimit { direction, limit } => now.speed_limits.get(*direction) == *limit,
+        Setting::SeedRatio(ratio) => now.seeding.ratio == *ratio,
+        Setting::SeedTime(time) => now.seeding.time == *time,
     }
 }
 
@@ -147,21 +141,6 @@ fn kept(changes: &Changes<Settings>) -> Vec<(SettingChange, Settings)> {
 
 fn decide_rows() -> Vec<DecideRow<M>> {
     vec![
-        Row {
-            says: "a limit out of range is refused, saying which and why",
-            when: |_, e| matches!(e, Event::Command(Command::Set { setting, .. }) if out_of_range(setting)),
-            then: |_, e, out| match (e, out) {
-                (
-                    Event::Command(Command::Set { setting: Setting::SpeedLimit { direction, .. }, .. }),
-                    Err(Refusal::SpeedLimit { direction: d, .. }),
-                ) => d == direction,
-                (
-                    Event::Command(Command::Set { setting: Setting::StopSeeding { at, .. }, .. }),
-                    Err(Refusal::StopSeeding { at: a, .. }),
-                ) => a == at,
-                _ => false,
-            },
-        },
         Row {
             says: "a folder that can't be reached is refused, saying why",
             when: |_, e| {
@@ -176,7 +155,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             says: "a setting taken holds its value, the rest as they were; a new value is the newest change, by its client, with the settings before it",
             when: |_, e| match e {
                 Event::Command(Command::Set { setting: Setting::DefaultDestination(Some(_)), unreachable: Some(_), .. }) => false,
-                Event::Command(Command::Set { setting, .. }) => !out_of_range(setting),
+                Event::Command(Command::Set { .. }) => true,
                 Event::Command(Command::Undo) | Event::Observed(_) => false,
             },
             then: |s, e, out| {

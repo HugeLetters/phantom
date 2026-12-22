@@ -347,13 +347,6 @@ pub fn seed_time_rule() -> &'static str {
     "Stops a finished torrent after seeding this long. Empty: never."
 }
 
-pub(super) fn direction_word(direction: Direction) -> &'static str {
-    match direction {
-        Direction::Download => "download",
-        Direction::Upload => "upload",
-    }
-}
-
 /// A limit exactly, in the largest unit that holds it whole: "2 MiB/s", "500 KiB/s", "20000 B/s".
 /// What a limit's field shows, and reads back.
 pub fn speed_limit(limit: SpeedLimit) -> String {
