@@ -491,6 +491,8 @@ fn a_sentence_writes_its_paths_as_it_is_told() {
     let missing = Unavailable::FolderMissing { path: long.clone() };
     assert_eq!(unavailable(&missing, &full), "Folder /Users/me/Downloads/Some/very/long/folder/Album doesn't exist");
     assert_eq!(unavailable(&missing, &short), "Folder «Album» doesn't exist");
+    let volume = NotMoved::OtherVolume { path: long.clone() };
+    assert_eq!(not_moved(&volume, &short), "«Album» is on another volume");
     let taken = NotMoved::Taken { path: long.clone() };
     assert_eq!(not_moved(&taken, &full), "Something was put at /Users/me/Downloads/Some/very/long/folder/Album while it moved");
     assert_eq!(not_moved(&taken, &short), "Something was put at «Album» while it moved");

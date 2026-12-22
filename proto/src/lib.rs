@@ -1232,6 +1232,8 @@ pub enum NotMoved {
     /// The new destination's drive holds no file as large as `path`, only up to `largest` bytes: refused before
     /// anything is copied.
     TooBig { path: AbsolutePath, largest: u64 },
+    /// The folder at `path`, inside the torrent's folder, is a volume of its own: no file is renamed across its edge.
+    OtherVolume { path: AbsolutePath },
     /// Copying failed otherwise; `detail` is the system's text.
     Failed { detail: String },
 }

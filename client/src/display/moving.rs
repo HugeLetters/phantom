@@ -156,6 +156,7 @@ pub fn not_moved(why: &NotMoved, show: Show) -> String {
         NotMoved::TooBig { path, largest } => {
             format!("{}: the new destination's drive can't hold files over {}", show(path), super::app::size_limit(*largest))
         }
+        NotMoved::OtherVolume { path } => format!("{} is on another volume", show(path)),
         NotMoved::Failed { detail } => detail.clone(),
     }
 }
@@ -170,6 +171,7 @@ pub(crate) fn not_moved_reason(why: &NotMoved) -> Reason {
             Reason::at(format!("This drive can't hold files over {}", super::app::size_limit(*largest)), path)
         }
         NotMoved::Taken { path } => Reason::at("Something was put there while it moved", path),
+        NotMoved::OtherVolume { path } => Reason::at("On another volume", path),
         // The rest name no path.
         other => Reason::new(not_moved(other, &full)),
     }
