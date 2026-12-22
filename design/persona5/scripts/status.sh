@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Renders the status boards (src/status.rs) headless: for each option of a group, its board at 60
 # fps as a clip at normal speed, with stills pulled from its frames, and a short window again at
-# 240 fps, as a 60 fps clip 4× slow. Run on Linux with the stand-in fonts in P5_FONT_DIR (the set
-# #1304 uses); never on the Mac.
+# 240 fps, as a 60 fps clip 4× slow. On Linux, put the stand-in fonts (the set
+# #1304 uses) in P5_FONT_DIR; a Mac has the named faces.
 #
 #   P5_FONT_DIR=... BIN=... OUT=... WORK=... scripts/status.sh done [phantom-thieves|jose-shop] [option...]
 set -euo pipefail
@@ -23,13 +23,13 @@ case $group in
   drive) hh=512 dur=15 slow="0.5 2.5" script=status-drive stills="1.5 2.4 5.5 8.5 14.5" ;;
   move) hh=476 dur=15 slow="7.0 9.0" script=status-move stills="1.5 2.4 5.5 8.5 14.5" ;;
   change) hh=404 dur=10.5 slow="0.9 3.0" script=empty stills="0.5 1.08 1.15 1.25 4.9 9.9" ;;
-  space) hh=404 dur=6.5 slow="0.5 2.2" script=status-space stills="0.4 1.5 3.5 5.6" ;;
+  space) hh=404 dur=6 slow="0.5 2.0" script=empty stills="1.5" ;;
   *) echo "unknown group $group" >&2; exit 2 ;;
 esac
 read -r s0 s1 <<<"$slow"
 enc() { nice -n 10 ffmpeg -loglevel error -y "$@"; }
 for th in $themes; do
-  n=$(case $group in change) echo 4 ;; *) echo 3 ;; esac)
+  n=$(case $group in change) echo 4 ;; space) [ "$th" = jose-shop ] && echo 2 || echo 3 ;; *) echo 3 ;; esac)
   for o in ${opts:-$(seq 1 "$n")}; do
     scene=$th-status-$group-$o
     f=$WORK/$scene

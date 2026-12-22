@@ -406,6 +406,7 @@ fn main() {
             ("phantom-thieves-status-change-2", |s| status::scene(s, Theme::PhantomThieves, status::Group::Change, 2)),
             ("phantom-thieves-status-change-3", |s| status::scene(s, Theme::PhantomThieves, status::Group::Change, 3)),
             ("phantom-thieves-status-change-4", |s| status::scene(s, Theme::PhantomThieves, status::Group::Change, 4)),
+            ("phantom-thieves-status-space-stars", |s| status::scene(s, Theme::PhantomThieves, status::Group::Space, 0)),
             ("phantom-thieves-status-space-1", |s| status::scene(s, Theme::PhantomThieves, status::Group::Space, 1)),
             ("phantom-thieves-status-space-2", |s| status::scene(s, Theme::PhantomThieves, status::Group::Space, 2)),
             ("phantom-thieves-status-space-3", |s| status::scene(s, Theme::PhantomThieves, status::Group::Space, 3)),
@@ -427,7 +428,6 @@ fn main() {
             ("jose-shop-status-change-4", |s| status::scene(s, Theme::JoseShop, status::Group::Change, 4)),
             ("jose-shop-status-space-1", |s| status::scene(s, Theme::JoseShop, status::Group::Space, 1)),
             ("jose-shop-status-space-2", |s| status::scene(s, Theme::JoseShop, status::Group::Space, 2)),
-            ("jose-shop-status-space-3", |s| status::scene(s, Theme::JoseShop, status::Group::Space, 3)),
         ],
         ..AppSpec::new("Phantom · Persona 5 sketches", (W, H), S::new, view)
     };
