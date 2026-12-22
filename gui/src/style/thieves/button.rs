@@ -208,9 +208,9 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let edge = off(rest_edge.mix(black(), prs));
     let rim = inflate(&face_pts, RIM);
     let mut face = Shape::new().fill(rim.clone(), edge).fill(face_pts.clone(), fill);
-    let wipe_x = w * (1.0 - prs);
-    if wipe_x < w {
-        let pressed = vec![[wipe_x, -5.0], [w + 5.0, -5.0], [w + 5.0, h + 5.0], [wipe_x, h + 5.0]];
+    let (wipe_x, to) = wipe(&rim, w, prs);
+    if prs > 0.001 {
+        let pressed = vec![[wipe_x, -5.0], [to + 1.0, -5.0], [to + 1.0, h + 5.0], [wipe_x, h + 5.0]];
         for (clip, color) in [(&rim, off(black())), (&face_pts, off(red()))] {
             let part = clip_convex(&pressed, clip);
             if part.len() >= 3 {
@@ -238,11 +238,13 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
             .clip_rounded(0.0)
             .child(el().size(w, h).pin(Some(-x), Some(0.0), None, None).center().child(label))
     };
+    // The labels change sides where the wipe crosses the box.
+    let cut = wipe_x.clamp(0.0, w);
     let labels = el()
         .size(w, h)
         .pin(Some(0.0), Some(0.0), None, None)
-        .child(side(0.0, wipe_x, rest))
-        .child(side(wipe_x, w - wipe_x, pressed))
+        .child(side(0.0, cut, rest))
+        .child(side(cut, w - cut, pressed))
         .instant_changes()
         .inert();
 
@@ -277,6 +279,14 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let upright = el().size(hit.w, hit.h).slant(-hit.angle).child(slab_box);
     let part = wiring.attach(el().size(hit.w, hit.h).slant(hit.angle).child(upright));
     el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None))
+}
+
+/// Where the press's wipe stands at `prs`, from the right, and where it ends. It starts and ends
+/// past the rim, whose loose corners reach past the `w`-wide box, so no sliver of it is left on the
+/// rim as the press's spring settles.
+fn wipe(rim: &[[f32; 2]], w: f32, prs: f32) -> (f32, f32) {
+    let (from, to) = rim.iter().fold((0.0, w), |(lo, hi): (f32, f32), p| (lo.min(p[0]), hi.max(p[0])));
+    (to - (to - from) * prs, to)
 }
 
 /// A button's springs, each 0–1 but for the hover's overshoot.
@@ -430,6 +440,20 @@ fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wipe_starts_and_ends_past_every_corner_of_the_rim() {
+        for key in ["add", "add-file", "notice-action", "clash-cancel", "folders-move"] {
+            for (w, h) in [(57.6, 26.0), (120.0, 26.0), (40.0, 20.8)] {
+                let rim = inflate(&idle(key, w, h).0, RIM);
+                let left = rim.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+                let right = rim.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
+                // The spring's tail: what's left of the wipe on the rim is too thin to see.
+                assert!(wipe(&rim, w, 0.002).0 > right - 0.5, "{key} {w}: a sliver on the right as it leaves");
+                assert!(wipe(&rim, w, 1.0).0 <= left + 1e-3, "{key} {w}: a sliver on the left while held");
+            }
+        }
+    }
 
     #[test]
     fn the_off_slab_loses_its_hue_and_keeps_its_order_of_lightness() {
