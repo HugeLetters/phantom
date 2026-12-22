@@ -1,6 +1,6 @@
 # A style builds its input blocks; Phantom wires them
 
-A building block that takes input (a button today; a list row next) is a slot a style fills
+A building block that takes input (a button, a highlight) is a slot a style fills
 ([ADR 0004](0004-themes-override-building-blocks.md)), and the style builds the whole element:
 its size, its shape, what it draws past its edges. A Persona 5 button is a slanted paper slab
 that swells and tilts; a small Phantom button and a small Phantom Thieves button needn't be the
@@ -42,7 +42,7 @@ refuses it, and a test needn't. Every part's wiring has the same core:
 
 Each part adds only what's its alone: the button its press; the toggle its value and a toggle
 that carries the new one; the field its text, its change carrying the new text, and its submit;
-the highlight (a list row) whether it's selected, and its select, open and menu. In the code a
+the highlight whether it's chosen, and its select, open and menu. In the code a
 part's wiring is `Wiring<P>`, the core once for every part `P`, and what's a part's alone on its
 own `impl` (`ButtonWiring` is `Wiring<Press>`): a core struct inside each part's wiring would need
 every core method forwarded, or a `Deref` standing for inheritance.
@@ -106,7 +106,9 @@ geometry.
 and tilting on hover) needs room around it, and the screens keep the sizes they lay out with in the
 style's `Spacing` ([ADR 0004](0004-themes-override-building-blocks.md)'s tokens). A style that
 needs a taller band sets its `toolbar` height there, as Phantom Thieves does (54 points, Phantom's
-40): no new seam. The window buttons stay centred in whatever height it sets.
+40): no new seam. The window buttons stay centred in whatever height it sets. So is the room past a
+list's edges, where a highlight may draw (`list_bleed`: Phantom 0, Phantom Thieves the window's
+margin): where it's 0, every list lays out and clips as before it existed.
 
 ## Kit components
 
@@ -138,6 +140,104 @@ each of them.
 The per-style tests run for a test-only style built from rune-kit's button: a mouse press and
 Space each run the command once, focus is drawn, a disabled control does nothing.
 
+## The Highlight
+
+The Highlight is the kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 3) every row,
+item, tab and segment Phantom draws goes through: how it shows it's under the pointer, chosen,
+the cursor, in use or off. A style that draws it changes every list, item, tab and segment
+at once, while Phantom still lays them out.
+
+**What the slot gets.** `Fn(&Ui, &HighlightData, content: El, &HighlightWiring) -> El`:
+- the variants: the **shape** (row, item, tab, segment), what it's **on** (the ground, or a surface
+  over the window), whether its list selects **several**, its **index** among its siblings, and for
+  a segmented control whose selection **slides**, whether this is the sliding **indicator**;
+- the flags: hovered (a press held on it counts), selected, focused (the list's cursor, or the
+  keyboard focus on a segment, a tab or a tile), in use (an App icon some appearance shows), off.
+  There's no pressed: a highlight shows no press of its own, in any style (the user, `b78475dc`:
+  "not every state has to be telegraphed"), as Phantom's never did;
+- the content as the screen laid it out: a row's cells at their widths, a palette item, a tab's
+  label, a segment. It's the part that takes the pointer: a style draws in and around it and may pad
+  inside it, but never moves it (an offset, a turn, a scale), so the area that takes the pointer is
+  always the item's place, whatever its look does, and the pointer at its very ends stays on it.
+
+**Who uses it.**
+
+| Shape | On | Where |
+|---|---|---|
+| row | ground | the torrent list, the Files list |
+| row | float | the folder browser, the App icon list |
+| item | float | the command palette |
+| tab | ground | the details pane's Files and Info, Settings' pages in a style that draws its tab bar |
+| segment | ground | Settings' segmented choices (the selection an indicator sliding between them) |
+| segment | float | Hex's color space in the color popup |
+
+Menus and the pop-up list's options stay rune-kit's: `Menu` and `Select` draw their own highlight
+and give no hook for an app's. Settings' tabs are the tab bar's ([below](#the-tab-bar)).
+
+**Phantom's own slot** draws each screen as it was drawn before the kit, from a `Place` only it
+reads; every other style reads the shape alone. Unifying Phantom's look is the user's call, a
+question each. Chosen so far (`742bb9fb`): one hover color, eased, on every row, item and segment;
+one selected fill, the palette's too; the chosen segment slides; the App icon rows keep their tiles.
+
+**The wiring.** `HighlightWiring` is `Wiring<Highlight>`: the core, plus what's the Highlight's
+alone: whether it's chosen, the press that picks it, the double-click that opens it, its menu,
+and the handlers that keep its flags. The content keeps the screen's key, role and focus (a
+segment's Tab stop, a list's cursor), so the core's own key and focus are off.
+- By default Phantom attaches it to all the slot returns.
+- `wiring.attach_highlight(part, HighlightAttach { select, open, menu, hover })` puts it on
+  a part and turns any of it off; the style then puts `wiring.on_select()`, `on_open()` or
+  `on_menu()` where it wants them, or leaves the flag false.
+- A list's selection stays the list's: a click, ⌘ and ⇧ with a click, a double-click, the keys
+  (arrows, ⌘A, Return) are rune-kit's table's own and live on the list, not on a row; a row's
+  wiring is its menu and its flags.
+
+**Focus is the style's**, as a button's: Phantom's outline round the cursor shows only while the
+list selects several, as rune-kit's did; Phantom Thieves points a cyan shard at a row, a tab or a
+segment it runs a cyan sliver along the foot (the user chose the shard for rows, `61155e8c`, and
+the sliver for tabs, `4db16bef`; segments have the sliver until the user says whether they need a
+mark).
+
+**What sits on it takes the style's ink.** A style has its own tokens, text included (the user,
+`131fadb7`): `Colors::on_chosen` is the ink of everything on a chosen highlight, and a screen
+builds what sits on one with `ui.on_chosen(chosen)`, whose every text and icon ink is it. Phantom
+sets none, so its rows keep their inks on its blue; Phantom Thieves sets paper on its red band.
+
+## The tab bar
+
+A tab bar is the kit's Segments part in its tabs use (the user's design, `131fadb7`): headless in
+Phantom, drawn whole by a style's `tab_bar` slot, so a style can move what's between the tabs (a
+slab sliding from one to the next), which a Highlight per tab can't. Phantom Thieves tried that
+slide and went back to a wipe per tab (the user, `fc196a2b`); the slot stays, for the keys and for
+the next style that moves something between the tabs.
+
+**What the slot gets.** `Fn(&Ui, &TabsData, lead: Option<El>, &TabsWiring) -> El`: the bar's key and
+name, the tabs (each its key and label), the one shown, Phantom's `TabsPlace` (which only Phantom's
+slot reads), and `lead`, what the screen puts in the bar before the tabs (the details pane's
+one-line header), drawn as is.
+
+**The wiring** (`TabsWiring`) carries the behaviour, Phantom's in every style: `tab(i, el)` puts tab
+`i`'s key, role, name, whether it's shown and its focus on what the style draws for it (Tab reaches
+the tab shown; the arrows pick the tab beside it, wrapping); `pick(i)` is the press that picks it,
+for the element that takes the click (a Highlight's select, so a tab still hovers as a Highlight
+does); `bar(row)` makes the row holding them the tab list; `focused()` is the tab with the keyboard
+focus, for the style's focus mark (Phantom Thieves: a cyan sliver along the tab's foot). A style that draws the bar as rune-kit's
+`SegmentedControl` hands it the picks (`segmented`) and puts it in place (`hand_over`), as Phantom's
+does for Settings; the control keeps its own keys.
+
+**Phantom's own slot** draws each place as before the slot: Settings' pages as rune-kit's
+`SegmentedControl`, the details pane's as labels over an accent line (each a Highlight's tab). Its
+stills don't change; the pane's tabs gain the keys.
+
+**Who uses it:** Settings' pages and the details pane's Files and Info. The Tone choice and the Hex
+switch are segmented choices, not tabs: a radio group whose pick is a value, each segment a
+Highlight's segment, the pick an indicator sliding between them. They fit the same part (Segments,
+in its choice use) but not this slot: a style that wants their pick to move its own way needs the
+choice use's slot, a change of its own.
+
+**Drawings that keep moving.** A highlight's look may change with time, not only with its state
+(Phantom Thieves' sliver whose corners never rest). `ui.clock()` gives the window's clock and
+keeps frames coming while it's read, so a style pays for such motion only while it shows it.
+
 ## Considered options
 
 - **Face slots** (Phantom builds the element, the style paints inside it): one code path for every
@@ -148,6 +248,12 @@ Space each run the command once, focus is drawn, a disabled control does nothing
   attach there's nothing to forget.
 - **The focus ring in the wiring, a style turning it off:** nearly every style but Phantom would
   turn it off.
+- **A list's selection in the Highlight's wiring, on a part the style picks**, as a button's press is. The
+  click's selection rules (⇧ extends from the anchor, ⌘ toggles) are rune-kit's table's own and
+  out of reach, and a style moving the row's hit area would only buy the flicker the button's rule
+  exists to stop.
+- **Rows: the cells handed as columns, the slot laying them out.** The header and the column
+  grips are laid out by the same widths; a style that laid out its own cells would part them.
 - **A store of eased amounts Phantom keeps for every block:** a style that draws from flags alone,
   or eases its own way, pays for it anyway; the spring helper on local state gives the same.
 
@@ -177,6 +283,16 @@ Space each run the command once, focus is drawn, a disabled control does nothing
   by the control's own press running, whichever element took it, so a style that turned off the
   press and put it elsewhere passes, and one that dropped it fails; they find the control's key on
   the part or around it.
+- **Highlights are tested for every style too,** in each shape on what it sits on: with the
+  pointer just inside its content's ends, at the top, the middle and the bottom, it's hovered, and
+  stays so through a press, frame after frame; the press picks it; picked, it stays
+  hovered and its content stays at its place; picked, hovered or the cursor, it draws otherwise
+  than at rest. The torrent list's rows take a click at either end and the middle and are selected
+  alone, a ⇧-click selects the rows between, and a right-click opens the menu of the selection.
+  A tab bar, in every style and at each of Phantom's places for it, picks a tab on a click, and from
+  the keys: Tab reaches the tab shown, the arrows pick the one beside it.
+- **Phantom's own highlights go through its slot**, each screen's look moved into it; its stills
+  and scripted frames don't change, byte for byte.
 - **Phantom's own button goes through its slot** as rune-kit's button with its ring; its stills
   don't change.
 - **The pressed flag** comes from a passive press observer and the hover handler, since a drag

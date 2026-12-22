@@ -13,7 +13,7 @@ use super::setting::tests::{SAMPLE as SAMPLE_SETTINGS, values_of};
 use super::setting::{Kind, Value};
 use super::theme::{Appearance, Looks, SETTING, Stored, StoredHalf, Theme};
 use super::*;
-use crate::ui::blocks::{Band, Tab, TabBar};
+use crate::ui::blocks::{Band, Highlight, TabBar};
 use crate::ui::{Icon, ProgressBar, StatusDot};
 
 /// A style other than Phantom, with a setting of every kind: it draws its own status dot and
@@ -118,7 +118,7 @@ static ICON_B: rune::Icon = rune::Icon { name: "b", view: 24.0, body: "" };
 struct Draws {
     bar: bool,
     dot: bool,
-    /// The tab, the tab bar and the band's free room (#33).
+    /// The Highlight (a tab is one), the tab bar and the band's free room (#33).
     tabs: (bool, bool, bool),
     /// None, the copy icon, or every icon but the check.
     icons: u8,
@@ -150,8 +150,10 @@ impl Draws {
                 .then(|| Rc::new(|_: &Ui, _: &crate::ui::ToggleData, _: &crate::ui::ToggleWiring| rune::el()) as crate::ui::blocks::Toggle),
             progress_bar: self.bar.then(|| Rc::new(|_: &Ui, _| rune::el()) as ProgressBar),
             status_dot: self.dot.then(|| Rc::new(|_: &Ui, _| rune::el()) as StatusDot),
-            tab: self.tabs.0.then(|| Rc::new(|_: &Ui, _: &str, _| rune::el()) as Tab),
-            tab_bar: self.tabs.1.then(|| Rc::new(|_: &Ui, _| rune::el()) as TabBar),
+            highlight: self.tabs.0.then(|| {
+                Rc::new(|_: &Ui, _: &crate::ui::HighlightData, content: rune::El, _: &crate::ui::HighlightWiring| content) as Highlight
+            }),
+            tab_bar: self.tabs.1.then(|| Rc::new(|_: &Ui, _: &crate::ui::TabsData, _, _: &crate::ui::TabsWiring| rune::el()) as TabBar),
             band: self.tabs.2.then(|| Rc::new(|_: &Ui, _| rune::el()) as Band),
             field_focus: None,
         };
@@ -193,7 +195,7 @@ proptest! {
         prop_assert!(nearest(&blocks.toggle, drawn.iter().map(|(b, _)| b.toggle.as_ref()).collect()), "the toggle");
         prop_assert!(nearest(&blocks.progress_bar, drawn.iter().map(|(b, _)| b.progress_bar.as_ref()).collect()), "the progress bar");
         prop_assert!(nearest(&blocks.status_dot, drawn.iter().map(|(b, _)| b.status_dot.as_ref()).collect()), "the status dot");
-        prop_assert!(nearest(&blocks.tab, drawn.iter().map(|(b, _)| b.tab.as_ref()).collect()), "a tab");
+        prop_assert!(nearest(&blocks.highlight, drawn.iter().map(|(b, _)| b.highlight.as_ref()).collect()), "the Highlight");
         prop_assert!(nearest(&blocks.tab_bar, drawn.iter().map(|(b, _)| b.tab_bar.as_ref()).collect()), "the tab bar");
         prop_assert!(nearest(&blocks.band, drawn.iter().map(|(b, _)| b.band.as_ref()).collect()), "the band's free room");
         prop_assert!(nearest(&look.screens.details, drawn.iter().map(|(_, s)| s.details.as_ref()).collect()), "the details pane");

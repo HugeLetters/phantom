@@ -24,13 +24,13 @@ use std::path::PathBuf;
 
 use client::display;
 use proto::{Action, File, Priority, Status, TorrentInfo};
-use rune::{Align, El, ScrollSpec, Tx, col, el, row};
+use rune::{Align, El, PointerHandler, ScrollSpec, Tx, col, el, row};
 
 use crate::commands::OnTorrents;
 use crate::model::layout::{Header, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, TEXT_INSET, Table, TableColumn, Tone, Ui};
+use crate::ui::{Bar, On, Place, TEXT_INSET, Tab, Table, TableColumn, TabsPlace, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -119,13 +119,16 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         Location::Words(words) => ui.caption(*words).key("details-location").truncate().min_w(0.0).shrink(),
     };
     let tab = s.prefs.tab();
-    let tab_els = || {
-        PaneTab::ALL
+    // The pane's tabs, after `lead`: what's before them in the bar (the one-line header), which
+    // holds it alone while the pane is collapsed (no tabs).
+    let tab_bar = |key: &str, lead: Option<El>, tabs: bool| {
+        let tabs = PaneTab::ALL
             .into_iter()
-            .map(|each| {
-                ui.tab(each.title(), each == tab).key(format!("tab-{}", each.id())).on_press(move |s: &mut Phantom| s.prefs.set_tab(each))
-            })
-            .collect::<Vec<_>>()
+            .filter(|_| tabs)
+            .map(|each| Tab { key: format!("tab-{}", each.id()), label: each.title().to_owned() })
+            .collect();
+        let selected = PaneTab::ALL.into_iter().position(|each| each == tab).unwrap_or(0);
+        ui.tab_bar(key, "Details", TabsPlace::Pane, tabs, selected, lead, |s: &mut Phantom, i| s.prefs.set_tab(PaneTab::ALL[i]))
     };
     // Another torrent's name is a new title, not this one resizing: the sides land at once
     // instead of sliding over a longer name.
@@ -190,15 +193,11 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                     Some((line_, _)) if !collapsed => line.help(line_),
                     _ => line,
                 };
-                let mut top = vec![line];
-                if !collapsed {
-                    top.extend(tab_els());
-                }
-                ui.tab_bar(top)
-                    .key("details-header")
-                    .instant_changes()
-                    .w_full()
-                    .h(ui.spacing().pane_name_line + ui.spacing().s4 + ui.spacing().s3)
+                tab_bar("details-header", Some(line), !collapsed).key("details-header").instant_changes().w_full().h(ui
+                    .spacing()
+                    .pane_name_line
+                    + ui.spacing().s4
+                    + ui.spacing().s3)
             }
         };
 
@@ -212,7 +211,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         return ui.panel().key("details").w_full().child(open);
     }
 
-    let tabs = ui.tab_bar(tab_els()).key("pane-tabs").w_full().h(ui.spacing().pane_tabs);
+    let tabs = tab_bar("pane-tabs", None, true).w_full().h(ui.spacing().pane_tabs);
     let tabs = (shape.header == Header::Whole).then_some(tabs);
     let body = match tab {
         PaneTab::Files if fetching => {
@@ -223,8 +222,11 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         PaneTab::Files => el().grow(1.0),
         PaneTab::Info => info(ui, t),
     };
-
-    ui.panel().key("details").w_full().child(col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0)))
+    // Where the look leaves room past a list's edges, the Files list reaches into it past the
+    // pane's (`file_table`), and the pane clips nothing.
+    let room = tab == PaneTab::Files && s.pane.details.is_some() && !fetching && ui.spacing().list_bleed > 0.0;
+    let panel = if room { ui.panel_unclipped() } else { ui.panel() };
+    panel.key("details").w_full().child(col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0)))
 }
 
 /// The rename field (#331), in place of the header's name, with a box of its own. The name's place
@@ -323,80 +325,122 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     // The Files list offers the file commands, for its selection.
     s.mounted.offer(crate::commands::OnFiles::ALL);
     let cui = ui.clone();
-    let table = Table::new(
+    let rui = ui.clone();
+    // The room past the list's edges, where the look's style draws past them: an empty column
+    // each side, outside the pane, as the torrent list has.
+    let bleed = ui.table_room();
+    let room = |id: &str| TableColumn::new(id, "").width(bleed).min(bleed).max(bleed).resizable(false);
+    let mut table = Table::new(
         |s: &Phantom| &s.pane.files,
         |s: &mut Phantom| &mut s.pane.files,
         |s: &Phantom| s.pane.details.as_ref().map_or(0, |d| d.files.len()),
         |s: &Phantom, i| Cow::Owned(files(s)[i].index.to_string()),
     )
-    .name("Files")
-    .column(TableColumn::new("path", "File").flex(3.0).min(160.0).sortable())
-    .column(TableColumn::new("progress", "Progress").width(150.0).min(110.0).max(260.0).sortable())
-    .column(TableColumn::new("size", "Size").width(84.0).min(70.0).align(Align::End).sortable())
-    .column(TableColumn::new("priority", "Priority").width(72.0).min(60.0).sortable())
-    .cell(move |s: &Phantom, i, column| {
-        let f = &files(s)[i];
-        let index = f.index;
-        match column {
-            "path" if s.placing.rename.as_ref().is_some_and(|r| r.index == index && Some(r.id) == pane_id(s)) => {
-                cui.cell(file_rename_field(s, &cui), Align::Start)
+    .name("Files");
+    if bleed > 0.0 {
+        table = table.column(room(ROOM_LEFT));
+    }
+    table = table
+        .column(TableColumn::new("path", "File").flex(3.0).min(160.0).sortable())
+        .column(TableColumn::new("progress", "Progress").width(150.0).min(110.0).max(260.0).sortable())
+        .column(TableColumn::new("size", "Size").width(84.0).min(70.0).align(Align::End).sortable())
+        .column(TableColumn::new("priority", "Priority").width(72.0).min(60.0).sortable());
+    if bleed > 0.0 {
+        table = table.column(room(ROOM_RIGHT));
+    }
+    let table = table
+        .cell(move |s: &Phantom, i, column| {
+            let f = &files(s)[i];
+            let index = f.index;
+            // On the chosen band, the look's ink.
+            let plain = &cui;
+            let cui = plain.on_chosen(s.pane.files.is_selected(&index.to_string()));
+            match column {
+                ROOM_LEFT | ROOM_RIGHT => plain.cell(el(), Align::Start),
+                "path" if s.placing.rename.as_ref().is_some_and(|r| r.index == index && Some(r.id) == pane_id(s)) => {
+                    cui.cell(file_rename_field(s, &cui), Align::Start)
+                }
+                "path" => {
+                    // As `Ui::path` shows a path, in the list's own font: cut to the column (as laid out
+                    // last) keeping the file's name and folder, the whole path on disk on hover, and a placed
+                    // file's original path under it (#358, Q8).
+                    let path = cui.path_of("file-path", &f.path).in_cell().whole(on_disk_at(s, f));
+                    let path = match s.pane.files.laid_out_width("path") {
+                        Some(column) => path.room(column - 2.0 * cui.spacing().cell_pad),
+                        None => path,
+                    };
+                    let path = match &f.original {
+                        Some(original) => path.note(display::moving::original_path(&original.to_string_lossy())),
+                        None => path,
+                    };
+                    cui.cell(path.build(), Align::Start)
+                }
+                // Just "Too big", which the column holds; the whole reason on hover.
+                "progress" if f.too_big.is_some() => {
+                    let why = display::app::too_big(f.too_big.unwrap_or_default());
+                    cui.cell(cui.cell_text("Too big", Tone::Error, false).help(why), Align::Start)
+                }
+                "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
+                "progress" if f.mismatched => cui.cell(cui.cell_text(display::app::doesnt_match(), Tone::Error, false), Align::Start),
+                // A halted torrent's files show no number, as it does (ADR 0015, rule 3).
+                // Beside the files at fault (Files don't match, Missing files), the others show it as
+                // Unchecked does: an empty bar, so only "Doesn't match" and "Missing" are red.
+                "progress" => cui.cell(cui.progress_bar(file_bar(Bar::of(f.progress(), pane_status(s)))), Align::Start),
+                "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
+                _ => {
+                    let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };
+                    let label = cui.cell_text(client::display::priority(f.priority), tone, false);
+                    cui.press_cell(label, settable.then_some(move |s: &mut Phantom| cycle_priority(&mut *s.service, &s.pane, index)))
+                }
             }
-            "path" => {
-                // As `Ui::path` shows a path, in the list's own font: cut to the column (as laid out
-                // last) keeping the file's name and folder, the whole path on disk on hover, and a placed
-                // file's original path under it (#358, Q8).
-                let path = cui.path_of("file-path", &f.path).in_cell().whole(on_disk_at(s, f));
-                let path = match s.pane.files.laid_out_width("path") {
-                    Some(column) => path.room(column - 2.0 * cui.spacing().cell_pad),
-                    None => path,
-                };
-                let path = match &f.original {
-                    Some(original) => path.note(display::moving::original_path(&original.to_string_lossy())),
-                    None => path,
-                };
-                cui.cell(path.build(), Align::Start)
+        })
+        // The row as the look's style draws a Highlight round its cells (ADR 0016). A right-click
+        // anywhere in it, its padding too, opens the file menu.
+        .row(move |s: &Phantom, i, cells| {
+            let index = files(s)[i].index;
+            let key = index.to_string();
+            let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
+                super::file_menu::open(s, index, press.window(), tx)
+            });
+            rui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row, On::Ground, Place::List)
+                .index(i)
+                .bleed(rui.table_room())
+                .room(rui.spacing().list_bleed)
+                .several(true)
+                .selected(s.pane.files.is_selected(&key))
+                .cursor(s.pane.files.cursor() == Some(key.as_str()))
+                .on_menu(menu)
+                .build(cells)
+        })
+        .on_sort(|s: &mut Phantom, column, dir, _| {
+            if let Some(details) = &mut s.pane.details {
+                sort_files(details, column, dir);
             }
-            // Just "Too big", which the column holds; the whole reason on hover.
-            "progress" if f.too_big.is_some() => {
-                let why = display::app::too_big(f.too_big.unwrap_or_default());
-                cui.cell(cui.cell_text("Too big", Tone::Error, false).help(why), Align::Start)
-            }
-            "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
-            "progress" if f.mismatched => cui.cell(cui.cell_text(display::app::doesnt_match(), Tone::Error, false), Align::Start),
-            // A halted torrent's files show no number, as it does (ADR 0015, rule 3).
-            // Beside the files at fault (Files don't match, Missing files), the others show it as
-            // Unchecked does: an empty bar, so only "Doesn't match" and "Missing" are red.
-            "progress" => cui.cell(cui.progress_bar(file_bar(Bar::of(f.progress(), pane_status(s)))), Align::Start),
-            "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
-            _ => {
-                let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };
-                let label = cui.cell_text(client::display::priority(f.priority), tone, false);
-                cui.press_cell(label, settable.then_some(move |s: &mut Phantom| cycle_priority(&mut *s.service, &s.pane, index)))
-            }
-        }
-    })
-    // A right-click anywhere in a row, its padding too, opens the file menu.
-    .row(|s: &Phantom, i, row| {
-        let index = files(s)[i].index;
-        row.on_secondary_press(move |s: &mut Phantom, press, tx| super::file_menu::open(s, index, press, tx))
-    })
-    .on_sort(|s: &mut Phantom, column, dir, _| {
-        if let Some(details) = &mut s.pane.details {
-            sort_files(details, column, dir);
-        }
-    })
-    // Double-click, or Return: Open, as in the torrent list.
-    .on_open(|s: &mut Phantom, _, _| crate::model::opening::open_file(s));
+        })
+        // Double-click, or Return: Open, as in the torrent list.
+        .on_open(|s: &mut Phantom, _, _| crate::model::opening::open_file(s));
     // Where the file list has focus, the file shortcuts are its own: a key it leaves goes up to
     // here before the app's, so ⌘⌫ moves files to the Trash and never deletes the torrent.
-    col()
+    let list = col()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .on_key(|s: &mut Phantom, ev: &rune::KeyEvent, tx: &mut Tx| shortcuts::on_file_key(s, ev, tx))
-        .on_focus_within_change(|s: &mut Phantom, within, _: &mut Tx| s.screen.files_focused = within)
-        .child(ui.table(s, table).grow(1.0).min_h(0.0))
+        .on_focus_within_change(|s: &mut Phantom, within, _: &mut Tx| s.screen.files_focused = within);
+    if bleed > 0.0 {
+        // The table reaches the room past the pane each side; its own viewport, as wide, clips the
+        // rows as they scroll. The header's rule and dividers stop at the pane.
+        let table = ui.table(s, table).child(ui.header_room(bleed, true)).child(ui.header_room(bleed, false));
+        list.child(col().pin(Some(-bleed), Some(0.0), Some(-bleed), Some(0.0)).child(table.grow(1.0).min_h(0.0)))
+    } else {
+        list.child(ui.table(s, table).grow(1.0).min_h(0.0))
+    }
 }
+
+/// The empty columns past the Files list's edges, where the look leaves room there
+/// ([`crate::style::Spacing::list_bleed`]).
+const ROOM_LEFT: &str = "room-left";
+const ROOM_RIGHT: &str = "room-right";
 
 /// The torrent whose files the pane shows.
 fn pane_id(s: &Phantom) -> Option<proto::TorrentId> {

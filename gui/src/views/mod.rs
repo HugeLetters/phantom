@@ -94,13 +94,13 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     s.screen.drawn_columns.borrow_mut().clone_from(&shown);
     // With the service away the app doesn't know what it holds: the state, not an empty list.
     let connected = unavailable::connected(s);
-    let list = ui.panel().key("list").w_full().grow(1.0).min_h(0.0).on_layout_tx(keep_selection_in_view).child(if !connected {
-        unavailable::state(s, ui)
+    let list = if !connected {
+        list_panel(ui, unavailable::state(s, ui), false)
     } else if s.torrents.is_empty() {
-        empty::empty(ui)
+        list_panel(ui, empty::empty(ui), false)
     } else {
-        table::torrent_table(s, ui, &fitted, width)
-    });
+        list_panel(ui, table::torrent_table(s, ui, &fitted, width), true)
+    };
     let list = list.children((connected && !s.torrents.is_empty()).then(|| ui.focus_goes_nowhere()));
     let mut body = col().key("body").w_full().grow(1.0).min_h(0.0).px(sp.margin).child(list);
     if let Some(torrent) = shown_torrent(&s.table, &s.torrents, &s.pane).filter(|_| connected) {
@@ -198,6 +198,17 @@ fn divider(ui: &Ui, room: f32, height: f32) -> El {
         Phase::Up if d.cancelled() => s.prefs.dragging = None,
         Phase::Up => s.prefs.set_pane_height(clamp(d.data - d.dy)),
     })
+}
+
+/// The list's panel round `content`, the torrent table if `table`. Where the look leaves room past
+/// the list's edges ([`crate::style::Spacing::list_bleed`]), the table reaches that far past the
+/// panel each side (its first and last columns are that room), and the panel clips nothing: the
+/// table's own viewport, as wide as the table, clips the rows as they scroll.
+fn list_panel(ui: &Ui, content: El, table: bool) -> El {
+    let bleed = if table { ui.table_room() } else { 0.0 };
+    let panel = if bleed > 0.0 { ui.panel_unclipped() } else { ui.panel() };
+    let panel = panel.key("list").w_full().grow(1.0).min_h(0.0).on_layout_tx(keep_selection_in_view);
+    if bleed > 0.0 { panel.child(col().pin(Some(-bleed), Some(0.0), Some(-bleed), Some(0.0)).child(content)) } else { panel.child(content) }
 }
 
 /// The list's height changed (the pane opened or was dragged, the window was resized, or it's the

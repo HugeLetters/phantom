@@ -30,20 +30,31 @@ pub struct Colors {
     pub grip_active: Color,
     /// A quiet tile's fill in a sheet.
     pub tile_fill: Color,
-    /// A tile under the pointer: the hover over the tile's fill, so it still reads as hovered.
+    /// A row, an item or a segment under the pointer, eased in and out (the Highlight's hover): the
+    /// style's Hover in Light; in Dark Hover is too faint to see on the window, so Text at
+    /// [`Colors::DARK_ROW_HOVER`].
+    pub row_hover: Color,
+    /// The press overlay over [`Colors::row_hover`] (see [`pressed_over`]): Pressed in Light; in Dark
+    /// as much stronger than the row's hover as Pressed is than Hover.
+    pub row_pressed_over: Color,
+    /// A tile under the pointer: the row's hover over the tile's fill, so it still reads as hovered.
     pub tile_hover: Color,
     /// The press overlay that replaces the hover one (see [`pressed_over`]).
     pub pressed_over_hover: Color,
-    /// The palette's highlighted row: the style's Hover in Light; in Dark Hover is too faint on the
-    /// layer, so Text at about the strength Hover has in Light.
-    pub palette_selected: Color,
     /// A text field's sheen, top and bottom.
     pub field_sheen: (Color, Color),
+    /// The ink of everything that sits on a chosen highlight (a selected row, the palette's picked
+    /// item), for a style whose highlight its own inks don't read on: Phantom Thieves' paper on its
+    /// red band. `None` keeps each text's own, as Phantom does on its selected blue.
+    pub on_chosen: Option<Color>,
 }
 
 impl Colors {
     /// The share of its ink a button's hint is drawn at: a ratio of whatever ink the button has, not a color.
     pub const HINT_INK: f32 = 0.6;
+    /// How strong a row's hover is in Dark, as Text's opacity: the window's Hover (0.016) can't be
+    /// seen on a dark list.
+    pub const DARK_ROW_HOVER: f32 = 0.05;
 
     /// Phantom's colors for `k`.
     pub fn of(k: &Kit) -> Self {
@@ -53,6 +64,8 @@ impl Colors {
         let behind = opaque_over(c.scrim, c.bg_base);
         let dialog_edge = if k.dark { k.alpha(c.text_base, 0.18) } else { k.alpha(c.std_border, 0.5) };
         let count = |ink: Color, a: f32| k.alpha(ink, a);
+        let row_hover = if k.dark { k.alpha(c.text_base, Self::DARK_ROW_HOVER) } else { c.hover };
+        let row_pressed = if k.dark { k.alpha(c.text_base, Self::DARK_ROW_HOVER * c.pressed.a / c.hover.a.max(1e-3)) } else { c.pressed };
         Self {
             border_on_page: opaque_over(c.border_weak, c.page),
             raised_edge,
@@ -70,10 +83,12 @@ impl Colors {
             ],
             grip_active: k.alpha(c.text_accent, 0.16),
             tile_fill: k.alpha(c.text_base, 0.04),
-            tile_hover: stacked(c.hover, k.alpha(c.text_base, 0.04)),
+            row_hover,
+            row_pressed_over: pressed_over(row_hover, row_pressed),
+            tile_hover: stacked(row_hover, k.alpha(c.text_base, 0.04)),
             pressed_over_hover: pressed_over(c.hover, c.pressed),
-            palette_selected: if k.dark { k.alpha(c.text_base, 0.09) } else { c.hover },
             field_sheen: (k.light(0.06), k.light(0.02)),
+            on_chosen: None,
         }
     }
 
@@ -151,12 +166,13 @@ mod tests {
             }
             assert_eq!(t.grip_active, k.alpha(c.text_accent, 0.16));
             assert_eq!(t.tile_fill, k.alpha(c.text_base, 0.04));
-            assert!(t.tile_hover.a > t.tile_fill.a && t.tile_hover.a > c.hover.a, "a hovered tile reads over a plain one");
+            assert!(t.tile_hover.a > t.tile_fill.a && t.tile_hover.a > t.row_hover.a, "a hovered tile reads over a plain one");
+            // A row's hover: Hover in Light, stronger than it in Dark, and its press stronger still.
+            assert_eq!(t.row_hover, if dark { k.alpha(c.text_base, Colors::DARK_ROW_HOVER) } else { c.hover });
+            assert!(if dark { t.row_hover.a > 2.0 * c.hover.a } else { t.row_pressed_over == t.pressed_over_hover });
+            assert!(t.row_pressed_over.a > 0.0, "a press shows over the row's hover");
             assert_eq!(t.pressed_over_hover, pressed_over(c.hover, c.pressed));
             assert_eq!(t.field_sheen, (k.light(0.06), k.light(0.02)));
-            // The palette's highlighted row: Hover in Light, stronger than it in Dark.
-            assert_eq!(t.palette_selected, if dark { k.alpha(c.text_base, 0.09) } else { c.hover });
-            assert!(if dark { t.palette_selected.a > c.hover.a } else { t.palette_selected == c.hover });
         }
     }
 }

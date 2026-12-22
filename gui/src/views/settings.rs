@@ -87,7 +87,12 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let key = if sheet.service.is_some() || sheet.refused(Row::All).is_some() { "settings" } else { "settings-reading" };
     let labels = Tab::ALL.map(Tab::label);
     let selected = Tab::ALL.iter().position(|t| *t == sheet.tab).unwrap_or(0);
-    let tabs = ui.tabs("settings-tabs", &labels, selected, |s: &mut SettingsWindow, i| show_tab(s, Tab::ALL[i]));
+    let tabs =
+        labels.iter().enumerate().map(|(i, l)| crate::ui::Tab { key: format!("settings-tabs-{i}"), label: (*l).to_owned() }).collect();
+    let tabs =
+        ui.tab_bar("settings-tabs", "Settings", crate::ui::TabsPlace::Settings, tabs, selected, None, |s: &mut SettingsWindow, i| {
+            show_tab(s, Tab::ALL[i])
+        });
     // Rune dismisses a modal on Escape before the app sees the key, so the revert is tried here.
     // How wide the default folder's line is, as laid out last: its path is cut to it.
     let folder_room = cx.layout_with(&format!("{FOLDER_PATH}-line"), floor_width).map(|w| w as f32);
@@ -901,10 +906,12 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
         },
     };
     let mut menu = Vec::new();
-    // Both windows show the theme being edited, so each half's look is the one it shows.
+    // Both windows show the theme being edited, so each half's look is the one it shows, in this
+    // window: its blocks keep their state and move on its clock (a segment's hover and focus).
     let looks = s.looks();
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
-    let halves = [Half { ui: &light.ui, resolved: &light.resolved }, Half { ui: &dark.ui, resolved: &dark.resolved }];
+    let [light_ui, dark_ui] = [light.ui.in_window(&s.locals), dark.ui.in_window(&s.locals)];
+    let halves = [Half { ui: &light_ui, resolved: &light.resolved }, Half { ui: &dark_ui, resolved: &dark.resolved }];
     let body = self::editor(&theme, &open.editor, sheet, ui, halves, room, open.focus.is_none(), open.focus, &mut menu);
     let restore = {
         use crate::model::settings::{RESTORE, restorable, restore_defaults};

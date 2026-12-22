@@ -85,7 +85,7 @@ fn lift<S: 'static>(handler: &Handler) -> Act<S> {
 
 /// Who owns the control's behaviour: a control is wired one way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Claim {
+pub(super) enum Claim {
     /// Not yet.
     Open,
     /// Phantom's wiring is on a part ([`Wiring::attach`]): it owns the press and the focus.
@@ -164,6 +164,14 @@ pub trait Part {
     /// Return presses it too while it has the focus (a switch).
     fn returns(&self) -> bool {
         false
+    }
+
+    /// Puts the part's own behaviour on `part` in place of the control's (its key, role, focus and
+    /// press), as `attach` says: `Ok` with what to place, or `Err(part)` for the core to wire it as
+    /// a control. A highlight's content keeps the screen's key, role and focus (a list's row is no
+    /// control of its own), so it attaches its own.
+    fn attach(&self, part: El, _: Attach) -> Result<El, El> {
+        Err(part)
     }
 }
 
@@ -318,8 +326,13 @@ impl<P: Part> Wiring<P> {
         self.claim.get() != Claim::Open
     }
 
+    /// What's the part's alone.
+    pub(super) fn part(&self) -> &P {
+        &self.part
+    }
+
     /// Takes the control for `to`; refused if the other way has it.
-    fn claim(&self, to: Claim) {
+    pub(super) fn claim(&self, to: Claim) {
         match (self.claim.get(), to) {
             (Claim::Open, _) | (Claim::Kit, Claim::Kit) => self.claim.set(to),
             (Claim::Attached, Claim::Attached) => panic!("a control's wiring attaches to one part"),
@@ -434,6 +447,10 @@ impl<P: Part> Wiring<P> {
     /// [`Self::attach`], with only what `attach` says.
     pub fn attach_with(&self, part: El, attach: Attach) -> El {
         self.claim(Claim::Attached);
+        let part = match self.part.attach(part, attach) {
+            Ok(done) => return done,
+            Err(part) => part,
+        };
         self.press_attached.set(attach.press);
         let enabled = !self.disabled;
         let mut part = part.role(self.part.role()).label(self.label.clone());

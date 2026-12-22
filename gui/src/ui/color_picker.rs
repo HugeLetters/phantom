@@ -115,6 +115,19 @@ impl Ui {
         let k = &self.k;
         let c = &k.c;
         let font = rune::TextStyle { line_height: 13.0, ..k.ty.ui };
+        let spaces = [("sRGB", Space::Srgb), ("P3", Space::P3)];
+        // The selection: an indicator sliding between the segments, as the segmented choice's. The
+        // popup lands every change at once (rune-kit's `popover::anchored`), so the indicator moves
+        // on its own motion again; it comes with the popup, no fade of its own.
+        let picked = spaces.iter().position(|(_, this)| *this == space).unwrap_or(0);
+        let indicator =
+            el().key("indicator").h(FIELD_HEIGHT).a11y_hidden().grid_cell(picked).animated_changes().transition(rune::Transition::none());
+        let indicator = self
+            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment, super::On::Float, super::Place::Space)
+            .selected(true)
+            .slides()
+            .indicator()
+            .build(indicator);
         let mut group = row()
             .key(key.to_owned())
             .role("radiogroup")
@@ -124,34 +137,39 @@ impl Ui {
             .center_y()
             .radius(k.radius.md)
             .fill(c.layer_01)
-            .box_shadow(rune::Shadow { spread: 0.5, color: c.border_base, ..Default::default() });
-        for (i, (name, this)) in [("sRGB", Space::Srgb), ("P3", Space::P3)].into_iter().enumerate() {
+            .box_shadow(rune::Shadow { spread: 0.5, color: c.border_base, ..Default::default() })
+            .equal_columns(spaces.len())
+            .child(indicator);
+        for (i, (name, this)) in spaces.into_iter().enumerate() {
             let on = this == space;
             let mut label = text(name.to_owned()).key("label").font(font).color(if on { c.text_base } else { c.text_muted }).a11y_hidden();
             if !on {
                 label = label.group_color(c.text_base);
             }
             let on_pick = on_pick.clone();
+            let segment_key = format!("{key}-{}", name.to_lowercase());
             let segment = row()
-                .key(format!("{key}-{}", name.to_lowercase()))
+                .key(segment_key.clone())
                 .role("radio")
                 .focusable(true)
                 .focus_selected(on)
-                .focus_ring(2.0, 1.0, c.border_focus)
                 .label(name.to_owned())
                 .position_in_set(i + 1, 2)
+                .grow(1.0)
+                .shrink()
                 .h(FIELD_HEIGHT)
                 .px(self.spacing.s3)
                 .center()
-                .radius(k.radius.md)
-                .child(label)
-                .on_press(move |s: &mut S| on_pick(s, this));
-            let mut segment = super::tab_stop(segment);
-            if on {
-                segment = segment.fill(c.bg_base).box_shadow(rune::Shadow { spread: 0.5, color: c.border_strong, ..Default::default() });
-            } else {
-                segment = segment.hover(c.hover).press(self.colors.pressed_over_hover);
-            }
+                .grid_cell(i)
+                .child(label);
+            let segment = self
+                .highlight(segment_key, super::Shape::Segment, super::On::Float, super::Place::Space)
+                .index(i)
+                .selected(on)
+                .slides()
+                .takes_focus()
+                .on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_pick(s, this)))
+                .build(super::tab_stop(segment));
             group = group.child(segment);
         }
         group

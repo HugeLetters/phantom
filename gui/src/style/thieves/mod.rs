@@ -1,6 +1,7 @@
 //! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its switch and checkbox,
-//! and a band tall enough for the button to swell and tilt in. Everything else is still Phantom's, its parent, in the Tone its own Tone says. In every build,
+//! its Highlight (rows, items, tabs, segments), and a band tall enough for the button to swell and tilt
+//! in. Everything else is still Phantom's, its parent, in the Tone its own Tone says. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through [`super::begun`]).
 //!
@@ -8,7 +9,9 @@
 
 mod button;
 pub mod fonts;
+mod highlight;
 mod shapes;
+mod tabs;
 mod toggle;
 
 #[cfg(test)]
@@ -58,9 +61,19 @@ impl Style for Thieves {
         let half = phantom::theme_half(dark);
         let parent = phantom::PHANTOM.build(&half.settings);
         Built {
-            blocks: BlockOverrides { button: Some(Rc::new(button::slab)), toggle: Some(Rc::new(toggle::toggle)), ..Default::default() },
-            // Room in the band for a hovered button, swollen and tilted, below the window's top.
-            spacing: Spacing { toolbar: button::BAND, ..parent.spacing },
+            blocks: BlockOverrides {
+                button: Some(Rc::new(button::slab)),
+                toggle: Some(Rc::new(toggle::toggle)),
+                highlight: Some(Rc::new(highlight::highlight)),
+                tab_bar: Some(Rc::new(tabs::tab_bar)),
+                ..Default::default()
+            },
+            // What sits on the red band reads in paper, as the design's selected rows and tabs do.
+            colors: crate::style::Colors { on_chosen: Some(rune::color::hex("#f4f2ec").expect("a hex color")), ..parent.colors },
+            // Room in the band for a hovered button, swollen and tilted, below the window's top; and
+            // room past each list's edges, the window's margin, for the band's wedge and the shards
+            // that reach past them (SPEC: List).
+            spacing: Spacing { toolbar: button::BAND, list_bleed: parent.spacing.margin, ..parent.spacing },
             screens: Default::default(),
             resolved: Resolved::default(),
             ..parent

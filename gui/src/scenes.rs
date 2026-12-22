@@ -40,6 +40,28 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         in_thieves(&s.looks);
         model::moving::start(s, vec![0, 1, 2], archive("/Clash"));
     }),
+    // Phantom Thieves' Highlight (#1012) in its other shapes: a tab, a palette's items, a folder
+    // browser's rows, the Files list's rows; in a release build, Phantom's.
+    ("thieves-info-tab", |s| {
+        s.service = Box::new(demo_service());
+        s.table.select("4");
+        s.prefs.set_tab(model::layout::PaneTab::Info);
+        in_thieves(&s.looks);
+    }),
+    ("thieves-details", |s| {
+        s.service = Box::new(demo_service());
+        s.table.select("4");
+        s.pane.files.select("1");
+        in_thieves(&s.looks);
+    }),
+    ("thieves-palette", |s| {
+        palette_query(s, "col");
+        in_thieves(&s.looks);
+    }),
+    ("thieves-folders", |s| {
+        deep(s);
+        in_thieves(&s.looks);
+    }),
     // Nothing selected; a selected torrent's details come 2 s after it's selected.
     ("slow-details", |s| s.service = Box::new(demo_service().details_after(2.0))),
     ("details", |s| {
@@ -1403,6 +1425,33 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     }),
     // A fresh install's look: Tone split, Light in Light and Dark in Dark; the App icons under it.
     ("settings-appearance", |s| settings_scene(s, Tab::Appearance, demo_settings(false))),
+    // Phantom Thieves' Highlight (#1012) on Settings' segments and the App icon list; in a release
+    // build, Phantom's.
+    ("thieves-settings-appearance", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_thieves(&s.looks);
+    }),
+    ("thieves-settings-p3-picker", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        set_colors(s, &[(theme::Appearance::Light, "accent", P3_ORANGE)]);
+        model::settings::themes::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(theme::Appearance::Light), "accent");
+        in_thieves(&s.looks);
+    }),
+    // The icon colours' picker open on Light's Tile: its sRGB / P3 switch, Phantom Thieves' only
+    // one, as its style has no colours of its own.
+    ("thieves-settings-customize-picker", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        model::settings::customize::open(s);
+        split_open(s, theme::Appearance::Light);
+        in_thieves(&s.looks);
+    }),
+    ("thieves-settings-icons", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());
+        model::settings::choose_icons(s);
+        in_thieves(&s.looks);
+    }),
     // Two saved themes, the active one one of them.
     ("settings-presets", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
@@ -2152,8 +2201,7 @@ fn demo_themes() -> Vec<saved::SavedTheme> {
         .to_vec()
 }
 
-/// Settings open on `tab`, as already answered.
-/// Phantom Thieves in both halves, each in its own Tone.
+/// Phantom Thieves in both halves, each in its own Tone (#1012).
 fn in_thieves(looks: &crate::windows::Shared<theme::Looks>) {
     if let Some(style) = style::find("phantom-thieves") {
         for (half, tone) in [(theme::Appearance::Light, "light"), (theme::Appearance::Dark, "dark")] {
@@ -2164,6 +2212,7 @@ fn in_thieves(looks: &crate::windows::Shared<theme::Looks>) {
     }
 }
 
+/// Settings open on `tab`, as already answered.
 fn settings_scene(s: &mut SettingsWindow, tab: Tab, settings: Settings) {
     s.sheet = Some(SettingsSheet::showing(tab, settings));
 }

@@ -14,9 +14,17 @@
 //! Phantom attaches the wiring to all of it unless the slot attaches it to a part. Focus is the slot's to draw: the wiring draws
 //! no ring. What a block keeps between frames is local state ([`Ui::local`], [`Ui::spring`]).
 //!
-//! Still to come with Persona 5's other blocks: a list row through the same wiring, and selection
-//! as a progress input (P5 draws its bar by selection too; the torrent's halted status it has:
-//! [`super::Bar`]).
+//! The Highlight, a kit part, is one too ([`Highlight`]): every row, item, tab and segment Phantom
+//! draws itself. The slot gets the content as the screen laid it out, the part that takes the
+//! pointer, and draws in and around it; its [`HighlightWiring`] puts the press that picks it, its
+//! menu and the handlers that keep its flags on it.
+//!
+//! The tab bar is headless too ([`TabBar`]): the slot gets the tabs and the one shown, and a
+//! [`TabsWiring`] that puts each tab's behaviour on what the slot draws for it, or hands the picks
+//! to rune-kit's segmented control.
+//!
+//! Still to come with Persona 5's other blocks: selection as a progress input (P5 draws its bar by
+//! selection too; the torrent's halted status it has: [`super::Bar`]), and the cells themselves.
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
@@ -26,7 +34,7 @@ use std::rc::Rc;
 use machine::Every;
 use rune::El;
 
-use super::{BandSide, Bar, ButtonData, ButtonWiring, Icon, ToggleData, ToggleWiring, Tone, Ui};
+use super::{BandSide, Bar, ButtonData, ButtonWiring, HighlightData, HighlightWiring, Icon, TabsData, TabsWiring, ToggleData, ToggleWiring, Tone, Ui};
 
 /// Draws a button of its own size and shape from its data and what it's doing now
 /// ([`ButtonData`]). Phantom's behaviour comes with it in the [`ButtonWiring`]: the slot attaches it to
@@ -36,14 +44,19 @@ pub type Button = Rc<dyn Fn(&Ui, &ButtonData, &ButtonWiring) -> El>;
 /// ([`ToggleData`]), as [`Button`] draws a button: Phantom keeps the value and flips it on a press
 /// through the [`ToggleWiring`].
 pub type Toggle = Rc<dyn Fn(&Ui, &ToggleData, &ToggleWiring) -> El>;
+/// Draws a highlight, the kit's part 3: a row, an item, a tab or a segment, from its variants and
+/// what it's doing now ([`HighlightData`]), round its content as the screen laid it out: the part
+/// that takes the pointer, which the slot draws in and around but doesn't move. Phantom's
+/// behaviour comes with it in the [`HighlightWiring`].
+pub type Highlight = Rc<dyn Fn(&Ui, &HighlightData, El, &HighlightWiring) -> El>;
 /// Draws a progress bar: a fraction, or a torrent halted with no number and why ([`Bar`]).
 pub type ProgressBar = Rc<dyn Fn(&Ui, Bar) -> El>;
 /// Draws a dot in the color of `tone`.
 pub type StatusDot = Rc<dyn Fn(&Ui, Tone) -> El>;
-/// Draws one tab, selected or not: the screen keys it and gives it its press.
-pub type Tab = Rc<dyn Fn(&Ui, &str, bool) -> El>;
-/// Draws the row holding the tabs.
-pub type TabBar = Rc<dyn Fn(&Ui, Vec<El>) -> El>;
+/// Draws a tab bar, the kit's Segments in its tabs use: the tabs and the one shown ([`TabsData`]),
+/// after `lead`, what the screen puts in the bar before them, drawn as is. Phantom's behaviour
+/// comes with it in the [`TabsWiring`]: each tab's key, role and pick, and the bar's keys.
+pub type TabBar = Rc<dyn Fn(&Ui, &TabsData, Option<El>, &TabsWiring) -> El>;
 /// Draws what goes in the band's free room on one side (a logo), which stays a place to
 /// drag the window by.
 pub type Band = Rc<dyn Fn(&Ui, BandSide) -> El>;
@@ -60,9 +73,9 @@ pub struct BlockOverrides {
     pub icons: Option<Icons>,
     pub button: Option<Button>,
     pub toggle: Option<Toggle>,
+    pub highlight: Option<Highlight>,
     pub progress_bar: Option<ProgressBar>,
     pub status_dot: Option<StatusDot>,
-    pub tab: Option<Tab>,
     pub tab_bar: Option<TabBar>,
     pub band: Option<Band>,
     pub field_focus: Option<FieldFocus>,
@@ -74,9 +87,9 @@ pub struct Blocks {
     pub icons: Vec<(Icon, &'static rune::Icon)>,
     pub button: Button,
     pub toggle: Toggle,
+    pub highlight: Highlight,
     pub progress_bar: ProgressBar,
     pub status_dot: StatusDot,
-    pub tab: Tab,
     pub tab_bar: TabBar,
     pub band: Band,
     pub field_focus: FieldFocus,
@@ -90,9 +103,9 @@ impl Blocks {
             icons: Icon::every().into_iter().map(|i| (i, icon(i))).collect(),
             button: Rc::new(super::button::phantom),
             toggle: Rc::new(super::toggle::phantom),
+            highlight: Rc::new(super::highlight::phantom),
             progress_bar: Rc::new(super::progress::phantom),
             status_dot: Rc::new(super::status::phantom_dot),
-            tab: Rc::new(super::tabs::phantom_tab),
             tab_bar: Rc::new(super::tabs::phantom_tab_bar),
             band: Rc::new(super::tabs::phantom_band),
             field_focus: Rc::new(super::text_field::phantom_focus),
@@ -110,9 +123,9 @@ impl Blocks {
             icons: self.icons,
             button: style.button.clone().unwrap_or(self.button),
             toggle: style.toggle.clone().unwrap_or(self.toggle),
+            highlight: style.highlight.clone().unwrap_or(self.highlight),
             progress_bar: style.progress_bar.clone().unwrap_or(self.progress_bar),
             status_dot: style.status_dot.clone().unwrap_or(self.status_dot),
-            tab: style.tab.clone().unwrap_or(self.tab),
             tab_bar: style.tab_bar.clone().unwrap_or(self.tab_bar),
             band: style.band.clone().unwrap_or(self.band),
             field_focus: style.field_focus.clone().unwrap_or(self.field_focus),

@@ -13,6 +13,7 @@ mod button;
 mod color_picker;
 mod dialog;
 mod empty;
+pub mod highlight;
 mod icon;
 mod local;
 mod menu;
@@ -26,7 +27,7 @@ mod scroll_fade;
 mod sheet;
 mod status;
 mod table;
-mod tabs;
+pub mod tabs;
 mod text;
 mod text_field;
 mod toggle;
@@ -43,6 +44,9 @@ pub use blocks::{ProgressBar, StatusDot};
 pub use button::{ButtonData, Emphasis, Size};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::DialogButtons;
+#[cfg(test)]
+pub use highlight::{HighlightAttach, HighlightFlags};
+pub use highlight::{HighlightData, HighlightWiring, On, Place, Shape};
 pub use icon::Icon;
 pub use local::{Locals, Spring};
 #[cfg(test)]
@@ -62,6 +66,7 @@ pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 pub use status::Tone;
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
+pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
 pub use text::{shorten_middle, shorten_path, shorten_path_after};
 pub use text_field::TEXT_INSET;
 pub use toggle::{ToggleData, ToggleKind};
@@ -91,6 +96,23 @@ pub fn icon_radius(side: f32) -> f32 {
 }
 
 impl Ui {
+    /// This `Ui` for what sits on a highlight, `chosen` or not: on a chosen one, every text and
+    /// icon ink is the look's [`Colors::on_chosen`] where it sets one (Phantom Thieves' paper on
+    /// its red band), so a row's name, figures and status read on it; else this one as it is.
+    pub fn on_chosen(&self, chosen: bool) -> std::borrow::Cow<'_, Ui> {
+        let Some(ink) = self.colors.on_chosen.filter(|_| chosen) else { return std::borrow::Cow::Borrowed(self) };
+        let mut ui = self.clone();
+        let c = &mut ui.k.c;
+        for each in [&mut c.text_strong, &mut c.text_base, &mut c.text_weak, &mut c.text_muted, &mut c.text_faint, &mut c.icon_base] {
+            *each = ink;
+        }
+        for tone in [&mut c.success, &mut c.warning, &mut c.danger] {
+            tone.icon = ink;
+            tone.fg = ink;
+        }
+        std::borrow::Cow::Owned(ui)
+    }
+
     /// The look of `tokens` and `blocks`, as a style resolved them, moving as `motion` says.
     pub fn new(tokens: Kit, colors: Colors, spacing: Spacing, blocks: Blocks, motion: Motion) -> Self {
         Self { k: tokens, colors, spacing, blocks, motion, locals: Locals::default() }
@@ -147,7 +169,23 @@ impl Ui {
 
     /// A raised, rounded area for the main content.
     pub fn panel(&self) -> El {
-        col().radius(self.k.radius.md).fill(self.k.c.bg_base).clip_rounded(self.k.radius.md)
+        self.panel_unclipped().clip_rounded(self.k.radius.md)
+    }
+
+    /// A [`panel`](Self::panel) that lets what's in it draw past its edges.
+    pub fn panel_unclipped(&self) -> El {
+        col().radius(self.k.radius.md).fill(self.k.c.bg_base)
+    }
+
+    /// `list`, a column of rows that clips them (a scroll viewport) and is as wide as its parent,
+    /// its rows `pad` points in from its sides. Where the look leaves room past a list's edges
+    /// ([`crate::style::Spacing::list_bleed`]), it reaches that far past its parent each side, its
+    /// rows padded as far in, so they stay where they were and nothing it clips cuts what a
+    /// highlight draws past them ([`HighlightData::room`]). The room is outside the rows: the
+    /// pointer over it is on none.
+    pub fn list_room(&self, list: El, pad: f32) -> El {
+        let bleed = self.spacing.list_bleed;
+        if bleed > 0.0 { list.self_stretch().mx(-bleed).px(pad + bleed) } else { list.w_full() }
     }
 
     /// The window's root, around the page: where Rune routes window-level pastes and drops,

@@ -41,7 +41,7 @@
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 
 use super::fonts;
-use super::shapes::{Leaned, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
+use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Size, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
@@ -339,14 +339,10 @@ fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<
     wiring.attach(el().size(w, h).child(drawn))
 }
 
-/// The list's red zigzag under a `w` × `h` box, in steps about 6 points long, its lines `width`
-/// thick.
+/// The list's red zigzag ([`Zigzag`]) under a `w` × `h` box, in steps about 6 points long, its
+/// line `width` thick.
 fn zigzag(shape: Shape, w: f32, h: f32, k: f32, width: f32, color: Color) -> Shape {
-    let n = ((w - 8.0 * k) / (6.0 * k)).max(2.0) as usize;
-    let y = h - 3.0 * k;
-    let pts: Vec<[f32; 2]> =
-        (0..=n).map(|i| [4.0 * k + i as f32 * (w - 8.0 * k) / n as f32, if i % 2 == 0 { y } else { y + 3.5 * k }]).collect();
-    pts.windows(2).fold(shape, |s, p| s.line(p[0], p[1], width, LineCap::Round, color))
+    Zigzag { x0: 4.0 * k, x1: w - 4.0 * k, y: h - 3.0 * k, pitch: 6.0 * k, amp: 3.5 * k }.draw(shape, width, color)
 }
 
 /// A quiet button's box and the scale of its size.
