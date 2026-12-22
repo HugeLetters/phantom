@@ -264,9 +264,10 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
         apply_to_rest: false,
         renames: None,
         places: false,
-        names: None,
-        other: None,
+        all: Vec::new(),
+        show_all: false,
         renaming: None,
+        other: None,
         explained: None,
     });
     step(&mut d, "a clash dialog", &mut at);

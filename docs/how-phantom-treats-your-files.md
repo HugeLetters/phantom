@@ -130,9 +130,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **a missing file:** nothing to carry. It stays missing at the new place.
    - **your own file at the old place:** left where it is
    - **a file already at the target:** the torrent's own is used as it is. Anything else brings the
-     clash dialog: **Use Existing**, **Replace**, **Rename…** or **Cancel**. Rename… never carries
-     an answer for what's there: the files are placed again under new names, and a name taken by now
-     asks again.
+     clash dialog, one file at a time: **Use Existing**, **Replace**, **Rename…** or **Cancel**.
+     Nothing moves before the last answer. Rename… leaves the file there and puts the torrent's beside
+     it under the new name; a name taken by then asks again about that file.
 
    Rename follows the same rule. The cost: a file missing only because a drive hiccuped stays
    behind at the old place.

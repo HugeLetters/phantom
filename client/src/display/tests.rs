@@ -98,7 +98,6 @@ fn reveal_is_named_for_each_platforms_file_manager() {
     );
     let mac = cfg!(target_os = "macos");
     assert_eq!((reveal(), reveal_file("a.mkv")), (reveal_on(mac), reveal_file_on("a.mkv", mac)));
-    assert_eq!(clash_choices()[3], reveal());
 }
 
 /// A Rename's clash asks about the new name: the name itself when it's the one file there, else
@@ -447,11 +446,11 @@ fn the_name_problem_for_phantoms_own_names_says_both() {
     assert_eq!(name_problem(proto::NameProblem::Phantoms), "“.phantom” and names starting with “.phantom-” are Phantom's own");
 }
 
-/// Replace in a Move's, a Rename's or a file Place's clash dialog: the files there go to the Trash,
-/// whoever's they are, and the torrent's own take their place.
+/// Replace in a Move's, a Rename's or a file Place's clash dialog: the file there goes to the Trash,
+/// whoever's it is, and the torrent's own takes its place.
 #[test]
-fn replace_in_a_clash_dialog_says_where_the_files_go() {
-    assert_eq!(clash_choice_help()[1], "The files there go to the Trash, and the torrent's own take their place.");
+fn replace_in_a_clash_dialog_says_where_the_file_goes() {
+    assert_eq!(clash_choice_help()[1], "The file there goes to the Trash, and the torrent's own takes its place");
 }
 
 /// A path in a sentence is a piece of its own, and the sentence whole is the CLI's words: its paths

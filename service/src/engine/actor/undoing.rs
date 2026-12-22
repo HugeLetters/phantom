@@ -226,13 +226,15 @@ impl Actor {
         let id = entry.id;
         // A Rename's renames it back, as a Rename does (#331), from whatever name it has (#1032):
         // nothing to put back from the Trash. One under that name already is done.
-        if let Back::Renamed { name } = &entry.back {
-            let name = name.clone();
-            let disk_name = self.torrents.get(&id).and_then(|t| t.record.disk_name());
-            if disk_name.as_deref() == Some(name.as_str()) {
+        if let Back::Renamed { name, placed } = &entry.back {
+            let (name, placed) = (name.clone(), placed.clone());
+            let record = self.torrents.get(&id).map(|t| &t.record);
+            let named = record.and_then(|r| r.disk_name()).as_deref() == Some(name.as_str());
+            let back = record.is_some_and(|r| placed.iter().all(|(i, p)| r.layout.get(i) == p.as_ref()));
+            if named && back {
                 return self.undo_ended(seq, id, Ok((entry.undoable(of), Vec::new())));
             }
-            return self.start_rename(id, name, None, super::moving::StepOf::Undo { seq, of, entry }).await;
+            return self.start_rename(id, name, None, placed, super::moving::StepOf::Undo { seq, of, entry }).await;
         }
         // A Place's places them back, as a Place does (#358), from wherever they are (#1032), judged
         // on the record's map, not the disk: one whose files are there already is done. A torrent not in

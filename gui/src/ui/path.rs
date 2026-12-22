@@ -37,7 +37,7 @@ impl Ui {
     /// [`Ui::path`] as a builder, for a path shown as its place shows text: in a table's cells, or
     /// below a folder the place already names.
     pub fn path_of<'a>(&'a self, key: &str, path: &'a Path) -> PathView<'a> {
-        PathView { ui: self, key: key.to_owned(), path, whole: None, room: None, changeable: false, cell: false, note: None }
+        PathView { ui: self, key: key.to_owned(), path, whole: None, room: None, changeable: false, cell: false, lit: false, note: None }
     }
     /// The line of a path that can't be reached, in its place and as tall as it: the warning icon
     /// and `why`, on one line in `room` (its width as laid out last): the paths `why` names each have
@@ -88,6 +88,7 @@ pub struct PathView<'a> {
     room: Option<f32>,
     changeable: bool,
     cell: bool,
+    lit: bool,
     note: Option<String>,
 }
 
@@ -117,6 +118,12 @@ impl PathView<'_> {
         self
     }
 
+    /// In the text's own color, not muted: the one of a list that's being asked about.
+    pub(super) fn lit(mut self) -> Self {
+        self.lit = true;
+        self
+    }
+
     /// A line the hover adds under the whole path (a placed file's original path).
     pub fn note(mut self, note: String) -> Self {
         self.note = Some(note);
@@ -129,6 +136,7 @@ impl PathView<'_> {
         let whole = self.whole.as_deref().unwrap_or(self.path).display().to_string();
         let Shown { text: mut shown, drive } = shown(self.path, home.as_deref(), &crate::platform::volumes());
         let (font, ink) = if self.cell { (ui.cell_font(), ui.cell_ink()) } else { (ui.k.ty.text_small, ui.k.c.text_muted) };
+        let ink = if self.lit { ui.k.c.text_base } else { ink };
         if let Some(room) = self.room {
             let icons = usize::from(self.changeable) as f32 * (ICON + ui.spacing.s3) + usize::from(drive) as f32 * (ICON + ui.spacing.s2);
             shown = super::shorten_path(&shown, room - icons, |t| rune::text::measure(t, &[], font, None).0);

@@ -143,7 +143,7 @@ impl MemoryService {
                 | TorrentCommand::Rename { .. }
                 | TorrentCommand::PlaceFiles { .. }
                 | TorrentCommand::CancelMove
-                | TorrentCommand::Replace => &[],
+                | TorrentCommand::Replace { .. } => &[],
             };
             let has = |i: &usize| self.files.get(&id).is_none_or(|fs| fs.iter().any(|f| f.index == *i));
             // Nothing waits behind a put-back (#468), as in the engine.
@@ -179,7 +179,7 @@ impl MemoryService {
             | TorrentCommand::CancelCheck
             | TorrentCommand::Move { .. }
             | TorrentCommand::CancelMove
-            | TorrentCommand::Replace => None,
+            | TorrentCommand::Replace { .. } => None,
         };
         // A Remove or a Delete cancels a move of its torrent first, as it comes (#24).
         if let TorrentCommand::Remove | TorrentCommand::Delete = &command {
@@ -524,8 +524,9 @@ impl MemoryService {
             return self.ended(seq, id, Observed::Failed(seq, id), failed, aborted);
         }
         let (how, failed) = match self.rename(id, &name, clash) {
-            Ok(Some(was)) => {
-                let left = Left { renamed: Some(was), ..self.keep(id, UndoAction::Rename) };
+            Ok(Some((was, placed))) => {
+                let placed = Some(placed).filter(|p| !p.is_empty());
+                let left = Left { renamed: Some(was), placed, ..self.keep(id, UndoAction::Rename) };
                 (Observed::Finished(seq, id, Some(left)), None)
             }
             Ok(None) => (Observed::Finished(seq, id, None), None),

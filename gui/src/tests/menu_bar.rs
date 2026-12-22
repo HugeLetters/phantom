@@ -253,9 +253,10 @@ fn clash() -> crate::model::moving::Clash {
         apply_to_rest: false,
         renames: None,
         places: false,
-        names: None,
-        other: None,
+        all: Vec::new(),
+        show_all: false,
         renaming: None,
+        other: None,
         explained: None,
     }
 }

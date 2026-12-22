@@ -135,7 +135,7 @@ fn partial_move() -> (Runtime<Phantom>, NoticeId) {
     wait(&mut rt, 0.5);
     rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::AbsolutePath::new("/Films").unwrap()));
     settle(&mut rt);
-    tap(&mut rt, "clash-use-existing");
+    super::moving::answer(&mut rt, proto::Clash::UseExisting);
     tap(&mut rt, "clash-cancel");
     wait(&mut rt, 1.0);
     assert_eq!(super::notice(&rt), Some("Moved 1 of 2"));
@@ -553,7 +553,7 @@ fn move_to_keeps_its_notice_when_its_clash_is_cancelled_and_drops_it_once_sent()
     press(&mut rt, id, MOVE_TO);
     settle(&mut rt);
     pick(&mut rt, Some("/Films"));
-    tap(&mut rt, "clash-use-existing");
+    super::moving::answer(&mut rt, proto::Clash::UseExisting);
     wait(&mut rt, 1.0);
     assert!(!notice_is_there(&rt, id), "one was sent: the notice goes");
 }

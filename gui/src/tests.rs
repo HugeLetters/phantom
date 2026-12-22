@@ -493,7 +493,7 @@ fn row_menu(rt: &mut Runtime<Phantom>, id: TorrentId) -> Vec<String> {
 /// Sends Replace for torrent `id`, as nothing in the menus does: the clash dialog and Resume's ask are
 /// its ways in.
 fn send_replace(rt: &mut Runtime<Phantom>, id: TorrentId) {
-    crate::model::command(&mut *rt.state.service, &[id], TorrentCommand::Replace);
+    crate::model::command(&mut *rt.state.service, &[id], TorrentCommand::Replace { keep: Default::default(), asked: None });
 }
 
 /// Picks `item` of Copy ▸ in torrent `id`'s row menu.

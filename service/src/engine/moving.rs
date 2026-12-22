@@ -36,7 +36,7 @@ use std::time::{Duration, Instant, SystemTime};
 use lifecycle::disk::Noted;
 use lifecycle::gate::{self, Act, May, Status, There};
 use lifecycle::moving::ladder::{File, Kind};
-use proto::{AbsolutePath, Clash, Found, NotMoved, Unavailable};
+use proto::{AbsolutePath, Answered, Choice, Found, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
 
 use super::Progress;
@@ -259,14 +259,15 @@ pub fn room(plan: &Plan) -> bool {
 /// The files at `files`' paths in `to` (each with its path inside the destination), as a clash
 /// tells them.
 pub fn found_at(to: &Path, files: &[(usize, PathBuf)]) -> Vec<Found> {
-    let at = files.iter().map(|(_, path)| to.join(path));
-    at.filter_map(|new| meta(&new).filter(|m| m.file_type().is_file()).and_then(|m| found(&new, &m))).collect()
+    let at = files.iter().map(|(i, path)| (*i, to.join(path)));
+    at.filter_map(|(i, new)| meta(&new).filter(|m| m.file_type().is_file()).and_then(|m| found(i, &new, &m))).collect()
 }
 
-/// What's at `path`, a file, as a clash tells it: what tells it from another put there since.
-fn found(path: &Path, m: &fs::Metadata) -> Option<Found> {
+/// What's at `path`, the new path of the torrent's file `index`, a file, as a clash tells it: what
+/// tells it from another put there since.
+fn found(index: usize, path: &Path, m: &fs::Metadata) -> Option<Found> {
     let path = AbsolutePath::new(path).ok()?;
-    Some(Found { path, dev: m.dev(), ino: m.ino(), len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() })
+    Some(Found { index, path, dev: m.dev(), ino: m.ino(), len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() })
 }
 
 /// What's at the path each of torrent `files` (each by index, with its path inside its
@@ -276,13 +277,14 @@ fn found(path: &Path, m: &fs::Metadata) -> Option<Found> {
 /// goes through it, nor over it.
 #[cfg(test)]
 pub fn found_in(to: &Path, name: Option<&str>, files: &[(usize, PathBuf)]) -> Result<Vec<Option<Found>>, PathBuf> {
-    found_at_paths(to, &files.iter().map(|(_, path)| new_path(path, name)).collect::<Vec<_>>())
+    found_at_paths(to, &files.iter().map(|(i, path)| (*i, new_path(path, name))).collect::<Vec<_>>())
 }
 
-/// What's at each of `paths` inside `to`, as [`found_in`] tells it.
-pub fn found_at_paths(to: &Path, paths: &[PathBuf]) -> Result<Vec<Option<Found>>, PathBuf> {
+/// What's at each of `paths` (each the new path of the torrent's file by index) inside `to`, as
+/// [`found_in`] tells it.
+pub fn found_at_paths(to: &Path, paths: &[(usize, PathBuf)]) -> Result<Vec<Option<Found>>, PathBuf> {
     let mut taken = Vec::new();
-    for path in paths {
+    for (index, path) in paths {
         let new = to.join(path);
         let folders = path.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty());
         for folder in folders.map(|a| to.join(a)) {
@@ -292,7 +294,7 @@ pub fn found_at_paths(to: &Path, paths: &[PathBuf]) -> Result<Vec<Option<Found>>
         }
         match meta(&new) {
             None => taken.push(None),
-            Some(m) if m.file_type().is_file() => taken.push(found(&new, &m)),
+            Some(m) if m.file_type().is_file() => taken.push(found(*index, &new, &m)),
             Some(_) => return Err(new),
         }
     }
@@ -306,7 +308,8 @@ pub fn found_at_paths(to: &Path, paths: &[PathBuf]) -> Result<Vec<Option<Found>>
 /// [`lifecycle::moving::ladder`] let it go, each as `found` says (in the same order), file by file
 /// (rule 7): its own at the old place is carried; a missing one or the person's, nothing; its own at
 /// the new path already (#517) is used as it is. Anything else at a new path is replaced or taken as
-/// `choice` says: taken (Use existing), its own copy at the old place goes to the Trash.
+/// `answer` says for that file: taken (Use existing), its own copy at the old place goes to the Trash.
+/// One it renames was given its new path by the caller, where nothing is.
 #[allow(clippy::too_many_arguments, reason = "each is a fact the plan is made of; the engine's lints are #586's")]
 pub fn plan(
     from: &Path,
@@ -314,7 +317,7 @@ pub fn plan(
     hash: &str,
     files: &[(usize, PathBuf, PathBuf)],
     found: &[File],
-    choice: Option<Clash>,
+    answer: Option<&Answered>,
     renames: bool,
     within: bool,
 ) -> Plan {
@@ -332,7 +335,7 @@ pub fn plan(
             index: *index,
             path: path.clone(),
             renamed,
-            kept: choice == Some(Clash::UseExisting) && at_new.is_some(),
+            kept: at_new.is_some() && answer.is_some_and(|a| a.choice(*index) == Some(Choice::UseExisting)),
             source: source(path).filter(|_| carried),
             replaces: at_new,
             staged: None,

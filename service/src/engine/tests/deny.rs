@@ -517,13 +517,66 @@ async fn replace_moves_the_persons_file_to_the_trash_and_downloads_the_torrents(
     let id = add(&engine, &downloads, source, false).await.unwrap().id;
     wait_for(&engine, id, Status::FilesDontMatch).await;
     let ia = index_of(&engine, id, "a.bin").await;
-    engine.command(id, TorrentCommand::Replace).await.unwrap();
+    engine.command(id, TorrentCommand::Replace { keep: Default::default(), asked: None }).await.unwrap();
     assert_eq!(trashed(dir.path()), [theirs], "the person's, whole, in the Trash");
     wait_for(&engine, id, Status::Seeding).await;
     assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a);
     assert_eq!(notes(&engine, id).await[&ia].why, Why::Chosen);
-    let again = engine.command(id, TorrentCommand::Replace).await.unwrap_err();
+    let again = engine.command(id, TorrentCommand::Replace { keep: Default::default(), asked: None }).await.unwrap_err();
     assert_eq!(refusal_of(again), TorrentRefusal::NothingToReplace);
+    engine.stop().await;
+}
+
+/// Replace keeps the person's files in `keep` (#1332): not trashed, set Off, so the torrent doesn't stop
+/// for them (rule 6) and seeds the rest; the others go to the Trash as ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn replace_keeps_the_files_it_is_told_to_and_sets_them_off() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    let (theirs_a, theirs_b) = (bytes(3 * PIECE, 0x5a), bytes(3 * PIECE, 0x6b));
+    std::fs::write(downloads.join("pack/a.bin"), &theirs_a).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), &theirs_b).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    let (ia, ib) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
+    engine.command(id, TorrentCommand::Replace { keep: [ib].into(), asked: None }).await.unwrap();
+    assert_eq!(trashed(dir.path()), [theirs_a], "only the one not kept in the Trash");
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a, "the torrent's own downloaded");
+    assert_eq!(std::fs::read(file(dir.path(), "b.bin")).unwrap(), theirs_b, "the kept one untouched");
+    let files = engine.details(id).await.unwrap().files;
+    assert_eq!((files[ia].priority, files[ib].priority), (proto::Priority::Normal, proto::Priority::Off), "the kept one set Off");
+    assert_eq!(notes(&engine, id).await[&ia].why, Why::Chosen);
+    engine.stop().await;
+}
+
+/// Replace names the files the person was asked about: one that stopped matching since refuses it,
+/// naming them all again, and nothing goes to the Trash, the kept one isn't set Off either.
+#[tokio::test(flavor = "multi_thread")]
+async fn replace_refuses_a_file_nobody_was_asked_about() {
+    let dir = temp();
+    let (_seeder, source, _, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    let theirs = bytes(3 * PIECE, 0x5a);
+    std::fs::write(downloads.join("pack/a.bin"), &theirs).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    let asked = vec![std::path::PathBuf::from("pack/a.bin")];
+    let later = bytes(4 * PIECE, 0x6b);
+    std::fs::write(downloads.join("pack/b.bin"), &later).unwrap();
+    let keep = [index_of(&engine, id, "a.bin").await].into();
+    let (_, why) = refusal(engine.command(id, TorrentCommand::Replace { keep, asked: Some(asked) }).await);
+    let TorrentRefusal::AsksFirst { yours } = why else { panic!("asks again: {why:?}") };
+    assert_eq!(yours.len(), 2, "both, the new one too: {yours:?}");
+    assert!(trashed(dir.path()).is_empty(), "nothing gone");
+    assert_eq!(std::fs::read(downloads.join("pack/b.bin")).unwrap(), later);
+    let files = engine.details(id).await.unwrap().files;
+    assert!(files.iter().all(|f| f.priority == proto::Priority::Normal), "nothing set Off");
     engine.stop().await;
 }
 
@@ -549,7 +602,7 @@ async fn replace_drops_every_undo_entry_of_its_torrent_and_nothing_else() {
     let [trashed, removed] = [stack[0], stack[1]];
     wait_for(&engine, id, Status::FilesDontMatch).await;
 
-    engine.command(id, TorrentCommand::Replace).await.unwrap();
+    engine.command(id, TorrentCommand::Replace { keep: Default::default(), asked: None }).await.unwrap();
     assert_eq!(super::seqs(&engine), [removed], "only its torrent's left");
     let left = super::left(&engine);
     assert!(left.contains(&proto::Left { seq: trashed, why: proto::Leave::Changed }), "{left:?}");
@@ -580,7 +633,7 @@ async fn resume_at_files_dont_match_asks_first_and_replace_runs_it() {
     settled(&engine).await;
     assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs, "nothing moved");
     wait_for(&engine, id, Status::FilesDontMatch).await;
-    engine.command(id, TorrentCommand::Replace).await.unwrap();
+    engine.command(id, TorrentCommand::Replace { keep: Default::default(), asked: None }).await.unwrap();
     assert_eq!(trashed(dir.path()), [theirs], "theirs, whole, in the Trash");
     wait_for(&engine, id, Status::Seeding).await;
     assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a, "it was paused, and runs");
@@ -634,7 +687,7 @@ async fn replace_leaves_the_engine_free_while_it_trashes() {
     let id = add(&engine, &downloads, source, false).await.unwrap().id;
     wait_for(&engine, id, Status::FilesDontMatch).await;
     super::super::trash::hold(&gate, true);
-    let over = engine.sent(id, TorrentCommand::Replace).await;
+    let over = engine.sent(id, TorrentCommand::Replace { keep: Default::default(), asked: None }).await;
     trash_waits(&gate).await;
     let answered = tokio::time::timeout(Duration::from_secs(10), engine.inspect(|_| ())).await;
     super::super::trash::hold(&gate, false);
@@ -662,7 +715,7 @@ async fn a_file_replace_couldnt_make_again_is_left_by_a_delete() {
     wait_for(&engine, id, Status::FilesDontMatch).await;
     super::super::trash::hold(&gate, true);
     checks.hold(true);
-    let over = engine.sent(id, TorrentCommand::Replace).await;
+    let over = engine.sent(id, TorrentCommand::Replace { keep: Default::default(), asked: None }).await;
     trash_waits(&gate).await;
     let again = bytes(PIECE, 0x33);
     std::fs::write(file(dir.path(), "a.bin"), &again).unwrap();
@@ -677,7 +730,7 @@ async fn a_file_replace_couldnt_make_again_is_left_by_a_delete() {
 
 /// Two torrents whose files share a path: the second's, added over the first's, doesn't match, and its
 /// Replace is refused, naming the first, whose file it is (its note names it). Nothing
-/// moves: the first's file stays, and it still seeds.
+/// moves: the first's file stays, and it still seeds. Replace with that file kept is carried out.
 #[tokio::test(flavor = "multi_thread")]
 async fn replace_a_file_another_torrent_uses_is_refused_naming_it() {
     let dir = temp();
@@ -693,13 +746,19 @@ async fn replace_a_file_another_torrent_uses_is_refused_naming_it() {
     wait_for(&engine, first, Status::Seeding).await;
     let second = add(&engine, &downloads, AddSource::TorrentFile(second), false).await.unwrap().id;
     wait_for(&engine, second, Status::FilesDontMatch).await;
-    let why = engine.command(second, TorrentCommand::Replace).await.unwrap_err();
+    let why = engine.command(second, TorrentCommand::Replace { keep: Default::default(), asked: None }).await.unwrap_err();
     let name = find(&engine, first).await.name.unwrap();
     let path = proto::AbsolutePath::new(file(dir.path(), "a.bin")).unwrap();
     assert_eq!(refusal_of(why), TorrentRefusal::UsedBy { other: proto::Named { id: first, name }, path });
     assert!(trashed(dir.path()).is_empty(), "nothing moved");
     assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a, "the first's file as it was");
     assert_eq!(find(&engine, second).await.status, Status::FilesDontMatch);
+    assert_eq!(find(&engine, first).await.status, Status::Seeding);
+    // Kept, it goes nowhere: nothing to refuse (#1332).
+    let keep = [index_of(&engine, second, "a.bin").await].into();
+    engine.command(second, TorrentCommand::Replace { keep, asked: None }).await.unwrap();
+    settled(&engine).await;
+    assert!(trashed(dir.path()).is_empty() && std::fs::read(file(dir.path(), "a.bin")).unwrap() == a, "still the first's");
     assert_eq!(find(&engine, first).await.status, Status::Seeding);
     engine.stop().await;
 }

@@ -59,8 +59,8 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   one, and are never the default. A dialog doesn't place its own buttons: it hands its
   `DialogButtons` (`ui/dialog.rs`) to `ui.dialog`, and a sheet's footer is the same block. In a clash
   dialog the default is Rename…, which only opens a name field: nothing goes to the Trash unless the
-  person picks Replace or Use existing. Enforced: `one_dialog_never_splits_its_buttons` in `gui/src/tests/resuming.rs`,
-  `the_choices_are_one_row_at_the_bottom_right`, `return_opens_rename_and_answers_nothing` in `gui/src/tests/moving.rs`.
+  person picks Replace or Use existing. Resume's is Cancel. Enforced: `one_dialog_never_splits_its_buttons` in `gui/src/tests/resuming.rs`,
+  `the_choices_are_one_row_at_the_bottom_with_rename_rightmost`, `return_presses_the_focused_button_not_use_existing` in `gui/src/tests/moving.rs`.
 - **A notice's title is Phantom's own words and the torrent's name** (#87): `Couldn't move “Sintel (4K)”`. Phantom's own words in it stay short (at most 40 characters without the name); paths, the drive and the reason go in the list under the title. It fits whole in the status bar at the 640 pt minimum width: the totals give way first (`views/status_bar.rs`), then a long name is cut in the middle with "…" (its start and its end kept) and the whole title is on the hover. The popover shows the title whole, wrapped. Enforced: `a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar` in `gui/src/tests/notices.rs`. Any other name, path or error from outside is in the list.
 - **A notice's severity is its mark's, not its words'** (#87): the popover's title and the bar's words are in the text's own color; the icon (ⓘ, ⚠, ⛔) carries the severity, in the bar as a small mark before the words (none for a ✓ receipt), and the pill is tinted by the worst. The connection's words stay as they are, with their colored dot (`gui/src/tests/notices.rs`).
 - **Button size:** Small for the status bar, notices and popovers; Regular for dialogs and sheets. Mini and Large are not used.
@@ -103,10 +103,18 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   never stacks (`tests/settings/fit.rs`).
 - **A scrolling list hints with an edge fade; a sheet's body with a hairline** (the user, 2026-12-17): a
   list's top edge fades while there's more above, its bottom while there's more below, nothing when all
-  of it shows: one block, `ui::fading` (`ui/scroll_fade.rs`), used by the folder browser, a clash's paths
-  and the notices' list. A sheet's body (too strong a fade there) shows a hairline right under it, exactly
-  the card's width, only while it can scroll. Enforced: `a_sheet_has_its_hairline_only_while_its_body_scrolls`,
+  of it shows: one block, `ui::fading` (`ui/scroll_fade.rs`), used by the folder browser, a clash dialog's unfolded list and the notices' list. A sheet's body (too strong a fade there) shows a hairline
+  right under it, exactly the card's width, only while it can scroll. Enforced: `a_sheet_has_its_hairline_only_while_its_body_scrolls`,
   `a_sheets_hairline_spans_the_card_with_no_gap`.
+- **A clash is asked about one file at a time** (the user, 2026-12-22, #1332): the clash dialog (Move,
+  Rename, Move to Folder…, a file's Rename…) and Resume's Replace name one file and show its path, the
+  answers along the bottom, "Apply to the remaining N" over them; the title counts the files of every
+  torrent asked about ("· 3 of 18"). Nothing happens on disk before the last answer. "Show all N", at the
+  end of the box's line, unfolds a list that is only to read (`Ui::file_lines`): every file, the one asked about
+  marked, the answers so far. Enforced: `each_file_is_asked_about_in_turn_and_the_answers_are_sent_together`,
+  `the_count_runs_over_every_torrents_files_and_cancel_skips_the_whole_torrent`,
+  `show_all_unfolds_every_file_with_its_answer_and_follows_the_one_asked_about` in `gui/src/tests/moving.rs`,
+  `each_of_the_persons_files_is_asked_about_and_those_kept_are_sent_by_index` in `gui/src/tests/resuming.rs`.
 - **A sheet's headings sit on bands** of the window's color across the card, in the one-style layout
   and in the two columns alike: they show which rows are headings and not settings. Enforced:
   `headings_sit_on_a_band_in_both_layouts`.

@@ -6,14 +6,18 @@
 //! files; its own name does nothing. The row shows the new name, and its info's as the original.
 //! ⌘Z on a Rename whose torrent is moving is refused rather than wait.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use lifecycle::Event;
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, ladder};
-use proto::{AbsolutePath, Action, TorrentId, TorrentRefusal};
+use proto::{AbsolutePath, Action, FilePath, TorrentId, TorrentRefusal};
 
 use super::MemoryService;
+
+/// A Rename's name before, and where each file its answer renamed on the way was (#1332).
+type Was = (String, BTreeMap<usize, FilePath>);
 
 impl MemoryService {
     /// Something is at `path` on the pretend disk: a Rename to it, or back to it, is refused.
@@ -40,10 +44,11 @@ impl MemoryService {
     }
 
     /// Renames torrent `id` to `name` now, `clash` answering what's at it: the name it had, if it
-    /// had another; none to its own name; or why not, as the engine refuses it. Answered, what was
-    /// there is the torrent's from then on: Replace sent it to the Trash, and Use existing took it,
-    /// which a Check follows, as after the engine's.
-    pub(super) fn rename(&mut self, id: TorrentId, name: &str, clash: Option<&proto::Answered>) -> Result<Option<String>, TorrentRefusal> {
+    /// had another, with where each file its answer renamed on the way was (#1332); none to its own
+    /// name; or why not, as the engine refuses it. Answered, what was there is the torrent's from then
+    /// on: Replace sent it to the Trash, and Use existing took it, which a Check follows, as after the
+    /// engine's; Rename left it, and the file went beside it, numbered or as named.
+    pub(super) fn rename(&mut self, id: TorrentId, name: &str, clash: Option<&proto::Answered>) -> Result<Option<Was>, TorrentRefusal> {
         let m = self.machines.get(&id).ok_or(TorrentRefusal::NotInList)?;
         lifecycle::decide(&m.state, &Event::Command(Action::Rename))?;
         let was = self.disk_name(id).ok_or(TorrentRefusal::NoInfoYet)?;
@@ -52,10 +57,11 @@ impl MemoryService {
             .ok()
             .and_then(|folder| self.anothers(id, &folder, Some(name)).map(|_| AbsolutePath::new(folder.join(name)).expect("absolute")));
         let at_name = if was == name { AtName::Own } else { self.at_name(id, &destination, name) };
+        let first = self.files.get(&id).and_then(|fs| fs.first()).map_or(0, |f| f.index);
         // Something at the new name: as the engine finds it at its first file's path there, a clash
         // (Q2 of ADR 0015's step 5). The fake has no inodes: never its own (#517).
         let found = match &at_name {
-            AtName::Taken(path) => vec![proto::Found { path: path.clone(), dev: 1, ino: id, len: 0, secs: 0, nanos: 0 }],
+            AtName::Taken(path) => vec![proto::Found { index: first, path: path.clone(), dev: 1, ino: id, len: 0, secs: 0, nanos: 0 }],
             AtName::Own | AtName::Free | AtName::Itself { .. } | AtName::Anothers { .. } => Vec::new(),
         };
         let mut files = self.files_at(id, &[]);
@@ -77,14 +83,34 @@ impl MemoryService {
                     .unwrap_or_else(|reason| TorrentRefusal::DestinationUnavailable { action: Action::Rename, reason }));
             }
         }
-        if let (Some(AtName::Taken(path)), Some(answer)) = (&asked.name, clash) {
-            self.taken_on_disk.retain(|p| p != &**path);
-            if answer.choice == proto::Clash::UseExisting {
+        let (mut name, mut placed) = (name.to_owned(), BTreeMap::new());
+        if let (Some(AtName::Taken(path)), Some(answer), Ok(at)) = (&asked.name, clash, &asked.at_destination.found) {
+            // The file its answer renames goes beside what's there (#1332), which stays.
+            let listed: Vec<(usize, PathBuf)> = self.files.get(&id).into_iter().flatten().map(|f| (f.index, f.path.clone())).collect();
+            let indices: Vec<usize> = listed.iter().map(|(i, _)| *i).collect();
+            let (base, news): (PathBuf, Vec<FilePath>) = match &listed[..] {
+                [_] => (destination.clone(), vec![FilePath::new(name.clone()).expect("a name")]),
+                _ => (destination.join(&name), listed.iter().map(|(_, p)| super::moving::written_path(p)).collect()),
+            };
+            let renamed = self.renames(id, at, &indices, &news, answer, &base)?;
+            if renamed.is_empty() {
+                self.taken_on_disk.retain(|p| p != &**path);
+            }
+            let uses = |(f, &i): (&ladder::File, &usize)| f.clashing().is_some() && answer.choice(i) == Some(proto::Choice::UseExisting);
+            if at.iter().zip(&indices).any(uses) {
                 self.event(id, Event::Command(Action::Check));
             }
+            match &listed[..] {
+                [_] => name = renamed.into_values().next().map_or(name, |p| p.to_string()),
+                _ => {
+                    placed =
+                        listed.iter().filter(|(i, _)| renamed.contains_key(i)).map(|(i, p)| (*i, super::moving::written_path(p))).collect();
+                    self.set_paths(id, &renamed);
+                }
+            }
         }
-        self.take_name(id, name);
-        Ok(Some(was))
+        self.take_name(id, &name);
+        Ok(Some((was, placed)))
     }
 
     /// What's at the name `name` in `folder` for torrent `id`, as the engine finds it for a Rename
@@ -165,7 +191,7 @@ mod tests {
             .with_torrents(vec![checking])
             .with_files(0, vec![file(0, "a.flac"), file(1, "b.flac")])
             .with_missing(0, &[1]);
-        assert_eq!(fake.rename(0, "Disc", None), Ok(Some("Album".into())));
+        assert_eq!(fake.rename(0, "Disc", None), Ok(Some(("Album".into(), Default::default()))));
         assert_eq!(fake.disk_name(0).as_deref(), Some("Disc"), "renamed");
     }
 }

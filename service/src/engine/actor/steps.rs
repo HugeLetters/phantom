@@ -504,7 +504,7 @@ impl Actor {
             | TorrentCommand::CancelCheck
             | TorrentCommand::Move { .. }
             | TorrentCommand::CancelMove
-            | TorrentCommand::Replace => None,
+            | TorrentCommand::Replace { .. } => None,
         };
         // A Remove or a Delete cancels a move of its torrent first, as it comes (#24).
         if let TorrentCommand::Remove | TorrentCommand::Delete = &command {
@@ -516,7 +516,7 @@ impl Actor {
             Some(action) => {
                 let renaming = match &command {
                     TorrentCommand::Rename { name, clash } => {
-                        Some(undo::Renaming { to: name.to_string(), clash: clash.clone(), was: None })
+                        Some(undo::Renaming { to: name.to_string(), clash: clash.clone(), was: None, layout: BTreeMap::new() })
                     }
                     TorrentCommand::PlaceFiles { .. } => None,
                     TorrentCommand::Pause
@@ -529,7 +529,7 @@ impl Actor {
                     | TorrentCommand::TrashFiles { .. }
                     | TorrentCommand::Move { .. }
                     | TorrentCommand::CancelMove
-                    | TorrentCommand::Replace => None,
+                    | TorrentCommand::Replace { .. } => None,
                 };
                 let parts: BTreeMap<TorrentId, Running> = doing
                     .iter()
@@ -547,7 +547,7 @@ impl Actor {
                             | TorrentCommand::Rename { .. }
                             | TorrentCommand::PlaceFiles { .. }
                             | TorrentCommand::CancelMove
-                            | TorrentCommand::Replace => (Vec::new(), None),
+                            | TorrentCommand::Replace { .. } => (Vec::new(), None),
                         };
                         // Its places as librqbit indexes the files, as asked.
                         let placing = match own {
@@ -567,7 +567,7 @@ impl Actor {
                             | TorrentCommand::Move { .. }
                             | TorrentCommand::Rename { .. }
                             | TorrentCommand::CancelMove
-                            | TorrentCommand::Replace => None,
+                            | TorrentCommand::Replace { .. } => None,
                         };
                         (*id, Running { renaming: renaming.clone(), placing, setting, ..self.running(*id, action, asked) })
                     })
@@ -839,7 +839,9 @@ impl Actor {
                     }
                     UndoAction::TrashFiles { .. } => self.trash_files(id, seq, running.asked.clone()).await,
                     UndoAction::Rename => match running.renaming.as_ref().map(|r| (r.to.clone(), r.clash.clone())) {
-                        Some((name, clash)) => self.start_rename(id, name, clash, super::moving::StepOf::Rename(seq)).await,
+                        Some((name, clash)) => {
+                            self.start_rename(id, name, clash, undo::Places::new(), super::moving::StepOf::Rename(seq)).await
+                        }
                         None => self.step_ended(seq, id, Over::Failed, Err(anyhow::anyhow!("a Rename without a name").into())),
                     },
                     UndoAction::PlaceFiles { .. } => match running.placing.as_ref().map(|p| (p.to.clone(), p.clash.clone())) {
@@ -861,7 +863,7 @@ impl Actor {
             },
             What::Command(TorrentCommand::Move { to, clash, name }) => self.start_move(seq, id, to, clash, name).await,
             // Its files that aren't its own go to the Trash first, then it's decided (`over.rs`).
-            What::Command(TorrentCommand::Replace) => self.replace(id, seq).await,
+            What::Command(TorrentCommand::Replace { keep, asked }) => self.replace(id, seq, keep, asked).await,
             What::Command(command) => {
                 let answer = self.command(id, command).await;
                 let ended = self.end(seq, id, Over::Finished(None));
@@ -1100,7 +1102,7 @@ fn touches<E>(what: &What<Running, E, TorrentCommand>, id: TorrentId) -> (Option
         What::Undo { .. } => (None, true),
         What::Command(
             command @ (TorrentCommand::Move { .. }
-            | TorrentCommand::Replace
+            | TorrentCommand::Replace { .. }
             | TorrentCommand::Resume
             | TorrentCommand::Check
             | TorrentCommand::CancelCheck),

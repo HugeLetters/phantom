@@ -223,8 +223,6 @@ async fn a_drive_that_tells_cases_apart_takes_a_name_in_another_case() {
     settled(&engine).await;
     assert!(engine.details(id).await.unwrap().tells_cases);
     let own = std::fs::read(pack.join("b.bin")).unwrap();
-    let free = engine.free_places(id, [(b, FilePath::new("C.bin").unwrap())].into()).await.unwrap();
-    assert_eq!(free[&b].as_str(), "C.bin", "not c.bin's");
     engine.command(id, place(&[(b, "B.bin")])).await.unwrap();
     moved(&engine, id).await;
     wait_for(&engine, id, Status::Seeding).await;
@@ -271,7 +269,7 @@ async fn a_persons_file_at_a_new_path_asks_and_replace_sends_it_to_the_trash() {
     assert_eq!(std::fs::read(pack.join("S1/b.bin")).unwrap(), b"mine", "nothing moved");
     let answered = TorrentCommand::PlaceFiles {
         to: [(b, FilePath::new("S1/b.bin").unwrap())].into(),
-        clash: Some(proto::Answered { choice: proto::Clash::Replace, found: files }),
+        clash: Some(proto::Answered::all(proto::Clash::Replace, files)),
     };
     engine.command(id, answered).await.unwrap();
     moved(&engine, id).await;

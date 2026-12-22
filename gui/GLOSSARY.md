@@ -391,3 +391,8 @@ Undo".
 The selected torrent the keyboard is on. Space in the list, and Torrent ▸ Pause or Resume, go by
 it: the one its row's button shows decides, ❚❚ pauses every selected torrent, ▶ resumes every one (an Error shows ▶: Space retries it).
 _Avoid_: current torrent, active torrent
+
+**Show all N** (#1332):
+The button in a clash dialog and Resume's Replace dialog that unfolds a list of every file asked about: the one asked about now
+marked, the answers so far beside those answered. Only to read; folded by default, and it stays unfolded for the next file.
+_Avoid_: details, expand

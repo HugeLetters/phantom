@@ -193,8 +193,6 @@ impl machine::Machine for Moves {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use machine::every;
     use machine::{DecideRow, Row, decide_table, sequences};
     use proto::{AbsolutePath, TorrentId};
@@ -207,17 +205,7 @@ mod tests {
     }
 
     fn mv(id: TorrentId) -> Move {
-        Move {
-            to: AbsolutePath::new("/Films").unwrap(),
-            order: vec![id],
-            skipped: Vec::new(),
-            selected: 1,
-            leaves: None,
-            rename: None,
-            place: None,
-            named: BTreeMap::new(),
-            answered: BTreeMap::new(),
-        }
+        Move::new(AbsolutePath::new("/Films").unwrap(), vec![id])
     }
 
     fn ask(id: TorrentId) -> Asking {
@@ -232,12 +220,13 @@ mod tests {
             apply_to_rest: false,
             renames: None,
             places: false,
-            names: None,
+            all: Vec::new(),
+            show_all: false,
             other: None,
             renaming: None,
             explained: None,
         };
-        Asking { move_: mv(id), clashing: [(id, Vec::new(), None)].into(), chosen: BTreeMap::new(), of: 1, dialog }
+        Asking { move_: mv(id), round: super::super::Round::default(), dialog }
     }
 
     /// The torrent a Move stands for in these samples: each is of one.

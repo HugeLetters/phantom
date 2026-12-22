@@ -717,10 +717,9 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         let to = proto::FilePath::new("Artwork/poster.jpg").expect("a path");
         model::moving::place_files(s, 4, std::collections::BTreeMap::from([(7, to)]));
     }),
-    // Rename… in a Place's clash dialog (#1019), which a script opens by pressing it: `place-clash-names`
-    // Deutsch.srt and English.srt going into Making of, both names taken; `place-clash-rename` the
-    // Rename… of English.srt to Spanish.srt, taken; `place-clash-many` every file going into Artwork,
-    // each name taken.
+    // A Place's clash dialog: `place-clash-names` Deutsch.srt and English.srt going into Making of, both
+    // names taken; `place-clash-rename` the Rename… of English.srt to
+    // Spanish.srt, taken; `place-clash-many` every file going into Artwork, each name taken.
     ("place-clash-names", |s| {
         let at = |name: &str| std::path::PathBuf::from(format!("/Users/me/Downloads/Big Buck Bunny (2008)/Making of/{name}"));
         let taken = demo_service().taken_on_disk(at("Deutsch.srt")).taken_on_disk(at("English.srt")).taken_on_disk(at("English (2).srt"));
@@ -767,7 +766,20 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("1");
         model::moving::start(s, vec![1], archive("/Clash"));
     }),
-    // `clash` where "Ubuntu Noble.iso" is taken too (#1019): a script presses Rename… and types that
+    // One conflict at a time (#1332): a Move of 18 files that are all there already ("· 1 of 18"), and
+    // the same torrent's Resume, all 18 the person's own. A script answers them.
+    ("clash-many", |s| {
+        s.service = Box::new(planet(moves().holding_all(format!("{ARCHIVE}/Series"))));
+        s.table.select("5");
+        model::moving::start(s, vec![5], archive("/Series"));
+    }),
+    ("resume-asks-many", |s| {
+        let all: Vec<usize> = (0..18).collect();
+        listed(s, planet(demo_service()).with_not_its_own(5, &all));
+        s.table.select("5");
+        model::replacing::resume(s, &[5]);
+    }),
+    // `clash` where "Ubuntu Noble.iso" is taken too: a script presses Rename… and types that
     // name, and the dialog asks again about it.
     ("clash-name-taken", |s| {
         s.service = Box::new(moves().taken_on_disk(format!("{ARCHIVE}/Clash/Ubuntu Noble.iso")));
@@ -885,7 +897,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("4");
         model::moving::start(s, vec![4], archive("/Films"));
     }),
-    // A clashing file whose path is longer than a line of the dialog (#420): it wraps, whole.
+    // A clashing file whose path is longer than a line of the dialog (#420): it's cut in the middle.
     ("clash-long-path", |s| {
         let folder = format!("{ARCHIVE}/Films and series/Documentaries about the history of the long and winding road/Season 01");
         s.service = Box::new(moves().holding_all(folder.clone()));
@@ -2135,6 +2147,27 @@ const ARCHIVE: &str = "/Volumes/Archive";
 /// A folder of the drive moves go to.
 fn archive(inside: &str) -> proto::AbsolutePath {
     proto::AbsolutePath::new(format!("{ARCHIVE}{inside}")).expect("absolute")
+}
+
+/// A torrent of 18 files, 5, in `service`.
+fn planet(service: MemoryService) -> MemoryService {
+    let episode = |season: usize, n: usize, ext: &str| format!("Season {season}/S0{season}E0{n}.{ext}");
+    let videos = (1..=2).flat_map(|season| (1..=6).map(move |n| (season, n))).map(|(season, n)| (episode(season, n, "mkv"), 900 * MIB));
+    let subtitles = (1..=5).map(|n| (episode(1, n, "srt"), MIB / 16));
+    let files = videos.chain(subtitles).chain([("poster.jpg".to_owned(), 2 * MIB)]).enumerate().map(|(index, (path, size_bytes))| File {
+        original: None,
+        index,
+        path: path.into(),
+        size_bytes,
+        progress_bytes: Some(size_bytes),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: true,
+        too_big: None,
+    });
+    let info = t(5, "Planet Earth (2006)", Status::Seeding, 10800 * MIB, 10800 * MIB, 0, 0, 3);
+    service.with_torrents(vec![info]).with_files(5, files.collect())
 }
 
 /// [`demo_service`] whose moves take 3 s: into `Clash` a file of each torrent is already, into

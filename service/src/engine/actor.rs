@@ -143,12 +143,6 @@ pub(super) enum Message {
         to: AbsolutePath,
         reply: oneshot::Sender<Result<proto::FileName, Failure>>,
     },
-    /// Free paths for a Place of torrent `id`'s files (`proto::Request::FreePlaces`).
-    FreePlaces {
-        id: TorrentId,
-        to: BTreeMap<usize, proto::FilePath>,
-        reply: oneshot::Sender<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
-    },
     /// Torrent `id`'s own folder, for the folders in it (`proto::Request::Folders`).
     OwnFolder {
         id: TorrentId,
@@ -988,7 +982,6 @@ impl Actor {
             Message::Add { .. }
             | Message::Clashes { .. }
             | Message::FreeName { .. }
-            | Message::FreePlaces { .. }
             | Message::OwnFolder { .. }
             | Message::Stream { .. }
             | Message::AddFinished { .. }
@@ -1014,7 +1007,6 @@ impl Actor {
             Message::Moves { to, moves, reply } => self.arrive_moves(to, moves, reply).await,
             Message::Clashes { ids, to, names, reply } => drop(reply.send(self.clashes(ids, to, names).await)),
             Message::FreeName { id, to, reply } => drop(reply.send(self.free_name(id, &to))),
-            Message::FreePlaces { id, to, reply } => drop(reply.send(self.free_places(id, &to))),
             Message::OwnFolder { id, reply } => drop(reply.send(self.own_folder(id))),
             Message::Stream { id, file, reply } => drop(reply.send(self.stream(id, file))),
             Message::AddFinished { id, task, added } => self.add_finished(id, task, added).await,
@@ -1217,7 +1209,7 @@ impl Actor {
 
     /// The person's files of torrent `id` that don't match, which a Replace sends to the Trash, each
     /// below the folder it was added into (it starts with the torrent's own folder or file name).
-    fn yours(&self, id: TorrentId) -> Vec<PathBuf> {
+    pub(super) fn yours(&self, id: TorrentId) -> Vec<PathBuf> {
         let Ok(details) = self.details(id) else { return Vec::new() };
         let Some(name) = details.location.file_name() else { return Vec::new() };
         let single = details.files.len() == 1;
@@ -2263,7 +2255,7 @@ impl Actor {
             | TorrentCommand::Move { .. }
             | TorrentCommand::Rename { .. }
             | TorrentCommand::PlaceFiles { .. }
-            | TorrentCommand::Replace => {
+            | TorrentCommand::Replace { .. } => {
                 unreachable!("a step is its lane's (`steps.rs`)")
             }
             TorrentCommand::CancelMove => unreachable!("answered as it comes, on no lane (`steps.rs`)"),

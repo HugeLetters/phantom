@@ -61,6 +61,9 @@ pub enum Place {
     /// The command palette: its own fill on the highlighted row, no hover of its own (the pointer
     /// moves the highlight).
     Palette,
+    /// A clash dialog's "Show all N" list, only to read: a band under the file asked about now, no
+    /// hover.
+    Asked,
     /// The App icon list: quiet tiles, the accent over what's in use, a tile's hover and press.
     Icons,
     /// A segmented choice: hover and press on the segments; the selection an indicator sliding
@@ -319,7 +322,6 @@ impl<'u> HighlightBuilder<'u> {
         self.in_use = in_use;
         self
     }
-    #[allow(dead_code, reason = "nothing Phantom draws through it is off yet")]
     pub fn off(mut self, off: bool) -> Self {
         self.off = off;
         self
@@ -473,6 +475,11 @@ pub fn phantom(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -> 
             let r = content.radius(k.radius.sm);
             // The pointer shows what a click runs; the keys move the pick.
             if f.selected { r.fill(ui.selected_fill()) } else { hover(r) }
+        }
+        Place::Asked => {
+            let r = content.radius(k.radius.sm);
+            // The text's own color, faint: the band shows on a dialog in Dark too.
+            if f.selected { r.fill(c.text_base.alpha(0.09)) } else { r }
         }
         Place::Icons => {
             // Every row is a quiet tile, so a chip the color of the sheet still stands off it; what's

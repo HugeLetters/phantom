@@ -13,6 +13,7 @@ mod button;
 mod color_picker;
 mod dialog;
 mod empty;
+mod file_lines;
 pub mod highlight;
 mod icon;
 mod local;
@@ -44,6 +45,7 @@ pub use blocks::{ProgressBar, StatusDot};
 pub use button::{ButtonData, Emphasis, Size};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::DialogButtons;
+pub use file_lines::FileLine;
 #[cfg(test)]
 pub use highlight::{HighlightAttach, HighlightFlags};
 pub use highlight::{HighlightData, HighlightWiring, On, Place, Shape};

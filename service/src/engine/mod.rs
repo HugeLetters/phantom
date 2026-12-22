@@ -458,15 +458,6 @@ impl Engine {
         self.ask(|reply| Message::Clashes { ids, to, names, reply }).await
     }
 
-    /// What `proto::Request::FreePlaces` says it does.
-    pub async fn free_places(
-        &self,
-        id: TorrentId,
-        to: std::collections::BTreeMap<usize, proto::FilePath>,
-    ) -> Result<std::collections::BTreeMap<usize, proto::FilePath>, Failure> {
-        self.ask(|reply| Message::FreePlaces { id, to, reply }).await?
-    }
-
     /// What `proto::Request::Folders` says it does: the actor names the torrent's own folder, and the
     /// disk is read on a thread of its own, so a drive slow to answer holds up nothing else.
     pub async fn folders(&self, id: TorrentId) -> Result<Vec<proto::FolderOnDisk>, Failure> {

@@ -822,7 +822,6 @@ impl Service {
                 Response::Clashes { clashing: self.running().await?.engine.clashes(ids, to, names).await? }
             }
             Request::FreeName { id, to } => Response::FreeName { name: self.running().await?.engine.free_name(id, to).await? },
-            Request::FreePlaces { id, to } => Response::FreePlaces { to: self.running().await?.engine.free_places(id, to).await? },
             Request::Folders { id } => Response::Folders { folders: self.running().await?.engine.folders(id).await? },
             Request::Stream { id, file } => Response::Stream { url: self.streaming.url(self, id, file).await? },
             Request::Undo => Response::Undone(self.running().await?.engine.undo().await?),

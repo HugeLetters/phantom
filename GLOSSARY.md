@@ -202,16 +202,9 @@ keeps what it had, without a check; it's **Moving** meanwhile. A missing file st
 new path, the person's stays where it is, and the torrent's own already there (moved in Finder) is
 used as it is. Another of its files at a new path, or a folder on the way to one, now or once
 moved (a swap, a chain), refuses it before anything is sent, said under Move; anything else at a
-new path brings the **clash dialog**, about the folder: Use existing, Replace, Rename… or Cancel.
-Rename… (#1019) turns the dialog's paths into a name field for each clashing file ("New names for 2 files
-in Season 1"; "A new name for poster.jpg in Season 1" for one, its button Rename if a file's Rename…
-started it, else Move), each holding a free name, the part before the extension selected, asked of the
-service as they open (`Request::FreePlaces`). Return sends all, Tab goes to the next field, Escape goes
-back to the choices, Cancel moves nothing, not even files that didn't clash; a name not allowed (empty,
-`/`, another file of the torrent's, two fields alike, only the case differing) sends nothing and is said
-under its field. The Place is sent again at the new paths with no answer to a clash, so nothing is
-replaced or used: a name taken by now refuses it whole, and the dialog asks only about the files still
-clashing, the other new names kept. A placed file shows its new path in the Files list, and its info's on hover ("Original:
+new path brings the **clash dialog**, about each such file in turn: Use existing, Replace, Rename… or
+Cancel, which moves nothing, not even files that didn't clash. The Place is sent again with the
+**clash answer** once the last file is answered. A placed file shows its new path in the Files list, and its info's on hover ("Original:
 Season 1/e01.mkv"). One step of Undo, which puts them back, asking nothing (anything at an old path
 refuses it).
 _Avoid_: organize, relocate (a file)
@@ -270,8 +263,15 @@ Verify a torrent's files on disk against its info, keeping what's valid. A torre
 running downloads whatever is missing; a paused or done one stays so.
 _Avoid_: recheck, verify, force recheck
 
+**Clash answer** (#1332):
+What a clash dialog sends with the command it asked about (`proto::Answered`): a choice for the
+rest (Use existing, Replace, or Rename: each such file goes beside what's there under its name
+numbered, ` (2)`), per-file choices by the torrent's file index that override it (Use existing,
+Replace, or Rename under a given name in the same folder), and the files it was shown. The same for a
+Move, a Rename and a Place; a file renamed so is placed on the way, its path in the record's map.
+
 **Replace**:
-One word for what a clash asks, and the only one: in a Move's or a Rename's clash dialog, and for a torrent whose **Files don't match** (no menu or palette item: the clash dialog asks it, and so does Resume). Its tooltip in a clash dialog (a Move's, a Rename's, a file's Place): "The files there go to the Trash, and the torrent's own take their place." For a torrent whose **Files don't match** (its question: "Replace your files with the torrent's? Yours go to the Trash.", under which are the paths of those files, up to three then "and N more", each below the folder the torrent was added into with a Reveal in Finder icon; the service names them in the refusal, `AsksFirst { yours }`): each
+One word for what a clash asks, and the only one: in a Move's or a Rename's clash dialog, and for a torrent whose **Files don't match** (no menu or palette item: the clash dialog asks it, and so does Resume). Its tooltip in a clash dialog (a Move's, a Rename's, a file's Place): "The file there goes to the Trash, and the torrent's own takes its place". For a torrent whose **Files don't match** (its question, for each of those files in turn: "Replace your poster.jpg with the torrent's? Yours goes to the Trash.", with **Keep yours** beside it, which leaves the file and sets it Off; the service names the files in the refusal, `AsksFirst { yours }`, and the Replace names them back: one that stopped matching since brings the question back, about them all): each
 file at its paths that isn't its own goes to the Trash (nothing is erased; Finder's Put Back brings it
 back), an empty one is made in its place for the torrent, and the torrent is checked: wanted running,
 it downloads them from nothing; paused, it stays paused. Refused, saying its files match, anywhere
@@ -393,24 +393,23 @@ list's order, and a torrent waiting its turn is **Waiting to move**: its Move is
 move** takes it out of the queue (a Remove or a Delete does too); meanwhile it runs as before, and
 what's asked of it (Pause, a priority) is done at once. Quitting puts back only the move under way:
 those not started don't happen; a restart for new settings waits only for the move under way, and
-the others still wait. A clash is asked about for each torrent that has one, before anything moves,
-one dialog after another in the list's order: Use existing, Replace, Rename… (the default: it only opens a name field) or Cancel, which skips
-only that torrent, with **Apply to the remaining N** giving the answer to the rest. A Move started
+the others still wait. Each clashing file is asked about before anything moves, one dialog after
+another, the torrents in the list's order ("· 3 of 18" counts the files of all of them): Use existing,
+Replace, Rename… (the default: it only opens a name field) or Cancel, which skips the whole torrent,
+whatever was answered for its files, with **Apply to the remaining N** giving the answer to every file
+left, of every torrent, and **Show all N** unfolding a list of the files with the answers so far. A Move started
 while another is asked about (its folder picker, its clash check or its dialogs) waits its turn:
 Moves are asked about one at a time, first in, first out. Another overlay (a menu, the palette, the
 notices popover) opening over the dialog only hides it: the Move waits with the answers given so
 far, and the dialog is back once that overlay closes. A dialog whose answer comes closes the
 popover, a menu or the palette (a Move's question beats what's open to look at), and waits only
-behind another question (the dialog of an Open of many). Only Cancel (or Escape) cancels. Rename… moves the
-torrent in under a name typed in the dialog (a Rename's rules). A name something is at asks again (#1019):
-before anything is sent the service is asked once more (`Request::Clashes` with the `names` given), and the
-dialog asks only about the torrents whose names clash, about each under its name, the answers already
-given kept; only a name taken after that, while the Move waits its turn, refuses it at its turn, in a
-notice. The field opens with a free name (`name (2)`, `(3)`… up to 999, the name's stem cut to keep it within 255 bytes, before the extension for a
-file), asked of the service as it opens (`Request::FreeName`); a name is one torrent's, so the box
-is hidden meanwhile. A clash with another listed torrent's files offers only **Show in list**, Cancel and Rename…,
-and says where it keeps its files ("Album can't go into Films", "Another torrent in the list keeps its files there:" and the path); Show in list skips this torrent, as Cancel does, and selects that one in the list; that torrent can be an earlier torrent of the same selection with the same paths; Replace or Use
-existing given to the rest passes over those, which are still asked about. An answer holds for the
+behind another question (the dialog of an Open of many). Only Cancel (or Escape) cancels. Rename… puts the
+file beside the one there under a name typed in the dialog (a Rename's rules), which opens with the file's
+own numbered (`name (2)`, `(3)`… before the extension); the files it's applied to are numbered by the
+service. A name something is at by then asks again about that file alone, the answers already given kept.
+A clash with another listed torrent's files offers only **Show in list**, Cancel and Rename…,
+and says where it keeps its files ("Album can't go into Films", "Another torrent in the list keeps its files there:" and the path); Rename… there moves the whole torrent in under another name (a free one offered, `Request::FreeName`), checked again before anything is sent (#1019: `Request::Clashes` with the `names` given); Show in list skips this torrent, as Cancel does, and selects that one in the list; that torrent can be an earlier torrent of the same selection with the same paths; an answer
+given to the rest passes over those, which are still asked about. An answer holds for the
 files the dialog showed, as they were: a torrent whose new folder changed by its turn (a file put
 there, an earlier move's files at its paths) isn't moved, and the notice lists it: "Its new folder
 changed while it waited", with the path. A file another torrent in the list has (where it is, or
@@ -432,8 +431,8 @@ keystroke. Its files are renamed as a Move on the same drive does,
 and it keeps what it had, without a check. What's at the new name is decided file by file, as for
 **Move to…** (rule 7): a folder there is merged into, the torrent's own files there are used as they
 are, and anything else at one of its files' paths brings Move's **clash dialog**, asking about the
-new name ("Live is already in Downloads"): Use existing, Replace, Rename… (another name, its field's
-button Rename) or Cancel (`phantom rename --clash`). Another torrent in the list keeping its files
+new name ("Live is already in Downloads"), file by file: Use existing, Replace, Rename… (another name)
+or Cancel (`phantom rename --clash`). Another torrent in the list keeping its files
 there refuses it, and so does a file or link at the name of a torrent of several files (no folder to
 merge into). A Rename waits its turn behind a Move being asked
 about. Its undo asks nothing: anything at its paths under the old name refuses it (the path is
