@@ -66,7 +66,7 @@ src/paint.rs            # layers, outlines, halftone, hatching
 src/noise.rs            # seeded noise; value, fractal and ridged noise
 src/nebula.rs           # the generated nebula texture
 src/motion.rs           # eased component amounts, progress report smoothing
-scripts/                # render.sh, reference.sh and their pointer scripts
+scripts/                # render.sh, bars.sh (the status boards), reference.sh and their pointer scripts
 tools/px.ts             # pixel checks on renders
 ```
 
@@ -84,15 +84,15 @@ are. `motion` and `noise` read the sketch's state (`S`) for time, pointer and se
 - **Nebulae:** they're generated from domain-warped fractal noise and a seed (`nebula_rgba`). Make
   a texture per session from a random seed, and drift it. Nebulae that truly morph need a GPU
   shader through Rune's effect slots (`El::effect`), evaluated per pixel each frame.
-- **Fonts:** every face is a macOS system font, named rather than bundled. Rune doesn't look
+- **Fonts:** Phantom Thieves is set in the three faces the app bundles
+  (`gui/src/style/thieves/fonts`); off the Mac, put them in `P5_FONT_DIR`. Jose's shop's face is a
+  macOS system font, named rather than bundled. Rune doesn't look
   system fonts up by name, and a face it hasn't loaded silently falls back to Inter. `main.rs`
   reads the files from `/System/Library/Fonts` at start, and a theme needs the same. No fan-made
   Persona 5 font is bundled: they have no licence, or forbid apps.
 - **Motion is always on** in the sketch. In the app it becomes a setting.
 
-The ransom letters swap between five faces, following a fan's guide to Persona 5 Royal's menu
-fonts: Futura, Times New Roman, Superclarendon (a Clarendon), Helvetica Neue and Avenir Next (for
-ITC Avant Garde). Fonts that may look nicer, to try later:
+The ransom letters swap between the three bundled faces. Fonts that may look nicer, to try later:
 
 | Role | Font | Licence |
 |---|---|---|

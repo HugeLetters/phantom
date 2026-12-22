@@ -26,7 +26,7 @@ for th in "${themes[@]}"; do
   run final $((620 + extra)) --snap "$OUT/$th-board.png" --scale 2 --at 2.0
   run final $((620 + extra)) --snap "$WORK/$th-x3.png" --scale 3 --at 2.0
   # The progress column with the status words beside it and the names' ends before it.
-  enc -i "$WORK/$th-x3.png" -vf "crop=1140:1680:820:150" -frames:v 1 "$OUT/$th-zoom.png"
+  enc -i "$WORK/$th-x3.png" -vf "crop=1260:1680:820:150" -frames:v 1 "$OUT/$th-zoom.png"
 
   f=$WORK/$th-change
   rm -rf "$f" "$f-slow"; mkdir -p "$f" "$f-slow"
