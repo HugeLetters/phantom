@@ -27,13 +27,12 @@ use crate::{BAR_H, Parts, ROW_H, cells};
 pub static PARTS: Parts =
     Parts { background, brand, field, button, panel, header, row: torrent_row, progress, list_font, cell, status, errors };
 
-/// Torrent names and statuses: Optima, the macOS cousin of the Optima Nova Black that Persona 5
-/// Royal sets its English lists in.
+/// Torrent names and statuses: the bundled rounded sans, or Jose's.
 pub(crate) fn list_font(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, 600.0).family(Family::Named(JOSE_SHOP_FAMILY));
     }
-    TextStyle::new(size, weight.max(800.0)).family(Family::Named("Optima"))
+    TextStyle::new(size, weight.min(700.0)).family(Family::Named(ROUNDED))
 }
 
 pub(crate) fn background(s: &S, w: f32, h: f32) -> El {
@@ -365,26 +364,104 @@ pub(crate) fn muted() -> Color {
     if jose_shop() { hex("#f3eeb6") } else { hex("#a8a8a8") }
 }
 
-/// A different bar for each state, so the state reads at a glance, and the percent beside it.
+/// The progress cell: the status's bar, and the number beside it in a block of one width.
 pub(crate) fn progress(s: &S, t: &Torrent, w: f32) -> El {
-    if t.kind.new_status() {
-        return crate::status::progress(s, t, w);
-    }
-    let bw = w - 52.0;
-    let h = 12.0;
-    let (pw, ph) = (46.0, 17.0);
-    // The pill reports the client's number as it is; only the bar is smoothed. A torrent still
-    // fetching its info shows "??" while the report is 0, not while the smoothed bar is.
-    let pct = if s.board.is_some() && t.kind.halted() {
-        // Today's Phantom: a halted bar has no number (ADR 0015).
-        "—".to_owned()
-    } else if t.kind == Kind::Fetching && reported_progress(s, t) <= 0.0 {
-        "??".to_owned()
-    } else {
-        format!("{:.0}%", (reported_progress(s, t) * 100.0).floor())
+    let bw = w - 6.0 - block().0;
+    row().w(w).items_center().gap(6.0).child(bar(s, t, bw)).child(pill(s, t))
+}
+
+/// A bar's height.
+pub(crate) const BAR: f32 = 12.0;
+
+/// Where a stopped bar's clock stands.
+const STILL: f32 = 0.55;
+
+/// The bar a status is drawn with, one of the six designs, as that design draws it. A status
+/// standing still gets its bar with the clock stopped.
+pub(crate) fn barred(s: &S, t: &Torrent) -> (S, Torrent) {
+    let (kind, stopped) = match t.kind {
+        Kind::Done | Kind::WaitingToMove => (Kind::Downloading, true),
+        Kind::Moving => (Kind::Downloading, false),
+        Kind::WaitingForDrive => (Kind::Fetching, false),
+        Kind::Unchecked => (Kind::Fetching, true),
+        Kind::MissingFiles | Kind::FilesDontMatch | Kind::DestUnavailable => (Kind::Error, false),
+        k => (k, false),
     };
+    let mut bar = Torrent { kind, ..*t };
+    // An error's bar is full (the sweep scenes still run it through its whole range).
+    if kind == Kind::Error && s.progress_demo.is_none() {
+        bar.progress = 1.0;
+    }
+    let mut s = s.clone();
+    if stopped {
+        s.t = STILL;
+    }
+    (s, bar)
+}
+
+/// The number block's width and the face of its number: the width of "100%" as it's measured in
+/// that face, plus even padding (and, on the Phantom Thieves, the slant), the same for every row.
+pub(crate) fn block() -> (f32, rune::TextStyle) {
+    let font = if jose_shop() { list_font(13.5, 800.0).features("'tnum' 1") } else { caps(14.0, 800.0) };
+    let (tw, _) = rune::text::measure("100%", &[], font, None);
+    let (pad, slant) = if jose_shop() { (5.0, 0.0) } else { (5.0, 5.0) };
+    ((tw + 2.0 * pad + slant).ceil(), font)
+}
+
+/// The number: the client's report as it is (only the bar is smoothed), or "??" where there is
+/// none, grey, or red for an error.
+pub(crate) fn pill(s: &S, t: &Torrent) -> El {
+    let (pw, font) = block();
+    let ph = 17.0;
+    let reported = reported_progress(s, t);
+    let unknown = match t.kind {
+        Kind::Fetching => reported <= 0.0,
+        k => k.unknown() && s.progress_demo.is_none(),
+    };
+    let pct = if unknown { "??".to_owned() } else { format!("{:.0}%", (reported * 100.0).floor()) };
+    let sel = is_selected(s, t);
     if jose_shop() {
-        return row().w(w).items_center().gap(6.0).child(jose_shop_bar(s, t, bw, h)).child(jose_shop_pill(s, t, &pct, pw, ph));
+        let ink = match (unknown, t.kind.error_tone(), sel) {
+            (true, true, false) => hex("#ff5a6a"),
+            (true, true, true) => hex("#c0001f"),
+            (true, false, false) => hex("#a2a6b4"),
+            (true, false, true) => hex("#77735a"),
+            (false, _, true) => on_select(),
+            (false, _, false) => paper(),
+        };
+        return el().size(pw, ph).center().child(text(pct).font(font).color(ink));
+    }
+    let slab = vec![[5.0, 0.0], [pw, 0.0], [pw - 5.0, ph], [0.0, ph]];
+    let mut pill = Shape::new();
+    // On the selection the block turns deep red, but stays paper for "??", whose grey and red
+    // wouldn't read on it.
+    pill = pill.fill(slab, if sel && !unknown { deep() } else { paper() });
+    if sel {
+        // The cyan sliver pulses, as on the game's selected item count.
+        let pulse = 3.0 + 3.0 * (0.5 + 0.5 * (s.t * 5.0).sin());
+        pill = pill.fill(vec![[pw - 3.0, -1.0], [pw + pulse, ph * 0.3], [pw - 3.0 + pulse * 0.4, ph + 1.0], [pw - 8.0, ph]], cyan());
+    }
+    let ink = if unknown {
+        if t.kind.error_tone() { red() } else { hex("#86868a") }
+    } else if sel {
+        paper()
+    } else {
+        match barred(s, t).1.kind {
+            Kind::Downloading => red(),
+            Kind::Paused => hex("#777777"),
+            _ => black(),
+        }
+    };
+    el().size(pw, ph).center().child(layer(pill, pw, ph)).child(text(pct).font(font).color(ink))
+}
+
+/// The status's bar, `bw` wide.
+pub(crate) fn bar(s: &S, t: &Torrent, bw: f32) -> El {
+    let h = BAR;
+    let (s, t) = barred(s, t);
+    let (s, t) = (&s, &t);
+    if jose_shop() {
+        return jose_shop_bar(s, t, bw, h);
     }
     // 0 is drawn as the smallest stub, as 1% looks: drawing nothing there left a stray sliver for
     // a frame. Fetching keeps 0 for "no value yet".
@@ -401,23 +478,9 @@ pub(crate) fn progress(s: &S, t: &Torrent, w: f32) -> El {
         Kind::Error => Shape::new().fill(moved(&level, 2.5, 2.5), error_c()).fill(level.clone(), black()),
         _ => Shape::new().fill(moved(&level, 2.5, 2.5), paper()).fill(level.clone(), black()),
     };
-    let (sh, mut ink) = straight_fill(s, t, sh, &level, bw, h, fw);
+    let sh = straight_fill(s, t, sh, &level, bw, h, fw);
     let twitch = if t.kind == Kind::Error && (s.t * 0.7).fract() < 0.08 { (s.t * 90.0).sin() * 1.5 } else { 0.0 };
-    // The percent in a slanted pill, as the game sets item counts; on the selection it turns dark
-    // red with a cyan sliver.
-    let mut pill = Shape::new();
-    if is_selected(s, t) {
-        pill = pill.fill(vec![[5.0, 0.0], [pw, 0.0], [pw - 5.0, ph], [0.0, ph]], deep());
-        // The cyan sliver pulses, as on the game's selected item count.
-        let pulse = 3.0 + 3.0 * (0.5 + 0.5 * (s.t * 5.0).sin());
-        pill = pill.fill(vec![[pw - 3.0, -1.0], [pw + pulse, ph * 0.3], [pw - 3.0 + pulse * 0.4, ph + 1.0], [pw - 8.0, ph]], cyan());
-        ink = paper();
-    } else {
-        pill = pill.fill(vec![[5.0, 0.0], [pw, 0.0], [pw - 5.0, ph], [0.0, ph]], paper());
-    }
-    let bar = el().size(bw, h).child(layer(sh, bw, h)).offset(twitch, 0.0);
-    let tag = el().size(pw, ph).center().child(layer(pill, pw, ph)).child(text(pct).font(caps(14.0, 900.0)).color(ink));
-    row().w(w).items_center().gap(6.0).child(bar).child(tag)
+    el().size(bw, h).child(layer(sh, bw, h)).offset(twitch, 0.0)
 }
 
 pub(crate) fn status(s: &S, w: f32) -> El {

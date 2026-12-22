@@ -82,27 +82,35 @@ pub fn cyan() -> Color {
     hex("#3fe0f0")
 }
 
-// ------------------------------------------------------------------ fonts (macOS system fonts)
+// ------------------------------------------------------------------ fonts
 
-/// Condensed caps for labels: Avenir Next Condensed ships with macOS, so a theme can name it
-/// without bundling it.
+// Phantom Thieves is set in the three faces the app bundles (gui/src/style/thieves/fonts, the
+// same name lists as its fonts.rs), so it looks the same on every system. Each is one weight.
+/// The serif: Besley Black.
+pub const SERIF: &str = "Besley, Besley Black, Superclarendon, DejaVu Serif";
+/// The rounded sans most text is set in: Nunito Bold.
+pub const ROUNDED: &str = "Nunito, Arial Rounded MT Bold, DejaVu Sans";
+/// The geometric sans for figures and a few letters: Jost* Heavy.
+pub const GEOMETRIC: &str = "Jost*, Jost, Futura, DejaVu Sans";
+
+/// Caps for labels and numbers.
 pub fn caps(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(700.0)).family(Family::Named(JOSE_SHOP_FAMILY)).tracking(0.3);
     }
-    TextStyle::new(size, weight).family(Family::Named("Avenir Next Condensed")).tracking(0.4)
+    TextStyle::new(size, 800.0).family(Family::Named(GEOMETRIC)).tracking(0.4).features("'tnum' 1")
 }
 pub fn sans(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(600.0)).family(Family::Named(JOSE_SHOP_FAMILY));
     }
-    TextStyle::new(size, weight).family(Family::Named("Avenir Next"))
+    TextStyle::new(size, 700.0).family(Family::Named(ROUNDED))
 }
 pub fn figures(size: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, 500.0).family(Family::Named(JOSE_SHOP_FAMILY)).features("'tnum' 1");
     }
-    TextStyle::new(size, 600.0).family(Family::Named("Avenir Next Condensed")).features("'tnum' 1")
+    TextStyle::new(size, 800.0).family(Family::Named(GEOMETRIC)).features("'tnum' 1")
 }
 
 // ------------------------------------------------------------------ state
@@ -263,8 +271,9 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Halted (ADR 0015): no number, "—" in the pill.
-    pub fn halted(self) -> bool {
+    /// No number to show: "??" in the pill. (A torrent fetching its info has none either, until
+    /// it reports some.)
+    pub fn unknown(self) -> bool {
         matches!(
             self,
             Kind::Error | Kind::Unchecked | Kind::MissingFiles | Kind::FilesDontMatch | Kind::DestUnavailable | Kind::WaitingForDrive
@@ -273,10 +282,6 @@ impl Kind {
     /// Phantom words these in the error tone: they need the person.
     pub fn error_tone(self) -> bool {
         matches!(self, Kind::Error | Kind::MissingFiles | Kind::FilesDontMatch | Kind::DestUnavailable)
-    }
-    /// Drawn by src/status.rs, not the six bars' code.
-    pub fn new_status(self) -> bool {
-        !matches!(self, Kind::Downloading | Kind::Seeding | Kind::Checking | Kind::Paused | Kind::Fetching | Kind::Error)
     }
 }
 
