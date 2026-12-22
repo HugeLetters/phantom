@@ -6,6 +6,7 @@
 //! (toolbar, list, status bar), and as a component sheet.
 
 mod common;
+mod destructive;
 mod foundation;
 mod jose_shop;
 mod motion;
@@ -264,7 +265,9 @@ fn sheet(s: &S, p: &Parts) -> El {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let p = &themes::PARTS;
-    if s.stage.is_some() {
+    if let Some(b) = s.board {
+        destructive::view(s, b)
+    } else if s.stage.is_some() {
         foundation::view(s, p)
     } else if s.sheet {
         sheet(s, p)
@@ -391,6 +394,21 @@ fn main() {
                 common::set_theme(Theme::JoseShop);
                 s.status_flip = true;
             }),
+            // The destructive button (#1012), see destructive.rs.
+            ("phantom-thieves-destructive-sheet", |s| s.board = Some(destructive::Board::Sheet)),
+            ("phantom-thieves-destructive-zoom", |s| s.board = Some(destructive::Board::Zoom)),
+            ("phantom-thieves-destructive-1", |s| s.board = Some(destructive::Board::Close(1))),
+            ("phantom-thieves-destructive-2", |s| s.board = Some(destructive::Board::Close(2))),
+            ("phantom-thieves-destructive-3", |s| s.board = Some(destructive::Board::Close(3))),
+            ("phantom-thieves-destructive-4", |s| s.board = Some(destructive::Board::Close(4))),
+            ("phantom-thieves-destructive-clash-1", |s| foundation::destructive_scene(s, 1, false)),
+            ("phantom-thieves-destructive-clash-2", |s| foundation::destructive_scene(s, 2, false)),
+            ("phantom-thieves-destructive-clash-3", |s| foundation::destructive_scene(s, 3, false)),
+            ("phantom-thieves-destructive-clash-4", |s| foundation::destructive_scene(s, 4, false)),
+            ("phantom-thieves-destructive-resume-1", |s| foundation::destructive_scene(s, 1, true)),
+            ("phantom-thieves-destructive-resume-2", |s| foundation::destructive_scene(s, 2, true)),
+            ("phantom-thieves-destructive-resume-3", |s| foundation::destructive_scene(s, 3, true)),
+            ("phantom-thieves-destructive-resume-4", |s| foundation::destructive_scene(s, 4, true)),
             // The foundation parts (#1012, step 1): `<theme>-<part>-<option>`, see foundation.rs.
             ("phantom-thieves-dialog-1", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 1)),
             ("phantom-thieves-dialog-2", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 2)),

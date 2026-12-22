@@ -1,0 +1,7 @@
+[
+  {"t": 0.2, "type": "move", "key": "away"},
+  {"t": 0.9, "type": "move", "key": "d-replace"},
+  {"t": 1.9, "type": "down", "key": "d-replace"},
+  {"t": 2.7, "type": "up", "key": "d-replace"},
+  {"t": 3.5, "type": "move", "key": "away"}
+]

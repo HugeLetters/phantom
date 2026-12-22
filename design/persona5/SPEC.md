@@ -110,8 +110,8 @@ from wherever the element is, and no transition is written for a pair of states.
   - **Shadow:** fades out.
 - **Press:** a red slab wipes in from the right over the face, the letters turning paper on its
   side of the wipe. The button shrinks to 92%. Release wipes it back out to the right.
-- **Disabled:** the face and rim fade to deep red, a hatch fades in and the shadow fades out. The
-  ransom letters stay, dimmed to `#d2505a`.
+- **Disabled:** the slab and its letters grey out (lightness kept but pulled toward the middle, the
+  hue gone), the shadow stays, and a red stroke strikes it through on the slant.
 
 ### List
 

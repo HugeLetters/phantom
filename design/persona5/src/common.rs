@@ -148,6 +148,8 @@ pub struct S {
     pub play: bool,
     /// A foundation part's scene (`foundation`): which part and option, and its panel's life.
     pub stage: Option<crate::foundation::Stage>,
+    /// The destructive button's sheets and close-ups (`destructive`).
+    pub board: Option<crate::destructive::Board>,
 }
 
 impl S {
@@ -168,6 +170,7 @@ impl S {
             status_flip: false,
             play: false,
             stage: None,
+            board: None,
         }
     }
 
