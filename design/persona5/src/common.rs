@@ -382,3 +382,8 @@ pub const ERRORS: &[(&str, &str)] = &[
 /// Column widths of the torrent list (Name takes the rest).
 pub const COLS: [(&str, f32); 7] =
     [("Progress", 150.0), ("Status", 116.0), ("Size", 70.0), ("Down", 78.0), ("Up", 78.0), ("Peers", 48.0), ("ETA", 44.0)];
+
+/// The columns that fit: a narrow window keeps the first three, as Phantom's list drops the rest.
+pub fn cols() -> &'static [(&'static str, f32)] {
+    if crate::win().0 < 800.0 { &COLS[..3] } else { &COLS }
+}

@@ -45,8 +45,9 @@ impl Part {
     /// How many options each theme has for it.
     pub fn options(self) -> u8 {
         match self {
-            // Phantom Thieves has 11, Jose's shop 8 (round 2 added 5–10 and 5–8, round 3 PT's 11).
-            Part::Dialog => 11,
+            // Phantom Thieves has 20, Jose's shop 8 (round 2 added 5–10 and 5–8, round 3 PT's 11,
+            // round 4 PT's 12–20).
+            Part::Dialog => 20,
             _ => 3,
         }
     }
@@ -155,13 +156,15 @@ pub fn view(s: &S, p: &Parts) -> El {
     let st = s.stage.as_ref().expect("a stage");
     let base = crate::window(s, p);
     let over = match st.part {
+        Part::Dialog if pt() && st.opt >= 12 => dialog_r4(s, p, st),
         Part::Dialog => dialog(s, p, st),
         Part::Menu => menu(s, st),
         Part::Popover => popover(s, p, st),
         Part::Tooltip => tooltips(s, st),
         Part::Tabs => tabs(s, st),
     };
-    el().w(W).h(H).child(base).child(over.pin(Some(0.0), Some(0.0), None, None))
+    let (w, h) = crate::win();
+    el().w(w).h(h).child(base).child(over.pin(Some(0.0), Some(0.0), None, None))
 }
 
 // ------------------------------------------------------------------ shared
@@ -511,8 +514,9 @@ fn dialog_motion(pt: bool, n: u8, lf: Result<f32, f32>) -> (f32, f32, f32, f32, 
 
 fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
     let k = k.clamp(0.0, 1.0);
+    let (win_w, win_h) = crate::win();
     let mut sh = Shape::new();
-    let full = vec![[0.0, 0.0], [W, 0.0], [W, H], [0.0, H]];
+    let full = vec![[0.0, 0.0], [win_w, 0.0], [win_w, win_h], [0.0, win_h]];
     if pt() {
         // Round 2: 5 is 2's red hatch drifting, 6 the same in black, 7 is 1's; the shapes 8–10
         // take the recommended one.
@@ -520,24 +524,24 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
             5 => 21,
             6 => 22,
             7 => 1,
-            8..=11 => PT_SHAPE_SCRIM,
+            8..=20 => PT_SHAPE_SCRIM,
             k => k,
         };
         match kind {
             // Black, with the halftone dots growing in from the corners.
             1 => {
                 sh = sh.fill(full, black().alpha(0.5 * k));
-                sh = halftone(sh, W, H, 12.0, black().alpha(k), |x, y| {
+                sh = halftone(sh, win_w, win_h, 12.0, black().alpha(k), |x, y| {
                     // From the corners only.
-                    let d = [(0.0, 0.0), (W, 0.0), (0.0, H), (W, H)].iter().map(|(cx, cy)| (x - cx).hypot(y - cy)).fold(f32::MAX, f32::min);
+                    let d = [(0.0, 0.0), (win_w, 0.0), (0.0, win_h), (win_w, win_h)].iter().map(|(cx, cy)| (x - cx).hypot(y - cy)).fold(f32::MAX, f32::min);
                     (7.0 - d / 32.0).max(0.0) * k
                 });
             }
             // Deep red with a black hatch, swept in from the left.
             2 => {
-                let x = W * k;
-                sh = sh.fill(vec![[0.0, 0.0], [x + 80.0, 0.0], [x, H], [0.0, H]], hex("#3a0006").alpha(0.62));
-                sh = hatch(sh, x + 80.0, H, 14.0, 2.0, black().alpha(0.35 * k), 0.0);
+                let x = win_w * k;
+                sh = sh.fill(vec![[0.0, 0.0], [x + 80.0, 0.0], [x, win_h], [0.0, win_h]], hex("#3a0006").alpha(0.62));
+                sh = hatch(sh, x + 80.0, win_h, 14.0, 2.0, black().alpha(0.35 * k), 0.0);
             }
             // 2's sweep, its hatch drifting slowly to the right, 9 pt a second, and a faint light
             // band sliding across along the slant every 8 s. Deep red with black lines, or black
@@ -547,24 +551,24 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
             // drawn while it's in, so a closed dialog leaves no sliver at the top left (round 3).
             21 | 22 => {
                 if k <= 0.001 {
-                    return layer(sh, W, H).inert();
+                    return layer(sh, win_w, win_h).inert();
                 }
-                let x = (W + 80.0) * k - 80.0;
+                let x = (win_w + 80.0) * k - 80.0;
                 let (tint, lines, glow) = if kind == 21 {
                     (hex("#3a0006").alpha(0.62), black().alpha(0.35 * k), hex("#ff3344").alpha(0.07 * k))
                 } else {
                     (black().alpha(0.62), hex("#3c3c3c").alpha(0.6 * k), paper().alpha(0.05 * k))
                 };
-                sh = sh.fill(vec![[-1.0, 0.0], [x + 80.0, 0.0], [x, H], [-1.0, H]], tint);
-                sh = swept_hatch(sh, x, H, 14.0, 2.0, lines, s.t * 9.0);
-                let span = W + H + 400.0;
-                let b = (s.t * span / 8.0).rem_euclid(span) - H - 200.0;
-                sh = sh.fill(vec![[b + H, 0.0], [b + H + 160.0, 0.0], [b + 160.0, H], [b, H]], glow);
+                sh = sh.fill(vec![[-1.0, 0.0], [x + 80.0, 0.0], [x, win_h], [-1.0, win_h]], tint);
+                sh = swept_hatch(sh, x, win_h, 14.0, 2.0, lines, s.t * 9.0);
+                let span = win_w + win_h + 400.0;
+                let b = (s.t * span / 8.0).rem_euclid(span) - win_h - 200.0;
+                sh = sh.fill(vec![[b + win_h, 0.0], [b + win_h + 160.0, 0.0], [b + 160.0, win_h], [b, win_h]], glow);
             }
             // Black, with the red rays turning behind the dialog.
             3 => {
                 sh = sh.fill(full, black().alpha(0.62 * k));
-                let (cx, cy) = (W / 2.0, H / 2.0 + 10.0);
+                let (cx, cy) = (win_w / 2.0, win_h / 2.0 + 10.0);
                 for i in 0..14 {
                     let a0 = s.t * 0.12 + i as f32 * std::f32::consts::TAU / 14.0;
                     let a1 = a0 + std::f32::consts::TAU / 28.0;
@@ -574,7 +578,7 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
             }
             _ => sh = sh.fill(full, black().alpha(0.5 * k)),
         }
-        return layer(sh, W, H).inert();
+        return layer(sh, win_w, win_h).inert();
     }
     let a = match n {
         2 => 0.45,
@@ -582,18 +586,19 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
         _ => 0.55,
     };
     sh = sh.fill(full, glass().alpha(a * k));
-    let l = layer(sh, W, H).inert();
-    if n == 4 { l } else { el().w(W).h(H).backdrop_blur(4.0 * k).child(l).inert() }
+    let l = layer(sh, win_w, win_h).inert();
+    if n == 4 { l } else { el().w(win_w).h(win_h).backdrop_blur(4.0 * k).child(l).inert() }
 }
 
 /// [`hatch`] over the whole window, each line cut where it crosses the sweep's slanted edge
 /// (from `x` + 80 at the top to `x` at the bottom), so no line pokes past the tint.
 fn swept_hatch(mut sh: Shape, x: f32, h: f32, pitch: f32, width: f32, c: Color, phase: f32) -> Shape {
+    let (win_w, _) = crate::win();
     let mut x0 = -h - pitch + phase.rem_euclid(pitch);
-    while x0 < W {
+    while x0 < win_w {
         // The line runs through (x0 + u, h - u); it's left of the edge while
-        // u < (x - x0) / (1 - 80 / h), and on screen while 0 <= x0 + u <= W.
-        let (u0, u1) = ((-x0).max(0.0), h.min(W - x0).min((x - x0) / (1.0 - 80.0 / h)));
+        // u < (x - x0) / (1 - 80 / h), and on screen while 0 <= x0 + u <= win_w.
+        let (u0, u1) = ((-x0).max(0.0), h.min(win_w - x0).min((x - x0) / (1.0 - 80.0 / h)));
         if u1 > u0 {
             sh = sh.line([x0 + u0, h - u0], [x0 + u1, h - u1], width, LineCap::Butt, c);
         }
@@ -789,6 +794,308 @@ fn pt_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
         }
     }
     layer(sh, w, h)
+}
+
+// ------------------------------------------------------------------ the dialog, round 4
+
+/// Round 4 (Phantom Thieves 12–20): two slabs of equal weight tilted against each other, and the
+/// content straight across both. Neither slab holds the content alone; together they always cover
+/// it. What the walks need beyond the option comes from the environment, so one build renders
+/// every combination:
+/// - `P5_KIND`: `clash` (default), `remove` (short) or `move` (tall, with a list);
+/// - `P5_POP`: how it opens and closes, 1–3 ([`slabs_pose`]);
+/// - `P5_WIN`: the window, `640x320` (with `--size` to match);
+/// - `P5_SHAPE` (`moderate`, `bold`, `uneven`, or 16 corner offsets) and `P5_COL` (back, front,
+///   overlap, back's rim, front's rim; `-` for none) try a shape or colours over the option's own.
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+/// A slab's corners as offsets out of the content's box, clockwise from the top left: up or down
+/// (`v`), and sideways (`h`). Positive is out of the box, negative into it. Each corner of the
+/// box has one slab with both its offsets positive there, so that slab covers it.
+#[derive(Clone, Copy)]
+struct Slab {
+    v: [f32; 4],
+    h: [f32; 4],
+}
+
+/// The back slab (rising to the right) and the front one (falling to the right), for a box
+/// 520 × 196.
+fn slab_shape(name: &str) -> [Slab; 2] {
+    match name {
+        "moderate" => {
+            [Slab { v: [-26.0, 34.0, -24.0, 32.0], h: [36.0, 6.0, 34.0, 8.0] }, Slab { v: [30.0, -26.0, 34.0, -26.0], h: [8.0, 36.0, 6.0, 32.0] }]
+        }
+        "bold" => {
+            [Slab { v: [-48.0, 54.0, -46.0, 50.0], h: [50.0, 4.0, 46.0, 8.0] }, Slab { v: [48.0, -46.0, 54.0, -48.0], h: [6.0, 48.0, 4.0, 50.0] }]
+        }
+        // As drawn by the user: one steeply tilted, the other less, wider at one end.
+        "uneven" => {
+            [Slab { v: [-60.0, 58.0, -34.0, 44.0], h: [50.0, 4.0, 26.0, 2.0] }, Slab { v: [38.0, -22.0, 56.0, -30.0], h: [14.0, 50.0, 22.0, 40.0] }]
+        }
+        list => {
+            let n: Vec<f32> = list.split(',').map(|x| x.trim().parse().expect("16 offsets")).collect();
+            let q = |i: usize| [n[i], n[i + 1], n[i + 2], n[i + 3]];
+            [Slab { v: q(0), h: q(4) }, Slab { v: q(8), h: q(12) }]
+        }
+    }
+}
+
+/// An option's colours: the two slabs, the part they share when it has its own, and their rims.
+struct SlabLook {
+    shape: &'static str,
+    /// back, front, overlap, back's rim, front's rim; `-` for none.
+    col: [&'static str; 5],
+    rim: f32,
+    muted: &'static str,
+    /// The front is off-white: black text on it, off-white text past its edge.
+    two_tone: bool,
+}
+
+fn slab_look(n: u8) -> SlabLook {
+    let l = |shape, col, muted| SlabLook { shape, col, rim: 2.0, muted, two_tone: false };
+    match n {
+        12 => l("moderate", ["#141414", "#333333", "-", "-", "-"], "#c4c4c4"),
+        13 => l("bold", ["#262626", "#4a4a4a", "-", "-", "-"], "#d4d4d4"),
+        14 => l("bold", ["#a8000c", "#0b0b0b", "-", "-", "-"], "#dedede"),
+        15 => l("uneven", ["#2e2e2e", "#8c000a", "-", "-", "-"], "#dedede"),
+        // Neither in front: the part they share is black, each one's own corners keep its colour.
+        16 => l("bold", ["#a8000c", "#4a4a4a", "#0b0b0b", "-", "-"], "#dedede"),
+        // Both black, both outlines whole, as in the drawing.
+        17 => l("bold", ["#0b0b0b", "#0b0b0b", "-", "#f4f2ec", "#f4f2ec"], "#c4c4c4"),
+        18 => SlabLook { two_tone: true, ..l("moderate", ["#0b0b0b", "#f4f2ec", "-", "-", "-"], "#c4c4c4") },
+        19 => l("uneven", ["#0b0b0b", "#333333", "-", "#e60012", "-"], "#c4c4c4"),
+        _ => l("bold", ["#0b0b0b", "#333333", "-", "#f4f2ec", "-"], "#c4c4c4"),
+    }
+}
+
+/// How the slabs stand at a moment: their opacity, scale about the middle, how far they've swung
+/// from parallel (0) to their tilts (1), and how far each is from its place sideways.
+struct SlabsPose {
+    alpha: f32,
+    scale: f32,
+    swing: f32,
+    apart: f32,
+    content: f32,
+    scrim: f32,
+}
+
+/// The three ways in and out. The content never moves: it's at its place from the first frame,
+/// and fades in only once the slabs cover it.
+fn slabs_pose(pop: u8, lf: Result<f32, f32>) -> SlabsPose {
+    let fade = |x: f32| x.clamp(0.0, 1.0);
+    match lf {
+        Ok(u) => {
+            let scrim = ease_out(u / 0.2);
+            match pop {
+                // 1: both scale up from the middle, a touch too far, and settle.
+                1 => SlabsPose { alpha: fade(u / 0.035), scale: 0.5 + 0.5 * snap(u, 0.27), swing: 1.0, apart: 0.0, content: fade((u - 0.09) / 0.05), scrim },
+                // 2: they pop in parallel, as one block, and swing out to their opposite tilts.
+                2 => {
+                    let x = ((u - 0.03) / 0.26).clamp(0.0, 1.0) - 1.0;
+                    let swing = if u <= 0.03 { 0.0 } else { 1.0 + 3.8 * x.powi(3) + 2.8 * x.powi(2) };
+                    SlabsPose { alpha: fade(u / 0.035), scale: 0.7 + 0.3 * snap(u, 0.2), swing, apart: 0.0, content: fade((u - 0.07) / 0.05), scrim }
+                }
+                // 3: they shoot in from opposite sides, meet, and the hit swells them once.
+                _ => {
+                    let hit = ((u - 0.13) / 0.14).clamp(0.0, 1.0);
+                    let scale = 1.0 + 0.05 * (hit * std::f32::consts::PI).sin();
+                    SlabsPose { alpha: fade(u / 0.035), scale, swing: 1.0, apart: 1.0 - ease_out(u / 0.14), content: fade((u - 0.115) / 0.045), scrim }
+                }
+            }
+        }
+        Err(v) => {
+            let scrim = 1.0 - ease_out(v / 0.2);
+            let content = 1.0 - fade(v / 0.035);
+            // The slabs go once the content has.
+            let x = fade((v - 0.025) / 0.115);
+            let alpha = 1.0 - fade((v - 0.065) / 0.075);
+            match pop {
+                1 => SlabsPose { alpha, scale: 1.0 - 0.45 * x * x, swing: 1.0, apart: 0.0, content, scrim },
+                2 => SlabsPose { alpha, scale: 1.0 - 0.25 * x * x, swing: 1.0 - ease_out(x), apart: 0.0, content, scrim },
+                _ => SlabsPose { alpha, scale: 1.0, swing: 1.0, apart: x * x, content, scrim },
+            }
+        }
+    }
+}
+
+/// The two slabs' corners in the box's points. The offsets come from the box and the room round
+/// it: up and down they follow its width (so a tilt keeps its angle), sideways its height, and
+/// both shrink together until the furthest corner is `EDGE` clear of the window's edge.
+fn slab_quads(shape: &str, w: f32, h: f32, (win_w, win_h): (f32, f32), swing: f32) -> [Vec<[f32; 2]>; 2] {
+    const EDGE: f32 = 7.0;
+    let slabs = slab_shape(shape);
+    let most = |f: fn(&Slab) -> [f32; 4]| slabs.iter().flat_map(f).fold(0.0, f32::max);
+    let kv = (w / 520.0).min(((win_h - h) / 2.0 - EDGE).max(0.0) / most(|s| s.v));
+    let kh = (h / 196.0).sqrt().clamp(0.8, 1.3).min(((win_w - w) / 2.0 - EDGE).max(0.0) / most(|s| s.h));
+    slabs.map(|s| {
+        let v = |i: usize| s.v[i] * kv * swing;
+        let o = |i: usize| s.h[i] * kh * swing;
+        vec![[-o(0), -v(0)], [w + o(1), -v(1)], [w + o(2), h + v(2)], [-o(3), h + v(3)]]
+    })
+}
+
+/// `e`, a `w` × `h` box, kept only on the inner side of the line from `a` to `b` (the side
+/// `middle` is on).
+fn cut_by(e: El, a: [f32; 2], b: [f32; 2], w: f32, h: f32) -> El {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l = dx.hypot(dy);
+    let (mut nx, mut ny) = (-dy / l, dx / l);
+    let c = [w / 2.0, h / 2.0];
+    if (c[0] - a[0]) * nx + (c[1] - a[1]) * ny < 0.0 {
+        (nx, ny) = (-nx, -ny);
+    }
+    let len = (w * nx).abs() + (h * ny).abs();
+    let t = (((a[0] - c[0]) * nx + (a[1] - c[1]) * ny) / len + 0.5).clamp(0.0, 1.0);
+    e.mask_linear(nx.atan2(-ny), [(0.0, 0.0), (t, 0.0), (t, 1.0), (1.0, 1.0)])
+}
+
+/// The list's folders in the Move dialog: a name, and how many items it holds.
+const FOLDERS: [(&str, &str); 8] = [
+    ("Making of", "12 items"),
+    ("Subtitles", "3 items"),
+    ("Posters", "8 items"),
+    ("Soundtrack", "14 items"),
+    ("Trailers", "2 items"),
+    ("Storyboards", "31 items"),
+    ("Interviews", "5 items"),
+    ("Extras", "1 item"),
+];
+const FOLDER_H: f32 = 28.0;
+
+fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
+    let (win_w, win_h) = crate::win();
+    let look = slab_look(st.opt);
+    let lf = life(st, s.t);
+    let kind = env("P5_KIND").unwrap_or_else(|| "clash".into());
+    let pose = slabs_pose(env("P5_POP").map_or(2, |v| v.parse().expect("1-3")), lf);
+    let shape = env("P5_SHAPE").unwrap_or_else(|| look.shape.into());
+    let cols: Vec<String> = match env("P5_COL") {
+        Some(v) => v.split(',').map(str::to_owned).collect(),
+        None => look.col.iter().map(|c| (*c).to_owned()).collect(),
+    };
+    let col_at = |i: usize| cols.get(i).filter(|c| *c != "-").map(|c| hex(c));
+
+    const M: f32 = 18.0;
+    let w = D_W.min(win_w - 60.0);
+    // The list takes what the window leaves.
+    let rows = (((win_h - 60.0 - 140.0) / FOLDER_H).floor() as usize).clamp(3, FOLDERS.len());
+    let (h, foot_y) = match kind.as_str() {
+        "remove" => (142.0, 88.0),
+        "move" => {
+            let y = 56.0 + rows as f32 * FOLDER_H + 16.0;
+            (y + 54.0, y)
+        }
+        _ => (192.0, 138.0),
+    };
+    let (x0, y0) = (((win_w - w) / 2.0).round(), ((win_h - h) / 2.0).round());
+
+    // The slabs, over the whole window so nothing clips them.
+    let [back, front] = slab_quads(&shape, w, h, (win_w, win_h), pose.swing).map(|q| {
+        q.into_iter().map(|[x, y]| [x0 + w / 2.0 + (x - w / 2.0) * pose.scale, y0 + h / 2.0 + (y - h / 2.0) * pose.scale]).collect::<Vec<_>>()
+    });
+    let far = win_w * 0.42 * pose.apart;
+    let (back, front) = (moved(&back, -far, 0.0), moved(&front, far, 0.0));
+    let mut sh = Shape::new();
+    for (q, fill, rim) in [(&back, 0, 3), (&front, 1, 4)] {
+        if let Some(c) = col_at(rim) {
+            sh = sh.fill(inflate(q, look.rim), c);
+        }
+        sh = sh.fill(q.clone(), col_at(fill).expect("a slab's colour"));
+    }
+    if let Some(c) = col_at(2) {
+        let both = clip_convex(&back, &front);
+        if both.len() >= 3 {
+            sh = sh.fill(both, c);
+        }
+    }
+    // 17: the back's outline runs on over the front, so neither is in front.
+    if st.opt == 17
+        && let Some(c) = col_at(3)
+    {
+        let ring = back.iter().copied().chain(std::iter::once(back[0])).collect::<Vec<_>>();
+        sh = sh.stroke(ring, look.rim, c.alpha(0.45));
+    }
+    let slabs = layer(sh, win_w, win_h).opacity(pose.alpha).instant_changes();
+
+    // The words, apart from what's pressed, so option 18 can draw them once per colour.
+    let at = |e: El, x: f32, y: f32| e.pin(Some(x), Some(y), None, None);
+    let words = |fg: Color, muted: Color| {
+        let title = |t: &str| at(text(t.to_owned()).font(ui(15.5, 800.0)).color(fg).wrap().w(w - 2.0 * M - 40.0), M, M);
+        let line = |t: &str, c: Color, x: f32, y: f32, room: f32| {
+            at(row().w(room).h(26.0).items_center().child(text(t.to_owned()).font(ui(13.0, 600.0)).color(c).truncate_middle().shrink().min_w(0.0)), x, y)
+        };
+        let cross = at(el().size(24.0, 24.0).center().child(text("✕").font(TextStyle::new(14.0, 700.0)).color(fg)), w - M - 24.0, M);
+        let mut e = el().size(w, h).child(cross);
+        match kind.as_str() {
+            "remove" => {
+                e = e.child(title("Remove 3 torrents?")).child(line("Their files stay in the Downloads folder.", muted, M, 48.0, w - 2.0 * M));
+            }
+            "move" => {
+                e = e.child(title("Move poster.jpg to"));
+                for (i, (name, items)) in FOLDERS.iter().take(rows).enumerate() {
+                    let y = 56.0 + i as f32 * FOLDER_H + 1.0;
+                    let on = i == 1;
+                    e = e.child(line(name, fg, M + 14.0, y, 260.0));
+                    let count = row().w(120.0).h(26.0).items_center().justify_end().child(text((*items).to_owned()).font(ui(13.0, 600.0)).color(if on { fg } else { muted }));
+                    e = e.child(at(count, w - M - 14.0 - 120.0, y));
+                }
+            }
+            _ => {
+                e = e.child(title(D_TITLE)).child(line(D_PATH, muted, M, 86.0, w - 2.0 * M - 34.0));
+                e = e.child(at(folder_glyph(muted), w - M - 20.0, 91.0));
+            }
+        }
+        e.pin(Some(0.0), Some(0.0), None, None).inert()
+    };
+
+    // What's pressed.
+    let (ch, cp) = hp(s, "d-close");
+    let close = el().size(24.0, 24.0).child(layer(Shape::new().fill(cut(24.0, 24.0, 6.0, 9), red().alpha(ch.clamp(0.0, 1.0))), 24.0, 24.0));
+    let close = interactive(close.scale(1.0 - 0.1 * cp).instant_changes(), "d-close".into(), close_dialog);
+    let focused = |key: &'static str, label: &'static str| {
+        el().size(button_box(label), BAR_H)
+            .child(focus_ring(label, key, 1.0).pin(Some(0.0), Some(0.0), None, None))
+            .child(button(s, p, key, label, true, close_dialog).pin(Some(0.0), Some(0.0), None, None))
+    };
+    let gap = || el().grow(1.0);
+    let cancel = button(s, p, "d-cancel", "CANCEL", false, close_dialog);
+    let foot = row().w(w - 2.0 * M).items_center().gap(8.0);
+    let foot = match kind.as_str() {
+        "remove" => foot.child(gap()).child(cancel).child(focused("d-rename", "REMOVE")),
+        "move" => foot.child(button(s, p, "d-use", "NEW FOLDER…", false, |_| {})).child(gap()).child(cancel).child(focused("d-rename", "MOVE")),
+        _ => foot
+            .child(button(s, p, "d-replace", "REPLACE", false, |_| {}))
+            .child(button(s, p, "d-use", "USE EXISTING", false, |_| {}))
+            .child(gap())
+            .child(cancel)
+            .child(focused("d-rename", "RENAME…")),
+    };
+    let mut content = el().size(w, h).child(at(close, w - M - 24.0, M));
+    if kind == "clash" {
+        content = content.child(at(interactive(el().size(22.0, 22.0), "d-reveal".into(), |_| {}), w - M - 23.0, 88.0));
+    }
+    if kind == "move" {
+        // The selected folder, on the list's red band with its cyan sliver.
+        let (bw, y) = (w - 2.0 * M, 56.0 + FOLDER_H);
+        let band = vec![[-10.0, 3.0], [bw + 6.0, 0.0], [bw - 4.0, FOLDER_H - 1.0], [0.0, FOLDER_H]];
+        let sliver = vec![[bw * 0.45, FOLDER_H - 1.0], [bw - 4.0, FOLDER_H - 1.0], [bw - 6.0, FOLDER_H + 1.5], [bw * 0.47, FOLDER_H + 1.0]];
+        content = content.child(at(el().size(bw, FOLDER_H).child(layer(Shape::new().fill(sliver, cyan()).fill(band, red()), bw, FOLDER_H)), M, y));
+    }
+    content = content.child(at(foot, M, foot_y)).child(words(paper(), hex(look.muted)));
+    if look.two_tone {
+        let q = slab_quads(&shape, w, h, (win_w, win_h), pose.swing)[1].clone();
+        let dark = words(black(), hex("#4a4a4a"));
+        let dark = cut_by(el().size(w, h).child(dark), q[0], q[1], w, h);
+        let dark = cut_by(el().size(w, h).child(dark), q[2], q[3], w, h);
+        content = content.child(dark.pin(Some(0.0), Some(0.0), None, None).inert());
+    }
+    let mut content = content.opacity(pose.content).instant_changes();
+    if lf.is_err() {
+        content = content.inert();
+    }
+    el().w(win_w).h(win_h).child(dialog_scrim(s, st.opt, pose.scrim)).child(slabs).child(at(content, x0, y0))
 }
 
 /// Jose's 5 and 6: the title's pose, its strip carried with it (`dx`, `dy`, scale, turn).

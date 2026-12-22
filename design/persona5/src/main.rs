@@ -18,11 +18,22 @@ mod themes;
 
 use rune::{AppSpec, Color, Cx, El, Tx, col, el, row, text};
 
-use common::{COLS, Look, S, TORRENTS, Theme, Torrent, caps, figures, interactive};
+use common::{cols, Look, S, TORRENTS, Theme, Torrent, caps, figures, interactive};
 use motion::ProgressDemo;
 
 pub const W: f32 = 960.0;
 pub const H: f32 = 600.0;
+/// The window the sketch draws: [`W`] × [`H`], or `P5_WIN` (`640x320`).
+pub fn win() -> (f32, f32) {
+    static WIN: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
+    *WIN.get_or_init(|| match std::env::var("P5_WIN") {
+        Ok(v) => {
+            let (w, h) = v.split_once('x').expect("WxH");
+            (w.parse().expect("a width"), h.parse().expect("a height"))
+        }
+        Err(_) => (W, H),
+    })
+}
 /// The component sheet is taller than the window.
 pub const SHEET_H: f32 = 700.0;
 /// Below the transparent titlebar, as Phantom's page.
@@ -64,14 +75,14 @@ pub fn button_w(label: &str) -> f32 {
 
 /// The cells of a torrent row, in `w`: the name takes what the fixed columns leave.
 pub fn cells(s: &S, p: &Parts, t: &Torrent, w: f32, name: Color, muted: Color, status: Color) -> El {
-    let fixed: f32 = COLS.iter().map(|c| c.1).sum();
+    let fixed: f32 = cols().iter().map(|c| c.1).sum();
     let name_w = w - fixed - 16.0;
     let mut r = row().w(w).h(ROW_H).items_center().px(8.0);
     let name_font = (p.list_font)(14.0, 800.0);
     let status_font = (p.list_font)(12.5, 800.0);
     let own = |col: &str, cw: f32| (p.cell)(s, t, col, cw);
     r = r.child(own("Name", name_w).unwrap_or_else(|| text(t.name).font(name_font).color(name).truncate().w(name_w)));
-    for (col, cw) in COLS {
+    for &(col, cw) in cols() {
         let cell = match col {
             _ if let Some(e) = own(col, cw - 6.0) => e,
             "Progress" => (p.progress)(s, t, cw - 12.0),
@@ -94,10 +105,10 @@ pub fn cells(s: &S, p: &Parts, t: &Torrent, w: f32, name: Color, muted: Color, s
 
 /// The column headings, matching [`cells`].
 pub fn heading_cells(w: f32, color: Color) -> El {
-    let fixed: f32 = COLS.iter().map(|c| c.1).sum();
+    let fixed: f32 = cols().iter().map(|c| c.1).sum();
     let mut r = row().w(w).items_center().px(8.0);
     r = r.child(text("NAME").font(caps(11.5, 800.0).tracking(1.2)).color(color).w(w - fixed - 16.0));
-    for (col, cw) in COLS {
+    for &(col, cw) in cols() {
         let right = !matches!(col, "Progress" | "Status");
         let mut c = row().w(cw).pl(if col == "Progress" { 4.0 } else { 6.0 });
         if right {
@@ -116,7 +127,8 @@ fn button(s: &S, p: &Parts, key: &str, label: &str, primary: bool, disabled: boo
 }
 
 pub(crate) fn window(s: &S, p: &Parts) -> El {
-    let inner = W - PAD * 2.0;
+    let (win_w, win_h) = win();
+    let inner = win_w - PAD * 2.0;
     // Resume and Remove act on the selection; Pause only while it's running.
     let selected = s.selected.map(|i| common::torrent(s, i));
     let running = selected.is_some_and(|t| matches!(t.kind, common::Kind::Downloading | common::Kind::Seeding | common::Kind::Checking));
@@ -148,7 +160,7 @@ pub(crate) fn window(s: &S, p: &Parts) -> El {
         });
     }
 
-    let list_h = H - TOP - BAR_H - STATUS_H - PAD - 2.0 * 12.0;
+    let list_h = win_h - TOP - BAR_H - STATUS_H - PAD - 2.0 * 12.0;
     // Where the rows have scrolled to, and the window they show through (see below).
     let scroll_y = ((s.t - 2.0).max(0.0) * 40.0).min(common::count(s) as f32 * ROW_H - (list_h - 38.0));
     let view_h = list_h - 6.0 - 32.0;
@@ -197,15 +209,15 @@ pub(crate) fn window(s: &S, p: &Parts) -> El {
     }
     let page = col()
         .key("app")
-        .w(W)
-        .h(H)
+        .w(win_w)
+        .h(win_h)
         .padding(PAD)
         .pt(TOP)
         .gap(12.0)
         .child(bar)
         .child((p.panel)(s, inner, list_h, list))
         .child((p.status)(s, inner));
-    let mut root = el().w(W).h(H).child((p.background)(s, W, H));
+    let mut root = el().w(win_w).h(win_h).child((p.background)(s, win_w, win_h));
     // The logo sits under the page, so a hovered button's sheet passes over it.
     root = root.child(row().pin(None, Some(2.0), Some(PAD + 6.0), None).child((p.brand)(s)));
     root.child(page.pin(Some(0.0), Some(0.0), None, None))
@@ -403,6 +415,15 @@ fn main() {
             ("phantom-thieves-dialog-9", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 9)),
             ("phantom-thieves-dialog-10", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 10)),
             ("phantom-thieves-dialog-11", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 11)),
+            ("phantom-thieves-dialog-12", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 12)),
+            ("phantom-thieves-dialog-13", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 13)),
+            ("phantom-thieves-dialog-14", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 14)),
+            ("phantom-thieves-dialog-15", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 15)),
+            ("phantom-thieves-dialog-16", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 16)),
+            ("phantom-thieves-dialog-17", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 17)),
+            ("phantom-thieves-dialog-18", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 18)),
+            ("phantom-thieves-dialog-19", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 19)),
+            ("phantom-thieves-dialog-20", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 20)),
             ("phantom-thieves-menu-1", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 1)),
             ("phantom-thieves-menu-2", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 2)),
             ("phantom-thieves-menu-3", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 3)),
@@ -450,7 +471,7 @@ fn main() {
             ("jose-shop-tabs-2", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Tabs, 2)),
             ("jose-shop-tabs-3", |s| foundation::scene(s, Theme::JoseShop, foundation::Part::Tabs, 3)),
         ],
-        ..AppSpec::new("Phantom · Persona 5 sketches", (W, H), S::new, view)
+        ..AppSpec::new("Phantom · Persona 5 sketches", win(), S::new, view)
     };
     rune::App::new(spec).run();
 }
