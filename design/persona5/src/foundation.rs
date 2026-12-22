@@ -45,9 +45,9 @@ impl Part {
     /// How many options each theme has for it.
     pub fn options(self) -> u8 {
         match self {
-            // Phantom Thieves has 20, Jose's shop 8 (round 2 added 5–10 and 5–8, round 3 PT's 11,
-            // round 4 PT's 12–20).
-            Part::Dialog => 20,
+            // Phantom Thieves has 24, Jose's shop 8 (round 2 added 5–10 and 5–8, round 3 PT's 11,
+            // round 4 PT's 12–20, round 5 PT's 21–24).
+            Part::Dialog => 24,
             _ => 3,
         }
     }
@@ -527,7 +527,7 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
             5 => 21,
             6 => 22,
             7 => 1,
-            8..=20 => PT_SHAPE_SCRIM,
+            8..=24 => PT_SHAPE_SCRIM,
             k => k,
         };
         match kind {
@@ -1010,6 +1010,8 @@ const FOLDER_H: f32 = 28.0;
 fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
     let (win_w, win_h) = crate::win();
     let look = slab_look(st.opt);
+    let r5 = st.opt >= 21;
+    let muted = if r5 { stack(st.opt).muted } else { look.muted };
     let lf = life(st, s.t);
     let kind = env("P5_KIND").unwrap_or_else(|| "clash".into());
     let pose = slabs_pose(env("P5_POP").map_or(2, |v| v.parse().expect("1-3")), lf);
@@ -1024,14 +1026,27 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
     let w = D_W.min(win_w - 60.0);
     // The list takes what the window leaves.
     let rows = (((win_h - 60.0 - 140.0) / FOLDER_H).floor() as usize).clamp(3, FOLDERS.len());
-    let (h, foot_y) = match kind.as_str() {
-        "remove" => (142.0, 88.0),
-        "move" => {
-            let y = 56.0 + rows as f32 * FOLDER_H + 16.0;
-            (y + 54.0, y)
-        }
-        _ => (168.0, 114.0),
+    // Round 5 leaves a little more room where the seam passes: `lead` under the title, `tail`
+    // over the buttons.
+    let (lead, tail) = match (r5, kind.as_str()) {
+        (false, _) => (0.0, 0.0),
+        (_, "remove") => (14.0, 6.0),
+        _ => (8.0, 6.0),
     };
+    // Where the text under the title starts and ends, for the seam.
+    let (body, body_end) = match kind.as_str() {
+        "remove" => (48.0 + lead, 74.0 + lead),
+        "move" => (56.0 + lead, 56.0 + lead + rows as f32 * FOLDER_H),
+        _ => (62.0 + lead, 88.0 + lead),
+    };
+    let foot_y = lead + tail + match kind.as_str() {
+        "remove" => 88.0,
+        "move" => 56.0 + rows as f32 * FOLDER_H + 16.0,
+        _ => 114.0,
+    };
+    let h = foot_y + 54.0;
+    // The middle of the gap under the title's letters, or of the one over the buttons.
+    let seam = if stack(st.opt).lower_front { (40.0 + body + 5.0) / 2.0 - 4.0 } else { (body_end - 6.0 + foot_y - 4.0) / 2.0 };
     let (x0, y0) = (((win_w - w) / 2.0).round(), ((win_h - h) / 2.0).round());
 
     // The slabs, over the whole window so nothing clips them.
@@ -1071,6 +1086,12 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
         }
     }
     let slabs = layer(sh, win_w, win_h).opacity(pose.alpha).instant_changes();
+    let (slabs, content_a, scrim_k) = if r5 {
+        let pose = stack_pose(lf);
+        (stack_layer(st.opt, &pose, (w, h), (x0, y0), seam), pose.content, pose.scrim)
+    } else {
+        (slabs, pose.content, pose.scrim)
+    };
 
     // The words, apart from what's pressed, so option 18 can draw them once per colour.
     let at = |e: El, x: f32, y: f32| e.pin(Some(x), Some(y), None, None);
@@ -1095,14 +1116,14 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
                     "Their files stay in the Downloads folder.",
                     muted,
                     M,
-                    48.0,
+                    body,
                     w - 2.0 * M,
                 ));
             }
             "move" => {
                 e = e.child(title("Move poster.jpg to"));
                 for (i, (name, items)) in FOLDERS.iter().take(rows).enumerate() {
-                    let y = 56.0 + i as f32 * FOLDER_H + 1.0;
+                    let y = body + i as f32 * FOLDER_H + 1.0;
                     let on = i == 1;
                     e = e.child(line(name, fg, M + 14.0, y, 260.0));
                     let count = row()
@@ -1115,8 +1136,8 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
                 }
             }
             _ => {
-                e = e.child(title(D_TITLE)).child(line(D_PATH, muted, M, 62.0, w - 2.0 * M - 34.0));
-                e = e.child(at(folder_glyph(muted), w - M - 20.0, 67.0));
+                e = e.child(title(D_TITLE)).child(line(D_PATH, muted, M, body, w - 2.0 * M - 34.0));
+                e = e.child(at(folder_glyph(muted), w - M - 20.0, body + 5.0));
             }
         }
         e.pin(Some(0.0), Some(0.0), None, None).inert()
@@ -1148,11 +1169,11 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
     };
     let mut content = el().size(w, h).child(at(close, w - M - 24.0, M));
     if kind == "clash" {
-        content = content.child(at(interactive(el().size(22.0, 22.0), "d-reveal".into(), |_| {}), w - M - 23.0, 64.0));
+        content = content.child(at(interactive(el().size(22.0, 22.0), "d-reveal".into(), |_| {}), w - M - 23.0, body + 2.0));
     }
     if kind == "move" {
         // The selected folder, on the list's red band with its cyan sliver.
-        let (bw, y) = (w - 2.0 * M, 56.0 + FOLDER_H);
+        let (bw, y) = (w - 2.0 * M, body + FOLDER_H);
         let band = vec![[-10.0, 3.0], [bw + 6.0, 0.0], [bw - 4.0, FOLDER_H - 1.0], [0.0, FOLDER_H]];
         let sliver = vec![[bw * 0.45, FOLDER_H - 1.0], [bw - 4.0, FOLDER_H - 1.0], [bw - 6.0, FOLDER_H + 1.5], [bw * 0.47, FOLDER_H + 1.0]];
         content = content.child(at(
@@ -1161,7 +1182,7 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
             y,
         ));
     }
-    content = content.child(at(foot, M, foot_y)).child(words(paper(), hex(look.muted)));
+    content = content.child(at(foot, M, foot_y)).child(words(paper(), hex(muted)));
     if look.two_tone {
         let q = slab_quads(&shape, w, h, (win_w, win_h), pose.swing)[1].clone();
         // The front's top and bottom edges, where they pass the box's left and right.
@@ -1169,13 +1190,140 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
         let dark = between(|| words(black(), hex("#4a4a4a")), edge(q[0], q[1]), edge(q[3], q[2]), w, h);
         content = content.child(dark.pin(Some(0.0), Some(0.0), None, None).inert());
     }
-    let mut content = content.opacity(pose.content).instant_changes();
+    let mut content = content.opacity(content_a).instant_changes();
     if lf.is_err() {
         content = content.inert();
     }
-    el().w(win_w).h(win_h).child(dialog_scrim(s, st.opt, pose.scrim)).child(slabs).child(at(content, x0, y0))
+    let root = el().w(win_w).h(win_h).child(dialog_scrim(s, st.opt, scrim_k)).child(slabs).child(at(content, x0, y0));
+    if r5 && env("P5_OUTLINE").is_some() { root.child(stack_outline(st.opt, (w, h), (x0, y0), seam, M)) } else { root }
 }
 
+// ------------------------------------------------------------------ the dialog, round 5
+
+/// Round 5 (Phantom Thieves 21–24): 11's offset stack, with the content shared by the two slabs, as
+/// on the game's tutorial card. The upper slab holds the title and the ×, the lower one the buttons;
+/// each sticks out past the other at opposite corners, so the pair makes one stepped outline. The
+/// front slab's edge passes through the gap between two lines of content, never through letters.
+/// It shares round 4's content and `P5_KIND`, `P5_WIN` and `P5_COL` (upper, lower);
+/// `P5_OUTLINE=1` draws each slab's outline and the content's box on top.
+struct Stack {
+    /// The lower slab is in front, its top edge the seam under the title; else the upper one is,
+    /// its bottom edge the seam above the buttons.
+    lower_front: bool,
+    /// The upper slab's colour, and the lower one's.
+    col: [&'static str; 2],
+    muted: &'static str,
+}
+
+fn stack(n: u8) -> Stack {
+    match n {
+        21 => Stack { lower_front: true, col: ["#424242", "#424242"], muted: "#dedede" },
+        22 => Stack { lower_front: true, col: ["#565656", "#2c2c2c"], muted: "#c8c8c8" },
+        23 => Stack { lower_front: false, col: ["#424242", "#424242"], muted: "#dedede" },
+        _ => Stack { lower_front: true, col: ["#5a0009", "#303030"], muted: "#c8c8c8" },
+    }
+}
+
+/// The upper and the lower slab at rest, in the content box's points. `seam` is the height of the
+/// front one's edge at the box's middle. The tilts keep their angle at every size; what sticks out
+/// of the box shrinks until it's `EDGE` clear of the window's edge.
+fn stack_quads(lower_front: bool, w: f32, h: f32, seam: f32, (win_w, win_h): (f32, f32)) -> [Vec<[f32; 2]>; 2] {
+    const EDGE: f32 = 8.0;
+    let kv = (((win_h - h) / 2.0 - EDGE).max(0.0) / 56.0).min(1.0);
+    let kh = (((win_w - w) / 2.0 - EDGE).max(0.0) / 58.0).min(1.0);
+    // The sides lean by an angle, less on a tall dialog, whose corners would run off.
+    let lean = (h / 170.0).sqrt().clamp(0.9, 1.4);
+    let (x, y) = (|v: f32| v * kh, |v: f32| v * kv);
+    if lower_front {
+        let upper = vec![[x(-54.0), y(-6.0)], [w + x(16.0), y(-56.0)], [w + x(16.0) + 9.0 * lean, h * 0.62], [x(-54.0) + 17.0 * lean, h * 0.78]];
+        let lower = vec![[x(-20.0), seam + 9.5], [w + x(44.0), seam - 10.5], [w + x(58.0), h + y(14.0)], [x(-20.0) + 9.0 * lean, h + y(36.0)]];
+        [upper, lower]
+    } else {
+        let upper = vec![[x(-16.0), y(-18.0)], [w + x(46.0), y(-40.0)], [w + x(58.0), seam - 10.5], [x(-16.0) + 7.0 * lean, seam + 9.5]];
+        let lower = vec![[x(-56.0), h * 0.36], [w + x(8.0), h * 0.14], [w + x(22.0), h + y(8.0)], [x(-56.0) + 18.0 * lean, h + y(54.0)]];
+        [upper, lower]
+    }
+}
+
+/// How the slabs of round 5 stand at a moment. Both appear on the same frame, small and turned
+/// too far, and snap to their own tilts, a touch past and back; the content follows.
+struct StackPose {
+    alpha: f32,
+    /// Each slab's scale and turn (radians) about its own middle: upper, lower.
+    slabs: [(f32, f32); 2],
+    content: f32,
+    scrim: f32,
+}
+
+fn stack_pose(lf: Result<f32, f32>) -> StackPose {
+    let fade = |x: f32| x.clamp(0.0, 1.0);
+    let turn = [-0.2, 0.15];
+    match lf {
+        Ok(u) => {
+            let k = snap(u, 0.2);
+            StackPose {
+                alpha: fade(u / 0.03),
+                slabs: turn.map(|t| (0.55 + 0.45 * k, t * (1.0 - k))),
+                content: fade((u - 0.085) / 0.045),
+                scrim: ease_out(u / 0.2),
+            }
+        }
+        Err(v) => {
+            let x = fade((v - 0.02) / 0.11);
+            StackPose {
+                alpha: 1.0 - fade((v - 0.06) / 0.07),
+                slabs: turn.map(|t| (1.0 - 0.4 * x * x, t * x * x)),
+                content: 1.0 - fade(v / 0.03),
+                scrim: 1.0 - ease_out(v / 0.2),
+            }
+        }
+    }
+}
+
+/// Round 5's slabs over the whole window, for a content box `w` × `h` at (`x0`, `y0`).
+fn stack_layer(n: u8, pose: &StackPose, (w, h): (f32, f32), (x0, y0): (f32, f32), seam: f32) -> El {
+    let (win_w, win_h) = crate::win();
+    let st = stack(n);
+    let cols: Vec<String> = match env("P5_COL") {
+        Some(v) => v.split(',').map(str::to_owned).collect(),
+        None => st.col.iter().map(|c| (*c).to_owned()).collect(),
+    };
+    let quads = stack_quads(st.lower_front, w, h, seam, (win_w, win_h));
+    let placed: Vec<Vec<[f32; 2]>> = quads
+        .iter()
+        .zip(pose.slabs)
+        .map(|(q, (k, turn))| {
+            let mid = |i: usize| q.iter().map(|p| p[i]).sum::<f32>() / 4.0;
+            let (cx, cy) = (mid(0), mid(1));
+            turned(q, turn, cx, cy)
+                .into_iter()
+                // Kept in the window, whose edge the overshoot would pass at the smallest size.
+                .map(|p| {
+                    let (x, y) = (x0 + cx + (p[0] - cx) * k, y0 + cy + (p[1] - cy) * k);
+                    [x.clamp(2.0, win_w - 2.0), y.clamp(2.0, win_h - 2.0)]
+                })
+                .collect()
+        })
+        .collect();
+    let mut sh = Shape::new();
+    for i in if st.lower_front { [0, 1] } else { [1, 0] } {
+        sh = sh.fill(placed[i].clone(), hex(&cols[i]));
+    }
+    layer(sh, win_w, win_h).opacity(pose.alpha).instant_changes()
+}
+
+/// The proof picture's lines: the upper slab cyan, the lower one yellow, the content's box white.
+fn stack_outline(n: u8, (w, h): (f32, f32), (x0, y0): (f32, f32), seam: f32, m: f32) -> El {
+    let (win_w, win_h) = crate::win();
+    let ring = |q: &[[f32; 2]]| moved(q, x0, y0).into_iter().chain(std::iter::once([q[0][0] + x0, q[0][1] + y0])).collect::<Vec<_>>();
+    let [upper, lower] = stack_quads(stack(n).lower_front, w, h, seam, (win_w, win_h));
+    let content = [[m, m], [w - m, m], [w - m, h - m], [m, h - m]];
+    let sh = Shape::new()
+        .stroke(ring(&upper), 1.5, hex("#3fe0f0"))
+        .stroke(ring(&lower), 1.5, hex("#ffd400"))
+        .stroke(ring(&content), 1.5, hex("#ffffff"));
+    layer(sh, win_w, win_h)
+}
 /// Jose's 5 and 6: the title's pose, its strip carried with it (`dx`, `dy`, scale, turn).
 fn jose_head_pose(n: u8, lf: Result<f32, f32>) -> (f32, f32, f32, f32) {
     match (n, lf) {
