@@ -3,18 +3,22 @@
 //! 25 is the bar alone; 26 adds tighter spacing and a heavier body; 27 adds the game's accents:
 //! the bar runs out past the slab's edge, a few torn scraps, the file's name in red.
 //!
+//! Round 7 keeps 25's content on closer slabs, 28 (A) and 29 (B), and opens and closes as one
+//! object: the slabs and the content on them scale together about the dialog's middle.
+//!
 //! The content never moves with the seed. From the environment, on top of round 4's `P5_KIND`
 //! (plus `long`: a name cut in the middle) and `P5_WIN`:
 //! - `P5_SEED`: the first opening's seed; each opening after it takes the next one;
 //! - `P5_EXTREME`: `tilt`, `bottom`, `step`, `lean`, `all` or `flat`, a shape at the end of its bounds;
 //! - `P5_FACE`: the title's face, `besley`, `jost` or `nunito`;
 //! - `P5_CYCLE=1`: the dialog opens and closes by itself; `P5_GROW=1`: the list unfolds;
+//! - `P5_MOTION=old`: 28 and 29 with round 6's opening, where only the slabs scaled;
 //! - `P5_OUTLINE=1`: each slab's outline and the content's box on top.
 
 use rune::{Span, rich};
 
 use super::*;
-use crate::slabs::{Quad, ROOM, Recipe, left_edge, slabs};
+use crate::slabs::{CLOSE, Content, Fit, LOOSE, Quad, ROOM, Recipe, TIGHT, left_edge, slabs};
 
 /// The slabs' grey: round 5's A.
 const GREY: &str = "#424242";
@@ -99,8 +103,7 @@ fn recipe(st: &Stage) -> Recipe {
 struct Look {
     /// Between the title's bar and the body, and between the body and the buttons.
     gaps: (f32, f32),
-    /// The grey around the content.
-    margin: f32,
+    fit: Fit,
     body: TextStyle,
     row_h: f32,
     accents: bool,
@@ -108,8 +111,10 @@ struct Look {
 
 fn look(opt: u8) -> Look {
     match opt {
-        25 => Look { gaps: (22.0, 24.0), margin: 34.0, body: face("nunito", 13.0), row_h: 28.0, accents: false },
-        _ => Look { gaps: (10.0, 12.0), margin: 16.0, body: face("jost", 14.5), row_h: 27.0, accents: opt == 27 },
+        25 => Look { gaps: (22.0, 24.0), fit: LOOSE, body: face("nunito", 13.0), row_h: 28.0, accents: false },
+        28 => Look { fit: CLOSE, ..look(25) },
+        29 => Look { fit: TIGHT, gaps: (22.0, 17.0), ..look(25) },
+        _ => Look { gaps: (10.0, 12.0), fit: Fit { margin: 16.0, ..LOOSE }, body: face("jost", 14.5), row_h: 27.0, accents: opt == 27 },
     }
 }
 
@@ -117,7 +122,8 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
     let win = crate::win();
     let (win_w, win_h) = win;
     let lf = life(st, s.t);
-    let pose = stack_pose(lf);
+    let as_one = st.opt >= 28 && env("P5_MOTION").as_deref() != Some("old");
+    let pose = if as_one { one_pose(lf) } else { stack_pose(lf) };
     let lk = look(st.opt);
     let kind = env("P5_KIND").unwrap_or_else(|| "clash".into());
     let at = |e: El, x: f32, y: f32| e.pin(Some(x), Some(y), None, None);
@@ -156,7 +162,16 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
     let h = foot_y + foot_h;
     let (x0, y0) = ((win_w - w) / 2.0, (win_h - h) / 2.0);
 
-    let quads = slabs(&recipe(st), (w, h), lk.margin, win);
+    let bar_y = (head_h - bar_h) / 2.0 + 1.0;
+    // Where the bar's top edge, turned with it, passes the box's sides. Round 6 took it as level.
+    let top = if st.opt < 28 {
+        [0.0; 2]
+    } else {
+        let ends = turned(&[[-3.0, 2.0], [bar_w + 5.0, -5.0]], -BAR_TILT.to_radians(), bar_w / 2.0, bar_h / 2.0);
+        let slope = (ends[1][1] - ends[0][1]) / (ends[1][0] - ends[0][0]);
+        [0.0, w].map(|x| bar_y + ends[0][1] + slope * (x - ends[0][0]))
+    };
+    let quads = slabs(&recipe(st), Content { w, h, top }, &lk.fit, win);
 
     // The bar, in points of its own box, which is turned as a whole.
     let bar = {
@@ -168,7 +183,7 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
         }
         el().size(bar_w, bar_h).child(layer(sh, bar_w, bar_h)).child(at(title_el, 14.0, (bar_h - title_h) / 2.0))
     };
-    let bar = at(bar.rotate(-BAR_TILT.to_radians()).instant_changes(), 0.0, (head_h - bar_h) / 2.0 + 1.0).inert();
+    let bar = at(bar.rotate(-BAR_TILT.to_radians()).instant_changes(), 0.0, bar_y).inert();
 
     // The ×, level with the bar's end.
     let (ch, cp) = hp(s, "d-close");
@@ -185,7 +200,7 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
     let line = |t: &str, c: Color, room: f32, h: f32| {
         row().w(room).h(h).items_center().child(text(t.to_owned()).font(lk.body).color(c).truncate_middle().shrink().min_w(0.0))
     };
-    let muted = hex(if st.opt == 25 { "#dedede" } else { "#f4f2ec" });
+    let muted = hex(if matches!(st.opt, 25 | 28 | 29) { "#dedede" } else { "#f4f2ec" });
     let body = match kind.as_str() {
         "remove" => line("Their files stay in the Downloads folder.", muted, w, body_h),
         "move" => {
@@ -242,12 +257,16 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
     if lf.is_err() {
         content = content.inert();
     }
-    let root = el()
-        .w(win_w)
-        .h(win_h)
-        .child(dialog_scrim(s, 21, pose.scrim))
-        .child(posed_slabs(&quads, &pose, (x0, y0)))
-        .child(at(content, x0, y0));
+    let root = el().w(win_w).h(win_h).child(dialog_scrim(s, 21, pose.scrim));
+    let card = [posed_slabs(&quads, &pose, (x0, y0)), at(content, x0, y0)];
+    let root = if as_one {
+        // The dialog's middle is the window's, which is what the transform turns about.
+        let k = within(one_scale(lf), &quads, (x0, y0));
+        let whole = card.into_iter().fold(el().size(win_w, win_h), El::child);
+        root.child(at(whole.transform_matrix([k, 0.0, 0.0, k, 0.0, 0.0]).pixel_snap(false).instant_changes(), 0.0, 0.0))
+    } else {
+        card.into_iter().fold(root, El::child)
+    };
     if env("P5_OUTLINE").is_some() { root.child(outlines(&quads, (w, h), (x0, y0))) } else { root }
 }
 
@@ -267,6 +286,47 @@ fn scraps(mut sh: Shape, left: f32, w: f32, h: f32) -> Shape {
         sh = sh.fill(c.to_vec(), paper());
     }
     sh
+}
+
+/// Round 7: the scale of the whole dialog, slabs and content together, in round 5's snap.
+fn one_scale(lf: Result<f32, f32>) -> f32 {
+    match lf {
+        Ok(u) => 0.55 + 0.45 * snap(u, 0.2),
+        Err(v) => 1.0 - 0.4 * ((v - 0.02) / 0.11).clamp(0.0, 1.0).powi(2),
+    }
+}
+
+/// `k`, its overshoot cut so that no slab's corner passes the window's edge: all of the dialog
+/// gives way together, where round 5's pose stopped each corner on its own.
+fn within(k: f32, quads: &[Quad; 2], (x0, y0): (f32, f32)) -> f32 {
+    /// The snap's highest.
+    const MOST: f32 = 0.0545;
+    let (win_w, win_h) = crate::win();
+    let half = |p: f32, win: f32| (p - win / 2.0).abs() / (win / 2.0 - 2.0);
+    let reach = quads.iter().flatten().map(|p| half(x0 + p[0], win_w).max(half(y0 + p[1], win_h))).fold(0.0, f32::max);
+    1.0 + (k - 1.0) * if k > 1.0 { ((1.0 / reach - 1.0) / MOST).clamp(0.0, 1.0) } else { 1.0 }
+}
+
+/// Round 7: what still moves inside the scaled dialog. The slabs fan out to their own tilts first,
+/// and the content shows only once they lie still under it, well before the scale peaks; closing,
+/// the content is gone before they fold.
+fn one_pose(lf: Result<f32, f32>) -> StackPose {
+    let fade = |x: f32| x.clamp(0.0, 1.0);
+    let fan = |k: f32| [-0.2, 0.15].map(|t| (1.0, t * k));
+    match lf {
+        Ok(u) => StackPose {
+            alpha: fade(u / 0.03),
+            slabs: fan((1.0 - u / 0.055).max(0.0).powf(1.5)),
+            content: fade((u - 0.055) / 0.025),
+            scrim: ease_out(u / 0.2),
+        },
+        Err(v) => StackPose {
+            alpha: 1.0 - fade((v - 0.06) / 0.07),
+            slabs: fan(fade((v - 0.055) / 0.075).powi(2)),
+            content: 1.0 - fade(v / 0.055),
+            scrim: 1.0 - ease_out(v / 0.2),
+        },
+    }
 }
 
 /// The two slabs over the window, in round 5's pop-in.

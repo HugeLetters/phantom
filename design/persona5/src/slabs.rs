@@ -1,4 +1,4 @@
-//! Two random slabs behind a dialog (#1012, round 6). The content's box is given; a seed picks
+//! Two random slabs behind a dialog (#1012, rounds 6 and 7). The content's box is given; a seed picks
 //! how the slabs lie. Nothing is retried: every seed gives a shape inside the bounds below, and
 //! the same seed on another box or window gives the same shape stretched, so an open dialog whose
 //! content grows never jumps to a new one.
@@ -10,30 +10,82 @@
 
 use crate::noise::noise;
 
-/// The least grey around the content: about the cap height of the title, so no letter looks cut.
-pub const MARGIN: f32 = 14.0;
 /// What the slabs leave free at the window's edge, so a corner never looks clipped by it.
 pub const EDGE: f32 = 8.0;
-/// How far one slab sticks out past the other where their edges part. Under 16 it reads as a
-/// mistake or as one rectangle; the game's card has about 28 at this size, and past 44 the slabs
-/// stop reading as one card.
-pub const STEP: [f32; 2] = [16.0, 44.0];
-/// The pair's top and bottom edges, in degrees, rising to the right as the game's do. One is
-/// steep and one gentle, so they're never parallel. The game's card has 5.2 and 2.2.
-pub const STEEP: [f32; 2] = [3.5, 6.0];
-/// The steep one when it's the bottom edge: nothing sits under the buttons, so a steeper one leaves
-/// an empty wedge there.
-pub const STEEP_BOTTOM: [f32; 2] = [3.5, 4.5];
-pub const GENTLE: [f32; 2] = [1.0, 3.0];
 /// How far apart the tilts of the two edges inside the pair may be, in degrees either way.
 const INNER_SPREAD: f32 = 0.4;
-/// The sides' lean from upright, in degrees. The game's has 3 to 10. Under 3 a side looks
-/// straight, past 9 the text beside it looks out of line.
-pub const LEAN: [f32; 2] = [3.0, 9.0];
 /// On a tall dialog the sides lean less, so they never run further sideways than they do here.
 const LEAN_RUN: f32 = 260.0;
-/// More grey on top of the margin, picked per edge, so the content isn't always as close.
-const EXTRA: f32 = 12.0;
+
+/// How closely the slabs hug the content: the grey around it, and the bounds a seed picks within.
+/// Angles are in degrees.
+#[derive(Clone, Copy, Debug)]
+pub struct Fit {
+    /// The grey the dialog wants around its content; a small window gets less, never under `least`.
+    pub margin: f32,
+    /// The least grey: no letter or button looks cut.
+    pub least: f32,
+    /// More grey on top of the margin, picked per edge, so the content isn't always as close.
+    pub extra: f32,
+    /// How far one slab sticks out past the other where their edges part. Under 14 it reads as a
+    /// mistake or as one rectangle; the game's card has about 28 at this size, and past 44 the
+    /// slabs stop reading as one card.
+    pub step: [f32; 2],
+    /// The pair's top and bottom edges, rising to the right as the game's do. One is steep and one
+    /// gentle, so they're never parallel. The game's card has 5.2 and 2.2. A steep edge leaves an
+    /// empty wedge between it and the content, so a closer fit is less steep.
+    pub steep: [f32; 2],
+    /// The steep one when it's the bottom edge, where nothing under the buttons fills the wedge.
+    pub steep_bottom: [f32; 2],
+    pub gentle: [f32; 2],
+    /// The sides' lean from upright. The game's has 3 to 10. Past 9 the text beside it looks out
+    /// of line.
+    pub lean: [f32; 2],
+}
+
+/// Round 6's.
+pub const LOOSE: Fit = Fit {
+    margin: 34.0,
+    least: 14.0,
+    extra: 12.0,
+    step: [16.0, 44.0],
+    steep: [3.5, 6.0],
+    steep_bottom: [3.5, 4.5],
+    gentle: [1.0, 3.0],
+    lean: [3.0, 9.0],
+};
+/// Round 7's A.
+pub const CLOSE: Fit = Fit {
+    margin: 20.0,
+    least: 12.0,
+    extra: 7.0,
+    step: [16.0, 32.0],
+    steep: [3.2, 4.8],
+    steep_bottom: [2.4, 3.4],
+    gentle: [1.0, 2.2],
+    lean: [3.0, 7.0],
+};
+/// Round 7's B.
+pub const TIGHT: Fit = Fit {
+    margin: 13.0,
+    least: 12.0,
+    extra: 4.0,
+    step: [14.0, 24.0],
+    steep: [2.8, 4.0],
+    steep_bottom: [1.8, 2.6],
+    gentle: [0.8, 1.6],
+    lean: [2.5, 5.0],
+};
+
+/// What the slabs hold: a `w` × `h` box, whose top may slant as the title's bar does.
+#[derive(Clone, Copy, Debug)]
+pub struct Content {
+    pub w: f32,
+    pub h: f32,
+    /// The height of its top edge at the box's left and right side.
+    pub top: [f32; 2],
+}
+
 /// Where the lower slab's top edge and the upper one's bottom edge pass the box's middle, as
 /// parts of its height: each slab misses at least the title or the buttons, and they overlap.
 const LOWER_TOP: [f32; 2] = [0.22, 0.42];
@@ -118,48 +170,48 @@ fn cross(s: Side, a: Across) -> [f32; 2] {
     [s.x(y), y]
 }
 
-/// The upper and the lower slab for a content box `w` × `h` in the middle of the window, in the
-/// box's points, clockwise from the top left. `margin` is the grey the dialog wants around its
-/// content; a small window gets less, never under [`MARGIN`].
-pub fn slabs(r: &Recipe, (w, h): (f32, f32), margin: f32, (win_w, win_h): (f32, f32)) -> [Quad; 2] {
+/// The upper and the lower slab for a content box in the middle of the window, in the box's
+/// points, clockwise from the top left.
+pub fn slabs(r: &Recipe, Content { w, h, top: held }: Content, f: &Fit, (win_w, win_h): (f32, f32)) -> [Quad; 2] {
     let room_x = (win_w - w) / 2.0 - EDGE;
     let room_y = (win_h - h) / 2.0 - EDGE;
     // A slanted edge is nearer its corner of the box than it is straight across.
-    let true_margin = LEAN[1].to_radians().cos().recip();
-    let mx = margin.min((room_x - STEP[0]) * 0.6).max(MARGIN) * true_margin;
-    let my = margin.min(room_y * 0.5).max(MARGIN) * true_margin;
+    let true_margin = f.lean[1].to_radians().cos().recip();
+    let mx = f.margin.min((room_x - f.step[0]) * 0.6).max(f.least) * true_margin;
+    let my = f.margin.min(room_y * 0.5).max(f.least) * true_margin;
     let rise = |deg: f32| deg.to_radians().tan();
 
     // The outer edges. In a low window their tilts and their extra grey shrink together.
-    let (steep, gentle) = (rise(lerp(if r.steep_top { STEEP } else { STEEP_BOTTOM }, r.steep)), rise(lerp(GENTLE, r.gentle)));
+    let (steep, gentle) = (rise(lerp(if r.steep_top { f.steep } else { f.steep_bottom }, r.steep)), rise(lerp(f.gentle, r.gentle)));
     let (top, bottom) = if r.steep_top { (steep, gentle) } else { (gentle, steep) };
     let outer = |rise: f32, extra: f32| {
-        let want = EXTRA * extra + rise * (w + room_x);
+        let want = f.extra * extra + rise * (w + room_x);
         let k = ((room_y - my) / want.max(1e-3)).clamp(0.0, 1.0);
-        (rise * k, my + EXTRA * extra * k)
+        (rise * k, my + f.extra * extra * k)
     };
     let (top, top_m) = outer(top, r.extra[2]);
     let (bottom, bottom_m) = outer(bottom, r.extra[3]);
-    let top = Across { y: -top_m, at: 0.0, rise: top };
+    // It clears the content's own slant at both its ends, and touches the margin at one.
+    let top = Across { y: held[0].min(held[1] + top * w) - top_m, at: 0.0, rise: top };
     let bottom = Across { y: h + bottom_m, at: w, rise: bottom };
 
     // The inner edges, which cross the middle of the content.
     let flat = 0.1 * h / (w / 2.0);
-    let inner = lerp(GENTLE, r.inner);
+    let inner = lerp(f.gentle, r.inner);
     let spread = INNER_SPREAD * (2.0 * r.spread - 1.0);
     let lower_top = Across { y: h * lerp(LOWER_TOP, r.lower_top), at: w / 2.0, rise: rise(inner - spread).min(flat) };
     let upper_bottom = Across { y: h * lerp(UPPER_BOTTOM, r.upper_bottom), at: w / 2.0, rise: rise(inner + spread).min(flat) };
 
     // The sides. On the left the upper slab leans more, on the right the lower one: that's what
     // keeps the gap widening, whichever of the two sticks out.
-    let tall = h + my + EXTRA;
-    let run = |k: f32| rise(lerp(LEAN, k)) * (LEAN_RUN / tall).min(1.0);
+    let tall = h + my + f.extra;
+    let run = |k: f32| rise(lerp(f.lean, k)) * (LEAN_RUN / tall).min(1.0);
     let side = |a: f32, b: f32, step: f32, extra: f32| {
         let (more, less) = (run(a.max(b)), run(a.min(b)));
-        let step = lerp(STEP, step) - STEP[0];
-        let want = step + EXTRA * extra + more * tall;
-        let k = ((room_x - mx - STEP[0]) / want.max(1e-3)).clamp(0.0, 1.0);
-        (more * k, less * k, STEP[0] + step * k, mx + EXTRA * extra * k)
+        let step = lerp(f.step, step) - f.step[0];
+        let want = step + f.extra * extra + more * tall;
+        let k = ((room_x - mx - f.step[0]) / want.max(1e-3)).clamp(0.0, 1.0);
+        (more * k, less * k, f.step[0] + step * k, mx + f.extra * extra * k)
     };
     let (upper_l, lower_l) = {
         let (upper, lower, step, m) = side(r.lean[0], r.lean[1], r.step[0], r.extra[0]);
@@ -232,8 +284,21 @@ mod tests {
         a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])
     }
 
+    /// The widest bare grey beside, above and below the content: left, right, above, below.
+    fn bare(q: &[Quad; 2], w: f32, h: f32, top: [f32; 2]) -> [f32; 4] {
+        let [up, low] = q;
+        let line = |a: [f32; 2], b: [f32; 2], x: f32| a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+        let ends = |f: &dyn Fn(f32) -> f32| f(0.0).max(f(w));
+        [
+            -q.iter().flatten().map(|p| p[0]).fold(f32::MAX, f32::min),
+            q.iter().flatten().map(|p| p[0]).fold(f32::MIN, f32::max) - w,
+            ends(&|x| top[0] + (top[1] - top[0]) * x / w - line(up[0], up[1], x)),
+            ends(&|x| line(low[3], low[2], x) - h),
+        ]
+    }
+
     /// Every bound, measured on the corners alone.
-    fn check(q: &[Quad; 2], flip: bool, (w, h): (f32, f32), (win_w, win_h): (f32, f32), what: &str) {
+    fn check(q: &[Quad; 2], flip: bool, Content { w, h, top }: Content, f: &Fit, (win_w, win_h): (f32, f32), what: &str) {
         let [up, low] = q;
         // In the window.
         for p in q.iter().flatten() {
@@ -250,21 +315,34 @@ mod tests {
                 assert!((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > 100.0, "not convex: {what}");
             }
         }
-        // The content with its margin is on the pair: points along the box grown by it, and in it.
-        let m = MARGIN - EPS;
+        // The content with its margin is on the pair: circles of the margin's size around points
+        // along the content's edge, and points in it.
+        let m = f.least - EPS;
         for i in 0..=24 {
-            for j in 0..=24 {
-                let p = [-m + (w + 2.0 * m) * i as f32 / 24.0, -m + (h + 2.0 * m) * j as f32 / 24.0];
-                // The grown box's corners are rounded: the margin is a distance.
-                let (dx, dy) = ((-p[0]).max(p[0] - w).max(0.0), (-p[1]).max(p[1] - h).max(0.0));
-                if dx.hypot(dy) <= m {
+            let x = w * i as f32 / 24.0;
+            let head = top[0] + (top[1] - top[0]) * x / w;
+            for j in 0..=12 {
+                let y = head + (h - head) * j as f32 / 12.0;
+                let edge = i == 0 || i == 24 || j == 0 || j == 12;
+                for a in 0..if edge { 16 } else { 1 } {
+                    let (sn, cs) = (a as f32 * std::f32::consts::TAU / 16.0).sin_cos();
+                    let p = if edge { [x + m * cs, y + m * sn] } else { [x, y] };
                     assert!(depth(up, p).max(depth(low, p)) >= -EPS, "{p:?} is off the slabs: {what}");
                 }
             }
         }
+        // And no big bare gap: the outer edges stay near the content, whichever window it's in.
+        let [left, right, above, below] = bare(q, w, h, top);
+        let across = f.extra + f.margin + f.step[1] + f.lean[1].to_radians().tan() * LEAN_RUN + 8.0;
+        let up_down = |deg: f32| f.extra + f.margin + deg.to_radians().tan() * w + 8.0;
+        assert!(left <= across && right <= across, "bare at the sides, {left} and {right}: {what}");
+        assert!(
+            above <= up_down(f.steep[1]) && below <= up_down(f.steep_bottom[1].max(f.gentle[1])),
+            "bare above or below, {above} and {below}: {what}"
+        );
         // Each slab alone misses content at the end that isn't its own.
         for x in [0.0, w / 2.0, w] {
-            assert!(depth(low, [x, 8.0]) < 0.0, "the lower slab holds the title: {what}");
+            assert!(depth(low, [x, top[0] + (top[1] - top[0]) * x / w + 1.0]) < 0.0, "the lower slab holds the title: {what}");
             assert!(depth(up, [x, h - 8.0]) < 0.0, "the upper slab holds the buttons: {what}");
         }
         // The outline steps exactly twice: at opposite ends, by a step that's within its bound.
@@ -273,41 +351,48 @@ mod tests {
         assert!(depth(low, up_in) > 4.0 && depth(up, low_in) > 4.0, "an inner corner shows: {what}");
         for (p, other, right) in [(up_out, low, flip), (low_out, up, !flip)] {
             let step = (p[0] - side_x(other, right, p[1])) * if right { 1.0 } else { -1.0 };
-            assert!(step >= STEP[0] - 1.0 && step <= STEP[1] + 1.0, "a step of {step}: {what}");
+            assert!(step >= f.step[0] - 1.0 && step <= f.step[1] + 1.0, "a step of {step}: {what}");
         }
         // And its height shows: what's left of the other slab past each step.
         let (foot, head) = if flip { (low[2], up[0]) } else { (low[3], up[1]) };
-        assert!(foot[1] - up_out[1] >= 20.0 && low_out[1] - head[1] >= 20.0, "a low step: {what}");
+        let least = f.margin.min(16.0) + 4.0;
+        assert!(foot[1] - up_out[1] >= least && low_out[1] - head[1] >= least, "a low step: {what}");
         // Gentle angles.
         for s in q {
             for (a, b) in [(s[0], s[1]), (s[3], s[2])] {
                 let deg = ((a[1] - b[1]) / (b[0] - a[0])).atan().to_degrees();
-                assert!((-0.01..=STEEP[1] + 0.01).contains(&deg), "a tilt of {deg}: {what}");
+                assert!((-0.01..=f.steep[1] + 0.01).contains(&deg), "a tilt of {deg}: {what}");
             }
             for (a, b) in [(s[0], s[3]), (s[1], s[2])] {
                 let deg = ((b[0] - a[0]) / (b[1] - a[1])).atan().to_degrees();
-                assert!((-0.01..=LEAN[1] + 0.01).contains(&deg), "a lean of {deg}: {what}");
+                assert!((-0.01..=f.lean[1] + 0.01).contains(&deg), "a lean of {deg}: {what}");
             }
         }
     }
 
-    /// A box, a margin and a window that `seed` picks: windows from the smallest up, boxes up to
-    /// what the window has room for.
-    fn case(seed: u32) -> ((f32, f32), f32, (f32, f32)) {
+    const FITS: [Fit; 3] = [LOOSE, CLOSE, TIGHT];
+
+    /// A content and a window that `seed` picks: windows from the smallest up, boxes up to what
+    /// the window has room for, their tops level or slanted as the title's bar.
+    fn case(seed: u32) -> (Content, (f32, f32)) {
         let r = |k: u32| noise(seed.wrapping_mul(7919).wrapping_add(k));
         let small = r(0) < 0.3;
         let win = if small { (640.0, 320.0) } else { (640.0 + 960.0 * r(1), 320.0 + 680.0 * r(2)) };
         let most = (win.0 - 2.0 * ROOM[0], win.1 - 2.0 * ROOM[1]);
         // Now and then exactly the most that fits.
         let pick = |k: f32| if k > 0.9 { 1.0 } else { k / 0.9 };
-        ((lerp([300.0, most.0.min(760.0)], pick(r(3))), lerp([96.0, most.1], pick(r(4)))), 14.0 + 26.0 * r(5), win)
+        let (w, h) = (lerp([300.0, most.0.min(760.0)], pick(r(3))), lerp([96.0, most.1], pick(r(4))));
+        let top = if r(5) < 0.5 { [0.0; 2] } else { [0.036 * w, 0.0] };
+        (Content { w, h, top }, win)
     }
 
     #[test]
     fn every_seed_keeps_the_bounds() {
-        for seed in 0..SEEDS {
-            let (r, (size, margin, win)) = (Recipe::seeded(seed), case(seed));
-            check(&slabs(&r, size, margin, win), r.flip, size, win, &format!("seed {seed}, {size:?} in {win:?}, margin {margin}"));
+        for f in FITS {
+            for seed in 0..SEEDS {
+                let (r, (c, win)) = (Recipe::seeded(seed), case(seed));
+                check(&slabs(&r, c, &f, win), r.flip, c, &f, win, &format!("seed {seed}, {c:?} in {win:?}, {f:?}"));
+            }
         }
     }
 
@@ -335,7 +420,10 @@ mod tests {
                 ((484.0, 96.0), (640.0, 320.0)),
                 ((484.0, 500.0), (960.0, 600.0)),
             ] {
-                check(&slabs(&r, size, 16.0, win), r.flip, size, win, &format!("{r:?}, {size:?} in {win:?}"));
+                for f in FITS {
+                    let c = Content { w: size.0, h: size.1, top: [16.0, 0.0] };
+                    check(&slabs(&r, c, &f, win), r.flip, c, &f, win, &format!("{r:?}, {c:?} in {win:?}, {f:?}"));
+                }
             }
         }
     }
@@ -343,17 +431,19 @@ mod tests {
     /// The same seed as the content grows by a point, or the window by one: nothing jumps.
     #[test]
     fn a_growing_dialog_stretches() {
-        for seed in 0..SEEDS {
-            let (r, ((w, h), margin, win)) = (Recipe::seeded(seed), case(seed));
-            let at = |h: f32, win: (f32, f32)| {
-                let q = slabs(&r, (w, h), margin, win);
-                q.map(|q| q.map(|p| [p[0] + (win.0 - w) / 2.0, p[1] + (win.1 - h) / 2.0]))
-            };
-            let was = at(h - 1.0, win);
-            for (what, now) in [("content", at(h, win)), ("window", at(h - 1.0, (win.0 + 1.0, win.1 + 1.0)))] {
-                for (a, b) in was.iter().flatten().zip(now.iter().flatten()) {
-                    let d = (a[0] - b[0]).hypot(a[1] - b[1]);
-                    assert!(d < 3.0, "seed {seed}: a corner moved {d} for a point of {what}");
+        for f in FITS {
+            for seed in 0..SEEDS {
+                let (r, (c, win)) = (Recipe::seeded(seed), case(seed));
+                let at = |h: f32, win: (f32, f32)| {
+                    let q = slabs(&r, Content { h, ..c }, &f, win);
+                    q.map(|q| q.map(|p| [p[0] + (win.0 - c.w) / 2.0, p[1] + (win.1 - h) / 2.0]))
+                };
+                let was = at(c.h - 1.0, win);
+                for (what, now) in [("content", at(c.h, win)), ("window", at(c.h - 1.0, (win.0 + 1.0, win.1 + 1.0)))] {
+                    for (a, b) in was.iter().flatten().zip(now.iter().flatten()) {
+                        let d = (a[0] - b[0]).hypot(a[1] - b[1]);
+                        assert!(d < 3.0, "seed {seed}: a corner moved {d} for a point of {what}");
+                    }
                 }
             }
         }
@@ -362,11 +452,15 @@ mod tests {
     /// Seeds one apart (one opening and the next) look different.
     #[test]
     fn the_next_opening_differs() {
-        let at = |seed: u32| slabs(&Recipe::seeded(seed), (484.0, 160.0), 16.0, (960.0, 600.0));
-        for seed in 0..SEEDS {
-            let (a, b) = (at(seed), at(seed + 1));
-            let most = a.iter().flatten().zip(b.iter().flatten()).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0, f32::max);
-            assert!(most > 6.0, "seeds {seed} and the next differ by {most}");
+        let c = Content { w: 484.0, h: 160.0, top: [16.0, 0.0] };
+        // A tighter fit has less room to differ in.
+        for (f, least) in [(LOOSE, 6.0), (CLOSE, 3.0), (TIGHT, 2.0)] {
+            let at = |seed: u32| slabs(&Recipe::seeded(seed), c, &f, (960.0, 600.0));
+            for seed in 0..SEEDS {
+                let (a, b) = (at(seed), at(seed + 1));
+                let most = a.iter().flatten().zip(b.iter().flatten()).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0, f32::max);
+                assert!(most > least, "seeds {seed} and the next differ by {most}");
+            }
         }
     }
 }
