@@ -26,7 +26,7 @@ for th in "${themes[@]}"; do
   run final $((620 + extra)) --snap "$OUT/$th-board.png" --scale 2 --at 2.0
   run final $((620 + extra)) --snap "$WORK/$th-x3.png" --scale 3 --at 2.0
   # The progress column with the status words beside it and the names' ends before it.
-  enc -i "$WORK/$th-x3.png" -vf "crop=1110:1650:780:174" -frames:v 1 "$OUT/$th-zoom.png"
+  enc -i "$WORK/$th-x3.png" -vf "crop=1140:1680:820:150" -frames:v 1 "$OUT/$th-zoom.png"
 
   f=$WORK/$th-change
   rm -rf "$f" "$f-slow"; mkdir -p "$f" "$f-slow"
@@ -42,7 +42,7 @@ for th in "${themes[@]}"; do
     cells=() k=0
     for d in -1 5 8 12 22; do
       n=$(printf %04d $((60 + 30 * i + d)))
-      enc -i "$f/frame_$n.png" -vf "crop=690:72:690:$((168 + 72 * i)),pad=iw+8:ih:0:0:white" -frames:v 1 "$WORK/c$k.png"
+      enc -i "$f/frame_$n.png" -vf "crop=720:72:660:$((168 + 72 * i)),pad=iw+8:ih:0:0:white" -frames:v 1 "$WORK/c$k.png"
       cells+=(-i "$WORK/c$k.png"); k=$((k + 1))
     done
     enc "${cells[@]}" -filter_complex "hstack=inputs=5,pad=iw:ih+8:0:0:white" -frames:v 1 "$WORK/r$i.png"
