@@ -990,7 +990,7 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
             let y = 56.0 + rows as f32 * FOLDER_H + 16.0;
             (y + 54.0, y)
         }
-        _ => (192.0, 138.0),
+        _ => (168.0, 114.0),
     };
     let (x0, y0) = (((win_w - w) / 2.0).round(), ((win_h - h) / 2.0).round());
 
@@ -1055,8 +1055,8 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
                 }
             }
             _ => {
-                e = e.child(title(D_TITLE)).child(line(D_PATH, muted, M, 86.0, w - 2.0 * M - 34.0));
-                e = e.child(at(folder_glyph(muted), w - M - 20.0, 91.0));
+                e = e.child(title(D_TITLE)).child(line(D_PATH, muted, M, 62.0, w - 2.0 * M - 34.0));
+                e = e.child(at(folder_glyph(muted), w - M - 20.0, 67.0));
             }
         }
         e.pin(Some(0.0), Some(0.0), None, None).inert()
@@ -1086,7 +1086,7 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
     };
     let mut content = el().size(w, h).child(at(close, w - M - 24.0, M));
     if kind == "clash" {
-        content = content.child(at(interactive(el().size(22.0, 22.0), "d-reveal".into(), |_| {}), w - M - 23.0, 88.0));
+        content = content.child(at(interactive(el().size(22.0, 22.0), "d-reveal".into(), |_| {}), w - M - 23.0, 64.0));
     }
     if kind == "move" {
         // The selected folder, on the list's red band with its cyan sliver.
