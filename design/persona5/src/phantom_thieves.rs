@@ -121,7 +121,7 @@ pub fn ransom_mix(word: &str, size: f32, seed: u32, palette: &[(Color, Color)], 
             let ink = bare[(noise(n + 11) * bare.len() as f32) as usize % bare.len()];
             r = r.child(
                 text(glyph)
-                    .font(TextStyle::new(fs, weight).family(Family::Named(face)))
+                    .font(TextStyle::new(fs, weight).family(Family::Named(faced(face))))
                     .color(ink)
                     .rotate((noise(n + 2) - 0.5) * turn)
                     .offset(0.0, (noise(n + 3) - 0.5) * size * drop),
@@ -139,7 +139,7 @@ pub fn ransom_mix(word: &str, size: f32, seed: u32, palette: &[(Color, Color)], 
                 None,
                 None,
             ))
-            .child(text(glyph).font(TextStyle::new(fs, weight).family(Family::Named(face))).color(fg))
+            .child(text(glyph).font(TextStyle::new(fs, weight).family(Family::Named(faced(face)))).color(fg))
             .rotate((noise(n + 2) - 0.5) * turn)
             .offset(0.0, (noise(n + 3) - 0.5) * size * drop);
         r = r.child(tile);
@@ -186,7 +186,7 @@ pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: b
     let w = button_w(label);
     let h = BAR_H - 6.0;
     let seed = active_seed(s, key);
-    let slab = cut(w, h, 14.0, key_seed(key));
+    let slab = cut(w, h, h * 0.5, key_seed(key));
     let e = hov.max(0.0);
     let m = e.min(1.0);
     let pressed_k = prs.clamp(0.0, 1.0);
@@ -259,7 +259,7 @@ const GEOMETRIC: &str = "Jost*, Jost, Futura";
 /// The faces some letters take, with their weights and cap heights.
 pub(crate) const MIXED: [(&str, f32, f32); 3] = [(GEOMETRIC, 800.0, 0.70), (SERIF, 900.0, 0.72), (ROUNDED, 700.0, 0.72)];
 pub(crate) fn face(name: &'static str, size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).family(Family::Named(name))
+    TextStyle::new(size, weight).family(Family::Named(faced(name)))
 }
 
 /// `word` set as `ink` on a button whose face is `bg`: a Besley capital, the rest in
@@ -267,6 +267,11 @@ pub(crate) fn face(name: &'static str, size: f32, weight: f32) -> TextStyle {
 /// at most half go lowercase (vowels first), and one letter (never the capital) is boxed in
 /// `ink` with its letter in `bg`.
 pub(crate) fn lettered(word: &str, ink: Color, bg: Color, seed: u32) -> El {
+    lettered_boxed(word, ink, (ink, bg), seed)
+}
+
+/// [`lettered`], the boxed letter in its own colours: (its box, the letter).
+pub(crate) fn lettered_boxed(word: &str, ink: Color, (box_c, bg): (Color, Color), seed: u32) -> El {
     let chars: Vec<char> = word.chars().collect();
     let cap = 10.5;
     let boxed = {
@@ -298,7 +303,7 @@ pub(crate) fn lettered(word: &str, ink: Color, bg: Color, seed: u32) -> El {
         };
         let turn = (noise(n + 2) - 0.5) * 0.12;
         let t = text(g).font(f);
-        let e = if boxed == k { el().fill(ink).px(1.5).child(t.color(bg)) } else { el().child(t.color(ink)) };
+        let e = if boxed == k { el().fill(box_c).px(1.5).child(t.color(bg)) } else { el().child(t.color(ink)) };
         r = r.child(e.rotate(turn).mb(if k == 0 { -1.0 } else { 0.0 }));
     }
     r

@@ -84,25 +84,42 @@ pub fn cyan() -> Color {
 
 // ------------------------------------------------------------------ fonts (macOS system fonts)
 
+/// The face to ask for where the sketch names a macOS one. With `P5_FACES=bundled` it's one of the
+/// three Phantom bundles for this theme (Besley Black, Nunito Bold, Jost* Heavy, their files in
+/// `P5_FONT_DIR`), so a render off the Mac has the app's own faces, not a fallback.
+pub fn faced(name: &'static str) -> &'static str {
+    static BUNDLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("P5_FACES").is_ok_and(|v| v == "bundled"));
+    if !*BUNDLED {
+        return name;
+    }
+    match name {
+        // Already the bundled faces.
+        n if n.starts_with("Besley") || n.starts_with("Jost") || n.starts_with("Nunito") => n,
+        "Superclarendon" | "Times New Roman" => "Besley",
+        "Futura" | "Impact" => "Jost*",
+        _ => "Nunito",
+    }
+}
+
 /// Condensed caps for labels: Avenir Next Condensed ships with macOS, so a theme can name it
 /// without bundling it.
 pub fn caps(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(700.0)).family(Family::Named(JOSE_SHOP_FAMILY)).tracking(0.3);
     }
-    TextStyle::new(size, weight).family(Family::Named("Avenir Next Condensed, Nunito")).tracking(0.4)
+    TextStyle::new(size, weight).family(Family::Named(faced("Avenir Next Condensed"))).tracking(0.4)
 }
 pub fn sans(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(600.0)).family(Family::Named(JOSE_SHOP_FAMILY));
     }
-    TextStyle::new(size, weight).family(Family::Named("Avenir Next, Nunito"))
+    TextStyle::new(size, weight).family(Family::Named(faced("Avenir Next")))
 }
 pub fn figures(size: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, 500.0).family(Family::Named(JOSE_SHOP_FAMILY)).features("'tnum' 1");
     }
-    TextStyle::new(size, 600.0).family(Family::Named("Avenir Next Condensed, Nunito")).features("'tnum' 1")
+    TextStyle::new(size, 600.0).family(Family::Named(faced("Avenir Next Condensed"))).features("'tnum' 1")
 }
 
 // ------------------------------------------------------------------ state
@@ -385,3 +402,8 @@ pub const ERRORS: &[(&str, &str)] = &[
 /// Column widths of the torrent list (Name takes the rest).
 pub const COLS: [(&str, f32); 7] =
     [("Progress", 150.0), ("Status", 116.0), ("Size", 70.0), ("Down", 78.0), ("Up", 78.0), ("Peers", 48.0), ("ETA", 44.0)];
+
+/// The columns that fit: a narrow window keeps the first three, as Phantom's list drops the rest.
+pub fn cols() -> &'static [(&'static str, f32)] {
+    if crate::win().0 < 800.0 { &COLS[..3] } else { &COLS }
+}

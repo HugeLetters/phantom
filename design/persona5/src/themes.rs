@@ -33,7 +33,7 @@ pub(crate) fn list_font(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, 600.0).family(Family::Named(JOSE_SHOP_FAMILY));
     }
-    TextStyle::new(size, weight.max(800.0)).family(Family::Named("Optima, Nunito"))
+    TextStyle::new(size, weight.max(800.0)).family(Family::Named(faced("Optima")))
 }
 
 pub(crate) fn background(s: &S, w: f32, h: f32) -> El {
@@ -176,12 +176,12 @@ pub(crate) fn heading(word: &str, seed: u32) -> El {
 pub(crate) fn header(_: &S, w: f32) -> El {
     let w = w - 10.0;
     let strip = if jose_shop() { moved(&tape_strip(w, 24.0, 5), -2.0, 2.0) } else { moved(&cut(w, 24.0, 12.0, 5), -2.0, 2.0) };
-    let fixed: f32 = crate::common::COLS.iter().map(|c| c.1).sum();
+    let fixed: f32 = crate::common::cols().iter().map(|c| c.1).sum();
     // As wide as the rows' cells, which leave room to step right.
     let cells_w = w - STEP * 7.0;
     let mut r = row().w(cells_w).h(26.0).mt(1.0).items_center().px(8.0);
     r = r.child(row().w(cells_w - fixed - 16.0).child(heading("NAME", 101)));
-    for (k, (col, cw)) in crate::common::COLS.iter().enumerate() {
+    for (k, (col, cw)) in crate::common::cols().iter().enumerate() {
         let right = !matches!(*col, "Progress" | "Status");
         let mut c = row().w(*cw).pl(if *col == "Progress" { 4.0 } else { 6.0 });
         if right {

@@ -45,8 +45,9 @@ impl Part {
     /// How many options each theme has for it.
     pub fn options(self) -> u8 {
         match self {
-            // Phantom Thieves has 11, Jose's shop 8 (round 2 added 5–10 and 5–8, round 3 PT's 11).
-            Part::Dialog => 11,
+            // Phantom Thieves has 20, Jose's shop 8 (round 2 added 5–10 and 5–8, round 3 PT's 11,
+            // round 4 PT's 12–20).
+            Part::Dialog => 20,
             _ => 3,
         }
     }
@@ -75,8 +76,8 @@ pub struct Stage {
     pub tab_at: f32,
     /// Since when the pointer has rested on the explained control (tooltips).
     pub rest: Option<(String, f32)>,
-    /// The destructive button's option Replace is drawn as, 0 for a normal button.
-    pub destructive: u8,
+    /// The destructive button's option Replace is drawn as; none for a normal button.
+    pub destructive: Option<u8>,
     /// The dialog is Resume's (Files don't match) instead of the clash dialog.
     pub resume: bool,
 }
@@ -99,7 +100,7 @@ impl Stage {
             tab_was: 0,
             tab_at: -10.0,
             rest: None,
-            destructive: 0,
+            destructive: None,
             resume: false,
         }
     }
@@ -157,12 +158,12 @@ pub fn scene(s: &mut S, theme: Theme, part: Part, opt: u8) {
     }
 }
 
-/// Dialog option 11 with Replace as the destructive button's option `n`: the clash dialog, or
-/// Resume's.
-pub fn destructive_scene(s: &mut S, n: u8, resume: bool) {
-    scene(s, Theme::PhantomThieves, Part::Dialog, 11);
+/// Dialog option `opt` with Replace as the destructive button's option (`P5_DESTR`): the clash
+/// dialog, or Resume's.
+pub fn destructive_scene(s: &mut S, opt: u8, resume: bool) {
+    scene(s, Theme::PhantomThieves, Part::Dialog, opt);
     let st = s.stage.as_mut().expect("a stage");
-    st.destructive = n;
+    st.destructive = Some(crate::destructive::option());
     st.resume = resume;
 }
 
@@ -170,13 +171,15 @@ pub fn view(s: &S, p: &Parts) -> El {
     let st = s.stage.as_ref().expect("a stage");
     let base = crate::window(s, p);
     let over = match st.part {
+        Part::Dialog if pt() && st.opt >= 12 => dialog_r4(s, p, st),
         Part::Dialog => dialog(s, p, st),
         Part::Menu => menu(s, st),
         Part::Popover => popover(s, p, st),
         Part::Tooltip => tooltips(s, st),
         Part::Tabs => tabs(s, st),
     };
-    el().w(W).h(H).child(base).child(over.pin(Some(0.0), Some(0.0), None, None))
+    let (w, h) = crate::win();
+    el().w(w).h(h).child(base).child(over.pin(Some(0.0), Some(0.0), None, None))
 }
 
 // ------------------------------------------------------------------ shared
@@ -227,7 +230,10 @@ pub(crate) fn eased(s: &S, key: &str, goal: f32, up: (f32, f32), down: (f32, f32
 fn hp(s: &S, key: &str) -> (f32, f32) {
     let hov = s.hovered.as_deref() == Some(key) || s.pressed.as_deref() == Some(key);
     let prs = s.pressed.as_deref() == Some(key);
-    (eased(s, &format!("{key}#h"), if hov { 1.0 } else { 0.0 }, (17.0, 0.62), (16.0, 1.0)), eased(s, &format!("{key}#p"), if prs { 1.0 } else { 0.0 }, (24.0, 1.0), (24.0, 1.0)))
+    (
+        eased(s, &format!("{key}#h"), if hov { 1.0 } else { 0.0 }, (17.0, 0.62), (16.0, 1.0)),
+        eased(s, &format!("{key}#p"), if prs { 1.0 } else { 0.0 }, (24.0, 1.0), (24.0, 1.0)),
+    )
 }
 
 fn ease_out(x: f32) -> f32 {
@@ -411,7 +417,7 @@ fn dialog(s: &S, p: &Parts, st: &Stage) -> El {
         .child(reveal);
     // The default's focus, from the moment the dialog opens.
     let focus_k = if open { 1.0 } else { 0.0 };
-    let rename = if st.destructive > 0 {
+    let rename = if st.destructive.is_some() {
         // The focus as #1304 builds it: the slab over its cyan copy.
         crate::destructive::default_button(s, "d-rename", "RENAME…", close_dialog)
     } else {
@@ -421,8 +427,8 @@ fn dialog(s: &S, p: &Parts, st: &Stage) -> El {
         .child(button(s, p, "d-rename", "RENAME…", true, close_dialog).pin(Some(0.0), Some(0.0), None, None))
     };
     let replace = match st.destructive {
-        0 => button(s, p, "d-replace", "REPLACE", false, |_| {}),
-        n => crate::destructive::live(s, "d-replace", "REPLACE", n, close_dialog),
+        None => button(s, p, "d-replace", "REPLACE", false, |_| {}),
+        Some(n) => crate::destructive::live(s, "d-replace", "REPLACE", n, close_dialog),
     };
     // Resume's: Cancel, the default, then Replace, the dialog's own verb, rightmost.
     let buttons = row().w(D_W - 36.0).items_center().gap(8.0);
@@ -541,8 +547,9 @@ fn dialog_motion(pt: bool, n: u8, lf: Result<f32, f32>) -> (f32, f32, f32, f32, 
 
 fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
     let k = k.clamp(0.0, 1.0);
+    let (win_w, win_h) = crate::win();
     let mut sh = Shape::new();
-    let full = vec![[0.0, 0.0], [W, 0.0], [W, H], [0.0, H]];
+    let full = vec![[0.0, 0.0], [win_w, 0.0], [win_w, win_h], [0.0, win_h]];
     if pt() {
         // Round 2: 5 is 2's red hatch drifting, 6 the same in black, 7 is 1's; the shapes 8–10
         // take the recommended one.
@@ -550,24 +557,27 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
             5 => 21,
             6 => 22,
             7 => 1,
-            8..=11 => PT_SHAPE_SCRIM,
+            8..=20 => PT_SHAPE_SCRIM,
             k => k,
         };
         match kind {
             // Black, with the halftone dots growing in from the corners.
             1 => {
                 sh = sh.fill(full, black().alpha(0.5 * k));
-                sh = halftone(sh, W, H, 12.0, black().alpha(k), |x, y| {
+                sh = halftone(sh, win_w, win_h, 12.0, black().alpha(k), |x, y| {
                     // From the corners only.
-                    let d = [(0.0, 0.0), (W, 0.0), (0.0, H), (W, H)].iter().map(|(cx, cy)| (x - cx).hypot(y - cy)).fold(f32::MAX, f32::min);
+                    let d = [(0.0, 0.0), (win_w, 0.0), (0.0, win_h), (win_w, win_h)]
+                        .iter()
+                        .map(|(cx, cy)| (x - cx).hypot(y - cy))
+                        .fold(f32::MAX, f32::min);
                     (7.0 - d / 32.0).max(0.0) * k
                 });
             }
             // Deep red with a black hatch, swept in from the left.
             2 => {
-                let x = W * k;
-                sh = sh.fill(vec![[0.0, 0.0], [x + 80.0, 0.0], [x, H], [0.0, H]], hex("#3a0006").alpha(0.62));
-                sh = hatch(sh, x + 80.0, H, 14.0, 2.0, black().alpha(0.35 * k), 0.0);
+                let x = win_w * k;
+                sh = sh.fill(vec![[0.0, 0.0], [x + 80.0, 0.0], [x, win_h], [0.0, win_h]], hex("#3a0006").alpha(0.62));
+                sh = hatch(sh, x + 80.0, win_h, 14.0, 2.0, black().alpha(0.35 * k), 0.0);
             }
             // 2's sweep, its hatch drifting slowly to the right, 9 pt a second, and a faint light
             // band sliding across along the slant every 8 s. Deep red with black lines, or black
@@ -577,34 +587,37 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
             // drawn while it's in, so a closed dialog leaves no sliver at the top left (round 3).
             21 | 22 => {
                 if k <= 0.001 {
-                    return layer(sh, W, H).inert();
+                    return layer(sh, win_w, win_h).inert();
                 }
-                let x = (W + 80.0) * k - 80.0;
+                let x = (win_w + 80.0) * k - 80.0;
                 let (tint, lines, glow) = if kind == 21 {
                     (hex("#3a0006").alpha(0.62), black().alpha(0.35 * k), hex("#ff3344").alpha(0.07 * k))
                 } else {
                     (black().alpha(0.62), hex("#3c3c3c").alpha(0.6 * k), paper().alpha(0.05 * k))
                 };
-                sh = sh.fill(vec![[-1.0, 0.0], [x + 80.0, 0.0], [x, H], [-1.0, H]], tint);
-                sh = swept_hatch(sh, x, H, 14.0, 2.0, lines, s.t * 9.0);
-                let span = W + H + 400.0;
-                let b = (s.t * span / 8.0).rem_euclid(span) - H - 200.0;
-                sh = sh.fill(vec![[b + H, 0.0], [b + H + 160.0, 0.0], [b + 160.0, H], [b, H]], glow);
+                sh = sh.fill(vec![[-1.0, 0.0], [x + 80.0, 0.0], [x, win_h], [-1.0, win_h]], tint);
+                sh = swept_hatch(sh, x, win_h, 14.0, 2.0, lines, s.t * 9.0);
+                let span = win_w + win_h + 400.0;
+                let b = (s.t * span / 8.0).rem_euclid(span) - win_h - 200.0;
+                sh = sh.fill(vec![[b + win_h, 0.0], [b + win_h + 160.0, 0.0], [b + 160.0, win_h], [b, win_h]], glow);
             }
             // Black, with the red rays turning behind the dialog.
             3 => {
                 sh = sh.fill(full, black().alpha(0.62 * k));
-                let (cx, cy) = (W / 2.0, H / 2.0 + 10.0);
+                let (cx, cy) = (win_w / 2.0, win_h / 2.0 + 10.0);
                 for i in 0..14 {
                     let a0 = s.t * 0.12 + i as f32 * std::f32::consts::TAU / 14.0;
                     let a1 = a0 + std::f32::consts::TAU / 28.0;
                     let r = 900.0;
-                    sh = sh.fill(vec![[cx, cy], [cx + a0.cos() * r, cy + a0.sin() * r], [cx + a1.cos() * r, cy + a1.sin() * r]], deep().alpha(0.35 * k));
+                    sh = sh.fill(
+                        vec![[cx, cy], [cx + a0.cos() * r, cy + a0.sin() * r], [cx + a1.cos() * r, cy + a1.sin() * r]],
+                        deep().alpha(0.35 * k),
+                    );
                 }
             }
             _ => sh = sh.fill(full, black().alpha(0.5 * k)),
         }
-        return layer(sh, W, H).inert();
+        return layer(sh, win_w, win_h).inert();
     }
     let a = match n {
         2 => 0.45,
@@ -612,18 +625,19 @@ fn dialog_scrim(s: &S, n: u8, k: f32) -> El {
         _ => 0.55,
     };
     sh = sh.fill(full, glass().alpha(a * k));
-    let l = layer(sh, W, H).inert();
-    if n == 4 { l } else { el().w(W).h(H).backdrop_blur(4.0 * k).child(l).inert() }
+    let l = layer(sh, win_w, win_h).inert();
+    if n == 4 { l } else { el().w(win_w).h(win_h).backdrop_blur(4.0 * k).child(l).inert() }
 }
 
 /// [`hatch`] over the whole window, each line cut where it crosses the sweep's slanted edge
 /// (from `x` + 80 at the top to `x` at the bottom), so no line pokes past the tint.
 fn swept_hatch(mut sh: Shape, x: f32, h: f32, pitch: f32, width: f32, c: Color, phase: f32) -> Shape {
+    let (win_w, _) = crate::win();
     let mut x0 = -h - pitch + phase.rem_euclid(pitch);
-    while x0 < W {
+    while x0 < win_w {
         // The line runs through (x0 + u, h - u); it's left of the edge while
-        // u < (x - x0) / (1 - 80 / h), and on screen while 0 <= x0 + u <= W.
-        let (u0, u1) = ((-x0).max(0.0), h.min(W - x0).min((x - x0) / (1.0 - 80.0 / h)));
+        // u < (x - x0) / (1 - 80 / h), and on screen while 0 <= x0 + u <= win_w.
+        let (u0, u1) = ((-x0).max(0.0), h.min(win_w - x0).min((x - x0) / (1.0 - 80.0 / h)));
         if u1 > u0 {
             sh = sh.line([x0 + u0, h - u0], [x0 + u1, h - u1], width, LineCap::Butt, c);
         }
@@ -639,7 +653,8 @@ fn dialog_card(s: &S, n: u8) -> El {
         return match n {
             1 => {
                 let sheet = jagged(0.0, 0.0, w, h, 1.6, 40.0, 131);
-                let sh = Shape::new().fill(moved(&sheet, 10.0, 9.0), black()).fill(inflate(&sheet, 3.5), paper()).fill(sheet.clone(), black());
+                let sh =
+                    Shape::new().fill(moved(&sheet, 10.0, 9.0), black()).fill(inflate(&sheet, 3.5), paper()).fill(sheet.clone(), black());
                 let sh = halftone(sh, w, h, 6.0, hex("#1e1e1e"), |x, y| ((x / w) * (y / h) * 3.4 - 0.6).max(0.0));
                 layer(sh, w, h)
             }
@@ -703,9 +718,11 @@ fn dialog_card(s: &S, n: u8) -> El {
                 let x = w * i as f32 / m as f32;
                 pts.push([x, h + sway(x, 1.3)]);
             }
-            el().size(w, h)
-                .child(layer(Shape::new().fill(moved(&pts, 3.0, 5.0), black().alpha(0.35)), w, h + 8.0).blur(5.0))
-                .child(layer(Shape::new().fill(pts, cream().alpha(0.93)), w, h + 4.0))
+            el().size(w, h).child(layer(Shape::new().fill(moved(&pts, 3.0, 5.0), black().alpha(0.35)), w, h + 8.0).blur(5.0)).child(layer(
+                Shape::new().fill(pts, cream().alpha(0.93)),
+                w,
+                h + 4.0,
+            ))
         }
         3 => {
             let card = rounded(w, h, 9.0);
@@ -799,7 +816,11 @@ fn pt_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
         9 => {
             let slab = toward(&rect, &[[-34.0, -20.0], [w - 60.0, -10.0], [w - 48.0, h + 4.0], [-26.0, h + 16.0]]);
             let ring = slab.iter().copied().chain(std::iter::once(slab[0])).collect::<Vec<_>>();
-            let tab = moved(&[[w - 130.0, h - 8.0], [w + 20.0, h - 18.0], [w + 8.0, h + 16.0], [w - 138.0, h + 22.0]], -70.0 * (1.0 - g), -14.0 * (1.0 - g));
+            let tab = moved(
+                &[[w - 130.0, h - 8.0], [w + 20.0, h - 18.0], [w + 8.0, h + 16.0], [w - 138.0, h + 22.0]],
+                -70.0 * (1.0 - g),
+                -14.0 * (1.0 - g),
+            );
             sh = sh.fill(slab.clone(), cyan().alpha(0.3)).stroke(ring, 2.0, cyan()).fill(inflate(&tab, 2.0), paper()).fill(tab, red());
             sh = sh.fill(inflate(&card, 3.0), cyan()).fill(card, black());
         }
@@ -819,6 +840,376 @@ fn pt_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
         }
     }
     layer(sh, w, h)
+}
+
+// ------------------------------------------------------------------ the dialog, round 4
+
+/// Round 4 (Phantom Thieves 12–20): two slabs of equal weight tilted against each other, and the
+/// content straight across both. Neither slab holds the content alone; together they always cover
+/// it. What the walks need beyond the option comes from the environment, so one build renders
+/// every combination:
+/// - `P5_KIND`: `clash` (default), `remove` (short) or `move` (tall, with a list);
+/// - `P5_POP`: how it opens and closes, 1–3 ([`slabs_pose`]);
+/// - `P5_WIN`: the window, `640x320` (with `--size` to match);
+/// - `P5_SHAPE` (`moderate`, `bold`, `uneven`, or 16 corner offsets) and `P5_COL` (back, front,
+///   overlap, back's rim, front's rim; `-` for none) try a shape or colours over the option's own.
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+/// A slab's corners as offsets out of the content's box, clockwise from the top left: up or down
+/// (`v`), and sideways (`h`). Positive is out of the box, negative into it. Each corner of the
+/// box has one slab with both its offsets positive there, so that slab covers it.
+#[derive(Clone, Copy)]
+struct Slab {
+    v: [f32; 4],
+    h: [f32; 4],
+}
+
+/// The back slab (rising to the right) and the front one (falling to the right), for a box
+/// 520 × 196.
+fn slab_shape(name: &str) -> [Slab; 2] {
+    match name {
+        "moderate" => [
+            Slab { v: [-26.0, 34.0, -24.0, 32.0], h: [36.0, 6.0, 34.0, 8.0] },
+            Slab { v: [30.0, -26.0, 34.0, -26.0], h: [8.0, 36.0, 6.0, 32.0] },
+        ],
+        "bold" => [
+            Slab { v: [-48.0, 54.0, -46.0, 50.0], h: [50.0, 4.0, 46.0, 8.0] },
+            Slab { v: [48.0, -46.0, 54.0, -48.0], h: [6.0, 48.0, 4.0, 50.0] },
+        ],
+        // As drawn by the user: one steeply tilted, the other less, wider at one end.
+        "uneven" => [
+            Slab { v: [-60.0, 58.0, -34.0, 44.0], h: [50.0, 4.0, 26.0, 2.0] },
+            Slab { v: [38.0, -22.0, 56.0, -30.0], h: [14.0, 50.0, 22.0, 40.0] },
+        ],
+        list => {
+            let n: Vec<f32> = list.split(',').map(|x| x.trim().parse().expect("16 offsets")).collect();
+            let q = |i: usize| [n[i], n[i + 1], n[i + 2], n[i + 3]];
+            [Slab { v: q(0), h: q(4) }, Slab { v: q(8), h: q(12) }]
+        }
+    }
+}
+
+/// An option's colours: the two slabs, the part they share when it has its own, and their rims.
+struct SlabLook {
+    shape: &'static str,
+    /// back, front, overlap, back's rim, front's rim; `-` for none.
+    col: [&'static str; 5],
+    rim: f32,
+    muted: &'static str,
+    /// The front is off-white: black text on it, off-white text past its edge.
+    two_tone: bool,
+}
+
+fn slab_look(n: u8) -> SlabLook {
+    let l = |shape, col, muted| SlabLook { shape, col, rim: 2.0, muted, two_tone: false };
+    match n {
+        12 => l("moderate", ["#141414", "#333333", "-", "-", "-"], "#c4c4c4"),
+        13 => l("bold", ["#262626", "#4a4a4a", "-", "-", "-"], "#d4d4d4"),
+        14 => l("bold", ["#a8000c", "#0b0b0b", "-", "#f4f2ec", "#f4f2ec"], "#dedede"),
+        15 => l("uneven", ["#2e2e2e", "#8c000a", "-", "-", "-"], "#dedede"),
+        // Neither in front: the part they share is black, each one's own corners keep its colour.
+        16 => l("bold", ["#a8000c", "#4a4a4a", "#0b0b0b", "-", "-"], "#dedede"),
+        // Both black, both outlines whole, as in the drawing.
+        17 => l("bold", ["#0b0b0b", "#0b0b0b", "-", "#f4f2ec", "#f4f2ec"], "#c4c4c4"),
+        18 => SlabLook { two_tone: true, ..l("bold", ["#0b0b0b", "#f4f2ec", "-", "-", "-"], "#c4c4c4") },
+        19 => l("uneven", ["#0b0b0b", "#333333", "-", "#e60012", "-"], "#c4c4c4"),
+        _ => l("bold", ["#0b0b0b", "#333333", "-", "#f4f2ec", "#f4f2ec"], "#c4c4c4"),
+    }
+}
+
+/// How the slabs stand at a moment: their opacity, scale about the middle, how far they've swung
+/// from parallel (0) to their tilts (1), and how far each is from its place sideways.
+struct SlabsPose {
+    alpha: f32,
+    scale: f32,
+    swing: f32,
+    apart: f32,
+    content: f32,
+    scrim: f32,
+}
+
+/// The three ways in and out. The content never moves: it's at its place from the first frame,
+/// and fades in only once the slabs cover it.
+fn slabs_pose(pop: u8, lf: Result<f32, f32>) -> SlabsPose {
+    let fade = |x: f32| x.clamp(0.0, 1.0);
+    match lf {
+        Ok(u) => {
+            let scrim = ease_out(u / 0.2);
+            match pop {
+                // 1: both scale up from the middle, a touch too far, and settle.
+                1 => SlabsPose {
+                    alpha: fade(u / 0.035),
+                    scale: 0.5 + 0.5 * snap(u, 0.27),
+                    swing: 1.0,
+                    apart: 0.0,
+                    content: fade((u - 0.09) / 0.05),
+                    scrim,
+                },
+                // 2: they pop in parallel, as one block, and swing out to their opposite tilts.
+                2 => {
+                    let x = ((u - 0.03) / 0.26).clamp(0.0, 1.0) - 1.0;
+                    let swing = if u <= 0.03 { 0.0 } else { 1.0 + 3.8 * x.powi(3) + 2.8 * x.powi(2) };
+                    SlabsPose {
+                        alpha: fade(u / 0.035),
+                        scale: 0.7 + 0.3 * snap(u, 0.2),
+                        swing,
+                        apart: 0.0,
+                        content: fade((u - 0.07) / 0.05),
+                        scrim,
+                    }
+                }
+                // 3: they shoot in from opposite sides, meet, and the hit swells them once.
+                _ => {
+                    let hit = ((u - 0.13) / 0.14).clamp(0.0, 1.0);
+                    let scale = 1.0 + 0.05 * (hit * std::f32::consts::PI).sin();
+                    SlabsPose {
+                        alpha: fade(u / 0.035),
+                        scale,
+                        swing: 1.0,
+                        apart: 1.0 - ease_out(u / 0.14),
+                        content: fade((u - 0.115) / 0.045),
+                        scrim,
+                    }
+                }
+            }
+        }
+        Err(v) => {
+            let scrim = 1.0 - ease_out(v / 0.2);
+            let content = 1.0 - fade(v / 0.035);
+            // The slabs go once the content has.
+            let x = fade((v - 0.025) / 0.115);
+            let alpha = 1.0 - fade((v - 0.065) / 0.075);
+            match pop {
+                1 => SlabsPose { alpha, scale: 1.0 - 0.45 * x * x, swing: 1.0, apart: 0.0, content, scrim },
+                2 => SlabsPose { alpha, scale: 1.0 - 0.25 * x * x, swing: 1.0 - ease_out(x), apart: 0.0, content, scrim },
+                _ => SlabsPose { alpha, scale: 1.0, swing: 1.0, apart: x * x, content, scrim },
+            }
+        }
+    }
+}
+
+/// The two slabs' corners in the box's points. The offsets come from the box and the room round
+/// it: up and down they follow its width (so a tilt keeps its angle), sideways its height, and
+/// both shrink together until the furthest corner is `EDGE` clear of the window's edge.
+fn slab_quads(shape: &str, w: f32, h: f32, (win_w, win_h): (f32, f32), swing: f32) -> [Vec<[f32; 2]>; 2] {
+    const EDGE: f32 = 7.0;
+    let slabs = slab_shape(shape);
+    let most = |f: fn(&Slab) -> [f32; 4]| slabs.iter().flat_map(f).fold(0.0, f32::max);
+    let kv = (w / 520.0).min(((win_h - h) / 2.0 - EDGE).max(0.0) / most(|s| s.v));
+    let kh = (h / 196.0).sqrt().clamp(0.8, 1.3).min(((win_w - w) / 2.0 - EDGE).max(0.0) / most(|s| s.h));
+    slabs.map(|s| {
+        let v = |i: usize| s.v[i] * kv * swing;
+        let o = |i: usize| s.h[i] * kh * swing;
+        vec![[-o(0), -v(0)], [w + o(1), -v(1)], [w + o(2), h + v(2)], [-o(3), h + v(3)]]
+    })
+}
+
+/// `make`'s `w` × `h` drawing, kept only between two slanted lines, `top` and `bottom` (each its
+/// height at the left and right edge). In 4-point columns: Rune's slanted mask doesn't compile on
+/// Linux at this rev, and its clips are upright.
+fn between(make: impl Fn() -> El, top: [f32; 2], bottom: [f32; 2], w: f32, h: f32) -> El {
+    const STEP: f32 = 4.0;
+    let mut e = el().size(w, h);
+    let mut x = 0.0;
+    while x < w {
+        let k = (x + STEP / 2.0) / w;
+        let y0 = (top[0] + (top[1] - top[0]) * k).clamp(0.0, h);
+        let y1 = (bottom[0] + (bottom[1] - bottom[0]) * k).clamp(y0, h);
+        let column = el().size(STEP, y1 - y0).clip_rounded(0.0).child(el().size(w, h).child(make()).pin(Some(-x), Some(-y0), None, None));
+        e = e.child(column.pin(Some(x), Some(y0), None, None));
+        x += STEP;
+    }
+    e
+}
+
+/// The list's folders in the Move dialog: a name, and how many items it holds.
+const FOLDERS: [(&str, &str); 8] = [
+    ("Making of", "12 items"),
+    ("Subtitles", "3 items"),
+    ("Posters", "8 items"),
+    ("Soundtrack", "14 items"),
+    ("Trailers", "2 items"),
+    ("Storyboards", "31 items"),
+    ("Interviews", "5 items"),
+    ("Extras", "1 item"),
+];
+const FOLDER_H: f32 = 28.0;
+
+fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
+    let (win_w, win_h) = crate::win();
+    let look = slab_look(st.opt);
+    let lf = life(st, s.t);
+    let kind = env("P5_KIND").unwrap_or_else(|| "clash".into());
+    let pose = slabs_pose(env("P5_POP").map_or(2, |v| v.parse().expect("1-3")), lf);
+    let shape = env("P5_SHAPE").unwrap_or_else(|| look.shape.into());
+    let cols: Vec<String> = match env("P5_COL") {
+        Some(v) => v.split(',').map(str::to_owned).collect(),
+        None => look.col.iter().map(|c| (*c).to_owned()).collect(),
+    };
+    let col_at = |i: usize| cols.get(i).filter(|c| *c != "-").map(|c| hex(c));
+
+    const M: f32 = 18.0;
+    let w = D_W.min(win_w - 60.0);
+    // The list takes what the window leaves.
+    let rows = (((win_h - 60.0 - 140.0) / FOLDER_H).floor() as usize).clamp(3, FOLDERS.len());
+    let (h, foot_y) = match kind.as_str() {
+        "remove" => (142.0, 88.0),
+        "move" => {
+            let y = 56.0 + rows as f32 * FOLDER_H + 16.0;
+            (y + 54.0, y)
+        }
+        _ => (168.0, 114.0),
+    };
+    let (x0, y0) = (((win_w - w) / 2.0).round(), ((win_h - h) / 2.0).round());
+
+    // The slabs, over the whole window so nothing clips them.
+    let [back, front] = slab_quads(&shape, w, h, (win_w, win_h), pose.swing).map(|q| {
+        // Kept in the window, whose edge an overshoot would pass at the smallest size.
+        let place = |[x, y]: [f32; 2]| {
+            let (x, y) = (x0 + w / 2.0 + (x - w / 2.0) * pose.scale, y0 + h / 2.0 + (y - h / 2.0) * pose.scale);
+            [x.clamp(2.0, win_w - 2.0), y.clamp(2.0, win_h - 2.0)]
+        };
+        q.into_iter().map(place).collect::<Vec<_>>()
+    });
+    let far = win_w * 0.42 * pose.apart;
+    let (back, front) = (moved(&back, -far, 0.0), moved(&front, far, 0.0));
+    let mut sh = Shape::new();
+    let slabs = [(&back, 0, 3), (&front, 1, 4)];
+    // The rims go under both fills, so they follow the pair's outer outline and no line runs
+    // through the content.
+    for (q, _, rim) in slabs {
+        if let Some(c) = col_at(rim) {
+            sh = sh.fill(inflate(q, look.rim), c);
+        }
+    }
+    for (q, fill, _) in slabs {
+        sh = sh.fill(q.clone(), col_at(fill).expect("a slab's colour"));
+    }
+    if let Some(c) = col_at(2) {
+        let both = clip_convex(&back, &front);
+        if both.len() >= 3 {
+            sh = sh.fill(both, c);
+        }
+    }
+    // 17: both outlines whole, as in the drawing.
+    if st.opt == 17 {
+        for (q, _, rim) in slabs {
+            let ring = q.iter().copied().chain(std::iter::once(q[0])).collect::<Vec<_>>();
+            sh = sh.stroke(ring, look.rim, col_at(rim).unwrap_or(paper()));
+        }
+    }
+    let slabs = layer(sh, win_w, win_h).opacity(pose.alpha).instant_changes();
+
+    // The words, apart from what's pressed, so option 18 can draw them once per colour.
+    let at = |e: El, x: f32, y: f32| e.pin(Some(x), Some(y), None, None);
+    let words = |fg: Color, muted: Color| {
+        let title = |t: &str| at(text(t.to_owned()).font(ui(15.5, 800.0)).color(fg).wrap().w(w - 2.0 * M - 40.0), M, M);
+        let line = |t: &str, c: Color, x: f32, y: f32, room: f32| {
+            at(
+                row()
+                    .w(room)
+                    .h(26.0)
+                    .items_center()
+                    .child(text(t.to_owned()).font(ui(13.0, 600.0)).color(c).truncate_middle().shrink().min_w(0.0)),
+                x,
+                y,
+            )
+        };
+        let cross = at(el().size(24.0, 24.0).center().child(text("✕").font(TextStyle::new(14.0, 700.0)).color(fg)), w - M - 24.0, M);
+        let mut e = el().size(w, h).child(cross);
+        match kind.as_str() {
+            "remove" => {
+                e = e.child(title("Remove 3 torrents?")).child(line(
+                    "Their files stay in the Downloads folder.",
+                    muted,
+                    M,
+                    48.0,
+                    w - 2.0 * M,
+                ));
+            }
+            "move" => {
+                e = e.child(title("Move poster.jpg to"));
+                for (i, (name, items)) in FOLDERS.iter().take(rows).enumerate() {
+                    let y = 56.0 + i as f32 * FOLDER_H + 1.0;
+                    let on = i == 1;
+                    e = e.child(line(name, fg, M + 14.0, y, 260.0));
+                    let count = row()
+                        .w(120.0)
+                        .h(26.0)
+                        .items_center()
+                        .justify_end()
+                        .child(text((*items).to_owned()).font(ui(13.0, 600.0)).color(if on { fg } else { muted }));
+                    e = e.child(at(count, w - M - 14.0 - 120.0, y));
+                }
+            }
+            _ => {
+                e = e.child(title(D_TITLE)).child(line(D_PATH, muted, M, 62.0, w - 2.0 * M - 34.0));
+                e = e.child(at(folder_glyph(muted), w - M - 20.0, 67.0));
+            }
+        }
+        e.pin(Some(0.0), Some(0.0), None, None).inert()
+    };
+
+    // What's pressed.
+    let (ch, cp) = hp(s, "d-close");
+    let close = el().size(24.0, 24.0).child(layer(Shape::new().fill(cut(24.0, 24.0, 6.0, 9), red().alpha(ch.clamp(0.0, 1.0))), 24.0, 24.0));
+    let close = interactive(close.scale(1.0 - 0.1 * cp).instant_changes(), "d-close".into(), close_dialog);
+    let focused = |key: &'static str, label: &'static str| {
+        if st.destructive.is_some() {
+            return crate::destructive::default_button(s, key, label, close_dialog);
+        }
+        el().size(button_box(label), BAR_H)
+            .child(focus_ring(label, key, 1.0).pin(Some(0.0), Some(0.0), None, None))
+            .child(button(s, p, key, label, true, close_dialog).pin(Some(0.0), Some(0.0), None, None))
+    };
+    let gap = || el().grow(1.0);
+    let cancel = button(s, p, "d-cancel", "CANCEL", false, close_dialog);
+    let foot = row().w(w - 2.0 * M).items_center().gap(8.0);
+    let foot = match kind.as_str() {
+        "remove" => foot.child(gap()).child(cancel).child(focused("d-rename", "REMOVE")),
+        "move" => {
+            foot.child(button(s, p, "d-use", "NEW FOLDER…", false, |_| {})).child(gap()).child(cancel).child(focused("d-rename", "MOVE"))
+        }
+        _ => foot
+            .child(match st.destructive {
+                None => button(s, p, "d-replace", "REPLACE", false, |_| {}),
+                Some(n) => crate::destructive::live(s, "d-replace", "REPLACE", n, close_dialog),
+            })
+            .child(button(s, p, "d-use", "USE EXISTING", false, |_| {}))
+            .child(gap())
+            .child(cancel)
+            .child(focused("d-rename", "RENAME…")),
+    };
+    let mut content = el().size(w, h).child(at(close, w - M - 24.0, M));
+    if kind == "clash" {
+        content = content.child(at(interactive(el().size(22.0, 22.0), "d-reveal".into(), |_| {}), w - M - 23.0, 64.0));
+    }
+    if kind == "move" {
+        // The selected folder, on the list's red band with its cyan sliver.
+        let (bw, y) = (w - 2.0 * M, 56.0 + FOLDER_H);
+        let band = vec![[-10.0, 3.0], [bw + 6.0, 0.0], [bw - 4.0, FOLDER_H - 1.0], [0.0, FOLDER_H]];
+        let sliver = vec![[bw * 0.45, FOLDER_H - 1.0], [bw - 4.0, FOLDER_H - 1.0], [bw - 6.0, FOLDER_H + 1.5], [bw * 0.47, FOLDER_H + 1.0]];
+        content = content.child(at(
+            el().size(bw, FOLDER_H).child(layer(Shape::new().fill(sliver, cyan()).fill(band, red()), bw, FOLDER_H)),
+            M,
+            y,
+        ));
+    }
+    content = content.child(at(foot, M, foot_y)).child(words(paper(), hex(look.muted)));
+    if look.two_tone {
+        let q = slab_quads(&shape, w, h, (win_w, win_h), pose.swing)[1].clone();
+        // The front's top and bottom edges, where they pass the box's left and right.
+        let edge = |a: [f32; 2], b: [f32; 2]| [0.0, w].map(|x| a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]));
+        let dark = between(|| words(black(), hex("#4a4a4a")), edge(q[0], q[1]), edge(q[3], q[2]), w, h);
+        content = content.child(dark.pin(Some(0.0), Some(0.0), None, None).inert());
+    }
+    let mut content = content.opacity(pose.content).instant_changes();
+    if lf.is_err() {
+        content = content.inert();
+    }
+    el().w(win_w).h(win_h).child(dialog_scrim(s, st.opt, pose.scrim)).child(slabs).child(at(content, x0, y0))
 }
 
 /// Jose's 5 and 6: the title's pose, its strip carried with it (`dx`, `dy`, scale, turn).
@@ -844,7 +1235,11 @@ fn jose_title_strip(n: u8) -> El {
     if n == 5 {
         let strip = moved(&tape_strip(D_W - 16.0, 40.0, 7), -16.0, -6.0);
         let glow = layer(Shape::new().fill(inflate(&strip, 3.0), jose_shop_yellow_glow().alpha(0.35)), w, h).blur(5.0);
-        return el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(glow).child(layer(Shape::new().fill(strip, yellow.alpha(0.95)), w, h));
+        return el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(glow).child(layer(
+            Shape::new().fill(strip, yellow.alpha(0.95)),
+            w,
+            h,
+        ));
     }
     let (xl, xr, y0, y1, notch) = (-46.0, w + 10.0, -9.0, 37.0, 18.0);
     let ym = (y0 + y1) / 2.0;
@@ -852,7 +1247,14 @@ fn jose_title_strip(n: u8) -> El {
     let upper = vec![[xl, y0], [xr, y0], [xr - 4.0, ym + 0.5], [xl + notch, ym + 0.5]];
     let lower = vec![[xl + notch, ym - 0.5], [xr - 4.0, ym - 0.5], [xr - 8.0, y1], [xl, y1]];
     let sliver = vec![[w - 180.0, y0 + 6.0], [xr + 6.0, y0 + 6.0], [xr - 2.0, y1 + 5.0], [w - 188.0, y1 + 5.0]];
-    let glow = layer(Shape::new().fill(inflate(&upper, 3.0), jose_shop_yellow_glow().alpha(0.35)).fill(inflate(&lower, 3.0), jose_shop_yellow_glow().alpha(0.35)), w, h).blur(5.0);
+    let glow = layer(
+        Shape::new()
+            .fill(inflate(&upper, 3.0), jose_shop_yellow_glow().alpha(0.35))
+            .fill(inflate(&lower, 3.0), jose_shop_yellow_glow().alpha(0.35)),
+        w,
+        h,
+    )
+    .blur(5.0);
     let sh = Shape::new().fill(sliver, jose_shop_pale()).fill(upper, yellow).fill(lower, yellow);
     el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(glow).child(layer(sh, w, h))
 }
@@ -892,7 +1294,9 @@ fn jose_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
             // popping out, spinning, one after another.
             let k = come_out(s, 0.12, 0.32);
             (lemon, glow) = moon(lemon, glow, -16.0, h + 6.0, 34.0, 0.4 - 0.8 * (1.0 - k), k);
-            for (i, (x, y, r, t0)) in [(w + 6.0, -8.0, 21.0, 0.2), (w - 40.0, -22.0, 12.0, -0.3), (w + 30.0, 34.0, 10.0, 0.5)].into_iter().enumerate() {
+            for (i, (x, y, r, t0)) in
+                [(w + 6.0, -8.0, 21.0, 0.2), (w - 40.0, -22.0, 12.0, -0.3), (w + 30.0, 34.0, 10.0, 0.5)].into_iter().enumerate()
+            {
                 let k = come_out(s, 0.18 + 0.07 * i as f32, 0.32);
                 (lemon, glow) = star(lemon, glow, x, y, r, t0 + 1.4 * (1.0 - k), k);
             }
@@ -1072,7 +1476,13 @@ fn menu(s: &S, st: &Stage) -> El {
         y
     };
     let (open_sub, since) = st.sub;
-    let sk = if open_sub && lf.is_ok() { ease_out((s.t - since - 0.05) / 0.14) } else if lf.is_ok() { 1.0 - ease_out((s.t - since) / 0.1) } else { 0.0 };
+    let sk = if open_sub && lf.is_ok() {
+        ease_out((s.t - since - 0.05) / 0.14)
+    } else if lf.is_ok() {
+        1.0 - ease_out((s.t - since) / 0.1)
+    } else {
+        0.0
+    };
     let sh = menu_h(sub);
     let mut subp = menu_panel(s, n, sub, M_SUB_W, sh, "", st).offset(-14.0 * (1.0 - sk), 0.0).opacity(sk * a).instant_changes();
     if sk < 0.5 {
@@ -1091,7 +1501,9 @@ fn menu(s: &S, st: &Stage) -> El {
         (y + M_ROW + 2.0, *at)
     });
     let tip_el = match tip {
-        Some((y, at)) => tip_box(s, 1, "Drive MyDisk isn't connected", false, s.t - at, 0.0).pin(Some(M_AT.0 + 34.0), Some(M_AT.1 + y), None, None),
+        Some((y, at)) => {
+            tip_box(s, 1, "Drive MyDisk isn't connected", false, s.t - at, 0.0).pin(Some(M_AT.0 + 34.0), Some(M_AT.1 + y), None, None)
+        }
         None => el(),
     };
     el().w(W)
@@ -1152,7 +1564,14 @@ fn menu_back(s: &S, n: u8, w: f32, h: f32) -> El {
     let glow = || layer(Shape::new().stroke(ring.clone(), 4.0, jose_shop_yellow_glow().alpha(0.5)), w, h).blur(5.0);
     let rim = || layer(Shape::new().stroke(ring.clone(), 1.3, jose_shop_pale()), w, h);
     // The buttons' ground: the dark navy glass at 58%, frosting what's behind it.
-    let frosted = |a: f32| el().size(w, h).clip_rounded(9.0).backdrop_blur(10.0).child(layer(Shape::new().fill(card.clone(), glass().alpha(a)), w, h)).pin(Some(0.0), Some(0.0), None, None);
+    let frosted = |a: f32| {
+        el().size(w, h).clip_rounded(9.0).backdrop_blur(10.0).child(layer(Shape::new().fill(card.clone(), glass().alpha(a)), w, h)).pin(
+            Some(0.0),
+            Some(0.0),
+            None,
+            None,
+        )
+    };
     match n {
         5 => el().size(w, h).child(glow()).child(frosted(0.58)).child(rim()),
         6 => {
@@ -1200,7 +1619,13 @@ fn menu_stars(s: &S, w: f32, h: f32, a: f32) -> El {
         let (x, y) = (noise(i * 5 + 701) * w, noise(i * 5 + 702) * h);
         let tw = 0.6 + 0.4 * (s.t * (0.4 + 0.8 * noise(i * 5 + 703)) + i as f32 * 1.7).sin();
         let b = (0.3 + 0.7 * noise(i * 5 + 704).powi(2)) * tw * a;
-        let c = if noise(i * 5 + 705) < 0.25 { jose_shop_yellow() } else if i % 2 == 0 { hex("#ffffff") } else { hex("#bff6ff") };
+        let c = if noise(i * 5 + 705) < 0.25 {
+            jose_shop_yellow()
+        } else if i % 2 == 0 {
+            hex("#ffffff")
+        } else {
+            hex("#bff6ff")
+        };
         let r = 0.9 + 1.3 * noise(i * 5 + 706).powi(3);
         halo = halo.fill(circle(x, y, r * 3.5), c.alpha(0.5 * b));
         core = core.fill(circle(x, y, r), c.alpha(b));
@@ -1263,10 +1688,18 @@ fn menu_row(
                 // wedge's point with the overshoot, and the slight tilt. Pressed dims it, as in 1.
                 let f = ha;
                 let lean = 4.0 + 6.0 * noise(seed);
-                let band = vec![[-26.0, h / 2.0 + 2.0], [-10.0 + lean, 2.0], [w + 10.0 + lean, 0.0], [w + 4.0 - lean, h - 3.0], [-12.0 - lean, h - 1.0]];
+                let band = vec![
+                    [-26.0, h / 2.0 + 2.0],
+                    [-10.0 + lean, 2.0],
+                    [w + 10.0 + lean, 0.0],
+                    [w + 4.0 - lean, h - 3.0],
+                    [-12.0 - lean, h - 1.0],
+                ];
                 let band: Vec<[f32; 2]> = band.into_iter().map(|p| [-26.0 + (p[0] + 26.0) * f, p[1]]).collect();
-                let sliver: Vec<[f32; 2]> =
-                    living(w * 0.4, h - 10.0, 4.0, s.t, seed).into_iter().map(|p| [-26.0 + (w * 0.6 + p[0] + 26.0) * f, p[1] + 5.0]).collect();
+                let sliver: Vec<[f32; 2]> = living(w * 0.4, h - 10.0, 4.0, s.t, seed)
+                    .into_iter()
+                    .map(|p| [-26.0 + (w * 0.6 + p[0] + 26.0) * f, p[1] + 5.0])
+                    .collect();
                 if f > 0.001 {
                     bg = bg.fill(sliver, cyan()).fill(band, red().alpha(1.0 - 0.25 * pa));
                 }
@@ -1277,7 +1710,13 @@ fn menu_row(
                 // A red band with a wedge past the panel's left edge, stretching in with an
                 // overshoot, as the list's selection.
                 let lean = 3.0 + 4.0 * noise(seed);
-                let band = vec![[-16.0, h / 2.0 + 1.0], [-6.0 + lean, 1.0], [w + 4.0 + lean, 0.0], [w - 2.0 - lean, h - 1.0], [-8.0 - lean, h - 1.0]];
+                let band = vec![
+                    [-16.0, h / 2.0 + 1.0],
+                    [-6.0 + lean, 1.0],
+                    [w + 4.0 + lean, 0.0],
+                    [w - 2.0 - lean, h - 1.0],
+                    [-8.0 - lean, h - 1.0],
+                ];
                 let band: Vec<[f32; 2]> = band.into_iter().map(|p| [-16.0 + (p[0] + 16.0) * ha, p[1]]).collect();
                 bg = bg.fill(band, red().alpha(ha.min(1.0) * (1.0 - 0.25 * pa)));
                 over_ink = paper();
@@ -1354,7 +1793,14 @@ fn menu_row(
                 if x > 1.0 {
                     let flag = if n == 1 {
                         let sway = |q: f32, k: f32| (s.t * 2.2 + q * 0.012 + k).sin() * 1.2;
-                        vec![[2.0, 1.0 + sway(0.0, 0.0)], [x - 6.0, 1.0 + sway(x, 0.0)], [x, h / 2.0], [x - 6.0, h - 1.0 + sway(x, 1.3)], [2.0, h - 1.0 + sway(0.0, 1.3)], [10.0, h / 2.0]]
+                        vec![
+                            [2.0, 1.0 + sway(0.0, 0.0)],
+                            [x - 6.0, 1.0 + sway(x, 0.0)],
+                            [x, h / 2.0],
+                            [x - 6.0, h - 1.0 + sway(x, 1.3)],
+                            [2.0, h - 1.0 + sway(0.0, 1.3)],
+                            [10.0, h / 2.0],
+                        ]
                     } else {
                         round_poly(&[[4.0, 2.0], [x.max(10.0) - 4.0, 2.0], [x.max(10.0) - 4.0, h - 2.0], [4.0, h - 2.0]], 5.0)
                     };
@@ -1522,13 +1968,13 @@ fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32, anchor_x: f32) -> E
                         sh
                     }
                     _ => match n {
-                    // A black rim, 2.5 points, all round, with the shadow beyond it.
-                    4 => Shape::new().fill(moved(&inflate(&slip, 2.5), 3.0, 3.0), black()).fill(inflate(&slip, 2.5), black()),
-                    // The shadow twice as far, and a point wider.
-                    5 => Shape::new().fill(moved(&inflate(&slip, 1.0), 6.0, 6.0), black()),
-                    // A torn black ground, 6 points bigger all round and torn on its own line.
-                    6 => Shape::new().fill(jagged(TIP_PAD - 6.0, TIP_PAD - 5.0, w + 12.0, h + 11.0, 2.4, 7.0, 66), black()),
-                    _ => Shape::new().fill(moved(&slip, 3.0, 3.0), black()),
+                        // A black rim, 2.5 points, all round, with the shadow beyond it.
+                        4 => Shape::new().fill(moved(&inflate(&slip, 2.5), 3.0, 3.0), black()).fill(inflate(&slip, 2.5), black()),
+                        // The shadow twice as far, and a point wider.
+                        5 => Shape::new().fill(moved(&inflate(&slip, 1.0), 6.0, 6.0), black()),
+                        // A torn black ground, 6 points bigger all round and torn on its own line.
+                        6 => Shape::new().fill(jagged(TIP_PAD - 6.0, TIP_PAD - 5.0, w + 12.0, h + 11.0, 2.4, 7.0, 66), black()),
+                        _ => Shape::new().fill(moved(&slip, 3.0, 3.0), black()),
                     }
                     .fill(slip, paper()),
                 };
@@ -1557,10 +2003,9 @@ fn tip_box(s: &S, n: u8, msg: &str, refusal: bool, age: f32, anchor_x: f32) -> E
             }
             3 => {
                 let flag = vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h], [8.0, h / 2.0]];
-                let sh = Shape::new().fill(round_poly(&[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], 6.0), glass().alpha(0.92)).fill(
-                    vec![flag[0], [6.0, 0.0], [12.0, h / 2.0], [6.0, h], flag[3], flag[4]],
-                    jose_shop_yellow(),
-                );
+                let sh = Shape::new()
+                    .fill(round_poly(&[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], 6.0), glass().alpha(0.92))
+                    .fill(vec![flag[0], [6.0, 0.0], [12.0, h / 2.0], [6.0, h], flag[3], flag[4]], jose_shop_yellow());
                 (jose_shop_pale(), sh, ease_out(age / 0.15), 0.0, 0.0, 1.0, 0.0)
             }
             _ => {
@@ -1616,7 +2061,9 @@ fn tooltips(s: &S, st: &Stage) -> El {
     };
     let pause_tip = match &st.tip {
         Some((_, at)) => tip_box(s, n, "Already paused", false, s.t - at, pause_mid - (pause_x - 20.0)),
-        None => tip_box(s, n, "Already paused", false, 1.0, pause_mid - (pause_x - 20.0)).opacity(1.0 - ease_out((s.t - st.tip_gone) / 0.12)),
+        None => {
+            tip_box(s, n, "Already paused", false, 1.0, pause_mid - (pause_x - 20.0)).opacity(1.0 - ease_out((s.t - st.tip_gone) / 0.12))
+        }
     };
     // The greyed Pause takes a press: a zone over it, as the app's.
     let zone = interactive(el().size(button_w("PAUSE") + 6.0, BAR_H), "pause-zone".into(), grey_press("pause-zone"));
@@ -1686,7 +2133,10 @@ fn popover(s: &S, p: &Parts, st: &Stage) -> El {
     let line_ink = if pt() { paper() } else { navy() };
     let mark = if pt() {
         let star = burst(8.0, 8.0, 4.5, 8.0, 7, 0.3, 5);
-        el().size(16.0, 16.0).center().child(layer(Shape::new().fill(star, red()), 16.0, 16.0)).child(text("!").font(TextStyle::new(11.0, 900.0)).color(paper()))
+        el().size(16.0, 16.0)
+            .center()
+            .child(layer(Shape::new().fill(star, red()), 16.0, 16.0))
+            .child(text("!").font(TextStyle::new(11.0, 900.0)).color(paper()))
     } else {
         el().size(16.0, 16.0)
             .center()
@@ -1706,13 +2156,35 @@ fn popover(s: &S, p: &Parts, st: &Stage) -> El {
     let notice = interactive(notice, "p-notice".into(), open_popover);
     // Where the popover is posed, by option.
     let (a, dx, dy, kx, ky) = popover_motion(n, lf);
-    let fg = if (pt() && n == 2) || (!pt() && n == 2) { if pt() { black() } else { navy() } } else if pt() { paper() } else { jose_shop_pale() };
-    let muted = if pt() && n == 2 { hex("#555555") } else if !pt() && n == 2 { navy().alpha(0.72) } else if pt() { hex("#c2c2c2") } else { hex("#f3eeb6").alpha(0.8) };
+    let fg = if (pt() && n == 2) || (!pt() && n == 2) {
+        if pt() { black() } else { navy() }
+    } else if pt() {
+        paper()
+    } else {
+        jose_shop_pale()
+    };
+    let muted = if pt() && n == 2 {
+        hex("#555555")
+    } else if !pt() && n == 2 {
+        navy().alpha(0.72)
+    } else if pt() {
+        hex("#c2c2c2")
+    } else {
+        hex("#f3eeb6").alpha(0.8)
+    };
     let (ch, _) = hp(s, "p-close");
     let x_mark = interactive(
         el().size(22.0, 22.0)
             .center()
-            .child(layer(if pt() { Shape::new().fill(cut(22.0, 22.0, 5.0, 4), red().alpha(ch)) } else { Shape::new().fill(circle(11.0, 11.0, 11.0), jose_shop_yellow().alpha(ch)) }, 22.0, 22.0))
+            .child(layer(
+                if pt() {
+                    Shape::new().fill(cut(22.0, 22.0, 5.0, 4), red().alpha(ch))
+                } else {
+                    Shape::new().fill(circle(11.0, 11.0, 11.0), jose_shop_yellow().alpha(ch))
+                },
+                22.0,
+                22.0,
+            ))
             .child(text("✕").font(TextStyle::new(13.0, 700.0)).color(if pt() { fg } else { fg.mix(black(), ch) }))
             .instant_changes(),
         "p-close".into(),
@@ -1722,15 +2194,30 @@ fn popover(s: &S, p: &Parts, st: &Stage) -> El {
         let star = burst(10.0, 10.0, 5.5, 10.0, 7, 0.3 + s.t * 0.8, 9);
         // Black on option 3's red title strip, where a red burst would vanish.
         let c = if n == 3 { black() } else { red() };
-        el().size(20.0, 20.0).center().child(layer(Shape::new().fill(star, c), 20.0, 20.0)).child(text("!").font(TextStyle::new(12.0, 900.0)).color(paper()))
+        el().size(20.0, 20.0)
+            .center()
+            .child(layer(Shape::new().fill(star, c), 20.0, 20.0))
+            .child(text("!").font(TextStyle::new(12.0, 900.0)).color(paper()))
     } else {
-        el().size(20.0, 20.0).center().child(layer(Shape::new().fill(circle(10.0, 10.0, 9.0), error_c()), 20.0, 20.0)).child(text("!").font(TextStyle::new(12.0, 900.0)).color(glass()))
+        el().size(20.0, 20.0)
+            .center()
+            .child(layer(Shape::new().fill(circle(10.0, 10.0, 9.0), error_c()), 20.0, 20.0))
+            .child(text("!").font(TextStyle::new(12.0, 900.0)).color(glass()))
     };
     let title_c = if pt() && n == 3 { paper() } else { fg };
     let content = col()
         .pin(Some(16.0), Some(12.0), None, None)
         .w(P_W - 32.0)
-        .child(row().w(P_W - 32.0).items_center().gap(10.0).child(warn).child(text("Couldn't read the torrent list").font(ui(14.5, 800.0)).color(title_c)).child(el().grow(1.0)).child(x_mark))
+        .child(
+            row()
+                .w(P_W - 32.0)
+                .items_center()
+                .gap(10.0)
+                .child(warn)
+                .child(text("Couldn't read the torrent list").font(ui(14.5, 800.0)).color(title_c))
+                .child(el().grow(1.0))
+                .child(x_mark),
+        )
         .child(
             col()
                 .pl(30.0)
@@ -1738,7 +2225,13 @@ fn popover(s: &S, p: &Parts, st: &Stage) -> El {
                 .mt(4.0)
                 .child(text("Phantom started with an empty list").font(ui(12.5, 600.0)).color(muted))
                 .child(text("The damaged file was saved as:").font(ui(12.5, 600.0)).color(muted))
-                .child(text("~/Library/Application Support/Phantom/records.invalid.db").font(ui(12.5, 600.0)).color(muted).truncate_middle().w(P_W - 62.0)),
+                .child(
+                    text("~/Library/Application Support/Phantom/records.invalid.db")
+                        .font(ui(12.5, 600.0))
+                        .color(muted)
+                        .truncate_middle()
+                        .w(P_W - 62.0),
+                ),
         )
         .child(row().w(P_W - 32.0).mt(6.0).child(el().grow(1.0)).child(button(s, p, "p-show", "SHOW IN FILES", false, |_| {})));
     let (card, tail_h) = popover_card(s, n);
@@ -1860,8 +2353,19 @@ fn popover_card(s: &S, n: u8) -> (El, f32) {
             let tail_ring = vec![[tx - 9.0, h], [tx, h + 11.0], [tx + 9.0, h]];
             let sh = Shape::new().fill(card, glass().alpha(0.92)).fill(tail, glass().alpha(0.92));
             let rim = Shape::new().stroke(ring.clone(), 1.3, jose_shop_pale()).stroke(tail_ring.clone(), 1.3, jose_shop_pale());
-            let glow = Shape::new().stroke(ring, 4.0, jose_shop_yellow_glow().alpha(0.45)).stroke(tail_ring, 4.0, jose_shop_yellow_glow().alpha(0.45));
-            (el().size(w, h + 12.0).child(layer(glow, w + 4.0, h + 14.0).blur(5.0)).child(layer(sh, w + 4.0, h + 14.0)).child(layer(rim, w + 4.0, h + 14.0)), 11.0)
+            let glow = Shape::new().stroke(ring, 4.0, jose_shop_yellow_glow().alpha(0.45)).stroke(
+                tail_ring,
+                4.0,
+                jose_shop_yellow_glow().alpha(0.45),
+            );
+            (
+                el().size(w, h + 12.0).child(layer(glow, w + 4.0, h + 14.0).blur(5.0)).child(layer(sh, w + 4.0, h + 14.0)).child(layer(
+                    rim,
+                    w + 4.0,
+                    h + 14.0,
+                )),
+                11.0,
+            )
         }
     }
 }
@@ -1901,7 +2405,13 @@ fn tabs(s: &S, st: &Stage) -> El {
     // Today's details pane for Big Buck Bunny (2008), as the `details` and `info-tab` scenes show it.
     let head = col()
         .gap(2.0)
-        .child(row().w(w - 40.0).child(text("Big Buck Bunny (2008)").font(ui(14.5, 800.0)).color(ink)).child(el().grow(1.0)).child(text("1.7 GiB · 4.1 GiB Off").font(figures(13.0)).color(muted)))
+        .child(
+            row()
+                .w(w - 40.0)
+                .child(text("Big Buck Bunny (2008)").font(ui(14.5, 800.0)).color(ink))
+                .child(el().grow(1.0))
+                .child(text("1.7 GiB · 4.1 GiB Off").font(figures(13.0)).color(muted)),
+        )
         .child(text("~/Downloads/Big Buck Bunny (2008)").font(ui(12.5, 600.0)).color(muted));
     let bar = tab_bar(s, st, n, w - 40.0);
     let files_head = row()
@@ -1919,15 +2429,18 @@ fn tabs(s: &S, st: &Stage) -> El {
             .child(text(prio.to_owned()).font(ui(13.0, 700.0)).color(ink))
     };
     let body = if st.tab == 0 {
-        col()
-            .gap(6.0)
-            .child(files_head)
-            .child(file("Big Buck Bunny (2008) 1080p.mkv", "62%", "1.4 GiB", "Normal"))
-            .child(file("Big Buck Bunny (2008) 2160p.mkv", "0%", "4.1 GiB", "Off"))
+        col().gap(6.0).child(files_head).child(file("Big Buck Bunny (2008) 1080p.mkv", "62%", "1.4 GiB", "Normal")).child(file(
+            "Big Buck Bunny (2008) 2160p.mkv",
+            "0%",
+            "4.1 GiB",
+            "Off",
+        ))
     } else {
         // The Info tab's lines (`info_lines`): what each is, then its text; the magnet link cut, with Copy.
         let line = |label: &str, value: &str, copy: bool| {
-            let mut r = row().w(w - 40.0).items_center().child(text(label.to_owned()).font(ui(12.5, 600.0)).color(muted).w(120.0)).child(text(value.to_owned()).font(ui(12.5, 600.0)).color(ink).truncate().w(w - 40.0 - 120.0 - if copy { 70.0 } else { 0.0 }));
+            let mut r = row().w(w - 40.0).items_center().child(text(label.to_owned()).font(ui(12.5, 600.0)).color(muted).w(120.0)).child(
+                text(value.to_owned()).font(ui(12.5, 600.0)).color(ink).truncate().w(w - 40.0 - 120.0 - if copy { 70.0 } else { 0.0 }),
+            );
             if copy {
                 r = r.child(el().grow(1.0)).child(text("Copy").font(ui(12.5, 700.0)).color(ink));
             }
@@ -1938,11 +2451,16 @@ fn tabs(s: &S, st: &Stage) -> El {
             .child(line("Uploaded", "960.0 MiB", false))
             .child(line("Ratio", "0.54", false))
             .child(line("Info hash", "0000000000000000000000000000000000000004", false))
-            .child(line("Magnet link", "magnet:?xt=urn:btih:0000000000000000000000000000000000000004&dn=Big%20Buck%20Bunny%20%282008%29", true))
+            .child(line(
+                "Magnet link",
+                "magnet:?xt=urn:btih:0000000000000000000000000000000000000004&dn=Big%20Buck%20Bunny%20%282008%29",
+                true,
+            ))
     };
     // The body swaps at once, as today's: without `instant_changes` the Info values glide in from
     // the Files columns' places.
-    let content = col().pin(Some(20.0), Some(14.0), None, None).w(w - 40.0).gap(10.0).child(head).child(bar).child(body.mt(4.0).instant_changes());
+    let content =
+        col().pin(Some(20.0), Some(14.0), None, None).w(w - 40.0).gap(10.0).child(head).child(bar).child(body.mt(4.0).instant_changes());
     let pane = el().size(w, h).child(back).child(content).rotate(if pt() { -0.004 } else { 0.0 });
     el().w(W).h(H).child(pane.pin(Some(x0), Some(y0), None, None))
 }
@@ -1953,11 +2471,14 @@ const TAB_H: f32 = 30.0;
 fn tab_bar(s: &S, st: &Stage, n: u8, w: f32) -> El {
     let widths: Vec<f32> = TABS.iter().map(|l| if pt() { l.len() as f32 * 13.0 + 26.0 } else { l.len() as f32 * 9.0 + 28.0 }).collect();
     let gap = 6.0;
-    let xs: Vec<f32> = widths.iter().scan(0.0, |x, w| {
-        let at = *x;
-        *x += w + gap;
-        Some(at)
-    }).collect();
+    let xs: Vec<f32> = widths
+        .iter()
+        .scan(0.0, |x, w| {
+            let at = *x;
+            *x += w + gap;
+            Some(at)
+        })
+        .collect();
     // The selection's shape slides from the old tab to the new, with an overshoot.
     let u = s.t - st.tab_at;
     let m = if pt() { snap(u, 0.32) } else { ease_out(u / 0.28) };
@@ -1991,7 +2512,14 @@ fn tab_bar(s: &S, st: &Stage, n: u8, w: f32) -> El {
         (true, _) => vec![],
         (false, 1) => {
             let sway = |x: f32, k: f32| (s.t * 2.2 + x * 0.02 + k).sin() * 1.2;
-            vec![[cx - 4.0, 3.0 + sway(cx, 0.0)], [cx + cw + 2.0, 3.0 + sway(cx + cw, 0.0)], [cx + cw + 8.0, TAB_H / 2.0], [cx + cw + 2.0, TAB_H - 3.0 + sway(cx + cw, 1.3)], [cx - 4.0, TAB_H - 3.0 + sway(cx, 1.3)], [cx + 4.0, TAB_H / 2.0]]
+            vec![
+                [cx - 4.0, 3.0 + sway(cx, 0.0)],
+                [cx + cw + 2.0, 3.0 + sway(cx + cw, 0.0)],
+                [cx + cw + 8.0, TAB_H / 2.0],
+                [cx + cw + 2.0, TAB_H - 3.0 + sway(cx + cw, 1.3)],
+                [cx - 4.0, TAB_H - 3.0 + sway(cx, 1.3)],
+                [cx + 4.0, TAB_H / 2.0],
+            ]
         }
         (false, 2) => vec![],
         (false, _) => moved(&tape_strip(cw + 8.0, TAB_H - 6.0, 17), cx - 4.0, 2.0),
@@ -2033,7 +2561,9 @@ fn tab_bar(s: &S, st: &Stage, n: u8, w: f32) -> El {
                 let lw = lettered(&l.to_uppercase(), c, bgc, key_seed(l)).scale(0.82);
                 el().size(widths[i], TAB_H).center().child(lw)
             } else {
-                el().size(widths[i], TAB_H).center().child(text(l.to_string()).font(TextStyle::new(14.0, 700.0).family(Family::Named(JOSE_SHOP_FAMILY))).color(c))
+                el().size(widths[i], TAB_H)
+                    .center()
+                    .child(text(l.to_string()).font(TextStyle::new(14.0, 700.0).family(Family::Named(JOSE_SHOP_FAMILY))).color(c))
             }
         };
         let rest_c = if selected { ink } else { dim.mix(ink, 0.6 * ha) };
@@ -2044,11 +2574,12 @@ fn tab_bar(s: &S, st: &Stage, n: u8, w: f32) -> El {
             let a1 = (cx + cw - xs[i]).clamp(0.0, widths[i]);
             let base = label(dim.mix(ink, 0.6 * ha), black());
             let on = label(sel_ink, if pt() { paper() } else { jose_shop_yellow() });
-            let mid = el()
-                .pin(Some(a0), Some(0.0), None, None)
-                .size((a1 - a0).max(0.0), TAB_H)
-                .clip_rounded(0.0)
-                .child(on.pin(Some(-a0), Some(0.0), None, None));
+            let mid = el().pin(Some(a0), Some(0.0), None, None).size((a1 - a0).max(0.0), TAB_H).clip_rounded(0.0).child(on.pin(
+                Some(-a0),
+                Some(0.0),
+                None,
+                None,
+            ));
             el().size(widths[i], TAB_H).child(base.pin(Some(0.0), Some(0.0), None, None)).child(mid).instant_changes()
         } else {
             label(if selected && !pt() && n == 2 { jose_shop_yellow() } else { rest_c }, if pt() { red() } else { glass() })
@@ -2059,12 +2590,21 @@ fn tab_bar(s: &S, st: &Stage, n: u8, w: f32) -> El {
             if pt() {
                 hov = hov.stroke(zigzag(6.0, widths[i] - 6.0, TAB_H - 5.0, 6.0, 2.5), 2.0, red().alpha(ha.min(1.0)));
             } else {
-                hov = hov.line([8.0, TAB_H - 2.5], [widths[i] - 8.0, TAB_H - 2.5], 2.0, LineCap::Round, jose_shop_yellow().alpha(0.5 * ha.min(1.0)));
+                hov = hov.line(
+                    [8.0, TAB_H - 2.5],
+                    [widths[i] - 8.0, TAB_H - 2.5],
+                    2.0,
+                    LineCap::Round,
+                    jose_shop_yellow().alpha(0.5 * ha.min(1.0)),
+                );
             }
         }
-        let tab = el().size(widths[i], TAB_H).child(layer(hov, widths[i], TAB_H)).child(lab.pin(Some(0.0), Some(0.0), None, None)).instant_changes();
+        let tab = el()
+            .size(widths[i], TAB_H)
+            .child(layer(hov, widths[i], TAB_H))
+            .child(lab.pin(Some(0.0), Some(0.0), None, None))
+            .instant_changes();
         r = r.child(interactive(tab, key, pick_tab(i)).pin(Some(xs[i]), Some(0.0), None, None));
     }
     r
 }
-
