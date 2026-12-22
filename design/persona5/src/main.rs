@@ -415,6 +415,14 @@ fn main() {
                 status::scene(s, Theme::JoseShop, status::Group::Final, 1);
                 s.select_all = Some(true);
             }),
+            ("phantom-thieves-status-plain", |s| {
+                status::scene(s, Theme::PhantomThieves, status::Group::Final, 1);
+                s.select_all = Some(false);
+            }),
+            ("jose-shop-status-plain", |s| {
+                status::scene(s, Theme::JoseShop, status::Group::Final, 1);
+                s.select_all = Some(false);
+            }),
             ("phantom-thieves-status-final", |s| status::scene(s, Theme::PhantomThieves, status::Group::Final, 1)),
             ("phantom-thieves-status-change", |s| status::scene(s, Theme::PhantomThieves, status::Group::Change, 1)),
             ("phantom-thieves-status-space-1", |s| status::scene(s, Theme::PhantomThieves, status::Group::Space, 1)),

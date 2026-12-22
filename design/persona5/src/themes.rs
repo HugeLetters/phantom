@@ -373,9 +373,6 @@ pub(crate) fn progress(s: &S, t: &Torrent, w: f32) -> El {
 /// A bar's height.
 pub(crate) const BAR: f32 = 12.0;
 
-/// How far an error's bar is filled: as in the reference.
-const ERROR_AT: f32 = 0.06;
-
 /// Where a stopped bar's clock stands.
 const STILL: f32 = 0.55;
 
@@ -391,10 +388,10 @@ pub(crate) fn barred(s: &S, t: &Torrent) -> (S, Torrent) {
         k => (k, false),
     };
     let mut bar = Torrent { kind, ..*t };
-    // An error has no number, so its bar stands where the reference's does (the sweep scenes still
-    // run it through its whole range).
+    // An error has no number, so its bar stands where its style looks best: at 0 on the Phantom
+    // Thieves, full on Jose's shop (the sweep scenes still run it through its whole range).
     if kind == Kind::Error && s.progress_demo.is_none() {
-        bar.progress = ERROR_AT;
+        bar.progress = if jose_shop() { 1.0 } else { 0.0 };
     }
     let mut s = s.clone();
     if stopped {
@@ -413,7 +410,7 @@ pub(crate) fn block() -> (f32, rune::TextStyle) {
 }
 
 /// The number: the client's report as it is (only the bar is smoothed), or "??" where there is
-/// none, grey, or red for an error. On the selection every number is drawn alike.
+/// none, grey (red on Jose's shop for an error). On the selection every number is drawn alike.
 pub(crate) fn pill(s: &S, t: &Torrent) -> El {
     let (pw, font) = block();
     let ph = 17.0;
@@ -446,10 +443,10 @@ pub(crate) fn pill(s: &S, t: &Torrent) -> El {
     }
     let ink = if sel {
         paper()
-    } else if t.kind.error_tone() {
-        error_c()
     } else if unknown {
         hex("#777777")
+    } else if t.kind.error_tone() {
+        error_c()
     } else {
         match barred(s, t).1.kind {
             Kind::Downloading => red(),
@@ -473,11 +470,11 @@ pub(crate) fn bar(s: &S, t: &Torrent, bw: f32) -> El {
     let stub_at_0 = t.kind != Kind::Fetching;
     let fw = (bw * t.progress).max(if t.progress > 0.0 || stub_at_0 { 6.0 } else { 0.0 });
     // The track: level top and bottom, its sides and front edge leaning, on a paper shadow; the
-    // shadow is red for an error, and a seeding bar has none.
+    // shadow is red for an unselected error, and a seeding bar has none.
     let level = vec![[0.5, 0.0], [bw + 5.0, 0.0], [bw + 0.5, h], [-9.0, h]];
     let sh = match t.kind {
         Kind::Seeding => Shape::new().fill(level.clone(), black()),
-        Kind::Error => Shape::new().fill(moved(&level, 2.5, 2.5), error_c()).fill(level.clone(), black()),
+        Kind::Error if !is_selected(s, t) => Shape::new().fill(moved(&level, 2.5, 2.5), error_c()).fill(level.clone(), black()),
         _ => Shape::new().fill(moved(&level, 2.5, 2.5), paper()).fill(level.clone(), black()),
     };
     let sh = straight_fill(s, t, sh, &level, bw, h, fw);

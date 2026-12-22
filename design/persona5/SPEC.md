@@ -36,8 +36,8 @@ from wherever the element is, and no transition is written for a pair of states.
 ### Progress
 
 - **The pill shows the report.** The percentage shows the client's latest number, unsmoothed.
-  Where there's none it shows "??" (never "—"): grey for Fetching info, Waiting for drive and
-  Unchecked, red for the errors.
+  Where there's none it shows "??" (never "—"). Unselected, Phantom Thieves draws it grey for every
+  status, the errors too; Jose's shop draws it grey, and red for the errors.
 - **One block width for every row:** the measured width of "100%" in the number's face, plus 5
   points each side (and the Phantom Thieves block's 5-point slant). It isn't a fixed number, so a
   wider face can't overflow it. The bar stays 86 points long: a wider block widens the column, it
@@ -66,8 +66,10 @@ animation stopped.
 | Fetching | Fetching info, Waiting for drive | Unchecked |
 | Error | Error, Missing files, Files don't match, Destination unavailable | |
 
-The four errors have no number, so their bar is filled to 6%, as in the reference. On a selected row
-every bar and number block is drawn as the theme draws any selected one; no status is an exception.
+The four errors have no number, and each theme draws their bar where its design looks best: Phantom
+Thieves at 0 (the smallest stub), Jose's shop full, its stripes cut by the round end. On a selected
+row every bar and number block is drawn as the theme draws any selected one; no status is an
+exception.
 
 #### A bar changing status
 
@@ -157,14 +159,15 @@ every bar and number block is drawn as the theme draws any selected one; no stat
     with it.
   - **Name:** one letter of the selected name is inverted.
 - **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver.
-  "??" there is paper on deep red like any number; its grey and red are for unselected rows.
+  "??" there is paper on deep red like any number; its grey is for unselected rows.
 - **Speeds:** black figures on a living slab, cyan for down, magenta for up.
 - **Rows added:** slam in from the right with an overshoot (0.38 s).
 
 ### Progress bars
 
 The track is black, level at the top and bottom with leaning sides, and its patterns run straight.
-A paper shadow sits 2.5 points down and right: red for an error, none while seeding. Every fill
+A paper shadow sits 2.5 points down and right: red for an unselected error, paper for a selected one,
+none while seeding. Every fill
 runs past the end at 100 and is cut flush by the track's edge, so 100 lines up with the shadow.
 
 | status | fill |
@@ -248,11 +251,13 @@ SF Compact Rounded throughout. The column headings are hand-set capitals.
 ### Progress bars
 
 A rounded, glowing track: navy with a pale-lemon rim; on the selection, pale cream with a navy
-rim. The number is the row's text colour there, or the error red (`#ff5a6a`) as elsewhere.
+rim. The number is the row's text colour there, or the error red (`#ff5a6a`) as elsewhere. Lemon marks
+would vanish on the cream track, so on the selection Downloading, Paused (moons and z's) and
+Fetching (stars and fill) draw theirs in navy.
 
 | status | fill |
 |---|---|
-| Downloading | lemon (navy on the selection) with small stars |
+| Downloading | lemon with small stars |
 | Seeding | cyan (`#7fe3ff`) with stars rising through it |
 | Checking | pale lemon with small stars growing along it, a brighter wave passing; a star grows in as the fill reaches it |
 | Paused | dim lemon crescents, each growing in as the fill reaches it; tiny z's rising from every other moon, or one pair at the start before any moon |
