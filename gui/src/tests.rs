@@ -23,6 +23,7 @@ mod renaming;
 mod resuming;
 mod reveal_destination;
 mod settings;
+mod shaped;
 mod skipping;
 mod space;
 mod streaming;
@@ -31,6 +32,7 @@ mod tooltips;
 mod undo;
 mod undo_place;
 mod window;
+mod wired;
 mod zoom;
 
 use std::path::Path;

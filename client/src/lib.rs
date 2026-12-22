@@ -92,10 +92,10 @@ impl From<serde_json::Error> for Failure {
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Refused(refusal) => f.write_str(&display::torrents::refusal(refusal)),
+            Self::Refused(refusal) => f.write_str(&display::torrents::refusal(refusal, &display::full)),
             Self::Failed(error) => f.write_str(&display::service_error(error)),
-            Self::Lost(why) => f.write_str(&display::connection::lost(why)),
-            Self::Stuck { refused } => f.write_str(&display::connection::stuck(refused.as_ref())),
+            Self::Lost(why) => f.write_str(&display::connection::lost(why, &display::full)),
+            Self::Stuck { refused } => f.write_str(&display::connection::stuck(refused.as_ref(), &display::full)),
             Self::Error(e) => std::fmt::Display::fmt(e, f),
         }
     }
@@ -272,6 +272,14 @@ impl Client {
     ) -> Result<BTreeMap<usize, proto::FilePath>, Failure> {
         match self.call(&Request::FreePlaces { id, to })? {
             Response::FreePlaces { to } => Ok(to),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// The folders on disk inside torrent `id`'s own folder ([`Request::Folders`]).
+    pub fn folders(&mut self, id: TorrentId) -> Result<Vec<proto::FolderOnDisk>, Failure> {
+        match self.call(&Request::Folders { id })? {
+            Response::Folders { folders } => Ok(folders),
             other => Err(unexpected(other)),
         }
     }

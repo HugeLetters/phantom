@@ -240,6 +240,8 @@ pub struct MemoryService {
     moving: BTreeMap<TorrentId, moving::Moving>,
     /// Paths something is at on the pretend disk, which a Rename never takes (`renaming.rs`).
     taken_on_disk: BTreeSet<PathBuf>,
+    /// Folders the person made on the pretend disk ([`folder_on_disk`](MemoryService::folder_on_disk)).
+    folders_on_disk: BTreeSet<PathBuf>,
     /// Places under way (`placing.rs`), by step and torrent: what undoes each, once its move's time
     /// is over.
     placing: BTreeMap<(u64, TorrentId), Left>,
@@ -589,6 +591,7 @@ impl Default for MemoryService {
             move_failing: BTreeMap::new(),
             moving: BTreeMap::new(),
             taken_on_disk: BTreeSet::new(),
+            folders_on_disk: BTreeSet::new(),
             placing: BTreeMap::new(),
         }
     }
@@ -1114,8 +1117,6 @@ impl MemoryService {
             keep_awake: stored.keep_awake,
             speed_limits: stored.speed_limits,
             seeding: stored.seeding,
-            reset: Vec::new(),
-            records_set_aside: None,
         }
     }
 
@@ -1260,9 +1261,11 @@ impl MemoryService {
             watching: self.watching.clone(),
             torrents,
             details,
-            reset: self.reset.clone(),
-            records_set_aside: self.records_set_aside.clone(),
-            records_unreadable: self.records_unreadable.clone(),
+            start: proto::StartReport {
+                reset: self.reset.clone(),
+                records_set_aside: self.records_set_aside.clone(),
+                records_unreadable: self.records_unreadable.clone(),
+            },
             volumes: self.volumes(),
             undo,
             left,
@@ -2330,6 +2333,11 @@ impl Service for MemoryService {
     ) {
         let free = self.free_places_for(id, &to).map_err(|why| Failure::Refused(Refusal::Torrent { id, why }));
         self.incoming.push(answer(done, free));
+    }
+
+    fn folders(&mut self, id: TorrentId, done: Done<Result<Vec<proto::FolderOnDisk>, Failure>>) {
+        let folders = self.folders_for(id).map_err(|why| Failure::Refused(Refusal::Torrent { id, why }));
+        self.incoming.push(answer(done, folders));
     }
 
     fn stream(&mut self, id: TorrentId, file: usize, done: Done<Result<Option<proto::StreamUrl>, Failure>>) {

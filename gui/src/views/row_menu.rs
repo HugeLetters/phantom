@@ -7,7 +7,7 @@
 //! closes it, on the other submenu's item opens that one instead.
 
 use proto::{AbsolutePath, TorrentId};
-use rune::{Align, El, PointerPress, Side, Tx, el};
+use rune::{El, PointerPress, Tx};
 
 use crate::commands::{Offer, OnTorrents, Selected, on_torrents, on_torrents_offered, run_on_torrents};
 use crate::menu::{Event, Menu, Open};
@@ -32,75 +32,46 @@ pub enum Sub {
 /// The id of Copy ▸, the one item that holds the copies.
 const COPY: &str = "copy-sub";
 
-/// How long the pointer rests on a submenu's item before it opens, as long as macOS waits.
-const OPEN_AFTER: std::time::Duration = std::time::Duration::from_millis(200);
-
 /// The open row menu, in `layer`.
 /// `window` is the window's size, when known: the menu stays inside it. `layout` is where an
-/// element was drawn at the last frame, by key: the menu's rows, for the pointer over them.
+/// element was drawn at the last frame, by key: a greyed item's, for a press on it.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn(&str) -> Option<[f32; 4]>, layer: &mut Vec<El>) {
     let Menu::Open(open @ Open::Row { at, .. }) = s.menu else { return };
-    let entries = drawn(s, open);
-    // Which entries are rows the pointer can rest on, by their place: the kit keys each
-    // "row-menu-item<place>". Move to ▸ and Copy ▸ are the ones that open.
-    let rows: Vec<(usize, Option<Sub>)> = entries
-        .iter()
-        .enumerate()
-        .filter_map(|(i, e)| match e {
-            Entry::Choice { .. } | Entry::Disabled { .. } => Some((i, None)),
-            Entry::Sub { id, .. } => Some((i, Some(if id == COPY { Sub::Copy } else { Sub::MoveTo }))),
-            Entry::Separator => None,
-        })
-        .collect();
-    ui.context_menu(
+    // Move to ▸ and Copy ▸ are submenus the kit drives, as the file menu's are: the pointer's rest on
+    // their row, →, ←. One is open at a time. Nothing sits over the items, so they light under the pointer.
+    let on_sub = move |s: &mut Phantom, id: &str, shown: bool| {
+        let Some(sub) = Sub::of(id) else { return };
+        if s.menu != Menu::Open(open) {
+            return;
+        }
+        match shown {
+            true => s.screen.row_sub = Some((open, sub)),
+            false if s.screen.row_sub == Some((open, sub)) => s.screen.row_sub = None,
+            false => {}
+        }
+    };
+    ui.context_menu_subs(
         "row-menu",
         Some(at),
         window,
         drawn(s, open),
         move |s: &mut Phantom, picked, tx| pick(s, picked, tx),
+        on_sub,
         |s: &mut Phantom| s.menu = s.menu.then(Event::Close),
         layer,
     );
-    // The kit's items take no hover handler, so Phantom follows the pointer over them itself: a
-    // zone over each row that takes no presses (but a greyed row's that says why) and no hover of its own. It's anchored to its row
-    // (under it, pulled up by its height), which makes it part of the open menu: Rune leaves the
-    // pointer nothing else while a modal is up.
-    for (i, opens) in rows {
-        // A greyed row that says why has its own key (`ui::off_key`).
-        let off = match entries.get(i) {
-            Some(Entry::Disabled { id, why: Some(why), .. }) => Some((id.to_string(), why.clone())),
+    // A press on a greyed item that says why shows it, as a greyed button's does.
+    let shown = s.screen.menu_off.as_deref();
+    ui.off_notes("row-menu", &drawn(s, open), shown, layout, |s: &mut Phantom, id| s.screen.menu_off = Some(id.to_owned()), layer);
+}
+
+impl Sub {
+    fn of(id: &str) -> Option<Sub> {
+        match id {
+            COPY => Some(Sub::Copy),
+            id if id == OnTorrents::MoveTo.spec().id => Some(Sub::MoveTo),
             _ => None,
-        };
-        let item = match &off {
-            Some((id, _)) => crate::ui::off_key("row-menu", id),
-            None => format!("row-menu-item{i}"),
-        };
-        let Some([_, _, w, h]) = layout(&item) else { continue };
-        let zone = el().key(format!("row-menu-zone{i}")).size(w, h).anchored(item, Side::Bottom, Align::Start, -h).a11y_hidden();
-        if let Some((id, why)) = off.as_ref().filter(|(id, _)| s.screen.menu_off.as_deref() == Some(id)) {
-            ui.off_note("row-menu", id, why, layer);
         }
-        layer.push(match opens {
-            Some(sub) => zone
-                .on_hover_change(move |s: &mut Phantom, inside, _: &mut Tx| {
-                    if inside && s.menu == Menu::Open(open) {
-                        s.screen.row_sub = Some((open, sub));
-                    }
-                })
-                .hover_delays(OPEN_AFTER, std::time::Duration::ZERO),
-            None => {
-                let zone = zone.on_hover_change(move |s: &mut Phantom, inside, _: &mut Tx| {
-                    if inside && s.screen.row_sub.is_some_and(|(o, _)| o == open) {
-                        s.screen.row_sub = None;
-                    }
-                });
-                // A greyed row that says why takes a press, as a greyed button does: the reason shows.
-                match off {
-                    Some((id, _)) => zone.on_press(move |s: &mut Phantom| s.screen.menu_off = Some(id.clone())),
-                    None => zone,
-                }
-            }
-        });
     }
 }
 

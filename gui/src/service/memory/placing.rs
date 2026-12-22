@@ -123,6 +123,37 @@ impl MemoryService {
         Ok(Some(was))
     }
 
+    /// The folders on the pretend disk inside torrent `id`'s own folder (#1331), as the engine finds
+    /// them: those its files are in, those [`folder_on_disk`](MemoryService::folder_on_disk) made, and
+    /// those holding what's [`taken_on_disk`](MemoryService::taken_on_disk), by path, each with how
+    /// many things are directly in it. The pretend disk has no symlinks or other volumes.
+    pub(super) fn folders_for(&self, id: TorrentId) -> Result<Vec<proto::FolderOnDisk>, TorrentRefusal> {
+        let files = self.files.get(&id).ok_or(TorrentRefusal::NotInList)?;
+        if files.len() < 2 {
+            return Err(TorrentRefusal::NotPlaced { files: Vec::new(), why: NotPlaced::OneFile });
+        }
+        let folder = self.place(id);
+        let mut things: BTreeSet<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
+        things.extend(
+            self.taken_on_disk.iter().chain(&self.folders_on_disk).filter_map(|p| p.strip_prefix(&folder).ok()).map(Path::to_path_buf),
+        );
+        let mut folders: BTreeSet<PathBuf> =
+            self.folders_on_disk.iter().filter_map(|p| p.strip_prefix(&folder).ok()).map(Path::to_path_buf).collect();
+        for thing in &things {
+            folders.extend(thing.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty()).map(Path::to_path_buf));
+        }
+        let mut all = things.clone();
+        all.extend(folders.iter().cloned());
+        Ok(folders
+            .iter()
+            .filter_map(|f| {
+                let path = FilePath::new(written(f)).ok()?;
+                let items = all.iter().filter(|t| t.parent() == Some(f.as_path())).count();
+                Some(proto::FolderOnDisk { path, items })
+            })
+            .collect())
+    }
+
     /// Free paths for a Place of `to` (#1019), as the engine finds them: each as sent unless the pretend
     /// disk has something there, or one of the torrent's files is, or a file of `to` takes it first
     /// (by index, those needing no number before the rest): then it's numbered before its extension,

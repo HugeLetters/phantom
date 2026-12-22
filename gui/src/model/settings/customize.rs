@@ -338,8 +338,10 @@ pub fn set_space(s: &mut SettingsWindow, space: Space) {
     // Original or Follow stays so: the switch only says how the color's hex is written.
     if !by_hand(s, icon, half, key) {
         if let (Some(rgb), Some(picker)) = (shown_on(s, icon, half, key), open_sheet(s).and_then(|o| o.picker.as_mut())) {
+            // The focus stays where it is: on the switch when an arrow flipped it.
+            let focused = picker.field.focused;
             picker.field = TextEdit::new(rgb.hex_in(space));
-            picker.field.focused = true;
+            picker.field.focused = focused;
         }
         return;
     }

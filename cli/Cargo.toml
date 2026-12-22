@@ -17,5 +17,8 @@ anyhow.workspace = true
 clap = { version = "4", features = ["derive"] }
 
 [dev-dependencies]
+# A record put in the service's database by hand (`tests/start_report.rs`); as `service` builds it.
+libsql = { version = "0.10", default-features = false, features = ["core"] }
+tokio = { version = "1", features = ["rt"] }
 proptest = "1.12"
 tempfile = "3"

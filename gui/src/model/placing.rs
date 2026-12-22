@@ -6,8 +6,9 @@
 //! a click away renames it in its folder, Escape doesn't. The file of a torrent of one file is the
 //! torrent, so its Rename… is the torrent's (Q5). Move to Folder… (files of a torrent of several)
 //! opens Phantom's own list of the torrent's folders (Q7): its own folder first, then those in it,
-//! by their paths; New Folder… names one inside the chosen folder, made as the files go there.
-//! Files can't leave the torrent's folder this way.
+//! by their paths, joined by the real folders on disk inside it once the service says which (#1331:
+//! no symlinks, nothing on another volume); New Folder… names one inside the chosen folder, made as
+//! the files go there. Files can't leave the torrent's folder this way.
 //!
 //! What the app knows can't be done before anything is sent stays where it was asked: a name a
 //! file can't have, a file's own path in another case (unless the drive tells cases apart), or a path another of its files has or is
@@ -20,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use client::display;
-use proto::{File, FileName, FilePath, NameProblem, NotPlaced, TorrentId, TorrentRefusal};
+use proto::{File, FileName, FilePath, FolderOnDisk, NameProblem, NotPlaced, TorrentId, TorrentRefusal};
 use rune::{TextEdit, Tx};
 
 use super::Phantom;
@@ -45,7 +46,7 @@ impl Refused {
     pub fn words(&self) -> String {
         match self {
             Refused::Name(problem) => display::name_problem(*problem),
-            Refused::Placed(why) => display::moving::place_refused(why),
+            Refused::Placed(why) => display::moving::place_refused(why, &crate::ui::sentence_path),
         }
     }
 }
@@ -279,7 +280,40 @@ fn folders_of(torrent: &str, files: &[File]) -> Vec<Folder> {
     std::iter::once(top).chain(inside).collect()
 }
 
-/// Move to Folder…: the list of the torrent's folders, for the selected files, its own folder chosen.
+/// `list` joined by the folders on disk in it (#1331), each after the one it's in, by name: one in
+/// both holds the larger count of items, as the files' paths or the disk tell it. The top folder
+/// stays first.
+fn with_disk(list: &[Folder], disk: &[FolderOnDisk]) -> Vec<Folder> {
+    let parts = |p: &str| -> Vec<String> { p.split('/').map(str::to_owned).collect() };
+    let mut inside: BTreeMap<Vec<String>, Folder> = list.iter().skip(1).map(|f| (parts(&f.path), f.clone())).collect();
+    let mut added: Vec<Vec<String>> = Vec::new();
+    for d in disk {
+        let at = parts(d.path.as_str());
+        match inside.get_mut(&at) {
+            Some(f) => f.items = f.items.max(d.items),
+            None => {
+                let name = at.last().cloned().unwrap_or_default();
+                inside.insert(at.clone(), Folder { path: d.path.to_string(), name, depth: at.len(), items: d.items });
+                added.push(at);
+            }
+        }
+    }
+    // A folder only the disk has is one more item of the folder it's in, as the paths count them.
+    let mut more: BTreeMap<Vec<String>, usize> = BTreeMap::new();
+    for at in added {
+        *more.entry(at[..at.len() - 1].to_vec()).or_default() += 1;
+    }
+    for (parent, n) in more {
+        let known = list.iter().find(|f| f.path == parent.join("/")).map_or(0, |f| f.items);
+        if let Some(p) = inside.get_mut(&parent) {
+            p.items = p.items.max(known + n);
+        }
+    }
+    list.iter().take(1).cloned().chain(inside.into_values()).collect()
+}
+
+/// Move to Folder…: the list of the torrent's folders, for the selected files, its own folder
+/// chosen; the folders on disk in it join it once the service says which.
 pub fn open_folders(s: &mut Phantom) {
     let Some((id, files, selected)) = pane_files(s) else { return };
     let Some(torrent) = s.torrents.iter().find(|t| t.id == id) else { return };
@@ -288,6 +322,27 @@ pub fn open_folders(s: &mut Phantom) {
     let folders = folders_of(torrent.display_name(), files);
     crate::overlay::opening(s, Overlay::Folders);
     s.placing.folders = Some(Folders { id, files: selected, title, folders, chosen: 0, cursor: None, naming: None, refused: None });
+    s.service.folders(
+        id,
+        Box::new(move |s: &mut Phantom, found, _: &mut Tx| {
+            // Not read (the folder isn't there, the service is gone): the torrent's own stay.
+            if let Ok(found) = found {
+                on_disk(s, id, &found);
+            }
+        }),
+    );
+}
+
+/// The folders on disk in torrent `id`'s folder came: they join its list, if it's still open,
+/// the folder shown and the row picked staying as they were.
+fn on_disk(s: &mut Phantom, id: TorrentId, found: &[FolderOnDisk]) {
+    let Some(f) = s.placing.folders.as_mut().filter(|f| f.id == id) else { return };
+    let path_of = |f: &Folders, i: usize| f.folders[i].path.clone();
+    let chosen = path_of(f, f.chosen);
+    let cursor = f.cursor.map(|c| path_of(f, c));
+    f.folders = with_disk(&f.folders, found);
+    f.chosen = f.folders.iter().position(|x| x.path == chosen).unwrap_or(0);
+    f.cursor = cursor.and_then(|c| f.folders.iter().position(|x| x.path == c));
 }
 
 /// The folders directly in folder `i`, as indexes.
@@ -473,6 +528,19 @@ mod tests {
         let shown: Vec<(&str, usize)> = list.iter().map(|f| (f.path.as_str(), f.depth)).collect();
         assert_eq!(shown, [("", 0), ("S1", 1), ("S1/extras", 2), ("S2", 1)]);
         assert_eq!(list[0].name, "Show");
+    }
+
+    /// A folder only the disk has joins the list after the one it's in, and counts as one more item
+    /// of it; one both have holds the larger count.
+    #[test]
+    fn folders_on_disk_join_the_list() {
+        let list = folders_of("Show", &files(&["e00.mkv", "S1/e01.mkv"]));
+        let disk = |p: &str, items| FolderOnDisk { path: FilePath::new(p).unwrap(), items };
+        let joined = with_disk(&list, &[disk("A", 0), disk("S1", 3), disk("S1/haha", 2)]);
+        let shown: Vec<(&str, usize, usize)> = joined.iter().map(|f| (f.path.as_str(), f.depth, f.items)).collect();
+        assert_eq!(shown, [("", 0, 2), ("A", 1, 0), ("S1", 1, 3), ("S1/haha", 2, 2)]);
+        let joined = with_disk(&list, &[disk("S1/haha", 2)]);
+        assert_eq!(joined[1].items, 2, "e01.mkv and haha");
     }
 
     /// As the service would refuse it: another file's path (a swap too), under a file, its own path

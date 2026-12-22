@@ -7,6 +7,10 @@ at every state. Any change of state, in any order, then animates from wherever t
 with no transition written per pair of states. Pressed to idle, hovered to disabled and a
 selection moving on are all covered.
 
+> **Amended by [ADR 0016](0016-styles-build-input-blocks.md):** the amounts are a helper a style
+> may use (`ui.spring` on an element's local state), not a store every themed block goes through;
+> a slot gets its flags and draws from them as it likes.
+
 ## Considered options
 
 - **A drawing per state, swapped on change**: what the Persona 5 sketch tried first. Rune shows a

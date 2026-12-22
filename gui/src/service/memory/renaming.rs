@@ -23,6 +23,14 @@ impl MemoryService {
         self
     }
 
+    /// A folder is at `path` on the pretend disk (#1331), made by the person: Move to Folder… lists it
+    /// when it's inside a torrent's own folder.
+    #[cfg(any(test, feature = "headless"))]
+    pub fn folder_on_disk(mut self, path: impl Into<PathBuf>) -> Self {
+        self.folders_on_disk.insert(path.into());
+        self
+    }
+
     /// The name torrent `id` has on disk: its one file's, or its own folder's.
     fn disk_name(&self, id: TorrentId) -> Option<String> {
         match self.files.get(&id).map(Vec::as_slice) {

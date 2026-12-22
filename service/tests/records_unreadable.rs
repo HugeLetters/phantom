@@ -35,7 +35,7 @@ fn torrents_whose_record_cant_be_read_are_reported_by_name_once_and_their_rows_k
         let mut client = Client::connect_or_spawn(service.as_ref()).unwrap();
         for _ in 0..2 {
             let first = Client::open().unwrap().subscribe(Vec::new()).unwrap().receive().unwrap();
-            let mut names = first.records_unreadable.clone();
+            let mut names = first.start.records_unreadable.clone();
             names.sort();
             let told = if start == 0 { vec![None, None, Some("Album".to_owned())] } else { Vec::new() };
             assert_eq!(names, told, "told to each client in the run that found them, and in none after (start {start})");

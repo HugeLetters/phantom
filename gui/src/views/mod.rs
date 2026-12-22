@@ -66,6 +66,8 @@ pub struct Screen {
     /// short to give it its least with the list's rows ([`layout::pane`]); it collapses again once
     /// the room is there.
     pub pane_opened: std::cell::Cell<bool>,
+    /// What the window's blocks keep between frames ([`crate::ui::Ui::local`]).
+    pub locals: crate::ui::Locals,
 }
 
 /// The window, in the look of the system's Appearance: the toolbar in the band, then the
@@ -74,9 +76,10 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     // What the views built below offer, registered as they're built (#33).
     s.mounted.begin();
     let look = s.looks.borrow().shown(Appearance::of(cx.system_dark())).clone();
+    s.screen.locals.begin();
     // Linux: the dock's icon is the half of the App icon this Appearance shows.
     crate::platform::dock_icon::appearance(cx.system_dark());
-    let ui = &look.ui;
+    let ui = &look.ui.in_window(&s.screen.locals);
     let sp = ui.spacing();
     cx.help_look(ui.help_look());
     ui.motion(cx);
@@ -214,7 +217,7 @@ fn keep_selection_in_view(s: &mut Phantom, at: [f32; 4], tx: &mut Tx) {
 /// Why the torrent's status needs the user, if it says: "Drive MyDisk isn't connected", or the
 /// error. The list shows it on hover, the details pane in its header.
 fn status_reason(t: &TorrentInfo) -> Option<String> {
-    client::display::status_reason(t.display_name(), &t.status)
+    client::display::status_reason(t.display_name(), &t.status, &crate::ui::sentence_path)
 }
 
 fn speed(bytes_per_sec: u64) -> String {

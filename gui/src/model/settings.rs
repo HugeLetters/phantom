@@ -78,6 +78,8 @@ pub struct SettingsWindow {
     /// The gamut of the screen the window is on, which the color picker is measured against: P3 on
     /// a wide-color screen, sRGB on another ([`to_screen`]).
     pub screen: Gamut,
+    /// What the window's blocks keep between frames ([`crate::ui::Ui::local`]).
+    pub locals: crate::ui::Locals,
 }
 
 impl SettingsWindow {
@@ -106,6 +108,7 @@ impl SettingsWindow {
             size: Default::default(),
             sheets: 0,
             screen: Gamut::default(),
+            locals: Default::default(),
         }
     }
 

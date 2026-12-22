@@ -19,7 +19,7 @@ use crate::display::connection_why;
 fn lost_with(what: Observed) -> String {
     let state = decide(&State::Connecting, &Event::Observed { what, at: Instant::now() }).unwrap();
     assert!(matches!(state, State::Lost { .. }), "{state:?}");
-    connection_why(&state).unwrap()
+    connection_why(&state, &crate::display::full).unwrap()
 }
 
 /// Answers every hello on the socket as `build`.
@@ -61,7 +61,7 @@ fn each_way_a_connection_fails_says_why() {
         (State::Outdated, "Phantom was updated: restart the app"),
         (State::Stuck { refused: None }, "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again"),
     ]) {
-        assert_eq!(connection_why(&state).as_deref(), Some(said), "{state:?}");
+        assert_eq!(connection_why(&state, &crate::display::full).as_deref(), Some(said), "{state:?}");
     }
 }
 
@@ -119,7 +119,7 @@ fn each_cause_on_the_socket_says_why() {
     assert!(matches!(stuck, State::Stuck { .. }), "{stuck:?}");
     // The window says what to do; the technical reason is the CLI's and the log's.
     assert_eq!(
-        connection_why(&stuck).as_deref(),
+        connection_why(&stuck, &crate::display::full).as_deref(),
         Some("Quit phantom-service in Activity Monitor or restart your Mac, then press Try again")
     );
     let State::Stuck { refused } = stuck else { unreachable!() };

@@ -11,6 +11,7 @@ pub mod files;
 mod fnv;
 pub mod layout;
 mod magnet;
+mod number_keys;
 pub mod platform;
 pub use fnv::fnv1a;
 pub use magnet::magnet;
@@ -78,7 +79,7 @@ pub enum Request {
     Clashes {
         ids: Vec<TorrentId>,
         to: AbsolutePath,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty", with = "number_keys")]
         names: BTreeMap<TorrentId, FileName>,
     },
     /// A name torrent `id` could take in the folder `to`, as its Move's Rename… (#270) offers: its
@@ -99,7 +100,18 @@ pub enum Request {
     /// isn't listed, or a torrent not in the list.
     FreePlaces {
         id: TorrentId,
+        #[serde(with = "number_keys")]
         to: BTreeMap<usize, FilePath>,
+    },
+    /// The folders on disk inside torrent `id`'s own folder, for Move to Folder…'s list (#1331): real
+    /// folders only, every level down, answered with `Folders`, each as a path in the torrent's folder.
+    /// Not one that's a symlink or on another volume (a mount point), nor what's in it, so a file
+    /// placed in one stays inside the torrent's folder; nor Phantom's own (`.phantom`), nor one whose
+    /// name a file can't have ([`FileName`]). Read from the disk as it is when asked; none when the
+    /// folder isn't there. Nothing is started or changed. Refused as a Place is for a torrent of one
+    /// file or one not in the list.
+    Folders {
+        id: TorrentId,
     },
     /// A URL to stream file `file` (its [`File::index`]) of torrent `id` from while it downloads (#126),
     /// answered with `Stream`: the same one each time, until the torrent leaves the list, the service
@@ -213,6 +225,7 @@ pub enum TorrentCommand {
     /// takes both for the same name. A file sent to
     /// the path it has does nothing. On the undo stack: an `Undo` places them back, asking no clash.
     PlaceFiles {
+        #[serde(with = "number_keys")]
         to: BTreeMap<usize, FilePath>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clash: Option<Answered>,
@@ -409,6 +422,14 @@ pub struct Answered {
     pub found: Vec<Found>,
 }
 
+/// A folder on disk inside a torrent's own folder ([`Request::Folders`]).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct FolderOnDisk {
+    pub path: FilePath,
+    /// How many files and folders are directly in it, but those whose names start with `.`, as Finder shows it.
+    pub items: usize,
+}
+
 /// A file a Move found at a path its torrent's files take in the new destination, as it was then:
 /// its volume and inode (which a rename keeps), its length and its modification time tell it from
 /// another put at that path since, or from itself written since.
@@ -512,7 +533,12 @@ pub enum Response {
     },
     /// The paths a `FreePlaces` found: its files, as sent, the clashing ones numbered.
     FreePlaces {
+        #[serde(with = "number_keys")]
         to: BTreeMap<usize, FilePath>,
+    },
+    /// The folders a `Folders` found, by path.
+    Folders {
+        folders: Vec<FolderOnDisk>,
     },
     /// The URL a `Stream` asked for; none: the file isn't one to stream now (it's whole, or of a kind that
     /// can't be, or set Off, or its torrent isn't Ready), and Open opens it from the disk.
@@ -1239,6 +1265,23 @@ pub struct Added {
     pub already_existed: bool,
 }
 
+/// What the service found wrong at its start: the same for the whole run, in every [`Snapshot`].
+/// All empty when nothing was.
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, Eq)]
+pub struct StartReport {
+    /// The names, as `settings.json` has them, of the settings the service found invalid when it
+    /// read the file and reset to their defaults.
+    pub reset: Vec<String>,
+    /// Where the service kept the torrents' database (`records.db`) aside, when it started because
+    /// it couldn't read it, and so with an empty list. `None` at every other start, and in a run
+    /// after the first (a restart of the engine after a setting).
+    pub records_set_aside: Option<PathBuf>,
+    /// The name of each torrent whose saved record the service couldn't read at its first start:
+    /// it's left out of the list, its row moved to `records.unreadable.json` and its files untouched.
+    /// `None` where the name can't be read either.
+    pub records_unreadable: Vec<Option<String>>,
+}
+
 /// What clients see of the torrents at one moment: the list, and the files of those a subscriber
 /// watches. Everything a client shows comes from one, so it can't contradict itself.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
@@ -1256,17 +1299,8 @@ pub struct Snapshot {
     pub torrents: Vec<TorrentInfo>,
     /// The details of the watched torrents that have info, by id.
     pub details: Vec<Details>,
-    /// The names, as `settings.json` has them, of the settings the service found invalid when it
-    /// read the file and reset to their defaults. Empty when the file was fine.
-    pub reset: Vec<String>,
-    /// Where the service kept the torrents' database (`records.db`) aside, when it started because
-    /// it couldn't read it, and so with an empty list. `None` at every other start, and in a run
-    /// after the first (a restart of the engine after a setting).
-    pub records_set_aside: Option<PathBuf>,
-    /// The name of each torrent whose saved record the service couldn't read at its first start:
-    /// it's left out of the list, its row moved to `records.unreadable.json` and its files untouched. `None` where the name can't be
-    /// read either. Empty at every other start.
-    pub records_unreadable: Vec<Option<String>>,
+    /// What the service had to tell of its start.
+    pub start: StartReport,
     /// Each disk torrents download to that still need space on it: what they need and what's
     /// free. Warnings follow from it ([`Volume::short`], [`Volume::too_big`]); none ever blocks
     /// an add.
@@ -1797,12 +1831,6 @@ pub struct Settings {
     pub speed_limits: SpeedLimits,
     /// When a finished torrent stops seeding.
     pub seeding: SeedingLimits,
-    /// The names, as `settings.json` has them, of the settings the service found invalid when it
-    /// read the file and reset to their defaults. Empty when the file was fine. Also in every
-    /// [`Snapshot`].
-    pub reset: Vec<String>,
-    /// As in [`Snapshot::records_set_aside`].
-    pub records_set_aside: Option<PathBuf>,
 }
 
 /// The port for incoming peer connections: picked once at random and kept, so a forward set up by
@@ -2211,6 +2239,30 @@ mod tests {
     fn a_relative_path_does_not_deserialize() {
         assert_eq!(serde_json::from_str::<AbsolutePath>(r#""/Users/me""#).unwrap(), AbsolutePath::new("/Users/me").unwrap());
         assert!(serde_json::from_str::<AbsolutePath>(r#""Films""#).is_err());
+    }
+
+    /// A map keyed by number arrives (#1328): JSON writes its keys as strings, and a tagged enum
+    /// reads its fields only after its tag, from what it kept of them, where a key is a string.
+    #[test]
+    fn a_map_keyed_by_number_travels() {
+        let to = BTreeMap::from([(0, FilePath::new("haha/a.srt").unwrap()), (7, FilePath::new("haha/b.srt").unwrap())]);
+        let requests = [
+            Request::Torrents { ids: vec![1], command: TorrentCommand::PlaceFiles { to: to.clone(), clash: None } },
+            Request::FreePlaces { id: 1, to: to.clone() },
+            Request::Clashes {
+                ids: vec![1],
+                to: AbsolutePath::new("/d").unwrap(),
+                names: BTreeMap::from([(1, FileName::new("haha").unwrap())]),
+            },
+        ];
+        for request in requests {
+            let json = serde_json::to_string(&request).unwrap();
+            let arrived = serde_json::from_str::<Request>(&json).unwrap_or_else(|e| panic!("{json} doesn't arrive: {e}"));
+            assert_eq!(serde_json::to_string(&arrived).unwrap(), json);
+        }
+        let json = serde_json::to_string(&Response::FreePlaces { to }).unwrap();
+        let arrived = serde_json::from_str::<Response>(&json).unwrap_or_else(|e| panic!("{json} doesn't arrive: {e}"));
+        assert_eq!(serde_json::to_string(&arrived).unwrap(), json);
     }
 
     #[test]

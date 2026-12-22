@@ -149,6 +149,11 @@ pub(super) enum Message {
         to: BTreeMap<usize, proto::FilePath>,
         reply: oneshot::Sender<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
     },
+    /// Torrent `id`'s own folder, for the folders in it (`proto::Request::Folders`).
+    OwnFolder {
+        id: TorrentId,
+        reply: oneshot::Sender<Result<std::path::PathBuf, Failure>>,
+    },
     /// File `file` of torrent `id`, to stream (`proto::Request::Stream`): none if it isn't one to stream now.
     Stream {
         id: TorrentId,
@@ -574,7 +579,8 @@ impl Actor {
         });
         let work = Work::new();
         #[cfg(test)]
-        let (landing, work) = (probes.landing.clone(), work.landing_by_hand(probes.landing.is_some()));
+        let (landing, work) =
+            (probes.landing.clone().map(|held| (held, probes.skips.clone())), work.landing_by_hand(probes.landing.is_some()));
         // Each start of the engine is a new epoch: a later one's is larger.
         let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
         let published = watch::Sender::new(Published { epoch, ..Published::default() });
@@ -617,7 +623,7 @@ impl Actor {
             work,
             streams: Vec::new(),
             #[cfg(test)]
-            hooks: Hooks { landing: landing.map(landing::Landing::new), ..Hooks::default() },
+            hooks: Hooks { landing: landing.map(|(held, skips)| landing::Landing::new(held, skips)), ..Hooks::default() },
             adds_waiting: Vec::new(),
             unasked: false,
             coarse: None,
@@ -983,6 +989,7 @@ impl Actor {
             | Message::Clashes { .. }
             | Message::FreeName { .. }
             | Message::FreePlaces { .. }
+            | Message::OwnFolder { .. }
             | Message::Stream { .. }
             | Message::AddFinished { .. }
             | Message::Claim { .. }
@@ -1008,6 +1015,7 @@ impl Actor {
             Message::Clashes { ids, to, names, reply } => drop(reply.send(self.clashes(ids, to, names).await)),
             Message::FreeName { id, to, reply } => drop(reply.send(self.free_name(id, &to))),
             Message::FreePlaces { id, to, reply } => drop(reply.send(self.free_places(id, &to))),
+            Message::OwnFolder { id, reply } => drop(reply.send(self.own_folder(id))),
             Message::Stream { id, file, reply } => drop(reply.send(self.stream(id, file))),
             Message::AddFinished { id, task, added } => self.add_finished(id, task, added).await,
             Message::Claim { id, task, files, reply } => self.claim(id, task, files, reply),
@@ -2018,6 +2026,8 @@ impl Actor {
     /// Size-checks the torrent, for its machine to decide what that means.
     pub(super) async fn size_check(&mut self, id: TorrentId) {
         if self.move_goes_on(id).await {
+            #[cfg(test)]
+            self.skipped(id, landing::Skipped::MoveGoesOn);
             return;
         }
         self.note_made(id);
@@ -2118,8 +2128,8 @@ impl Actor {
         let info = torrent.record.info.as_ref()?;
         // Not its files while librqbit checks them, nor while Replace trashes them and makes them
         // again (`over.rs`): only whether its destination can be reached.
-        let files = !torrent.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. }))
-            && !self.downloading_over(id);
+        let initializing = torrent.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. }));
+        let files = !initializing && !self.downloading_over(id);
         let record = &torrent.record;
         let destination = record.destination.clone();
         let (expected, notes, shared) = (expected(torrent), record.notes.clone(), info.shared_bytes());
@@ -2147,11 +2157,19 @@ impl Actor {
             // A drive that doesn't answer is held as it was last found, until it has been silent long
             // enough to be out of reach (rule 3).
             Err(silent) if silent.unavailable() => Err(Unavailable::CantOpen { path: destination }),
-            Err(_) => return None,
+            Err(_) => {
+                #[cfg(test)]
+                self.skipped(id, landing::Skipped::Silent);
+                return None;
+            }
         };
         match found {
             Err(reason) => Some(Observation::DestinationGone { reason }),
-            Ok(None) => None,
+            Ok(None) => {
+                #[cfg(test)]
+                self.skipped(id, if initializing { landing::Skipped::Initializing } else { landing::Skipped::Replacing });
+                None
+            }
             Ok(Some((mut disk, as_kept))) => {
                 if let Some(as_kept) = as_kept {
                     (disk.as_kept, disk.pieces) = (as_kept, self.pieces_at_hand(torrent));

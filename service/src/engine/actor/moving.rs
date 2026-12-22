@@ -676,6 +676,18 @@ impl Actor {
         Err(Failure::from(anyhow::anyhow!("no free name")))
     }
 
+    /// Torrent `id`'s own folder, for the folders on disk in it (#1331, `Request::Folders`): refused
+    /// as a Place is for a torrent of one file, one without info, or one not in the list.
+    pub(super) fn own_folder(&self, id: TorrentId) -> Result<PathBuf, Failure> {
+        let refused = |why| Failure::torrent(id, why);
+        let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
+        let info = record.info.as_ref().ok_or(refused(TorrentRefusal::NoInfoYet))?;
+        match (record.own_folder(), info.single()) {
+            (Some(own), false) => Ok(own),
+            _ => Err(refused(TorrentRefusal::NotPlaced { files: Vec::new(), why: NotPlaced::OneFile })),
+        }
+    }
+
     /// Free paths for a Place of torrent `id`'s files `to` (#1019, `Request::FreePlaces`): each as sent
     /// unless a Place there would clash, and then numbered (` (2)`, ` (3)`…, before the extension,
     /// cut to fit [`proto::FileName::MAX_BYTES`]) till nothing holds it. Held is: anything on the disk

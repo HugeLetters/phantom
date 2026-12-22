@@ -25,6 +25,20 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service());
         s.table.select("0");
     }),
+    // The demo in Phantom Thieves, each half in its own Tone, a link in the field so Add can
+    // take it (#1012: only its button and its faces are its own so far).
+    ("thieves", |s| {
+        s.service = Box::new(demo_service());
+        s.table.select("0");
+        s.magnet = rune::TextEdit::new(NOBODY);
+        if let Some(style) = style::find("phantom-thieves") {
+            for (half, tone) in [(theme::Appearance::Light, "light"), (theme::Appearance::Dark, "dark")] {
+                let mut settings = style::setting::Values::defaults(style.settings());
+                assert!(settings.set(style::phantom::TONE, style::setting::Value::Choice(tone)));
+                s.looks.borrow_mut().set(half, style::ThemeHalf { style, settings });
+            }
+        }
+    }),
     // Nothing selected; a selected torrent's details come 2 s after it's selected.
     ("slow-details", |s| s.service = Box::new(demo_service().details_after(2.0))),
     ("details", |s| {
@@ -562,6 +576,17 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         model::placing::open_folders(s);
         model::placing::choose(s, 1);
     }),
+    // `place-folders-disk` (#1331): Extras and haha, folders the person made in it, among its own (`--at 0.5`).
+    ("place-folders-disk", |s| {
+        let at = "/Users/me/Downloads/Big Buck Bunny (2008)";
+        let service = demo_service()
+            .folder_on_disk(format!("{at}/haha"))
+            .taken_on_disk(format!("{at}/haha/notes.txt"))
+            .taken_on_disk(format!("{at}/Extras/Trailer.mp4"))
+            .taken_on_disk(format!("{at}/Extras/Stills/01.png"));
+        bunny(s, service, 7);
+        model::placing::open_folders(s);
+    }),
     ("place-new-folder", |s| {
         bunny(s, demo_service(), 7);
         model::placing::open_folders(s);
@@ -957,6 +982,19 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.bar.tell(Notice::records_set_aside(&path));
         s.bar.press();
     }),
+    // A path inside a notice's sentence: `~` for home and the middle cut, as a path line reads (#1330).
+    ("notice-sentence-path", |s| {
+        s.service = Box::new(demo_service());
+        let folder = proto::AbsolutePath::new(
+            "/Users/me/Library/Mobile Documents/Archive of Films/Season One Complete/Extras and Bonus Features/Behind the Scenes",
+        )
+        .expect("absolute");
+        let failure = client::Failure::Refused(proto::Refusal::Destination { reason: proto::Unavailable::FolderMissing { path: folder } });
+        let (name, why) = display::torrents::command_failure("Sintel (2010)", &failure, &crate::ui::sentence_path);
+        let list = notice::Listing::of_entries([(name.as_str(), &why)]);
+        s.bar.tell(Notice::error(display::commands_failed(proto::Action::Move, 1, 1)).with_listing(list));
+        s.bar.press();
+    }),
     ("records-unreadable", |s| {
         s.service = Box::new(demo_service());
         s.bar.tell(Notice::record_unreadable(None));
@@ -1161,7 +1199,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         let checking = t(9, "Elephants Dream (2006)", Status::Checking, 0, 1100 * MIB, 0, 0, 0);
         listed(s, demo_service().with_torrents(vec![checking]));
         let to = proto::AbsolutePath::new("/Users/me/Films").expect("absolute");
-        let why = display::torrents::refused_why(&proto::TorrentRefusal::Checking);
+        let why = display::torrents::refused_why(&proto::TorrentRefusal::Checking, &crate::ui::sentence_path);
         let list = notice::Listing::of_entries([("Elephants Dream (2006)", &why)]);
         let actions = model::retry::moving(s, &[9], to);
         s.bar.tell(Notice::warning(display::moving::moved_of(1, 2)).with_listing(list).with_actions(actions));
@@ -1169,7 +1207,10 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("notice-rename-clash", |s| {
         listed(s, demo_service());
         let path = proto::AbsolutePath::new("/Users/me/Downloads/Big Buck Bunny (2008) (1)").expect("absolute");
-        let why = display::torrents::refused_why(&proto::TorrentRefusal::NameOfAnother { path: path.clone(), other: "Sintel".into() });
+        let why = display::torrents::refused_why(
+            &proto::TorrentRefusal::NameOfAnother { path: path.clone(), other: "Sintel".into() },
+            &crate::ui::sentence_path,
+        );
         let list = notice::Listing::of_entries([("Big Buck Bunny (2008)", &why)]);
         let way = notice::NoticeAction::reveal(std::path::Path::new(&path.display().to_string()));
         s.bar.tell(
@@ -2089,8 +2130,6 @@ fn demo_settings(taken: bool) -> Settings {
         keep_awake: false,
         speed_limits: proto::SpeedLimits { download: proto::SpeedLimit::new(2 << 20).ok(), upload: None },
         seeding: proto::SeedingLimits { ratio: proto::Ratio::new(200).ok(), time: None },
-        reset: Vec::new(),
-        records_set_aside: None,
     }
 }
 

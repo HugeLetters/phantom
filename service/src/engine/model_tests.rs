@@ -1249,8 +1249,9 @@ impl Pack {
             // An empty file it gets is opened for librqbit to write, which gives it its length: it takes no
             // space yet, as one made. It's the torrent's to download into (rule 2): with no note naming it,
             // the grant adopts it, noted Made at its length (`Slots::grant`, #1273); a note naming it has
-            // the same stamp, as nothing wrote it since.
-            if !self.off[f] && disk[f] == OnDisk::Empty {
+            // the same stamp, as nothing wrote it since. Only the file librqbit has open: one put there since
+            // isn't the file its check read, which the grant refuses, and the check reads it first (#1343).
+            if !self.off[f] && disk[f] == OnDisk::Empty && self.open[f] == Some(inodes[f]) {
                 disk[f] = OnDisk::Sparse;
                 self.open[f] = Some(inodes[f]);
                 self.noted[f] = Note::Of(inodes[f], stamp(stamps, inodes[f]));
@@ -4925,6 +4926,8 @@ struct Sut {
     late_saves: Arc<std::sync::atomic::AtomicBool>,
     /// The results landed, in their order.
     landed: std::cell::RefCell<Vec<(u8, TorrentId, usize)>>,
+    /// What every start of the engine skipped as results landed ([`Skipped`](super::actor::landing::Skipped)).
+    skips: super::actor::landing::Skips,
     /// A tick to come in this step, and how long till then ([`Step::Ticked`]).
     tick: std::cell::Cell<Option<usize>>,
     /// Within [`Step::LastFirst`].
@@ -5190,7 +5193,7 @@ impl Sut {
             };
             super::trash::held_at(&gate) + actor.torrents.values().filter(|t| held(t)).count()
         });
-        let probes = super::Probes { disks: roomy_disks(), landing: Some(held), ..super::Probes::real() };
+        let probes = super::Probes { disks: roomy_disks(), landing: Some(held), skips: self.skips.clone(), ..super::Probes::real() };
         let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
             Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
         });
@@ -5534,6 +5537,7 @@ impl StateMachineTest for EngineModel {
             placed: [[false; FILES]; PACKS],
             late_saves: Arc::default(),
             landed: Default::default(),
+            skips: Default::default(),
             tick: Default::default(),
             last_first: Default::default(),
             unheard: false,
@@ -6136,25 +6140,30 @@ fn the_same_steps_land_their_results_in_the_same_order() {
         // Never taken: where the results are looked at.
         HoldTrash,
     ];
+    // What landed, and what was skipped as it did, by step: (step, torrent, why). A read a tick late in one
+    // replay is one of these (#1298).
     let case = || {
-        let landed = std::cell::RefCell::default();
+        let (landed, skipped) = (std::cell::RefCell::default(), std::cell::RefCell::new(Vec::new()));
         replay_with(&steps, |n, sut| {
+            let mut skips = sut.skips.lock().unwrap();
+            skipped.borrow_mut().extend(skips.drain(..).map(|(id, why)| (n.saturating_sub(1), id, why)));
             if n + 1 == steps.len() {
                 landed.replace(sut.landed.take());
             }
         });
-        landed.into_inner()
+        (landed.into_inner(), skipped.into_inner())
     };
-    let all: Vec<Vec<_>> = std::thread::scope(|scope| {
+    let all: Vec<(Vec<_>, Vec<_>)> = std::thread::scope(|scope| {
         let cases: Vec<_> = (0..20).map(|_| scope.spawn(case)).collect();
         cases.into_iter().map(|case| case.join().unwrap()).collect()
     });
-    let kinds: BTreeSet<u8> = all[0].iter().map(|(kind, ..)| *kind).collect();
-    assert!(kinds.len() > 3, "jobs of several kinds: {:?}", all[0]);
+    let (first, first_skipped) = &all[0];
+    let kinds: BTreeSet<u8> = first.iter().map(|(kind, ..)| *kind).collect();
+    assert!(kinds.len() > 3, "jobs of several kinds: {first:?}");
     // `LastFirst`: the second torrent's read before the first's.
-    assert!(all[0].windows(2).any(|two| two == [(8, 1, 2), (8, 0, 2)]), "{:?}", all[0]);
-    for other in &all {
-        assert_eq!(*other, all[0]);
+    assert!(first.windows(2).any(|two| two == [(8, 1, 2), (8, 0, 2)]), "{first:?}\nskipped (step, torrent, why): {first_skipped:?}");
+    for (other, skipped) in &all {
+        assert_eq!(other, first, "skipped (step, torrent, why), here: {skipped:?}\nin the first replay: {first_skipped:?}");
     }
 }
 
@@ -6267,6 +6276,23 @@ fn an_empty_file_granted_at_a_resume_keeps_its_length_after_a_cancelled_check() 
             ReleaseChecks,
             Move(0),
         ]),
+    ]);
+}
+
+/// An empty file put by hand where the torrent's file was gone, nothing noting it, isn't the file librqbit
+/// has open: the grant at a Resume refuses it and checks the torrent first, and writes nothing into it, so
+/// a cancelled check leaves it empty. Only the file the check read is given its length (#1343, seed
+/// `3fd12b88`).
+#[test]
+fn an_empty_file_put_since_the_check_read_its_path_keeps_no_length_after_a_cancelled_check() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Burst(vec![DeleteFile { pack: 0, file: 1 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks]),
+        Delete(0),
+        Undo,
+        Put { pack: 0, file: 1, what: OnDisk::Empty },
+        Burst(vec![HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks]),
     ]);
 }
 

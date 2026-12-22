@@ -394,6 +394,27 @@ fn the_tile_picker_reaches_p3_on_a_wide_screen() {
     assert_eq!(picker(&d).map(|p| (p.0, p.1)), Some((Gamut::Srgb, Space::Srgb)));
 }
 
+/// Arrows in a segmented choice pick the option beside it and keep the focus on the switch, as
+/// Tone's and the tab bars' do (#1338): Left or Right on the `sRGB | P3` switch flips it and
+/// the Hex field doesn't take the focus.
+#[test]
+fn an_arrow_on_the_space_switch_keeps_the_focus_on_it() {
+    use crate::style::setting::Space;
+    let (mut d, _) = sheet(960.0);
+    press(&mut d, "customize-tile-light-swatch");
+    // A press on the switch's current side picks nothing and leaves it focused.
+    press(&mut d, "customize-tile-light-space-srgb");
+    let focus = |d: &Desk| focus_path(&d.settings).unwrap_or_default();
+    assert!(focus(&d).contains("customize-tile-light-space-srgb"), "the switch is focused: {}", focus(&d));
+    let space = |d: &Desk| d.settings.state.sheet.as_ref().and_then(|s| s.customize()).and_then(|c| c.picker.as_ref()).map(|p| p.space);
+    for (key, to, on) in [(Key::Right, Space::P3, "p3"), (Key::Left, Space::Srgb, "srgb")] {
+        d.settings.key(KeyEvent { key, mods: Mods::default() });
+        d.settle();
+        assert_eq!(space(&d), Some(to), "the arrow picks the option beside it");
+        assert!(focus(&d).contains(&format!("customize-tile-light-space-{on}")), "the focus stays on the switch: {}", focus(&d));
+    }
+}
+
 /// The dock shows the tints kept: a pick in Customize, Escape and Cancel leave it as it was, Done
 /// gives it the drawing, and a launch with the tints saved gives it the drawing at once.
 #[test]

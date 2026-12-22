@@ -426,7 +426,7 @@ impl Note {
     fn move_refused(id: TorrentId, why: proto::TorrentRefusal) -> Note {
         let name = if id == 0 { "a" } else { "Album" };
         let failure = client::Failure::Refused(proto::Refusal::Torrent { id, why });
-        let (what, why) = client::display::torrents::command_failure(name, &failure);
+        let (what, why) = client::display::torrents::command_failure(name, &failure, &client::display::full);
         Note { total: 1, failed: vec![(what, why)], moved: true, undo: None }
     }
 

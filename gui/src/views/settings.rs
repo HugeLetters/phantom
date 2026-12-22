@@ -72,7 +72,8 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let appearance = Appearance::of(cx.system_dark());
     crate::platform::dock_icon::appearance(cx.system_dark());
     let look = s.looks().shown(appearance).clone();
-    let ui = &look.ui;
+    s.locals.begin();
+    let ui = &look.ui.in_window(&s.locals);
     cx.help_look(ui.help_look());
     ui.motion(cx);
     let zoom = s.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::SETTINGS_MIN);
@@ -261,7 +262,9 @@ fn default_destination(
         .child(ui.button("clear-folder", "Clear").disabled(settings.default_destination.is_none()).on_press(clear_folder).build());
     let line = match (&settings.default_destination, unavailable) {
         (None, _) => ui.path_none(&format!("{key}-none"), "None"),
-        (Some(folder), Some(why)) => ui.path_unreachable(&format!("{key}-problem"), display::unavailable(why), folder),
+        (Some(folder), Some(why)) => {
+            ui.path_unreachable(&format!("{key}-problem"), display::unavailable(why, &crate::ui::sentence_path), folder)
+        }
         (Some(folder), None) => ui.path(FOLDER_PATH, folder, room, true),
     };
     let mut lines = vec![line];

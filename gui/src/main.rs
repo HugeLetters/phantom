@@ -52,6 +52,8 @@ use windows::{Inbox, Which, Window};
 /// Rune calls this before every frame: drain what the service sent since the last one, in order:
 /// live data is applied, answers run.
 fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
+    // A style's bundled faces, for every window, at the first frame.
+    style::thieves::fonts::register(tx);
     // What Settings asked first: a change made there is older than anything the service sends now.
     let posted = Inbox::run(s, |s| &s.inbox, tx);
     let incoming = s.service.poll(now);
@@ -75,6 +77,8 @@ fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     let changed = s.bar.passed(now) || changed;
     // A put-back says Restoring once it has lasted a moment (#468).
     let changed = s.restoring.follow(&s.torrents, now) || changed;
+    // A block's spring on its way (`ui::Ui::spring`) draws another frame.
+    let changed = s.screen.locals.poll(now, tx) || changed;
     if let Some(due) = s.restoring.next_due() {
         tx.wake_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
     }
@@ -161,7 +165,8 @@ fn on_reopen(s: &mut Phantom, _: bool, _: &mut Tx) -> bool {
 
 /// Rune calls this before every frame of Settings: what the main window posted, then a field that
 /// lost the focus applies its text, and the main window hears what it should know of Settings.
-fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
+fn settings_poll(s: &mut SettingsWindow, now: f64, tx: &mut Tx) -> bool {
+    style::thieves::fonts::register(tx);
     let posted = Inbox::run(s, |s| &s.inbox, tx);
     let screen = model::settings::follow_screen(s);
     model::settings::keep_picker_in_sight(s, tx, model::settings::follow_focus);
@@ -172,7 +177,8 @@ fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
     let drawn = s.app_icon.poll_drawn();
     platform::dock_icon::follow(&s.app_icon);
     s.size.settle(tx.clock());
-    posted || loaded || drawn || screen
+    let moving = s.locals.poll(now, tx);
+    posted || loaded || drawn || screen || moving
 }
 
 /// Settings moved, resized or changed screens: an open color picker follows the screen's gamut.

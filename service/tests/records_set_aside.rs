@@ -18,15 +18,14 @@ fn a_database_set_aside_is_reported_with_its_path_to_every_client_and_to_none_at
     let aside = dir.path().join("data").join("records.invalid.db");
     for _ in 0..2 {
         let first = Client::open().unwrap().subscribe(Vec::new()).unwrap().receive().unwrap();
-        assert_eq!(first.records_set_aside.as_deref(), Some(aside.as_path()), "told to each client");
+        assert_eq!(first.start.records_set_aside.as_deref(), Some(aside.as_path()), "told to each client");
     }
-    assert_eq!(client.settings().unwrap().records_set_aside.as_deref(), Some(aside.as_path()), "and with the settings");
     assert_eq!(std::fs::read(&aside).unwrap(), b"not a database");
 
     client.shutdown().unwrap();
     client.wait_closed().unwrap();
     let mut client = Client::connect_or_spawn(service.as_ref()).unwrap();
     let first = Client::open().unwrap().subscribe(Vec::new()).unwrap().receive().unwrap();
-    assert_eq!(first.records_set_aside, None, "not at a start after");
+    assert_eq!(first.start.records_set_aside, None, "not at a start after");
     client.shutdown().unwrap();
 }

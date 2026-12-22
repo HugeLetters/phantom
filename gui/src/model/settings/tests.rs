@@ -23,8 +23,6 @@ fn settings(port: ListenPort, limits: [Option<u64>; 2], ratio: Option<u64>, minu
         keep_awake: false,
         speed_limits: SpeedLimits { download, upload },
         seeding: SeedingLimits { ratio: ratio.and_then(|r| Ratio::new(r).ok()), time: minutes.and_then(|m| SeedTime::new(m).ok()) },
-        reset: Vec::new(),
-        records_set_aside: None,
     }
 }
 

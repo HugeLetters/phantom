@@ -5,6 +5,7 @@
 //! By subject, in submodules; what the CLI shows too is re-exported here.
 
 use std::num::NonZeroU16;
+use std::path::Path;
 use std::time::Duration;
 
 use proto::{
@@ -38,7 +39,8 @@ use self::{app::*, connection::*, moving::*, notice::*, settings::*, torrents::*
 // `connection_why` and `add_failure`: the pinned words of a lost connection (#780) read them here.
 pub use connection::connection_why;
 pub use settings::{
-    listen_port, listen_port_in_use, ratio, records_set_aside_why, seed_time, setting_undone, settings_reset, speed_limit, value_problem,
+    listen_port, listen_port_in_use, ratio, records_set_aside_why, records_unreadable_why, seed_time, setting_undone, settings_reset,
+    speed_limit, value_problem,
 };
 pub use torrents::{
     add_failure, added, command_failed_of, commands_failed, move_progress, name_problem, not_added, priority, service_error, status,
@@ -66,8 +68,17 @@ pub fn duration(d: Duration) -> String {
     }
 }
 
-fn paths(files: &[AbsolutePath]) -> String {
-    files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", ")
+/// How a sentence writes a path in it: the CLI writes it whole ([`full`]), where it's copied and pasted
+/// in a terminal; the app writes it as it writes a path line (`~` for home, cut in the middle).
+pub type Show<'a> = &'a dyn Fn(&Path) -> String;
+
+/// A path whole, as the operating system writes it: what the CLI shows.
+pub fn full(path: &Path) -> String {
+    path.display().to_string()
+}
+
+fn paths(files: &[AbsolutePath], show: Show) -> String {
+    files.iter().map(|f| show(f)).collect::<Vec<_>>().join(", ")
 }
 
 /// What a menu item says of `n` selected torrents: nothing for one (or none), " 3 torrents" for more.
