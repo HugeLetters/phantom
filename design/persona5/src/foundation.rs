@@ -1039,11 +1039,13 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
         "move" => (56.0 + lead, 56.0 + lead + rows as f32 * FOLDER_H),
         _ => (62.0 + lead, 88.0 + lead),
     };
-    let foot_y = lead + tail + match kind.as_str() {
-        "remove" => 88.0,
-        "move" => 56.0 + rows as f32 * FOLDER_H + 16.0,
-        _ => 114.0,
-    };
+    let foot_y = lead
+        + tail
+        + match kind.as_str() {
+            "remove" => 88.0,
+            "move" => 56.0 + rows as f32 * FOLDER_H + 16.0,
+            _ => 114.0,
+        };
     let h = foot_y + 54.0;
     // The middle of the gap under the title's letters, or of the one over the buttons.
     let seam = if stack(st.opt).lower_front { (40.0 + body + 5.0) / 2.0 - 4.0 } else { (body_end - 6.0 + foot_y - 4.0) / 2.0 };
@@ -1235,8 +1237,10 @@ fn stack_quads(lower_front: bool, w: f32, h: f32, seam: f32, (win_w, win_h): (f3
     let lean = (h / 170.0).sqrt().clamp(0.9, 1.4);
     let (x, y) = (|v: f32| v * kh, |v: f32| v * kv);
     if lower_front {
-        let upper = vec![[x(-54.0), y(-6.0)], [w + x(16.0), y(-56.0)], [w + x(16.0) + 9.0 * lean, h * 0.62], [x(-54.0) + 17.0 * lean, h * 0.78]];
-        let lower = vec![[x(-20.0), seam + 9.5], [w + x(44.0), seam - 10.5], [w + x(58.0), h + y(14.0)], [x(-20.0) + 9.0 * lean, h + y(36.0)]];
+        let upper =
+            vec![[x(-54.0), y(-6.0)], [w + x(16.0), y(-56.0)], [w + x(16.0) + 9.0 * lean, h * 0.62], [x(-54.0) + 17.0 * lean, h * 0.78]];
+        let lower =
+            vec![[x(-20.0), seam + 9.5], [w + x(44.0), seam - 10.5], [w + x(58.0), h + y(14.0)], [x(-20.0) + 9.0 * lean, h + y(36.0)]];
         [upper, lower]
     } else {
         let upper = vec![[x(-16.0), y(-18.0)], [w + x(46.0), y(-40.0)], [w + x(58.0), seam - 10.5], [x(-16.0) + 7.0 * lean, seam + 9.5]];
@@ -1318,10 +1322,11 @@ fn stack_outline(n: u8, (w, h): (f32, f32), (x0, y0): (f32, f32), seam: f32, m: 
     let ring = |q: &[[f32; 2]]| moved(q, x0, y0).into_iter().chain(std::iter::once([q[0][0] + x0, q[0][1] + y0])).collect::<Vec<_>>();
     let [upper, lower] = stack_quads(stack(n).lower_front, w, h, seam, (win_w, win_h));
     let content = [[m, m], [w - m, m], [w - m, h - m], [m, h - m]];
-    let sh = Shape::new()
-        .stroke(ring(&upper), 1.5, hex("#3fe0f0"))
-        .stroke(ring(&lower), 1.5, hex("#ffd400"))
-        .stroke(ring(&content), 1.5, hex("#ffffff"));
+    let sh = Shape::new().stroke(ring(&upper), 1.5, hex("#3fe0f0")).stroke(ring(&lower), 1.5, hex("#ffd400")).stroke(
+        ring(&content),
+        1.5,
+        hex("#ffffff"),
+    );
     layer(sh, win_w, win_h)
 }
 /// Jose's 5 and 6: the title's pose, its strip carried with it (`dx`, `dy`, scale, turn).
