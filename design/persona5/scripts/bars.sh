@@ -43,7 +43,7 @@ for th in "${themes[@]}"; do
     cells=() k=0
     for d in -1 5 8 12 22; do
       n=$(printf %04d $((60 + 30 * i + d)))
-      enc -i "$f/frame_$n.png" -vf "crop=720:72:660:$((168 + 72 * i)),pad=iw+8:ih:0:0:white" -frames:v 1 "$WORK/c$k.png"
+      enc -i "$f/frame_$n.png" -vf "crop=720:72:600:$((168 + 72 * i)),pad=iw+8:ih:0:0:white" -frames:v 1 "$WORK/c$k.png"
       cells+=(-i "$WORK/c$k.png"); k=$((k + 1))
     done
     enc "${cells[@]}" -filter_complex "hstack=inputs=5,pad=iw:ih+8:0:0:white" -frames:v 1 "$WORK/r$i.png"
