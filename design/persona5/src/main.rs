@@ -6,6 +6,7 @@
 //! (toolbar, list, status bar), and as a component sheet.
 
 mod common;
+mod destructive;
 mod foundation;
 mod jose_shop;
 mod motion;
@@ -14,6 +15,7 @@ mod noise;
 mod paint;
 mod phantom_thieves;
 mod shapes;
+mod slabs;
 mod themes;
 
 use rune::{AppSpec, Color, Cx, El, Tx, col, el, row, text};
@@ -39,7 +41,8 @@ pub const SHEET_H: f32 = 700.0;
 /// Below the transparent titlebar, as Phantom's page.
 pub const TOP: f32 = 40.0;
 pub const PAD: f32 = 12.0;
-pub const BAR_H: f32 = 34.0;
+/// 32, so a button's face is 26 points high as in the app (#1304).
+pub const BAR_H: f32 = 32.0;
 pub const ROW_H: f32 = 36.0;
 pub const STATUS_H: f32 = 26.0;
 
@@ -276,7 +279,9 @@ fn sheet(s: &S, p: &Parts) -> El {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let p = &themes::PARTS;
-    if s.stage.is_some() {
+    if let Some(b) = s.board {
+        destructive::view(s, b)
+    } else if s.stage.is_some() {
         foundation::view(s, p)
     } else if s.sheet {
         sheet(s, p)
@@ -403,6 +408,14 @@ fn main() {
                 common::set_theme(Theme::JoseShop);
                 s.status_flip = true;
             }),
+            // The destructive button (#1012), see destructive.rs.
+            ("phantom-thieves-destructive-rest", |s| s.board = Some(destructive::Board::Rest)),
+            ("phantom-thieves-destructive-states", |s| s.board = Some(destructive::Board::States)),
+            ("phantom-thieves-destructive-proof", |s| s.board = Some(destructive::Board::Proof)),
+            ("phantom-thieves-destructive-close", |s| s.board = Some(destructive::Board::Close)),
+            ("phantom-thieves-destructive-clash-11", |s| foundation::destructive_scene(s, 11, false)),
+            ("phantom-thieves-destructive-clash-16", |s| foundation::destructive_scene(s, 16, false)),
+            ("phantom-thieves-destructive-resume-11", |s| foundation::destructive_scene(s, 11, true)),
             // The foundation parts (#1012, step 1): `<theme>-<part>-<option>`, see foundation.rs.
             ("phantom-thieves-dialog-1", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 1)),
             ("phantom-thieves-dialog-2", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 2)),
@@ -428,6 +441,9 @@ fn main() {
             ("phantom-thieves-dialog-22", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 22)),
             ("phantom-thieves-dialog-23", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 23)),
             ("phantom-thieves-dialog-24", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 24)),
+            ("phantom-thieves-dialog-25", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 25)),
+            ("phantom-thieves-dialog-26", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 26)),
+            ("phantom-thieves-dialog-27", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Dialog, 27)),
             ("phantom-thieves-menu-1", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 1)),
             ("phantom-thieves-menu-2", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 2)),
             ("phantom-thieves-menu-3", |s| foundation::scene(s, Theme::PhantomThieves, foundation::Part::Menu, 3)),

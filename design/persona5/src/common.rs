@@ -93,6 +93,8 @@ pub fn faced(name: &'static str) -> &'static str {
         return name;
     }
     match name {
+        // Already the bundled faces.
+        n if n.starts_with("Besley") || n.starts_with("Jost") || n.starts_with("Nunito") => n,
         "Superclarendon" | "Times New Roman" => "Besley",
         "Futura" | "Impact" => "Jost*",
         _ => "Nunito",
@@ -163,6 +165,8 @@ pub struct S {
     pub play: bool,
     /// A foundation part's scene (`foundation`): which part and option, and its panel's life.
     pub stage: Option<crate::foundation::Stage>,
+    /// The destructive button's sheets and close-ups (`destructive`).
+    pub board: Option<crate::destructive::Board>,
 }
 
 impl S {
@@ -183,6 +187,7 @@ impl S {
             status_flip: false,
             play: false,
             stage: None,
+            board: None,
         }
     }
 

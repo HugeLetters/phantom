@@ -8,6 +8,8 @@
 //! or closed, and keeps all its layers at every state: a closed panel is still in the tree, at
 //! zero opacity and inert.
 
+mod titled;
+
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, col, el, row, text};
 
 use crate::common::*;
@@ -45,9 +47,9 @@ impl Part {
     /// How many options each theme has for it.
     pub fn options(self) -> u8 {
         match self {
-            // Phantom Thieves has 24, Jose's shop 8 (round 2 added 5–10 and 5–8, round 3 PT's 11,
-            // round 4 PT's 12–20, round 5 PT's 21–24).
-            Part::Dialog => 24,
+            // Phantom Thieves has 27, Jose's shop 8 (round 2 added 5–10 and 5–8, round 3 PT's 11,
+            // round 4 PT's 12–20, round 5 PT's 21–24, round 6 PT's 25–27).
+            Part::Dialog => 27,
             _ => 3,
         }
     }
@@ -76,6 +78,10 @@ pub struct Stage {
     pub tab_at: f32,
     /// Since when the pointer has rested on the explained control (tooltips).
     pub rest: Option<(String, f32)>,
+    /// The destructive button's option Replace is drawn as; none for a normal button.
+    pub destructive: Option<u8>,
+    /// The dialog is Resume's (Files don't match) instead of the clash dialog.
+    pub resume: bool,
 }
 
 impl Stage {
@@ -96,6 +102,8 @@ impl Stage {
             tab_was: 0,
             tab_at: -10.0,
             rest: None,
+            destructive: None,
+            resume: false,
         }
     }
 }
@@ -109,11 +117,17 @@ pub fn tick(s: &mut S) {
     let t = s.t;
     let hovered = s.hovered.clone();
     let Some(st) = s.stage.as_mut() else { return };
+    // Round 6's clip of six openings: the dialog closes by itself and comes back soon.
+    let cycle = st.part == Part::Dialog && env("P5_CYCLE").is_some();
+    let reopen = if cycle { 0.35 } else { REOPEN };
+    if cycle && st.closed_at.is_none() && t >= st.opened_at + 0.95 {
+        st.closed_at = Some(t);
+    }
     if matches!(st.part, Part::Dialog | Part::Menu)
         && let Some(c) = st.closed_at
-        && t >= c + REOPEN
+        && t >= c + reopen
     {
-        st.opened_at = c + REOPEN;
+        st.opened_at = c + reopen;
         st.closed_at = None;
         st.closes += 1;
         st.sub = (false, -10.0);
@@ -152,10 +166,20 @@ pub fn scene(s: &mut S, theme: Theme, part: Part, opt: u8) {
     }
 }
 
+/// Dialog option `opt` with Replace as the destructive button's option (`P5_DESTR`): the clash
+/// dialog, or Resume's.
+pub fn destructive_scene(s: &mut S, opt: u8, resume: bool) {
+    scene(s, Theme::PhantomThieves, Part::Dialog, opt);
+    let st = s.stage.as_mut().expect("a stage");
+    st.destructive = Some(crate::destructive::option());
+    st.resume = resume;
+}
+
 pub fn view(s: &S, p: &Parts) -> El {
     let st = s.stage.as_ref().expect("a stage");
     let base = crate::window(s, p);
     let over = match st.part {
+        Part::Dialog if pt() && st.opt >= 25 => titled::view(s, p, st),
         Part::Dialog if pt() && st.opt >= 12 => dialog_r4(s, p, st),
         Part::Dialog => dialog(s, p, st),
         Part::Menu => menu(s, st),
@@ -190,7 +214,7 @@ fn cream() -> Color {
 }
 
 /// An amount easing toward `goal` on a spring: `up` (ω, ζ) as it rises, `down` as it falls.
-fn eased(s: &S, key: &str, goal: f32, up: (f32, f32), down: (f32, f32)) -> f32 {
+pub(crate) fn eased(s: &S, key: &str, goal: f32, up: (f32, f32), down: (f32, f32)) -> f32 {
     thread_local! {
         static ST: std::cell::RefCell<std::collections::HashMap<String, (f32, f32, f32)>> = Default::default();
     }
@@ -316,6 +340,9 @@ fn d_h() -> f32 {
 }
 const D_TITLE: &str = "ubuntu-24.04.3-desktop-amd64.iso is already in Clash";
 const D_PATH: &str = "/Volumes/Archive/Clash/ubuntu-24.04.3-desktop-amd64.iso";
+/// Resume's question at Files don't match, and the person's file that goes to the Trash.
+const R_TITLE: &str = "Replace your files with the torrent's? Yours go to the Trash.";
+const R_PATH: &str = "ubuntu-24.04.3-desktop-amd64.iso";
 
 fn close_dialog(s: &mut S) {
     let t = s.t;
@@ -366,7 +393,7 @@ fn dialog(s: &S, p: &Parts, st: &Stage) -> El {
         (false, n) if jose_tape(n) => black(),
         _ => fg,
     };
-    let title = text(D_TITLE).font(title_font).color(title_c).wrap().w(D_W - 36.0 - 40.0);
+    let title = text(if st.resume { R_TITLE } else { D_TITLE }).font(title_font).color(title_c).wrap().w(D_W - 36.0 - 40.0);
     let head_h = if pt() { 62.0 } else { 44.0 };
     let head = row().w(D_W - 36.0).h(head_h).items_start().child(title).child(el().grow(1.0)).child(x_mark);
     // Jose's 5 and 6 carry the title's lemon strip with the title, so it moves as one piece and
@@ -394,24 +421,35 @@ fn dialog(s: &S, p: &Parts, st: &Stage) -> El {
         .w(D_W - 36.0)
         .items_center()
         .gap(8.0)
-        .child(text(D_PATH).font(ui(13.0, 600.0)).color(muted).truncate_middle().shrink().min_w(0.0))
+        .child(text(if st.resume { R_PATH } else { D_PATH }).font(ui(13.0, 600.0)).color(muted).truncate_middle().shrink().min_w(0.0))
         .child(el().grow(1.0))
         .child(reveal);
     // The default's focus, from the moment the dialog opens.
     let focus_k = if open { 1.0 } else { 0.0 };
-    let rename = el()
-        .size(button_box("RENAME…"), BAR_H)
-        .child(focus_ring("RENAME…", "d-rename", focus_k).pin(Some(0.0), Some(0.0), None, None))
-        .child(button(s, p, "d-rename", "RENAME…", true, close_dialog).pin(Some(0.0), Some(0.0), None, None));
-    let buttons = row()
-        .w(D_W - 36.0)
-        .items_center()
-        .gap(8.0)
-        .child(button(s, p, "d-replace", "REPLACE", false, |_| {}))
-        .child(button(s, p, "d-use", "USE EXISTING", false, |_| {}))
-        .child(el().grow(1.0))
-        .child(button(s, p, "d-cancel", "CANCEL", false, close_dialog))
-        .child(rename);
+    let rename = if st.destructive.is_some() {
+        // The focus as #1304 builds it: the slab over its cyan copy.
+        crate::destructive::default_button(s, "d-rename", "RENAME…", close_dialog)
+    } else {
+        el().size(button_box("RENAME…"), BAR_H)
+            .child(focus_ring("RENAME…", "d-rename", focus_k).pin(Some(0.0), Some(0.0), None, None))
+            .child(button(s, p, "d-rename", "RENAME…", true, close_dialog).pin(Some(0.0), Some(0.0), None, None))
+    };
+    let replace = match st.destructive {
+        None => button(s, p, "d-replace", "REPLACE", false, |_| {}),
+        Some(n) => crate::destructive::live(s, "d-replace", "REPLACE", n, close_dialog),
+    };
+    // Resume's: Cancel, the default, then Replace, the dialog's own verb, rightmost.
+    let buttons = row().w(D_W - 36.0).items_center().gap(8.0);
+    let buttons = if st.resume {
+        buttons.child(el().grow(1.0)).child(crate::destructive::default_button(s, "d-cancel", "CANCEL", close_dialog)).child(replace)
+    } else {
+        buttons
+            .child(replace)
+            .child(button(s, p, "d-use", "USE EXISTING", false, |_| {}))
+            .child(el().grow(1.0))
+            .child(button(s, p, "d-cancel", "CANCEL", false, close_dialog))
+            .child(rename)
+    };
     let content = col()
         .pin(Some(18.0), Some(if !pt() && jose_tape(n) { 14.0 } else { 18.0 }), None, None)
         .w(D_W - 36.0)
@@ -1150,6 +1188,9 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
     let close = el().size(24.0, 24.0).child(layer(Shape::new().fill(cut(24.0, 24.0, 6.0, 9), red().alpha(ch.clamp(0.0, 1.0))), 24.0, 24.0));
     let close = interactive(close.scale(1.0 - 0.1 * cp).instant_changes(), "d-close".into(), close_dialog);
     let focused = |key: &'static str, label: &'static str| {
+        if st.destructive.is_some() {
+            return crate::destructive::default_button(s, key, label, close_dialog);
+        }
         el().size(button_box(label), BAR_H)
             .child(focus_ring(label, key, 1.0).pin(Some(0.0), Some(0.0), None, None))
             .child(button(s, p, key, label, true, close_dialog).pin(Some(0.0), Some(0.0), None, None))
@@ -1163,7 +1204,10 @@ fn dialog_r4(s: &S, p: &Parts, st: &Stage) -> El {
             foot.child(button(s, p, "d-use", "NEW FOLDER…", false, |_| {})).child(gap()).child(cancel).child(focused("d-rename", "MOVE"))
         }
         _ => foot
-            .child(button(s, p, "d-replace", "REPLACE", false, |_| {}))
+            .child(match st.destructive {
+                None => button(s, p, "d-replace", "REPLACE", false, |_| {}),
+                Some(n) => crate::destructive::live(s, "d-replace", "REPLACE", n, close_dialog),
+            })
             .child(button(s, p, "d-use", "USE EXISTING", false, |_| {}))
             .child(gap())
             .child(cancel)
