@@ -14,6 +14,13 @@
 //! press and what it tracks for the flags ([`Attach`]). A style that turns off the key or the
 //! press puts it on an element of its own: [`Wiring::key`], [`Wiring::press`].
 //!
+//! A style may also build a control out of a UI-kit component that has handlers of its own
+//! (rune-kit's `Switch`, button, checkbox, text input), a *kit component*: it takes the handler
+//! its part's wiring gives it (a button's [`ButtonWiring::on_press`]), reads the state from
+//! [`Wiring::flags`], and puts the finished element in place with [`Wiring::hand_over`]. The kit
+//! draws hover, press and focus itself, so Phantom attaches nothing: a control is wired by
+//! attaching or by hand-out, never both ([`Claim`]).
+//!
 //! The control takes the pointer where its part is and where what the slot drew past it is now
 //! ([`Wiring::reach`]): a style keeps the part at the idle shape, so a shape that changes on hover
 //! or press never moves the area out from under the pointer.
@@ -29,10 +36,11 @@
 //!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rune::{AnyPressHandler, BoolHandler, El, Key, KeyEvent, KeyHandler, PointerButton, TxHandler, el};
+use rune::{AnyPressHandler, BoolHandler, El, Key, KeyEvent, KeyHandler, PointerButton, Tx, TxHandler, el};
 
 use super::Locals;
 
@@ -51,6 +59,40 @@ thread_local! {
 /// How long a press with no pointer held on it shows as pressed at least, in seconds: a key, Return
 /// on a default button the focus isn't on, or an assistive press. About a quick click's.
 pub const TAP: f64 = 0.12;
+
+/// A handler of a control's builder, as it was written: `Rc<dyn Fn(&mut S, &mut Tx)>` for the
+/// state type `S` of the window it's built in, kept apart from its type so a kit component, whose
+/// builders take closures of `S`, gets it back ([`ButtonWiring::on_press`]).
+pub(super) type Handler = Rc<dyn Any>;
+
+/// What a kit component's builder is given: a function of the window's state `S`.
+type Act<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+
+/// A [`Handler`] of `f`.
+pub(super) fn handler<S: 'static>(f: impl Fn(&mut S, &mut Tx) + 'static) -> Handler {
+    Rc::new(Rc::new(f) as Act<S>)
+}
+
+/// `handler` as a function of `S`.
+fn lift<S: 'static>(handler: &Handler) -> Act<S> {
+    handler
+        .downcast_ref::<Act<S>>()
+        .unwrap_or_else(|| {
+            panic!("the kit component's state is {}, not the one the control's handler was written for", std::any::type_name::<S>())
+        })
+        .clone()
+}
+
+/// Who owns the control's behaviour: a control is wired one way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Claim {
+    /// Not yet.
+    Open,
+    /// Phantom's wiring is on a part ([`Wiring::attach`]): it owns the press and the focus.
+    Attached,
+    /// A kit component owns them, and was given its parts ([`ButtonWiring::on_press`]).
+    Kit,
+}
 
 /// What a control is doing now, as the wiring last saw it, for the slot to draw from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -115,8 +157,19 @@ pub trait Part {
     fn role(&self) -> &'static str;
 }
 
-/// The button's part: it has nothing past the core yet.
-pub struct Press;
+/// The button's part: its press, for a kit component ([`ButtonWiring::on_press`]).
+pub struct Press {
+    /// The press as the builder was given it.
+    kit: Option<Handler>,
+    /// It was handed out.
+    out: Cell<bool>,
+}
+
+impl Press {
+    pub(super) fn new(kit: Option<Handler>) -> Press {
+        Press { kit, out: Cell::new(false) }
+    }
+}
 
 impl Part for Press {
     fn role(&self) -> &'static str {
@@ -143,7 +196,9 @@ pub struct Wiring<P> {
     tracked: Rc<RefCell<Tracked>>,
     /// The window's clock, for a tap's press.
     locals: Locals,
-    attached: Cell<bool>,
+    claim: Cell<Claim>,
+    /// The kit component's element was put in place ([`Wiring::hand_over`]).
+    placed: Cell<bool>,
     /// The press goes on the part ([`Attach::press`]), and so on what reaches past it.
     press_attached: Rc<Cell<bool>>,
 }
@@ -184,13 +239,15 @@ impl<P: Part> Wiring<P> {
             default,
             tracked,
             locals,
-            attached: Cell::new(false),
+            claim: Cell::new(Claim::Open),
+            placed: Cell::new(false),
             press_attached: Rc::new(Cell::new(true)),
         }
     }
 
-    /// The flags the slot draws from this frame.
-    pub(super) fn flags(&self) -> Flags {
+    /// The flags the slot draws from this frame. Of a control handed to a kit component only
+    /// `disabled` and `is_default` are kept: the kit draws hover, press and focus itself.
+    pub fn flags(&self) -> Flags {
         let mut tracked = self.tracked.borrow_mut();
         if self.disabled {
             // Off, it takes no key; one held as it went off is let go.
@@ -204,9 +261,48 @@ impl<P: Part> Wiring<P> {
         Flags { disabled: self.disabled, is_default: self.default, pressed, ..tracked.flags }
     }
 
-    /// Whether the slot attached it to a part itself.
-    pub(super) fn attached(&self) -> bool {
-        self.attached.get()
+    /// Whether the slot wired it itself, by attaching it or handing it to a kit component.
+    pub(super) fn claimed(&self) -> bool {
+        self.claim.get() != Claim::Open
+    }
+
+    /// Takes the control for `to`; refused if the other way has it.
+    fn claim(&self, to: Claim) {
+        match (self.claim.get(), to) {
+            (Claim::Open, _) | (Claim::Kit, Claim::Kit) => self.claim.set(to),
+            (Claim::Attached, Claim::Attached) => panic!("a control's wiring attaches to one part"),
+            _ => panic!(
+                "control {}: attached to a part and handed to a kit component, it would have two press handlers and two focus owners",
+                self.key
+            ),
+        }
+    }
+
+    /// Puts a kit component's finished element `built` in place: it takes the control's key, and
+    /// its place in the Tab order and as the default button. The kit gave it the role, the name,
+    /// the focus and the press. Once.
+    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a control from a kit component yet"))]
+    pub fn hand_over(&self, built: El) -> El {
+        self.claim(Claim::Kit);
+        assert!(!self.placed.replace(true), "control {}: a kit component is put in place once", self.key);
+        let mut part = built.key(self.key.clone());
+        if self.tab_stop {
+            part = super::tab_stop(part);
+        }
+        if self.default {
+            part = part.default_button();
+        }
+        if self.first_focus {
+            part = part.tab_index(1);
+        }
+        #[cfg(test)]
+        let part = part.test_id(WIRED);
+        part
+    }
+
+    /// Whether a kit component took the control but wasn't put in place ([`Self::hand_over`]).
+    pub(super) fn left_in_hand(&self) -> bool {
+        self.claim.get() == Claim::Kit && !self.placed.get()
     }
 
     /// The control's key, for a style that turned off [`Attach::key`] to key an element of its
@@ -280,7 +376,7 @@ impl<P: Part> Wiring<P> {
 
     /// [`Self::attach`], with only what `attach` says.
     pub fn attach_with(&self, part: El, attach: Attach) -> El {
-        assert!(!self.attached.replace(true), "a control's wiring attaches to one part");
+        self.claim(Claim::Attached);
         self.press_attached.set(attach.press);
         let enabled = !self.disabled;
         let mut part = part.role(self.part.role()).label(self.label.clone());
@@ -366,5 +462,28 @@ impl<P: Part> Wiring<P> {
             }));
         }
         part
+    }
+}
+
+impl ButtonWiring {
+    /// The press, for a kit component that has a handler of its own for it (a button's
+    /// `on_press_tx`): `Button::new(label).on_press_tx(wiring.on_press())`.
+    /// `S` is the window's state, as the control's builder was written for. Off, or a control with
+    /// no press, it does nothing: the kit takes no press either. The control is the kit's from
+    /// here on: it can't be attached, and it has one press.
+    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a control from a kit component yet"))]
+    pub fn on_press<S: 'static>(&self) -> impl Fn(&mut S, &mut Tx) + 'static {
+        self.claim(Claim::Kit);
+        assert!(!self.part.out.replace(true), "control {}: its press is handed out once", self.key);
+        let press = self.part.kit.as_ref().filter(|_| !self.disabled).map(lift::<S>);
+        #[cfg(test)]
+        let key = self.key.clone();
+        move |state, tx| {
+            if let Some(press) = &press {
+                #[cfg(test)]
+                PRESSED.with(|p| p.borrow_mut().push(key.clone()));
+                press(state, tx);
+            }
+        }
     }
 }
