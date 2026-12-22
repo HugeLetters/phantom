@@ -18,7 +18,7 @@ mod themes;
 
 use rune::{AppSpec, Color, Cx, El, Tx, col, el, row, text};
 
-use common::{cols, Look, S, TORRENTS, Theme, Torrent, caps, figures, interactive};
+use common::{Look, S, TORRENTS, Theme, Torrent, caps, cols, figures, interactive};
 use motion::ProgressDemo;
 
 pub const W: f32 = 960.0;
