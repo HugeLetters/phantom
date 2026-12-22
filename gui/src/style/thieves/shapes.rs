@@ -86,6 +86,29 @@ pub fn cover(pts: &[[f32; 2]]) -> Leaned {
     Leaned { x: left, y: top, w: right - left + t * h, h, angle: t.atan() }
 }
 
+/// A shard over the `w` × `h` box: a quad sheared one way or the other, its corners knocked out
+/// by up to `reach`, one of them drawn out into a spike along the box's diagonal.
+pub fn blade(w: f32, h: f32, reach: f32, seed: u32) -> Vec<[f32; 2]> {
+    let r = |k: u32| noise(seed.wrapping_mul(31).wrapping_add(k));
+    // Sheared one way or the other, so no corner comes out square.
+    let shear = reach * (0.8 + 0.8 * r(11)) * if r(12) < 0.5 { -1.0 } else { 1.0 };
+    let mut pts = vec![
+        [-reach * (0.3 + r(1)) + shear, -reach * (0.2 + 0.6 * r(2))],
+        [w + reach * (0.2 + 0.8 * r(3)) + shear, -reach * 0.5 * r(4)],
+        [w + reach * (0.1 + 0.5 * r(5)) - shear, h + reach * (0.2 + 0.6 * r(6))],
+        [-reach * (0.1 + 0.6 * r(7)) - shear, h + reach * 0.4 * r(8)],
+    ];
+    // The spike: out of one corner, along the box's diagonal, then half again.
+    let c = (r(9) * 4.0) as usize % 4;
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    let p = pts[c];
+    let (dx, dy) = (p[0] - cx, p[1] - cy);
+    let l = (dx * dx + dy * dy).sqrt().max(1e-3);
+    let len = reach * (1.4 + 1.2 * r(10));
+    pts[c] = [p[0] + dx / l * len, p[1] + dy / l * len * 0.6];
+    pts
+}
+
 /// A *living* quad, as the game draws a highlighted choice: a quad around the `w` × `h` box whose
 /// corners never rest, each drifting on its own slow wave at the time `t` (seconds), so the shape
 /// keeps reshaping while it's shown. `reach` is how far the corners go out; `seed` gives it its
@@ -105,6 +128,57 @@ pub fn living(w: f32, h: f32, reach: f32, t: f32, seed: u32) -> Vec<[f32; 2]> {
         [w + reach * (0.1 + 0.6 * wave(5)) - lean, h + reach * (0.3 + 0.9 * wave(6))],
         [-reach * (0.3 + 1.2 * wave(7)) - lean, h + reach * 0.5 * wave(8)],
     ]
+}
+
+/// How round a [`Zigzag`]'s corners are: 0 sharp, 1 as round as they go. Sharp, the user's pick
+/// (desk b78475dc), for every zigzag.
+pub const SMOOTH: f32 = 0.0;
+
+/// The red zigzag under what the pointer is on: a hovered row, tab or segment, a quiet button. From
+/// `x0` to `x1`, its corners on `y` and `amp` below it in turn, starting on `y`: as many as fit
+/// about `pitch` apart (two sides at least), spread to end exactly at `x1`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zigzag {
+    pub x0: f32,
+    pub x1: f32,
+    pub y: f32,
+    pub pitch: f32,
+    pub amp: f32,
+}
+
+impl Zigzag {
+    /// Its line, each inner corner rounded by `smooth` (0–1): the corner becomes a curve from
+    /// `smooth / 2` of the way along the side before it to as far along the side after, bent toward
+    /// the corner. 0 keeps the corners; 1 runs the curves into each other, a wave.
+    pub fn points(&self, smooth: f32) -> Vec<[f32; 2]> {
+        let n = ((self.x1 - self.x0) / self.pitch).max(2.0) as usize;
+        let step = (self.x1 - self.x0) / n as f32;
+        let corner = |k: usize| [self.x0 + k as f32 * step, self.y + if k.is_multiple_of(2) { 0.0 } else { self.amp }];
+        let s = smooth.clamp(0.0, 1.0) / 2.0;
+        if s <= 0.0 {
+            return (0..=n).map(corner).collect();
+        }
+        // Points along each curve, its ends included.
+        const SAMPLES: usize = 6;
+        let at = |a: [f32; 2], b: [f32; 2], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        let mut pts = vec![corner(0)];
+        for k in 1..n {
+            let (c, before, after) = (corner(k), corner(k - 1), corner(k + 1));
+            let (a, b) = (at(c, before, s), at(c, after, s));
+            for i in 0..=SAMPLES {
+                let t = i as f32 / SAMPLES as f32;
+                pts.push(at(at(a, c, t), at(c, b, t), t));
+            }
+        }
+        pts.push(corner(n));
+        pts
+    }
+
+    /// It stroked onto `shape`, `width` thick, in `color`, as one line, so a faded one fades evenly,
+    /// at [`SMOOTH`].
+    pub fn draw(&self, shape: rune::Shape, width: f32, color: rune::Color) -> rune::Shape {
+        shape.stroke(self.points(SMOOTH), width, color)
+    }
 }
 
 /// `pts` moved by (`dx`, `dy`).
@@ -235,5 +309,23 @@ mod tests {
             let q = loose(57.6, 26.0, 13.0, seed);
             assert!(q[1][1] > q[0][1] && q[2][1] > q[3][1], "seed {seed}: the top falls and the bottom rises to the left: {q:?}");
         }
+    }
+
+    #[test]
+    fn a_zigzag_spans_its_ends_and_smoothing_only_rounds_its_corners() {
+        let z = Zigzag { x0: 4.0, x1: 61.0, y: 20.0, pitch: 6.0, amp: 3.5 };
+        let sharp = z.points(0.0);
+        assert_eq!(sharp.len(), 10, "9 sides of about 6: {sharp:?}");
+        assert_eq!((sharp[0], *sharp.last().unwrap()), ([4.0, 20.0], [61.0, 23.5]), "from end to end");
+        for smooth in [0.35, 0.65, 1.0] {
+            let pts = z.points(smooth);
+            assert_eq!((pts[0], *pts.last().unwrap()), (sharp[0], *sharp.last().unwrap()), "{smooth}: the same ends");
+            assert!(pts.windows(2).all(|p| p[1][0] >= p[0][0]), "{smooth}: it only goes right");
+            assert!(pts.iter().all(|p| (20.0..=23.5).contains(&p[1])), "{smooth}: inside its depth");
+            // A rounded corner falls short of the sharp one's depth (the ends stay where they are).
+            let deepest = pts[1..pts.len() - 1].iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+            assert!(deepest < 23.5 - 0.1 && deepest > 20.0 + 3.5 * (1.0 - smooth), "{smooth}: {deepest}");
+        }
+        assert!(Zigzag { x1: 5.0, ..z }.points(0.0).len() == 3, "two sides at least, however short");
     }
 }

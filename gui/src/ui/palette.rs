@@ -3,9 +3,9 @@
 //! icon and key, one highlighted, a group of them under a muted heading ([`PaletteRow::heading`]). Screens say what's listed and what a pick or a dismissal does;
 //! the look is the style's.
 
-use rune::{El, Tx, col, el, icon, row, text};
+use rune::{BoolHandler, El, Tx, TxHandler, col, el, icon, row, text};
 
-use super::{Icon, Ui};
+use super::{Icon, On, Place, Shape, Ui};
 
 /// One command as the palette lists it.
 pub struct PaletteRow {
@@ -125,6 +125,9 @@ impl Ui {
             }
             let pick = on_pick.clone();
             let hovered = on_hover.clone();
+            // On the chosen band, the look's ink.
+            let ink = self.on_chosen(i == at);
+            let c = &ink.k.c;
             let mut item = row()
                 .key(row_key(i))
                 .role("option")
@@ -133,16 +136,13 @@ impl Ui {
                 .h(self.spacing.palette_row)
                 .px(self.spacing.s5)
                 .gap(self.spacing.s5)
-                .radius(k.radius.sm)
                 .center_y()
                 .child(match r.icon {
                     Some(i) => icon(self.icon(i), self.spacing.palette_icon).key("icon").color(c.icon_base).a11y_hidden(),
                     // An empty slot the icon's size.
                     None => el().w(self.spacing.palette_icon).h(self.spacing.palette_icon),
                 })
-                .child(text(r.label).key("label").font(k.ty.ui_compact).color(c.text_base).truncate().shrink())
-                .on_press_tx(move |s: &mut S, tx: &mut Tx| pick(s, i, tx))
-                .on_hover_change(move |s: &mut S, on: bool, _: &mut Tx| hovered(s, i, on));
+                .child(text(r.label).key("label").font(k.ty.ui_compact).color(c.text_base).truncate().shrink());
             // What's left of the row is the place, which gives way first; the value and the key
             // keep their width.
             item = item.child(match r.place {
@@ -159,14 +159,21 @@ impl Ui {
                     .shortcut_hint(hint.clone())
                     .child(text(hint).key("hint").font(k.ty.small_medium).color(c.text_faint).a11y_hidden());
             }
-            if i == at {
-                item = item.fill(self.colors.palette_selected);
-            }
+            // An item of a list on a float, chosen while it's the highlighted row (the keys move
+            // it), hovered under the pointer (which previews it, and runs it on a click).
+            let item = self
+                .highlight(format!("{key}\u{0}{}", row_key(i)), Shape::Item, On::Float, Place::Palette)
+                .index(i)
+                .room(self.spacing.list_bleed)
+                .selected(i == at)
+                .on_select(TxHandler::new(move |s: &mut S, tx: &mut Tx| pick(s, i, tx)))
+                .on_hover(BoolHandler::new(move |s: &mut S, on: bool, _: &mut Tx| hovered(s, i, on)))
+                .build(item);
             list = list.child(item);
         }
-        let rows = col()
-            .key("scroll")
-            .w_full()
+        // Where the look leaves room past a list's edges, the list reaches into it past the panel's.
+        let rows = self.list_room(col().key("scroll"), 0.0);
+        let rows = rows
             .shrink()
             .min_h(0.0)
             .max_h(whole.unwrap_or(f32::MAX).min(VISIBLE_ROWS * self.spacing.palette_row + 2.0 * self.spacing.s2))

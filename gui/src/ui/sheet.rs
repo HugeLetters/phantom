@@ -4,7 +4,7 @@
 
 use super::menu::{At, Entry};
 use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row, text};
-use rune_kit::{SegmentedControl, Select};
+use rune_kit::Select;
 
 /// How tall the tabs are.
 const TABS: f32 = 28.0;
@@ -32,7 +32,7 @@ pub fn titlebar(band: f32, zoom: f32) -> rune::Titlebar {
 /// ([`HEADER`]) free: it fits its content up to the window less these, then scrolls.
 const SHEET_MARGIN: f32 = 20.0;
 
-use super::{Icon, ToggleKind, Tone, Ui, keyed};
+use super::{Icon, ToggleKind, Tone, Ui};
 
 /// How big a chip is, square.
 const CHIP: f32 = 22.0;
@@ -100,19 +100,6 @@ impl Ui {
         page.key(format!("{key}-sheet")).role("dialog").label(title.to_owned()).child(header).child(body).modal(false, on_close)
     }
 
-    /// Tabs across the top of a page of settings: `labels`, `selected` showing; picking one calls `on_pick`
-    /// with its index. Each tab is keyed `<key>-<index>`.
-    pub fn tabs<S: 'static>(
-        &self,
-        key: &'static str,
-        labels: &[&str],
-        selected: usize,
-        on_pick: impl Fn(&mut S, usize) + Clone + 'static,
-    ) -> El {
-        let control = SegmentedControl::new(labels, Some(selected)).label("Settings").fit().on_pick(move |s: &mut S, i, _| on_pick(s, i));
-        row().center().child(keyed(key, control.build(&self.k)))
-    }
-
     /// One of a few values, side by side, `selected` showing; picking one calls `on_pick` with its
     /// index. Each segment is keyed `<key>/#0/segment<index>`. Tab reaches the selected segment, the
     /// left and right arrows pick the previous and the next (wrapping), taking effect as a click
@@ -133,15 +120,14 @@ impl Ui {
         let c = &k.c;
         let n = labels.len().max(1);
         let font = rune::TextStyle { line_height: 13.0, ..k.ty.ui };
-        let indicator = el()
-            .key("indicator")
-            .h(self.spacing.row)
-            .radius(k.radius.md)
-            .fill(c.bg_base)
-            .box_shadow(rune::Shadow { spread: 0.5, color: c.border_strong, ..Default::default() })
-            .token_motion(k.motion.control)
-            .a11y_hidden()
-            .grid_cell(selected);
+        // The selection: an indicator sliding between the segments, drawn as the selected
+        // segment's highlight.
+        let indicator = self
+            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment, super::On::Ground, super::Place::Choice)
+            .selected(true)
+            .slides()
+            .indicator()
+            .build(el().key("indicator").h(self.spacing.row).a11y_hidden().grid_cell(selected));
         let mut group = row()
             .role("radiogroup")
             .focus_group()
@@ -166,7 +152,6 @@ impl Ui {
                 .role("radio")
                 .focusable(true)
                 .focus_selected(on)
-                .focus_ring(2.0, 1.0, c.border_focus)
                 .label((*name).to_owned())
                 .position_in_set(i + 1, n)
                 .grow(1.0)
@@ -174,14 +159,16 @@ impl Ui {
                 .h(self.spacing.row)
                 .px(self.spacing.s4)
                 .center()
-                .radius(k.radius.md)
                 .grid_cell(i)
-                .child(label)
-                .on_press(move |s: &mut S| on_pick(s, i));
-            let mut segment = super::tab_stop(segment);
-            if !on {
-                segment = segment.hover(c.hover).press(self.colors.pressed_over_hover);
-            }
+                .child(label);
+            let segment = self
+                .highlight(format!("{key}\u{0}segment{i}"), super::Shape::Segment, super::On::Ground, super::Place::Choice)
+                .index(i)
+                .selected(on)
+                .slides()
+                .takes_focus()
+                .on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_pick(s, i)))
+                .build(super::tab_stop(segment));
             group = group.child(if on && first_focus { segment.tab_index(1) } else { segment });
         }
         // As narrow as the cell it's in (an editor's half): the row shows it only where its labels
@@ -976,13 +963,14 @@ impl Ui {
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
         let k = &self.k;
-        let name =
-            text(label.to_owned()).key("name").font(k.ty.text_small.lh(NAME_LH)).color(k.c.text_base).truncate_middle().a11y_hidden();
+        // The name on the chosen band in the look's ink.
+        let ink = self.on_chosen(in_use).k.c.text_base;
+        let name = text(label.to_owned()).key("name").font(k.ty.text_small.lh(NAME_LH)).color(ink).truncate_middle().a11y_hidden();
         let chips = (!chips.is_empty()).then(|| row().gap(CHIPS_APART).children(chips).mt(NAME_CHIPS));
         let words = col().grow(1.0).shrink().min_w(0.0).child(name).children(chips);
         let remove = remove.map(|remove| el().group_opacity(0.0, 1.0).child(remove));
-        let mut body = row()
-            .key(key)
+        let body = row()
+            .key(key.clone())
             .role("button")
             .label(action.to_owned())
             .help(help.to_owned())
@@ -991,26 +979,16 @@ impl Ui {
             .px(ROW_PAD)
             .gap(ROW_PAD * 2.0 + 2.0)
             .center_y()
-            .radius(k.radius.md)
             .focusable(true)
-            .focus_ring(2.0, 1.0, k.c.border_focus)
             .hover_group()
-            // Every row is a quiet tile, so a chip the color of the sheet still stands off it.
-            .fill(self.colors.tile_fill)
-            // What's in use is the accent over the tile.
-            .children(lit.then(|| {
-                el().key("lit").absolute(0.0, 0.0).w_full().h_full().radius(k.radius.md).fill(k.c.border_focus.alpha(LIT)).a11y_hidden()
-            }))
             .child(picture)
             .child(words)
             .children(remove);
-        if !in_use {
-            // Over a filled row the hover stays the accent, a little stronger, so what's in use
-            // still reads under the pointer.
-            let over = if lit { k.c.border_focus.alpha(LIT_OVER - LIT) } else { self.colors.tile_hover };
-            body = body.hover(over).press(self.colors.pressed_over_hover).on_press(on_press);
-        }
-        body
+        // A row of a list on a sheet: chosen whole while it's in use (a press does nothing then),
+        // in use while either appearance shows it.
+        let row = self.highlight(key, super::Shape::Row, super::On::Float, super::Place::Icons).selected(in_use).in_use(lit).takes_focus();
+        let row = if in_use { row } else { row.on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_press(s))) };
+        row.build(body)
     }
 
     /// Two icons split along the diagonal from bottom-left to top-right (the light one top-left, the
@@ -1181,8 +1159,8 @@ pub(crate) const ROW_PAD: f32 = 4.0;
 const ROW_H: f32 = ROW_PIC + 2.0 * ROW_PAD;
 const ROW_MIN_W: f32 = 220.0;
 /// How opaque the accent is over a row with anything in use, and under the pointer.
-const LIT: f32 = 0.16;
-const LIT_OVER: f32 = 0.24;
+pub(super) const LIT: f32 = 0.16;
+pub(super) const LIT_OVER: f32 = 0.24;
 
 /// The kinds of image file the App icon's sheet takes as an icon.
 pub const IMAGES: [&str; 6] = ["png", "jpg", "jpeg", "icns", "tiff", "heic"];

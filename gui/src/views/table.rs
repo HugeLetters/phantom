@@ -9,12 +9,12 @@ use std::borrow::Cow;
 
 use client::display;
 use proto::{Status, TorrentInfo};
-use rune::{Align, Cursor, Drag, El, Phase, Tx, el, row};
+use rune::{Align, BoolHandler, Cursor, Drag, El, Phase, PointerHandler, Tx, el, row};
 
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Bar, Table, TableColumn, Tone, Ui};
+use crate::ui::{Bar, On, Place, Shape, Table, TableColumn, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -64,6 +64,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
     // header offers it, as its field is the header's name (ADR 0013).
     s.mounted.offer(crate::commands::OnTorrents::ALL.into_iter().filter(|c| *c != crate::commands::OnTorrents::Rename));
     let cui = ui.clone();
+    let rui = ui.clone();
     let mut table = Table::new(
         |s: &Phantom| &s.table,
         |s: &mut Phantom| &mut s.table,
@@ -71,6 +72,13 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         |s: &Phantom, i| Cow::Owned(s.torrents[i].id.to_string()),
     )
     .name("Torrents");
+    // The room past the list's edges, where the look's style draws past them: an empty column
+    // each side, outside the list's panel ([`super::list_panel`]).
+    let bleed = ui.table_room();
+    let room = |id: &str| TableColumn::new(id, "").width(bleed).min(bleed).max(bleed).resizable(false);
+    if bleed > 0.0 {
+        table = table.column(room(ROOM_LEFT));
+    }
     // The toggle first, whatever the order: no column the person can move or hide.
     table = table.column(TableColumn::new(TOGGLE_ID, "").width(layout::TOGGLE).min(layout::TOGGLE).max(layout::TOGGLE).resizable(false));
     for (c, width) in fitted {
@@ -79,13 +87,20 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
             Some(w) => declared(*c).width(*w),
         });
     }
+    if bleed > 0.0 {
+        table = table.column(room(ROOM_RIGHT));
+    }
     let table = table
         .cell(move |s: &Phantom, i, column| {
             let t = &s.torrents[i];
             let id = t.id;
+            // On the chosen band, the look's ink; the toggle is a button on its own fill, and keeps its own.
+            let plain = &cui;
+            let cui = plain.on_chosen(s.table.is_selected(&id.to_string()));
             let content = match (column, t.content) {
+                (ROOM_LEFT | ROOM_RIGHT, _) => return plain.cell(el(), Align::Start),
                 (TOGGLE_ID, _) => {
-                    return cui.cell(layout_toggle(s, &cui, t), Align::Center);
+                    return plain.cell(layout_toggle(s, plain, t), Align::Center);
                 }
                 ("name", _) => cui.cell_text(t.display_name(), Tone::Normal, false),
                 // The free-space warning, while its disk is short for the torrents that need it (#127,
@@ -119,17 +134,31 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
             let align = if matches!(column, "size" | "down" | "up" | "peers" | "eta") { Align::End } else { Align::Start };
             cui.cell(content, align)
         })
-        // The whole row, its padding and the gaps between cells too: a right-click opens its menu
+        // The row as the look's style draws a Highlight round its cells (ADR 0016). Its wiring puts on the
+        // whole row, its padding and the gaps between cells too: a right-click opens its menu
         // (VoiceOver's Show Context Menu as well), and the pointer on it strengthens its toggle.
-        .row(|s: &Phantom, i, row| {
+        .row(move |s: &Phantom, i, cells| {
             let id = s.torrents[i].id;
-            row.on_secondary_press(move |s: &mut Phantom, press, tx| row_menu::open(s, id, press, tx)).on_hover_change(
-                move |s: &mut Phantom, inside, tx: &mut Tx| {
-                    if !hover(id)(s, inside) {
-                        tx.live_only();
-                    }
-                },
-            )
+            let key = id.to_string();
+            let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
+                row_menu::open(s, id, press.window(), tx)
+            });
+            let hovered = BoolHandler::new(move |s: &mut Phantom, inside, tx: &mut Tx| {
+                if !hover(id)(s, inside) {
+                    tx.live_only();
+                }
+            });
+            rui.highlight(key.clone(), Shape::Row, On::Ground, Place::List)
+                .index(i)
+                .bleed(rui.table_room())
+                .room(rui.spacing().list_bleed)
+                // The list always selects several (`TableState::multi_select`, in `Phantom::new`).
+                .several(true)
+                .selected(s.table.is_selected(&key))
+                .cursor(s.table.cursor() == Some(key.as_str()))
+                .on_menu(menu)
+                .on_hover(hovered)
+                .build(cells)
         })
         .on_sort(|s: &mut Phantom, column, dir, _| sort(&mut s.torrents, column, dir))
         // Double-click (which selects its row first), or Return: Open, for the one torrent
@@ -143,6 +172,8 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .on_secondary_press_local(columns_menu::open)
         .on_key_preview(crate::shortcuts::on_list_key)
         .child(grips(s, ui, fitted, width - layout::TOGGLE))
+        .children((bleed > 0.0).then(|| ui.header_room(bleed, true)))
+        .children((bleed > 0.0).then(|| ui.header_room(bleed, false)))
 }
 
 /// What ❚❚ stops on a torrent whose destination can't be reached.
@@ -150,6 +181,10 @@ pub(crate) const PAUSE_UNAVAILABLE_TIP: &str = "Pause: it won't start by itself 
 
 /// The toggle's column id.
 const TOGGLE_ID: &str = "toggle";
+/// The empty columns past the list's left and right edges, where the look leaves room there
+/// ([`crate::style::Spacing::list_bleed`]).
+const ROOM_LEFT: &str = "room-left";
+const ROOM_RIGHT: &str = "room-right";
 
 /// Tells the model which row the pointer is on, for its toggle's strength; whether that changed.
 fn hover(id: proto::TorrentId) -> impl Fn(&mut Phantom, bool) -> bool + 'static {
@@ -223,8 +258,9 @@ fn grips(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .and_then(|_| spans.iter().find(|(c, _)| *c == Column::Name))
         .map(|(_, w)| *w);
     let shown: Vec<Column> = spans.iter().map(|(c, _)| *c).collect();
+    let bleed = ui.table_room();
     let mut grips =
-        row().key("grips").pin(Some(0.0), Some(0.0), Some(0.0), None).h(ui.spacing().table_header).child(el().w(layout::TOGGLE));
+        row().key("grips").pin(Some(bleed), Some(0.0), Some(bleed), None).h(ui.spacing().table_header).child(el().w(layout::TOGGLE));
     let mut start = layout::TOGGLE;
     for (c, w) in fitted.iter().copied() {
         let cell = match w {

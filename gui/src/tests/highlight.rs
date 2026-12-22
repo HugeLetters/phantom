@@ -1,0 +1,310 @@
+//! The Highlight kit part (design/ui-kit.md §2, part 3; ADR 0016), for every style and in each of
+//! its shapes: it's hovered and picked where its content is, at its very edges too, and
+//! frame after frame; picked, hovered or the cursor, it draws otherwise than at rest; and whatever
+//! it draws, its content stays at its place.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use rune::{El, Env, Runtime, Tx, TxHandler, el};
+
+use super::FRAME;
+use crate::style::{Look, Style, ThemeHalf, begun, styles};
+use crate::ui::highlight::HIGHLIGHTS;
+use crate::ui::{HighlightFlags, Locals, On, Place, Shape, Tab, TabsPlace, Ui};
+
+/// Every shape, on what it sits, at one of Phantom's places that draws it.
+const CASES: [(Shape, On, Place); 6] = [
+    (Shape::Row, On::Ground, Place::List),
+    (Shape::Row, On::Float, Place::Folders),
+    (Shape::Item, On::Float, Place::Palette),
+    (Shape::Tab, On::Ground, Place::PaneTab),
+    (Shape::Segment, On::Ground, Place::Choice),
+    (Shape::Segment, On::Float, Place::Space),
+];
+
+/// Where the content is, and its size.
+const AT: (f32, f32) = (60.0, 40.0);
+const SIZE: (f32, f32) = (160.0, 28.0);
+
+struct Window {
+    ui: Ui,
+    locals: Locals,
+    case: (Shape, On, Place),
+    selected: bool,
+    cursor: bool,
+    /// It has a press of its own that picks it; a list's row has none (the table selects it).
+    picks_itself: bool,
+    picks: Rc<Cell<u32>>,
+}
+
+fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
+    s.locals.begin();
+    let ui = s.ui.in_window(&s.locals);
+    let (shape, on, place) = s.case;
+    let picks = s.picks.clone();
+    let content = match shape {
+        // A tab's content is its label; the tab is as tall as its bar.
+        Shape::Tab => rune::text("Files".to_owned()),
+        _ => rune::row().key("content").size(SIZE.0, SIZE.1).child(rune::text("Content".to_owned())),
+    };
+    let lit = ui.highlight("lit", shape, on, place).several(shape == Shape::Row && on == On::Ground).selected(s.selected).cursor(s.cursor);
+    let lit =
+        if s.picks_itself { lit.on_select(TxHandler::new(move |_: &mut Window, _: &mut Tx| picks.set(picks.get() + 1))) } else { lit };
+    let lit = lit.build(content);
+    let lit = match shape {
+        Shape::Tab => el().key("bar").size(SIZE.0, SIZE.1).child(lit.key("tab")),
+        _ => lit,
+    };
+    el().key("root").w_full().h_full().child(lit.absolute(AT.0, AT.1))
+}
+
+fn poll(s: &mut Window, now: f64, tx: &mut Tx) -> bool {
+    s.locals.poll(now, tx)
+}
+
+fn window(style: &'static dyn Style, case: (Shape, On, Place)) -> Runtime<Window> {
+    let look = Look::build(&ThemeHalf::defaults(style));
+    let state = Window {
+        ui: look.ui,
+        locals: Locals::default(),
+        case,
+        selected: false,
+        cursor: false,
+        picks_itself: true,
+        picks: Rc::new(Cell::new(0)),
+    };
+    let mut rt = Runtime::new(state, view, (300.0, 120.0), Env { system_dark: true, scale: 2.0 });
+    rt.poll = Some(poll);
+    rt.frame(0.0);
+    rt.frame(FRAME);
+    rt
+}
+
+/// Whether `style` draws the Highlight itself, or leaves it to Phantom's.
+fn draws_its_own(style: &'static dyn Style) -> bool {
+    std::iter::successors(Some(style), |s| s.parent())
+        .take_while(|s| s.id() != "phantom")
+        .any(|s| s.build(&crate::style::setting::Values::defaults(s.settings())).blocks.highlight.is_some())
+}
+
+fn every_style() -> impl Iterator<Item = &'static dyn Style> {
+    styles().iter().chain(begun()).copied()
+}
+
+fn wait(rt: &mut Runtime<Window>, seconds: f32) {
+    for _ in 0..(seconds / FRAME as f32) as usize {
+        rt.frame(FRAME);
+    }
+}
+
+/// The content's rect: what takes the pointer.
+fn content_rect(rt: &Runtime<Window>, shape: Shape) -> [f32; 4] {
+    let key = if shape == Shape::Tab { "tab" } else { "content" };
+    rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("the content is drawn").rect
+}
+
+fn last() -> HighlightFlags {
+    HIGHLIGHTS.with(|b| b.borrow().iter().rev().find(|e| e.0 == "lit").expect("it was built").2)
+}
+
+/// The flags of each build over `frames` frames, the pointer resting at `x`, `y` as a hand does.
+fn builds(rt: &mut Runtime<Window>, (x, y): (f32, f32), frames: usize) -> Vec<HighlightFlags> {
+    let from = HIGHLIGHTS.with(|b| b.borrow().len());
+    for i in 0..frames {
+        rt.pointer_move(x + if i % 2 == 0 { 0.05 } else { -0.05 }, y);
+        rt.frame(FRAME);
+    }
+    HIGHLIGHTS.with(|b| b.borrow()[from..].iter().filter(|e| e.0 == "lit").map(|e| e.2).collect())
+}
+
+fn pixels(rt: &mut Runtime<Window>) -> Vec<u8> {
+    rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec()
+}
+
+#[test]
+fn in_every_style_every_highlight_is_hovered_and_picked_at_its_edges_steadily() {
+    for style in every_style() {
+        for case in CASES {
+            for (fx, fy) in [(0.02, 0.5), (0.98, 0.5), (0.5, 0.1), (0.5, 0.9)] {
+                let mut rt = window(style, case);
+                let [x, y, w, h] = content_rect(&rt, case.0);
+                let at = format!("{}: {case:?} at {fx}, {fy}", style.id());
+                let p = (x + w * fx, y + h * fy);
+                rt.pointer_move(p.0, p.1);
+                rt.frame(FRAME);
+                let during = builds(&mut rt, p, 30);
+                assert!(during.iter().all(|f| f.hovered) && last().hovered, "{at}: hovered, steadily: {during:?}");
+                rt.pointer_down(p.0, p.1);
+                rt.frame(FRAME);
+                let during = builds(&mut rt, p, 10);
+                assert!(during.iter().all(|f| f.hovered), "{at}: still hovered while held, steadily: {during:?}");
+                rt.pointer_up(p.0, p.1);
+                rt.frame(FRAME);
+                assert_eq!(rt.state.picks.get(), 1, "{at}: the press picked it");
+                rt.update(|s, _| s.selected = true);
+                let during = builds(&mut rt, p, 30);
+                assert!(during.iter().all(|f| f.hovered && f.selected), "{at}: picked, still hovered: {during:?}");
+                assert_eq!(content_rect(&rt, case.0), [x, y, w, h], "{at}: the content stays at its place");
+            }
+        }
+    }
+}
+
+#[test]
+fn in_every_style_a_highlight_picked_hovered_or_the_cursor_draws_otherwise_than_at_rest() {
+    for style in every_style() {
+        for case in CASES {
+            let at = format!("{}: {case:?}", style.id());
+            let mut rt = window(style, case);
+            let rest = pixels(&mut rt);
+            let [x, y, w, h] = content_rect(&rt, case.0);
+            rt.pointer_move(x + w / 2.0, y + h / 2.0);
+            wait(&mut rt, 0.6);
+            let hovered = pixels(&mut rt);
+            rt.pointer_move(1.0, 1.0);
+            rt.update(|s, _| s.selected = true);
+            wait(&mut rt, 0.8);
+            let selected = pixels(&mut rt);
+            assert!(selected != rest, "{at}: picked draws as at rest");
+            // Every hover shows, the palette's item too (the click runs what's under the pointer),
+            // but Phantom's details tabs'.
+            if !(case.2 == Place::PaneTab && !draws_its_own(style)) {
+                assert!(hovered != rest, "{at}: hovered draws as at rest");
+            }
+            // The cursor shows on a list that selects several and wherever a style draws it.
+            if case.0 == Shape::Row && case.1 == On::Ground {
+                rt.update(|s, _| (s.selected, s.cursor) = (false, true));
+                wait(&mut rt, 0.8);
+                assert!(pixels(&mut rt) != rest, "{at}: the cursor draws as at rest");
+            }
+        }
+    }
+}
+
+/// A tab bar drawn by a style: its tabs, the one shown, and what the screen heard picked.
+struct Tabs {
+    ui: Ui,
+    locals: Locals,
+    place: TabsPlace,
+    selected: usize,
+}
+
+fn tabs_view(s: &Tabs, _: &mut rune::Cx<Tabs>) -> El {
+    s.locals.begin();
+    let ui = s.ui.in_window(&s.locals);
+    let tabs = ["Files", "Info", "Peers"].map(|l| Tab { key: format!("tab-{}", l.to_lowercase()), label: l.to_owned() }).into();
+    let bar = ui.tab_bar("bar", "Details", s.place, tabs, s.selected, None, |s: &mut Tabs, i| s.selected = i);
+    el().key("root").w_full().h_full().child(bar.absolute(20.0, 20.0).w(400.0).h(30.0))
+}
+
+/// In every style, at each of Phantom's places for it, a tab bar picks a tab on a click, and from
+/// the keys: Tab reaches the tab shown, the arrows pick the one beside it, wrapping.
+#[test]
+fn in_every_style_a_tab_bar_picks_on_a_click_and_on_the_arrows() {
+    use rune::{Key, KeyEvent, Mods};
+    for style in every_style() {
+        for place in [TabsPlace::Pane, TabsPlace::Settings] {
+            let at = format!("{}: {place:?}", style.id());
+            let look = Look::build(&ThemeHalf::defaults(style));
+            let state = Tabs { ui: look.ui, locals: Locals::default(), place, selected: 0 };
+            let mut rt = Runtime::new(state, tabs_view, (500.0, 80.0), Env { system_dark: true, scale: 2.0 });
+            rt.poll = Some(|s: &mut Tabs, now, tx| s.locals.poll(now, tx));
+            for _ in 0..3 {
+                rt.frame(FRAME);
+            }
+            // Settings' tabs are rune-kit's own in Phantom's look; the pane's and a style's carry
+            // the screen's keys.
+            let info = rt.find("tab-info").or_else(|| rt.find("bar/#0/segment1"));
+            let Some((x, y)) = info else {
+                panic!("{at}: Info is drawn: {:?}", rt.elements().iter().filter_map(|e| e.key.clone()).collect::<Vec<_>>())
+            };
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(FRAME);
+            assert_eq!(rt.state.selected, 1, "{at}: a click on Info picks it");
+            rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+            rt.frame(FRAME);
+            rt.key(KeyEvent { key: Key::Right, mods: Mods::default() });
+            rt.frame(FRAME);
+            assert_eq!(rt.state.selected, 2, "{at}: Right picks Peers");
+            rt.key(KeyEvent { key: Key::Right, mods: Mods::default() });
+            rt.frame(FRAME);
+            assert_eq!(rt.state.selected, 0, "{at}: and wraps to Files");
+        }
+    }
+}
+
+/// Whether `style` draws the tab bar itself, or leaves it to Phantom's.
+fn draws_its_own_tabs(style: &'static dyn Style) -> bool {
+    std::iter::successors(Some(style), |s| s.parent())
+        .take_while(|s| s.id() != "phantom")
+        .any(|s| s.build(&crate::style::setting::Values::defaults(s.settings())).blocks.tab_bar.is_some())
+}
+
+/// In a style that draws its own tab bar, the tab shown draws no hover: the pointer on it changes
+/// nothing (the user, `fc196a2b`: Phantom Thieves' zigzag peeked out from under the picked tab).
+#[test]
+fn in_a_styles_own_tab_bar_the_tab_shown_draws_no_hover() {
+    for style in every_style().filter(|s| draws_its_own_tabs(*s)) {
+        for place in [TabsPlace::Pane, TabsPlace::Settings] {
+            let at = format!("{}: {place:?}", style.id());
+            let look = Look::build(&ThemeHalf::defaults(style));
+            let state = Tabs { ui: look.ui, locals: Locals::default(), place, selected: 0 };
+            let mut rt = Runtime::new(state, tabs_view, (500.0, 80.0), Env { system_dark: true, scale: 2.0 });
+            rt.poll = Some(|s: &mut Tabs, now, tx| s.locals.poll(now, tx));
+            for _ in 0..(1.0 / FRAME) as usize {
+                rt.frame(FRAME);
+            }
+            let rest = rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec();
+            let (x, y) = rt.find("tab-files").unwrap_or_else(|| panic!("{at}: Files is drawn"));
+            rt.pointer_move(x, y);
+            for _ in 0..(0.6 / FRAME) as usize {
+                rt.frame(FRAME);
+            }
+            let hovered = rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec();
+            assert!(hovered == rest, "{at}: the tab shown draws a hover");
+        }
+    }
+}
+
+/// A segmented choice, alone in a window.
+struct Choice {
+    ui: Ui,
+    locals: Locals,
+    selected: usize,
+}
+
+fn choice_view(s: &Choice, _: &mut rune::Cx<Choice>) -> El {
+    s.locals.begin();
+    let ui = s.ui.in_window(&s.locals);
+    let choice = ui.choice("tone".to_owned(), "Tone", &["Light", "Dark"], s.selected, false, |s: &mut Choice, i| s.selected = i);
+    el().key("root").w_full().h_full().child(choice.absolute(AT.0, AT.1))
+}
+
+/// Tab reaches a segmented choice's segment picked, and its highlight hears it has the keyboard
+/// focus, so the style draws its focus mark there (Phantom Thieves' never showed: only Rune's
+/// own ring did).
+#[test]
+fn in_every_style_the_segment_tab_reaches_is_the_focused_one() {
+    use rune::{Key, KeyEvent, Mods};
+    for style in every_style() {
+        let at = style.id();
+        let look = Look::build(&ThemeHalf::defaults(style));
+        let state = Choice { ui: look.ui, locals: Locals::default(), selected: 1 };
+        let mut rt = Runtime::new(state, choice_view, (400.0, 120.0), Env { system_dark: true, scale: 2.0 });
+        rt.poll = Some(|s: &mut Choice, now, tx| s.locals.poll(now, tx));
+        for _ in 0..3 {
+            rt.frame(FRAME);
+        }
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        let from = HIGHLIGHTS.with(|b| b.borrow().len());
+        for _ in 0..3 {
+            rt.frame(FRAME);
+        }
+        let focused: Vec<String> = HIGHLIGHTS
+            .with(|b| b.borrow()[from..].iter().filter(|e| e.0.starts_with("tone") && e.2.focused).map(|e| e.0.clone()).collect());
+        assert!(focused.iter().any(|k| k == "tone\u{0}segment1"), "{at}: Dark, picked, has the focus: {focused:?}");
+        assert!(focused.iter().all(|k| k == "tone\u{0}segment1"), "{at}: only Dark has it: {focused:?}");
+    }
+}

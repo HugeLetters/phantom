@@ -3517,6 +3517,31 @@ fn a_tone_change_in_settings_redraws_both_windows_at_once() {
     assert_eq!(fill(&d.settings, "settings-sheet"), Some(dark.layer_01), "and Settings");
 }
 
+/// The theme sheet's halves move on Settings' clock: in Phantom Thieves a Tone segment's hover (a
+/// red zigzag fading in) shows there as anywhere. Each half drew with its look alone, outside the
+/// window's state, so its springs never moved: no hover, and no focus mark on a segment.
+#[test]
+fn a_segments_hover_shows_on_the_theme_sheet() {
+    let mut d = desk(MemoryService::new());
+    open_with_shortcut(&mut d);
+    press(&mut d, &format!("settings-tabs/#0/segment{}", Tab::ALL.iter().position(|t| *t == Tab::Appearance).unwrap()));
+    press(&mut d, "active-edit");
+    let thieves = crate::style::begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
+    for (half, tone) in [(Appearance::Light, "light"), (Appearance::Dark, "dark")] {
+        let mut settings = crate::style::setting::Values::defaults(thieves.settings());
+        assert!(settings.set(crate::style::phantom::TONE, Value::Choice(tone)));
+        d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf { style: thieves, settings });
+    }
+    d.settle();
+    let shot = |d: &mut Desk| d.settings.capture_subtree_pixels("edit-tone-light").expect("drawn on the CPU").rgba().to_vec();
+    let rest = shot(&mut d);
+    // Light's Tone is Light: Dark isn't picked, and hovers.
+    let (x, y) = d.settings.find("edit-tone-light/#0/segment1").expect("Tone's Dark for Light");
+    d.settings.pointer_move(x, y);
+    d.wait(0.6);
+    assert!(shot(&mut d) != rest, "Dark hovered draws as at rest");
+}
+
 /// The themes are columns: ☀, ☾, Edit… and the last button sit at the same x in the Active
 /// look's row and in each theme's, and Delete is as wide as Save as…, wide or at 480 pt, a long
 /// name wrapping the buttons under it or not. Measured, whatever the font.
@@ -6083,6 +6108,39 @@ fn after_reset_and_a_tone_switch_the_picker_shows_the_color_and_sets_nothing() {
     d.settle();
     assert!(d.settings.state.sheet.as_ref().and_then(|s| s.editor()).is_some_and(|e| e.picker.is_none()), "closed");
     assert_eq!(color_of(&d, light, "accent"), Some(Value::Color(None)), "closing set nothing by hand");
+}
+
+/// The Hex switch's pick slides from one segment to the other, as the Tone choice's does (U3): its
+/// indicator passes between the two, one indicator all the way.
+#[test]
+fn the_hex_switchs_pick_slides() {
+    let mut d = colors_sheet(960.0);
+    open_picker_of(&mut d, "edit-accent-light");
+    d.settle();
+    let indicators = |d: &Desk| {
+        d.settings
+            .elements()
+            .iter()
+            .filter(|e| e.path.ends_with("edit-accent-light-space/indicator"))
+            .map(|e| (e.exiting, e.rect[0], e.opacity))
+            .collect::<Vec<_>>()
+    };
+    let x = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).expect(key)[0];
+    let (from, to) = (x(&d, "edit-accent-light-space-srgb"), x(&d, "edit-accent-light-space-p3"));
+    assert_eq!(indicators(&d).iter().map(|i| i.1).collect::<Vec<_>>(), [from], "on sRGB to begin with");
+    let (px, py) = d.settings.find("edit-accent-light-space-p3").expect("P3");
+    d.settings.pointer_down(px, py);
+    d.settings.pointer_up(px, py);
+    let mut between = false;
+    for _ in 0..30 {
+        d.frame(1.0 / 60.0);
+        let now = indicators(&d);
+        assert!(now.len() == 1 && !now[0].0 && now[0].2 == 1.0, "one indicator, never fading: {now:?}");
+        between |= now[0].1 > from + 1.0 && now[0].1 < to - 1.0;
+    }
+    assert!(between, "the indicator passes between sRGB and P3");
+    d.settle();
+    assert_eq!(indicators(&d).iter().map(|i| i.1).collect::<Vec<_>>(), [to], "and lands on P3");
 }
 
 /// A wide-color screen's field is always hex, with an `sRGB | P3` switch beside it: a pick of a color

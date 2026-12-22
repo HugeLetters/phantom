@@ -30,7 +30,9 @@ pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui) -> Vec<El> {
     let looks = s.looks();
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
     drop(looks);
-    let uis = [&light.ui, &dark.ui];
+    // Each half's look in this window, so its blocks keep their state and move on its clock.
+    let [light_ui, dark_ui] = [light.ui.in_window(&s.locals), dark.ui.in_window(&s.locals)];
+    let uis = [&light_ui, &dark_ui];
     let mut layer = Vec::new();
     let header = ui.halves_header(uis[0].half_heading(false), uis[1].half_heading(true), uis);
     let pictures = Appearance::BOTH.map(|half| Some(picture(s, icon, half, uis[index(half)])));

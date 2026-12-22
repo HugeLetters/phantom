@@ -124,11 +124,11 @@ reads the variant.
 |---|---|---|---|---|---|
 | 1 | **Ground** | window: main, settings | — | both windows' backgrounds; under the band | — (`page`, `window_page`) |
 | 2 | **Surface** | level: panel, card, float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | panel: details pane · card: settings cards · float: menus, notices popover, pop-up lists · modal (draws its scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | — |
-| 3 | **Highlight** | shape: row, item, tab, segment · on: ground, float · several (the list selects several) | hovered, pressed, selected, focused (the cursor), in use, off | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | `tab` (part); #1320 `row` |
+| 3 | **Highlight** | shape: row, item, tab, segment · on: ground, float · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` (all but menus and pop-up lists: [mapping](#highlight-mapped-1320)) |
 | 4 | **Button** | emphasis: primary, secondary, quiet · content: label, icon, picture · size: regular, small, in-row · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
 | 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | `field_focus`; #1321 `field` |
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
-| 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | `tab_bar` |
+| 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
 | 8 | **Progress bar** | value: fraction, halted (why), done, moving, waiting · in a highlight (selected) | changing status | torrent list, files list, details | `progress_bar` |
 | 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot` |
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, the divider, column grips | — |
@@ -300,7 +300,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 |---|---|---|
 | Ground | — | SPEC: ground and window (both styles) |
 | Surface | — | dialog `7608d4f8` (round 2 `1abb1d5e`), menu panel `abdb5816`, popover `866a207c`, tooltip `e91c773f` |
-| Highlight | #1320 `row` (the torrent list only); `tab` slot | row `774a1711`, menu hover row `abdb5816`, tabs `b77e16b5` |
+| Highlight | #1320 `highlight`: every Phantom use but rune-kit's menus, pop-up list and settings tabs ([mapping](#highlight-mapped-1320)) | row `774a1711`, menu hover row `abdb5816`, tabs `b77e16b5` |
 | Button | #1304 `button`; #1319 rune-kit hand-out | `2287c94d`, `762e3d0a` (focus 1a–1f, text buttons 3a–3f), `5b287655` |
 | Field | #1321 `field`; `field_focus` slot | `e02e41f2` |
 | Toggle | #1322 `toggle` | `d24f21ad` |
@@ -315,8 +315,72 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 
 What ADR 0016 brings becomes the kit's shared machinery, not a part: slots, flags, wiring, local
 state, `reach`, the rune-kit hand-out (#1319). Of `blocks.rs`: `progress_bar` and `status_dot` are
-parts 8 and 9; `tab` becomes Highlight's `tab` shape; `tab_bar` becomes Segments; `band` becomes
+parts 8 and 9; `tab` became Highlight's `tab` shape (#1320); `tab_bar` becomes Segments; `band` becomes
 Bar; `field_focus` folds into Field's `in place` frame; `icons` stays.
+
+### Highlight, mapped (#1320)
+
+Every Phantom use of a highlight goes through `ui.highlight(key, shape, on, place)` and the look's
+`highlight` slot. Every other style reads the shape and what it sits on. Phantom's own slot draws
+each `place` as before the kit, with the unifications the user chose (`742bb9fb`):
+- one hover, eased in and out, on every row, item and segment: `Colors::row_hover`, the window's
+  Hover in Light and Text at 5% in Dark (the palette's item under the pointer too);
+- one chosen fill: the palette's highlighted item in the lists' selected fill;
+- a segment's pick slides, on the Hex switch too;
+- the App icon rows keep their tiles.
+
+| Use | Code | Shape · on | Phantom's place |
+|---|---|---|---|
+| Torrent list | `views/table.rs` | row · ground, several | `List` |
+| Files list | `views/details.rs` | row · ground, several | `List` |
+| Folder browser | `views/folders.rs` | row · float | `Folders` |
+| App icon list | `ui/sheet.rs` `list_row` | row · float, in use | `Icons` |
+| Command palette | `ui/palette.rs` | item · float | `Palette` |
+| Details tabs | `ui/tabs.rs` `Ui::tab` (was the `tab` slot) | tab · ground | `PaneTab` |
+| Segmented choice | `ui/sheet.rs` `choice`, its indicator too | segment · ground, slides | `Choice` |
+| Hex's sRGB / P3 | `ui/color_picker.rs` `space_switch`, its indicator too | segment · float, slides | `Space` |
+
+Still rune-kit's, with no hook for an app's highlight at rune 343b304: menus (`Menu`) and the
+pop-up list's options (`Select`). A Rune issue asks for an item builder in each; until then a style
+can only recolor them through a cloned `Kit`. Settings' tabs are the tab bar's (below).
+
+A highlight shows **no press** in any style: the `pressed` flag is gone (`b78475dc`). What sits on a
+chosen highlight takes the style's ink, `Colors::on_chosen` through `ui.on_chosen(chosen)`: Phantom
+sets none, Phantom Thieves paper on its red band.
+
+A highlight may draw past its list's edges (the user, `61155e8c`). Where a look leaves room there
+(`Spacing::list_bleed`: Phantom 0, Phantom Thieves the window's margin), every list reaches that
+far past its edges, and Phantom's lists are laid out and clipped as before:
+- the torrent list and the Files list (tables) reach past their panel, an empty column each side, and
+  the panel no longer clips; the room is part of each row, which tells its slot how much it has
+  (`HighlightData::bleed`). A table's column is at least its cells' padding wide (20 points), so
+  the room column is that wide (`Ui::table_room`), past the window's edge where the room is
+  narrower, and the drawing reaches no further than the room (`HighlightData::room`);
+- the palette and the folder browser (`Ui::list_room`) widen their scrolling list past its parent,
+  their rows padded in as far so they stay put; the room is outside the rows, which tell their slot
+  (`HighlightData::room`), so the pointer there is on none.
+
+Phantom Thieves' keyboard mark is a cyan shard pointing at the row or the item (the user,
+`61155e8c`); on a tab or a segment, a thin cyan sliver along its foot (the user chose it for tabs,
+`4db16bef`; segments have it until the user says whether they need a mark at all).
+
+### Segments, tabs, mapped (#1320)
+
+A tab bar is headless in Phantom (the user's design, `131fadb7`; ADR 0016, *The tab bar*): the
+screen gives `ui.tab_bar(key, label, place, tabs, selected, lead, on_pick)`, the `TabsWiring` puts
+each tab's key, role, focus and pick on what the style draws, and the look's `tab_bar` slot draws
+the whole bar, so a style can slide one slab between the tabs.
+
+| Use | Code | Phantom's place, drawn as before |
+|---|---|---|
+| Settings' pages | `views/settings.rs` | `Settings`: rune-kit's `SegmentedControl`, handed the picks |
+| Details pane's Files, Info | `views/details.rs` | `Pane`: each a Highlight's tab, an accent line, a hairline |
+
+Phantom Thieves draws each tab as a Highlight's tab: the tab picked wipes its red slab in from the
+left as the one left wipes its own out, its label in paper (the user chose the wipe over one sliding
+slab, `fc196a2b`). The Tone choice and the Hex switch are the
+part's choice use: radio groups, each segment a Highlight's, the pick an indicator; they don't go
+through this slot.
 
 ### Where the designs disagree on one part
 

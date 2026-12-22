@@ -10,13 +10,13 @@
 //! the clash dialog is: the keys under it do nothing.
 
 use client::display;
-use rune::{El, Key, KeyEvent, Mods, ScrollSpec, Tx, col, el, row};
+use rune::{El, Key, KeyEvent, Mods, ScrollSpec, Tx, TxHandler, col, el, row};
 
 use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
-use crate::ui::{DialogButtons, Tone, Ui};
+use crate::ui::{DialogButtons, On, Place, Shape, Tone, Ui};
 
 /// The tallest the list grows before it scrolls, and at least, however short the window.
 const LIST_MAX: f32 = 340.0;
@@ -40,15 +40,18 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let go = ui.button("folders-move", move_).primary().first_focus(f.naming.is_none()).on_press(placing::move_files);
     let go = presses(go.build(), placing::move_files);
     let foot = DialogButtons::new(go).cancel(cancel).other(new);
-    let list = crate::ui::fading(
-        col()
-            .key("folders-body")
-            .w_full()
-            .max_h(window.map_or(LIST_MAX, |(_, h)| (h - AROUND).clamp(LIST_MIN, LIST_MAX)))
-            .scroll(ScrollSpec { stick_bottom: false }),
-    )
-    .padding(RING_ROOM)
-    .children(rows(f, ui, folder_name));
+    let list = ui
+        .list_room(
+            crate::ui::fading(
+                col()
+                    .key("folders-body")
+                    .max_h(window.map_or(LIST_MAX, |(_, h)| (h - AROUND).clamp(LIST_MIN, LIST_MAX)))
+                    .scroll(ScrollSpec { stick_bottom: false }),
+            )
+            .padding(RING_ROOM),
+            RING_ROOM,
+        )
+        .children(rows(f, ui, folder_name));
     let body = col().key("folders-all").w_full().gap(4.0).child(path_bar(f, ui, ui.dialog_room(window))).child(list);
     let on_key = |s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx| {
         // The name field has the arrows for its text; only Return means something else there.
@@ -228,6 +231,8 @@ fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
             1 => "1 item".to_owned(),
             n => format!("{n} items"),
         };
+        // On the chosen band, the look's ink.
+        let ink = ui.on_chosen(f.cursor == Some(i));
         let line = row()
             .key(format!("folders-row-{i}"))
             .w_full()
@@ -236,17 +241,20 @@ fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
             .gap(8.0)
             .pl(pad)
             .pr(pad)
-            .radius(ui.tokens().radius.sm)
             .cursor(rune::Cursor::Pointer)
-            .child(ui.cell_text(f.folders[i].name.clone(), Tone::Normal, false))
+            .child(ink.cell_text(f.folders[i].name.clone(), Tone::Normal, false))
             .child(el().grow(1.0))
-            .child(ui.dialog_small(&items, true))
-            .child(ui.dialog_small("›", true))
-            .on_press(move |s: &mut Phantom| placing::choose(s, i));
-        rows.push(match f.cursor == Some(i) {
-            true => line.fill(ui.selected_fill()),
-            false => line.hover(ui.tokens().c.hover),
-        });
+            .child(ink.dialog_small(&items, true))
+            .child(ink.dialog_small("›", true));
+        // A row of a list on a dialog, chosen while the cursor is on it.
+        rows.push(
+            ui.highlight(format!("folders-row-{i}"), Shape::Row, On::Float, Place::Folders)
+                .index(i)
+                .room(ui.spacing().list_bleed)
+                .selected(f.cursor == Some(i))
+                .on_select(TxHandler::new(move |s: &mut Phantom, _: &mut Tx| placing::choose(s, i)))
+                .build(line),
+        );
     }
     if kids.is_empty() && f.naming.is_none() {
         rows.push(row().key("folders-none").w_full().h(height * 2.0).center().child(ui.dialog_small("No folders inside", true)));

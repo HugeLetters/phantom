@@ -16,7 +16,8 @@ A building block a style may build its own way (a panel, a row, a button), resol
 the style, its parent, then Phantom. A slot for a block that takes input gets the block's data,
 its **flags** (hovered, pressed, focused, disabled, the default button) and its wiring, and
 returns an element of its own size and shape
-([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)).
+([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)). A list row's slot gets the row's
+cells as the list laid them out, and its flags are hovered, selected and focused (the list's cursor).
 _Avoid_: face, skin, override (for the slot itself)
 
 **Wiring**:
@@ -25,7 +26,10 @@ Space, Return for the default button and a switch), its Tab stop, accessibility 
 flags. Attached to the whole element unless the slot attaches it to a part; the slot may turn off
 any of it and do that part itself. Focus isn't drawn by
 the wiring: each style shows it its own way from the focused flag. One per kit part (a button's,
-a toggle's, a field's, a highlight's): the same core in each, plus what's the part's alone.
+a toggle's, a field's, a highlight's): the same core in each, plus what's the part's alone. A
+highlight's adds whether it's chosen, the press that picks it, Open and its menu; a list's
+selection rules and keys stay the list's. A tab bar's puts each tab's key, focus and pick on what
+the slot draws for it, which makes the tab bar headless: the slot draws the whole bar.
 _Avoid_: behaviour, handlers, hit area
 
 **Toggle**:
