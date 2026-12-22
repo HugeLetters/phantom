@@ -24,13 +24,35 @@ pub(in crate::engine) struct Landing {
     pub(super) held: Held,
     /// In a lock only so the actor stays `Sync`: a test's message isn't.
     parked: Mutex<Vec<Message>>,
+    skips: Skips,
 }
 
 impl Landing {
-    pub(super) fn new(held: Held) -> Self {
-        Self { held, parked: Mutex::default() }
+    pub(super) fn new(held: Held, skips: Skips) -> Self {
+        Self { held, parked: Mutex::default(), skips }
     }
 }
+
+/// Why a size check found nothing, or the read of files set Off after one started none, landing by
+/// hand: what the landing doesn't control, which can put a read a tick later in one replay (#1298).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::engine) enum Skipped {
+    /// The drive didn't answer within `drives::PATIENCE`.
+    Silent,
+    /// librqbit had the torrent `Initializing`.
+    Initializing,
+    /// Replace was trashing its files and making them again.
+    Replacing,
+    /// A Move of it went on instead.
+    MoveGoesOn,
+    /// No read of its files set Off: they were going to the Trash or moving.
+    OnTheWay,
+    /// No read of its files set Off: its destination was out of reach.
+    Unavailable,
+}
+
+/// The skips so far, each with its torrent, shared by every start of a test's engine.
+pub(in crate::engine) type Skips = Arc<Mutex<Vec<(TorrentId, Skipped)>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::engine) enum Landed {
@@ -43,6 +65,13 @@ pub(in crate::engine) enum Landed {
 }
 
 impl Actor {
+    /// Notes a skip of torrent `id`'s size check, or of its read, if landing by hand.
+    pub(super) fn skipped(&self, id: TorrentId, why: Skipped) {
+        if let Some(landing) = &self.hooks.landing {
+            landing.skips.lock().unwrap().push((id, why));
+        }
+    }
+
     /// What the actor is told, if it's not parked. What the watcher sees or librqbit's end of a check
     /// would say isn't kept: the tick finds it.
     pub(super) fn parked(&mut self, message: Message) -> Option<Message> {
