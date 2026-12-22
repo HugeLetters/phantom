@@ -7,7 +7,7 @@
 use std::num::NonZeroU16;
 
 use proptest::prelude::*;
-use proto::{AbsolutePath, Direction, SeedingLimit, Setting, SpeedLimit, Unavailable};
+use proto::{AbsolutePath, Direction, Ratio, SeedTime, Setting, SpeedLimit, Unavailable};
 use settings_changes::{self as rules, Command, Event, Observed};
 
 use super::MemoryService;
@@ -15,6 +15,11 @@ use client::Failure;
 
 const TAKEN: u16 = 40_000;
 const GONE: &str = "/Volumes/MyDisk/films";
+
+/// A speed limit, its bounds among them.
+fn speed() -> impl Strategy<Value = SpeedLimit> {
+    prop_oneof![Just(SpeedLimit::MIN), Just(SpeedLimit::MAX), SpeedLimit::MIN..=SpeedLimit::MAX].prop_map(|b| SpeedLimit::new(b).unwrap())
+}
 
 fn setting() -> impl Strategy<Value = Setting> {
     let direction = prop_oneof![Just(Direction::Download), Just(Direction::Upload)];
@@ -25,10 +30,11 @@ fn setting() -> impl Strategy<Value = Setting> {
         proptest::option::of(port).prop_map(Setting::ListenPort),
         proptest::option::of(any::<bool>()).prop_map(Setting::Upnp),
         proptest::option::of(any::<bool>()).prop_map(Setting::KeepAwake),
-        (direction, proptest::option::of(prop_oneof![0..SpeedLimit::MIN, SpeedLimit::MIN..=SpeedLimit::MAX]))
-            .prop_map(|(direction, bytes_per_sec)| Setting::SpeedLimit { direction, bytes_per_sec }),
-        (prop_oneof![Just(SeedingLimit::Ratio), Just(SeedingLimit::Time)], proptest::option::of(0..2_000_000u64))
-            .prop_map(|(at, value)| Setting::StopSeeding { at, value }),
+        (direction, proptest::option::of(speed())).prop_map(|(direction, limit)| Setting::SpeedLimit { direction, limit }),
+        proptest::option::of(prop_oneof![Just(1), Just(Ratio::MAX_HUNDREDTHS), 1..1000u64])
+            .prop_map(|h| Setting::SeedRatio(h.map(|h| Ratio::new(h).unwrap()))),
+        proptest::option::of(prop_oneof![Just(1), Just(SeedTime::MAX_MINUTES), 1..1000u64])
+            .prop_map(|m| Setting::SeedTime(m.map(|m| SeedTime::new(m).unwrap()))),
     ]
 }
 

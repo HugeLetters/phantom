@@ -9,8 +9,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use client::setting::{self, ValueProblem};
 use client::{Client, Failure, display};
 use proto::{
-    AddSource, Clash, Details, Direction, FileName, FilePath, Priority, Reach, Refusal, SeedingLimit, Setting, Settings, StartReport,
-    TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal,
+    AddSource, Clash, Details, Direction, FileName, FilePath, Priority, Reach, Refusal, Setting, Settings, StartReport, TorrentCommand,
+    TorrentId, TorrentInfo, TorrentRefusal,
 };
 
 #[derive(Parser)]
@@ -373,15 +373,13 @@ fn main() -> Result<()> {
                 SettingsChange::Unset { name: SettingName::DownloadLimit } => limit(Direction::Download, None)?,
                 SettingsChange::Unset { name: SettingName::UploadLimit } => limit(Direction::Upload, None)?,
                 SettingsChange::Set { name: SettingName::SeedRatio, value } => {
-                    let ratio = setting::ratio(&value).map_err(problem)?;
-                    Setting::StopSeeding { at: SeedingLimit::Ratio, value: Some(ratio.hundredths()) }
+                    Setting::SeedRatio(Some(setting::ratio(&value).map_err(problem)?))
                 }
                 SettingsChange::Set { name: SettingName::SeedTime, value } => {
-                    let time = setting::seed_time(&value).map_err(problem)?;
-                    Setting::StopSeeding { at: SeedingLimit::Time, value: Some(time.minutes()) }
+                    Setting::SeedTime(Some(setting::seed_time(&value).map_err(problem)?))
                 }
-                SettingsChange::Unset { name: SettingName::SeedRatio } => Setting::StopSeeding { at: SeedingLimit::Ratio, value: None },
-                SettingsChange::Unset { name: SettingName::SeedTime } => Setting::StopSeeding { at: SeedingLimit::Time, value: None },
+                SettingsChange::Unset { name: SettingName::SeedRatio } => Setting::SeedRatio(None),
+                SettingsChange::Unset { name: SettingName::SeedTime } => Setting::SeedTime(None),
                 SettingsChange::Undo => unreachable!("undone above"),
             };
             let settings = client.set_setting(setting)?;
@@ -582,7 +580,7 @@ fn with_fix(failure: Failure) -> anyhow::Error {
 /// A limit as typed (`None`: unlimited), or why the text isn't one.
 fn limit(direction: Direction, text: Option<&str>) -> Result<Setting> {
     let limit = text.map(setting::speed).transpose().map_err(|p| anyhow::anyhow!("{}", display::value_problem(p)))?;
-    Ok(Setting::SpeedLimit { direction, bytes_per_sec: limit.map(u64::from) })
+    Ok(Setting::SpeedLimit { direction, limit })
 }
 
 /// The default destination's lines: where, and under it why it can't be reached, if it can't.

@@ -614,10 +614,6 @@ pub enum Refusal {
     /// how far the stop has got ([`Response::Stopping`]). A client waits for it to go, then starts a
     /// new one.
     Stopping,
-    /// A speed limit being set isn't one ([`SpeedLimit::new`]).
-    SpeedLimit { direction: Direction, problem: LimitProblem },
-    /// A seeding limit being set isn't one ([`Ratio::new`], [`SeedTime::new`]).
-    StopSeeding { at: SeedingLimit, problem: LimitProblem },
     /// An `Undo` with nothing on the undo stack.
     NothingToUndo,
     /// The command was taken back by an Undo before it ended (#190): what it did so far is put
@@ -935,13 +931,12 @@ impl Direction {
 #[serde(try_from = "u64", into = "u64")]
 pub struct SpeedLimit(NonZeroU32);
 
-/// Why a number of bytes per second can't be a [`SpeedLimit`].
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
+/// Why a number can't be a [`SpeedLimit`], a [`Ratio`] or a [`SeedTime`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LimitProblem {
-    /// Below [`SpeedLimit::MIN`].
+    /// Below the least it holds.
     TooLow,
-    /// Above [`SpeedLimit::MAX`].
+    /// Above the most it holds.
     TooHigh,
 }
 
@@ -1488,8 +1483,8 @@ impl Setting {
             Setting::KeepAwake(_) => SettingName::KeepAwake,
             Setting::SpeedLimit { direction: Direction::Download, .. } => SettingName::DownloadLimit,
             Setting::SpeedLimit { direction: Direction::Upload, .. } => SettingName::UploadLimit,
-            Setting::StopSeeding { at: SeedingLimit::Ratio, .. } => SettingName::SeedRatio,
-            Setting::StopSeeding { at: SeedingLimit::Time, .. } => SettingName::SeedTime,
+            Setting::SeedRatio(_) => SettingName::SeedRatio,
+            Setting::SeedTime(_) => SettingName::SeedTime,
         }
     }
 }
@@ -1865,12 +1860,12 @@ pub enum Setting {
     Upnp(Option<bool>),
     /// `None`: off.
     KeepAwake(Option<bool>),
-    /// Bytes per second, refused with [`Refusal::SpeedLimit`] unless it's a [`SpeedLimit`];
     /// `None`: unlimited.
-    SpeedLimit { direction: Direction, bytes_per_sec: Option<u64> },
-    /// A ratio in hundredths, or a time in minutes, refused with [`Refusal::StopSeeding`] unless
-    /// it's a [`Ratio`] or a [`SeedTime`]; `None`: never.
-    StopSeeding { at: SeedingLimit, value: Option<u64> },
+    SpeedLimit { direction: Direction, limit: Option<SpeedLimit> },
+    /// Stop seeding at this ratio; `None`: never.
+    SeedRatio(Option<Ratio>),
+    /// Stop seeding after this long; `None`: never.
+    SeedTime(Option<SeedTime>),
 }
 
 /// A torrent's files and where they are, in a [`Snapshot`] for a torrent watched.
@@ -2318,6 +2313,27 @@ mod speed_limit_tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    /// A limit as a setting is read at its bounds, and one past either doesn't decode, so the
+    /// request that holds it is a bad one.
+    #[test]
+    fn a_setting_holds_a_limit_up_to_its_bounds() {
+        let speed = |n: u64| format!(r#"{{"name":"speed_limit","value":{{"direction":"upload","limit":{n}}}}}"#);
+        let ratio = |n: u64| format!(r#"{{"name":"seed_ratio","value":{n}}}"#);
+        let time = |n: u64| format!(r#"{{"name":"seed_time","value":{n}}}"#);
+        type Case = (fn(u64) -> String, u64, u64);
+        let settings: [Case; 3] =
+            [(speed, SpeedLimit::MIN, SpeedLimit::MAX), (ratio, 1, Ratio::MAX_HUNDREDTHS), (time, 1, SeedTime::MAX_MINUTES)];
+        for (json, min, max) in settings {
+            for (n, holds) in [(min - 1, false), (min, true), (max, true), (max + 1, false)] {
+                let read = serde_json::from_str::<Setting>(&json(n));
+                assert_eq!(read.is_ok(), holds, "{}: {read:?}", json(n));
+                if let Ok(setting) = read {
+                    assert_eq!(serde_json::to_string(&setting).unwrap(), json(n), "and written as read");
+                }
+            }
+        }
+    }
 
     proptest! {
         /// A number is a limit exactly from MIN to MAX, and goes over the wire as it is; any other

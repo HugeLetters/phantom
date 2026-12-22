@@ -353,17 +353,6 @@ pub(crate) fn refusal(refusal: &Refusal, show: Show) -> String {
         }
         Refusal::Torrent { id, why } => torrent(&format!("torrent {id}"), why, show),
         Refusal::Stopping => "the service is stopping".into(),
-        Refusal::StopSeeding { at, problem } => {
-            let problem = match at {
-                SeedingLimit::Ratio => ValueProblem::Ratio(*problem),
-                SeedingLimit::Time => ValueProblem::Time(*problem),
-            };
-            format!("can't stop seeding there: {}", value_problem(problem).to_lowercase())
-        }
-        Refusal::SpeedLimit { direction, problem } => {
-            let limit = value_problem(ValueProblem::Limit(*problem)).to_lowercase();
-            format!("can't use it as the {} limit: {limit}", direction_word(*direction))
-        }
         Refusal::NothingToUndo => "nothing to undo".into(),
         Refusal::Undone => "undone before it finished".into(),
         Refusal::Undo { undo, why } => {

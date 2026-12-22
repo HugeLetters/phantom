@@ -32,8 +32,8 @@ use client::setting::{self, ValueProblem};
 use client::{Client, Failure};
 use proptest::prelude::*;
 use proto::{
-    AbsolutePath, AddSource, Direction, ListenPort, Ratio, Refusal, SeedTime, SeedingLimit, SeedingLimits, Setting, Settings, SpeedLimit,
-    SpeedLimits, Status, TorrentCommand, TorrentId, Unavailable,
+    AbsolutePath, AddSource, Direction, ListenPort, Ratio, Refusal, SeedTime, SeedingLimits, Setting, Settings, SpeedLimit, SpeedLimits,
+    Status, TorrentCommand, TorrentId, Unavailable,
 };
 
 /// Torrents to add, each a folder of two files; the odd ones miss a file on disk, so they download.
@@ -58,15 +58,13 @@ enum Step {
     BadPort(String),
     Upnp(Option<bool>),
     KeepAwake(Option<bool>),
-    /// A ratio in hundredths or a time in minutes, in range or not; `None`: never.
-    Seeding {
-        at: SeedingLimit,
-        value: Option<u64>,
-    },
-    /// Bytes per second, in range or not; `None`: unlimited.
+    /// `None`: never.
+    SeedRatio(Option<Ratio>),
+    SeedTime(Option<SeedTime>),
+    /// `None`: unlimited.
     Limit {
         direction: Direction,
-        bytes_per_sec: Option<u64>,
+        limit: Option<SpeedLimit>,
     },
     /// A new port, with another client connecting again and again until it's answered.
     ConnectDuringRestart(NonZeroU16),
@@ -84,6 +82,10 @@ fn port() -> impl Strategy<Value = NonZeroU16> {
     (40_000..41_000u16).prop_map(|p| NonZeroU16::new(p).unwrap())
 }
 
+fn speed() -> impl Strategy<Value = SpeedLimit> {
+    prop_oneof![Just(SpeedLimit::MIN), Just(SpeedLimit::MAX), SpeedLimit::MIN..=SpeedLimit::MAX].prop_map(|b| SpeedLimit::new(b).unwrap())
+}
+
 fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         3 => (0..PACKS, any::<bool>()).prop_map(|(pack, paused)| Step::Add { pack, paused }),
@@ -97,18 +99,13 @@ fn step() -> impl Strategy<Value = Step> {
         2 => proptest::option::of(any::<bool>()).prop_map(Step::KeepAwake),
         3 => (
             prop_oneof![Just(Direction::Download), Just(Direction::Upload)],
-            proptest::option::of(prop_oneof![
-                3 => SpeedLimit::MIN..=SpeedLimit::MAX,
-                1 => 0..SpeedLimit::MIN,
-                1 => SpeedLimit::MAX + 1..=u64::MAX,
-            ]),
+            proptest::option::of(speed()),
         )
-            .prop_map(|(direction, bytes_per_sec)| Step::Limit { direction, bytes_per_sec }),
-        2 => (
-            prop_oneof![Just(SeedingLimit::Ratio), Just(SeedingLimit::Time)],
-            proptest::option::of(prop_oneof![3 => 1..=1_000_000u64, 1 => Just(0u64), 1 => 6_000_000..=u64::MAX]),
-        )
-            .prop_map(|(at, value)| Step::Seeding { at, value }),
+            .prop_map(|(direction, limit)| Step::Limit { direction, limit }),
+        1 => proptest::option::of(prop_oneof![Just(1), Just(Ratio::MAX_HUNDREDTHS), 1..=Ratio::MAX_HUNDREDTHS])
+            .prop_map(|h| Step::SeedRatio(h.map(|h| Ratio::new(h).unwrap()))),
+        1 => proptest::option::of(prop_oneof![Just(1), Just(SeedTime::MAX_MINUTES), 1..=SeedTime::MAX_MINUTES])
+            .prop_map(|m| Step::SeedTime(m.map(|m| SeedTime::new(m).unwrap()))),
         1 => port().prop_map(Step::ConnectDuringRestart),
         1 => (0..2usize).prop_map(|folder| Step::FolderWhilePinnedTaken { folder }),
         1 => Just(Step::Restart),
@@ -329,11 +326,11 @@ impl Case {
         Ok(())
     }
 
-    /// A download limit set and an upload limit refused, then a restart; a torrent downloading (an
+    /// A download limit and the lowest upload limit set, then a restart; a torrent downloading (an
     /// odd pack, added or resumed), the setting off and on again, then a stop.
     fn end(&mut self) -> Result<(), TestCaseError> {
-        self.run(Step::Limit { direction: Direction::Download, bytes_per_sec: Some(2 << 20) })?;
-        self.run(Step::Limit { direction: Direction::Upload, bytes_per_sec: Some(8 << 10) })?;
+        self.run(Step::Limit { direction: Direction::Download, limit: SpeedLimit::new(2 << 20).ok() })?;
+        self.run(Step::Limit { direction: Direction::Upload, limit: SpeedLimit::new(SpeedLimit::MIN).ok() })?;
         self.run(Step::Restart)?;
         self.run(Step::Add { pack: 1, paused: false })?;
         if !self.added[&1].running {
@@ -402,28 +399,17 @@ impl Case {
                 self.stored.keep_awake = on.unwrap_or(false);
                 self.client.set_setting(Setting::KeepAwake(on)).unwrap()
             }
-            Step::Seeding { at, value } => {
-                let set = self.client.set_setting(Setting::StopSeeding { at, value });
-                let parsed = match at {
-                    SeedingLimit::Ratio => value.map(Ratio::new).transpose().map(|r| self.stored.seeding.ratio = r),
-                    SeedingLimit::Time => value.map(SeedTime::new).transpose().map(|t| self.stored.seeding.time = t),
-                };
-                if let Err(problem) = parsed {
-                    let expected = Refusal::StopSeeding { at, problem };
-                    prop_assert!(matches!(&set, Err(Failure::Refused(r)) if *r == expected), "{:?}", set);
-                }
-                self.client.settings().unwrap()
+            Step::SeedRatio(ratio) => {
+                self.stored.seeding.ratio = ratio;
+                self.client.set_setting(Setting::SeedRatio(ratio)).unwrap()
             }
-            Step::Limit { direction, bytes_per_sec } => {
-                let set = self.client.set_setting(Setting::SpeedLimit { direction, bytes_per_sec });
-                match bytes_per_sec.map(SpeedLimit::new).transpose() {
-                    Ok(limit) => self.stored.speed_limits.set(direction, limit),
-                    Err(problem) => {
-                        let expected = Refusal::SpeedLimit { direction, problem };
-                        prop_assert!(matches!(&set, Err(Failure::Refused(r)) if *r == expected), "{:?}", set);
-                    }
-                }
-                self.client.settings().unwrap()
+            Step::SeedTime(time) => {
+                self.stored.seeding.time = time;
+                self.client.set_setting(Setting::SeedTime(time)).unwrap()
+            }
+            Step::Limit { direction, limit } => {
+                self.stored.speed_limits.set(direction, limit);
+                self.client.set_setting(Setting::SpeedLimit { direction, limit }).unwrap()
             }
             Step::ConnectDuringRestart(port) => {
                 self.stored.listen_port = ListenPort::Pinned(port);

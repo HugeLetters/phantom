@@ -22,10 +22,7 @@ pub mod port;
 use std::collections::VecDeque;
 
 use port::State as ListenPort;
-use proto::{
-    AbsolutePath, Ratio, Refusal, SeedTime, SeedingLimit, SeedingLimits, Setting, SettingChange, SettingName, SpeedLimit, SpeedLimits,
-    Unavailable,
-};
+use proto::{AbsolutePath, Refusal, SeedingLimits, Setting, SettingChange, SettingName, SpeedLimits, Unavailable};
 
 /// The service's settings: plain data. The service keeps them in `settings.json`, in a format of
 /// its own (`service/src/settings.rs`).
@@ -105,7 +102,8 @@ impl Command {
             | Setting::Upnp(_)
             | Setting::KeepAwake(_)
             | Setting::SpeedLimit { .. }
-            | Setting::StopSeeding { .. } => None,
+            | Setting::SeedRatio(_)
+            | Setting::SeedTime(_) => None,
         };
         Command::Set { setting, by, unreachable }
     }
@@ -172,17 +170,9 @@ fn set(settings: &Settings, setting: &Setting, unreachable: Option<&Unavailable>
         }
         Setting::Upnp(upnp) => new.upnp = upnp.unwrap_or(Settings::default().upnp),
         Setting::KeepAwake(on) => new.keep_awake = on.unwrap_or(Settings::default().keep_awake),
-        Setting::StopSeeding { at, value } => {
-            let refused = |problem| Refusal::StopSeeding { at: *at, problem };
-            match at {
-                SeedingLimit::Ratio => new.seeding.ratio = value.map(Ratio::new).transpose().map_err(refused)?,
-                SeedingLimit::Time => new.seeding.time = value.map(SeedTime::new).transpose().map_err(refused)?,
-            }
-        }
-        Setting::SpeedLimit { direction, bytes_per_sec } => {
-            let limit = bytes_per_sec.map(SpeedLimit::new).transpose();
-            new.speed_limits.set(*direction, limit.map_err(|problem| Refusal::SpeedLimit { direction: *direction, problem })?);
-        }
+        Setting::SeedRatio(ratio) => new.seeding.ratio = *ratio,
+        Setting::SeedTime(time) => new.seeding.time = *time,
+        Setting::SpeedLimit { direction, limit } => new.speed_limits.set(*direction, *limit),
     }
     Ok(new)
 }
