@@ -44,6 +44,7 @@
 
 use std::collections::BTreeSet;
 
+use client::display::Sentence;
 use client::display::app::Copied;
 use proto::{Action, Answer, Priority, TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal};
 use rune::Tx;
@@ -169,9 +170,9 @@ pub enum Offer {
 impl Offer {
     /// Why it can't be done now, as a greyed item's tip says it (`client::display`): the service's
     /// answer, "Already paused", "Coming back from an Undo"; none where it isn't the service's.
-    pub fn why(&self) -> Option<String> {
+    pub fn why(&self) -> Option<Sentence> {
         match self {
-            Offer::Disabled(Some(answer)) => client::display::torrents::why_off(&[answer], &crate::ui::sentence_path),
+            Offer::Disabled(Some(answer)) => client::display::torrents::why_off(&[answer]),
             Offer::Disabled(None) | Offer::Hidden | Offer::Enabled => None,
         }
     }
@@ -1425,10 +1426,8 @@ impl Command {
             Command::App(_) | Command::Sheet(_) => return None,
         };
         let off: Vec<&Answer> = torrents.iter().map(|t| t.actions.get(action)).filter(|a| **a != Answer::Does).collect();
-        let why = client::display::torrents::why_off(&off, &crate::ui::sentence_path)?;
-        off.into_iter()
-            .find(|a| client::display::torrents::why_off(&[a], &crate::ui::sentence_path).as_deref() == Some(why.as_str()))
-            .cloned()
+        let why = client::display::torrents::why_off(&off)?;
+        off.into_iter().find(|a| client::display::torrents::why_off(&[a]).as_ref() == Some(&why)).cloned()
     }
 
     /// Whether the menu bar and the main menu list it in `ctx`: not for a command that hides when
@@ -1582,7 +1581,7 @@ mod tests {
         let (a, b) = (torrent(0, &[Action::Resume]), torrent(1, &[Action::Resume]));
         let paused = Offer::Disabled(Some(Answer::DoesNothing { why: Why::AlreadyStopped }));
         assert_eq!(offer(OnTorrents::Pause, &[&a, &b], Focus::List), paused);
-        assert_eq!(paused.why().as_deref(), Some("Already paused"));
+        assert_eq!(paused.why().as_ref().map(Sentence::as_str), Some("Already paused"));
         assert!(!paused.comes_back());
         assert_eq!(offer(OnTorrents::Pause, &[&a, &b], Focus::Modal), Offer::Disabled(None), "a dialog stops it, not the service");
         let (c, d) = (torrent(2, &[Action::Rename]), torrent(3, &[Action::Rename]));
@@ -1598,7 +1597,7 @@ mod tests {
         let moving = with(6, |_| Answer::Refused { why: R::Moving });
         let (e, f) = (checking(7), checking(8));
         let most = offer(OnTorrents::Check, &[&e, &moving, &f], Focus::List);
-        assert_eq!(most.why().as_deref(), Some("Already being checked"), "the answer most have");
+        assert_eq!(most.why().as_ref().map(Sentence::as_str), Some("Already being checked"), "the answer most have");
 
         let back = with(9, |_| Answer::Refused { why: R::BeingPutBack });
         let ctx = Context {
@@ -1608,8 +1607,12 @@ mod tests {
         };
         let off = Command::from(OnTorrents::Resume).offer(&Context { selected: Selected { torrents: vec![&back] }, ..ctx.clone() });
         assert!(off.comes_back(), "{off:?}");
-        assert_eq!(off.why().as_deref(), Some("Coming back from an Undo"));
-        assert_eq!(Command::from(OnTorrents::Remove).offer(&ctx).why().as_deref(), Some("Coming back from an Undo"), "off for it alone");
+        assert_eq!(off.why().as_ref().map(Sentence::as_str), Some("Coming back from an Undo"));
+        assert_eq!(
+            Command::from(OnTorrents::Remove).offer(&ctx).why().as_ref().map(Sentence::as_str),
+            Some("Coming back from an Undo"),
+            "off for it alone"
+        );
     }
 
     /// With nothing selected no torrent command is offered.

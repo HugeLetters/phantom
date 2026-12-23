@@ -62,10 +62,10 @@ fn info_lines(t: &TorrentInfo) -> Vec<(&'static str, String, &'static str)> {
 }
 
 /// The problem it has, short, with its longer wording if there's one.
-fn reason(s: &Phantom, t: &TorrentInfo) -> Option<(String, Option<String>)> {
+fn reason(s: &Phantom, t: &TorrentInfo) -> Option<(String, Option<display::Sentence>)> {
     let files = s.pane.details.as_ref().filter(|d| d.id == t.id).map_or(&[][..], |d| &d.files[..]);
     let count = |marked: fn(&proto::File) -> bool| files.iter().filter(|f| marked(f)).count();
-    display::app::pane_reason(&t.status, count(|f| f.missing), count(|f| f.mismatched), &crate::ui::sentence_path)
+    display::app::pane_reason(&t.status, count(|f| f.missing), count(|f| f.mismatched))
 }
 
 /// The name and the path stop at this share of the header's width, however wide it is: shortened
@@ -156,7 +156,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                     (
                         width,
                         match more {
-                            Some(more) => text.help(more),
+                            Some(more) => ui.helped(text, &more),
                             None => text,
                         },
                     )
@@ -407,7 +407,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 }
                 "path" => {
                     // As `Ui::path` shows a path, in the list's own font: cut to the column (as laid out
-                    // last) keeping the file's name and folder, the whole path on disk on hover, and a placed
+                    // last), the whole path on disk on hover, and a placed
                     // file's original path under it (#358, Q8).
                     let path = cui.path_of("file-path", &f.path).in_cell().whole(on_disk_at(s, f));
                     let path = match s.pane.files.laid_out_width("path") {

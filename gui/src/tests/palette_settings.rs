@@ -93,7 +93,7 @@ fn keep_awake(d: &Desk) -> Option<bool> {
 }
 
 fn notice(d: &Desk) -> Option<(String, bool)> {
-    d.main.state.bar.newest().map(|n| (n.short.clone(), n.undo().is_some()))
+    d.main.state.bar.newest().map(|n| (n.short.to_string(), n.undo().is_some()))
 }
 
 /// A name is matched by its letters in order, the first starting a word, for settings as for

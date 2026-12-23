@@ -27,6 +27,7 @@ mod label_tests;
 pub mod moving;
 pub mod notice;
 pub mod reach;
+mod sentence;
 pub mod settings;
 #[cfg(test)]
 mod tests;
@@ -35,9 +36,11 @@ pub mod undo;
 
 #[allow(unused_imports, reason = "each submodule reads the others' words through `super::*`")]
 use self::{app::*, connection::*, moving::*, notice::*, settings::*, torrents::*, undo::*};
+pub(crate) use sentence::said;
 
 // `connection_why` and `add_failure`: the pinned words of a lost connection (#780) read them here.
 pub use connection::connection_why;
+pub use sentence::{Piece, Sentence};
 pub use settings::{
     listen_port, listen_port_in_use, ratio, records_set_aside_why, records_unreadable_why, seed_time, setting_undone, settings_reset,
     speed_limit, value_problem,
@@ -68,17 +71,16 @@ pub fn duration(d: Duration) -> String {
     }
 }
 
-/// How a sentence writes a path in it: the CLI writes it whole ([`full`]), where it's copied and pasted
-/// in a terminal; the app writes it as it writes a path line (`~` for home, cut in the middle).
-pub type Show<'a> = &'a dyn Fn(&Path) -> String;
-
-/// A path whole, as the operating system writes it: what the CLI shows.
-pub fn full(path: &Path) -> String {
-    path.display().to_string()
+fn paths(files: &[AbsolutePath]) -> Sentence {
+    listed(files.iter().map(|f| -> &Path { f }))
 }
 
-fn paths(files: &[AbsolutePath], show: Show) -> String {
-    files.iter().map(|f| show(f)).collect::<Vec<_>>().join(", ")
+/// `paths` one after the other: "/d/a.mkv, /d/b.mkv".
+fn listed<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Sentence {
+    paths.into_iter().fold(Sentence::default(), |all, path| match all.is_empty() {
+        true => path.into(),
+        false => said![all, ", ", path],
+    })
 }
 
 /// What a menu item says of `n` selected torrents: nothing for one (or none), " 3 torrents" for more.

@@ -233,8 +233,8 @@ fn status_word(s: &Phantom, t: &TorrentInfo) -> &'static str {
 
 /// The tip of a toggle shown disabled: why, as the service answers its command for its torrent
 /// ("Coming back from an Undo", #468; "Already paused"), else its status word.
-pub(crate) fn toggle_off_tip(t: &TorrentInfo, offer: &crate::commands::Offer) -> String {
-    offer.why().unwrap_or_else(|| display::status(&t.status).to_owned())
+pub(crate) fn toggle_off_tip(t: &TorrentInfo, offer: &crate::commands::Offer) -> display::Sentence {
+    offer.why().unwrap_or_else(|| display::status(&t.status).into())
 }
 
 /// How far a press travels before it's a drag of its column, not a click that sorts.

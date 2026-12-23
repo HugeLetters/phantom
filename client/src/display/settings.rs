@@ -116,7 +116,7 @@ pub fn cant_read_gui_json() -> &'static str {
 /// What the list behind [`cant_read_gui_json`] says: the file, why it couldn't be read, and what
 /// Phantom did about it.
 pub fn gui_json_listing(file: &std::path::Path, reason: &str) -> Listing {
-    Listing { groups: vec![vec![Line::Path(file.display().to_string()), Line::Muted(sentence(reason))]] }
+    Listing { groups: vec![vec![Line::Path(file.display().to_string()), Line::Muted(sentence(reason).into())]] }
         .then(vec![Line::Muted("The window settings are back to their defaults".into())])
 }
 
@@ -141,7 +141,7 @@ pub fn records_unreadable() -> &'static str {
 /// What the list behind [`records_unreadable`] says: the torrent by its name, "a torrent" when its
 /// name can't be read either, that it's no longer in the list, and that its files weren't touched.
 pub fn records_unreadable_listing(name: Option<&str>) -> Listing {
-    Listing { groups: vec![vec![Line::Muted(records_unreadable_why(name))]] }
+    Listing { groups: vec![vec![Line::Muted(records_unreadable_why(name).into())]] }
 }
 
 /// [`records_unreadable_listing`]'s words.
@@ -275,8 +275,8 @@ pub fn replace_theme(name: &str) -> String {
 /// default:", then where the file as it was is kept.
 pub fn settings_reset_listing(names: &[String], copy: &str) -> Listing {
     let mut group = vec![Line::Muted("Reset to the default:".into())];
-    group.extend(names.iter().map(|n| Line::Name(n.clone())));
-    Listing { groups: vec![group] }.then(vec![Line::Muted(format!("Kept as {copy}"))])
+    group.extend(names.iter().map(|n| Line::Name(n.into())));
+    Listing { groups: vec![group] }.then(vec![Line::Muted(format!("Kept as {copy}").into())])
 }
 
 /// The status bar's line of a settings-reset notice: the settings are named in its list (#87).

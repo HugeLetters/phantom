@@ -20,10 +20,10 @@ mod menu;
 mod notice;
 mod palette;
 mod path;
-pub use path::sentence_path;
 mod popover;
 mod progress;
 mod scroll_fade;
+mod sentence;
 mod sheet;
 mod status;
 mod table;
@@ -58,6 +58,7 @@ pub use palette::PaletteRow;
 pub(crate) use path::shown;
 pub use progress::Bar;
 pub use scroll_fade::fading;
+pub use sentence::note_words;
 #[cfg(test)]
 pub use sheet::CHIP_REACH;
 pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, titlebar};
@@ -67,7 +68,7 @@ pub use status::Tone;
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
-pub use text::{shorten_middle, shorten_path, shorten_path_after};
+pub use text::{shorten_middle, shorten_path};
 #[cfg(test)]
 pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags};
 pub use text_field::{Editor, FieldData};

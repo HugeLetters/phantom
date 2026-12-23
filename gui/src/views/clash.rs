@@ -62,7 +62,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         ui.dialog("clash", &title, body, foot, close, |_: &mut Phantom, _: &KeyEvent, _: &mut Tx| false, layer);
         // Over the dialog, under its field.
         if let Some(why) = clash.renaming.as_ref().and_then(|n| n.note()) {
-            ui.tooltip_under("clash-name-note", "clash-name-field", &display::name_problem(why), layer);
+            ui.tooltip_under("clash-name-note", "clash-name-field", display::name_problem(why), layer);
         }
         return;
     }
@@ -212,7 +212,7 @@ fn names_dialog(clash: &Clash, names: &Names, ui: &Ui, window: Option<(f32, f32)
     // Over the dialog, under its field.
     for (i, f) in names.fields.iter().enumerate() {
         if let Some(why) = f.note() {
-            ui.tooltip_under(&format!("clash-name-note-{i}"), &format!("clash-name-field-{i}"), &why, layer);
+            ui.tooltip_under(&format!("clash-name-note-{i}"), &format!("clash-name-field-{i}"), why, layer);
         }
     }
 }

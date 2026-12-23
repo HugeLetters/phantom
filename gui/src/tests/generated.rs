@@ -406,7 +406,7 @@ impl Note {
         match (self.undo, self.moved) {
             (Some(Press::Remove), _) => "Couldn't undo the Remove".into(),
             (Some(Press::Delete), _) => "Couldn't undo the Delete".into(),
-            (None, true) => client::display::torrents::command_failed_of(Do::Move, &self.failed[0].0),
+            (None, true) => client::display::torrents::command_failed_of(Do::Move, &self.failed[0].0).to_string(),
             (None, false) => client::display::torrents::adds_failed(self.failed.len(), self.total),
         }
     }
@@ -426,7 +426,7 @@ impl Note {
     fn move_refused(id: TorrentId, why: proto::TorrentRefusal) -> Note {
         let name = if id == 0 { "a" } else { "Album" };
         let failure = client::Failure::Refused(proto::Refusal::Torrent { id, why });
-        let (what, why) = client::display::torrents::command_failure(name, &failure, &client::display::full);
+        let (what, why) = client::display::torrents::command_failure(name, &failure);
         Note { total: 1, failed: vec![(what, why)], moved: true, undo: None }
     }
 
@@ -1414,7 +1414,7 @@ impl StateMachineTest for Screen {
                     rt.key(shortcuts::keys(crate::commands::InApp::Undo)[0].event());
                 }
                 step(rt);
-                let short = newest_told(&rt.state).map(|n| n.short.clone()).unwrap_or_default();
+                let short = newest_told(&rt.state).map(|n| n.short.to_string()).unwrap_or_default();
                 match &rows.undid {
                     Some((back, refused, places)) if !back.is_empty() => {
                         assert!(short.to_lowercase().contains("back"), "the status bar says what came back: {short:?}");
@@ -1447,7 +1447,7 @@ impl StateMachineTest for Screen {
                             let newest = rt.state.bar.entries().last().map(|e| e.notice.clone()).expect("a notice");
                             assert!(
                                 newest.short == client::display::undo::already_in_list()
-                                    || (newest.severity == Severity::Error && newest.short.starts_with("Couldn't undo the ")),
+                                    || (newest.severity == Severity::Error && newest.short.as_str().starts_with("Couldn't undo the ")),
                                 "the status bar says why: {:?}",
                                 newest.short
                             )
@@ -1766,7 +1766,7 @@ impl StateMachineTest for Screen {
         }
         // The status bar tells of no failed add but as an error.
         assert!(
-            newest_told(s).is_none_or(|n| !tells_of_failure(&n.short)),
+            newest_told(s).is_none_or(|n| !tells_of_failure(n.short.as_str())),
             "the status bar tells of no add's failure but as an error: {:?}",
             newest_told(s)
         );
@@ -1774,7 +1774,7 @@ impl StateMachineTest for Screen {
         // until dismissed, one per batch, oldest first; nothing else is an error.
         let errors: Vec<&crate::bar::machine::Entry> = s.bar.entries().iter().filter(|e| e.notice.severity == Severity::Error).collect();
         assert_eq!(
-            errors.iter().map(|e| e.notice.short.clone()).collect::<Vec<_>>(),
+            errors.iter().map(|e| e.notice.short.to_string()).collect::<Vec<_>>(),
             rows.errors.iter().map(Note::title).collect::<Vec<_>>(),
             "the error notices"
         );
@@ -1858,7 +1858,8 @@ impl StateMachineTest for Screen {
                 let icon = crate::model::toggle_icon(t);
                 assert_eq!(button.label.as_deref(), Some(if icon == Do::Pause { "Pause" } else { "Resume" }), "torrent {}'s toggle", t.id);
                 let offer = crate::commands::row_toggle(s, t).1;
-                let tip = (!offer.enabled()).then(|| offer.why().unwrap_or_else(|| client::display::status(&t.status).to_owned()));
+                let tip = (!offer.enabled())
+                    .then(|| offer.why().map_or_else(|| client::display::status(&t.status).to_owned(), |why| crate::ui::note_words(&why)));
                 assert_eq!(button.help.is_some() && button.help == tip, tip.is_some(), "torrent {}: disabled only when it can't act", t.id);
             }
         }
@@ -1945,7 +1946,7 @@ fn check_landed(rt: &Runtime<Phantom>, rows: &Rows, frame: u64) {
                 // with the popover still closed; its list is what a click on the bar shows.
                 assert!(!s.bar.is_open(), "the error of {note:?} didn't open the popover at frame {frame}");
                 assert!(
-                    s.bar.entries().iter().any(|e| e.notice.severity == Severity::Error && e.notice.short == note.title()),
+                    s.bar.entries().iter().any(|e| e.notice.severity == Severity::Error && e.notice.short == note.title().as_str()),
                     "{note:?} is in the status bar from frame {frame}"
                 );
             }

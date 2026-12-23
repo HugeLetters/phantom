@@ -20,7 +20,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use client::display;
+use client::display::{self, Sentence};
 use proto::{File, FileName, FilePath, FolderOnDisk, NameProblem, NotPlaced, TorrentId, TorrentRefusal};
 use rune::{TextEdit, Tx};
 
@@ -43,10 +43,10 @@ pub enum Refused {
 }
 
 impl Refused {
-    pub fn words(&self) -> String {
+    pub fn words(&self) -> Sentence {
         match self {
-            Refused::Name(problem) => display::name_problem(*problem),
-            Refused::Placed(why) => display::moving::place_refused(why, &crate::ui::sentence_path),
+            Refused::Name(problem) => display::name_problem(*problem).into(),
+            Refused::Placed(why) => display::moving::place_refused(why),
         }
     }
 }
@@ -68,7 +68,7 @@ pub struct FileRename {
 
 impl FileRename {
     /// Why the text in the field isn't taken, while it's the text Return was refused for.
-    pub fn note(&self) -> Option<String> {
+    pub fn note(&self) -> Option<Sentence> {
         self.refused.as_ref().filter(|(text, _)| *text == self.field.text).map(|(_, why)| why.words())
     }
 }

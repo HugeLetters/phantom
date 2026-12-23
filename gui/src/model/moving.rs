@@ -95,7 +95,7 @@ pub struct NameField {
 
 impl NameField {
     /// Why the text in the field isn't taken, while it's the text Return was refused for.
-    pub fn note(&self) -> Option<String> {
+    pub fn note(&self) -> Option<display::Sentence> {
         self.refused.as_ref().filter(|(text, _)| *text == self.field.text).map(|(_, why)| why.words())
     }
 }
@@ -414,7 +414,7 @@ fn prepare(s: &Phantom, ids: Vec<TorrentId>, to: AbsolutePath, leaves: Option<No
             Some(t) => skipped.push(Unmoved {
                 id: *id,
                 name: t.display_name().to_owned(),
-                why: display::torrents::why_off(&[t.actions.get(Action::Move)], &crate::ui::sentence_path).unwrap_or_default().into(),
+                why: display::torrents::why_off(&[t.actions.get(Action::Move)]).unwrap_or_default().into(),
             }),
             // Not listed yet (a scene before its first snapshot): the service says whether it moves.
             None => order.push(*id),
@@ -904,11 +904,9 @@ fn send(s: &mut Phantom, move_: Move, chosen: BTreeMap<TorrentId, (Choice, Vec<F
     let mut moves = Vec::new();
     for id in order {
         match chosen.get(&id) {
-            Some((Choice::Skip, _)) => skipped.push(Unmoved {
-                id,
-                name: name(s, id),
-                why: display::moving::not_moved(&NotMoved::Cancelled, &crate::ui::sentence_path).into(),
-            }),
+            Some((Choice::Skip, _)) => {
+                skipped.push(Unmoved { id, name: name(s, id), why: display::moving::not_moved(&NotMoved::Cancelled).into() })
+            }
             Some((Choice::Use(choice), found)) => moves.push(MoveOf {
                 id,
                 clash: Some(proto::Answered { choice: *choice, found: found.clone() }),
@@ -975,7 +973,7 @@ fn one(s: &mut Phantom, id: TorrentId, failed: Vec<(TorrentId, Failure)>, to: &A
         return;
     }
     let name = name(s, id);
-    let (what, why) = display::torrents::command_failure(&name, &failure, &crate::ui::sentence_path);
+    let (what, why) = display::torrents::command_failure(&name, &failure);
     told(s, AddFailure { what, why, request: None }, retry::moving(s, &[id], to.clone()));
 }
 
@@ -983,14 +981,10 @@ fn one(s: &mut Phantom, id: TorrentId, failed: Vec<(TorrentId, Failure)>, to: &A
 /// more ("Its new folder changed while it waited: …").
 fn unmoved_by(s: &Phantom, id: TorrentId, failure: &Failure) -> Unmoved {
     match failure {
-        _ if cancelled(failure) => {
-            Unmoved { id, name: name(s, id), why: display::moving::not_moved(&NotMoved::Cancelled, &crate::ui::sentence_path).into() }
-        }
-        Failure::Refused(Refusal::Torrent { why, .. }) => {
-            Unmoved { id, name: name(s, id), why: display::torrents::refused_why(why, &crate::ui::sentence_path) }
-        }
+        _ if cancelled(failure) => Unmoved { id, name: name(s, id), why: display::moving::not_moved(&NotMoved::Cancelled).into() },
+        Failure::Refused(Refusal::Torrent { why, .. }) => Unmoved { id, name: name(s, id), why: display::torrents::refused_why(why) },
         Failure::Refused(_) | Failure::Failed(_) | Failure::Lost(_) | Failure::Stuck { .. } | Failure::Error(_) => {
-            let (what, why) = display::torrents::command_failure(&name(s, id), failure, &crate::ui::sentence_path);
+            let (what, why) = display::torrents::command_failure(&name(s, id), failure);
             Unmoved { id, name: what, why }
         }
     }
@@ -1025,7 +1019,5 @@ fn tell(s: &mut Phantom, id: TorrentId, why: &str, actions: Vec<NoticeAction>) {
 /// A Move that failed, as any failed command is told: "Couldn't move “name”", and why under it.
 fn told(s: &mut Phantom, failed: AddFailure, actions: Vec<NoticeAction>) {
     let title = display::torrents::command_failed_of(Action::Move, &failed.what);
-    s.bar.tell(
-        Notice { more: Some(Listing::reason(&failed.why)), ..Notice::error(title).naming(failed.what.as_str()) }.with_actions(actions),
-    );
+    s.bar.tell(Notice { more: Some(Listing::reason(&failed.why)), ..Notice::error(title) }.with_actions(actions));
 }

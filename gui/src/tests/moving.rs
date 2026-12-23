@@ -1190,7 +1190,7 @@ fn move_to_lists_at_most_five_recent_folders_and_other_asks() {
     assert!(rt.file_dialog().is_some(), "Other… asks where");
 }
 
-/// A clashing file's path takes one line, cut in the middle with its file name and folder kept, and the
+/// A clashing file's path takes one line, cut as `Ui::path` cuts one, and the
 /// whole path on hover (#87); the dialog stays within the window.
 #[test]
 fn a_clashing_path_too_long_for_a_line_is_cut_in_the_middle() {
@@ -1334,7 +1334,7 @@ fn a_move_of_an_unchecked_torrent_is_refused_check_first() {
     settle(&mut rt);
     let t = find_torrent(&rt, 0);
     assert!(!t.actions.does(Action::Move), "Move to… off");
-    let why = client::display::torrents::why_off(&[t.actions.get(Action::Move)], &client::display::full).unwrap_or_default();
+    let why = client::display::torrents::why_off(&[t.actions.get(Action::Move)]).unwrap_or_default();
     assert_eq!(why, "Its files haven't been checked: Check first");
     let was = t.location.clone();
     rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Volumes/Big")));

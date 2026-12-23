@@ -322,7 +322,7 @@ fn priority_is_greyed_with_its_tip_while_the_torrent_comes_back() {
     let entries = crate::views::file_menu::entries(&items, None, None);
     let [Entry::Disabled { label, why, .. }] = entries.as_slice() else { panic!("one greyed item, {}", entries.len()) };
     assert_eq!(label, "Priority");
-    assert_eq!(why.as_deref(), Some("Coming back from an Undo"));
+    assert_eq!(why.as_ref().map(|w| w.as_str()), Some("Coming back from an Undo"));
 }
 
 /// Sorted by Priority, the files go High, Normal, Low, Off; descending, the other way round.
@@ -633,7 +633,7 @@ fn move_to_trash_of_a_mixed_selection_moves_only_the_files_on_disk() {
     let sent: Vec<TorrentCommand> =
         probe.commands().into_iter().map(|(_, c)| c).filter(|c| matches!(c, TorrentCommand::TrashFiles { .. })).collect();
     assert_eq!(sent, [TorrentCommand::TrashFiles { files: vec![0, 2] }]);
-    let told = rt.state.bar.newest().map(|n| n.short.clone());
+    let told = rt.state.bar.newest().map(|n| n.short.to_string());
     assert_eq!(told.as_deref(), Some("Moved 2 files to the Trash"));
 }
 
@@ -687,7 +687,7 @@ fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_puts_the_old_co
     let back = file(&rt);
     assert_eq!((back.priority, back.on_disk), (Priority::Off, true), "the priority it had: {back:?}");
     assert_eq!(back.progress_bytes, Some(10 * MIB), "the old copy is back: {back:?}");
-    let told = rt.state.bar.newest().map(|n| n.short.clone()).unwrap_or_default();
+    let told = rt.state.bar.newest().map(|n| n.short.to_string()).unwrap_or_default();
     assert!(!told.contains("Couldn't"), "{told}");
     assert!(probe.commands().iter().all(|(_, c)| !matches!(c, TorrentCommand::Check)), "the service checks it itself");
 }
@@ -845,11 +845,11 @@ fn the_file_list_has_no_ring_of_its_own_while_the_keys_move_its_selection() {
     assert!(rings.is_empty(), "rings drawn around more than a row: {rings:?}");
 }
 
-/// A path too long for the File column is shown as `Ui::path` shows one: cut in the middle so the
-/// file's name and its folder stay, the whole path on disk (below the torrent's folder) on hover, in
+/// A path too long for the File column is shown as `Ui::path` shows one: cut in pairs of segments, its
+/// first and last whole, the whole path on disk (below the torrent's folder) on hover, in
 /// the list's own font and row. Wide enough, it's whole, still with the whole path on hover (#1250).
 #[test]
-fn a_long_path_in_the_files_list_keeps_its_name_and_folder_and_is_whole_on_hover() {
+fn a_long_path_in_the_files_list_is_cut_and_is_whole_on_hover() {
     const LONG: &str = "Season 01/Extras and bonus material from the collector's edition box set/Interviews/Director.mkv";
     let file = |index: usize, path: &str| File {
         original: None,
@@ -884,10 +884,9 @@ fn a_long_path_in_the_files_list_keeps_its_name_and_folder_and_is_whole_on_hover
         assert_eq!(shown.help.as_deref(), Some(whole.as_str()), "{w}: the whole path on hover");
         if cut {
             assert!(
-                text.contains('…') && text.ends_with("/Interviews/Director.mkv"),
-                "{w}: cut in the middle, name and folder kept: {text:?}"
+                text.contains('…') && text.starts_with("Season 01/") && text.ends_with("/Director.mkv"),
+                "{w}: cut between its first folder and its name: {text:?}"
             );
-            assert!(text.starts_with("Season 01"), "{w}: its start kept: {text:?}");
         } else {
             assert_eq!(text, LONG, "{w}: whole where it fits");
         }

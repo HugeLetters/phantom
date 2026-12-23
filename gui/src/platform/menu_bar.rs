@@ -61,7 +61,8 @@ pub fn sync(s: &Phantom, tx: &mut Tx) {
         }
         // A greyed item says why in its tip.
         for menu in &menus {
-            let tips: Vec<(&str, Option<&str>)> = menu.own().map(|o| (o.title.as_str(), o.why.as_deref())).collect();
+            let words: Vec<_> = menu.own().map(|o| (o.title.as_str(), o.why.as_ref().map(crate::ui::note_words))).collect();
+            let tips: Vec<(&str, Option<&str>)> = words.iter().map(|(title, why)| (*title, why.as_deref())).collect();
             appkit::tips(menu.name, &tips);
         }
     }

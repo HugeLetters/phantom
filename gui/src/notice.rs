@@ -6,7 +6,7 @@
 //!
 //! The line holds the words Phantom writes: short, and known in advance ("Added the torrent",
 //! "Can't open the file", "Download limit undone"; a setting's name is Phantom's own), and, for a
-//! command that failed for one torrent, that torrent's name ([`Notice::naming`]: `Couldn't move “Sintel”`),
+//! command that failed for one torrent, that torrent's name (a piece of the line's [`Sentence`]: `Couldn't move “Sintel”`),
 //! which the bar cuts in the middle when it doesn't fit. Anything else
 //! from outside goes in the list, as [`Notice::with_names`], [`Notice::with_text`] or a [`Listing`]: file paths, file names,
 //! torrent names (and the names a user gave a theme), errors from macOS or a peer, and a change as
@@ -18,7 +18,7 @@
 
 use std::rc::Rc;
 
-use client::display;
+use client::display::{self, Sentence};
 use rune::Tx;
 
 use crate::bar::machine::NoticeId;
@@ -71,7 +71,7 @@ pub const LONG_SECS: f64 = 60.0;
 /// comes from `client::display`.
 #[derive(Clone)]
 pub struct Notice {
-    pub short: String,
+    pub short: Sentence,
     pub severity: Severity,
     /// What the list shows under the line: the names the line leaves out, and why. `None`: the
     /// line says all there is.
@@ -86,14 +86,11 @@ pub struct Notice {
     pub lasts: Lasts,
     /// A receipt of something that didn't happen ("Already in the list"): a neutral ⓘ instead of ✓.
     pub nothing: bool,
-    /// A torrent's name inside `short` (“…” and all, as `client::display` words it): the bar cuts
-    /// it in the middle when the line doesn't fit, and the whole line is on the hover.
-    pub named: Option<String>,
 }
 
 impl Notice {
     /// An information.
-    pub fn new(short: impl Into<String>) -> Self {
+    pub fn new(short: impl Into<Sentence>) -> Self {
         Self {
             short: short.into(),
             severity: Severity::Info,
@@ -102,12 +99,11 @@ impl Notice {
             of: Vec::new(),
             lasts: Lasts::UntilDismissed,
             nothing: false,
-            named: None,
         }
     }
 
     /// Why, as text in the list, muted: a reason from macOS or a peer, an explanation.
-    pub fn with_text(self, why: impl Into<String>) -> Self {
+    pub fn with_text(self, why: impl Into<Sentence>) -> Self {
         Self { more: Some(Listing::new("", why)), ..self }
     }
 
@@ -159,16 +155,11 @@ impl Notice {
         Self::new(display::settings::setting_undone_short(short)).brief().with_names(display::changed(undone, now))
     }
 
-    pub fn warning(short: impl Into<String>) -> Self {
+    pub fn warning(short: impl Into<Sentence>) -> Self {
         Self { severity: Severity::Warning, ..Self::new(short) }
     }
 
-    /// The line has the torrent's `name` in it, which the bar may cut.
-    pub fn naming(self, name: impl Into<String>) -> Self {
-        Self { named: Some(name.into()), ..self }
-    }
-
-    pub fn error(short: impl Into<String>) -> Self {
+    pub fn error(short: impl Into<Sentence>) -> Self {
         Self { severity: Severity::Error, ..Self::new(short) }
     }
 }
@@ -176,7 +167,7 @@ impl Notice {
 /// Prints the short line.
 impl std::fmt::Debug for Notice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Notice({:?})", self.short)
+        write!(f, "Notice({:?})", self.short.as_str())
     }
 }
 
@@ -207,8 +198,10 @@ impl Notice {
 
 /// What a press on a [`NoticeAction`] does.
 type Run = Rc<dyn Fn(&mut Phantom, &mut Tx, NoticeId)>;
-/// What a [`NoticeAction`] says of itself, as the app is now: its hint, or why it's off; nothing, if there's none.
-type Words = Rc<dyn Fn(&Phantom) -> Option<String>>;
+/// What a [`NoticeAction`]'s shortcut is, as the app is now, if it has one.
+type Hint = Rc<dyn Fn(&Phantom) -> Option<String>>;
+/// Why a [`NoticeAction`] is off, as the app is now, if it is.
+type Off = Rc<dyn Fn(&Phantom) -> Option<Sentence>>;
 /// Whether a [`NoticeAction`] is offered, as the app is now.
 type Check = Rc<dyn Fn(&Phantom) -> bool>;
 
@@ -222,10 +215,10 @@ pub struct NoticeAction {
     /// runs may tell a notice of its own).
     pub once: bool,
     /// Its shortcut, from the table, shown inside it, muted, while it's that key's.
-    pub hint: Option<Words>,
+    pub hint: Option<Hint>,
     /// Why it's off now, if it is: then it's drawn disabled, and a press on it says why, as a
     /// disabled button does (#89).
-    pub off: Option<Words>,
+    pub off: Option<Off>,
     /// It's an action's Undo, which the bar offers too, after its line.
     pub undo: bool,
     /// Whether it's offered now: `None`, always. Reveal in Finder is, while what it shows is on disk.

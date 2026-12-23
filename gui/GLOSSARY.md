@@ -199,8 +199,8 @@ torrent"; "The folder it was going into was moved, renamed or deleted while it w
 Anything from outside goes in the **list** behind it: file paths, file names, torrent names (and
 names a user gave a Look Preset), errors from macOS or a peer, a change as "old → new" ("10 MB/s →
 2 MB/s"; the setting's name stays in the line), the settings a reset reset ("Invalid settings were reset"). A
-**path or a link** has a line of its own in the list, cut in the middle with "…" when it's longer than the popover's width (its start and its last part stay, the whole of it on the hover), never inside a
-sentence; a failed magnet add shows the link's name (`dn=`) if it has one, else the
+**path or a link** has a line of its own in the list, cut in the middle with "…" when it's longer than the popover's width (a path by its segments: its first and last stay longest; the whole of it on the hover);
+one that a sentence has to name is a piece of that **sentence** (below); a failed magnet add shows the link's name (`dn=`) if it has one, else the
 link so. A **reason** is short words under the name that never repeat the line ("The new
 destination's disk is full", not "Not moved: …"), with the path under it ("Something is already
 at"). A notice whose path is on disk has **Reveal in
@@ -245,6 +245,13 @@ gone once it no longer holds. Not a button: no ›, no popover. Its hover says t
 do; Settings ▸ Network has the whole, a card above the settings that mend it, with a button where
 Phantom can open the place (System Settings, for Local Network). Reachable, or not known yet, the window says nothing.
 _Avoid_: offline, unreachable, firewalled
+
+**Sentence**:
+Words of Phantom's with paths and torrents' names in them, each a **piece** of its own down to the screen, as a
+`span` is in a web page: "Folder ~/Downloads/…/Album doesn't exist". A notice's line, a reason, a refusal and a warning are sentences.
+A path in one is cut to the line's room and shows the whole of itself on its own hover; the CLI prints the
+sentence whole. A plain string is a sentence of one piece.
+_Avoid_: rich text, formatted message
 
 **Timed notice**:
 A notice that leaves by itself once the notice list (the bar's popover) has been closed long enough:

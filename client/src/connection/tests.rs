@@ -763,7 +763,7 @@ fn cant() -> Cant {
 /// A `Cant` shown as an error (the CLI, a log) says what the window says.
 #[test]
 fn a_cant_as_an_error_is_worded_as_shown() {
-    assert_eq!(cant().to_string(), crate::display::connection::cant(&cant(), &crate::display::full));
+    assert_eq!(cant().to_string(), crate::display::connection::cant(&cant()).as_str());
 }
 
 /// A world that keeps every state the connection told it of.

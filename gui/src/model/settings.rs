@@ -1148,7 +1148,7 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<
             };
             match of {
                 Some(theme) => {
-                    Notice { more: told.more.map(|list| list.then(vec![crate::notice::Line::Muted(format!("In {theme}"))])), ..told }
+                    Notice { more: told.more.map(|list| list.then(vec![crate::notice::Line::Muted(format!("In {theme}").into())])), ..told }
                 }
                 None => told,
             }

@@ -107,7 +107,7 @@ pub struct Phantom {
     /// What became of the entries that left it (#200).
     pub undos: undone::Undos,
     /// Why a notice's action is off, once it was pressed while off: shown under it.
-    pub why_off_note: Option<String>,
+    pub why_off_note: Option<display::Sentence>,
     /// The torrents an undo is putting back, timed for their Restoring status (#468).
     pub restoring: restoring::Restoring,
     /// The changes ⌘Z takes back, torrent actions and settings changes in one list (#221, #255).
@@ -321,7 +321,7 @@ impl Batch {
                     self.total += 1;
                     self.failed.push(AddFailure {
                         what: what(request),
-                        why: display::torrents::add_failure(&e, &crate::ui::sentence_path).into(),
+                        why: display::torrents::add_failure(&e).into(),
                         request: Some(Asked { request: request.clone(), to: to.clone(), by_field: self.field.is_some() }),
                     });
                 }
@@ -1019,7 +1019,7 @@ pub(crate) fn refused_asked(s: &mut Phantom, mut seqs: Vec<u64>, failure: &clien
 /// A torrent of a selection's undo that didn't come back (#235): one added again since says so, short
 /// (nothing was touched); another, "Couldn't undo Delete of X", and why (more, in the popover).
 pub(crate) fn not_back_notice(not: &proto::NotBack) -> Notice {
-    match display::undo::not_back_line(not, &crate::ui::sentence_path) {
+    match display::undo::not_back_line(not) {
         (short, list) if matches!(not.why, proto::CantUndo::InList) => Notice::new(short).brief().nothing_done().with_listing(list),
         (short, list) => cant_undo(short, list, &not.why, Some(&not.torrent.name)),
     }
@@ -1028,7 +1028,7 @@ pub(crate) fn not_back_notice(not: &proto::NotBack) -> Notice {
 /// An undo that couldn't be done: an error, as every "Couldn't undo" is, with Reveal in Finder for
 /// what's in its way, while that's on disk.
 fn cant_undo(short: String, list: crate::notice::Listing, why: &proto::CantUndo, name: Option<&str>) -> Notice {
-    let path = display::undo::cant_undo_reason(why, &[], &display::full).paths.first().map(std::path::PathBuf::from);
+    let path = display::undo::cant_undo_reason(why, &[]).paths.first().map(std::path::PathBuf::from);
     let mut actions: Vec<NoticeAction> = path.iter().map(|p| NoticeAction::reveal(p)).collect();
     // Another torrent has its files (#371): the refused one stays off the list and its step is
     // dropped, so its link, kept in the refusal, is how to add it again.
@@ -1062,7 +1062,7 @@ pub fn undo_notices(undone: &Result<proto::Undone, client::Failure>, undos: &Und
             ]
         }
         Err(client::Failure::Refused(proto::Refusal::Undo { undo, why })) => {
-            let (short, list) = display::undo::cant_undo_line(undo, why, &crate::ui::sentence_path);
+            let (short, list) = display::undo::cant_undo_line(undo, why);
             let name = match &undo.torrents[..] {
                 [one] => Some(one.name.as_str()),
                 _ => None,
@@ -1150,7 +1150,7 @@ fn command_holding(
             let failed: Vec<AddFailure> = failed
                 .iter()
                 .map(|(id, e)| {
-                    let (what, why) = display::torrents::command_failure(&named(*id), e, &crate::ui::sentence_path);
+                    let (what, why) = display::torrents::command_failure(&named(*id), e);
                     AddFailure { what, why, request: None }
                 })
                 .collect();
@@ -1159,7 +1159,7 @@ fn command_holding(
             let one = (total == 1 && failed.len() == 1).then(|| failed[0].what.clone());
             let title = match &one {
                 Some(name) => display::torrents::command_failed_of(action, name),
-                None => display::commands_failed(action, failed.len(), total),
+                None => display::commands_failed(action, failed.len(), total).into(),
             };
             let list = match &one {
                 Some(_) => Listing::reason(&failed[0].why),
@@ -1191,10 +1191,6 @@ fn command_holding(
                 | Action::Replace => Vec::new(),
             };
             let notice = Notice { more: Some(list), of, ..Notice::error(title) };
-            let notice = match one {
-                Some(name) => notice.naming(name),
-                None => notice,
-            };
             s.bar.tell(notice.with_actions(again));
         }),
     );
@@ -1453,9 +1449,7 @@ fn tell_happened(s: &mut Phantom, happened: Happened, action: proto::UndoAction,
         let next = s.changes.state.top().and_then(crate::changes::machine::Change::entry);
         (next == Some(seq)).then(|| crate::shortcuts::hint(crate::commands::InApp::Undo))
     }));
-    undo.off = Some(Rc::new(move |s: &Phantom| {
-        off.off(&s.undo, &s.undos).map(|why| display::undo::undo_off(&why, &named(&s.torrents), &crate::ui::sentence_path))
-    }));
+    undo.off = Some(Rc::new(move |s: &Phantom| off.off(&s.undo, &s.undos).map(|why| display::undo::undo_off(&why, &named(&s.torrents)))));
     let count = match action {
         proto::UndoAction::TrashFiles { count } | proto::UndoAction::PlaceFiles { count } | proto::UndoAction::SetPriority { count } => {
             count

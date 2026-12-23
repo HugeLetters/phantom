@@ -351,7 +351,7 @@ fn run(steps: &[Step]) {
                 if on {
                     model.undo();
                 } else {
-                    let why = d.main.state.why_off_note.clone();
+                    let why = d.main.state.why_off_note.as_ref().map(ToString::to_string);
                     assert!(why.is_some() && d.main.find("notice-action-why").is_some(), "an Undo that's off says why when pressed");
                 }
                 d.main.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
@@ -371,7 +371,7 @@ fn run(steps: &[Step]) {
             assert_eq!(t.content.is_some_and(|c| c.size_bytes == 0), model.gone.contains(&t.id), "torrent {} after {step:?}", t.id);
             assert_ne!(t.status, proto::Status::MissingFiles, "torrent {} after {step:?}", t.id);
         }
-        let shorts: Vec<String> = d.main.state.bar.entries().iter().map(|e| e.notice.short.clone()).collect();
+        let shorts: Vec<String> = d.main.state.bar.entries().iter().map(|e| e.notice.short.to_string()).collect();
         model.reconcile(&shorts, step);
     }
 }
@@ -425,7 +425,7 @@ fn remove_row(rt: &mut Runtime<Phantom>, id: TorrentId) {
 }
 
 fn shorts(rt: &Runtime<Phantom>) -> Vec<String> {
-    rt.state.bar.entries().iter().map(|e| e.notice.short.clone()).collect()
+    rt.state.bar.entries().iter().map(|e| e.notice.short.to_string()).collect()
 }
 
 /// 6. ⌘Z with the link field focused and holding text: the field has the key, so the Remove stays;
@@ -475,8 +475,8 @@ fn an_old_notices_undo_is_off_after_a_newer_remove_and_says_why() {
     quiet(&mut rt);
     assert!(listed(&rt).is_empty(), "nothing came back");
     assert_eq!(
-        rt.state.why_off_note.as_deref(),
-        Some(display::undo::undo_off(&display::undo::UndoOff::Newer, &[], &client::display::full).as_str())
+        rt.state.why_off_note.as_ref().map(|w| w.as_str()),
+        Some(display::undo::undo_off(&display::undo::UndoOff::Newer, &[]).as_str())
     );
     assert!(rt.find("notice-action-why").is_some(), "the reason shows under the button");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
@@ -680,7 +680,7 @@ fn the_menu_bars_items_say_why_they_are_greyed() {
     };
     let check = item(&rt, "check");
     assert!(!check.enabled, "greyed while it comes back");
-    assert_eq!(check.why.as_deref(), Some("Coming back from an Undo"));
+    assert_eq!(check.why.as_ref().map(|w| w.as_str()), Some("Coming back from an Undo"));
     assert_eq!(item(&rt, "add-file").why, None, "an enabled item has no tip");
     wait(&mut rt, 1.5);
     assert_eq!(item(&rt, "check").why, None, "back: on again, no tip");
@@ -806,7 +806,7 @@ fn a_failed_put_back_takes_its_restoring_with_it() {
 }
 
 fn shown_short(rt: &Runtime<Phantom>) -> Option<(String, usize, usize)> {
-    rt.state.bar.shown().map(|(e, at, of)| (e.notice.short.clone(), at, of))
+    rt.state.bar.shown().map(|(e, at, of)| (e.notice.short.to_string(), at, of))
 }
 
 /// Opens the popover on the notice that says `short`.
@@ -915,7 +915,7 @@ fn a_refused_undo_keeps_the_notice_and_says_why_in_its_own_words() {
     open_notice(&mut rt, "Deleted");
     tap(&mut rt, "notice-action");
     settle(&mut rt);
-    let why = rt.state.why_off_note.clone().expect("the Undo is off and says why");
+    let why = rt.state.why_off_note.as_ref().map(ToString::to_string).expect("the Undo is off and says why");
     assert!(why.starts_with("Couldn't be undone: "), "{why}");
     assert!(why.contains("isn't in the Trash any more"), "{why}");
 }
@@ -933,7 +933,7 @@ fn a_notice_past_the_last_twenty_stays_with_its_own_words() {
     open_notice(&mut rt, "Removed");
     tap(&mut rt, "notice-action");
     settle(&mut rt);
-    assert_eq!(rt.state.why_off_note.as_deref(), Some("Only the last 20 changes can be undone"));
+    assert_eq!(rt.state.why_off_note.as_ref().map(|w| w.as_str()), Some("Only the last 20 changes can be undone"));
 }
 
 /// Selects every row, then Removes (or Deletes) them: one notice for all.
@@ -950,7 +950,7 @@ fn press_undo_of(rt: &mut Runtime<Phantom>, short: &str) -> Option<String> {
     rt.update(|s, _| s.why_off_note = None);
     tap(rt, "notice-action");
     settle(rt);
-    rt.state.why_off_note.clone()
+    rt.state.why_off_note.as_ref().map(ToString::to_string)
 }
 
 /// Which reason an Undo that's off gives, from where its entry stands: the service's word once it's
@@ -998,7 +998,7 @@ fn a_push_and_an_undo_between_two_snapshots_still_age_the_oldest() {
     quiet(&mut rt);
     let notices = shorts(&rt);
     assert!(notices.contains(&"Removed".to_owned()), "the oldest aged, and stays: {notices:?}");
-    assert_eq!(press_undo_of(&mut rt, "Removed"), Some(display::undo::undo_off(&UndoOff::PastLimit, &[], &client::display::full)));
+    assert_eq!(press_undo_of(&mut rt, "Removed"), Some(display::undo::undo_off(&UndoOff::PastLimit, &[]).to_string()));
 }
 
 /// Refused for another client (the CLI's `phantom undo`): the notice stays, its Undo off with why.
@@ -1125,7 +1125,7 @@ fn an_undo_that_failed_without_a_refusal_says_it_failed_not_past_the_last_twenty
     undos.observe(&[Left { seq: 1, why: failed }]);
     let off = Happened { seq: 1 }.off(&[], &undos).expect("off");
     assert_ne!(off, UndoOff::PastLimit);
-    assert_eq!(display::undo::undo_off(&off, &[], &client::display::full), "Couldn't be undone: it failed (the list couldn't be changed)");
+    assert_eq!(display::undo::undo_off(&off, &[]), "Couldn't be undone: it failed (the list couldn't be changed)");
 }
 
 /// The tooltip of an Undo whose entry left the stack, refused for a torrent, names it: never "torrent 7".
@@ -1139,7 +1139,7 @@ fn the_reason_an_undo_is_off_names_the_torrent_a_refusal_is_about() {
     let off = Happened { seq: 1 }.off(&[], &undos).expect("off");
     let album = [proto::Named { id: 7, name: "Album".into() }];
     assert_eq!(
-        display::undo::undo_off(&off, &album, &client::display::full),
+        display::undo::undo_off(&off, &album),
         "Couldn't be undone: it was refused: Album's files haven't been checked: Check first"
     );
 }

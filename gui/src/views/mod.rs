@@ -121,11 +121,11 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
             .child((look.screens.details)(s, ui, torrent, shape).h(pane.height).child(marker));
         // Under the rename field, while what was typed in it isn't a name, until the next keystroke.
         if let Some(why) = s.rename.note().filter(|_| s.rename.editing(torrent.id)) {
-            ui.tooltip_under("rename-note", details::RENAME_FIELD, &client::display::name_problem(why), &mut overlays);
+            ui.tooltip_under("rename-note", details::RENAME_FIELD, client::display::name_problem(why), &mut overlays);
         }
         // Under a file's Rename… field, the same (#358).
         if let Some(why) = s.placing.rename.as_ref().filter(|r| r.id == torrent.id).and_then(|r| r.note()) {
-            ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, &why, &mut overlays);
+            ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, why, &mut overlays);
         }
     }
     // The band is as tall as the look's toolbar, where the OS's frame follows the view (Linux).
@@ -231,8 +231,8 @@ fn keep_selection_in_view(s: &mut Phantom, at: [f32; 4], tx: &mut Tx) {
 
 /// Why the torrent's status needs the user, if it says: "Drive MyDisk isn't connected", or the
 /// error. The list shows it on hover, the details pane in its header.
-fn status_reason(t: &TorrentInfo) -> Option<String> {
-    client::display::status_reason(t.display_name(), &t.status, &crate::ui::sentence_path)
+fn status_reason(t: &TorrentInfo) -> Option<display::Sentence> {
+    client::display::status_reason(t.display_name(), &t.status)
 }
 
 fn speed(bytes_per_sec: u64) -> String {

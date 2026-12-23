@@ -239,10 +239,10 @@ fn the_dialog_lists_the_persons_files_that_go_to_the_trash() {
     assert!(whole.ends_with("Album/disc/0.flac") && std::path::Path::new(&whole).is_absolute(), "{whole}");
 }
 
-/// A path longer than the dialog's line is cut in the middle, its file's name and its folder kept,
+/// A path longer than the dialog's line is cut by `Ui::path`, and only by it,
 /// at the smallest window too (#1250).
 #[test]
-fn a_long_path_in_the_dialog_keeps_its_name_and_folder() {
+fn a_long_path_in_the_dialog_is_cut_once() {
     let long = "disc one of the collector's edition with a very long folder name indeed/Bonus/Track.flac";
     let file = |index: usize, path: &str| File {
         original: None,
@@ -275,7 +275,7 @@ fn a_long_path_in_the_dialog_keeps_its_name_and_folder() {
         row_pick(&mut rt, 1, "Resume");
         let path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path-0")).expect("the path, by Ui::path");
         let text = path.text.clone().unwrap_or_default();
-        assert!(text.contains('…') && text.ends_with("/Bonus/Track.flac"), "{w}x{h}: cut in the middle, name and folder kept: {text:?}");
+        assert!(text.contains('…') && text.starts_with("Album/") && text.ends_with("/Track.flac"), "{w}x{h}: cut, its name kept: {text:?}");
         // Cut once, by Ui::path: what it shows fits the line it's drawn in, so the text cuts no more.
         let (needs, _) = rune::text::measure(&text, &[], font, None);
         assert!(needs <= path.rect[2] + 0.5, "{w}x{h}: {text:?} needs {needs} but is drawn {} wide", path.rect[2]);

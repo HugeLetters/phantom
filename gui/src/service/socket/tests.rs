@@ -122,6 +122,6 @@ fn a_request_refused_while_lost_says_why() {
         let failure = lost(&why);
         assert_eq!(failure.to_string(), said);
         assert_eq!(format!("{failure:#}"), said);
-        assert_eq!(client::display::add_failure(&failure, &client::display::full), client::display::sentence(said));
+        assert_eq!(client::display::add_failure(&failure), client::display::sentence(said).as_str());
     }
 }

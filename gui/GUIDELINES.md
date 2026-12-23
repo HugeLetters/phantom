@@ -36,13 +36,21 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 
 - **A dynamic value takes one line, cut in the middle, with the whole value on hover** (#87). A path,
   and any text that can be long (a torrent, folder, theme or icon name), is one line: cut with "…" in
-  its middle when it doesn't fit, its whole text in a tooltip while it's cut. A path keeps its file
-  name and its parent folder and cuts the start (`/Volumes/My Very Long Exter…/deeper/still/file.torrent`);
-  any other text keeps both ends. Build it with `ui.dialog_value` (`ui/dialog.rs`), which does both.
+  its middle when it doesn't fit, its whole text in a tooltip while it's cut. A path is cut by
+  segments (next rule) and drawn by `Ui::path`; any other text keeps both ends (`shorten_middle`; in a dialog, `ui.dialog_value`).
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
   a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
-  cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). A notice's list cuts a path, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).
-- **A dialog's buttons are placed by role, the same everywhere.** The dialog's own action (its verb:
+  cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). A notice's list cuts a path or a link, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).
+- **A path is shortened with one "…", from the middle out** (the user, 2026-12-22 and 2026-12-23, #1351).
+  Segments are kept in pairs from the outside in (first and last, then second and second to last, …), as many
+  whole pairs as fit. The next pair is cut from the inside, the left one keeping its start and the right one its
+  end, and everything between them goes (`~/Movies/Arc…nus Features/Behind the Scenes`). The right one has
+  priority: the left one keeps 3 letters, the right one takes what it needs, and the left one what's left over
+  (`Archive of…Extras and Bonus Features`). A middle segment alone is cut in its own middle, equally. A cut name
+  shows at least 3 letters, or its pair is left out (`~/Movies/…/Behind the Scenes`); with no room for that of the
+  first, it's "…" and the end of the name. `~`, a leading `/` and `C:\` belong to the first segment: never `~…`. A
+  volume's name is a segment. One function, `shorten_path`, everywhere (`ui/text.rs`, its tests). The folder
+  browser's path bar has its own rule (`views/folders.rs`), because its parts are buttons.- **A dialog's buttons are placed by role, the same everywhere.** The dialog's own action (its verb:
   Replace, Open, Move…) is rightmost, where the eye ends; Cancel is just left of it, and the two are
   never split apart. Which of them is the default (the focus ring, the bright button, Return) is the
   safe choice, and it may be Cancel though it isn't rightmost: Replace's is Cancel, because Replace
@@ -56,17 +64,19 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A notice's title is Phantom's own words and the torrent's name** (#87): `Couldn't move “Sintel (4K)”`. Phantom's own words in it stay short (at most 40 characters without the name); paths, the drive and the reason go in the list under the title. It fits whole in the status bar at the 640 pt minimum width: the totals give way first (`views/status_bar.rs`), then a long name is cut in the middle with "…" (its start and its end kept) and the whole title is on the hover. The popover shows the title whole, wrapped. Enforced: `a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar` in `gui/src/tests/notices.rs`. Any other name, path or error from outside is in the list.
 - **A notice's severity is its mark's, not its words'** (#87): the popover's title and the bar's words are in the text's own color; the icon (ⓘ, ⚠, ⛔) carries the severity, in the bar as a small mark before the words (none for a ✓ receipt), and the pill is tinted by the worst. The connection's words stay as they are, with their colored dot (`gui/src/tests/notices.rs`).
 - **Button size:** Small for the status bar, notices and popovers; Regular for dialogs and sheets. Mini and Large are not used.
-- **A path inside a sentence reads as a path line does** (the user, 2026-12-20, #1330): a notice's, a refusal's
-  or a tooltip's words write the home folder as `~` and cut a long path in the middle, keeping its file name
-  and its folder (`/Users/me/Dow…/Album/a.mkv` is `~/Dow…/Album/a.mkv`). Every `client::display` sentence that names a path
-  takes a `Show` (`display/mod.rs`): the CLI passes `display::full`, whole, since its paths are copied into a
-  terminal; the app passes `ui::sentence_path` (`ui/path.rs`: `with_tilde` and `shorten_path_after`, in 56
-  characters, since a sentence is worded in the model, before any layout). Enforced: `a_path_in_a_sentence_has_the_tilde_and_a_middle_cut`
-  (`ui/path.rs`), `a_path_in_the_warning_has_the_tilde_and_a_middle_cut` (`tests/settings.rs`),
-  `a_sentence_writes_its_paths_as_it_is_told` (`client/src/display/tests.rs`: `full` is the old words).
+- **A path inside a sentence reads as a path line does, with a hover of its own** (the user, 2026-12-20 and
+  2026-12-21, #1330, #1345): the home folder is `~`, and a path longer than the line is cut as any
+  path is (`~/Downloads/…/a.mkv`); the whole of it is on that path's own hover, only
+  while it's cut. The words wrap around it; the path never breaks over lines, and the punctuation after it stays
+  with it. On one line (the status bar, the default folder's warning) the paths and the torrent's name give way,
+  never Phantom's words. A `client::display` sentence that names a path is a `Sentence`: pieces, not a string. Draw it with
+  `Ui::sentence` (wrapping) or `Ui::sentence_line` (`ui/sentence.rs`); the CLI prints it whole, and screen readers
+  read it whole. Nothing inside a tooltip can be hovered, so there (`Ui::helped`, `ui::note_words`) a path is only cut, to a
+  tooltip's width. Enforced: `gui/src/tests/sentences.rs`, `the_path_in_the_warning_is_cut_with_its_own_hover` (`tests/settings.rs`),
+  `a_sentence_has_its_paths_as_pieces_and_whole_is_the_clis_words` (`client/src/display/tests.rs`).
 - **A path is drawn by `Ui::path`, everywhere** (the user, 2026-12-16): small, muted, regular weight,
-  one line, cut so its file name and its folder stay (`shorten_path`, as a dialog's values are), the whole path on hover. The block writes
-  where the path is, kept whole with the cut after it (the user, 2026-12-18): the home folder as `~`
+  one line, cut in pairs of segments (`shorten_path`), the whole path on hover. The block writes
+  where the path is (the user, 2026-12-18): the home folder as `~`
   on every platform (`~\Downloads` on Windows), and a volume of the person's (macOS `/Volumes/<Name>`,
   Linux `/media/<me>/<Name>` and `/run/media/<me>/<Name>`; another user's mount is shown as it is) as
   its name after a drive glyph, the whole path on hover; drive letters stay as they are. A Windows
@@ -77,8 +87,8 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   and the hover are `Ui::path`'s (`Ui::path_of`): the Files list's File column, in the list's font
   and ink, cut to the column, the whole path on disk on hover; the Replace dialog's paths, below the
   torrent's folder, the whole path on hover (`tests/files.rs`:
-  `a_long_path_in_the_files_list_keeps_its_name_and_folder_and_is_whole_on_hover`, `tests/resuming.rs`:
-  `a_long_path_in_the_dialog_keeps_its_name_and_folder`). In Settings the path is under the label, not beside the
+  `a_long_path_in_the_files_list_is_cut_and_is_whole_on_hover`, `tests/resuming.rs`:
+  `a_long_path_in_the_dialog_is_cut_once`). In Settings the path is under the label, not beside the
   buttons; with no folder set the row says just "None"; while the folder can't be reached the
   warning (icon, why) takes the path's place and the path is on hover, so the row never grows
   (`tests/settings.rs`: `a_long_default_folder_is_cut_in_the_middle_with_the_whole_path_on_hover`,
