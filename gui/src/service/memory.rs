@@ -66,6 +66,9 @@ mod steps;
 #[cfg(test)]
 mod streaming_tests;
 
+/// How the fake's drive compares names: in no case apart, and with one Unicode form.
+const DRIVE: proto::layout::Folding = proto::layout::Folding { tells_cases: false };
+
 const MIB: u64 = 1024 * 1024;
 const NEW_TORRENT_SIZE: u64 = 700 * MIB;
 const DOWNLOAD_SPEED: u64 = 20 * MIB;

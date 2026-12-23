@@ -16,11 +16,12 @@ use std::path::{Path, PathBuf};
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, Stage, ladder};
 use lifecycle::{Event, Observation, Phase};
+use proto::layout::Spelling;
 use proto::{AbsolutePath, Action, Choice, FilePath, NotMoved, Refusal, TorrentId, TorrentRefusal};
 
 use client::Failure;
 
-use super::{MemoryService, Pretend};
+use super::{DRIVE, MemoryService, Pretend};
 
 /// A move under way: its step, where to, the files it takes there, and when it started on the
 /// app clock (filled in by the first poll after it starts).
@@ -174,41 +175,27 @@ impl MemoryService {
         answer: &proto::Answered,
         base: &Path,
     ) -> Result<BTreeMap<usize, FilePath>, TorrentRefusal> {
-        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
-        let renaming: Vec<(usize, Option<proto::FileName>)> = at
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.clashing().is_some())
-            .filter_map(|(n, _)| match answer.choice(indices[n]) {
-                None => Some((n, None)),
-                Some(Choice::Rename { name }) => Some((n, Some(name))),
-                Some(Choice::UseExisting | Choice::Replace) => None,
+        let key = |p: &Path| DRIVE.parts(p);
+        let renaming = ladder::to_rename(indices, at, answer);
+        let renaming = renaming
+            .into_iter()
+            .map(|(index, name)| {
+                let n = indices.iter().position(|&i| i == index).expect("one of them");
+                ladder::Renaming { index, at: news[n].clone(), name }
             })
             .collect();
-        let mut held: BTreeSet<String> = at.iter().filter_map(|f| f.at_target.as_ref()).map(|f| lower(&f.path)).collect();
-        held.extend(self.taken_on_disk.iter().map(|p| lower(p)));
-        for (n, new) in news.iter().enumerate() {
-            let path = base.join(new.to_path_buf());
-            held.extend(path.ancestors().skip(1).filter(|a| a.starts_with(base) && *a != base).map(lower));
-            if !renaming.iter().any(|(r, _)| *r == n) {
-                held.insert(lower(&path));
-            }
-        }
-        let mut renamed = BTreeMap::new();
-        for (n, name) in renaming {
-            let new = ladder::renamed(&news[n], name.as_ref(), |p| {
-                held.contains(&lower(&base.join(p.to_path_buf())))
-                        // One file's name is a place in the folder: not another torrent's.
-                        || matches!(self.at_name(id, base, p.as_str()), AtName::Anothers { .. })
-            })
-            .map_err(|taken| {
-                let path = taken.map_or_else(|| base.to_owned(), |p| base.join(p.to_path_buf()));
-                TorrentRefusal::NameTaken { path: AbsolutePath::new(path).expect("absolute") }
-            })?;
-            held.insert(lower(&base.join(new.to_path_buf())));
-            renamed.insert(indices[n], new);
-        }
-        Ok(renamed)
+        let found = at.iter().filter_map(|f| f.at_target.as_ref()).map(|f| &*f.path);
+        let there: BTreeSet<Vec<String>> = found.chain(self.taken_on_disk.iter().map(PathBuf::as_path)).map(key).collect();
+        let goes = indices.iter().zip(news).map(|(&i, new)| (i, new.to_path_buf()));
+        let held = |_, inside: &Path| {
+            there.contains(&key(&base.join(inside)))
+                // One file's name is a place in the folder: not another torrent's.
+                || matches!(self.at_name(id, base, &inside.to_string_lossy()), AtName::Anothers { .. })
+        };
+        ladder::renames(renaming, goes, Path::new(""), &DRIVE, held).map_err(|taken| {
+            let path = taken.map_or_else(|| base.to_owned(), |p| base.join(p));
+            TorrentRefusal::NameTaken { path: AbsolutePath::new(path).expect("absolute") }
+        })
     }
 
     /// A name torrent `id` could take in `to`, as the engine finds one: its own with ` (2)`, ` (3)`…

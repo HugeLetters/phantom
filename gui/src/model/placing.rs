@@ -21,7 +21,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use client::display::{self, Sentence};
-use proto::{File, FileName, FilePath, FolderOnDisk, NameProblem, NotPlaced, TorrentId, TorrentRefusal};
+use proto::layout::{Folding, Moves};
+use proto::{File, FileName, FilePath, FolderOnDisk, NameProblem, TorrentId, TorrentRefusal};
 use rune::{TextEdit, Tx};
 
 use super::Phantom;
@@ -145,33 +146,9 @@ pub fn check(files: &[File], to: &BTreeMap<usize, FilePath>, tells_cases: bool) 
 
 /// [`check`], with the index of the file the problem is found for: the first, in index order.
 pub fn check_at(files: &[File], to: &BTreeMap<usize, FilePath>, tells_cases: bool) -> Result<(), (usize, Refused)> {
-    let folded = |p: &Path| -> Vec<String> {
-        p.components().map(|c| proto::layout::folded(&c.as_os_str().to_string_lossy(), tells_cases)).collect()
-    };
-    let now: BTreeMap<usize, Vec<String>> = files.iter().map(|f| (f.index, folded(&f.path))).collect();
-    let mut after = now.clone();
-    let mut placed = BTreeSet::new();
-    for f in files {
-        let Some(new) = to.get(&f.index) else { continue };
-        let target = new.to_path_buf();
-        if target == f.path {
-            continue;
-        }
-        if folded(&target) == folded(&f.path) {
-            return Err((f.index, Refused::Placed(TorrentRefusal::OnlyCase)));
-        }
-        after.insert(f.index, folded(&target));
-        placed.insert(f.index);
-    }
-    proto::layout::check(&now, &after, &placed).map_err(|problem| {
-        let (proto::layout::Problem::SamePath(i) | proto::layout::Problem::OnTheWay(i)) = problem;
-        let path = to[&i].clone();
-        let why = match problem {
-            proto::layout::Problem::SamePath(_) => NotPlaced::SamePath { path },
-            proto::layout::Problem::OnTheWay(_) => NotPlaced::OnTheWay { path },
-        };
-        (i, Refused::Placed(TorrentRefusal::NotPlaced { files: Vec::new(), why }))
-    })
+    let now: Moves = files.iter().map(|f| (f.index, f.path.clone())).collect();
+    let to: Moves = to.iter().map(|(&i, p)| (i, p.to_path_buf())).collect();
+    proto::layout::place(&now, &to, &Folding { tells_cases }).map(drop).map_err(|(i, why)| (i, Refused::Placed(why)))
 }
 
 /// Rename…: the selected file's name becomes a field in its row, focused, the part before its
@@ -503,6 +480,8 @@ pub fn close_folders(s: &mut Phantom) {
 
 #[cfg(test)]
 mod tests {
+    use proto::NotPlaced;
+
     use super::*;
 
     fn files(paths: &[&str]) -> Vec<File> {

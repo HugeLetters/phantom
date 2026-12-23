@@ -28,7 +28,7 @@ A torrent's lifecycle, the engine's and the GUI's fake's: what's wanted, its pha
 
 ## A Move's stages (`moving`)
 
-`moving`: a Move's stages (#24: taken out of librqbit, copying, removing the old, or restoring; a Rename, #331, is a Move within its destination under a new name), the engine's and the fake's (with `moving::ladder`, #526: whether a Move or a Rename starts at all, its refusals in their order, a file missing, the folder, the name, another torrent's files, something not a folder on the way, a clash, one copy over facts gathered up front (`moving::Asked`: its files, the folder, what's at its new name and at its new paths, each required), which the engine reads on disk, the fake on its pretend one and the engine model from its own; the caller names the torrent in the refusals that carry its name; the oracle keeps its own safety rule).
+`moving`: a Move's stages (#24: taken out of librqbit, copying, removing the old, or restoring; a Rename, #331, is a Move within its destination under a new name), the engine's and the fake's (with `moving::ladder`, #526: whether a Move or a Rename starts at all, its refusals in their order, a file missing, the folder, the name, another torrent's files, something not a folder on the way, a clash, one copy over facts gathered up front (`moving::Asked`: its files, the folder, what's at its new name and at its new paths, each required), which the engine reads on disk, the fake on its pretend one and the engine model from its own; the caller names the torrent in the refusals that carry its name; and which clashing files an answer renames, under which names, with what's held, `ladder::renames`; the oracle keeps its own safety rule).
 
 
 ## What progress counts (`counting`)
