@@ -6,8 +6,9 @@
 # is passed over; a remote run isn't blocked by an older Mac waiter, nor the reverse; a run that falls back
 # from the worker to the Mac keeps its turn; a dropped connection is tried again; a run that ends leaves no ticket. No worker
 # needed: a stand-in for ssh holds the worker's slot, a stand-in for cargo the Mac's (with temp lock
-# paths, never the real /tmp/phantom-heavy.N), and the repo is a throwaway one. Also: the Mac has two
-# slots with coordination/night-shift, one without.
+# paths, never the real /tmp/phantom-heavy.N), and the repo is a throwaway one, whose remote.local gives
+# the Mac one slot. Also: without it the Mac has two; which runs wait for no slot, and which run from
+# the slot's tree.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/phantom-queue-test.XXXXXX") && tmp=$(cd "$tmp" && pwd -P) || exit 1
@@ -28,7 +29,8 @@ chmod +x "$tmp/bin/ssh"
 cp "$here"/{heavy,remote,with-timeout}.sh "$tmp/repo/scripts/"
 cd "$tmp/repo" || exit 1
 git init -q -b main && git config user.email t@example.com && git config user.name t
-git add -A && git commit -qm x && git init -q --bare "$tmp/origin" && git remote add origin "$tmp/origin"
+printf '/target*\n/scripts/remote.local\n' >.gitignore
+git add -A && git commit -qm x && echo mac_slots=1 >scripts/remote.local && git init -q --bare "$tmp/origin" && git remote add origin "$tmp/origin"
 git worktree add -q -b l "$tmp/land-7" && git push -q origin main l || exit 1
 
 until_ok() { # at most 20 s
@@ -182,11 +184,8 @@ got=$(tr '\n' ' ' <"$tmp/morder")
 [[ $got == "f-holder f-fallback f-young " ]] || { echo "BAD  fallback order: $got"; cat "$tmp/log"; exit 1; }
 echo "ok   a fallback keeps its turn: $got"
 
-# Night shift: with coordination/night-shift in the main checkout the Mac has two slots, without it one.
-# PHANTOM_HEAVY_SLOTS wins over the file.
-rm -f "$tmp/go3" "$tmp/order" "$tmp/morder"
-find "$tmp/queue" -type f -delete
-mkdir -p "$tmp/repo/coordination"
+# The Mac has two slots, remote.local's mac_slots= when it's there: for every run, so none that may use
+# slot 2 waits behind one that may not (PHANTOM_HEAVY_SLOTS, which set it for one run, is ignored).
 holds() { # holds N [VAR=value]: start two Mac runs, wait, and check N of them hold a slot
     local n=$1 p
     rm -f "$tmp/go3" "$tmp/morder"
@@ -202,9 +201,72 @@ holds() { # holds N [VAR=value]: start two Mac runs, wait, and check N of them h
     [[ $got -eq $n ]] || { echo "BAD  $n Mac slots expected, ${got} runs held one ($*)"; cat "$tmp/log"; exit 1; }
 }
 holds 1
-echo "night shift: test" >"$tmp/repo/coordination/night-shift"
+holds 1 PHANTOM_HEAVY_SLOTS=2
+rm scripts/remote.local
 holds 2
-holds 1 PHANTOM_HEAVY_SLOTS=1
-rm -f "$tmp/repo/coordination/night-shift"
-holds 2 PHANTOM_HEAVY_SLOTS=2
-echo "ok   the Mac has two slots with coordination/night-shift, one without; PHANTOM_HEAVY_SLOTS wins"
+holds 2 PHANTOM_HEAVY_SLOTS=1
+echo "ok   the Mac has two slots, or mac_slots= of remote.local"
+
+# Light cargo: at once, in the caller's tree, with both slots held and runs waiting.
+cat >"$tmp/bin/cargo" <<'EOF'
+#!/bin/bash
+echo "$RUN|$PWD|${CARGO_TARGET_DIR:-}|${PHANTOM_DATA_DIR:-}|$(cat edited 2>/dev/null)|$*" >>"$T/where"
+[[ $RUN == hold* ]] || exit 0
+while [[ ! -e $T/go4 ]]; do sleep 0.1; done
+EOF
+export PHANTOM_HEAVY_WHERE=mac
+tree=$tmp/lock.slots/slot
+RUN=hold-1 scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+RUN=hold-2 scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+held() { [[ $(grep -c '^hold' "$tmp/where" 2>/dev/null) -eq 2 ]]; }
+until_ok held
+RUN=waits scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok waiting 1
+RUN=fmt scripts/heavy.sh 10 cargo fmt >>"$tmp/log" 2>&1
+grep -q "^fmt|$tmp/repo||" "$tmp/where" || { echo "BAD  cargo fmt waited, or ran elsewhere"; cat "$tmp/where"; exit 1; }
+grep -q '^waits' "$tmp/where" && { echo "BAD  a run passed two held slots"; exit 1; }
+touch "$tmp/go4"
+for p in $(jobs -p); do wait "$p"; done
+echo "ok   cargo fmt takes no slot"
+
+# Where a run works: cargo in the slot's tree, with the caller's changes; what can't, in the caller's.
+at() { # NAME PATTERN [VAR=value...] command...: runs it, and checks its line in where
+    local name=$1 want=$2
+    shift 2
+    RUN=$name /usr/bin/env "$VARS" scripts/heavy.sh 60 "$@" >>"$tmp/log" 2>&1
+    # shellcheck disable=SC2053 # a pattern
+    [[ $(grep "^$name|" "$tmp/where") == $want ]] ||
+        { echo "BAD  $name: $(grep "^$name|" "$tmp/where"), wanted $want"; tail -5 "$tmp/log"; exit 1; }
+}
+VARS=X=1
+echo new >edited
+at build "build|$tree.[12]/tree|$tree.[12]/target||new|build" cargo build
+VARS=PHANTOM_DATA_DIR=data
+at data "data|$tree.[12]/tree|*/target|$tmp/repo/data|new|*" cargo test --lib
+VARS=CARGO_TARGET_DIR=$tmp/own
+at own-target "own-target|$tmp/repo|$tmp/own|*" cargo check
+VARS=X=1
+at run "run|$tmp/repo||*" cargo run
+at no-run "no-run|$tmp/repo||*" cargo test --no-run
+at manifest "manifest|$tmp/repo||*" cargo check --manifest-path "$tmp/repo/Cargo.toml"
+at script "script|$tmp/repo||*" bash -c 'cargo build'
+git checkout -q --detach
+at detached "detached|$tree.[12]/tree|*" cargo clippy
+mkdir -p "$tmp/other/sub" && (cd "$tmp/other" && git init -q)
+(cd "$tmp/other" && RUN=other "$tmp/repo/scripts/heavy.sh" 60 cargo check >>"$tmp/log" 2>&1)
+grep -q "^other|$tmp/other||" "$tmp/where" || { echo "BAD  another repo's run left its tree"; exit 1; }
+[[ $(git status --porcelain) == "?? edited" && ! -e $tmp/repo/data ]] || { echo "BAD  the caller's tree changed"; git status --short; exit 1; }
+echo "ok   cargo runs in the slot's tree, the rest in the caller's"
+
+# heavy.sh stopped: the run in the slot stops too, and the slot is free again.
+rm -f "$tmp/go4"
+RUN=hold-stop scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+p=$!
+stopping() { grep -q '^hold-stop' "$tmp/where"; }
+until_ok stopping
+kill "$p"
+wait "$p"
+[[ $? == 143 ]] || { echo "BAD  a stopped heavy.sh exits 143"; exit 1; }
+free_again() { lockf -k -s -t 0 "$tmp/lock.1" true && lockf -k -s -t 0 "$tmp/lock.2" true; }
+until_ok free_again
+echo "ok   a stopped run frees its slot"

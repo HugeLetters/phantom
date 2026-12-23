@@ -6,13 +6,11 @@
    whatever you learn.
 1. **Worktree:** `scripts/new-worktree.sh <issue> <slug>` (from any checkout). It fetches, adds
    `../<slug>`, beside the main checkout (`phantom/master`) in `phantom/`, on branch
-   `<issue>-<slug>` from `origin/master` (an existing branch is checked out instead) and seeds its `target/` from the main checkout's with an APFS clone
-   (`cp -cR`), so the first build recompiles only the workspace crates, not every dependency.
-   Rerunning it is safe: it never overwrites a `target/`. Do everything in the worktree; the
-   main checkout belongs to the coordinator, which keeps its `target/` built at master (the
-   seed). `target` is a link to `target.noindex`, which Spotlight skips; use `target/...`
-   paths as usual. Delete `target.noindex/` and the `target` link when done
-   (`rm -rf target target.noindex`): it frees only the blocks you changed.
+   `<issue>-<slug>` from `origin/master` (an existing branch is checked out instead). Its `target/` starts empty and mostly stays small:
+   builds run in a shared, warm folder (step 4), which puts the programs `cargo build` made into
+   `target/debug/` as usual. Rerunning it is safe. Do everything in the worktree; the
+   main checkout belongs to the coordinator. `target` is a link to `target.noindex`, which
+   Spotlight skips; use `target/...` paths as usual.
 2. **Isolation:** a real service only ever runs with `PHANTOM_DATA_DIR` and
    `PHANTOM_DOWNLOAD_DIR` in a temp dir. The GUI runs headless (`--snap`, `--tree`, `--script`;
    `PHANTOM_HEADLESS_SERVICE=1` to show a real service); never open windows, never run
@@ -124,21 +122,25 @@
 
    **Every cargo build and test goes through `scripts/heavy.sh <seconds> cargo …`** (`build`,
    `test`, `nextest`, `clippy`, `run`, `check`): `with-timeout.sh` refuses them otherwise. Anything
-   Linux can run goes to the Linux laptop first, when it answers and has a free slot; the Mac's slot (two
-   during a night shift: `coordination/night-shift`) takes macOS-only work (`appkit`, `open_events`, stills, `codesign`, `hdiutil`) or the
+   Linux can run goes to the Linux laptop first, when it answers and has a free slot; the Mac's two slots take macOS-only work (`appkit`, `open_events`, stills, `codesign`, `hdiutil`) or the
    overflow, and a run waits for whichever frees first. The laptop runs the branch's pushed commit,
    or a throwaway snapshot of an uncommitted or unpushed tree (sent over ssh, never to origin). A worktree's copy of the script hands over to the main
    checkout's, so the routing is master's whatever your branch started from. `cargo fmt` and `cargo metadata` need
-   neither. **Command shape:** heavy.sh turns `-p X` on `build`, `check`, `clippy` and
+   neither, and through `heavy.sh` they run at once. **Command shape:** heavy.sh turns `-p X` on `build`, `check`, `clippy` and
    `nextest run` into `--workspace` (nextest keeps `-E 'package(X)'`), because cargo unifies a
    dependency's features over the packages a command selects: `-p gui`, `-p service` and
    `--workspace` in one target dir rebuilt tokio, objc2, windows and more each (120–374 s). Write
    `--workspace` yourself; `cargo test -p X` and commands with `--test`/`--bin`/`--features`/`-E` are
-   left as written. **Slots on the laptop:** a run takes the free slot that last built its commit,
+   left as written. **Slots, on the laptop and the Mac:** a run takes the free slot that last built its commit,
    else its branch, else the least recently used. Each slot
    has one worktree and one target dir for all branches, so a run on another branch is an incremental
    build of what differs (`scripts/remote.sh`'s header says why; `scripts/test-slot-tree.sh` checks
-   it and the slot choice with a throwaway repo). `~/projects/phantom-ci/runs.log` on the laptop has each run's times. A snapshot goes to the laptop over ssh, never to origin. `with-timeout.sh` needs GNU timeout:
+   it and the slot choice with a throwaway repo). `~/projects/phantom-ci/runs.log` on the laptop, and `~/Library/Caches/phantom-heavy.noindex/runs.log` on the Mac, have each run's times.
+   **On the Mac** a `cargo` run builds your tree as it was when the run joined the queue (uncommitted changes
+   included), and you get back what it leaves: the programs `cargo build` made in `target/debug/`, and changes to files
+   git knows of (a blessed file, a proptest seed, `--fix`). Give `heavy.sh` the `cargo` command itself: inside a script or
+   `bash -c`, as with `cargo run` and `--no-run`, it builds in your worktree's own `target/`, from nothing. To see the
+   app, `cargo build` first and run `target/debug/phantom-gui`. Never build into a slot's folder by hand. A snapshot goes to the laptop over ssh, never to origin. `with-timeout.sh` needs GNU timeout:
    `brew install coreutils`. `PHANTOM_HEAVY_WHERE=mac|remote` forces a side. Setup and details: the header of
    `scripts/heavy.sh` and, if present, `coordination/machines.md`. A test failing only on Linux is
    a real bug unless it's a macOS assumption in the test (then gate the test to macOS).

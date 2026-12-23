@@ -2,11 +2,8 @@
 # Usage: scripts/new-worktree.sh <issue> <slug>
 #
 # Creates ../<slug>, beside the main checkout in phantom/, on branch <issue>-<slug> (from origin/master; an existing branch is
-# checked out as it is), then seeds its target/ from the main checkout's with an APFS clone
-# (`cp -cR`: instant, shares blocks until written), so the first build doesn't compile every
-# dependency from scratch (an optimized dependency build, `opt-level = 2`, takes minutes: the clone
-# only helps while Cargo.lock and the profiles match master's). Safe to rerun: an existing worktree
-# is kept, an existing target/ is never overwritten.
+# checked out as it is). Safe to rerun: an existing worktree is kept, and so is its target/. That starts
+# empty: cargo builds in a slot's shared, warm folder, and heavy.sh puts the programs here.
 #
 # `target` is a link to `target.noindex`: Spotlight skips a folder whose name ends in `.noindex`,
 # and indexing every build's files loaded the machine (`.metadata_never_index` no longer works
@@ -35,24 +32,8 @@ else
     git -C "$main" worktree add "$dest" -b "$branch" origin/master
 fi
 
-if [[ -e "$dest/target" || -L "$dest/target" ]]; then
-    echo "$dest/target exists, not seeding"
-elif [[ ! -d "$main/target.noindex" ]]; then
-    echo "$main/target.noindex doesn't exist, nothing to seed from"
-    mkdir -p "$dest/target.noindex" && ln -s target.noindex "$dest/target"
-else
-    # Probe first: a failing `cp -c` (not APFS, or another filesystem) must not leave a
-    # half-copied target/ behind.
-    probe=$(mktemp -d "$dest/.clone-probe.XXXXXX")
-    echo x >"$probe/a"
-    if ! cp -c "$probe/a" "$probe/b" 2>/dev/null; then
-        rm -rf "$probe"
-        echo "error: cp -c (APFS clone) isn't supported here; not seeding target/" >&2
-        exit 1
-    fi
-    rm -rf "$probe"
-    cp -cR "$main/target.noindex" "$dest/target.seeding" && mv "$dest/target.seeding" "$dest/target.noindex"
-    ln -s target.noindex "$dest/target"
-    echo "seeded $dest/target from $main/target"
+if [[ ! -e "$dest/target" ]]; then
+    mkdir -p "$dest/target.noindex"
+    [[ -L "$dest/target" ]] || ln -s target.noindex "$dest/target"
 fi
 echo "$dest"

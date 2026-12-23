@@ -6,11 +6,11 @@
 # before pushing, where CI is the fallback.
 #
 # Runs a heavy command (a whole test suite, a long property run, a release build) in one of the
-# machine's SLOTS (1 on the Mac, 2 during a night shift: coordination/night-shift), waiting for a free one, then under scripts/with-timeout.sh SECONDS.
-# Several agents share this Mac (8 cores): each nextest run starts up to 24 test processes, so three
-# at once drive the load past 300 and every timing-sensitive test fails. The timeout starts once a
-# slot is held. Slots are lockf(1) locks on /tmp/phantom-heavy.N, released when the command ends,
-# however it ends.
+# machine's SLOTS (2 on the Mac), waiting for a free one, for at most SECONDS, counted from when it
+# has the slot. Several agents share this Mac (8 cores): each nextest run starts up to 24 test
+# processes, so three at once drive the load past 300 and every timing-sensitive test fails. Slots are
+# flock(2) locks on /tmp/phantom-heavy.N, released when the command ends, however it ends.
+# Light cargo (fmt, metadata, tree, fetch, update, add, remove) runs at once, without a slot.
 #
 # An optional remote Linux worker comes first: a command Linux can run (cargo nextest, build,
 # check, clippy, scripts/windows-check.sh (the Windows type-check), and cargo test unless it may reach gui's appkit or open_events) goes there when it
@@ -28,20 +28,34 @@
 # checkout's, so the routing is always master's; the cwd's tree is what runs. Output streams back; the exit status is the
 # remote command's. A build there checks the code but leaves no binary here.
 #
+# On the Mac too, each slot has one worktree and one warm target for all branches (scripts/remote.sh
+# runs both), in ~/Library/Caches/phantom-heavy.noindex/slot.N, at most 15 GB each, so a run on
+# another branch builds only what differs. runs.log there has each run's times.
+#   what runs       cargo build, check, clippy, test and nextest, from the slot's tree at HEAD, or at
+#                   a snapshot of the tree, taken as the run joins the Mac's queue: later
+#                   edits aren't in it
+#   what comes back the programs `cargo build` made, in this worktree's target/<profile>/, as if built
+#                   here (a clone: no space), and changes to files git doesn't ignore (a blessed
+#                   golden file, a proptest seed, `--fix`)
+#   what stays      everything else runs from this worktree, in the slot but with its own target/:
+#                   scripts (install-mac.sh, package-mac.sh and their codesign), `cargo run`, a program
+#                   for stills, and cargo with CARGO_TARGET_DIR, --target-dir, --manifest-path,
+#                   --no-run or a path into this worktree
+#   environment     the caller's; a relative PHANTOM_DATA_DIR or PHANTOM_DOWNLOAD_DIR is made absolute.
+#                   stdin is empty
+#
 # A prerelease build (optimized, with headless runs for measurements and stills): `cargo build
-# --release`, `gui`'s feature `headless` being on by default, with PHANTOM_HEAVY_WHERE=mac to keep
+# --release`, `gui`'s feature `headless` being on by default, with PHANTOM_HEAVY_WHERE=mac to get
 # the binary here; what users install is `--no-default-features` (scripts/package-*.sh, #778).
 #
 # The worker is set up in scripts/remote.local (git-ignored; see remote.local.example), in this
 # checkout or the main one, or by PHANTOM_REMOTE_HOST, _DIR, _SLOTS and _NICE. Without a host,
-# every run stays on the Mac.
+# every run stays on the Mac. mac_slots= there changes how many slots the Mac has: for the machine, not
+# for one run, since a run that may only use slot 1 would hold up those behind it while slot 2 is free.
 #   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
-#   PHANTOM_HEAVY_SLOTS              the Mac's slots; wins over the file below (1, or 2 while
-#                                    coordination/night-shift exists in the main checkout: git-ignored,
-#                                    first line an optional note; the night-shift skill makes and deletes it)
 #   PHANTOM_HEAVY_LOCK, _QUEUE       the Mac slots' lock path prefix (/tmp/phantom-heavy; slot N is
 #                                    <prefix>.N) and the queues' folder (/tmp/phantom-heavy.queues); tests
-#                                    set both to a temp dir
+#                                    set both to a temp dir, and the slots' folders are then <prefix>.slots
 # One command shape: `-p X` (and `--package X`) on build, check, clippy and `nextest run` becomes
 # `--workspace` (nextest runs only `package(X)`'s tests, `-E 'package(X)'`). Cargo unifies a
 # dependency's features over the packages a command selects, so `-p gui`, `-p service` and
@@ -56,13 +70,10 @@
 # waiter, not to whoever polls at the right moment. A run that leaves the worker for the Mac (it
 # doesn't answer, or can't take the tree) moves its ticket to the Mac's queue, keeping its time and so
 # its turn. scripts/test-heavy-queue.sh checks it.
-# The Mac's slots are only locks (each worktree has its own target/), so there is no warm slot to prefer
-# here; the worker's slots are chosen by affinity (scripts/remote.sh).
-# PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.
-# The marker with-timeout.sh wants before it runs cargo: its commands come through here.
+# PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.# The marker with-timeout.sh wants before it runs cargo: its commands come through here.
 export PHANTOM_HEAVY=1
 here=$(cd "$(dirname "$0")" && pwd)
-host= dir= slots= nice=
+host= dir= slots= nice= mac_slots=
 main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
 # Routing is master's, whatever branch the worktree started from: a copy that differs from the main
 # checkout's hands over to it. The tree it works on is still the caller's (the cwd).
@@ -82,11 +93,13 @@ remote=${PHANTOM_REMOTE_HOST:-$host}
 remote_dir=${PHANTOM_REMOTE_DIR:-$dir}
 remote_slots=${PHANTOM_REMOTE_SLOTS:-${slots:-2}}
 remote_nice=${PHANTOM_REMOTE_NICE:-${nice:-10}}
-slots=${PHANTOM_HEAVY_SLOTS:-}
-if [[ -z $slots ]]; then
-    slots=1
-    [[ -e ${main:-$here/..}/coordination/night-shift ]] && slots=2
-fi
+slots=${mac_slots:-2}
+# The Mac's slot folders, and the most each may hold (GB), and the free disk space (GB) under which
+# they don't grow. ~/Library/Caches isn't backed up, and Spotlight skips a *.noindex folder.
+lock=${PHANTOM_HEAVY_LOCK:-/tmp/phantom-heavy}
+mac_dir=${PHANTOM_HEAVY_LOCK:+$PHANTOM_HEAVY_LOCK.slots}
+mac_dir=${mac_dir:-$HOME/Library/Caches/phantom-heavy.noindex}
+mac_limit=15 mac_free=40
 where=${PHANTOM_HEAVY_WHERE:-}
 ssh_opts=(-T -o BatchMode=yes -o ConnectTimeout=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
 
@@ -104,6 +117,25 @@ case $where in
 *)
     echo "heavy: PHANTOM_HEAVY_WHERE is mac or remote, not '$where'" >&2
     exit 2
+    ;;
+esac
+
+# The cargo subcommand of a command (`cargo +nightly fmt`, `env A=b cargo fmt`), or nothing.
+cargo_sub() {
+    [[ $1 == env ]] && shift
+    while [[ ${1:-} == [A-Za-z_]*=* ]]; do shift; done
+    [[ ${1:-} == cargo ]] || return 0
+    shift
+    [[ ${1:-} == +* ]] && shift
+    echo "${1:-}"
+}
+sub=$(cargo_sub "${@:2}")
+
+# Light cargo takes no slot and no place in the queue: three `cargo fmt` once held up the Mac's runs
+# for 35 minutes. It works on the caller's own files.
+case $sub in
+fmt | metadata | tree | fetch | update | add | remove)
+    [[ -n ${PHANTOM_HEAVY_DRYRUN:-} ]] || exec "$here/with-timeout.sh" "$@"
     ;;
 esac
 
@@ -181,7 +213,7 @@ linux_ok() {
     sub=$1
     shift
     for a; do
-        case $a in *appkit* | *open_events* | *codesign* | *hdiutil*) return 1 ;; esac
+        case $a in *appkit* | *open_events* | *codesign* | *hdiutil* | --fix) return 1 ;; esac
     done
     case $sub in
     nextest | build | check | clippy) return 0 ;;
@@ -250,7 +282,8 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 143' HUP INT TERM
-snapshot() {
+# Sets commit to one holding the working tree, in this repo.
+commit_tree() {
     local idx tree
     idx=$(mktemp "${TMPDIR:-/tmp}/phantom-heavy-index.XXXXXX") || return 1
     rm -f "$idx"
@@ -261,6 +294,9 @@ snapshot() {
     rm -f "$idx"
     [[ -n $tree ]] || { why="couldn't snapshot the tree"; return 1; }
     commit=$(git commit-tree "$tree" -p HEAD -m "heavy.sh snapshot of $branch") || { why="couldn't snapshot the tree"; return 1; }
+}
+snapshot() {
+    commit_tree || return 1
     snap_ref=refs/heavy/${branch//[^A-Za-z0-9._-]/_}-$$
     snap_url=$(worker_url)
     if ! worker_git push -q "$snap_url" "$commit:$snap_ref" >/dev/null 2>&1; then
@@ -306,6 +342,48 @@ on_remote() {
     return "${PIPESTATUS[1]}"
 }
 
+# Whether a command may run on the Mac from a slot's tree instead of the caller's: a cargo run of this
+# repo whose results are what it prints, what `cargo build` leaves in target/, or changes to files git
+# knows of (hand_back in remote.sh). The rest stays in the caller's tree: scripts (install-mac.sh,
+# package-mac.sh), `cargo run`, stills, and cargo told where to build or what to leave there.
+slot_ok() {
+    local a top common
+    [[ -z ${CARGO_TARGET_DIR:-} ]] || return 1
+    case $sub in build | check | clippy | nextest | test) ;; *) return 1 ;; esac
+    [[ " $* " != *" nextest archive "* ]] || return 1
+    top=$(git rev-parse --show-toplevel 2>/dev/null) && common=$(git rev-parse --git-common-dir) &&
+        [[ $(cd "$common" && pwd -P) == "$(cd "$main/.git" 2>/dev/null && pwd -P)" ]] || return 1
+    for a; do
+        case $a in
+        --) break ;;
+        CARGO_TARGET_DIR=* | --target-dir* | --manifest-path* | --artifact-dir* | --no-run | *"$top"*) return 1 ;;
+        esac
+    done
+}
+
+# Sets branch, commit and subdir for a slot of the Mac: HEAD, or a snapshot of the tree as it is now.
+# The slots' trees are worktrees of this repo, so nothing is pushed.
+prepare_mac() {
+    branch=$(git symbolic-ref --quiet --short HEAD) || branch=detached-$(basename "$(git rev-parse --show-toplevel)")
+    subdir=$(git rev-parse --show-prefix)
+    commit=$(git rev-parse HEAD) || return 1
+    [[ -z $(git status --porcelain) ]] || commit_tree
+}
+
+# One run in a slot's tree: 75 when no slot is free, 76 when it couldn't be set up. In the
+# background, so a signal that ends this script is taken at once; the run then stops too.
+in_slot() {
+    local name vars=("CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}")
+    # A relative path is the caller's folder's, which the run isn't in.
+    for name in PHANTOM_DATA_DIR PHANTOM_DOWNLOAD_DIR; do
+        [[ -n ${!name:-} && ${!name} != /* ]] && vars+=("$name=$PWD/${!name}")
+    done
+    SLOT_REPO=$main SLOT_LOCK=$lock SLOT_TICKET=$ticket SLOT_PARENT=$$ SLOT_LIMIT=$mac_limit SLOT_FREE=$mac_free \
+        SLOT_BACK=$(git rev-parse --show-toplevel) SLOT_BUILD=$([[ $sub == build ]] && echo yes) \
+        /bin/bash "$here/remote.sh" "$slots" 0 "$mac_dir" "$1" "$branch" "$commit" "${subdir:-.}" - "${vars[@]}" -- "${@:2}" &
+    wait $!
+}
+
 # One try on the Mac's slots: returns only if all are taken, or if a run is ahead in the queue. The
 # ticket is touched each pass, and removed once a slot is held, so a long run doesn't keep it live.
 on_mac() {
@@ -315,9 +393,19 @@ on_mac() {
     touch "$ticket"
     n=$(ahead)
     ((n == 0)) || return 0
+    if [[ -n $from_slot ]]; then
+        in_slot "$@"
+        rc=$?
+        [ $rc -eq 75 ] && return 0
+        [ $rc -ne 76 ] && exit $rc
+        echo "heavy: no slot folder could be set up; building in this worktree's own target/" >&2
+        from_slot=
+        touch "$ticket"
+    fi
     for ((s = 1; s <= slots; s++)); do
-        # -t 0: don't wait for this slot; 75 (EX_TEMPFAIL) means it's taken.
-        lockf -s -t 0 "${PHANTOM_HEAVY_LOCK:-/tmp/phantom-heavy}.$s" bash -c 'rm -f "$0"; exec "$@"' "$ticket" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" taskpolicy -b "$here/with-timeout.sh" "$@"
+        # -t 0: don't wait for this slot; 75 (EX_TEMPFAIL) means it's taken. -k: a lock file that's
+        # removed keeps nobody out.
+        lockf -k -s -t 0 "$lock.$s" bash -c 'rm -f "$0"; exec "$@"' "$ticket" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" taskpolicy -b "$here/with-timeout.sh" "$@"
         rc=$?
         [ $rc -ne 75 ] && exit $rc
     done
@@ -338,6 +426,7 @@ fi
 # in the last minute (down_file) is skipped without even the git check: the run goes to the Mac.
 down_file=/tmp/phantom-heavy.down.${remote//[^A-Za-z0-9]/_}
 up=
+prepared= # whether the worker can have the tree (prepare)
 next_probe=0
 use_remote=no
 if [[ -n $remote && $where != mac ]]; then
@@ -370,6 +459,7 @@ if [[ $where == remote ]]; then
         echo "heavy: can't run on $remote: $why" >&2
         exit 2
     fi
+    prepared=yes
     slots=0
 fi
 
@@ -402,6 +492,7 @@ ahead() { # how many wait ahead of this run, in its target's queue
     echo "$n"
 }
 if [[ $use_remote == yes ]]; then goto remote; else goto mac; fi
+from_slot= mac_ready=
 find "$queue" -type f -mmin +10 -delete 2>/dev/null # leftovers of runs killed -9; the 20 s rule already passes them over
 said=-60
 drops=0
@@ -415,11 +506,12 @@ while :; do
         else
             up=yes
             rm -f "$down_file"
-            if [[ -z ${commit:-} && $where != remote ]] && ! prepare; then
+            if [[ -z $prepared ]] && ! prepare; then
                 echo "heavy: RUNNING ON THE MAC, not $remote: $why. Commit and push to use the laptop." >&2
                 use_remote=no
                 continue
             fi
+            prepared=yes
             goto remote
             touch "$ticket"
             n=$(ahead)
@@ -460,7 +552,13 @@ while :; do
         fi
     fi
     # A worker with busy slots means waiting for it, not the Mac's slot.
-    [[ -n $busy ]] || on_mac "$@"
+    if [[ -z $busy ]]; then
+        if [[ -z $mac_ready ]]; then
+            mac_ready=yes
+            if ((slots > 0)) && slot_ok "${@:2}" && { [[ -n ${commit:-} ]] || prepare_mac; }; then from_slot=yes; fi
+        fi
+        on_mac "$@"
+    fi
     if [[ -n $if_free ]]; then
         echo "heavy: no free slot right now; skipped (--if-free), rely on CI" >&2
         exit 75
