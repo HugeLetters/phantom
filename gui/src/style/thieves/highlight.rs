@@ -35,7 +35,7 @@
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
-use rune::{Color, El, Shape as Drawing, canvas_with, el};
+use rune::{El, Shape as Drawing, canvas_with, el};
 
 use super::palette::{cyan, red};
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
