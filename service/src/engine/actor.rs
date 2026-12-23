@@ -2602,7 +2602,7 @@ impl Actor {
                     torrent.record.phase = was;
                 }
                 if let Some(seq) = seq {
-                    self.step_ended(seq, id, steps::Over::Failed, Err(e));
+                    self.step_ended(seq, id, steps::Over::Action(None), Err(e));
                 }
                 return;
             }
@@ -2703,7 +2703,7 @@ impl Actor {
             _ => Vec::new(),
         };
         let (ended, answer) = match self.event(id, Event::Observed(Observation::Trashed { kept: kept.clone(), moved })).await {
-            Err(e) => (seq.map(|seq| self.end(seq, id, steps::Over::Failed)), Err(e)),
+            Err(e) => (seq.map(|seq| self.end(seq, id, steps::Over::Action(None))), Err(e)),
             // Its step ends there, written ahead of its record going.
             Ok(()) => {
                 let (ended, taken_off) = self.delete_ended(id, moved, seq, before).await;

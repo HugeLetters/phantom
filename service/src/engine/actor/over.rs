@@ -49,7 +49,7 @@ impl Actor {
     /// is, before anything moves; else its trashing starts, and [`Actor::over_ended`] answers.
     pub(super) async fn replace(&mut self, id: TorrentId, seq: u64, keep: BTreeSet<usize>, asked: Option<Vec<PathBuf>>) {
         if let Err(e) = self.start_replace(id, keep, asked).await {
-            self.step_ended(seq, id, Over::Finished(None), Err(e));
+            self.step_ended(seq, id, Over::Command, Err(e));
             return;
         }
         self.work.replace(id, seq);
@@ -130,7 +130,7 @@ impl Actor {
         let Some(seq) = self.work.replaced(id) else { return };
         let answer = self.noted_over(id, kept, made).await;
         self.poll_torrent(id).await;
-        self.step_ended(seq, id, Over::Finished(None), answer);
+        self.step_ended(seq, id, Over::Command, answer);
     }
 
     async fn noted_over(

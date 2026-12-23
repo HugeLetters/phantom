@@ -353,7 +353,7 @@ impl MemoryService {
             What::Command(proto::TorrentCommand::Move { to, clash, name }) => {
                 let (to, clash, name) = (to.clone(), clash.clone(), name.clone());
                 if let Some(failed) = self.start_move(seq, id, &to, clash.as_ref(), name.as_deref()) {
-                    self.decide(Observed::Finished(seq, id, None));
+                    self.decide(Observed::CommandOver(seq, id));
                     self.step_answered(seq, id, failed);
                 }
                 return;
@@ -361,7 +361,7 @@ impl MemoryService {
             What::Command(command) => {
                 let command = command.clone();
                 let failed = self.command_now(id, &command);
-                self.decide(Observed::Finished(seq, id, None));
+                self.decide(Observed::CommandOver(seq, id));
                 return self.step_answered(seq, id, failed);
             }
         };
@@ -400,16 +400,16 @@ impl MemoryService {
                             self.torrents.iter().find(|t| t.id == id).is_some_and(|t| self.trash_partly.contains(t.display_name()));
                         let failed = self.trashed(id);
                         let how = match self.torrents.iter().any(|t| t.id == id) {
-                            false => Observed::Finished(seq, id, Some(run.left.clone())),
+                            false => Observed::ActionOver(seq, id, Some(run.left.clone())),
                             // Partly done: it stays in the list, and what moved is on the stack, as the engine's.
                             true if partly => {
                                 let moved = self.first_in_the_trash(id).into_iter().map(|(i, stamp)| (i, stamp, 0)).collect();
                                 let previous = self.files.get(&id).into_iter().flatten().map(|f| (f.index, f.priority)).collect();
                                 let trashed = Some(FilesTrashed { previous, moved });
-                                Observed::Finished(seq, id, Some(Left { trashed, ..run.left.clone() }))
+                                Observed::ActionOver(seq, id, Some(Left { trashed, ..run.left.clone() }))
                             }
                             // Refused: it stays as it was, and changed nothing.
-                            true => Observed::Failed(seq, id),
+                            true => Observed::ActionOver(seq, id, None),
                         };
                         (how, failed)
                     }
@@ -423,13 +423,13 @@ impl MemoryService {
                     Doing::Remove | Doing::TrashFiles { .. } => {
                         let (left, failed) = self.files_trashed(id, &run);
                         let how = match (left, aborted) {
-                            (Some(left), _) => Observed::Finished(seq, id, Some(left)),
+                            (Some(left), _) => Observed::ActionOver(seq, id, Some(left)),
                             // Aborted, it puts each file's priority back all the same.
                             (None, true) => {
                                 let trashed = FilesTrashed { previous: trashed_previous(&run), moved: Vec::new() };
-                                Observed::Finished(seq, id, Some(Left { trashed: Some(trashed), ..run.left.clone() }))
+                                Observed::ActionOver(seq, id, Some(Left { trashed: Some(trashed), ..run.left.clone() }))
                             }
-                            (None, false) => Observed::Failed(seq, id),
+                            (None, false) => Observed::ActionOver(seq, id, None),
                         };
                         (how, failed)
                     }
@@ -440,10 +440,11 @@ impl MemoryService {
                 let Some(Part::Doing(entry)) = parts.get(&id).cloned() else { return };
                 let undone = self.undone(&entry, of);
                 // Failed for no reason of Undo's: still refused, with the failure as its reason, as the engine's.
-                self.decide(match &undone {
-                    Ok((_, stayed)) => Observed::Back { seq, torrent: id, stayed: stayed.clone() },
-                    Err(failure) => Observed::Refused { seq, torrent: id, why: cant_undo(failure) },
-                });
+                let how = match &undone {
+                    Ok((_, stayed)) => Ok(stayed.clone()),
+                    Err(failure) => Err(cant_undo(failure)),
+                };
+                self.decide(Observed::UndoOver(seq, id, how));
                 let (_, named) = entry.named();
                 let part = undone.map_err(|failure| (cant_undo(&failure), failure));
                 self.tallies.entry(of).or_default().add(entry.action, named, part);
@@ -452,7 +453,7 @@ impl MemoryService {
                     self.undo_answered(of);
                 }
             }
-            What::Command(_) => self.decide(Observed::Finished(seq, id, None)),
+            What::Command(_) => self.decide(Observed::CommandOver(seq, id)),
         }
     }
 
@@ -493,8 +494,8 @@ impl MemoryService {
         let aborted = self.undo.step(seq).is_some_and(|s| s.phase == StepPhase::Aborting);
         self.forget(&[id]);
         let how = match left {
-            Some(left) => Observed::Finished(seq, id, Some(left)),
-            None => Observed::Failed(seq, id),
+            Some(left) => Observed::ActionOver(seq, id, Some(left)),
+            None => Observed::ActionOver(seq, id, None),
         };
         self.ended(seq, id, how, None, aborted);
     }
@@ -507,16 +508,16 @@ impl MemoryService {
         let named = || self.torrents.iter().find(|t| t.id == id).map_or_else(|| format!("torrent {id}"), |t| t.display_name().to_owned());
         if self.removed_behind(seq, id) {
             let failed = refused(proto::TorrentRefusal::NotRenamed { name: named(), why: proto::NotMoved::Cancelled });
-            return self.ended(seq, id, Observed::Failed(seq, id), failed, aborted);
+            return self.ended(seq, id, Observed::ActionOver(seq, id, None), failed, aborted);
         }
         let (how, failed) = match self.rename(id, &name, clash) {
             Ok(Some((was, placed))) => {
                 let placed = Some(placed).filter(|p| !p.is_empty());
                 let left = Left { renamed: Some(was), placed, ..self.keep(id, UndoAction::Rename) };
-                (Observed::Finished(seq, id, Some(left)), None)
+                (Observed::ActionOver(seq, id, Some(left)), None)
             }
-            Ok(None) => (Observed::Finished(seq, id, None), None),
-            Err(why) => (Observed::Failed(seq, id), refused(why)),
+            Ok(None) => (Observed::ActionOver(seq, id, None), None),
+            Err(why) => (Observed::ActionOver(seq, id, None), refused(why)),
         };
         self.ended(seq, id, how, failed, aborted);
     }
@@ -535,11 +536,11 @@ impl MemoryService {
             .collect();
         let failed = self.command_now(id, &TorrentCommand::SetPriority { files: asked.to_vec(), priority });
         let how = match (&failed, previous.is_empty()) {
-            (Some(_), _) => Observed::Failed(seq, id),
-            (None, true) => Observed::Finished(seq, id, None),
+            (Some(_), _) => Observed::ActionOver(seq, id, None),
+            (None, true) => Observed::ActionOver(seq, id, None),
             (None, false) => {
                 let action = UndoAction::SetPriority { count: previous.len() };
-                Observed::Finished(seq, id, Some(Left { priorities: Some(previous), ..self.keep(id, action) }))
+                Observed::ActionOver(seq, id, Some(Left { priorities: Some(previous), ..self.keep(id, action) }))
             }
         };
         self.ended(seq, id, how, failed, aborted);
@@ -556,7 +557,13 @@ impl MemoryService {
             let files = self.files.get(&id).into_iter().flatten().filter(|f| to.contains_key(&f.index));
             let files = files.map(|f| f.path.to_string_lossy().into_owned()).collect();
             let why = proto::NotPlaced::Failed { why: proto::NotMoved::Cancelled };
-            return self.ended(seq, id, Observed::Failed(seq, id), refused(proto::TorrentRefusal::NotPlaced { files, why }), aborted);
+            return self.ended(
+                seq,
+                id,
+                Observed::ActionOver(seq, id, None),
+                refused(proto::TorrentRefusal::NotPlaced { files, why }),
+                aborted,
+            );
         }
         let action = self.part(seq, id).map_or(UndoAction::PlaceFiles { count: to.len() }, Run::action);
         match self.place_files(id, to, clash) {
@@ -575,8 +582,8 @@ impl MemoryService {
                     false => self.finish(seq, id),
                 }
             }
-            Ok(None) => self.ended(seq, id, Observed::Finished(seq, id, None), None, aborted),
-            Err(why) => self.ended(seq, id, Observed::Failed(seq, id), refused(why), aborted),
+            Ok(None) => self.ended(seq, id, Observed::ActionOver(seq, id, None), None, aborted),
+            Err(why) => self.ended(seq, id, Observed::ActionOver(seq, id, None), refused(why), aborted),
         }
     }
 
@@ -596,12 +603,12 @@ impl MemoryService {
             let files = left.placed.iter().flatten().map(|(i, _)| self.files.get(&id).into_iter().flatten().find(|f| f.index == *i));
             let files = files.flatten().map(|f| f.path.to_string_lossy().into_owned()).collect();
             let why = proto::TorrentRefusal::NotPlaced { files, why: proto::NotPlaced::Failed { why: proto::NotMoved::Cancelled } };
-            return Some((Observed::Failed(seq, id), Some((id, Failure::Refused(Refusal::Torrent { id, why })))));
+            return Some((Observed::ActionOver(seq, id, None), Some((id, Failure::Refused(Refusal::Torrent { id, why })))));
         }
         self.event(id, moves(lifecycle::moving::Event::Placed { adopted: Default::default() }));
         self.event(id, moves(lifecycle::moving::Event::Ended { here: None, left: Default::default() }));
         self.refresh(id);
-        Some((Observed::Finished(seq, id, Some(left)), None))
+        Some((Observed::ActionOver(seq, id, Some(left)), None))
     }
 
     /// What action `seq`'s part on torrent `id` holds, while it's under way.

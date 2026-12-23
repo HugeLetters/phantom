@@ -82,15 +82,15 @@ pub(super) enum Fact {
     Restarted(BTreeSet<TorrentId>),
 }
 
-/// How a step's part ended: an action's with what undoes it (none: it changed nothing), an undo's
-/// carried out, a command done; or one that couldn't.
+/// How a step's part ended.
 pub(super) enum Over {
-    Finished(Option<undo::Entry>),
-    Failed,
-    /// An undo carried out, but what stayed in the Trash (ADR 0015).
-    Back(Vec<proto::InTrash>),
-    /// An undo refused, for this reason (#200).
-    Refused(proto::CantUndo),
+    /// An action's, with what undoes it (none: it changed nothing).
+    Action(Option<undo::Entry>),
+    /// An undo's: carried out, but what stayed in the Trash (ADR 0015), or refused, for this reason
+    /// (#200).
+    Undo(Result<Vec<proto::InTrash>, proto::CantUndo>),
+    /// A command's, done or refused.
+    Command,
 }
 
 /// A step's part over ([`Steps::end`]), whose client is still to hear how it went: whether an Undo
@@ -246,10 +246,9 @@ impl Steps {
             }
         }
         let observed = match over {
-            Over::Finished(entry) => Observed::Finished(seq, id, entry),
-            Over::Failed => Observed::Failed(seq, id),
-            Over::Back(stayed) => Observed::Back { seq, torrent: id, stayed },
-            Over::Refused(why) => Observed::Refused { seq, torrent: id, why },
+            Over::Action(entry) => Observed::ActionOver(seq, id, entry),
+            Over::Undo(how) => Observed::UndoOver(seq, id, how),
+            Over::Command => Observed::CommandOver(seq, id),
         };
         self.decide(::undo::Event::Observed(observed));
         ended.last = self.machine.step(seq).map(|s| std::mem::discriminant(&s.what)) != kind;
@@ -718,7 +717,7 @@ impl Actor {
         if let Some(action) = touches
             && let Some(reason) = self.silent(id)
         {
-            let over = if part { Over::Failed } else { Over::Finished(None) };
+            let over = if part { Over::Action(None) } else { Over::Command };
             return self.step_ended(seq, id, over, Err(Failure::torrent(id, Refusal::DestinationUnavailable { action, reason })));
         }
         match step.what {
@@ -745,7 +744,7 @@ impl Actor {
             What::Command(TorrentCommand::Replace { keep, asked }) => self.replace(id, seq, keep, asked).await,
             What::Command(command) => {
                 let answer = self.command(id, command).await;
-                let ended = self.end(seq, id, Over::Finished(None));
+                let ended = self.end(seq, id, Over::Command);
                 self.answer_step(ended, Outcome::Done(answer));
             }
         }
@@ -782,7 +781,7 @@ impl Actor {
                 let (ended, removed) = self.remove(id, UndoAction::Remove, seq).await;
                 (ended, removed.map_err(Failure::from))
             }
-            Err(e) => (self.end(seq, id, Over::Failed), Err(e)),
+            Err(e) => (self.end(seq, id, Over::Action(None)), Err(e)),
         };
         self.answer_step(ended, Outcome::Done(removed));
     }
@@ -797,7 +796,7 @@ impl Actor {
             .map_or_else(Vec::new, |t| asked.iter().map(|&i| (i, t.record.priority(i))).filter(|(_, had)| *had != priority).collect());
         let answer = self.command(id, TorrentCommand::SetPriority { files: asked, priority }).await;
         let over = match (&answer, self.torrents.get(&id)) {
-            (Ok(()), Some(torrent)) if !previous.is_empty() => Over::Finished(Some(undo::Entry {
+            (Ok(()), Some(torrent)) if !previous.is_empty() => Over::Action(Some(undo::Entry {
                 action: UndoAction::SetPriority { count: previous.len() },
                 name: name_of(torrent),
                 info_hash: torrent.record.info_hash.clone(),
@@ -806,8 +805,7 @@ impl Actor {
                 put_back: Vec::new(),
                 listed: None,
             })),
-            (Ok(()), _) => Over::Finished(None),
-            (Err(_), _) => Over::Failed,
+            (Ok(()), _) | (Err(_), _) => Over::Action(None),
         };
         self.step_ended(seq, id, over, answer);
     }
@@ -853,7 +851,7 @@ impl Actor {
     /// having changed nothing, as one that waited its turn is dropped.
     fn abort(&mut self, seq: u64) {
         for id in self.work.abort(seq) {
-            let ended = self.end(seq, id, Over::Finished(None));
+            let ended = self.end(seq, id, Over::Action(None));
             self.answer_step(ended, Outcome::Done(Ok(())));
         }
     }

@@ -375,7 +375,7 @@ impl MemoryService {
         };
         self.event(id, Event::Observed(Observation::Move(stages::Event::Ended { here: None, left: Default::default() })));
         self.refresh(id);
-        self.decide(::undo::Observed::Finished(mover.seq, id, None));
+        self.decide(::undo::Observed::CommandOver(mover.seq, id));
         self.step_answered(mover.seq, id, failed);
     }
 

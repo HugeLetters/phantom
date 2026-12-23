@@ -58,7 +58,7 @@ impl Actor {
         kept: Vec<Kept>,
     ) -> (Option<Ended>, Result<(), Failure>) {
         let Some(torrent) = self.torrents.get(&id) else {
-            return (seq.map(|seq| self.end(seq, id, Over::Failed)), Ok(()));
+            return (seq.map(|seq| self.end(seq, id, Over::Action(None))), Ok(()));
         };
         let deleted = torrent.lifecycle.phase == Phase::Deleted;
         let (hash, name) = (torrent.record.info_hash.clone(), name_of(torrent));
@@ -88,8 +88,8 @@ impl Actor {
         };
         // Written ahead: what brings it back is kept before its record goes.
         let ended = match (&entry, seq) {
-            (Some(entry), Some(seq)) => Some(self.end(seq, id, Over::Finished(Some(entry.clone())))),
-            (None, Some(seq)) => Some(self.end(seq, id, Over::Failed)),
+            (Some(entry), Some(seq)) => Some(self.end(seq, id, Over::Action(Some(entry.clone())))),
+            (None, Some(seq)) => Some(self.end(seq, id, Over::Action(None))),
             (_, None) => None,
         };
         // As if the process died here: its step ended, its row not gone.
@@ -122,8 +122,8 @@ impl Actor {
         let entry = self.removal(id).map(|entry| Entry { action, listed, ..entry });
         // Written ahead: what brings it back is kept before its record goes.
         let ended = match &entry {
-            Some(entry) => self.end(seq, id, Over::Finished(Some(entry.clone()))),
-            None => self.end(seq, id, Over::Failed),
+            Some(entry) => self.end(seq, id, Over::Action(Some(entry.clone()))),
+            None => self.end(seq, id, Over::Action(None)),
         };
         let record = self.torrents.get(&id).map(|t| t.record.clone());
         let taken = self.take_off_for(id, entry.as_ref()).await;
@@ -252,10 +252,10 @@ impl Actor {
         if let Back::Priorities { previous } = &entry.back {
             let answer = self.priorities_back(id, previous).await.map(|()| (entry.undoable(of), Vec::new()));
             let answer = answer.map_err(|why| refused(entry.undoable(of), why));
-            let over = match &answer {
-                Ok(_) => Over::Back(Vec::new()),
-                Err(failure) => Over::Refused(failure.cant_undo()),
-            };
+            let over = Over::Undo(match &answer {
+                Ok(_) => Ok(Vec::new()),
+                Err(failure) => Err(failure.cant_undo()),
+            });
             let ended = self.end(seq, id, over);
             return self.answer_step(ended, super::steps::Outcome::Undone(answer));
         }
@@ -293,10 +293,10 @@ impl Actor {
             return;
         }
         // Failed for no reason of Undo's: still refused, with the failure as its reason (#200).
-        let over = match &answer {
-            Ok((_, stayed)) => Over::Back(stayed.clone()),
-            Err(failure) => Over::Refused(failure.cant_undo()),
-        };
+        let over = Over::Undo(match &answer {
+            Ok((_, stayed)) => Ok(stayed.clone()),
+            Err(failure) => Err(failure.cant_undo()),
+        });
         let ended = self.end(seq, id, over);
         self.release_place(id);
         self.answer_step(ended, super::steps::Outcome::Undone(answer));
@@ -735,7 +735,7 @@ impl Actor {
         if self.steps.machine().step(seq).is_some_and(|s| s.phase == StepPhase::Aborting) {
             return Some(seq);
         }
-        let ended = self.end(seq, id, Over::Failed);
+        let ended = self.end(seq, id, Over::Action(None));
         self.steps.unanswered(ended);
         None
     }
@@ -763,7 +763,7 @@ impl Actor {
             .map(|(seq, r)| (seq, r.id))
             .collect();
         for (seq, id) in running {
-            let ended = self.end(seq, id, Over::Failed);
+            let ended = self.end(seq, id, Over::Action(None));
             self.steps.unanswered(ended);
         }
     }

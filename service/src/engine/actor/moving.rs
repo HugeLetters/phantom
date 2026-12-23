@@ -186,7 +186,7 @@ impl Actor {
             return self.step_ended(
                 seq,
                 id,
-                Over::Finished(None),
+                Over::Command,
                 Err(Failure::torrent(id, TorrentRefusal::NotMoved { name, why: NotMoved::Cancelled })),
             );
         }
@@ -234,22 +234,19 @@ impl Actor {
     /// (`false`), or why not. A Rename that renamed is committed with what undoes it.
     fn move_over(&mut self, step: StepOf, id: TorrentId, outcome: Result<bool, Failure>) {
         match step {
-            StepOf::Move(seq) => self.step_ended(seq, id, Over::Finished(None), outcome.map(|_| ())),
+            StepOf::Move(seq) => self.step_ended(seq, id, Over::Command, outcome.map(|_| ())),
             StepOf::Rename(seq) => {
                 let renaming = self.action_part(seq, id).and_then(|r| match &r.doing {
                     Doing::Rename(renaming) => Some(renaming.clone()),
                     Doing::Remove | Doing::Delete | Doing::TrashFiles { .. } | Doing::PlaceFiles(_) | Doing::SetPriority { .. } => None,
                 });
                 let over = match (&outcome, renaming.and_then(|r| Some((r.was?, r.layout)))) {
-                    (Ok(true), Some((was, layout))) => {
-                        self.torrents.get(&id).map_or(Over::Failed, |t| Over::Finished(Some(renamed(t, was, &layout))))
-                    }
+                    (Ok(true), Some((was, layout))) => Over::Action(self.torrents.get(&id).map(|t| renamed(t, was, &layout))),
                     (Ok(true), None) => {
                         warn!(id, "a rename without the name it had: it can't be undone");
-                        Over::Failed
+                        Over::Action(None)
                     }
-                    (Ok(false), _) => Over::Finished(None),
-                    (Err(_), _) => Over::Failed,
+                    (Ok(false), _) | (Err(_), _) => Over::Action(None),
                 };
                 self.step_ended(seq, id, over, outcome.map(|_| ()));
             }
@@ -260,14 +257,13 @@ impl Actor {
                 });
                 let over = match (&outcome, going) {
                     (Ok(true), Some(undo::Going { to, was })) => {
-                        self.torrents.get(&id).map_or(Over::Failed, |t| Over::Finished(Some(placed_entry(t, was, to.len()))))
+                        Over::Action(self.torrents.get(&id).map(|t| placed_entry(t, was, to.len())))
                     }
                     (Ok(true), None) => {
                         warn!(id, "a place without where its files were: it can't be undone");
-                        Over::Failed
+                        Over::Action(None)
                     }
-                    (Ok(false), _) => Over::Finished(None),
-                    (Err(_), _) => Over::Failed,
+                    (Ok(false), _) | (Err(_), _) => Over::Action(None),
                 };
                 self.step_ended(seq, id, over, outcome.map(|_| ()));
             }
