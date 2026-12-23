@@ -6,7 +6,7 @@
 //! Round 7 keeps 25's content on closer slabs, 28 (A) and 29 (B), and opens and closes as one
 //! object: the slabs and the content on them scale together about the dialog's middle.
 //!
-//! Round 8 edges 28's slabs, 30–33 ([`Edge`]).
+//! Round 8 edges 28's slabs, 30–33 ([`Edge`]). Round 9's 34 is 32 without its black band.
 //!
 //! The content never moves with the seed. From the environment, on top of round 4's `P5_KIND`
 //! (plus `long`: a name cut in the middle) and `P5_WIN`:
@@ -118,7 +118,7 @@ struct Look {
 fn look(opt: u8) -> Look {
     match opt {
         25 => Look { gaps: (22.0, 24.0), fit: LOOSE, body: face("nunito", 13.0), row_h: 28.0, accents: false },
-        28 | 30..=33 => Look { fit: CLOSE, ..look(25) },
+        28 | 30..=34 => Look { fit: CLOSE, ..look(25) },
         29 => Look { fit: TIGHT, gaps: (22.0, 17.0), ..look(25) },
         _ => Look { gaps: (10.0, 12.0), fit: Fit { margin: 16.0, ..LOOSE }, body: face("jost", 14.5), row_h: 27.0, accents: opt == 27 },
     }
@@ -210,7 +210,7 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
     let line = |t: &str, c: Color, room: f32, h: f32| {
         row().w(room).h(h).items_center().child(text(t.to_owned()).font(lk.body).color(c).truncate_middle().shrink().min_w(0.0))
     };
-    let muted = hex(if matches!(st.opt, 25 | 28..=33) { "#dedede" } else { "#f4f2ec" });
+    let muted = hex(if matches!(st.opt, 25 | 28..=34) { "#dedede" } else { "#f4f2ec" });
     let body = match kind.as_str() {
         "remove" => line("Their files stay in the Downloads folder.", muted, w, body_h),
         "move" => {
@@ -350,9 +350,10 @@ enum Kind {
     Shadow,
     /// The buttons' frame: an off-white line and a hard black shadow.
     Frame,
-    /// The game's dialogs: an off-white rim of uneven width with a black band round it.
+    /// The game's dialogs: an off-white rim of uneven width, with or without a black band round it.
     Rim {
         seed: u32,
+        band: bool,
     },
     /// The default button's coloured copy, in red: a black band, and a copy of the pair behind it.
     Copy,
@@ -370,7 +371,8 @@ impl Edge {
         let kind = match opt {
             30 => Kind::Shadow,
             31 => Kind::Frame,
-            32 => Kind::Rim { seed },
+            32 => Kind::Rim { seed, band: true },
+            34 => Kind::Rim { seed, band: false },
             33 => Kind::Copy,
             _ => Kind::None,
         };
@@ -409,7 +411,7 @@ impl Edge {
             Kind::Frame => {
                 vec![(both(&|_, q| moved(&inflate(q, 2.5 * k), 8.5 * k, 8.5 * k)), black()), (both(&|_, q| inflate(q, 2.5 * k)), paper())]
             }
-            Kind::Rim { seed } => {
+            Kind::Rim { seed, band } => {
                 let rim = |i: usize, q: &[[f32; 2]], more: f32| {
                     let r = |n: usize| noise(seed.wrapping_mul(7717).wrapping_add((n + 8 * i) as u32));
                     // Each side is thin at one end and thick at the other.
@@ -420,7 +422,8 @@ impl Edge {
                     });
                     widened(q, ends)
                 };
-                vec![(both(&|i, q| rim(i, q, 4.0)), black()), (both(&|i, q| rim(i, q, 0.0)), paper())]
+                let black_band = band.then(|| (both(&|i, q| rim(i, q, 4.0)), black()));
+                black_band.into_iter().chain([(both(&|i, q| rim(i, q, 0.0)), paper())]).collect()
             }
             Kind::Copy => {
                 let copy = |i: usize, q: &[[f32; 2]]| {
@@ -507,14 +510,15 @@ mod tests {
                 for seed in 0..3000 {
                     let quads = slabs(&Recipe::seeded(seed), Content { w, h, top: [16.0, 0.0] }, &CLOSE, win);
                     let placed = quads.map(|q| moved(&q, at.0, at.1));
-                    for opt in 30..=33 {
+                    for opt in 30..=34 {
                         let what = format!("option {opt}, seed {seed}, {w} × {h} in {win:?}");
                         let layers = Edge::of(opt, seed).fitted(&quads, at, win).layers(&placed);
                         for p in layers.iter().flat_map(|(two, _)| two.iter().flatten()) {
                             assert!(p[0] >= 0.0 && p[0] <= win.0 && p[1] >= 0.0 && p[1] <= win.1, "{p:?} is off the window: {what}");
                         }
-                        if opt == 32 {
-                            for (rim, slab) in layers[1].0.iter().zip(&placed) {
+                        if opt == 32 || opt == 34 {
+                            let rim = &layers[usize::from(opt == 32)].0;
+                            for (rim, slab) in rim.iter().zip(&placed) {
                                 for (i, p) in (0..4).flat_map(|i| slab.iter().map(move |p| (i, p))) {
                                     let (a, b) = (rim[i], rim[(i + 1) % 4]);
                                     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
