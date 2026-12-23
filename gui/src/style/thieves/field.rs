@@ -8,9 +8,9 @@
 //!   text, the caret and the selection, as one) gives a short sideways shake, unless the window
 //!   reduces motion; the screen's note says why;
 //! - **off:** a pale, plain slab with a thin near-black rim over its shadow, greyed as a button's
-//!   that's off is, the text and placeholder grey, and one thin red strike over them on a slight slant, a little past the slab's ends.
-//!   Its greys are the ones every part that's off takes ([`super::grey`]), so the slab is as
-//!   light as a button's beside it.
+//!   that's off is, the text and placeholder grey, and one thin deep red strike over them on a slight
+//!   slant, a little past the slab's ends. Its greys are the ones every part that's off takes
+//!   ([`super::palette::grey`]), so the slab is as light as a button's beside it.
 //!
 //! The text, the caret and the selection are Phantom's editor's, where Phantom puts them: 12
 //! points in, in the middle of the height. A field opened over a text (Rename) starts 12 points
@@ -26,7 +26,7 @@ use rune::{Color, El, Family, Shape, TextStyle, canvas_with, el, row, text};
 
 use crate::style::Sides;
 
-use super::grey;
+use super::palette::{black, cyan, grey, off_strike, paper, placeholder, red};
 use super::shapes::{inflate, loose, moved};
 use crate::ui::{Editor, FieldData, FieldWiring, Spring, Ui};
 
@@ -66,21 +66,6 @@ const SHAKE: f32 = 3.5;
 const SHAKE_FOR: f64 = 0.36;
 const SHAKE_PERIOD: f64 = 0.09;
 
-fn hex(s: &str) -> Color {
-    rune::color::hex(s).expect("a hex color")
-}
-fn red() -> Color {
-    hex("#e60012")
-}
-fn black() -> Color {
-    hex("#0b0b0b")
-}
-fn paper() -> Color {
-    hex("#f4f2ec")
-}
-fn cyan() -> Color {
-    hex("#3fe0f0")
-}
 /// The text's face: the sketch's, Avenir Next, demi bold; elsewhere DejaVu Sans, a stand-in, as the
 /// button's letters fall back to.
 pub fn face(size: f32) -> TextStyle {
@@ -115,7 +100,7 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     let editor = row().w_full().h(h).child(editor.h(h));
     let mut field = el().w_full().h(h).child(frame).child(editor);
     if f.empty && !d.placeholder.is_empty() {
-        let hint = text(d.placeholder.to_owned()).font(font).color(hex("#555555").mix(hint_off, off)).truncate();
+        let hint = text(d.placeholder.to_owned()).font(font).color(placeholder().mix(hint_off, off)).truncate();
         let inset = ui.spacing().field_text;
         field = field.child(row().pin(Some(inset), Some(0.0), Some(inset), Some(0.0)).center_y().inert().child(hint));
     }
@@ -123,7 +108,7 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     if off > 0.001 {
         let over = canvas_with(move |[cw, ch], _| {
             let (w, h) = (cw - 2.0 * ROOM, ch - 2.0 * ROOM);
-            Shape::new().fill(moved(&strike(w, h), ROOM, ROOM), red().alpha(0.85 * off))
+            Shape::new().fill(moved(&strike(w, h), ROOM, ROOM), off_strike().alpha(off))
         })
         .pin(Some(-ROOM), Some(-ROOM), Some(-ROOM), Some(-ROOM))
         .inert();

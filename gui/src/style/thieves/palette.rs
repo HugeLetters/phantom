@@ -1,0 +1,105 @@
+//! Every colour of the Phantom Thieves, each defined once: the other files here take theirs from
+//! it, and hold no colour of their own (a test sees to it). A colour with one job is named for the
+//! job; a job done in one of the base colours refers to it, so a new background red, or a new
+//! strike, is one line.
+
+use rune::Color;
+
+fn hex(s: &str) -> Color {
+    rune::color::hex(s).expect("a hex color")
+}
+
+/// The style's red: the band behind the toolbar and what's chosen, the primary button's letters.
+pub fn red() -> Color {
+    hex("#e60012")
+}
+pub fn black() -> Color {
+    hex("#0b0b0b")
+}
+/// The off-white of the slabs, and of the letters on red and black.
+pub fn paper() -> Color {
+    hex("#f4f2ec")
+}
+pub fn cyan() -> Color {
+    hex("#3fe0f0")
+}
+/// A shortcut hint's letters on their red chips.
+pub fn white() -> Color {
+    hex("#ffffff")
+}
+
+/// The strike through every part that's off.
+pub fn off_strike() -> Color {
+    hex("#a8000c")
+}
+
+/// A color greyed for a part that's off, one grey for every part: its lightness kept but pulled
+/// toward the middle, its hue gone but for a slight lean to red, which keeps it from looking green
+/// beside the red strike.
+pub fn grey(c: Color) -> Color {
+    let [l, _, _, a] = c.to_oklab();
+    Color::from_oklab([0.47 + (l - 0.5) * 0.6, 0.002, 0.0006, a])
+}
+
+/// The field's placeholder.
+pub fn placeholder() -> Color {
+    hex("#555555")
+}
+/// The switch's bar, set off.
+pub fn switch_bar() -> Color {
+    hex("#c4c1ba")
+}
+/// An off switch's words: the big one's ink and rim, and the small one's ink. Fixed, so the
+/// ground behind the switch never tints them.
+pub fn off_words() -> [Color; 3] {
+    [hex("#343331"), hex("#959393"), hex("#d1cfca")]
+}
+/// An off switch's wedges and bar rim.
+pub fn off_switch_rim() -> Color {
+    hex("#54524e")
+}
+/// The red wipe of an off, ticked checkbox.
+pub fn off_wipe() -> Color {
+    hex("#77746e")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_off_grey_leans_red_and_keeps_its_order_of_lightness() {
+        for c in [paper(), red(), black()] {
+            let [_, a, b, alpha] = grey(c).to_oklab();
+            assert!(a > 0.001 && a < 0.004, "{c:?} leans {a} to red: a little, not a hue");
+            assert!(b.abs() < 1e-3, "{c:?} leans {b} to yellow or blue");
+            assert!((alpha - 1.0).abs() < 1e-3, "{c:?} loses its opacity");
+        }
+        let [lp, lr, lb] = [paper(), red(), black()].map(|c| grey(c).to_oklab()[0]);
+        assert!(lp > lr && lr > lb, "paper {lp}, red {lr}, black {lb}: still light to dark");
+    }
+
+    #[test]
+    fn a_disabled_switch_letters_in_greys() {
+        for c in off_words() {
+            let [_, a, b, alpha] = c.to_oklab();
+            assert!(a.abs() < 0.01 && b.abs() < 0.01, "{c:?} is tinted: {a}, {b}");
+            assert!((alpha - 1.0).abs() < 1e-3, "{c:?} lets the ground through");
+        }
+    }
+
+    #[test]
+    fn colours_are_written_here_alone() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/style/thieves");
+        for entry in std::fs::read_dir(folder).expect("the style's folder") {
+            let path = entry.expect("an entry").path();
+            if path.extension().is_none_or(|e| e != "rs") || path.ends_with("palette.rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("a source file");
+            for made in ["hex(\"", "Color::from", "Color::rgb", "Color {"] {
+                assert!(!source.contains(made), "{}: {made} belongs in palette.rs", path.display());
+            }
+        }
+    }
+}

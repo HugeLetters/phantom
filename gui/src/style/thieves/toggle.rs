@@ -30,8 +30,9 @@
 
 use rune::{Color, El, Family, Shape, TextStyle, canvas, el, row, text};
 
-use super::fonts;
+use super::palette::{black, cyan, off_strike, off_switch_rim, off_wipe, off_words, paper, red, switch_bar};
 use super::shapes::{activation_seed, clip_convex, cut, inflate, key_seed, loose, moved, noise, tilt};
+use super::{fonts, palette};
 use crate::ui::{Spring, ToggleData, ToggleKind, ToggleWiring, Ui};
 
 /// The button's springs: hover in with a slight overshoot, hover out, press.
@@ -46,22 +47,6 @@ const OFF: Spring = Spring { omega: 30.0, zeta: 1.0 };
 
 /// How far the copies, the shadow and the swell reach past the toggle's box.
 const PAD: f32 = 6.0;
-
-fn hex(s: &str) -> Color {
-    rune::color::hex(s).expect("a hex color")
-}
-fn red() -> Color {
-    hex("#e60012")
-}
-fn black() -> Color {
-    hex("#0b0b0b")
-}
-fn paper() -> Color {
-    hex("#f4f2ec")
-}
-fn cyan() -> Color {
-    hex("#3fe0f0")
-}
 
 /// How many times the toggle was activated, and whether it was active last frame.
 #[derive(Default)]
@@ -195,21 +180,6 @@ const NARROW: f32 = 0.72;
 const BIG: f32 = 24.0;
 const SMALL: f32 = 9.0;
 
-fn grey() -> Color {
-    hex("#c4c1ba")
-}
-
-/// A disabled switch's words: the big one's ink and rim, and the small one's ink. Fixed, so the
-/// ground behind the switch never tints them.
-fn off_words() -> [Color; 3] {
-    [hex("#343331"), hex("#959393"), hex("#d1cfca")]
-}
-
-/// The strike through a disabled switch.
-fn deep() -> Color {
-    hex("#a8000c")
-}
-
 /// The switch, borrowed from the game's settings: a slanted pale bar in a black and paper rim, the
 /// set value a big lettered word breaking out of it askew (ON at its left, OFF at its right), the
 /// other small in paper on a black wedge at the bar's other end. Off, it's all grey where it was
@@ -236,8 +206,8 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let lean = h * BAR_LEAN;
     let bar = cut(w, h, lean, 0.5, key_seed(t.key));
     let on = a.on.clamp(0.0, 1.0);
-    let pale = grey().mix(paper(), on).mix(super::grey(paper()), d);
-    let rim_ink = black().mix(hex("#54524e"), d);
+    let pale = switch_bar().mix(paper(), on).mix(palette::grey(paper()), d);
+    let rim_ink = black().mix(off_switch_rim(), d);
     // How selected it is: the game's selected row, here the hover or the focus.
     let picked = a.hovered.max(a.focused).clamp(0.0, 1.0);
     let wedge = w * (SLIVER + (WEDGE - SLIVER) * picked);
@@ -277,7 +247,7 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
         // a coarse layer and blurs, a grey ghost over the bar.
         let big_seen = if m > 0.06 { 1.0 } else { 0.0 };
         let small_seen = (1.0 - big_seen) * ((picked - 0.5) * 2.0).clamp(0.0, 1.0);
-        let rim = if word_on { paper() } else { grey() }.mix(off_rim, d);
+        let rim = if word_on { paper() } else { switch_bar() }.mix(off_rim, d);
         let big_ink = black().mix(off_ink, d);
         let small_ink = paper().mix(off_small, d);
         let seed = key_seed(t.key) ^ key_seed(word);
@@ -295,7 +265,7 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     }
     if d > 0.001 {
         // A fat deep red strike through the bar and its word, rising to the right.
-        let strike = Shape::new().line([-9.0, h * 1.15], [w + 9.0, h * -0.15], 5.0, rune::LineCap::Butt, deep().alpha(d));
+        let strike = Shape::new().line([-9.0, h * 1.15], [w + 9.0, h * -0.15], 5.0, rune::LineCap::Butt, off_strike().alpha(d));
         over = over.child(layer(strike, w, h));
     }
     let posed_el =
@@ -333,7 +303,7 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let slope = slant * 0.75 / h;
     // Disabled, the box goes grey instead of paper and the red wipe a darker grey; the tick stays paper.
     let d = a.off;
-    let mut face = Shape::new().fill(inflate(&boxed, 1.5), black()).fill(boxed.clone(), paper().mix(super::grey(paper()), d));
+    let mut face = Shape::new().fill(inflate(&boxed, 1.5), black()).fill(boxed.clone(), paper().mix(palette::grey(paper()), d));
     // The tick's two strokes, each a quad, from the box's lower left up past its upper right.
     let stroke = |p: [f32; 2], q: [f32; 2], thick: f32| {
         let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
@@ -343,7 +313,7 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     };
     let edge = (w + 4.0) * a.on.clamp(0.0, 1.0) - 2.0;
     let side = [[-4.0, -4.0], [edge, -4.0], [edge, h + 4.0], [-4.0, h + 4.0]];
-    for (clip, color) in [(inflate(&boxed, 1.5), black()), (boxed.clone(), red().mix(hex("#77746e"), d))] {
+    for (clip, color) in [(inflate(&boxed, 1.5), black()), (boxed.clone(), red().mix(off_wipe(), d))] {
         let part = clip_convex(&side, &clip);
         if part.len() >= 3 {
             face = face.fill(part, color);
@@ -361,18 +331,4 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let boxed_el = posed(wiring, (w, h), 1.5, slope, a.back(&boxed, 3.0), face, None, a.poses(0.08));
     // The whole line takes the pointer, as Phantom's does.
     wiring.attach(row().w_full().gap(10.0).center_y().child(boxed_el).child(label))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_disabled_switch_letters_in_greys() {
-        for c in off_words() {
-            let [_, a, b, alpha] = c.to_oklab();
-            assert!(a.abs() < 0.01 && b.abs() < 0.01, "{c:?} is tinted: {a}, {b}");
-            assert!((alpha - 1.0).abs() < 1e-3, "{c:?} lets the ground through");
-        }
-    }
 }
