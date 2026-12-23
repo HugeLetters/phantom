@@ -230,7 +230,7 @@ fn switch(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let lean = h * BAR_LEAN;
     let bar = cut(w, h, lean, 0.5, key_seed(t.key));
     let on = a.on.clamp(0.0, 1.0);
-    let pale = grey().mix(paper(), on).mix(hex("#8e8b85"), d);
+    let pale = grey().mix(paper(), on).mix(super::grey(paper()), d);
     let rim_ink = black().mix(hex("#54524e"), d);
     // How selected it is: the game's selected row, here the hover or the focus.
     let picked = a.hovered.max(a.focused).clamp(0.0, 1.0);
@@ -271,7 +271,7 @@ fn switch(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
         // a coarse layer and blurs, a grey ghost over the bar.
         let big_seen = if m > 0.06 { 1.0 } else { 0.0 };
         let small_seen = (1.0 - big_seen) * ((picked - 0.5) * 2.0).clamp(0.0, 1.0);
-        let rim = if word_on { paper() } else { grey() }.mix(hex("#aeaba4"), d);
+        let rim = if word_on { paper() } else { grey() }.mix(super::grey(paper()), d);
         let big_ink = black().mix(hex("#3b3a37"), d);
         let faded = 0.3 * d;
         let seed = key_seed(t.key) ^ key_seed(word);
@@ -329,7 +329,7 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let slope = slant * 0.75 / h;
     // Disabled, the box goes grey instead of paper and the red wipe a darker grey; the tick stays paper.
     let d = a.off;
-    let mut face = Shape::new().fill(inflate(&boxed, 1.5), black()).fill(boxed.clone(), paper().mix(hex("#b9b6af"), d));
+    let mut face = Shape::new().fill(inflate(&boxed, 1.5), black()).fill(boxed.clone(), paper().mix(super::grey(paper()), d));
     // The tick's two strokes, each a quad, from the box's lower left up past its upper right.
     let stroke = |p: [f32; 2], q: [f32; 2], thick: f32| {
         let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
