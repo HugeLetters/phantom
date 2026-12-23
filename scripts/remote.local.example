@@ -8,10 +8,12 @@
 
 # The ssh host (a name from ~/.ssh/config).
 host=my-linux-box
-# The worker's folder: the clone, wt/<branch> worktrees and a target.<slot> per slot. A leading ~/ is
+# The worker's folder: the clone, and a worktree and a target per slot (slot.<N>/). A leading ~/ is
 # the worker's home: keep it quoted, or the Mac's shell expands it to the Mac's.
 dir='~/phantom-remote'
 # How many runs it takes at once.
 slots=2
 # The runs' niceness there.
 nice=10
+# How many runs the Mac takes at once (2 if it's left out). A file with only this line is fine too.
+#mac_slots=2
