@@ -412,6 +412,7 @@ mod tests {
     use proptest::option::of;
     use proptest::prelude::*;
     use proptest::sample::select;
+    use proto::TorrentCommand;
 
     use super::*;
 
@@ -612,13 +613,12 @@ mod tests {
         )
     }
 
-    fn a_step() -> impl Strategy<Value = ::undo::Step<Running, Entry, TorrentCommand>> {
+    fn a_step() -> impl Strategy<Value = ::undo::Step<Running, Entry>> {
         use ::undo::{Step, StepPhase, Undid, What};
         let acted = prop_oneof![2 => a_running().prop_map(Part::Doing), 1 => of(an_entry()).prop_map(Part::Over)];
         let undid = prop_oneof![
             vec(in_trash(), 0..2).prop_map(|stayed| Undid::Back { stayed }),
             not_back().prop_map(|not| Undid::Refused { not }),
-            Just(Undid::Failed),
         ];
         let undoing = prop_oneof![2 => an_entry().prop_map(Part::Doing), 1 => undid.prop_map(Part::Over)];
         let command = prop_oneof![
@@ -652,7 +652,7 @@ mod tests {
     }
 
     /// Whatever the stack and the steps under way hold, each action running with what it holds.
-    fn any_kept() -> impl Strategy<Value = ::undo::Kept<Running, Entry, TorrentCommand>> {
+    fn any_kept() -> impl Strategy<Value = ::undo::Kept<Running, Entry>> {
         let pressed = (any::<u64>(), of(btree_map(any::<u64>(), an_entry(), 1..3))).prop_map(|(seq, done)| ::undo::Pressed { seq, done });
         (vec(pressed, 0..3), btree_map(any::<u64>(), a_step(), 0..3), vec(a_left(), 0..3), any::<u64>())
             .prop_map(|(stack, steps, left, last)| ::undo::Kept { stack, steps, left: left.into(), last })

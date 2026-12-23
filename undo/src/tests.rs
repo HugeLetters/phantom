@@ -921,12 +921,11 @@ impl Sim {
     }
 
     /// Part `t` of running step `seq` ends: an action's with what it moved; an undo's putting it
-    /// back. `fail`: an action's that moved nothing fails, an undo's is refused, keeping it away.
+    /// back. `fail`: an undo's is refused, keeping it away.
     fn ends(&mut self, seq: u64, t: TorrentId, fail: bool) {
         let Some(step) = self.state.steps.get(&seq).cloned() else { return };
         let event = match (step.what, fail) {
             (What::Action(parts), _) => match parts.get(&t) {
-                Some(Part::Doing(Run(0, _))) if fail => finished(seq, t, 0),
                 Some(Part::Doing(Run(n, _))) => finished(seq, t, *n),
                 Some(Part::Over(_)) | None => return,
             },
