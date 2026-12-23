@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::undo::{Arrival, Command, Do, Observed, Part, Runs, StepPhase, Tally, Undoes, What, view};
+use ::undo::{Arrival, Command, Do, Holds, Observed, Part, StepPhase, Tally, What, view};
 use proto::{Named, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
 use tokio::sync::oneshot;
 use tracing::warn;
@@ -32,7 +32,7 @@ pub(super) type UndoReply = oneshot::Sender<Result<Undone, Failure>>;
 /// Undo's machine as the actor drives it: the stack and the lanes, the parts the actor carries out,
 /// and the clients waiting on them. The actor saves it after each change, written ahead.
 pub(in super::super) struct Steps {
-    machine: ::undo::State<Running, undo::Entry, TorrentCommand>,
+    machine: ::undo::State<Running, undo::Entry>,
     /// The parts the actor carries out now: the machine's world.
     world: ::undo::World,
     /// Each command's client, by batch, with what failed so far and how many parts it waits on.
@@ -129,7 +129,7 @@ impl Steps {
         self.machine = ::undo::State::restored(kept);
     }
 
-    pub(super) fn new(machine: ::undo::State<Running, undo::Entry, TorrentCommand>) -> Self {
+    pub(super) fn new(machine: ::undo::State<Running, undo::Entry>) -> Self {
         Self {
             machine,
             world: Default::default(),
@@ -143,7 +143,7 @@ impl Steps {
     }
 
     /// The stack and the lanes, as they are.
-    pub(in super::super) fn machine(&self) -> &::undo::State<Running, undo::Entry, TorrentCommand> {
+    pub(in super::super) fn machine(&self) -> &::undo::State<Running, undo::Entry> {
         &self.machine
     }
 
@@ -177,7 +177,7 @@ impl Steps {
     /// A step arrives, its client's `batch` waiting on each of its parts: its seq. Numbered from the
     /// clock, not only past the last, so seqs stay larger than any a client was told of, even once
     /// `undo.json` is lost (a notice's Undo goes by them).
-    pub(super) fn arrive(&mut self, what: Arrival<Running, TorrentCommand>, batch: Option<u64>) -> u64 {
+    pub(super) fn arrive(&mut self, what: Arrival<Running>, batch: Option<u64>) -> u64 {
         let judged = match &what {
             Arrival::Command(id, TorrentCommand::CancelCheck) => !self.machine.idle(*id),
             Arrival::Command(..) | Arrival::Action(_) => false,
@@ -338,7 +338,7 @@ impl Steps {
         Some(todo)
     }
 
-    fn decide(&mut self, event: ::undo::Event<Running, undo::Entry, TorrentCommand>) {
+    fn decide(&mut self, event: ::undo::Event<Running, undo::Entry>) {
         self.machine =
             ::undo::decide(&self.machine, &event).expect("only an Undo is ever refused, of an empty stack, which `undo` answers");
         self.world.follow(&event, &self.machine);
@@ -460,7 +460,7 @@ impl Actor {
                 self.cancel_move(*id, command.action()).await;
             }
         }
-        match doing_of(&command) {
+        match ::undo::action_of(&command) {
             Some(_) => {
                 let parts: BTreeMap<TorrentId, Running> =
                     doing.iter().filter_map(|(id, own)| Some((*id, self.running(*id, doing_of(own)?)))).collect();
@@ -990,7 +990,7 @@ fn doing_of(command: &TorrentCommand) -> Option<Doing> {
 
 /// Whether `what`'s part on torrent `id` reads or writes its files (which action, for a refusal), and
 /// whether it's a part of an action or an undo (else a command).
-fn touches<E>(what: &What<Running, E, TorrentCommand>, id: TorrentId) -> (Option<proto::Action>, bool) {
+fn touches<E>(what: &What<Running, E>, id: TorrentId) -> (Option<proto::Action>, bool) {
     match what {
         What::Action(parts) => match parts.get(&id) {
             Some(Part::Doing(running)) => match running.doing {

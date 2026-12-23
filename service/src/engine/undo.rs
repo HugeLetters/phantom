@@ -155,7 +155,7 @@ pub struct Renaming {
 
 /// The undos under way: what each part puts back.
 #[cfg(test)]
-pub fn undoing(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterator<Item = &Entry> {
+pub fn undoing(state: &::undo::State<Running, Entry>) -> impl Iterator<Item = &Entry> {
     state.steps().flat_map(|(_, s)| match &s.what {
         ::undo::What::Undo { parts, .. } => parts.values().filter_map(Part::doing).collect(),
         ::undo::What::Action(_) | ::undo::What::Command(_) => Vec::new(),
@@ -226,7 +226,7 @@ pub struct Stash {
 
 impl Entry {
     pub fn undoable(&self, seq: u64) -> Undoable {
-        let (action, torrent) = ::undo::Undoes::named(self);
+        let (action, torrent) = ::undo::Holds::named(self);
         Undoable { seq, action, torrents: vec![torrent] }
     }
 
@@ -320,7 +320,7 @@ pub fn found(data_dir: &Path, info_hash: &str) -> Option<Stash> {
 /// must start. A file that doesn't read whole (not JSON, or an older or newer build's) is no stack:
 /// it's kept beside it as `undo.invalid.json`, as a bad `settings.json` is, before the next save
 /// writes over it. Nothing in it is repaired.
-pub fn load(dir: &Path) -> ::undo::State<Running, Entry, TorrentCommand> {
+pub fn load(dir: &Path) -> ::undo::State<Running, Entry> {
     let path = dir.join(FILE);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
@@ -330,7 +330,7 @@ pub fn load(dir: &Path) -> ::undo::State<Running, Entry, TorrentCommand> {
             return ::undo::State::default();
         }
     };
-    match serde_json::from_slice::<::undo::Kept<Running, Entry, TorrentCommand>>(&bytes) {
+    match serde_json::from_slice::<::undo::Kept<Running, Entry>>(&bytes) {
         Ok(kept) => ::undo::State::restored(kept),
         Err(e) => {
             warn!(error = %e, "{FILE} doesn't read: nothing to undo, the file kept as undo.invalid.json");
@@ -342,7 +342,7 @@ pub fn load(dir: &Path) -> ::undo::State<Running, Entry, TorrentCommand> {
     }
 }
 
-pub fn save(dir: &Path, state: &::undo::State<Running, Entry, TorrentCommand>) -> Result<()> {
+pub fn save(dir: &Path, state: &::undo::State<Running, Entry>) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(&serde_json::to_vec_pretty(&state.kept())?)?;
     tmp.as_file().sync_all()?;
@@ -352,7 +352,7 @@ pub fn save(dir: &Path, state: &::undo::State<Running, Entry, TorrentCommand>) -
 
 /// The ids the entries of `state` bring torrents back under: none of them may be given to another
 /// torrent, whatever the records hold (a database set aside at a start holds none).
-pub fn ids(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterator<Item = TorrentId> + '_ {
+pub fn ids(state: &::undo::State<Running, Entry>) -> impl Iterator<Item = TorrentId> + '_ {
     entries(state).flat_map(|e| {
         let saved = match &e.back {
             Back::Gone { saved, .. } => Some(saved.id),
@@ -363,7 +363,7 @@ pub fn ids(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterat
 }
 
 /// Every entry on the stack, and of the steps under way, an undo's or an action's part over.
-pub fn entries(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterator<Item = &Entry> {
+pub fn entries(state: &::undo::State<Running, Entry>) -> impl Iterator<Item = &Entry> {
     let done = state.stack().iter().filter_map(|p| p.done.as_ref()).flat_map(|d| d.values());
     // An action's parts over hold what undoes them until the action is committed.
     let undoing = state.steps().flat_map(|(_, s)| match &s.what {
@@ -385,7 +385,7 @@ pub fn entries(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl It
 /// A let-go's is never named: it's gone once the let-go ends.
 pub fn tidy<'a>(
     dir: &Path,
-    state: &::undo::State<Running, Entry, TorrentCommand>,
+    state: &::undo::State<Running, Entry>,
     records: impl Iterator<Item = &'a Record>,
     aside: impl Iterator<Item = &'a Stash>,
 ) {

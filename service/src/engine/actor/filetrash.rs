@@ -7,7 +7,7 @@
 //!
 //! Each file is closed as it moves (`Storage::take`), and its pieces are let go of before the step
 //! ends (`letgo.rs`, rule 6): nothing reads or seeds it from the Trash, and an undo of it waits for
-//! that. ⌘Z while it runs waits for it to end, then puts back what it moved (`::undo::Runs`). Nothing
+//! that. ⌘Z while it runs waits for it to end, then puts back what it moved (`::undo`'s machine). Nothing
 //! of it is written ahead but the priorities it set Off: a crash in between drops it from the stack,
 //! the files that went stay in the Trash, Off, and the next start checks the torrent (ADR 0015,
 //! rule 10: a file set Off and noted is gone).

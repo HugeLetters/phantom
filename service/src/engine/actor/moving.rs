@@ -472,7 +472,7 @@ impl Actor {
     /// Whether a Remove or a Delete of torrent `id` waits behind step `seq` on its lane (a Move
     /// joins its lane at its turn, so by place, not by seq).
     fn removed_behind(&self, seq: u64, id: TorrentId) -> bool {
-        self.steps.machine().removed_behind(seq, id, |r| matches!(r.doing, Doing::Remove | Doing::Delete))
+        self.steps.machine().removed_behind(seq, id)
     }
 
     /// What each of `files` of `record` (by index, with its path inside its destination) is at the old

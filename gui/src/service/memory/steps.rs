@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::undo::{self, Arrival, Do, Observed, Part, StepPhase, Tally, Undoes, What, view};
+use ::undo::{self, Arrival, Do, Holds, Observed, Part, StepPhase, Tally, What, view};
 use lifecycle::{Event, Phase, State};
 use proto::{Named, Priority, Refusal, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
 
@@ -81,12 +81,7 @@ impl Doing {
     }
 }
 
-/// As the engine's: ⌘Z waits for a Move to Trash still running (ADR 0015).
-impl undo::Runs for Run {
-    fn waited_for(&self) -> bool {
-        matches!(self.doing, Doing::TrashFiles { .. })
-    }
-
+impl undo::Holds for Run {
     fn named(&self) -> (UndoAction, Named) {
         (self.action(), self.left.named().1)
     }
@@ -112,10 +107,10 @@ fn doing_of(command: &TorrentCommand) -> Option<Doing> {
     }
 }
 
-pub(super) type Machine = undo::State<Run, Left, TorrentCommand>;
+pub(super) type Machine = undo::State<Run, Left>;
 
 /// What the fake tells Undo's machine it saw.
-type Observation = Observed<Run, Left, TorrentCommand>;
+type Observation = Observed<Run, Left>;
 
 /// Why an undo that ended so couldn't be done, as the engine says it: its own refusal's reason, or
 /// else the failure itself.
@@ -222,9 +217,10 @@ impl MemoryService {
                 self.cancel_move(id, command.action());
             }
         }
-        match doing_of(&command) {
-            Some(does) if !doing.is_empty() => {
-                let parts = doing.iter().map(|&id| (id, self.run(id, does.clone()))).collect();
+        match undo::action_of(&command) {
+            Some(_) if !doing.is_empty() => {
+                let does = doing_of(&command);
+                let parts = doing.iter().filter_map(|&id| Some((id, self.run(id, does.clone()?)))).collect();
                 self.decide(Observed::Arrived { seq: 0, what: Arrival::Action(parts) });
                 let seq = self.undo.last_seq();
                 self.batch_of.extend(doing.iter().map(|&id| ((seq, id), batch)));
@@ -251,7 +247,7 @@ impl MemoryService {
         Run { left, doing }
     }
 
-    pub(super) fn decide(&mut self, observed: Observed<Run, Left, TorrentCommand>) {
+    pub(super) fn decide(&mut self, observed: Observed<Run, Left>) {
         let event = undo::Event::Observed(observed);
         self.undo = undo::decide(&self.undo, &event).expect("an observation is never refused");
         self.world.follow(&event, &self.undo);
@@ -471,14 +467,7 @@ impl MemoryService {
     /// Action `seq`'s part on torrent `id` ended as `how`, `failed` if it did. One aborted is answered
     /// as undone, and rolled back next, once every part is over, if it changed anything; nothing
     /// changed, its Undo is answered.
-    fn ended(
-        &mut self,
-        seq: u64,
-        id: TorrentId,
-        how: Observed<Run, Left, TorrentCommand>,
-        failed: Option<(TorrentId, Failure)>,
-        aborted: bool,
-    ) {
+    fn ended(&mut self, seq: u64, id: TorrentId, how: Observed<Run, Left>, failed: Option<(TorrentId, Failure)>, aborted: bool) {
         self.decide(how);
         if !aborted {
             return self.step_answered(seq, id, failed);

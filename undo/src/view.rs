@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use proto::{Answer, Priority, TorrentCommand, TorrentInfo, TorrentRefusal};
 
-use super::{Part, Serial, State as Machine, StepPhase, TorrentId, What};
+use super::{Part, State as Machine, StepPhase, TorrentId, What};
 use lifecycle::{Event, State};
 
 /// What clients see of a torrent.
@@ -95,7 +95,7 @@ pub trait Torrents<R, E> {
 
 /// What clients see of torrent `id`, the steps of `machine` on its lane folded in: none while it
 /// isn't listed.
-pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<R, E, TorrentCommand>, id: TorrentId) -> Option<Shown<'a>> {
+pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<R, E>, id: TorrentId) -> Option<Shown<'a>> {
     let mut shown =
         torrents.now(id).map(|now| Shown { was: None, priorities: BTreeMap::new(), state: Some(now), waiting: false, put_back: None });
     let back = |was: Option<Was<'a>>| {
@@ -154,14 +154,14 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
 /// being put back, but for an undo behind a Move of it on its lane (one of a Move to Trash, which
 /// the Move will leave refused as moved): refused as that Move's, Moving (Waiting to move while it
 /// waits there), for as long as the Move runs.
-pub fn put_back_why<R, E, C: Serial>(machine: &Machine<R, E, C>, id: TorrentId) -> Option<TorrentRefusal> {
+pub fn put_back_why<R, E>(machine: &Machine<R, E>, id: TorrentId) -> Option<TorrentRefusal> {
     let mut moving = None;
     for (_, step) in machine.lane(id) {
         let putting_back = match (&step.what, step.phase) {
             (What::Undo { parts, .. }, _) => matches!(parts.get(&id), Some(Part::Doing(_))),
             (What::Action(parts), StepPhase::Aborting) => matches!(parts.get(&id), Some(Part::Doing(_) | Part::Over(Some(_)))),
             (What::Command(command), phase) => {
-                if command.serial() && moving.is_none() {
+                if step.alone() && moving.is_none() {
                     moving = Some(phase);
                 }
                 false
@@ -182,7 +182,7 @@ pub fn put_back_why<R, E, C: Serial>(machine: &Machine<R, E, C>, id: TorrentId) 
 /// Why Cancel move of torrent `id` is refused, `listed` if clients see it; none: its Move waits its
 /// turn, and the shell dequeues it ([`Command::Dequeue`](super::Command::Dequeue)). Behind a Move
 /// waiting on its lane, an undo leaves that Move to cancel. The engine's and the fake's.
-pub fn cancel_move_refusal<R, E, C: Serial>(machine: &Machine<R, E, C>, listed: bool, id: TorrentId) -> Option<TorrentRefusal> {
+pub fn cancel_move_refusal<R, E>(machine: &Machine<R, E>, listed: bool, id: TorrentId) -> Option<TorrentRefusal> {
     match (listed, put_back_why(machine, id)) {
         (false, _) => Some(TorrentRefusal::NotInList),
         (true, Some(TorrentRefusal::BeingPutBack)) => Some(TorrentRefusal::BeingPutBack),
@@ -192,7 +192,7 @@ pub fn cancel_move_refusal<R, E, C: Serial>(machine: &Machine<R, E, C>, listed: 
 }
 
 /// Torrent `id`'s row as clients see it, if they do.
-pub fn listed<R, E, T: Torrents<R, E>>(torrents: &T, machine: &Machine<R, E, TorrentCommand>, id: TorrentId) -> Option<TorrentInfo> {
+pub fn listed<R, E, T: Torrents<R, E>>(torrents: &T, machine: &Machine<R, E>, id: TorrentId) -> Option<TorrentInfo> {
     let shown = shown(torrents, machine, id)?;
     let info = match shown.was {
         Some(was) => seen_as(was.clone(), shown.state.as_ref()),
@@ -229,7 +229,7 @@ fn waits(mut info: TorrentInfo) -> TorrentInfo {
 }
 
 /// Every row clients see, by id: the torrents in the list and those an undo is bringing back.
-pub fn listing<R, E, T: Torrents<R, E>>(torrents: &T, machine: &Machine<R, E, TorrentCommand>) -> Vec<TorrentInfo> {
+pub fn listing<R, E, T: Torrents<R, E>>(torrents: &T, machine: &Machine<R, E>) -> Vec<TorrentInfo> {
     let mut ids = torrents.ids();
     ids.extend(machine.lanes.keys());
     ids.into_iter().filter_map(|id| listed(torrents, machine, id)).collect()

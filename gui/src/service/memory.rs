@@ -291,7 +291,7 @@ impl PartialEq for Left {
     }
 }
 
-impl ::undo::Undoes for Left {
+impl ::undo::Holds for Left {
     fn named(&self) -> (UndoAction, proto::Named) {
         (self.action, proto::Named { id: self.info.id, name: self.info.display_name().to_owned() })
     }
@@ -299,7 +299,7 @@ impl ::undo::Undoes for Left {
 
 impl Left {
     fn undoable(&self, seq: u64) -> Undoable {
-        let (action, torrent) = ::undo::Undoes::named(self);
+        let (action, torrent) = ::undo::Holds::named(self);
         Undoable { seq, action, torrents: vec![torrent] }
     }
 }

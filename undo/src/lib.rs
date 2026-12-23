@@ -16,7 +16,7 @@
 //! changed something (it stays on the stack: one that failed in part holds what did happen), or
 //! `Gone` if none did; an undo or a command just ends. ⌘Z on the action on top: one queued is gone
 //! at once; one running is `Aborting` (each part ends after the item in flight, or, one a ⌘Z waits
-//! for ([`Runs`]: a Move to Trash), runs to its end; then what they did is rolled back in its place
+//! for (a Move to Trash), runs to its end; then what they did is rolled back in its place
 //! in its lanes); one committed gets its undo, a new step, in the
 //! lanes of the torrents it changed. An action rolled back, or whose undo couldn't be carried out,
 //! is gone from the stack: no Undo ever waits for another action.
@@ -58,7 +58,7 @@
 //!
 //! **A torrent's entries are a chain** (#1032): newest first, each undone before the one under it,
 //! which then finds its torrent as it left it. Only a Move of the whole torrent and Replace end the
-//! chain ([`Serial::ends_chain`]): as one arrives, every entry of its torrent leaves the stack, an
+//! chain: as one arrives, every entry of its torrent leaves the stack, an
 //! entry of several torrents whole, and none comes back if it's cancelled later. Nothing else drops
 //! an entry for what came after it: a priority change, a Rename, a Place, or what Phantom does on its
 //! own.
@@ -84,49 +84,52 @@ pub use answers::Tally;
 
 pub use proto::UNDO_DEPTH as DEPTH;
 
-/// What the stack needs of an entry.
-pub trait Undoes: Clone + PartialEq {
-    /// Of this torrent's part, what it undoes and the torrent, as clients name it: what a refusal
-    /// of that part says (#235).
-    fn named(&self) -> (proto::UndoAction, proto::Named);
+/// What the machine needs of what a step holds of one torrent: an action's part under way, or what
+/// undoes it there (the entry).
+pub trait Holds: Clone {
+    /// Of this torrent's part, what it does and the torrent, as clients name it: what a refusal of
+    /// undoing it says (#235).
+    fn named(&self) -> (UndoAction, proto::Named);
 }
 
-/// What the machine needs of an action's part under way.
-pub trait Runs {
-    /// Whether a ⌘Z waits for it to end rather than stopping it after the item in flight (a Move to
-    /// Trash's, ADR 0015): it runs to its end, and then its undo runs in its place, as an aborted
-    /// action's rollback does.
-    fn waited_for(&self) -> bool;
-    /// Of this torrent's part, what it does and the torrent, as clients name it.
-    fn named(&self) -> (proto::UndoAction, proto::Named);
-}
-
-/// What the machine needs of a command.
-pub trait Serial: Clone {
-    /// Whether it runs alone among those that do: a Move (#270) starts only once every one before
-    /// it, of any torrent, has ended, so the Moves of a selection run one after another, in the
-    /// order they came.
-    fn serial(&self) -> bool;
-    /// Whether it ends its torrent's chain (#1032): a Move of the whole torrent, or Replace. As it
-    /// arrives, every entry of the torrent leaves the stack: what they'd put back no longer fits
-    /// where the torrent's files are, or what's at its paths.
-    fn ends_chain(&self) -> bool;
-}
-
-impl Serial for TorrentCommand {
-    fn serial(&self) -> bool {
-        matches!(self, TorrentCommand::Move { .. })
+/// What `command` is on the undo stack; none: it can't be undone.
+pub fn action_of(command: &TorrentCommand) -> Option<UndoAction> {
+    match command {
+        TorrentCommand::Remove => Some(UndoAction::Remove),
+        TorrentCommand::Delete => Some(UndoAction::Delete),
+        TorrentCommand::TrashFiles { files } => Some(UndoAction::TrashFiles { count: files.len() }),
+        TorrentCommand::Rename { .. } => Some(UndoAction::Rename),
+        TorrentCommand::PlaceFiles { to, .. } => Some(UndoAction::PlaceFiles { count: to.len() }),
+        // A priority change is a step of its own on the stack (#1032).
+        TorrentCommand::SetPriority { files, .. } => Some(UndoAction::SetPriority { count: files.len() }),
+        TorrentCommand::Pause
+        | TorrentCommand::Resume
+        | TorrentCommand::Check
+        | TorrentCommand::CancelCheck
+        | TorrentCommand::Move { .. }
+        | TorrentCommand::CancelMove
+        | TorrentCommand::Replace { .. } => None,
     }
+}
 
-    fn ends_chain(&self) -> bool {
-        matches!(self, TorrentCommand::Move { .. } | TorrentCommand::Replace { .. })
-    }
+/// Whether `command` runs alone among those that do: a Move (#270) starts only once every one before
+/// it, of any torrent, has ended, so the Moves of a selection run one after another, in the order
+/// they came.
+fn runs_alone(command: &TorrentCommand) -> bool {
+    matches!(command, TorrentCommand::Move { .. })
+}
+
+/// Whether `command` ends its torrent's chain (#1032): a Move of the whole torrent, or Replace. As it
+/// arrives, every entry of the torrent leaves the stack: what they'd put back no longer fits where
+/// the torrent's files are, or what's at its paths.
+fn ends_chain(command: &TorrentCommand) -> bool {
+    matches!(command, TorrentCommand::Move { .. } | TorrentCommand::Replace { .. })
 }
 
 /// What a step is.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum What<R, E, C> {
+pub enum What<R, E> {
     /// A Remove, Delete or Move to Trash, a part per torrent it touches: holding `R` while that
     /// part runs (what it did so far), then what undoes it there (none: it changed nothing there).
     Action(BTreeMap<TorrentId, Part<R, Option<E>>>),
@@ -134,7 +137,7 @@ pub enum What<R, E, C> {
     /// then how it went. An Undo of it once committed, or its rollback once aborted.
     Undo { of: u64, parts: BTreeMap<TorrentId, Part<E, Undid>> },
     /// Any other command, for one torrent, which waits its turn there and is on no stack.
-    Command(C),
+    Command(TorrentCommand),
 }
 
 /// A step's work on one of its torrents: under way, holding `T`, or over, as `O` says.
@@ -175,20 +178,20 @@ pub enum Undid {
 pub enum StepPhase {
     Queued,
     Running,
-    /// An action running whose ⌘Z came: it ends after the item in flight (one waited for, at its
-    /// end: [`Runs`]), then is rolled back.
+    /// An action running whose ⌘Z came: it ends after the item in flight (a Move to Trash's, at its
+    /// end: ADR 0015), then is rolled back.
     Aborting,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct Step<R, E, C> {
+pub struct Step<R, E> {
     /// The torrents it touches: it's in each one's lane. An action's or an undo's are its parts'.
     pub torrents: BTreeSet<TorrentId>,
-    pub what: What<R, E, C>,
+    pub what: What<R, E>,
     pub phase: StepPhase,
 }
 
-impl<R, E, C> Step<R, E, C> {
+impl<R, E> Step<R, E> {
     /// Whether its part on torrent `t` is under way: a command's while it runs.
     fn doing(&self, t: TorrentId) -> bool {
         let doing = match &self.what {
@@ -215,23 +218,23 @@ impl<R, E, C> Step<R, E, C> {
     }
 
     /// Whether a ⌘Z that took it while it ran stops it: an action with a part under way that isn't
-    /// waited for ([`Runs`]).
+    /// waited for. A ⌘Z waits for a Move to Trash rather than stopping it after the item in flight
+    /// (ADR 0015): it runs to its end, and then its undo runs in its place, as an aborted action's
+    /// rollback does.
     fn stopped(&self) -> bool
     where
-        R: Runs,
+        R: Holds,
     {
+        let waited_for = |r: &R| matches!(r.named().0, UndoAction::TrashFiles { .. });
         match &self.what {
-            What::Action(parts) => parts.values().filter_map(Part::doing).any(|r| !r.waited_for()),
+            What::Action(parts) => parts.values().filter_map(Part::doing).any(|r| !waited_for(r)),
             What::Undo { .. } | What::Command(_) => false,
         }
     }
 
-    /// Whether it's a command that runs alone ([`Serial`]).
-    pub fn alone(&self) -> bool
-    where
-        C: Serial,
-    {
-        matches!(&self.what, What::Command(c) if c.serial())
+    /// Whether it's a command that runs alone, a Move (#270).
+    pub fn alone(&self) -> bool {
+        matches!(&self.what, What::Command(c) if runs_alone(c))
     }
 }
 
@@ -246,11 +249,11 @@ pub struct Pressed<E> {
 /// What's kept of a [`State`] across a start, as saved and as loaded ([`State::kept`],
 /// [`State::restored`]): the rest follows from it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct Kept<R, E, C> {
+pub struct Kept<R, E> {
     /// The actions, oldest first.
     pub stack: Vec<Pressed<E>>,
     /// Every step not over, by seq.
-    pub steps: BTreeMap<u64, Step<R, E, C>>,
+    pub steps: BTreeMap<u64, Step<R, E>>,
     /// Why the entries that left the stack did, oldest first.
     pub left: VecDeque<Left>,
     /// The last seq given.
@@ -258,11 +261,11 @@ pub struct Kept<R, E, C> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct State<R, E, C> {
+pub struct State<R, E> {
     /// The actions, oldest first, in the order their commands came.
     pub(crate) stack: Vec<Pressed<E>>,
     /// Every step not over, by seq: an action's seq is its place on the stack.
-    pub(crate) steps: BTreeMap<u64, Step<R, E, C>>,
+    pub(crate) steps: BTreeMap<u64, Step<R, E>>,
     /// Each torrent's steps, in the order they came: the first runs.
     pub(crate) lanes: BTreeMap<TorrentId, VecDeque<u64>>,
     /// The last seq given: none is given twice.
@@ -274,19 +277,18 @@ pub struct State<R, E, C> {
     pub(crate) restarting: bool,
 }
 
-impl<R, E, C> Default for State<R, E, C> {
+impl<R, E> Default for State<R, E> {
     fn default() -> Self {
         Self { stack: Vec::new(), steps: BTreeMap::new(), lanes: BTreeMap::new(), last: 0, left: VecDeque::new(), restarting: false }
     }
 }
 
-impl<R, E, C> State<R, E, C> {
+impl<R, E> State<R, E> {
     /// What's kept of it across a start.
-    pub fn kept(&self) -> Kept<R, E, C>
+    pub fn kept(&self) -> Kept<R, E>
     where
         R: Clone,
         E: Clone,
-        C: Clone,
     {
         Kept { stack: self.stack.clone(), steps: self.steps.clone(), left: self.left.clone(), last: self.last }
     }
@@ -295,7 +297,7 @@ impl<R, E, C> State<R, E, C> {
     /// its torrents in the order they came (an undo's only where its part isn't over), why entries
     /// left, and the last seq given, or a later one on the stack or a step. Past [`DEPTH`] and
     /// [`Left::KEPT`] the oldest are dropped.
-    pub fn restored(kept: Kept<R, E, C>) -> Self {
+    pub fn restored(kept: Kept<R, E>) -> Self {
         let Kept { stack, steps, left, last } = kept;
         let mut state = Self { stack, steps, lanes: BTreeMap::new(), last, left, restarting: false };
         for (seq, step) in &state.steps {
@@ -318,17 +320,17 @@ impl<R, E, C> State<R, E, C> {
     }
 
     /// Step `seq`, while it isn't over.
-    pub fn step(&self, seq: u64) -> Option<&Step<R, E, C>> {
+    pub fn step(&self, seq: u64) -> Option<&Step<R, E>> {
         self.steps.get(&seq)
     }
 
     /// Every step not over, by seq.
-    pub fn steps(&self) -> impl Iterator<Item = (u64, &Step<R, E, C>)> {
+    pub fn steps(&self) -> impl Iterator<Item = (u64, &Step<R, E>)> {
         self.steps.iter().map(|(seq, step)| (*seq, step))
     }
 
     /// The steps on torrent `t`'s lane, in their turn: the first runs.
-    pub fn lane(&self, t: TorrentId) -> impl Iterator<Item = (u64, &Step<R, E, C>)> {
+    pub fn lane(&self, t: TorrentId) -> impl Iterator<Item = (u64, &Step<R, E>)> {
         self.lanes.get(&t).into_iter().flatten().filter_map(|seq| Some((*seq, self.steps.get(seq)?)))
     }
 
@@ -347,12 +349,16 @@ impl<R, E, C> State<R, E, C> {
         self.left.iter()
     }
 
-    /// Whether an action that `removes` torrent `t` waits behind step `seq` on its lane (a Move
-    /// joins its lane at its turn, so by place, not by seq): a Move or a Rename waiting for it is
+    /// Whether a Remove or a Delete of torrent `t` waits behind step `seq` on its lane (a Move joins
+    /// its lane at its turn, so by place, not by seq): a Move or a Rename waiting for it is
     /// cancelled. The engine's and the fake's.
-    pub fn removed_behind(&self, seq: u64, t: TorrentId, removes: impl Fn(&R) -> bool) -> bool {
+    pub fn removed_behind(&self, seq: u64, t: TorrentId) -> bool
+    where
+        R: Holds,
+    {
+        let removes = |r: &R| matches!(r.named().0, UndoAction::Remove | UndoAction::Delete);
         self.lane(t).skip_while(|(s, _)| *s != seq).skip(1).any(|(_, step)| match &step.what {
-            What::Action(parts) => parts.get(&t).and_then(Part::doing).is_some_and(&removes),
+            What::Action(parts) => parts.get(&t).and_then(Part::doing).is_some_and(removes),
             What::Undo { .. } | What::Command(_) => false,
         })
     }
@@ -381,7 +387,7 @@ impl<R, E, C> State<R, E, C> {
     }
 
     /// Step `seq`, in each of its lanes, in turn.
-    fn enter(&mut self, seq: u64, step: Step<R, E, C>) {
+    fn enter(&mut self, seq: u64, step: Step<R, E>) {
         for t in &step.torrents {
             self.lanes.entry(*t).or_default().push_back(seq);
         }
@@ -413,13 +419,10 @@ impl<R, E, C> State<R, E, C> {
         self.lanes.values().any(|l| l.contains(&seq))
     }
 
-    /// A command that runs alone ([`Serial`]) joins its lane at its turn: once no other is on its
+    /// A command that runs alone (a Move) joins its lane at its turn: once no other is on its
     /// lane, the oldest of them; not while the engine restarts for new settings. Then every step
     /// queued and first in all its lanes runs.
-    fn promote(&mut self)
-    where
-        C: Serial,
-    {
+    fn promote(&mut self) {
         let alone: Vec<u64> = self.steps.iter().filter(|(_, s)| s.alone()).map(|(seq, _)| *seq).collect();
         if !self.restarting
             && !alone.iter().any(|seq| self.on_lanes(*seq))
@@ -439,12 +442,9 @@ impl<R, E, C> State<R, E, C> {
         }
     }
 
-    /// The step of the command that runs alone ([`Serial`]) waiting its turn on torrent `t`, if
+    /// The step of the command that runs alone (a Move) waiting its turn on torrent `t`, if
     /// one does: it hasn't started (on no lane yet, or queued on its lane at its turn).
-    pub fn waiting(&self, t: TorrentId) -> Option<u64>
-    where
-        C: Serial,
-    {
+    pub fn waiting(&self, t: TorrentId) -> Option<u64> {
         self.steps.iter().find(|(_, s)| s.phase == StepPhase::Queued && s.torrents.contains(&t) && s.alone()).map(|(seq, _)| *seq)
     }
 
@@ -475,7 +475,7 @@ impl<R, E, C> State<R, E, C> {
     }
 }
 
-impl<R: Clone, E: Undoes, C: Serial> State<R, E, C> {
+impl<R: Clone, E: Holds> State<R, E> {
     /// Action `seq` once each of its parts is over: committed with what undoes them, gone if none
     /// changed anything; aborted, rolled back in its place on the lanes of the torrents it changed.
     fn conclude_action(&mut self, seq: u64) {
@@ -568,7 +568,7 @@ impl<R: Clone, E: Undoes, C: Serial> State<R, E, C> {
     }
 }
 
-impl<R, E, C> State<R, E, C> {
+impl<R, E> State<R, E> {
     /// A start after a crash: every undo, queued or running, is gone, its action with it (dropped),
     /// and every committed entry loses its parts on the torrents `touched` and on those an action or
     /// an undo was under way on; an entry left with none leaves, dropped. Nothing is resumed, nor put
@@ -658,25 +658,25 @@ pub fn item(trash: InTrash, path: AtPath) -> Item {
 
 /// What arrives: an action, on the stack, or another command.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Arrival<R, C> {
+pub enum Arrival<R> {
     /// A Remove, Delete or Move to Trash of each of these torrents, with what it holds there as it
     /// comes: one step, one entry on the stack (one press, one step: #235). Of no torrent, it's
     /// nothing.
     Action(BTreeMap<TorrentId, R>),
-    Command(TorrentId, C),
+    Command(TorrentId, TorrentCommand),
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Event<R, E, C> {
+pub enum Event<R, E> {
     Command(Command),
-    Observed(Observed<R, E, C>),
+    Observed(Observed<R, E>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// ⌘Z, Edit ▸ Undo, `phantom undo`, a notice's Undo.
     Undo,
-    /// Cancel move, a Remove or a Delete: torrent `t`'s command that runs alone ([`Serial`]), if it
+    /// Cancel move, a Remove or a Delete: torrent `t`'s command that runs alone (a Move), if it
     /// still waits its turn, never starts (#270). One that has started isn't touched.
     Dequeue(TorrentId),
 }
@@ -684,10 +684,10 @@ pub enum Command {
 /// What the actor found. A part is step `seq`'s on one torrent; news of one that isn't under way
 /// changes nothing.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Observed<R, E, C> {
+pub enum Observed<R, E> {
     /// A step came, numbered `seq` or, if that isn't past every step's, one past the last (the
     /// newest step says).
-    Arrived { seq: u64, what: Arrival<R, C> },
+    Arrived { seq: u64, what: Arrival<R> },
     /// Running action `seq` moved an item of torrent `t`: that part holds `R` now, written ahead.
     Moved(u64, TorrentId, R),
     /// Step `seq`'s part on torrent `t` ended: an action's that changed something, with what undoes
@@ -714,7 +714,7 @@ pub enum Observed<R, E, C> {
     Restarted { touched: BTreeSet<TorrentId> },
 }
 
-impl<R, E, C> Observed<R, E, C> {
+impl<R, E> Observed<R, E> {
     /// The part it's news of, and whether it's that part's end.
     fn part(&self) -> Option<(u64, TorrentId, bool)> {
         match self {
@@ -747,7 +747,7 @@ impl World {
     /// What the actor carries out once `event` made `state`: not a part it reported the end of (so
     /// an aborted action's rollback, under the same seq, starts), nor the stop of a step that's no
     /// longer aborting.
-    pub fn follow<R, E, C>(&mut self, event: &Event<R, E, C>, state: &State<R, E, C>) {
+    pub fn follow<R, E>(&mut self, event: &Event<R, E>, state: &State<R, E>) {
         if let Event::Observed(observed) = event
             && let Some((seq, t, true)) = observed.part()
         {
@@ -765,7 +765,7 @@ pub enum Do {
     Abort(u64),
 }
 
-pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Event<R, E, C>) -> Result<State<R, E, C>, Refusal> {
+pub fn decide<R: Holds, E: Holds>(state: &State<R, E>, event: &Event<R, E>) -> Result<State<R, E>, Refusal> {
     // The step whose part under way an event is news of.
     let target = match event {
         Event::Observed(observed) => observed.part().and_then(|(seq, t, _)| state.steps.get(&seq).filter(|s| s.doing(t))).map(|s| &s.what),
@@ -806,7 +806,7 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
                     (parts.keys().copied().collect(), What::Action(parts.iter().map(|(t, r)| (*t, Part::Doing(r.clone()))).collect()))
                 }
                 Arrival::Command(t, c) => {
-                    if c.ends_chain() {
+                    if ends_chain(c) {
                         next.end_chain(*t);
                     }
                     (BTreeSet::from([*t]), What::Command(c.clone()))
@@ -897,8 +897,8 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
 }
 
 /// What the actor starts or aborts now, of what it doesn't carry out already: each part of a step
-/// running, then the stop of one aborting, but one a ⌘Z waits for ([`Runs`]).
-pub fn next<R: Runs, E, C>(state: &State<R, E, C>, world: &World) -> Option<Do> {
+/// running, then the stop of one aborting, but one a ⌘Z waits for (a Move to Trash).
+pub fn next<R: Holds, E>(state: &State<R, E>, world: &World) -> Option<Do> {
     let start =
         state.steps.iter().find_map(|(seq, s)| s.underway().find(|t| !world.started.contains(&(*seq, *t))).map(|t| Do::Start(*seq, t)));
     start.or_else(|| {
@@ -1006,21 +1006,21 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
 
 /// Undo's machine as a [`Machine`](machine::Machine), for the harness.
 #[cfg(test)]
-pub struct Steps<R, E, C>(std::marker::PhantomData<(R, E, C)>);
+pub struct Steps<R, E>(std::marker::PhantomData<(R, E)>);
 
 #[cfg(test)]
-impl<R: Clone + Runs, E: Undoes, C: Serial> machine::Machine for Steps<R, E, C> {
-    type State = State<R, E, C>;
-    type Event = Event<R, E, C>;
+impl<R: Holds, E: Holds> machine::Machine for Steps<R, E> {
+    type State = State<R, E>;
+    type Event = Event<R, E>;
     type Refusal = Refusal;
     type World = World;
     type Do = Do;
 
-    fn decide(state: &State<R, E, C>, event: &Event<R, E, C>) -> Result<State<R, E, C>, Refusal> {
+    fn decide(state: &State<R, E>, event: &Event<R, E>) -> Result<State<R, E>, Refusal> {
         decide(state, event)
     }
 
-    fn next(state: &State<R, E, C>, world: &World) -> Option<Do> {
+    fn next(state: &State<R, E>, world: &World) -> Option<Do> {
         next(state, world)
     }
 }

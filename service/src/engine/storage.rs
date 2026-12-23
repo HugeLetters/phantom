@@ -311,7 +311,7 @@ impl Storage {
     /// What's kept aside of each torrent neither in `listed` (by info hash) nor named by the undo
     /// stack `stack` goes: nothing can bring it back with its pieces. At a start, before any torrent
     /// is added to librqbit; then whenever the stack changes.
-    pub(super) fn keep_parts_of(&self, stack: &::undo::State<Running, Entry, proto::TorrentCommand>, listed: &BTreeSet<String>) {
+    pub(super) fn keep_parts_of(&self, stack: &::undo::State<Running, Entry>, listed: &BTreeSet<String>) {
         let kept: BTreeSet<String> = listed.iter().cloned().chain(super::undo::machine::info_hashes(stack)).collect();
         let hashes: Vec<String> = self.torrents.lock().unwrap().keys().cloned().collect();
         for hash in hashes.iter().filter(|h| !kept.contains(*h)) {

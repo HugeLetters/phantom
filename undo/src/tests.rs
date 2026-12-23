@@ -7,24 +7,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::*;
-use proto::{CantUndo, Leave, Left};
+use proto::{CantUndo, Leave, Left, TorrentCommand, UndoAction};
 
 use super::*;
 use machine::every;
 use machine::{DecideRow, Every, Row, decide_table, sequences, table};
 
-/// What an action did so far on one torrent: the items it moved, and whether a ⌘Z waits for it to
-/// end (a Move to Trash's).
+/// What an action did so far on one torrent: the items it moved, and whether it's a Move to Trash,
+/// which a ⌘Z waits for (else a Delete).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Run(u8, bool);
 
-impl Runs for Run {
-    fn waited_for(&self) -> bool {
-        self.1
-    }
-
-    fn named(&self) -> (proto::UndoAction, proto::Named) {
-        (proto::UndoAction::Delete, proto::Named { id: 0, name: "t0".into() })
+impl Holds for Run {
+    fn named(&self) -> (UndoAction, proto::Named) {
+        let action = match self.1 {
+            true => UndoAction::TrashFiles { count: 1 },
+            false => UndoAction::Delete,
+        };
+        (action, proto::Named { id: 0, name: "t0".into() })
     }
 }
 
@@ -35,30 +35,25 @@ struct Entry {
     items: u8,
 }
 
-impl Undoes for Entry {
-    fn named(&self) -> (proto::UndoAction, proto::Named) {
-        (proto::UndoAction::Delete, proto::Named { id: self.torrent, name: format!("t{}", self.torrent) })
+impl Holds for Entry {
+    fn named(&self) -> (UndoAction, proto::Named) {
+        (UndoAction::Delete, proto::Named { id: self.torrent, name: format!("t{}", self.torrent) })
     }
 }
 
-/// A command waiting its turn: `Cmd(2)` runs alone, as a Move does (#270); it and `Cmd(3)`, as
-/// Replace does, end their torrent's chain (#1032).
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Cmd(u8);
-
-impl Serial for Cmd {
-    fn serial(&self) -> bool {
-        self.0 == 2
-    }
-
-    fn ends_chain(&self) -> bool {
-        matches!(self.0, 2 | 3)
-    }
+/// A Move, which runs alone (#270) and ends its torrent's chain (#1032).
+fn move_to() -> TorrentCommand {
+    TorrentCommand::Move { to: proto::AbsolutePath::new("/to").unwrap(), clash: None, name: None }
 }
 
-type S = State<Run, Entry, Cmd>;
-type E = Event<Run, Entry, Cmd>;
-type M = Steps<Run, Entry, Cmd>;
+/// A Replace, which ends its torrent's chain and waits its turn as any command.
+fn replacing() -> TorrentCommand {
+    TorrentCommand::Replace { keep: false, asked: Vec::new() }
+}
+
+type S = State<Run, Entry>;
+type E = Event<Run, Entry>;
+type M = Steps<Run, Entry>;
 
 fn on(torrents: &[TorrentId]) -> BTreeSet<TorrentId> {
     torrents.iter().copied().collect()
@@ -74,17 +69,17 @@ fn to_trash(torrent: TorrentId) -> E {
 }
 
 fn command(torrent: TorrentId) -> E {
-    Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(torrent, Cmd(1)) })
+    Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(torrent, TorrentCommand::Pause) })
 }
 
 /// A Move of `torrent`: a command that runs alone.
 fn alone(torrent: TorrentId) -> E {
-    Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(torrent, Cmd(2)) })
+    Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(torrent, move_to()) })
 }
 
 /// A Replace of `torrent`: it ends its chain, and waits its turn as any command.
 fn replace(torrent: TorrentId) -> E {
-    Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(torrent, Cmd(3)) })
+    Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(torrent, replacing()) })
 }
 
 fn dequeue(torrent: TorrentId) -> E {
@@ -107,7 +102,7 @@ fn after(events: &[E]) -> S {
     events.iter().fold(S::default(), |s, e| decide(&s, e).unwrap_or(s))
 }
 
-every!(State<Run, Entry, Cmd> {
+every!(State<Run, Entry> {
     State { .. } => [
         S::default(),
         // 1 committed on torrent 2; 2 running on 1, 3 queued behind it, a command (4) behind that.
@@ -187,7 +182,7 @@ fn generated_events() -> impl Strategy<Value = E> {
     prop_oneof![3 => machine::samples::<E>(), 4 => reports, 1 => arrivals]
 }
 
-every!(Event<Run, Entry, Cmd> {
+every!(Event<Run, Entry> {
     Event::Command(Command::Undo) => [UNDO],
     Event::Command(Command::Dequeue(_)) => [1, 2, 3].map(dequeue),
     Event::Observed(Observed::Arrived { .. }) => [action(&[1]), action(&[1, 2]), action(&[]), command(2), alone(1), alone(2), replace(1), replace(2)],
@@ -216,7 +211,7 @@ fn part_of(e: &E) -> Option<(u64, TorrentId)> {
 }
 
 /// The step whose part under way `e` is news of, as it is in `s`.
-fn target<'a>(s: &'a S, e: &E) -> Option<&'a Step<Run, Entry, Cmd>> {
+fn target<'a>(s: &'a S, e: &E) -> Option<&'a Step<Run, Entry>> {
     part_of(e).and_then(|(seq, t)| s.steps.get(&seq).filter(|st| st.doing(t)))
 }
 
@@ -244,11 +239,11 @@ fn left(seq: u64, why: Leave) -> Left {
     Left { seq, why }
 }
 
-fn is_action(s: Option<&Step<Run, Entry, Cmd>>) -> bool {
+fn is_action(s: Option<&Step<Run, Entry>>) -> bool {
     s.is_some_and(|s| matches!(s.what, What::Action(_)))
 }
 
-fn is_undo(s: Option<&Step<Run, Entry, Cmd>>) -> bool {
+fn is_undo(s: Option<&Step<Run, Entry>>) -> bool {
     s.is_some_and(|s| matches!(s.what, What::Undo { .. }))
 }
 
@@ -281,7 +276,7 @@ fn entries_after(s: &S, e: &E) -> BTreeMap<TorrentId, Entry> {
 
 /// `s`'s step for `e`'s part, with that part as `part`: what news of a part that isn't its step's
 /// last does.
-fn with_part(s: &S, e: &E, part: impl FnOnce(&mut What<Run, Entry, Cmd>, TorrentId)) -> S {
+fn with_part(s: &S, e: &E, part: impl FnOnce(&mut What<Run, Entry>, TorrentId)) -> S {
     let mut want = s.clone();
     let (seq, t) = part_of(e).unwrap();
     part(&mut want.steps.get_mut(&seq).unwrap().what, t);
@@ -390,19 +385,21 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                         (fresh && out.steps[&seq].what == What::Action(doing), parts.keys().copied().collect())
                     }
                     Arrival::Command(t, c) => {
-                        let kept = s.stack.iter().filter(|p| !c.ends_chain() || !s.torrents_of(p).contains(t));
+                        let kept = s.stack.iter().filter(|p| !ends_chain(c) || !s.torrents_of(p).contains(t));
                         (out.stack.iter().eq(kept), on(&[*t]))
                     }
                 };
                 let changed: Vec<Left> = match what {
-                    Arrival::Command(t, c) if c.ends_chain() => {
+                    Arrival::Command(t, c) if ends_chain(c) => {
                         s.stack.iter().filter(|p| s.torrents_of(p).contains(t)).map(|p| left(p.seq, Leave::Changed)).collect()
                     }
                     Arrival::Command(..) | Arrival::Action(_) => Vec::new(),
                 };
                 // One that runs alone joins its lane only at its turn: none other before it, no restart.
                 let lanes = match what {
-                    Arrival::Command(_, c) if c.serial() && (s.restarting || s.steps.values().any(|st| st.alone())) => !out.on_lanes(seq),
+                    Arrival::Command(_, c) if runs_alone(c) && (s.restarting || s.steps.values().any(|st| st.alone())) => {
+                        !out.on_lanes(seq)
+                    }
                     _ => torrents.iter().all(|t| out.lanes[t].back() == Some(&seq)),
                 };
                 // Past the last DEPTH the oldest are aged, and only they leave.
@@ -623,7 +620,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             when: |_, e| *e == RESTARTING,
             then: |s, _, out| {
                 let Ok(out) = out else { return false };
-                let waiting = |st: &Step<Run, Entry, Cmd>| st.alone() && st.phase == StepPhase::Queued;
+                let waiting = |st: &Step<Run, Entry>| st.alone() && st.phase == StepPhase::Queued;
                 out.restarting
                     && shape(out) == shape(s)
                     && out.steps.iter().all(|(seq, st)| !waiting(st) || !out.on_lanes(*seq))
@@ -759,7 +756,7 @@ fn decide_always() -> Vec<DecideRow<M>> {
             let Ok(out) = out else { return true };
             let changed = new_left(s, out).iter().filter(|l| l.why == Leave::Changed).count();
             match e {
-                Event::Observed(Observed::Arrived { what: Arrival::Command(t, c), .. }) if c.ends_chain() => {
+                Event::Observed(Observed::Arrived { what: Arrival::Command(t, c), .. }) if ends_chain(c) => {
                     changed == s.stack.iter().filter(|p| s.torrents_of(p).contains(t)).count()
                 }
                 _ => changed == 0,
@@ -908,7 +905,7 @@ impl Sim {
                 Do::Start(seq, t) => {
                     self.world.started.insert((seq, t));
                     self.started.push((seq, t));
-                    if matches!(&self.state.steps[&seq].what, What::Command(c) if c.serial()) {
+                    if matches!(&self.state.steps[&seq].what, What::Command(c) if runs_alone(c)) {
                         self.alone.push(seq);
                     }
                 }
@@ -925,7 +922,7 @@ impl Sim {
         self.state.steps.iter().flat_map(|(seq, s)| s.underway().map(move |t| (*seq, t))).collect()
     }
 
-    fn arrive(&mut self, what: Arrival<Run, Cmd>) {
+    fn arrive(&mut self, what: Arrival<Run>) {
         self.actions += usize::from(matches!(what, Arrival::Action(_)));
         self.apply(&Event::Observed(Observed::Arrived { seq: 0, what }));
     }
@@ -964,9 +961,9 @@ impl Sim {
         match op {
             Op::Action(t) => self.arrive(Arrival::Action(t.iter().map(|t| (*t, Run(0, false))).collect())),
             Op::Trash(t) => self.arrive(Arrival::Action(BTreeMap::from([(*t, Run(0, true))]))),
-            Op::Command(t) => self.arrive(Arrival::Command(*t, Cmd(0))),
-            Op::Alone(t) => self.arrive(Arrival::Command(*t, Cmd(2))),
-            Op::Replace(t) => self.arrive(Arrival::Command(*t, Cmd(3))),
+            Op::Command(t) => self.arrive(Arrival::Command(*t, TorrentCommand::Pause)),
+            Op::Alone(t) => self.arrive(Arrival::Command(*t, move_to())),
+            Op::Replace(t) => self.arrive(Arrival::Command(*t, replacing())),
             Op::Dequeue(t) => self.apply(&dequeue(*t)),
             Op::Restarting => self.apply(&RESTARTING),
             Op::Undo => self.apply(&UNDO),
@@ -1517,12 +1514,13 @@ fn the_record_of_why_entries_left_is_bounded_to_the_newest() {
 /// the torrent cancels what it waits behind; one that doesn't, or nothing behind, cancels nothing.
 #[test]
 fn an_action_that_removes_a_torrent_is_found_behind_the_step_it_waits_for() {
-    let s = decide(&decide(&S::default(), &command(1)).unwrap(), &action(&[1])).unwrap();
+    let waiting_for = |behind: E| decide(&decide(&S::default(), &command(1)).unwrap(), &behind).unwrap();
+    let s = waiting_for(action(&[1]));
     let lane: Vec<u64> = s.lane(1).map(|(seq, _)| seq).collect();
     let [first, behind] = lane[..] else { panic!("a command, then an action behind it: {lane:?}") };
-    assert!(s.removed_behind(first, 1, |_| true), "the action waits behind the command, and removes it");
-    assert!(!s.removed_behind(first, 1, |_| false), "one that doesn't remove it");
-    assert!(!s.removed_behind(behind, 1, |_| true), "nothing waits behind the action itself");
+    assert!(s.removed_behind(first, 1), "the action waits behind the command, and removes it");
+    assert!(!s.removed_behind(behind, 1), "nothing waits behind the action itself");
+    assert!(!waiting_for(to_trash(1)).removed_behind(first, 1), "one that doesn't remove it");
 }
 
 /// The actor is told to stop an aborting action once: news of its part while it stops doesn't
@@ -1588,7 +1586,6 @@ fn being_put_back_refuses_all_but_cancel_move_behind_a_move() {
 /// judged at its turn. Not even as a command run shows a check due: under way.
 #[test]
 fn a_move_queued_at_its_turn_is_not_shown_done() {
-    use proto::{AbsolutePath, TorrentCommand};
     use view::{Acting, Torrents, Undoing};
     struct One(lifecycle::State);
     impl Torrents<Run, Entry> for One {
@@ -1610,9 +1607,7 @@ fn a_move_queued_at_its_turn_is_not_shown_done() {
         }
     }
     let run = Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Action(BTreeMap::from([(1, Run(0, false))])) });
-    let move_to = TorrentCommand::Move { to: AbsolutePath::new("/to").unwrap(), clash: None, name: None };
-    let move_to = Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(1, move_to) });
-    let m: State<Run, Entry, TorrentCommand> = decide(&decide(&State::default(), &run).unwrap(), &move_to).unwrap();
+    let m: S = decide(&decide(&S::default(), &run).unwrap(), &alone(1)).unwrap();
     let lane: Vec<(bool, StepPhase)> = m.lane(1).map(|(_, step)| (step.alone(), step.phase)).collect();
     assert_eq!(lane, [(false, StepPhase::Running), (true, StepPhase::Queued)], "the action runs, the Move queued behind it");
     let due = lifecycle::State::new(lifecycle::Wants::Run, lifecycle::Phase::CheckDue { was: Box::new(lifecycle::Phase::Ready) });
@@ -1648,8 +1643,7 @@ fn an_undo_of_a_selection_refused_in_part_says_which_part_in_why_it_left() {
     let undo = *sim.state.steps.keys().next().expect("its undo");
     sim.ends(undo, 0, false);
     sim.ends(undo, 1, true);
-    let not =
-        proto::NotBack { torrent: proto::Named { id: 1, name: "t1".into() }, action: proto::UndoAction::Delete, why: CantUndo::NotKept };
+    let not = proto::NotBack { torrent: proto::Named { id: 1, name: "t1".into() }, action: UndoAction::Delete, why: CantUndo::NotKept };
     assert_eq!(sim.state.left.back(), Some(&left(1, Leave::Undone { refused: vec![not], stayed: Vec::new() })));
 }
 
