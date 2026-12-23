@@ -1357,7 +1357,7 @@ fn the_unfolded_dialog_fits_the_smallest_window() {
 }
 
 /// `n` files of an album, each there already.
-fn files(n: usize) -> Vec<proto::File> {
+pub(super) fn files(n: usize) -> Vec<proto::File> {
     (0..n)
         .map(|index| proto::File {
             original: None,

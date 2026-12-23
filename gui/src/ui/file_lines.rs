@@ -53,10 +53,7 @@ impl Ui {
         });
         let most = LINES * LINE;
         let list = super::fading(
-            col()
-                .key(key.to_owned())
-                .max_h(self.dialog_list(asks, BESIDE, LINE, most))
-                .scroll(ScrollSpec { stick_bottom: false }),
+            col().key(key.to_owned()).max_h(self.dialog_list(asks, BESIDE, LINE, most)).scroll(ScrollSpec { stick_bottom: false }),
         );
         // As wide as the dialog's body, and past it by the room the look draws its highlight in.
         self.list_room(list, 0.0).children(lines.collect::<Vec<_>>())

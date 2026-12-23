@@ -167,7 +167,7 @@ runs past the end at 100 and is cut flush by the track's edge, so 100 lines up w
 
 ### Dialog
 
-Settled on the desk over rounds 1–9 (#1012). Scene `phantom-thieves-dialog-34` draws it, with
+Settled on the desk over rounds 1–10 (#1012). Scene `phantom-thieves-dialog-34` draws it, with
 `P5_DESTR=4` for the destructive button; the code is `src/slabs.rs` and `src/foundation/titled.rs`.
 
 - **Scrim:** a black tint with drifting charcoal hatch lines, swept in from the left.
@@ -181,12 +181,17 @@ Settled on the desk over rounds 1–9 (#1012). Scene `phantom-thieves-dialog-34`
   from the slabs in each frame, so it opens and closes with them, and it narrows where the window
   has no room.
 - **Title:** Jost Heavy 23, black, on an off-white bar slanted by 1.6°, at most two lines; a file's
-  name is cut in the middle.
+  name is cut in the middle. Where even 16 characters of the name don't fit, it's set at 20, then 17.
+- **×:** the rim widens into the upper slab's top right corner, about 37 by 34, with a black × in it
+  at the slab's own tilt. 32 by 32 takes the click. Under the pointer the corner turns red inside its
+  off-white edge and the × off-white. A Settings sheet has none: it has Done.
 - **Body:** Nunito Bold 13.
 - **Opening (0.2 s):** slabs, title, text and buttons grow from 55% as one object, overshoot by
   about 5% and settle. The content shows while it's still growing.
 - **Closing (0.13 s):** the same object shrinks to 60% as it fades, the content first.
-- **Rejected:** a red file name, torn scraps, a bar running past the slab's edge, heavier body text,
+- **Low windows (under 480 high):** the gaps round the body tighten from 22 and 18 to 8 and 6.
+- **Rejected:** the × beside the title's bar, on the bar, in the slab's corner with no off-white, or on
+  a black slab of its own past the corner; a red file name, torn scraps, a bar running past the slab's edge, heavier body text,
   zigzag edges, two different greys; round the slabs, a black shadow, the buttons' frame, a red copy
   or a black band.
 

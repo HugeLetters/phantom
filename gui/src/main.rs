@@ -54,6 +54,7 @@ use windows::{Inbox, Which, Window};
 fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     // A style's bundled faces, for every window, at the first frame.
     style::thieves::fonts::register(tx);
+    let dialog = overlay::up(s).filter(|up| up.is_dialog());
     // What Settings asked first: a change made there is older than anything the service sends now.
     let posted = Inbox::run(s, |s| &s.inbox, tx);
     let incoming = s.service.poll(now);
@@ -71,6 +72,11 @@ fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     model::renaming::follow_focus(s);
     model::placing::follow_focus(s);
     model::moving::follow(s, tx);
+    // Rune plays an exit only for what the window's input caused: a dialog that goes for the service's
+    // answer leaves as one a click closed.
+    if dialog.is_some() && overlay::up(s) != dialog {
+        tx.animated();
+    }
     platform::menu_bar::sync(s, tx);
     scripted_drag(now, tx);
     // After the answers, so a notice they tell starts its clock in this frame.
@@ -167,7 +173,13 @@ fn on_reopen(s: &mut Phantom, _: bool, _: &mut Tx) -> bool {
 /// lost the focus applies its text, and the main window hears what it should know of Settings.
 fn settings_poll(s: &mut SettingsWindow, now: f64, tx: &mut Tx) -> bool {
     style::thieves::fonts::register(tx);
+    let sheet = |s: &SettingsWindow| s.sheet.as_ref().is_some_and(|sheet| sheet.over.is_some());
+    let open = sheet(s);
     let posted = Inbox::run(s, |s| &s.inbox, tx);
+    // As the main window's: a sheet an Undo there closed leaves as one closed here.
+    if open && !sheet(s) {
+        tx.animated();
+    }
     let screen = model::settings::follow_screen(s);
     model::settings::keep_picker_in_sight(s, tx, model::settings::follow_focus);
     model::settings::tell(s);

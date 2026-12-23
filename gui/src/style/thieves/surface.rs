@@ -1,7 +1,7 @@
 //! Phantom Thieves' Surface ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md),
 //! Dialog): two offset slabs of one grey that read as one stepped shape ([`super::slabs`]), an
-//! uneven off-white rim round the pair, the title in black on a slanted off-white bar, and a black
-//! hatched scrim. It opens as one object, which grows, overshoots and settles, and closes as one,
+//! uneven off-white rim round the pair, whose top right corner is the ×, the title in black on a
+//! slanted off-white bar, and a black hatched scrim. It opens as one object, which grows, overshoots and settles, and closes as one,
 //! by Rune's own exit.
 //!
 //! The slabs' shape is picked as it opens and kept while it's open: content that grows stretches it.
@@ -14,12 +14,13 @@ use std::rc::Rc;
 use rune::{Anim, Curve, Easing, El, Family, LineCap, Shape, Span, TextStyle, Transition, canvas, col, el, rich};
 use rune_kit::Kit;
 
-use super::palette::{black, paper, red, scrim_lines, surface, surface_muted, white};
-use super::shapes::{cover, moved, noise, turned};
+use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_muted, white};
+use super::shapes::{cover, inflate, moved, noise, turned};
 use super::slabs::{Content, Quad, ROOM, Recipe, slabs};
 use super::{button, fonts};
 use crate::style::Colors;
-use crate::ui::{Room, Surface, SurfaceData, SurfaceParts, SurfaceTokens, SurfaceWiring, Ui};
+use crate::ui::wiring::Flags;
+use crate::ui::{Room, Spring, Surface, SurfaceData, SurfaceParts, SurfaceTokens, SurfaceWiring, Ui};
 
 /// The block, whole. `parent` is Phantom's tokens in Dark, whatever the Tone: the slabs are dark.
 pub fn block(parent: (Kit, Colors)) -> Surface {
@@ -60,7 +61,7 @@ const TILT: f32 = 1.6 * std::f32::consts::PI / 180.0;
 const GAPS: [[f32; 2]; 2] = [[22.0, 18.0], [8.0, 6.0]];
 /// The heights of window the gaps go between those in.
 const LOW: [f32; 2] = [340.0, 480.0];
-/// Beside the bar, for the ×.
+/// Between the bar and the content's right side, which the × reaches into.
 const CLOSE: f32 = 38.0;
 /// A row of buttons, each with the room its shadow and swell take.
 const BUTTONS: f32 = button::HEIGHT;
@@ -153,7 +154,8 @@ impl Title {
         let name = &data.title[name];
         let whole = name.chars().count();
         for (i, size) in SIZES.into_iter().enumerate() {
-            let font = TextStyle { line_height: (size * 1.1).round(), ..TextStyle::new(size, 800.0) }.family(Family::Named(fonts::GEOMETRIC));
+            let font =
+                TextStyle { line_height: (size * 1.1).round(), ..TextStyle::new(size, 800.0) }.family(Family::Named(fonts::GEOMETRIC));
             let set = |keep: usize| {
                 let text = format!("{before}{}{after}", middle_cut(name, keep));
                 let (_, h) = rune::text::measure(&text, &[], font, Some(w));
@@ -226,21 +228,19 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     // A sheet's body clips what it scrolls, so it comes with room at its sides past the content.
     let body = if sheet { parts.body.mx(-ui.spacing().s7).w(frame.w + 2.0 * ui.spacing().s7) } else { parts.body };
     let laid = height.clone();
-    let panel = col()
-        .w(frame.w)
-        .max_h(frame.most())
-        .on_layout_any(move |[_, _, _, h], tx| {
-            // The slabs follow in the frame this asks for.
-            if (laid.replace(h) - h).abs() < 0.01 {
-                tx.live_only();
-            }
-        });
+    let panel = col().w(frame.w).max_h(frame.most()).on_layout_any(move |[_, _, _, h], tx| {
+        // The slabs follow in the frame this asks for.
+        if (laid.replace(h) - h).abs() < 0.01 {
+            tx.live_only();
+        }
+    });
     let h = height.get();
     let known = h > 0.0;
     let recipe = Recipe::seeded(seed);
     let quads = frame.slabs(&recipe, h.max(1.0));
     let [x0, y0] = frame.at(h);
-    let close = wiring.close(cross);
+    let corner = Corner::of(&quads[0]);
+    let close = wiring.close(|flags| corner.draw(ui, flags));
     // The content shows once the slabs lie at their own tilts.
     let shown = if still { 1.0 } else { ((u - 0.055) / 0.025).clamp(0.0, 1.0) };
     let content = col()
@@ -253,11 +253,8 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         .child(el().h(frame.gaps[1]))
         .child(parts.buttons)
         .opacity(shown);
-    let panel = if known {
-        panel.child(slabs_drawn(&frame, &quads, seed, u, [x0, y0])).children(reach(&quads, wiring))
-    } else {
-        panel
-    };
+    let panel =
+        if known { panel.child(slabs_drawn(&frame, &quads, seed, u, [x0, y0])).children(reach(key, &quads, wiring)) } else { panel };
     let panel = wiring.panel(panel.child(content));
 
     // Before its height is known there's nothing to put it on.
@@ -351,59 +348,94 @@ fn slabs_drawn(frame: &Frame, quads: &[Quad; 2], seed: u32, u: f32, at: [f32; 2]
     for q in posed {
         shape = shape.fill(q, surface());
     }
-    canvas(shape)
-        .size(frame.win.0, frame.win.1)
-        .pin(Some(-at[0]), Some(-at[1]), None, None)
-        .opacity((u / 0.03).clamp(0.0, 1.0))
-        .inert()
+    canvas(shape).size(frame.win.0, frame.win.1).pin(Some(-at[0]), Some(-at[1]), None, None).opacity((u / 0.03).clamp(0.0, 1.0)).inert()
 }
 
 /// The slabs' own areas, for the pointer: a box leaned as each is.
-fn reach(quads: &[Quad; 2], wiring: &SurfaceWiring) -> Vec<El> {
+fn reach(key: &str, quads: &[Quad; 2], wiring: &SurfaceWiring) -> Vec<El> {
     quads
         .iter()
-        .map(|q| {
+        .enumerate()
+        .map(|(i, q)| {
             let c = cover(q);
-            wiring.reach(el().size(c.w, c.h).slant(c.angle).pin(Some(c.x), Some(c.y), None, None))
+            wiring.reach(el().key(format!("{key}-slab-{i}")).size(c.w, c.h).slant(c.angle).pin(Some(c.x), Some(c.y), None, None))
         })
         .collect()
 }
 
-/// The title on its bar, and the × right of it.
+/// The title on its bar, and the ×, whose place is in the content's points as the bar's is.
 fn head(key: &str, frame: &Frame, whole: &str, close: Option<El>) -> El {
     let (w, h) = (frame.bar_w, frame.bar_h());
     let (bar, y) = frame.bar();
     let title = &frame.title;
     let text = rich(title.text.clone(), Vec::<Span>::new()).key(format!("{key}-title")).font(title.font).color(black()).w(w - 28.0);
     let text = if title.text == whole { text } else { text.label(whole.to_owned()).help(whole.to_owned()) };
-    let lift = w * TILT.sin();
     let bar = el()
         .size(w, h)
         .child(canvas(Shape::new().fill(bar, paper())).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert())
         .child(text.pin(Some(14.0), Some((h - title.h) / 2.0), None, None))
         .rotate(-TILT);
-    let close = close.map(|x| x.pin(Some(frame.w - 13.0 - HIT / 2.0), Some((frame.head_h() - HIT - lift) / 2.0), None, None));
     el().size(frame.w, frame.head_h()).child(bar.pin(Some(0.0), Some(y), None, None)).children(close)
 }
 
 /// The ×'s box, which takes the pointer.
 const HIT: f32 = 32.0;
+/// How far its middle is from the slab's corner, along both its edges.
+const IN: f32 = 15.0;
+/// How it turns red under the pointer.
+const LIT: Spring = Spring { omega: 24.0, zeta: 1.0 };
 
-/// The ×: red under the pointer, over a cyan copy with the keyboard's focus.
-fn cross(f: crate::ui::wiring::Flags) -> El {
-    let m = HIT / 2.0;
-    let slab = moved(&super::shapes::loose(26.0, 26.0, 6.0, 9), m - 13.0, m - 13.0);
-    let mut shape = Shape::new();
-    if f.focused {
-        shape = shape.fill(moved(&slab, 3.0, 3.0), super::palette::cyan()).fill(slab.clone(), black());
+/// The ×: the rim widens into the upper slab's top right corner, and a black × is cut in it.
+struct Corner {
+    /// Its middle, in the content's points.
+    at: [f32; 2],
+    /// The slab's own tilt there.
+    tilt: f32,
+    /// The off-white corner, in points round the middle.
+    patch: Vec<[f32; 2]>,
+}
+
+impl Corner {
+    fn of([left, corner, foot, _]: &Quad) -> Corner {
+        let unit = |b: &[f32; 2]| {
+            let (dx, dy) = (b[0] - corner[0], b[1] - corner[1]);
+            let l = dx.hypot(dy);
+            [dx / l, dy / l]
+        };
+        let (u, v) = (unit(left), unit(foot));
+        // `a` along the top edge from the corner, `b` down the side.
+        let inward = |a: f32, b: f32| [corner[0] + u[0] * a + v[0] * b, corner[1] + u[1] * a + v[1] * b];
+        let at = inward(IN, IN);
+        // Half a point over the slab's edges, so no grey shows between it and the rim.
+        let patch = [inward(37.0, -0.5), inward(-0.5, -0.5), inward(-0.5, 34.0), inward(29.0, 30.0)];
+        Corner { at, tilt: (-u[1]).atan2(-u[0]), patch: moved(&patch, -at[0], -at[1]) }
     }
-    if f.hovered || f.pressed {
-        shape = shape.fill(slab, red());
+
+    /// Red under the pointer, inside its off-white edge; over a cyan copy with the keyboard's focus.
+    fn draw(self, ui: &Ui, f: Flags) -> El {
+        let on = f32::from(u8::from(f.hovered || f.pressed));
+        let lit = if ui.reduced_motion() { on } else { ui.spring("close", "lit", on, LIT).clamp(0.0, 1.0) };
+        let m = HIT / 2.0;
+        let mut shape = Shape::new();
+        if f.focused {
+            shape = shape.fill(moved(&self.patch, m - 3.5, m + 3.5), cyan());
+        }
+        shape = shape.fill(moved(&self.patch, m, m), paper());
+        if lit > 0.0 {
+            shape = shape.fill(moved(&inflate(&self.patch, -3.0), m, m), red().alpha(lit));
+        }
+        let ink = black().mix(paper(), lit);
+        for d in [1.0, -1.0] {
+            let ends = turned(&[[m - 5.0, m - 5.0 * d], [m + 5.0, m + 5.0 * d]], self.tilt, m, m);
+            shape = shape.line(ends[0], ends[1], 2.8, LineCap::Butt, ink);
+        }
+        el().size(HIT, HIT).child(canvas(shape).size(HIT, HIT).inert()).scale(if f.pressed { 0.9 } else { 1.0 }).pin(
+            Some(self.at[0] - m),
+            Some(self.at[1] - m),
+            None,
+            None,
+        )
     }
-    for d in [1.0, -1.0] {
-        shape = shape.line([m - 5.0, m - 5.0 * d], [m + 5.0, m + 5.0 * d], 2.8, LineCap::Butt, paper());
-    }
-    el().size(HIT, HIT).child(canvas(shape).size(HIT, HIT).inert()).scale(if f.pressed { 0.9 } else { 1.0 })
 }
 
 /// The window behind: black, under charcoal lines on the slant that drift right, 9 points a second,
@@ -476,6 +508,27 @@ mod tests {
                         let quads = frame.slabs(&Recipe::seeded(seed), h);
                         let at = frame.at(h);
                         let k = rim_scale(&quads, at, frame.win);
+                        // The ×'s corner, and all of what takes its click.
+                        let corner = Corner::of(&quads[0]);
+                        let hit = [[-16.0, -16.0], [16.0, -16.0], [16.0, 16.0], [-16.0, 16.0]];
+                        for p in corner.patch.iter().chain(&hit) {
+                            let (x, y) = (at[0] + corner.at[0] + p[0], at[1] + corner.at[1] + p[1]);
+                            assert!(
+                                x >= 2.0 && x <= frame.win.0 - 2.0 && y >= 2.0 && y <= frame.win.1 - 2.0,
+                                "seed {seed} in {win:?}: the × at {x},{y} is off the window"
+                            );
+                        }
+                        // A sheet has no ×, and its bar takes the width.
+                        if place == SurfacePlace::Dialog {
+                            let (bar, y) = frame.bar();
+                            let bar = turned(&bar, -TILT, frame.bar_w / 2.0, frame.bar_h() / 2.0);
+                            let end = bar.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+                            assert!(
+                                corner.at[0] - 16.0 > end,
+                                "seed {seed} in {win:?}: the × at {:?} is on the bar, to {end}, {y}",
+                                corner.at
+                            );
+                        }
                         for (i, q) in quads.iter().enumerate() {
                             for p in rim(seed, i, &moved(q, at[0], at[1]), k) {
                                 assert!(
@@ -503,6 +556,10 @@ mod tests {
         let mut d = data(LONG, (960.0, 600.0), SurfacePlace::Dialog);
         d.name_in_title = Some(0..LONG.find(" is already").unwrap());
         let t = Title::fit(&d, 418.0);
-        assert!(t.h <= 2.0 * t.font.line_height + 1.0 && t.text.contains('…') && t.text.ends_with(" is already in Downloads"), "{}", t.text);
+        assert!(
+            t.h <= 2.0 * t.font.line_height + 1.0 && t.text.contains('…') && t.text.ends_with(" is already in Downloads"),
+            "{}",
+            t.text
+        );
     }
 }

@@ -129,11 +129,14 @@ impl SurfaceWiring {
     }
 }
 
+/// Hears a key pressed in the surface; whether it took it.
+type OnKey<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
+
 /// What a dialog or a sheet does, for [`Ui::surface`].
 pub(super) struct Acts<S> {
     /// Escape, and × where it has one.
     pub on_close: Rc<dyn Fn(&mut S)>,
-    pub on_key: Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+    pub on_key: OnKey<S>,
 }
 
 impl Ui {
@@ -291,14 +294,8 @@ fn phantom_sheet(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &Surf
         .child(parts.body)
         .child(col().w_full().px(ui.spacing.s7).py(ui.spacing.s5).child(parts.buttons))
         .token_motion(k.motion.overlay);
-    let scrim = el()
-        .key(format!("{key}-scrim"))
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(k.c.scrim)
-        .token_motion(k.motion.overlay)
-        .a11y_hidden();
+    let scrim =
+        el().key(format!("{key}-scrim")).absolute(0.0, 0.0).w_full().h_full().fill(k.c.scrim).token_motion(k.motion.overlay).a11y_hidden();
     let layer = col()
         .key(format!("{key}-layer"))
         .absolute(0.0, 0.0)

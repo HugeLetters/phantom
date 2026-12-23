@@ -41,6 +41,16 @@ impl Overlay {
         [Overlay::Notices, Overlay::Menu, Overlay::Clash, Overlay::Replace, Overlay::OpenMany, Overlay::Folders, Overlay::Palette];
 }
 
+impl Overlay {
+    /// Whether it's a dialog over the window, on a scrim.
+    pub fn is_dialog(self) -> bool {
+        match self {
+            Overlay::Clash | Overlay::Replace | Overlay::OpenMany | Overlay::Folders => true,
+            Overlay::Notices | Overlay::Menu | Overlay::Palette => false,
+        }
+    }
+}
+
 /// What opening `which` closes: every other overlay, but the open dialog and the list of folders for
 /// a clash dialog, which waits behind them (a question doesn't interrupt another).
 pub fn closes(which: Overlay) -> impl Iterator<Item = Overlay> {

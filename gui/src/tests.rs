@@ -3,6 +3,7 @@
 mod asleep;
 mod band;
 mod copying;
+mod dialogs;
 mod fields;
 mod files;
 mod folders;

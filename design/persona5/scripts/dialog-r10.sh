@@ -1,29 +1,9 @@
 #!/usr/bin/env bash
-# Round 10 of the Phantom Thieves dialog: the ×'s place on 3b (P5_X), and closing by Rune's own exit
-# (P5_CLOSE=rune) beside the approved clip. On top of dialog-r8.sh.
+# Round 10 of the Phantom Thieves dialog: closing by Rune's own exit (P5_CLOSE=rune) beside the
+# approved clip. On top of dialog-r8.sh.
 #
-#   P5_JOBS='. "$SRC/scripts/dialog-r10.sh"; places; closings'
+#   P5_JOBS='. "$SRC/scripts/dialog-r10.sh"; closings'
 . "$SRC/scripts/dialog-r8.sh"
-
-PLACES=(${P5_PLACES:-corner rim bar slab})
-
-places() {
-  local keep=$OUT p s t small; mkdir -p raw
-  for p in "${PLACES[@]}"; do
-    export P5_X=$p; [ $p = today ] && unset P5_X
-    OUT=$PWD/raw
-    small=()
-    for t in remove clash long; do
-      for s in 4 6 1; do still "$p-$t-$s" 10 P5_KIND=$t P5_SEED=$s; done
-    done
-    for t in clash long move; do still "$p-small-$t" 10 P5_KIND=$t P5_WIN=640x320 P5_SEED=5; done
-    OUT=$keep
-    cp raw/$p-clash-4.png "$OUT/x-$p.png"
-    lo magick montage raw/$p-{remove,long,clash}-{4,6,1}.png -tile 3x -resize 900 -geometry +8+8 -background white "$OUT/x-$p-shapes.png"
-    lo magick montage raw/$p-small-{clash,long,move}.png -tile 3x -resize 900 -geometry +8+8 -background white "$OUT/x-$p-small.png"
-  done
-  unset P5_X
-}
 
 # film DIR FPS START DURATION [VAR=...]...: 3b, Cancel pressed at 1.8 and 3.8 (dialog-pop.json).
 film() {

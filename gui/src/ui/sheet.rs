@@ -521,8 +521,7 @@ impl Ui {
         let done = on.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
         let mut buttons = super::DialogButtons::new(done).other_all(leading);
         if let Some(cancel) = on_cancel {
-            buttons =
-                buttons.cancel(on.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
+            buttons = buttons.cancel(on.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
         }
         let data = SurfaceData {
             key,
@@ -536,7 +535,11 @@ impl Ui {
         };
         let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).child(rule);
         let parts = SurfaceParts { body, buttons: on.dialog_buttons(buttons) };
-        on.surface(&data, parts, Acts { on_close: Rc::new(on_escape), on_key: Rc::new(|_: &mut S, _: &rune::KeyEvent, _: &mut rune::Tx| false) })
+        on.surface(
+            &data,
+            parts,
+            Acts { on_close: Rc::new(on_escape), on_key: Rc::new(|_: &mut S, _: &rune::KeyEvent, _: &mut rune::Tx| false) },
+        )
     }
 
     /// A raised card of rows, with a hairline between each.

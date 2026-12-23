@@ -285,6 +285,41 @@ choice use's slot, a change of its own.
 (Phantom Thieves' sliver whose corners never rest). `ui.clock()` gives the window's clock and
 keeps frames coming while it's read, so a style pays for such motion only while it shows it.
 
+## The Surface
+
+The Surface is the kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 2) that something
+drawn over the window sits in: the frame, not what's in it. The user's choice (`c829966e`, 1 A): the
+style gets the pieces and places them, as a tab bar's does, since a style that only drew behind a
+finished dialog couldn't move its title.
+
+**What the slot gets.** Three things, each a function of the look:
+- **draw**, `Fn(&Ui, &SurfaceData, SurfaceParts, &SurfaceWiring) -> Vec<El>`: the surface's key, its
+  level (a dialog's so far), the window, the title's words and which of them are a file's name (what a
+  style cuts when the title is too long), the body and the buttons as the screen built them. It
+  returns every element, the scrim first;
+- **room**, `Fn(&Ui, &SurfaceData) -> Room`: how wide the body is, and how much of the window's height
+  the frame takes, so a list is sized before the frame is drawn. The style works it out with the code
+  that draws the frame, not from a number written beside it (the user: "ideally should be
+  derivable"), and a test holds the two together;
+- **tokens**: the colors and fonts of what sits on it. A screen builds a dialog's body and buttons with
+  `ui.on_surface(level)`, as it builds what's on a chosen highlight with `ui.on_chosen`. Phantom sets
+  none.
+
+**The wiring** (`SurfaceWiring`) carries the behaviour, Phantom's in every style: `panel(el)` puts the
+key, the role, the focus kept inside, Escape and the dialog's keys on the element that holds it all;
+`close(draw)` builds the × from its flags with its press on it, or nothing for a sheet, which has
+Done; `reach(el)` makes a piece drawn past the panel's box take the pointer as the panel does.
+
+**A destructive button** is an emphasis of the Button (`ui.button(..).destructive()`): one whose press
+sends the person's file to the Trash. Phantom draws it as a secondary one.
+
+**Closing is Rune's own exit** (the element's `transition`), since the model has let go of the dialog
+by then. Rune plays one only for a change the window's input caused, so `poll` asks for it when a
+dialog closes on the service's answer.
+
+**Who uses it:** the main window's four dialogs, and Settings' three sheets. The palette, menus,
+popovers and tooltips are still their own.
+
 ## Considered options
 
 - **Face slots** (Phantom builds the element, the style paints inside it): one code path for every
