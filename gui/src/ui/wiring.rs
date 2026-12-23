@@ -40,7 +40,7 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rune::{AnyPressHandler, BoolHandler, El, Key, KeyEvent, KeyHandler, PointerButton, Tx, TxHandler, el};
+use rune::{AnyPressHandler, BoolHandler, El, Key, KeyEvent, KeyHandler, PointerButton, TextEdit, Tx, TxHandler, el};
 
 use super::{Locals, ToggleKind};
 
@@ -238,6 +238,40 @@ impl Part for Flip {
 
 /// A toggle's wiring: the core, its value, and what sets it.
 pub type ToggleWiring = Wiring<Flip>;
+
+/// A text field's part: its text, which Phantom keeps, and what changes and submits it, for a kit
+/// component ([`FieldWiring::on_change`], [`FieldWiring::on_submit`]). Phantom attaches nothing to
+/// a field: its editor takes the focus and the keys.
+pub struct Text {
+    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a field from a kit component yet"))]
+    value: String,
+    /// Where the builder keeps the text in the window's state: a [`Handler`] of an [`Edit`].
+    edit: Option<Handler>,
+    /// What runs after the text changes, and on Return, as the builder was given them.
+    change: Option<Handler>,
+    submit: Option<Handler>,
+    /// Each was handed out.
+    change_out: Cell<bool>,
+    submit_out: Cell<bool>,
+}
+
+/// Where a field's text lives in the window's state `S`.
+pub(super) type Edit<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
+
+impl Text {
+    pub(super) fn new(value: String, edit: Option<Handler>, change: Option<Handler>, submit: Option<Handler>) -> Text {
+        Text { value, edit, change, submit, change_out: Cell::new(false), submit_out: Cell::new(false) }
+    }
+}
+
+impl Part for Text {
+    fn role(&self) -> &'static str {
+        "textbox"
+    }
+}
+
+/// A text field's wiring: the core, its text, and what changes and submits it.
+pub type FieldWiring = Wiring<Text>;
 
 /// A control's behaviour, handed to the slot that draws it, to attach to the part that takes
 /// the pointer. It attaches once. The core is every part's; `P` is what's the part's alone.
@@ -592,6 +626,53 @@ impl ToggleWiring {
                 #[cfg(test)]
                 PRESSED.with(|p| p.borrow_mut().push(key.clone()));
                 flip(state, tx);
+            }
+        }
+    }
+}
+
+impl FieldWiring {
+    /// The text, as Phantom holds it now.
+    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a field from a kit component yet"))]
+    pub fn value(&self) -> &str {
+        &self.part.value
+    }
+
+    /// What changes the text, for a kit component that has a handler of its own for it, carrying
+    /// the new text: Phantom puts it in its state, the caret at its end, and runs the field's own
+    /// change. `S`, off, and taking the control from Phantom as [`ButtonWiring::on_press`].
+    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a field from a kit component yet"))]
+    pub fn on_change<S: 'static>(&self) -> impl Fn(&mut S, String, &mut Tx) + 'static {
+        self.claim(Claim::Kit);
+        assert!(!self.part.change_out.replace(true), "control {}: its change is handed out once", self.key);
+        let edit = self.part.edit.as_ref().filter(|_| !self.disabled).map(|e| {
+            e.downcast_ref::<Edit<S>>()
+                .unwrap_or_else(|| {
+                    panic!("the kit component's state is {}, not the one the field was written for", std::any::type_name::<S>())
+                })
+                .clone()
+        });
+        let change = self.part.change.as_ref().filter(|_| !self.disabled).map(lift::<S>);
+        move |state, text, tx| {
+            let Some(edit) = &edit else { return };
+            let e = edit(state);
+            (e.anchor, e.focus) = (text.len(), text.len());
+            e.text = text;
+            if let Some(change) = &change {
+                change(state, tx);
+            }
+        }
+    }
+
+    /// What Return in the field does, for a kit component's own submit. As [`Self::on_change`].
+    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a field from a kit component yet"))]
+    pub fn on_submit<S: 'static>(&self) -> impl Fn(&mut S, &mut Tx) + 'static {
+        self.claim(Claim::Kit);
+        assert!(!self.part.submit_out.replace(true), "control {}: its submit is handed out once", self.key);
+        let submit = self.part.submit.as_ref().filter(|_| !self.disabled).map(lift::<S>);
+        move |state, tx| {
+            if let Some(submit) = &submit {
+                submit(state, tx);
             }
         }
     }

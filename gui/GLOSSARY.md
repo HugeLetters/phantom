@@ -39,6 +39,13 @@ press asks Phantom to flip the value; the slot never flips it
 checkbox is a choice a dialog applies with its answer.
 _Avoid_: check, toggle button
 
+**Editor**:
+A text field's editing, which Phantom builds and a field's slot places: Rune's text, typing, caret,
+selection and IME with Phantom's handlers on it. A style may set its font and colors and draw the
+frame, focus, refused and off looks around it and say where its text starts, never its behaviour
+([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)). A field's wiring, in effect.
+_Avoid_: input, text box (for the editor alone)
+
 **Local state**:
 What a block keeps between frames for one element in one window (a spring's position, an
 activation's seed), made on first use and dropped once the window no longer draws the element.

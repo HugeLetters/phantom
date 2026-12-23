@@ -123,12 +123,14 @@ fn pane_layout(rt: &Runtime<Phantom>, name: &str) -> (Vec<(String, [f32; 4])>, [
 
 /// Opening the field moves nothing (#87): the name's text is at the same x and y as the title it
 /// replaces, and every other element of the pane, the header's height included, is where it was; and
-/// closing it puts the title back as it was. At the window's usual size and its smallest.
+/// closing it puts the title back as it was. At the window's usual size and its smallest, in every
+/// style, each starting its field's text where it says (ADR 0016).
 #[test]
 fn opening_the_field_moves_nothing() {
-    for size in [(960.0, 600.0), (640.0, 320.0)] {
-        let mut rt = app(with_a_movie());
-        rt.set_viewport(size, 2.0);
+    for (style, at) in super::wired::every_style().flat_map(|style| [(960.0, 600.0), (640.0, 320.0)].map(|at| (style, at))) {
+        let size = (style.id(), at);
+        let mut rt = super::wired::in_style_with(style, with_a_movie());
+        rt.set_viewport(at, 2.0);
         tap(&mut rt, "rows/1");
         for _ in 0..3 {
             settle(&mut rt);
@@ -144,6 +146,21 @@ fn opening_the_field_moves_nothing() {
             (generated::rect_of(&rt, "rename-over").expect("the box"), generated::rect_of(&rt, "details-side").expect("the size"));
         // Its edge may touch the size's first letter, by the caret's room (2 pt) and a rounding.
         assert!(field[0] + field[2] <= side[0] + 2.5, "{size:?}: the box covers none of the size: {field:?}, {side:?}");
+        // The style's frame around the box (its `field_margin`) is inside the header, isn't cut by
+        // the pane's edge and covers neither the size nor the path's line (ADR 0016).
+        let m = style.build(&crate::style::setting::Values::defaults(style.settings())).spacing.field_margin;
+        let frame = [field[0] - m.left, field[1] - m.top, field[0] + field[2] + m.right, field[1] + field[3] + m.bottom];
+        let header = generated::rect_of(&rt, "details-header").expect("the header");
+        let at = format!("{size:?}: frame {frame:?}, header {header:?}");
+        assert!(frame[0] >= header[0] - 0.5 && frame[1] >= header[1] - 0.5, "{at}");
+        assert!(frame[3] <= header[1] + header[3] + 0.5, "{at}");
+        assert!(frame[2] <= side[0] + 2.5, "{at}, size {side:?}");
+        // Phantom's box, which draws nothing past itself, has always reached into the path line's
+        // empty room over its text. The path's text box is 19.5 points in its 18-point line. In the
+        // one-line header the path is beside the name, not under it.
+        if let Some(path) = generated::rect_of(&rt, "details-location").filter(|p| m.bottom > 0.0 && p[1] > field[1] + field[3] / 2.0) {
+            assert!(frame[3] <= path[1] + 1.0, "{at}, path {path:?}");
+        }
         let open = pane_layout(&rt, "Album");
         assert_eq!(open.1, closed.1, "{size:?}: the name's text");
         assert!(open.0 == closed.0, "{size:?}: the pane's other elements, open: {:?}", moved(&closed.0, &open.0));
@@ -383,9 +400,10 @@ fn the_field_is_the_header_names_width() {
         open_field(&mut rt, id);
         let field = super::generated::rect_of(&rt, "rename-over").expect("the field");
         let cap = 0.6 * (header[2] - 20.0);
-        let text_x = field[0] + crate::ui::TEXT_INSET;
+        let inset = crate::style::Spacing::phantom().field_text;
+        let text_x = field[0] + inset;
         assert!((text_x - name[0]).abs() <= 1.0, "torrent {id}: its text where the name was: {text_x} by {}", name[0]);
-        assert!((field[2] - crate::ui::TEXT_INSET - cap).abs() <= 1.0, "torrent {id}: the cap's width: {field:?}, cap {cap}");
+        assert!((field[2] - inset - cap).abs() <= 1.0, "torrent {id}: the cap's width: {field:?}, cap {cap}");
         assert!(field[0] + field[2] <= side[0], "torrent {id}: before the size: {field:?}, {side:?}");
         assert!(in_header(&rt));
         escape(&mut rt);

@@ -2,6 +2,7 @@
 
 mod band;
 mod copying;
+mod fields;
 mod files;
 mod folders;
 mod generated;

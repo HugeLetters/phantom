@@ -36,7 +36,7 @@ use crate::model::Phantom;
 use crate::ui::{BlockOverrides, Blocks, Ui};
 pub use colors::Colors;
 use setting::{Resolved, Setting, Values};
-pub use spacing::Spacing;
+pub use spacing::{Sides, Spacing};
 
 /// A style: built into the app, with its assets in its own folder.
 pub trait Style: Sync {

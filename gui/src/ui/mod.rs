@@ -68,9 +68,11 @@ pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
 pub use text::{shorten_middle, shorten_path, shorten_path_after};
-pub use text_field::TEXT_INSET;
+#[cfg(test)]
+pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags};
+pub use text_field::{Editor, FieldData};
 pub use toggle::{ToggleData, ToggleKind};
-pub use wiring::{ButtonWiring, ToggleWiring};
+pub use wiring::{ButtonWiring, FieldWiring, ToggleWiring};
 
 #[derive(Clone)]
 pub struct Ui {
@@ -124,11 +126,13 @@ impl Ui {
     }
 
     /// Tells Rune, once a view, whether this look's window reduces motion
-    /// (`ui.motion(cx)`): Follow leaves Rune's reading of the Mac's Reduce Motion alone.
+    /// (`ui.motion(cx)`): Follow leaves Rune's reading of the Mac's Reduce Motion alone. Blocks
+    /// read it back ([`Ui::reduced_motion`]).
     pub fn motion<S>(&self, cx: &mut rune::Cx<S>) {
         if self.motion != Motion::Follow {
             cx.reduced_motion(self.motion.reduced(cx.system_reduced_motion()));
         }
+        self.locals.set_reduced(cx.is_reduced_motion());
     }
 
     #[cfg(test)]

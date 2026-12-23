@@ -13,6 +13,9 @@
 //! wiring (a button's: [`ButtonWiring`]), and returns an element of its own size and shape.
 //! Phantom attaches the wiring to all of it unless the slot attaches it to a part. Focus is the slot's to draw: the wiring draws
 //! no ring. What a block keeps between frames is local state ([`Ui::local`], [`Ui::spring`]).
+//! A text field's slot gets its wiring and an [`Editor`]: Rune's text editing with
+//! Phantom's handlers, which it places and may set the font and colors of, around which it draws
+//! the frame, the focus, the refused and the off states.
 //!
 //! The Highlight, a kit part, is one too ([`Highlight`]): every row, item, tab and segment Phantom
 //! draws itself. The slot gets the content as the screen laid it out, the part that takes the
@@ -34,8 +37,10 @@ use std::rc::Rc;
 use machine::Every;
 use rune::El;
 
+use super::text_field::{Editor, FieldData};
 use super::{
-    BandSide, Bar, ButtonData, ButtonWiring, HighlightData, HighlightWiring, Icon, TabsData, TabsWiring, ToggleData, ToggleWiring, Tone, Ui,
+    BandSide, Bar, ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, TabsData, TabsWiring, ToggleData,
+    ToggleWiring, Tone, Ui,
 };
 
 /// Draws a button of its own size and shape from its data and what it's doing now
@@ -51,6 +56,11 @@ pub type Toggle = Rc<dyn Fn(&Ui, &ToggleData, &ToggleWiring) -> El>;
 /// that takes the pointer, which the slot draws in and around but doesn't move. Phantom's
 /// behaviour comes with it in the [`HighlightWiring`].
 pub type Highlight = Rc<dyn Fn(&Ui, &HighlightData, El, &HighlightWiring) -> El>;
+/// Draws a boxed single-line text field around its [`Editor`], which it places once, from the
+/// field's data and what it's doing now ([`FieldData`]): its frame, its focus and how it shows a
+/// refused value, and while it's off. Phantom keys what it returns. Its [`FieldWiring`] is for a style that builds the
+/// field from a kit component of its own: the text, and what changes and submits it.
+pub type Field = Rc<dyn Fn(&Ui, &FieldData, Editor, &FieldWiring) -> El>;
 /// Draws a progress bar: a fraction, or a torrent halted with no number and why ([`Bar`]).
 pub type ProgressBar = Rc<dyn Fn(&Ui, Bar) -> El>;
 /// Draws a dot in the color of `tone`.
@@ -76,6 +86,7 @@ pub struct BlockOverrides {
     pub button: Option<Button>,
     pub toggle: Option<Toggle>,
     pub highlight: Option<Highlight>,
+    pub field: Option<Field>,
     pub progress_bar: Option<ProgressBar>,
     pub status_dot: Option<StatusDot>,
     pub tab_bar: Option<TabBar>,
@@ -90,6 +101,7 @@ pub struct Blocks {
     pub button: Button,
     pub toggle: Toggle,
     pub highlight: Highlight,
+    pub field: Field,
     pub progress_bar: ProgressBar,
     pub status_dot: StatusDot,
     pub tab_bar: TabBar,
@@ -106,6 +118,7 @@ impl Blocks {
             button: Rc::new(super::button::phantom),
             toggle: Rc::new(super::toggle::phantom),
             highlight: Rc::new(super::highlight::phantom),
+            field: Rc::new(super::text_field::phantom),
             progress_bar: Rc::new(super::progress::phantom),
             status_dot: Rc::new(super::status::phantom_dot),
             tab_bar: Rc::new(super::tabs::phantom_tab_bar),
@@ -126,6 +139,7 @@ impl Blocks {
             button: style.button.clone().unwrap_or(self.button),
             toggle: style.toggle.clone().unwrap_or(self.toggle),
             highlight: style.highlight.clone().unwrap_or(self.highlight),
+            field: style.field.clone().unwrap_or(self.field),
             progress_bar: style.progress_bar.clone().unwrap_or(self.progress_bar),
             status_dot: style.status_dot.clone().unwrap_or(self.status_dot),
             tab_bar: style.tab_bar.clone().unwrap_or(self.tab_bar),

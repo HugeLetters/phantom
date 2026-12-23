@@ -1,0 +1,235 @@
+//! The Phantom Thieves' text field: the sketch's paste field ([design/persona5]'s `themes::field`),
+//! a paper slab cut on the slant with a fat black rim over a black shadow, its placeholder grey,
+//! its text black, 12 points into the slab from either end, as the sketch sets it ([`TEXT`], this
+//! style's `field_text`). The spec draws it at rest only; its other looks are this style's own, in the
+//! button's language, from amounts that spring toward what the field is doing ([ADR 0010]):
+//! - **focused:** a cyan copy takes the shadow's place, as the button's focus does;
+//! - **refused:** a red copy slides out at its upper left, and the whole field (the frame, the
+//!   text, the caret and the selection, as one) gives a short sideways shake, unless the window
+//!   reduces motion; the screen's note says why;
+//! - **off:** a pale, plain slab with a thin grey rim and no shadow, the text and placeholder
+//!   grey, and one thin red strike over them on a slight slant, a little past the slab's ends.
+//!   Its greys are the ones every part that's off takes ([`super::grey`]), so the slab is as
+//!   light as a button's beside it.
+//!
+//! The text, the caret and the selection are Phantom's editor's, where Phantom puts them: 12
+//! points in, in the middle of the height. A field opened over a text (Rename) starts 12 points
+//! left of it, so the text stays where it was. The sketch tilts the whole field a little; here
+//! only the frame tilts, for the same reason, and never more than [`TILT`] at its ends. All it
+//! draws past its box, the shake too, stays within [`MARGIN`], this style's `field_margin`, so a
+//! screen that keeps that clear (Rename, in the pane's header) has the whole frame show.
+//!
+//! [design/persona5]: ../../../../design/persona5/SPEC.md
+//! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
+
+use rune::{Color, El, Family, Shape, TextStyle, canvas_with, el, row, text};
+
+use crate::style::Sides;
+
+use super::grey;
+use super::shapes::{inflate, loose, moved};
+use crate::ui::{Editor, FieldData, FieldWiring, Spring, Ui};
+
+/// The springs: focus comes as the button's hover does; the refusal snaps in, as the press does;
+/// off fades as the button's does.
+const FOCUS: Spring = Spring { omega: 17.0, zeta: 0.62 };
+const REFUSE: Spring = Spring { omega: 24.0, zeta: 1.0 };
+const OFF: Spring = Spring { omega: 13.0, zeta: 1.0 };
+
+/// The sketch's toolbar field: 28 points of slab in a 34-point bar.
+const HEIGHT: f32 = 28.0;
+/// Where the text starts in the slab, as in the sketch: the style's `field_text`.
+pub const TEXT: f32 = 12.0;
+/// The room the canvas takes around the box for the rim, the shadow, the copies and the shake:
+/// more than [`MARGIN`] on every side.
+const ROOM: f32 = 12.0;
+/// The sketch's tilt, in radians, the right end up; on a long field, as much as puts its ends
+/// [`TILT`] points off level.
+const ANGLE: f32 = 0.006;
+const TILT: f32 = 2.0;
+/// The rim around the slab, and off.
+const RIM: f32 = 2.5;
+const RIM_OFF: f32 = 1.5;
+/// The off strike: how far past the slab's ends it runs, and half its thickness.
+const STRIKE_PAST: f32 = 6.0;
+const STRIKE_HALF: f32 = 1.3;
+/// How far the frame reaches past the field's box on each side, at most: its rim and its cut's
+/// corners, the shadow (or the focus's cyan) at the lower right, the refused copy at the upper
+/// left, the off strike, the tilt, and the shake either way. A test measures it.
+pub const MARGIN: Sides = Sides { left: 10.0, top: 8.0, right: 11.0, bottom: 9.0 };
+/// The shadow's offset, and the refused copy's.
+const SHADOW: (f32, f32) = (6.0, 5.0);
+const REFUSED: (f32, f32) = (-5.0, -4.0);
+/// The refusal's shake: how far the field swings either way at first, in points, how long it
+/// lasts, and one swing's period, in seconds.
+const SHAKE: f32 = 3.5;
+const SHAKE_FOR: f64 = 0.36;
+const SHAKE_PERIOD: f64 = 0.09;
+
+fn hex(s: &str) -> Color {
+    rune::color::hex(s).expect("a hex color")
+}
+fn red() -> Color {
+    hex("#e60012")
+}
+fn black() -> Color {
+    hex("#0b0b0b")
+}
+fn paper() -> Color {
+    hex("#f4f2ec")
+}
+fn cyan() -> Color {
+    hex("#3fe0f0")
+}
+/// The text's face: the sketch's, Avenir Next, demi bold; elsewhere DejaVu Sans, a stand-in, as the
+/// button's letters fall back to.
+pub fn face(size: f32) -> TextStyle {
+    TextStyle::new(size, 600.0).family(Family::Named("Avenir Next, DejaVu Sans"))
+}
+
+/// The field's slot ([`crate::ui::blocks::Field`]).
+pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
+    let f = d.flags;
+    let h = d.height.unwrap_or(HEIGHT);
+    let foc = ui.spring(d.key, "focused", f32::from(u8::from(f.focused && !f.disabled)), FOCUS).clamp(0.0, 1.0);
+    let refd = ui.spring(d.key, "refused", f32::from(u8::from(f.refused)), REFUSE).clamp(0.0, 1.0);
+    let off = ui.spring(d.key, "disabled", f32::from(u8::from(f.disabled)), OFF).clamp(0.0, 1.0);
+    let frame = canvas_with(move |[cw, ch], _| {
+        let (w, h) = (cw - 2.0 * ROOM, ch - 2.0 * ROOM);
+        let parts = frame(w, h, refd, foc, off);
+        let mut s = Shape::new();
+        for (pts, color) in parts {
+            s = s.fill(moved(&pts, ROOM, ROOM), color);
+        }
+        s
+    })
+    .pin(Some(-ROOM), Some(-ROOM), Some(-ROOM), Some(-ROOM))
+    .inert();
+    let font = face(12.5);
+    // Off, the text takes the grey of a button's red letters, and the placeholder one a quarter of
+    // the way from it to the slab's.
+    let ink_off = grey(red());
+    let hint_off = ink_off.mix(grey(paper()), 0.25);
+    let editor = editor.font(font).ink(black().mix(ink_off, off)).selection(cyan()).plain(ui);
+    // It stops as far in from the slab's right end as it starts, clear of its lean.
+    let editor = row().w_full().h(h).child(editor.h(h));
+    let mut field = el().w_full().h(h).child(frame).child(editor);
+    if f.empty && !d.placeholder.is_empty() {
+        let hint = text(d.placeholder.to_owned()).font(font).color(hex("#555555").mix(hint_off, off)).truncate();
+        let inset = ui.spacing().field_text;
+        field = field.child(row().pin(Some(inset), Some(0.0), Some(inset), Some(0.0)).center_y().inert().child(hint));
+    }
+    // The off strike runs over the text and the placeholder.
+    if off > 0.001 {
+        let over = canvas_with(move |[cw, ch], _| {
+            let (w, h) = (cw - 2.0 * ROOM, ch - 2.0 * ROOM);
+            Shape::new().fill(moved(&strike(w, h), ROOM, ROOM), red().alpha(0.85 * off))
+        })
+        .pin(Some(-ROOM), Some(-ROOM), Some(-ROOM), Some(-ROOM))
+        .inert();
+        field = field.child(over);
+    }
+    // The whole field shakes: the text, the caret and the selection move with the frame.
+    let dx = shake(ui, d.key, f.refused);
+    #[cfg(test)]
+    SHAKEN.with(|s| s.borrow_mut().push(dx));
+    if dx == 0.0 { field } else { field.transform_matrix([1.0, 0.0, 0.0, 1.0, dx, 0.0]) }
+}
+
+/// The frame's shapes in a `w` × `h` box, its origin the box's, bottom first, each with its color:
+/// refused, focused and off as far as their amounts, and tilted about the box's middle.
+fn frame(w: f32, h: f32, refd: f32, foc: f32, off: f32) -> Vec<(Vec<[f32; 2]>, Color)> {
+    let slab = loose(w, h, 7.0, 41);
+    let mut parts = Vec::new();
+    if refd > 0.001 {
+        parts.push((moved(&slab, REFUSED.0 * refd, REFUSED.1 * refd), red().alpha(refd)));
+    }
+    let shadow = black().mix(cyan(), foc).alpha(1.0 - off);
+    parts.push((moved(&slab, SHADOW.0, SHADOW.1), shadow));
+    parts.push((inflate(&slab, RIM + (RIM_OFF - RIM) * off), black().mix(grey(red()), off)));
+    parts.push((slab, paper().mix(grey(paper()), off)));
+    parts.into_iter().map(|(pts, c)| (tilted(&pts, w, h), c)).collect()
+}
+
+/// The off strike across a `w` × `h` box, on a slight slant up to the right, tilted as the frame is.
+fn strike(w: f32, h: f32) -> Vec<[f32; 2]> {
+    let (x0, x1) = (-STRIKE_PAST, w + STRIKE_PAST);
+    let (y0, y1, t) = (h * 0.60, h * 0.44, STRIKE_HALF);
+    tilted(&[[x0, y0 - t], [x1, y1 - t], [x1, y1 + t], [x0, y0 + t]], w, h)
+}
+
+/// `pts` turned by the field's tilt about the middle of its `w` × `h` box.
+fn tilted(pts: &[[f32; 2]], w: f32, h: f32) -> Vec<[f32; 2]> {
+    let angle = -ANGLE.min(TILT / (w / 2.0).max(1.0));
+    let (sin, cos) = angle.sin_cos();
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    let tilt = |p: &[f32; 2]| {
+        let (x, y) = (p[0] - cx, p[1] - cy);
+        [cx + x * cos - y * sin, cy + x * sin + y * cos]
+    };
+    pts.iter().map(tilt).collect()
+}
+
+/// Whether the field was refused when last drawn, and when its shake began.
+#[derive(Default)]
+struct Shaking {
+    drawn: bool,
+    refused: bool,
+    since: Option<f64>,
+}
+
+/// How far the refusal's shake puts the field sideways now: a swing either way, dying out over
+/// [`SHAKE_FOR`], from the moment the field is refused (not when it's first drawn refused). None
+/// while the window reduces motion.
+fn shake(ui: &Ui, key: &str, refused: bool) -> f32 {
+    let memory = ui.local::<Shaking>(key);
+    let mut m = memory.borrow_mut();
+    if refused && !m.refused && m.drawn && !ui.reduced_motion() {
+        m.since = Some(ui.clock());
+    }
+    m.drawn = true;
+    m.refused = refused;
+    let Some(since) = m.since else { return 0.0 };
+    let t = ui.clock() - since;
+    if t >= SHAKE_FOR || ui.reduced_motion() {
+        m.since = None;
+        return 0.0;
+    }
+    let fade = (1.0 - t / SHAKE_FOR).powi(2);
+    (f64::from(SHAKE) * fade * (std::f64::consts::TAU * t / SHAKE_PERIOD).sin()) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Everything the field draws past its text stays within [`MARGIN`] of the field's place, refused and with the
+    /// whole field shaken either way, focused, off, short and long.
+    #[test]
+    fn the_frame_stays_in_its_margin() {
+        for w in [40.0, 120.0, 300.0, 560.0, 1200.0, 2400.0] {
+            for h in [22.0, 26.0, 28.0, 40.0] {
+                for (refd, dx) in [(0.0, 0.0), (1.0, SHAKE), (1.0, -SHAKE), (0.5, SHAKE)] {
+                    for (foc, off) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)] {
+                        let struck = (off > 0.0).then(|| strike(w, h));
+                        for pts in frame(w, h, refd, foc, off).into_iter().map(|(pts, _)| pts).chain(struck) {
+                            for [x, y] in moved(&pts, dx, 0.0) {
+                                let at = format!("{w}×{h}, refused {refd}, shaken {dx}: ({x}, {y})");
+                                assert!(x >= -MARGIN.left && x <= w + MARGIN.right, "{at}");
+                                assert!(y >= -MARGIN.top && y <= h + MARGIN.bottom, "{at}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let most = [MARGIN.left, MARGIN.top, MARGIN.right, MARGIN.bottom].into_iter().fold(0.0, f32::max);
+        assert!(most < ROOM, "the canvas holds it all");
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How far each field drawn was shaken sideways, in the order drawn.
+    pub static SHAKEN: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
+}

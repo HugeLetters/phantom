@@ -111,9 +111,22 @@ from wherever the element is, and no transition is written for a pair of states.
 - **Press:** a red slab wipes in from the right over the face, the letters turning paper on its
   side of the wipe. The button shrinks to 92%. Release wipes it back out to the right.
 - **Disabled:** the idle look greyed out and struck through in red: the face, rim, shadow and
-  ransom letters lose their hue (lightness kept, pulled toward mid-grey), and a red stroke
-  (`#e60012`, 3.6 points) runs over them on the slant, past the slab's ends. Changed from the
-  deep red face under a hatch by the user's pick (desk 2fe194ec).
+  ransom letters turn the off grey, and a red stroke (`#e60012`, 3.6 points) runs over them on
+  the slant, past the slab's ends. Changed from the deep red face under a hatch by the user's
+  pick (desk 2fe194ec).
+- **Off grey:** one for every control that's off: each colour's lightness pulled toward mid-grey
+  and its hue gone but for a slight lean to red (paper comes out `rgb(174, 172, 172)`). The lean
+  keeps it from looking green beside the red strike (desk 45bca106).
+
+### Text field
+
+- **Rest:** a paper slab cut on the slant with a black rim over a black shadow, black text, grey
+  placeholder.
+- **Focused:** a cyan copy takes the shadow's place.
+- **Refused:** a red copy slides out at the upper left, and the whole field shakes sideways once.
+- **Disabled:** a pale, plain slab in the off grey with a thin rim, no shadow and no hatch; the
+  text and placeholder grey; one thin red strike over them on a slight slant, a little past the
+  slab's ends.
 
 ### List
 

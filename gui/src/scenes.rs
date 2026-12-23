@@ -62,6 +62,39 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         deep(s);
         in_thieves(&s.looks);
     }),
+    // Phantom Thieves with no service: the link field and the buttons off, with a link and empty.
+    ("thieves-lost", |s| {
+        s.magnet = rune::TextEdit::new(NOBODY);
+        in_thieves(&s.looks);
+        connection(s, Connection::Lost { why: Lost::DidNotStart, retry_at: Instant::now() });
+    }),
+    // `rename` and `rename-closed` in Phantom Thieves: the name's text where it was.
+    ("thieves-rename", |s| {
+        listed(s, demo_service());
+        s.table.select("4");
+        in_thieves(&s.looks);
+        model::renaming::open(s, 4);
+    }),
+    ("thieves-rename-closed", |s| {
+        listed(s, demo_service());
+        s.table.select("4");
+        in_thieves(&s.looks);
+    }),
+    // `rename-refused` in Phantom Thieves: the refused copy out at the field's upper left.
+    ("thieves-rename-refused", |s| {
+        listed(s, demo_service());
+        s.table.select("1");
+        model::follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane);
+        in_thieves(&s.looks);
+        model::renaming::open(s, 1);
+        s.rename.field = rune::TextEdit::new("Ubuntu: Noble Numbat");
+        s.rename.field.focused = true;
+        model::renaming::submit(s);
+    }),
+    ("thieves-lost-empty", |s| {
+        in_thieves(&s.looks);
+        connection(s, Connection::Lost { why: Lost::DidNotStart, retry_at: Instant::now() });
+    }),
     // Nothing selected; a selected torrent's details come 2 s after it's selected.
     ("slow-details", |s| s.service = Box::new(demo_service().details_after(2.0))),
     ("details", |s| {

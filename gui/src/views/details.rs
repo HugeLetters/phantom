@@ -27,10 +27,10 @@ use proto::{Action, File, Priority, Status, TorrentInfo};
 use rune::{Align, El, PointerHandler, ScrollSpec, Tx, col, el, row};
 
 use crate::commands::OnTorrents;
-use crate::model::layout::{Header, PaneContent, PaneTab};
+use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, On, Place, TEXT_INSET, Tab, Table, TableColumn, TabsPlace, Tone, Ui};
+use crate::ui::{Bar, On, Place, Tab, Table, TableColumn, TabsPlace, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,8 +86,10 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         None => Location::Words(""),
     };
     let reason = reason(s, t);
-    // The header's text runs from the pane's inset (its side padding) to its edge.
-    let room = shape.width - 2.0 * ui.spacing().s5;
+    // The header's text runs from the pane's inset (its side padding) to its edge, further in where
+    // the style's field frame needs it for Rename.
+    let reach = reach(ui);
+    let room = shape.width - 2.0 * ui.spacing().s5 - reach.lead;
 
     // The name, shortened in the middle to what the right side leaves; its hover is the whole of
     // it where it was cut, and after a Rename the original name under it, with no label (#331). rune's tooltip is one plain
@@ -104,7 +106,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     let heading = |room: f32, tight: bool| {
         let shown = crate::ui::shorten_middle(name, |text| ui.heading_width(text) <= room);
         if s.rename.editing(t.id) {
-            let reach = if tight { (ui.heading_width(&shown) + TEXT_INSET + CARET).min(room) } else { room };
+            let reach = if tight { (ui.heading_width(&shown) + ui.spacing().field_text + CARET).min(room) } else { room };
             return rename_field(s, ui, ui.heading(shown).min_w(0.0).shrink(), reach);
         }
         let heading = ui.heading(shown.clone()).key("details-name").min_w(0.0).shrink();
@@ -167,15 +169,11 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                     .child(where_(path_room.min(room * NAME_CAP)))
                     .child(gap())
                     .children(reason.map(|(_, r)| r));
-                col()
-                    .key("details-header")
-                    .instant_changes()
-                    .w_full()
-                    .px(ui.spacing().s5)
-                    .pt(ui.spacing().s4)
-                    .pb(ui.spacing().s3)
-                    .child(first)
-                    .child(second)
+                let under = (reach.under > 0.0).then(|| el().h(reach.under));
+                let header = col().key("details-header").instant_changes().w_full();
+                let header =
+                    if reach.lead > 0.0 { header.pl(ui.spacing().s5 + reach.lead).pr(ui.spacing().s5) } else { header.px(ui.spacing().s5) };
+                header.pt(ui.spacing().s4 + reach.over).pb(ui.spacing().s3).child(first).children(under).child(second)
             }
             // One line: name · size · where, the tabs at its right; the problem it has on hover.
             Header::OneLine | Header::Collapsed => {
@@ -185,10 +183,16 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 let room = room - tabs_room;
                 let name_room = (room * 0.45).max(120.0);
                 let size = ui.caption(size_label(t)).key("details-side");
+                // The rename field's box reaches the field's text inset past the name, and its
+                // frame the style's margin past that: the size starts no nearer.
+                let further = ui.spacing().field_text + ui.spacing().field_margin.right - ui.spacing().s4;
+                let name = heading(name_room, true);
+                let name = if further > 0.0 { name.mr(further) } else { name };
                 let line =
-                    row().grow(1.0).min_w(0.0).h_full().gap(ui.spacing().s4).center_y().child(heading(name_room, true)).child(size).child(
+                    row().grow(1.0).min_w(0.0).h_full().gap(ui.spacing().s4).center_y().child(name).child(size).child(
                         row().gap(ui.spacing().s4).min_w(0.0).shrink().grow(1.0).child(ui.caption("·")).child(where_(room - name_room)),
                     );
+                let line = if reach.lead > 0.0 { line.ml(reach.lead) } else { line };
                 let line = match reason {
                     Some((line_, _)) if !collapsed => line.help(line_),
                     _ => line,
@@ -197,7 +201,8 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                     .spacing()
                     .pane_name_line
                     + ui.spacing().s4
-                    + ui.spacing().s3)
+                    + ui.spacing().s3
+                    + header_room(ui).one_line)
             }
         };
 
@@ -231,7 +236,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
 
 /// The rename field (#331), in place of the header's name, with a box of its own. The name's place
 /// stays as the title takes it (`title`, undrawn) and the box is drawn over it, out of the layout, reaching
-/// [`TEXT_INSET`] left and [`BOX_OUT`] above and below the text, so the text stays where it was and
+/// the style's `field_text` left (where its field's text starts) and [`BOX_OUT`] above and below the text, so the text stays where it was and
 /// opening or closing the field moves nothing. The box ends at `room`: as wide as the name may be
 /// (the 60 % cap), or short of the size in the one-line header; a long name scrolls inside it. Its
 /// tooltip, while the name typed is refused, is drawn by the window under the element keyed
@@ -242,6 +247,7 @@ fn rename_field(s: &Phantom, ui: &Ui, title: El, room: f32) -> El {
     let field = ui
         .text_field("rename-field", &s.rename.field, "Name")
         .text_style(font)
+        .refused(s.rename.note().is_some())
         .height(height)
         .on_edit(|s: &mut Phantom| &mut s.rename.field)
         .on_submit(|s: &mut Phantom, _| renaming::submit(s))
@@ -255,7 +261,8 @@ fn rename_field(s: &Phantom, ui: &Ui, title: El, room: f32) -> El {
         .build()
         .grow(1.0)
         .min_w(0.0);
-    let boxed = row().key(RENAME_FIELD).absolute(-TEXT_INSET, -BOX_OUT).w(room + TEXT_INSET).h(height).child(field);
+    let inset = ui.spacing().field_text;
+    let boxed = row().key(RENAME_FIELD).absolute(-inset, -BOX_OUT).w(room + inset).h(height).child(field);
     row()
         .key(RENAME_ROOM)
         .h(ui.spacing().pane_name_line)
@@ -265,6 +272,44 @@ fn rename_field(s: &Phantom, ui: &Ui, title: El, room: f32) -> El {
         .child(title.opacity(0.0))
         .child(boxed)
         .child(ui.focus_goes_nowhere())
+}
+
+/// The room the pane's header leaves around its name for Rename's field: the box reaches
+/// `field_text` left of the name and [`BOX_OUT`] over and under its line, and the style's frame
+/// its `field_margin` past the box. Phantom's needs nothing past the header's own padding.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Reach {
+    /// More left of the name than the pane's inset.
+    lead: f32,
+    /// More over the name's line than the header's top padding (a whole header).
+    over: f32,
+    /// Between the name's line and the path's (a whole header): the box's reach under the line
+    /// and the frame's margin under the box. A box that draws nothing past itself (Phantom's)
+    /// reaches into the path line's empty room over its text, as it always has.
+    under: f32,
+}
+
+fn reach(ui: &Ui) -> Reach {
+    let sp = ui.spacing();
+    let m = sp.field_margin;
+    Reach {
+        lead: (sp.field_text + m.left - sp.s5).max(0.0),
+        over: (BOX_OUT + m.top - sp.s4).max(0.0),
+        under: if m.bottom > 0.0 { BOX_OUT + m.bottom } else { 0.0 },
+    }
+}
+
+/// What the style's field adds to the pane's header ([`HeaderRoom`]), for the model to lay out
+/// the pane with: a whole header's room over and under the name's line, and, in a one-line
+/// header, whose name's line sits in its middle, twice the more the box and its frame reach past
+/// that line's half of the padding on either side.
+pub fn header_room(ui: &Ui) -> HeaderRoom {
+    let sp = ui.spacing();
+    let r = reach(ui);
+    let half = (sp.s4 + sp.s3) / 2.0;
+    let m = sp.field_margin;
+    let past = (BOX_OUT + m.top - half).max(BOX_OUT + m.bottom - half).max(0.0);
+    HeaderRoom { whole: r.over + r.under, one_line: 2.0 * past }
 }
 
 /// The key of the title's place while the rename field is drawn over it.
@@ -471,10 +516,11 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
         .grow(1.0)
         .min_w(0.0);
     // The folder inside the field's face, so the name follows it where it was.
-    let folder = (!r.folder.is_empty()).then(|| ui.cell_text(r.folder.clone(), Tone::Muted, false).key("folder").pl(TEXT_INSET));
-    let field = if folder.is_some() { field.ml(-TEXT_INSET) } else { field };
+    let inset = ui.spacing().field_text;
+    let folder = (!r.folder.is_empty()).then(|| ui.cell_text(r.folder.clone(), Tone::Muted, false).key("folder").pl(inset));
+    let field = if folder.is_some() { field.ml(-inset) } else { field };
     let inside = row().w_full().min_w(0.0).center_y().children(folder).child(field);
-    let field = ui.in_place(inside, ui.selected_fill()).grow(1.0).min_w(0.0).ml(-TEXT_INSET);
+    let field = ui.in_place(inside, ui.selected_fill()).grow(1.0).min_w(0.0).ml(-inset);
     row().key(FILE_RENAME_FIELD).w_full().min_w(0.0).center_y().child(field)
 }
 

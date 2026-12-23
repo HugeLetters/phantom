@@ -291,6 +291,7 @@ fn text_field(setting: &ServiceSetting, field: &Field, settings: &Settings, shee
     let name = setting.name;
     let mut input = ui
         .text_field(field.key, sheet.text(name).expect("a field's setting has its text"), setting.label())
+        .refused(sheet.refused(Row::Service(name)).is_some())
         .on_edit(move |s: &mut SettingsWindow| s.sheet.as_mut().expect("the sheet is open").text_mut(name).expect("its text"))
         .on_submit(move |s: &mut SettingsWindow, _| submit(s, Row::Service(name)))
         .on_key(escape_key)
@@ -656,6 +657,7 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
     }
     let field = ui
         .text_field("save-as-field", &save_as.name, "Name of the theme")
+        .refused(sheet.refused(Row::ThemeName).is_some())
         .placeholder("Name")
         .on_edit(|s: &mut SettingsWindow| &mut s.sheet.as_mut().and_then(|sheet| sheet.save_as.as_mut()).expect("Save as… is open").name)
         .on_submit(themes::save)
