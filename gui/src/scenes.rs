@@ -40,6 +40,41 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         in_thieves(&s.looks);
         model::moving::start(s, vec![0, 1, 2], archive("/Clash"));
     }),
+    // Phantom Thieves' dialogs (#1012): one file already there, 18 of them, Resume's, Open many.
+    ("thieves-clash", |s| {
+        s.service = Box::new(moves());
+        s.table.select("1");
+        in_thieves(&s.looks);
+        model::moving::start(s, vec![1], archive("/Clash"));
+    }),
+    ("thieves-clash-many", |s| {
+        s.service = Box::new(planet(moves().holding_all(format!("{ARCHIVE}/Series"))));
+        s.table.select("5");
+        in_thieves(&s.looks);
+        model::moving::start(s, vec![5], archive("/Series"));
+    }),
+    ("thieves-replace", |s| {
+        let all: Vec<usize> = (0..18).collect();
+        listed(s, planet(demo_service()).with_not_its_own(5, &all));
+        s.table.select("5");
+        in_thieves(&s.looks);
+        model::replacing::resume(s, &[5]);
+    }),
+    ("thieves-open-many", |s| {
+        s.service = Box::new(demo_service());
+        in_thieves(&s.looks);
+        s.open_many = Some(model::opening::OpenMany {
+            what: model::opening::What::Torrents,
+            items: (1..=12)
+                .map(|n| model::opening::Item {
+                    path: format!("/srv/Season/Episode {n}.mkv").into(),
+                    of: Some(n),
+                    unfinished: None,
+                    how: platform::Show::Open,
+                })
+                .collect(),
+        });
+    }),
     // Phantom Thieves' Highlight (#1012) in its other shapes: a tab, a palette's items, a folder
     // browser's rows, the Files list's rows; in a release build, Phantom's.
     ("thieves-info-tab", |s| {
