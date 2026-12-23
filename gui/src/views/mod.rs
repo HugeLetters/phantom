@@ -189,7 +189,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     columns_menu::overlay(s, ui, window, &shown, &mut overlays);
     (look.screens.palette)(s, ui, window, &mut overlays);
     clash::overlay(s, ui, window, &mut overlays);
-    open_many::overlay(s, ui, &mut overlays);
+    open_many::overlay(s, ui, window, &mut overlays);
     folders::overlay(s, ui, window, &mut overlays);
     replace::overlay(s, ui, window, &mut overlays);
     // On the root, where Rune routes window-level pastes and drops: drop .torrent files

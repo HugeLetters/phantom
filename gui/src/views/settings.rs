@@ -28,7 +28,7 @@ use crate::model::settings::{close_picker, escape_picker, follow_color, follow_l
 use crate::style::oklab::Gamut;
 use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::style::theme::{Appearance, Theme};
-use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, HalfChip, Halves, Icon, PopupParts, Tone, Ui};
+use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, HalfChip, Halves, Icon, Level, PopupParts, Tone, Ui};
 
 /// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
 #[cfg(test)]
@@ -110,13 +110,13 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
         columns: Appearance::BOTH
             .map(|a| cx.layout_with(&format!("{EDIT}-theme-{}-row", Side::Only(a).key()), floor_width).map(|w| w as f32)),
     };
-    let mut overlays = edit_sheet(s, sheet, ui, room);
-    overlays.extend(icon_sheet(&s.app_icon, sheet, ui, appearance, chip_faces(s.looks().theme())));
+    let window = cx.layout(&format!("{key}-sheet")).map(|at| (at[2], at[3]));
+    let mut overlays = edit_sheet(s, sheet, ui, room, window);
+    overlays.extend(icon_sheet(&s.app_icon, sheet, &ui.on_surface(Level::Modal), appearance, chip_faces(s.looks().theme()), window));
     if let Some(open) = sheet.customize() {
-        overlays.extend(customize::sheet(s, open, ui));
+        overlays.extend(customize::sheet(s, open, ui, window));
     }
     // Last, over the sheets: the command palette (#434), the main window's panel.
-    let window = cx.layout(&format!("{key}-sheet")).map(|at| (at[2], at[3]));
     super::palette::overlay(s, ui, window, &mut overlays);
     let root = ui.root(page, overlays);
     // Off macOS the size it's left at is kept (`model::settings::size`); AppKit keeps the Mac's.
@@ -903,7 +903,7 @@ fn active_row(
 
 /// The sheet over Settings of the theme being edited: its name ("Current theme" for the Active
 /// one), the editor, and Done; then the Style pop-up's list, while it's open.
-fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) -> Vec<El> {
+fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room, window: Option<(f32, f32)>) -> Vec<El> {
     let Some(open) = sheet.edit() else { return Vec::new() };
     let (title, theme) = match &open.target {
         Target::Active => ("Current theme".to_owned(), s.looks().theme().clone()),
@@ -932,6 +932,7 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
         EDIT,
         &title,
         EDITOR_WIDTH,
+        window,
         body,
         |s: &mut SettingsWindow| {
             escape(s);
@@ -967,7 +968,8 @@ pub(super) fn restore_defaults_button(
     layer: &mut Vec<El>,
 ) -> El {
     let (light, dark) = (Side::Only(Appearance::Light), Side::Only(Appearance::Dark));
-    let button = ui.button(key, display::app::restore_defaults()).tab_stop();
+    let on = ui.on_surface(Level::Modal);
+    let button = on.button(key, display::app::restore_defaults()).tab_stop();
     if !apart {
         return button.disabled(!restorable(Side::Both)).on_press(move |s: &mut SettingsWindow| restore(s, Side::Both)).build();
     }
@@ -1049,7 +1051,14 @@ fn chip_faces(theme: &Theme) -> [(rune::Color, rune::Color); 2] {
 /// then "+ Add image…". Rows are in two columns where two fit; a row with anything in use is filled.
 /// An added image's row has an × on hover. An image file dropped on the sheet is added too. Done
 /// closes it.
-fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance, faces: [(rune::Color, rune::Color); 2]) -> Vec<El> {
+fn icon_sheet(
+    icon: &AppIcon,
+    sheet: &SettingsSheet,
+    ui: &Ui,
+    appearance: Appearance,
+    faces: [(rune::Color, rune::Color); 2],
+    window: Option<(f32, f32)>,
+) -> Vec<El> {
     if sheet.icons().is_none() {
         return Vec::new();
     }
@@ -1149,6 +1158,7 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
         "icons",
         display::settings::setting_label("app_icon"),
         ICONS_WIDTH,
+        window,
         body,
         |s: &mut SettingsWindow| {
             escape(s);

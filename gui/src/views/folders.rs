@@ -16,13 +16,13 @@ use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
-use crate::ui::{DialogButtons, On, Place, Shape, Tone, Ui};
+use crate::ui::{Asks, DialogButtons, Level, On, Place, Shape, Tone, Ui};
 
 /// The tallest the list grows before it scrolls, and at least, however short the window.
 const LIST_MAX: f32 = 340.0;
-const LIST_MIN: f32 = 84.0;
-/// What the dialog takes around the list: its title, the path bar, its buttons, its padding.
-const AROUND: f32 = 205.0;
+const LIST_MIN: f32 = 64.0;
+/// What else the dialog's body has: the path bar.
+const BESIDE: f32 = 45.0;
 /// Inside the scrolling list, so the name field's focus ring isn't cut off at its edges.
 const RING_ROOM: f32 = 4.0;
 /// Between the parts of the path, as the path bar sets them.
@@ -32,6 +32,10 @@ const SEPARATOR: &str = "  ›  ";
 /// `window` is the window's size, when known: the list scrolls in what it leaves.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
     let Some(f) = s.placing.folders.as_ref().filter(|_| crate::overlay::up(s) == Some(Overlay::Folders)) else { return };
+    // The tooltips are over the dialog; the rest is on it.
+    let (over, ui) = (ui, &*ui.on_surface(Level::Modal));
+    let file = placing::asked_file(s, f);
+    let asks = Asks { key: "folders", title: &f.title, name: file.as_deref(), window };
     let [cancel, move_, folder_name] = display::moving::place_choices();
     let presses =
         |button: El, act: fn(&mut Phantom)| button.on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || act(s)));
@@ -45,7 +49,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             crate::ui::fading(
                 col()
                     .key("folders-body")
-                    .max_h(window.map_or(LIST_MAX, |(_, h)| (h - AROUND).clamp(LIST_MIN, LIST_MAX)))
+                    .max_h(ui.dialog_list(asks, BESIDE, LIST_MIN, LIST_MAX))
                     .scroll(ScrollSpec { stick_bottom: false }),
             )
             .padding(RING_ROOM),
@@ -78,12 +82,12 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             _ => return_does(ev, || placing::move_files(s)),
         }
     };
-    ui.dialog("folders", &f.title, body, foot, placing::close_folders, on_key, layer);
+    ui.dialog(asks, body, foot, placing::close_folders, on_key, layer);
     if let Some(why) = f.note() {
-        ui.tooltip_under("folders-new-note", "folders-new-field", display::name_problem(why), layer);
+        over.tooltip_under("folders-new-note", "folders-new-field", display::name_problem(why), layer);
     }
     if let Some(why) = &f.refused {
-        ui.tooltip_below("folders-note", "folders-move", why.words(), layer);
+        over.tooltip_below("folders-note", "folders-move", why.words(), layer);
     }
 }
 

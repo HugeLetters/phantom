@@ -15,9 +15,11 @@
 //! - `P5_FACE`: the title's face, `besley`, `jost` or `nunito`;
 //! - `P5_CYCLE=1`: the dialog opens and closes by itself; `P5_GROW=1`: the list unfolds;
 //! - `P5_MOTION=old`: 28 and 29 with round 6's opening, where only the slabs scaled;
+//! - `P5_X`: round 10's places for the ×: `corner`, `rim`, `bar` or `slab`; none is round 9's;
+//! - `P5_CLOSE=rune`: it closes by Rune's own exit, not the pose;
 //! - `P5_OUTLINE=1`: each slab's outline and the content's box on top.
 
-use rune::{Span, rich};
+use rune::{Anim, Curve, Easing, Span, Transition, rich};
 
 use super::*;
 use crate::slabs::{CLOSE, Content, Fit, LOOSE, Quad, ROOM, Recipe, TIGHT, left_edge, slabs};
@@ -124,6 +126,80 @@ fn look(opt: u8) -> Look {
     }
 }
 
+/// Round 10: where the × sits (`P5_X`). Its middle and tilt in the content's points, and what it
+/// lies on.
+struct CloseMark {
+    at: [f32; 2],
+    tilt: f32,
+    /// Its own piece under it, in points around its middle: the fill, from the bottom up.
+    under: Vec<(Vec<[f32; 2]>, Color)>,
+    /// What turns red under the pointer.
+    lit: Vec<[f32; 2]>,
+    ink: Color,
+}
+
+/// How far from the panel's corner the × sits, along both its edges.
+const CORNER: f32 = 21.0;
+
+impl CloseMark {
+    /// `None`: round 9's place, right of the bar. `bar` is the end of the title's bar at half its
+    /// height; `(x0, y0)` where the content lies in the window.
+    fn of(quads: &[Quad; 2], bar: [f32; 2], (x0, y0): (f32, f32)) -> Option<CloseMark> {
+        let place = env("P5_X")?;
+        let [left, corner, foot, _] = quads[0];
+        let unit = |a: [f32; 2], b: [f32; 2]| {
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l = dx.hypot(dy);
+            [dx / l, dy / l]
+        };
+        let (u, v) = (unit(corner, left), unit(corner, foot));
+        // `a` points in from the corner along the top edge, `b` down the side.
+        let inward = |a: f32, b: f32| [corner[0] + u[0] * a + v[0] * b, corner[1] + u[1] * a + v[1] * b];
+        let tilt = (-u[1]).atan2(-u[0]);
+        let around = |at: [f32; 2], q: Vec<[f32; 2]>| moved(&q, -at[0], -at[1]);
+        let small = moved(&cut(26.0, 26.0, 6.0, 9), -13.0, -13.0);
+        Some(match place.as_str() {
+            "corner" => CloseMark { at: inward(CORNER, CORNER), tilt, under: vec![], lit: small, ink: paper() },
+            "rim" => {
+                let at = inward(15.0, 15.0);
+                let patch = around(at, vec![inward(37.0, -0.5), inward(-0.5, -0.5), inward(-0.5, 34.0), inward(29.0, 30.0)]);
+                CloseMark { at, tilt, under: vec![(patch.clone(), paper())], lit: inflate(&patch, -3.0), ink: black() }
+            }
+            "bar" => CloseMark { at: bar, tilt: -BAR_TILT.to_radians(), under: vec![], lit: small, ink: black() },
+            "slab" => {
+                let (win_w, _) = crate::win();
+                let at = inward(8.0, 8.0);
+                let at = [at[0].min(win_w - 24.0 - x0), at[1].max(22.0 - y0)];
+                let face = moved(&cut(32.0, 27.0, 8.0, 5), -16.0, -13.5);
+                let rim = inflate(&face, 2.0);
+                CloseMark { at, tilt: 0.0, under: vec![(moved(&rim, 3.0, 3.0), black()), (rim, paper()), (face.clone(), black())], lit: face, ink: paper() }
+            }
+            p => panic!("P5_X={p}"),
+        })
+    }
+
+    fn draw(self, s: &S) -> El {
+        /// The box that takes the pointer.
+        const HIT: f32 = 32.0;
+        let (hov, prs) = hp(s, "d-close");
+        let hov = hov.clamp(0.0, 1.0);
+        let m = HIT / 2.0;
+        let mut sh = self.under.iter().fold(Shape::new(), |sh, (q, c)| sh.fill(moved(q, m, m), *c));
+        if hov > 0.01 {
+            sh = sh.fill(moved(&self.lit, m, m), red().alpha(hov));
+        }
+        let mix = |a: f32, b: f32| a + (b - a) * hov;
+        let (a, b) = (self.ink, paper());
+        let ink = Color { r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: 1.0 };
+        for d in [[1.0, 1.0], [1.0, -1.0]] {
+            let end = |k: f32| turned(&[[m + d[0] * k, m + d[1] * k]], self.tilt, m, m)[0];
+            sh = sh.line(end(-5.0), end(5.0), 2.8, LineCap::Butt, ink);
+        }
+        let mark = el().size(HIT, HIT).child(layer(sh, HIT, HIT)).scale(1.0 - 0.1 * prs).instant_changes();
+        interactive(mark, "d-close".into(), close_dialog).pin(Some(self.at[0] - m), Some(self.at[1] - m), None, None)
+    }
+}
+
 pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
     let win = crate::win();
     let (win_w, win_h) = win;
@@ -136,7 +212,11 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
 
     // The bar and its title.
     let w = 484.0f32.min(win_w - 2.0 * ROOM[0]);
-    let bar_w = w - 38.0;
+    let x_place = env("P5_X");
+    let x_on_bar = x_place.as_deref() == Some("bar");
+    // The × on the bar takes its right end; its title wraps before it.
+    let bar_w = if x_on_bar { w - 4.0 } else { w - 38.0 };
+    let title_w = bar_w - if x_on_bar { 28.0 + 30.0 } else { 28.0 };
     let font = {
         let name = env("P5_FACE").unwrap_or_else(|| "jost".into());
         let size = if name == "besley" { 20.5 } else { 23.0 };
@@ -149,7 +229,7 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
         _ => ("", "ubuntu-24.04.3-desktop-amd64.iso", " is already in Clash"),
     };
     let name_ink = if lk.accents { hex(NAME_RED) } else { black() };
-    let (title_el, title_h) = title(font, words, bar_w - 28.0, black(), name_ink);
+    let (title_el, title_h) = title(font, words, title_w, black(), name_ink);
     let bar_h = title_h + 14.0;
     // What the tilt adds, half above and half below.
     let lift = bar_w * BAR_TILT.to_radians().sin();
@@ -205,7 +285,13 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
         .child(text("✕").font(TextStyle::new(17.0, 800.0)).color(paper()))
         .scale(1.0 - 0.1 * cp)
         .instant_changes();
-    let close = at(interactive(close, "d-close".into(), close_dialog), w - 26.0, close_y);
+    let close = match CloseMark::of(&quads, {
+        let end = turned(&[[bar_w - 23.0, bar_h / 2.0 - 1.0]], -BAR_TILT.to_radians(), bar_w / 2.0, bar_h / 2.0)[0];
+        [end[0], end[1] + bar_y]
+    }, (x0, y0)) {
+        Some(mark) => mark.draw(s),
+        None => at(interactive(close, "d-close".into(), close_dialog), w - 26.0, close_y),
+    };
 
     let line = |t: &str, c: Color, room: f32, h: f32| {
         row().w(room).h(h).items_center().child(text(t.to_owned()).font(lk.body).color(c).truncate_middle().shrink().min_w(0.0))
@@ -267,14 +353,24 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
     if lf.is_err() {
         content = content.inert();
     }
-    let root = el().w(win_w).h(win_h).child(dialog_scrim(s, 21, pose.scrim));
+    let by_rune = env("P5_CLOSE").as_deref() == Some("rune");
+    let root = el().w(win_w).h(win_h);
+    if by_rune && lf.is_err() {
+        // Gone from the tree: Rune draws it leaving.
+        return root;
+    }
+    let leaves = |e: El, key: &str, t: Transition, exit: f32| {
+        if by_rune { e.key(key.to_owned()).transition(t).transition_motion(Anim::INSTANT, Curve::tween(exit, Easing::EASE_IN)) } else { e }
+    };
+    let root = root.child(leaves(dialog_scrim(s, 21, pose.scrim), "d-scrim", Transition::opacity(), 0.2));
     let edge = Edge::of(st.opt, seed(st)).fitted(&quads, (x0, y0), win);
     let card = [posed_slabs(&quads, &pose, edge, (x0, y0)), at(content, x0, y0)];
     let root = if as_one {
         // The dialog's middle is the window's, which is what the transform turns about.
         let k = within(one_scale(lf), &quads, edge.reach(), (x0, y0));
         let whole = card.into_iter().fold(el().size(win_w, win_h), El::child);
-        root.child(at(whole.transform_matrix([k, 0.0, 0.0, k, 0.0, 0.0]).pixel_snap(false).instant_changes(), 0.0, 0.0))
+        let whole = whole.transform_matrix([k, 0.0, 0.0, k, 0.0, 0.0]).pixel_snap(false).instant_changes();
+        root.child(leaves(at(whole, 0.0, 0.0), "d-whole", Transition::scale(0.6), 0.13))
     } else {
         card.into_iter().fold(root, El::child)
     };

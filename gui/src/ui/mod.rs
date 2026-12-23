@@ -27,6 +27,7 @@ mod scroll_fade;
 mod sentence;
 mod sheet;
 mod status;
+pub mod surface;
 mod table;
 pub mod tabs;
 mod text;
@@ -44,7 +45,7 @@ pub use blocks::{BlockOverrides, Blocks};
 pub use blocks::{ProgressBar, StatusDot};
 pub use button::{ButtonData, Emphasis, Size};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
-pub use dialog::DialogButtons;
+pub use dialog::{Asks, DialogButtons};
 pub use file_lines::FileLine;
 #[cfg(test)]
 pub use highlight::{HighlightAttach, HighlightFlags};
@@ -67,6 +68,7 @@ pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, titlebar};
 #[cfg(test)]
 pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 pub use status::Tone;
+pub use surface::{Level, Room, Surface, SurfaceData, SurfaceParts, SurfaceTokens, SurfaceWiring};
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};

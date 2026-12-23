@@ -25,7 +25,7 @@ const WIDTH: f32 = 600.0;
 const PREVIEW: f32 = 64.0;
 
 /// The sheet, while it's open: the overlays to draw it with.
-pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui) -> Vec<El> {
+pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui, window: Option<(f32, f32)>) -> Vec<El> {
     let Some((_, icon)) = find(open.icon) else { return Vec::new() };
     let looks = s.looks();
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
@@ -76,6 +76,7 @@ pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui) -> Vec<El> {
         "customize",
         "Edit App icon",
         WIDTH,
+        window,
         body,
         customize::escape,
         Some(restore),

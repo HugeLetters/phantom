@@ -239,7 +239,7 @@ pub fn interactive(e: El, key: String, on_up: impl Fn(&mut S) + 'static) -> El {
                 s.hovered = None;
             }
         })
-        .on_drag(move |s: &mut S, d, _| match d.phase {
+        .on_drag(move |s: &mut S, d, tx| match d.phase {
             Phase::Down => {
                 s.pressed = Some(k2.clone());
                 s.activations += 1;
@@ -250,6 +250,10 @@ pub fn interactive(e: El, key: String, on_up: impl Fn(&mut S) + 'static) -> El {
                 s.pressed = None;
                 let inside = d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h;
                 if inside && !d.cancelled() {
+                    if std::env::var("P5_CLOSE").is_ok_and(|v| v == "rune") {
+                        // As a press in the app: what it takes away leaves by Rune's exit.
+                        tx.animated();
+                    }
                     on_up(s);
                 }
             }

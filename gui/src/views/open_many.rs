@@ -9,14 +9,15 @@ use rune::{El, KeyEvent, Tx};
 use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::opening::{What, answer_open_many};
-use crate::ui::{DialogButtons, Ui};
+use crate::ui::{Asks, DialogButtons, Level, Ui};
 
 /// How many names it lists before "+N more".
 const NAMES: usize = 5;
 
 /// The open dialog, in `layer`, while one is up.
-pub fn overlay(s: &Phantom, ui: &Ui, layer: &mut Vec<El>) {
+pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
     let Some(ask) = &s.open_many else { return };
+    let ui = &*ui.on_surface(Level::Modal);
     let [cancel, open] = display::app::open_many_choices(ask.items.len());
     let title = display::app::open_many_question(ask.items.len(), ask.what == What::Torrents);
     // A button with the focus takes Return itself and presses; with none, Return is Open.
@@ -35,6 +36,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, layer: &mut Vec<El>) {
     };
     let names: Vec<String> = ask.items.iter().take(NAMES).map(name).collect();
     let rest = ask.items.len().saturating_sub(NAMES);
-    let body = ui.dialog_names("open-many-body", &names, (rest > 0).then(|| display::app::open_many_more(rest)));
-    ui.dialog("open-many", &title, body, foot, |s: &mut Phantom| answer_open_many(s, false), on_key, layer);
+    let body = ui.dialog_names("open-many-body", &names, (rest > 0).then(|| display::app::open_many_more(rest)), window);
+    let asks = Asks { key: "open-many", title: &title, name: None, window };
+    ui.dialog(asks, body, foot, |s: &mut Phantom| answer_open_many(s, false), on_key, layer);
 }

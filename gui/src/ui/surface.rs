@@ -1,0 +1,315 @@
+//! The Surface, a kit part ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 2): the frame
+//! something is drawn in over the window. A dialog's or a Settings sheet's so far; menus,
+//! popovers and tooltips are still their own.
+//!
+//! A style's surface block ([`Surface`], [ADR 0016]) gets the pieces, places them and draws the
+//! panel, the title, the × and the scrim. Phantom's behaviour comes in the [`SurfaceWiring`]:
+//! Escape, the focus kept inside, what × does, what a screen reader hears. The block also says how
+//! much of the window its frame leaves ([`Room`]), worked out by the code that draws it, and the
+//! tokens of what's on it ([`Ui::on_surface`]). [`phantom`] is Phantom's own.
+//!
+//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+
+use std::borrow::Cow;
+use std::ops::Range;
+use std::rc::Rc;
+
+use rune::{BoolHandler, El, KeyEvent, Tx, TxHandler, col, el, row, text};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, popover};
+
+use super::Ui;
+use super::wiring::{ButtonWiring, Flags, Parts, Press, Tracked, handler};
+use crate::style::Colors;
+
+/// How far over the page a surface is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    /// A dialog or a sheet: the window under it takes nothing.
+    Modal,
+}
+
+/// Which of Phantom's surfaces it is, for Phantom's own block alone: each still draws as it did
+/// before the kit. Every other style ignores it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SurfacePlace {
+    Dialog,
+    /// Over Settings: a theme's editor, the App icon's tiles.
+    Sheet,
+}
+
+/// What a style's surface block draws from.
+pub struct SurfaceData<'a> {
+    /// The dialog's name; its elements are `<key>-dialog`, `<key>-title`, `<key>-scrim`. The key of
+    /// its local state ([`Ui::local`]) too: the dialog that asks about one file after another is
+    /// one surface until the last.
+    pub key: &'a str,
+    #[allow(dead_code, reason = "one level so far")]
+    pub level: Level,
+    pub place: SurfacePlace,
+    /// The window it's over, when known.
+    pub window: Option<(f32, f32)>,
+    /// What the window keeps free at its top: Settings' title band, which holds the traffic lights.
+    pub top: f32,
+    /// The widest it gets, by Phantom's frame.
+    pub width: f32,
+    pub title: &'a str,
+    /// Where in the title a file's or torrent's name is: what a style cuts when it's too long.
+    pub name_in_title: Option<Range<usize>>,
+}
+
+/// What a surface holds, as the screen built it with the surface's own look ([`Ui::on_surface`]).
+pub struct SurfaceParts {
+    /// A sheet's scrolls, and has the padding `s7` at its sides, inside what it clips.
+    pub body: El,
+    pub buttons: El,
+}
+
+/// What a surface's frame leaves of the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room {
+    /// How wide the body is.
+    pub width: f32,
+    /// How much of the window's height the frame, the title and one row of buttons take, with
+    /// what stays free around them.
+    pub taken: f32,
+}
+
+/// Draws a surface: every element, from the bottom up.
+pub type DrawSurface = Rc<dyn Fn(&Ui, &SurfaceData, SurfaceParts, &SurfaceWiring) -> Vec<El>>;
+/// How much room the frame that [`DrawSurface`] draws for the same data leaves.
+pub type SurfaceRoom = Rc<dyn Fn(&Ui, &SurfaceData) -> Room>;
+
+/// The colors and fonts of what's on a surface, where they aren't the window's.
+#[derive(Clone)]
+pub struct SurfaceTokens {
+    pub tokens: Kit,
+    pub colors: Colors,
+}
+
+/// A style's surface block, whole: its frame, the room that leaves, and the tokens of what's on it.
+#[derive(Clone)]
+pub struct Surface {
+    pub draw: DrawSurface,
+    pub room: SurfaceRoom,
+    pub tokens: Option<Rc<SurfaceTokens>>,
+}
+
+impl Surface {
+    /// Phantom's.
+    pub(super) fn phantom() -> Surface {
+        Surface { draw: Rc::new(phantom), room: Rc::new(phantom_room), tokens: None }
+    }
+}
+
+/// Puts a behaviour on an element.
+type Wire = Rc<dyn Fn(El) -> El>;
+
+/// A surface's behaviour, for the block that draws it.
+pub struct SurfaceWiring {
+    panel: Wire,
+    close: Option<(ButtonWiring, Wire)>,
+}
+
+impl SurfaceWiring {
+    /// Puts the surface's behaviour on `el`, which holds all of it but the scrim: its key and role,
+    /// the focus kept inside, Escape, its keys.
+    pub fn panel(&self, el: El) -> El {
+        (self.panel)(el)
+    }
+
+    /// The × that `draw` builds from what it's doing now, with its behaviour on it. `None` for a surface
+    /// without one: a sheet has Done.
+    pub fn close(&self, draw: impl FnOnce(Flags) -> El) -> Option<El> {
+        self.close.as_ref().map(|(button, returns)| returns(button.attach(draw(button.flags()))))
+    }
+
+    /// Makes `el`, drawn past the panel's box, take the pointer as the panel does.
+    pub fn reach(&self, el: El) -> El {
+        el.chain_on_hover_change_handler(BoolHandler::any(|_, _| {}))
+    }
+}
+
+/// What a dialog or a sheet does, for [`Ui::surface`].
+pub(super) struct Acts<S> {
+    /// Escape, and × where it has one.
+    pub on_close: Rc<dyn Fn(&mut S)>,
+    pub on_key: Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+}
+
+impl Ui {
+    /// This `Ui` for what sits on a surface: in the surface's own tokens where the look's surface
+    /// has any (Phantom Thieves' off-white on its grey slabs), else this one as it is.
+    pub fn on_surface(&self, _: Level) -> Cow<'_, Ui> {
+        match &self.blocks.surface.tokens {
+            None => Cow::Borrowed(self),
+            Some(own) => Cow::Owned(Ui { k: own.tokens.clone(), colors: own.colors.clone(), ..self.clone() }),
+        }
+    }
+
+    /// What the look's frame for `data` leaves.
+    pub(super) fn surface_room(&self, data: &SurfaceData) -> Room {
+        (self.blocks.surface.room)(self, data)
+    }
+
+    /// A surface drawn as the look draws it, with its behaviour.
+    pub(super) fn surface<S: 'static>(&self, data: &SurfaceData, parts: SurfaceParts, acts: Acts<S>) -> Vec<El> {
+        let Acts { on_close, on_key } = acts;
+        let sheet = data.place == SurfacePlace::Sheet;
+        let key = format!("{}-{}", data.key, if sheet { "sheet" } else { "dialog" });
+        let label = sheet.then(|| data.title.to_owned());
+        let dismiss = on_close.clone();
+        let panel: Wire = Rc::new(move |el| {
+            let (dismiss, on_key) = (dismiss.clone(), on_key.clone());
+            let el = el.key(key.clone()).role("dialog");
+            let el = match &label {
+                // A dialog's title is in it as text.
+                None => el.on_key(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| on_key(s, ev, tx)),
+                Some(label) => el.label(label.clone()),
+            };
+            el.modal(true, move |s: &mut S| dismiss(s)).modal_click_outside(false)
+        });
+        let close = (!sheet).then(|| {
+            let (press, kit) = (on_close.clone(), on_close.clone());
+            let parts = Parts {
+                key: "close".to_owned(),
+                label: "Close".to_owned(),
+                disabled: false,
+                press: Some(TxHandler::new(move |s: &mut S, _: &mut Tx| press(s))),
+                when_disabled: None,
+                first_focus: false,
+                tab_stop: false,
+                default: false,
+            };
+            let kit = Press::new(Some(handler(move |s: &mut S, _: &mut Tx| kit(s))));
+            let button = ButtonWiring::new(kit, parts, self.local::<Tracked>("close"), self.locals.clone());
+            // With the focus, Return presses it, rather than the dialog's own default.
+            let returns: Wire = Rc::new(move |el| {
+                let on_close = on_close.clone();
+                el.on_key(move |s: &mut S, ev: &KeyEvent, _: &mut Tx| {
+                    let enter = matches!(ev.key, rune::Key::Enter) && ev.mods == rune::Mods::default();
+                    if enter {
+                        on_close(s);
+                    }
+                    enter
+                })
+            });
+            (button, returns)
+        });
+        (self.blocks.surface.draw)(self, data, parts, &SurfaceWiring { panel, close })
+    }
+}
+
+/// Phantom's frame, each [`SurfacePlace`] as before the kit.
+fn phantom(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
+    match data.place {
+        SurfacePlace::Dialog => phantom_dialog(ui, data, parts, wiring),
+        SurfacePlace::Sheet => phantom_sheet(ui, data, parts, wiring),
+    }
+}
+
+/// Two lines of a dialog's title, and its row of buttons.
+const TITLE_LINE: f32 = 20.0;
+const BUTTONS: f32 = 28.0;
+
+fn phantom_room(ui: &Ui, data: &SurfaceData) -> Room {
+    let s7 = ui.spacing.s7;
+    Room {
+        width: data.window.map_or(data.width, |(w, _)| data.width.min(w - 2.0 * s7)) - 2.0 * s7,
+        // The margin and the padding, over and under; the title; the gaps round the body.
+        taken: 4.0 * s7 + 2.0 * TITLE_LINE + 2.0 * ui.spacing.dialog_gap + BUTTONS,
+    }
+}
+
+/// In Dark it's lighter than the window, with a hairline border, so it stands out from what it covers.
+fn phantom_dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
+    let k = &ui.k;
+    let c = &k.c;
+    let key = data.key;
+    let dismiss = wiring.close(|_| {
+        IconButton::new(k.glyph.close)
+            .variant(IconButtonVariant::Ghost)
+            .control_size(ControlSize::Regular)
+            .label("Close")
+            .build(k)
+            .size(ui.spacing.dismiss, ui.spacing.dismiss)
+    });
+    let title = text(data.title.to_owned()).key(format!("{key}-title")).font(k.ty.ui_medium.lh(TITLE_LINE)).color(c.text_base).wrap();
+    let head = row()
+        .key("header")
+        .w_full()
+        .gap(ui.spacing.s6)
+        .items_start()
+        .child(col().grow(1.0).min_w(0.0).child(title))
+        .children(dismiss.map(|x| x.mt(-2.0).mr(-2.0)));
+    let panel = col()
+        .w_full()
+        .max_w(data.width)
+        .padding(ui.spacing.s7)
+        .gap(ui.spacing.dialog_gap)
+        .child(head)
+        .child(parts.body)
+        .child(parts.buttons);
+    // Dark: a wash of the text's color over the raised surface, lifting it off the window.
+    let panel = match ui.colors.dialog_wash {
+        Some(wash) => panel.radius(k.radius.lg).fill(wash),
+        None => panel,
+    };
+    let panel = popover::raised(k, wiring.panel(panel), k.radius.lg);
+    let panel = match ui.colors.dialog_fill {
+        Some(fill) => panel.fill(fill),
+        None => panel,
+    };
+    let panel = panel.border(1.0, ui.colors.dialog_edge).token_motion(k.motion.overlay);
+    vec![
+        el().key(format!("{key}-scrim")).absolute(0.0, 0.0).w_full().h_full().fill(c.scrim).a11y_hidden(),
+        el().key(format!("{key}-layer")).absolute(0.0, 0.0).w_full().h_full().padding(ui.spacing.s7).center().child(panel),
+    ]
+}
+
+/// What a sheet keeps free under it.
+const SHEET_MARGIN: f32 = 20.0;
+
+fn phantom_sheet(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
+    let k = &ui.k;
+    let key = data.key;
+    let header = row()
+        .key("header")
+        .w_full()
+        .px(ui.spacing.s7)
+        .pt(ui.spacing.s7)
+        .pb(ui.spacing.s4)
+        .child(text(data.title.to_owned()).font(k.ty.ui_medium.lh(16.0)).color(k.c.text_base));
+    let panel = col()
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .max_w(data.width)
+        .radius(k.radius.md)
+        .fill(k.c.layer_01)
+        .box_shadow(rune::Shadow { spread: 0.5, color: k.c.border_base, ..Default::default() })
+        .child(header)
+        .child(parts.body)
+        .child(col().w_full().px(ui.spacing.s7).py(ui.spacing.s5).child(parts.buttons))
+        .token_motion(k.motion.overlay);
+    let scrim = el()
+        .key(format!("{key}-scrim"))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(k.c.scrim)
+        .token_motion(k.motion.overlay)
+        .a11y_hidden();
+    let layer = col()
+        .key(format!("{key}-layer"))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .px(ui.spacing.s7)
+        // Under the title band, so the traffic lights in it never sit on the sheet.
+        .pt(data.top)
+        .pb(SHEET_MARGIN)
+        .justify_center()
+        .items_center()
+        .child(wiring.panel(panel));
+    vec![scrim, layer]
+}

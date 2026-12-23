@@ -39,6 +39,7 @@ pub struct Button<'a> {
     /// A shortcut shown inside it after the label, muted.
     hint: Option<String>,
     primary: bool,
+    destructive: bool,
     disabled: bool,
 }
 
@@ -64,6 +65,8 @@ pub enum Emphasis {
     /// Text only: Phantom's has a fill only under the pointer. `muted`: in the muted text color,
     /// for what shouldn't draw the eye (Dismiss all).
     Quiet { muted: bool },
+    /// It puts something of the person's in the Trash. Phantom's looks as any other button.
+    Destructive,
 }
 
 /// How big a button is: the kit Button's size.
@@ -108,6 +111,7 @@ impl Ui {
             fill: false,
             hint: None,
             primary: false,
+            destructive: false,
             disabled: false,
         }
     }
@@ -118,6 +122,12 @@ impl Button<'_> {
     /// that's off (#33): the lead's color is for when it can act.
     pub fn primary(mut self) -> Self {
         self.primary = true;
+        self
+    }
+
+    /// It puts something of the person's in the Trash (Replace).
+    pub fn destructive(mut self) -> Self {
+        self.destructive = true;
         self
     }
 
@@ -227,6 +237,7 @@ impl Button<'_> {
             label: &self.label,
             // No button is both primary and text only; one that were would lead as primary.
             emphasis: match (self.primary, self.kind) {
+                _ if self.destructive => Emphasis::Destructive,
                 (true, _) => Emphasis::Primary,
                 (false, Kind::Plain) => Emphasis::Secondary,
                 (false, Kind::Ghost) => Emphasis::Quiet { muted: false },

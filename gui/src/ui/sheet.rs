@@ -28,10 +28,9 @@ pub fn titlebar(band: f32, zoom: f32) -> rune::Titlebar {
     rune::Titlebar::new(height).traffic_lights(LIGHTS_INSET, (height - rune::Chrome::TRAFFIC_LIGHT) / 2.0)
 }
 
-/// How much of the window a sheet over it leaves free below; above, it leaves the title band
-/// ([`HEADER`]) free: it fits its content up to the window less these, then scrolls.
-const SHEET_MARGIN: f32 = 20.0;
+use std::rc::Rc;
 
+use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Icon, ToggleKind, Tone, Ui};
 
 /// How big a chip is, square.
@@ -488,20 +487,15 @@ impl Ui {
         key: &str,
         title: &str,
         max_w: f32,
+        window: Option<(f32, f32)>,
         body: El,
         on_escape: impl Fn(&mut S) + 'static,
         leading: Option<El>,
         on_cancel: Option<OnSheet<S>>,
         on_done: impl Fn(&mut S) + 'static,
     ) -> Vec<El> {
-        let k = &self.k;
-        let header = row()
-            .key("header")
-            .w_full()
-            .px(self.spacing.s7)
-            .pt(self.spacing.s7)
-            .pb(self.spacing.s4)
-            .child(text(title.to_owned()).font(k.ty.ui_medium.lh(16.0)).color(k.c.text_base));
+        let on = self.on_surface(Level::Modal);
+        let k = &on.k;
         // A hairline right under the body, the card's width, drawn only while the body can scroll.
         let scrolls = rune::runtime_slot(|| BodyScrolls(Live::new(0.0)), None).borrow().0.clone();
         let watch = scrolls.clone();
@@ -524,52 +518,25 @@ impl Ui {
                 .a11y_hidden()
                 .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
         );
-        let done = self.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
+        let done = on.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
         let mut buttons = super::DialogButtons::new(done).other_all(leading);
         if let Some(cancel) = on_cancel {
             buttons =
-                buttons.cancel(self.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
+                buttons.cancel(on.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
         }
-        let done = col().w_full().px(self.spacing.s7).py(self.spacing.s5).child(self.dialog_buttons(buttons));
-        let panel = col()
-            .key(format!("{key}-sheet"))
-            .role("dialog")
-            .label(title.to_owned())
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .max_w(max_w)
-            .radius(k.radius.md)
-            .fill(k.c.layer_01)
-            .box_shadow(rune::Shadow { spread: 0.5, color: k.c.border_base, ..Default::default() })
-            .child(header)
-            .child(body)
-            .child(rule)
-            .child(done)
-            .token_motion(k.motion.overlay)
-            .modal(true, on_escape)
-            .modal_click_outside(false);
-        let scrim = el()
-            .key(format!("{key}-scrim"))
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(k.c.scrim)
-            .token_motion(k.motion.overlay)
-            .a11y_hidden();
-        let layer = col()
-            .key(format!("{key}-layer"))
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .px(self.spacing.s7)
-            // Under the title band, so the traffic lights in it never sit on the sheet.
-            .pt(HEADER)
-            .pb(SHEET_MARGIN)
-            .justify_center()
-            .items_center()
-            .child(panel);
-        vec![scrim, layer]
+        let data = SurfaceData {
+            key,
+            level: Level::Modal,
+            place: SurfacePlace::Sheet,
+            window,
+            top: HEADER,
+            width: max_w,
+            title,
+            name_in_title: None,
+        };
+        let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).child(rule);
+        let parts = SurfaceParts { body, buttons: on.dialog_buttons(buttons) };
+        on.surface(&data, parts, Acts { on_close: Rc::new(on_escape), on_key: Rc::new(|_: &mut S, _: &rune::KeyEvent, _: &mut rune::Tx| false) })
     }
 
     /// A raised card of rows, with a hairline between each.

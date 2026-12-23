@@ -289,6 +289,13 @@ fn with_disk(list: &[Folder], disk: &[FolderOnDisk]) -> Vec<Folder> {
     list.iter().take(1).cloned().chain(inside.into_values()).collect()
 }
 
+/// The one file Move to Folder… asks about, as its title names it; `None` for several.
+pub fn asked_file(s: &Phantom, f: &Folders) -> Option<String> {
+    let [one] = f.files.as_slice() else { return None };
+    let (_, files, _) = pane_files(s)?;
+    files.iter().find(|file| file.index == *one).map(|file| file_name(&file.path))
+}
+
 /// Move to Folder…: the list of the torrent's folders, for the selected files, its own folder
 /// chosen; the folders on disk in it join it once the service says which.
 pub fn open_folders(s: &mut Phantom) {
