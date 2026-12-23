@@ -259,11 +259,6 @@ fn life(st: &Stage, t: f32) -> Result<f32, f32> {
     }
 }
 
-/// A polygon as a layer.
-fn poly_layer(pts: Vec<[f32; 2]>, c: Color, w: f32, h: f32) -> El {
-    layer(Shape::new().fill(pts, c), w, h)
-}
-
 /// A box with its top-left and bottom-right corners cut by `c`, as the window is.
 fn cut_corners(w: f32, h: f32, c: f32) -> Vec<[f32; 2]> {
     vec![[c, 0.0], [w, 0.0], [w, h - c], [w - c, h], [0.0, h], [0.0, c]]
