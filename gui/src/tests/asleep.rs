@@ -109,7 +109,11 @@ fn windows(style: &'static dyn Style) -> (Asleep<Phantom>, Asleep<SettingsWindow
 fn a_hover_shows_at_once_in_a_window_that_was_asleep() {
     for style in every_style() {
         let (mut main, mut settings) = windows(style);
-        for key in ["main-menu-button", "add-file", "viewport/rows/0"] {
+        // On macOS the main menu is the system's menu bar.
+        if cfg!(not(target_os = "macos")) {
+            main.hovers("main-menu-button", style.id());
+        }
+        for key in ["add-file", "viewport/rows/0"] {
             main.hovers(key, style.id());
         }
         settings.hovers("upnp-switch", style.id());
