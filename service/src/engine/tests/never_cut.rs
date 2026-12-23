@@ -110,7 +110,7 @@ async fn longer_file(way: Way) {
             let to = AbsolutePath::new(&elsewhere).unwrap();
             let refused = engine.command(id, TorrentCommand::Move { to: to.clone(), clash: None, name: None }).await;
             let TorrentRefusal::Clash { files: found } = refusal(refused).1 else { panic!("a clash") };
-            let answered = proto::Answered { choice: proto::Clash::UseExisting, found };
+            let answered = proto::Answered::all(proto::Clash::UseExisting, found);
             engine.command(id, TorrentCommand::Move { to, clash: Some(answered), name: None }).await.unwrap();
         }
     }
@@ -248,7 +248,7 @@ async fn a_file_cut_off_as_its_drive_went_doesnt_match_and_replace_keeps_what_ma
         }
         let asked = engine.command(id, TorrentCommand::Resume).await.unwrap_err();
         assert!(matches!(super::deny::refusal_of(asked), TorrentRefusal::AsksFirst { .. }), "{case}: no resume by itself");
-        engine.command(id, TorrentCommand::Replace).await.unwrap();
+        engine.command(id, TorrentCommand::Replace { keep: Default::default(), asked: None }).await.unwrap();
         assert_eq!(super::deny::trashed(dir), std::slice::from_ref(&cut), "{case}: the cut file, whole, in the Trash");
         wait_for(&engine, id, Status::Seeding).await;
         for (i, name) in ["a.bin", "b.bin", "c.bin"].iter().enumerate() {

@@ -10,13 +10,13 @@
 //! person chooses; one a move [`fails into`](MemoryService::move_failing) fails it halfway, and it's
 //! back where it was.
 
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, Stage, ladder};
 use lifecycle::{Event, Observation, Phase};
-use proto::{AbsolutePath, Action, Clash, NotMoved, Refusal, TorrentId, TorrentRefusal};
+use proto::{AbsolutePath, Action, Choice, FilePath, NotMoved, Refusal, TorrentId, TorrentRefusal};
 
 use client::Failure;
 
@@ -127,17 +127,88 @@ impl MemoryService {
                 };
             }
         }
-        // A folder that holds it holds every file of it.
-        let adopts = taken && clash.is_some_and(|a| a.choice == Clash::UseExisting);
-        let adopted = self.files.get(&id).into_iter().flatten().filter(|_| adopts).map(|f| f.index).collect();
-        self.moving
-            .insert(id, Moving { seq, to: to.clone(), name: new_name.map(String::from), adopted, leaves: BTreeSet::new(), since: None });
+        let at = asked.at_destination.found.clone().unwrap_or_default();
+        let mut new_name = new_name.map(String::from);
+        let several = self.files.get(&id).is_some_and(|fs| fs.len() > 1);
+        if let Some(answer) = clash {
+            // The files its answer renames go under their new names on the way (#1332).
+            let own = to.join(new_name.as_deref().unwrap_or(&name));
+            let (base, news): (&Path, Vec<FilePath>) = match several {
+                true => (&own, self.files.get(&id).into_iter().flatten().map(|f| written_path(&f.path)).collect()),
+                false => (to, vec![FilePath::new(new_name.clone().unwrap_or(name.clone())).expect("a name")]),
+            };
+            let indices: Vec<usize> = self.files.get(&id).into_iter().flatten().map(|f| f.index).collect();
+            let renamed = match self.renames(id, &at, &indices, &news, answer, base) {
+                Ok(renamed) => renamed,
+                Err(why) => return refused(why),
+            };
+            match several {
+                true => self.set_paths(id, &renamed),
+                false => new_name = renamed.into_values().next().map(|p| p.to_string()).or(new_name),
+            }
+        }
+        // What it takes as its own: each file there that its answer says to use.
+        let uses = |i: usize| clash.is_some_and(|a| a.choice(i) == Some(Choice::UseExisting));
+        let indices = self.files.get(&id).into_iter().flatten().map(|f| f.index);
+        let adopted = indices.zip(&at).filter(|(i, f)| f.clashing().is_some() && uses(*i)).map(|(i, _)| i).collect();
+        self.moving.insert(id, Moving { seq, to: to.clone(), name: new_name, adopted, leaves: BTreeSet::new(), since: None });
         self.event(id, Event::Observed(Observation::MoveStarted { to: to.clone(), stage: Stage::TakingOut }));
         if let Some(m) = self.machines.get_mut(&id) {
             m.librqbit = Pretend::Stopped;
         }
         self.refresh(id);
         None
+    }
+
+    /// Where each clashing file of `at` (a torrent's files in order, as found at their new paths
+    /// `news`, each inside `base`: its own folder, or for a torrent of one file the folder it goes
+    /// to) that `answer` renames goes (#1332), as the engine places it ([`ladder::renamed`]), by
+    /// index (`indices`, in that order). Held: anything on the pretend disk at a new path, or another of its files'
+    /// new paths, or a folder on their way.
+    pub(super) fn renames(
+        &self,
+        id: TorrentId,
+        at: &[ladder::File],
+        indices: &[usize],
+        news: &[FilePath],
+        answer: &proto::Answered,
+        base: &Path,
+    ) -> Result<BTreeMap<usize, FilePath>, TorrentRefusal> {
+        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+        let renaming: Vec<(usize, Option<proto::FileName>)> = at
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.clashing().is_some())
+            .filter_map(|(n, _)| match answer.choice(indices[n]) {
+                None => Some((n, None)),
+                Some(Choice::Rename { name }) => Some((n, Some(name))),
+                Some(Choice::UseExisting | Choice::Replace) => None,
+            })
+            .collect();
+        let mut held: BTreeSet<String> = at.iter().filter_map(|f| f.at_target.as_ref()).map(|f| lower(&f.path)).collect();
+        held.extend(self.taken_on_disk.iter().map(|p| lower(p)));
+        for (n, new) in news.iter().enumerate() {
+            let path = base.join(new.to_path_buf());
+            held.extend(path.ancestors().skip(1).filter(|a| a.starts_with(base) && *a != base).map(lower));
+            if !renaming.iter().any(|(r, _)| *r == n) {
+                held.insert(lower(&path));
+            }
+        }
+        let mut renamed = BTreeMap::new();
+        for (n, name) in renaming {
+            let new = ladder::renamed(&news[n], name.as_ref(), |p| {
+                held.contains(&lower(&base.join(p.to_path_buf())))
+                        // One file's name is a place in the folder: not another torrent's.
+                        || matches!(self.at_name(id, base, p.as_str()), AtName::Anothers { .. })
+            })
+            .map_err(|taken| {
+                let path = taken.map_or_else(|| base.to_owned(), |p| base.join(p.to_path_buf()));
+                TorrentRefusal::NameTaken { path: AbsolutePath::new(path).expect("absolute") }
+            })?;
+            held.insert(lower(&base.join(new.to_path_buf())));
+            renamed.insert(indices[n], new);
+        }
+        Ok(renamed)
     }
 
     /// A name torrent `id` could take in `to`, as the engine finds one: its own with ` (2)`, ` (3)`…
@@ -219,7 +290,15 @@ impl MemoryService {
         };
         let several = self.files.get(&id).is_some_and(|fs| fs.len() > 1);
         let len = self.rewritten.get(&**to).copied().unwrap_or_default();
-        let found = |(n, path)| proto::Found { path, dev: 1, ino: if n == 0 { id } else { id * 1000 + n as u64 }, len, secs: 0, nanos: 0 };
+        let found = |(n, path)| proto::Found {
+            index: n,
+            path,
+            dev: 1,
+            ino: if n == 0 { id } else { id * 1000 + n as u64 },
+            len,
+            secs: 0,
+            nanos: 0,
+        };
         let paths = files.into_iter().map(|file| if several { PathBuf::from(t.display_name()).join(file) } else { file });
         Some(paths.filter_map(|inside| AbsolutePath::new(to.join(inside)).ok()).enumerate().map(found).collect())
     }
@@ -348,6 +427,12 @@ impl MemoryService {
     }
 }
 
+/// `path`, a file's inside its torrent's own folder, as a placed one is written.
+pub(super) fn written_path(path: &Path) -> FilePath {
+    let parts: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    FilePath::new(parts.join("/")).expect("a listed file's path is one")
+}
+
 #[cfg(test)]
 mod tests {
     use proto::{Content, Status, TorrentCommand, TorrentInfo};
@@ -419,11 +504,7 @@ mod tests {
         assert_eq!((row(&fake).status, row(&fake).location), (Status::Seeding, before.clone()), "failed halfway: back");
         send(
             &mut fake,
-            TorrentCommand::Move {
-                to: to("/Films"),
-                clash: Some(proto::Answered { choice: Clash::Replace, found: Vec::new() }),
-                name: None,
-            },
+            TorrentCommand::Move { to: to("/Films"), clash: Some(proto::Answered::all(proto::Clash::Replace, Vec::new())), name: None },
         );
         fake.poll(3.1);
         send(&mut fake, TorrentCommand::Remove);

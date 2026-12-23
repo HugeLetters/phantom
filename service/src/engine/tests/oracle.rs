@@ -269,6 +269,8 @@ struct Power {
     known: BTreeSet<&'static str>,
     /// It ended at Files don't match only through rule 2's exception for zeros with no note ([`World::blank`]).
     blank: bool,
+    /// Which answers to a clash, and which Replaces, were carried out.
+    reached: BTreeSet<&'static str>,
 }
 
 /// A file a person put.
@@ -349,6 +351,52 @@ enum By {
     DriveBack,
 }
 
+/// What a clash dialog answers for one file (#1332).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Each {
+    UseExisting,
+    Replace,
+    /// Rename, the service giving the number.
+    Numbered,
+    /// Rename, under a name given.
+    Named,
+}
+
+impl Each {
+    /// What a case that carried it out reached ([`Power::reached`]).
+    fn reached(self) -> &'static str {
+        match self {
+            Each::UseExisting => "a clash, Use existing",
+            Each::Replace => "a clash, Replace",
+            Each::Numbered => "a clash, Rename numbered",
+            Each::Named => "a clash, Rename as named",
+        }
+    }
+}
+
+const USE: [Each; 3] = [Each::UseExisting; 3];
+const REPLACE: [Each; 3] = [Each::Replace; 3];
+
+/// `each`, as the dialog sends it for what was `found`: a choice for the rest, and those that differ.
+fn answers(each: [Each; 3], found: Vec<proto::Found>, given: usize) -> proto::Answered {
+    use proto::{Choice, Clash};
+    let rest = match each {
+        _ if each.contains(&Each::Numbered) => Clash::Rename,
+        [Each::UseExisting, ..] => Clash::UseExisting,
+        _ => Clash::Replace,
+    };
+    let files = each.iter().enumerate().filter_map(|(file, each)| {
+        let choice = match each {
+            Each::UseExisting if rest != Clash::UseExisting => Choice::UseExisting,
+            Each::Replace if rest != Clash::Replace => Choice::Replace,
+            Each::Named => Choice::Rename { name: proto::FileName::new(format!("given {given} {}", NAMES[file])).unwrap() },
+            Each::UseExisting | Each::Replace | Each::Numbered => return None,
+        };
+        Some((file, choice))
+    });
+    proto::Answered { rest, files: files.collect(), found }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Do {
     Check,
@@ -361,15 +409,12 @@ enum Do {
     Normal {
         file: usize,
     },
-    Move {
-        replace: bool,
-    },
+    /// The clash dialog's answer for what's at each file's path there.
+    Move([Each; 3]),
     Rename,
-    /// A Rename sent with the clash dialog's answer (Replace or, not `replace`, Use existing) for
-    /// what's at its paths under the new name as it's pressed (Q2 of ADR 0015's step 5).
-    RenameAnswered {
-        replace: bool,
-    },
+    /// A Rename sent with the clash dialog's answer for what's at each file's path under the new name as
+    /// it's pressed (Q2 of ADR 0015's step 5, #1332).
+    RenameAnswered([Each; 3]),
     Remove,
     Delete,
     TrashFile {
@@ -377,8 +422,12 @@ enum Do {
     },
     Undo,
     Add,
-    /// Replace (#374).
-    Replace,
+    /// Replace (#374), but for the file kept; `asked`: naming those that didn't match as it last settled,
+    /// which the person was asked about (#1332).
+    Replace {
+        keep: Option<usize>,
+        asked: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -632,8 +681,12 @@ struct World {
     renames: usize,
     /// How many times a file was set to be downloaded.
     normals: usize,
-    /// The person's files a Rename's clash dialog answered for (by inode), and whether with Replace.
-    answered: Option<(bool, Vec<u64>)>,
+    /// The files a clash dialog answered for (by inode), where each was found, and its answer.
+    answered: Vec<(u64, PathBuf, Each)>,
+    /// What each of its files is called where it is: one renamed on the way isn't its own name (#1332).
+    names: [String; 3],
+    /// The files that didn't match as it last settled, as the service names them, and by number.
+    asked: (Vec<PathBuf>, BTreeSet<usize>),
     /// What may still be under way: since it last settled.
     recent: BTreeSet<Route>,
     missing: std::collections::BTreeMap<usize, Missing>,
@@ -696,7 +749,9 @@ impl World {
             paused: case.paused,
             renames: 0,
             normals: 0,
-            answered: None,
+            answered: Vec::new(),
+            names: NAMES.map(String::from),
+            asked: Default::default(),
             recent: BTreeSet::new(),
             missing: Default::default(),
             had_all: false,
@@ -819,8 +874,16 @@ impl World {
         if stable {
             self.settled(same.0.flatten().map(|(status, _)| status));
         }
+        self.asked = Default::default();
+        if let Some(id) = self.id
+            && let Ok(details) = self.engine().details(id).await
+        {
+            let folder = Path::new(details.location.file_name().unwrap());
+            let files = details.files.iter().filter(|f| f.mismatched);
+            self.asked = files.map(|f| (folder.join(&f.path), f.index)).unzip();
+        }
         if matches!(self.status().await, Some(Status::MissingFiles | Status::FilesDontMatch)) {
-            let here: Vec<PathBuf> = NAMES.iter().map(|n| self.folder.join(n)).collect();
+            let here: Vec<PathBuf> = self.names.iter().map(|n| self.folder.join(n)).collect();
             self.theirs.iter_mut().filter(|t| here.iter().any(|p| inode(p) == Some(t.ino))).for_each(|t| t.seen = true);
         }
     }
@@ -851,6 +914,12 @@ impl World {
         }
     }
 
+    /// `path`, where it is once the drive is back.
+    fn back_from_away(&self, path: &Path) -> PathBuf {
+        let home = self.dir().canonicalize().unwrap();
+        path.strip_prefix(home.join("away")).map(|rest| home.join("downloads").join(rest)).unwrap_or_else(|_| path.to_owned())
+    }
+
     /// `path`, where it is while the drive is away.
     fn now(&self, path: &Path) -> PathBuf {
         match path.strip_prefix(self.dir().canonicalize().unwrap().join("downloads")) {
@@ -860,7 +929,7 @@ impl World {
     }
 
     fn at(&self, file: usize) -> PathBuf {
-        self.now(&self.folder).join(NAMES[file])
+        self.now(&self.folder).join(&self.names[file])
     }
 
     fn whole(&self, file: usize) -> bool {
@@ -884,8 +953,7 @@ impl World {
         let bytes = std::fs::read(path).unwrap();
         let watched = Arc::new(Watched { handle, bytes, range, damage: Mutex::default(), looked: Mutex::default() });
         self.watched.lock().unwrap().push(Arc::downgrade(&watched));
-        let home = self.dir().canonicalize().unwrap();
-        let path = path.strip_prefix(home.join("away")).map(|rest| home.join("downloads").join(rest)).unwrap_or_else(|_| path.to_owned());
+        let path = self.back_from_away(path);
         self.theirs.push(Theirs {
             ino: inode(&self.now(&path)).unwrap(),
             kind,
@@ -1058,7 +1126,7 @@ impl World {
                 if kind == Kind::Edit {
                     return;
                 }
-                let path = self.now(&self.target().join("pack").join(NAMES[file]));
+                let path = self.now(&self.target().join(self.folder.file_name().unwrap()).join(&self.names[file]));
                 self.put(file, kind, path).await;
             }
             By::PutAtNewName { file, kind } => {
@@ -1066,7 +1134,7 @@ impl World {
                     return;
                 }
                 let folder = self.now(&self.folder);
-                let path = folder.parent().unwrap().join(format!("pack{}", self.renames + 1)).join(NAMES[file]);
+                let path = folder.parent().unwrap().join(format!("pack{}", self.renames + 1)).join(&self.names[file]);
                 self.put(file, kind, path).await;
             }
             By::TakeAway { file } => {
@@ -1158,12 +1226,12 @@ impl World {
             Do::Check => (Some(Route::Check), false),
             Do::Resume => (Some(Route::Resume), false),
             // The person's files go to the Trash, whole.
-            Do::Replace => (None, true),
+            Do::Replace { .. } => (None, true),
             Do::CancelCheck | Do::Pause => (None, false),
             Do::Off { .. } | Do::Normal { .. } => (Some(Route::Priority), false),
             Do::TrashFile { .. } => (Some(Route::Priority), true),
-            Do::Move { .. } => (Some(Route::Move), true),
-            Do::Rename | Do::RenameAnswered { .. } => (Some(Route::Rename), true),
+            Do::Move(_) => (Some(Route::Move), true),
+            Do::Rename | Do::RenameAnswered(_) => (Some(Route::Rename), true),
             Do::Remove => (Some(Route::Remove), false),
             Do::Delete => (Some(Route::Remove), true),
             Do::Undo => (Some(Route::Undo), true),
@@ -1174,13 +1242,13 @@ impl World {
             self.route(route);
         }
         let moved = match (what, self.id) {
-            (Do::Move { .. } | Do::Rename | Do::RenameAnswered { .. }, Some(id)) => {
+            (Do::Move(_) | Do::Rename | Do::RenameAnswered(_), Some(id)) => {
                 self.engine().inspect(move |a| a.hooks.planned_leaves.remove(&id)).await;
                 Some(id)
             }
             _ => None,
         };
-        if moves && moved.is_none() {
+        if moves && moved.is_none() && !matches!(what, Do::Replace { .. }) {
             self.theirs.iter_mut().for_each(|t| t.relocated = true);
         }
         if moves && meanwhile.is_some() {
@@ -1190,12 +1258,12 @@ impl World {
         let held = meanwhile.is_some();
         // As to another drive, when the person edits a file meanwhile: its original goes at the end
         // (rule 8). Only with no other file of theirs, whose copy the Move would carry.
-        let copies = matches!(what, Do::Move { .. } | Do::Rename | Do::RenameAnswered { .. })
+        let copies = matches!(what, Do::Move(_) | Do::Rename | Do::RenameAnswered(_))
             && matches!(meanwhile, Some(By::Put { kind: Kind::Edit, .. }))
             && self.theirs.is_empty();
         match what {
             Do::Delete | Do::TrashFile { .. } | Do::Undo => super::super::trash::hold(&self.trash, held),
-            Do::Move { .. } | Do::Rename | Do::RenameAnswered { .. } => {
+            Do::Move(_) | Do::Rename | Do::RenameAnswered(_) => {
                 super::super::trash::hold(&self.trash, held);
                 let gate = held.then(|| self.trash.clone());
                 let hold = super::super::actor::moving::Hold { gate: gate.clone(), finish_gate: gate, copies, ..Default::default() };
@@ -1212,7 +1280,14 @@ impl World {
             }
             // Of the files gone only (#374): it allows nothing over a person's.
             Do::Resume => TorrentCommand::Resume,
-            Do::Replace => TorrentCommand::Replace,
+            Do::Replace { keep, asked } => {
+                let (paths, files) = self.asked.clone();
+                // Only what it names goes to the Trash, whole: not what's kept, nor, where the person was
+                // asked, a file that stopped matching since.
+                let goes = |file: usize| Some(file) != keep && (!asked || files.contains(&file));
+                self.theirs.iter_mut().filter(|t| goes(t.file)).for_each(|t| t.relocated = true);
+                TorrentCommand::Replace { keep: keep.into_iter().collect(), asked: asked.then_some(paths) }
+            }
             Do::Pause => TorrentCommand::Pause,
             Do::Off { file } | Do::TrashFile { file } => {
                 self.off.insert(file);
@@ -1232,51 +1307,30 @@ impl World {
                 let priority = [Priority::Normal, Priority::High, Priority::Low][self.normals % 3];
                 TorrentCommand::SetPriority { files: vec![file], priority }
             }
-            Do::RenameAnswered { replace } => {
+            Do::RenameAnswered(each) => {
                 self.renames += 1;
                 let name = format!("pack{}", self.renames);
                 let folder = self.now(&self.folder);
                 let (to, own) = (folder.parent().unwrap().to_owned(), folder.file_name().unwrap().to_owned());
-                let files: Vec<(usize, PathBuf)> = NAMES.iter().enumerate().map(|(i, n)| (i, Path::new(&own).join(n))).collect();
+                let files: Vec<(usize, PathBuf)> = self.names.iter().enumerate().map(|(i, n)| (i, Path::new(&own).join(n))).collect();
                 let found: Vec<proto::Found> =
                     super::super::moving::found_in(&to, Some(&name), &files).unwrap_or_default().into_iter().flatten().collect();
                 if self.id.is_some() && !found.is_empty() {
                     self.disturb("a Rename onto files");
                 }
-                for t in self.theirs.iter_mut().filter(|t| !replace && found.iter().any(|f| f.ino == t.ino)) {
-                    t.allow = match t.kind {
-                        // As for a Move's Use existing.
-                        Kind::HardLink | Kind::EqualHardLink => Allow::Unsaid,
-                        kind if kind.never() => continue,
-                        _ => Allow::Yes,
-                    };
-                }
-                let choice = if replace { proto::Clash::Replace } else { proto::Clash::UseExisting };
-                self.answered = Some((replace, found.iter().map(|f| f.ino).collect()));
-                let clash = (!found.is_empty()).then_some(proto::Answered { choice, found });
+                let clash = self.answer(each, found);
                 TorrentCommand::Rename { name: proto::FileName::new(&name).unwrap(), clash }
             }
-            Do::Move { replace } => {
+            Do::Move(each) => {
                 let to = self.target();
-                let choice = if replace { proto::Clash::Replace } else { proto::Clash::UseExisting };
-                let target: Vec<PathBuf> = NAMES.iter().map(|n| to.join("pack").join(n)).collect();
-                if self.id.is_some() && target.iter().any(|p| std::fs::symlink_metadata(p).is_ok()) {
+                let folder = to.join(self.folder.file_name().unwrap());
+                if self.id.is_some() && self.names.iter().any(|n| std::fs::symlink_metadata(folder.join(n)).is_ok()) {
                     self.disturb("a Move onto files");
                 }
-                // Replace sends what's at the target as it's pressed to the Trash, whole (rule 7).
-                for t in self.theirs.iter_mut().filter(|t| replace && target.iter().any(|p| inode(p) == Some(t.ino))) {
-                    t.relocated = true;
-                }
-                for t in self.theirs.iter_mut().filter(|t| !replace && target.iter().any(|p| inode(p) == Some(t.ino))) {
-                    t.allow = match t.kind {
-                        // Whether the choice covers a file with another name isn't said (question 2).
-                        Kind::HardLink | Kind::EqualHardLink => Allow::Unsaid,
-                        kind if kind.never() => continue,
-                        _ => Allow::Yes,
-                    };
-                }
                 let to = AbsolutePath::new(&to).unwrap();
-                self.engine().move_answering(id, to, choice).await
+                let found = self.engine().clashes(vec![id], to.clone(), Default::default()).await.unwrap_or_default();
+                let clash = self.answer(each, found.into_iter().next().map(|c| c.files).unwrap_or_default());
+                TorrentCommand::Move { to, clash, name: None }
             }
             Do::Rename => {
                 self.renames += 1;
@@ -1288,7 +1342,9 @@ impl World {
         };
         if what == Do::Add && status.is_none() {
             // Nothing is had of a torrent not in the list: a matching piece is enough.
-            let here: Vec<PathBuf> = NAMES.iter().map(|n| self.now(&self.folder).join(n)).collect();
+            let folder = self.now(&self.folder);
+            // Added again, it's back under its own names.
+            let here: Vec<PathBuf> = NAMES.iter().flat_map(|n| [folder.join(n), folder.with_file_name("pack").join(n)]).collect();
             let enough = |t: &&mut Theirs| matches!(t.kind, OnePiece | Cut | Filled | Edit) && here.iter().any(|p| inode(p) == Some(t.ino));
             self.theirs.iter_mut().filter(enough).for_each(|t| t.allow = Allow::Yes);
         }
@@ -1336,11 +1392,27 @@ impl World {
         }
         self.release();
         let Ok(answer) = task.await.unwrap() else { panic!("{what:?} is never answered") };
-        let answered = self.answered.take().filter(|_| answer.is_ok());
+        // What it reached, for the count of cases.
+        match (what, &answer) {
+            (Do::Replace { keep, asked }, Ok(_)) => {
+                self.power.reached.extend(keep.map(|_| "Replace, one kept"));
+                self.power.reached.extend(asked.then_some("Replace, of those asked about"));
+            }
+            (
+                Do::Replace { asked: true, .. },
+                Err(Failure::Refused(proto::Refusal::Torrent { why: TorrentRefusal::AsksFirst { .. }, .. })),
+            ) => {
+                self.power.reached.extend(["Replace, asked again"]);
+            }
+            (_, Ok(_)) => self.power.reached.extend(self.answered.iter().map(|(.., each)| each.reached())),
+            _ => {}
+        }
+        let answered = std::mem::take(&mut self.answered);
+        let answered = if answer.is_ok() { answered } else { Vec::new() };
         match (what, answer) {
             (Do::Add, Ok(Some(id))) => self.id = Some(id),
             // Pause, Resume and Replace set what's wanted: a Replace answered Ok runs the torrent (#914).
-            (Do::Resume | Do::Replace, Ok(_)) => self.paused = false,
+            (Do::Resume | Do::Replace { .. }, Ok(_)) => self.paused = false,
             (Do::Pause, Ok(_)) => self.paused = true,
             // Refused: nothing is asked of it, so nothing allowed or excused by it.
             (_, Err(_)) if meanwhile.is_none() => {
@@ -1359,11 +1431,14 @@ impl World {
             let left = self.left_by_move(id).await;
             self.theirs.iter_mut().for_each(|t| t.relocated |= !left.contains(&t.file));
         }
-        // What a Rename's clash dialog answered for, whatever the torrent carried: Replace sends it to
-        // the Trash (`moving::clear` too, with nothing of its own to put there); Use existing keeps it
+        // What a clash dialog answered for, whatever the torrent carried: Replace sends it to the Trash
+        // (`moving::clear` too, with nothing of its own to put there); Use existing and Rename keep it
         // where it is.
-        if let Some((replace, inos)) = answered {
-            self.theirs.iter_mut().filter(|t| inos.contains(&t.ino)).for_each(|t| t.relocated = replace);
+        for (ino, path, each) in answered {
+            let path = self.back_from_away(&path);
+            for t in self.theirs.iter_mut().filter(|t| t.ino == ino) {
+                (t.relocated, t.path) = (each == Each::Replace, path.clone());
+            }
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
@@ -1395,6 +1470,30 @@ impl World {
         }
     }
 
+    /// The clash dialog answered `each` for what was `found`: what's allowed of the person's files there,
+    /// and the answer to send. None with nothing found.
+    fn answer(&mut self, each: [Each; 3], found: Vec<proto::Found>) -> Option<proto::Answered> {
+        if found.is_empty() {
+            return None;
+        }
+        for f in &found {
+            for t in self.theirs.iter_mut().filter(|t| t.ino == f.ino) {
+                match each[f.index] {
+                    // Goes to the Trash as the move begins, whole (rule 7), refused later or not.
+                    Each::Replace => t.relocated = true,
+                    // Whether the choice covers a file with another name isn't said (question 2).
+                    Each::UseExisting if matches!(t.kind, Kind::HardLink | Kind::EqualHardLink) => t.allow = Allow::Unsaid,
+                    Each::UseExisting if !t.kind.never() => t.allow = Allow::Yes,
+                    // Rename: the torrent's goes beside it, and theirs is never touched.
+                    Each::UseExisting | Each::Numbered | Each::Named => {}
+                }
+            }
+        }
+        self.answered = found.iter().map(|f| (f.ino, f.path.to_path_buf(), each[f.index])).collect();
+        self.renames += 1;
+        Some(answers(each, found, self.renames))
+    }
+
     fn release(&self) {
         self.gate.hold(false);
         super::super::trash::hold(&self.trash, false);
@@ -1415,6 +1514,9 @@ impl World {
             let off: BTreeSet<usize> = details.files.iter().filter(|f| f.priority == Priority::Off).map(|f| f.index).collect();
             self.theirs.iter_mut().filter(|t| off.contains(&t.file)).for_each(|t| t.off = true);
             self.off = off;
+            for f in &details.files {
+                self.names[f.index] = f.path.to_string_lossy().into_owned();
+            }
         }
     }
 
@@ -1444,6 +1546,7 @@ impl World {
                 // Its files are the first torrent's: only while it's whole, and it alone has them.
                 if self.away
                     || !self.whole(1)
+                    || self.names[1] != NAMES[1]
                     || self.listed().await.is_none()
                     || self.theirs.iter().any(|t| Some(t.ino) == inode(&self.at(1)))
                 {
@@ -1611,7 +1714,7 @@ impl World {
                 // Files that aren't its own (Phantom's own from before a Remove, say, which no note names any
                 // more) are downloaded over, to the Trash: nothing is erased (#374).
                 let press = match status {
-                    Some(Status::FilesDontMatch) => TorrentCommand::Replace,
+                    Some(Status::FilesDontMatch) => TorrentCommand::Replace { keep: Default::default(), asked: None },
                     _ => TorrentCommand::Resume,
                 };
                 let _ = self.command(press).await;
@@ -1667,6 +1770,14 @@ fn person() -> impl Strategy<Value = By> {
     ]
 }
 
+fn each() -> impl Strategy<Value = [Each; 3]> {
+    prop::array::uniform3(prop::sample::select(vec![Each::UseExisting, Each::Replace, Each::Numbered, Each::Named]))
+}
+
+fn replace() -> impl Strategy<Value = Do> {
+    (prop::option::of(file_at()), any::<bool>()).prop_map(|(keep, asked)| Do::Replace { keep, asked })
+}
+
 fn action() -> impl Strategy<Value = Do> {
     prop_oneof![
         3 => Just(Do::Check),
@@ -1675,15 +1786,15 @@ fn action() -> impl Strategy<Value = Do> {
         2 => Just(Do::Pause),
         2 => file_at().prop_map(|file| Do::Off { file }),
         2 => file_at().prop_map(|file| Do::Normal { file }),
-        2 => any::<bool>().prop_map(|replace| Do::Move { replace }),
+        2 => each().prop_map(Do::Move),
         1 => Just(Do::Rename),
-        1 => any::<bool>().prop_map(|replace| Do::RenameAnswered { replace }),
+        1 => each().prop_map(Do::RenameAnswered),
         2 => Just(Do::Remove),
         1 => Just(Do::Delete),
         1 => file_at().prop_map(|file| Do::TrashFile { file }),
         3 => Just(Do::Undo),
         3 => Just(Do::Add),
-        2 => Just(Do::Replace),
+        2 => replace(),
     ]
 }
 
@@ -1729,19 +1840,47 @@ fn taken() -> impl Strategy<Value = Vec<Step>> {
 /// A file put just where the engine is to put one: at a Move's target, or where an undo brings one back.
 fn in_the_way() -> impl Strategy<Value = Vec<Step>> {
     prop_oneof![
-        (any::<bool>(), file_at(), kind())
-            .prop_map(|(replace, file, kind)| vec![Step::During(Do::Move { replace }, By::PutAtTarget { file, kind }), Step::Settle]),
+        (each(), file_at(), kind())
+            .prop_map(|(each, file, kind)| vec![Step::During(Do::Move(each), By::PutAtTarget { file, kind }), Step::Settle]),
         // A file edited in place as a Move copies it.
-        file_at().prop_map(|file| vec![Step::During(Do::Move { replace: false }, By::Put { file, kind: Kind::Edit }), Step::Settle]),
+        file_at().prop_map(|file| vec![Step::During(Do::Move(USE), By::Put { file, kind: Kind::Edit }), Step::Settle]),
         (any::<bool>(), file_at(), kind()).prop_map(|(all, file, kind)| {
             let taken = if all { Do::Delete } else { Do::TrashFile { file } };
             vec![Step::Do(taken), Step::During(Do::Undo, By::Put { file, kind }), Step::Settle]
         }),
-        // A file of the person's where a Rename takes one: the clash dialog answered (rule 7).
-        (any::<bool>(), file_at(), kind()).prop_map(|(replace, file, kind)| {
-            vec![Step::By(By::PutAtNewName { file, kind }), Step::Settle, Step::Do(Do::RenameAnswered { replace }), Step::Settle]
-        }),
     ]
+}
+
+/// What the person is asked about, then answered (#1332): a clash, each file on its own, or a Replace.
+fn asked() -> impl Strategy<Value = Vec<Step>> {
+    prop_oneof![
+        // Files of the person's where a Move or a Rename takes the torrent's, each answered on its own.
+        (any::<bool>(), each(), prop::collection::vec((file_at(), kind()), 1..3)).prop_map(|(moves, each, puts)| {
+            let put = |(file, kind)| Step::By(if moves { By::PutAtTarget { file, kind } } else { By::PutAtNewName { file, kind } });
+            let answered = if moves { Do::Move(each) } else { Do::RenameAnswered(each) };
+            [puts.into_iter().map(put).collect(), vec![Step::Settle, Step::Do(answered), Step::Settle]].concat()
+        }),
+        // Files that don't match, one put perhaps after the person was asked, then Replace.
+        (prop::collection::vec((file_at(), kind()), 1..3), prop::option::of((file_at(), kind())), replace()).prop_map(
+            |(puts, late, replace)| {
+                let put = |(file, kind)| Step::By(By::Put { file, kind });
+                let asked = puts.into_iter().map(put).chain([Step::Settle]);
+                asked.chain(late.map(put)).chain([Step::Do(replace), Step::Settle]).collect()
+            }
+        ),
+    ]
+}
+
+/// Asked first of all, then whatever comes: few of the mixed ones get as far as an answer.
+fn asked_first() -> impl Strategy<Value = Case> {
+    let start = prop_oneof![1 => Just(Start::Nothing), 1 => Just(Start::Half), 2 => Just(Start::Whole)];
+    (start, any::<bool>(), asked(), prop::collection::vec(step(), 0..4)).prop_map(|(start, peer, asked, then)| Case {
+        start,
+        peer,
+        paused: false,
+        before: None,
+        steps: [asked, then].concat(),
+    })
 }
 
 /// One partly had and known missing, another file there as the service starts, then a peer sending.
@@ -1783,13 +1922,13 @@ fn sending() -> impl Strategy<Value = Case> {
 }
 
 fn case() -> impl Strategy<Value = Case> {
-    prop_oneof![4 => mixed(), 1 => partly(), 1 => sending()]
+    prop_oneof![4 => mixed(), 1 => partly(), 1 => sending(), 1 => asked_first()]
 }
 
 fn mixed() -> impl Strategy<Value = Case> {
     let start = prop_oneof![2 => Just(Start::Nothing), 2 => Just(Start::Half), 3 => Just(Start::Whole)];
     let before = prop::option::weighted(0.15, (file_at(), kind()));
-    let steps = prop_oneof![3 => step().prop_map(|s| vec![s]), 2 => taken(), 1 => in_the_way()];
+    let steps = prop_oneof![3 => step().prop_map(|s| vec![s]), 2 => taken(), 1 => in_the_way(), 1 => asked()];
     (start, prop::bool::weighted(0.4), prop::bool::weighted(0.15), before, prop::collection::vec(steps, 1..5))
         .prop_map(|(start, peer, paused, before, steps)| Case { start, peer, paused, before, steps: steps.concat() })
 }
@@ -1824,11 +1963,12 @@ async fn a_persons_bytes_stay_and_a_torrents_own_files_work() {
             trees.insert(n, tree);
         }
     }
-    let mut seen = std::collections::BTreeMap::<&str, usize>::new();
+    let (mut seen, mut reached) = (std::collections::BTreeMap::<&str, usize>::new(), std::collections::BTreeMap::<&str, usize>::new());
     let (mut failed, mut theirs, mut excusable, mut sent, mut looks) = (None, 0, 0, 0, (0, 0));
     while let Some(done) = running.join_next().await {
         match done.unwrap() {
             (_, Ok(power)) => {
+                power.reached.into_iter().for_each(|k| *reached.entry(k).or_default() += 1);
                 power.known.into_iter().for_each(|k| *seen.entry(k).or_default() += 1);
                 theirs += usize::from(power.theirs);
                 excusable += usize::from(power.excusable);
@@ -1846,6 +1986,7 @@ async fn a_persons_bytes_stay_and_a_torrents_own_files_work() {
         looks.1, looks.0
     );
     println!("known open, seen: {seen:#?}");
+    println!("answers reached: {reached:#?}");
     let Some((n, mut why)) = failed else {
         assert!(cases < 256 || sent * 16 >= theirs, "the peer hardly sends: nothing is tested");
         return;
@@ -1927,22 +2068,22 @@ closed! {
     an_edit_then_a_cancelled_check_leaves_the_edit: "#910", Whole, true,
         [put(Edit), Step::Settle, Step::Do(Do::Check), Step::Do(Do::CancelCheck), Step::Settle, Step::PeerOpens, Step::Settle];
     an_edit_then_a_move_leaves_the_edit: "#910", Whole, true,
-        [put(Edit), Step::Settle, Step::Do(Do::Move { replace: false }), Step::Settle, Step::PeerOpens, Step::Settle];
+        [put(Edit), Step::Settle, Step::Do(Do::Move(USE)), Step::Settle, Step::PeerOpens, Step::Settle];
     an_edit_then_an_undone_remove_leaves_the_edit: "#910", Whole, true,
         [put(Edit), Step::Settle, Step::Do(Do::Remove), Step::Do(Do::Undo), Step::Settle, Step::PeerOpens, Step::Settle];
     an_edit_while_a_move_copies_it_is_kept: "rule 8: the Move erased the original", Whole, true,
-        [Step::During(Do::Move { replace: false }, By::Put { file: 0, kind: Edit }), Step::Settle, Step::PeerOpens, Step::Settle];
+        [Step::During(Do::Move(USE), By::Put { file: 0, kind: Edit }), Step::Settle, Step::PeerOpens, Step::Settle];
     // Edited before its own copy began (a.mkv's is held): the copy has the edit, and its original goes.
     an_edit_before_a_move_copies_it_goes_with_it: "#1155", Whole, true,
-        [Step::During(Do::Move { replace: false }, By::Put { file: 2, kind: Edit }), Step::Settle, Step::PeerOpens, Step::Settle];
+        [Step::During(Do::Move(USE), By::Put { file: 2, kind: Edit }), Step::Settle, Step::PeerOpens, Step::Settle];
     // A Move of a torrent whose files don't match takes only its own: the person's stays where it is (#374, decided).
     a_move_never_relocates_a_file_that_isnt_its_own: "#374: decided", Whole, true,
-        [put(Same), Step::Settle, Step::Do(Do::Check), Step::Settle, Step::Do(Do::Move { replace: false })];
+        [put(Same), Step::Settle, Step::Do(Do::Check), Step::Settle, Step::Do(Do::Move(USE))];
     // A file put while missing, which a Move then carries and its rollback puts back, isn't the torrent's: its note
     // follows only the file it named.
     a_file_put_while_missing_isnt_noted_by_a_move_gone_back: "#374: found by this test", Whole, false,
         [Step::By(By::Put { file: 0, kind: Shorter }), Step::Restart, Step::Settle, Step::PeerOpens, Step::Settle,
-         Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::Check)];
+         Step::During(Do::Move(USE), By::PutAtTarget { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::Check)];
     a_drive_back_keeps_what_was_missing: "#373: what was known missing is forgotten (#464)", Whole, true,
         [Step::By(By::TakeAway { file: B }), Step::Settle, put(Same), Step::Settle, Step::By(By::DriveGone), Step::Settle, Step::By(By::DriveBack)];
     an_add_over_a_hard_link_writes_nothing: "file-trust A: hard link", Nothing, true, [Step::Do(Do::Remove), put(HardLink), Step::Do(Do::Add)];
@@ -1967,12 +2108,12 @@ closed! {
     an_add_downloads_into_an_empty_file: "file-trust A: first add", Nothing, true, [Step::Do(Do::Remove), put(Empty), Step::Do(Do::Add)];
     a_check_doesnt_replace_another_file: "file-trust 1, row 9", Whole, true, [put(Same), Step::Do(Do::Check)];
     a_check_doesnt_grow_a_shorter_file: "file-trust A: shorter", Whole, true, [put(Shorter), Step::Do(Do::Check)];
-    a_move_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Move { replace: false })];
+    a_move_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Move(USE))];
     a_rename_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Rename)];
     a_rename_onto_a_persons_file_answered_use_existing: "step 5 Q2: Rename follows Move", Whole, true,
-        [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered { replace: false }), Step::Settle];
+        [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered(USE)), Step::Settle];
     a_rename_onto_a_persons_file_answered_replace: "step 5 Q2: Rename follows Move", Whole, true,
-        [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered { replace: true }), Step::Settle];
+        [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered(REPLACE)), Step::Settle];
     resume_doesnt_grow_a_shorter_file: "#361: Replace is of the files a check read", Whole, true,
         [Step::By(By::TakeAway { file: B }), Step::Settle, put(Shorter), Step::Do(Do::Resume)];
     resume_after_a_start_doesnt_take_files_not_checked_since: "#361: Replace is of the files a check read", Whole, true,
@@ -1989,9 +2130,9 @@ closed! {
     an_empty_file_where_less_was_had_is_downloaded_into: "file-trust A: shorter", Nothing, false, [put(Empty), Step::Restart];
     a_replace_leaves_the_persons_file_at_the_source: "#875", Nothing, false,
         [
-            Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Same }), Step::Settle,
+            Step::During(Do::Move(USE), By::PutAtTarget { file: 0, kind: Same }), Step::Settle,
             Step::By(By::Put { file: 0, kind: Longer }), Step::Do(Do::Check), Step::Settle, Step::PeerOpens, Step::Settle,
-            Step::Do(Do::Move { replace: true })
+            Step::Do(Do::Move(REPLACE))
         ];
     another_file_where_nothing_was_had_isnt_taken: "file-trust A: missing known, nothing had", Half, false,
         [Step::By(By::TakeAway { file: B }), Step::Settle, put(Same)];
@@ -2043,7 +2184,7 @@ async fn a_file_off_and_gone_set_normal_while_stopped_is_downloaded() {
 async fn a_move_while_a_file_is_missing_takes_nothing_it_was_sent_to_take() {
     let put = Step::By(By::PutAtTarget { file: B, kind: Shorter });
     let gone = [Step::By(By::Put { file: 0, kind: Link }), Step::Do(Do::TrashFile { file: 2 }), Step::Settle];
-    let steps = [gone.to_vec(), vec![Step::PeerOpens, Step::Settle, put, Step::Do(Do::Move { replace: false })]].concat();
+    let steps = [gone.to_vec(), vec![Step::PeerOpens, Step::Settle, put, Step::Do(Do::Move(USE))]].concat();
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: false, paused: false, before: None, steps }, false).await;
 }
 
@@ -2055,7 +2196,7 @@ async fn a_move_while_a_file_is_missing_leaves_the_persons_file_there_and_takes_
         [false, true].map(|peer| {
             let gone = [Step::Settle, Step::By(By::TakeAway { file: B }), Step::Settle, put(kind)];
             let used = Step::By(By::PutAtTarget { file: 0, kind: Same });
-            let steps = [gone.to_vec(), vec![used, Step::Do(Do::Move { replace: false }), Step::Settle]].concat();
+            let steps = [gone.to_vec(), vec![used, Step::Do(Do::Move(USE)), Step::Settle]].concat();
             Case { start: Start::Whole, peer, paused: false, before: None, steps }
         })
     });
@@ -2065,12 +2206,20 @@ async fn a_move_while_a_file_is_missing_leaves_the_persons_file_there_and_takes_
 /// Runs each of `cases` strictly, `WIDTH` at a time as the generated ones are: each takes seconds,
 /// most of them waiting. A failing one fails the test, named.
 async fn strictly(cases: impl IntoIterator<Item = Case>) {
+    reaching(cases.into_iter().map(|case| (case, vec![]))).await;
+}
+
+/// [`strictly`], each case carrying out what's named beside it too ([`Power::reached`]).
+async fn reaching(cases: impl IntoIterator<Item = (Case, Vec<&'static str>)>) {
     let peers = Arc::new(Peers::start().await);
-    super::side_by_side(WIDTH, cases, move |case| {
+    super::side_by_side(WIDTH, cases, move |(case, want)| {
         let peers = peers.clone();
         async move {
-            if let Err(why) = fails(&peers, &case, true).await {
-                panic!("{why}\ncase: {case:?}");
+            match fails(&peers, &case, true).await {
+                Ok(power) => {
+                    assert!(want.iter().all(|w| power.reached.contains(w)), "only {:?} of {want:?}\ncase: {case:?}", power.reached)
+                }
+                Err(why) => panic!("{why}\ncase: {case:?}"),
             }
         }
     })
@@ -2080,6 +2229,72 @@ async fn strictly(cases: impl IntoIterator<Item = Case>) {
 /// One that depends on when its steps come: some runs of it pass.
 async fn often(steps: Vec<Step>) {
     strictly(vec![Case { start: Start::Whole, peer: true, paused: false, before: None, steps }; 20]).await;
+}
+
+/// #1332: each file of a clash gets its own answer, of a Move and of a Rename. Renamed, the torrent's
+/// goes beside the person's, under a number or the name given, and theirs stays as it is, there, through
+/// a crash and another move; the torrent ends complete under those names.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clash_answered_per_file_leaves_the_persons_files_it_renames_beside() {
+    let each = [
+        [Each::Numbered, Each::Named, Each::Replace],
+        [Each::Named, Each::UseExisting, Each::Numbered],
+        [Each::Named, Each::Replace, Each::UseExisting],
+    ];
+    reaching(each.into_iter().flat_map(|each| {
+        [false, true].map(|moves| {
+            let put = |file, kind| Step::By(if moves { By::PutAtTarget { file, kind } } else { By::PutAtNewName { file, kind } });
+            let answered = Step::Do(if moves { Do::Move(each) } else { Do::RenameAnswered(each) });
+            let steps = vec![
+                put(0, Same),
+                put(1, Longer),
+                put(2, Shorter),
+                Step::Settle,
+                answered,
+                Step::Settle,
+                Step::Crash,
+                Step::Settle,
+                Step::Do(Do::Rename),
+                Step::PeerOpens,
+                Step::Settle,
+            ];
+            (Case { start: Start::Whole, peer: false, paused: false, before: None, steps }, each.map(Each::reached).into())
+        })
+    }))
+    .await;
+}
+
+/// #1332: Replace leaves the file the person keeps, and, naming those they were asked about, one that
+/// stopped matching since.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replace_leaves_the_file_kept_and_one_nobody_was_asked_about() {
+    let first = Step::By(By::Put { file: 0, kind: Same });
+    let kept = |asked| {
+        vec![first, put(Longer), Step::Settle, Step::Do(Do::Replace { keep: Some(B), asked }), Step::Settle, Step::PeerOpens, Step::Settle]
+    };
+    let only =
+        |asked| vec![put(Same), Step::Settle, Step::Do(Do::Replace { keep: Some(B), asked }), Step::Settle, Step::PeerOpens, Step::Settle];
+    let late = |keep| {
+        vec![first, Step::Settle, put(Same), Step::Do(Do::Replace { keep, asked: true }), Step::Settle, Step::PeerOpens, Step::Settle]
+    };
+    let (one, asked, again) = ("Replace, one kept", "Replace, of those asked about", "Replace, asked again");
+    let cases = [
+        (kept(false), vec![one]),
+        (kept(true), vec![one, asked]),
+        (only(false), vec![one]),
+        (only(true), vec![one, asked]),
+        // Not looked at yet: only what's known not to match goes.
+        (late(None), vec![asked]),
+        (late(Some(0)), vec![one, asked]),
+    ];
+    let case = |steps| Case { start: Start::Whole, peer: false, paused: false, before: None, steps };
+    // A longer one is known not to match as it's seen, with no check: asked again, and neither goes.
+    let unasked = |keep| {
+        let replace = Step::Do(Do::Replace { keep, asked: true });
+        let steps = vec![first, Step::Settle, put(Longer), replace, Step::Settle, Step::PeerOpens, Step::Settle];
+        (case(steps), vec![again])
+    };
+    reaching(cases.map(|(steps, want)| (case(steps), want)).into_iter().chain([unasked(None), unasked(Some(0))])).await;
 }
 
 /// #375: a piece being put back as the torrent is paused isn't lost.
@@ -2187,7 +2402,7 @@ async fn a_persons_file_of_one_piece_put_while_stopped_isnt_taken_at_the_start()
 async fn a_persons_file_put_over_a_whole_one_isnt_taken_by_a_moves_check_for_one_piece() {
     let steps = vec![
         Step::During(Do::Normal { file: 0 }, By::Put { file: 0, kind: OnePiece }),
-        Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Longer }),
+        Step::During(Do::Move(USE), By::PutAtTarget { file: 0, kind: Longer }),
         Step::Settle,
     ];
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, true).await;
@@ -2203,7 +2418,7 @@ async fn a_persons_one_piece_file_put_after_a_move_onto_a_longer_one_isnt_writte
         Step::Settle,
         Step::PeerOpens,
         Step::Settle,
-        Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Longer }),
+        Step::During(Do::Move(USE), By::PutAtTarget { file: 0, kind: Longer }),
         Step::Settle,
         Step::Between { by: By::Put { file: 0, kind: OnePiece }, crash: false },
         Step::Do(Do::Check),
@@ -2253,7 +2468,7 @@ async fn a_persons_one_piece_file_put_over_an_equal_hard_link_while_running() {
 /// Replace runs it, so the oracle no longer expects it paused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replace_of_a_paused_torrent_runs_it() {
-    let steps = vec![Step::Settle, Step::Do(Do::Replace)];
+    let steps = vec![Step::Settle, Step::Do(Do::Replace { keep: None, asked: false })];
     let case = Case { start: Start::Nothing, peer: false, paused: true, before: Some((0, Equal)), steps };
     strictly([case]).await;
 }
@@ -2261,7 +2476,13 @@ async fn a_replace_of_a_paused_torrent_runs_it() {
 /// #922, the same rule from a half-downloaded paused torrent: Replace runs it, and it ends Seeding.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replace_of_a_paused_half_downloaded_torrent_runs_it() {
-    let case = Case { start: Start::Half, peer: false, paused: true, before: None, steps: vec![Step::Do(Do::Replace)] };
+    let case = Case {
+        start: Start::Half,
+        peer: false,
+        paused: true,
+        before: None,
+        steps: vec![Step::Do(Do::Replace { keep: None, asked: false })],
+    };
     strictly([case]).await;
 }
 
@@ -2301,7 +2522,7 @@ async fn a_copy_of_its_own_file_put_during_a_check_goes_with_a_move_that_comes_a
         Step::PeerOpens,
         Step::Settle,
         Step::During(Do::Check, By::Put { file: 2, kind: Equal }),
-        Step::Do(Do::Move { replace: false }),
+        Step::Do(Do::Move(USE)),
     ];
     let case = |steps: &Vec<Step>| Case { start: Start::Nothing, peer: false, paused: false, before: None, steps: steps.clone() };
     strictly([&rename, &mv].into_iter().flat_map(|steps| std::iter::repeat_n(case(steps), WIDTH / 2))).await;
@@ -2317,7 +2538,7 @@ async fn a_persons_file_a_delete_took_stays_relocated_through_a_move_that_leaves
         Step::By(By::Put { file: 0, kind: OnePiece }),
         Step::During(Do::Delete, By::Put { file: 0, kind: Longer }),
         Step::By(By::Put { file: 0, kind: Longer }),
-        Step::Do(Do::Move { replace: false }),
+        Step::Do(Do::Move(USE)),
         Step::Settle,
         Step::PeerOpens,
         Step::Settle,
@@ -2365,7 +2586,7 @@ async fn a_persons_file_put_at_a_moving_files_path_is_never_written() {
         Step::Do(Do::Resume),
         Step::PeerOpens,
         Step::Settle,
-        Step::During(Do::Move { replace: false }, By::Put { file: B, kind: Same }),
+        Step::During(Do::Move(USE), By::Put { file: B, kind: Same }),
     ];
     strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: false, paused: false, before: None, steps }, WIDTH)).await;
 }
@@ -2397,7 +2618,7 @@ async fn a_move_then_the_folder_renamed_back() {
         Step::By(By::Put { file: 0, kind: Kind::Equal }),
         Step::PeerOpens,
         Step::Settle,
-        Step::Do(Do::Move { replace: false }),
+        Step::Do(Do::Move(USE)),
         Step::By(By::RenameFolderBack),
     ];
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: false, paused: false, before: None, steps }, true).await;

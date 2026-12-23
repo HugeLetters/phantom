@@ -109,7 +109,7 @@ fn the_cli_names_the_torrent_a_refusal_is_about() {
 fn every_answer_off() -> Vec<proto::Answer> {
     use proto::{Answer, Why};
     let path = || proto::AbsolutePath::new("/d/a").unwrap();
-    let found = || proto::Found { path: path(), dev: 1, ino: 2, len: 3, secs: 4, nanos: 5 };
+    let found = || proto::Found { index: 0, path: path(), dev: 1, ino: 2, len: 3, secs: 4, nanos: 5 };
     let kept = vec![Kept { path: path(), why: KeptWhy::Failed { detail: "locked".into() } }];
     let kept_files = kept.clone();
     let no_trash = vec![Kept { path: path(), why: KeptWhy::NoTrash }];
@@ -136,6 +136,7 @@ fn every_answer_off() -> Vec<proto::Answer> {
         TorrentRefusal::BeingPutBack,
         TorrentRefusal::Clash { files: vec![found()] },
         TorrentRefusal::ClashChanged { path: path() },
+        TorrentRefusal::NameTaken { path: path() },
         TorrentRefusal::AnothersFiles { path: path() },
         TorrentRefusal::IntoItself,
         TorrentRefusal::AlreadyThere,
@@ -181,6 +182,7 @@ fn every_answer_off() -> Vec<proto::Answer> {
             | TorrentRefusal::BeingPutBack
             | TorrentRefusal::Clash { .. }
             | TorrentRefusal::ClashChanged { .. }
+            | TorrentRefusal::NameTaken { .. }
             | TorrentRefusal::AnothersFiles { .. }
             | TorrentRefusal::IntoItself
             | TorrentRefusal::AlreadyThere

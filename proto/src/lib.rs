@@ -17,7 +17,7 @@ pub use fnv::fnv1a;
 pub use magnet::magnet;
 pub mod tolerant;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -89,19 +89,6 @@ pub enum Request {
     FreeName {
         id: TorrentId,
         to: AbsolutePath,
-    },
-    /// Free paths for a Place of torrent `id`'s files (#1019), as the clash dialog's Rename… offers:
-    /// `to` as `TorrentCommand::PlaceFiles` has it, answered with `FreePlaces`, the same files at
-    /// the same paths but those that would clash numbered (` (2)`, ` (3)`…, before the extension,
-    /// the name cut to fit 255 bytes): a path taken by anything on the disk that isn't the file's own,
-    /// by another torrent's file, by another of the torrent's own files, or by a file of `to` before
-    /// it (by index). A file sent where it already is stays. Decided on the disk as it is when asked.
-    /// Nothing is started or changed. Refused as a Place is for a torrent of one file, a file that
-    /// isn't listed, or a torrent not in the list.
-    FreePlaces {
-        id: TorrentId,
-        #[serde(with = "number_keys")]
-        to: BTreeMap<usize, FilePath>,
     },
     /// The folders on disk inside torrent `id`'s own folder, for Move to Folder…'s list (#1331): real
     /// folders only, every level down, answered with `Folders`, each as a path in the torrent's folder.
@@ -237,9 +224,15 @@ pub enum TorrentCommand {
     /// Replace the files of a torrent whose files don't match (#374): each file at its path
     /// that isn't the torrent's goes to the Trash (nothing is erased), then the torrent is checked
     /// and downloads them from nothing; it also sets the torrent running, as the answer to Resume's
-    /// question. Refused with [`TorrentRefusal::NothingToReplace`]
-    /// unless its files don't match.
-    Replace,
+    /// question. The files in `keep` (by index) are the person's to keep (#1332): not trashed, and set
+    /// Off first, so the torrent no longer wants them (rule 6: one Off that isn't its own stops nothing,
+    /// and gets a stub, never a file at its path). A file in `keep` Replace wouldn't trash is left as it
+    /// is. Refused with [`TorrentRefusal::NothingToReplace`] unless its files don't match.
+    ///
+    /// `asked`: the files the person was asked about, as [`TorrentRefusal::AsksFirst`] named them in
+    /// `yours`. A file that doesn't match by now and isn't one of them refuses it with `AsksFirst`
+    /// again, nothing changed. None: every one, whatever it is (the CLI's `resume --replace`).
+    Replace { keep: BTreeSet<usize>, asked: Option<Vec<PathBuf>> },
 }
 
 /// A name a file or folder can have on macOS, which a Rename gives (#331): parsed once, at the
@@ -378,6 +371,25 @@ impl FilePath {
     pub fn to_path_buf(&self) -> PathBuf {
         self.parts().collect()
     }
+
+    /// `name` in the folder this path is in.
+    pub fn beside(&self, name: &FileName) -> FilePath {
+        match self.0.rsplit_once('/') {
+            Some((folder, _)) => FilePath(format!("{folder}/{name}")),
+            None => FilePath(name.to_string()),
+        }
+    }
+
+    /// This path with its last part numbered `n` (` (n)` before its extension, the stem cut to fit:
+    /// [`FileName::numbered`]). None if that isn't a name.
+    pub fn numbered(&self, n: usize) -> Option<FilePath> {
+        let name = self.0.rsplit_once('/').map_or(self.0.as_str(), |(_, name)| name);
+        let (stem, extension) = match name.rfind('.') {
+            Some(dot) if dot > 0 && dot + 1 < name.len() => name.split_at(dot),
+            _ => (name, ""),
+        };
+        Some(self.beside(&FileName::numbered(stem, n, extension)?))
+    }
 }
 
 impl std::fmt::Display for FilePath {
@@ -399,27 +411,70 @@ impl From<FilePath> for String {
         path.0
     }
 }
-/// What a Move does with what's already at the paths its torrent's files take in the new
-/// destination: the person's choice, once a Move refused for it says which they are. Cancel is the
-/// client's own: it doesn't send the Move again.
+/// What a clash's answer does with what's at the new path of each clashing file it doesn't name
+/// ([`Answered::rest`]). Cancel is the client's own: it doesn't send the command again.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Clash {
-    /// Keep those, as the torrent's: the torrent is checked there once it's moved.
+    /// Keep what's there, as the torrent's: the torrent is checked there once it's moved.
     UseExisting,
-    /// Put the torrent's own over them; the other files there stay.
+    /// Put the torrent's own over it: what's there goes to the Trash.
     Replace,
+    /// Leave what's there, and put the torrent's file beside it under its name numbered (` (2)`,
+    /// ` (3)`… before the extension, as [`FilePath::numbered`] numbers it): the first free.
+    Rename,
 }
 
-/// A clash answered (#270): the person's choice, for the files the clash was told with, and only
-/// those, as they were then. When the Move runs, anything at its paths that isn't one of them, or
-/// isn't as it was (another file put at that path since, or this one written), refuses it with
+/// What a clash's answer does with what's at one file's new path ([`Answered::files`]).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "choice", rename_all = "snake_case")]
+pub enum Choice {
+    /// As [`Clash::UseExisting`].
+    UseExisting,
+    /// As [`Clash::Replace`].
+    Replace,
+    /// Leave what's there, and put the torrent's file under `name`, in the folder of its new path. That
+    /// path must be free: anything at it, or another of the torrent's files, refuses the command.
+    Rename { name: FileName },
+}
+
+impl From<Clash> for Option<Choice> {
+    /// A rest's choice for one file: none for Rename, whose name the service picks.
+    fn from(clash: Clash) -> Self {
+        match clash {
+            Clash::UseExisting => Some(Choice::UseExisting),
+            Clash::Replace => Some(Choice::Replace),
+            Clash::Rename => None,
+        }
+    }
+}
+
+/// A clash answered (#270, #1332): a choice for each clashing file, `files`' by the torrent's file
+/// index, `rest`'s for every other, about the files the clash was told with, and only those, as they
+/// were then (`found`). When the command runs, anything at its paths that isn't one of them, or isn't
+/// as it was (another file put at that path since, or this one written), refuses it with
 /// [`TorrentRefusal::ClashChanged`]: nothing goes to the Trash, or is taken as the torrent's, that
-/// the person wasn't asked about. One of them gone since is no clash any more.
+/// the person wasn't asked about. One of them gone since is no clash any more, and its choice does
+/// nothing; so does a choice for a file that doesn't clash.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Answered {
-    pub choice: Clash,
+    pub rest: Clash,
+    #[serde(with = "number_keys")]
+    pub files: BTreeMap<usize, Choice>,
     pub found: Vec<Found>,
+}
+
+impl Answered {
+    /// One choice for every file: the quick path.
+    pub fn all(rest: Clash, found: Vec<Found>) -> Self {
+        Answered { rest, files: BTreeMap::new(), found }
+    }
+
+    /// The choice for the torrent's file `index`: its own, else the rest's. `None`: Rename, under the
+    /// name the service numbers.
+    pub fn choice(&self, index: usize) -> Option<Choice> {
+        self.files.get(&index).cloned().or_else(|| self.rest.into())
+    }
 }
 
 /// A folder on disk inside a torrent's own folder ([`Request::Folders`]).
@@ -430,11 +485,14 @@ pub struct FolderOnDisk {
     pub items: usize,
 }
 
-/// A file a Move found at a path its torrent's files take in the new destination, as it was then:
-/// its volume and inode (which a rename keeps), its length and its modification time tell it from
-/// another put at that path since, or from itself written since.
+/// A file a command found at a path its torrent's file `index` takes (a Move's or a Rename's in the
+/// new place, a Place's in its own folder), as it was then: its volume and inode (which a rename
+/// keeps), its length and its modification time tell it from another put at that path since, or
+/// from itself written since.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Found {
+    /// The torrent's file whose new path it's at.
+    pub index: usize,
     pub path: AbsolutePath,
     pub dev: u64,
     pub ino: u64,
@@ -465,7 +523,7 @@ impl TorrentCommand {
             TorrentCommand::Rename { .. } => Action::Rename,
             TorrentCommand::PlaceFiles { .. } => Action::PlaceFiles,
             TorrentCommand::CancelMove => Action::CancelMove,
-            TorrentCommand::Replace => Action::Replace,
+            TorrentCommand::Replace { .. } => Action::Replace,
         }
     }
 }
@@ -530,11 +588,6 @@ pub enum Response {
     /// The name a `FreeName` found.
     FreeName {
         name: FileName,
-    },
-    /// The paths a `FreePlaces` found: its files, as sent, the clashing ones numbered.
-    FreePlaces {
-        #[serde(with = "number_keys")]
-        to: BTreeMap<usize, FilePath>,
     },
     /// The folders a `Folders` found, by path.
     Folders {
@@ -1128,6 +1181,12 @@ pub enum TorrentRefusal {
     /// when it was answered, or isn't as it was (an earlier Move put a file there, say, or one was
     /// written). Nothing moved; asking again would show it.
     ClashChanged {
+        path: AbsolutePath,
+    },
+    /// A clash answered with a Rename for a file (#1332): its new path under that name, `path`, is
+    /// taken: something is at it on disk, another torrent's file, or another of this torrent's files
+    /// would be there or on the way to it. Nothing moved.
+    NameTaken {
         path: AbsolutePath,
     },
     /// A Move (#270): the file at `path` in the new destination is one of another torrent's in the
@@ -2245,7 +2304,6 @@ mod tests {
         let to = BTreeMap::from([(0, FilePath::new("haha/a.srt").unwrap()), (7, FilePath::new("haha/b.srt").unwrap())]);
         let requests = [
             Request::Torrents { ids: vec![1], command: TorrentCommand::PlaceFiles { to: to.clone(), clash: None } },
-            Request::FreePlaces { id: 1, to: to.clone() },
             Request::Clashes {
                 ids: vec![1],
                 to: AbsolutePath::new("/d").unwrap(),
@@ -2257,9 +2315,35 @@ mod tests {
             let arrived = serde_json::from_str::<Request>(&json).unwrap_or_else(|e| panic!("{json} doesn't arrive: {e}"));
             assert_eq!(serde_json::to_string(&arrived).unwrap(), json);
         }
-        let json = serde_json::to_string(&Response::FreePlaces { to }).unwrap();
-        let arrived = serde_json::from_str::<Response>(&json).unwrap_or_else(|e| panic!("{json} doesn't arrive: {e}"));
-        assert_eq!(serde_json::to_string(&arrived).unwrap(), json);
+    }
+
+    /// A clash's answer arrives inside each command that carries one (#1332): a choice for the rest,
+    /// per-file choices by index, a Rename's name; and Replace with the files it keeps.
+    #[test]
+    fn a_clash_answer_travels_with_its_choices_per_file() {
+        let found = Found { index: 2, path: AbsolutePath::new("/d/t/a").unwrap(), dev: 1, ino: 2, len: 3, secs: 4, nanos: 5 };
+        let files =
+            BTreeMap::from([(2, Choice::Rename { name: FileName::new("a (2)").unwrap() }), (5, Choice::UseExisting), (7, Choice::Replace)]);
+        let answer = Answered { rest: Clash::Rename, files, found: vec![found] };
+        let to = AbsolutePath::new("/d").unwrap();
+        let commands = [
+            TorrentCommand::Move { to: to.clone(), clash: Some(answer.clone()), name: None },
+            TorrentCommand::Rename { name: FileName::new("t2").unwrap(), clash: Some(answer.clone()) },
+            TorrentCommand::PlaceFiles { to: BTreeMap::from([(2, FilePath::new("x/a").unwrap())]), clash: Some(answer.clone()) },
+            TorrentCommand::Replace { keep: BTreeSet::from([1, 3]), asked: Some(vec!["t/a".into()]) },
+        ];
+        let requests = commands
+            .into_iter()
+            .map(|command| Request::Torrents { ids: vec![1], command })
+            .chain([Request::Moves { to, moves: vec![MoveOf { id: 1, clash: Some(answer.clone()), name: None }] }]);
+        for request in requests {
+            let json = serde_json::to_string(&request).unwrap();
+            let arrived = serde_json::from_str::<Request>(&json).unwrap_or_else(|e| panic!("{json} doesn't arrive: {e}"));
+            assert_eq!(serde_json::to_string(&arrived).unwrap(), json);
+        }
+        assert_eq!(answer.choice(2), Some(Choice::Rename { name: FileName::new("a (2)").unwrap() }));
+        assert_eq!(answer.choice(5), Some(Choice::UseExisting));
+        assert_eq!(answer.choice(9), None, "the rest's Rename: a numbered name");
     }
 
     #[test]

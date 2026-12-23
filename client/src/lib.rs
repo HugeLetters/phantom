@@ -263,19 +263,6 @@ impl Client {
         }
     }
 
-    /// Free paths for a Place of torrent `id`'s files `to`: the same, the clashing ones numbered
-    /// ([`Request::FreePlaces`]).
-    pub fn free_places(
-        &mut self,
-        id: TorrentId,
-        to: BTreeMap<usize, proto::FilePath>,
-    ) -> Result<BTreeMap<usize, proto::FilePath>, Failure> {
-        match self.call(&Request::FreePlaces { id, to })? {
-            Response::FreePlaces { to } => Ok(to),
-            other => Err(unexpected(other)),
-        }
-    }
-
     /// The folders on disk inside torrent `id`'s own folder ([`Request::Folders`]).
     pub fn folders(&mut self, id: TorrentId) -> Result<Vec<proto::FolderOnDisk>, Failure> {
         match self.call(&Request::Folders { id })? {

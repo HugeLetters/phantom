@@ -155,9 +155,10 @@ mod tests {
             apply_to_rest: false,
             renames: None,
             places: false,
-            names: None,
-            other: None,
+            all: Vec::new(),
+            show_all: false,
             renaming: None,
+            other: None,
             explained: None,
         };
         for which in Overlay::ALL {

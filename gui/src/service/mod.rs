@@ -57,13 +57,6 @@ pub trait Service {
     );
     /// `proto::Request::FreeName`: a name torrent `id` could take in `to`, nothing at it there.
     fn free_name(&mut self, id: TorrentId, to: AbsolutePath, done: Done<Result<proto::FileName, Failure>>);
-    /// `proto::Request::FreePlaces`: `to` for a Place of torrent `id`'s files, the clashing paths numbered.
-    fn free_places(
-        &mut self,
-        id: TorrentId,
-        to: BTreeMap<usize, proto::FilePath>,
-        done: Done<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
-    );
     /// `proto::Request::Folders`: the folders on disk inside torrent `id`'s own folder.
     fn folders(&mut self, id: TorrentId, done: Done<Result<Vec<proto::FolderOnDisk>, Failure>>);
     /// `proto::Request::Stream`: a URL to stream file `file` of torrent `id` from, if it's one to stream now.

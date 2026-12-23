@@ -156,6 +156,44 @@ impl Held {
     }
 }
 
+/// A clash dialog's answer as the model draws it (#1332): Use existing or Replace for every clashing
+/// file, but those `files` names (by the pack's file), which take the other. Rename, for the rest or a
+/// file, is the oracle's and `tests/clash_per_file.rs`'s, not the model's: the model keeps each file at
+/// its name or `S/<name>`, at one of two places, and a renamed file is at a third path from then on (every
+/// Move, Place, Delete and undo after it follows it there), with the person's file at its name, which
+/// nothing tracks. Following both is a model of paths per file, not a step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Chose {
+    pub rest: proto::Clash,
+    pub files: BTreeSet<usize>,
+}
+
+impl From<proto::Clash> for Chose {
+    fn from(rest: proto::Clash) -> Self {
+        Chose { rest, files: BTreeSet::new() }
+    }
+}
+
+impl Chose {
+    /// What it does with what's at file `f`'s new path.
+    fn of(&self, f: usize) -> proto::Clash {
+        match (self.rest, self.files.contains(&f)) {
+            (rest, false) => rest,
+            (proto::Clash::Replace, true) => proto::Clash::UseExisting,
+            (proto::Clash::UseExisting | proto::Clash::Rename, true) => proto::Clash::Replace,
+        }
+    }
+
+    /// As the dialog sends it, for what was `found`.
+    fn answered(&self, found: Vec<proto::Found>) -> proto::Answered {
+        let choice = |f: usize| match self.of(f) {
+            proto::Clash::Replace => proto::Choice::Replace,
+            proto::Clash::UseExisting | proto::Clash::Rename => proto::Choice::UseExisting,
+        };
+        proto::Answered { rest: self.rest, files: self.files.iter().map(|&f| (f, choice(f))).collect(), found }
+    }
+}
+
 #[derive(Debug, Clone)]
 enum Step {
     /// `pack`: one of the packs, else the magnet.
@@ -282,10 +320,10 @@ enum Step {
     /// Moves the torrent to its pack's other destination.
     Move(TorrentId),
     /// The same Move, sent with `choice` for whatever's at its new paths that isn't the torrent's own,
-    /// as `Clashes` finds it just before: the clash dialog answered (rule 7).
+    /// as `Clashes` finds it just before: the clash dialog answered (rule 7), per file (#1332).
     MoveAnswered {
         id: TorrentId,
-        choice: proto::Clash,
+        choice: Chose,
     },
     /// ⌘Z, held at the trash's gate once its first item is back, and the service killed then: the
     /// undo is cut short, and dropped with its torrent's entries (rule 9).
@@ -302,7 +340,7 @@ enum Step {
     Place {
         id: TorrentId,
         files: Vec<usize>,
-        choice: Option<proto::Clash>,
+        choice: Option<Chose>,
     },
     /// The same Place, the service crashing at a point it writes ahead: before the torrent is taken out
     /// of librqbit (nothing moved: put back at the start), or once every file is in place and the old
@@ -1618,7 +1656,7 @@ impl Model {
     /// there goes to the Trash and the row's first column applies; Use Existing, it's taken as it is
     /// (no note, nothing had), the torrent's own at the old place goes to the Trash, the person's
     /// there stays, and the torrent is checked at the new place.
-    fn move_torrent(&mut self, id: TorrentId, answer: Option<&proto::Clash>) -> Answer {
+    fn move_torrent(&mut self, id: TorrentId, answer: Option<&Chose>) -> Answer {
         self.relocate(id, None, answer)
     }
 
@@ -1626,20 +1664,20 @@ impl Model {
     /// file by file as a Move's are (rule 7), within the folder: what's at each one's other path
     /// (`aside`) is what a Move finds at the new place. Every placed file's new path is judged, a
     /// stubbed or an Off one's too: the person's file there asks.
-    fn place_files(&mut self, id: TorrentId, files: &[usize], answer: Option<&proto::Clash>) -> Answer {
+    fn place_files(&mut self, id: TorrentId, files: &[usize], answer: Option<&Chose>) -> Answer {
         self.relocate(id, Some(std::array::from_fn(|f| files.contains(&f))), answer)
     }
 
     /// A Move of torrent `id` to its pack's other place (`chosen` none), or a Place of its files
     /// `chosen` to their other paths in its folder.
-    fn relocate(&mut self, id: TorrentId, chosen: Option<[bool; FILES]>, answer: Option<&proto::Clash>) -> Answer {
+    fn relocate(&mut self, id: TorrentId, chosen: Option<[bool; FILES]>, answer: Option<&Chose>) -> Answer {
         self.relocate_as(id, chosen, answer, false)
     }
 
     /// [`Model::relocate`]; `cut`: a Place a crash cut short once its files were in place, which the next start
     /// finishes: it ends with the start's compare (rule 10), not the move's end, so a file gone then is Missing
     /// files, though no note names it (#1228).
-    fn relocate_as(&mut self, id: TorrentId, chosen: Option<[bool; FILES]>, answer: Option<&proto::Clash>, cut: bool) -> Answer {
+    fn relocate_as(&mut self, id: TorrentId, chosen: Option<[bool; FILES]>, answer: Option<&Chose>, cut: bool) -> Answer {
         let Some(Torrent::Pack(p)) = self.torrents.get(&id) else { return Answer::Err };
         if p.deleting() || p.delete_failed() || p.unavailable || p.refuses_a_move(&self.disk[p.pack]) {
             return Answer::Err;
@@ -1662,7 +1700,9 @@ impl Model {
         let stubbed = p.stubbed;
         let clash: [bool; FILES] =
             std::array::from_fn(|f| all[f] && (placing || !stubbed[f]) && at[f] != OnDisk::Absent && !own_at_target(f));
-        let (replace, use_existing) = (answer == Some(&proto::Clash::Replace), answer == Some(&proto::Clash::UseExisting));
+        // Each file's own answer, else the rest's (#1332).
+        let replace = |f: usize| answer.is_some_and(|a| a.of(f) == proto::Clash::Replace);
+        let use_existing = |f: usize| answer.is_some_and(|a| a.of(f) == proto::Clash::UseExisting);
         if clash.iter().any(|c| *c) && answer.is_none() {
             return Answer::Err;
         }
@@ -1671,12 +1711,12 @@ impl Model {
         // start, after rule 10's compare, so a file replaced by hand since its note gets a Check (#1275). One that
         // stays at Files don't match, not added back, forgets its saved pieces, so what frees it later checks it in
         // full (#1227, decided: the extra Check is accepted).
-        if replace && (0..FILES).any(|f| clash[f] && self.refusing == Some((pack, Some(f)))) {
+        if (0..FILES).any(|f| clash[f] && replace(f) && self.refusing == Some((pack, Some(f)))) {
             self.relocate_as(id, Some([false; FILES]), None, false);
             return Answer::Err;
         }
         let own_old: [bool; FILES] = std::array::from_fn(|f| all[f] && old[f] != OnDisk::Absent && names(f, old_inodes[f]));
-        let taken: [bool; FILES] = std::array::from_fn(|f| clash[f] && use_existing);
+        let taken: [bool; FILES] = std::array::from_fn(|f| clash[f] && use_existing(f));
         let carried: [bool; FILES] = std::array::from_fn(|f| own_old[f] && !taken[f]);
         // The person's at the old place, and not its own at the new one: left where it is.
         let left: Vec<usize> = (0..FILES)
@@ -1693,7 +1733,7 @@ impl Model {
         for f in (0..FILES).filter(|&f| all[f]) {
             // Replace: what's there goes to the Trash first. Use Existing: the torrent's own at the old
             // place does, once the one there is taken.
-            let at_f = if clash[f] && replace {
+            let at_f = if clash[f] && replace(f) {
                 let n = trash(self, f, at[f], at_inodes[f]);
                 // Finder would put it back at its other path, which the model's `disk` doesn't follow.
                 if placing {
@@ -3485,9 +3525,11 @@ impl ReferenceStateMachine for EngineModel {
                 proptest::sample::select(movable.clone()),
                 proptest::option::of((0..FILES, prop_oneof![Just(OnDisk::Valid), Just(OnDisk::Other)])),
                 any::<bool>(),
+                proptest::sample::subsequence((0..FILES).collect::<Vec<_>>(), 0..=FILES),
             )
-                .prop_map(|((id, pack), put, replace)| {
-                    let choice = if replace { proto::Clash::Replace } else { proto::Clash::UseExisting };
+                .prop_map(|((id, pack), put, replace, other)| {
+                    let rest = if replace { proto::Clash::Replace } else { proto::Clash::UseExisting };
+                    let choice = Chose { rest, files: other.into_iter().collect() };
                     let put = put.map(|(file, what)| Step::PutAway { pack, file, what });
                     Step::Burst(put.into_iter().chain([Step::MoveAnswered { id, choice }]).collect())
                 });
@@ -3532,13 +3574,16 @@ impl ReferenceStateMachine for EngineModel {
                 files(),
                 proptest::option::of((0..FILES, prop_oneof![Just(OnDisk::Valid), Just(OnDisk::Other)])),
                 proptest::option::of(0..FILES),
-                proptest::option::of(any::<bool>()),
+                proptest::option::of((any::<bool>(), proptest::sample::subsequence((0..FILES).collect::<Vec<_>>(), 0..=FILES))),
             )
                 .prop_map(|((id, pack), files, put, moved, replace)| {
                     let mut burst = Vec::new();
                     burst.extend(moved.map(|file| Step::MoveAside { pack, file }));
                     burst.extend(put.map(|(file, what)| Step::PutAside { pack, file, what }));
-                    let choice = replace.map(|r| if r { proto::Clash::Replace } else { proto::Clash::UseExisting });
+                    let choice = replace.map(|(r, other)| Chose {
+                        rest: if r { proto::Clash::Replace } else { proto::Clash::UseExisting },
+                        files: other.into_iter().collect(),
+                    });
                     burst.push(Step::Place { id, files, choice });
                     Step::Burst(burst)
                 });
@@ -4254,7 +4299,7 @@ impl ReferenceStateMachine for EngineModel {
                     for (other, f, inode) in theirs {
                         let k = pack.unwrap();
                         let target = before.is_some_and(|b| files.contains(&f) && other != b[f]);
-                        if answer == Answer::Ok && *choice == Some(proto::Clash::Replace) && target {
+                        if answer == Answer::Ok && choice.as_ref().is_some_and(|c| c.of(f) == proto::Clash::Replace) && target {
                             continue;
                         }
                         assert_eq!(model.at_path(k, other, f), Some(inode), "the person's file {f} of pack {k} moved by {step:?}");
@@ -4356,7 +4401,7 @@ impl ReferenceStateMachine for EngineModel {
                     // paths, as they answered. Use Existing moves nothing of theirs.
                     for (place, f, inode) in theirs {
                         let k = pack.unwrap();
-                        if answer == Answer::Ok && *choice == proto::Clash::Replace && Some(place) == target {
+                        if answer == Answer::Ok && choice.of(f) == proto::Clash::Replace && Some(place) == target {
                             continue;
                         }
                         assert_eq!(model.at_place(k, place, f), Some(inode), "the person's file {f} of pack {k} moved by {step:?}");
@@ -5721,7 +5766,7 @@ impl StateMachineTest for EngineModel {
                 // What the dialog was shown: the files there as `Clashes` finds them now.
                 let found = sut.rt.block_on(engine.clashes(vec![*id], to.clone(), Default::default())).unwrap_or_default();
                 let found = found.into_iter().find(|c| c.id == *id).map(|c| c.files).unwrap_or_default();
-                let clash = Some(proto::Answered { choice: *choice, found });
+                let clash = Some(choice.answered(found));
                 let answer = ok(sut.call(engine.command(*id, TorrentCommand::Move { to, clash, name: None })));
                 sut.elsewhere = model.elsewhere;
                 answer
@@ -5734,7 +5779,7 @@ impl StateMachineTest for EngineModel {
                 let asked = sut.call(engine.command(*id, TorrentCommand::PlaceFiles { to: to.clone(), clash: None }));
                 match (asked, choice) {
                     (Err(Failure::Refused(proto::Refusal::Torrent { why: TorrentRefusal::Clash { files: found }, .. })), Some(choice)) => {
-                        let clash = Some(proto::Answered { choice: *choice, found });
+                        let clash = Some(choice.answered(found));
                         ok(sut.call(engine.command(*id, TorrentCommand::PlaceFiles { to, clash })))
                     }
                     (asked, _) => ok(asked),
@@ -6251,7 +6296,7 @@ fn a_resume_after_the_persons_file_taken_at_a_move_went_downloads_without_a_chec
     use Step::*;
     replay(&[
         Add { pack: Some(0), paused: true },
-        Burst(vec![PutAway { pack: 0, file: 0, what: OnDisk::Other }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
+        Burst(vec![PutAway { pack: 0, file: 0, what: OnDisk::Other }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting.into() }]),
         Burst(vec![DeleteFile { pack: 0, file: 0 }, HoldChecks, Resume(0)]),
     ]);
 }
@@ -6467,7 +6512,7 @@ fn two_off_files_edited_at_once_are_let_go_of_in_the_order_their_reads_land() {
         Add { pack: Some(0), paused: true },
         Put { pack: 0, file: 0, what: OnDisk::Junk },
         edited_off(0, [1, 2], ticked),
-        MoveAnswered { id: 0, choice: proto::Clash::UseExisting },
+        MoveAnswered { id: 0, choice: proto::Clash::UseExisting.into() },
     ]);
     // The undo of the last priority change sets back the file still at its path, not the one stubbed.
     replay(&[Add { pack: Some(1), paused: true }, Put { pack: 1, file: 2, what: OnDisk::Zeros }, edited_off(1, [0, 1], |s| s), Undo]);
@@ -9282,6 +9327,21 @@ fn a_delete_undone_before_it_moved_anything_then_a_crash_leaves_the_torrent_as_i
     ]);
 }
 
+/// A clash answered per file (#1332): the person's files at two new paths, a Move's and a Place's, one
+/// taking the rest's choice and the other the other choice, its own.
+#[test]
+fn a_clash_answered_per_file() {
+    use Step::*;
+    for rest in [proto::Clash::UseExisting, proto::Clash::Replace] {
+        let choice = Chose { rest, files: BTreeSet::from([1]) };
+        let add = Add { pack: Some(0), paused: false };
+        let away = |file| PutAway { pack: 0, file, what: OnDisk::Other };
+        replay(&[add.clone(), Burst(vec![away(0), away(1), MoveAnswered { id: 0, choice: choice.clone() }])]);
+        let aside = |file| PutAside { pack: 0, file, what: OnDisk::Other };
+        replay(&[add, Burst(vec![aside(0), aside(1), Place { id: 0, files: vec![0, 1, 2], choice: Some(choice) }])]);
+    }
+}
+
 /// Rule 7's clash dialog answered: the person's file at the new place, Use Existing takes it as it is
 /// and checks the torrent there (other bytes: Files don't match; a copy of the torrent's: it seeds),
 /// the torrent's own at the old place going to the Trash; Replace sends theirs to the Trash and carries
@@ -9291,7 +9351,12 @@ fn a_clash_answered_use_existing_or_replace() {
     use Step::*;
     for what in [OnDisk::Other, OnDisk::Valid] {
         for choice in [proto::Clash::UseExisting, proto::Clash::Replace] {
-            replay(&[Add { pack: Some(0), paused: false }, PutAway { pack: 0, file: 0, what }, Move(0), MoveAnswered { id: 0, choice }]);
+            replay(&[
+                Add { pack: Some(0), paused: false },
+                PutAway { pack: 0, file: 0, what },
+                Move(0),
+                MoveAnswered { id: 0, choice: choice.into() },
+            ]);
         }
     }
 }
@@ -9399,7 +9464,7 @@ fn a_use_existing_move_the_trash_refusing_the_torrents_own_copy_leaves_it_at_the
     replay(&[
         Add { pack: Some(1), paused: false },
         Refuse(Some((1, Some(1)))),
-        Burst(vec![PutAway { pack: 1, file: 1, what: OnDisk::Valid }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
+        Burst(vec![PutAway { pack: 1, file: 1, what: OnDisk::Valid }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting.into() }]),
     ]);
 }
 
@@ -9411,7 +9476,7 @@ fn a_replace_move_the_trash_refusing_the_persons_file_at_the_new_place_is_refuse
     replay(&[
         Add { pack: Some(0), paused: false },
         Refuse(Some((0, Some(0)))),
-        Burst(vec![PutAway { pack: 0, file: 0, what: OnDisk::Valid }, MoveAnswered { id: 0, choice: proto::Clash::Replace }]),
+        Burst(vec![PutAway { pack: 0, file: 0, what: OnDisk::Valid }, MoveAnswered { id: 0, choice: proto::Clash::Replace.into() }]),
     ]);
 }
 
@@ -9423,7 +9488,7 @@ fn a_folder_moved_in_finder_the_torrent_added_paused_then_moved_there_with_repla
     replay(&[
         Relocate { pack: 0 },
         Add { pack: Some(0), paused: true },
-        Burst(vec![MoveAnswered { id: 0, choice: proto::Clash::Replace }]),
+        Burst(vec![MoveAnswered { id: 0, choice: proto::Clash::Replace.into() }]),
     ]);
 }
 
@@ -9698,7 +9763,7 @@ fn a_move_back_never_replaces_the_persons_file_at_a_stubbed_files_path() {
         Step::PutBack { pack: 1, file: 0 },
         Step::Burst(vec![Step::Move(0)]),
         Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
-        Step::Burst(vec![Step::MoveAnswered { id: 0, choice: proto::Clash::Replace }]),
+        Step::Burst(vec![Step::MoveAnswered { id: 0, choice: proto::Clash::Replace.into() }]),
     ]);
 }
 
@@ -9716,7 +9781,7 @@ fn a_stub_a_crash_left_unrecorded_is_gone_at_the_start() {
         Step::Kill,
         Step::Burst(vec![Step::Undo, Step::TrashFiles { id: 0, files: vec![2] }, Step::Delete(0)]),
         Step::WriteMine { pack: 1 },
-        Step::Burst(vec![Step::MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
+        Step::Burst(vec![Step::MoveAnswered { id: 0, choice: proto::Clash::UseExisting.into() }]),
     ]);
 }
 
@@ -10074,7 +10139,7 @@ fn a_move_to_trash_freeing_a_torrent_after_an_aborted_delete_checks_it_in_full()
         Ticked { at: 2, step: Box::new(ReleaseTrash) },
         Burst(vec![
             PutAside { pack: 1, file: 1, what: OnDisk::Valid },
-            Place { id: 1, files: vec![1], choice: Some(proto::Clash::Replace) },
+            Place { id: 1, files: vec![1], choice: Some(proto::Clash::Replace.into()) },
         ]),
         HoldChecks,
         TrashFiles { id: 1, files: vec![0] },
@@ -10093,7 +10158,7 @@ fn a_place_the_trash_refuses_checks_a_file_replaced_by_hand() {
         Overwrite { pack: 0, file: 0 },
         Burst(vec![
             PutAside { pack: 0, file: 2, what: OnDisk::Valid },
-            Place { id: 0, files: vec![2], choice: Some(proto::Clash::Replace) },
+            Place { id: 0, files: vec![2], choice: Some(proto::Clash::Replace.into()) },
         ]),
     ]);
 }
@@ -10109,7 +10174,7 @@ fn a_torrent_checked_at_a_moves_end_resumes_when_back_with_the_persons_file_gone
     use Step::*;
     let moved = [
         Add { pack: Some(1), paused: false },
-        Burst(vec![PutAway { pack: 1, file: 0, what: OnDisk::Other }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
+        Burst(vec![PutAway { pack: 1, file: 0, what: OnDisk::Other }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting.into() }]),
     ];
     let back = [DeleteFile { pack: 1, file: 0 }, HoldChecks, DestinationBack { pack: 1 }];
     replay(&moved.iter().cloned().chain([DestinationGone { pack: 1 }]).chain(back.clone()).collect::<Vec<_>>());
@@ -10170,7 +10235,7 @@ fn the_persons_file_at_a_new_path_asks_and_refuses_an_undo() {
     let put = PutAside { pack: 0, file: 1, what: OnDisk::Other };
     replay(&[add.clone(), Burst(vec![put.clone(), Place { id: 0, files: vec![1], choice: None }])]);
     for choice in [proto::Clash::Replace, proto::Clash::UseExisting] {
-        replay(&[add.clone(), Burst(vec![put.clone(), Place { id: 0, files: vec![1, 2], choice: Some(choice) }])]);
+        replay(&[add.clone(), Burst(vec![put.clone(), Place { id: 0, files: vec![1, 2], choice: Some(choice.into()) }])]);
     }
     replay(&[add, Place { id: 0, files: vec![1], choice: None }, Burst(vec![put, Undo])]);
 }
@@ -10471,7 +10536,7 @@ fn a_move_carries_an_off_files_stub_to_the_new_destination() {
         Burst(vec![SetPriority { id: 0, file: 0, priority: Priority::Off }, AtOnce(vec![Edit { pack: 0, file: 0 }])]),
         Burst(vec![
             PutAway { pack: 0, file: 0, what: OnDisk::Valid },
-            Ticked { at: 0, step: Box::new(MoveAnswered { id: 0, choice: proto::Clash::Replace }) },
+            Ticked { at: 0, step: Box::new(MoveAnswered { id: 0, choice: proto::Clash::Replace.into() }) },
         ]),
         Check(0),
         HoldTrash,

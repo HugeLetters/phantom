@@ -245,6 +245,7 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
             Reason::new("Already in the new destination:").still("", Found::paths(files).iter().map(|f| f.display().to_string()).collect())
         }
         TorrentRefusal::ClashChanged { path } => Reason::at("Its new folder changed while it waited", path),
+        TorrentRefusal::NameTaken { path } => Reason::at("The name chosen for one of its files is taken", path),
         TorrentRefusal::AnothersFiles { path } => Reason::at("Another torrent has its files at", path),
         TorrentRefusal::Unchecked => Reason::new(unchecked()),
         TorrentRefusal::AsksFirst { .. } => Reason::new(replace_question()),
@@ -298,6 +299,7 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> Sentence {
         TorrentRefusal::BeingPutBack => "Coming back from an Undo".into(),
         TorrentRefusal::Clash { files } => said!["Already in the new destination: ", paths(&Found::paths(files))],
         TorrentRefusal::ClashChanged { path } => said!["Its new folder changed while it waited: ", path],
+        TorrentRefusal::NameTaken { path } => said!["The name chosen for one of its files is taken: ", path],
         TorrentRefusal::AnothersFiles { path } => said!["Another torrent has its files there: ", path],
         TorrentRefusal::IntoItself => "That folder is inside its own".into(),
         TorrentRefusal::AlreadyThere => "It's in that folder already".into(),
@@ -500,6 +502,7 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> Sentence {
         TorrentRefusal::BeingPutBack => format!("{name} is coming back from an Undo").into(),
         TorrentRefusal::Clash { files } => said![name, ": already in the new destination: ", paths(&Found::paths(files))],
         TorrentRefusal::ClashChanged { path } => said![name, ": its new folder changed while it waited: ", path],
+        TorrentRefusal::NameTaken { path } => said![name, ": the name chosen for one of its files is taken: ", path],
         TorrentRefusal::AnothersFiles { path } => said![name, ": another torrent has its files there: ", path],
         TorrentRefusal::IntoItself => format!("{name} can't move into a folder inside its own").into(),
         TorrentRefusal::AlreadyThere => format!("{name} is in that folder already").into(),

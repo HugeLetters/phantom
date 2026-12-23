@@ -446,7 +446,7 @@ fn a_name_a_file_cant_have_is_said_under_the_field() {
 /// Each Rename sent: the name, and the clash dialog's answer sent with it.
 fn answers_sent(service: &crate::service::Probe) -> Vec<(String, Option<proto::Clash>)> {
     let renames = renames_sent(service).into_iter().filter_map(|(_, c)| match c {
-        TorrentCommand::Rename { name, clash } => Some((name.to_string(), clash.map(|a| a.choice))),
+        TorrentCommand::Rename { name, clash } => Some((name.to_string(), clash.map(|a| a.rest))),
         _ => None,
     });
     renames.collect()
@@ -465,9 +465,7 @@ fn dialog_title(rt: &Runtime<Phantom>) -> Option<String> {
 #[test]
 fn a_name_taken_asks_the_clash_dialog_and_each_answer_does_as_it_says() {
     let taken = std::path::Path::new(crate::service::DOWNLOADS).join("Live");
-    for (key, choice) in
-        [("clash-use-existing", Some(proto::Clash::UseExisting)), ("clash-replace", Some(proto::Clash::Replace)), ("clash-cancel", None)]
-    {
+    for (key, choice) in [("use-existing", Some(proto::Clash::UseExisting)), ("replace", Some(proto::Clash::Replace)), ("cancel", None)] {
         let service = with_a_movie().taken_on_disk(&taken);
         let probe = service.probe();
         let mut rt = app(service);
@@ -476,11 +474,13 @@ fn a_name_taken_asks_the_clash_dialog_and_each_answer_does_as_it_says() {
         enter(&mut rt);
         wait(&mut rt, 0.5);
         assert_eq!(dialog_title(&rt).as_deref(), Some("Live is already in Downloads"), "{key}");
-        let buttons: Vec<_> =
-            ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"].into_iter().filter(|k| rt.find(k).is_some()).collect();
+        let buttons = super::moving::buttons(&rt);
         assert_eq!(buttons, ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"], "Move's choices");
         assert!(rt.state.bar.entries().is_empty(), "{key}: no notice: the dialog asks");
-        tap(&mut rt, key);
+        match choice {
+            Some(choice) => super::moving::answer(&mut rt, choice),
+            None => tap(&mut rt, "clash-cancel"),
+        }
         wait(&mut rt, 0.5);
         assert!(rt.state.moving.dialog().is_none(), "{key}: answered");
         let first = ("Live".to_owned(), None);
@@ -498,28 +498,32 @@ fn a_name_taken_asks_the_clash_dialog_and_each_answer_does_as_it_says() {
     }
 }
 
-/// The Rename clash dialog's Rename… gives it another name, a free one offered: that Rename is
-/// sent, with no answer, and it's renamed so; its field's button is Rename, and its tooltip says so.
+/// A Rename's clash dialog asks about the file at the new name, its Rename… holding a free name for it:
+/// that name is sent with the answer, and it's renamed so; the field's button is Rename.
 #[test]
 fn a_renames_clash_dialog_renames_to_another_name() {
-    let taken = std::path::Path::new(crate::service::DOWNLOADS).join("Live");
+    let taken = std::path::Path::new(crate::service::DOWNLOADS).join("Film.mkv");
     let service = with_a_movie().taken_on_disk(&taken);
     let probe = service.probe();
     let mut rt = app(service);
-    open_field(&mut rt, 1);
-    rt.paste("Live");
+    open_field(&mut rt, 2);
+    rt.paste("Film");
     enter(&mut rt);
     wait(&mut rt, 0.5);
     tap(&mut rt, "clash-rename");
     settle(&mut rt);
     let field = rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).map(|n| n.field.text.clone());
-    assert_eq!(field.as_deref(), Some("Album (2)"), "a free name");
+    assert_eq!(field.as_deref(), Some("Film (2).mkv"), "a free name");
     assert_eq!(texts(&rt, "clash-move"), ["Rename"]);
     enter(&mut rt);
     wait(&mut rt, 0.5);
     assert!(rt.state.moving.dialog().is_none());
-    assert_eq!(answers_sent(&probe), [("Live".to_owned(), None), ("Album (2)".to_owned(), None)]);
-    assert_eq!(find_torrent(&rt, 1).display_name(), "Album (2)");
+    assert_eq!(
+        answers_sent(&probe),
+        [("Film.mkv".to_owned(), None), ("Film.mkv".to_owned(), Some(proto::Clash::Rename))],
+        "the check, then the answer"
+    );
+    assert_eq!(find_torrent(&rt, 2).display_name(), "Film (2).mkv");
 }
 
 /// ⌘Z with something at the old name by then: refused, and the torrent keeps its new name; the

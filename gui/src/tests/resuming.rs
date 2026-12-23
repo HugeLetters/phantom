@@ -1,6 +1,6 @@
 //! Resume at Files don't match asks first (ADR 0015, rule 4), driven as a person would against the
-//! fake: "Replace your files with the torrent's? Yours go to the Trash." with Cancel and Replace;
-//! several torrents there get one dialog each in turn, "· 1 of 3", and "Apply to the remaining N";
+//! fake: "Replace your One with the torrent's? Yours goes to the Trash." with Keep yours, Cancel and
+//! Replace; each of the person's files gets a dialog in turn, "· 1 of 3", and "Apply to the remaining N";
 //! torrents that aren't there resume at once.
 
 use proto::{File, Priority, Status, TorrentCommand, TorrentId};
@@ -9,6 +9,7 @@ use rune::{Key, KeyEvent, Mods};
 use super::*;
 use crate::service::DiskChange;
 
+/// What the refusal says, of the torrent as a whole.
 const QUESTION: &str = "Replace your files with the torrent's? Yours go to the Trash.";
 
 /// Torrent 0 paused, and 1 to 3, each of one file, the person's own at its path.
@@ -38,7 +39,34 @@ fn resume_sent(probe: &crate::service::Probe) -> Vec<Vec<TorrentId>> {
 }
 
 fn replace_sent(probe: &crate::service::Probe) -> Vec<Vec<TorrentId>> {
-    probe.commands().into_iter().filter(|(_, c)| *c == TorrentCommand::Replace).map(|(ids, _)| ids).collect()
+    probe
+        .commands()
+        .into_iter()
+        .filter(|(_, c)| matches!(c, TorrentCommand::Replace { keep, .. } if keep.is_empty()))
+        .map(|(ids, _)| ids)
+        .collect()
+}
+
+/// Every Replace sent, with the files it keeps.
+fn replaces_with_keep(probe: &crate::service::Probe) -> Vec<(Vec<TorrentId>, Vec<usize>)> {
+    probe
+        .commands()
+        .into_iter()
+        .filter_map(|(ids, c)| match c {
+            TorrentCommand::Replace { keep, .. } => Some((ids, keep.into_iter().collect())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The dialog's question about `file`.
+fn question(file: &str) -> String {
+    format!("Replace your {file} with the torrent's? Yours goes to the Trash.")
+}
+
+/// Says yes to the file asked about.
+fn say_replace(rt: &mut Runtime<Phantom>) {
+    tap(rt, "replace-replace");
 }
 
 /// Selects torrents `ids` by their rows: a click, then ⌘-clicks are not needed, they are in a run.
@@ -52,7 +80,7 @@ fn select_rows(rt: &mut Runtime<Phantom>, first: TorrentId, last: TorrentId) {
 
 /// What the dialog's title says.
 fn title(rt: &Runtime<Phantom>) -> Option<String> {
-    texts(rt, "replace-dialog").into_iter().find(|t| t.starts_with("Replace your files"))
+    texts(rt, "replace-dialog").into_iter().find(|t| t.starts_with("Replace your "))
 }
 
 /// One torrent: Resume asks, the service is told nothing yet, Replace sends Replace, which runs it
@@ -67,11 +95,11 @@ fn resume_at_files_dont_match_asks_and_replace_answers_yes() {
     assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
     tap(&mut rt, "rows/1");
     row_pick(&mut rt, 1, "Resume");
-    assert_eq!(title(&rt).as_deref(), Some(QUESTION), "it asks, with no counter for one");
+    assert_eq!(title(&rt), Some(question("One")), "it asks, with no counter for one");
     assert!(rt.find("replace-apply-to-rest").is_none(), "nothing more to ask");
     assert_eq!(resume_sent(&probe), [vec![1]], "the service was asked, and refused");
     assert!(replace_sent(&probe).is_empty(), "nothing is replaced before the answer");
-    tap(&mut rt, "replace-replace");
+    say_replace(&mut rt);
     assert!(rt.find("replace-dialog").is_none(), "answered");
     assert_eq!(replace_sent(&probe), [vec![1]]);
     assert_eq!(resume_sent(&probe).len(), 1, "Replace, not another Resume");
@@ -107,18 +135,18 @@ fn several_are_asked_in_turn_with_a_counter() {
     let mut rt = app(service);
     select_rows(&mut rt, 1, 3);
     row_pick(&mut rt, 1, "Resume");
-    assert_eq!(title(&rt), Some(format!("{QUESTION} · 1 of 3")));
-    assert_eq!(texts(&rt, "replace-body"), ["One"], "which torrent it is");
+    assert_eq!(title(&rt), Some(client::display::moving::clash_title(&question("One"), 1, 3)));
+    assert_eq!(texts(&rt, "replace-body")[0], "One", "which torrent it is");
     assert!(texts(&rt, "replace-apply-to-rest").iter().any(|t| t == "Apply to the remaining 2"));
-    tap(&mut rt, "replace-replace");
-    assert_eq!(title(&rt), Some(format!("{QUESTION} · 2 of 3")));
+    say_replace(&mut rt);
+    assert_eq!(title(&rt), Some(client::display::moving::clash_title(&question("Two"), 2, 3)));
     assert!(replace_sent(&probe).is_empty(), "nothing sent until the last is answered");
     tap(&mut rt, "replace-cancel");
-    assert_eq!(title(&rt), Some(format!("{QUESTION} · 3 of 3")));
+    assert_eq!(title(&rt), Some(client::display::moving::clash_title(&question("Three"), 3, 3)));
     assert!(rt.find("replace-apply-to-rest").is_none(), "none remain");
-    tap(&mut rt, "replace-replace");
+    say_replace(&mut rt);
     assert!(rt.find("replace-dialog").is_none());
-    assert_eq!(replace_sent(&probe), [vec![1, 3]]);
+    assert_eq!(replace_sent(&probe), [vec![1], vec![3]], "one Replace each");
     assert_eq!(find_torrent(&rt, 2).status, Status::FilesDontMatch, "the one that was cancelled");
 }
 
@@ -131,9 +159,9 @@ fn apply_to_the_remaining_answers_the_rest() {
     select_rows(&mut rt, 1, 3);
     row_pick(&mut rt, 1, "Resume");
     tap(&mut rt, "replace-apply-to-rest");
-    tap(&mut rt, "replace-replace");
+    say_replace(&mut rt);
     assert!(rt.find("replace-dialog").is_none(), "all answered");
-    assert_eq!(replace_sent(&probe), [vec![1, 2, 3]]);
+    assert_eq!(replace_sent(&probe), [vec![1], vec![2], vec![3]], "one Replace each");
     let mut rt = app(mismatched());
     select_rows(&mut rt, 1, 3);
     row_pick(&mut rt, 1, "Resume");
@@ -176,7 +204,7 @@ fn the_others_resume_at_once() {
     row_pick(&mut rt, 0, "Resume");
     assert_eq!(resume_sent(&probe), [vec![0, 1]], "one Resume for both");
     assert_eq!(find_torrent(&rt, 0).status, Status::Downloading);
-    assert_eq!(title(&rt).as_deref(), Some(QUESTION), "one asked about: no counter");
+    assert_eq!(title(&rt), Some(question("One")), "one asked about: no counter");
 }
 
 /// A row's toggle asks too; so does Space in the list; so does the palette's Resume.
@@ -199,11 +227,13 @@ fn a_resume_sent_without_asking_is_refused_with_the_question() {
     assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
 }
 
-/// A torrent of five files, four of them the person's own at their paths: the dialog lists three below the folder the
-/// torrent was added into (its own name first), then "and 1 more", a Reveal icon at the end of each; the torrent's name is
-/// no longer shown. The torrent's file Off isn't the person's, so it isn't listed.
-#[test]
-fn the_dialog_lists_the_persons_files_that_go_to_the_trash() {
+/// `n` files of a torrent, all the person's own at their paths, asked about by its Resume.
+fn asked_files(n: usize) -> (Runtime<Phantom>, crate::service::Probe) {
+    asked_files_after(n, 0.0)
+}
+
+/// The same, the torrent's details coming `secs` after they're asked for.
+fn asked_files_after(n: usize, secs: f64) -> (Runtime<Phantom>, crate::service::Probe) {
     let file = |index: usize| File {
         original: None,
         index,
@@ -216,27 +246,147 @@ fn the_dialog_lists_the_persons_files_that_go_to_the_trash() {
         on_disk: false,
         too_big: None,
     };
+    let theirs: Vec<usize> = (0..n).collect();
+    // One more, not the person's.
     let service = MemoryService::new()
         .with_torrents(vec![torrent(1, "Album")])
-        .with_files(1, (0..5).map(file).collect())
-        .with_not_its_own(1, &[0, 1, 2, 3]);
+        .with_files(1, (0..=n).map(file).collect())
+        .with_not_its_own(1, &theirs)
+        .details_after(secs);
+    let probe = service.probe();
     let mut rt = app(service);
     tap(&mut rt, "rows/1");
     row_pick(&mut rt, 1, "Resume");
-    let said = texts(&rt, "replace-body");
-    for listed in ["Album/disc/0.flac", "Album/disc/1.flac", "Album/disc/2.flac", "and 1 more"] {
-        assert!(said.contains(&listed.to_owned()), "{listed} in {said:?}");
+    (rt, probe)
+}
+
+/// Each of the person's files has its own dialog, below the folder the torrent was added into, a Reveal icon at its end; one
+/// that isn't theirs isn't asked about. Nothing is sent before the last answer; then the files kept
+/// go by index.
+#[test]
+fn each_of_the_persons_files_is_asked_about_and_those_kept_are_sent_by_index() {
+    let (mut rt, probe) = asked_files(4);
+    for (i, key) in ["replace-replace", "replace-keep", "replace-replace", "replace-keep"].into_iter().enumerate() {
+        let asked = format!("Replace your {i}.flac with the torrent's? Yours goes to the Trash · {} of 4", i + 1);
+        assert_eq!(title(&rt).map(|t| t.replace('\u{a0}', " ")), Some(asked));
+        assert_eq!(texts(&rt, "replace-body"), [format!("Album/disc/{i}.flac")]);
+        assert!(rt.find("replace-reveal").is_some());
+        assert!(replaces_with_keep(&probe).is_empty(), "nothing before the last answer");
+        tap(&mut rt, key);
     }
-    assert!(!said.iter().any(|t| t.contains("3.flac") || t.contains("4.flac") || t == "Album"), "only three, and not the name: {said:?}");
-    for key in ["replace-reveal-0", "replace-reveal-1", "replace-reveal-2"] {
-        assert!(rt.find(key).is_some(), "{key}");
-    }
-    assert!(rt.find("replace-reveal-3").is_none());
-    // Each path is `Ui::path`'s: its line, and the whole path on disk on hover.
-    assert!(super::generated::rect_of(&rt, "replace-path-0-line").is_some(), "a path line of Ui::path");
-    let first = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path-0")).expect("the first path");
-    let whole = first.help.expect("whole on hover");
-    assert!(whole.ends_with("Album/disc/0.flac") && std::path::Path::new(&whole).is_absolute(), "{whole}");
+    assert!(rt.find("replace-dialog").is_none());
+    assert_eq!(replaces_with_keep(&probe), [(vec![1], vec![1, 3])]);
+}
+
+/// "Apply to the remaining N" gives every file left the answer; Cancel after some answers sends nothing.
+#[test]
+fn keep_yours_applies_to_the_files_left_and_cancel_drops_the_answers() {
+    let (mut rt, probe) = asked_files(4);
+    tap(&mut rt, "replace-replace");
+    assert_eq!(texts(&rt, "replace-apply-to-rest"), ["Apply to the remaining 2"]);
+    tap(&mut rt, "replace-apply-to-rest");
+    tap(&mut rt, "replace-keep");
+    assert_eq!(replaces_with_keep(&probe), [(vec![1], vec![1, 2, 3])]);
+
+    let (mut rt, probe) = asked_files(4);
+    tap(&mut rt, "replace-replace");
+    tap(&mut rt, "replace-cancel");
+    assert!(rt.find("replace-dialog").is_none(), "the whole torrent");
+    assert!(replaces_with_keep(&probe).is_empty());
+}
+
+/// Keep yours pressed before the torrent's details came, which say which of its files are kept: the
+/// answer waits for them, then goes with every file kept, once.
+#[test]
+fn keep_yours_before_the_details_come_is_sent_once_they_do() {
+    let (mut rt, probe) = asked_files_after(3, 3.0);
+    tap(&mut rt, "replace-keep");
+    tap(&mut rt, "replace-replace");
+    tap(&mut rt, "replace-keep");
+    assert!(rt.find("replace-dialog").is_none(), "answered");
+    assert!(rt.state.pane.details.is_none() && replaces_with_keep(&probe).is_empty(), "its details are on their way");
+    wait(&mut rt, 4.0);
+    assert_eq!(replaces_with_keep(&probe), [(vec![1], vec![0, 2])]);
+    assert!(rt.state.pane.also.is_empty(), "nothing is watched for the dialog any more");
+}
+
+/// The same with several torrents selected, none of which the pane shows: Keep yours reaches each, and
+/// the list behind the dialog goes on following the service.
+#[test]
+fn keep_yours_reaches_every_torrent_of_a_selection() {
+    let service = mismatched();
+    let probe = service.probe();
+    let mut rt = app(service);
+    select_rows(&mut rt, 1, 3);
+    row_pick(&mut rt, 1, "Resume");
+    let had = find_torrent(&rt, 0).content.and_then(|c| c.progress_bytes);
+    tap(&mut rt, "replace-keep");
+    wait(&mut rt, 2.0);
+    assert_ne!(find_torrent(&rt, 0).content.and_then(|c| c.progress_bytes), had, "Zero goes on downloading in the list");
+    tap(&mut rt, "replace-apply-to-rest");
+    tap(&mut rt, "replace-keep");
+    wait(&mut rt, 1.0);
+    assert_eq!(replaces_with_keep(&probe), [(vec![1], vec![0]), (vec![2], vec![0]), (vec![3], vec![0])]);
+}
+
+/// An answer waiting for the details goes with its torrent, and one asked about again is the newer
+/// question's.
+#[test]
+fn an_answer_that_waits_goes_with_its_torrent_or_a_newer_question() {
+    let (mut rt, probe) = asked_files_after(1, 3.0);
+    tap(&mut rt, "replace-keep");
+    crate::model::command(&mut *rt.state.service, &[1], TorrentCommand::Remove);
+    wait(&mut rt, 4.0);
+    assert!(replaces_with_keep(&probe).is_empty() && rt.state.pane.also.is_empty(), "removed");
+
+    let (mut rt, probe) = asked_files_after(1, 3.0);
+    tap(&mut rt, "replace-keep");
+    row_pick(&mut rt, 1, "Resume");
+    assert!(rt.find("replace-dialog").is_some(), "asked again");
+    wait(&mut rt, 4.0);
+    assert!(replaces_with_keep(&probe).is_empty(), "the older answer isn't sent under the open question");
+    tap(&mut rt, "replace-cancel");
+    assert!(replaces_with_keep(&probe).is_empty());
+}
+
+/// A file that stopped matching while the dialog asked brings it back about that file alone: the answers
+/// given stay, shown in the list, and nothing changed meanwhile.
+#[test]
+fn a_file_that_stopped_matching_is_asked_about_alone_the_answers_kept() {
+    let (mut rt, probe) = asked_files(3);
+    tap(&mut rt, "replace-cancel");
+    // Asked while only these two didn't match: 1.flac came since.
+    rt.state.replacing = crate::model::replacing::showing_yours(&["Album"], &["Album/disc/0.flac", "Album/disc/2.flac"]);
+    settle(&mut rt);
+    tap(&mut rt, "replace-replace");
+    tap(&mut rt, "replace-keep");
+    let ask = rt.state.replacing.dialog().expect("asked again");
+    assert_eq!(ask.yours(), Some(std::path::Path::new("Album/disc/1.flac")));
+    assert_eq!((ask.at(), ask.of(), ask.remaining()), (3, 3, 0));
+    let said: Vec<_> = ask.listed().iter().map(|l| (l.current, l.answer)).collect();
+    assert_eq!(said, [(false, Some("Replace")), (true, None), (false, Some("Keep yours"))]);
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch, "nothing changed");
+    tap(&mut rt, "replace-replace");
+    assert!(rt.find("replace-dialog").is_none());
+    assert_eq!(replaces_with_keep(&probe).last(), Some(&(vec![1], vec![2])));
+}
+
+/// "Show all N" lists the files with the answers so far, as the clash dialog's does, and the dialog fits the smallest window.
+#[test]
+fn show_all_lists_the_persons_files_with_the_answers_so_far() {
+    let (mut rt, _) = asked_files(12);
+    rt.set_viewport((640.0, 320.0), 2.0);
+    settle(&mut rt);
+    tap(&mut rt, "replace-replace");
+    tap(&mut rt, "replace-keep");
+    assert_eq!(texts(&rt, "replace-show-all"), ["Show all 12"]);
+    tap(&mut rt, "replace-show-all");
+    let listed = rt.state.replacing.dialog().map(|a| a.listed()).unwrap();
+    let said: Vec<_> = listed.iter().take(4).map(|l| (l.current, l.answer)).collect();
+    assert_eq!(said, [(false, Some("Replace")), (false, Some("Keep yours")), (true, None), (false, None)]);
+    let dialog = super::generated::rect_of(&rt, "replace-dialog").expect("the dialog");
+    assert!(dialog[1] >= 0.0 && dialog[1] + dialog[3] <= 320.0, "{dialog:?}");
+    assert!(rt.find("replace-all").is_some());
 }
 
 /// A path longer than the dialog's line is cut by `Ui::path`, and only by it,
@@ -273,7 +423,7 @@ fn a_long_path_in_the_dialog_is_cut_once() {
         settle(&mut rt);
         tap(&mut rt, "rows/1");
         row_pick(&mut rt, 1, "Resume");
-        let path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path-0")).expect("the path, by Ui::path");
+        let path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path")).expect("the path, by Ui::path");
         let text = path.text.clone().unwrap_or_default();
         assert!(text.contains('…') && text.starts_with("Album/") && text.ends_with("/Track.flac"), "{w}x{h}: cut, its name kept: {text:?}");
         // Cut once, by Ui::path: what it shows fits the line it's drawn in, so the text cuts no more.

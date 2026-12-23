@@ -4,7 +4,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::engine::Progress;
-use proto::Answered;
+use proto::{Answered, Clash};
 
 /// Why a move isn't planned, as these tests tell it.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,7 +39,7 @@ fn plan(
         Err(other) => panic!("not a clash's: {other:?}"),
     }
     let files: Vec<(usize, PathBuf, PathBuf)> = files.iter().map(|(i, path)| (*i, path.clone(), new_path(path, name))).collect();
-    Ok(super::plan(from, to, hash, &files, &found, answer.map(|a| a.choice), renames, false))
+    Ok(super::plan(from, to, hash, &files, &found, answer, renames, false))
 }
 /// What the person does to a move's files after the stage's `k`th chunk (or file, renamed).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -127,7 +127,7 @@ fn answered(to: &Path, name: Option<&str>, choice: Clash) -> Answered {
         Err(Refused::Clash(found)) => found,
         Ok(_) | Err(_) => Vec::new(),
     };
-    Answered { choice, found }
+    Answered::all(choice, found)
 }
 
 fn bytes(n: usize) -> Vec<u8> {

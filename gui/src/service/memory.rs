@@ -1688,13 +1688,27 @@ impl MemoryService {
         }
         // Replace (#374): the person's files go to the Trash, each made again empty for the
         // torrent, which has none of it, as the engine's; then it's checked. Refused if another
-        // torrent's file is at one's path, as the engine's.
-        if *command == TorrentCommand::Replace {
+        // torrent's file is at one's path, as the engine's. Those the person keeps (#1332) are set
+        // Off first, as Set priority does, and stay.
+        if let TorrentCommand::Replace { keep, asked } = command {
             let phase = self.machines.get(&id).map(|m| m.state.phase.clone()).unwrap_or(Phase::Ready);
-            let theirs = match lifecycle::gate::over(&phase, &self.used_by_others(id)) {
+            let mut used = self.used_by_others(id);
+            used.retain(|i, _| !keep.contains(i));
+            let mut theirs = match lifecycle::gate::over(&phase, &used) {
                 Ok(theirs) => theirs,
                 Err(why) => return refused(why),
             };
+            let yours = self.yours(id);
+            if asked.as_ref().is_some_and(|asked| yours.iter().any(|path| !asked.contains(path))) {
+                return refused(TorrentRefusal::AsksFirst { yours });
+            }
+            let kept: Vec<usize> = theirs.intersection(keep).copied().collect();
+            if !kept.is_empty() {
+                if let Some(failed) = self.command_now(id, &TorrentCommand::SetPriority { files: kept, priority: proto::Priority::Off }) {
+                    return Some(failed);
+                }
+                theirs.retain(|i| !keep.contains(i));
+            }
             if let (Some(m), Some(files)) = (self.machines.get_mut(&id), self.files.get_mut(&id)) {
                 for f in files.iter_mut().filter(|f| theirs.contains(&f.index)) {
                     self.made += 1;
@@ -1740,7 +1754,7 @@ impl MemoryService {
             | TorrentCommand::Resume
             | TorrentCommand::Check
             | TorrentCommand::CancelCheck
-            | TorrentCommand::Replace => {}
+            | TorrentCommand::Replace { .. } => {}
         }
         self.refresh(id);
         self.changed = true;
@@ -1975,6 +1989,10 @@ impl MemoryService {
             let id = left.info.id;
             let same = self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash);
             let renamed = if same { self.rename(id, was, None) } else { Err(TorrentRefusal::NotInList) };
+            // The files it renamed on the way go back too (#1332), asking nothing, as a Place's undo.
+            if let (Ok(_), Some(placed)) = (&renamed, &left.placed) {
+                self.set_paths(id, placed);
+            }
             return renamed.map(|_| (left.undoable(of), Vec::new())).map_err(|why| {
                 let why = ::undo::rename_undo_refused(id, why);
                 Failure::Refused(Refusal::Undo { undo: left.undoable(of), why })
@@ -2287,7 +2305,7 @@ impl Service for MemoryService {
             if let Some(name) = names.get(&id) {
                 let at = AbsolutePath::new(to.join(name.as_str())).expect("absolute");
                 let lower = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
-                let there = proto::Found { path: at.clone(), dev: 1, ino: id, len: 0, secs: 0, nanos: 0 };
+                let there = proto::Found { index: 0, path: at.clone(), dev: 1, ino: id, len: 0, secs: 0, nanos: 0 };
                 if let Some(other) = self.anothers(id, &to, Some(name.as_str())) {
                     found.push(proto::Clashing { id, files: vec![there], other: Some(other) });
                 } else if self.taken_on_disk.iter().any(|p| lower(p) == lower(&at)) {
@@ -2323,16 +2341,6 @@ impl Service for MemoryService {
     fn free_name(&mut self, id: TorrentId, to: AbsolutePath, done: Done<Result<proto::FileName, Failure>>) {
         let name = self.free_name_for(id, &to);
         self.incoming.push(answer(done, name));
-    }
-
-    fn free_places(
-        &mut self,
-        id: TorrentId,
-        to: BTreeMap<usize, proto::FilePath>,
-        done: Done<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
-    ) {
-        let free = self.free_places_for(id, &to).map_err(|why| Failure::Refused(Refusal::Torrent { id, why }));
-        self.incoming.push(answer(done, free));
     }
 
     fn folders(&mut self, id: TorrentId, done: Done<Result<Vec<proto::FolderOnDisk>, Failure>>) {

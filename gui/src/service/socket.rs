@@ -189,15 +189,6 @@ impl Service for SocketService {
         self.run(move |c| c.free_name(id, to), done);
     }
 
-    fn free_places(
-        &mut self,
-        id: TorrentId,
-        to: BTreeMap<usize, proto::FilePath>,
-        done: Done<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
-    ) {
-        self.run(move |c| c.free_places(id, to), done);
-    }
-
     fn folders(&mut self, id: TorrentId, done: Done<Result<Vec<proto::FolderOnDisk>, Failure>>) {
         self.run(move |c| c.folders(id), done);
     }
