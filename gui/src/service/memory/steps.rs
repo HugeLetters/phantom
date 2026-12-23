@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::undo::{self, Arrival, Do, Holds, Observed, Part, StepPhase, Tally, What, view};
+use ::undo::{self, Arrival, Do, Holds, Observed, Part, StepPhase, What, view};
 use lifecycle::{Event, Phase, State};
 use proto::{Named, Priority, Refusal, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undone};
 

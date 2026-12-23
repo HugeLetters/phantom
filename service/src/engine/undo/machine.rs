@@ -70,7 +70,7 @@ pub fn sample_state() -> ::undo::State<Running, Entry> {
         let seq = i as u64 + 1;
         stack.push(::undo::Pressed { seq, done: Some(std::collections::BTreeMap::from([(e.id, e)])) });
     }
-    let running = Running { name: "t9".into(), info_hash: format!("{:040x}", 9), id: 9, listed: None, doing: Doing::Delete };
+    let running = Running { name: "t9".into(), info_hash: format!("{:040x}", 9), id: 9, listed: None, doing: super::Doing::Delete };
     stack.push(::undo::Pressed { seq: 4, done: None });
     steps.insert(
         4,
