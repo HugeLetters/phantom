@@ -6,6 +6,8 @@
 //! Round 7 keeps 25's content on closer slabs, 28 (A) and 29 (B), and opens and closes as one
 //! object: the slabs and the content on them scale together about the dialog's middle.
 //!
+//! Round 8 edges 28's slabs, 30–33 ([`Edge`]).
+//!
 //! The content never moves with the seed. From the environment, on top of round 4's `P5_KIND`
 //! (plus `long`: a name cut in the middle) and `P5_WIN`:
 //! - `P5_SEED`: the first opening's seed; each opening after it takes the next one;
@@ -67,9 +69,13 @@ fn title(font: TextStyle, (before, name, after): Title, w: f32, ink: Color, name
     }
 }
 
+/// This opening's seed.
+fn seed(st: &Stage) -> u32 {
+    env("P5_SEED").map_or(1, |v| v.parse::<u32>().expect("P5_SEED")).wrapping_add(st.closes)
+}
+
 fn recipe(st: &Stage) -> Recipe {
-    let seed: u32 = env("P5_SEED").map_or(1, |v| v.parse().expect("P5_SEED"));
-    let r = Recipe::seeded(seed.wrapping_add(st.closes));
+    let r = Recipe::seeded(seed(st));
     let mid = Recipe {
         flip: false,
         steep_top: true,
@@ -112,7 +118,7 @@ struct Look {
 fn look(opt: u8) -> Look {
     match opt {
         25 => Look { gaps: (22.0, 24.0), fit: LOOSE, body: face("nunito", 13.0), row_h: 28.0, accents: false },
-        28 => Look { fit: CLOSE, ..look(25) },
+        28 | 30..=33 => Look { fit: CLOSE, ..look(25) },
         29 => Look { fit: TIGHT, gaps: (22.0, 17.0), ..look(25) },
         _ => Look { gaps: (10.0, 12.0), fit: Fit { margin: 16.0, ..LOOSE }, body: face("jost", 14.5), row_h: 27.0, accents: opt == 27 },
     }
@@ -177,7 +183,11 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
     let bar = {
         let left = if lk.accents { (left_edge(&quads, head_h * 0.6) - 13.0).max(9.0 - x0) } else { 0.0 };
         let quad = vec![[left - 3.0, 2.0], [bar_w + 5.0, -5.0], [bar_w - 2.0, bar_h + 1.0], [left + 6.0, bar_h + 1.0]];
-        let mut sh = Shape::new().fill(quad, paper());
+        let mut sh = Shape::new();
+        if let Some(d) = bar_shadow(st.opt) {
+            sh = sh.fill(moved(&quad, d, d), black());
+        }
+        sh = sh.fill(quad, paper());
         if lk.accents {
             sh = scraps(sh, left, bar_w, bar_h);
         }
@@ -200,7 +210,7 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
     let line = |t: &str, c: Color, room: f32, h: f32| {
         row().w(room).h(h).items_center().child(text(t.to_owned()).font(lk.body).color(c).truncate_middle().shrink().min_w(0.0))
     };
-    let muted = hex(if matches!(st.opt, 25 | 28 | 29) { "#dedede" } else { "#f4f2ec" });
+    let muted = hex(if matches!(st.opt, 25 | 28..=33) { "#dedede" } else { "#f4f2ec" });
     let body = match kind.as_str() {
         "remove" => line("Their files stay in the Downloads folder.", muted, w, body_h),
         "move" => {
@@ -258,10 +268,11 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
         content = content.inert();
     }
     let root = el().w(win_w).h(win_h).child(dialog_scrim(s, 21, pose.scrim));
-    let card = [posed_slabs(&quads, &pose, (x0, y0)), at(content, x0, y0)];
+    let edge = Edge::of(st.opt, seed(st)).fitted(&quads, (x0, y0), win);
+    let card = [posed_slabs(&quads, &pose, edge, (x0, y0)), at(content, x0, y0)];
     let root = if as_one {
         // The dialog's middle is the window's, which is what the transform turns about.
-        let k = within(one_scale(lf), &quads, (x0, y0));
+        let k = within(one_scale(lf), &quads, edge.reach(), (x0, y0));
         let whole = card.into_iter().fold(el().size(win_w, win_h), El::child);
         root.child(at(whole.transform_matrix([k, 0.0, 0.0, k, 0.0, 0.0]).pixel_snap(false).instant_changes(), 0.0, 0.0))
     } else {
@@ -297,12 +308,13 @@ fn one_scale(lf: Result<f32, f32>) -> f32 {
 }
 
 /// `k`, its overshoot cut so that no slab's corner passes the window's edge: all of the dialog
-/// gives way together, where round 5's pose stopped each corner on its own.
-fn within(k: f32, quads: &[Quad; 2], (x0, y0): (f32, f32)) -> f32 {
+/// gives way together, where round 5's pose stopped each corner on its own. `edge` is how far the
+/// slabs' edge goes past them: up and left, down and right.
+fn within(k: f32, quads: &[Quad; 2], edge: [f32; 2], (x0, y0): (f32, f32)) -> f32 {
     /// The snap's highest.
     const MOST: f32 = 0.0545;
     let (win_w, win_h) = crate::win();
-    let half = |p: f32, win: f32| (p - win / 2.0).abs() / (win / 2.0 - 2.0);
+    let half = |p: f32, win: f32| (win / 2.0 - p + edge[0]).max(p - win / 2.0 + edge[1]) / (win / 2.0 - 2.0);
     let reach = quads.iter().flatten().map(|p| half(x0 + p[0], win_w).max(half(y0 + p[1], win_h))).fold(0.0, f32::max);
     1.0 + (k - 1.0) * if k > 1.0 { ((1.0 / reach - 1.0) / MOST).clamp(0.0, 1.0) } else { 1.0 }
 }
@@ -329,19 +341,145 @@ fn one_pose(lf: Result<f32, f32>) -> StackPose {
     }
 }
 
+/// Round 8: what edges the two slabs, drawn from them as they lie in each frame, so it opens and
+/// closes with them. Each is one edge round the pair, never one between the slabs.
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    None,
+    /// A hard black shadow.
+    Shadow,
+    /// The buttons' frame: an off-white line and a hard black shadow.
+    Frame,
+    /// The game's dialogs: an off-white rim of uneven width with a black band round it.
+    Rim {
+        seed: u32,
+    },
+    /// The default button's coloured copy, in red: a black band, and a copy of the pair behind it.
+    Copy,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Edge {
+    kind: Kind,
+    /// All its widths' scale: under 1 where the window has no room for it.
+    k: f32,
+}
+
+impl Edge {
+    fn of(opt: u8, seed: u32) -> Edge {
+        let kind = match opt {
+            30 => Kind::Shadow,
+            31 => Kind::Frame,
+            32 => Kind::Rim { seed },
+            33 => Kind::Copy,
+            _ => Kind::None,
+        };
+        Edge { kind, k: 1.0 }
+    }
+
+    /// How far it goes past the slabs: up and left, down and right.
+    fn reach(self) -> [f32; 2] {
+        let r: [f32; 2] = match self.kind {
+            Kind::None => [0.0, 0.0],
+            Kind::Shadow => [0.0, 11.0],
+            Kind::Frame => [2.5, 11.0],
+            Kind::Rim { .. } => [11.5, 11.5],
+            Kind::Copy => [3.0, 11.0],
+        };
+        r.map(|v| v * self.k)
+    }
+
+    /// Its size where the slabs lie this near the window's edge: it stops 2 points short of it.
+    fn fitted(self, quads: &[Quad; 2], (x0, y0): (f32, f32), (win_w, win_h): (f32, f32)) -> Edge {
+        let room = quads.iter().flatten().fold([f32::MAX; 2], |r, p| {
+            let (x, y) = (x0 + p[0], y0 + p[1]);
+            [r[0].min(x).min(y), r[1].min(win_w - x).min(win_h - y)]
+        });
+        let k = room.iter().zip(self.reach()).map(|(room, want)| (room - 2.0) / want.max(1e-3)).fold(1.0, f32::min);
+        Edge { k: k.max(0.0), ..self }
+    }
+
+    /// The slabs with it: each colour's two quads, from the bottom up.
+    fn layers(self, slabs: &[Vec<[f32; 2]>; 2]) -> Vec<([Vec<[f32; 2]>; 2], Color)> {
+        let k = self.k;
+        let both = |f: &dyn Fn(usize, &[[f32; 2]]) -> Vec<[f32; 2]>| [f(0, &slabs[0]), f(1, &slabs[1])];
+        let mut under = match self.kind {
+            Kind::None => vec![],
+            Kind::Shadow => vec![(both(&|_, q| moved(q, 11.0 * k, 11.0 * k)), black())],
+            Kind::Frame => {
+                vec![(both(&|_, q| moved(&inflate(q, 2.5 * k), 8.5 * k, 8.5 * k)), black()), (both(&|_, q| inflate(q, 2.5 * k)), paper())]
+            }
+            Kind::Rim { seed } => {
+                let rim = |i: usize, q: &[[f32; 2]], more: f32| {
+                    let r = |n: usize| noise(seed.wrapping_mul(7717).wrapping_add((n + 8 * i) as u32));
+                    // Each side is thin at one end and thick at the other.
+                    let ends = std::array::from_fn(|s| {
+                        let (thin, thick) = (1.5 + r(s), 4.5 + 3.0 * r(s + 4));
+                        let e = if (s + seed as usize).is_multiple_of(2) { [thin, thick] } else { [thick, thin] };
+                        e.map(|v| (v + more) * k)
+                    });
+                    widened(q, ends)
+                };
+                vec![(both(&|i, q| rim(i, q, 4.0)), black()), (both(&|i, q| rim(i, q, 0.0)), paper())]
+            }
+            Kind::Copy => {
+                let copy = |i: usize, q: &[[f32; 2]]| {
+                    let mut c = moved(&inflate(q, 3.0 * k), 8.0 * k, 8.0 * k);
+                    if i == 0 {
+                        // The upper one's starts further in: where that slab sticks out at the left,
+                        // its copy would show under the step as a stray red chip.
+                        let part = 60.0 / (c[1][0] - c[0][0]);
+                        let along = |a: [f32; 2], b: [f32; 2]| [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part];
+                        (c[0], c[3]) = (along(c[0], c[1]), along(c[3], c[2]));
+                    }
+                    c
+                };
+                vec![(both(&copy), red()), (both(&|_, q| inflate(q, 3.0 * k)), black())]
+            }
+        };
+        under.push((slabs.clone(), hex(GREY)));
+        under
+    }
+}
+
+/// How far down and right the title bar's black shadow falls, if it has one.
+fn bar_shadow(opt: u8) -> Option<f32> {
+    (opt == 30).then_some(4.0)
+}
+
+/// A clockwise quad with each side moved out, by one distance at its start and another at its end.
+fn widened(q: &[[f32; 2]], ends: [[f32; 2]; 4]) -> Vec<[f32; 2]> {
+    let side = |i: usize| {
+        let (a, b) = (q[i], q[(i + 1) % 4]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.hypot(dy).max(1e-4);
+        let out = |p: [f32; 2], d: f32| [p[0] + dy / l * d, p[1] - dx / l * d];
+        (out(a, ends[i][0]), out(b, ends[i][1]))
+    };
+    (0..4)
+        .map(|i| {
+            let ((a, b), (c, d)) = (side((i + 3) % 4), side(i));
+            let (r, s) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
+            let t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / (r[0] * s[1] - r[1] * s[0]);
+            [a[0] + r[0] * t, a[1] + r[1] * t]
+        })
+        .collect()
+}
+
 /// The two slabs over the window, in round 5's pop-in.
-fn posed_slabs(quads: &[Quad; 2], pose: &StackPose, (x0, y0): (f32, f32)) -> El {
+fn posed_slabs(quads: &[Quad; 2], pose: &StackPose, edge: Edge, (x0, y0): (f32, f32)) -> El {
     let (win_w, win_h) = crate::win();
-    let mut sh = Shape::new();
-    for (q, (k, turn)) in quads.iter().zip(pose.slabs) {
+    let posed = std::array::from_fn(|i| {
+        let (q, (k, turn)) = (&quads[i], pose.slabs[i]);
         let mid = |i: usize| q.iter().map(|p| p[i]).sum::<f32>() / 4.0;
         let (cx, cy) = (mid(0), mid(1));
         let place = |p: [f32; 2]| {
             let (x, y) = (x0 + cx + (p[0] - cx) * k, y0 + cy + (p[1] - cy) * k);
             [x.clamp(2.0, win_w - 2.0), y.clamp(2.0, win_h - 2.0)]
         };
-        sh = sh.fill(turned(q, turn, cx, cy).into_iter().map(place).collect::<Vec<_>>(), hex(GREY));
-    }
+        turned(q, turn, cx, cy).into_iter().map(place).collect::<Vec<_>>()
+    });
+    let sh = edge.layers(&posed).into_iter().fold(Shape::new(), |sh, ([upper, lower], c)| sh.fill(upper, c).fill(lower, c));
     layer(sh, win_w, win_h).opacity(pose.alpha).instant_changes()
 }
 
@@ -354,4 +492,40 @@ fn outlines(quads: &[Quad; 2], (w, h): (f32, f32), (x0, y0): (f32, f32)) -> El {
         hex("#ffffff"),
     );
     layer(sh, win_w, win_h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// At rest, for any shape: the edge stays in the window, and the slabs lie on all of its rim.
+    #[test]
+    fn the_edges_fit() {
+        for win in [(960.0, 600.0), (640.0, 320.0)] {
+            for (w, h) in [(484.0, 160.0), (300.0, 96.0), (win.0 - 2.0 * ROOM[0], win.1 - 2.0 * ROOM[1])] {
+                let at = ((win.0 - w) / 2.0, (win.1 - h) / 2.0);
+                for seed in 0..3000 {
+                    let quads = slabs(&Recipe::seeded(seed), Content { w, h, top: [16.0, 0.0] }, &CLOSE, win);
+                    let placed = quads.map(|q| moved(&q, at.0, at.1));
+                    for opt in 30..=33 {
+                        let what = format!("option {opt}, seed {seed}, {w} × {h} in {win:?}");
+                        let layers = Edge::of(opt, seed).fitted(&quads, at, win).layers(&placed);
+                        for p in layers.iter().flat_map(|(two, _)| two.iter().flatten()) {
+                            assert!(p[0] >= 0.0 && p[0] <= win.0 && p[1] >= 0.0 && p[1] <= win.1, "{p:?} is off the window: {what}");
+                        }
+                        if opt == 32 {
+                            for (rim, slab) in layers[1].0.iter().zip(&placed) {
+                                for (i, p) in (0..4).flat_map(|i| slab.iter().map(move |p| (i, p))) {
+                                    let (a, b) = (rim[i], rim[(i + 1) % 4]);
+                                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                                    let depth = (dx * (p[1] - a[1]) - dy * (p[0] - a[0])) / dx.hypot(dy);
+                                    assert!(depth > 0.5, "the rim is {depth} wide: {what}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

@@ -143,6 +143,28 @@ runs past the end at 100 and is cut flush by the track's edge, so 100 lines up w
 | Fetching | a paper shard sliding to and fro over the whole bar; with progress, a pale paper fill (55%) under it |
 | Error | a torn red edge with a bolt just past it, the bar twitching now and then; near the end the edge stops 20 points short and the bolt itself stretches right until the red fills the bar |
 
+### Dialog
+
+Settled on the desk over rounds 1–7 (#1012). Scene `phantom-thieves-dialog-28` draws it, with
+`P5_DESTR=4` for the destructive button; the code is `src/slabs.rs` and `src/foundation/titled.rs`.
+
+- **Scrim:** a black tint with drifting charcoal hatch lines, swept in from the left.
+- **Panel:** two offset slabs of one grey (`#424242`) that read as one stepped shape, the content
+  lying across both.
+  - **Shape:** picked at random at each opening, within the bounds of `slabs::CLOSE`: 20 of grey
+    round the content (12 at least), steps of 16–32, edges rising to the right by 1–4.8°, sides
+    leaning 3–7°. Content that grows stretches the same shape.
+- **Title:** Jost Heavy 23, black, on an off-white bar slanted by 1.6°, at most two lines; a file's
+  name is cut in the middle.
+- **Body:** Nunito Bold 13.
+- **Opening (0.2 s):** slabs, title, text and buttons grow from 55% as one object, overshoot by
+  about 5% and settle. The content shows while it's still growing.
+- **Closing (0.13 s):** the same object shrinks to 60% as it fades, the content first.
+- **Rejected:** a red file name, torn scraps, a bar running past the slab's edge, heavier body text,
+  zigzag edges, two different greys.
+- **Open:** what edges the slabs (round 8, scenes 30–33). Whatever it is, it's drawn from the slabs in
+  each frame, so it opens and closes with them, and it narrows where the window has no room.
+
 ### Status bar
 
 The ghost mask sits by "Connected" on a black strip, with the totals on the right.
