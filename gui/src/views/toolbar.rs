@@ -129,11 +129,12 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
     let field = ui
         .text_field("magnet-field", &s.magnet, "Magnet link")
         .placeholder(placeholder)
+        .refused(note.is_some())
+        .disabled(away)
         .on_edit(|s: &mut Phantom| &mut s.magnet)
         .on_submit(|s: &mut Phantom, _| submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.screen.refocus_link, false))
         .build();
     let field = row().w(band.field()).child(field.grow(1.0).min_w(0.0));
-    let field = if away { field.inert().opacity(0.5) } else { field };
     let field = row().key("band-field").gap(band.gap).center_y().child(field).child(add).child(add_file);
     // Each side's free room is what keeps the field in the window's middle.
     let free = |key: &'static str, side: BandSide, width: f32| {

@@ -105,16 +105,20 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let mut body = col().key("body").w_full().grow(1.0).min_h(0.0).px(sp.margin).child(list);
     if let Some(torrent) = shown_torrent(&s.table, &s.torrents, &s.pane).filter(|_| connected) {
         let files = torrent.content.map(|_| s.pane.details.as_ref().filter(|d| d.id == torrent.id).map_or(1, |d| d.files.len()));
-        if layout::pane_most(room) >= layout::PANE_LEAST {
+        let header = details::header_room(ui);
+        if layout::pane_most(room) >= layout::pane_least(header) {
             s.screen.pane_opened.set(false);
         }
-        let pane = layout::pane(room, details::content(torrent, files), s.prefs.dragged(), s.torrents.len(), s.screen.pane_opened.get());
+        let opened = s.screen.pane_opened.get();
+        let pane = layout::pane_with(room, details::content(torrent, files), s.prefs.dragged(), s.torrents.len(), opened, header);
         let shape = PaneShape { header: pane.header, width };
         // Keyed by the torrent: another one's pane takes this marker away, and the focus that was
         // in the pane (its files, its Rename field, Copy on Info) goes to the list's selected row
         // instead of nowhere (#364). Focus elsewhere, and a pane that stays, are left alone.
         let marker = el().key(format!("pane-of-{}", torrent.id)).w(0.0).h(0.0).focus_return("table");
-        body = body.child(divider(ui, room, pane.height)).child((look.screens.details)(s, ui, torrent, shape).h(pane.height).child(marker));
+        body = body
+            .child(divider(ui, room, pane.height, layout::pane_least(header)))
+            .child((look.screens.details)(s, ui, torrent, shape).h(pane.height).child(marker));
         // Under the rename field, while what was typed in it isn't a name, until the next keystroke.
         if let Some(why) = s.rename.note().filter(|_| s.rename.editing(torrent.id)) {
             ui.tooltip_under("rename-note", details::RENAME_FIELD, &client::display::name_problem(why), &mut overlays);
@@ -187,8 +191,8 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
 /// pane never under a one-line header over one file nor into the list's header and five rows (a drag
 /// from a collapsed pane opens it at its least, over them); let
 /// go, its height is kept (`gui.json`).
-fn divider(ui: &Ui, room: f32, height: f32) -> El {
-    let clamp = move |h: f32| h.clamp(layout::PANE_LEAST, layout::pane_most(room).max(layout::PANE_LEAST));
+fn divider(ui: &Ui, room: f32, height: f32, least: f32) -> El {
+    let clamp = move |h: f32| h.clamp(least, layout::pane_most(room).max(least));
     ui.divider(ui.spacing().divider).key("divider").on_drag(move |s: &mut Phantom, d: &mut Drag, _: &mut Tx| match d.phase {
         Phase::Down => {
             d.data = height;

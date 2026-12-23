@@ -31,6 +31,8 @@ struct Store {
     now: Cell<f64>,
     /// A spring is still on its way: the window draws another frame.
     moving: Cell<bool>,
+    /// The window reduces motion, as its view last told Rune ([`Ui::motion`]).
+    reduced: Cell<bool>,
 }
 
 struct Entry {
@@ -62,6 +64,11 @@ impl Locals {
     /// The window's clock as its poll last read it, in seconds.
     pub(super) fn now(&self) -> f64 {
         self.0.now.get()
+    }
+
+    /// Whether the window reduces motion, as its view last told Rune.
+    pub(super) fn set_reduced(&self, reduced: bool) {
+        self.0.reduced.set(reduced);
     }
 
     /// Something drawn from the clock is still changing: the window draws another frame.
@@ -132,6 +139,12 @@ impl Ui {
     pub fn clock(&self) -> f64 {
         self.locals.keep_drawing();
         self.locals.now()
+    }
+
+    /// Whether the window reduces motion (the Mac's Reduce Motion, or the look's Motion): a
+    /// block drawn from the clock, such as a shake, then doesn't move.
+    pub fn reduced_motion(&self) -> bool {
+        self.locals.0.reduced.get()
     }
 
     /// `name`'s value for the element keyed `key`, gliding toward `target` on `spring` and kept

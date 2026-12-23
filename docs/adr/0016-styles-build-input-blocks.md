@@ -110,6 +110,53 @@ needs a taller band sets its `toolbar` height there, as Phantom Thieves does (54
 list's edges, where a highlight may draw (`list_bleed`: Phantom 0, Phantom Thieves the window's
 margin): where it's 0, every list lays out and clips as before it existed.
 
+**A text field: the style frames Rune's editing, and never takes it over.** A boxed single-line
+field's slot gets the field's data (its key, placeholder, the height the screen gave it) and flags
+(focused, refused, empty, off), its wiring (`FieldWiring`) and an `Editor`: Rune's text editing with
+Phantom's handlers on it (`on_edit`, submit, keys, change), which it places once, boxed in
+rune-kit's box or plain inside a frame of its own. Phantom keys what the slot returns. A field has
+no hovered flag until a style needs one.
+
+**Where the text sits is the style's length.** A style sets `field_text` in its `Spacing`: how far
+the field's text sits in from either end (Phantom 8 points, Phantom Thieves 12, its slab's). The
+`Editor` puts the text there, boxed or plain, so a style draws its frame inside its own box and
+the whole box takes a press. A screen that opens a field over a text (Rename, over the pane's name
+or a file's) lays out with the same length: the field reaches `field_text` left of the text, so
+the text stays where it was in every style.
+
+**The room around the field is the style's too.** A style sets `field_margin` in its `Spacing`:
+how far its frame draws past the field's box on each side (its rim, its shadow, a refused copy,
+the shake), Phantom none, Phantom Thieves 10, 8, 11 and 9 points (left, top, right, bottom). A
+screen that sets a field where something else is close keeps that room clear, so the frame fits
+where it's placed: Rename keeps it in the pane's header, around the name, before the size and over
+the path's line, and the header is that much roomier in that style, the name shown or edited (the
+model lays out the pane with it). The text inset is the field's padding; the margin is the room
+around it. A field set in open room needs nothing.
+
+**Off is a flag the style draws.** A field that's off (Add's link field with no service to add to)
+is told so, and Phantom makes what the slot returns inert: it takes no focus, typing or press. The
+look is the style's, as a button's off look is: Phantom's is the field at half its opacity, as the
+screen drew it before; Phantom Thieves' is its button's off look on the slab.
+
+| the style may | the style may not |
+|---|---|
+| draw the frame, the focus, the refused and the off looks, past the box if it likes | move the text from where `field_text` and the middle of its height put it, so nothing moves as a field opens or closes (a refusal's shake aside) |
+| say where the text sits (`field_text`), and the room its frame takes around the box (`field_margin`) | draw past `field_margin` |
+| shake the whole field briefly as it's refused (the frame, the text, the caret and the selection, as one), back where it was within a moment, and not at all while the window reduces motion (`Ui::reduced_motion`) | shake the text apart from its frame: the letters would slide inside a still slab |
+| set the text's font, unless the screen set one to match a text the field stands in for (Rename's heading) | change the caret's behaviour, selection, IME, typing, undo, the keys, or what the value is |
+| set the text's and the caret's color, and the selection's | change how the text reads: transform it (upper case, ransom letters), hide or replace characters |
+| draw the placeholder (it gets the text and `empty`), inert, one line | change the field's height when the screen sets one |
+| keep local state and springs, as any block | draw the refusal's note: the screen draws it, the one shared look (the error icon before the text), which becomes the kit's Tooltip part |
+
+Refused shows as the style likes but never as a red outline: the note says why. The rest of
+the field's look is the style's, as any block's. A style that wants a field that behaves
+otherwise (a search field that completes) needs a screen of its own, as with commands above.
+
+The field's wiring is for a style that builds the field from a kit component of its own: it
+holds the text (`value`), and hands out `on_change`, carrying the new text, which Phantom puts in
+its state and follows with the field's own change, and `on_submit`, Return's. Phantom attaches
+nothing to a field: the editor takes the focus and the keys. Every rule in this table still holds.
+
 ## Kit components
 
 A style may build a control out of a UI-kit component that has handlers of its own: rune-kit's
@@ -254,6 +301,23 @@ keeps frames coming while it's read, so a style pays for such motion only while 
   exists to stop.
 - **Rows: the cells handed as columns, the slot laying them out.** The header and the column
   grips are laid out by the same widths; a style that laid out its own cells would part them.
+- **A field's slot builds the editor from the value and Phantom's handlers:** each style would
+  rebuild what IME, the caret and selection need, and could get it wrong in a way only that style
+  shows; the `Editor` keeps the editing in one place and lets a style change only how it looks.
+- **One text inset for every style** (8 points, the first build): a frame that wants its text
+  further in had to draw past the field's box, and that sliver took no press (Phantom Thieves' slab
+  reached 4 points out). A style draws its own frame, so it says its own inset (the user's B).
+- **A lighter frame where a field opens in place** (Rename: Phantom Thieves' slab with no shadow
+  over the pane's name), so the frame fits the room the screen has: every tight place would get a
+  look of its own. The style says the room its frame takes, and the screen keeps it (the user's
+  choice).
+- **Only the frame shaking on a refusal, the text still** (built in round 3, so the letters don't
+  jump as they're read): side by side, the user kept the whole field shaking, as first built.
+- **The screen dimming a field that's off** (Add's, at half its opacity, from outside the slot):
+  every style showed a faded copy of its field rather than an off look of its own, while buttons
+  draw theirs (the user's B).
+- **A field's look of refused as a ring in Phantom's error color:** the user ruled out a red
+  outline on any refused field; the note, with its error icon, says it.
 - **A store of eased amounts Phantom keeps for every block:** a style that draws from flags alone,
   or eases its own way, pays for it anyway; the spring helper on local state gives the same.
 

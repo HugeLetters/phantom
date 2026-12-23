@@ -134,11 +134,35 @@ fn kit_button<S: 'static>(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
     wiring.hand_over(button.build(ui.tokens()))
 }
 
+/// What a kit field was handed, by the field's key: what changes its text, and what submits it.
+pub(super) type KitField = (Rc<dyn Fn(&mut crate::model::Phantom, String, &mut Tx)>, Rc<dyn Fn(&mut crate::model::Phantom, &mut Tx)>);
+
+thread_local! {
+    /// Each kit field's handlers, as its last build handed them out.
+    pub(super) static KIT_FIELDS: RefCell<Vec<(String, KitField)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A field a kit component would draw: Phantom's own drawing, handed over, with the field's
+/// change and submit taken from its wiring ([`KIT_FIELDS`]), as a kit's text input would be given
+/// them.
+fn kit_field(ui: &Ui, d: &crate::ui::FieldData, editor: crate::ui::Editor, wiring: &crate::ui::FieldWiring) -> El {
+    assert_eq!(wiring.value().is_empty(), d.flags.empty, "the wiring holds the field's text");
+    let handlers: KitField = (Rc::new(wiring.on_change::<crate::model::Phantom>()), Rc::new(wiring.on_submit::<crate::model::Phantom>()));
+    KIT_FIELDS.with(|f| f.borrow_mut().push((d.key.to_owned(), handlers)));
+    let drawn = (Blocks::phantom(crate::style::phantom::icon).field)(ui, d, editor, wiring);
+    wiring.hand_over(drawn)
+}
+
 /// A style whose buttons are rune-kit's own, with the kit's handlers ([ADR 0016]): what the
 /// wiring hands out instead of attaching.
 struct KitStyle;
 
 static KIT: KitStyle = KitStyle;
+
+/// The kit sample style, for other tests.
+pub(super) fn kit_style() -> &'static dyn Style {
+    &KIT
+}
 
 impl Style for KitStyle {
     fn id(&self) -> &'static str {
@@ -159,7 +183,11 @@ impl Style for KitStyle {
             colors: Colors::of(&tokens),
             spacing: Spacing::phantom(),
             tokens,
-            blocks: BlockOverrides { button: Some(Rc::new(kit_button::<crate::model::Phantom>)), ..Default::default() },
+            blocks: BlockOverrides {
+                button: Some(Rc::new(kit_button::<crate::model::Phantom>)),
+                field: Some(Rc::new(kit_field)),
+                ..Default::default()
+            },
             screens: Default::default(),
             app_icon: "phantom",
             motion: Default::default(),
@@ -442,7 +470,7 @@ fn in_style(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
 }
 
 /// [`in_style`] on `service`.
-fn in_style_with(style: &'static dyn Style, service: MemoryService) -> Runtime<crate::model::Phantom> {
+pub(super) fn in_style_with(style: &'static dyn Style, service: MemoryService) -> Runtime<crate::model::Phantom> {
     let mut rt = app(service);
     rt.update(move |s, _| {
         for half in [Appearance::Light, Appearance::Dark] {
@@ -471,7 +499,7 @@ fn wired<S: 'static>(rt: &Runtime<S>) -> Vec<(String, [f32; 4])> {
 }
 
 /// Every style there is, and those begun.
-fn every_style() -> impl Iterator<Item = &'static dyn Style> {
+pub(super) fn every_style() -> impl Iterator<Item = &'static dyn Style> {
     styles().iter().chain(begun()).copied().chain([&KIT as &'static dyn Style])
 }
 

@@ -221,13 +221,34 @@ pub enum Header {
 }
 
 impl Header {
-    /// Its height with the tabs: a row under a whole header, at the right of a one-line one.
+    /// Its height with the tabs: a row under a whole header, at the right of a one-line one;
+    /// Phantom's, with no style's room in it.
+    #[cfg(test)]
     pub fn height(self) -> f32 {
+        self.height_with(HeaderRoom::NONE)
+    }
+
+    /// Its height with the tabs and the style's `room` for a field opened in it.
+    pub fn height_with(self, room: HeaderRoom) -> f32 {
         match self {
-            Header::Whole => HEADER_PAD + NAME_LINE + LINE + TABS,
-            Header::OneLine | Header::Collapsed => HEADER_PAD + NAME_LINE,
+            Header::Whole => HEADER_PAD + NAME_LINE + LINE + TABS + room.whole,
+            Header::OneLine | Header::Collapsed => HEADER_PAD + NAME_LINE + room.one_line,
         }
     }
+}
+
+/// What a style adds to the pane's header so a field opened over its name (Rename) has the room
+/// its frame takes around the field's box (the style's `field_margin`): to a whole header, and to
+/// a one-line one. Phantom adds nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeaderRoom {
+    pub whole: f32,
+    pub one_line: f32,
+}
+
+impl HeaderRoom {
+    #[cfg(test)]
+    pub const NONE: HeaderRoom = HeaderRoom { whole: 0.0, one_line: 0.0 };
 }
 
 /// The pane as drawn: its height and its header's shape.
@@ -247,9 +268,9 @@ pub struct PaneContent {
 }
 
 impl PaneContent {
-    fn height(self, header: Header) -> f32 {
+    fn height(self, header: Header, room: HeaderRoom) -> f32 {
         let files = self.files.map_or(NO_FILES, |n| TABLE_HEADER + n.max(1) as f32 * ROW);
-        header.height() + files.max(2.0 * INFO_PAD + self.info as f32 * INFO_LINE)
+        header.height_with(room) + files.max(2.0 * INFO_PAD + self.info as f32 * INFO_LINE)
     }
 }
 
@@ -261,27 +282,40 @@ pub fn pane_most(room: f32) -> f32 {
 /// The least the divider can make the pane: a one-line header, holding the tabs, over one file.
 pub const PANE_LEAST: f32 = HEADER_PAD + NAME_LINE + TABLE_HEADER + ROW;
 
+/// [`PANE_LEAST`] with the style's `room` in its header.
+pub fn pane_least(room: HeaderRoom) -> f32 {
+    PANE_LEAST + room.one_line
+}
+
+/// [`pane_with`] with no style's room in the header: Phantom's.
+#[cfg(test)]
+pub fn pane(room: f32, content: PaneContent, dragged: Option<f32>, rows: usize, opened: bool) -> Pane {
+    pane_with(room, content, dragged, rows, opened, HeaderRoom::NONE)
+}
+
 /// The pane in `room` points over a list of `rows` rows, holding `content`, and the height its
 /// divider was dragged to, if it was: as tall as its content, up to [`PANE_SHARE`] of the room or
 /// what the list's rows leave, whichever is more (or the dragged height), and never into the list's
 /// least. Where the whole header would leave less than two files showing, it's one line. Where the
 /// room leaves the pane less than [`PANE_LEAST`], it's collapsed to its header line, unless
 /// `opened` (a click on it, or a drag of the divider): then it's [`PANE_LEAST`] at least, taken from the list.
-pub fn pane(room: f32, content: PaneContent, dragged: Option<f32>, rows: usize, opened: bool) -> Pane {
+/// `header` is the style's room in the pane's header ([`HeaderRoom`]).
+pub fn pane_with(room: f32, content: PaneContent, dragged: Option<f32>, rows: usize, opened: bool, header: HeaderRoom) -> Pane {
+    let (extra, least) = (header, pane_least(header));
     let most = pane_most(room);
-    if most < PANE_LEAST && !opened {
-        return Pane { height: Header::Collapsed.height(), header: Header::Collapsed };
+    if most < least && !opened {
+        return Pane { height: Header::Collapsed.height_with(extra), header: Header::Collapsed };
     }
-    let most = most.max(PANE_LEAST);
+    let most = most.max(least);
     // At least a one-line header over two files where the room has it, so a small window still
     // shows files; at most what the list leaves.
-    let least_useful = Header::OneLine.height() + TABLE_HEADER + 2.0 * ROW;
+    let least_useful = Header::OneLine.height_with(extra) + TABLE_HEADER + 2.0 * ROW;
     let spare = room - DIVIDER - (TABLE_HEADER + rows.max(LIST_ROWS) as f32 * ROW);
     let cap = dragged.unwrap_or((room * PANE_SHARE).max(least_useful).max(spare)).min(most);
-    let full = content.height(Header::Whole);
-    let shows_two = cap - Header::Whole.height() - TABLE_HEADER >= 2.0 * ROW;
+    let full = content.height(Header::Whole, extra);
+    let shows_two = cap - Header::Whole.height_with(extra) - TABLE_HEADER >= 2.0 * ROW;
     let header = if full <= cap || shows_two { Header::Whole } else { Header::OneLine };
-    Pane { height: content.height(header).min(cap), header }
+    Pane { height: content.height(header, extra).min(cap), header }
 }
 
 /// The details pane's tabs.
@@ -686,11 +720,11 @@ mod tests {
                 return Ok(());
             }
             prop_assert!(opened || pane_most(room) >= PANE_LEAST, "drawn where it fits, or was opened");
-            prop_assert!(p.height <= content.height(p.header) + 0.01, "no blank under the files");
+            prop_assert!(p.height <= content.height(p.header, HeaderRoom::NONE) + 0.01, "no blank under the files");
             prop_assert!(p.height <= pane_most(room).max(PANE_LEAST) + 0.01, "the list keeps its header and five rows, unless opened short");
             let spare = room - DIVIDER - TABLE_HEADER - rows.max(LIST_ROWS) as f32 * ROW;
             let share = dragged.unwrap_or((room * PANE_SHARE).max(spare));
-            let whole = content.height(Header::Whole);
+            let whole = content.height(Header::Whole, HeaderRoom::NONE);
             if whole <= share.min(pane_most(room)) {
                 prop_assert_eq!(p, Pane { height: whole, header: Header::Whole }, "all of it, when it fits");
             }
@@ -698,6 +732,21 @@ mod tests {
                 prop_assert!(p.height - Header::Whole.height() - TABLE_HEADER < 2.0 * ROW);
             }
         }
+    }
+
+    /// A style's room for its field makes the header that much taller, and the pane with it, the
+    /// least the divider leaves too.
+    #[test]
+    fn a_styles_header_room_adds_to_the_header() {
+        let room = HeaderRoom { whole: 11.0, one_line: 8.0 };
+        let content = PaneContent { files: Some(1), info: 3 };
+        let (plain, roomy) = (pane(800.0, content, None, 3, false), pane_with(800.0, content, None, 3, false, room));
+        assert_eq!((plain.header, roomy.header), (Header::Whole, Header::Whole));
+        assert_eq!(roomy.height - plain.height, 11.0);
+        assert_eq!(pane_least(room) - PANE_LEAST, 8.0);
+        let short = LIST_MIN + DIVIDER + PANE_LEAST + 4.0;
+        assert_eq!(pane_with(short, content, None, 20, false, room).header, Header::Collapsed, "the least pane no longer fits");
+        assert_eq!(pane_with(short, content, None, 20, false, room).height, Header::Collapsed.height() + 8.0);
     }
 
     #[test]

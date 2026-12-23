@@ -132,7 +132,9 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `gui/src/tests/settings.rs`.
 - **A field that opens in place of text moves nothing**: the text stays at the same x and y, the header
   keeps its height, nothing else in the pane shifts, and closing it puts everything back; its box grows
-  outward round the text. Enforced: `opening_the_field_moves_nothing` in `gui/src/tests/renaming.rs`.
+  outward round the text. The style's frame around the box (its `field_margin`) fits inside the header,
+  short of the size and over the path's line: a style whose frame takes room has a roomier header, the
+  name shown or edited. Enforced: `opening_the_field_moves_nothing` in `gui/src/tests/renaming.rs`.
 - **A Rename or a Move running moves nothing either**: what the pane shows stays while it runs, so its
   height holds in every frame (Moving and Waiting to move keep the seeding limit
   Done had). Enforced:
@@ -216,6 +218,18 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   begun: `in_every_style_a_pointer_at_a_controls_edge_keeps_its_hover_and_press_steady`, and
   `phantom_thieves_add_takes_the_pointer_where_its_hover_swelled_it` and
   `what_reaches_past_the_part_takes_the_pointer_while_its_there`, in `gui/src/tests/wired.rs`.
+- **A field's text never moves for its look** (ADR 0016): a field's text sits as far in from
+  either end as its style says (`Spacing::field_text`: Phantom 8 points, Phantom Thieves 12) and in
+  the middle of its height, and a screen that opens a field over a text (Rename) lays it out with the
+  same length, so opening it, focusing it or refusing what's in it moves nothing. A style frames the
+  editing and may set the text's font and colors; refused shows in the style's own way, never as a
+  red outline, and the screen's note (the error icon before the text) says why. A shake as it's
+  refused is a style's motion, over in a moment, and none while the window reduces motion. A field
+  that's off (Add's, with no service) takes nothing and draws the style's off look. Enforced, for
+  every style and every style begun: `in_every_style_a_refused_link_shows_its_note_and_moves_nothing`,
+  `in_every_style_a_focused_field_draws_its_frame_otherwise` and
+  `in_every_style_the_link_field_with_no_service_is_off`, in `gui/src/tests/fields.rs`, and
+  `opening_the_field_moves_nothing` in `gui/src/tests/renaming.rs`.
 
 ## Platforms
 

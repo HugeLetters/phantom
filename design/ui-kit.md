@@ -302,7 +302,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 | Surface | — | dialog `7608d4f8` (round 2 `1abb1d5e`), menu panel `abdb5816`, popover `866a207c`, tooltip `e91c773f` |
 | Highlight | #1320 `highlight`: every Phantom use but rune-kit's menus, pop-up list and settings tabs ([mapping](#highlight-mapped-1320)) | row `774a1711`, menu hover row `abdb5816`, tabs `b77e16b5` |
 | Button | #1304 `button`; #1319 rune-kit hand-out | `2287c94d`, `762e3d0a` (focus 1a–1f, text buttons 3a–3f), `5b287655` |
-| Field | #1321 `field`; `field_focus` slot | `e02e41f2` |
+| Field | #1321 `field`; `field_focus` slot | `e02e41f2`; off: `36ef2689`, `45bca106` |
 | Toggle | #1322 `toggle` | `d24f21ad` |
 | Segments | `tab_bar` slot | tabs `b77e16b5` |
 | Progress bar | `progress_bar` slot | `03bc628c`, `3af0ae86`, `746a62a8`; SPEC |

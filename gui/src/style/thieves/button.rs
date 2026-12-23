@@ -9,9 +9,8 @@
 //! - **pressed:** a red slab wipes in from the right, the letters turning paper on its side of the
 //!   wipe, and it shrinks to 92%; let go, the wipe goes back out to the right;
 //! - **focused** (the spec has none): a cyan copy held under its lower right, and a slight swell;
-//! - **disabled:** the hover goes, the slab and its letters grey out (lightness kept but pulled
-//!   toward the middle, the hue gone), the shadow stays, and a red stroke strikes it through on the
-//!   slant, past the slab's ends. A press that turns the button off (Add, taking the link) shows as
+//! - **disabled:** the hover goes, the slab and its letters grey out ([`super::grey`]), the shadow stays, and a red stroke
+//!   strikes it through on the slant, past the slab's ends. A press that turns the button off (Add, taking the link) shows as
 //!   any press, its wipe going back out as it greys.
 //!
 //! A small button is the same slab at 80% ([`Size::Small`]). A quiet one ([`Emphasis::Quiet`]) is
@@ -41,6 +40,7 @@
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 
 use super::fonts;
+use super::grey;
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Size, Spring, Ui};
 
@@ -67,11 +67,6 @@ fn red() -> Color {
 }
 fn deep() -> Color {
     hex("#a8000c")
-}
-/// A color greyed for the off slab: its lightness kept but pulled toward the middle, its hue gone.
-fn grey(c: Color) -> Color {
-    let [l, _, _, a] = c.to_oklab();
-    Color::from_oklab([0.47 + (l - 0.5) * 0.6, 0.0, 0.0, a])
 }
 fn black() -> Color {
     hex("#0b0b0b")
@@ -449,18 +444,5 @@ mod tests {
                 assert!(wipe(&rim, w, 1.0).0 <= left + 1e-3, "{key} {w}: a sliver on the left while held");
             }
         }
-    }
-
-    #[test]
-    fn the_off_slab_loses_its_hue_and_keeps_its_order_of_lightness() {
-        let [lp, ..] = grey(paper()).to_oklab();
-        let [lr, ..] = grey(red()).to_oklab();
-        let [lb, ..] = grey(black()).to_oklab();
-        for c in [paper(), red(), black()] {
-            let [_, a, b, alpha] = grey(c).to_oklab();
-            assert!(a.abs() < 1e-3 && b.abs() < 1e-3, "{c:?} keeps a hue: {a} {b}");
-            assert!((alpha - 1.0).abs() < 1e-3, "{c:?} loses its opacity");
-        }
-        assert!(lp > lr && lr > lb, "paper {lp}, red {lr}, black {lb}: still light to dark");
     }
 }
