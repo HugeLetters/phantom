@@ -41,8 +41,8 @@ use rune::El;
 
 use super::text_field::{Editor, FieldData};
 use super::{
-    BandSide, ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, TabsData, TabsWiring,
-    ToggleData, ToggleWiring, Tone, Ui,
+    BandSide, ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, TabsData, TabsWiring, ToggleData,
+    ToggleWiring, Tone, Ui,
 };
 
 /// Draws a button of its own size and shape from its data and what it's doing now

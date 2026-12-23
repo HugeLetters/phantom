@@ -72,7 +72,11 @@ fn frames_drawn(rt: &mut Runtime<Phantom>, seconds: f64) -> usize {
     let end = rt.clock() + seconds;
     let (mut frames, mut animating) = (0, false);
     loop {
-        let wait = if animating || rt.has_pending_input() || rt.live_pending() { FRAME } else { rt.next_wake().map_or(f64::INFINITY, |w| w.as_secs_f64().max(FRAME)) };
+        let wait = if animating || rt.has_pending_input() || rt.live_pending() {
+            FRAME
+        } else {
+            rt.next_wake().map_or(f64::INFINITY, |w| w.as_secs_f64().max(FRAME))
+        };
         if rt.clock() + wait > end {
             return frames;
         }
@@ -176,7 +180,12 @@ fn the_shutter_draws_all_its_frames_by_itself() {
 
 /// 200 torrents, the first `still` of them paused and the rest seeding: more rows than the window shows.
 fn long_list(still: u64) -> Runtime<Phantom> {
-    let paused = |i| proto::TorrentInfo { content: half(), status: Status::Paused, download_bytes_per_sec: 0, ..torrent(i, &format!("Torrent {i:03}")) };
+    let paused = |i| proto::TorrentInfo {
+        content: half(),
+        status: Status::Paused,
+        download_bytes_per_sec: 0,
+        ..torrent(i, &format!("Torrent {i:03}"))
+    };
     let mut rt = app(MemoryService::new().with_torrents((0..200).map(paused).collect()));
     in_style(&mut rt, &THIEVES);
     rt.update(|s, _| {
