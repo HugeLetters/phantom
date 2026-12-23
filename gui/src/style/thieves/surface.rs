@@ -11,7 +11,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use rune::{Anim, Curve, Easing, El, Family, LineCap, Shape, Span, TextStyle, Transition, canvas, col, el, rich};
+use rune::{Anim, Curve, Easing, El, Family, LineCap, Shape, Span, TextStyle, Transition, canvas, canvas_with, col, el, rich};
 use rune_kit::Kit;
 
 use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_muted, white};
@@ -209,13 +209,14 @@ fn snap(u: f32) -> f32 {
 
 fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
     let key = data.key;
-    let frame = Frame::of(data);
+    let frame = Rc::new(Frame::of(data));
     let still = ui.reduced_motion();
     let (u, seed, height) = {
         let open = ui.local::<Open>(&format!("{key}\u{0}surface"));
         let mut open = open.borrow_mut();
-        // Read each frame: the hatch drifts while the surface is open.
-        let now = if still { 0.0 } else { ui.clock() };
+        // Read each frame: the hatch drifts while the surface is open. With nothing moving, once, for
+        // the shape.
+        let now = if still && open.seed != 0 { 0.0 } else { ui.clock() };
         let since = *open.since.get_or_insert(now);
         if open.seed == 0 {
             open.seed = (now.to_bits() as u32 ^ (now.to_bits() >> 32) as u32) | 1;
@@ -229,20 +230,25 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     let body = if sheet { parts.body.mx(-ui.spacing().s7).w(frame.w + 2.0 * ui.spacing().s7) } else { parts.body };
     let laid = height.clone();
     let panel = col().w(frame.w).max_h(frame.most()).on_layout_any(move |[_, _, _, h], tx| {
-        // The slabs follow in the frame this asks for.
+        // What takes the pointer follows in the frame this asks for; the slabs are painted by this one's.
         if (laid.replace(h) - h).abs() < 0.01 {
             tx.live_only();
         }
     });
-    let h = height.get();
-    let known = h > 0.0;
+    // As last laid out; before the first time, as tall as it is with no body.
+    let h = if height.get() > 0.0 { height.get() } else { frame.around_body() };
     let recipe = Recipe::seeded(seed);
-    let quads = frame.slabs(&recipe, h.max(1.0));
-    let [x0, y0] = frame.at(h);
-    let corner = Corner::of(&quads[0]);
-    let close = wiring.close(|flags| corner.draw(ui, flags));
+    let quads = frame.slabs(&recipe, h);
+    let mut mark = None;
+    let close = wiring.close(|flags| {
+        mark = Some(Mark::of(ui, flags));
+        let at = Corner::of(&quads[0]).at.map(|p| p - HIT / 2.0);
+        el().size(HIT, HIT).pin(Some(at[0]), Some(at[1]), None, None)
+    });
     // The content shows once the slabs lie at their own tilts.
-    let shown = if still { 1.0 } else { ((u - 0.055) / 0.025).clamp(0.0, 1.0) };
+    // Never quite 0: Rune takes what's at 0 as hidden, and a key pressed meanwhile (Return, Tab) and the
+    // default button's focus would miss it.
+    let shown = if still { 1.0 } else { ((u - 0.055) / 0.025).clamp(0.001, 1.0) };
     let content = col()
         .w_full()
         .shrink()
@@ -253,12 +259,10 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         .child(el().h(frame.gaps[1]))
         .child(parts.buttons)
         .opacity(shown);
-    let panel =
-        if known { panel.child(slabs_drawn(&frame, &quads, seed, u, [x0, y0])).children(reach(key, &quads, wiring)) } else { panel };
-    let panel = wiring.panel(panel.child(content));
+    let slabs = slabs_drawn(frame.clone(), recipe, seed, u, mark);
+    let panel = wiring.panel(panel.child(slabs).children(reach(key, &quads, wiring)).child(content));
 
-    // Before its height is known there's nothing to put it on.
-    let k = if known { within(0.55 + 0.45 * snap(u), &quads, [x0, y0], frame.win) } else { 1.0 };
+    let k = within(0.55 + 0.45 * snap(u), &quads, frame.at(h), frame.win);
     let whole = el()
         .key(format!("{key}-layer"))
         .pin(Some(0.0), Some(frame.top), Some(0.0), Some(0.0))
@@ -266,7 +270,6 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         .child(panel)
         .transform_matrix([k, 0.0, 0.0, k, 0.0, 0.0])
         .pixel_snap(false)
-        .opacity(f32::from(u8::from(known)))
         .instant_changes()
         .transition(Transition::scale(0.6))
         .transition_motion(Anim::INSTANT, Curve::tween(CLOSES, Easing::EASE_IN));
@@ -332,23 +335,30 @@ fn widened(q: &[[f32; 2]], ends: [[f32; 2]; 4]) -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// The slabs in their rim, `u` seconds into their opening: each turns to its own tilt first.
-fn slabs_drawn(frame: &Frame, quads: &[Quad; 2], seed: u32, u: f32, at: [f32; 2]) -> El {
+/// The slabs in their rim and the × in its corner, `u` seconds into their opening: each slab turns to its
+/// own tilt first, the × with its slab. Shaped as they're painted, by the height laid out in the same
+/// frame, so content that grows never shows past them.
+fn slabs_drawn(frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32, mark: Option<Mark>) -> El {
     let fan = (1.0 - u / 0.055).max(0.0).powf(1.5);
-    let posed: [Vec<[f32; 2]>; 2] = std::array::from_fn(|i| {
-        let q = &quads[i];
-        let mid = |axis: usize| q.iter().map(|p| p[axis]).sum::<f32>() / 4.0;
-        moved(&turned(q, [-0.2, 0.15][i] * fan, mid(0), mid(1)), at[0], at[1])
-    });
-    let k = rim_scale(quads, at, frame.win);
-    let mut shape = Shape::new();
-    for (i, q) in posed.iter().enumerate() {
-        shape = shape.fill(rim(seed, i, q, k), paper());
-    }
-    for q in posed {
-        shape = shape.fill(q, surface());
-    }
-    canvas(shape).size(frame.win.0, frame.win.1).pin(Some(-at[0]), Some(-at[1]), None, None).opacity((u / 0.03).clamp(0.0, 1.0)).inert()
+    canvas_with(move |[_, h], _| {
+        let quads = frame.slabs(&recipe, h);
+        let k = rim_scale(&quads, frame.at(h), frame.win);
+        let posed: [Quad; 2] = std::array::from_fn(|i| {
+            let q = &quads[i];
+            let mid = |axis: usize| q.iter().map(|p| p[axis]).sum::<f32>() / 4.0;
+            let turned = turned(q, [-0.2, 0.15][i] * fan, mid(0), mid(1));
+            std::array::from_fn(|p| turned[p])
+        });
+        let shape = posed.iter().enumerate().fold(Shape::new(), |shape, (i, q)| shape.fill(rim(seed, i, q, k), paper()));
+        let shape = posed.iter().fold(shape, |shape, q| shape.fill(q.to_vec(), surface()));
+        match &mark {
+            Some(mark) => mark.draw(shape, &Corner::of(&posed[0])),
+            None => shape,
+        }
+    })
+    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+    .opacity((u / 0.03).clamp(0.0, 1.0))
+    .inert()
 }
 
 /// The slabs' own areas, for the pointer: a box leaned as each is.
@@ -410,31 +420,37 @@ impl Corner {
         let patch = [inward(37.0, -0.5), inward(-0.5, -0.5), inward(-0.5, 34.0), inward(29.0, 30.0)];
         Corner { at, tilt: (-u[1]).atan2(-u[0]), patch: moved(&patch, -at[0], -at[1]) }
     }
+}
 
-    /// Red under the pointer, inside its off-white edge; over a cyan copy with the keyboard's focus.
-    fn draw(self, ui: &Ui, f: Flags) -> El {
+/// How the × looks now: red under the pointer, inside its off-white edge; over a cyan copy with the
+/// keyboard's focus; the × itself smaller while it's pressed.
+struct Mark {
+    lit: f32,
+    focused: bool,
+    pressed: bool,
+}
+
+impl Mark {
+    fn of(ui: &Ui, f: Flags) -> Mark {
         let on = f32::from(u8::from(f.hovered || f.pressed));
         let lit = if ui.reduced_motion() { on } else { ui.spring("close", "lit", on, LIT).clamp(0.0, 1.0) };
-        let m = HIT / 2.0;
-        let mut shape = Shape::new();
-        if f.focused {
-            shape = shape.fill(moved(&self.patch, m - 3.5, m + 3.5), cyan());
+        Mark { lit, focused: f.focused, pressed: f.pressed }
+    }
+
+    fn draw(&self, mut shape: Shape, corner: &Corner) -> Shape {
+        let [x, y] = corner.at;
+        if self.focused {
+            shape = shape.fill(moved(&corner.patch, x - 3.5, y + 3.5), cyan());
         }
-        shape = shape.fill(moved(&self.patch, m, m), paper());
-        if lit > 0.0 {
-            shape = shape.fill(moved(&inflate(&self.patch, -3.0), m, m), red().alpha(lit));
+        shape = shape.fill(moved(&corner.patch, x, y), paper());
+        if self.lit > 0.0 {
+            shape = shape.fill(moved(&inflate(&corner.patch, -3.0), x, y), red().alpha(self.lit));
         }
-        let ink = black().mix(paper(), lit);
-        for d in [1.0, -1.0] {
-            let ends = turned(&[[m - 5.0, m - 5.0 * d], [m + 5.0, m + 5.0 * d]], self.tilt, m, m);
-            shape = shape.line(ends[0], ends[1], 2.8, LineCap::Butt, ink);
-        }
-        el().size(HIT, HIT).child(canvas(shape).size(HIT, HIT).inert()).scale(if f.pressed { 0.9 } else { 1.0 }).pin(
-            Some(self.at[0] - m),
-            Some(self.at[1] - m),
-            None,
-            None,
-        )
+        let (r, ink) = (if self.pressed { 4.5 } else { 5.0 }, black().mix(paper(), self.lit));
+        [1.0, -1.0].into_iter().fold(shape, |shape, d| {
+            let ends = turned(&[[x - r, y - r * d], [x + r, y + r * d]], corner.tilt, x, y);
+            shape.line(ends[0], ends[1], 2.8, LineCap::Butt, ink)
+        })
     }
 }
 

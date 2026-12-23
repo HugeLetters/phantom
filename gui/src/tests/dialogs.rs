@@ -134,51 +134,46 @@ fn the_corner_closes_wherever_its_clicked_and_the_slabs_dont() {
     }
 }
 
-/// From the first frame it's drawn in, through its opening and as its list unfolds and folds, the
-/// slabs drawn are those of the content drawn.
+/// With nothing moving, the first frame it's drawn in, and the first with its list unfolded or folded
+/// again, is the frame that stays: no slab or × is drawn for a height the content had before.
 #[test]
-fn the_slabs_hold_the_content_in_every_frame() {
+fn its_first_frame_is_right_as_it_opens_and_as_its_list_unfolds() {
     for size in [(960.0, 600.0), (640.0, 320.0)] {
         let service =
             MemoryService::new().with_torrents(vec![torrent(0, "Album")]).with_files(0, super::moving::files(18)).holding_all("/Films");
         let mut rt = in_style_with(&THIEVES, service);
+        rt.set_system_reduced_motion(true);
         rt.set_viewport(size, 2.0);
         wait(&mut rt, 0.5);
+        let drawn = |rt: &mut Runtime<Phantom>| rt.capture_subtree_pixels("clash-layer").expect("drawn").rgba().to_vec();
         rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
-        let mut drawn = 0;
-        let mut held = |rt: &Runtime<Phantom>, at: &str| {
-            let elements = rt.elements();
-            let find = |key: &str| elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key));
-            let Some(panel) = find(DIALOG) else { return };
-            let layer = find("clash-layer").expect("its layer");
-            if layer.opacity == 0.0 {
-                assert_eq!(drawn, 0, "{at}: it's never hidden again");
-                return;
+        let mut last = Vec::new();
+        for what in ["opening", "unfolding", "folding"] {
+            if what != "opening" {
+                rt.update(crate::model::moving::show_all);
             }
-            drawn += 1;
-            let ([_, top, _, h], upper, lower) = (panel.target, find("clash-slab-0"), find("clash-slab-1"));
-            let (upper, lower) = (upper.expect("a slab").target, lower.expect("a slab").target);
-            let foot = lower[1] + lower[3] - (top + h);
-            assert!(
-                upper[1] < top + 8.0 && (6.0..60.0).contains(&foot),
-                "{at}: {foot} under the content; {upper:?} {lower:?} {:?}",
-                panel.target
-            );
-        };
-        for n in 0..30 {
-            rt.frame(FRAME);
-            held(&rt, &format!("{size:?}, opening, frame {n}"));
-        }
-        for to in ["unfolding", "folding"] {
-            let (x, y) = rt.find("clash-show-all").expect("Show all");
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            for n in 0..30 {
+            for _ in 0..60 {
                 rt.frame(FRAME);
-                held(&rt, &format!("{size:?}, {to}, frame {n}"));
+                if open(&rt) {
+                    break;
+                }
             }
+            let first = drawn(&mut rt);
+            assert!(first != last, "{size:?}, {what}: it changed");
+            wait(&mut rt, 0.5);
+            last = drawn(&mut rt);
+            assert!(first == last, "{size:?}, {what}: the first frame isn't the one that stays");
         }
-        assert!(drawn >= 85, "{size:?}: drawn in {drawn} frames");
+    }
+}
+
+/// The keys work from the first frame, while its content is still coming into sight.
+#[test]
+fn in_every_style_its_default_has_the_focus_from_the_first_frame() {
+    for style in every_style() {
+        let focus = |rt: &Runtime<Phantom>| rt.elements().into_iter().find(|e| e.focused && !e.exiting).map(|e| e.path);
+        let (first, later) = (focus(&asked_after(style, 0)), focus(&asked(style)));
+        assert!(first.is_some() && first == later, "{}: {first:?}, then {later:?}", style.id());
     }
 }
 
