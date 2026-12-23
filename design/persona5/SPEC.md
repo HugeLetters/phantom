@@ -188,7 +188,8 @@ Settled on the desk over rounds 1–10 (#1012). Scene `phantom-thieves-dialog-34
 - **Body:** Nunito Bold 13.
 - **Opening (0.2 s):** slabs, title, text and buttons grow from 55% as one object, overshoot by
   about 5% and settle. The content shows while it's still growing.
-- **Closing (0.13 s):** the same object shrinks to 60% as it fades, the content first.
+- **Closing (0.13 s):** the same object shrinks to 60% as it fades: the content is gone by 0.055, then the
+  slabs turn back over each other. The scrim sweeps back out by 0.2.
 - **Low windows (under 480 high):** the gaps round the body tighten from 22 and 18 to 8 and 6.
 - **Rejected:** the × beside the title's bar, on the bar, in the slab's corner with no off-white, or on
   a black slab of its own past the corner; a red file name, torn scraps, a bar running past the slab's edge, heavier body text,

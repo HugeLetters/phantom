@@ -11,6 +11,7 @@
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -55,9 +56,12 @@ pub struct SurfaceData<'a> {
     pub title: &'a str,
     /// Where in the title a file's or torrent's name is: what a style cuts when it's too long.
     pub name_in_title: Option<Range<usize>>,
+    /// How far gone it is, where its style has an exit ([`Surface::exit`]): 0 while it's open, up to 1.
+    pub gone: f32,
 }
 
 /// What a surface holds, as the screen built it with the surface's own look ([`Ui::on_surface`]).
+#[derive(Clone)]
 pub struct SurfaceParts {
     /// A sheet's scrolls, and has the padding `s7` at its sides, inside what it clips.
     pub body: El,
@@ -92,12 +96,15 @@ pub struct Surface {
     pub draw: DrawSurface,
     pub room: SurfaceRoom,
     pub tokens: Option<Rc<SurfaceTokens>>,
+    /// How many seconds it's drawn for as it leaves ([`Ui::with_exit`]); `None` leaves by Rune's exit,
+    /// if `draw` sets any.
+    pub exit: Option<f32>,
 }
 
 impl Surface {
     /// Phantom's.
     pub(super) fn phantom() -> Surface {
-        Surface { draw: Rc::new(phantom), room: Rc::new(phantom_room), tokens: None }
+        Surface { draw: Rc::new(phantom), room: Rc::new(phantom_room), tokens: None, exit: None }
     }
 }
 
@@ -107,7 +114,16 @@ type Wire = Rc<dyn Fn(El) -> El>;
 /// A surface's behaviour, for the block that draws it.
 pub struct SurfaceWiring {
     panel: Wire,
-    close: Option<(ButtonWiring, Wire)>,
+    close: Close,
+}
+
+/// What a surface's × is wired to.
+enum Close {
+    /// It has none.
+    None,
+    Live(ButtonWiring, Wire),
+    /// The surface is leaving: the × is drawn as it was.
+    Leaving(Flags),
 }
 
 impl SurfaceWiring {
@@ -120,7 +136,22 @@ impl SurfaceWiring {
     /// The × that `draw` builds from what it's doing now, with its behaviour on it. `None` for a surface
     /// without one: a sheet has Done.
     pub fn close(&self, draw: impl FnOnce(Flags) -> El) -> Option<El> {
-        self.close.as_ref().map(|(button, returns)| returns(button.attach(draw(button.flags()))))
+        match &self.close {
+            Close::None => None,
+            Close::Live(button, returns) => Some(returns(button.attach(draw(button.flags())))),
+            Close::Leaving(flags) => Some(draw(*flags)),
+        }
+    }
+
+    /// This for the surface as it leaves: it keeps its key, so what's in it stays itself to Rune, and
+    /// does nothing.
+    fn leaving(&self, key: String) -> SurfaceWiring {
+        let close = match &self.close {
+            Close::None => Close::None,
+            Close::Live(button, _) => Close::Leaving(button.flags()),
+            Close::Leaving(flags) => Close::Leaving(*flags),
+        };
+        SurfaceWiring { panel: Rc::new(move |el| el.key(key.clone())), close }
     }
 
     /// Makes `el`, drawn past the panel's box, take the pointer as the panel does.
@@ -158,7 +189,7 @@ impl Ui {
     pub(super) fn surface<S: 'static>(&self, data: &SurfaceData, parts: SurfaceParts, acts: Acts<S>) -> Vec<El> {
         let Acts { on_close, on_key } = acts;
         let sheet = data.place == SurfacePlace::Sheet;
-        let key = format!("{}-{}", data.key, if sheet { "sheet" } else { "dialog" });
+        let key = key_of(data);
         let label = sheet.then(|| data.title.to_owned());
         let dismiss = on_close.clone();
         let panel: Wire = Rc::new(move |el| {
@@ -196,10 +227,35 @@ impl Ui {
                     enter
                 })
             });
-            (button, returns)
+            Close::Live(button, returns)
         });
-        (self.blocks.surface.draw)(self, data, parts, &SurfaceWiring { panel, close })
+        let wiring = SurfaceWiring { panel, close: close.unwrap_or(Close::None) };
+        let surface = &self.blocks.surface;
+        match surface.exit {
+            None => (surface.draw)(self, data, parts, &wiring),
+            Some(takes) => self.leaves_by_itself(data, parts, wiring, takes),
+        }
     }
+
+    /// The surface in a style that draws its exit: kept with everything it's drawn from, as the model
+    /// has let go of it by then, and its behaviour on it only while it's open.
+    fn leaves_by_itself(&self, data: &SurfaceData, parts: SurfaceParts, wiring: SurfaceWiring, takes: f32) -> Vec<El> {
+        let (ui, key, title) = (self.clone(), data.key.to_owned(), data.title.to_owned());
+        let &SurfaceData { level, place, window, top, width, .. } = data;
+        let name = data.name_in_title.clone();
+        let leaving = wiring.leaving(key_of(data));
+        let open = Cell::new(Some(wiring));
+        self.with_exit(&format!("{key}\u{0}surface"), takes, move |gone| {
+            let data = SurfaceData { key: &key, level, place, window, top, width, title: &title, name_in_title: name.clone(), gone };
+            let open = open.take();
+            (ui.blocks.surface.draw)(&ui, &data, parts.clone(), open.as_ref().unwrap_or(&leaving))
+        })
+    }
+}
+
+/// The key of the element that holds all of a surface but its scrim.
+fn key_of(data: &SurfaceData) -> String {
+    format!("{}-{}", data.key, if data.place == SurfacePlace::Sheet { "sheet" } else { "dialog" })
 }
 
 /// Phantom's frame, each [`SurfacePlace`] as before the kit.

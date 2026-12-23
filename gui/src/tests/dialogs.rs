@@ -44,12 +44,12 @@ fn escape(rt: &mut Runtime<Phantom>) {
 
 /// Whether the dialog is there, and not on its way out.
 fn open(rt: &Runtime<Phantom>) -> bool {
-    rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(DIALOG))
+    rt.elements().iter().any(|e| !e.exiting && !e.inert && e.key.as_deref() == Some(DIALOG))
 }
 
 /// Whether anything of it is drawn still, on its way out.
 fn leaving(rt: &Runtime<Phantom>) -> bool {
-    rt.elements().iter().any(|e| e.exiting && e.key.as_deref() == Some(DIALOG))
+    rt.elements().iter().any(|e| e.inert && e.key.as_deref() == Some(DIALOG))
 }
 
 fn rect(rt: &Runtime<Phantom>, key: &str) -> [f32; 4] {
@@ -192,14 +192,45 @@ fn in_every_style_its_default_has_the_focus_from_the_first_frame() {
 
 #[test]
 fn it_leaves_in_its_own_time_closed_while_open_or_still_opening() {
-    for opened_for in [1, 4, 60] {
+    for (opened_for, by_click) in [(1, false), (4, false), (60, false), (60, true)] {
         let mut rt = asked_after(&THIEVES, opened_for);
-        escape(&mut rt);
+        match by_click {
+            false => escape(&mut rt),
+            true => {
+                let (x, y) = rt.find("clash-cancel").expect("Cancel");
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+            }
+        }
         rt.frame(FRAME);
-        assert!(!open(&rt) && leaving(&rt), "after {opened_for} frames: it's on its way out");
+        rt.frame(FRAME);
+        let at = format!("after {opened_for} frames, clicked {by_click}");
+        assert!(!open(&rt) && leaving(&rt), "{at}: it's on its way out");
         wait(&mut rt, 0.3);
-        assert!(!leaving(&rt), "after {opened_for} frames: gone");
+        assert!(!leaving(&rt), "{at}: gone");
     }
+}
+
+/// To the app it's closed: while it's still drawn a key is the window's, a click lands under it, and
+/// the focus is where it is once it's gone.
+#[test]
+fn leaving_the_window_under_it_is_live() {
+    let mut rt = asked(&THIEVES);
+    escape(&mut rt);
+    rt.frame(FRAME);
+    rt.frame(FRAME);
+    let focus = |rt: &Runtime<Phantom>| rt.elements().into_iter().find(|e| e.focused && !e.exiting).map(|e| e.path);
+    let now = focus(&rt);
+    // Behind the scrim, clear of the dialog.
+    let (x, y) = rt.find("rows/0").expect("the torrent's row");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(FRAME);
+    assert!(leaving(&rt) && rt.state.table.selected_len() == 1, "the click selects the row");
+    let mut rt = asked(&THIEVES);
+    escape(&mut rt);
+    wait(&mut rt, 1.0);
+    assert_eq!(now, focus(&rt), "the focus is back from the start");
 }
 
 /// A Move's question comes while Resume's is up, and beats it: no click closed Resume's, which leaves
@@ -218,8 +249,8 @@ fn it_leaves_as_well_when_the_services_answer_closed_it() {
         crate::model::replacing::resume(s, &[1]);
     });
     wait(&mut rt, 0.5);
-    let resume = |rt: &Runtime<Phantom>, exiting: bool| {
-        rt.elements().iter().any(|e| e.exiting == exiting && e.key.as_deref() == Some("replace-dialog"))
+    let resume = |rt: &Runtime<Phantom>, leaving: bool| {
+        rt.elements().iter().any(|e| e.inert == leaving && e.key.as_deref() == Some("replace-dialog"))
     };
     assert!(resume(&rt, false) && !open(&rt), "Resume asks");
     for _ in 0..120 {

@@ -532,6 +532,7 @@ impl Ui {
             width: max_w,
             title,
             name_in_title: None,
+            gone: 0.0,
         };
         let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).child(rule);
         let parts = SurfaceParts { body, buttons: on.dialog_buttons(buttons) };

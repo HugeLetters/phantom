@@ -13,6 +13,7 @@ mod button;
 mod color_picker;
 mod dialog;
 mod empty;
+mod exit;
 mod file_lines;
 pub mod highlight;
 mod icon;
@@ -198,7 +199,8 @@ impl Ui {
     }
 
     /// The window's root, around the page: where Rune routes window-level pastes and drops,
-    /// and where `overlays` (see [`Ui::note`]) and tooltips draw.
+    /// and where `overlays` (see [`Ui::note`]) and tooltips draw, over what's still leaving
+    /// ([`Ui::with_exit`]).
     pub fn root(&self, page: El, overlays: Vec<El>) -> El {
         let nowhere = el()
             .key(NOWHERE)
@@ -213,7 +215,7 @@ impl Ui {
                     tx.blur();
                 }
             });
-        rune_kit::root(page, std::iter::once(nowhere).chain(overlays).collect::<Vec<_>>())
+        rune_kit::root(page, std::iter::once(nowhere).chain(self.leaving()).chain(overlays).collect::<Vec<_>>())
     }
 
     /// A marker for an element whose leaving takes the focus in it nowhere: drawn beside it, going

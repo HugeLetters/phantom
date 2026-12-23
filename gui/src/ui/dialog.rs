@@ -81,6 +81,7 @@ impl Asks<'_> {
             width: WIDTH,
             title: self.title,
             name_in_title: self.name.and_then(|name| self.title.find(name).map(|at| at..at + name.len())),
+            gone: 0.0,
         }
     }
 }

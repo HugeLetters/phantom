@@ -16,6 +16,7 @@ use std::time::Duration;
 use rune::{Tx, Waker};
 
 use super::Ui;
+use super::exit::Exits;
 
 /// A window's local state, every element's; cheap to clone (one store). Each window keeps its
 /// own, so the same key in two windows is two elements.
@@ -37,6 +38,7 @@ struct Store {
     asked: Cell<bool>,
     /// What wakes the window for a frame ([`Locals::wake_with`]).
     wake: RefCell<Option<Waker>>,
+    exits: Exits,
 }
 
 struct Entry {
@@ -76,6 +78,16 @@ impl Locals {
     /// The window's clock as its poll last read it, in seconds.
     pub(super) fn now(&self) -> f64 {
         self.0.now.get()
+    }
+
+    /// The view being built.
+    pub(super) fn view(&self) -> u64 {
+        self.0.view.get()
+    }
+
+    /// What has an exit ([`Ui::with_exit`]).
+    pub(super) fn exits(&self) -> &Exits {
+        &self.0.exits
     }
 
     /// Whether the window reduces motion, as its view last told Rune.

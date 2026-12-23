@@ -2,7 +2,7 @@
 //! Dialog): two offset slabs of one grey that read as one stepped shape ([`super::slabs`]), an
 //! uneven off-white rim round the pair, whose top right corner is the ×, the title in black on a
 //! slanted off-white bar, and a black hatched scrim. It opens as one object, which grows, overshoots and settles, and closes as one,
-//! by Rune's own exit.
+//! its content first.
 //!
 //! The slabs' shape is picked as it opens and kept while it's open: content that grows stretches it.
 //! What the frame leaves of a window ([`room`]) is worked out by the functions that lay it out
@@ -11,7 +11,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use rune::{Anim, Curve, Easing, El, Family, LineCap, Shape, Span, TextStyle, Transition, canvas, canvas_with, col, el, rich};
+use rune::{El, Family, LineCap, Shape, Span, TextStyle, Transition, canvas, canvas_with, col, el, rich};
 use rune_kit::Kit;
 
 use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_muted, white};
@@ -24,7 +24,7 @@ use crate::ui::{Room, Spring, Surface, SurfaceData, SurfaceParts, SurfaceTokens,
 
 /// The block, whole. `parent` is Phantom's tokens in Dark, whatever the Tone: the slabs are dark.
 pub fn block(parent: (Kit, Colors)) -> Surface {
-    Surface { draw: Rc::new(draw), room: Rc::new(room), tokens: Some(Rc::new(tokens(parent))) }
+    Surface { draw: Rc::new(draw), room: Rc::new(room), tokens: Some(Rc::new(tokens(parent))), exit: Some(CLOSES) }
 }
 
 /// What's on the slabs reads in the off-white, its quieter text a little greyer, all of it in the
@@ -197,9 +197,9 @@ struct Open {
     height: Rc<Cell<f32>>,
 }
 
-/// How long it takes to open, and to close.
+/// How long it takes to open, and to close: its slabs are gone by 0.13, and the scrim after.
 const OPENS: f32 = 0.2;
-const CLOSES: f32 = 0.13;
+const CLOSES: f32 = 0.2;
 
 /// Eases out, past 1 by about a twentieth and back.
 fn snap(u: f32) -> f32 {
@@ -225,6 +225,7 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         (u, open.seed, open.height.clone())
     };
     let sheet = data.place == crate::ui::SurfacePlace::Sheet;
+    let leaves = Leaves::at(data.gone * CLOSES);
 
     // A sheet's body clips what it scrolls, so it comes with room at its sides past the content.
     let body = if sheet { parts.body.mx(-ui.spacing().s7).w(frame.w + 2.0 * ui.spacing().s7) } else { parts.body };
@@ -250,7 +251,7 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     // The content shows once the slabs lie at their own tilts.
     // Never quite 0: Rune takes what's at 0 as hidden, and a key pressed meanwhile (Return, Tab) and the
     // default button's focus would miss it.
-    let shown = if still { 1.0 } else { ((u - 0.055) / 0.025).clamp(0.001, 1.0) };
+    let shown = if still { 1.0 } else { ((u - 0.055) / 0.025).clamp(0.001, 1.0) } * leaves.content;
     let content = col()
         .w_full()
         .shrink()
@@ -261,10 +262,10 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         .child(el().h(frame.gaps[1]))
         .child(parts.buttons)
         .opacity(shown);
-    let slabs = slabs_drawn(frame.clone(), recipe, seed, u, mark);
+    let slabs = slabs_drawn(frame.clone(), recipe, seed, u, &leaves, mark);
     let panel = wiring.panel(panel.child(slabs).children(reach(key, &quads, wiring)).child(content));
 
-    let k = within(0.55 + 0.45 * snap(u), &quads, frame.at(h), frame.win);
+    let k = within(0.55 + 0.45 * snap(u), &quads, frame.at(h), frame.win) * leaves.scale;
     let whole = el()
         .key(format!("{key}-layer"))
         .pin(Some(0.0), Some(frame.top), Some(0.0), Some(0.0))
@@ -273,9 +274,33 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         .transform_matrix([k, 0.0, 0.0, k, 0.0, 0.0])
         .pixel_snap(false)
         .instant_changes()
-        .transition(Transition::scale(0.6))
-        .transition_motion(Anim::INSTANT, Curve::tween(CLOSES, Easing::EASE_IN));
-    vec![scrim(key, data.window.unwrap_or((960.0, 600.0)), ease_out(u / OPENS), if still { 0.0 } else { u }), whole]
+        // It comes and goes by the poses above, not Rune's fade.
+        .transition(Transition::none());
+    vec![scrim(key, data.window.unwrap_or((960.0, 600.0)), ease_out(u / OPENS) * leaves.scrim, if still { 0.0 } else { u }), whole]
+}
+
+/// How it's drawn `v` seconds into its closing, on top of how open it is: the content goes first, then
+/// the slabs turn back over each other as all of it shrinks and fades.
+struct Leaves {
+    scale: f32,
+    slabs: f32,
+    /// How far the slabs turn back, as they come in opening.
+    fan: f32,
+    content: f32,
+    scrim: f32,
+}
+
+impl Leaves {
+    fn at(v: f32) -> Leaves {
+        let part = |from: f32, takes: f32| ((v - from) / takes).clamp(0.0, 1.0);
+        Leaves {
+            scale: 1.0 - 0.4 * part(0.02, 0.11).powi(2),
+            slabs: 1.0 - part(0.06, 0.07),
+            fan: part(0.055, 0.075).powi(2),
+            content: 1.0 - part(0.0, 0.055),
+            scrim: 1.0 - ease_out(v / CLOSES),
+        }
+    }
 }
 
 fn ease_out(x: f32) -> f32 {
@@ -340,8 +365,9 @@ fn widened(q: &[[f32; 2]], ends: [[f32; 2]; 4]) -> Vec<[f32; 2]> {
 /// The slabs in their rim and the × in its corner, `u` seconds into their opening: each slab turns to its
 /// own tilt first, the × with its slab. Shaped as they're painted, by the height laid out in the same
 /// frame, so content that grows never shows past them.
-fn slabs_drawn(frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32, mark: Option<Mark>) -> El {
-    let fan = (1.0 - u / 0.055).max(0.0).powf(1.5);
+fn slabs_drawn(frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32, leaves: &Leaves, mark: Option<Mark>) -> El {
+    let fan = (1.0 - u / 0.055).max(0.0).powf(1.5) + leaves.fan;
+    let alpha = (u / 0.03).clamp(0.0, 1.0) * leaves.slabs;
     canvas_with(move |[_, h], _| {
         let quads = frame.slabs(&recipe, h);
         let k = rim_scale(&quads, frame.at(h), frame.win);
@@ -359,7 +385,7 @@ fn slabs_drawn(frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32, mark: Option
         }
     })
     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-    .opacity((u / 0.03).clamp(0.0, 1.0))
+    .opacity(alpha)
     .inert()
 }
 
@@ -483,8 +509,7 @@ fn scrim(key: &str, (w, h): (f32, f32), k: f32, t: f32) -> El {
         .h_full()
         .a11y_hidden()
         .child(canvas(shape).size(w, h).inert())
-        .transition(Transition::opacity())
-        .transition_motion(Anim::INSTANT, Curve::tween(OPENS, Easing::EASE_IN))
+        .transition(Transition::none())
 }
 
 #[cfg(test)]
@@ -503,6 +528,7 @@ mod tests {
             width: if sheet { 760.0 } else { 520.0 },
             title,
             name_in_title: None,
+            gone: 0.0,
         }
     }
 

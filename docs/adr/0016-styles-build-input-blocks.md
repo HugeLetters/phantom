@@ -313,12 +313,28 @@ Done; `reach(el)` makes a piece drawn past the panel's box take the pointer as t
 **A destructive button** is an emphasis of the Button (`ui.button(..).destructive()`): one whose press
 sends the person's file to the Trash. Phantom draws it as a secondary one.
 
-**Closing is Rune's own exit** (the element's `transition`), since the model has let go of the dialog
-by then. Rune plays one only for a change the window's input caused, so `poll` asks for it when a
-dialog closes on the service's answer.
+**Closing is the style's**, through the exit below: a style's surface says how many seconds its exit
+takes, and `SurfaceData::gone` how far along it is. Phantom's says none, and leaves as it did.
 
 **Who uses it:** the main window's four dialogs, and Settings' three sheets. The palette, menus,
 popovers and tooltips are still their own.
+
+## Exits
+
+By the time something closes, the model has let go of it: the view no longer draws it, and no style
+is asked to. `ui.with_exit(key, seconds, draw)` (`gui/src/ui/exit.rs`) gives any part drawn over the page
+an exit of its own (the user: "a generic util for exit animations so we can make any custom exit
+animation"). While the view calls it, it draws what `draw(0.0)` returns. Once the view stops, the
+window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, and then drops it.
+
+- **It's a picture.** `draw` holds the elements as they were last built, so nothing shows later data. It's
+  inert and hidden from a screen reader, under whatever opens next; keys, clicks and the focus are the
+  window's already.
+- **It's the window's local state.** The model and its messages don't know of it: to the app it closed at
+  once, whatever closed it, a click, a key or the service's answer.
+- **Shown again on its way out,** it comes back from where it is. With Reduce Motion it goes at once.
+- **A part that doesn't use it** costs nothing. A row, which leaves from inside a list, needs its list
+  to say where it's drawn meanwhile; that's for the part that first wants it.
 
 ## Considered options
 
@@ -334,6 +350,9 @@ popovers and tooltips are still their own.
   click's selection rules (⇧ extends from the anchor, ⌘ toggles) are rune-kit's table's own and
   out of reach, and a style moving the row's hit area would only buy the flicker the button's rule
   exists to stop.
+- **Rune's own exits for a style's closing** (`El::transition`; built first, for the dialog): presets, so
+  the slabs couldn't turn nor the text go first, and they play only for what the window's input
+  caused, so a dialog the service's answer closed vanished. The user took the drawn one (`2bce5354`).
 - **Rows: the cells handed as columns, the slot laying them out.** The header and the column
   grips are laid out by the same widths; a style that laid out its own cells would part them.
 - **A field's slot builds the editor from the value and Phantom's handlers:** each style would
