@@ -188,8 +188,8 @@ const SMALL: f32 = 9.0;
 /// The value changing swaps the words, each at its own end: the new one grows big there (landing
 /// with the value's overshoot going on), the old one shrinks away (into its wedge, hovered), and
 /// the old wedge draws back as the new one wipes in. Every part follows the value's spring, so no
-/// frame drops one look for another. The words grow by their type size, never by scaling, which
-/// Rune draws from a coarser raster until it rests.
+/// frame drops one look for another. The words grow by scaling type set at its resting size,
+/// so no frame sets the letters anew.
 ///
 /// Disabled, the bar and wedges grey, the word is dark grey in a light grey rim (two greys far
 /// enough apart to stay lettered) and a fat deep red strike runs through the bar and the word,
@@ -255,12 +255,17 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
         // bar's foot.
         let turn = tilt(seed, 0.09, 0.15);
         let (bw, bh) = (BIG * 3.0, BIG * 2.0);
-        for (ink, rim, seen) in [(big_ink, rim, big_seen), (small_ink, rim.alpha(0.0), small_seen)] {
-            let lettered = big_word(word, size, ink, rim, seed);
+        for (ink, rim, seen, set) in [(big_ink, rim, big_seen, BIG), (small_ink, rim.alpha(0.0), small_seen, SMALL)] {
+            // Set at its resting size and grown by scaling it as one picture: type set at each
+            // size on the way snaps its baseline to whole pixels, and a word creeping to rest
+            // (going off has no overshoot to carry it there) hopped up and down.
+            let k = size / set;
+            let lettered = big_word(word, set, ink, rim, seed);
             let line =
                 row().size(bw, bh).center_y().pin(Some(if word_on { x } else { x - bw }), Some(h / 2.0 - bh / 2.0 + 1.0 * m), None, None);
             let placed = if word_on { line.origin(0.0, 0.5) } else { line.justify_end().origin(1.0, 0.5) };
-            over = over.child(placed.child(lettered).scale_xy(NARROW, 1.0).rotate(turn * m).opacity(seen).instant_changes());
+            let placed = placed.child(lettered).scale_xy(NARROW * k, k).rotate(turn * m).pixel_snap(false);
+            over = over.child(placed.opacity(seen).instant_changes());
         }
     }
     if d > 0.001 {

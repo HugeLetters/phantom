@@ -115,10 +115,9 @@ fn draw(a: Amounts, w: f32, h: f32) -> Drawing {
                 // slam, and back. Under its right part, a cyan sliver that never rests, stretched
                 // with it from the same point, so it comes and goes with it. Both reach into the room
                 // past the list's edges, and the slam's overshoot ends where the room does.
-                let lean = 4.0 + 6.0 * noise(a.band_seed);
                 let (k, out) = (a.band, a.room);
                 let room = [[-out, -h], [w - 1.0 + out, -h], [w - 1.0 + out, 2.0 * h], [-out, 2.0 * h]];
-                let band = band(w, h, lean, out);
+                let band = band(w, h, a.band_seed, out);
                 let from = band[0][0];
                 let stretch = |p: [f32; 2]| [from + (p[0] - from) * k, p[1]];
                 let band: Vec<[f32; 2]> = band.into_iter().map(stretch).collect();
@@ -145,7 +144,7 @@ fn draw(a: Amounts, w: f32, h: f32) -> Drawing {
             // The box reaches past the label by `TAB_REACH` on a tab: the slab covers it, the
             // zigzag stays under the label.
             let (x0, x1) = if a.shape == Shape::Tab { (TAB_REACH, w - TAB_REACH) } else { (4.0, w - 4.0) };
-            let lean = 3.0 + 4.0 * noise(a.band_seed);
+            let lean = 2.4 + 3.2 * noise(a.band_seed);
             if a.band > 0.001 {
                 // A red slanted slab, cut fresh each time, wiped in from its left end and out to it.
                 d = d.fill(slab(w, h, lean, a.band), red());
@@ -167,16 +166,34 @@ fn draw(a: Amounts, w: f32, h: f32) -> Drawing {
     d
 }
 
-/// A row's or an item's band over the `w` × `h` box at full stretch, its sides leaning by `lean`,
-/// with `out` points of room past the box's left and right edges: its wedge's point, the leftmost
-/// of its corners, 1.2 × `out` points left of [`WEDGE`] (past the left edge where there's room, as
-/// the design has it), and its right end 0.8 × `out` right of [`EDGE`], slanted back by 7–13
+/// How much the sides of a row's or an item's band lean, for `seed`.
+fn band_lean(seed: u32) -> f32 {
+    3.2 + 4.8 * noise(seed)
+}
+
+/// Where the band's nose (its left point) is knocked to for `seed`: up to 2 points in from its
+/// leftmost place, and up to 2.5 points above or below the middle's line.
+fn nose(seed: u32) -> [f32; 2] {
+    [2.0 * noise(seed.wrapping_add(101)), 5.0 * noise(seed.wrapping_add(211)) - 2.5]
+}
+
+/// A row's or an item's band over the `w` × `h` box at full stretch, cut as `seed` has it (its
+/// sides' lean and its nose), with `out` points of room past the box's left and right edges: its wedge's point, the leftmost
+/// of its corners, at most 1.2 × `out` points left of [`WEDGE`] (past the left edge where there's
+/// room, as the design has it), and its right end 0.8 × `out` right of [`EDGE`], slanted back by 6–11
 /// points at its foot, so it still covers what sits at the row's right end (a folder row's ›),
 /// which takes the band's ink. Both stay short of the room's end, so the band's small tilt keeps
 /// them whole.
-fn band(w: f32, h: f32, lean: f32, out: f32) -> [[f32; 2]; 5] {
+fn band(w: f32, h: f32, seed: u32, out: f32) -> [[f32; 2]; 5] {
     let (left, right) = (WEDGE - 1.2 * out, w - EDGE + 0.8 * out);
-    [[left, h / 2.0 + 2.0], [left + 12.0 + lean, 2.0], [right, 0.0], [right - 3.0 - lean, h - 3.0], [left + 10.0 + 0.3 * lean, h - 1.0]]
+    let (lean, [dx, dy]) = (band_lean(seed), nose(seed));
+    [
+        [left + dx, h / 2.0 + 2.0 + dy],
+        [left + 12.0 + lean, 2.0],
+        [right, 0.0],
+        [right - 3.0 - lean, h - 3.0],
+        [left + 10.0 + 0.3 * lean, h - 1.0],
+    ]
 }
 
 /// The band's cyan sliver under its right part at the time `t`, its corners never resting, at full
@@ -190,7 +207,7 @@ fn sliver(w: f32, h: f32, t: f32, seed: u32, out: f32) -> Vec<[f32; 2]> {
 /// A shard pointing at a row from its left, `h` tall, with `out` points of room past the row's
 /// left edge: its leftmost point 0.8 × `out` past the edge, or a point inside it with no room.
 fn shard(h: f32, seed: u32, out: f32) -> Vec<[f32; 2]> {
-    let shard = blade(10.0, h - 16.0, 4.0, seed);
+    let shard = blade(10.0, h - 16.0, 3.2, seed);
     let left = shard.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
     moved(&shard, 1.0 - 0.8 * out - left, 8.0)
 }
@@ -210,7 +227,7 @@ fn slab(w: f32, h: f32, lean: f32, k: f32) -> Vec<[f32; 2]> {
         .into_iter()
         .map(|p| [p[0] * stretch, p[1]])
         .collect();
-    // From its leftmost point (-4 + lean / 5, lean at least 3) at 0 to past its rightmost (w + 1,
+    // From its leftmost point (-4 + lean / 5, lean at least 2.4) at 0 to past its rightmost (w + 1,
     // stretched on the slam) from 1.
     let edge = -4.0 + (w + 8.0) * k.max(0.0);
     clip_convex(&cut, &[[-8.0, -4.0], [edge, -4.0], [edge, h + 4.0], [-8.0, h + 4.0]])
@@ -263,7 +280,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -
 
     // Behind the content, and never taking the pointer: the drawing, turned on a row or an item.
     let turn = match h.shape {
-        Shape::Row | Shape::Item => ui.spring(key, "turn", tilt(band_seed, 0.004, 0.012) * sk, KICK),
+        Shape::Row | Shape::Item => ui.spring(key, "turn", tilt(band_seed, 0.0032, 0.0096) * sk, KICK),
         Shape::Tab | Shape::Segment => 0.0,
     };
     // On a tab, from a little under the bar's top: the tab is as tall as the bar.
@@ -313,14 +330,14 @@ mod tests {
     /// as the design has it.
     #[test]
     fn a_bands_wedge_points_left_from_inside_the_row_or_past_its_edge() {
-        for lean in [4.0, 7.0, 10.0] {
+        for seed in 0..64 {
             for out in [0.0, 12.0] {
-                let b = band(600.0, 28.0, lean, out);
-                assert!(b[1..].iter().all(|p| p[0] > b[0][0] + 1.0), "lean {lean}, room {out}: the point is the leftmost: {b:?}");
+                let b = band(600.0, 28.0, seed, out);
+                assert!(b[1..].iter().all(|p| p[0] > b[0][0] + 1.0), "seed {seed}, room {out}: the point is the leftmost: {b:?}");
                 if out == 0.0 {
-                    assert!(b[0][0] > 0.0, "lean {lean}: with no room, the point is inside the row");
+                    assert!(b[0][0] > 0.0, "seed {seed}: with no room, the point is inside the row");
                 } else {
-                    assert!(b[0][0] < -out / 2.0, "lean {lean}, room {out}: the point is well past the edge: {b:?}");
+                    assert!(b[0][0] < -out / 2.0, "seed {seed}, room {out}: the point is well past the edge: {b:?}");
                 }
             }
         }
@@ -334,9 +351,8 @@ mod tests {
         let (w, h) = (600.0, 28.0);
         for out in [0.0, 12.0] {
             for seed in 0..64 {
-                let lean = 4.0 + 6.0 * noise(seed);
                 let at = format!("room {out}, seed {seed}");
-                let b = band(w, h, lean, out);
+                let b = band(w, h, seed, out);
                 let right = b.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
                 assert!(right <= w + out - EDGE + 1e-3, "{at}: the band reaches {right}");
                 assert!(b[0][0] >= -out + 1.0, "{at}: the wedge reaches {}", b[0][0]);
@@ -358,7 +374,7 @@ mod tests {
     #[test]
     fn a_slab_wiping_in_or_out_keeps_its_shape_and_never_turns_inside_out() {
         let (w, h) = (56.0, 24.0);
-        for lean in [3.0, 5.0, 7.0] {
+        for lean in [2.4, 4.0, 5.6] {
             let whole = slab(w, h, lean, 1.0);
             assert_eq!(slab(w, h, lean, 1.2).len(), 4, "lean {lean}: the slam stretches it, whole");
             for i in 0..=120 {

@@ -4,7 +4,7 @@
 //! button is doing ([ADR 0010]), kept as its local state, as the design sketch draws it
 //! (`design/persona5/src/phantom_thieves.rs`, the reference where the spec's words fall short):
 //! - **hovered:** the face turns into a living slab whose corners drift, cyan and red copies slide
-//!   out from behind it, each drifting on its own wave, and the shadow fades; it swells to 108%
+//!   out from behind it, each drifting on its own wave, and the shadow fades; it swells to 106.4%
 //!   and tilts, fresh each activation (a count, so a still repeats);
 //! - **pressed:** a red slab wipes in from the right, the letters turning paper on its side of the
 //!   wipe, and it shrinks to 92%; let go, the wipe goes back out to the right;
@@ -56,7 +56,7 @@ const FOCUS: Spring = HOVER_IN;
 /// The room around the slab for its copies, its shadow and its swell.
 const PAD: f32 = 6.0;
 
-/// The band's height: a hovered button, swollen to 108% and tilted, with its copies, stays
+/// The band's height: a hovered button, swollen to 106.4% and tilted, with its copies, stays
 /// clear of the window's top edge. Phantom's is 40.
 pub const BAND: f32 = 54.0;
 
@@ -142,8 +142,8 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     // The pose: swollen and tilted as the hover comes in, a little swollen while focused, shrunk
     // and tilting less while pressed.
     let e = hov.max(0.0);
-    let mut scale = 1.0 + 0.08 * e + 0.03 * foc * (1.0 - e.min(1.0));
-    let mut turn = tilt(seed, 0.04, 0.11) * e;
+    let mut scale = 1.0 + 0.064 * e + 0.03 * foc * (1.0 - e.min(1.0));
+    let mut turn = tilt(seed, 0.032, 0.088) * e;
     // The pose before the press: the shape that takes the pointer past the idle one.
     let reach_pose = (scale, turn);
     scale += (0.92 - scale) * prs;

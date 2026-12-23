@@ -106,7 +106,7 @@ from wherever the element is, and no transition is written for a pair of states.
   - **Face:** the slab morphs into a living slab whose corners drift, 4 points in from the box.
     It keeps its own colors.
   - **Copies:** cyan and red copies slide out from behind it.
-  - **Pose:** it swells to 108% and tilts, fresh each activation.
+  - **Pose:** it swells to 106.4% and tilts 1.8 to 5 degrees, fresh each activation.
   - **Shadow:** fades out.
 - **Press:** a red slab wipes in from the right over the face, the letters turning paper on its
   side of the wipe. The button shrinks to 92%. Release wipes it back out to the right.
@@ -134,7 +134,9 @@ from wherever the element is, and no transition is written for a pair of states.
 - **Hover:** a red shard points at the row, a red zigzag runs under it, and the row steps in 8
   points. All fade with the hover.
 - **Selection:**
-  - **Band:** a red band with a wedge past the list's left edge, cut fresh for each selection.
+  - **Band:** a red band with a wedge past the list's left edge, cut fresh for each selection: its sides lean
+    3.2 to 8 points, it turns 0.2 to 0.55 degrees, and the wedge's point sits up to 2 points in and
+    up to 2.5 above or below the middle. A tab's or a segment's slab leans 2.4 to 5.6 points.
     It slams in from the left with an overshoot and, deselected, draws back to the left.
   - **Sliver:** a cyan sliver under its right part stretches with the band, so it comes and goes
     with it.
