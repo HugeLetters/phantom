@@ -13,6 +13,8 @@ pub mod fonts;
 mod highlight;
 mod palette;
 mod shapes;
+mod slabs;
+mod surface;
 mod tabs;
 mod toggle;
 
@@ -69,6 +71,10 @@ impl Style for Thieves {
                 toggle: Some(Rc::new(toggle::toggle)),
                 highlight: Some(Rc::new(highlight::highlight)),
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
+                surface: Some({
+                    let dark = phantom::PHANTOM.build(&phantom::theme_half(true).settings);
+                    surface::block((dark.tokens, dark.colors))
+                }),
                 ..Default::default()
             },
             // What sits on the red band reads in paper, as the design's selected rows and tabs do.

@@ -68,7 +68,7 @@ pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, titlebar};
 #[cfg(test)]
 pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 pub use status::Tone;
-pub use surface::{Level, Room, Surface, SurfaceData, SurfaceParts, SurfaceTokens, SurfaceWiring};
+pub use surface::{Level, Room, Surface, SurfaceData, SurfaceParts, SurfacePlace, SurfaceTokens, SurfaceWiring};
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};

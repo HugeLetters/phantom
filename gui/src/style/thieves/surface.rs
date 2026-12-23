@@ -1,0 +1,508 @@
+//! Phantom Thieves' Surface ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md),
+//! Dialog): two offset slabs of one grey that read as one stepped shape ([`super::slabs`]), an
+//! uneven off-white rim round the pair, the title in black on a slanted off-white bar, and a black
+//! hatched scrim. It opens as one object, which grows, overshoots and settles, and closes as one,
+//! by Rune's own exit.
+//!
+//! The slabs' shape is picked as it opens and kept while it's open: content that grows stretches it.
+//! What the frame leaves of a window ([`room`]) is worked out by the functions that lay it out
+//! ([`Frame`]), so a list sized before the frame is drawn fits in it.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use rune::{Anim, Curve, Easing, El, Family, LineCap, Shape, Span, TextStyle, Transition, canvas, col, el, rich};
+use rune_kit::Kit;
+
+use super::palette::{black, paper, red, scrim_lines, surface, surface_muted, white};
+use super::shapes::{cover, moved, noise, turned};
+use super::slabs::{Content, Quad, ROOM, Recipe, slabs};
+use super::{button, fonts};
+use crate::style::Colors;
+use crate::ui::{Room, Surface, SurfaceData, SurfaceParts, SurfaceTokens, SurfaceWiring, Ui};
+
+/// The block, whole. `parent` is Phantom's tokens in Dark, whatever the Tone: the slabs are dark.
+pub fn block(parent: (Kit, Colors)) -> Surface {
+    Surface { draw: Rc::new(draw), room: Rc::new(room), tokens: Some(Rc::new(tokens(parent))) }
+}
+
+/// What's on the slabs reads in the off-white, its quieter text a little greyer, all of it in the
+/// rounded face.
+fn tokens((mut k, colors): (Kit, Colors)) -> SurfaceTokens {
+    let c = &mut k.c;
+    (c.text_strong, c.text_base, c.icon_base) = (paper(), paper(), paper());
+    (c.text_weak, c.text_muted, c.text_faint) = (surface_muted(), surface_muted(), surface_muted());
+    let ty = &mut k.ty;
+    for each in [
+        &mut ty.ui,
+        &mut ty.ui_medium,
+        &mut ty.ui_compact,
+        &mut ty.small,
+        &mut ty.small_medium,
+        &mut ty.body,
+        &mut ty.body_medium,
+        &mut ty.text_small,
+        &mut ty.text_small_medium,
+        &mut ty.text_xsmall,
+        &mut ty.text_xsmall_medium,
+    ] {
+        *each = TextStyle { weight: 700.0, ..*each }.family(Family::Named(fonts::ROUNDED));
+    }
+    SurfaceTokens { tokens: k, colors: Colors { on_chosen: Some(white()), ..colors } }
+}
+
+/// The widest its content gets.
+const WIDTH: f32 = 484.0;
+/// The bar's tilt, and its title's with it.
+const TILT: f32 = 1.6 * std::f32::consts::PI / 180.0;
+/// Between the title's bar and the body, and between the body and the buttons: as designed, and
+/// in the lowest window, whose height a list needs.
+const GAPS: [[f32; 2]; 2] = [[22.0, 18.0], [8.0, 6.0]];
+/// The heights of window the gaps go between those in.
+const LOW: [f32; 2] = [340.0, 480.0];
+/// Beside the bar, for the ×.
+const CLOSE: f32 = 38.0;
+/// A row of buttons, each with the room its shadow and swell take.
+const BUTTONS: f32 = button::HEIGHT;
+/// The title's sizes: as designed, and smaller where a name would have to be cut to almost nothing.
+const SIZES: [f32; 3] = [23.0, 20.0, 17.0];
+/// The least of a name a title shows before it's set smaller, in characters.
+const NAME: usize = 16;
+
+/// How the frame is laid out in a window, before its body's height is known.
+struct Frame {
+    /// The window, less what it keeps free at its top.
+    win: (f32, f32),
+    top: f32,
+    w: f32,
+    bar_w: f32,
+    title: Title,
+    gaps: [f32; 2],
+}
+
+impl Frame {
+    fn of(data: &SurfaceData) -> Frame {
+        // Its first view may come before the window's size does.
+        let (win_w, win_h) = data.window.unwrap_or((960.0, 600.0));
+        let win = (win_w, win_h - data.top);
+        let sheet = data.place == crate::ui::SurfacePlace::Sheet;
+        let w = if sheet { data.width } else { WIDTH }.min(win_w - 2.0 * ROOM[0]);
+        let bar_w = if sheet { w } else { w - CLOSE };
+        let k = ((win.1 - LOW[0]) / (LOW[1] - LOW[0])).clamp(0.0, 1.0);
+        let gaps = std::array::from_fn(|i| GAPS[1][i] + (GAPS[0][i] - GAPS[1][i]) * k);
+        Frame { win, top: data.top, w, bar_w, title: Title::fit(data, bar_w - 28.0), gaps }
+    }
+
+    fn bar_h(&self) -> f32 {
+        self.title.h + 14.0
+    }
+
+    /// The bar with what its tilt adds.
+    fn head_h(&self) -> f32 {
+        self.bar_h() + self.bar_w * TILT.sin() + 4.0
+    }
+
+    /// What of the content isn't body.
+    fn around_body(&self) -> f32 {
+        self.head_h() + self.gaps[0] + self.gaps[1] + BUTTONS
+    }
+
+    /// The tallest its content gets: any shape's slabs and rim still fit round it.
+    fn most(&self) -> f32 {
+        self.win.1 - 2.0 * ROOM[1]
+    }
+
+    /// The bar over the content's box, before its tilt, and where it's turned about.
+    fn bar(&self) -> (Vec<[f32; 2]>, f32) {
+        let (w, h) = (self.bar_w, self.bar_h());
+        (vec![[-3.0, 2.0], [w + 5.0, -5.0], [w - 2.0, h + 1.0], [6.0, h + 1.0]], (self.head_h() - h) / 2.0 + 1.0)
+    }
+
+    /// The slabs round content `h` high, in the content's points.
+    fn slabs(&self, recipe: &Recipe, h: f32) -> [Quad; 2] {
+        let (bar, y) = self.bar();
+        // Where the bar's top edge, turned with it, passes the content's sides.
+        let ends = turned(&bar[..2], -TILT, self.bar_w / 2.0, self.bar_h() / 2.0);
+        let slope = (ends[1][1] - ends[0][1]) / (ends[1][0] - ends[0][0]);
+        let top = [0.0, self.w].map(|x| y + ends[0][1] + slope * (x - ends[0][0]));
+        slabs(recipe, Content { w: self.w, h, top }, self.win)
+    }
+
+    /// Where content `h` high lies in the window.
+    fn at(&self, h: f32) -> [f32; 2] {
+        [(self.win.0 - self.w) / 2.0, (self.win.1 - h) / 2.0]
+    }
+}
+
+fn room(_: &Ui, data: &SurfaceData) -> Room {
+    let frame = Frame::of(data);
+    Room { width: frame.w, taken: data.window.map_or(0.0, |(_, h)| h) - (frame.most() - frame.around_body()) }
+}
+
+/// A title as it fits its bar: two lines at most, the name in it cut in its middle.
+struct Title {
+    text: String,
+    font: TextStyle,
+    h: f32,
+}
+
+impl Title {
+    fn fit(data: &SurfaceData, w: f32) -> Title {
+        let name = data.name_in_title.clone().unwrap_or(0..data.title.len());
+        let (before, after) = (&data.title[..name.start], &data.title[name.end..]);
+        let name = &data.title[name];
+        let whole = name.chars().count();
+        for (i, size) in SIZES.into_iter().enumerate() {
+            let font = TextStyle { line_height: (size * 1.1).round(), ..TextStyle::new(size, 800.0) }.family(Family::Named(fonts::GEOMETRIC));
+            let set = |keep: usize| {
+                let text = format!("{before}{}{after}", middle_cut(name, keep));
+                let (_, h) = rune::text::measure(&text, &[], font, Some(w));
+                Title { text, font, h }
+            };
+            let fits = |t: &Title| t.h <= 2.0 * font.line_height + 1.0;
+            let least = if i + 1 < SIZES.len() { NAME.min(whole) } else { 1 };
+            if !fits(&set(least)) && i + 1 < SIZES.len() {
+                continue;
+            }
+            // The most of the name that fits.
+            let (mut keep, mut over) = (least, whole + 1);
+            while over - keep > 1 {
+                let mid = (keep + over) / 2;
+                if fits(&set(mid)) { keep = mid } else { over = mid }
+            }
+            return set(keep);
+        }
+        unreachable!("the last size returns")
+    }
+}
+
+/// `name` with its middle cut out, `keep` characters left.
+fn middle_cut(name: &str, keep: usize) -> String {
+    let n = name.chars().count();
+    if n <= keep {
+        return name.to_owned();
+    }
+    let head = keep.div_ceil(2);
+    name.chars().take(head).chain(std::iter::once('…')).chain(name.chars().skip(n - (keep - head))).collect()
+}
+
+/// What an open surface keeps: when it opened, its shape's seed, and its content's height as last
+/// laid out.
+#[derive(Default)]
+struct Open {
+    since: Option<f64>,
+    seed: u32,
+    height: Rc<Cell<f32>>,
+}
+
+/// How long it takes to open, and to close.
+const OPENS: f32 = 0.2;
+const CLOSES: f32 = 0.13;
+
+/// Eases out, past 1 by about a twentieth and back.
+fn snap(u: f32) -> f32 {
+    let (x, over) = ((u / OPENS).clamp(0.0, 1.0) - 1.0, 0.9);
+    1.0 + (over + 1.0) * x.powi(3) + over * x * x
+}
+
+fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
+    let key = data.key;
+    let frame = Frame::of(data);
+    let still = ui.reduced_motion();
+    let (u, seed, height) = {
+        let open = ui.local::<Open>(&format!("{key}\u{0}surface"));
+        let mut open = open.borrow_mut();
+        // Read each frame: the hatch drifts while the surface is open.
+        let now = if still { 0.0 } else { ui.clock() };
+        let since = *open.since.get_or_insert(now);
+        if open.seed == 0 {
+            open.seed = (now.to_bits() as u32 ^ (now.to_bits() >> 32) as u32) | 1;
+        }
+        let u = if still { f32::MAX } else { (now - since) as f32 };
+        (u, open.seed, open.height.clone())
+    };
+    let sheet = data.place == crate::ui::SurfacePlace::Sheet;
+
+    // A sheet's body clips what it scrolls, so it comes with room at its sides past the content.
+    let body = if sheet { parts.body.mx(-ui.spacing().s7).w(frame.w + 2.0 * ui.spacing().s7) } else { parts.body };
+    let laid = height.clone();
+    let panel = col()
+        .w(frame.w)
+        .max_h(frame.most())
+        .on_layout_any(move |[_, _, _, h], tx| {
+            // The slabs follow in the frame this asks for.
+            if (laid.replace(h) - h).abs() < 0.01 {
+                tx.live_only();
+            }
+        });
+    let h = height.get();
+    let known = h > 0.0;
+    let recipe = Recipe::seeded(seed);
+    let quads = frame.slabs(&recipe, h.max(1.0));
+    let [x0, y0] = frame.at(h);
+    let close = wiring.close(cross);
+    // The content shows once the slabs lie at their own tilts.
+    let shown = if still { 1.0 } else { ((u - 0.055) / 0.025).clamp(0.0, 1.0) };
+    let content = col()
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .child(head(key, &frame, data.title, close))
+        .child(el().h(frame.gaps[0]))
+        .child(body)
+        .child(el().h(frame.gaps[1]))
+        .child(parts.buttons)
+        .opacity(shown);
+    let panel = if known {
+        panel.child(slabs_drawn(&frame, &quads, seed, u, [x0, y0])).children(reach(&quads, wiring))
+    } else {
+        panel
+    };
+    let panel = wiring.panel(panel.child(content));
+
+    // Before its height is known there's nothing to put it on.
+    let k = if known { within(0.55 + 0.45 * snap(u), &quads, [x0, y0], frame.win) } else { 1.0 };
+    let whole = el()
+        .key(format!("{key}-layer"))
+        .pin(Some(0.0), Some(frame.top), Some(0.0), Some(0.0))
+        .center()
+        .child(panel)
+        .transform_matrix([k, 0.0, 0.0, k, 0.0, 0.0])
+        .pixel_snap(false)
+        .opacity(f32::from(u8::from(known)))
+        .instant_changes()
+        .transition(Transition::scale(0.6))
+        .transition_motion(Anim::INSTANT, Curve::tween(CLOSES, Easing::EASE_IN));
+    vec![scrim(key, data.window.unwrap_or((960.0, 600.0)), ease_out(u / OPENS), if still { 0.0 } else { u }), whole]
+}
+
+fn ease_out(x: f32) -> f32 {
+    1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
+}
+
+/// The scale `k`, its overshoot cut so that no corner of the slabs or their rim passes the window's
+/// edge: the whole surface gives way together.
+fn within(k: f32, quads: &[Quad; 2], [x0, y0]: [f32; 2], (win_w, win_h): (f32, f32)) -> f32 {
+    /// The most it overshoots by.
+    const MOST: f32 = 0.0545;
+    let half = |p: f32, win: f32| ((p - win / 2.0).abs() + RIM) / (win / 2.0 - 2.0);
+    let reach = quads.iter().flatten().map(|p| half(x0 + p[0], win_w).max(half(y0 + p[1], win_h))).fold(0.0, f32::max);
+    1.0 + (k - 1.0) * if k > 1.0 { ((1.0 / reach - 1.0) / MOST).clamp(0.0, 1.0) } else { 1.0 }
+}
+
+/// The most the rim goes past a slab's corner.
+const RIM: f32 = 11.5;
+
+/// The rim round a slab: each side thin at one end and thick at the other, as `seed` picks. `k`
+/// scales it.
+fn rim(seed: u32, i: usize, q: &[[f32; 2]], k: f32) -> Vec<[f32; 2]> {
+    let r = |n: usize| noise(seed.wrapping_mul(7717).wrapping_add((n + 8 * i) as u32));
+    widened(
+        q,
+        std::array::from_fn(|s| {
+            let (thin, thick) = (1.5 + r(s), 4.5 + 3.0 * r(s + 4));
+            let ends = if (s + seed as usize).is_multiple_of(2) { [thin, thick] } else { [thick, thin] };
+            ends.map(|v| v * k)
+        }),
+    )
+}
+
+/// How much of the rim there's room for: it stops 2 points short of the window's edge.
+fn rim_scale(quads: &[Quad; 2], [x0, y0]: [f32; 2], (win_w, win_h): (f32, f32)) -> f32 {
+    let room = quads.iter().flatten().fold(f32::MAX, |r, p| {
+        let (x, y) = (x0 + p[0], y0 + p[1]);
+        r.min(x).min(y).min(win_w - x).min(win_h - y)
+    });
+    ((room - 2.0) / RIM).clamp(0.0, 1.0)
+}
+
+/// A clockwise quad with each side moved out, by one distance at its start and another at its end.
+fn widened(q: &[[f32; 2]], ends: [[f32; 2]; 4]) -> Vec<[f32; 2]> {
+    let side = |i: usize| {
+        let (a, b) = (q[i], q[(i + 1) % 4]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.hypot(dy).max(1e-4);
+        let out = |p: [f32; 2], d: f32| [p[0] + dy / l * d, p[1] - dx / l * d];
+        (out(a, ends[i][0]), out(b, ends[i][1]))
+    };
+    (0..4)
+        .map(|i| {
+            let ((a, b), (c, d)) = (side((i + 3) % 4), side(i));
+            let (r, s) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
+            let t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / (r[0] * s[1] - r[1] * s[0]);
+            [a[0] + r[0] * t, a[1] + r[1] * t]
+        })
+        .collect()
+}
+
+/// The slabs in their rim, `u` seconds into their opening: each turns to its own tilt first.
+fn slabs_drawn(frame: &Frame, quads: &[Quad; 2], seed: u32, u: f32, at: [f32; 2]) -> El {
+    let fan = (1.0 - u / 0.055).max(0.0).powf(1.5);
+    let posed: [Vec<[f32; 2]>; 2] = std::array::from_fn(|i| {
+        let q = &quads[i];
+        let mid = |axis: usize| q.iter().map(|p| p[axis]).sum::<f32>() / 4.0;
+        moved(&turned(q, [-0.2, 0.15][i] * fan, mid(0), mid(1)), at[0], at[1])
+    });
+    let k = rim_scale(quads, at, frame.win);
+    let mut shape = Shape::new();
+    for (i, q) in posed.iter().enumerate() {
+        shape = shape.fill(rim(seed, i, q, k), paper());
+    }
+    for q in posed {
+        shape = shape.fill(q, surface());
+    }
+    canvas(shape)
+        .size(frame.win.0, frame.win.1)
+        .pin(Some(-at[0]), Some(-at[1]), None, None)
+        .opacity((u / 0.03).clamp(0.0, 1.0))
+        .inert()
+}
+
+/// The slabs' own areas, for the pointer: a box leaned as each is.
+fn reach(quads: &[Quad; 2], wiring: &SurfaceWiring) -> Vec<El> {
+    quads
+        .iter()
+        .map(|q| {
+            let c = cover(q);
+            wiring.reach(el().size(c.w, c.h).slant(c.angle).pin(Some(c.x), Some(c.y), None, None))
+        })
+        .collect()
+}
+
+/// The title on its bar, and the × right of it.
+fn head(key: &str, frame: &Frame, whole: &str, close: Option<El>) -> El {
+    let (w, h) = (frame.bar_w, frame.bar_h());
+    let (bar, y) = frame.bar();
+    let title = &frame.title;
+    let text = rich(title.text.clone(), Vec::<Span>::new()).key(format!("{key}-title")).font(title.font).color(black()).w(w - 28.0);
+    let text = if title.text == whole { text } else { text.label(whole.to_owned()).help(whole.to_owned()) };
+    let lift = w * TILT.sin();
+    let bar = el()
+        .size(w, h)
+        .child(canvas(Shape::new().fill(bar, paper())).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert())
+        .child(text.pin(Some(14.0), Some((h - title.h) / 2.0), None, None))
+        .rotate(-TILT);
+    let close = close.map(|x| x.pin(Some(frame.w - 13.0 - HIT / 2.0), Some((frame.head_h() - HIT - lift) / 2.0), None, None));
+    el().size(frame.w, frame.head_h()).child(bar.pin(Some(0.0), Some(y), None, None)).children(close)
+}
+
+/// The ×'s box, which takes the pointer.
+const HIT: f32 = 32.0;
+
+/// The ×: red under the pointer, over a cyan copy with the keyboard's focus.
+fn cross(f: crate::ui::wiring::Flags) -> El {
+    let m = HIT / 2.0;
+    let slab = moved(&super::shapes::loose(26.0, 26.0, 6.0, 9), m - 13.0, m - 13.0);
+    let mut shape = Shape::new();
+    if f.focused {
+        shape = shape.fill(moved(&slab, 3.0, 3.0), super::palette::cyan()).fill(slab.clone(), black());
+    }
+    if f.hovered || f.pressed {
+        shape = shape.fill(slab, red());
+    }
+    for d in [1.0, -1.0] {
+        shape = shape.line([m - 5.0, m - 5.0 * d], [m + 5.0, m + 5.0 * d], 2.8, LineCap::Butt, paper());
+    }
+    el().size(HIT, HIT).child(canvas(shape).size(HIT, HIT).inert()).scale(if f.pressed { 0.9 } else { 1.0 })
+}
+
+/// The window behind: black, under charcoal lines on the slant that drift right, 9 points a second,
+/// swept in from the left. `k` is how far in it is, `t` its seconds.
+fn scrim(key: &str, (w, h): (f32, f32), k: f32, t: f32) -> El {
+    const PITCH: f32 = 14.0;
+    /// How far the sweep's edge leans.
+    const LEAN: f32 = 80.0;
+    let x = (w + LEAN) * k - LEAN;
+    let mut shape = Shape::new();
+    if k > 0.001 {
+        shape = shape.fill(vec![[-1.0, 0.0], [x + LEAN, 0.0], [x, h], [-1.0, h]], black().alpha(0.62));
+        let lines = scrim_lines().alpha(0.6 * k);
+        let mut at = -h - PITCH + (t * 9.0).rem_euclid(PITCH);
+        while at < w {
+            // The line runs through (at + u, h - u), as far as the window and the sweep's edge.
+            let (from, to) = ((-at).max(0.0), h.min(w - at).min((x - at) / (1.0 - LEAN / h)));
+            if to > from {
+                shape = shape.line([at + from, h - from], [at + to, h - to], 2.0, LineCap::Butt, lines);
+            }
+            at += PITCH;
+        }
+    }
+    el().key(format!("{key}-scrim"))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .a11y_hidden()
+        .child(canvas(shape).size(w, h).inert())
+        .transition(Transition::opacity())
+        .transition_motion(Anim::INSTANT, Curve::tween(OPENS, Easing::EASE_IN))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::{Level, SurfacePlace};
+
+    fn data(title: &str, window: (f32, f32), place: SurfacePlace) -> SurfaceData<'_> {
+        let sheet = place == SurfacePlace::Sheet;
+        SurfaceData {
+            key: "t",
+            level: Level::Modal,
+            place,
+            window: Some(window),
+            top: if sheet { 52.0 } else { 0.0 },
+            width: if sheet { 760.0 } else { 520.0 },
+            title,
+            name_in_title: None,
+        }
+    }
+
+    const LONG: &str = "Sousou.no.Frieren.S01E01.Complete.2160p.BluRay.Remux.HEVC.DTS-HD.MA.5.1-Group.mkv is already in Downloads";
+
+    /// The room a body is told it has is what every shape leaves: content that fills it keeps its slabs,
+    /// their rim and what the opening overshoots inside the window.
+    #[test]
+    fn the_room_is_what_the_frame_leaves() {
+        for place in [SurfacePlace::Dialog, SurfacePlace::Sheet] {
+            for win in [(640.0, 320.0), (640.0, 420.0), (960.0, 600.0), (1600.0, 1000.0)] {
+                for title in ["Open 12 files?", LONG] {
+                    let d = data(title, win, place);
+                    let frame = Frame::of(&d);
+                    let room = room(&Ui::phantom(true), &d);
+                    let body = win.1 - room.taken;
+                    assert_eq!(room.width, frame.w);
+                    let h = body + frame.around_body();
+                    assert!((h - frame.most()).abs() < 0.01, "a body that fills its room makes the content {h}, of {}", frame.most());
+                    for seed in 0..2000 {
+                        let quads = frame.slabs(&Recipe::seeded(seed), h);
+                        let at = frame.at(h);
+                        let k = rim_scale(&quads, at, frame.win);
+                        for (i, q) in quads.iter().enumerate() {
+                            for p in rim(seed, i, &moved(q, at[0], at[1]), k) {
+                                assert!(
+                                    p[0] >= 0.0 && p[0] <= frame.win.0 && p[1] >= 0.0 && p[1] <= frame.win.1,
+                                    "seed {seed} in {win:?}: {p:?} is off the window"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_dialog_has_room_for_a_list_in_the_smallest_window() {
+        for title in ["Move poster.jpg to", LONG] {
+            let room = room(&Ui::phantom(true), &data(title, (640.0, 320.0), SurfacePlace::Dialog));
+            assert!(320.0 - room.taken >= 90.0, "{} left for the body under {title}", 320.0 - room.taken);
+        }
+    }
+
+    #[test]
+    fn a_long_title_keeps_to_two_lines_and_its_question() {
+        let mut d = data(LONG, (960.0, 600.0), SurfacePlace::Dialog);
+        d.name_in_title = Some(0..LONG.find(" is already").unwrap());
+        let t = Title::fit(&d, 418.0);
+        assert!(t.h <= 2.0 * t.font.line_height + 1.0 && t.text.contains('…') && t.text.ends_with(" is already in Downloads"), "{}", t.text);
+    }
+}
