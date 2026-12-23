@@ -1,7 +1,11 @@
 //! Whether a Move or a Rename starts at all (#526): its refusals in their order, over facts the engine
 //! reads on disk and the GUI's fake on its pretend one ([`Asked`]), one copy of them both call.
 
-use proto::{AbsolutePath, Answered, FileName, FilePath, Found, NotMoved, Unavailable};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use proto::layout::Spelling;
+use proto::{AbsolutePath, Answered, Choice, FileName, FilePath, Found, NotMoved, Unavailable};
 
 use crate::Refusal;
 
@@ -193,16 +197,101 @@ pub fn clash(files: &[File], answer: Option<&Answered>) -> Result<(), Refusal> {
 /// torrent's path, another of its files' or a folder on their way: the caller's facts). A name given
 /// that's held is `Err` with its path, which refuses the command ([`crate::Refusal::NameTaken`]);
 /// `Err(None)`: no number is free.
-pub fn renamed(at: &FilePath, name: Option<&FileName>, mut held: impl FnMut(&FilePath) -> bool) -> Result<FilePath, Option<FilePath>> {
+fn renamed(at: &FilePath, name: Option<&FileName>, mut held: impl FnMut(&FilePath) -> bool) -> Result<FilePath, Option<FilePath>> {
     match name {
         Some(name) => Some(at.beside(name)).filter(|path| !held(path)).ok_or_else(|| Some(at.beside(name))),
         None => (2..=FileName::MAX_NUMBER).filter_map(|n| at.numbered(n)).find(|path| !held(path)).ok_or(None),
     }
 }
 
+/// The clashing files of `found` (the files `indices`, in that order) that `answer` renames (#1332),
+/// each with the name it gives, if it gives one.
+pub fn to_rename(indices: &[usize], found: &[File], answer: &Answered) -> Vec<(usize, Option<FileName>)> {
+    indices
+        .iter()
+        .zip(found)
+        .filter(|(_, f)| f.clashing().is_some())
+        .filter_map(|(&i, _)| match answer.choice(i) {
+            None => Some((i, None)),
+            Some(Choice::Rename { name }) => Some((i, Some(name))),
+            Some(Choice::UseExisting | Choice::Replace) => None,
+        })
+        .collect()
+}
+
+/// A clashing file to rename: its index, its path in the torrent's folder as the move would place
+/// it, and the name its answer gives, if it gives one.
+#[derive(Debug, Clone)]
+pub struct Renaming {
+    pub index: usize,
+    pub at: FilePath,
+    pub name: Option<FileName>,
+}
+
+/// Where each file of `renaming` goes, by index: under the name it's given, else its own numbered,
+/// where nothing is held. Held: where another of the torrent's files goes or a folder on their way, a
+/// new name given before it, and what `held` says (something on disk, another torrent's path). `goes` is every file's path once moved (and its
+/// own, for one that isn't there now), and `own` the torrent's folder among them (empty for a
+/// torrent of one file): `held` and `Err` speak of paths as `goes` has them.
+pub fn renames(
+    renaming: Vec<Renaming>,
+    goes: impl IntoIterator<Item = (usize, PathBuf)>,
+    own: &Path,
+    spelling: &impl Spelling,
+    mut held: impl FnMut(usize, &Path) -> bool,
+) -> Result<BTreeMap<usize, FilePath>, Option<PathBuf>> {
+    let indices: BTreeSet<usize> = renaming.iter().map(|r| r.index).collect();
+    let mut taken: BTreeSet<Vec<String>> = BTreeSet::new();
+    for (i, path) in goes {
+        taken.extend(path.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty()).map(|a| spelling.parts(a)));
+        if !indices.contains(&i) {
+            taken.insert(spelling.parts(&path));
+        }
+    }
+    let inside = |p: &FilePath| own.join(p.to_path_buf());
+    let mut new = BTreeMap::new();
+    for Renaming { index, at, name } in renaming {
+        let path = renamed(&at, name.as_ref(), |p| {
+            let p = inside(p);
+            taken.contains(&spelling.parts(&p)) || held(index, &p)
+        })
+        .map_err(|path| path.map(|p| inside(&p)))?;
+        taken.insert(spelling.parts(&inside(&path)));
+        new.insert(index, path);
+    }
+    Ok(new)
+}
+
 #[cfg(test)]
 mod tests {
+    use proto::layout::Folding;
+
     use super::*;
+
+    /// A renamed file takes no other file's new path, no folder on the way to one, no name already
+    /// given to another and nothing the caller holds, in any case; its own old path doesn't hold it.
+    /// A name given that's held refuses, with its path.
+    #[test]
+    fn a_renamed_file_takes_nothing_held() {
+        let goes = [(0, "t/a"), (1, "t/A (2)"), (2, "t/a (3)/x"), (3, "t/b")].map(|(i, p)| (i, PathBuf::from(p)));
+        let file = |index, at: &str, name: Option<&str>| Renaming {
+            index,
+            at: FilePath::new(at).unwrap(),
+            name: name.map(|n| FileName::new(n).unwrap()),
+        };
+        let renames = |renaming| {
+            let held = |_, p: &Path| p == Path::new("t/a (4)");
+            super::renames(renaming, goes.clone(), Path::new("t"), &Folding { tells_cases: false }, held)
+        };
+        let went = |of: &[(usize, &str)]| Ok(of.iter().map(|&(i, p)| (i, FilePath::new(p).unwrap())).collect());
+        assert_eq!(renames(vec![file(0, "a", None), file(3, "a", None)]), went(&[(0, "a (5)"), (3, "a (6)")]));
+        assert_eq!(renames(vec![file(0, "a", Some("a"))]), went(&[(0, "a")]));
+        for held in ["a (2)", "A (3)", "a (4)", "B"] {
+            let refused = renames(vec![file(0, "a", Some(held))]);
+            assert_eq!(refused, Err(Some(Path::new("t").join(held))), "{held}");
+        }
+        assert_eq!(renames(vec![file(0, "a", Some("z")), file(3, "a", Some("Z"))]), Err(Some("t/Z".into())));
+    }
 
     /// Each of a Move's and a Rename's refusals, in the ladder's order: every row has the rungs
     /// after its own holding too, so the first that holds is the one that answers.

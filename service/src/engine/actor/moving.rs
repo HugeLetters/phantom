@@ -50,7 +50,8 @@ use anyhow::Context;
 use lifecycle::gate;
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, Stage, Task, ladder};
-use proto::{AbsolutePath, Action, Answered, Choice, FileName, FilePath, NotMoved, NotPlaced, TorrentId, TorrentRefusal, UndoAction};
+use proto::layout::{Moves, Spelling};
+use proto::{AbsolutePath, Action, Answered, FileName, FilePath, NotMoved, NotPlaced, TorrentId, TorrentRefusal, UndoAction};
 use tracing::warn;
 
 use super::super::files;
@@ -321,21 +322,21 @@ impl Actor {
         let info = record.info.as_ref().context("a torrent with info")?;
         let not_placed = |why| refused(TorrentRefusal::NotPlaced { files: listed(record, to.keys()), why });
         let (Some(own), false) = (record.own_folder(), info.single()) else { return Err(not_placed(NotPlaced::OneFile)) };
-        let (mut now, mut was, mut after) = (undo::Places::new(), undo::Places::new(), record.layout.clone());
+        // Each file's path in its own folder, padding too, and where each is to go: at its info's
+        // path, it's not placed.
+        let files: Moves = info.files.iter().enumerate().map(|(i, f)| (i, record.file_path(i, f))).collect();
+        let mut targets = Moves::new();
         for (&i, path) in to {
             let f = info.files.get(i).ok_or(refused(TorrentRefusal::NoFile { index: i }))?;
-            let info_path = record.info_path(f);
-            // At its info's path, it's not placed.
-            let new = path.clone().filter(|p| p.to_path_buf() != info_path);
-            let (current, target) = (record.file_path(i, f), new.as_ref().map_or_else(|| info_path.clone(), FilePath::to_path_buf));
-            if target == current {
-                continue;
-            }
-            match names.same(&target, &current) {
-                Some(Same::ButForForm) => return Err(refused(TorrentRefusal::OnlyNormalization)),
-                Some(Same::ButForCase) => return Err(refused(TorrentRefusal::OnlyCase)),
-                None => {}
-            }
+            targets.insert(i, path.as_ref().map_or_else(|| record.info_path(f), FilePath::to_path_buf));
+        }
+        let moves = proto::layout::place(&files, &targets, &names).map_err(|(_, why)| refused(why.listing(listed(record, to.keys()))))?;
+        if moves.is_empty() {
+            return Ok(None);
+        }
+        let (mut now, mut was, mut after) = (undo::Places::new(), undo::Places::new(), record.layout.clone());
+        for &i in moves.keys() {
+            let new = to[&i].clone().filter(|p| p.to_path_buf() != record.info_path(&info.files[i]));
             was.insert(i, record.layout.get(&i).cloned());
             match &new {
                 Some(p) => after.insert(i, p.clone()),
@@ -343,27 +344,12 @@ impl Actor {
             };
             now.insert(i, new);
         }
-        if now.is_empty() {
-            return Ok(None);
-        }
         // Every file's path in its own folder, padding too, as the drive compares them.
-        let parts = |layout: &std::collections::BTreeMap<usize, FilePath>| -> std::collections::BTreeMap<usize, Vec<String>> {
+        let parts = |layout: &BTreeMap<usize, FilePath>| -> BTreeMap<usize, Vec<String>> {
             let at = |i: usize, f: &super::super::store::FileOf| layout.get(&i).map_or_else(|| f.path.clone(), FilePath::to_path_buf);
-            let folded = |p: PathBuf| p.components().map(|c| names.key(std::path::Path::new(c.as_os_str()))).collect();
-            info.files.iter().enumerate().map(|(i, f)| (i, folded(at(i, f)))).collect()
+            info.files.iter().enumerate().map(|(i, f)| (i, names.parts(&at(i, f)))).collect()
         };
         let placed: BTreeSet<usize> = now.keys().copied().collect();
-        if let Err(problem) = proto::layout::check(&parts(&record.layout), &parts(&after), &placed) {
-            let (proto::layout::Problem::SamePath(i) | proto::layout::Problem::OnTheWay(i)) = problem;
-            let path = match after.get(&i) {
-                Some(p) => p.clone(),
-                None => FilePath::new(info.files[i].path.to_string_lossy()).map_err(|p| anyhow::anyhow!("its info's path: {p:?}"))?,
-            };
-            return Err(not_placed(match problem {
-                proto::layout::Problem::SamePath(_) => NotPlaced::SamePath { path },
-                proto::layout::Problem::OnTheWay(_) => NotPlaced::OnTheWay { path },
-            }));
-        }
         let mut moved = record.clone();
         moved.layout = after;
         let stay: BTreeSet<usize> = (0..info.files.len()).filter(|i| !placed.contains(i)).collect();
@@ -652,65 +638,52 @@ impl Actor {
         found: &[ladder::File],
         answer: &Answered,
     ) -> Result<BTreeSet<usize>, Failure> {
-        let renaming: Vec<(usize, Option<FileName>)> = indices
-            .iter()
-            .zip(found)
-            .filter(|(_, f)| f.clashing().is_some())
-            .filter_map(|(&i, _)| match answer.choice(i) {
-                None => Some((i, None)),
-                Some(Choice::Rename { name }) => Some((i, Some(name))),
-                Some(Choice::UseExisting | Choice::Replace) => None,
-            })
-            .collect();
+        let renaming = ladder::to_rename(indices, found, answer);
         if renaming.is_empty() {
             return Ok(BTreeSet::new());
         }
         let info = moved.info.clone().context("a torrent with info")?;
         let names = super::super::drives::names(to);
-        let fold = |p: &std::path::Path| names.key(p);
-        let renamed: BTreeSet<usize> = renaming.iter().map(|(i, _)| *i).collect();
-        // Where its other files go, and the folders on the way to any: a renamed file takes none.
-        let mut taken: BTreeSet<String> = BTreeSet::new();
-        // Each at its own path too: a stubbed one's is where it comes back.
+        let single = info.single();
+        let disk_name = moved.disk_name().context("a torrent with info has a name")?;
+        let own = if single { PathBuf::new() } else { PathBuf::from(&disk_name) };
+        let renaming = renaming
+            .into_iter()
+            .map(|(index, name)| {
+                let at = match single {
+                    true => FilePath::new(disk_name.clone()),
+                    false => match moved.layout.get(&index) {
+                        Some(path) => Ok(path.clone()),
+                        None => FilePath::new(info.files[index].path.to_string_lossy()),
+                    },
+                }
+                .map_err(|p| anyhow::anyhow!("its path: {p:?}"))?;
+                Ok(ladder::Renaming { index, at, name })
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        // Where its files go, and each at its own path too: a stubbed one's is where it comes back.
         let destination = moved.destination.clone();
         let own_paths = moved.own_paths().into_iter().enumerate();
         let own_paths = own_paths.filter_map(|(i, p)| Some((i, p.strip_prefix(&destination).ok()?.to_owned())));
-        for (i, path) in inside(moved).into_iter().chain(own_paths) {
-            taken.extend(path.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty()).map(fold));
-            if !renamed.contains(&i) {
-                taken.insert(fold(&path));
-            }
-        }
+        let goes = inside(moved).into_iter().chain(own_paths);
         let others: Vec<(TorrentId, PathBuf)> = self.others_files(id).collect();
-        let absolute = |path: PathBuf| AbsolutePath::new(path).map_err(|p| anyhow::anyhow!("not an absolute path: {}", p.display()));
-        let single = info.single();
-        for (i, name) in renaming {
-            let disk_name = moved.disk_name().context("a torrent with info has a name")?;
-            let current = match single {
-                true => FilePath::new(disk_name.clone()),
-                false => match moved.layout.get(&i) {
-                    Some(path) => Ok(path.clone()),
-                    None => FilePath::new(info.files[i].path.to_string_lossy()),
-                },
+        let held = |i: usize, inside: &std::path::Path| {
+            crate::platform::fs::symlink_metadata(to.join(inside)).is_ok()
+                // A torrent of one file's name is a place in the folder: not another torrent's,
+                // though nothing is there now.
+                || single && matches!(self.at_name(id, to, &inside.to_string_lossy()), Ok(AtName::Anothers { .. }))
+                || moving::anothers(to, &[(i, inside.to_owned())], others.iter().cloned()).is_some()
+        };
+        let new = match ladder::renames(renaming, goes, &own, &names, held) {
+            Ok(new) => new,
+            Err(Some(path)) => {
+                let path = AbsolutePath::new(to.join(path)).map_err(|p| anyhow::anyhow!("not an absolute path: {}", p.display()))?;
+                return Err(Failure::torrent(id, TorrentRefusal::NameTaken { path }));
             }
-            .map_err(|p| anyhow::anyhow!("its path: {p:?}"))?;
-            let own = if single { PathBuf::new() } else { PathBuf::from(&disk_name) };
-            let at = |p: &FilePath| own.join(p.to_path_buf());
-            let held = |p: &FilePath, taken: &BTreeSet<String>| {
-                let inside = at(p);
-                taken.contains(&fold(&inside))
-                    || crate::platform::fs::symlink_metadata(to.join(&inside)).is_ok()
-                    // A torrent of one file's name is a place in the folder: not another torrent's,
-                    // though nothing is there now.
-                    || single && matches!(self.at_name(id, to, p.as_str()), Ok(AtName::Anothers { .. }))
-                    || moving::anothers(to, &[(i, inside)], others.iter().cloned()).is_some()
-            };
-            let new = match ladder::renamed(&current, name.as_ref(), |p| held(p, &taken)) {
-                Ok(new) => new,
-                Err(Some(path)) => return Err(Failure::torrent(id, TorrentRefusal::NameTaken { path: absolute(to.join(at(&path)))? })),
-                Err(None) => return Err(anyhow::anyhow!("no free name").into()),
-            };
-            taken.insert(fold(&at(&new)));
+            Err(None) => return Err(anyhow::anyhow!("no free name").into()),
+        };
+        let renamed = new.keys().copied().collect();
+        for (i, new) in new {
             match single {
                 true => moved.on_disk = Some(new.as_str().to_owned()).filter(|n| Some(n) != moved.info_name().as_ref()),
                 false if new.to_path_buf() == moved.info_path(&info.files[i]) => drop(moved.layout.remove(&i)),

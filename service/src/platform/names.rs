@@ -62,6 +62,16 @@ impl Names {
     }
 }
 
+impl proto::layout::Spelling for Names {
+    fn key(&self, name: &str) -> String {
+        Names::key(self, Path::new(name))
+    }
+
+    fn composed(&self, name: &str) -> String {
+        super::composed(name)
+    }
+}
+
 /// Whether the drive has a place for a name as long as each part of `path`, asked of it: it's looked up, so nothing
 /// is made.
 #[cfg(unix)]

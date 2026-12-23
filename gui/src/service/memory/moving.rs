@@ -16,11 +16,12 @@ use std::path::{Path, PathBuf};
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, Stage, ladder};
 use lifecycle::{Event, Observation, Phase};
+use proto::layout::Spelling;
 use proto::{AbsolutePath, Action, Choice, FilePath, NotMoved, Refusal, TorrentId, TorrentRefusal};
 
 use client::Failure;
 
-use super::{MemoryService, Pretend};
+use super::{DRIVE, MemoryService, Pretend, one_path};
 
 /// A move under way: its step, where to, the files it takes there, and when it started on the
 /// app clock (filled in by the first poll after it starts).
@@ -162,7 +163,7 @@ impl MemoryService {
 
     /// Where each clashing file of `at` (a torrent's files in order, as found at their new paths
     /// `news`, each inside `base`: its own folder, or for a torrent of one file the folder it goes
-    /// to) that `answer` renames goes (#1332), as the engine places it ([`ladder::renamed`]), by
+    /// to) that `answer` renames goes (#1332), as the engine places it ([`ladder::renames`]), by
     /// index (`indices`, in that order). Held: anything on the pretend disk at a new path, or another of its files'
     /// new paths, or a folder on their way.
     pub(super) fn renames(
@@ -174,41 +175,27 @@ impl MemoryService {
         answer: &proto::Answered,
         base: &Path,
     ) -> Result<BTreeMap<usize, FilePath>, TorrentRefusal> {
-        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
-        let renaming: Vec<(usize, Option<proto::FileName>)> = at
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.clashing().is_some())
-            .filter_map(|(n, _)| match answer.choice(indices[n]) {
-                None => Some((n, None)),
-                Some(Choice::Rename { name }) => Some((n, Some(name))),
-                Some(Choice::UseExisting | Choice::Replace) => None,
+        let key = |p: &Path| DRIVE.parts(p);
+        let renaming = ladder::to_rename(indices, at, answer);
+        let renaming = renaming
+            .into_iter()
+            .map(|(index, name)| {
+                let n = indices.iter().position(|&i| i == index).expect("one of them");
+                ladder::Renaming { index, at: news[n].clone(), name }
             })
             .collect();
-        let mut held: BTreeSet<String> = at.iter().filter_map(|f| f.at_target.as_ref()).map(|f| lower(&f.path)).collect();
-        held.extend(self.taken_on_disk.iter().map(|p| lower(p)));
-        for (n, new) in news.iter().enumerate() {
-            let path = base.join(new.to_path_buf());
-            held.extend(path.ancestors().skip(1).filter(|a| a.starts_with(base) && *a != base).map(lower));
-            if !renaming.iter().any(|(r, _)| *r == n) {
-                held.insert(lower(&path));
-            }
-        }
-        let mut renamed = BTreeMap::new();
-        for (n, name) in renaming {
-            let new = ladder::renamed(&news[n], name.as_ref(), |p| {
-                held.contains(&lower(&base.join(p.to_path_buf())))
-                        // One file's name is a place in the folder: not another torrent's.
-                        || matches!(self.at_name(id, base, p.as_str()), AtName::Anothers { .. })
-            })
-            .map_err(|taken| {
-                let path = taken.map_or_else(|| base.to_owned(), |p| base.join(p.to_path_buf()));
-                TorrentRefusal::NameTaken { path: AbsolutePath::new(path).expect("absolute") }
-            })?;
-            held.insert(lower(&base.join(new.to_path_buf())));
-            renamed.insert(indices[n], new);
-        }
-        Ok(renamed)
+        let found = at.iter().filter_map(|f| f.at_target.as_ref()).map(|f| &*f.path);
+        let there: BTreeSet<Vec<String>> = found.chain(self.taken_on_disk.iter().map(PathBuf::as_path)).map(key).collect();
+        let goes = indices.iter().zip(news).map(|(&i, new)| (i, new.to_path_buf()));
+        let held = |_, inside: &Path| {
+            there.contains(&key(&base.join(inside)))
+                // One file's name is a place in the folder: not another torrent's.
+                || matches!(self.at_name(id, base, &inside.to_string_lossy()), AtName::Anothers { .. })
+        };
+        ladder::renames(renaming, goes, Path::new(""), &DRIVE, held).map_err(|taken| {
+            let path = taken.map_or_else(|| base.to_owned(), |p| base.join(p));
+            TorrentRefusal::NameTaken { path: AbsolutePath::new(path).expect("absolute") }
+        })
     }
 
     /// A name torrent `id` could take in `to`, as the engine finds one: its own with ` (2)`, ` (3)`…
@@ -241,8 +228,7 @@ impl MemoryService {
     pub(super) fn anothers(&self, id: TorrentId, to: &AbsolutePath, name: Option<&str>) -> Option<TorrentId> {
         let t = self.torrents.iter().find(|t| t.id == id)?;
         let at = to.join(name.unwrap_or(t.display_name()));
-        let folded = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
-        let theirs = |o: &&proto::TorrentInfo| o.id != id && self.location(o).is_some_and(|l| folded(&l) == folded(&at));
+        let theirs = |o: &&proto::TorrentInfo| o.id != id && self.location(o).is_some_and(|l| one_path(&l, &at));
         self.torrents.iter().find(theirs).map(|o| o.id)
     }
 
@@ -251,12 +237,12 @@ impl MemoryService {
     /// it: one of its files is at the path of one of `left`'s, in any case. With that path, as `left`
     /// spells it.
     pub(super) fn another_has(&self, left: &super::Left) -> Option<(&proto::TorrentInfo, PathBuf)> {
-        let paths = |destination: &std::path::Path, name: &str, files: &[proto::File]| -> std::collections::BTreeMap<String, PathBuf> {
+        let paths = |destination: &std::path::Path, name: &str, files: &[proto::File]| -> BTreeMap<Vec<String>, PathBuf> {
             let at = |f: &proto::File| match files {
                 [_] => destination.join(&f.path),
                 _ => destination.join(name).join(&f.path),
             };
-            files.iter().map(|f| (at(f).to_string_lossy().to_lowercase(), at(f))).collect()
+            files.iter().map(|f| (DRIVE.parts(&at(f)), at(f))).collect()
         };
         let ours = paths(
             &left.destination.clone().unwrap_or_else(super::downloads),

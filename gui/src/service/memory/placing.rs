@@ -2,7 +2,7 @@
 //! own folder. An action on the undo stack, decided as it starts and refused as the engine refuses
 //! it: by its lifecycle, for a torrent of one file (its Rename is the torrent's), for a file's own
 //! path in another case, for two files at one path or one on another's way, now or once placed
-//! (`proto::layout`: a swap or a chain), and by the move ladder (`lifecycle::moving::ladder`)
+//! (`proto::layout::place`: a swap or a chain), and by the move ladder (`lifecycle::moving::ladder`)
 //! for what's at a new path on the pretend disk ([`taken_on_disk`](MemoryService::taken_on_disk)):
 //! a clash unless answered. Its files are placed as it starts (the fake's disk renames at once); the
 //! torrent shows Moving for as long as a move takes ([`moves_take`](MemoryService::moves_take)), as
@@ -14,18 +14,14 @@ use std::path::{Path, PathBuf};
 use lifecycle::Event;
 use lifecycle::moving::ladder::{self, Go};
 use lifecycle::moving::{self as stages};
+use proto::layout::Moves;
 use proto::{Action, FilePath, NotMoved, NotPlaced, TorrentId, TorrentRefusal};
 
-use super::MemoryService;
+use super::{DRIVE, MemoryService, one_path};
 
 /// `path` as the record writes a placed one: its parts between `/`.
 fn written(path: &Path) -> String {
     path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
-}
-
-/// `path`'s parts as a drive that tells neither case apart compares them.
-fn folded(path: &Path) -> Vec<String> {
-    path.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
 }
 
 impl MemoryService {
@@ -49,42 +45,24 @@ impl MemoryService {
         if files.len() < 2 {
             return Err(not_placed(NotPlaced::OneFile));
         }
-        // Each that moves: where it is, and where it goes.
-        let mut moves: BTreeMap<usize, (PathBuf, FilePath)> = BTreeMap::new();
-        for (&index, path) in to {
-            let f = files.iter().find(|f| f.index == index).ok_or(TorrentRefusal::NoFile { index })?;
-            let target = path.to_path_buf();
-            if target == f.path {
-                continue;
-            }
-            // The fake's drive tells no case apart, and has no other Unicode form.
-            if folded(&target) == folded(&f.path) {
-                return Err(TorrentRefusal::OnlyCase);
-            }
-            moves.insert(index, (f.path.clone(), path.clone()));
+        let now: Moves = files.iter().map(|f| (f.index, f.path.clone())).collect();
+        if let Some(&index) = to.keys().find(|i| !now.contains_key(i)) {
+            return Err(TorrentRefusal::NoFile { index });
         }
+        // The fake's drive tells no case apart, and has no other Unicode form.
+        let targets: Moves = to.iter().map(|(&i, p)| (i, p.to_path_buf())).collect();
+        let moving = proto::layout::place(&now, &targets, &DRIVE).map_err(|(_, why)| why.listing(names.clone()))?;
+        // Each that moves: where it is, and where it goes.
+        let mut moves: BTreeMap<usize, (PathBuf, FilePath)> = moving.keys().map(|&i| (i, (now[&i].clone(), to[&i].clone()))).collect();
         if moves.is_empty() {
             return Ok(None);
-        }
-        let now: BTreeMap<usize, Vec<String>> = files.iter().map(|f| (f.index, folded(&f.path))).collect();
-        let mut after = now.clone();
-        after.extend(moves.iter().map(|(i, (_, new))| (*i, folded(&new.to_path_buf()))));
-        let placed: BTreeSet<usize> = moves.keys().copied().collect();
-        if let Err(problem) = proto::layout::check(&now, &after, &placed) {
-            let (proto::layout::Problem::SamePath(i) | proto::layout::Problem::OnTheWay(i)) = problem;
-            let path = moves[&i].1.clone();
-            return Err(not_placed(match problem {
-                proto::layout::Problem::SamePath(_) => NotPlaced::SamePath { path },
-                proto::layout::Problem::OnTheWay(_) => NotPlaced::OnTheWay { path },
-            }));
         }
         // What's at each new path on the pretend disk: the person's, never the torrent's own (the
         // fake has no inodes, #517).
         let folder = self.place(id);
-        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
         let taken = |i: usize, new: &FilePath| {
             let at = folder.join(new.to_path_buf());
-            let found = self.taken_on_disk.iter().any(|p| lower(p) == lower(&at));
+            let found = self.taken_on_disk.iter().any(|p| one_path(p, &at));
             let path = proto::AbsolutePath::new(at).expect("absolute");
             found.then_some(proto::Found { index: i, path, dev: 1, ino: 7000 + i as u64, len: 0, secs: 0, nanos: 0 })
         };
@@ -129,7 +107,7 @@ impl MemoryService {
             }
             let renamed = self.renames(id, &all, &indices, &news, answer, &folder)?;
             let gone: Vec<&proto::Found> = found.iter().filter(|f| !renamed.contains_key(&f.index)).collect();
-            self.taken_on_disk.retain(|p| !gone.iter().any(|f| lower(&f.path) == lower(p)));
+            self.taken_on_disk.retain(|p| !gone.iter().any(|f| one_path(&f.path, p)));
             if gone.iter().any(|f| answer.choice(f.index) == Some(proto::Choice::UseExisting)) {
                 self.event(id, Event::Command(Action::Check));
             }
@@ -285,5 +263,14 @@ mod tests {
         let answer = proto::Answered::all(proto::Clash::Replace, files);
         assert!(matches!(fake.place_files(0, &to(&[(0, "S1/e01.mkv")]), Some(&answer)), Ok(Some(_))));
         assert!(fake.taken_on_disk.is_empty(), "Replace sent it to the Trash");
+    }
+
+    /// What's on the pretend disk is told as the drive compares names, as the paths of the torrent's own
+    /// files are: `ß` and `SS` are one there, so it's a clash, never placed over.
+    #[test]
+    fn something_at_a_new_path_in_another_spelling_is_a_clash() {
+        let mut fake = show().taken_on_disk("/Users/me/Downloads/Show/S1/STRASSE.mkv");
+        let placed = fake.place_files(0, &to(&[(0, "S1/straße.mkv")]), None);
+        assert!(matches!(placed, Err(TorrentRefusal::Clash { .. })), "{placed:?}");
     }
 }
