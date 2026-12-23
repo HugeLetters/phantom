@@ -230,7 +230,7 @@ pub struct MemoryService {
     /// the Undo came.
     undo_replies: BTreeMap<u64, UndoReply>,
     /// How each part of an undo went so far, by the action it takes back.
-    tallies: BTreeMap<u64, steps::Tally>,
+    tallies: BTreeMap<u64, ::undo::Tally<Failure>>,
     /// Each step's part under way: when on the app clock it ends.
     due: BTreeMap<(u64, TorrentId), f64>,
     /// Answers to hand over at the next poll, each after its delay.

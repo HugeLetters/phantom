@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 
 use ::undo::Part;
 use anyhow::{Context, Result};
-use proto::{Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable};
+use proto::{Priority, TorrentId, TorrentInfo, UndoAction, Undoable};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 

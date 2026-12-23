@@ -44,7 +44,7 @@ pub(in super::super) struct Steps {
     /// action was when the Undo came: none for one finished at start.
     undo_replies: BTreeMap<u64, (UndoReply, Option<Undoable>)>,
     /// How each part of an undo went so far, by the seq of the action it takes back.
-    tallies: BTreeMap<u64, Tally>,
+    tallies: BTreeMap<u64, Tally<Failure>>,
     /// The Cancel checks judged on the torrent as clients saw it, behind other steps: one that finds
     /// no check at its turn is done, as asked.
     cancels_judged: BTreeSet<u64>,

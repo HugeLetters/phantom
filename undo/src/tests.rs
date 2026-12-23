@@ -231,11 +231,6 @@ fn seq_of(e: &E) -> u64 {
     part_of(e).map_or(u64::MAX, |(seq, _)| seq)
 }
 
-/// Whether `e` ends its part (rather than reporting a move).
-fn ends(e: &E) -> bool {
-    matches!(e, Event::Observed(Observed::ActionOver(..) | Observed::UndoOver(..) | Observed::CommandOver(..)))
-}
-
 /// Whether the part `e` ends is the last of its step under way.
 fn last_part(s: &S, e: &E) -> bool {
     let (Some(st), Some((_, t))) = (target(s, e), part_of(e)) else { return false };

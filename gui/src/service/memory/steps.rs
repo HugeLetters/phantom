@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ::undo::{self, Arrival, Do, Holds, Observed, Part, StepPhase, Tally, What, view};
 use lifecycle::{Event, Phase, State};
-use proto::{Named, Priority, Refusal, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
+use proto::{Named, Priority, Refusal, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undone};
 
 use client::Failure;
 

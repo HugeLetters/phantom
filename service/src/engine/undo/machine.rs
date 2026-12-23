@@ -1,9 +1,7 @@
 //! The undo stack's machine is the shared one ([`::undo`], #150, #190), which the GUI's fake
 //! service runs too, over the engine's own [`Running`] steps and [`Entry`]s.
 
-use proto::TorrentCommand;
-
-use super::{Doing, Entry, Running};
+use super::{Entry, Running};
 
 impl ::undo::Holds for Running {
     fn named(&self) -> (proto::UndoAction, proto::Named) {

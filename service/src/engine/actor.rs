@@ -242,7 +242,7 @@ pub(super) struct Setup {
     /// When a finished torrent stops seeding.
     pub seeding: seeding::Limits,
     /// The undo stack, as kept.
-    pub undo: ::undo::State<undo::Running, undo::Entry, TorrentCommand>,
+    pub undo: ::undo::State<undo::Running, undo::Entry>,
 }
 
 /// A test's hook, run on the actor.
