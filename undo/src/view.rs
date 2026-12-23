@@ -160,7 +160,7 @@ pub fn put_back_why<R, E>(machine: &Machine<R, E>, id: TorrentId) -> Option<Torr
         let putting_back = match (&step.what, step.phase) {
             (What::Undo { parts, .. }, _) => matches!(parts.get(&id), Some(Part::Doing(_))),
             (What::Action(parts), StepPhase::Aborting) => matches!(parts.get(&id), Some(Part::Doing(_) | Part::Over(Some(_)))),
-            (What::Command(command), phase) => {
+            (What::Command(_), phase) => {
                 if step.alone() && moving.is_none() {
                     moving = Some(phase);
                 }

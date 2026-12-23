@@ -74,7 +74,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use proto::{CantUndo, Leave, Left, TorrentCommand, TorrentId};
+use proto::{CantUndo, Leave, Left, TorrentCommand, TorrentId, UndoAction};
 use serde::{Deserialize, Serialize};
 
 mod answers;
