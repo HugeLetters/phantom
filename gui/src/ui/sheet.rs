@@ -1002,7 +1002,7 @@ impl Ui {
     /// The list's last row: "+ Add image…", which `on_press` follows with a file dialog.
     pub fn list_add<S: 'static>(&self, key: &str, on_press: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
         let k = &self.k;
-        row()
+        let tile = row()
             .key(key.to_owned())
             .role("button")
             .label("Add image…".to_owned())
@@ -1011,10 +1011,7 @@ impl Ui {
             .px(ROW_PAD)
             .gap(ROW_PAD * 2.0 + 2.0)
             .center_y()
-            .radius(k.radius.md)
-            .hover(k.c.hover)
             .focusable(true)
-            .focus_ring(2.0, 1.0, k.c.border_focus)
             .on_press_tx(on_press)
             .child(
                 el().key("picture")
@@ -1024,7 +1021,8 @@ impl Ui {
                     .center()
                     .child(text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden()),
             )
-            .child(text("Add image…".to_owned()).font(k.ty.text_small).color(k.c.text_muted).a11y_hidden())
+            .child(text("Add image…".to_owned()).font(k.ty.text_small).color(k.c.text_muted).a11y_hidden());
+        self.highlight(key.to_owned(), super::Shape::Row, super::On::Float, super::Place::IconsAdd).takes_focus().build(tile)
     }
 
     /// The list's rows in two columns, the most that fit the sheet; one column where two don't.

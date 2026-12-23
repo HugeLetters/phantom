@@ -161,7 +161,7 @@ fn a_focused_tile_in_phantom_thieves_has_no_ring() {
         let root = d.settings.elements()[0].path.clone();
         let pixels = d.settings.capture_subtree_pixels(&root).expect("the window draws on the CPU");
         let (width, data) = (pixels.size().0 as usize, pixels.rgba().to_vec());
-        let y = ((rect[1] - 1.5) * 2.0) as usize;
+        let y = ((rect[1] - 2.0) * 2.0) as usize;
         let row = ((rect[0] + rect[2] * 0.25) * 2.0) as usize..((rect[0] + rect[2] * 0.75) * 2.0) as usize;
         row.map(|x| data[(y * width + x) * 4..][..4].to_vec()).collect::<Vec<_>>()
     };
@@ -177,4 +177,16 @@ fn a_focused_tile_in_phantom_thieves_has_no_ring() {
     hit(&mut d, Key::Left);
     d.wait(1.0);
     assert_eq!(marked, above(&mut d, "icon-pair-1"), "no ring above the focused tile");
+    // "+ Add image…", the last tile, too.
+    for _ in 0..12 {
+        hit(&mut d, Key::Down);
+    }
+    hit(&mut d, Key::Right);
+    d.wait(1.0);
+    assert_eq!(focused(&d), "icon-add");
+    let marked = above(&mut d, "icon-add");
+    hit(&mut d, Key::Up);
+    d.wait(1.0);
+    let rest = above(&mut d, "icon-add");
+    assert_eq!(marked, rest, "no ring above the focused \"+ Add image…\"");
 }
