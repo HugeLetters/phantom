@@ -237,6 +237,7 @@ fn settings_on_close(s: &mut SettingsWindow, _: &mut Tx) {
 
 /// Decodes the App icons to draw; a headless run waits for them, so its frames show them.
 fn setup(s: &mut SettingsWindow, waker: Waker) {
+    s.locals.wake_with(waker.clone());
     let headless = rune::tooling::headless_run().is_some();
     // The image files added as icons are read off the main thread: the window opens at once. A
     // headless run reads them first, to draw them.
@@ -294,6 +295,7 @@ fn kept_app_icon(
 
 fn spec() -> AppSpec<Phantom> {
     AppSpec {
+        setup: Some(|s, waker| s.screen.locals.wake_with(waker)),
         on_key: Some(on_key),
         poll: Some(poll),
         min_size: Some(model::zoom::MAIN_MIN),

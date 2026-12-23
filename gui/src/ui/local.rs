@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::Tx;
+use rune::{Tx, Waker};
 
 use super::Ui;
 
@@ -33,6 +33,10 @@ struct Store {
     moving: Cell<bool>,
     /// The window reduces motion, as its view last told Rune ([`Ui::motion`]).
     reduced: Cell<bool>,
+    /// The last poll asked for the next frame.
+    asked: Cell<bool>,
+    /// What wakes the window for a frame ([`Locals::wake_with`]).
+    wake: RefCell<Option<Waker>>,
 }
 
 struct Entry {
@@ -42,6 +46,13 @@ struct Entry {
 }
 
 impl Locals {
+    /// What wakes the window for a frame, given once as it's set up. Rune polls before it builds the
+    /// view, so what sets off in the view (a hover in an idle window) has no poll left to ask for
+    /// the next frame.
+    pub fn wake_with(&self, wake: Waker) {
+        *self.0.wake.borrow_mut() = Some(wake);
+    }
+
     /// A view of the window begins, before it draws.
     pub fn begin(&self) {
         self.0.view.set(self.0.view.get() + 1);
@@ -55,6 +66,7 @@ impl Locals {
         self.0.entries.borrow_mut().retain(|_, e| e.used >= last);
         self.0.now.set(now);
         let moving = self.0.moving.replace(false);
+        self.0.asked.set(moving);
         if moving {
             tx.wake_after(Duration::ZERO);
         }
@@ -71,9 +83,15 @@ impl Locals {
         self.0.reduced.set(reduced);
     }
 
-    /// Something drawn from the clock is still changing: the window draws another frame.
+    /// Something drawn from the clock is still changing: the window draws another frame. The poll
+    /// before this view asked for it if something moved by then; else the window is woken.
     pub(super) fn keep_drawing(&self) {
-        self.0.moving.set(true);
+        if !self.0.moving.replace(true)
+            && !self.0.asked.get()
+            && let Some(wake) = &*self.0.wake.borrow()
+        {
+            wake();
+        }
     }
 
     /// How many elements have local state now.
@@ -177,7 +195,7 @@ impl Ui {
             g.resting = true;
         } else {
             g.resting = false;
-            self.locals.0.moving.set(true);
+            self.locals.keep_drawing();
         }
         g.at
     }

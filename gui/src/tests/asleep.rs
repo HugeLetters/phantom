@@ -1,0 +1,132 @@
+//! A window draws a frame only when something asks for one, unlike the other tests, which draw
+//! every frame: what a style draws as it's hovered starts at once in a window that was asleep
+//! (#1370), the first time and after another app was in front, in every style.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rune::{Runtime, Waker};
+
+use super::{FRAME, desk, settle, torrent};
+use crate::model::Phantom;
+use crate::model::settings::{SettingsWindow, Tab};
+use crate::service::MemoryService;
+use crate::style::theme::Appearance;
+use crate::style::{Style, ThemeHalf, begun, styles};
+use crate::ui::Locals;
+
+/// How soon a hover shows: well before a tooltip's timer, whose frame would start it too.
+const SOON: f64 = 0.2;
+
+/// A window drawn as Rune's host draws it: a frame when the runtime asks for the next one, one of
+/// its timers is due or the window is woken, and none otherwise.
+struct Asleep<S: 'static> {
+    rt: Runtime<S>,
+    woken: Arc<AtomicBool>,
+}
+
+impl<S: 'static> Asleep<S> {
+    /// `rt`'s window, woken as `main` wires it, everything in it at rest.
+    fn new(mut rt: Runtime<S>, locals: impl Fn(&S) -> &Locals) -> Self {
+        let woken = Arc::new(AtomicBool::new(false));
+        let wakes = woken.clone();
+        let wake: Waker = Arc::new(move || wakes.store(true, Ordering::Relaxed));
+        locals(&rt.state).wake_with(wake);
+        rt.frame(FRAME);
+        let mut window = Self { rt, woken };
+        window.pass(3.0);
+        window
+    }
+
+    /// `secs` go by. Returns how many frames were drawn.
+    fn pass(&mut self, secs: f64) -> usize {
+        let (end, mut frames) = (self.rt.clock() + secs, 1);
+        // What came before (the pointer, the focus) asks for a frame itself.
+        let mut animating = self.rt.frame(FRAME);
+        while self.rt.clock() < end {
+            let wait = match self.rt.next_wake() {
+                _ if self.woken.swap(false, Ordering::Relaxed) || animating => FRAME,
+                Some(due) => due.as_secs_f64().max(FRAME),
+                None => break,
+            };
+            if self.rt.clock() + wait > end {
+                break;
+            }
+            animating = self.rt.frame(wait);
+            frames += 1;
+        }
+        frames
+    }
+
+    fn pixels(&mut self) -> Vec<u8> {
+        self.rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU").rgba().to_vec()
+    }
+
+    /// The middle of the element whose path ends with `key`.
+    fn middle(&self, key: &str) -> (f32, f32) {
+        let suffix = format!("/{key}");
+        let e = self.rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(&suffix));
+        let [x, y, w, h] = e.unwrap_or_else(|| panic!("no {key:?}")).rect;
+        (x + w / 2.0, y + h / 2.0)
+    }
+
+    /// `key` hovered shows it soon, then again back from another app.
+    fn hovers(&mut self, key: &str, at: &str) {
+        let (x, y) = self.middle(key);
+        for when in ["the first time", "back from another app"] {
+            assert!(self.pass(1.0) < 5, "{at}: asleep before {key} is hovered {when}");
+            let rest = self.pixels();
+            self.rt.pointer_move(x, y);
+            let frames = self.pass(SOON);
+            assert!(self.pixels() != rest, "{at}: {key} hovered {when} draws as at rest after {frames} frames");
+            self.rt.pointer_leave();
+            for front in [false, true] {
+                self.rt.window_focus(front);
+                self.pass(1.0);
+            }
+        }
+    }
+}
+
+fn every_style() -> impl Iterator<Item = &'static dyn Style> {
+    styles().iter().chain(begun()).copied()
+}
+
+/// Both windows in `style`: two paused torrents, whose service has nothing to send, and Settings on
+/// Network.
+fn windows(style: &'static dyn Style) -> (Asleep<Phantom>, Asleep<SettingsWindow>) {
+    let mut d = desk(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]).paused());
+    d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(style));
+    d.settle();
+    crate::model::settings::open(&mut d.settings.state);
+    crate::model::settings::show_tab(&mut d.settings.state, Tab::Network);
+    d.settle();
+    settle(&mut d.main);
+    (Asleep::new(d.main, |s| &s.screen.locals), Asleep::new(d.settings, |s| &s.locals))
+}
+
+#[test]
+fn a_hover_shows_at_once_in_a_window_that_was_asleep() {
+    for style in every_style() {
+        let (mut main, mut settings) = windows(style);
+        for key in ["main-menu-button", "add-file", "viewport/rows/0"] {
+            main.hovers(key, style.id());
+        }
+        settings.hovers("upnp-switch", style.id());
+    }
+}
+
+/// Nothing keeps a window drawing once what set off has landed.
+#[test]
+fn a_window_sleeps_again_once_its_springs_have_landed() {
+    for style in every_style() {
+        let (mut main, _) = windows(style);
+        let (x, y) = main.middle("viewport/rows/0");
+        main.rt.pointer_move(x, y);
+        main.pass(SOON);
+        main.rt.pointer_leave();
+        main.pass(3.0);
+        let frames = main.pass(1.0);
+        assert!(frames < 5, "{}: {frames} frames in a second at rest", style.id());
+    }
+}
