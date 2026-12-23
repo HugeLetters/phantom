@@ -410,7 +410,8 @@ pub(crate) fn block() -> (f32, rune::TextStyle) {
 }
 
 /// The number: the client's report as it is (only the bar is smoothed), or "??" where there is
-/// none, grey (red on Jose's shop for an error). On the selection every number is drawn alike.
+/// none. It's red for an error; otherwise off-white on the selection, grey for "??", and the
+/// theme's text colour.
 pub(crate) fn pill(s: &S, t: &Torrent) -> El {
     let (pw, font) = block();
     let ph = 17.0;
@@ -443,16 +444,12 @@ pub(crate) fn pill(s: &S, t: &Torrent) -> El {
     }
     let ink = if sel {
         paper()
-    } else if unknown {
-        hex("#777777")
     } else if t.kind.error_tone() {
         error_c()
+    } else if unknown {
+        hex("#777777")
     } else {
-        match barred(s, t).1.kind {
-            Kind::Downloading => red(),
-            Kind::Paused => hex("#777777"),
-            _ => black(),
-        }
+        black()
     };
     el().size(pw, ph).center().child(layer(pill, pw, ph)).child(text(pct).font(font).color(ink))
 }

@@ -23,9 +23,9 @@ for th in "${themes[@]}"; do
   extra=$([ "$th" = jose-shop ] && echo 120 || echo 0)
   run() { low "$BIN" --scene "$th-status-$1" --size "1080x$2" "${@:3}" >/dev/null 2>>"$OUT/err.log"; }
 
-  run final $((620 + extra)) --snap "$OUT/$th-board.png" --scale 2 --at 2.0
+  run plain $((620 + extra)) --snap "$OUT/$th-board.png" --scale 2 --at 2.0
   run selected $((620 + extra)) --snap "$OUT/$th-board-selected.png" --scale 2 --at 2.0
-  run final $((620 + extra)) --snap "$WORK/$th-x3.png" --scale 3 --at 2.0
+  run plain $((620 + extra)) --snap "$WORK/$th-x3.png" --scale 3 --at 2.0
   # The progress column with the status words beside it and the names' ends before it.
   enc -i "$WORK/$th-x3.png" -vf "crop=1260:1680:820:150" -frames:v 1 "$OUT/$th-zoom.png"
 

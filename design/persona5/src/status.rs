@@ -51,7 +51,7 @@ impl Board {
     pub fn torrent(&self, now: f32, i: usize) -> Torrent {
         let r = &self.rows[i];
         match r.change {
-            Some((at, back, to)) if now >= at && now < back => to,
+            Some((at, back, to)) if switched(now, at) && !switched(now, back) => to,
             _ => r.t,
         }
     }
@@ -337,7 +337,8 @@ fn status_cell(s: &S, b: &Board, i: usize, t: &Torrent, w: f32) -> El {
             r = r.child(warn_mark(s, sel));
         }
     }
-    interactive(r, format!("status-{i}"), |_: &mut S| {})
+    // The word and its color switch in one frame: Rune would tween them otherwise.
+    interactive(r.instant_changes(), format!("status-{i}"), |_: &mut S| {})
 }
 
 /// The ⚠ after a warned status.
@@ -443,9 +444,16 @@ fn caution_tag(_s: &S, _word: El, status: &str, sel: bool) -> El {
 /// How long a change takes.
 const CHANGE: f32 = 0.32;
 
-/// The Progress cell of a row changing status. The number changes at once. The bar: on the Phantom
-/// Thieves a shutter, the old one closing to a line and the new one opening from it; on Jose's
-/// shop a cross-fade of the fills on the one track.
+/// Whether a row whose status changed at `at` shows the new one at `now`. Jose's shop shows it at
+/// once, as its cross-fade starts. The Phantom Thieves show it when the shutter has closed, so the
+/// number, the status word and the bar switch in one frame.
+fn switched(now: f32, at: f32) -> bool {
+    if jose_shop() { now >= at } else { (now - at) / CHANGE >= 0.5 }
+}
+
+/// The Progress cell of a row changing status: on the Phantom Thieves a shutter, the old bar
+/// closing to a line and the new one opening from it; on Jose's shop a cross-fade of the fills on
+/// the one track.
 fn changing(s: &S, b: &Board, i: usize, w: f32) -> El {
     let (at, back, to) = b.rows[i].change.expect("a change");
     let from = b.rows[i].t;
@@ -470,10 +478,13 @@ fn changing(s: &S, b: &Board, i: usize, w: f32) -> El {
     } else {
         // Always the same two layers, so Rune cross-fades nothing of its own; one is closed.
         let shutter = if k < 0.5 { 1.0 - k * 2.0 } else { (k - 0.5) * 2.0 };
+        // The open shutter is just the bar and its shadow (2.5 each way), not the row, so it cuts
+        // into the bar from the first frame.
+        let open_h = h + 5.0;
         // The clip has a margin at the ends, so the leaning ends and the shadow aren't cut.
         const M: f32 = 14.0;
         let part = |x: &Torrent, open: bool| {
-            let bh = if open { ROW_H * shutter } else { 0.0 };
+            let bh = if open { open_h * shutter } else { 0.0 };
             let top = (ROW_H - bh) / 2.0;
             el().pin(Some(-M), Some(top), None, None).size(bw + 2.0 * M, bh).clip_rounded(0.0).child(themes::bar(s, x, bw).pin(
                 Some(M),
@@ -484,5 +495,6 @@ fn changing(s: &S, b: &Board, i: usize, w: f32) -> El {
         };
         el().w(bw).h(ROW_H).child(part(&old, k < 0.5)).child(part(&new, k >= 0.5))
     };
-    row().w(w).h(ROW_H).items_center().gap(6.0).child(bar).child(themes::pill(s, &new)).instant_changes()
+    let shown = b.torrent(s.t, i);
+    row().w(w).h(ROW_H).items_center().gap(6.0).child(bar).child(themes::pill(s, &shown)).instant_changes()
 }

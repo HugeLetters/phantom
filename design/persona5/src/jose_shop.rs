@@ -44,11 +44,6 @@ pub(crate) fn jose_shop_bar_fill(t: &Torrent) -> Color {
     }
 }
 
-/// Whether the selection keeps Paused and Fetching on the navy track (option B), to compare.
-fn jose_keeps_navy() -> bool {
-    std::env::var("P5_JOSE_SEL").is_ok_and(|v| v == "b")
-}
-
 /// Jose's bars: a rounded navy track with a thin pale rim, the fill glowing, and a pattern per
 /// state in Jose's motifs (see `jose_shop_pattern`). An errored bar twitches now and then; a paused
 /// one has z's rising from its sleeping crescents.
@@ -67,10 +62,11 @@ pub(crate) fn jose_shop_bars(layers: &[(&S, &Torrent, f32)], bw: f32, h: f32) ->
         rounded((x1 - x0).max(th), th, th / 2.0).into_iter().map(|q| [q[0] + x0, q[1] + ty]).collect()
     };
     let track = quad(0.0, bw);
-    // Lemon marks vanish on the selection's cream track, so Paused and Fetching either turn navy
-    // on it (A, as Downloading does) or keep the navy track there, with a pale rim (B).
-    let dark: f32 = if sel && jose_keeps_navy() {
-        layers.iter().filter(|(_, t, _)| matches!(t.kind, Kind::Paused | Kind::Fetching)).map(|l| l.2).sum::<f32>().min(1.0)
+    // Lemon marks vanish on the selection's cream track, so Paused and Fetching keep the navy
+    // track there, with a pale rim.
+    let keeps_navy = |t: &Torrent| matches!(t.kind, Kind::Paused | Kind::Fetching);
+    let dark: f32 = if sel {
+        layers.iter().filter(|(_, t, _)| keeps_navy(t)).map(|l| l.2).sum::<f32>().min(1.0)
     } else {
         0.0
     };
@@ -96,7 +92,7 @@ pub(crate) fn jose_shop_bars(layers: &[(&S, &Torrent, f32)], bw: f32, h: f32) ->
     let navy_a = if sel { dark } else { 1.0 };
     e = e.child(layer(Shape::new().fill(track.clone(), navy.alpha(0.85 * navy_a)), bw, h).instant_changes());
     for &(s, t, a) in layers {
-        let on_cream = sel && !(jose_keeps_navy() && matches!(t.kind, Kind::Paused | Kind::Fetching));
+        let on_cream = sel && !keeps_navy(t);
         let fill = jose_shop_pattern(s, t, Shape::new(), bw, h, fill_w(t), on_cream, &quad);
         e = e.child(layer(fill, bw, h).opacity(a).instant_changes());
     }
@@ -136,8 +132,7 @@ pub(crate) fn jose_shop_bars(layers: &[(&S, &Torrent, f32)], bw: f32, h: f32) ->
                 for k in 0..2 {
                     let u = (s.t * 0.4 + k as f32 * 0.5 + j as f32 * 0.37).fract();
                     let a = (1.0 - u) * smooth_in(u) * g;
-                    let c = if sel && !jose_keeps_navy() { navy } else { jose_shop_pale() };
-                    e = e.child(text("z".to_owned()).font(list_font(6.5, 900.0)).color(c.alpha(a * fade)).pin(
+                    e = e.child(text("z".to_owned()).font(list_font(6.5, 900.0)).color(jose_shop_pale().alpha(a * fade)).pin(
                         Some((mx + 2.0 + 3.0 * k as f32 + 2.0 * u).max(2.0)),
                         Some((h - 10.0) / 2.0 + 1.0 - 3.0 * u),
                         None,
@@ -230,8 +225,7 @@ pub(crate) fn jose_shop_pattern(
             while x < fw - 2.0 {
                 let g = smooth(0.0, 10.0, fw - 2.0 - x);
                 for q in moon_pieces(x, cy, 3.5 * g.max(0.05), 0.3) {
-                    let c = if sel { navy.alpha(0.75 * g) } else { jose_shop_yellow().alpha(0.5 * g) };
-                    sh = sh.fill(q, c);
+                    sh = sh.fill(q, jose_shop_yellow().alpha(0.5 * g));
                 }
                 x += 10.0;
             }
@@ -239,7 +233,7 @@ pub(crate) fn jose_shop_pattern(
         Kind::Fetching => {
             // As a general bar with progress, a soft lemon fill grows under the looking stars.
             if fw > 0.0 {
-                sh = sh.fill(quad(0.0, fw), if sel { navy.alpha(0.3) } else { jose_shop_yellow().alpha(0.4) });
+                sh = sh.fill(quad(0.0, fw), jose_shop_yellow().alpha(0.4));
             }
             let n = 9;
             let step = bw / n as f32;
@@ -248,8 +242,7 @@ pub(crate) fn jose_shop_pattern(
                 let d = head - i as f32;
                 let a = if (0.0..3.0).contains(&d) { 1.0 - d / 3.0 } else { 0.0 };
                 let x = step * (i as f32 + 0.5);
-                let c = if sel { navy } else { jose_shop_yellow() };
-                sh = sh.fill(star_soft(x, cy, 2.4, 0.0), c.alpha(if sel { 0.35 + 0.65 * a } else { 0.18 + 0.82 * a }));
+                sh = sh.fill(star_soft(x, cy, 2.4, 0.0), jose_shop_yellow().alpha(0.18 + 0.82 * a));
             }
         }
         Kind::Error => {

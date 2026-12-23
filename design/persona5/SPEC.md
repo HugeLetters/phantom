@@ -36,8 +36,14 @@ from wherever the element is, and no transition is written for a pair of states.
 ### Progress
 
 - **The pill shows the report.** The percentage shows the client's latest number, unsmoothed.
-  Where there's none it shows "??" (never "—"). Unselected, Phantom Thieves draws it grey for every
-  status, the errors too; Jose's shop draws it grey, and red for the errors.
+  Where there's none it shows "??" (never "—"). Each theme colours it its own way:
+
+  | number | Phantom Thieves | Jose's shop |
+  |---|---|---|
+  | normal status | black | the row's text colour |
+  | unknown ("??": fetching, waiting for drive, unchecked) | grey | grey |
+  | error (always "??") | red | red |
+  | any status, on a selected row | off-white | the row's text colour; errors stay red |
 - **One block width for every row:** the measured width of "100%" in the number's face, plus 5
   points each side (and the Phantom Thieves block's 5-point slant). It isn't a fixed number, so a
   wider face can't overflow it. The bar stays 86 points long: a wider block widens the column, it
@@ -73,12 +79,15 @@ exception.
 
 #### A bar changing status
 
-0.32 s. The number shows the new value at once, with no effect.
+0.32 s, starting in the frame the status changes. The number and the status word have no effect of
+their own: they switch in one frame, when the new bar shows.
 
 - **Phantom Thieves:** a shutter on the bar only: the old bar closes to a line (0.16 s), the new
-  one opens from it (0.16 s).
+  one opens from it (0.16 s). The number and word switch at the line. The open shutter is just the
+  bar and its shadow, not the row's height, so it moves from its first frame.
 - **Jose's shop:** a crossfade on one track, which stays as it is: the old fill fades out (1 − k²)
-  while the new one fades in (1 − (1 − k)²), so the two never thin out half way.
+  while the new one fades in (1 − (1 − k)²), so the two never thin out half way. The number and
+  word switch as it starts.
 
 ### The list
 
@@ -158,8 +167,8 @@ exception.
   - **Sliver:** a cyan sliver under its right part stretches with the band, so it comes and goes
     with it.
   - **Name:** one letter of the selected name is inverted.
-- **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver.
-  "??" there is paper on deep red like any number; its grey is for unselected rows.
+- **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver and
+  off-white text. The text colours are in [Progress](#progress).
 - **Speeds:** black figures on a living slab, cyan for down, magenta for up.
 - **Rows added:** slam in from the right with an overshoot (0.38 s).
 
@@ -175,7 +184,7 @@ runs past the end at 100 and is cut flush by the track's edge, so 100 lines up w
 | Downloading | a red arrowhead with paper stripes racing through it (26 pt/s); never drawn smaller than at 15%, so a stripe always shows |
 | Seeding | paper with red chevrons marching out (10 pt/s); a chevron at the fill's end is cut by it |
 | Checking | paper halftone, the dots growing towards the front, a red slit scanning across; a slanted front edge |
-| Paused | frozen grey blocks (`#9a9a9a`); the pill's number grey |
+| Paused | frozen grey blocks (`#9a9a9a`) |
 | Fetching | a paper shard sliding to and fro over the whole bar; with progress, a pale paper fill (55%) under it |
 | Error | a torn red edge with a bolt just past it, the bar twitching now and then; near the end the edge stops 20 points short and the bolt itself stretches right until the red fills the bar |
 
@@ -252,8 +261,8 @@ SF Compact Rounded throughout. The column headings are hand-set capitals.
 
 A rounded, glowing track: navy with a pale-lemon rim; on the selection, pale cream with a navy
 rim. The number is the row's text colour there, or the error red (`#ff5a6a`) as elsewhere. Lemon marks
-would vanish on the cream track, so on the selection Downloading, Paused (moons and z's) and
-Fetching (stars and fill) draw theirs in navy.
+would vanish on the cream track, so on the selection Downloading draws its stars in navy, and
+Paused and Fetching keep the navy track, with its pale rim and lemon marks.
 
 | status | fill |
 |---|---|
