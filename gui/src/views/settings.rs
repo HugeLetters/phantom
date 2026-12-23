@@ -394,6 +394,7 @@ fn editor(
             close_menu,
             move |s: &mut SettingsWindow, i| choose_style(s, side, crate::style::styles()[i].id()),
             max,
+            false,
             layer,
         )
     };
@@ -742,6 +743,7 @@ fn style_control(
                     set_style(s, side, key, Value::Choice(choices[i].id))
                 },
                 max,
+                true,
                 layer,
             )
         }

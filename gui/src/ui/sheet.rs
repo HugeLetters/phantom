@@ -265,13 +265,14 @@ impl Ui {
     }
 
     /// A pop-up button (`Phantom ⌄`) named `label`, showing `current` of `options`; `open`, its
-    /// list under it, drawn into `layer` (the overlays over everything else): a [`Ui::menu`] as
+    /// list under it, drawn into `layer` (the overlays over everything else): a [`Ui::menu_at_least`] as
     /// wide as its longest option, a check at the chosen one, whose option a press chooses
     /// (`on_choose` with its index). A press on the button calls `on_toggle`, a press outside or
     /// Escape `on_close`. Keyed `key`: its button `<key>-trigger`, its list `<key>-menu-content/…`.
     /// `max_w`: the room the button has, its value cut with "…" past it (the tooltip and the list
     /// read it whole). `first_focus`: first in the Tab order. Tab reaches it with Full Keyboard
-    /// Access off.
+    /// Access off. Space opens it; Return does too where it `opens_on_return`, else it's the
+    /// default button's.
     #[allow(clippy::too_many_arguments)]
     pub fn popup_button<S: 'static>(
         &self,
@@ -285,6 +286,7 @@ impl Ui {
         on_close: impl Fn(&mut S) + 'static,
         on_choose: impl Fn(&mut S, usize) + Clone + 'static,
         max_w: Option<f32>,
+        opens_on_return: bool,
         layer: &mut Vec<El>,
     ) -> El {
         let button = Select::new(key.clone(), options)
@@ -293,9 +295,8 @@ impl Ui {
             .open(open)
             .on_toggle(on_toggle.clone())
             .trigger(&self.k)
-            // Space opens it as a press does; Return does too, as it does a button.
             .on_key(move |s: &mut S, ev: &rune::KeyEvent, _: &mut rune::Tx| {
-                let enter = ev.key == rune::Key::Enter && ev.mods == rune::Mods::default();
+                let enter = opens_on_return && ev.key == rune::Key::Enter && ev.mods == rune::Mods::default();
                 if enter {
                     on_toggle(s);
                 }

@@ -110,6 +110,7 @@ fn pop_up(s: &PopUp, cx: &mut rune::Cx<PopUp>) -> rune::El {
         |_: &mut PopUp| {},
         |_: &mut PopUp, _| {},
         None,
+        false,
         &mut layer,
     );
     ui.root(rune::col().w_full().h_full().items_end().child(button), layer)
