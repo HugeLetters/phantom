@@ -60,6 +60,14 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         in_thieves(&s.looks);
         model::replacing::resume(s, &[5]);
     }),
+    // Resume's question, which the service's answer to a Move closes: the Move's question beats it.
+    ("thieves-answer", |s| {
+        let all: Vec<usize> = (0..18).collect();
+        listed(s, planet(moves().clashes_take(1.0)).with_not_its_own(5, &all));
+        in_thieves(&s.looks);
+        model::moving::start(s, vec![1], archive("/Clash"));
+        model::replacing::resume(s, &[5]);
+    }),
     ("thieves-open-many", |s| {
         s.service = Box::new(demo_service());
         in_thieves(&s.looks);

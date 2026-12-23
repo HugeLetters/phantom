@@ -16,10 +16,9 @@
 //! - `P5_FACE`: the title's face, `besley`, `jost` or `nunito`;
 //! - `P5_CYCLE=1`: the dialog opens and closes by itself; `P5_GROW=1`: the list unfolds;
 //! - `P5_MOTION=old`: 28 and 29 with round 6's opening, where only the slabs scaled;
-//! - `P5_CLOSE=rune`: it closes by Rune's own exit, not the pose;
 //! - `P5_OUTLINE=1`: each slab's outline and the content's box on top.
 
-use rune::{Anim, Curve, Easing, Span, Transition, rich};
+use rune::{Span, rich};
 
 use super::*;
 use crate::slabs::{CLOSE, Content, Fit, LOOSE, Quad, ROOM, Recipe, TIGHT, left_edge, slabs};
@@ -307,16 +306,8 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
     if lf.is_err() {
         content = content.inert();
     }
-    let by_rune = env("P5_CLOSE").as_deref() == Some("rune");
     let root = el().w(win_w).h(win_h);
-    if by_rune && lf.is_err() {
-        // Gone from the tree: Rune draws it leaving.
-        return root;
-    }
-    let leaves = |e: El, key: &str, t: Transition, exit: f32| {
-        if by_rune { e.key(key.to_owned()).transition(t).transition_motion(Anim::INSTANT, Curve::tween(exit, Easing::EASE_IN)) } else { e }
-    };
-    let root = root.child(leaves(dialog_scrim(s, 21, pose.scrim), "d-scrim", Transition::opacity(), 0.2));
+    let root = root.child(dialog_scrim(s, 21, pose.scrim));
     let edge = Edge::of(st.opt, seed(st)).fitted(&quads, (x0, y0), win);
     let card = [posed_slabs(&quads, &pose, edge, (x0, y0)), at(content, x0, y0)];
     let root = if as_one {
@@ -324,7 +315,7 @@ pub fn view(s: &S, p: &Parts, st: &Stage) -> El {
         let k = within(one_scale(lf), &quads, edge.reach(), (x0, y0));
         let whole = card.into_iter().fold(el().size(win_w, win_h), El::child);
         let whole = whole.transform_matrix([k, 0.0, 0.0, k, 0.0, 0.0]).pixel_snap(false).instant_changes();
-        root.child(leaves(at(whole, 0.0, 0.0), "d-whole", Transition::scale(0.6), 0.13))
+        root.child(at(whole, 0.0, 0.0))
     } else {
         card.into_iter().fold(root, El::child)
     };
