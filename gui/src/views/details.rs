@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, On, Place, Tab, Table, TableColumn, TabsPlace, Tone, Ui};
+use crate::ui::{Bar, On, Place, ProgressData, Tab, Table, TableColumn, TabsPlace, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -431,7 +431,14 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 // A halted torrent's files show no number, as it does (ADR 0015, rule 3).
                 // Beside the files at fault (Files don't match, Missing files), the others show it as
                 // Unchecked does: an empty bar, so only "Doesn't match" and "Missing" are red.
-                "progress" => cui.cell(cui.progress_bar(file_bar(Bar::of(f.progress(), pane_status(s)))), Align::Start),
+                "progress" => {
+                    let status = pane_status(s);
+                    // Its torrent in the key: the same row of another torrent's files is no change of status.
+                    let key = format!("file\u{0}{}\u{0}{index}", pane_id(s).unwrap_or_default());
+                    let selected = s.pane.files.is_selected(&index.to_string());
+                    let bar = file_bar(Bar::of(f.progress(), status));
+                    cui.cell(cui.progress_bar(&ProgressData { key: &key, status, bar, selected }), Align::Start)
+                }
                 "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
                 _ => {
                     let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };

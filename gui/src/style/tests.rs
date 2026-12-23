@@ -57,7 +57,7 @@ impl Style for Sample {
             tokens,
             blocks: BlockOverrides {
                 icons: Some(Rc::new(|icon| (icon == Icon::Copy).then_some(&SAMPLE_COPY))),
-                progress_bar: Some(Rc::new(move |_: &Ui, _| rune::el().key(sample_bar_key(motion)))),
+                progress_bar: Some(Rc::new(move |_: &Ui, _: &crate::ui::ProgressData| rune::el().key(sample_bar_key(motion)))),
                 status_dot: Some(Rc::new(|_: &Ui, _| rune::el())),
                 ..Default::default()
             },
@@ -148,7 +148,7 @@ impl Draws {
             toggle: self
                 .toggle
                 .then(|| Rc::new(|_: &Ui, _: &crate::ui::ToggleData, _: &crate::ui::ToggleWiring| rune::el()) as crate::ui::blocks::Toggle),
-            progress_bar: self.bar.then(|| Rc::new(|_: &Ui, _| rune::el()) as ProgressBar),
+            progress_bar: self.bar.then(|| Rc::new(|_: &Ui, _: &crate::ui::ProgressData| rune::el()) as ProgressBar),
             status_dot: self.dot.then(|| Rc::new(|_: &Ui, _| rune::el()) as StatusDot),
             highlight: self.tabs.0.then(|| {
                 Rc::new(|_: &Ui, _: &crate::ui::HighlightData, content: rune::El, _: &crate::ui::HighlightWiring| content) as Highlight
@@ -211,7 +211,7 @@ proptest! {
     fn a_block_follows_its_theme_halfs_settings(settings in values_of(&SAMPLE_SETTINGS)) {
         let motion = settings.get("pulse") == Some(Value::Toggle(true));
         let look = Rc::new(Look::build(&ThemeHalf { style: &SAMPLE, settings }));
-        let view = |look: &Rc<Look>, _: &mut rune::Cx<Rc<Look>>| (look.ui.blocks().progress_bar)(&look.ui, crate::ui::Bar::Fraction(0.5));
+        let view = |look: &Rc<Look>, _: &mut rune::Cx<Rc<Look>>| look.ui.progress_bar(&crate::ui::ProgressData { key: "bar", status: &proto::Status::Downloading, bar: crate::ui::Bar::Fraction(0.5), selected: false });
         let mut rt = rune::Runtime::new(look, view, (200.0, 100.0), rune::Env { system_dark: false, scale: 1.0 });
         rt.frame(0.0);
         prop_assert!(rt.find(sample_bar_key(motion)).is_some(), "drawn as Motion {} says", motion);

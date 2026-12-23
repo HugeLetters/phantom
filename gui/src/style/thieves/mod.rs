@@ -1,7 +1,7 @@
 //! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
-//! and checkbox, its Highlight (rows, items, tabs, segments), and a band tall enough for the button to
-//! swell and tilt in. Everything else is still Phantom's, its parent, in the Tone its own Tone says. In every build,
+//! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, and a band tall enough for the
+//! button to swell and tilt in. Everything else is still Phantom's, its parent, in the Tone its own Tone says. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through [`super::begun`]).
 //!
@@ -12,12 +12,15 @@ pub(crate) mod field;
 pub mod fonts;
 mod highlight;
 mod palette;
+mod progress;
 mod shapes;
 mod tabs;
 mod toggle;
 
 #[cfg(test)]
 pub use button::idle;
+#[cfg(test)]
+pub use progress::SHUTTER;
 #[cfg(test)]
 pub use shapes::{Leaned, inflate};
 
@@ -68,6 +71,7 @@ impl Style for Thieves {
                 field: Some(Rc::new(field::slab)),
                 toggle: Some(Rc::new(toggle::toggle)),
                 highlight: Some(Rc::new(highlight::highlight)),
+                progress_bar: Some(Rc::new(progress::bar)),
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
                 ..Default::default()
             },
