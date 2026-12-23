@@ -290,7 +290,7 @@ type Stacked = Vec<(u64, BTreeSet<TorrentId>, Option<BTreeMap<TorrentId, Entry>>
 fn committing(s: &S, seq: u64, entries: &BTreeMap<TorrentId, Entry>) -> Stacked {
     let stacked = |p: &Pressed<Entry>| match p.seq == seq {
         true => (p.seq, entries.keys().copied().collect(), Some(entries.clone())),
-        false => (p.seq, p.torrents.clone(), p.done.clone()),
+        false => (p.seq, s.torrents_of(p), p.done.clone()),
     };
     s.stack.iter().map(stacked).collect()
 }
@@ -380,18 +380,19 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                     Arrival::Action(parts) => {
                         let doing: BTreeMap<TorrentId, Part<Run, Option<Entry>>> =
                             parts.iter().map(|(t, r)| (*t, Part::Doing(*r))).collect();
-                        let fresh =
-                            out.top().is_some_and(|p| p.seq == seq && p.done.is_none() && p.torrents == parts.keys().copied().collect());
+                        let fresh = out
+                            .top()
+                            .is_some_and(|p| p.seq == seq && p.done.is_none() && out.torrents_of(p) == parts.keys().copied().collect());
                         (fresh && out.steps[&seq].what == What::Action(doing), parts.keys().copied().collect())
                     }
                     Arrival::Command(t, c) => {
-                        let kept = s.stack.iter().filter(|p| !c.ends_chain() || !p.torrents.contains(t));
+                        let kept = s.stack.iter().filter(|p| !c.ends_chain() || !s.torrents_of(p).contains(t));
                         (out.stack.iter().eq(kept), on(&[*t]))
                     }
                 };
                 let changed: Vec<Left> = match what {
                     Arrival::Command(t, c) if c.ends_chain() => {
-                        s.stack.iter().filter(|p| p.torrents.contains(t)).map(|p| left(p.seq, Leave::Changed)).collect()
+                        s.stack.iter().filter(|p| s.torrents_of(p).contains(t)).map(|p| left(p.seq, Leave::Changed)).collect()
                     }
                     Arrival::Command(..) | Arrival::Action(_) => Vec::new(),
                 };
@@ -501,7 +502,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 let want = committing(s, seq, &entries);
                 let Ok(out) = out else { return false };
                 !out.steps.contains_key(&seq)
-                    && out.stack.iter().map(|p| (p.seq, p.torrents.clone(), p.done.clone())).collect::<Vec<_>>() == want
+                    && out.stack.iter().map(|p| (p.seq, s.torrents_of(p), p.done.clone())).collect::<Vec<_>>() == want
                     && new_left(s, out).is_empty()
             },
         },
@@ -544,7 +545,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                     && back.phase == StepPhase::Running
                     && back.torrents == kept
                     && s.steps[&seq].torrents.iter().all(|t| (out.lanes.get(t).and_then(|l| l.front()) == Some(&seq)) == kept.contains(t))
-                    && out.stack.iter().map(|p| (p.seq, p.torrents.clone(), p.done.clone())).collect::<Vec<_>>() == want
+                    && out.stack.iter().map(|p| (p.seq, s.torrents_of(p), p.done.clone())).collect::<Vec<_>>() == want
                     && new_left(s, out).is_empty()
             },
         },
@@ -667,7 +668,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                                 done.iter().filter(|(t, _)| !cut.contains(t)).map(|(t, e)| (*t, *e)).collect();
                             (!kept.is_empty()).then(|| (p.seq, kept.keys().copied().collect(), Some(kept)))
                         }
-                        None => Some((p.seq, p.torrents.clone(), None)),
+                        None => Some((p.seq, s.torrents_of(p), None)),
                     })
                     .collect();
                 dropped.extend(s.stack.iter().map(|p| p.seq).filter(|seq| !want.iter().any(|w| w.0 == *seq)));
@@ -677,7 +678,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                     s.stack.iter().any(|p| p.seq == *seq)
                         || s.steps.values().any(|st| matches!(st.what, What::Undo { of, .. } if of == *seq))
                 };
-                kept && out.stack.iter().map(|p| (p.seq, p.torrents.clone(), p.done.clone())).collect::<Vec<_>>() == want
+                kept && out.stack.iter().map(|p| (p.seq, s.torrents_of(p), p.done.clone())).collect::<Vec<_>>() == want
                     && said == dropped.into_iter().filter(on_stack_or_undone).collect()
                     && new_left(s, out).iter().all(|l| l.why == Leave::Dropped)
                     && !out.restarting
@@ -724,7 +725,7 @@ fn sound(s: &S) -> bool {
     let running = s.steps.iter().all(|(seq, st)| (st.phase != StepPhase::Queued) == s.first_everywhere(*seq));
     let one_per_lane = s.lanes.values().all(|l| l.iter().filter(|seq| s.steps[seq].phase != StepPhase::Queued).count() <= 1);
     let stacked = s.stack.iter().all(|p| match &p.done {
-        Some(done) => !done.is_empty() && done.keys().copied().collect::<BTreeSet<_>>() == p.torrents,
+        Some(done) => !done.is_empty(),
         None => s.steps.get(&p.seq).is_some_and(|st| matches!(st.what, What::Action(_))),
     });
     let aborted_off = s.steps.iter().all(|(seq, st)| st.phase != StepPhase::Aborting || s.stack.iter().all(|p| p.seq != *seq));
@@ -755,7 +756,7 @@ fn decide_always() -> Vec<DecideRow<M>> {
             let changed = new_left(s, out).iter().filter(|l| l.why == Leave::Changed).count();
             match e {
                 Event::Observed(Observed::Arrived { what: Arrival::Command(t, c), .. }) if c.ends_chain() => {
-                    changed == s.stack.iter().filter(|p| p.torrents.contains(t)).count()
+                    changed == s.stack.iter().filter(|p| s.torrents_of(p).contains(t)).count()
                 }
                 _ => changed == 0,
             }
@@ -1281,8 +1282,8 @@ proptest! {
             }
         }
         for p in &sim.state.stack {
-            let after = ends.iter().find(|(seq, t)| *seq > p.seq && p.torrents.contains(t));
-            prop_assert!(after.is_none(), "entry {} on {:?} behind {:?}: {:?}", p.seq, p.torrents, after, sim.state);
+            let after = ends.iter().find(|(seq, t)| *seq > p.seq && sim.state.torrents_of(p).contains(t));
+            prop_assert!(after.is_none(), "entry {} on {:?} behind {:?}: {:?}", p.seq, sim.state.torrents_of(p), after, sim.state);
         }
     }
 }
@@ -1293,7 +1294,7 @@ proptest! {
     #[test]
     fn a_state_restores_as_it_was(ops in around_moves()) {
         let s = made_by(&ops);
-        let restored = S::restored(s.stack.clone(), s.steps.clone(), s.left.clone(), s.last);
+        let restored = S::restored(s.kept());
         prop_assert_eq!((&restored.stack, &restored.steps, &restored.left, restored.last), (&s.stack, &s.steps, &s.left, s.last_seq()));
         for t in 0..3 {
             let came = |s: &S| s.lane(t).filter(|(_, st)| !st.alone()).map(|(seq, _)| seq).collect::<Vec<_>>();
@@ -1326,7 +1327,7 @@ fn a_crash_drops_the_entries_of_the_torrents_it_touched_and_keeps_the_others() {
     sim.moves(6, 1);
     assert_eq!(sim.underway(), [(5, 5), (6, 1)]);
     let s = decide(&sim.state, &Event::Observed(Observed::Restarted { touched: on(&[3]) })).unwrap();
-    let stack: Vec<(u64, BTreeSet<TorrentId>)> = s.stack.iter().map(|p| (p.seq, p.torrents.clone())).collect();
+    let stack: Vec<(u64, BTreeSet<TorrentId>)> = s.stack.iter().map(|p| (p.seq, s.torrents_of(p))).collect();
     assert_eq!(
         stack,
         [(1, on(&[4])), (2, on(&[2])), (6, on(&[1]))],
@@ -1488,7 +1489,7 @@ fn a_selection_failed_in_part_holds_what_did_happen() {
     sim.ends(1, 1, true);
     sim.ends(1, 0, false);
     sim.ends(1, 2, false);
-    assert_eq!(sim.state.stack.iter().map(|p| p.torrents.clone()).collect::<Vec<_>>(), [on(&[0, 2])]);
+    assert_eq!(sim.state.stack.iter().map(|p| sim.state.torrents_of(p)).collect::<Vec<_>>(), [on(&[0, 2])]);
     sim.run(&Op::Undo);
     assert_eq!(sim.state.steps.values().next().map(|s| s.torrents.clone()), Some(on(&[0, 2])));
     sim.drain(None);
@@ -1623,9 +1624,9 @@ fn a_restored_record_of_why_entries_left_is_bounded_to_the_newest() {
     let record = |n: u64| (1..=n).map(|seq| left(seq, Leave::Aged)).collect::<Vec<_>>();
     let seqs = |s: &S| s.why_left().map(|l| l.seq).collect::<Vec<_>>();
     let kept = Left::KEPT as u64;
-    let whole = S::restored(Vec::new(), BTreeMap::new(), record(kept), kept);
+    let whole = S::restored(Kept { stack: Vec::new(), steps: BTreeMap::new(), left: record(kept).into(), last: kept });
     assert_eq!(seqs(&whole), (1..=kept).collect::<Vec<_>>(), "as many as kept: all of them");
-    let over = S::restored(Vec::new(), BTreeMap::new(), record(kept + 1), kept + 1);
+    let over = S::restored(Kept { stack: Vec::new(), steps: BTreeMap::new(), left: record(kept + 1).into(), last: kept + 1 });
     assert_eq!(seqs(&over), (2..=kept + 1).collect::<Vec<_>>(), "one over: the oldest goes");
 }
 

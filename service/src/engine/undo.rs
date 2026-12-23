@@ -66,8 +66,6 @@ pub struct Seen {
 /// A step running (#190): its command came and it hasn't ended.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Running {
-    /// A Move to Trash's count is of the files asked about, until it ends.
-    pub action: UndoAction,
     pub name: String,
     pub info_hash: String,
     pub id: TorrentId,
@@ -75,22 +73,46 @@ pub struct Running {
     /// [`Entry::listed`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<Seen>,
-    /// A Move to Trash's, once it starts: each file asked about with the priority it had. What it
-    /// moves isn't written ahead: a crash drops it (ADR 0015).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub previous: Vec<(usize, Priority, PathBuf)>,
-    /// A Move to Trash's files, by index, as asked.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub asked: Vec<usize>,
-    /// A Rename's (#331): the name it gives, and, written ahead once it starts, the one it had.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub renaming: Option<Renaming>,
-    /// A Place's (#358): where its files go, and, written ahead once it starts, where they were.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub placing: Option<Placing>,
-    /// A priority change's (#1032): the priority it sets the files `asked`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub setting: Option<Priority>,
+    pub doing: Doing,
+}
+
+/// What a running action does, with what that takes.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    Remove,
+    Delete,
+    TrashFiles {
+        /// The files, by index, as asked.
+        asked: Vec<usize>,
+        /// Once it starts: each file asked about with the priority it had. What it moves isn't
+        /// written ahead: a crash drops it (ADR 0015).
+        previous: Vec<(usize, Priority, PathBuf)>,
+    },
+    /// A Rename (#331).
+    Rename(Renaming),
+    /// A Place (#358).
+    PlaceFiles(Placing),
+    /// A priority change (#1032): the files `asked`, set to `priority`.
+    SetPriority {
+        asked: Vec<usize>,
+        priority: Priority,
+    },
+}
+
+impl Doing {
+    /// The action, as clients name it: a Move to Trash's and a Place's count is of the files asked
+    /// about, until it ends.
+    pub fn action(&self) -> UndoAction {
+        match self {
+            Doing::Remove => UndoAction::Remove,
+            Doing::Delete => UndoAction::Delete,
+            Doing::TrashFiles { asked, .. } => UndoAction::TrashFiles { count: asked.len() },
+            Doing::Rename(_) => UndoAction::Rename,
+            Doing::PlaceFiles(placing) => UndoAction::PlaceFiles { count: placing.to.len() },
+            Doing::SetPriority { asked, .. } => UndoAction::SetPriority { count: asked.len() },
+        }
+    }
 }
 
 /// Where a Place's files go or were, by librqbit's index: each one's path in the torrent's own folder,
@@ -98,15 +120,22 @@ pub struct Running {
 pub type Places = BTreeMap<usize, Option<proto::FilePath>>;
 
 /// A Place under way (#358): where it puts the torrent's files, as asked, what its clash dialog answered
-/// for what's there (none if it wasn't asked), and, once it starts, where each of them is going (as
-/// decided, the files already there left out) and where each was, which its undo gives back.
+/// for what's there (none if it wasn't asked), and, once it starts, how it goes.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Placing {
     pub to: Places,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clash: Option<proto::Answered>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub was: Option<Places>,
+    pub going: Option<Going>,
+}
+
+/// Where each file of a Place under way is going (as decided, the files already there left out) and
+/// where each was, which its undo gives back.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Going {
+    pub to: Places,
+    pub was: Places,
 }
 
 /// A Rename under way: the name it gives the torrent on disk, what its clash dialog answered for
@@ -126,7 +155,7 @@ pub struct Renaming {
 
 impl Running {
     pub fn undoable(&self, seq: u64) -> Undoable {
-        Undoable { seq, action: self.action, torrents: vec![Named { id: self.id, name: self.name.clone() }] }
+        Undoable { seq, action: self.doing.action(), torrents: vec![Named { id: self.id, name: self.name.clone() }] }
     }
 }
 
@@ -344,8 +373,8 @@ pub fn load(dir: &Path) -> ::undo::State<Running, Entry, TorrentCommand> {
             return ::undo::State::default();
         }
     };
-    match serde_json::from_slice::<Kept>(&bytes) {
-        Ok(kept) => ::undo::State::restored(kept.stack, kept.steps, kept.left, kept.last),
+    match serde_json::from_slice::<::undo::Kept<Running, Entry, TorrentCommand>>(&bytes) {
+        Ok(kept) => ::undo::State::restored(kept),
         Err(e) => {
             warn!(error = %e, "{FILE} doesn't read: nothing to undo, the file kept as undo.invalid.json");
             if let Err(e) = std::fs::write(proto::files::invalid_copy(&path), &bytes) {
@@ -356,18 +385,9 @@ pub fn load(dir: &Path) -> ::undo::State<Running, Entry, TorrentCommand> {
     }
 }
 
-/// What `undo.json` holds: the stack, the steps under way, why entries left, the last seq given.
-#[derive(Deserialize)]
-struct Kept {
-    stack: Vec<::undo::Pressed<Entry>>,
-    steps: BTreeMap<u64, ::undo::Step<Running, Entry, TorrentCommand>>,
-    left: Vec<proto::Left>,
-    last: u64,
-}
-
 pub fn save(dir: &Path, state: &::undo::State<Running, Entry, TorrentCommand>) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    tmp.write_all(&serde_json::to_vec_pretty(state)?)?;
+    tmp.write_all(&serde_json::to_vec_pretty(&state.kept())?)?;
     tmp.as_file().sync_all()?;
     tmp.persist(dir.join(FILE))?;
     Ok(())
@@ -458,7 +478,7 @@ mod tests {
     fn a_stack_that_doesnt_read_whole_is_reset_and_kept_aside() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("undo.json");
-        let good = serde_json::to_value(machine::sample_state()).unwrap();
+        let good = serde_json::to_value(machine::sample_state().kept()).unwrap();
         let mut one_bad = good.clone();
         one_bad["stack"].as_array_mut().unwrap().insert(1, serde_json::json!({"action": "move"}));
         for bytes in [b"not json".to_vec(), b"[1, 2]".to_vec(), serde_json::to_vec(&one_bad).unwrap()] {
@@ -477,9 +497,10 @@ mod tests {
         let unnamed = stash(dir.path(), "cc", b"t", &[]).unwrap();
         let mut entry = machine::samples(1).pop().unwrap();
         entry.back = Back::Gone { saved: Saved::sample(), source: Source::Stash(kept.clone()) };
-        let one = std::iter::once(entry.id).collect();
         let done = Some(BTreeMap::from([(entry.id, entry)]));
-        let state = ::undo::State::restored(vec![::undo::Pressed { seq: 1, torrents: one, done }], Default::default(), [], 1);
+        let kept_stack = vec![::undo::Pressed { seq: 1, done }];
+        let state =
+            ::undo::State::restored(::undo::Kept { stack: kept_stack, steps: Default::default(), left: Default::default(), last: 1 });
         let destination = proto::AbsolutePath::new("/x").unwrap();
         let mut record = Record::new("bb".into(), 1, None, destination, Vec::new(), Default::default());
         record.phase = crate::engine::store::RecordPhase::Deleting {

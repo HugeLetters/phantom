@@ -146,7 +146,7 @@ impl MemoryService {
     /// Whether a Remove or a Delete of torrent `id` waits behind step `seq`: a Rename waiting for it
     /// is cancelled, as a Move is.
     pub(super) fn removed_behind(&self, seq: u64, id: TorrentId) -> bool {
-        self.undo.removed_behind(seq, id, |r| matches!(r.action, proto::UndoAction::Remove | proto::UndoAction::Delete))
+        self.undo.removed_behind(seq, id, |r| matches!(r.doing, super::steps::Doing::Remove | super::steps::Doing::Delete))
     }
 }
 

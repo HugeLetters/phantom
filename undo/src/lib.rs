@@ -230,23 +230,29 @@ impl<R, E, C> Step<R, E, C> {
     }
 }
 
-/// An action on the undo stack: its step, the torrents it touches and, once committed, what undoes
-/// it on each torrent it changed (until then its step is in `steps`).
+/// An action on the undo stack: its step and, once committed, what undoes it on each torrent it
+/// changed (until then its step is in `steps`). Its torrents are its parts' ([`State::torrents_of`]).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Pressed<E> {
     pub seq: u64,
-    pub torrents: BTreeSet<TorrentId>,
     pub done: Option<BTreeMap<TorrentId, E>>,
 }
 
+/// What's kept of a [`State`] across a start, as saved and as loaded ([`State::kept`],
+/// [`State::restored`]): the rest follows from it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(
-    default,
-    bound(
-        serialize = "R: Serialize, E: Serialize, C: Serialize",
-        deserialize = "R: Deserialize<'de>, E: Deserialize<'de>, C: Deserialize<'de>"
-    )
-)]
+pub struct Kept<R, E, C> {
+    /// The actions, oldest first.
+    pub stack: Vec<Pressed<E>>,
+    /// Every step not over, by seq.
+    pub steps: BTreeMap<u64, Step<R, E, C>>,
+    /// Why the entries that left the stack did, oldest first.
+    pub left: VecDeque<Left>,
+    /// The last seq given.
+    pub last: u64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct State<R, E, C> {
     /// The actions, oldest first, in the order their commands came.
     pub(crate) stack: Vec<Pressed<E>>,
@@ -270,12 +276,22 @@ impl<R, E, C> Default for State<R, E, C> {
 }
 
 impl<R, E, C> State<R, E, C> {
-    /// The state kept across a start: the actions and the steps not over, each step in the lanes of
+    /// What's kept of it across a start.
+    pub fn kept(&self) -> Kept<R, E, C>
+    where
+        R: Clone,
+        E: Clone,
+        C: Clone,
+    {
+        Kept { stack: self.stack.clone(), steps: self.steps.clone(), left: self.left.clone(), last: self.last }
+    }
+
+    /// The state `kept` across a start: the actions and the steps not over, each step in the lanes of
     /// its torrents in the order they came (an undo's only where its part isn't over), why entries
     /// left, and the last seq given, or a later one on the stack or a step. Past [`DEPTH`] and
     /// [`Left::KEPT`] the oldest are dropped.
-    pub fn restored(stack: Vec<Pressed<E>>, steps: BTreeMap<u64, Step<R, E, C>>, left: impl IntoIterator<Item = Left>, last: u64) -> Self {
-        let left = left.into_iter().collect();
+    pub fn restored(kept: Kept<R, E, C>) -> Self {
+        let Kept { stack, steps, left, last } = kept;
         let mut state = Self { stack, steps, lanes: BTreeMap::new(), last, left, restarting: false };
         for (seq, step) in &state.steps {
             for t in step.in_lanes() {
@@ -334,6 +350,14 @@ impl<R, E, C> State<R, E, C> {
             What::Action(parts) => parts.get(&t).and_then(Part::doing).is_some_and(&removes),
             What::Undo { .. } | What::Command(_) => false,
         })
+    }
+
+    /// The torrents of entry `p`: once committed, those it changed; until then, its step's.
+    pub fn torrents_of(&self, p: &Pressed<E>) -> BTreeSet<TorrentId> {
+        match &p.done {
+            Some(done) => done.keys().copied().collect(),
+            None => self.steps.get(&p.seq).map(|s| s.torrents.clone()).unwrap_or_default(),
+        }
     }
 
     /// What a ⌘Z would take now.
@@ -431,7 +455,7 @@ impl<R, E, C> State<R, E, C> {
     /// Torrent `t`'s chain ends (#1032): every entry of it leaves the stack, changed, one of
     /// several torrents whole; an action still running goes on, off the stack.
     fn end_chain(&mut self, t: TorrentId) {
-        let changed: Vec<u64> = self.stack.iter().filter(|p| p.torrents.contains(&t)).map(|p| p.seq).collect();
+        let changed: Vec<u64> = self.stack.iter().filter(|p| self.torrents_of(p).contains(&t)).map(|p| p.seq).collect();
         for seq in changed {
             self.unstack(seq, Leave::Changed);
         }
@@ -489,7 +513,6 @@ impl<R: Clone, E: Undoes, C: Serial> State<R, E, C> {
     /// Action `seq` is committed with `entries`, in its place on the stack.
     fn commit(&mut self, seq: u64, entries: BTreeMap<TorrentId, E>) {
         if let Some(p) = self.stack.iter_mut().find(|p| p.seq == seq) {
-            p.torrents = entries.keys().copied().collect();
             p.done = Some(entries);
         }
     }
@@ -564,7 +587,6 @@ impl<R, E, C> State<R, E, C> {
         for p in self.stack.iter_mut() {
             if let Some(done) = &mut p.done {
                 done.retain(|t, _| !cut.contains(t));
-                p.torrents = done.keys().copied().collect();
                 if done.is_empty() {
                     dropped.push(p.seq);
                 }
@@ -788,7 +810,7 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
             let seq = (*seq).max(state.last_seq() + 1);
             next.last = seq;
             if matches!(what, What::Action(_)) {
-                next.stack.push(Pressed { seq, torrents: torrents.clone(), done: None });
+                next.stack.push(Pressed { seq, done: None });
                 let over = next.stack.len().saturating_sub(DEPTH);
                 let aged: Vec<u64> = next.stack.drain(..over).map(|p| p.seq).collect();
                 for seq in aged {
