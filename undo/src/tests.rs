@@ -48,7 +48,7 @@ fn move_to() -> TorrentCommand {
 
 /// A Replace, which ends its torrent's chain and waits its turn as any command.
 fn replacing() -> TorrentCommand {
-    TorrentCommand::Replace { keep: false, asked: Vec::new() }
+    TorrentCommand::Replace { keep: BTreeSet::new(), asked: None }
 }
 
 type S = State<Run, Entry>;
