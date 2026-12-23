@@ -153,6 +153,7 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room
             .button("notice-dismiss-all", client::display::app::dismiss_all())
             .small()
             .borderless()
+            .tab_stop()
             .on_press(|s: &mut Phantom| s.bar.dismiss_all());
         let pager = row()
             .key("notices-head")
@@ -204,7 +205,7 @@ fn buttons(s: &Phantom, ui: &Ui, actions: &[NoticeAction], id: crate::bar::machi
             }
             let note = off.clone();
             let hint = action.hint.as_ref().and_then(|hint| hint(s));
-            let button = ui.button("notice-action", &action.title).small().hint(hint);
+            let button = ui.button("notice-action", &action.title).small().hint(hint).tab_stop();
             let button = if i == 0 { button.primary() } else { button };
             let button = button
                 .disabled(off.is_some())

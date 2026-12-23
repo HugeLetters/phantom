@@ -35,5 +35,5 @@ fn action(s: &crate::model::Phantom, ui: &Ui) -> Option<El> {
         Connection::Outdated => ui.button("restart", connection::restart_app()).on_press_tx(crate::platform::restart),
         _ => return None,
     };
-    Some(button.build())
+    Some(button.tab_stop().build())
 }

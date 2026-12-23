@@ -225,6 +225,12 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `the_palette_asks_before_opening_eleven_torrents` in `gui/src/tests/palette.rs`; and the generated
   test's `ListReturn` and `FileOpen` steps.
 
+- **Tab reaches every control, and each stop shows it**, with macOS's Keyboard navigation off too:
+  in the main window ☰, the link field, Add (while it's on), Add file…, the torrent list, the details
+  pane's tabs and Files list (or Copy), the status bar's notice, in the order they're read. A list is
+  one stop, its rows moved by arrows. A list marks its cursor's row only while it has the focus;
+  reached by the keyboard with no cursor, it marks its first row, selecting nothing; an empty list
+  isn't a stop. Enforced: `gui/src/tests/tab.rs`.
 - **A control takes the pointer where it is at rest and where it's drawn now** (ADR 0016): a style
   whose control changes shape on hover or press (Phantom Thieves' slab swells, tilts and shrinks)
   keeps the area that takes the pointer to the union of the two, so a shape change never moves the

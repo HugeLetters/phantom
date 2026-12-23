@@ -142,7 +142,7 @@ impl Ui {
     /// A labelled checkbox in a dialog ([`Ui::toggle`]); a press calls `on_toggle`, which flips it in
     /// the app's state.
     pub fn checkbox<S: 'static>(&self, key: &str, label: &str, on: bool, on_toggle: impl Fn(&mut S) + 'static) -> El {
-        self.toggle(key, label, on, super::ToggleKind::Checkbox).on_toggle(on_toggle).build()
+        self.toggle(key, label, on, super::ToggleKind::Checkbox).tab_stop().on_toggle(on_toggle).build()
     }
 
     /// How wide a line of a dialog's body is in a window of `window` (width, height), if known: the dialog

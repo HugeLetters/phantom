@@ -59,7 +59,8 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             _ => (clash.name.clone(), move_it),
         };
         let title = display::moving::clash_title(&display::moving::clash_new_name(&what, &clash.to), clash.at, clash.of);
-        let foot = DialogButtons::new(ui.button("clash-move", go).primary().on_press_tx(submit_name).build()).cancel(cancel_button);
+        let foot =
+            DialogButtons::new(ui.button("clash-move", go).primary().tab_stop().on_press_tx(submit_name).build()).cancel(cancel_button);
         // The torrent's own name is one torrent's: the box is hidden meanwhile.
         let above = if clash.other.is_some() { None } else { above(rest, all) };
         let body = col().key("clash-body").w_full().gap(ui.spacing().s5).child(name_field(ui, naming)).children(list(clash, ui, window));
