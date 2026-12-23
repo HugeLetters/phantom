@@ -435,8 +435,28 @@ fn not_moved(e: &std::io::Error, to: &Path, at: &Path) -> NotMoved {
         },
         (Some(Why::Taken), _) => at_path(at, |path| NotMoved::Taken { path }),
         (_, std::io::ErrorKind::NotFound) => at_path(at, |path| NotMoved::CopyGone { path }),
-        _ => NotMoved::Failed { detail: e.to_string() },
+        _ => other_volume(e, to, at, &device).unwrap_or_else(|| NotMoved::Failed { detail: e.to_string() }),
     }
+}
+
+/// Why renaming across a volume's edge failed, when a folder between `root` and `at` is where that edge is.
+/// `device` tells which volume a path is on.
+fn other_volume(e: &std::io::Error, root: &Path, at: &Path, device: &dyn Fn(&Path) -> Option<u64>) -> Option<NotMoved> {
+    if fs::why(e) != Some(Why::OtherDrive) {
+        return None;
+    }
+    let own = device(root)?;
+    let mut folder = root.to_path_buf();
+    let mut inside = at.strip_prefix(root).ok()?.components();
+    let mounted = inside.find_map(|part| {
+        folder.push(part);
+        device(&folder).is_some_and(|d| d != own).then(|| folder.clone())
+    })?;
+    AbsolutePath::new(mounted).ok().map(|path| NotMoved::OtherVolume { path })
+}
+
+fn device(path: &Path) -> Option<u64> {
+    meta(path).map(|m| m.dev())
 }
 
 /// `why` at `path`, which a move only ever names absolute.
@@ -515,15 +535,21 @@ pub fn stage(
             continue;
         }
         make_folders(&plan.staging, item.at_new(), &mut Vec::new()).map_err(Stop::Failed)?;
-        let renamed = match plan.renames {
-            true => trash::rename_free(&old, &at),
-            false => Err("on another drive".to_owned()),
-        };
+        // None: not tried, as the two are on different drives.
+        let renamed = plan.renames.then(|| crate::platform::rename_excl(&old, &at));
         // A Place never copies: one that can't be renamed (another volume mounted in the folder) fails it.
-        if let (Err(detail), true) = (&renamed, plan.within) {
-            return Err(Stop::Failed(NotMoved::Failed { detail: format!("{}: {detail}", old.display()) }));
-        }
-        if renamed.is_err() {
+        let renamed = match renamed {
+            Some(Ok(())) => true,
+            Some(Err(e)) if plan.within => {
+                let detail = || NotMoved::Failed { detail: format!("{}: {e}", old.display()) };
+                return Err(Stop::Failed(other_volume(&e, &plan.from, &old, &device).unwrap_or_else(detail)));
+            }
+            None if plan.within => {
+                return Err(Stop::Failed(NotMoved::Failed { detail: format!("{}: on another drive", old.display()) }));
+            }
+            Some(Err(_)) | None => false,
+        };
+        if !renamed {
             let mut count = |n| {
                 done += n;
                 copied(done, total);

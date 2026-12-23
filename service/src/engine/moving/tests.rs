@@ -1420,3 +1420,17 @@ fn a_copy_has_room_by_the_figure_the_system_shows() {
     assert!(room(&purgeable), "256 KiB fits the 1 GiB Finder shows, though statfs says 4 KiB");
     assert!(!room(&full), "256 KiB doesn't fit 4 KiB");
 }
+
+/// A rename refused across a volume's edge (#1352) names the first folder below the root that's on another
+/// volume. No folder there being one, or another failure, it isn't about a volume.
+#[test]
+fn a_rename_across_a_volumes_edge_names_the_folder_the_volume_is_at() {
+    let crosses = std::io::Error::from_raw_os_error(libc::EXDEV);
+    let root = Path::new("/d/pack");
+    let device = |path: &Path| Some(if path.starts_with("/d/pack/S1") { 2 } else { 1 });
+    let named = |e: &std::io::Error, at: &str| other_volume(e, root, Path::new(at), &device);
+    let s1 = NotMoved::OtherVolume { path: AbsolutePath::new("/d/pack/S1").unwrap() };
+    assert_eq!(named(&crosses, "/d/pack/S1/x/a.bin"), Some(s1));
+    assert_eq!(named(&crosses, "/d/pack/S2/a.bin"), None);
+    assert_eq!(named(&std::io::ErrorKind::PermissionDenied.into(), "/d/pack/S1/a.bin"), None);
+}

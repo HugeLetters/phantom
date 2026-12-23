@@ -6764,6 +6764,8 @@ mod undo_place;
 mod undo_priority;
 #[cfg(target_os = "linux")]
 mod unmounted;
+#[cfg(target_os = "macos")]
+mod volume_inside;
 mod watching;
 
 /// A .torrent that can't be read at a start keeps its torrent (#244's review): listed under its id,
