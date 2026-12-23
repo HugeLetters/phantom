@@ -7,6 +7,7 @@
 
 use std::borrow::Cow;
 
+use super::ListFocus;
 use client::display;
 use proto::{Status, TorrentInfo};
 use rune::{Align, BoolHandler, Cursor, Drag, El, Phase, PointerHandler, Tx, el, row};
@@ -155,7 +156,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 // The list always selects several (`TableState::multi_select`, in `Phantom::new`).
                 .several(true)
                 .selected(s.table.is_selected(&key))
-                .cursor(s.table.cursor() == Some(key.as_str()) || i == 0 && s.screen.list_keys && no_cursor(s))
+                .cursor(s.screen.list_focus.marks(s.table.cursor(), &key, i, s.torrents.iter().map(|t| t.id.to_string())))
                 .on_menu(menu)
                 .on_hover(hovered)
                 .build(cells)
@@ -172,21 +173,16 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .on_secondary_press_local(columns_menu::open)
         .on_key_preview(crate::shortcuts::on_list_key)
         .chain_on_focus_change(|s: &mut Phantom, on, tx: &mut Tx| {
-            s.screen.list_keys = on && tx.focus_visible();
-            // The row that shows the focus comes into view.
+            s.screen.list_focus = ListFocus::new(on, tx.focus_visible());
+            // The row that shows the keyboard's focus comes into view.
             let row = s.table.cursor().map(str::to_owned).or_else(|| s.torrents.first().map(|t| t.id.to_string()));
-            if let Some(row) = row.filter(|_| s.screen.list_keys) {
+            if let Some(row) = row.filter(|_| s.screen.list_focus == ListFocus::Keyboard) {
                 tx.scroll_into_view_in("table", row);
             }
         })
         .child(grips(s, ui, fitted, width - layout::TOGGLE))
         .children((bleed > 0.0).then(|| ui.header_room(bleed, true)))
         .children((bleed > 0.0).then(|| ui.header_room(bleed, false)))
-}
-
-/// Whether the torrent list's cursor is on none of its rows.
-fn no_cursor(s: &Phantom) -> bool {
-    !s.torrents.iter().any(|t| Some(t.id.to_string().as_str()) == s.table.cursor())
 }
 
 /// What ❚❚ stops on a torrent whose destination can't be reached.

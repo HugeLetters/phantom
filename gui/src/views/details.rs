@@ -22,6 +22,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+use super::ListFocus;
 use client::display;
 use proto::{Action, File, Priority, Status, TorrentInfo};
 use rune::{Align, El, PointerHandler, ScrollSpec, Tx, col, el, row};
@@ -453,12 +454,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 .room(rui.spacing().list_bleed)
                 .several(true)
                 .selected(s.pane.files.is_selected(&key))
-                .cursor(
-                    s.pane.files.cursor() == Some(key.as_str())
-                        || i == 0
-                            && s.screen.files_keys
-                            && !files(s).iter().any(|f| Some(f.index.to_string().as_str()) == s.pane.files.cursor()),
-                )
+                .cursor(s.screen.files_focus.marks(s.pane.files.cursor(), &key, i, files(s).iter().map(|f| f.index.to_string())))
                 .on_menu(menu)
                 .build(cells)
         })
@@ -470,9 +466,9 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         // Double-click, or Return: Open, as in the torrent list.
         .on_open(|s: &mut Phantom, _, _| crate::model::opening::open_file(s));
     let table = ui.table(s, table).chain_on_focus_change(|s: &mut Phantom, on, tx: &mut Tx| {
-        s.screen.files_keys = on && tx.focus_visible();
+        s.screen.files_focus = ListFocus::new(on, tx.focus_visible());
         let row = s.pane.files.cursor().map(str::to_owned).or_else(|| files(s).first().map(|f| f.index.to_string()));
-        if let Some(row) = row.filter(|_| s.screen.files_keys) {
+        if let Some(row) = row.filter(|_| s.screen.files_focus == ListFocus::Keyboard) {
             tx.scroll_into_view_in("files", row);
         }
     });

@@ -5,14 +5,15 @@
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;
-use crate::style::{Appearance, Style, ThemeHalf, begun, styles};
+use crate::style::theme::Appearance;
+use crate::style::{Style, ThemeHalf, begun, styles};
 
 /// The app with Linux's band, which has ☰, and Full Keyboard Access off.
 fn keyboard(service: MemoryService) -> Runtime<Phantom> {
     let mut rt = app(service);
     rt.state.frame = Box::new(crate::platform::band::Linux::new());
     rt.set_full_keyboard_access(false);
-    rt.set_reduce_motion(true);
+    rt.set_system_reduced_motion(true);
     settle(&mut rt);
     rt
 }
@@ -111,8 +112,8 @@ fn tab_reaches_the_buttons_of_the_notices_popover() {
 /// The window's pixels inside `rect` (points) and a margin for a ring round it.
 fn pixels(rt: &mut Runtime<Phantom>, [x, y, w, h]: [f32; 4]) -> Vec<u8> {
     let image = rt.capture_subtree_pixels("app").expect("the window draws on the CPU");
-    let width = image.width() as usize;
-    let (bytes, height) = (image.rgba(), image.rgba().len() / 4 / width);
+    let (width, height) = image.size();
+    let (width, height, bytes) = (width as usize, height as usize, image.rgba());
     let px = |v: f32, most: usize| ((v.max(0.0) * 2.0) as usize).min(most);
     let (left, right) = (px(x - 6.0, width), px(x + w + 6.0, width));
     (px(y - 6.0, height)..px(y + h + 6.0, height))
@@ -136,10 +137,6 @@ fn every_stop_shows_that_it_has_the_focus() {
             tap(&mut rt, "magnet-field");
             for _ in 0..10 {
                 let at = tab(&mut rt, false);
-                // With a row selected the list's cursor is on it with the focus anywhere.
-                if at == "table" && selected {
-                    continue;
-                }
                 let focused = rt.elements().into_iter().find(|e| e.focused && !e.exiting).expect("Tab keeps the focus");
                 let rect = focused.rect;
                 let shown = pixels(&mut rt, rect);

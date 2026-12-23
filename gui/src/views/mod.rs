@@ -32,6 +32,32 @@ use crate::service::AddRequest;
 use crate::style::theme::Appearance;
 use crate::ui::Ui;
 
+/// Whether a list has the focus, and whether the keyboard put it there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListFocus {
+    #[default]
+    Away,
+    Pointer,
+    Keyboard,
+}
+
+impl ListFocus {
+    pub fn new(focused: bool, keyboard: bool) -> Self {
+        match (focused, keyboard) {
+            (false, _) => Self::Away,
+            (true, false) => Self::Pointer,
+            (true, true) => Self::Keyboard,
+        }
+    }
+
+    /// Whether the row `key`, the list's `i`th, is marked as where the keys move from: the
+    /// cursor's row while the list has the focus. With the cursor on no row (`rows` are the list's),
+    /// the keyboard's focus shows on the first, selecting nothing.
+    pub fn marks(self, cursor: Option<&str>, key: &str, i: usize, mut rows: impl Iterator<Item = String>) -> bool {
+        self != Self::Away && (cursor == Some(key) || self == Self::Keyboard && i == 0 && !rows.any(|row| Some(row.as_str()) == cursor))
+    }
+}
+
 /// What only the views keep of the main window, between frames: none of it is the model's to
 /// decide (#789). [`Phantom::screen`] holds it.
 #[derive(Default)]
@@ -55,10 +81,10 @@ pub struct Screen {
     pub file_sub: Option<file_menu::Sub>,
     /// The file list of the details pane has the focus, as it last said: ⌫ and ⌘⌫ are the files' then.
     pub files_focused: bool,
-    /// The torrent list, or the Files list, has the focus from the keyboard: with no row under its
-    /// cursor, the first row shows it.
-    pub list_keys: bool,
-    pub files_keys: bool,
+    /// How the torrent list and the Files list have the focus: its cursor's row is marked only while
+    /// the list has it.
+    pub list_focus: ListFocus,
+    pub files_focus: ListFocus,
     /// An add sent by a click on Add is on its way. Once it's added the link field takes the focus
     /// if it's still on Add; wherever the person put it meanwhile, it stays. The answer may come
     /// in the click's own frame (Rune polls again right after a handler), so this is decided as
