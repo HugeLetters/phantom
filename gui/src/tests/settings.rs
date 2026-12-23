@@ -5089,6 +5089,63 @@ fn an_image_is_added_and_removed() {
     assert!(d.settings.find("icon-image-1").is_none() && d.settings.find("icon-image-0").is_some(), "its tile gone");
 }
 
+/// Phantom Thieves' red row, the icon in use, shows its × hovered, pressed and focused: the text
+/// button keeps to colours that read on red (#1012).
+#[test]
+fn the_times_reads_on_phantom_thieves_red_row() {
+    let thieves = crate::style::begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
+    for state in ["hovered", "pressed", "focused"] {
+        let mut d = appearance_tab();
+        for half in [Appearance::Light, Appearance::Dark] {
+            let settings = crate::style::setting::Values::defaults(thieves.settings());
+            d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf { style: thieves, settings });
+        }
+        d.settle();
+        press(&mut d, "app-icon-choose");
+        press(&mut d, "icon-add");
+        d.settings.resolve_file_dialog(Some(images()[0].clone())).expect("a file dialog");
+        d.settle();
+        press(&mut d, "icon-image-0-both");
+        scroll_to_hovering(&mut d.settings, "icon-image-0");
+        let remove = "icon-image-0-remove";
+        match state {
+            "focused" => {
+                let focused = |d: &Desk| d.settings.elements().iter().any(|e| e.focused && !e.exiting && e.path.contains(remove));
+                for _ in 0..40 {
+                    if focused(&d) {
+                        break;
+                    }
+                    d.settings.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+                    d.settle();
+                }
+                assert!(focused(&d), "Tab reaches the ×");
+                // The pointer back on the row, which shows the ×.
+                scroll_to_hovering(&mut d.settings, "icon-image-0");
+            }
+            _ => {
+                let (x, y) = d.settings.find(remove).expect("the ×");
+                d.settings.pointer_move(x, y);
+                if state == "pressed" {
+                    d.settings.pointer_down(x, y);
+                }
+            }
+        }
+        d.wait(0.6);
+        let elements = d.settings.elements();
+        let letters: Vec<_> = elements
+            .iter()
+            .filter(|e| !e.exiting && e.path.contains(remove))
+            .filter_map(|e| Some((e.text.clone()?, e.text_color?)))
+            .collect();
+        assert!(!letters.is_empty(), "{state}: the × is drawn");
+        let red = rune::Color { r: 0.791, g: 0.0, b: 0.006, a: 1.0 };
+        for (letter, ink) in letters {
+            let ratio = crate::style::oklab::contrast(ink, red);
+            assert!(ratio >= 3.0, "{state}: {letter:?} vanishes on the red row ({ratio})");
+        }
+    }
+}
+
 /// A file that isn't an image (whatever its extension says) is refused with a line under the
 /// tiles, and never becomes a tile; an image of any size is added (#87).
 // macOS only: AppKit decodes the image; elsewhere any file that isn't empty is taken as one.

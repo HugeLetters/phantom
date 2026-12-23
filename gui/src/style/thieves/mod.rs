@@ -72,7 +72,7 @@ impl Style for Thieves {
                 ..Default::default()
             },
             // What sits on the red band reads in paper, as the design's selected rows and tabs do.
-            colors: crate::style::Colors { on_chosen: Some(palette::paper()), ..parent.colors },
+            colors: crate::style::Colors { on_chosen: Some((palette::paper(), palette::red())), ..parent.colors },
             // Room in the band for a hovered button, swollen and tilted, below the window's top; its
             // field's text 12 points into its slab; and
             // room past each list's edges, the window's margin, for the band's wedge and the shards
