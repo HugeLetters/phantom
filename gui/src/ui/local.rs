@@ -234,6 +234,10 @@ impl Ui {
     /// pattern racing through a bar). `draw` gets its size, the time and an empty shape to draw in, and
     /// is run again as it's painted: the view isn't built or laid out for it, as it is for
     /// [`Ui::clock`]. `next` says how long after a time it next draws otherwise: 0 while it moves.
+    ///
+    /// Rune's own loops (`El::looping`) cost less only where Rune can move what's drawn without a
+    /// frame of the window: rectangles and text sliding sideways in a rectangular clip, all of them in
+    /// sight, with nothing else on the clock. A [`Shape`], a leaning edge or a mask isn't that.
     pub fn canvas_on_clock(&self, next: Next, draw: impl Fn([f32; 2], f64, Shape) -> Shape + 'static) -> El {
         let store = self.locals.0.clone();
         let rev = store.painted.rev.clone();
