@@ -37,6 +37,8 @@ struct Store {
     asked: Cell<bool>,
     /// What wakes the window for a frame ([`Locals::wake_with`]).
     wake: RefCell<Option<Waker>>,
+    /// The window's width in the view's points ([`Ui::in_room`]); 0 until told.
+    width: Cell<f32>,
 }
 
 struct Entry {
@@ -143,6 +145,16 @@ impl Ui {
     /// it, made once, before drawing.
     pub fn in_window(&self, locals: &Locals) -> Ui {
         Ui { locals: locals.clone(), ..self.clone() }
+    }
+
+    /// How wide the window is, in the view's points, as its view last laid it out.
+    pub fn in_room(&self, width: f32) {
+        self.locals.0.width.set(width);
+    }
+
+    /// The window's width, if its view has told it.
+    pub(super) fn window_width(&self) -> Option<f32> {
+        Some(self.locals.0.width.get()).filter(|w| *w > 0.0)
     }
 
     /// The local state of type `T` of the element keyed `key`, made with `T::default()` on first

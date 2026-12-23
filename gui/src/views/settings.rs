@@ -10,7 +10,7 @@
 
 use client::display;
 use proto::{SettingName, Settings};
-use rune::{Cx, El, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, Mods, Tx, col, el, row, text};
 
 mod customize;
 
@@ -19,8 +19,8 @@ use crate::model::settings::themes;
 use crate::model::settings::{
     AppIcon, Chip, Control, Editor, Row, SettingsSheet, SettingsWindow, Side, Switch, Tab, add_image, chip_in_use, choose_chip,
     choose_folder, choose_icons, choose_image, choose_pair, choose_style, clear_folder, close, close_icons, close_menu, escape,
-    icon_full_name, icon_name, pair_in_use, remove_image, reset as reset_setting, set_style, show_tab, submit, submit_color, toggle,
-    toggle_menu,
+    focus_icon_in_use, icon_full_name, icon_name, icon_tiles, pair_in_use, remove_image, reset as reset_setting, set_style, show_tab,
+    submit, submit_color, tile_beside, toggle, toggle_menu,
 };
 use crate::model::settings::{Field, SERVICE, ServiceSetting};
 use crate::model::settings::{Held, STYLE, StyleRow, StyleRows, focused_side, join_row, split_row, style_rows};
@@ -78,6 +78,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     ui.motion(cx);
     let zoom = s.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::SETTINGS_MIN);
     cx.zoom(zoom);
+    ui.in_room(cx.window_size().0);
     cx.set_titlebar(crate::ui::titlebar(crate::ui::HEADER, zoom));
     let Some(sheet) = &s.sheet else {
         return ui.root(ui.window_page("settings", "Settings", el(), None, |_: &mut SettingsWindow| {}), Vec::new());
@@ -111,7 +112,13 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
             .map(|a| cx.layout_with(&format!("{EDIT}-theme-{}-row", Side::Only(a).key()), floor_width).map(|w| w as f32)),
     };
     let mut overlays = edit_sheet(s, sheet, ui, room);
-    overlays.extend(icon_sheet(&s.app_icon, sheet, ui, appearance, chip_faces(s.looks().theme())));
+    // The App icon's list is two columns, or one where two don't fit: whether its first two pairs
+    // share a line, as last laid out.
+    let columns = match (cx.layout("icon-pair-0"), cx.layout("icon-pair-1")) {
+        (Some(first), Some(second)) if second[1] > first[1] => 1,
+        _ => 2,
+    };
+    overlays.extend(icon_sheet(&s.app_icon, sheet, ui, appearance, chip_faces(s.looks().theme()), columns));
     if let Some(open) = sheet.customize() {
         overlays.extend(customize::sheet(s, open, ui));
     }
@@ -721,7 +728,7 @@ fn style_control(
                     set_style(s, side, key, Value::Choice(choices[i].id))
                 });
             }
-            ui.dropdown(
+            ui.popup_button(
                 control_key,
                 setting.label,
                 &labels,
@@ -1025,7 +1032,14 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
         .button("app-icon-choose", "Choose…")
         .accessible("Choose the App icon")
         .first_focus(first(sheet, "app_icon"))
-        .on_press(choose_icons)
+        .on_press_tx(|s: &mut SettingsWindow, tx| {
+            let keys = tx.focus_visible();
+            choose_icons(s);
+            // From the keyboard, the sheet starts on the icon in use.
+            if keys {
+                focus_icon_in_use(s, tx);
+            }
+        })
         .build();
     // One line: the caption (whole on hover), the previews, Edit… and Choose….
     let caption = ui.caption(icon_name(icon, icon.choice.as_ref())).key("app_icon-note").help(icon_full_name(icon, icon.choice.as_ref()));
@@ -1049,17 +1063,47 @@ fn chip_faces(theme: &Theme) -> [(rune::Color, rune::Color); 2] {
 /// then "+ Add image…". Rows are in two columns where two fit; a row with anything in use is filled.
 /// An added image's row has an × on hover. An image file dropped on the sheet is added too. Done
 /// closes it.
-fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance, faces: [(rune::Color, rune::Color); 2]) -> Vec<El> {
+fn icon_sheet(
+    icon: &AppIcon,
+    sheet: &SettingsSheet,
+    ui: &Ui,
+    appearance: Appearance,
+    faces: [(rune::Color, rune::Color); 2],
+    columns: usize,
+) -> Vec<El> {
     if sheet.icons().is_none() {
         return Vec::new();
     }
     let Some(manifest) = &icon.manifest else { return Vec::new() };
     let name = |id: &str| icon.name(id);
+    let tiles = icon_tiles(icon);
+    // A tile's keys: the arrows move the focus to the tile beside it, picking nothing; Return picks
+    // it, over the sheet's Done, while the keyboard's focus shows on the tile itself.
+    let keys = |tile: El, key: String, pick: Box<dyn Fn(&mut SettingsWindow, &mut Tx)>| {
+        let tiles = tiles.clone();
+        tile.on_key(move |s: &mut SettingsWindow, ev: &KeyEvent, tx: &mut Tx| {
+            if ev.mods != Mods::default() {
+                return false;
+            }
+            match ev.key {
+                Key::Up | Key::Down | Key::Left | Key::Right => {
+                    if let Some(to) = tile_beside(&tiles, columns, &key, &ev.key) {
+                        tx.focus(to.clone(), true);
+                        tx.scroll_into_view(to);
+                    }
+                }
+                Key::Enter if tx.focus_visible() && tx.focused() == Some(key.as_str()) => pick(s, tx),
+                _ => return false,
+            }
+            true
+        })
+    };
     let pairs = manifest.pairs().iter().enumerate().map(|(i, pair)| {
         let help = display::settings::use_icon_pair(&name(&pair.light), &name(&pair.dark));
         let in_use = pair_in_use(icon, i);
-        ui.list_row(
-            format!("icon-pair-{i}"),
+        let key = format!("icon-pair-{i}");
+        let tile = ui.list_row(
+            key.clone(),
             ui.row_pair(icon.image_in(&pair.light, Appearance::Light), icon.image_in(&pair.dark, Appearance::Dark)),
             &pair.name,
             &pair.name,
@@ -1069,7 +1113,8 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
             Vec::new(),
             None,
             move |s: &mut SettingsWindow| choose_pair(s, i),
-        )
+        );
+        keys(tile, key, Box::new(move |s, _| choose_pair(s, i)))
     });
     let row = |key: String, id: Option<&str>, image: Option<&rune::Image>, label: &str, help: &str, remove: Option<El>| {
         let shown = id.map_or_else(|| "the theme's icon".to_owned(), name);
@@ -1097,8 +1142,8 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
         };
         let both = id.map(str::to_owned);
         let lit = halves.iter().any(|half| chip_in_use(icon, id, *half));
-        ui.list_row(
-            key,
+        let tile = ui.list_row(
+            key.clone(),
             ui.row_icon(image),
             label,
             &action,
@@ -1108,7 +1153,9 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
             chips.to_vec(),
             remove,
             move |s: &mut SettingsWindow| choose_chip(s, both.as_deref(), None),
-        )
+        );
+        let picked = id.map(str::to_owned);
+        keys(tile, key, Box::new(move |s, _| choose_chip(s, picked.as_deref(), None)))
     };
     let mut rows = vec![row(
         "icon-follow".into(),
@@ -1131,7 +1178,7 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
             .build();
         rows.push(row(format!("icon-image-{i}"), Some(id), icon.image(id), &name(id), &name(id), Some(remove)));
     }
-    rows.push(ui.list_add("icon-add", choose_image));
+    rows.push(keys(ui.list_add("icon-add", choose_image), "icon-add".into(), Box::new(choose_image)));
     let mut body = col()
         .key("app_icon_tiles")
         .w_full()
