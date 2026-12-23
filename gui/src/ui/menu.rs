@@ -198,6 +198,7 @@ impl Ui {
     }
 
     /// A choice, or a submenu with its own, as the kit draws it, in a menu with a `gutter` or not.
+    #[allow(clippy::too_many_arguments)]
     fn menu_item<S: 'static>(
         &self,
         menu: &str,

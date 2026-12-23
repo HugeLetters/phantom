@@ -1081,7 +1081,7 @@ fn icon_sheet(
     let tiles = icon_tiles(icon);
     // A tile's keys: the arrows move the focus to the tile beside it, picking nothing; Return picks
     // it, over the sheet's Done, while the keyboard's focus shows on the tile itself.
-    let keys = |tile: El, key: String, pick: Box<dyn Fn(&mut SettingsWindow, &mut Tx)>| {
+    let keys = |tile: El, key: String, pick: PickTile| {
         let tiles = tiles.clone();
         tile.on_key(move |s: &mut SettingsWindow, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::default() {
@@ -1207,6 +1207,9 @@ fn icon_sheet(
         close_icons,
     )
 }
+
+/// What Return on an App icon tile does.
+type PickTile = Box<dyn Fn(&mut SettingsWindow, &mut Tx)>;
 
 /// Whether `setting`'s control takes focus as the sheet opens.
 fn first(sheet: &SettingsSheet, setting: &str) -> bool {
