@@ -138,7 +138,7 @@ impl Amounts {
 pub fn toggle(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
     let a = amounts(ui, t);
     match t.kind {
-        ToggleKind::Switch => switch(ui, t, &a, wiring),
+        ToggleKind::Switch => switch(t, &a, wiring),
         ToggleKind::Checkbox => checkbox(ui, t, &a, wiring),
     }
 }
@@ -199,6 +199,12 @@ fn grey() -> Color {
     hex("#c4c1ba")
 }
 
+/// A disabled switch's words: the big one's ink and rim, and the small one's ink. Fixed, so the
+/// ground behind the switch never tints them.
+fn off_words() -> [Color; 3] {
+    [hex("#343331"), hex("#959393"), hex("#d1cfca")]
+}
+
 /// The strike through a disabled switch.
 fn deep() -> Color {
     hex("#a8000c")
@@ -221,10 +227,10 @@ fn deep() -> Color {
 ///
 /// At rest the wedge is a sliver; hovered or focused (the game's selected row), it widens and
 /// shows the other word.
-fn switch(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
-    // The words grey toward the ground by colour: a narrowed, tilted word drawn under an opacity
-    // goes through a coarse layer and blurs.
-    let ground = ui.tokens().c.bg_base;
+fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
+    // The words grey by colour: a narrowed, tilted word drawn under an opacity goes through a
+    // coarse layer and blurs.
+    let [off_ink, off_rim, off_small] = off_words();
     let d = a.off;
     let (w, h) = BAR;
     let lean = h * BAR_LEAN;
@@ -271,17 +277,15 @@ fn switch(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
         // a coarse layer and blurs, a grey ghost over the bar.
         let big_seen = if m > 0.06 { 1.0 } else { 0.0 };
         let small_seen = (1.0 - big_seen) * ((picked - 0.5) * 2.0).clamp(0.0, 1.0);
-        let rim = if word_on { paper() } else { grey() }.mix(super::grey(paper()), d);
-        let big_ink = black().mix(hex("#3b3a37"), d);
-        let faded = 0.3 * d;
+        let rim = if word_on { paper() } else { grey() }.mix(off_rim, d);
+        let big_ink = black().mix(off_ink, d);
+        let small_ink = paper().mix(off_small, d);
         let seed = key_seed(t.key) ^ key_seed(word);
         // Askew, as the game's words sit: each its own way, a little low, breaking out of the
         // bar's foot.
         let turn = tilt(seed, 0.09, 0.15);
         let (bw, bh) = (BIG * 3.0, BIG * 2.0);
-        for (ink, rim, seen) in
-            [(big_ink.mix(ground, faded), rim.mix(ground, faded), big_seen), (paper().mix(ground, faded), rim.alpha(0.0), small_seen)]
-        {
+        for (ink, rim, seen) in [(big_ink, rim, big_seen), (small_ink, rim.alpha(0.0), small_seen)] {
             let lettered = big_word(word, size, ink, rim, seed);
             let line =
                 row().size(bw, bh).center_y().pin(Some(if word_on { x } else { x - bw }), Some(h / 2.0 - bh / 2.0 + 1.0 * m), None, None);
@@ -357,4 +361,18 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let boxed_el = posed(wiring, (w, h), 1.5, slope, a.back(&boxed, 3.0), face, None, a.poses(0.08));
     // The whole line takes the pointer, as Phantom's does.
     wiring.attach(row().w_full().gap(10.0).center_y().child(boxed_el).child(label))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disabled_switch_letters_in_greys() {
+        for c in off_words() {
+            let [_, a, b, alpha] = c.to_oklab();
+            assert!(a.abs() < 0.01 && b.abs() < 0.01, "{c:?} is tinted: {a}, {b}");
+            assert!((alpha - 1.0).abs() < 1e-3, "{c:?} lets the ground through");
+        }
+    }
 }
