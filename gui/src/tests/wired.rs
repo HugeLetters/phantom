@@ -612,7 +612,7 @@ fn phantom_thieves_add_takes_the_pointer_where_its_hover_swelled_it() {
     let mut rt = in_style(thieves);
     let rect = wired(&rt).into_iter().find(|(k, _)| k == "add").expect("Add").1;
     let (left, right, py) = ends(&rt, "add", rect, 0.5);
-    // Hovered, the slab swells 4% of its width past either end: a point past the idle shape's
+    // Hovered, the slab swells 3.2% of its width past either end: a point past the idle shape's
     // right end, on the swell, at mid-height.
     let px = right + 1.0;
     rt.pointer_move(px, py);
@@ -1339,4 +1339,56 @@ fn a_rows_wiring_without_the_menu_or_the_hover_leaves_them_to_the_style() {
         matches!(rt.state.menu, crate::menu::Menu::Open(crate::menu::Open::Row { id, .. }) if id.to_string() == "0"),
         "the menu where it put it"
     );
+}
+
+#[test]
+fn phantom_thieves_switch_grows_its_words_without_setting_their_type_anew_or_jumping() {
+    // Set at each size on the way, a word snaps its baseline to whole pixels and hops as it creeps
+    // to rest, which going off does (no overshoot carries it there).
+    let thieves = begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
+    // Each letter's type size, its centre and its opacity.
+    let letters = |rt: &Runtime<Pair>| -> Vec<(f32, [f32; 2], f32)> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.text.as_ref().is_some_and(|t| t.chars().count() == 1))
+            .map(|e| {
+                let [x, y, w, h] = e.rect;
+                (e.text_style.expect("a letter is text").size, [x + w / 2.0, y + h / 2.0], e.opacity)
+            })
+            .collect()
+    };
+    for on in [false, true] {
+        let ui = crate::style::Look::build(&ThemeHalf::defaults(thieves)).ui;
+        let mut rt = Runtime::new(
+            Pair { ui, locals: Locals::default(), on: [on; 2], off: false, flips: 0 },
+            pair_view,
+            (400.0, 240.0),
+            Env { system_dark: true, scale: 2.0 },
+        );
+        rt.poll = Some(pair_poll);
+        rt.frame(0.0);
+        rt.frame(FRAME);
+        let [x, y, w, h] = part(&rt, "sw");
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        rt.pointer_move(x, y);
+        super::wait(&mut rt, 1.5);
+        let mut before = letters(&rt);
+        assert_eq!(before.len(), 10, "ON and OFF, big and small");
+        rt.pointer_down(x, y);
+        for frame in 0..180 {
+            if frame == 10 {
+                rt.pointer_up(x, y);
+            }
+            rt.frame(1.0 / 120.0);
+            let now = letters(&rt);
+            for (i, (a, b)) in before.iter().zip(&now).enumerate() {
+                let at = format!("going {}, frame {frame}, letter {i}", if on { "off" } else { "on" });
+                assert_eq!(a.0, b.0, "{at}: its type isn't set anew");
+                let moved = (a.1[0] - b.1[0]).hypot(a.1[1] - b.1[1]);
+                assert!(moved < 2.0, "{at}: it moved {moved} points in one frame");
+            }
+            before = now;
+        }
+        assert_eq!(rt.state.flips, 1, "it was flipped");
+    }
 }
