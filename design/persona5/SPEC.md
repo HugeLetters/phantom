@@ -117,6 +117,16 @@ from wherever the element is, and no transition is written for a pair of states.
 - **Off grey:** one for every control that's off: each colour's lightness pulled toward mid-grey
   and its hue gone but for a slight lean to red (paper comes out `rgb(174, 172, 172)`). The lean
   keeps it from looking green beside the red strike (desk 45bca106).
+- **Text only (Show all, Dismiss all):** just the ransom letters, in the text colour or its muted
+  one, with no slab.
+  - **Hover:** red letters over the list's red zigzag, which thickens while pressed.
+  - **Focus:** a cyan tape cut on the slant under the letters.
+  - **Disabled:** the letters at half strength under a deep red strike (`#a8000c`, 2 points).
+  - **On the style's red**, hover and disabled change colours, nothing else:
+    - **Hover:** light letters turn black, dark ones paper, and the zigzag with them. The shortcut
+      hint's chips turn black.
+    - **Disabled:** solid pale grey letters (`#d1cfca`) under a black strike, the hint's chips in
+      the off grey of black.
 
 ### Text field
 
