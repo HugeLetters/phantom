@@ -233,7 +233,7 @@ fn ringed(button: El, k: &Kit) -> El {
 /// A control Tab reaches with Full Keyboard Access off, as macOS has it by default, which takes
 /// Tab to text fields, lists and controls that own their keys only: it owns its keys, but takes
 /// none, so Space still presses it and Return the default button.
-fn tab_stop(control: El) -> El {
+pub(crate) fn tab_stop(control: El) -> El {
     control.on_key_any(|_, _| false)
 }
 

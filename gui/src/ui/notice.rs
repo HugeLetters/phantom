@@ -65,7 +65,7 @@ impl Ui {
             )
             .children(pill.map(|(count, tone)| self.notice_pill(count, tone)))
             .child(text(open.to_owned()).key(format!("{key}-open")).font(k.ty.text_small).color(k.c.text_muted));
-        k.interactive(button)
+        super::tab_stop(k.interactive(button))
     }
 
     /// The bar's count of notices: a small oval, tinted by `tone`.
@@ -193,7 +193,7 @@ impl Ui {
         // Rune lights a muted button's icon under the pointer, toward `icon_base`; these stay muted.
         let mut muted = self.k.clone();
         muted.c.icon_base = muted.c.icon_muted;
-        super::ringed(button.build(&muted), &self.k)
+        super::tab_stop(super::ringed(button.build(&muted), &self.k))
     }
 
     /// `trigger` (the bar's notice), with `content` above it while `open`: a raised panel attached

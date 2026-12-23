@@ -333,7 +333,7 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
         let line =
             row().w_full().h(ui.spacing().info_line).gap(ui.spacing().s6).center_y().child(ui.caption(label).w(INFO_LABEL)).child(value);
         if key == "info-magnet" {
-            line.child(el().grow(1.0)).child(ui.button("copy-magnet", display::app::copy()).on_press_tx(copy_magnet).build())
+            line.child(el().grow(1.0)).child(ui.button("copy-magnet", display::app::copy()).tab_stop().on_press_tx(copy_magnet).build())
         } else {
             line
         }
@@ -453,7 +453,12 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 .room(rui.spacing().list_bleed)
                 .several(true)
                 .selected(s.pane.files.is_selected(&key))
-                .cursor(s.pane.files.cursor() == Some(key.as_str()))
+                .cursor(
+                    s.pane.files.cursor() == Some(key.as_str())
+                        || i == 0
+                            && s.screen.files_keys
+                            && !files(s).iter().any(|f| Some(f.index.to_string().as_str()) == s.pane.files.cursor()),
+                )
                 .on_menu(menu)
                 .build(cells)
         })
@@ -464,6 +469,13 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         })
         // Double-click, or Return: Open, as in the torrent list.
         .on_open(|s: &mut Phantom, _, _| crate::model::opening::open_file(s));
+    let table = ui.table(s, table).chain_on_focus_change(|s: &mut Phantom, on, tx: &mut Tx| {
+        s.screen.files_keys = on && tx.focus_visible();
+        let row = s.pane.files.cursor().map(str::to_owned).or_else(|| files(s).first().map(|f| f.index.to_string()));
+        if let Some(row) = row.filter(|_| s.screen.files_keys) {
+            tx.scroll_into_view_in("files", row);
+        }
+    });
     // Where the file list has focus, the file shortcuts are its own: a key it leaves goes up to
     // here before the app's, so ⌘⌫ moves files to the Trash and never deletes the torrent.
     let list = col()
@@ -475,10 +487,10 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     if bleed > 0.0 {
         // The table reaches the room past the pane each side; its own viewport, as wide, clips the
         // rows as they scroll. The header's rule and dividers stop at the pane.
-        let table = ui.table(s, table).child(ui.header_room(bleed, true)).child(ui.header_room(bleed, false));
+        let table = table.child(ui.header_room(bleed, true)).child(ui.header_room(bleed, false));
         list.child(col().pin(Some(-bleed), Some(0.0), Some(-bleed), Some(0.0)).child(table.grow(1.0).min_h(0.0)))
     } else {
-        list.child(ui.table(s, table).grow(1.0).min_h(0.0))
+        list.child(table.grow(1.0).min_h(0.0))
     }
 }
 

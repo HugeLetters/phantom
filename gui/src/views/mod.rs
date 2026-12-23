@@ -55,6 +55,10 @@ pub struct Screen {
     pub file_sub: Option<file_menu::Sub>,
     /// The file list of the details pane has the focus, as it last said: ⌫ and ⌘⌫ are the files' then.
     pub files_focused: bool,
+    /// The torrent list, or the Files list, has the focus from the keyboard: with no row under its
+    /// cursor, the first row shows it.
+    pub list_keys: bool,
+    pub files_keys: bool,
     /// An add sent by a click on Add is on its way. Once it's added the link field takes the focus
     /// if it's still on Add; wherever the person put it meanwhile, it stays. The answer may come
     /// in the click's own frame (Rune polls again right after a handler), so this is decided as
