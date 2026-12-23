@@ -3,7 +3,8 @@
 use rune::{Color, El, Family, LineCap, Path, Shape, TextStyle, canvas, el, row, text};
 
 use crate::common::*;
-use crate::motion::*;
+use crate::destructive::Amounts;
+use crate::foundation::eased;
 use crate::noise::*;
 use crate::paint::*;
 use crate::shapes::*;
@@ -120,7 +121,7 @@ pub fn ransom_mix(word: &str, size: f32, seed: u32, palette: &[(Color, Color)], 
             let ink = bare[(noise(n + 11) * bare.len() as f32) as usize % bare.len()];
             r = r.child(
                 text(glyph)
-                    .font(TextStyle::new(fs, weight).family(Family::Named(face)))
+                    .font(TextStyle::new(fs, weight).family(Family::Named(faced(face))))
                     .color(ink)
                     .rotate((noise(n + 2) - 0.5) * turn)
                     .offset(0.0, (noise(n + 3) - 0.5) * size * drop),
@@ -138,7 +139,7 @@ pub fn ransom_mix(word: &str, size: f32, seed: u32, palette: &[(Color, Color)], 
                 None,
                 None,
             ))
-            .child(text(glyph).font(TextStyle::new(fs, weight).family(Family::Named(face))).color(fg))
+            .child(text(glyph).font(TextStyle::new(fs, weight).family(Family::Named(faced(face)))).color(fg))
             .rotate((noise(n + 2) - 0.5) * turn)
             .offset(0.0, (noise(n + 3) - 0.5) * size * drop);
         r = r.child(tile);
@@ -146,116 +147,133 @@ pub fn ransom_mix(word: &str, size: f32, seed: u32, palette: &[(Color, Color)], 
     r
 }
 
-/// The Phantom Thieves button, drawn from its hovered, pressed and disabled amounts (see
+/// A color greyed for a slab that's off (#1304): its lightness kept but pulled toward the middle,
+/// its hue gone.
+pub(crate) fn grey(c: Color) -> Color {
+    let [l, _, _, a] = c.to_oklab();
+    Color::from_oklab([0.47 + (l - 0.5) * 0.6, 0.0, 0.0, a])
+}
+
+/// A slab's pose, as #1304 draws it: one matrix on the sketch's kick, so the letters don't hop a
+/// pixel as it settles.
+pub(crate) fn posed(s: &S, state: &str, drawn: El, scale: f32, turn: f32) -> El {
+    const KICK: (f32, f32) = (22.44, 0.55);
+    let k = eased(s, &format!("{state}#scale"), scale, KICK, KICK);
+    let (sn, cs) = eased(s, &format!("{state}#turn"), turn, KICK, KICK).sin_cos();
+    drawn.transform_matrix([k * cs, k * sn, -k * sn, k * cs, 0.0, 0.0]).pixel_snap(false)
+}
+
+/// Two copies of a label over a `w` × `h` face, `rest` left of `x` and `pressed` right of it.
+pub(crate) fn sides(x: f32, w: f32, h: f32, rest: El, pressed: El) -> El {
+    let side = |x0: f32, width: f32, label: El| {
+        el().pin(Some(x0), Some(0.0), None, None)
+            .size(width, h)
+            .clip_rounded(0.0)
+            .child(el().size(w, h).pin(Some(-x0), Some(0.0), None, None).center().child(label))
+    };
+    let labels = el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(side(0.0, x, rest)).child(side(x, w - x, pressed));
+    labels.instant_changes()
+}
+
+/// The Phantom Thieves button, drawn from its hovered, pressed, disabled and focused amounts (see
 /// `button_amounts`). One drawing at every state: a black-rimmed slab on a black shadow. As the
 /// hover comes in, the slab swells, tilts and turns into a drifting living shape, red and cyan
 /// copies of it peek out on either side, and the shadow fades. A press wipes a red face in from
-/// the right; becoming disabled fades the face to deep red and brings in a hatch.
-pub(crate) fn phantom_thieves_button(s: &S, key: &str, label: &str, primary: bool, hov: f32, prs: f32, dis: f32) -> El {
+/// the right; becoming disabled greys the slab and strikes it through in red; the keyboard's focus
+/// turns the shadow cyan. `key` picks its cut, `state` keeps its springs.
+pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: bool, a: Amounts) -> El {
+    let Amounts { hov, prs, dis, foc } = a;
     let w = button_w(label);
     let h = BAR_H - 6.0;
     let seed = active_seed(s, key);
-    let slab = cut(w, h, 14.0, key_seed(key));
-    // The button draws as hovered whenever it's at all hovered or pressed; the press shows as
-    // the wipe and the shrink below.
-    let hovered = hov > 0.001 || prs > 0.001;
-    // The face's shape, and what's drawn behind it.
-    let mut face_pts = slab.clone();
-    let mut back = Shape::new();
-    // The copies' entrance: they slide out from behind the face as the hover comes in.
+    let slab = cut(w, h, h * 0.5, key_seed(key));
     let e = hov.max(0.0);
-    let (mut scale, mut turn) = if hovered { (1.08, tilt(seed, 0.04, 0.11)) } else { (1.0, 0.0) };
-    if hovered {
-        let d = |n: u32| e * (3.0 + 3.0 * (0.5 + 0.5 * (s.t * (2.0 + n as f32) + n as f32).sin()));
-        // The tight living slab: 4 pt in from the box at the sides and 3 at the top and bottom,
-        // drifting at most 2 pt, so its edges stay clear of the letters. The idle slab turns
-        // into it as the hover enters, so the shape doesn't jump.
-        let tight = moved(&living(w - 8.0, h - 6.0, 2.0, s.t, seed), 4.0, 3.0);
-        let k = e.clamp(0.0, 1.0);
-        face_pts = slab.iter().zip(tight).map(|(a, b)| [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]).collect();
-        back = back.fill(moved(&face_pts, -d(1), -d(2) * 0.7), cyan()).fill(moved(&face_pts, d(3), d(4) * 0.7), red());
-        // The face swells and tilts with the copies' entrance.
-        (scale, turn) = (1.0 + (scale - 1.0) * e, turn * e);
-    }
-    // Pressed, the button shrinks and tilts less; let go, it swells back up and re-tilts.
+    let m = e.min(1.0);
     let pressed_k = prs.clamp(0.0, 1.0);
-    if pressed_k > 0.0 {
-        scale += (0.92 - scale) * pressed_k;
-        turn += (tilt(seed, 0.02, 0.05) - turn) * pressed_k;
+    let mut scale = 1.0 + 0.08 * e + 0.03 * foc * (1.0 - m);
+    let mut turn = tilt(seed, 0.04, 0.11) * e;
+    // Pressed, the button shrinks and tilts less; let go, it swells back up and re-tilts.
+    scale += (0.92 - scale) * pressed_k;
+    turn += (tilt(seed, 0.02, 0.05) - turn) * pressed_k;
+    // The tight living slab: 4 pt in from the box at the sides and 3 at the top and bottom,
+    // drifting at most 2 pt, so its edges stay clear of the letters. The idle slab turns
+    // into it as the hover enters, so the shape doesn't jump.
+    let tight = moved(&living(w - 8.0, h - 6.0, 2.0, s.t, seed), 4.0, 3.0);
+    let face_pts: Vec<[f32; 2]> = slab.iter().zip(tight).map(|(a, b)| [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m]).collect();
+    let mut back = Shape::new();
+    if e > 0.001 {
+        let d = |n: u32| e * (3.0 + 3.0 * (0.5 + 0.5 * (s.t * (2.0 + n as f32) + n as f32).sin()));
+        back = back.fill(moved(&face_pts, -d(1), -d(2) * 0.7), cyan()).fill(moved(&face_pts, d(3), d(4) * 0.7), red());
     }
-    // The face is drawn in its rest colors; the red comes in as the wipe below.
+    let mark = foc.clamp(0.0, 1.0) * (1.0 - m);
+    if mark > 0.001 {
+        back = back.fill(moved(&slab, 4.0, 4.0), cyan().alpha(mark));
+    }
+    back = back.fill(moved(&slab, 4.0, 4.0), black().mix(grey(black()), dis).alpha((1.0 - m) * (1.0 - mark)));
+
+    // The face is drawn in its rest colors; the red comes in as the wipe.
+    let off = |c: Color| c.mix(grey(c), dis);
     let idle = if primary { (paper(), black()) } else { (black(), paper()) };
-    let mut fill = idle.0;
-    let mut edge = idle.1.mix(black(), pressed_k);
-    // Fading to disabled: the face and rim to the deep red.
-    if dis > 0.0 {
-        fill = fill.mix(deep(), dis);
-        edge = edge.mix(deep(), dis);
-    }
-    let mut face_sh = Shape::new().fill(inflate(&face_pts, 2.0), edge).fill(face_pts.clone(), fill);
-    // Where the wipe has reached: the rest face left of it, the pressed (red) face right. The red
-    // slab slides in over the face from the right, and slides back out to the right on release.
-    let wipe_x = w * (1.0 - pressed_k);
-    if wipe_x < w {
-        let rest = vec![[wipe_x, -5.0], [w + 5.0, -5.0], [w + 5.0, h + 5.0], [wipe_x, h + 5.0]];
-        let r = clip_convex(&rest, &inflate(&face_pts, 2.0));
-        if r.len() >= 3 {
-            face_sh = face_sh.fill(r, black());
-        }
-        let r = clip_convex(&rest, &face_pts);
-        if r.len() >= 3 {
-            face_sh = face_sh.fill(r, red());
+    let rim = inflate(&face_pts, 2.0);
+    let mut face_sh = Shape::new().fill(rim.clone(), off(idle.1.mix(black(), pressed_k))).fill(face_pts.clone(), off(idle.0));
+    // It starts and ends past the rim, so no sliver of it is left as the press's spring settles.
+    let wipe_x = w + 5.0 - (w + 10.0) * pressed_k;
+    if pressed_k > 0.001 {
+        let side = [[wipe_x, -5.0], [w + 6.0, -5.0], [w + 6.0, h + 5.0], [wipe_x, h + 5.0]];
+        for (clip, c) in [(&rim, black()), (&face_pts, red())] {
+            let r = clip_convex(&side, clip);
+            if r.len() >= 3 {
+                face_sh = face_sh.fill(r, off(c));
+            }
         }
     }
+    let mut strike = Shape::new();
     if dis > 0.001 {
-        face_sh = hatch(face_sh, w, h, 5.0, 1.2, hex("#8a0a12").alpha(dis), 0.0);
+        strike = strike.line([-4.0, h * 0.70], [w + 4.0, h * 0.36], 3.6, LineCap::Butt, red().alpha(dis));
     }
-    // On press the face turns red and the red letters paper. Rune tweens text color for at
-    // least 0.1 s (even with `Spring::NONE`), passing through red on red, so the label would
-    // vanish for a moment. Instead both labels are always there, in rest and press colors, each
-    // clipped to its side of the wipe; opacity in an `instant_changes` element lands at once.
+    // Rune tweens text color for at least 0.1 s (even with `Spring::NONE`), passing through red on
+    // red, so the label would vanish for a moment. Instead both labels are always there, in rest
+    // and press colors, each clipped to its side of the wipe.
     let rest = if primary { (red(), paper()) } else { (paper(), black()) };
-    // The letters dim to the disabled ink, keeping their lettering.
-    let rest = (rest.0.mix(hex("#d2505a"), dis), rest.1.mix(deep(), dis));
-    let rest_el = lettered(label, rest.0, rest.1, key_seed(label));
-    let press_el = lettered(label, paper(), red(), key_seed(label));
-    let left = el().pin(Some(0.0), Some(0.0), None, None).size(wipe_x, h).clip_rounded(0.0).child(el().size(w, h).center().child(rest_el));
-    let right = el()
-        .pin(Some(wipe_x), Some(0.0), None, None)
-        .size(w - wipe_x, h)
-        .clip_rounded(0.0)
-        .child(el().size(w, h).pin(Some(-wipe_x), Some(0.0), None, None).center().child(press_el));
-    let label_el = el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(left).child(right).instant_changes();
-    let face = el().size(w, h).center().child(layer(face_sh, w, h)).child(label_el);
-    let mut b = el().size(w + 6.0, BAR_H).pt(3.0).child(layer(back, w, h).pin(Some(0.0), Some(3.0), None, None));
-    // The shadow is always there, so the face keeps its place among the children (dropping the
-    // shadow on hover made the hovered face a new element, cross-fading over the idle one). It
-    // fades out as the hover comes in, and with the disabled amount.
-    let shadow_a = if hovered { (1.0 - e).clamp(0.0, 1.0) } else { 1.0 };
-    let shadow_a = shadow_a * (1.0 - dis);
-    b = b.child(layer(Shape::new().fill(moved(&slab, 4.0, 4.0), black().alpha(shadow_a)), w, h).pin(Some(0.0), Some(3.0), None, None));
-    b.child(face.pin(Some(0.0), Some(3.0), None, None)).scale(scale).scale_motion(kick()).rotate(turn).rotate_motion(kick())
+    let labels = sides(
+        wipe_x.clamp(0.0, w),
+        w,
+        h,
+        lettered(label, off(rest.0), off(rest.1), key_seed(label)),
+        lettered(label, off(paper()), off(red()), key_seed(label)),
+    );
+    let face = el().size(w, h).child(layer(face_sh, w, h)).child(labels).child(layer(strike, w, h));
+    let drawn = el().size(w + 6.0, BAR_H).child(layer(back, w, h).pin(Some(0.0), Some(3.0), None, None)).child(face.pin(
+        Some(0.0),
+        Some(3.0),
+        None,
+        None,
+    ));
+    posed(s, state, drawn, scale, turn)
 }
 
-/// Heavy and serif faces mixed, as the pause menu mixes them, with cap heights.
-pub(crate) const MIXED: [(&str, f32, f32); 6] = [
-    ("Futura", 800.0, 0.70),
-    ("Superclarendon", 900.0, 0.72),
-    ("Arial Rounded MT Bold", 700.0, 0.72),
-    ("Times New Roman", 700.0, 0.66),
-    ("Arial Black", 900.0, 0.72),
-    ("Impact", 400.0, 0.79),
-];
+/// The settled faces (#1304): Besley Black, Nunito Bold and Jost* Heavy, from `P5_FONT_DIR`, or
+/// the macOS faces they stand for.
+const SERIF: &str = "Besley, Besley Black, Superclarendon";
+const ROUNDED: &str = "Nunito, Arial Rounded MT Bold";
+const GEOMETRIC: &str = "Jost*, Jost, Futura";
 
+/// The faces some letters take, with their weights and cap heights.
+pub(crate) const MIXED: [(&str, f32, f32); 3] = [(GEOMETRIC, 800.0, 0.70), (SERIF, 900.0, 0.72), (ROUNDED, 700.0, 0.72)];
 pub(crate) fn face(name: &'static str, size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).family(Family::Named(name))
+    TextStyle::new(size, weight).family(Family::Named(faced(name)))
 }
 
-/// `word` set as `ink` on a button whose face is `bg`: a Superclarendon capital, the rest in
-/// Arial Rounded with some letters in other faces, each tilted a little. At least one letter and
+/// `word` set as `ink` on a button whose face is `bg`: a Besley capital, the rest in
+/// Nunito with some letters in other faces, each tilted a little. At least one letter and
 /// at most half go lowercase (vowels first), and one letter (never the capital) is boxed in
 /// `ink` with its letter in `bg`.
 pub(crate) fn lettered(word: &str, ink: Color, bg: Color, seed: u32) -> El {
+    lettered_boxed(word, ink, (ink, bg), seed)
+}
+
+/// [`lettered`], the boxed letter in its own colours: (its box, the letter).
+pub(crate) fn lettered_boxed(word: &str, ink: Color, (box_c, bg): (Color, Color), seed: u32) -> El {
     let chars: Vec<char> = word.chars().collect();
     let cap = 10.5;
     let boxed = {
@@ -276,18 +294,18 @@ pub(crate) fn lettered(word: &str, ink: Color, bg: Color, seed: u32) -> El {
     for (k, ch) in chars.iter().enumerate() {
         let n = seed.wrapping_add(k as u32 * 13);
         let (g, f): (String, TextStyle) = if k == 0 {
-            (ch.to_string(), face("Superclarendon", 18.0, 900.0))
+            (ch.to_string(), face(SERIF, 18.0, 900.0))
         } else if lower.contains(&k) {
-            (ch.to_lowercase().collect(), face("Superclarendon", 14.5, 900.0))
+            (ch.to_lowercase().collect(), face(SERIF, 14.5, 900.0))
         } else if noise(n) > 0.6 {
             let (f, wt, ratio) = MIXED[(noise(n + 4) * MIXED.len() as f32) as usize % MIXED.len()];
             (ch.to_string(), face(f, cap / ratio, wt))
         } else {
-            (ch.to_string(), face("Arial Rounded MT Bold", 14.0, 700.0))
+            (ch.to_string(), face(ROUNDED, 14.0, 700.0))
         };
         let turn = (noise(n + 2) - 0.5) * 0.12;
         let t = text(g).font(f);
-        let e = if boxed == k { el().fill(ink).px(1.5).child(t.color(bg)) } else { el().child(t.color(ink)) };
+        let e = if boxed == k { el().fill(box_c).px(1.5).child(t.color(bg)) } else { el().child(t.color(ink)) };
         r = r.child(e.rotate(turn).mb(if k == 0 { -1.0 } else { 0.0 }));
     }
     r

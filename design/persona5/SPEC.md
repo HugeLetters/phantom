@@ -118,6 +118,11 @@ from wherever the element is, and no transition is written for a pair of states.
   and its hue gone but for a slight lean to red (paper comes out `rgb(174, 172, 172)`). The lean
   keeps it from looking green beside the red strike (desk 45bca106).
 
+- **Destructive (Replace):** a brighter deep red slab (`#c8000f`) under a hatch (`#8a0a12`) that runs
+  a little past its edges, with no rim and no shadow. Its letters are paper, the boxed one deep red
+  on paper. Hovered, its copies are paper and red; pressed, it wipes to paper with deep red letters
+  (desk 8d7cc379). Scene `phantom-thieves-dialog-34` with `P5_DESTR=4` draws it.
+
 ### Text field
 
 - **Rest:** a paper slab cut on the slant with a black rim over a black shadow, black text, grey
@@ -159,6 +164,31 @@ runs past the end at 100 and is cut flush by the track's edge, so 100 lines up w
 | Paused | frozen grey blocks (`#9a9a9a`); the pill's number grey |
 | Fetching | a paper shard sliding to and fro over the whole bar; with progress, a pale paper fill (55%) under it |
 | Error | a torn red edge with a bolt just past it, the bar twitching now and then; near the end the edge stops 20 points short and the bolt itself stretches right until the red fills the bar |
+
+### Dialog
+
+Settled on the desk over rounds 1–9 (#1012). Scene `phantom-thieves-dialog-34` draws it, with
+`P5_DESTR=4` for the destructive button; the code is `src/slabs.rs` and `src/foundation/titled.rs`.
+
+- **Scrim:** a black tint with drifting charcoal hatch lines, swept in from the left.
+- **Panel:** two offset slabs of one grey (`#424242`) that read as one stepped shape, the content
+  lying across both.
+  - **Shape:** picked at random at each opening, within the bounds of `slabs::CLOSE`: 20 of grey
+    round the content (12 at least), steps of 16–32, edges rising to the right by 1–4.8°, sides
+    leaning 3–7°. Content that grows stretches the same shape.
+- **Rim:** one uneven off-white rim round the pair, with no black band (desk 435b9118). Each side runs
+  from thin (1.5–2.5) at one end to thick (4.5–7.5) at the other, picked with the shape. It's drawn
+  from the slabs in each frame, so it opens and closes with them, and it narrows where the window
+  has no room.
+- **Title:** Jost Heavy 23, black, on an off-white bar slanted by 1.6°, at most two lines; a file's
+  name is cut in the middle.
+- **Body:** Nunito Bold 13.
+- **Opening (0.2 s):** slabs, title, text and buttons grow from 55% as one object, overshoot by
+  about 5% and settle. The content shows while it's still growing.
+- **Closing (0.13 s):** the same object shrinks to 60% as it fades, the content first.
+- **Rejected:** a red file name, torn scraps, a bar running past the slab's edge, heavier body text,
+  zigzag edges, two different greys; round the slabs, a black shadow, the buttons' frame, a red copy
+  or a black band.
 
 ### Status bar
 
