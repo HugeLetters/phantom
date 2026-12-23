@@ -1772,7 +1772,6 @@ impl MemoryService {
         let mut moved = Vec::new();
         let previous = steps::trashed_previous(run);
         if let (false, Some(machine)) = (self.trash_refusing.contains(&name), self.machines.get_mut(&id)) {
-            let previous = steps::trashed_previous(run);
             for (index, _) in &previous {
                 if let Some(stamp) = machine.on_disk.get_mut(index).and_then(Option::take) {
                     // Forgotten as it goes (ADR 0014): none of it is had any more.

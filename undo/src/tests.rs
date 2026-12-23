@@ -502,7 +502,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 let want = committing(s, seq, &entries);
                 let Ok(out) = out else { return false };
                 !out.steps.contains_key(&seq)
-                    && out.stack.iter().map(|p| (p.seq, s.torrents_of(p), p.done.clone())).collect::<Vec<_>>() == want
+                    && out.stack.iter().map(|p| (p.seq, out.torrents_of(p), p.done.clone())).collect::<Vec<_>>() == want
                     && new_left(s, out).is_empty()
             },
         },
@@ -545,7 +545,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                     && back.phase == StepPhase::Running
                     && back.torrents == kept
                     && s.steps[&seq].torrents.iter().all(|t| (out.lanes.get(t).and_then(|l| l.front()) == Some(&seq)) == kept.contains(t))
-                    && out.stack.iter().map(|p| (p.seq, s.torrents_of(p), p.done.clone())).collect::<Vec<_>>() == want
+                    && out.stack.iter().map(|p| (p.seq, out.torrents_of(p), p.done.clone())).collect::<Vec<_>>() == want
                     && new_left(s, out).is_empty()
             },
         },
@@ -678,7 +678,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                     s.stack.iter().any(|p| p.seq == *seq)
                         || s.steps.values().any(|st| matches!(st.what, What::Undo { of, .. } if of == *seq))
                 };
-                kept && out.stack.iter().map(|p| (p.seq, s.torrents_of(p), p.done.clone())).collect::<Vec<_>>() == want
+                kept && out.stack.iter().map(|p| (p.seq, out.torrents_of(p), p.done.clone())).collect::<Vec<_>>() == want
                     && said == dropped.into_iter().filter(on_stack_or_undone).collect()
                     && new_left(s, out).iter().all(|l| l.why == Leave::Dropped)
                     && !out.restarting
