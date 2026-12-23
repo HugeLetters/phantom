@@ -1,5 +1,6 @@
 //! The UI driven like a person would, against `MemoryService` on Rune's virtual clock.
 
+mod asleep;
 mod band;
 mod copying;
 mod fields;
