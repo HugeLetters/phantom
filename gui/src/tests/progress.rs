@@ -6,6 +6,7 @@
 use proto::{Status, TorrentFailure};
 use rune::Runtime;
 
+use super::asleep::Asleep;
 use super::{FRAME, MIB, app, torrent, wait};
 use crate::model::Phantom;
 use crate::service::MemoryService;
@@ -66,23 +67,9 @@ fn pixels(rt: &mut Runtime<Phantom>, key: &str) -> Vec<u8> {
     rt.capture_subtree_pixels(key).expect("the window draws on the CPU").rgba().to_vec()
 }
 
-/// How many frames the window draws by itself in `seconds`, as Rune's window decides it: the next at
-/// once while the last one moves something or left something queued, else when it asked to wake.
-fn frames_drawn(rt: &mut Runtime<Phantom>, seconds: f64) -> usize {
-    let end = rt.clock() + seconds;
-    let (mut frames, mut animating) = (0, false);
-    loop {
-        let wait = if animating || rt.has_pending_input() || rt.live_pending() {
-            FRAME
-        } else {
-            rt.next_wake().map_or(f64::INFINITY, |w| w.as_secs_f64().max(FRAME))
-        };
-        if rt.clock() + wait > end {
-            return frames;
-        }
-        animating = rt.frame(wait);
-        frames += 1;
-    }
+/// `rt`'s window drawing a frame only when something asks for one, as the app's does.
+fn asleep(rt: Runtime<Phantom>) -> Asleep<Phantom> {
+    Asleep::new(rt, 0.5, |s| &s.screen.locals)
 }
 
 #[test]
@@ -143,39 +130,68 @@ fn a_moving_bar_is_painted_without_building_the_view_and_a_still_one_draws_no_fr
             let at = format!("{}: {status:?}", style.id());
             let twitches = is_thieves(style) && status == error();
             let moves = moves && is_thieves(style);
-            let mut rt = list(style, status);
-            let built = builds(&rt);
-            let frames = frames_drawn(&mut rt, 2.0);
-            assert_eq!(builds(&rt), built, "{at}: the view isn't built again");
+            let mut window = asleep(list(style, status));
+            let built = builds(&window.rt);
+            let frames = window.pass(2.0);
+            assert_eq!(builds(&window.rt), built, "{at}: the view isn't built again");
             match (moves, twitches) {
                 (true, _) => assert!(frames >= 115, "{at}: it moves: {frames} frames"),
                 (_, true) => assert!((1..=30).contains(&frames), "{at}: only as it twitches: {frames} frames"),
                 _ => assert_eq!(frames, 0, "{at}"),
             }
-            rt.set_system_reduced_motion(true);
-            wait(&mut rt, 2.0);
-            assert_eq!(frames_drawn(&mut rt, 2.0), 0, "{at}: under Reduce Motion");
+            window.rt.set_system_reduced_motion(true);
+            window.handle();
+            window.pass(2.0);
+            assert_eq!(window.pass(2.0), 0, "{at}: under Reduce Motion");
         }
     }
 }
 
-#[test]
-fn a_bar_that_starts_moving_by_itself_goes_on() {
-    let mut rt = list(&THIEVES, Status::Paused);
-    rt.update(|s, _| s.torrents[0].status = Status::Seeding);
-    rt.frame(FRAME);
-    let frames = frames_drawn(&mut rt, 1.0);
-    assert!(frames > 50, "{frames} frames");
+/// The status of a window at rest changes, as the service would report it.
+fn becomes(window: &mut Asleep<Phantom>, status: Status) {
+    window.rt.update(|s, _| s.torrents[0].status = status);
+    window.handle();
 }
 
 #[test]
-fn the_shutter_draws_all_its_frames_by_itself() {
-    let mut rt = list(&THIEVES, Status::Paused);
-    rt.update(|s, _| s.torrents[0].status = Status::Done { reached: None });
-    rt.frame(FRAME);
-    let frames = frames_drawn(&mut rt, 1.0);
+fn a_bar_that_starts_moving_in_a_window_asleep_goes_on() {
+    let mut window = asleep(list(&THIEVES, Status::Paused));
+    assert_eq!(window.pass(1.0), 0, "asleep");
+    becomes(&mut window, Status::Seeding);
+    window.pass(1.0);
+    let frames = window.pass(1.0);
+    assert!(frames > 50, "the stripes move on: {frames} frames");
+    becomes(&mut window, Status::Paused);
+    window.pass(1.0);
+    assert_eq!(window.pass(1.0), 0, "and asleep again");
+}
+
+#[test]
+fn a_moving_bar_that_appears_in_a_window_asleep_moves() {
+    // Seeding from the start: no change of status sets it off.
+    let mut window = asleep(list(&THIEVES, Status::Paused));
+    window.rt.update(|s, _| {
+        let new = proto::TorrentInfo { id: 8, status: Status::Seeding, ..s.torrents[0].clone() };
+        s.torrents.push(new);
+    });
+    window.handle();
+    window.pass(1.0);
+    let frames = window.pass(1.0);
+    assert!(frames > 50, "its stripes move: {frames} frames");
+}
+
+#[test]
+fn a_change_of_status_runs_to_its_end_in_a_window_asleep() {
+    // Both bars stand still: only the shutter asks for frames.
+    let done = || Status::Done { reached: None };
+    let mut window = asleep(list(&THIEVES, Status::Paused));
+    assert_eq!(window.pass(1.0), 0, "asleep");
+    becomes(&mut window, done());
+    let frames = window.pass(1.0);
     let whole = (SHUTTER / FRAME) as usize;
-    assert!((whole - 1..=whole + 4).contains(&frames), "{frames} frames, of {whole}, then none");
+    assert!((whole - 2..=whole + 4).contains(&frames), "{frames} frames, of {whole}, then none");
+    let fresh = pixels(&mut list(&THIEVES, done()), "progress-bar");
+    assert!(pixels(&mut window.rt, "progress-bar") == fresh, "the new bar, open");
 }
 
 /// 200 torrents, the first `still` of them paused and the rest seeding: more rows than the window shows.
@@ -199,29 +215,30 @@ fn long_list(still: u64) -> Runtime<Phantom> {
 
 #[test]
 fn moving_bars_out_of_sight_or_in_a_hidden_window_draw_no_frames() {
-    let below = frames_drawn(&mut long_list(40), 2.0);
+    let below = asleep(long_list(40)).pass(2.0);
     assert_eq!(below, 0, "rows below the list's edge move, those in sight don't");
 
-    let mut rt = long_list(0);
-    let shown = frames_drawn(&mut rt, 2.0);
+    let mut window = asleep(long_list(0));
+    let shown = window.pass(2.0);
     assert!(shown >= 115, "in sight they move: {shown} frames");
-    rt.set_live_visible(false);
-    rt.frame(FRAME);
-    rt.frame(FRAME);
-    assert_eq!(frames_drawn(&mut rt, 2.0), 0, "hidden or covered");
-    rt.set_live_visible(true);
-    let again = frames_drawn(&mut rt, 2.0);
+    window.rt.set_live_visible(false);
+    window.handle();
+    window.handle();
+    assert_eq!(window.pass(2.0), 0, "hidden or covered");
+    window.rt.set_live_visible(true);
+    let again = window.pass(2.0);
     assert!(again >= 110, "shown again they move again: {again} frames");
 }
 
 #[test]
 fn a_moving_bar_scrolled_into_sight_moves_and_out_of_it_stops() {
-    let mut rt = long_list(40);
-    rt.wheel(400.0, 300.0, -1600.0);
-    rt.frame(FRAME);
-    let frames = frames_drawn(&mut rt, 3.0);
+    let mut window = asleep(long_list(40));
+    window.rt.wheel(400.0, 300.0, -1600.0);
+    window.handle();
+    let frames = window.pass(3.0);
     assert!(frames > 150, "{frames} frames");
-    rt.wheel(400.0, 300.0, 5000.0);
-    wait(&mut rt, 2.0);
-    assert_eq!(frames_drawn(&mut rt, 2.0), 0, "back among the still ones");
+    window.rt.wheel(400.0, 300.0, 5000.0);
+    window.handle();
+    window.pass(2.0);
+    assert_eq!(window.pass(2.0), 0, "back among the still ones");
 }

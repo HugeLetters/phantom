@@ -170,7 +170,7 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     let top = whole * (1.0 - open) / 2.0;
     let window = el().pin(Some(-ENDS), Some(top), Some(-ENDS), None).h(whole * open);
     let window = if open < 1.0 { window.clip_rounded(0.0) } else { window };
-    let drawn = filled(ui, d.key, shown, d.selected, changing.is_some()).pin(Some(ENDS), Some(ROOM - top), Some(ENDS), None).h(BAR);
+    let drawn = filled(ui, d.key, shown, d.selected).pin(Some(ENDS), Some(ROOM - top), Some(ENDS), None).h(BAR);
     let bar = el().key("progress-bar").grow(1.0).min_w(0.0).h(whole).child(window.child(drawn));
     // The bar's value is the torrent's own, not what the shutter still shows.
     let bar = bar.role("progressbar");
@@ -221,13 +221,8 @@ const TWITCH: f64 = 0.7;
 const TWITCHING: f64 = 0.08;
 
 /// The bar alone, its shadow under it.
-fn filled(ui: &Ui, key: &str, d: Drawing, selected: bool, changing: bool) -> El {
+fn filled(ui: &Ui, key: &str, d: Drawing, selected: bool) -> El {
     let value = d.value.unwrap_or(0.0);
-    if !d.moves && changing {
-        // Standing still, it's on the clock all the same: that brings the shutter its second frame,
-        // which nothing asks for when the status changed in a frame that would be the last.
-        return ui.canvas_on_clock(|_| 0.0, move |[w, _], _, s| draw(d, value, STILL, selected, w, s)).inert();
-    }
     if !d.moves || ui.reduced_motion() {
         return canvas_with(move |[w, _], _| draw(d, value, STILL, selected, w, Shape::new())).inert();
     }
