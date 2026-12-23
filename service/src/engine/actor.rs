@@ -888,7 +888,7 @@ impl Actor {
             torrents,
             details,
             volumes,
-            undo: undo::stacked(self.steps.machine()),
+            undo: self.steps.machine().stacked(),
             left: self.steps.machine().why_left().cloned().collect(),
             default_unavailable: self.default_unavailable.clone(),
             hard_to_reach: self.hard_to_reach,

@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 
 use ::undo::Part;
 use anyhow::{Context, Result};
-use proto::{Named, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable};
+use proto::{Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -153,17 +153,6 @@ pub struct Renaming {
     pub layout: BTreeMap<usize, proto::FilePath>,
 }
 
-impl Running {
-    pub fn undoable(&self, seq: u64) -> Undoable {
-        Undoable { seq, action: self.doing.action(), torrents: vec![Named { id: self.id, name: self.name.clone() }] }
-    }
-}
-
-/// What clients see of the undo stack, oldest first: each action, running or done.
-pub fn stacked(state: &::undo::State<Running, Entry, TorrentCommand>) -> Vec<Undoable> {
-    state.stack().iter().filter_map(|p| undoable(state, p.seq)).collect()
-}
-
 /// The undos under way: what each part puts back.
 #[cfg(test)]
 pub fn undoing(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterator<Item = &Entry> {
@@ -171,39 +160,6 @@ pub fn undoing(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl It
         ::undo::What::Undo { parts, .. } => parts.values().filter_map(Part::doing).collect(),
         ::undo::What::Action(_) | ::undo::What::Command(_) => Vec::new(),
     })
-}
-
-/// What clients see of action `seq` on the stack, running or done: its torrents, but those whose
-/// part changed nothing.
-pub fn undoable(state: &::undo::State<Running, Entry, TorrentCommand>, seq: u64) -> Option<Undoable> {
-    let done = state.stack().iter().find(|p| p.seq == seq).and_then(|p| p.done.as_ref());
-    let parts: Vec<Undoable> = match (done, state.step(seq).map(|s| &s.what)) {
-        (Some(done), _) => done.values().map(|e| e.undoable(seq)).collect(),
-        (None, Some(::undo::What::Action(parts))) => parts
-            .values()
-            .filter_map(|p| match p {
-                Part::Doing(r) => Some(r.undoable(seq)),
-                Part::Over(Some(e)) => Some(e.undoable(seq)),
-                Part::Over(None) => None,
-            })
-            .collect(),
-        (None, Some(::undo::What::Undo { .. } | ::undo::What::Command(_)) | None) => Vec::new(),
-    };
-    merged(parts)
-}
-
-/// The parts of one entry as one: a Delete if any part is one (a Delete of a torrent without info
-/// is a Remove), its torrents in order.
-fn merged(parts: Vec<Undoable>) -> Option<Undoable> {
-    let mut parts = parts.into_iter();
-    let mut one = parts.next()?;
-    for part in parts {
-        if part.action == UndoAction::Delete {
-            one.action = UndoAction::Delete;
-        }
-        one.torrents.extend(part.torrents);
-    }
-    Some(one)
 }
 
 /// How the torrent comes back.
@@ -270,7 +226,8 @@ pub struct Stash {
 
 impl Entry {
     pub fn undoable(&self, seq: u64) -> Undoable {
-        Undoable { seq, action: self.action, torrents: vec![Named { id: self.id, name: self.name.clone() }] }
+        let (action, torrent) = ::undo::Undoes::named(self);
+        Undoable { seq, action, torrents: vec![torrent] }
     }
 
     /// The stashes it names.

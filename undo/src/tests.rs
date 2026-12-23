@@ -22,6 +22,10 @@ impl Runs for Run {
     fn waited_for(&self) -> bool {
         self.1
     }
+
+    fn named(&self) -> (proto::UndoAction, proto::Named) {
+        (proto::UndoAction::Delete, proto::Named { id: 0, name: "t0".into() })
+    }
 }
 
 /// What undoes an action on one torrent: the items it moved.

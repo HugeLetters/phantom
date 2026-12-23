@@ -11,6 +11,10 @@ impl ::undo::Runs for Running {
     fn waited_for(&self) -> bool {
         matches!(self.doing, Doing::TrashFiles { .. })
     }
+
+    fn named(&self) -> (proto::UndoAction, proto::Named) {
+        (self.doing.action(), proto::Named { id: self.id, name: self.name.clone() })
+    }
 }
 
 impl ::undo::Undoes for Entry {

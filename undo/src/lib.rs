@@ -77,7 +77,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use proto::{CantUndo, Leave, Left, TorrentCommand, TorrentId};
 use serde::{Deserialize, Serialize};
 
+mod answers;
 pub mod view;
+
+pub use answers::Tally;
 
 pub use proto::UNDO_DEPTH as DEPTH;
 
@@ -94,6 +97,8 @@ pub trait Runs {
     /// Trash's, ADR 0015): it runs to its end, and then its undo runs in its place, as an aborted
     /// action's rollback does.
     fn waited_for(&self) -> bool;
+    /// Of this torrent's part, what it does and the torrent, as clients name it.
+    fn named(&self) -> (proto::UndoAction, proto::Named);
 }
 
 /// What the machine needs of a command.
@@ -902,25 +907,6 @@ pub fn next<R: Runs, E, C>(state: &State<R, E, C>, world: &World) -> Option<Do> 
             .iter()
             .find_map(|(seq, s)| (s.phase == StepPhase::Aborting && s.stopped() && !world.aborted.contains(seq)).then_some(Do::Abort(*seq)))
     })
-}
-
-/// What an Undo's client hears once each part of the undo of action `seq` is over: the torrents
-/// that came back, and those that didn't, each with why; none back, it's refused, for the first
-/// one's reason, with what each left out of the Trash (one press, one step: #235). The engine's and
-/// the fake's.
-pub fn undone(
-    seq: u64,
-    action: proto::UndoAction,
-    back: Vec<proto::Named>,
-    refused: Vec<proto::NotBack>,
-    stayed: Vec<proto::InTrash>,
-) -> Result<proto::Undone, proto::Refusal> {
-    if !back.is_empty() {
-        return Ok(proto::Undone { undo: proto::Undoable { seq, action, torrents: back }, refused, stayed });
-    }
-    let why = refused.first().map_or(CantUndo::Failed { detail: "nothing came back".into() }, |r| r.why.clone());
-    let undo = proto::Undoable { seq, action, torrents: refused.into_iter().map(|r| r.torrent).collect() };
-    Err(proto::Refusal::Undo { undo, why })
 }
 
 /// What a Rename's undo of torrent `id` says when it's refused as a Rename is, for `why` (the ladder

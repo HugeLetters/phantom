@@ -15,8 +15,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::undo::{Arrival, Command, Do, Observed, Part, StepPhase, What, view};
-use proto::{Named, NotBack, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
+use ::undo::{Arrival, Command, Do, Observed, Part, Runs, StepPhase, Tally, Undoes, What, view};
+use proto::{Named, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
 use tokio::sync::oneshot;
 use tracing::warn;
 
@@ -67,17 +67,6 @@ struct Batch {
     left: usize,
     /// Every part has arrived: it's answered once `left` is none.
     closed: bool,
-}
-
-/// How the parts of an undo went so far.
-#[derive(Default)]
-struct Tally {
-    action: Option<UndoAction>,
-    back: Vec<Named>,
-    refused: Vec<NotBack>,
-    stayed: Vec<proto::InTrash>,
-    /// A part's failure, as it was: an undo of one torrent is answered with it.
-    failed: Option<Failure>,
 }
 
 /// What the actor finds that ends no step.
@@ -243,14 +232,14 @@ impl Steps {
             match &step.what {
                 What::Action(parts) => {
                     ended.named = match parts.get(&id) {
-                        Some(Part::Doing(r)) => Some((r.doing.action(), Named { id, name: r.name.clone() })),
+                        Some(Part::Doing(r)) => Some(r.named()),
                         Some(Part::Over(_)) | None => None,
                     }
                 }
                 What::Undo { of, parts } => {
                     ended.of = Some(*of);
                     if let Some(Part::Doing(entry)) = parts.get(&id) {
-                        ended.named = Some((entry.action, Named { id, name: entry.name.clone() }));
+                        ended.named = Some(entry.named());
                     }
                 }
                 What::Command(_) => {}
@@ -295,38 +284,14 @@ impl Steps {
             }
             Outcome::Undone(answer) => {
                 let Some(of) = ended.of else { return Vec::new() };
-                let tally = self.tallies.entry(of).or_default();
                 let (action, named) = ended.named.unwrap_or_else(|| (UndoAction::Remove, Named { id, name: format!("torrent {id}") }));
-                match answer {
-                    Ok((undo, stayed)) => {
-                        tally.action.get_or_insert(undo.action);
-                        tally.back.extend(undo.torrents);
-                        tally.stayed.extend(stayed);
-                    }
-                    Err(failure) => {
-                        let why = failure.cant_undo();
-                        tally.action.get_or_insert(action);
-                        tally.refused.push(NotBack { torrent: named, action, why });
-                        // Of one torrent, answered with its failure as it was.
-                        tally.failed = Some(failure);
-                    }
-                }
+                let part = answer.map_err(|failure| (failure.cant_undo(), failure));
+                self.tallies.entry(of).or_default().add(action, named, part);
                 if !ended.last {
                     return Vec::new();
                 }
-                let tally = self.tallies.remove(&of).unwrap_or_default();
-                let (reply, asked) = match self.undo_replies.remove(&of) {
-                    Some((reply, asked)) => (Some(reply), asked),
-                    None => (None, None),
-                };
-                let action = tally.action.or(asked.as_ref().map(|u| u.action)).unwrap_or(UndoAction::Remove);
-                let result = match (tally.back.is_empty(), tally.failed, &tally.refused[..]) {
-                    // Of one torrent, its failure as it was.
-                    (true, Some(failed), [_]) => Err(failed),
-                    (false, _, _) | (true, None, _) | (true, Some(_), [] | [_, _, ..]) => {
-                        ::undo::undone(of, action, tally.back, tally.refused, tally.stayed).map_err(Failure::Refused)
-                    }
-                };
+                let reply = self.undo_replies.remove(&of).map(|(reply, _)| reply);
+                let result = self.tallies.remove(&of).unwrap_or_default().answer(of, Failure::Refused);
                 match reply {
                     Some(reply) => vec![Answer::Undo(reply, result)],
                     None => {
@@ -345,7 +310,7 @@ impl Steps {
     /// that it's back). Otherwise the Undo's client hears once it's back, or why not.
     pub(super) fn undo(&mut self, reply: UndoReply) -> Vec<Answer> {
         let Some(top) = self.machine.top().cloned() else { return vec![Answer::Undo(reply, Err(proto::Refusal::NothingToUndo.into()))] };
-        let asked = undo::undoable(&self.machine, top.seq);
+        let asked = self.machine.undoable(top.seq);
         let queued = self.machine.step(top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
         self.decide(::undo::Event::Command(Command::Undo));
         match (queued, asked) {

@@ -299,7 +299,8 @@ impl ::undo::Undoes for Left {
 
 impl Left {
     fn undoable(&self, seq: u64) -> Undoable {
-        Undoable { seq, action: self.action, torrents: vec![proto::Named { id: self.info.id, name: self.info.display_name().to_owned() }] }
+        let (action, torrent) = ::undo::Undoes::named(self);
+        Undoable { seq, action, torrents: vec![torrent] }
     }
 }
 
@@ -1245,7 +1246,7 @@ impl MemoryService {
     fn snapshot(&mut self) -> Snapshot {
         let torrents = self.listing();
         let all = torrents.iter().filter_map(|t| self.details(t.id)).collect();
-        let undo = self.stacked();
+        let undo = self.undo.stacked();
         let left: Vec<proto::Left> = self.undo.why_left().cloned().collect();
         let unavailable = self.default_unavailable();
         let now = Some((
