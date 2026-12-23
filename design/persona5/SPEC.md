@@ -124,9 +124,9 @@ from wherever the element is, and no transition is written for a pair of states.
   placeholder.
 - **Focused:** a cyan copy takes the shadow's place.
 - **Refused:** a red copy slides out at the upper left, and the whole field shakes sideways once.
-- **Disabled:** a pale, plain slab in the off grey with a thin rim, no shadow and no hatch; the
-  text and placeholder grey; one thin red strike over them on a slight slant, a little past the
-  slab's ends.
+- **Disabled:** a pale, plain slab in the off grey with no hatch, its thin rim and its shadow the
+  off grey of black, as a button's that's off; the text and placeholder grey; one thin red strike
+  over them on a slight slant, a little past the slab's ends.
 
 ### List
 

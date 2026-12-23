@@ -7,8 +7,8 @@
 //! - **refused:** a red copy slides out at its upper left, and the whole field (the frame, the
 //!   text, the caret and the selection, as one) gives a short sideways shake, unless the window
 //!   reduces motion; the screen's note says why;
-//! - **off:** a pale, plain slab with a thin grey rim and no shadow, the text and placeholder
-//!   grey, and one thin red strike over them on a slight slant, a little past the slab's ends.
+//! - **off:** a pale, plain slab with a thin near-black rim over its shadow, greyed as a button's
+//!   that's off is, the text and placeholder grey, and one thin red strike over them on a slight slant, a little past the slab's ends.
 //!   Its greys are the ones every part that's off takes ([`super::grey`]), so the slab is as
 //!   light as a button's beside it.
 //!
@@ -49,7 +49,7 @@ const ANGLE: f32 = 0.006;
 const TILT: f32 = 2.0;
 /// The rim around the slab, and off.
 const RIM: f32 = 2.5;
-const RIM_OFF: f32 = 1.5;
+const RIM_OFF: f32 = 2.0;
 /// The off strike: how far past the slab's ends it runs, and half its thickness.
 const STRIKE_PAST: f32 = 6.0;
 const STRIKE_HALF: f32 = 1.3;
@@ -144,9 +144,10 @@ fn frame(w: f32, h: f32, refd: f32, foc: f32, off: f32) -> Vec<(Vec<[f32; 2]>, C
     if refd > 0.001 {
         parts.push((moved(&slab, REFUSED.0 * refd, REFUSED.1 * refd), red().alpha(refd)));
     }
-    let shadow = black().mix(cyan(), foc).alpha(1.0 - off);
+    // Off, the shadow stays where it was, and it and the rim take the grey of an off button's.
+    let shadow = black().mix(cyan(), foc).mix(grey(black()), off);
     parts.push((moved(&slab, SHADOW.0, SHADOW.1), shadow));
-    parts.push((inflate(&slab, RIM + (RIM_OFF - RIM) * off), black().mix(grey(red()), off)));
+    parts.push((inflate(&slab, RIM + (RIM_OFF - RIM) * off), black().mix(grey(black()), off)));
     parts.push((slab, paper().mix(grey(paper()), off)));
     parts.into_iter().map(|(pts, c)| (tilted(&pts, w, h), c)).collect()
 }
