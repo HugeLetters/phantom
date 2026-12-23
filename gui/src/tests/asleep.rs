@@ -1,6 +1,7 @@
 //! A window draws a frame only when something asks for one, unlike the other tests, which draw
 //! every frame: what a style draws as it's hovered starts at once in a window that was asleep
-//! (#1370), the first time and after another app was in front, in every style.
+//! (#1370), the first time and after another app was in front, in every style. What moves bars do in
+//! such a window is in [`super::progress`].
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

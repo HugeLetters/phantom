@@ -305,7 +305,7 @@ const SYSTEM_FONTS: &[&str] = &[
 ];
 
 /// The faces above that exist here, then every file in `P5_FONT_DIR`: off the Mac, free stand-ins
-/// renamed to the families the sketches name (the set #1304 uses; the font choice is pending).
+/// renamed to the families the sketches name (the set #1304 uses).
 fn system_fonts() -> &'static [&'static [u8]] {
     let mut paths: Vec<std::path::PathBuf> = SYSTEM_FONTS.iter().map(std::path::PathBuf::from).collect();
     if let Ok(dir) = std::env::var("P5_FONT_DIR") {
