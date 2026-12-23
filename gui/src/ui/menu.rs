@@ -8,10 +8,11 @@
 
 use std::borrow::Cow;
 
+use client::display::Sentence;
 use rune::{El, Tx, el};
 use rune_kit::{MenuEntry, MenuItem, Placement};
 
-use super::{Icon, Ui};
+use super::{Icon, Ui, note_words};
 
 /// One entry of a menu.
 pub enum Entry {
@@ -35,7 +36,7 @@ pub enum Entry {
         hint: Option<String>,
         icon: Option<Icon>,
         checked: Option<bool>,
-        why: Option<String>,
+        why: Option<Sentence>,
     },
     /// A choice that opens more to its right while `open` (Move to ▸): picking it calls the pick's
     /// handler with `id`, to open or close it, or in a [`Ui::pull_down`] its submenu handler; its
@@ -106,9 +107,9 @@ impl Ui {
     }
 
     /// The reason `why` of the greyed item `id`, as a tooltip under it ([`Ui::off_notes`]).
-    pub fn off_note(&self, menu: &str, id: &str, why: &str, layer: &mut Vec<El>) {
+    pub fn off_note(&self, menu: &str, id: &str, why: &Sentence, layer: &mut Vec<El>) {
         let item = off_key(menu, id);
-        self.tooltip_under(&format!("{item}-note"), &item, why, layer);
+        self.tooltip_under(&format!("{item}-note"), &item, why.clone(), layer);
     }
 
     /// `trigger`, with a menu of `entries` while `open` says where. A pick calls `on_pick` with
@@ -235,7 +236,9 @@ impl Ui {
                 let mut item = item.disabled(true);
                 if let Some(why) = why {
                     // Keyed by what it is, so [`Ui::off_notes`] finds where it was drawn.
-                    item = item.key(off_key(menu, &id)).help(why);
+                    // The kit's item has no description but its tip, so it's read cut here; the note a
+                    // press shows is read whole.
+                    item = item.key(off_key(menu, &id)).help(note_words(&why));
                 }
                 if let Some(hint) = hint {
                     item = item.shortcut(hint);
@@ -365,11 +368,11 @@ pub fn off_key(menu: &str, id: &str) -> String {
 }
 
 /// The greyed items of `entries` that say why, in submenus too: their id and their reason.
-fn off_items(entries: &[Entry]) -> Vec<(&str, &str)> {
+fn off_items(entries: &[Entry]) -> Vec<(&str, &Sentence)> {
     let mut out = Vec::new();
     for entry in entries {
         match entry {
-            Entry::Disabled { id, why: Some(why), .. } => out.push((id.as_ref(), why.as_str())),
+            Entry::Disabled { id, why: Some(why), .. } => out.push((id.as_ref(), why)),
             Entry::Sub { entries, .. } => out.extend(off_items(entries)),
             Entry::Choice { .. } | Entry::Disabled { .. } | Entry::Separator => {}
         }

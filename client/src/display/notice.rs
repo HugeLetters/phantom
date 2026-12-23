@@ -11,11 +11,11 @@ pub(crate) fn names_listed(names: &[String]) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line {
     /// A name or a text of Phantom's, in the text's own color; it wraps.
-    Name(String),
+    Name(Sentence),
     /// A reason or a label, muted; it wraps.
-    Muted(String),
-    /// A path or a link, on a line of its own: shortened in the middle when it doesn't fit, whole
-    /// on hover. Never inside a sentence.
+    Muted(Sentence),
+    /// A path or a link, on a line of its own: shortened when it doesn't fit, whole
+    /// on hover. One inside a sentence is a piece of it.
     Path(String),
 }
 
@@ -23,7 +23,8 @@ impl Line {
     /// What the line says.
     pub fn text(&self) -> &str {
         match self {
-            Line::Name(t) | Line::Muted(t) | Line::Path(t) => t,
+            Line::Name(t) | Line::Muted(t) => t.as_str(),
+            Line::Path(t) => t,
         }
     }
 }
@@ -37,8 +38,8 @@ pub struct Listing {
 
 impl Listing {
     /// `names`, a line each, then `why`, muted.
-    pub fn new(names: &str, why: impl Into<String>) -> Self {
-        let mut groups: Vec<Vec<Line>> = names.lines().filter(|n| !n.is_empty()).map(|n| vec![Line::Name(n.to_owned())]).collect();
+    pub fn new(names: &str, why: impl Into<Sentence>) -> Self {
+        let mut groups: Vec<Vec<Line>> = names.lines().filter(|n| !n.is_empty()).map(|n| vec![Line::Name(n.into())]).collect();
         let why = why.into();
         if !why.is_empty() {
             groups.push(vec![Line::Muted(why)]);
@@ -52,10 +53,10 @@ impl Listing {
     }
 
     /// Each of `failures`: what failed, and why under it.
-    pub fn of_failures(failures: impl IntoIterator<Item = (String, String)>) -> Self {
+    pub fn of_failures(failures: impl IntoIterator<Item = (String, Sentence)>) -> Self {
         let groups = failures
             .into_iter()
-            .map(|(what, why)| std::iter::once(Line::Name(what)).chain((!why.is_empty()).then_some(Line::Muted(why))).collect())
+            .map(|(what, why)| std::iter::once(Line::Name(what.into())).chain((!why.is_empty()).then_some(Line::Muted(why))).collect())
             .collect();
         Self { groups }
     }
@@ -93,18 +94,18 @@ impl Listing {
 /// under a `label` when the words don't lead into them ("Still at:").
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reason {
-    pub text: String,
+    pub text: Sentence,
     pub label: String,
     pub paths: Vec<String>,
 }
 
 impl Reason {
-    pub fn new(text: impl Into<String>) -> Self {
+    pub fn new(text: impl Into<Sentence>) -> Self {
         Self { text: text.into(), label: String::new(), paths: Vec::new() }
     }
 
     /// `text`, which leads into `path`: "Something is already at".
-    pub fn at(text: impl Into<String>, path: &std::path::Path) -> Self {
+    pub fn at(text: impl Into<Sentence>, path: &std::path::Path) -> Self {
         Self { paths: vec![path.display().to_string()], ..Self::new(text) }
     }
 
@@ -115,8 +116,14 @@ impl Reason {
 
     /// The lines it makes: the words and the label muted, the paths each a line.
     pub fn lines(&self) -> Vec<Line> {
-        let words = [&self.text, &self.label].into_iter().filter(|t| !t.is_empty()).map(|t| Line::Muted(t.clone()));
+        let words = [self.text.clone(), self.label.as_str().into()].into_iter().filter(|t| !t.is_empty()).map(Line::Muted);
         words.chain(self.paths.iter().map(|p| Line::Path(p.clone()))).collect()
+    }
+}
+
+impl From<Sentence> for Reason {
+    fn from(text: Sentence) -> Self {
+        Self::new(text)
     }
 }
 

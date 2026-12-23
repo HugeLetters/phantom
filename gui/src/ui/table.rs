@@ -2,12 +2,13 @@
 //! [`Ui::table`], which draws it in the current look. Cells that need the look's colors come
 //! from here too.
 
+use client::display::Sentence;
 use rune::{Align, El, el, icon, row, text};
 
 use rune_kit::TableStyle;
 pub use rune_kit::{Cell, Table, TableColumn};
 
-use super::{Icon, Tone, Ui};
+use super::{Icon, Tone, Ui, note_words};
 
 /// The toggle button's size: compact, so a row keeps its height.
 const TOGGLE_BUTTON: (f32, f32) = (24.0, 20.0);
@@ -116,9 +117,9 @@ impl Ui {
     }
 
     /// Text in `tone` that explains itself on hover: `help`.
-    pub fn text_with_help(&self, s: impl Into<String>, tone: Tone, help: impl Into<String>) -> El {
+    pub fn text_with_help(&self, s: impl Into<String>, tone: Tone, help: impl Into<Sentence>) -> El {
         let color = if tone == Tone::Normal { self.k.c.text_base } else { self.tone_color(tone) };
-        text(s.into()).font(self.k.ty.text_small).color(color).truncate().shrink().min_w(0.0).help(help)
+        self.helped(text(s.into()).font(self.k.ty.text_small).color(color).truncate().shrink().min_w(0.0), &help.into())
     }
 
     /// A status that carries a warning: its text and a warning icon after it, both in the warning
@@ -142,7 +143,7 @@ impl Ui {
     /// then it's the same button greyed, with that as its hover tip. The icon is muted, in full strength while `strong` (its row hovered
     /// or selected). It's a little under the row's height; the screen centres it in its cell. It's drawn
     /// through the look's icon lookup, so a style can swap it. The screen gives it its press.
-    pub fn row_toggle(&self, pausing: bool, strong: bool, off: Option<&str>) -> El {
+    pub fn row_toggle(&self, pausing: bool, strong: bool, off: Option<&Sentence>) -> El {
         let (icon_, label) = if pausing { (Icon::PauseSolid, "Pause") } else { (Icon::ResumeSolid, "Resume") };
         let c = &self.k.c;
         let color = if strong { c.text_base } else { c.text_muted };
@@ -164,7 +165,10 @@ impl Ui {
             None => button.cursor(rune::Cursor::Pointer).hover(c.hover).press(c.pressed).help(label),
             // Greyed to half, as the kit's neutral button is while disabled: no hover or press, and the
             // hover tip says why.
-            Some(why) => button.disabled(true).opacity(DISABLED).help(why),
+            Some(why) => {
+                let shown = note_words(why);
+                self.heard(button.disabled(true).opacity(DISABLED).help(shown.clone()), &shown, why)
+            }
         }
     }
 

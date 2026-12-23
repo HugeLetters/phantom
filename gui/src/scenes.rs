@@ -124,8 +124,8 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("files-priorities", |s| {
         priorities_demo(s);
     }),
-    // The Files list with paths longer than its File column: cut in the middle, each file's name and
-    // folder kept, the whole path on disk on hover (#1250).
+    // The Files list with paths longer than its File column: cut in pairs of segments, the whole
+    // path on disk on hover (#1250).
     ("files-long-path", |s| {
         s.service = Box::new(demo_service().with_files(4, long_files()));
         s.table.select("4");
@@ -401,8 +401,8 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("4");
         model::replacing::resume(s, &[4]);
     }),
-    // The same with the person's files deep in long folders: each path cut in the middle, its name
-    // and folder kept, the whole path on hover (#1250).
+    // The same with the person's files deep in long folders: each path cut in pairs of
+    // segments, the whole path on hover (#1250).
     ("resume-asks-long", |s| {
         let files = long_files();
         listed(s, demo_service().with_files(4, files).with_not_its_own(4, &[0, 1, 2, 3]));
@@ -1038,7 +1038,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.bar.tell(Notice::records_set_aside(&path));
         s.bar.press();
     }),
-    // A path inside a notice's sentence: `~` for home and the middle cut, as a path line reads (#1330).
+    // A path inside a notice's sentence, a piece of its own (#1345).
     ("notice-sentence-path", |s| {
         s.service = Box::new(demo_service());
         let folder = proto::AbsolutePath::new(
@@ -1046,9 +1046,27 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         )
         .expect("absolute");
         let failure = client::Failure::Refused(proto::Refusal::Destination { reason: proto::Unavailable::FolderMissing { path: folder } });
-        let (name, why) = display::torrents::command_failure("Sintel (2010)", &failure, &crate::ui::sentence_path);
+        let (name, why) = display::torrents::command_failure("Sintel (2010)", &failure);
         let list = notice::Listing::of_entries([(name.as_str(), &why)]);
         s.bar.tell(Notice::error(display::commands_failed(proto::Action::Move, 1, 1)).with_listing(list));
+        s.bar.press();
+    }),
+    // Two paths in one sentence.
+    ("notice-sentence-paths", |s| {
+        s.service = Box::new(demo_service());
+        let kept = ["Behind the Scenes/Making of the Dragon.mkv", "Interviews/The Director's Commentary.mkv"].map(|file| {
+            let path = std::path::Path::new("/Users/me/Movies/Archive of Films/Sintel (2010)/Extras and Bonus Features").join(file);
+            proto::Kept { path: proto::AbsolutePath::new(path).expect("absolute"), why: proto::KeptWhy::Interrupted }
+        });
+        let refused = proto::TorrentRefusal::NotTrashed { name: "Sintel (2010)".into(), kept: kept.into() };
+        let refusal = proto::Refusal::Torrent { id: 1, why: refused };
+        let undo = proto::Undoable {
+            seq: 1,
+            action: proto::UndoAction::Remove,
+            torrents: vec![proto::Named { id: 1, name: "Sintel (2010)".into() }],
+        };
+        let (short, list) = display::undo::cant_undo_line(&undo, &proto::CantUndo::Refused { refusal: Box::new(refusal) });
+        s.bar.tell(Notice::error(short).with_listing(list));
         s.bar.press();
     }),
     ("records-unreadable", |s| {
@@ -1255,7 +1273,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         let checking = t(9, "Elephants Dream (2006)", Status::Checking, 0, 1100 * MIB, 0, 0, 0);
         listed(s, demo_service().with_torrents(vec![checking]));
         let to = proto::AbsolutePath::new("/Users/me/Films").expect("absolute");
-        let why = display::torrents::refused_why(&proto::TorrentRefusal::Checking, &crate::ui::sentence_path);
+        let why = display::torrents::refused_why(&proto::TorrentRefusal::Checking);
         let list = notice::Listing::of_entries([("Elephants Dream (2006)", &why)]);
         let actions = model::retry::moving(s, &[9], to);
         s.bar.tell(Notice::warning(display::moving::moved_of(1, 2)).with_listing(list).with_actions(actions));
@@ -1263,10 +1281,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("notice-rename-clash", |s| {
         listed(s, demo_service());
         let path = proto::AbsolutePath::new("/Users/me/Downloads/Big Buck Bunny (2008) (1)").expect("absolute");
-        let why = display::torrents::refused_why(
-            &proto::TorrentRefusal::NameOfAnother { path: path.clone(), other: "Sintel".into() },
-            &crate::ui::sentence_path,
-        );
+        let why = display::torrents::refused_why(&proto::TorrentRefusal::NameOfAnother { path: path.clone(), other: "Sintel".into() });
         let list = notice::Listing::of_entries([("Big Buck Bunny (2008)", &why)]);
         let way = notice::NoticeAction::reveal(std::path::Path::new(&path.display().to_string()));
         s.bar.tell(
@@ -1410,6 +1425,13 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         settings_scene(s, Tab::General, settings);
         s.default_unavailable = Some(Unavailable::DriveNotConnected { name: "MyDisk".into() });
     }),
+    // The default folder went: the warning names it, cut to the line.
+    ("settings-folder-missing", |s| {
+        let folder =
+            AbsolutePath::new("/Users/me/Movies/Archive of Films/Season One Complete/Extras and Bonus Features/Behind the Scenes").unwrap();
+        settings_scene(s, Tab::General, Settings { default_destination: Some(folder.clone()), ..demo_settings(false) });
+        s.default_unavailable = Some(Unavailable::FolderMissing { path: folder });
+    }),
     ("settings-network", |s| settings_scene(s, Tab::Network, demo_settings(false))),
     // General and Network in Phantom Thieves (#1012): their switches are the style's.
     ("settings-thieves", |s| {
@@ -1438,7 +1460,7 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     // A default folder too long for its line: cut in the middle, the whole path on hover.
     ("settings-long-path", |s| settings_scene(s, Tab::General, long_path())),
     // A default folder on a volume of the person's, too long for its line: the volume's name after a
-    // drive glyph, kept whole, the cut after it (#1250).
+    // drive glyph, its first segment (#1250).
     ("settings-volume-path", |s| {
         let folder = on_a_volume("Films and series/Documentaries about the long and winding road/Season 01");
         let settings = Settings { default_destination: Some(AbsolutePath::new(folder).unwrap()), ..demo_settings(false) };
@@ -2375,11 +2397,8 @@ const LONG_NAME_2: &str = "Big Buck Bunny (2008) — Remastered Edition, with al
 /// A Move of the torrent called `name` that failed because its drive went away, to `to`.
 fn named_move_failed(s: &mut Phantom, name: &str, to: &str) {
     let why = client::display::notice::Reason::at("The drive was unplugged while it was copying", std::path::Path::new(to));
-    s.bar.tell(
-        Notice {
-            more: Some(notice::Listing::reason(&why)),
-            ..Notice::error(display::torrents::command_failed_of(proto::Action::Move, name))
-        }
-        .naming(name),
-    );
+    s.bar.tell(Notice {
+        more: Some(notice::Listing::reason(&why)),
+        ..Notice::error(display::torrents::command_failed_of(proto::Action::Move, name))
+    });
 }

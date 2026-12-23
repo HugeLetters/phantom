@@ -323,7 +323,7 @@ fn normal() -> rune::Color {
 fn check(rt: &Runtime<Phantom>, m: &Model) {
     // The line, the pill and › are elements of their own (the pill and › never shrink), read apart.
     let newest = m.shown.last();
-    assert_eq!(drawn_text(rt, "notice-text"), newest.map(|n| n.short.clone()), "the bar shows the newest");
+    assert_eq!(drawn_text(rt, "notice-text"), newest.map(|n| n.short.to_string()), "the bar shows the newest");
     if let Some(newest) = newest {
         assert_eq!(drawn_color(rt, "notice-text"), Some(normal()), "in the text's own color: the mark carries the severity");
         if newest.severity > 0 {
@@ -696,7 +696,7 @@ fn told_notices_errors_included_are_kept_up_to_the_most_and_the_oldest_goes_firs
         rt.update(move |s, _| s.bar.tell(n.clone()));
     }
     settle(&mut rt);
-    let shorts: Vec<String> = rt.state.bar.entries().iter().map(|e| e.notice.short.clone()).collect();
+    let shorts: Vec<String> = rt.state.bar.entries().iter().map(|e| e.notice.short.to_string()).collect();
     let expected: Vec<String> = (3..MAX_TOLD + 3).map(|i| format!("Told {i}")).collect();
     assert_eq!(shorts, expected, "the last {MAX_TOLD} stay, the three oldest (two of them errors) went");
     assert!(!rt.state.bar.is_open(), "and none opened the popover");
@@ -730,7 +730,7 @@ fn list_of(rt: &mut Runtime<Phantom>, id: crate::bar::machine::NoticeId) -> Stri
 /// Checks the notices told since `from`: no bar line holds the torrent's name, a file name or a
 /// path, the notice has a list, and the list holds what the line left out.
 fn only_fixed_words(rt: &mut Runtime<Phantom>, from: usize, outside: &[&str], step: &str) {
-    let told: Vec<_> = rt.state.bar.entries().iter().skip(from).map(|e| (e.id, e.notice.short.clone(), e.notice.has_list())).collect();
+    let told: Vec<_> = rt.state.bar.entries().iter().skip(from).map(|e| (e.id, e.notice.short.to_string(), e.notice.has_list())).collect();
     assert!(!told.is_empty(), "{step}: nothing was told");
     for (id, short, has_more) in told {
         for text in outside {
@@ -916,7 +916,7 @@ fn files_saved_under_other_names_are_told_once_with_both_names() {
         let list = super::generated::texts_under(&rt, &format!("notice/{id}")).join("\n");
         let has = |words: &[&str]| words.iter().all(|w| list.contains(w));
         seen.push((
-            notice.short.clone(),
+            notice.short.to_string(),
             has(&["Song", "the name it has", "Songs?.mp3 → Songs_.mp3"]),
             has(&["Album", "README → README (2)", "s/A → s/A (2)", "Too big for this drive", "Film.mkv"]),
         ));
@@ -1093,11 +1093,11 @@ fn the_cross_and_dismiss_all_dismiss_the_right_thing() {
     assert!(line_rule[1] >= head[1] + head[3] - 2.0 && line_rule[1] <= cross[1], "a hairline between: {line_rule:?}");
     assert!(line_rule[2] > 100.0 && line_rule[3] <= 1.5, "across the panel");
     // × takes the shown one only; the others stay.
-    let shown = rt.state.bar.shown().map(|(e, _, _)| e.notice.short.clone()).expect("one is shown");
+    let shown = rt.state.bar.shown().map(|(e, _, _)| e.notice.short.to_string()).expect("one is shown");
     tap(&mut rt, "notice-dismiss");
     settle(&mut rt);
     assert_eq!(rt.state.bar.entries().len(), 3, "× dismisses the shown notice alone");
-    assert!(rt.state.bar.entries().iter().all(|e| e.notice.short != shown), "the shown one went");
+    assert!(rt.state.bar.entries().iter().all(|e| e.notice.short != shown.as_str()), "the shown one went");
     // Dismiss all takes every one.
     tap(&mut rt, "notice-dismiss-all");
     settle(&mut rt);
@@ -1140,10 +1140,10 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
             .with_listing(client::display::app::show_failed_listing(std::path::Path::new(PART), "it isn't on disk")),
         Notice::error("Couldn't rename the torrent").with_listing(crate::notice::Listing::of_entries([(
             "Album",
-            &client::display::torrents::refused_why(
-                &proto::TorrentRefusal::NameOfAnother { path: path("/d/Album 2"), other: "Beta".into() },
-                &client::display::full,
-            ),
+            &client::display::torrents::refused_why(&proto::TorrentRefusal::NameOfAnother {
+                path: path("/d/Album 2"),
+                other: "Beta".into(),
+            }),
         )])),
     ];
     for notice in notices {
@@ -1152,7 +1152,7 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
         for line in list.lines().filter(|l| !matches!(l, Line::Path(_))) {
             assert!(!has_path(line.text()), "{:?}: a path inside {:?}", notice.short, line.text());
         }
-        assert!(!has_path(&notice.short), "{:?}", notice.short);
+        assert!(!has_path(notice.short.as_str()), "{:?}", notice.short);
     }
 }
 
@@ -1296,7 +1296,6 @@ fn couldnt_undo_is_an_error_for_torrents_and_settings_alike() {
     let (_, list) = client::display::undo::cant_undo_line(
         &proto::Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![Named { id: 2, name: "Sintel".into() }] },
         &CantUndo::NotInList,
-        &client::display::full,
     );
     let refused = crate::model::undo_notices(
         &Err(client::Failure::Refused(proto::Refusal::Undo {
@@ -1307,7 +1306,7 @@ fn couldnt_undo_is_an_error_for_torrents_and_settings_alike() {
     );
     for notice in [&outside[0], &torrent, &refused[0]] {
         assert_eq!(notice.severity, Severity::Error, "{:?}", notice.short);
-        assert!(notice.short.starts_with("Couldn't undo"), "{:?}", notice.short);
+        assert!(notice.short.as_str().starts_with("Couldn't undo"), "{:?}", notice.short);
     }
     assert_eq!(outside[0].short, "Couldn't undo the change", "the setting's wording is the same one");
     assert!(list.plain().starts_with("Sintel"), "names in the list");
@@ -1360,7 +1359,7 @@ fn already_in_the_list_wears_a_neutral_mark_not_a_check() {
 fn a_theme_undo_names_no_theme_in_the_bar() {
     let notice = Notice::new(client::display::settings::theme_undone()).brief().with_names("Delete Evening");
     assert_eq!(notice.short, "Theme change undone");
-    assert!(!notice.short.contains("Evening"));
+    assert!(!notice.short.as_str().contains("Evening"));
     assert_eq!(notice.more.as_ref().map(|m| m.plain()), Some("Delete Evening".to_owned()));
 }
 
@@ -1466,17 +1465,17 @@ fn a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar() {
     for action in words {
         let mut rt = app(MemoryService::new());
         rt.set_viewport((640.0, 400.0), 2.0);
-        let title = |name: &str| client::display::torrents::command_failed_of(action, name);
+        let title = |name: &str| client::display::torrents::command_failed_of(action, name).to_string();
         let fixed = title("");
         assert!(fixed.chars().count() <= 40, "Phantom's own words stay short: {fixed:?}");
-        rt.update(|s, _| s.bar.tell(Notice::error(title("Sintel (4K)")).naming("Sintel (4K)")));
+        rt.update(|s, _| s.bar.tell(Notice::error(client::display::torrents::command_failed_of(action, "Sintel (4K)"))));
         settle(&mut rt);
         let drawn = |rt: &Runtime<Phantom>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("notice-text")).expect("the line");
         assert_eq!(drawn(&rt).text.as_deref(), Some(title("Sintel (4K)").as_str()), "a short name is whole");
         for name in [LONG, second.as_str()] {
             rt.update(|s, _| {
                 s.bar.dismiss_all();
-                s.bar.tell(Notice::error(title(name)).naming(name));
+                s.bar.tell(Notice::error(client::display::torrents::command_failed_of(action, name)));
             });
             settle(&mut rt);
             let line = drawn(&rt);

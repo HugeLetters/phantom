@@ -10,6 +10,7 @@
 //! with the list focused. A click on its button, F10 or a tap of Alt alone opens it; the kit closes
 //! it on Escape or a press outside.
 
+use client::display::Sentence;
 use rune::{El, Key, KeyEvent, Modifier, Tx};
 
 use crate::menu::{Event, Menu, Open};
@@ -233,7 +234,7 @@ fn choice(
     enabled: bool,
     icon: Option<Icon>,
     checked: Option<bool>,
-    why: Option<String>,
+    why: Option<Sentence>,
 ) -> Entry {
     let hint = hint.map(|h| h + &HINT_END.to_string().repeat(HINT_ROOM));
     let (id, label) = (id.to_owned().into(), label.to_owned());

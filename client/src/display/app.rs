@@ -324,10 +324,10 @@ pub fn copied(what: Copied, n: usize) -> String {
 /// a link without one is the link, on a line of its own, shortened in the middle; a file is its name.
 pub fn add_what(what: &str) -> Line {
     if let Ok(crate::Link::Magnet { name: Some(name), .. }) = crate::parse_link(what) {
-        return Line::Name(name);
+        return Line::Name(name.into());
     }
     let link = ["magnet:", "http://", "https://"].iter().any(|scheme| what.starts_with(scheme));
-    if link { Line::Path(what.to_owned()) } else { Line::Name(what.to_owned()) }
+    if link { Line::Path(what.to_owned()) } else { Line::Name(what.into()) }
 }
 
 /// What the status bar says when opening or revealing a file in Finder failed: "Can't open the
@@ -395,7 +395,7 @@ pub fn cant_start_finder() -> &'static str {
 
 /// The list of a failed Open or Reveal: the path on a line of its own, then why.
 pub fn show_failed_listing(path: &std::path::Path, reason: &str) -> Listing {
-    Listing { groups: vec![vec![Line::Path(path.display().to_string()), Line::Muted(sentence(reason))]] }
+    Listing { groups: vec![vec![Line::Path(path.display().to_string()), Line::Muted(sentence(reason).into())]] }
 }
 
 /// The list of several failed Opens or Reveals in one notice: each path with its reason, a group each.
@@ -466,11 +466,11 @@ pub(crate) fn off(c: &proto::Content) -> Option<String> {
 /// being on its left. `missing` is how many of its files are gone, `mismatched` how many aren't its own
 /// (#374). The longer wording, where
 /// there's one, is its hover: `(line, hover)`. `None` when there's nothing to say.
-pub fn pane_reason(status: &Status, missing: usize, mismatched: usize, show: Show) -> Option<(String, Option<String>)> {
+pub fn pane_reason(status: &Status, missing: usize, mismatched: usize) -> Option<(String, Option<Sentence>)> {
     match status {
         Status::MissingFiles => Some((files_gone(missing), None)),
         Status::FilesDontMatch => Some((files_dont_match(mismatched, missing), None)),
-        Status::DestinationUnavailable { reason } => Some((short_unavailable(reason), Some(unavailable(reason, show)))),
+        Status::DestinationUnavailable { reason } => Some((short_unavailable(reason), Some(unavailable(reason)))),
         Status::Error { failure } => Some(short_failure(failure)),
         _ => None,
     }
@@ -520,11 +520,11 @@ pub(super) fn short_unavailable(reason: &Unavailable) -> String {
 }
 
 /// An error, short: Phantom's words, what librqbit or the OS said on hover.
-pub(super) fn short_failure(failure: &TorrentFailure) -> (String, Option<String>) {
+pub(super) fn short_failure(failure: &TorrentFailure) -> (String, Option<Sentence>) {
     match failure {
-        TorrentFailure::FetchFailed { detail } => ("Couldn't fetch its info".into(), Some(sentence(detail))),
-        TorrentFailure::AddAgainFailed { detail } => ("Couldn't check it".into(), Some(sentence(detail))),
-        TorrentFailure::Librqbit { detail } => ("Stopped with an error".into(), Some(sentence(detail))),
+        TorrentFailure::FetchFailed { detail } => ("Couldn't fetch its info".into(), Some(sentence(detail).into())),
+        TorrentFailure::AddAgainFailed { detail } => ("Couldn't check it".into(), Some(sentence(detail).into())),
+        TorrentFailure::Librqbit { detail } => ("Stopped with an error".into(), Some(sentence(detail).into())),
         TorrentFailure::DiskFull => ("The disk is full".into(), None),
         TorrentFailure::NotTrashed { kept } => {
             let n = kept.len();

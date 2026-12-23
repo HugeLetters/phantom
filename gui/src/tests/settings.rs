@@ -2299,7 +2299,7 @@ impl StateMachineTest for Sheet {
             .collect();
         assert_eq!(told, m.told, "each undo tells what it went back to, or what came back, or why it couldn't be undone");
         // One failure, one look: a setting's undo that couldn't be done is an error, as a torrent's is.
-        for e in s.bar.entries().iter().filter(|e| e.notice.short.starts_with("Couldn't undo")) {
+        for e in s.bar.entries().iter().filter(|e| e.notice.short.as_str().starts_with("Couldn't undo")) {
             assert_eq!(e.notice.severity, crate::notice::Severity::Error, "{:?}", e.notice.short);
         }
         let listed: BTreeSet<u64> = s.torrents.iter().map(|t| t.id).collect();
@@ -2424,8 +2424,8 @@ impl StateMachineTest for Sheet {
             );
             if let Some(i) = gone {
                 assert_eq!(
-                    text_of(&els, "default_destination-problem"),
-                    client::display::unavailable(&reasons()[i], &client::display::full),
+                    read_of(&els, "default_destination-problem"),
+                    client::display::unavailable(&reasons()[i]).as_str(),
                     "why, worded by display"
                 );
             }
@@ -2898,6 +2898,12 @@ fn text<S: 'static>(rt: &Runtime<S>, key: &str) -> String {
 }
 
 /// [`text`], in elements already read.
+/// What a screen reader reads of a text: a sentence with a path in it, whole.
+fn read_of(els: &[ElementInfo], key: &str) -> String {
+    let el = els.iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).expect(key);
+    el.label.clone().or_else(|| el.text.clone()).unwrap_or_default()
+}
+
 fn text_of(els: &[ElementInfo], key: &str) -> String {
     els.iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text.clone()).unwrap_or_default()
 }
@@ -3205,10 +3211,9 @@ fn the_default_folder_row_keeps_its_height_when_its_drive_goes() {
     }
 }
 
-/// A path in the warning's sentence reads as a path line does: `~` for home, cut in the middle with its
-/// file name and folder kept; the whole path is on hover (the user, 2026-12-20).
+/// The path in the warning reads as a path line does: `~` for home, cut to the line, the whole path on its own hover (the user, 2026-12-20, #1345).
 #[test]
-fn a_path_in_the_warning_has_the_tilde_and_a_middle_cut() {
+fn the_path_in_the_warning_is_cut_with_its_own_hover() {
     let Some(home) = proto::platform::home() else { return };
     let folder = home.join("Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished");
     let gone = MemoryService::new()
@@ -3216,13 +3221,17 @@ fn a_path_in_the_warning_has_the_tilde_and_a_middle_cut() {
         .unreachable(folder.clone(), Unavailable::FolderMissing { path: proto::AbsolutePath::new(folder.clone()).unwrap() });
     let (d, _) = folder_row(gone, (600.0, 460.0));
     let warning = element(&d.settings, "default_destination-problem");
-    let said = warning.text.clone().unwrap_or_default();
-    assert!(said.starts_with("Folder ~/") && said.contains('…') && said.ends_with("/Downloads/Finished doesn't exist"), "{said}");
-    assert!(!said.contains(&home.display().to_string()), "home is `~`: {said}");
-    assert_eq!(warning.help.as_deref(), Some(folder.display().to_string().as_str()), "the whole path on hover");
+    let whole = folder.display().to_string();
+    assert_eq!(warning.label, Some(format!("Folder {whole} doesn't exist")), "read whole");
+    let path = element(&d.settings, "sentence-path-0");
+    let said = path.text.clone().unwrap_or_default();
+    assert!(said.starts_with("~/Torrents/") && said.contains('…') && said.ends_with("/Finished"), "{said}");
+    assert_eq!((path.help.as_deref(), warning.help.as_deref()), (Some(whole.as_str()), None), "the whole path on its own hover");
+    let line = element(&d.settings, "default_destination-problem-line");
+    assert!(warning.rect[0] + warning.rect[2] <= line.rect[0] + line.rect[2] + 0.5, "the words after it fit too");
 }
 
-/// A long default folder is one line cut in the middle, its file name and folder kept, the whole path on
+/// A long default folder is one line, cut in the middle, the whole path on
 /// hover, a folder icon before it: it's a value you can change (#87).
 #[test]
 fn a_long_default_folder_is_cut_in_the_middle_with_the_whole_path_on_hover() {
@@ -3249,7 +3258,7 @@ fn a_default_folder_in_the_home_folder_shows_as_tilde() {
 }
 
 /// A default folder on a volume of the person's reads as the volume's name after a drive glyph, after
-/// the folder icon; cut narrow, the name stays whole and the cut comes after it; the whole path on
+/// the folder icon; cut narrow, that name is its first segment; the whole path on
 /// hover (#1250).
 #[test]
 fn a_default_folder_on_a_volume_shows_its_name_after_a_drive_glyph() {
@@ -3259,7 +3268,7 @@ fn a_default_folder_on_a_volume_shows_its_name_after_a_drive_glyph() {
         let (d, _) = folder_row(MemoryService::new().with_default_destination(Some(folder.clone())), size);
         let path = element(&d.settings, "default_destination-path");
         let text = path.text.clone().unwrap_or_default();
-        assert!(text.starts_with("Archive/") || text.starts_with("Archive…"), "{size:?}: the volume's name first: {text}");
+        assert!(text.starts_with("Archive/"), "{size:?}: the volume's name first: {text}");
         assert!(text.ends_with("/Season 01"), "{size:?}: its end kept: {text}");
         assert!(d.settings.find("default_destination-path-drive").is_some(), "{size:?}: the drive glyph");
         assert!(d.settings.find("default_destination-path-icon").is_some(), "{size:?}: and the folder icon");
@@ -3376,7 +3385,7 @@ fn undo_in_a_field_being_edited_is_the_fields_own() {
     d.settle();
     assert_eq!(port(&d), 51_413, "the port back");
     assert_eq!(d.settings.state.sheet.as_ref().unwrap().tab, Tab::Network, "on its tab");
-    assert_eq!(d.main.state.bar.newest().map(|n| n.short.clone()), Some("Port undone".into()));
+    assert_eq!(d.main.state.bar.newest().map(|n| n.short.to_string()), Some("Port undone".into()));
 }
 
 fn text_of_field(d: &Desk) -> String {
@@ -3418,7 +3427,7 @@ fn cmd_z_in_the_main_window_applies_the_port_being_typed_then_undoes_it() {
     assert_eq!(stored_port(&d), 40_001, "⌘Z took the typed port back, to the one before");
     assert_eq!(text_of_field(&d), "40001");
     assert_eq!(d.main.state.changes.state.list.len(), 1, "the first change stays");
-    assert_eq!(d.main.state.bar.newest().map(|n| n.short.clone()), Some("Port undone".into()));
+    assert_eq!(d.main.state.bar.newest().map(|n| n.short.to_string()), Some("Port undone".into()));
 }
 
 /// The port set, then another field typed over and the main window clicked: that field is applied
@@ -3482,7 +3491,7 @@ fn a_cmd_z_from_settings_runs_before_what_the_service_sends_in_the_same_frame() 
     d.settle();
     d.wait(0.5);
     let told = client::display::settings::setting_undone_short(client::display::settings::setting_short("upnp"));
-    assert_eq!(d.main.state.bar.newest().map(|n| n.short.clone()), Some(told), "the app's own change undone");
+    assert_eq!(d.main.state.bar.newest().map(|n| n.short.to_string()), Some(told), "the app's own change undone");
     crate::tests::tap(&mut d.main, "notice");
     assert!(crate::tests::texts(&d.main, "notice-listing").contains(&"off → on".to_owned()), "and the popover says from what to what");
     let next = client::display::undo::undo_change(client::display::settings::setting_short("keep_awake"));
@@ -5045,7 +5054,7 @@ fn a_visit_to_the_app_icons_sheet_is_one_undo_step() {
     d.key(cmd('z'));
     d.settle();
     assert_eq!(choice(&d), Some(pairs[3].icons()), "the whole visit undone: Phantom Thief (Alt) again");
-    let told = d.main.state.bar.entries().iter().map(|e| e.notice.short.clone()).collect::<Vec<_>>();
+    let told = d.main.state.bar.entries().iter().map(|e| e.notice.short.to_string()).collect::<Vec<_>>();
     assert!(told.iter().any(|t| t == "App icon undone"), "no icon's name in the line: {told:?}");
     d.key(cmd('z'));
     d.settle();

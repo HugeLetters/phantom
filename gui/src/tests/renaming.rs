@@ -538,6 +538,6 @@ fn an_undo_with_something_at_the_old_name_is_refused() {
     let renamed = rt.state.bar.entries().iter().find(|e| e.notice.short == "Renamed").expect("its notice stays").id;
     super::generated::show_notice(&mut rt, renamed);
     tap(&mut rt, "notice-action");
-    let why = rt.state.why_off_note.clone().expect("its Undo is off and says why");
+    let why = rt.state.why_off_note.as_ref().map(ToString::to_string).expect("its Undo is off and says why");
     assert_eq!(why, format!("Couldn't be undone: something else is at {} now", old.display()));
 }

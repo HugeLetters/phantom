@@ -43,7 +43,7 @@ fn undo(rt: &mut Runtime<Phantom>) {
 }
 
 fn shorts(rt: &Runtime<Phantom>) -> Vec<String> {
-    rt.state.bar.entries().iter().map(|e| e.notice.short.clone()).collect()
+    rt.state.bar.entries().iter().map(|e| e.notice.short.to_string()).collect()
 }
 
 /// `Album` (id 0) and another torrent at its place (id 1, `other`'s name and status), `Album` removed.
@@ -145,8 +145,8 @@ fn the_removes_notice_says_why_its_undo_is_off() {
     let first = rt.state.bar.entries().first().expect("the Remove's notice");
     let off = first.notice.actions.iter().find(|a| a.undo).and_then(|a| a.off.as_ref()).and_then(|off| off(&rt.state));
     assert_eq!(
-        off.as_deref(),
-        Some(format!("Couldn't be undone: its files would clash with another torrent's, Album, at {PATH}").as_str())
+        off.map(|off| off.to_string()),
+        Some(format!("Couldn't be undone: its files would clash with another torrent's, Album, at {PATH}"))
     );
 }
 

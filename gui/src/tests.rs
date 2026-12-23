@@ -24,6 +24,7 @@ mod reach;
 mod renaming;
 mod resuming;
 mod reveal_destination;
+mod sentences;
 mod settings;
 mod shaped;
 mod skipping;
@@ -2305,7 +2306,7 @@ fn an_undo_that_fails_takes_its_row_away_with_one_notice() {
         .entries()
         .iter()
         .filter(|e| e.notice.severity == crate::notice::Severity::Error)
-        .map(|e| e.notice.short.clone())
+        .map(|e| e.notice.short.to_string())
         .collect();
     assert!(matches!(&errors[..], [one] if one.starts_with("Couldn't")), "one notice, saying why: {errors:?}");
     let refused = pause(&mut rt);

@@ -57,7 +57,7 @@ An arrow means "imports". A dotted arrow is a dev-dependency (only tests use it)
 | `lifecycle` | A torrent's rules both the engine and the GUI's fake run: its lifecycle, a Move's stages, the gate, what progress counts, seeding. Pure: no I/O. | [lifecycle/ARCHITECTURE.md](lifecycle/ARCHITECTURE.md) |
 | `undo` | Undo's machine: the stack, a lane per torrent, what clients see of the torrents as steps make them. Pure. | [`undo/src/lib.rs`](undo/src/lib.rs) |
 | `settings_changes` | The service's settings and their changes, the ones `UndoSetting` takes back. Pure. | [`settings_changes/src/lib.rs`](settings_changes/src/lib.rs) |
-| `client` | What the CLI and the app share: the connection to the service, one method per request, and all text people see (`display`). | [`client/src/lib.rs`](client/src/lib.rs) |
+| `client` | What the CLI and the app share: the connection to the service, one method per request, and all text people see (`display`; one that names a path is a `Sentence`, whose pieces the GUI draws and the CLI prints whole). | [`client/src/lib.rs`](client/src/lib.rs) |
 | `cli` | `phantom`: parses arguments, asks through `client`, prints. | [`cli/src/main.rs`](cli/src/main.rs) |
 | `service` | The background process: the socket, its lifetime, the settings, keeping awake, and the engine, which runs the torrents on librqbit. | [service/ARCHITECTURE.md](service/ARCHITECTURE.md) |
 | `gui` | The app: windows, model, views, styles, themes, commands, Undo's list, and an in-memory fake service for tests and headless runs (feature `headless`, off in what users install). | [gui/ARCHITECTURE.md](gui/ARCHITECTURE.md) |

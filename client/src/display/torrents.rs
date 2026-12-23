@@ -107,17 +107,17 @@ pub fn not_added(source: &str, problem: LinkProblem) -> String {
 }
 
 /// Why an add failed, as a sentence: "No peers have this torrent".
-pub fn add_failure(failure: &Failure, show: Show) -> String {
-    sentence(&failure_words(failure, show))
+pub fn add_failure(failure: &Failure) -> Sentence {
+    failure_words(failure).capital()
 }
 
-/// A failure in words, its paths as `show` writes them; what the error says itself (`{:#}`) otherwise.
-fn failure_words(failure: &Failure, show: Show) -> String {
+/// A failure in words; what the error says itself (`{:#}`) otherwise.
+fn failure_words(failure: &Failure) -> Sentence {
     match failure {
-        Failure::Refused(refused) => refusal(refused, show),
-        Failure::Lost(why) => lost(why, show),
-        Failure::Stuck { refused } => stuck(refused.as_ref(), show),
-        other => format!("{other:#}"),
+        Failure::Refused(refused) => refusal(refused),
+        Failure::Lost(why) => lost(why),
+        Failure::Stuck { refused } => stuck(refused.as_ref()),
+        other => format!("{other:#}").into(),
     }
 }
 
@@ -131,13 +131,13 @@ pub fn adds_failed(failed: usize, total: usize) -> String {
 }
 
 /// Why a destination can't be reached, as a sentence: "Drive MyDisk isn't connected".
-pub fn unavailable(reason: &Unavailable, show: Show) -> String {
+pub fn unavailable(reason: &Unavailable) -> Sentence {
     match reason {
-        Unavailable::DriveNotConnected { name } => format!("Drive {name} isn't connected"),
-        Unavailable::FolderMissing { path } => format!("Folder {} doesn't exist", show(path)),
-        Unavailable::NoPermission { path } => format!("No permission to open folder {}", show(path)),
-        Unavailable::NotAFolder { path } => format!("{} isn't a folder", show(path)),
-        Unavailable::CantOpen { path } => format!("Can't open folder {}", show(path)),
+        Unavailable::DriveNotConnected { name } => format!("Drive {name} isn't connected").into(),
+        Unavailable::FolderMissing { path } => said!["Folder ", path, " doesn't exist"],
+        Unavailable::NoPermission { path } => said!["No permission to open folder ", path],
+        Unavailable::NotAFolder { path } => said![path, " isn't a folder"],
+        Unavailable::CantOpen { path } => said!["Can't open folder ", path],
         Unavailable::WaitingForDrive => "Its drive hasn't answered yet".into(),
     }
 }
@@ -155,25 +155,25 @@ pub(crate) fn unavailable_reason(reason: &Unavailable) -> Reason {
 }
 
 /// Why the status needs the user, when it says: "Drive MyDisk isn't connected", or the error.
-pub fn status_reason(name: &str, status: &Status, show: Show) -> Option<String> {
+pub fn status_reason(name: &str, status: &Status) -> Option<Sentence> {
     match status {
-        Status::DestinationUnavailable { reason } => Some(unavailable(reason, show)),
-        Status::WaitingForDrive => Some(unavailable(&Unavailable::WaitingForDrive, show)),
-        Status::Error { failure } => Some(torrent_failure(name, failure, show)),
-        Status::Done { reached: Some(reached) } => Some(stopped_seeding(reached)),
+        Status::DestinationUnavailable { reason } => Some(unavailable(reason)),
+        Status::WaitingForDrive => Some(unavailable(&Unavailable::WaitingForDrive)),
+        Status::Error { failure } => Some(torrent_failure(name, failure)),
+        Status::Done { reached: Some(reached) } => Some(stopped_seeding(reached).into()),
         _ => None,
     }
 }
 
 /// What went wrong with a torrent, as a sentence: Phantom's part worded here, librqbit's text as
 /// it says it.
-pub(crate) fn torrent_failure(name: &str, failure: &TorrentFailure, show: Show) -> String {
+pub(crate) fn torrent_failure(name: &str, failure: &TorrentFailure) -> Sentence {
     match failure {
-        TorrentFailure::FetchFailed { detail } => format!("Couldn't fetch its info: {detail}"),
-        TorrentFailure::AddAgainFailed { detail } => format!("Couldn't check it: {detail}"),
-        TorrentFailure::Librqbit { detail } => sentence(detail),
+        TorrentFailure::FetchFailed { detail } => format!("Couldn't fetch its info: {detail}").into(),
+        TorrentFailure::AddAgainFailed { detail } => format!("Couldn't check it: {detail}").into(),
+        TorrentFailure::Librqbit { detail } => sentence(detail).into(),
         TorrentFailure::DiskFull => "The disk is full: free some space, then Resume".into(),
-        TorrentFailure::NotTrashed { kept } => sentence(&not_trashed(name, kept, show)),
+        TorrentFailure::NotTrashed { kept } => not_trashed(name, kept).capital(),
     }
 }
 
@@ -205,24 +205,24 @@ pub fn service_error(error: &ServiceError) -> String {
 /// note under it says: just the reason, naming no torrent and counting none. `None` while the
 /// action does something to one of them. With several reasons, the most common one; a tie goes to
 /// a refusal, which the user can act on, then to the reason that sorts first.
-pub fn why_off(selected: &[&Answer], show: Show) -> Option<String> {
+pub fn why_off(selected: &[&Answer]) -> Option<Sentence> {
     if selected.is_empty() {
         return Some("No torrent selected".into());
     }
     // (reason, whether it's a refusal, how many torrents have it)
-    let mut reasons: Vec<(String, bool, usize)> = Vec::new();
+    let mut reasons: Vec<(Sentence, bool, usize)> = Vec::new();
     for answer in selected {
         let (reason, refused) = match answer {
             Answer::Does => return None,
-            Answer::DoesNothing { why } => (does_nothing(*why), false),
-            Answer::Refused { why } => (torrent_reason(why, show), true),
+            Answer::DoesNothing { why } => (does_nothing(*why).into(), false),
+            Answer::Refused { why } => (torrent_reason(why), true),
         };
         match reasons.iter_mut().find(|(r, _, _)| *r == reason) {
             Some((_, _, n)) => *n += 1,
             None => reasons.push((reason, refused, 1)),
         }
     }
-    reasons.into_iter().max_by(|a, b| (a.2, a.1).cmp(&(b.2, b.1)).then_with(|| b.0.cmp(&a.0))).map(|(reason, _, _)| reason)
+    reasons.into_iter().max_by(|a, b| (a.2, a.1).cmp(&(b.2, b.1)).then_with(|| b.0.as_str().cmp(a.0.as_str()))).map(|(reason, _, _)| reason)
 }
 
 /// Why an action does nothing: "Already paused".
@@ -239,7 +239,7 @@ pub(super) fn does_nothing(why: AnswerWhy) -> String {
 
 /// Why a torrent of a list refused, as its line under its name says it: "It's in that folder
 /// already"; a path it names on a line of its own.
-pub fn refused_why(why: &TorrentRefusal, show: Show) -> Reason {
+pub fn refused_why(why: &TorrentRefusal) -> Reason {
     match why {
         TorrentRefusal::Clash { files } => {
             Reason::new("Already in the new destination:").still("", Found::paths(files).iter().map(|f| f.display().to_string()).collect())
@@ -259,7 +259,7 @@ pub fn refused_why(why: &TorrentRefusal, show: Show) -> Reason {
         TorrentRefusal::FilesNotTrashed { kept, .. } => {
             kept_reason("Phantom stopped before moving every file to the Trash", "Still at (set to Off):", kept)
         }
-        other => Reason::new(torrent_reason(other, show)),
+        other => Reason::new(torrent_reason(other)),
     }
 }
 
@@ -275,40 +275,40 @@ pub(super) fn kept_reason(stopped: &str, label: &str, kept: &[Kept]) -> Reason {
 }
 
 /// Why a torrent refuses, alone, as a sentence naming no torrent: "Drive MyDisk isn't connected".
-pub(super) fn torrent_reason(why: &TorrentRefusal, show: Show) -> String {
+pub(super) fn torrent_reason(why: &TorrentRefusal) -> Sentence {
     match why {
         TorrentRefusal::NotInList => "Not in the list".into(),
         TorrentRefusal::NoInfoYet => "No info yet".into(),
         TorrentRefusal::NotChecking => "Not being checked".into(),
         TorrentRefusal::NothingToReplace => "Its files match".into(),
         TorrentRefusal::AsksFirst { .. } => replace_question().into(),
-        TorrentRefusal::UsedBy { other, path } => format!("Used by {}: {}", other.name, show(path)),
+        TorrentRefusal::UsedBy { other, path } => said!["Used by ", &other.name, ": ", path],
         TorrentRefusal::FetchFailed => "No info: fetching it failed".into(),
         TorrentRefusal::Deleting => "Being deleted".into(),
         TorrentRefusal::PartlyDeleted => "Partly in the Trash: delete it again, or remove it".into(),
-        TorrentRefusal::NoFile { index } => format!("No file {index}"),
+        TorrentRefusal::NoFile { index } => format!("No file {index}").into(),
         TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept) => "The drive has no Trash".into(),
-        TorrentRefusal::NotTrashed { name, kept } => sentence(&not_trashed(name, kept, show)),
+        TorrentRefusal::NotTrashed { name, kept } => not_trashed(name, kept).capital(),
         TorrentRefusal::FilesNotTrashed { kept, .. } if no_trash(kept) => "The drive has no Trash to move its files to".into(),
-        TorrentRefusal::FilesNotTrashed { name, kept } => sentence(&files_not_trashed(name, kept, show)),
-        TorrentRefusal::DestinationUnavailable { reason, .. } => unavailable(reason, show),
+        TorrentRefusal::FilesNotTrashed { name, kept } => files_not_trashed(name, kept).capital(),
+        TorrentRefusal::DestinationUnavailable { reason, .. } => unavailable(reason),
         TorrentRefusal::Moving => "Being moved".into(),
         TorrentRefusal::WaitingToMove => "Waiting to move".into(),
         TorrentRefusal::NotWaitingToMove => "Not waiting to move".into(),
         TorrentRefusal::BeingPutBack => "Coming back from an Undo".into(),
-        TorrentRefusal::Clash { files } => format!("Already in the new destination: {}", paths(&Found::paths(files), show)),
-        TorrentRefusal::ClashChanged { path } => format!("Its new folder changed while it waited: {}", show(path)),
-        TorrentRefusal::AnothersFiles { path } => format!("Another torrent has its files there: {}", show(path)),
+        TorrentRefusal::Clash { files } => said!["Already in the new destination: ", paths(&Found::paths(files))],
+        TorrentRefusal::ClashChanged { path } => said!["Its new folder changed while it waited: ", path],
+        TorrentRefusal::AnothersFiles { path } => said!["Another torrent has its files there: ", path],
         TorrentRefusal::IntoItself => "That folder is inside its own".into(),
         TorrentRefusal::AlreadyThere => "It's in that folder already".into(),
-        TorrentRefusal::NotMoved { why, .. } => format!("Not moved: {}", lower(&not_moved(why, show))),
-        TorrentRefusal::NotPlaced { why, .. } => not_placed(why, show),
+        TorrentRefusal::NotMoved { why, .. } => said!["Not moved: ", not_moved(why).lower()],
+        TorrentRefusal::NotPlaced { why, .. } => not_placed(why),
         TorrentRefusal::Unchecked => unchecked().into(),
         TorrentRefusal::Checking => checking().into(),
-        TorrentRefusal::NameOfAnother { path, other } => format!("{other} keeps its files at {}", show(path)),
+        TorrentRefusal::NameOfAnother { path, other } => said![other, " keeps its files at ", path],
         TorrentRefusal::OnlyCase => only_case().into(),
         TorrentRefusal::OnlyNormalization => only_normalization().into(),
-        TorrentRefusal::NotRenamed { why, .. } => format!("Not renamed: {}", lower(&not_moved(why, show))),
+        TorrentRefusal::NotRenamed { why, .. } => said!["Not renamed: ", not_moved(why).lower()],
     }
 }
 
@@ -341,25 +341,24 @@ pub(crate) fn stopped_seeding(reached: &Reached) -> String {
     }
 }
 
-pub(crate) fn refusal(refusal: &Refusal, show: Show) -> String {
+pub(crate) fn refusal(refusal: &Refusal) -> Sentence {
     match refusal {
         // Each client adds its own fix: the CLI names its options, the app asks.
         Refusal::NoDestination => "no destination".into(),
         Refusal::Destination { reason } => {
-            format!("can't add the torrent: its destination is unavailable. {}", unavailable(reason, show))
+            said!["can't add the torrent: its destination is unavailable. ", unavailable(reason)]
         }
         Refusal::DefaultDestination { reason } => {
-            format!("can't use it as the default destination. {}", unavailable(reason, show))
+            said!["can't use it as the default destination. ", unavailable(reason)]
         }
-        Refusal::Torrent { id, why } => torrent(&format!("torrent {id}"), why, show),
+        Refusal::Torrent { id, why } => torrent(&format!("torrent {id}"), why),
         Refusal::Stopping => "the service is stopping".into(),
         Refusal::NothingToUndo => "nothing to undo".into(),
         Refusal::Undone => "undone before it finished".into(),
         Refusal::Undo { undo, why } => {
-            let said =
-                format!("can't undo {} of {}: {}", undo_action(undo.action), undo_names(undo), cant_undo_why(why, &undo.torrents, show));
+            let said = said!["can't undo ", undo_action(undo.action), " of ", undo_names(undo), ": ", cant_undo_why(why, &undo.torrents)];
             match why {
-                CantUndo::AnotherHasFiles { magnet: Some(link), .. } => format!("{said}. Its magnet link: {link}"),
+                CantUndo::AnotherHasFiles { magnet: Some(link), .. } => said![said, ". Its magnet link: ", link],
                 _ => said,
             }
         }
@@ -390,8 +389,8 @@ pub fn commands_failed(action: Action, failed: usize, total: usize) -> String {
 
 /// "Couldn't move “Sintel (4K)”": a command that failed for one torrent, Phantom's words and its name.
 /// The bar cuts a long name in the middle, the popover shows it whole.
-pub fn command_failed_of(action: Action, name: &str) -> String {
-    format!("Couldn't {} “{name}”", command_verb(action))
+pub fn command_failed_of(action: Action, name: &str) -> Sentence {
+    said!["Couldn't ", command_verb(action), " “", Sentence::name(name), "”"]
 }
 
 fn command_verb(action: Action) -> &'static str {
@@ -417,14 +416,14 @@ fn command_verb(action: Action) -> &'static str {
 /// A failed command for one torrent called `name`, as an entry of an error notice's list: the name,
 /// and why under it, a path on a line of its own. A file used by another torrent of the same name
 /// says "Used by another torrent with the same name", not that name again.
-pub fn command_failure(name: &str, failure: &Failure, show: Show) -> (String, Reason) {
+pub fn command_failure(name: &str, failure: &Failure) -> (String, Reason) {
     match failure {
         // Two torrents of one name would read as the torrent itself: say it's another.
         Failure::Refused(Refusal::Torrent { why: TorrentRefusal::UsedBy { other, path }, .. }) if other.name == name => {
             (name.to_owned(), Reason::at("Used by another torrent with the same name", path))
         }
-        Failure::Refused(Refusal::Torrent { why, .. }) => (name.to_owned(), refused_why(why, show)),
-        other => (name.to_owned(), Reason::new(sentence(&failure_words(other, show)))),
+        Failure::Refused(Refusal::Torrent { why, .. }) => (name.to_owned(), refused_why(why)),
+        other => (name.to_owned(), add_failure(other).into()),
     }
 }
 
@@ -436,90 +435,88 @@ pub fn no_trash(kept: &[Kept]) -> bool {
 /// What Delete of the torrent called `name` left where it was, and why. Where the drive has no
 /// Trash it's a sentence, "Couldn't delete Album: the drive has no Trash"; otherwise lowercase,
 /// as a refusal's tail. Nothing is ever erased instead.
-pub(crate) fn not_trashed(name: &str, kept: &[Kept], show: Show) -> String {
-    let paths: Vec<String> = kept.iter().map(|k| show(&k.path)).collect();
-    let paths = paths.join(", ");
+pub(crate) fn not_trashed(name: &str, kept: &[Kept]) -> Sentence {
+    let paths = listed(kept.iter().map(|k| -> &Path { &k.path }));
     let what = if kept.len() == 1 { "it is" } else { "they are" };
     match kept.iter().find_map(|k| match &k.why {
         KeptWhy::Failed { detail } => Some(detail),
         KeptWhy::NoTrash | KeptWhy::Interrupted => None,
     }) {
-        _ if no_trash(kept) => format!("Couldn't delete {name}: the drive has no Trash"),
-        Some(detail) => format!("couldn't move everything to the Trash: {detail} ({what} still there: {paths})"),
-        None => format!("Phantom stopped before moving everything to the Trash ({what} still there: {paths})"),
+        _ if no_trash(kept) => format!("Couldn't delete {name}: the drive has no Trash").into(),
+        Some(detail) => said!["couldn't move everything to the Trash: ", detail, " (", what, " still there: ", paths, ")"],
+        None => said!["Phantom stopped before moving everything to the Trash (", what, " still there: ", paths, ")"],
     }
 }
 
 /// What Move to Trash of files of the torrent called `name` left where it was, and why: as
 /// [`not_trashed`], for files. They're Off all the same.
-pub(crate) fn files_not_trashed(name: &str, kept: &[Kept], show: Show) -> String {
-    let paths: Vec<String> = kept.iter().map(|k| show(&k.path)).collect();
-    let paths = paths.join(", ");
+pub(crate) fn files_not_trashed(name: &str, kept: &[Kept]) -> Sentence {
+    let paths = listed(kept.iter().map(|k| -> &Path { &k.path }));
     let what = if kept.len() == 1 { "it is" } else { "they are" };
     match kept.iter().find_map(|k| match &k.why {
         KeptWhy::Failed { detail } => Some(detail),
         KeptWhy::NoTrash | KeptWhy::Interrupted => None,
     }) {
-        _ if no_trash(kept) => format!("Couldn't move files of {name} to the Trash: the drive has no Trash"),
-        Some(detail) => format!("couldn't move every file to the Trash: {detail} ({what} still there, set to Off: {paths})"),
-        None => format!("Phantom stopped before moving every file to the Trash ({what} still there, set to Off: {paths})"),
+        _ if no_trash(kept) => format!("Couldn't move files of {name} to the Trash: the drive has no Trash").into(),
+        Some(detail) => said!["couldn't move every file to the Trash: ", detail, " (", what, " still there, set to Off: ", paths, ")"],
+        None => said!["Phantom stopped before moving every file to the Trash (", what, " still there, set to Off: ", paths, ")"],
     }
 }
 
 /// Why files weren't placed in their torrent's folder (#358), as a sentence naming no torrent.
-fn not_placed(why: &NotPlaced, show: Show) -> String {
+fn not_placed(why: &NotPlaced) -> Sentence {
     match why {
         NotPlaced::OneFile => "A torrent of one file has no folder: rename the torrent instead".into(),
-        NotPlaced::SamePath { path } => format!("Another of its files is at {}", path),
-        NotPlaced::OnTheWay { path } => format!("Another of its files is in the way at {}", path),
-        NotPlaced::Failed { why } => format!("Not moved: {}", lower(&not_moved(why, show))),
+        NotPlaced::SamePath { path } => format!("Another of its files is at {}", path).into(),
+        NotPlaced::OnTheWay { path } => format!("Another of its files is in the way at {}", path).into(),
+        NotPlaced::Failed { why } => said!["Not moved: ", not_moved(why).lower()],
     }
 }
 
 /// Why the torrent called `name` (or "torrent 3") refuses, lowercase where the name is: the CLI
 /// names it, since nothing is selected there.
-pub(super) fn torrent(name: &str, why: &TorrentRefusal, show: Show) -> String {
+pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> Sentence {
     match why {
-        TorrentRefusal::NotInList => format!("{name} isn't in the list"),
-        TorrentRefusal::NoInfoYet => format!("{name} has no info yet"),
-        TorrentRefusal::NotChecking => format!("{name} isn't being checked"),
-        TorrentRefusal::NothingToReplace => format!("{name}'s files match: nothing is to replace"),
-        TorrentRefusal::AsksFirst { .. } => format!("{name}'s files don't match. {}", replace_question()),
+        TorrentRefusal::NotInList => format!("{name} isn't in the list").into(),
+        TorrentRefusal::NoInfoYet => format!("{name} has no info yet").into(),
+        TorrentRefusal::NotChecking => format!("{name} isn't being checked").into(),
+        TorrentRefusal::NothingToReplace => format!("{name}'s files match: nothing is to replace").into(),
+        TorrentRefusal::AsksFirst { .. } => format!("{name}'s files don't match. {}", replace_question()).into(),
         TorrentRefusal::UsedBy { other, path } => {
-            format!("{name} can't replace {}: {} uses it", show(path), other.name)
+            said![name, " can't replace ", path, ": ", &other.name, " uses it"]
         }
-        TorrentRefusal::FetchFailed => format!("{name} has no info: fetching it failed"),
-        TorrentRefusal::Deleting => format!("{name} is being deleted"),
-        TorrentRefusal::PartlyDeleted => format!("{name} is partly in the Trash: delete it again, or remove it"),
-        TorrentRefusal::NoFile { index } => format!("{name} has no file {index}"),
+        TorrentRefusal::FetchFailed => format!("{name} has no info: fetching it failed").into(),
+        TorrentRefusal::Deleting => format!("{name} is being deleted").into(),
+        TorrentRefusal::PartlyDeleted => format!("{name} is partly in the Trash: delete it again, or remove it").into(),
+        TorrentRefusal::NoFile { index } => format!("{name} has no file {index}").into(),
         // Names the torrent itself.
-        TorrentRefusal::NotTrashed { name, kept } if no_trash(kept) => not_trashed(name, kept, show),
-        TorrentRefusal::NotTrashed { name: torrent, kept } => format!("{name}: {}", not_trashed(torrent, kept, show)),
-        TorrentRefusal::FilesNotTrashed { name, kept } if no_trash(kept) => files_not_trashed(name, kept, show),
-        TorrentRefusal::FilesNotTrashed { name: torrent, kept } => format!("{name}: {}", files_not_trashed(torrent, kept, show)),
-        TorrentRefusal::Moving => format!("{name} is being moved"),
-        TorrentRefusal::WaitingToMove => format!("{name} is waiting to move"),
-        TorrentRefusal::NotWaitingToMove => format!("{name} isn't waiting to move"),
-        TorrentRefusal::BeingPutBack => format!("{name} is coming back from an Undo"),
-        TorrentRefusal::Clash { files } => format!("{name}: already in the new destination: {}", paths(&Found::paths(files), show)),
-        TorrentRefusal::ClashChanged { path } => format!("{name}: its new folder changed while it waited: {}", show(path)),
-        TorrentRefusal::AnothersFiles { path } => format!("{name}: another torrent has its files there: {}", show(path)),
-        TorrentRefusal::IntoItself => format!("{name} can't move into a folder inside its own"),
-        TorrentRefusal::AlreadyThere => format!("{name} is in that folder already"),
-        TorrentRefusal::NotMoved { name: torrent, why } => format!("Couldn't move {torrent}: {}", lower(&not_moved(why, show))),
-        TorrentRefusal::Unchecked => format!("{name}'s files haven't been checked: Check first"),
-        TorrentRefusal::Checking => format!("{name}'s files are being checked: Try again once it's done"),
+        TorrentRefusal::NotTrashed { name, kept } if no_trash(kept) => not_trashed(name, kept),
+        TorrentRefusal::NotTrashed { name: torrent, kept } => said![name, ": ", not_trashed(torrent, kept)],
+        TorrentRefusal::FilesNotTrashed { name, kept } if no_trash(kept) => files_not_trashed(name, kept),
+        TorrentRefusal::FilesNotTrashed { name: torrent, kept } => said![name, ": ", files_not_trashed(torrent, kept)],
+        TorrentRefusal::Moving => format!("{name} is being moved").into(),
+        TorrentRefusal::WaitingToMove => format!("{name} is waiting to move").into(),
+        TorrentRefusal::NotWaitingToMove => format!("{name} isn't waiting to move").into(),
+        TorrentRefusal::BeingPutBack => format!("{name} is coming back from an Undo").into(),
+        TorrentRefusal::Clash { files } => said![name, ": already in the new destination: ", paths(&Found::paths(files))],
+        TorrentRefusal::ClashChanged { path } => said![name, ": its new folder changed while it waited: ", path],
+        TorrentRefusal::AnothersFiles { path } => said![name, ": another torrent has its files there: ", path],
+        TorrentRefusal::IntoItself => format!("{name} can't move into a folder inside its own").into(),
+        TorrentRefusal::AlreadyThere => format!("{name} is in that folder already").into(),
+        TorrentRefusal::NotMoved { name: torrent, why } => said!["Couldn't move ", torrent, ": ", not_moved(why).lower()],
+        TorrentRefusal::Unchecked => format!("{name}'s files haven't been checked: Check first").into(),
+        TorrentRefusal::Checking => format!("{name}'s files are being checked: Try again once it's done").into(),
         TorrentRefusal::NameOfAnother { path, other } => {
-            format!("{name} can't take that name: {other} keeps its files at {}", show(path))
+            said![name, " can't take that name: ", other, " keeps its files at ", path]
         }
-        TorrentRefusal::OnlyCase => format!("{name} can't take that name: {}", lower(only_case())),
-        TorrentRefusal::OnlyNormalization => format!("{name} can't take that name: {}", lower(only_normalization())),
-        TorrentRefusal::NotRenamed { name: torrent, why } => format!("Couldn't rename {torrent}: {}", lower(&not_moved(why, show))),
+        TorrentRefusal::OnlyCase => format!("{name} can't take that name: {}", lower(only_case())).into(),
+        TorrentRefusal::OnlyNormalization => format!("{name} can't take that name: {}", lower(only_normalization())).into(),
+        TorrentRefusal::NotRenamed { name: torrent, why } => said!["Couldn't rename ", torrent, ": ", not_moved(why).lower()],
         TorrentRefusal::NotPlaced { files, why } if files.len() == 1 => {
-            format!("Couldn't move {} in {name}: {}", files[0], lower(&not_placed(why, show)))
+            said!["Couldn't move ", files[0].to_string(), " in ", name, ": ", not_placed(why).lower()]
         }
         TorrentRefusal::NotPlaced { files, why } => {
-            format!("Couldn't move {} files in {name}: {}", files.len(), lower(&not_placed(why, show)))
+            said!["Couldn't move ", files.len().to_string(), " files in ", name, ": ", not_placed(why).lower()]
         }
         TorrentRefusal::DestinationUnavailable { action, reason } => {
             let what = match action {
@@ -540,7 +537,7 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal, show: Show) -> String {
                 Action::Reveal if cfg!(target_os = "macos") => "be shown in Finder",
                 Action::Reveal => "be shown in Files",
             };
-            format!("{name} can't {what}: its destination is unavailable. {}", unavailable(reason, show))
+            said![name, " can't ", what, ": its destination is unavailable. ", unavailable(reason)]
         }
     }
 }
@@ -562,15 +559,15 @@ pub fn saved_as_listing(saved: &proto::SavedAs) -> Listing {
         1 => "This drive can't hold the name it has.",
         _ => "This drive can't hold the names they have.",
     };
-    let each = saved.files.iter().map(|(was, now)| Line::Name(changed(&was.display().to_string(), &now.display().to_string())));
-    let mut groups = vec![vec![Line::Name(saved.torrent.clone())]];
+    let each = saved.files.iter().map(|(was, now)| Line::Name(changed(&was.display().to_string(), &now.display().to_string()).into()));
+    let mut groups = vec![vec![Line::Name((&saved.torrent).into())]];
     if !saved.files.is_empty() {
         groups[0].push(Line::Muted(why.into()));
         groups.push(each.collect());
     }
     if !saved.too_big.is_empty() {
         let big = std::iter::once(Line::Muted("Too big for this drive, so not downloaded there:".into()));
-        groups.push(big.chain(saved.too_big.iter().map(|path| Line::Name(path.display().to_string()))).collect());
+        groups.push(big.chain(saved.too_big.iter().map(|path| Line::Name(path.display().to_string().into()))).collect());
     }
     Listing { groups }
 }

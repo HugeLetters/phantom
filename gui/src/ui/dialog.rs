@@ -152,16 +152,11 @@ impl Ui {
         window.map_or(WIDTH, |(w, _)| WIDTH.min(w - 2.0 * s7)) - 2.0 * s7
     }
 
-    /// A dynamic value in a dialog (a path, a name), muted, on one line in `room` points: cut when too
-    /// long, with the whole value in a tooltip while it's cut. A path keeps its file name and its folder
-    /// and cuts the start ([`shorten_path`](super::shorten_path)); any other text is cut in its middle.
+    /// A dynamic value in a dialog that isn't a path (a name), muted, on one line in `room` points: cut in
+    /// its middle when too long, with the whole value in a tooltip while it's cut. A path is [`Ui::path`]'s.
     pub fn dialog_value(&self, value: &str, room: f32) -> El {
         let k = &self.k;
-        let fits = |t: &str| self.caption_fits(t, room);
-        let shown = match value.contains('/') {
-            true => super::shorten_path(value, fits),
-            false => super::shorten_middle(value, fits),
-        };
+        let shown = super::shorten_middle(value, |t| self.caption_fits(t, room));
         let line = text(shown.clone()).font(k.ty.text_small).color(k.c.text_muted).truncate_middle().shrink().min_w(0.0);
         // If rune cuts it too (the room is an estimate), its own tooltip shows the whole.
         match shown == value {

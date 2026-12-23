@@ -2,6 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use client::display::{Piece, Sentence};
 use rune::{El, icon, row, text};
 
 use super::{Icon, Tone, Ui};
@@ -11,11 +12,11 @@ const ICON: f32 = 14.0;
 
 impl Ui {
     /// `path`, the one way the app shows a path as a value: small, muted, regular weight, on one
-    /// line, cut so the file's name and its folder stay ([`shorten_path`](super::shorten_path), as a dialog's values are),
-    /// the whole path on hover. The text is keyed `key`, its line `{key}-line` (its width is `room`
+    /// line, cut in pairs of segments from the outside in ([`shorten_path`](super::shorten_path)), the whole
+    /// path on hover. The text is keyed `key`, its line `{key}-line` (its width is `room`
     /// as laid out last, `None` before the first layout), the icon `{key}-icon`.
     ///
-    /// The block writes where the path is, kept whole by the cut: the home folder as `~` (`~\\` on
+    /// The block writes where the path is: the home folder as `~` (`~\\` on
     /// Windows), and a volume of the person's (`/Volumes/<Name>`, `/media/<me>/<Name>`,
     /// `/run/media/<me>/<Name>`) as its name after a drive glyph, keyed `{key}-drive`.
     ///
@@ -39,11 +40,22 @@ impl Ui {
         PathView { ui: self, key: key.to_owned(), path, whole: None, room: None, changeable: false, cell: false, note: None }
     }
     /// The line of a path that can't be reached, in its place and as tall as it: the warning icon
-    /// and `why`, the path on hover. A row with a path never grows when its folder goes.
-    pub fn path_unreachable(&self, key: &str, why: String, path: &Path) -> El {
+    /// and `why`, on one line in `room` (its width as laid out last): the paths `why` names each have
+    /// their own hover while they're cut; when it names none, `path` is on the line's. A row with a path
+    /// never grows when its folder goes.
+    pub fn path_unreachable(&self, key: &str, why: &Sentence, path: &Path, room: Option<f32>) -> El {
         let ink = self.tone_color(Tone::Warning);
-        let why = text(why).font(self.k.ty.text_small).color(ink).key(key.to_owned()).truncate().help(path.display().to_string());
-        self.path_line(key, Some((Icon::Warning, ink)), why)
+        let room = room.map_or(f32::INFINITY, |room| room - ICON - self.spacing.s3);
+        let words = self.sentence_line(why, self.k.ty.text_small, ink, room).key(key.to_owned());
+        let names_one = why.pieces().iter().any(|piece| matches!(piece, Piece::Path(_)));
+        let words = if names_one { words } else { words.help(path.display().to_string()) };
+        self.path_line(key, Some((Icon::Warning, ink)), words)
+    }
+
+    /// The line of a link, as tall as a path's and in its look, cut in its middle to `room`; whole on hover.
+    pub fn link(&self, key: &str, link: &str, room: f32) -> El {
+        let shown = super::shorten_middle(link, |t| self.caption_width(t) <= room);
+        self.path_line(key, None, self.caption(shown).key(key.to_owned()).truncate_middle().help(link.to_owned()))
     }
 
     /// The line of a path that isn't set, as tall as one that is: `what`, muted, no icon.
@@ -65,24 +77,6 @@ impl Ui {
         }
         line.child(words.min_w(0.0).shrink())
     }
-}
-
-/// How many characters a path in a sentence gets before its middle is cut.
-pub const SENTENCE_PATH_CHARS: usize = 56;
-
-/// A path as a sentence writes it (`client::display::Show`): as [`Ui::path`] writes one, `~` for home
-/// and the middle cut keeping the file's name and its folder, in `chars` characters. A sentence is
-/// worded where the app's state is, before any layout, so its room is a count of characters, not points.
-pub fn in_sentence(path: &Path, home: Option<&Path>, chars: usize) -> String {
-    let text = with_tilde(path, home);
-    let place = usize::from(text.starts_with('~'));
-    super::shorten_path_after(&text, place, |t| t.chars().count() <= chars)
-}
-
-/// [`in_sentence`] for this machine's home folder and [`SENTENCE_PATH_CHARS`]: what the app passes to
-/// `client::display`'s sentences.
-pub fn sentence_path(path: &Path) -> String {
-    in_sentence(path, crate::platform::tilde_home().as_deref(), SENTENCE_PATH_CHARS)
 }
 
 /// A path to show, as [`Ui::path`] shows one: [`Ui::path_of`]'s builder.
@@ -133,11 +127,11 @@ impl PathView<'_> {
         let ui = self.ui;
         let home = crate::platform::tilde_home();
         let whole = self.whole.as_deref().unwrap_or(self.path).display().to_string();
-        let Shown { text: mut shown, drive, place } = shown(self.path, home.as_deref(), &crate::platform::volumes());
+        let Shown { text: mut shown, drive } = shown(self.path, home.as_deref(), &crate::platform::volumes());
         let (font, ink) = if self.cell { (ui.cell_font(), ui.cell_ink()) } else { (ui.k.ty.text_small, ui.k.c.text_muted) };
         if let Some(room) = self.room {
             let icons = usize::from(self.changeable) as f32 * (ICON + ui.spacing.s3) + usize::from(drive) as f32 * (ICON + ui.spacing.s2);
-            shown = super::shorten_path_after(&shown, place, |t| rune::text::measure(t, &[], font, None).0 <= room - icons);
+            shown = super::shorten_path(&shown, room - icons, |t| rune::text::measure(t, &[], font, None).0);
         }
         let words = text(shown).font(font).color(ink).key(self.key.clone()).truncate_middle().help(whole);
         // In a cell, the whole cell shows the hover, as a table's text does.
@@ -179,13 +173,11 @@ pub(crate) fn with_tilde(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
-/// How a path reads: its text, whether a drive glyph comes before it, and how much of its start is its
-/// place (`~`, a volume's name), which the cut keeps whole.
+/// How a path reads: its text, and whether a drive glyph comes before it.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Shown {
     pub text: String,
     pub drive: bool,
-    pub place: usize,
 }
 
 /// `path` as it reads: the home folder as `~`; a volume of the person's (a folder in one of `volumes`,
@@ -193,67 +185,47 @@ pub(crate) struct Shown {
 pub(crate) fn shown(path: &Path, home: Option<&Path>, volumes: &[PathBuf]) -> Shown {
     let text = with_tilde(path, home);
     if text.starts_with('~') {
-        return Shown { text, drive: false, place: 1 };
+        return Shown { text, drive: false };
     }
     for root in volumes {
         let Ok(rest) = path.strip_prefix(root) else { continue };
         let mut parts = rest.components();
         let Some(Component::Normal(name)) = parts.next() else { continue };
         let rest = parts.as_path();
-        let place = name.to_string_lossy().chars().count();
         let text = if rest.as_os_str().is_empty() {
             name.to_string_lossy().into_owned()
         } else {
             Path::new(name).join(rest).display().to_string()
         };
-        return Shown { text, drive: true, place };
+        return Shown { text, drive: true };
     }
-    Shown { text, drive: false, place: 0 }
+    Shown { text, drive: false }
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{Shown, in_sentence, shown, with_tilde};
+    use super::{Shown, shown, with_tilde};
 
-    fn read(text: &str, drive: bool, place: usize) -> Shown {
-        Shown { text: text.to_owned(), drive, place }
+    fn read(text: &str, drive: bool) -> Shown {
+        Shown { text: text.to_owned(), drive }
     }
 
-    /// A path in a sentence has `~` for home and a middle cut that keeps the file's name and its folder.
-    #[test]
-    fn a_path_in_a_sentence_has_the_tilde_and_a_middle_cut() {
-        let home = Path::new("/Users/me");
-        let short = Path::new("/Users/me/Downloads");
-        assert_eq!(in_sentence(short, Some(home), 40), "~/Downloads");
-        assert_eq!(in_sentence(Path::new("/srv/films"), Some(home), 40), "/srv/films");
-        let long = Path::new("/Users/me/Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished");
-        let cut = in_sentence(long, Some(home), 40);
-        assert!(cut.starts_with("~/") && cut.contains('…') && cut.ends_with("/Downloads/Finished"), "{cut}");
-        assert!(cut.chars().count() <= 40, "{cut}");
-        let elsewhere = in_sentence(Path::new("/Volumes/Archive/Torrents/Some very long folder name/Another one/Finished"), Some(home), 40);
-        assert!(
-            elsewhere.starts_with("/Volumes/") && elsewhere.contains('…') && elsewhere.ends_with("/Another one/Finished"),
-            "{elsewhere}"
-        );
-    }
-
-    /// A volume of the person's reads as its name after a drive glyph; the cut keeps the name whole
-    /// (#1250). Another user's mount, or the mount folder itself, is a path as it is.
+    /// A volume of the person's reads as its name after a drive glyph (#1250). Another user's mount, or the mount folder itself, is a path as it is.
     #[test]
     fn a_volume_reads_as_its_name_after_a_drive_glyph() {
         let mac = [PathBuf::from("/Volumes")];
-        assert_eq!(shown(Path::new("/Volumes/Archive/Films"), None, &mac), read("Archive/Films", true, 7));
-        assert_eq!(shown(Path::new("/Volumes/Archive"), None, &mac), read("Archive", true, 7));
-        assert_eq!(shown(Path::new("/Volumes"), None, &mac), read("/Volumes", false, 0));
+        assert_eq!(shown(Path::new("/Volumes/Archive/Films"), None, &mac), read("Archive/Films", true));
+        assert_eq!(shown(Path::new("/Volumes/Archive"), None, &mac), read("Archive", true));
+        assert_eq!(shown(Path::new("/Volumes"), None, &mac), read("/Volumes", false));
         let linux = [PathBuf::from("/media/me"), PathBuf::from("/run/media/me")];
-        assert_eq!(shown(Path::new("/media/me/My Disk/Films"), None, &linux), read("My Disk/Films", true, 7));
-        assert_eq!(shown(Path::new("/run/media/me/My Disk/Films"), None, &linux), read("My Disk/Films", true, 7));
-        assert_eq!(shown(Path::new("/media/them/My Disk/Films"), None, &linux), read("/media/them/My Disk/Films", false, 0));
+        assert_eq!(shown(Path::new("/media/me/My Disk/Films"), None, &linux), read("My Disk/Films", true));
+        assert_eq!(shown(Path::new("/run/media/me/My Disk/Films"), None, &linux), read("My Disk/Films", true));
+        assert_eq!(shown(Path::new("/media/them/My Disk/Films"), None, &linux), read("/media/them/My Disk/Films", false));
         let home = Some(Path::new("/home/me"));
-        assert_eq!(shown(Path::new("/home/me/Films"), home, &linux), read("~/Films", false, 1));
-        assert_eq!(shown(Path::new("/home/me"), home, &linux), read("~", false, 1));
+        assert_eq!(shown(Path::new("/home/me/Films"), home, &linux), read("~/Films", false));
+        assert_eq!(shown(Path::new("/home/me"), home, &linux), read("~", false));
     }
 
     /// The home folder is `~`, only as a whole folder name, and only where there is one.

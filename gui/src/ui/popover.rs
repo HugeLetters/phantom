@@ -3,10 +3,11 @@
 //! It's as wide as its text, up to a maximum, where rune-kit's `Popover` is never narrower than a
 //! dialog.
 
+use client::display::Sentence;
 use rune::{El, col, icon, row, text};
 use rune_kit::{Placement, popover, scrim};
 
-use super::{Icon, Ui};
+use super::{Icon, Ui, note_words};
 
 /// How long the pointer rests on an [`explained`](Ui::explained) control before its tooltip shows.
 const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
@@ -63,8 +64,10 @@ impl Ui {
     /// A [`refusal`](Self::refusal) under the element keyed `anchor`, drawn earlier in
     /// `layer`, that takes no presses: it goes when its owner stops drawing it (a field's on the
     /// next keystroke).
-    pub fn tooltip_under(&self, key: &str, anchor: &str, message: &str, layer: &mut Vec<El>) {
-        let tip = self.refusal(key, message).inert();
+    pub fn tooltip_under(&self, key: &str, anchor: &str, message: impl Into<Sentence>, layer: &mut Vec<El>) {
+        let message = message.into();
+        let shown = note_words(&message);
+        let tip = self.heard(self.refusal(key, &shown), &shown, &message).inert();
         layer.push(popover::anchored(&self.k, tip, anchor, Placement::BottomStart, 4.0));
     }
 
@@ -81,8 +84,10 @@ impl Ui {
     /// A tooltip of `message` centred under the element keyed `anchor`, drawn earlier in `layer`,
     /// that takes no presses: an [`explained`](Self::explained) control's, while the pointer rests
     /// on it.
-    pub fn tooltip_below(&self, key: &str, anchor: &str, message: &str, layer: &mut Vec<El>) {
-        let tip = self.tooltip(key, message).inert();
+    pub fn tooltip_below(&self, key: &str, anchor: &str, message: impl Into<Sentence>, layer: &mut Vec<El>) {
+        let message = message.into();
+        let shown = note_words(&message);
+        let tip = self.heard(self.tooltip(key, &shown), &shown, &message).inert();
         layer.push(popover::anchored(&self.k, tip, anchor, Placement::Bottom, 4.0));
     }
 

@@ -43,8 +43,8 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
                 _ => ui.bar_caption(said),
             }
             .key("connection");
-            let why = client::display::connection::connection_why(&s.connection, &crate::ui::sentence_path);
-            (why.into_iter().fold(words, El::help), ui.caption_width(said))
+            let why = client::display::connection::connection_why(&s.connection);
+            (why.iter().fold(words, |words, why| ui.helped(words, why)), ui.caption_width(said))
         }
     };
     let down: u64 = s.torrents.iter().map(|t| t.download_bytes_per_sec).sum();
@@ -78,14 +78,9 @@ fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>, r
     row().gap(ui.spacing().s4).items_start().w_full().child(ui.notice_mark(mark, tone).mt(2.0)).child(text)
 }
 
-/// The bar's line of `newest`: whole, or with the torrent's name cut in the middle to fit `line_room`.
-fn bar_line(ui: &Ui, newest: &crate::notice::Notice, line_room: f32) -> String {
-    ui.fit_line(&newest.short, newest.named.as_deref(), line_room)
-}
-
 /// How wide the bar's notice is: its line, as the bar shows it.
 fn notice_need(ui: &Ui, newest: &crate::notice::Notice, line_room: f32) -> f32 {
-    ui.caption_width(&bar_line(ui, newest, line_room)) + MARK_ROOM
+    ui.notice_line_width(&newest.short, line_room) + MARK_ROOM
 }
 
 /// What the mark before a notice's words takes (16 pt and its gap), kept for a receipt too.
@@ -97,12 +92,9 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     let pill = s.bar.pill().map(|(count, worst)| (client::display::app::notices_count(count), tone_of(worst)));
     // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
     let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
-    let shown = bar_line(ui, newest, line_room);
-    let cut = shown != newest.short;
-    let line =
-        ui.notice_button("notice", shown, mark, pill, client::display::app::notices_open_glyph()).on_press(crate::overlay::press_notices);
-    // A cut line has its whole on the hover.
-    let line = if cut { line.help(newest.short.clone()) } else { line };
+    let line = ui
+        .notice_button("notice", &newest.short, line_room, mark, pill, client::display::app::notices_open_glyph())
+        .on_press(crate::overlay::press_notices);
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Notices);
@@ -181,11 +173,11 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room
     let notice = &entry.notice;
     // × beside the notice's line, pinned outside the notice's own subtree: the focus on it stays
     // as the next notice shows.
-    let title = ui.notice_title(notice.short.clone()).key("notice-line").pr(CROSS_ROOM);
+    let title = ui.notice_title(&notice.short, room - CROSS_ROOM).key("notice-line").pr(CROSS_ROOM);
     let (mark, mark_tone) = mark_of(notice);
     let card = card(ui, mark, mark_tone, title, notice.more.as_ref(), room);
     let actions: Vec<NoticeAction> = notice.actions.iter().filter(|a| offered(s, a)).cloned().collect();
-    let (buttons, why_off) = buttons(s, ui, &actions, id);
+    let (buttons, why_off) = buttons(s, ui, &actions, id, room);
     let shown = col().key(format!("notice/{id}")).w_full().gap(ui.spacing().s5).child(card).children(buttons).children(why_off);
     let body = col().key("notice-shown").w_full().child(shown).child(dismiss().pin(None, Some(-2.0), Some(-2.0), None));
     (head, body)
@@ -195,8 +187,8 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room
 const CROSS_ROOM: f32 = 24.0;
 
 /// A notice's buttons, right-aligned, small, the first the default, each with its shortcut inside
-/// it; and, once a disabled one is pressed, why it's off.
-fn buttons(s: &Phantom, ui: &Ui, actions: &[NoticeAction], id: crate::bar::machine::NoticeId) -> (Option<El>, Option<El>) {
+/// it; and, once a disabled one is pressed, why it's off, in lines of `room`.
+fn buttons(s: &Phantom, ui: &Ui, actions: &[NoticeAction], id: crate::bar::machine::NoticeId, room: f32) -> (Option<El>, Option<El>) {
     if actions.is_empty() {
         return (None, None);
     }
@@ -237,7 +229,7 @@ fn buttons(s: &Phantom, ui: &Ui, actions: &[NoticeAction], id: crate::bar::machi
         })
         .collect();
     let row = row().key("notice-actions").w_full().gap(ui.spacing().s4).justify_end().children(buttons);
-    (Some(row), why_shown.map(|why| ui.caption(why).wrap().key("notice-action-why")))
+    (Some(row), why_shown.map(|why| ui.muted_sentence(&why, room).key("notice-action-why")))
 }
 
 /// The color a notice's severity reads in: a receipt or an action's notice in the text's own,

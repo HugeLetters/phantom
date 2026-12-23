@@ -80,10 +80,10 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     };
     ui.dialog("folders", &f.title, body, foot, placing::close_folders, on_key, layer);
     if let Some(why) = f.note() {
-        ui.tooltip_under("folders-new-note", "folders-new-field", &display::name_problem(why), layer);
+        ui.tooltip_under("folders-new-note", "folders-new-field", display::name_problem(why), layer);
     }
     if let Some(why) = &f.refused {
-        ui.tooltip_below("folders-note", "folders-move", &why.words(), layer);
+        ui.tooltip_below("folders-note", "folders-move", why.words(), layer);
     }
 }
 

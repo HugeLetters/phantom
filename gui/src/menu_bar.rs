@@ -13,6 +13,7 @@
 //! The same menus are the band's main menu (☰) off the Mac (`views::main_menu`): an item of
 //! macOS's says what it does there ([`Elsewhere`]), as AppKit's action does on the Mac.
 
+use client::display::Sentence;
 use proto::TorrentId;
 use rune::Tx;
 
@@ -90,7 +91,7 @@ pub struct Own {
     pub pick: Pick,
     /// Why it's greyed, as its tip says (`commands::Offer::why`): the service's answer, where
     /// that's what stops it.
-    pub why: Option<String>,
+    pub why: Option<Sentence>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -404,7 +405,7 @@ fn own(id: &str, title: &str, keys: Keys, enabled: bool, pick: Pick, icon: Optio
 }
 
 /// `item`, greyed, with `why` as its tip.
-fn saying(item: Item, why: Option<String>) -> Item {
+fn saying(item: Item, why: Option<Sentence>) -> Item {
     match item {
         Item::Own(own) if !own.enabled => Item::Own(Own { why, ..own }),
         other => other,

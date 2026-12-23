@@ -94,8 +94,9 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
             show_tab(s, Tab::ALL[i])
         });
     // Rune dismisses a modal on Escape before the app sees the key, so the revert is tried here.
-    // How wide the default folder's line is, as laid out last: its path is cut to it.
-    let folder_room = cx.layout_with(&format!("{FOLDER_PATH}-line"), floor_width).map(|w| w as f32);
+    // How wide the default folder's line is, as laid out last: its path, or why it can't be reached, is cut to it.
+    let line = |key: &str| cx.layout_with(&format!("{key}-line"), floor_width).map(|w| w as f32);
+    let folder_room = line(FOLDER_PATH).or_else(|| line(FOLDER_PROBLEM));
     let body = settings(s, sheet, ui, appearance, folder_room);
     let page = ui.window_page(key, "Settings", tabs, Some(body), |s: &mut SettingsWindow| {
         if !escape(s) {
@@ -180,14 +181,18 @@ fn reach_card(ui: &Ui, cause: proto::HardToReach, port: std::num::NonZeroU16) ->
     use crate::notice::{Line, Listing};
     use client::display::reach as r;
     let listing = Listing {
-        groups: vec![vec![Line::Name(r::meaning().into()), Line::Muted(r::cause(cause).into())], vec![Line::Name(r::fix(cause, port))]],
+        groups: vec![
+            vec![Line::Name(r::meaning().into()), Line::Muted(r::cause(cause).into())],
+            vec![Line::Name(r::fix(cause, port).into())],
+        ],
     };
+    let room = ui.notice_room(480.0);
     let text = col()
         .gap(ui.spacing().s2)
         .grow(1.0)
         .min_w(0.0)
-        .child(ui.notice_title(r::hard_to_reach()).key("reach-line"))
-        .child(ui.notice_listing(&listing, ui.notice_room(480.0)));
+        .child(ui.notice_title(&r::hard_to_reach().into(), room).key("reach-line"))
+        .child(ui.notice_listing(&listing, room));
     let button = (cause == proto::HardToReach::LocalNetwork).then(|| {
         let open = ui.button("reach-action", r::open_system_settings()).small().primary().on_press(|s: &mut SettingsWindow| {
             s.main.post(|s, _| s.desktop.open_privacy_settings());
@@ -248,6 +253,8 @@ fn notes(sheet: &SettingsSheet, row: Row, meaning: Option<String>) -> Vec<(Strin
 
 /// The key of the default folder's path (its line is `{FOLDER_PATH}-line`).
 const FOLDER_PATH: &str = "default_destination-path";
+/// The key of what takes its place while the folder can't be reached.
+const FOLDER_PROBLEM: &str = "default_destination-problem";
 
 /// The default folder, under its label: its path ([`Ui::path`], with the folder icon: it's the value
 /// being set), or "None" with no folder, or, while its folder can't be reached, why in the path's
@@ -267,9 +274,7 @@ fn default_destination(
         .child(ui.button("clear-folder", "Clear").disabled(settings.default_destination.is_none()).on_press(clear_folder).build());
     let line = match (&settings.default_destination, unavailable) {
         (None, _) => ui.path_none(&format!("{key}-none"), "None"),
-        (Some(folder), Some(why)) => {
-            ui.path_unreachable(&format!("{key}-problem"), display::unavailable(why, &crate::ui::sentence_path), folder)
-        }
+        (Some(folder), Some(why)) => ui.path_unreachable(FOLDER_PROBLEM, &display::unavailable(why), folder, room),
         (Some(folder), None) => ui.path(FOLDER_PATH, folder, room, true),
     };
     let mut lines = vec![line];

@@ -17,11 +17,11 @@ pub fn connection(state: &State) -> &'static str {
 }
 
 /// Why the connection is wrong, for the hover over the status bar's words; `None` while it's fine.
-pub fn connection_why(state: &State, show: Show) -> Option<String> {
+pub fn connection_why(state: &State) -> Option<Sentence> {
     match state {
-        State::Lost { why, .. } => Some(sentence(&lost(why, show))),
+        State::Lost { why, .. } => Some(lost(why).capital()),
         State::Stuck { .. } => Some(stuck_hint().into()),
-        State::Outdated => Some(sentence(&lost(&Lost::Outdated, show))),
+        State::Outdated => Some(lost(&Lost::Outdated).capital()),
         State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } | State::Connected { .. } => None,
     }
 }
@@ -34,13 +34,14 @@ pub fn stuck_hint() -> &'static str {
 
 /// Why a connection is stuck, as one sentence: the service didn't stop when asked, nor when told to quit,
 /// or (`refused`, why) couldn't be told.
-pub(crate) fn stuck(refused: Option<&Cant>, show: Show) -> String {
+pub(crate) fn stuck(refused: Option<&Cant>) -> Sentence {
     match refused {
-        Some(refused) => format!(
-            "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit ({}). End phantom-service, then try again",
-            cant(refused, show)
-        ),
-        None => sentence(&lost(&Lost::StillRunning, show)),
+        Some(refused) => said![
+            "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit (",
+            cant(refused),
+            "). End phantom-service, then try again"
+        ],
+        None => lost(&Lost::StillRunning).capital(),
     }
 }
 
@@ -70,7 +71,7 @@ pub fn cant_restart() -> &'static str {
 }
 
 /// Why a client lost the service, or never reached it.
-pub(crate) fn lost(why: &Lost, show: Show) -> String {
+pub(crate) fn lost(why: &Lost) -> Sentence {
     match why {
         Lost::OldDidNotStop => "the old service didn't stop".into(),
         Lost::StillRunning => {
@@ -80,34 +81,34 @@ pub(crate) fn lost(why: &Lost, show: Show) -> String {
         Lost::StoppedEarly => "the service stopped right after it started; see service.log in the data dir".into(),
         Lost::Taken => "a service of another build started instead".into(),
         Lost::Outdated => "Phantom was updated: restart the app".into(),
-        Lost::Failed(cant) => self::cant(cant, show),
+        Lost::Failed(cant) => self::cant(cant),
     }
 }
 
 /// What the connection couldn't do, as a sentence's tail: "can't read /…/phantom-service: No such
 /// file or directory (os error 2)".
-pub(crate) fn cant(cant: &Cant, show: Show) -> String {
+pub(crate) fn cant(cant: &Cant) -> Sentence {
     match cant {
-        Cant::Read { path, error } => format!("can't read {}: {}", show(path), os_error(error)),
-        Cant::Changing(path) => format!("{} is changing", show(path)),
-        Cant::Spawn { exe, error } => format!("failed to start {}: {}", show(exe), os_error(error)),
-        Cant::DataDir(error) => os_error(error),
-        Cant::Tell(refusal) => tell_refusal(refusal, show),
+        Cant::Read { path, error } => said!["can't read ", path, ": ", os_error(error)],
+        Cant::Changing(path) => said![path, " is changing"],
+        Cant::Spawn { exe, error } => said!["failed to start ", exe, ": ", os_error(error)],
+        Cant::DataDir(error) => os_error(error).into(),
+        Cant::Tell(refusal) => tell_refusal(refusal),
     }
 }
 
 /// Why the process on the service's socket wasn't told to quit.
-pub(super) fn tell_refusal(refusal: &TellRefusal, show: Show) -> String {
+pub(super) fn tell_refusal(refusal: &TellRefusal) -> Sentence {
     match refusal {
-        TellRefusal::CantName(error) => format!("can't tell which process the service is: {}", os_error(error)),
-        TellRefusal::NoPid { pid } => format!("can't tell which process the service is (pid {pid})"),
-        TellRefusal::AnotherUser { pid } => format!("the service's socket belongs to another user's process ({pid})"),
-        TellRefusal::CantHold { pid, error } => format!("can't hold process {pid}: {}", os_error(error)),
-        TellRefusal::CantSee { pid, error } => format!("can't tell what process {pid} runs: {}", os_error(error)),
+        TellRefusal::CantName(error) => format!("can't tell which process the service is: {}", os_error(error)).into(),
+        TellRefusal::NoPid { pid } => format!("can't tell which process the service is (pid {pid})").into(),
+        TellRefusal::AnotherUser { pid } => format!("the service's socket belongs to another user's process ({pid})").into(),
+        TellRefusal::CantHold { pid, error } => format!("can't hold process {pid}: {}", os_error(error)).into(),
+        TellRefusal::CantSee { pid, error } => format!("can't tell what process {pid} runs: {}", os_error(error)).into(),
         TellRefusal::NotPhantomService { pid, exe } => {
-            format!("the process on the service's socket ({pid}) is {}, not phantom-service", show(exe))
+            said!["the process on the service's socket (", pid.to_string(), ") is ", exe, ", not phantom-service"]
         }
-        TellRefusal::CantSignal { pid, error } => format!("can't tell phantom-service ({pid}) to quit: {}", os_error(error)),
+        TellRefusal::CantSignal { pid, error } => format!("can't tell phantom-service ({pid}) to quit: {}", os_error(error)).into(),
         TellRefusal::UnsupportedHere => "unsupported here: telling which process the service is".into(),
         TellRefusal::Unsupported => "unsupported on Windows: telling the service to quit".into(),
     }
