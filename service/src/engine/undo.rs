@@ -412,7 +412,7 @@ mod tests {
     use proptest::option::of;
     use proptest::prelude::*;
     use proptest::sample::select;
-    use proto::TorrentCommand;
+    use proto::{Named, TorrentCommand};
 
     use super::*;
 
