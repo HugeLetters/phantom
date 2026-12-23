@@ -73,13 +73,17 @@ pub fn place(files: &Moves, to: &Moves, spelling: &impl Spelling) -> Result<Move
     let now: BTreeMap<usize, Vec<String>> = files.iter().map(|(&i, p)| (i, spelling.parts(p))).collect();
     let mut after = now.clone();
     after.extend(moves.iter().map(|(&i, p)| (i, spelling.parts(p))));
+    let failed = |detail| NotMoved::Failed { detail };
     check(&now, &after, &moves.keys().copied().collect()).map_err(|problem| {
         let (Problem::SamePath(i) | Problem::OnTheWay(i)) = problem;
         let parts: Vec<String> = moves[&i].components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-        let why = match FilePath::new(parts.join("/")) {
-            Ok(path) => NotPlaced::of(problem, path),
-            // A path its info names, which isn't one a file is placed at.
-            Err(name) => NotPlaced::Failed { why: NotMoved::Failed { detail: format!("its info's path: {name:?}") } },
+        let at = parts.join("/");
+        let why = match (FilePath::new(at.clone()), problem) {
+            (Ok(path), Problem::SamePath(_)) => NotPlaced::SamePath { path },
+            (Ok(path), Problem::OnTheWay(_)) => NotPlaced::OnTheWay { path },
+            // Back at a path its info names, which isn't one a file is placed at (`a:b`).
+            (Err(_), Problem::SamePath(_)) => NotPlaced::Failed { why: failed(format!("another of its files is at {at}")) },
+            (Err(_), Problem::OnTheWay(_)) => NotPlaced::Failed { why: failed(format!("another of its files is in the way at {at}")) },
         };
         (i, TorrentRefusal::NotPlaced { files: Vec::new(), why })
     })?;
@@ -93,15 +97,6 @@ impl TorrentRefusal {
             *files = names;
         }
         self
-    }
-}
-
-impl NotPlaced {
-    fn of(problem: Problem, path: FilePath) -> Self {
-        match problem {
-            Problem::SamePath(_) => NotPlaced::SamePath { path },
-            Problem::OnTheWay(_) => NotPlaced::OnTheWay { path },
-        }
     }
 }
 
@@ -170,6 +165,44 @@ mod tests {
         ] {
             assert_eq!(place(&files, &of(&to), &Forms), want, "{to:?}");
         }
+    }
+
+    proptest::proptest! {
+        /// A Place goes exactly when, its files moved one at a time in either order, each lands where no
+        /// other file is, nor on another's way, as the drive compares paths; then only those asked for
+        /// that aren't there already move, each where it was asked.
+        #[test]
+        fn a_place_goes_only_where_no_other_of_its_files_is(
+            files in proptest::collection::vec(any_path(), 2..5),
+            to in proptest::collection::btree_map(0..4usize, any_path(), 1..4),
+            tells_cases: bool,
+        ) {
+            let drive = Folding { tells_cases };
+            let files: Moves = files.into_iter().enumerate().collect();
+            let moving: Moves = to.iter().filter(|(i, p)| files.get(i).is_some_and(|f| f != *p)).map(|(&i, p)| (i, p.clone())).collect();
+            let own = moving.iter().find(|(i, p)| drive.parts(&files[i]) == drive.parts(p)).map(|(&i, _)| (i, TorrentRefusal::OnlyCase));
+            let meet = |a: &[String], b: &[String]| a.starts_with(b) || b.starts_with(a);
+            let lands_free = |order: Vec<usize>| {
+                let mut at: BTreeMap<usize, Vec<String>> = files.iter().map(|(&i, p)| (i, drive.parts(p))).collect();
+                order.into_iter().all(|i| {
+                    let new = drive.parts(&moving[&i]);
+                    let free = at.iter().all(|(&j, there)| j == i || !meet(there, &new));
+                    at.insert(i, new);
+                    free
+                })
+            };
+            let free = lands_free(moving.keys().copied().collect()) && lands_free(moving.keys().rev().copied().collect());
+            match place(&files, &to, &drive) {
+                Err(why) if own.is_some() => proptest::prop_assert_eq!(Some(why), own),
+                Err((_, why)) => proptest::prop_assert!(!free && matches!(why, TorrentRefusal::NotPlaced { .. }), "{:?}", why),
+                Ok(moves) => proptest::prop_assert!(own.is_none() && free && moves == moving, "{:?}", moves),
+            }
+        }
+    }
+
+    fn any_path() -> impl proptest::strategy::Strategy<Value = PathBuf> {
+        let part = proptest::sample::select(vec!["a", "A", "b", "ß", "SS", "σ", "ς"]);
+        proptest::strategy::Strategy::prop_map(proptest::collection::vec(part, 1..3), |parts| parts.iter().collect())
     }
 
     fn paths(of: &[&str]) -> BTreeMap<usize, Vec<String>> {

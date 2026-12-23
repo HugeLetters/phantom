@@ -197,7 +197,7 @@ pub fn clash(files: &[File], answer: Option<&Answered>) -> Result<(), Refusal> {
 /// torrent's path, another of its files' or a folder on their way: the caller's facts). A name given
 /// that's held is `Err` with its path, which refuses the command ([`crate::Refusal::NameTaken`]);
 /// `Err(None)`: no number is free.
-pub fn renamed(at: &FilePath, name: Option<&FileName>, mut held: impl FnMut(&FilePath) -> bool) -> Result<FilePath, Option<FilePath>> {
+fn renamed(at: &FilePath, name: Option<&FileName>, mut held: impl FnMut(&FilePath) -> bool) -> Result<FilePath, Option<FilePath>> {
     match name {
         Some(name) => Some(at.beside(name)).filter(|path| !held(path)).ok_or_else(|| Some(at.beside(name))),
         None => (2..=FileName::MAX_NUMBER).filter_map(|n| at.numbered(n)).find(|path| !held(path)).ok_or(None),
@@ -228,9 +228,9 @@ pub struct Renaming {
     pub name: Option<FileName>,
 }
 
-/// Where each file of `renaming` goes, by index ([`renamed`]), with what's held: where another of
-/// the torrent's files goes or a folder on their way, a new name given before it, and what `held`
-/// says (something on disk, another torrent's path). `goes` is every file's path once moved (and its
+/// Where each file of `renaming` goes, by index: under the name it's given, else its own numbered,
+/// where nothing is held. Held: where another of the torrent's files goes or a folder on their way, a
+/// new name given before it, and what `held` says (something on disk, another torrent's path). `goes` is every file's path once moved (and its
 /// own, for one that isn't there now), and `own` the torrent's folder among them (empty for a
 /// torrent of one file): `held` and `Err` speak of paths as `goes` has them.
 pub fn renames(

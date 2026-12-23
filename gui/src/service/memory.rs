@@ -45,6 +45,7 @@ use std::time::Duration;
 use lifecycle::disk::{Disk as Found, Expected, Stamp};
 use lifecycle::seeding::Meter;
 use lifecycle::{Do, Event, Librqbit, Observation, Phase, State, Wants, counting};
+use proto::layout::Spelling;
 use proto::{
     AbsolutePath, AddSource, Added, Content, Details, File, Kept, KeptWhy, Needs, Priority, Refusal, Setting, Settings, Snapshot, Status,
     TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal, Unavailable, UndoAction, Undoable, Volume,
@@ -68,6 +69,11 @@ mod streaming_tests;
 
 /// How the fake's drive compares names: in no case apart, and with one Unicode form.
 const DRIVE: proto::layout::Folding = proto::layout::Folding { tells_cases: false };
+
+/// Whether the fake's drive takes `a` and `b` for one path.
+fn one_path(a: &Path, b: &Path) -> bool {
+    DRIVE.parts(a) == DRIVE.parts(b)
+}
 
 const MIB: u64 = 1024 * 1024;
 const NEW_TORRENT_SIZE: u64 = 700 * MIB;
@@ -2299,7 +2305,6 @@ impl Service for MemoryService {
         // What an earlier torrent of the selection would put at its place in `to`, as the engine counts it.
         let mut earlier: Vec<(TorrentId, String)> = Vec::new();
         let mut found = Vec::new();
-        let folded = |name: &str| name.to_lowercase();
         for id in ids {
             if !self.listed(id).is_some_and(|t| t.actions.does(proto::Action::Move)) {
                 continue;
@@ -2307,11 +2312,10 @@ impl Service for MemoryService {
             // Under a name (#1019): what's at it, or another torrent's place there, is the clash.
             if let Some(name) = names.get(&id) {
                 let at = AbsolutePath::new(to.join(name.as_str())).expect("absolute");
-                let lower = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
                 let there = proto::Found { index: 0, path: at.clone(), dev: 1, ino: id, len: 0, secs: 0, nanos: 0 };
                 if let Some(other) = self.anothers(id, &to, Some(name.as_str())) {
                     found.push(proto::Clashing { id, files: vec![there], other: Some(other) });
-                } else if self.taken_on_disk.iter().any(|p| lower(p) == lower(&at)) {
+                } else if self.taken_on_disk.iter().any(|p| one_path(p, &at)) {
                     found.push(proto::Clashing { id, files: vec![there], other: None });
                 }
                 continue;
@@ -2320,7 +2324,7 @@ impl Service for MemoryService {
                 found.push(proto::Clashing { id, files: self.clash_files(id, &to).unwrap_or_default(), other: Some(other) });
                 continue;
             }
-            let Some(name) = self.torrents.iter().find(|t| t.id == id).map(|t| folded(t.display_name())) else { continue };
+            let Some(name) = self.torrents.iter().find(|t| t.id == id).map(|t| DRIVE.key(t.display_name())) else { continue };
             let files = self.clash_files(id, &to);
             if files.is_none() && self.destinations.get(&id).cloned().unwrap_or_else(downloads) == *to {
                 continue;

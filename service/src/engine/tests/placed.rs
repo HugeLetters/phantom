@@ -385,3 +385,43 @@ async fn an_emptied_folder_with_litter_stays_and_an_older_places_undo_places_bac
     assert_eq!(listed(&engine, id).await, ["a.bin", "b.bin", "c.bin"]);
     engine.stop().await;
 }
+
+/// Rule 9: placed back at its info's path, which can be one a file isn't placed at (a `:` in it), a file
+/// that would meet another of the torrent's is refused, naming that path; nothing moves.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_undo_to_an_infos_path_no_file_is_placed_at_is_refused_with_that_path_and_nothing_moves() {
+    let dir = temp();
+    let dir = dir.path();
+    let pack = dir.join("downloads/pack");
+    for (i, name) in ["s/a:b.bin", "t/b.bin", "c.bin"].iter().enumerate() {
+        let path = pack.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, (0..2 * PIECE).map(|n| (n * 7 + i * 31) as u8).collect::<Vec<u8>>()).unwrap();
+    }
+    let options = librqbit::CreateTorrentOptions {
+        name: None,
+        trackers: vec!["http://127.0.0.1:1/announce".into()],
+        piece_length: Some(PIECE as u32),
+    };
+    let created = librqbit::create_torrent(&pack, options, &librqbit::spawn_utils::BlockingSpawner::new(1)).await.unwrap();
+    let engine = engine(dir).await;
+    let source = AddSource::TorrentFile(created.as_bytes().unwrap().to_vec());
+    let id = add(&engine, &dir.join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let (a, b) = (index_of(&engine, id, "s/a:b.bin").await, index_of(&engine, id, "t/b.bin").await);
+    for to in [(a, "x.bin"), (b, "s")] {
+        engine.command(id, place(&[to])).await.unwrap();
+        moved(&engine, id).await;
+    }
+    // The newer Place's undo is refused for the person's file, and leaves the stack: `s` stays a file.
+    std::fs::create_dir_all(pack.join("t")).unwrap();
+    std::fs::write(pack.join("t/b.bin"), b"mine").unwrap();
+    engine.undo().await.unwrap_err();
+    let before = super::moving::bytes_in(&pack);
+    let refused = format!("{:?}", engine.undo().await.unwrap_err());
+    assert!(refused.contains("another of its files is in the way at s/a:b.bin"), "{refused}");
+    assert_eq!(super::moving::bytes_in(&pack), before, "nothing moved");
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(listed(&engine, id).await, ["c.bin", "s", "x.bin"]);
+    engine.stop().await;
+}

@@ -10,7 +10,7 @@ const PIECE: usize = 16384;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_changed_in_place_while_out_is_checked_in_full_at_the_start_and_stops_at_files_dont_match() {
-    use std::os::unix::fs::{FileExt, MetadataExt};
+    use std::os::unix::fs::FileExt;
     let dir = temp();
     let dir = dir.path();
     let pack = dir.join("seed/pack");
@@ -32,13 +32,14 @@ async fn a_file_changed_in_place_while_out_is_checked_in_full_at_the_start_and_s
     let file = index_of(&engine, id, "b.bin").await;
     engine.stop().await;
     let saved = super::super::bitv::path(&super::super::session_folder(&dir.join("data")), &hash);
-    let saved_was = std::fs::metadata(&saved).unwrap().ino();
+    // Held open, so that a new one isn't given its inode, as ext4 does.
+    let saved_was = super::super::bitv::Saved::at(&saved).unwrap();
     std::fs::OpenOptions::new().write(true).open(&path).unwrap().write_all_at(&[0xee; PIECE], PIECE as u64).unwrap();
 
     let engine = super::engine(dir).await;
     sampled(&engine, id).await;
     settled(&engine).await;
-    assert_ne!(std::fs::metadata(&saved).unwrap().ino(), saved_was, "the pieces it saved trusted: no check in full");
+    assert!(!saved_was.is_at(&saved), "the pieces it saved trusted: no check in full");
     wait_for(&engine, id, Status::FilesDontMatch).await;
     let noted = engine.inspect(move |a| a.torrents[&id].record.notes.contains_key(&file)).await;
     assert!(!noted, "no longer noted as the torrent's");

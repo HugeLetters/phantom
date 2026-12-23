@@ -14,7 +14,7 @@ use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, ladder};
 use proto::{AbsolutePath, Action, FilePath, TorrentId, TorrentRefusal};
 
-use super::MemoryService;
+use super::{MemoryService, one_path};
 
 /// A Rename's name before, and where each file its answer renamed on the way was (#1332).
 type Was = (String, BTreeMap<usize, FilePath>);
@@ -119,11 +119,10 @@ impl MemoryService {
     pub(super) fn at_name(&self, id: TorrentId, folder: &Path, name: &str) -> AtName {
         let at = folder.join(name);
         let path = || AbsolutePath::new(at.clone()).expect("absolute");
-        let folded = |p: &Path| p.to_string_lossy().to_lowercase();
-        if self.taken_on_disk.iter().any(|p| folded(p) == folded(&at)) {
+        if self.taken_on_disk.iter().any(|p| one_path(p, &at)) {
             return AtName::Taken(path());
         }
-        let theirs = self.torrents.iter().filter(|t| t.id != id).find(|t| t.location.as_deref().is_some_and(|l| folded(l) == folded(&at)));
+        let theirs = self.torrents.iter().filter(|t| t.id != id).find(|t| t.location.as_deref().is_some_and(|l| one_path(l, &at)));
         match theirs {
             Some(other) => AtName::Anothers { path: path(), other: other.display_name().to_owned() },
             None => AtName::Free,

@@ -17,7 +17,7 @@ use lifecycle::moving::{self as stages};
 use proto::layout::Moves;
 use proto::{Action, FilePath, NotMoved, NotPlaced, TorrentId, TorrentRefusal};
 
-use super::{DRIVE, MemoryService};
+use super::{DRIVE, MemoryService, one_path};
 
 /// `path` as the record writes a placed one: its parts between `/`.
 fn written(path: &Path) -> String {
@@ -60,10 +60,9 @@ impl MemoryService {
         // What's at each new path on the pretend disk: the person's, never the torrent's own (the
         // fake has no inodes, #517).
         let folder = self.place(id);
-        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
         let taken = |i: usize, new: &FilePath| {
             let at = folder.join(new.to_path_buf());
-            let found = self.taken_on_disk.iter().any(|p| lower(p) == lower(&at));
+            let found = self.taken_on_disk.iter().any(|p| one_path(p, &at));
             let path = proto::AbsolutePath::new(at).expect("absolute");
             found.then_some(proto::Found { index: i, path, dev: 1, ino: 7000 + i as u64, len: 0, secs: 0, nanos: 0 })
         };
@@ -108,7 +107,7 @@ impl MemoryService {
             }
             let renamed = self.renames(id, &all, &indices, &news, answer, &folder)?;
             let gone: Vec<&proto::Found> = found.iter().filter(|f| !renamed.contains_key(&f.index)).collect();
-            self.taken_on_disk.retain(|p| !gone.iter().any(|f| lower(&f.path) == lower(p)));
+            self.taken_on_disk.retain(|p| !gone.iter().any(|f| one_path(&f.path, p)));
             if gone.iter().any(|f| answer.choice(f.index) == Some(proto::Choice::UseExisting)) {
                 self.event(id, Event::Command(Action::Check));
             }
@@ -264,5 +263,14 @@ mod tests {
         let answer = proto::Answered::all(proto::Clash::Replace, files);
         assert!(matches!(fake.place_files(0, &to(&[(0, "S1/e01.mkv")]), Some(&answer)), Ok(Some(_))));
         assert!(fake.taken_on_disk.is_empty(), "Replace sent it to the Trash");
+    }
+
+    /// What's on the pretend disk is told as the drive compares names, as the paths of the torrent's own
+    /// files are: `ß` and `SS` are one there, so it's a clash, never placed over.
+    #[test]
+    fn something_at_a_new_path_in_another_spelling_is_a_clash() {
+        let mut fake = show().taken_on_disk("/Users/me/Downloads/Show/S1/STRASSE.mkv");
+        let placed = fake.place_files(0, &to(&[(0, "S1/straße.mkv")]), None);
+        assert!(matches!(placed, Err(TorrentRefusal::Clash { .. })), "{placed:?}");
     }
 }

@@ -21,7 +21,7 @@ use proto::{AbsolutePath, Action, Choice, FilePath, NotMoved, Refusal, TorrentId
 
 use client::Failure;
 
-use super::{DRIVE, MemoryService, Pretend};
+use super::{DRIVE, MemoryService, Pretend, one_path};
 
 /// A move under way: its step, where to, the files it takes there, and when it started on the
 /// app clock (filled in by the first poll after it starts).
@@ -163,7 +163,7 @@ impl MemoryService {
 
     /// Where each clashing file of `at` (a torrent's files in order, as found at their new paths
     /// `news`, each inside `base`: its own folder, or for a torrent of one file the folder it goes
-    /// to) that `answer` renames goes (#1332), as the engine places it ([`ladder::renamed`]), by
+    /// to) that `answer` renames goes (#1332), as the engine places it ([`ladder::renames`]), by
     /// index (`indices`, in that order). Held: anything on the pretend disk at a new path, or another of its files'
     /// new paths, or a folder on their way.
     pub(super) fn renames(
@@ -228,8 +228,7 @@ impl MemoryService {
     pub(super) fn anothers(&self, id: TorrentId, to: &AbsolutePath, name: Option<&str>) -> Option<TorrentId> {
         let t = self.torrents.iter().find(|t| t.id == id)?;
         let at = to.join(name.unwrap_or(t.display_name()));
-        let folded = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
-        let theirs = |o: &&proto::TorrentInfo| o.id != id && self.location(o).is_some_and(|l| folded(&l) == folded(&at));
+        let theirs = |o: &&proto::TorrentInfo| o.id != id && self.location(o).is_some_and(|l| one_path(&l, &at));
         self.torrents.iter().find(theirs).map(|o| o.id)
     }
 
@@ -238,12 +237,12 @@ impl MemoryService {
     /// it: one of its files is at the path of one of `left`'s, in any case. With that path, as `left`
     /// spells it.
     pub(super) fn another_has(&self, left: &super::Left) -> Option<(&proto::TorrentInfo, PathBuf)> {
-        let paths = |destination: &std::path::Path, name: &str, files: &[proto::File]| -> std::collections::BTreeMap<String, PathBuf> {
+        let paths = |destination: &std::path::Path, name: &str, files: &[proto::File]| -> BTreeMap<Vec<String>, PathBuf> {
             let at = |f: &proto::File| match files {
                 [_] => destination.join(&f.path),
                 _ => destination.join(name).join(&f.path),
             };
-            files.iter().map(|f| (at(f).to_string_lossy().to_lowercase(), at(f))).collect()
+            files.iter().map(|f| (DRIVE.parts(&at(f)), at(f))).collect()
         };
         let ours = paths(
             &left.destination.clone().unwrap_or_else(super::downloads),

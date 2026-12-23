@@ -435,9 +435,13 @@ async fn librqbits(engine: &Engine, id: u64) -> std::sync::Weak<librqbit::Manage
     engine.inspect(move |a| Arc::downgrade(a.torrents[&id].lib.torrent().unwrap())).await
 }
 
-/// Which file holds the pieces librqbit saved of the torrent.
-fn saved(dir: &Path, hash: &str) -> Option<u64> {
-    std::fs::metadata(super::super::bitv::path(&dir.join("data/session"), hash)).ok().map(|m| m.ino())
+/// The file that holds the pieces librqbit saved of the torrent, held open: none made since is given its inode.
+fn saved(dir: &Path, hash: &str) -> super::super::bitv::Saved {
+    super::super::bitv::Saved::at(&saved_at(dir, hash)).expect("its pieces, saved")
+}
+
+fn saved_at(dir: &Path, hash: &str) -> PathBuf {
+    super::super::bitv::path(&dir.join("data/session"), hash)
 }
 
 /// A check whose last read ends only once it was cancelled, and the torrent added back, saves nothing
@@ -460,7 +464,7 @@ async fn a_check_that_ends_after_it_was_cancelled_saves_nothing() {
     wait_for(&engine, id, Status::Seeding).await;
     let before = saved(dir.path(), &hash);
     reads.end(old).await;
-    assert!(before.is_some() && saved(dir.path(), &hash) == before, "what it has saved is its own");
+    assert!(before.is_at(&saved_at(dir.path(), &hash)), "what it has saved is its own");
     engine.stop().await;
 }
 
@@ -487,6 +491,6 @@ async fn a_sampling_that_ends_after_the_torrent_was_taken_out_drops_nothing() {
     wait_for(&engine, id, Status::Seeding).await;
     let before = saved(dir.path(), &hash);
     reads.end(old).await;
-    assert!(before.is_some() && saved(dir.path(), &hash) == before, "what it has saved is its own");
+    assert!(before.is_at(&saved_at(dir.path(), &hash)), "what it has saved is its own");
     engine.stop().await;
 }
