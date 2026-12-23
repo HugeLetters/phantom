@@ -35,8 +35,9 @@
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
-use rune::{Color, El, Shape as Drawing, canvas_with, el};
+use rune::{El, Shape as Drawing, canvas_with, el};
 
+use super::palette::{cyan, red};
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
 use crate::ui::{HighlightData, HighlightWiring, Shape, Spring, Ui};
 
@@ -60,16 +61,6 @@ const WEDGE: f32 = 4.0;
 const EDGE: f32 = 2.0;
 /// How far a tab's slab reaches past its label, each side.
 pub(super) const TAB_REACH: f32 = 8.0;
-
-fn hex(s: &str) -> Color {
-    rune::color::hex(s).expect("a hex color")
-}
-fn red() -> Color {
-    hex("#e60012")
-}
-fn cyan() -> Color {
-    hex("#3fe0f0")
-}
 
 /// How many times it was chosen, and hovered, and whether it was last frame: each one lands its
 /// shape afresh, and a count repeats it.

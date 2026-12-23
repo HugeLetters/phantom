@@ -11,6 +11,7 @@ mod button;
 pub(crate) mod field;
 pub mod fonts;
 mod highlight;
+mod palette;
 mod shapes;
 mod tabs;
 mod toggle;
@@ -22,19 +23,9 @@ pub use shapes::{Leaned, inflate};
 
 use std::rc::Rc;
 
-use rune::Color;
-
 use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
 use super::{Built, Spacing, Style, phantom};
 use crate::ui::BlockOverrides;
-
-/// A color greyed for a part that's off, one grey for every part: its lightness kept but pulled
-/// toward the middle, its hue gone but for a slight lean to red, which keeps it from looking green
-/// beside the red strike.
-fn grey(c: Color) -> Color {
-    let [l, _, _, a] = c.to_oklab();
-    Color::from_oklab([0.47 + (l - 0.5) * 0.6, 0.002, 0.0006, a])
-}
 
 pub struct Thieves;
 
@@ -81,7 +72,7 @@ impl Style for Thieves {
                 ..Default::default()
             },
             // What sits on the red band reads in paper, as the design's selected rows and tabs do.
-            colors: crate::style::Colors { on_chosen: Some(rune::color::hex("#f4f2ec").expect("a hex color")), ..parent.colors },
+            colors: crate::style::Colors { on_chosen: Some(palette::paper()), ..parent.colors },
             // Room in the band for a hovered button, swollen and tilted, below the window's top; its
             // field's text 12 points into its slab; and
             // room past each list's edges, the window's margin, for the band's wedge and the shards
@@ -97,23 +88,5 @@ impl Style for Thieves {
             resolved: Resolved::default(),
             ..parent
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_off_grey_leans_red_and_keeps_its_order_of_lightness() {
-        let [paper, red, black] = ["#f4f2ec", "#e60012", "#0b0b0b"].map(|s| rune::color::hex(s).expect("a hex color"));
-        for c in [paper, red, black] {
-            let [_, a, b, alpha] = grey(c).to_oklab();
-            assert!(a > 0.001 && a < 0.004, "{c:?} leans {a} to red: a little, not a hue");
-            assert!(b.abs() < 1e-3, "{c:?} leans {b} to yellow or blue");
-            assert!((alpha - 1.0).abs() < 1e-3, "{c:?} loses its opacity");
-        }
-        let [lp, lr, lb] = [paper, red, black].map(|c| grey(c).to_oklab()[0]);
-        assert!(lp > lr && lr > lb, "paper {lp}, red {lr}, black {lb}: still light to dark");
     }
 }

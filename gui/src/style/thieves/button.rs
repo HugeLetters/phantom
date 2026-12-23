@@ -9,9 +9,10 @@
 //! - **pressed:** a red slab wipes in from the right, the letters turning paper on its side of the
 //!   wipe, and it shrinks to 92%; let go, the wipe goes back out to the right;
 //! - **focused** (the spec has none): a cyan copy held under its lower right, and a slight swell;
-//! - **disabled:** the hover goes, the slab and its letters grey out ([`super::grey`]), the shadow stays, and a red stroke
-//!   strikes it through on the slant, past the slab's ends. A press that turns the button off (Add, taking the link) shows as
-//!   any press, its wipe going back out as it greys.
+//! - **disabled:** the hover goes, the slab and its letters grey out ([`super::palette::grey`]), the
+//!   shadow stays, and a deep red stroke strikes it through on the slant, past the slab's ends. A
+//!   press that turns the button off (Add, taking the link) shows as any press, its wipe going back
+//!   out as it greys.
 //!
 //! A small button is the same slab at 80% ([`Size::Small`]). A quiet one ([`Emphasis::Quiet`]) is
 //! only its letters, turning red over the list's red zigzag on hover; focused, a cyan tape cut on
@@ -40,7 +41,7 @@
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 
 use super::fonts;
-use super::grey;
+use super::palette::{black, cyan, grey, off_strike, paper, red, white};
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Size, Spring, Ui};
 
@@ -58,29 +59,6 @@ const PAD: f32 = 6.0;
 /// The band's height: a hovered button, swollen to 108% and tilted, with its copies, stays
 /// clear of the window's top edge. Phantom's is 40.
 pub const BAND: f32 = 54.0;
-
-fn hex(s: &str) -> Color {
-    rune::color::hex(s).expect("a hex color")
-}
-fn red() -> Color {
-    hex("#e60012")
-}
-fn deep() -> Color {
-    hex("#a8000c")
-}
-fn black() -> Color {
-    hex("#0b0b0b")
-}
-fn paper() -> Color {
-    hex("#f4f2ec")
-}
-fn cyan() -> Color {
-    hex("#3fe0f0")
-}
-/// A shortcut hint's letters on their red chips.
-fn white() -> Color {
-    hex("#ffffff")
-}
 
 /// What a button keeps between frames, besides its springs: how many times it was activated, and
 /// whether it was active last frame.
@@ -213,12 +191,12 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
             }
         }
     }
-    // Off, a red stroke strikes the slab through on the slant, over the letters and past the
+    // Off, the strike goes through the slab on the slant, over the letters and past the
     // slab's ends.
     let mut strike = Shape::new();
     if dis > 0.001 {
         let at = |x: f32| h * 0.70 + (h * 0.36 - h * 0.70) * (x + 4.0 * k) / (w + 8.0 * k);
-        strike = strike.line([-4.0 * k, at(-4.0 * k)], [w + 4.0 * k, at(w + 4.0 * k)], 3.6 * k, LineCap::Butt, red().alpha(dis));
+        strike = strike.line([-4.0 * k, at(-4.0 * k)], [w + 4.0 * k, at(w + 4.0 * k)], 3.6 * k, LineCap::Butt, off_strike().alpha(dis));
     }
     // Both labels are always there, each clipped to its side of the wipe: a label changing color
     // would pass through red on red ([ADR 0010]). Off, both grey out.
@@ -323,7 +301,7 @@ fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<
     }
     let mut over = Shape::new();
     if a.dis > 0.001 {
-        over = over.line([2.0 * k, h * 0.62], [w - 2.0 * k, h * 0.42], 2.0 * k, LineCap::Butt, deep().alpha(a.dis));
+        over = over.line([2.0 * k, h * 0.62], [w - 2.0 * k, h * 0.42], 2.0 * k, LineCap::Butt, off_strike().alpha(a.dis));
     }
     let drawn = el()
         .size(w, h)

@@ -6,17 +6,14 @@
 //!
 //! Every tab bar is drawn this way: Settings' pages and the details pane's Files and Info.
 
-use rune::{Color, El, el, row, text};
+use rune::{El, el, row, text};
+
+use super::palette::paper;
 
 use crate::ui::{On, Place, Shape, TabsData, TabsPlace, TabsWiring, Ui};
 
 /// How tall a Settings tab is: the segmented control's height.
 const SETTINGS_TAB: f32 = 28.0;
-
-/// The label's ink on the slab: paper, as the design sets it.
-fn paper() -> Color {
-    rune::color::hex("#f4f2ec").expect("a hex color")
-}
 
 /// The tab bar's slot ([`crate::ui::blocks::TabBar`]).
 pub fn tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
