@@ -44,16 +44,21 @@ impl Ui {
             let line = row().key(format!("{key}-{i}")).w_full().h(LINE).px(pad).gap(self.spacing.s4).center_y().radius(self.k.radius.sm);
             let line = line.child(path.build().shrink().min_w(0.0)).child(el().grow(1.0)).children(answer);
             // Only to read: off, so it takes no press and no style marks it under the pointer.
-            self.highlight(format!("{key}-{i}"), Shape::Row, On::Float, Place::Asked).index(i).selected(l.current).off(true).build(line)
+            self.highlight(format!("{key}-{i}"), Shape::Row, On::Float, Place::Asked)
+                .index(i)
+                .room(self.spacing.list_bleed)
+                .selected(l.current)
+                .off(true)
+                .build(line)
         });
         let most = LINES * LINE;
-        super::fading(
+        let list = super::fading(
             col()
                 .key(key.to_owned())
-                .w_full()
                 .max_h(window.map_or(most, |(_, h)| (h - AROUND).clamp(LINE, most)))
                 .scroll(ScrollSpec { stick_bottom: false }),
-        )
-        .children(lines.collect::<Vec<_>>())
+        );
+        // As wide as the dialog's body, and past it by the room the look draws its highlight in.
+        self.list_room(list, 0.0).children(lines.collect::<Vec<_>>())
     }
 }
