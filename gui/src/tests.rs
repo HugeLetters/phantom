@@ -31,6 +31,7 @@ mod skipping;
 mod space;
 mod streaming;
 mod surfaces;
+mod tab;
 mod tooltips;
 mod undo;
 mod undo_place;
