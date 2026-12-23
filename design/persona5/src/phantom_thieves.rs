@@ -74,20 +74,12 @@ pub fn ghost(size: f32, shadow: Option<Color>) -> El {
     canvas(s).size(size, size)
 }
 
-/// The faces a ransom-note heading cuts its letters from: all ship with macOS.
-pub(crate) const FACES: [(&str, f32); 6] = [
-    ("Futura", 800.0),
-    ("Didot", 700.0),
-    ("American Typewriter", 600.0),
-    ("Avenir Next Condensed", 900.0),
-    ("Georgia", 700.0),
-    ("Rockwell", 700.0),
-];
+/// The faces a ransom-note heading cuts its letters from: the three the app bundles.
+pub(crate) const FACES: [(&str, f32); 6] =
+    [(GEOMETRIC, 800.0), (SERIF, 900.0), (ROUNDED, 700.0), (GEOMETRIC, 800.0), (SERIF, 900.0), (ROUNDED, 700.0)];
 
-/// [`ransom_mix`]'s faces: a few, swapped letter by letter, as the Persona 5 menus are made
-/// (Futura, a Times, a Clarendon, a Helvetica, an Avant Garde). All macOS system fonts.
-pub(crate) const MIX_FACES: [(&str, f32); 5] =
-    [("Futura", 800.0), ("Times New Roman", 700.0), ("Superclarendon", 700.0), ("Helvetica Neue", 800.0), ("Avenir Next", 800.0)];
+/// [`ransom_mix`]'s faces, swapped letter by letter, as the Persona 5 menus are made.
+pub(crate) const MIX_FACES: [(&str, f32); 5] = [(GEOMETRIC, 800.0), (SERIF, 900.0), (SERIF, 900.0), (ROUNDED, 700.0), (ROUNDED, 700.0)];
 
 /// A heading of letters cut from different prints: each letter on its own paper scrap, turned
 /// and nudged a little. `palette` is the (paper, ink) pairs the scraps cycle through.
@@ -238,14 +230,7 @@ pub(crate) fn phantom_thieves_button(s: &S, key: &str, label: &str, primary: boo
 }
 
 /// Heavy and serif faces mixed, as the pause menu mixes them, with cap heights.
-pub(crate) const MIXED: [(&str, f32, f32); 6] = [
-    ("Futura", 800.0, 0.70),
-    ("Superclarendon", 900.0, 0.72),
-    ("Arial Rounded MT Bold", 700.0, 0.72),
-    ("Times New Roman", 700.0, 0.66),
-    ("Arial Black", 900.0, 0.72),
-    ("Impact", 400.0, 0.79),
-];
+pub(crate) const MIXED: [(&str, f32, f32); 3] = [(GEOMETRIC, 800.0, 0.70), (SERIF, 900.0, 0.72), (ROUNDED, 700.0, 0.72)];
 
 pub(crate) fn face(name: &'static str, size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).family(Family::Named(name))
@@ -276,14 +261,14 @@ pub(crate) fn lettered(word: &str, ink: Color, bg: Color, seed: u32) -> El {
     for (k, ch) in chars.iter().enumerate() {
         let n = seed.wrapping_add(k as u32 * 13);
         let (g, f): (String, TextStyle) = if k == 0 {
-            (ch.to_string(), face("Superclarendon", 18.0, 900.0))
+            (ch.to_string(), face(SERIF, 18.0, 900.0))
         } else if lower.contains(&k) {
-            (ch.to_lowercase().collect(), face("Superclarendon", 14.5, 900.0))
+            (ch.to_lowercase().collect(), face(SERIF, 14.5, 900.0))
         } else if noise(n) > 0.6 {
             let (f, wt, ratio) = MIXED[(noise(n + 4) * MIXED.len() as f32) as usize % MIXED.len()];
             (ch.to_string(), face(f, cap / ratio, wt))
         } else {
-            (ch.to_string(), face("Arial Rounded MT Bold", 14.0, 700.0))
+            (ch.to_string(), face(ROUNDED, 14.0, 700.0))
         };
         let turn = (noise(n + 2) - 0.5) * 0.12;
         let t = text(g).font(f);
@@ -295,10 +280,9 @@ pub(crate) fn lettered(word: &str, ink: Color, bg: Color, seed: u32) -> El {
 
 /// A progress fill in the level, leaning track `quad` whose patterns stay straight: stripes,
 /// chevrons, dots and blocks are drawn as on a straight bar and cut by the leaning edges, not
-/// stretched. The fill's front edge leans with the track's sides. Returns the shape and the
-/// percent's ink.
+/// stretched. The fill's front edge leans with the track's sides.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn straight_fill(s: &S, t: &Torrent, mut sh: Shape, quad: &[[f32; 2]], bw: f32, h: f32, fw: f32) -> (Shape, Color) {
+pub(crate) fn straight_fill(s: &S, t: &Torrent, mut sh: Shape, quad: &[[f32; 2]], bw: f32, h: f32, fw: f32) -> Shape {
     // Where the track's left edge is at height y, and how a point moves onto the bar.
     let left = |y: f32| quad[0][0] + (quad[3][0] - quad[0][0]) * (y / h);
     let right = |y: f32| quad[1][0] + (quad[2][0] - quad[1][0]) * (y / h);
@@ -314,7 +298,6 @@ pub(crate) fn straight_fill(s: &S, t: &Torrent, mut sh: Shape, quad: &[[f32; 2]]
     // Fills whose front edge slants by 5 pt reach 5 pt further at 100, so the slant's foot meets
     // the track's end too.
     let reach = fw + 5.0 * p;
-    let mut ink = black();
     match t.kind {
         Kind::Downloading => {
             // Never smaller than at 15%, so the arrowhead always carries a stripe; at 100 the
@@ -336,7 +319,6 @@ pub(crate) fn straight_fill(s: &S, t: &Torrent, mut sh: Shape, quad: &[[f32; 2]]
                 }
                 x += pitch;
             }
-            ink = red();
         }
         Kind::Seeding => {
             let area = region(vec![[0.0, 0.0], [fw, 0.0], [fw, h], [0.0, h]]);
@@ -409,7 +391,6 @@ pub(crate) fn straight_fill(s: &S, t: &Torrent, mut sh: Shape, quad: &[[f32; 2]]
                 }
                 x += 10.0;
             }
-            ink = hex("#777777");
         }
         Kind::Error => {
             // The torn edge and its bolt stop short of the end; past them the bolt stretches
@@ -440,7 +421,6 @@ pub(crate) fn straight_fill(s: &S, t: &Torrent, mut sh: Shape, quad: &[[f32; 2]]
                     }
                 }
             }
-            ink = error_c();
         }
         Kind::Fetching => {
             // As a general bar with progress, a pale fill grows and the shard slides over the rest.
@@ -456,6 +436,8 @@ pub(crate) fn straight_fill(s: &S, t: &Torrent, mut sh: Shape, quad: &[[f32; 2]]
             let sx = place([x * (bw - sw) + sw / 2.0, h / 2.0])[0] - sw / 2.0;
             sh = sh.fill(vec![[sx + 5.0, 1.0], [sx + sw, 1.0], [sx + sw - 5.0, h - 1.0], [sx, h - 1.0]], paper());
         }
+        // Today's other statuses are src/status.rs's.
+        _ => {}
     }
-    (sh, ink)
+    sh
 }

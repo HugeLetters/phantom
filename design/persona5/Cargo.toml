@@ -10,4 +10,15 @@ publish = false
 
 [dependencies]
 # The same pinned rev as gui/Cargo.toml.
-rune = { git = "https://github.com/anomalyco/rune", rev = "ddf14140253bd1b963993895e3fa025d1ec58537" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60", features = ["keys-overlay"] }
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
