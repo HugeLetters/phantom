@@ -151,3 +151,23 @@ fn every_stop_shows_that_it_has_the_focus() {
         }
     }
 }
+
+/// Space presses the button Tab reached, not what Space does to the selected torrent.
+#[test]
+fn space_presses_the_button_tab_reached() {
+    let mut rt = full();
+    let space = KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() };
+    let statuses = |rt: &Runtime<Phantom>| rt.state.torrents.iter().map(|t| t.status.clone()).collect::<Vec<_>>();
+    let before = statuses(&rt);
+    tap(&mut rt, "magnet-field");
+    assert_eq!(tab(&mut rt, false), "add");
+    rt.key(space.clone());
+    settle(&mut rt);
+    assert_eq!(rt.state.torrents.len(), before.len() + 1, "Space on Add adds the link");
+    assert_eq!(statuses(&rt)[..before.len()], before, "and pauses nothing");
+    tap(&mut rt, "magnet-field");
+    while tab(&mut rt, false) != "main-menu-button" {}
+    rt.key(space);
+    settle(&mut rt);
+    assert_eq!(rt.state.menu, crate::menu::Menu::Open(crate::menu::Open::Main), "Space on ☰ opens the menu");
+}
