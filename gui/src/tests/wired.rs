@@ -811,6 +811,8 @@ fn clash_in(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
     let mut rt = in_style_with(style, MemoryService::new().with_torrents(torrents).moves_take(2.0).holding("/Films"));
     let to = proto::AbsolutePath::new("/Films").expect("a path");
     rt.update(move |s, _| crate::model::moving::start(s, vec![0, 1, 2], to.clone()));
+    // A style's may take a moment to open, growing into place.
+    super::wait(&mut rt, 0.5);
     settle(&mut rt);
     rt
 }

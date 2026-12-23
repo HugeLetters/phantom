@@ -242,9 +242,11 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     let mut mark = None;
     let close = wiring.close(|flags| {
         mark = Some(Mark::of(ui, flags));
-        let at = Corner::of(&quads[0]).at.map(|p| p - HIT / 2.0);
-        el().size(HIT, HIT).pin(Some(at[0]), Some(at[1]), None, None)
+        el().size(HIT, HIT)
     });
+    // Placed with its behaviour on it: the wiring keeps an element round what it's given.
+    let [x, y] = Corner::of(&quads[0]).at.map(|p| p - HIT / 2.0);
+    let close = close.map(|close| close.pin(Some(x), Some(y), None, None));
     // The content shows once the slabs lie at their own tilts.
     // Never quite 0: Rune takes what's at 0 as hidden, and a key pressed meanwhile (Return, Tab) and the
     // default button's focus would miss it.

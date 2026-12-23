@@ -12,9 +12,14 @@ use crate::style::thieves::THIEVES;
 
 const DIALOG: &str = "clash-dialog";
 
+/// One torrent, standing still, so nothing but a dialog draws a frame, and its file already in /Films.
+fn one() -> MemoryService {
+    MemoryService::new().with_torrents(vec![TorrentInfo { status: Status::Paused, ..torrent(0, "A") }]).holding("/Films")
+}
+
 /// A file of torrent 0 already in /Films, asked about, in `style`, `frames` after it opened.
 fn asked_after(style: &'static dyn Style, frames: usize) -> Runtime<Phantom> {
-    let mut rt = in_style_with(style, MemoryService::new().with_torrents(vec![torrent(0, "A")]).holding("/Films"));
+    let mut rt = in_style_with(style, one());
     rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
     for _ in 0..60 {
         rt.frame(FRAME);
@@ -162,7 +167,15 @@ fn its_first_frame_is_right_as_it_opens_and_as_its_list_unfolds() {
             assert!(first != last, "{size:?}, {what}: it changed");
             wait(&mut rt, 0.5);
             last = drawn(&mut rt);
-            assert!(first == last, "{size:?}, {what}: the first frame isn't the one that stays");
+            // The list's own drawing isn't the frame's: a chosen row's look is the Highlight's.
+            let list = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clash-all")).map_or([0.0; 4], |e| e.rect);
+            let wide = size.0 as usize * 2;
+            let in_list = |i: usize| {
+                let (x, y) = ((i % wide) as f32 / 2.0, (i / wide) as f32 / 2.0);
+                x > list[0] - 20.0 && x < list[0] + list[2] + 20.0 && y > list[1] - 4.0 && y < list[1] + list[3]
+            };
+            let off = first.iter().zip(&last).enumerate().filter(|(i, (a, b))| a != b && !in_list(i / 4)).count();
+            assert_eq!(off, 0, "{size:?}, {what}: the first frame isn't the one that stays");
         }
     }
 }
@@ -194,7 +207,7 @@ fn it_leaves_in_its_own_time_closed_while_open_or_still_opening() {
 #[test]
 fn it_leaves_as_well_when_the_services_answer_closed_it() {
     let service = MemoryService::new()
-        .with_torrents(vec![torrent(0, "A"), TorrentInfo { status: Status::FilesDontMatch, ..torrent(1, "Album") }])
+        .with_torrents(vec![torrent(0, "A"), torrent(1, "Album")])
         .with_files(1, super::moving::files(2))
         .with_not_its_own(1, &[0, 1])
         .holding("/Films")
@@ -242,13 +255,16 @@ fn frames_drawn(rt: &mut Runtime<Phantom>, seconds: f64) -> usize {
 fn the_window_draws_on_only_while_the_dialog_is_open_and_seen() {
     let mut rt = asked(&THIEVES);
     assert!(frames_drawn(&mut rt, 1.0) >= 55, "it drifts");
+    // Hidden, Rune draws no frame and builds no view; it only polls, as long as a poll asks for another.
     rt.set_live_visible(false);
-    // The poll that hears it went.
-    frames_drawn(&mut rt, 0.1);
-    let hidden = frames_drawn(&mut rt, 1.0);
+    let mut polls = [true; 2];
+    rt.update(|s, tx| {
+        let now = tx.clock();
+        polls = [(); 2].map(|()| s.screen.locals.poll(now, tx));
+    });
+    assert_eq!(polls, [true, false], "hidden: the drift's last frame, then nothing");
     rt.set_live_visible(true);
-    let seen = frames_drawn(&mut rt, 1.0);
-    assert!(hidden <= 1 && seen >= 55, "{hidden} frames while hidden, {seen} once it's back");
+    assert!(frames_drawn(&mut rt, 1.0) >= 55, "it drifts on once it's seen");
     escape(&mut rt);
     wait(&mut rt, 1.0);
     assert_eq!(frames_drawn(&mut rt, 2.0), 0, "closed");
@@ -256,7 +272,7 @@ fn the_window_draws_on_only_while_the_dialog_is_open_and_seen() {
 
 #[test]
 fn under_reduce_motion_it_opens_whole_and_nothing_moves() {
-    let mut rt = in_style_with(&THIEVES, MemoryService::new().with_torrents(vec![torrent(0, "A")]).holding("/Films"));
+    let mut rt = in_style_with(&THIEVES, one());
     rt.set_system_reduced_motion(true);
     wait(&mut rt, 0.5);
     rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
