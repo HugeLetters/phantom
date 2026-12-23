@@ -208,7 +208,7 @@ pub fn listed<R, E, T: Torrents<R, E>>(torrents: &T, machine: &Machine<R, E>, id
 /// `info` as it's shown while an undo puts it back (#468): what it would do is refused for `why`
 /// ([`put_back_why`]), as it's coming back; what it wouldn't do says so as before. Behind a Move
 /// waiting there, Cancel move still takes the Move out.
-pub fn put_back(mut info: TorrentInfo, why: TorrentRefusal) -> TorrentInfo {
+fn put_back(mut info: TorrentInfo, why: TorrentRefusal) -> TorrentInfo {
     info.actions = proto::Actions::new(|action| match info.actions.get(action) {
         Answer::Does if action == proto::Action::CancelMove && why != TorrentRefusal::BeingPutBack => Answer::Does,
         Answer::Does => Answer::Refused { why: why.clone() },

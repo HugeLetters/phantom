@@ -2092,7 +2092,7 @@ impl MemoryService {
                 Some(_) if !theirs.contains(index) => undo::AtPath::Free,
                 Some(_) => undo::AtPath::Other,
             };
-            match undo::item(undo::InTrash::AsItWent, at) {
+            match undo::item(undo::TrashSpot::AsItWent, at) {
                 undo::Item::PutBack => {
                     on_disk.insert(*index, Some(*stamp));
                     back.push(*index);

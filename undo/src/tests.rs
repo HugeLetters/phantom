@@ -1775,12 +1775,12 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
 /// alone wherever the Trash is, and one gone from the Trash never comes from nothing.
 #[test]
 fn an_item_never_goes_over_what_is_at_its_path() {
-    use super::{AtPath, InTrash, Item, item};
+    use super::{AtPath, Item, TrashSpot, item};
     let paths = [AtPath::Free, AtPath::Same, AtPath::Other, AtPath::Folder, AtPath::NotAFolder];
-    for trash in [InTrash::AsItWent, InTrash::Gone] {
+    for trash in [TrashSpot::AsItWent, TrashSpot::Gone] {
         for path in paths {
             let moves = matches!(item(trash, path), Item::PutBack | Item::Merge);
-            assert_eq!(moves, trash == InTrash::AsItWent && matches!(path, AtPath::Free | AtPath::Folder), "{trash:?} {path:?}");
+            assert_eq!(moves, trash == TrashSpot::AsItWent && matches!(path, AtPath::Free | AtPath::Folder), "{trash:?} {path:?}");
             assert_eq!(item(trash, path) == Item::LeftAlone, path == AtPath::Same, "{trash:?} {path:?}");
         }
     }

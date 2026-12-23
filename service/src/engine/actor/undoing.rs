@@ -383,7 +383,7 @@ impl Actor {
         }
         // Refused only when nothing is in the Trash nor back (ADR 0015, Q1): else what's emptied
         // from it stays gone, and the rest comes back.
-        let gone = |t: &Trashed| matches!(trash::judge(t, &destination), (::undo::InTrash::Gone, at) if at != ::undo::AtPath::Same);
+        let gone = |t: &Trashed| matches!(trash::judge(t, &destination), (::undo::TrashSpot::Gone, at) if at != ::undo::AtPath::Same);
         if let Some(first) = entry.put_back.first()
             && entry.put_back.iter().all(gone)
         {

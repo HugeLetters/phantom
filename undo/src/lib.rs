@@ -201,14 +201,14 @@ impl<R, E> Step<R, E> {
     }
 
     /// Its parts under way, by torrent: none while it's queued.
-    pub fn underway(&self) -> impl Iterator<Item = TorrentId> + '_ {
+    fn underway(&self) -> impl Iterator<Item = TorrentId> + '_ {
         self.torrents.iter().copied().filter(|t| self.doing(*t))
     }
 
     /// The torrents whose lanes it's in: all it touches, but an undo's whose part there is over.
     /// Each torrent of an undo is free once its own part is (#468): what comes for it next needn't
     /// wait for another torrent's put-back.
-    pub fn in_lanes(&self) -> impl Iterator<Item = TorrentId> + '_ {
+    fn in_lanes(&self) -> impl Iterator<Item = TorrentId> + '_ {
         self.torrents.iter().copied().filter(|t| match &self.what {
             What::Undo { parts, .. } => matches!(parts.get(t), Some(Part::Doing(_))),
             What::Action(_) | What::Command(_) => true,
@@ -602,7 +602,7 @@ impl<R, E> State<R, E> {
 
 /// What's where an item an undo puts back went in the Trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InTrash {
+pub enum TrashSpot {
     /// The item that went, as it went.
     AsItWent,
     /// Nothing, or something else: emptied from the Trash, or taken out of it by hand.
@@ -640,15 +640,15 @@ pub enum Item {
 
 /// What an undo does with an item (rule 9), from what's where it went in the Trash and at its
 /// path: the engine's and the fake's. Never anything over what's at its path.
-pub fn item(trash: InTrash, path: AtPath) -> Item {
+pub fn item(trash: TrashSpot, path: AtPath) -> Item {
     use proto::Stayed;
     match (trash, path) {
-        (InTrash::AsItWent, AtPath::Free) => Item::PutBack,
-        (InTrash::AsItWent | InTrash::Gone, AtPath::Same) => Item::LeftAlone,
-        (InTrash::AsItWent, AtPath::Folder) => Item::Merge,
-        (InTrash::AsItWent, AtPath::Other) => Item::Stays(Stayed::Taken),
-        (InTrash::AsItWent, AtPath::NotAFolder) => Item::Stays(Stayed::NotAFolder),
-        (InTrash::Gone, AtPath::Free | AtPath::Other | AtPath::Folder | AtPath::NotAFolder) => Item::Stays(Stayed::Emptied),
+        (TrashSpot::AsItWent, AtPath::Free) => Item::PutBack,
+        (TrashSpot::AsItWent | TrashSpot::Gone, AtPath::Same) => Item::LeftAlone,
+        (TrashSpot::AsItWent, AtPath::Folder) => Item::Merge,
+        (TrashSpot::AsItWent, AtPath::Other) => Item::Stays(Stayed::Taken),
+        (TrashSpot::AsItWent, AtPath::NotAFolder) => Item::Stays(Stayed::NotAFolder),
+        (TrashSpot::Gone, AtPath::Free | AtPath::Other | AtPath::Folder | AtPath::NotAFolder) => Item::Stays(Stayed::Emptied),
     }
 }
 

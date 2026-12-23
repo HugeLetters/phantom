@@ -60,6 +60,21 @@ whole torrent drops every undo entry of its torrent as it comes (#1032); a Renam
 change drops none.
 _Avoid_: job, task, transaction (for the thing itself)
 
+**Action**:
+A step that goes on Undo's stack: a Remove, a Delete, a Move to Trash, a Rename, a Place or a priority
+change. Any other step is a command, on no stack.
+_Avoid_: undoable command, operation
+
+**Part**:
+A step's work on one of its torrents: a Remove of three torrents is one step with three parts, each of
+which runs and ends on its own.
+_Avoid_: subtask, item (what a Delete or an undo moves)
+
+**Lane**:
+A torrent's steps that aren't over, in the order they were asked: the first runs. A step of several
+torrents is in each one's lane, and runs once it's first in all of them.
+_Avoid_: queue (the Moves waiting their turn)
+
 **Step phase**:
 How far a step has got: queued, running, or aborting (an action running whose ⌘Z came, rolled
 back after the item in flight; a Move to Trash, once it ends). Not a torrent's **Phase**.
