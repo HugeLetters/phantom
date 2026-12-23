@@ -79,15 +79,15 @@ exception.
 
 #### A bar changing status
 
-0.32 s, starting in the frame the status changes. The number and the status word have no effect of
-their own: they switch in one frame, when the new bar shows.
+0.32 s, starting in the frame the status changes. The status word switches in that frame. The number
+switches when the new bar shows. Neither has an effect of its own.
 
 - **Phantom Thieves:** a shutter on the bar only: the old bar closes to a line (0.16 s), the new
-  one opens from it (0.16 s). The number and word switch at the line. The open shutter is just the
+  one opens from it (0.16 s), evenly. The number switches at the line. The open shutter is just the
   bar and its shadow, not the row's height, so it moves from its first frame.
 - **Jose's shop:** a crossfade on one track, which stays as it is: the old fill fades out (1 − k²)
-  while the new one fades in (1 − (1 − k)²), so the two never thin out half way. The number and
-  word switch as it starts.
+  while the new one fades in (1 − (1 − k)²), so the two never thin out half way. The number
+  switches as it starts.
 
 ### The list
 

@@ -13,6 +13,10 @@ fn hex(s: &str) -> Color {
 pub fn red() -> Color {
     hex("#e60012")
 }
+/// The red's darker shade: a strike, and what stands out on the red itself.
+pub fn deep_red() -> Color {
+    hex("#a8000c")
+}
 pub fn black() -> Color {
     hex("#0b0b0b")
 }
@@ -30,7 +34,7 @@ pub fn white() -> Color {
 
 /// The strike through every part that's off.
 pub fn off_strike() -> Color {
-    hex("#a8000c")
+    deep_red()
 }
 
 /// A color greyed for a part that's off, one grey for every part: its lightness kept but pulled
@@ -39,6 +43,15 @@ pub fn off_strike() -> Color {
 pub fn grey(c: Color) -> Color {
     let [l, _, _, a] = c.to_oklab();
     Color::from_oklab([0.47 + (l - 0.5) * 0.6, 0.002, 0.0006, a])
+}
+
+/// A paused progress bar's blocks.
+pub fn frozen() -> Color {
+    hex("#9a9a9a")
+}
+/// A progress bar's "??", where the number is unknown.
+pub fn unknown_number() -> Color {
+    hex("#777777")
 }
 
 /// The field's placeholder.

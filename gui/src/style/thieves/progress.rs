@@ -20,6 +20,7 @@ use proto::{Halted, Status};
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas_with, el, row, text};
 
 use super::fonts;
+use super::palette::{black, cyan, deep_red, frozen, paper, red, unknown_number};
 use super::shapes::{circle, clip_convex, clip_segment, inside, moved, noise};
 use crate::ui::{Bar, ProgressData, Ui, percent};
 
@@ -38,19 +39,6 @@ const PAD: f32 = 5.0;
 const GAP: f32 = 6.0;
 /// Where the clock stands for a bar standing still.
 const STILL: f64 = 0.55;
-
-fn hex(s: &str) -> Color {
-    rune::color::hex(s).expect("a hex color")
-}
-fn red() -> Color {
-    hex("#e60012")
-}
-fn black() -> Color {
-    hex("#0b0b0b")
-}
-fn paper() -> Color {
-    hex("#f4f2ec")
-}
 
 /// The six designs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,7 +108,7 @@ fn number(d: Drawing, selected: bool) -> (String, Color) {
     } else if d.design == Design::Error {
         red()
     } else if d.value.is_none() {
-        hex("#777777")
+        unknown_number()
     } else {
         black()
     };
@@ -203,13 +191,13 @@ fn block(ui: &Ui, d: Drawing, selected: bool) -> El {
     let (label, ink) = number(d, selected);
     let w = (rune::text::measure("100%", &[], face(), None).0 + 2.0 * PAD + SLANT).ceil();
     let ground = move |t: f64, s: Shape| {
-        let s = s.fill(vec![[SLANT, 0.0], [w, 0.0], [w - SLANT, BLOCK], [0.0, BLOCK]], if selected { hex("#a8000c") } else { paper() });
+        let s = s.fill(vec![[SLANT, 0.0], [w, 0.0], [w - SLANT, BLOCK], [0.0, BLOCK]], if selected { deep_red() } else { paper() });
         if !selected {
             return s;
         }
         // The cyan sliver pulses, as on the game's selected item count.
         let pulse = 3.0 + 3.0 * (0.5 + 0.5 * wave(t, 5.0));
-        s.fill(vec![[w - 3.0, -1.0], [w + pulse, BLOCK * 0.3], [w - 3.0 + pulse * 0.4, BLOCK + 1.0], [w - 8.0, BLOCK]], hex("#3fe0f0"))
+        s.fill(vec![[w - 3.0, -1.0], [w + pulse, BLOCK * 0.3], [w - 3.0 + pulse * 0.4, BLOCK + 1.0], [w - 8.0, BLOCK]], cyan())
     };
     let ground = if selected && !ui.reduced_motion() {
         ui.canvas_on_clock(|_| 0.0, move |_, t, s| ground(t, s))
@@ -434,7 +422,7 @@ fn patterned(design: Design, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w
             while x < fw + 10.0 {
                 let block = vec![[x + 2.0, 1.5], [x + 7.0, 1.5], [x + 5.0, h - 1.5], [x, h - 1.5]];
                 if block.iter().all(|&p| inside(&area, p)) {
-                    sh = sh.fill(block, hex("#9a9a9a"));
+                    sh = sh.fill(block, frozen());
                 }
                 x += 10.0;
             }
@@ -571,7 +559,7 @@ mod tests {
             assert_eq!(d.value, (!unknown).then_some(0.4), "{status:?}");
             let ink = match design {
                 Error => red(),
-                Fetching => hex("#777777"),
+                Fetching => unknown_number(),
                 _ => black(),
             };
             let label = if unknown { "??" } else { "40%" };
