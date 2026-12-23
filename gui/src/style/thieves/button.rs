@@ -160,7 +160,7 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         let tight = moved(&living(w - 8.0 * k, h - 6.0 * k, 2.0 * k, t, seed), 4.0 * k, 3.0 * k);
         let m = e.min(1.0);
         face_pts = slab.iter().zip(tight).map(|(a, b)| [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m]).collect();
-        let d = |n: u32| e * k * (2.4 + 2.4 * (0.5 + 0.5 * (t * (2.0 + n as f32) + n as f32).sin()));
+        let d = |n: u32| e * k * (3.0 + 3.0 * (0.5 + 0.5 * (t * (2.0 + n as f32) + n as f32).sin()));
         back = back.fill(moved(&face_pts, -d(1), -d(2) * 0.7), cyan()).fill(moved(&face_pts, d(3), d(4) * 0.7), red());
     }
     // Behind the slab, over the copies: the focus's cyan copy, and the shadow fading.

@@ -105,7 +105,7 @@ from wherever the element is, and no transition is written for a pair of states.
 - **Hover:**
   - **Face:** the slab morphs into a living slab whose corners drift, 4 points in from the box.
     It keeps its own colors.
-  - **Copies:** cyan and red copies slide out from behind it, 2.4 to 4.8 points.
+  - **Copies:** cyan and red copies slide out from behind it.
   - **Pose:** it swells to 106.4% and tilts 1.8 to 5 degrees, fresh each activation.
   - **Shadow:** fades out.
 - **Press:** a red slab wipes in from the right over the face, the letters turning paper on its
