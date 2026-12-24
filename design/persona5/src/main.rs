@@ -277,10 +277,10 @@ fn sheet(s: &S, p: &Parts) -> El {
     el().w(W).h(SHEET_H).child((p.background)(s, W, SHEET_H)).child(page.pin(Some(0.0), Some(0.0), None, None))
 }
 
-fn view(s: &S, _: &mut Cx<S>) -> El {
+fn view(s: &S, cx: &mut Cx<S>) -> El {
     let p = &themes::PARTS;
-    if s.text_round && foundation::text_r3::on() {
-        foundation::text_r3::view(s)
+    if s.text_round && foundation::text_r4::on() {
+        foundation::text_r4::view(s, cx.is_reduced_motion())
     } else if s.text_round {
         foundation::text_r1::view(s)
     } else if let Some(b) = s.board {
@@ -412,8 +412,8 @@ fn main() {
                 common::set_theme(Theme::JoseShop);
                 s.status_flip = true;
             }),
-            // The text round (#1012), see foundation/text_r1.rs.
-            ("phantom-thieves-text", foundation::text_r1::scene),
+            // The text round (#1012), see foundation/text_r1.rs and text_r4.rs.
+            ("phantom-thieves-text", foundation::text_r4::scene),
             // The destructive button (#1012), see destructive.rs.
             ("phantom-thieves-destructive-rest", |s| s.board = Some(destructive::Board::Rest)),
             ("phantom-thieves-destructive-states", |s| s.board = Some(destructive::Board::States)),

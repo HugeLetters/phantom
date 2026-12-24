@@ -1,8 +1,9 @@
-//! Text round 3 (#1012): every text has a [`Role`], and one table, [`look`], says how each role is
-//! set: in ransom letters (mixed faces, some letters inverted) or in one face with some letters
-//! inverted. Nothing at a call site changes a role's look. `P5_SCENE` as in [`super::text_r1`],
-//! plus `lists` (the main window, narrow, with names that stress the lettering), `roles`, `counts`
-//! and `titles` (the comparison sheets).
+//! Text round 4 (#1012), the final one: every text has a [`Role`], and one table, [`look`], says how
+//! each role is set: in ransom letters (mixed faces) or in one face, one letter inverted in either;
+//! or plain and heavy. Nothing at a call site changes a role's look. `P5_SCENE` as in
+//! [`super::text_r1`], plus `lists` (the main window, narrow, with names that stress the lettering),
+//! `statuses` (with the longest statuses), `app-states`, `pairs` (a pair's row in every state),
+//! `roles`, and `titles` (as round 3's comparison laid them out).
 
 use rune::Pixels;
 
@@ -21,6 +22,10 @@ pub fn on() -> bool {
 
 const SHEET: &str = "#424242";
 const SLAB: &str = "#262626";
+/// What's wrong, on black.
+fn error_red() -> Color {
+    hex("#ff4a55")
+}
 /// A file that's off: 6.6:1 on black.
 fn off_grey() -> Color {
     hex("#9a9792")
@@ -45,67 +50,52 @@ enum Role {
     Path,
     /// A setting's name, a checkbox's line.
     Label,
-    /// A figure, a status, a priority.
+    /// A figure, a priority.
     Value,
+    /// What a torrent is doing.
+    Status,
+    /// What the app is doing: "Connected".
+    AppState,
 }
 
 /// How letters are set.
 #[derive(Clone, Copy, PartialEq)]
 enum Set {
-    /// Mixed faces and sizes, some letters inverted.
+    /// Mixed faces and sizes, one letter inverted.
     Ransom,
-    /// The heavy faces only, nearly one size.
-    Calm,
-    /// One face, some letters inverted.
+    /// One face, one letter inverted.
     Inverted,
     Plain,
 }
 
-/// How many letters are inverted, of a label's `n`.
-#[derive(Clone, Copy, PartialEq)]
-enum Count {
-    One,
-    Third,
-    Capped,
-}
-impl Count {
-    fn of(self, n: usize) -> usize {
-        match self {
-            Count::One => 1,
-            Count::Third => (n / 3).max(1),
-            Count::Capped => (n / 3).clamp(1, env("P5_CAP").and_then(|c| c.parse().ok()).unwrap_or(2)),
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
-struct Look3 {
+struct Look4 {
     set: Set,
     face: &'static str,
     size: f32,
-    count: Count,
+    /// Set in capitals, whatever the words' own are.
+    caps: bool,
+}
+impl Look4 {
+    fn cased(&self, t: &str) -> String {
+        if self.caps { t.to_uppercase() } else { t.to_owned() }
+    }
 }
 
-/// The table: role to look. `P5_T=1|2` sets titles and headings inverted or in calm ransom, and
-/// `P5_N=one|third|capped` how many letters are inverted, for comparison.
-fn look(role: Role) -> Look3 {
-    let count = match env("P5_N").as_deref() {
-        Some("one") => Count::One,
-        Some("third") => Count::Third,
-        _ => Count::Capped,
-    };
-    let head = if env("P5_T").as_deref() == Some("2") { Set::Calm } else { Set::Inverted };
+/// The table: role to look.
+fn look(role: Role) -> Look4 {
     let (set, face, size) = match role {
-        Role::Title => (head, "jost", 21.0),
-        Role::Heading => (head, "jost", 13.5),
+        Role::Title => (Set::Ransom, "jost", 21.0),
+        Role::Heading => (Set::Ransom, "jost", 13.5),
         Role::Name => (Set::Ransom, "nunito", 14.0),
         Role::LeadName => (Set::Ransom, "nunito", 17.0),
         Role::Item => (Set::Inverted, "nunito", 13.5),
         Role::Path => (Set::Inverted, "nunito", 13.0),
         Role::Label => (Set::Inverted, "nunito", 14.5),
-        Role::Value => (Set::Plain, "jost", 14.0),
+        Role::Value | Role::Status => (Set::Plain, "jost", 14.0),
+        Role::AppState => (Set::Ransom, "nunito", 14.0),
     };
-    Look3 { set, face, size, count }
+    Look4 { set, face, size, caps: role == Role::Status }
 }
 
 // ------------------------------------------------------------------ the lettering
@@ -134,55 +124,45 @@ fn vowel(c: char) -> bool {
     "AEIOUYАЕЁИОУЫЭЮЯ".contains(c.to_uppercase().next().unwrap_or(c))
 }
 
-/// Which letters are inverted: never the first, not a file's extension, and no thin letter or one
-/// that hangs below the line where there's another; spread over the label, never two in a row.
-fn inverted(chars: &[char], seed: u32, count: Count) -> Vec<usize> {
+/// Which letter is inverted: never the first, not one of a file's extension, and no thin letter or one
+/// that hangs below the line where there's another.
+fn inverted(chars: &[char], seed: u32) -> Option<usize> {
     let n = chars.len();
     let letter = |k: usize| latin(chars[k]) || cyrillic(chars[k]) || japanese(chars[k]);
     let first = (0..n).find(|&k| !chars[k].is_whitespace()).unwrap_or(0);
     let ext = chars.iter().rposition(|&c| c == '.').filter(|&d| n - d <= 6 && n - d > 1).unwrap_or(n);
-    let all = (0..ext).filter(|&k| letter(k)).count();
     let mut pool: Vec<usize> = (first + 1..ext).filter(|&k| letter(k) && !"iljtfrIgpqyQруфцщ".contains(chars[k])).collect();
     let word = |k: usize| {
         let from = (0..k).rev().find(|&j| !letter(j)).map_or(0, |j| j + 1);
         (k..n).find(|&j| !letter(j)).unwrap_or(n) - from
     };
-    // Two in "of" and "of" look like a mistake.
     if pool.iter().any(|&k| word(k) > 2) && !pool.iter().any(|&k| japanese(chars[k])) {
         pool.retain(|&k| word(k) > 2 || chars[k].is_uppercase());
     }
     if pool.is_empty() {
         pool = (first + 1..n).filter(|&k| letter(k)).collect();
     }
-    let want = count.of(all).min(pool.len());
-    if want == 0 {
-        return vec![];
-    }
-    if count == Count::One {
-        return vec![pool[(seed / 3) as usize % pool.len()]];
-    }
-    let gap = if count == Count::Third { 2 } else { 3 };
-    let mut out: Vec<usize> = vec![];
-    for i in 0..want {
-        let part = &pool[i * pool.len() / want..(i + 1) * pool.len() / want];
-        let free: Vec<usize> = part.iter().copied().filter(|&k| out.last().is_none_or(|&l| k >= l + gap)).collect();
-        if !free.is_empty() {
-            out.push(free[(noise(seed.wrapping_add(i as u32 * 31 + 7)) * free.len() as f32) as usize % free.len()]);
-        }
-    }
-    out
+    // The extension of a file named inside a sentence ("S01E01.mkv of …").
+    let inner = |k: usize| {
+        let dot = (0..k).rev().find(|&j| !chars[j].is_alphanumeric());
+        let end = (k..n).find(|&j| !chars[j].is_alphanumeric()).unwrap_or(n);
+        dot.is_some_and(|d| d > 0 && chars[d] == '.' && !chars[d - 1].is_whitespace() && end - d <= 6)
+    };
+    let from = (seed / 3) as usize;
+    let nth = |i: usize| pool[(from + i) % pool.len()];
+    (0..pool.len()).map(nth).find(|&k| !inner(k)).or((!pool.is_empty()).then(|| nth(0)))
 }
 
 /// `t` in `l`'s letters.
-fn glyphs(t: &str, l: Look3, seed: u32) -> Vec<Glyph> {
+fn glyphs(t: &str, l: Look4, seed: u32) -> Vec<Glyph> {
     let size = l.size;
-    let chars: Vec<char> = t.chars().collect();
+    let chars: Vec<char> = l.cased(t).chars().collect();
     let n = chars.len();
     let letter = |k: usize| latin(chars[k]) || cyrillic(chars[k]);
     let first = (0..n).find(|&k| !chars[k].is_whitespace()).unwrap_or(0);
     let rnd = |k: usize, salt: u32| noise(seed.wrapping_add(k as u32 * 13).wrapping_add(salt));
-    let boxed = if l.set == Set::Plain { vec![] } else { inverted(&chars, seed, l.count) };
-    let mixed = matches!(l.set, Set::Ransom | Set::Calm);
+    let boxed = if l.set == Set::Plain { None } else { inverted(&chars, seed) };
+    let mixed = l.set == Set::Ransom;
     // The slab letters: some vowels of each word, by chance, at most half of the word, and at
     // least one in the label.
     let mut slab: Vec<usize> = vec![];
@@ -208,7 +188,7 @@ fn glyphs(t: &str, l: Look3, seed: u32) -> Vec<Glyph> {
     let mut out: Vec<Glyph> = vec![];
     let mut run = false;
     for (k, &c) in chars.iter().enumerate() {
-        let inv = boxed.contains(&k);
+        let inv = boxed == Some(k);
         if c.is_whitespace() {
             out.push(Glyph { s: c.to_string(), font: base, boxed: false, w: 0.0, space: true });
             run = false;
@@ -229,15 +209,7 @@ fn glyphs(t: &str, l: Look3, seed: u32) -> Vec<Glyph> {
         // Besley has no Cyrillic: Jost takes its part.
         let serif = if cyrillic(c) { "jost" } else { "besley" };
         let cap = size * 0.75;
-        let f = if l.set == Set::Calm {
-            if k == first {
-                face(serif, size * 1.1)
-            } else if slab.contains(&k) {
-                face(serif, size)
-            } else {
-                base
-            }
-        } else if k == first {
+        let f = if k == first {
             face(serif, size * 18.0 / 14.0)
         } else if slab.contains(&k) {
             face(serif, size * 14.5 / 14.0)
@@ -294,7 +266,7 @@ fn kept(name: &str, keep: usize) -> String {
 }
 
 /// One line in `l`'s letters at most `w` wide, cut in the middle if it's too long; and its width.
-fn set_line(t: &str, l: Look3, ink: Color, ground: Color, w: f32) -> (El, f32) {
+fn set_line(t: &str, l: Look4, ink: Color, ground: Color, w: f32) -> (El, f32) {
     let seed = key_seed(t);
     let mut keep = t.chars().count();
     loop {
@@ -314,9 +286,7 @@ fn say(role: Role, t: &str, ink: Color, ground: Color, w: f32, h: f32) -> El {
 
 /// A dialog's title, at most two lines of `w`, as large as fits; its height.
 fn title(t: &str, w: f32) -> (El, f32) {
-    title_as(t, look(Role::Title), w)
-}
-fn title_as(t: &str, mut l: Look3, w: f32) -> (El, f32) {
+    let mut l = look(Role::Title);
     loop {
         let mut lines: Vec<Vec<Glyph>> = vec![vec![]];
         let mut word: Vec<Glyph> = vec![];
@@ -346,9 +316,7 @@ fn title_as(t: &str, mut l: Look3, w: f32) -> (El, f32) {
 
 /// A text on its own off-white tag; and its height.
 fn tag(role: Role, t: &str, most: f32, shadow: bool) -> (El, f32) {
-    tag_as(t, look(role), most, shadow)
-}
-fn tag_as(t: &str, l: Look3, most: f32, shadow: bool) -> (El, f32) {
+    let l = look(role);
     let (words, ww) = set_line(t, l, black(), paper(), most);
     let (tw, h) = (ww + 28.0, l.size * 1.7);
     let q = vec![[0.0, 3.0], [tw + 4.0, -1.0], [tw - 3.0, h], [5.0, h + 2.0]];
@@ -373,10 +341,116 @@ fn value(v: &str, unit: &str, ink: Color) -> El {
     }
     r.gap(if unit == "%" { 1.5 } else { 4.0 }).child(text(unit.to_owned()).font(detail_font(l.size * 0.82)).color(ink))
 }
+/// A torrent's status, in the table's capitals; the words are the app's own.
+fn status(t: &str, ink: Color) -> El {
+    let l = look(Role::Status);
+    text(l.cased(t)).font(number_font(l.size)).color(ink)
+}
+fn status_width(t: &str) -> f32 {
+    let l = look(Role::Status);
+    width(&l.cased(t), number_font(l.size))
+}
 fn chevron(ink: Color) -> El {
     el().size(7.0, 12.0).child(layer(Shape::new().fill(vec![[0.0, 1.0], [7.0, 6.0], [1.0, 12.0], [2.6, 6.2]], ink), 7.0, 12.0))
 }
 
+// ------------------------------------------------------------------ a row's motion
+
+/// What a row is doing, as eased amounts (ADR 0010): each 0 to 1, past 1 on its overshoot.
+#[derive(Clone, Copy, Default)]
+struct Amounts {
+    hover: f32,
+    focus: f32,
+    /// The red band.
+    band: f32,
+    /// How far a pair's halves are apart.
+    open: f32,
+}
+impl Amounts {
+    /// `st` with everything settled.
+    fn of(st: State) -> Amounts {
+        let on = |b: bool| f32::from(u8::from(b));
+        Amounts { hover: on(st == State::Hover), focus: on(st == State::Focus), band: on(st == State::Chosen), open: on(st != State::Rest) }
+    }
+    /// `st` reached from wherever the row at `key` was: the highlight on its own springs, a pair's
+    /// halves on the button's hover (`HOVER_IN` and `HOVER_OUT` of `gui/src/style/thieves/button.rs`).
+    fn live(s: &S, key: &str, st: State) -> Amounts {
+        let to = Amounts::of(st);
+        let ease = |what: &str, goal: f32, spring: (f32, f32)| spring_to(s.t, &format!("{key}/{what}"), goal, spring);
+        Amounts {
+            hover: ease("hover", to.hover, (22.0, 1.0)),
+            focus: ease("focus", to.focus, (22.0, 1.0)),
+            band: ease("band", to.band, if to.band > 0.0 { (20.0, 0.55) } else { (30.0, 1.0) }),
+            open: ease("open", to.open, if to.open > 0.0 { (17.0, 0.62) } else { (16.0, 1.0) }),
+        }
+    }
+}
+
+thread_local! {
+    static REDUCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The value at `key` on its way to `goal` at the time `t`, on a spring (ω, ζ) that keeps its speed
+/// when the goal changes; with Reduced Motion, `goal` at once.
+fn spring_to(t: f32, key: &str, goal: f32, (w, z): (f32, f32)) -> f32 {
+    thread_local! {
+        static AT: std::cell::RefCell<std::collections::HashMap<String, [f32; 3]>> = Default::default();
+    }
+    AT.with(|at| {
+        let mut at = at.borrow_mut();
+        let [x, v, last] = at.entry(key.to_owned()).or_insert([goal, 0.0, t]);
+        if REDUCED.get() {
+            (*x, *v) = (goal, 0.0);
+        }
+        let mut left = (t - *last).clamp(0.0, 1.0);
+        *last = t;
+        while left > 0.0 {
+            let dt = left.min(1.0 / 240.0);
+            left -= dt;
+            *v += (w * w * (goal - *x) - 2.0 * z * w * *v) * dt;
+            *x += *v * dt;
+        }
+        x.max(0.0)
+    })
+}
+
+/// [`highlight`] at `a`, as the app's Highlight moves (`gui/src/style/thieves/highlight.rs`): the band
+/// slams in from its left point and draws back to it, the shards and the zigzag fade.
+fn highlight_at(a: Amounts, w: f32, h: f32, seed: u32) -> Shape {
+    let out = 12.0;
+    let mut sh = Shape::new();
+    if a.band > 0.001 {
+        let lean = 3.2 + 4.8 * noise(seed);
+        let (left, right) = (4.0 - 1.2 * out, w - 2.0 + 0.8 * out);
+        let band = [
+            [left + 2.0 * noise(seed + 101), h / 2.0 + 2.0 + 5.0 * noise(seed + 211) - 2.5],
+            [left + 12.0 + lean, 2.0],
+            [right, 0.0],
+            [right - 3.0 - lean, h - 3.0],
+            [left + 10.0 + 0.3 * lean, h - 1.0],
+        ];
+        let sliver = moved(&living(w * 0.4 - 2.0 + 0.8 * out - 12.0, h - 10.0, 4.0, 1.3, seed), w * 0.6, 5.0);
+        let from = band[0][0];
+        let place = |p: &[[f32; 2]]| {
+            let p: Pts = p.iter().map(|p| [from + (p[0] - from) * a.band, p[1]]).collect();
+            turned(&p, tilt(seed, 0.0032, 0.0096) * a.band.min(1.0), w / 2.0, h / 2.0)
+        };
+        // The slam's overshoot ends where the room past the row does.
+        let room = [[-out, -h], [w - 1.0 + out, -h], [w - 1.0 + out, 2.0 * h], [-out, 2.0 * h]];
+        sh = sh.fill(clip_convex(&place(&sliver), &room), cyan()).fill(clip_convex(&place(&band), &room), red());
+    }
+    for (k, c) in [(a.focus, cyan()), (a.hover, red())] {
+        if k > 0.001 {
+            let shard = blade(10.0, h - 16.0, 3.2, seed);
+            let left = shard.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
+            sh = sh.fill(moved(&shard, 1.0 - 0.8 * out - left, 8.0), c.alpha(k.min(1.0)));
+        }
+    }
+    if a.hover > 0.001 {
+        sh = sh.stroke(zigzag(0.0, w, h - 4.0, 8.0, 3.0), 2.2, red().alpha(a.hover.min(1.0)));
+    }
+    sh
+}
 // ------------------------------------------------------------------ the icons' cards
 
 /// A card's box, at size 1.
@@ -395,9 +469,10 @@ fn half_plane(mid: [f32; 2], dir: [f32; 2], upper: bool, gap: f32) -> Pts {
     if upper { vec![b, a, far(a), far(b)] } else { vec![a, b, far(b), far(a)] }
 }
 
-/// An icon's card, tilted `angle` radians; with two pictures, cut along the diagonal and its
-/// halves slid apart along the cut, the light one at the top left.
-fn icon(ids: &[&str], seed: u32, k: f32, angle: f32) -> El {
+/// An icon's card, tilted `angle` radians. One with two pictures, the light one's half at the top left,
+/// is one whole card at `open` 0, its halves meeting along the diagonal; at 1 each half has its own
+/// white edge along the cut and they've slid apart along it.
+fn icon(ids: &[&str], seed: u32, k: f32, angle: f32, open: f32) -> El {
     let r = |n: u32| noise(seed.wrapping_mul(131).wrapping_add(n));
     let (w, h) = (CARD.0 * k, CARD.1 * k);
     let mid = [28.0f32, 27.5];
@@ -441,10 +516,14 @@ fn icon(ids: &[&str], seed: u32, k: f32, angle: f32) -> El {
     };
     let split = ids.len() == 2 && ids[0] != ids[1];
     let layers: Vec<String> = if split {
+        // While they meet, the light half runs on a little under the dark one: two soft edges side by
+        // side would let the ground through as a line.
+        let under = 1.2 * (1.0 - open / 0.12).max(0.0);
         let half = |upper: bool| {
-            let c = clip_convex(&card, &half_plane(mid, dir, upper, 0.55));
-            let p = clip_convex(&pic, &half_plane(mid, dir, upper, 1.9));
-            (c, p, if upper { SLIDE } else { -SLIDE })
+            let under = if upper { under } else { 0.0 };
+            let c = clip_convex(&card, &half_plane(mid, dir, upper, 0.55 * open - under));
+            let p = clip_convex(&pic, &half_plane(mid, dir, upper, 1.9 * open - under));
+            (c, p, if upper { SLIDE * open } else { -SLIDE * open })
         };
         let (light, dark) = (half(true), half(false));
         let shadow = |(c, _, by): &(Pts, Pts, f32)| poly(&moved(c, dir[0] * by + 3.2, dir[1] * by + 3.2), "#0b0b0b");
@@ -555,16 +634,17 @@ fn folders(s: &S) -> El {
 
 // ------------------------------------------------------------------ the App icon window
 
-fn icon_row(r: &IconRow, i: usize, w: f32, h: f32, st: State, chips: [ChipState; 3]) -> El {
+fn icon_row(r: &IconRow, i: usize, w: f32, h: f32, a: Amounts, chips: [ChipState; 3]) -> El {
     let seed = 5 + i as u32 * 13;
-    let (ink, ground) = if st == State::Chosen { (white(), red()) } else { (paper(), hex(SHEET)) };
-    let px = 4.0 + if matches!(st, State::Hover | State::Focus) { 6.0 } else { 0.0 };
+    let on = a.band.min(1.0);
+    let (ink, ground) = (paper().mix(white(), on), hex(SHEET).mix(red(), on));
+    let px = 4.0 + 6.0 * a.hover.max(a.focus).min(1.0) * (1.0 - on);
     let x = px + CARD.0 + 8.0;
     let band_h = h - 2.0;
     let e = el()
         .size(w, h)
-        .child(at(el().size(w, band_h).child(layer(highlight(st, w - 6.0, band_h, seed), w, band_h)), 0.0, 1.0))
-        .child(at(icon(r.ids, seed, 1.0, lean(seed)), px, (h - CARD.1) / 2.0));
+        .child(at(el().size(w, band_h).child(layer(highlight_at(a, w - 6.0, band_h, seed), w, band_h)), 0.0, 1.0))
+        .child(at(icon(r.ids, seed, 1.0, lean(seed), a.open), px, (h - CARD.1) / 2.0));
     let nw = w - x - 10.0;
     if !r.chips {
         return e.child(at(say(Role::Name, r.name, ink, ground, nw, h - 2.0), x, 0.0));
@@ -577,9 +657,7 @@ fn icon_row(r: &IconRow, i: usize, w: f32, h: f32, st: State, chips: [ChipState;
 }
 
 const NO: ChipState = ChipState { hover: false, chosen: false, focus: false };
-const HOVER: ChipState = ChipState { hover: true, ..NO };
 const USED: ChipState = ChipState { chosen: true, ..NO };
-const FOCUS: ChipState = ChipState { focus: true, ..NO };
 
 fn icons(s: &S) -> El {
     let win_w = crate::win().0;
@@ -595,14 +673,26 @@ fn icons(s: &S) -> El {
         y += hh + 5.0;
         for (i, r) in list.iter().enumerate() {
             // The pair in use, and so the icon each appearance shows.
-            let st = if (which, i) == (0, 0) { State::Chosen } else { State::Rest };
+            let key = format!("pair-{i}");
+            let st = if which == 1 {
+                State::Rest
+            } else if s.selected == Some(i) {
+                State::Chosen
+            } else if s.hovered.as_deref() == Some(&key) {
+                State::Hover
+            } else {
+                State::Rest
+            };
             let chips = match (which, i) {
                 (1, 2) => [NO, NO, USED],
                 (1, 3) => [NO, USED, NO],
                 _ => [NO; 3],
             };
-            lists =
-                lists.child(at(icon_row(r, i + which * 6, col_w, rh, st, chips), (i % 2) as f32 * (col_w + 18.0), y + (i / 2) as f32 * rh));
+            let mut e = icon_row(r, i + which * 6, col_w, rh, Amounts::live(s, &format!("{which}/{i}"), st), chips);
+            if which == 0 {
+                e = interactive(e, key, move |s| s.selected = Some(i));
+            }
+            lists = lists.child(at(e, (i % 2) as f32 * (col_w + 18.0), y + (i / 2) as f32 * rh));
         }
         y += rh * 3.0 + 8.0;
     }
@@ -611,44 +701,6 @@ fn icons(s: &S) -> El {
     let body = el().size(w, body_h).child(at(view, -pad, 0.0)).child(at(el().size(w, 1.0).fill(hex("#7a7a7a")), 0.0, body_h));
     let foot = row().w(w).items_center().child(el().grow(1.0)).child(button(s, &PARTS, "d-done", "DONE", true, |_| {}));
     shell_with(s, 9, w, title("App icon", w - 28.0), false, body_h, body, foot)
-}
-
-/// The App icon window's parts in every state.
-fn icons_close() -> El {
-    let (win_w, win_h) = crate::win();
-    let w = win_w - 60.0;
-    let col_w = (w - 18.0) / 2.0;
-    let rh = 58.0;
-    let mut e = el().size(win_w, win_h).fill(hex(SHEET));
-    let mut y = 14.0;
-    let (heading, hh) = tag(Role::Heading, "Pairs", w, true);
-    e = e.child(at(heading, 30.0, y));
-    y += hh + 8.0;
-    let rows: [(&IconRow, usize, State, [ChipState; 3]); 8] = [
-        (&PAIRS[0], 0, State::Chosen, [NO; 3]),
-        (&PAIRS[1], 1, State::Rest, [NO; 3]),
-        (&PAIRS[3], 3, State::Focus, [NO; 3]),
-        (&PAIRS[5], 5, State::Hover, [NO; 3]),
-        (&ICONS[2], 8, State::Rest, [NO, NO, USED]),
-        (&ICONS[1], 7, State::Rest, [NO; 3]),
-        (&ICONS[5], 11, State::Chosen, [USED, NO, NO]),
-        (&ICONS[4], 10, State::Rest, [NO; 3]),
-    ];
-    for (k, (r, i, st, chips)) in rows.into_iter().enumerate() {
-        let x = 30.0 + (k % 2) as f32 * (col_w + 18.0);
-        e = e.child(at(icon_row(r, i, col_w, rh, st, chips), x, y + (k / 2) as f32 * rh));
-    }
-    y += rh * 4.0 + 14.0;
-    for (k, (t, st)) in
-        [("Not in use", NO), ("Pointer over it", HOVER), ("In use", USED), ("Keyboard on it", FOCUS)].into_iter().enumerate()
-    {
-        let x = 34.0 + k as f32 * (w / 4.0);
-        e = e.child(at(line(t, detail_font(11.5), paper(), 120.0, 16.0), x, y));
-        for (j, half) in [Half::Both, Half::Light, Half::Dark].into_iter().enumerate() {
-            e = e.child(at(chip(half, st, 40 + j as u32, 1.0), x - 3.0 + j as f32 * 41.0, y + 25.0));
-        }
-    }
-    e
 }
 
 // ------------------------------------------------------------------ the conflict dialog, Show all
@@ -707,9 +759,22 @@ fn clash(s: &S) -> El {
 
 // ------------------------------------------------------------------ the main window
 
-/// Today's stills' torrents: name, progress, kind, status, size, down, up, peers, ETA.
-fn torrents(hard: bool) -> [Torrent; 6] {
+/// What the main window shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Data {
+    /// Today's stills' torrents.
+    Usual,
+    /// Names that stress the lettering.
+    Hard,
+    /// The app's longest statuses.
+    Statuses,
+}
+
+/// The torrents: name, progress, kind, status, size, down, up, peers, ETA.
+fn torrents(data: Data) -> [Torrent; 6] {
     let t = |name, progress, kind, status, size, down, up, peers, eta| Torrent { name, progress, kind, status, size, down, up, peers, eta };
+    let hard = data == Data::Hard;
+    let w = |a: &'static str, b: &'static str| if data == Data::Statuses { b } else { a };
     let n = |a: &'static str, b: &'static str| if hard { b } else { a };
     [
         t("debian-13.7.0-amd64-netinst.iso", 0.545, Kind::Downloading, "Downloading", "756.0 MiB", "68.0 MiB/s", "–", "32", "5s"),
@@ -724,10 +789,20 @@ fn torrents(hard: bool) -> [Torrent; 6] {
             "7",
             "–",
         ),
-        t("Big Buck Bunny (2008)", 0.545, Kind::Checking, "Checking", "1.7 GiB", "–", "–", "18", "–"),
-        t(n("archlinux-2026.11.01-x86_64.iso", "Сезон 5 - Дорога домой"), 0.25, Kind::Paused, "Paused", "1.2 GiB", "–", "–", "0", "–"),
+        t("Big Buck Bunny (2008)", 0.545, Kind::Checking, w("Checking", "Waiting to move"), "1.7 GiB", "–", "–", "18", "–"),
+        t(
+            n("archlinux-2026.11.01-x86_64.iso", "Сезон 5 - Дорога домой"),
+            0.25,
+            Kind::Paused,
+            w("Paused", "Files don't match"),
+            "1.2 GiB",
+            "–",
+            "–",
+            "0",
+            "–",
+        ),
         t(n("Sintel (4K)", "シーズン6 - 長い道のり"), 0.0, Kind::Fetching, "Fetching info", "–", "–", "–", "–", "–"),
-        t("Tears of Steel (2012)", 0.06, Kind::Error, "Error", "3.3 GiB", "–", "–", "0", "–"),
+        t("Tears of Steel (2012)", 0.06, Kind::Error, w("Error", "Destination unavailable"), "3.3 GiB", "–", "–", "0", "–"),
     ]
 }
 
@@ -754,13 +829,22 @@ fn row_button(play: bool, seed: u32) -> El {
     el().size(22.0, 18.0).child(layer(sh, 22.0, 18.0))
 }
 
-fn columns() -> &'static [(&'static str, f32)] {
-    const ALL: [(&str, f32); 7] =
-        [("Progress", 146.0), ("Status", 112.0), ("Size", 78.0), ("Down", 90.0), ("Up", 82.0), ("Peers", 58.0), ("ETA", 42.0)];
-    if crate::win().0 < 800.0 { &ALL[..3] } else { &ALL }
+/// The columns after Name, for a list `cw` wide. As in the app, Status is as wide as its longest word,
+/// and columns go from the right end where Name would get too narrow.
+fn columns(torrents: &[Torrent], cw: f32) -> Vec<(&'static str, f32)> {
+    let status = torrents.iter().map(|t| status_width(t.status)).fold(60.0, f32::max).ceil() + 18.0;
+    let mut all =
+        vec![("Progress", 146.0), ("Status", status), ("Size", 78.0), ("Down", 90.0), ("Up", 82.0), ("Peers", 58.0), ("ETA", 42.0)];
+    if crate::win().0 < 800.0 {
+        all.truncate(3);
+    }
+    while cw - all.iter().map(|c| c.1).sum::<f32>() < 34.0 + 200.0 {
+        all.pop();
+    }
+    all
 }
 
-fn torrent_list(s: &S, w: f32, rows: usize, hard: bool) -> (El, f32) {
+fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
     let h = 40.0 + rows as f32 * TORRENT_H + 8.0;
     let (sw, sh_h) = (w - 10.0, h - 6.0);
     let sheet = jagged(0.0, 0.0, sw, sh_h, 1.2, 40.0, 77);
@@ -783,21 +867,23 @@ fn torrent_list(s: &S, w: f32, rows: usize, hard: bool) -> (El, f32) {
         sh = sh.fill(sliver, cyan()).fill(band, red());
     }
     let mut e = el().size(w, h).child(layer(sh, w, h));
-    let fixed: f32 = columns().iter().map(|c| c.1).sum();
     let (x0, cw) = (10.0, sw - 30.0);
+    let shown = &torrents(data)[..rows];
+    let columns = columns(shown, cw);
+    let fixed: f32 = columns.iter().map(|c| c.1).sum();
     let name_w = cw - fixed;
     // The headings, on the approved strip.
     e = e.child(at(layer(Shape::new().fill(moved(&cut(sw - 12.0, 24.0, 12.0, 5), 6.0, 0.0), paper()), sw, 24.0), 0.0, 6.0));
     let head = |t: &str| set_line(t, look(Role::Heading), black(), paper(), 200.0).0;
     e = e.child(at(row().h(24.0).items_center().child(head("Name")), x0 + 34.0, 6.0));
     let mut x = x0 + name_w;
-    for (t, c) in columns() {
+    for (t, c) in &columns {
         let r = row().w(c - 6.0).h(24.0).items_center();
         let r = if matches!(*t, "Progress" | "Status") { r } else { r.justify_end() };
         e = e.child(at(r.child(head(t)), x + 6.0, 6.0));
         x += c;
     }
-    for (i, t) in torrents(hard).into_iter().enumerate().take(rows) {
+    for (i, t) in shown.iter().enumerate() {
         let on = i == 2;
         let (ink, ground) = if on { (white(), red()) } else { (paper(), black()) };
         let step = step_offset(i);
@@ -811,17 +897,14 @@ fn torrent_list(s: &S, w: f32, rows: usize, hard: bool) -> (El, f32) {
         r = r.child(at(row_button(play, 60 + i as u32), 2.0 + step, 7.0));
         r = r.child(at(say(Role::Name, t.name, ink, ground, name_w - 44.0 - step, TORRENT_H), 34.0 + step, 0.0));
         let mut x = name_w + step;
-        for (c, w) in columns() {
+        for (c, w) in &columns {
             let value = |v: &str| {
                 let (v, unit) = v.split_once(' ').unwrap_or((v, ""));
                 value(v, unit, ink)
             };
             let cell = match *c {
-                "Progress" => (PARTS.progress)(s, &t, w - 14.0),
-                "Status" => {
-                    let c = if t.kind == Kind::Error { hex("#ff4a55") } else { ink };
-                    self::value(t.status, "", c)
-                }
+                "Progress" => (PARTS.progress)(s, t, w - 14.0),
+                "Status" => status(t.status, if t.kind == Kind::Error { error_red() } else { ink }),
                 "Down" if t.down != "–" => speed(t.down, true),
                 "Up" if t.up != "–" => speed(t.up, false),
                 "Size" => value(t.size),
@@ -852,7 +935,23 @@ fn speed(v: &str, down: bool) -> El {
         .child(text(v.to_owned()).font(font).color(black()))
 }
 
-fn main_window(s: &S, hard: bool) -> El {
+/// The status bar: the approved strip and ghost, the app's state, and the speeds while it's connected.
+fn status_bar(inner: f32, state: &str, speeds: bool, wrong: bool) -> El {
+    let ribbon = cut(inner, 24.0, 12.0, 19);
+    let strip = Shape::new().fill(moved(&ribbon, 0.0, 4.0), paper()).fill(ribbon, black());
+    let ink = if wrong { error_red() } else { paper() };
+    let mut e = el().size(inner, 28.0).child(layer(strip, inner, 28.0)).child(at(ghost(30.0, Some(red())), 8.0, -7.0)).child(at(
+        say(Role::AppState, state, ink, black(), inner - 60.0, 24.0),
+        46.0,
+        0.0,
+    ));
+    if speeds {
+        let both = row().gap(8.0).child(value("↓ 68.0", "MiB/s", paper())).child(value("↑ 1.5", "MiB/s", paper()));
+        e = e.child(at(row().w(inner - 14.0).h(24.0).items_center().justify_end().child(both), 0.0, 0.0));
+    }
+    e.rotate(-0.004)
+}
+fn main_window(s: &S, data: Data) -> El {
     let (win_w, win_h) = crate::win();
     let inner = win_w - PADL * 2.0;
     let small = win_h < 480.0;
@@ -872,27 +971,10 @@ fn main_window(s: &S, hard: bool) -> El {
         .child((PARTS.button)(s, "add", "ADD", true, Look::Disabled))
         .child((PARTS.button)(s, "open", "ADD FILE…", false, Look::Idle));
     root = root.child(at(bar, PADL, 12.0));
-    let (list, list_h) = torrent_list(s, inner, if small { 5 } else { 6 }, hard);
+    let (list, list_h) = torrent_list(s, inner, if small { 5 } else { 6 }, data);
     root = root.child(at(list, PADL, 54.0));
 
-    // The status bar: the approved strip and ghost, today's words.
-    let ribbon = cut(inner, 24.0, 12.0, 19);
-    let strip = Shape::new().fill(moved(&ribbon, 0.0, 4.0), paper()).fill(ribbon, black());
-    let foot = el()
-        .size(inner, 28.0)
-        .child(layer(strip, inner, 28.0))
-        .child(at(ghost(30.0, Some(red())), 8.0, -7.0))
-        .child(at(row().h(24.0).items_center().child(value("Connected", "", paper())), 46.0, 0.0))
-        .child(at(
-            row().w(inner - 14.0).h(24.0).items_center().justify_end().gap(8.0).child(value("↓ 68.0", "MiB/s", paper())).child(value(
-                "↑ 1.5",
-                "MiB/s",
-                paper(),
-            )),
-            0.0,
-            0.0,
-        ))
-        .rotate(-0.004);
+    let foot = status_bar(inner, "Connected", true, false);
     let foot = at(foot, PADL, win_h - 36.0);
     if small {
         return root.child(foot);
@@ -977,7 +1059,7 @@ fn step_button(t: &str, seed: u32) -> El {
 /// Settings' two previews, the light one's and the dark one's, leaning toward each other.
 fn icon_pair() -> El {
     let one = |id: &'static str, half: Half, deg: f32, seed: u32| {
-        el().size(CARD.0, 54.0).child(at(icon(&[id], seed, 0.92, deg.to_radians()), 2.0, 1.0)).child(at(
+        el().size(CARD.0, 54.0).child(at(icon(&[id], seed, 0.92, deg.to_radians(), 0.0), 2.0, 1.0)).child(at(
             chip(half, NO, seed, 0.66),
             34.0,
             36.0,
@@ -1081,7 +1163,7 @@ fn roles() -> El {
     for (k, (t, _)) in grounds.iter().enumerate() {
         e = e.child(at(plain(t, white(), cw), x0 + k as f32 * cw + 14.0, 12.0));
     }
-    let table: [(Role, &str, &str, [&str; 5]); 8] = [
+    let table: [(Role, &str, &str, [&str; 5]); 10] = [
         (Role::Title, "Title", "dialogs, sheets", ["", "", "", "App icon", ""]),
         (Role::Heading, "Heading", "sections, columns", ["", "", "", "Progress", ""]),
         (Role::LeadName, "Name, large", "pane, current folder", ["", "Сезон 5 - Дорога", "", "Big Buck Bunny", ""]),
@@ -1089,7 +1171,9 @@ fn roles() -> El {
         (Role::Item, "Item", "files, folders", ["Storyboards.pdf", "シーズン6 - 長い道のり", "", "", "Season 3 - Crossroads"]),
         (Role::Path, "Path", "destination, dialogs", ["~/Downloads/Sintel", "/Volumes/Archive/Series", "", "", ""]),
         (Role::Label, "Label", "settings, checkboxes, tabs", ["Network", "Apply to all", "Current theme", "", "Appearance"]),
-        (Role::Value, "Value", "figures, status, priority", ["312.0|MiB", "24|items", "100|%", "", "Checking"]),
+        (Role::Value, "Value", "figures, priority", ["312.0|MiB", "24|items", "100|%", "", "1.7|GiB"]),
+        (Role::Status, "Status", "what a torrent is doing", ["Downloading", "", "", "", "Checking"]),
+        (Role::AppState, "App state", "the status bar", ["Connected", "", "", "", ""]),
     ];
     for (i, (role, name, place, cells)) in table.into_iter().enumerate() {
         let y = top + i as f32 * rh;
@@ -1109,6 +1193,8 @@ fn roles() -> El {
                 let words = if role == Role::Value {
                     let (v, u) = t.split_once('|').unwrap_or((t, ""));
                     row().h(rh - 3.0).items_center().child(value(v, u, ink))
+                } else if role == Role::Status {
+                    row().h(rh - 3.0).items_center().child(status(t, ink))
                 } else {
                     say(role, t, ink, g, cw - 24.0, rh - 3.0)
                 };
@@ -1120,134 +1206,91 @@ fn roles() -> El {
     e
 }
 
-/// How many letters are inverted: the three rules side by side, in ransom letters and in one face.
-fn counts() -> El {
-    let (win_w, win_h) = crate::win();
-    let cw = (win_w - 20.0) / 3.0;
-    let mut e = el().size(win_w, win_h).fill(black());
-    let rules = [
-        ("A: exactly one (the original design)", Count::One),
-        ("B: a third of the letters, no limit", Count::Third),
-        ("C: a third, at most two", Count::Capped),
-    ];
-    let blocks: [(Role, &str, &[&str]); 2] = [
-        (
-            Role::Name,
-            "Ransom",
-            &[
-                "Sintel (4K)",
-                "Dark Hour",
-                "Big Buck Bunny (2008)",
-                "ubuntu-24.04.3-desktop-amd64.iso",
-                "The Long Way Home (2011-2018) Complete Series [1080p]",
-                "Сезон 5 - Дорога домой",
-                "シーズン6 - 長い道のり",
-            ],
-        ),
-        (
-            Role::Item,
-            "Inverted",
-            &[
-                "S01E01.mkv",
-                "Storyboards.pdf",
-                "Season 1 - The Beginning",
-                "Planet Earth (2006)/Season 1/S01E05 - Пустыни.mkv",
-                "Season 4 - The Winter Campaign (Extended Edition)",
-                "Сезон 5 - Дорога домой",
-                "シーズン6 - 長い道のり",
-            ],
-        ),
-    ];
-    for (k, (t, count)) in rules.into_iter().enumerate() {
-        let x = 18.0 + k as f32 * cw;
-        e = e.child(at(line(t, face("nunito", 14.0), white(), cw, 20.0), x, 12.0));
-        let mut y = 44.0;
-        for (role, what, names) in blocks {
-            e = e.child(at(plain(what, hex("#b5b2ab"), cw), x, y));
-            y += 22.0;
-            for t in names {
-                let l = Look3 { count, ..look(role) };
-                e = e.child(at(row().h(27.0).items_center().child(set_line(t, l, paper(), black(), cw - 22.0).0), x, y));
-                y += 27.0;
-            }
-            y += 14.0;
-        }
-    }
-    e
-}
-
-/// Titles and headings: round 2's, round 2's with its capitals as written, and the two versions.
+/// Titles and headings, laid out as the second column of round 3's comparison, to check against it.
 fn titles() -> El {
     let (win_w, win_h) = crate::win();
     let cw = (win_w - 16.0) / 4.0;
     let mut e = el().size(win_w, win_h).fill(hex(SHEET));
     let words = ["App icon", "Move Series poster.jpg to", "S01E01.mkv of Planet Earth (2006) is already in Series · 1 of 18"];
-    let heads = ["Pairs", "Icons", "Themes", "Progress", "Priority", "Status"];
-    for (k, t) in
-        ["Round 2's lettering", "The same, normal capitals", "Version 1: inverted", "Version 2: calm ransom"].into_iter().enumerate()
-    {
-        let x = 16.0 + k as f32 * cw;
-        e = e.child(at(line(t, face("nunito", 14.0), white(), cw, 20.0), x, 12.0));
-        let mut y = 44.0;
-        let w = cw - 46.0;
-        let of = |l: Look3| match k {
-            0 | 1 => Look3 { set: Set::Ransom, count: Count::One, ..l },
-            2 => Look3 { set: Set::Inverted, ..l },
-            _ => Look3 { set: Set::Calm, ..l },
-        };
-        for t in words {
-            let t = if k == 0 { old_caps(t) } else { t.to_owned() };
-            let (words, h) = title_as(&t, of(look(Role::Title)), w);
-            let (bw, bh) = (cw - 18.0, h + 14.0);
-            let q = vec![[-3.0, 2.0], [bw + 2.0, -3.0], [bw - 4.0, bh + 1.0], [6.0, bh + 1.0]];
-            let bar = el().size(bw, bh).child(layer(Shape::new().fill(q, paper()), bw, bh)).child(at(words, 14.0, 7.0));
-            e = e.child(at(bar, x, y));
-            y += bh + 14.0;
-        }
-        for (i, t) in heads.into_iter().enumerate() {
-            let t = if k == 0 { old_caps(t) } else { t.to_owned() };
-            let (one, h) = tag_as(&t, of(look(Role::Heading)), 200.0, true);
-            e = e.child(at(one, x + (i % 2) as f32 * 128.0, y));
-            y += if i % 2 == 1 { h + 10.0 } else { 0.0 };
+    let x = 16.0 + cw;
+    let mut y = 44.0;
+    for t in words {
+        let (words, h) = title(t, cw - 46.0);
+        let (bw, bh) = (cw - 18.0, h + 14.0);
+        let q = vec![[-3.0, 2.0], [bw + 2.0, -3.0], [bw - 4.0, bh + 1.0], [6.0, bh + 1.0]];
+        let bar = el().size(bw, bh).child(layer(Shape::new().fill(q, paper()), bw, bh)).child(at(words, 14.0, 7.0));
+        e = e.child(at(bar, x, y));
+        y += bh + 14.0;
+    }
+    for (i, t) in ["Pairs", "Icons", "Themes", "Progress", "Priority", "Status"].into_iter().enumerate() {
+        let (one, h) = tag(Role::Heading, t, 200.0, true);
+        e = e.child(at(one, x + (i % 2) as f32 * 128.0, y));
+        y += if i % 2 == 1 { h + 10.0 } else { 0.0 };
+    }
+    e
+}
+
+/// A pair's row in every state, side by side.
+fn pairs() -> El {
+    let (win_w, win_h) = crate::win();
+    let mut e = el().size(win_w, win_h).fill(hex(SHEET));
+    let cw = (win_w - 30.0) / 4.0;
+    let states = [("Idle", State::Rest), ("Pointer over it", State::Hover), ("Keyboard on it", State::Focus), ("Selected", State::Chosen)];
+    for (k, (t, st)) in states.into_iter().enumerate() {
+        let x = 30.0 + k as f32 * cw;
+        e = e.child(at(plain(t, paper(), cw), x, 14.0));
+        for (j, i) in [0, 1, 5].into_iter().enumerate() {
+            let r = icon_row(&PAIRS[i], i, cw - 34.0, 58.0, Amounts::of(st), [NO; 3]);
+            e = e.child(at(r, x, 46.0 + j as f32 * 74.0));
         }
     }
     e
 }
 
-/// Round 2's capitals: Phantom's own words in capitals with some vowels lowered.
-fn old_caps(t: &str) -> String {
-    let own = t.replace("Series poster.jpg", "").replace("S01E01.mkv", "").replace("Planet Earth (2006)", "").replace("Series", "");
-    let seed = key_seed(t);
-    t.split_inclusive(' ')
-        .map(|w| {
-            if !own.contains(w.trim()) {
-                return w.to_owned();
-            }
-            w.chars()
-                .enumerate()
-                .map(
-                    |(k, c)| {
-                        if k > 0 && vowel(c) && noise(seed.wrapping_add(k as u32 * 13) + 9) > 0.35 { c } else { c.to_ascii_uppercase() }
-                    },
-                )
-                .collect()
-        })
-        .collect()
+/// Every state the app's status bar has words for (`client/src/display/connection.rs`), the wrong
+/// ones in the error red, as the app sets them.
+fn app_states() -> El {
+    let (win_w, win_h) = crate::win();
+    let mut e = el().size(win_w, win_h).fill(red());
+    let states = [
+        ("Connected", true, false),
+        ("Peers can't connect", true, false),
+        ("Connecting…", false, false),
+        ("Starting the service…", false, false),
+        ("Restarting the service…", false, false),
+        ("Disconnected", false, true),
+        ("Phantom was updated", false, true),
+        ("An older Phantom service won't stop", false, true),
+    ];
+    for (k, (t, speeds, wrong)) in states.into_iter().enumerate() {
+        e = e.child(at(status_bar(win_w - PADL * 2.0, t, speeds, wrong), PADL, 14.0 + k as f32 * 44.0));
+    }
+    e
 }
-pub fn view(s: &S) -> El {
+
+pub fn scene(s: &mut S) {
+    super::text_r1::scene(s);
+    if env("P5_SCENE").as_deref() == Some("icons") {
+        s.selected = Some(0);
+    }
+}
+
+pub fn view(s: &S, reduced: bool) -> El {
     set_text_dir(1);
+    REDUCED.set(reduced);
     let (w, h) = crate::win();
     let over = |base: El, over: El| el().size(w, h).child(base).child(at(over, 0.0, 0.0));
     match env("P5_SCENE").as_deref() {
         Some("icons") => over(settings(s), icons(s)),
-        Some("folders") => over(main_window(s, false), folders(s)),
-        Some("clash") => over(main_window(s, false), clash(s)),
+        Some("folders") => over(main_window(s, Data::Usual), folders(s)),
+        Some("clash") => over(main_window(s, Data::Usual), clash(s)),
         Some("settings") => settings(s),
-        Some("icons-close") => icons_close(),
-        Some("lists") => main_window(s, true),
+        Some("lists") => main_window(s, Data::Hard),
+        Some("statuses") => main_window(s, Data::Statuses),
         Some("roles") => roles(),
-        Some("counts") => counts(),
         Some("titles") => titles(),
-        _ => main_window(s, false),
+        Some("pairs") => pairs(),
+        Some("app-states") => app_states(),
+        _ => main_window(s, Data::Usual),
     }
 }
