@@ -279,8 +279,8 @@ fn sheet(s: &S, p: &Parts) -> El {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let p = &themes::PARTS;
-    if s.text_round && foundation::text_r2::on() {
-        foundation::text_r2::view(s)
+    if s.text_round && foundation::text_r3::on() {
+        foundation::text_r3::view(s)
     } else if s.text_round {
         foundation::text_r1::view(s)
     } else if let Some(b) = s.board {

@@ -9,7 +9,7 @@
 //! zero opacity and inert.
 
 pub mod text_r1;
-pub mod text_r2;
+pub mod text_r3;
 mod titled;
 
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, col, el, row, text};

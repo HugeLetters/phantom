@@ -1,15 +1,8 @@
-//! Text round 2 (#1012): direction 1 with what the user picked from 2 and 3, in two amounts of
-//! ransom lettering. `P5_SET=a`: titles, headings, setting names and every name. `P5_SET=b`:
-//! titles and headings only, names in Jost Heavy. `P5_SCENE` as in [`super::text_r1`], plus
-//! `lists` (the main window, narrow, with names that stress the lettering) and `pair` (Settings'
-//! icon pair both ways); `P5_PAIR` is `toward` or `apart`, how that pair leans in Settings.
-//!
-//! The lettering is SPEC's: one ink, the first letter a larger slab capital, some letters in the
-//! slab face (at most half of a word), the rest in the rounded one with a few in the geometric
-//! one, and exactly one letter, never the first, inverted. Phantom's own words are set in
-//! capitals, some of them lowered; a name keeps its own case, so it's never misquoted.
-
-use std::sync::LazyLock;
+//! Text round 3 (#1012): every text has a [`Role`], and one table, [`look`], says how each role is
+//! set: in ransom letters (mixed faces, some letters inverted) or in one face with some letters
+//! inverted. Nothing at a call site changes a role's look. `P5_SCENE` as in [`super::text_r1`],
+//! plus `lists` (the main window, narrow, with names that stress the lettering), `roles`, `counts`
+//! and `titles` (the comparison sheets).
 
 use rune::Pixels;
 
@@ -22,13 +15,8 @@ use super::*;
 use crate::common::set_text_dir;
 use crate::themes::{PARTS, step_offset};
 
-/// Whether names are in ransom letters too (`P5_SET=a`).
-fn full() -> bool {
-    static A: LazyLock<bool> = LazyLock::new(|| env("P5_SET").as_deref() != Some("b"));
-    *A
-}
 pub fn on() -> bool {
-    env("P5_SET").is_some()
+    env("P5_SCENE").is_some() && env("P5_DIR").is_none()
 }
 
 const SHEET: &str = "#424242";
@@ -38,20 +26,94 @@ fn off_grey() -> Color {
     hex("#9a9792")
 }
 
-// ------------------------------------------------------------------ the lettering
+// ------------------------------------------------------------------ the roles
 
-/// A piece of a label: Phantom's own words, or a name (kept in its own case).
-#[derive(Clone, Copy)]
-enum Bit<'a> {
-    Own(&'a str),
-    Name(&'a str),
+/// What a text is. Every text in these windows has one, and [`look`] is the only place that says
+/// how one is drawn.
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    /// A dialog's or sheet's title.
+    Title,
+    /// A section's or a column's heading.
+    Heading,
+    /// The name of a torrent or an app icon.
+    Name,
+    /// The one name what's below belongs to: the torrent in the details pane, the current folder.
+    LeadName,
+    /// An entry of a list of files or folders.
+    Item,
+    Path,
+    /// A setting's name, a checkbox's line.
+    Label,
+    /// A figure, a status, a priority.
+    Value,
 }
+
+/// How letters are set.
+#[derive(Clone, Copy, PartialEq)]
+enum Set {
+    /// Mixed faces and sizes, some letters inverted.
+    Ransom,
+    /// The heavy faces only, nearly one size.
+    Calm,
+    /// One face, some letters inverted.
+    Inverted,
+    Plain,
+}
+
+/// How many letters are inverted, of a label's `n`.
+#[derive(Clone, Copy, PartialEq)]
+enum Count {
+    One,
+    Third,
+    Capped,
+}
+impl Count {
+    fn of(self, n: usize) -> usize {
+        match self {
+            Count::One => 1,
+            Count::Third => (n / 3).max(1),
+            Count::Capped => (n / 3).clamp(1, env("P5_CAP").and_then(|c| c.parse().ok()).unwrap_or(2)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Look3 {
+    set: Set,
+    face: &'static str,
+    size: f32,
+    count: Count,
+}
+
+/// The table: role to look. `P5_T=1|2` sets titles and headings inverted or in calm ransom, and
+/// `P5_N=one|third|capped` how many letters are inverted, for comparison.
+fn look(role: Role) -> Look3 {
+    let count = match env("P5_N").as_deref() {
+        Some("one") => Count::One,
+        Some("third") => Count::Third,
+        _ => Count::Capped,
+    };
+    let head = if env("P5_T").as_deref() == Some("2") { Set::Calm } else { Set::Inverted };
+    let (set, face, size) = match role {
+        Role::Title => (head, "jost", 21.0),
+        Role::Heading => (head, "jost", 13.5),
+        Role::Name => (Set::Ransom, "nunito", 14.0),
+        Role::LeadName => (Set::Ransom, "nunito", 17.0),
+        Role::Item => (Set::Inverted, "nunito", 13.5),
+        Role::Path => (Set::Inverted, "nunito", 13.0),
+        Role::Label => (Set::Inverted, "nunito", 14.5),
+        Role::Value => (Set::Plain, "jost", 14.0),
+    };
+    Look3 { set, face, size, count }
+}
+
+// ------------------------------------------------------------------ the lettering
 
 struct Glyph {
     s: String,
     font: TextStyle,
     boxed: bool,
-    turn: f32,
     w: f32,
     space: bool,
 }
@@ -63,85 +125,129 @@ fn latin(c: char) -> bool {
 fn cyrillic(c: char) -> bool {
     ('\u{400}'..='\u{4ff}').contains(&c)
 }
+/// Kana and ideographs, but for the long-vowel dash and the small kana.
+fn japanese(c: char) -> bool {
+    (('\u{3041}'..='\u{30fa}').contains(&c) || ('\u{4e00}'..='\u{9fff}').contains(&c))
+        && !"ぁぃぅぇぉっゃゅょァィゥェォッャュョ".contains(c)
+}
 fn vowel(c: char) -> bool {
     "AEIOUYАЕЁИОУЫЭЮЯ".contains(c.to_uppercase().next().unwrap_or(c))
 }
 
-/// The letters of `bits` at `size` (a button's is 14). `dense`, for titles and headings: Jost Heavy
-/// and Nunito change places, so large letters stay as heavy as the title bar's.
-fn glyphs(bits: &[Bit], size: f32, seed: u32, dense: bool) -> Vec<Glyph> {
-    let mut chars: Vec<(char, bool)> = vec![];
-    for b in bits {
-        match b {
-            Bit::Own(t) => chars.extend(t.to_uppercase().chars().map(|c| (c, true))),
-            Bit::Name(t) => chars.extend(t.chars().map(|c| (c, false))),
+/// Which letters are inverted: never the first, not a file's extension, and no thin letter or one
+/// that hangs below the line where there's another; spread over the label, never two in a row.
+fn inverted(chars: &[char], seed: u32, count: Count) -> Vec<usize> {
+    let n = chars.len();
+    let letter = |k: usize| latin(chars[k]) || cyrillic(chars[k]) || japanese(chars[k]);
+    let first = (0..n).find(|&k| !chars[k].is_whitespace()).unwrap_or(0);
+    let ext = chars.iter().rposition(|&c| c == '.').filter(|&d| n - d <= 6 && n - d > 1).unwrap_or(n);
+    let all = (0..ext).filter(|&k| letter(k)).count();
+    let mut pool: Vec<usize> = (first + 1..ext).filter(|&k| letter(k) && !"iljtfrIgpqyQруфцщ".contains(chars[k])).collect();
+    let word = |k: usize| {
+        let from = (0..k).rev().find(|&j| !letter(j)).map_or(0, |j| j + 1);
+        (k..n).find(|&j| !letter(j)).unwrap_or(n) - from
+    };
+    // Two in "of" and "of" look like a mistake.
+    if pool.iter().any(|&k| word(k) > 2) && !pool.iter().any(|&k| japanese(chars[k])) {
+        pool.retain(|&k| word(k) > 2 || chars[k].is_uppercase());
+    }
+    if pool.is_empty() {
+        pool = (first + 1..n).filter(|&k| letter(k)).collect();
+    }
+    let want = count.of(all).min(pool.len());
+    if want == 0 {
+        return vec![];
+    }
+    if count == Count::One {
+        return vec![pool[(seed / 3) as usize % pool.len()]];
+    }
+    let gap = if count == Count::Third { 2 } else { 3 };
+    let mut out: Vec<usize> = vec![];
+    for i in 0..want {
+        let part = &pool[i * pool.len() / want..(i + 1) * pool.len() / want];
+        let free: Vec<usize> = part.iter().copied().filter(|&k| out.last().is_none_or(|&l| k >= l + gap)).collect();
+        if !free.is_empty() {
+            out.push(free[(noise(seed.wrapping_add(i as u32 * 31 + 7)) * free.len() as f32) as usize % free.len()]);
         }
     }
+    out
+}
+
+/// `t` in `l`'s letters.
+fn glyphs(t: &str, l: Look3, seed: u32) -> Vec<Glyph> {
+    let size = l.size;
+    let chars: Vec<char> = t.chars().collect();
     let n = chars.len();
-    let letter = |k: usize| latin(chars[k].0) || cyrillic(chars[k].0);
-    let first = (0..n).find(|&k| !chars[k].0.is_whitespace()).unwrap_or(0);
+    let letter = |k: usize| latin(chars[k]) || cyrillic(chars[k]);
+    let first = (0..n).find(|&k| !chars[k].is_whitespace()).unwrap_or(0);
     let rnd = |k: usize, salt: u32| noise(seed.wrapping_add(k as u32 * 13).wrapping_add(salt));
+    let boxed = if l.set == Set::Plain { vec![] } else { inverted(&chars, seed, l.count) };
+    let mixed = matches!(l.set, Set::Ransom | Set::Calm);
     // The slab letters: some vowels of each word, by chance, at most half of the word, and at
     // least one in the label.
     let mut slab: Vec<usize> = vec![];
     let mut k = 0;
-    while k < n {
+    while mixed && k < n {
         if !letter(k) {
             k += 1;
             continue;
         }
         let end = (k..n).find(|&j| !letter(j)).unwrap_or(n);
-        let mut some: Vec<usize> = (k..end).filter(|&j| j != first && vowel(chars[j].0) && rnd(j, 9) > 0.35).collect();
+        let mut some: Vec<usize> = (k..end).filter(|&j| j != first && vowel(chars[j]) && rnd(j, 9) > 0.35).collect();
         some.truncate((end - k) / 2);
         slab.extend(some);
         k = end;
     }
     let after: Vec<usize> = (first + 1..n).filter(|&k| letter(k)).collect();
-    if slab.is_empty() && !after.is_empty() {
+    if mixed && slab.is_empty() && !after.is_empty() {
         slab.push(after[(seed / 7) as usize % after.len()]);
     }
-    // The inverted letter: never the first, and not a file's extension or a thin letter where
-    // there's another.
-    let ext = chars.iter().rposition(|c| c.0 == '.').filter(|&d| n - d <= 6 && n - d > 1 && !chars[d + 1].1).unwrap_or(n);
-    let mut pool: Vec<usize> = after.iter().copied().filter(|&k| k < ext && !"iljtfrI".contains(chars[k].0)).collect();
-    if pool.len() < 2 {
-        pool = after.clone();
-    }
-    let boxed = (!pool.is_empty()).then(|| pool[(seed / 3) as usize % pool.len()]);
-    let rest = if dense { "jost" } else { "nunito" };
     let lh = size * 1.26;
     let styled = |f: TextStyle| TextStyle { line_height: lh, ..f };
+    let base = styled(face(l.face, size));
     let mut out: Vec<Glyph> = vec![];
     let mut run = false;
-    for (k, &(c, own)) in chars.iter().enumerate() {
-        if !letter(k) && k != first || !letter(k) && !c.is_ascii_digit() {
-            // Digits, marks, and letters none of the three faces has: a run in one face.
-            let font = styled(face(rest, size));
-            if run && !c.is_whitespace() {
+    for (k, &c) in chars.iter().enumerate() {
+        let inv = boxed.contains(&k);
+        if c.is_whitespace() {
+            out.push(Glyph { s: c.to_string(), font: base, boxed: false, w: 0.0, space: true });
+            run = false;
+            continue;
+        }
+        let single = mixed && (letter(k) || k == first && c.is_ascii_digit());
+        if !single {
+            // One face: a run, cut only at an inverted letter.
+            if run && !inv {
                 out.last_mut().unwrap().s.push(c);
             } else {
-                out.push(Glyph { s: c.to_string(), font, boxed: false, turn: 0.0, w: 0.0, space: c.is_whitespace() });
+                out.push(Glyph { s: c.to_string(), font: base, boxed: inv, w: 0.0, space: false });
             }
-            run = !c.is_whitespace();
+            run = !inv;
             continue;
         }
         run = false;
         // Besley has no Cyrillic: Jost takes its part.
         let serif = if cyrillic(c) { "jost" } else { "besley" };
         let cap = size * 0.75;
-        let (g, f) = if k == first {
-            (c.to_string(), face(serif, size * 18.0 / 14.0))
+        let f = if l.set == Set::Calm {
+            if k == first {
+                face(serif, size * 1.1)
+            } else if slab.contains(&k) {
+                face(serif, size)
+            } else {
+                base
+            }
+        } else if k == first {
+            face(serif, size * 18.0 / 14.0)
         } else if slab.contains(&k) {
-            (if own { c.to_lowercase().collect() } else { c.to_string() }, face(serif, size * 14.5 / 14.0))
+            face(serif, size * 14.5 / 14.0)
         } else if rnd(k, 0) > 0.6 {
-            let pick = (rnd(k, 4) * 3.0) as usize % 3;
-            let (f, ratio) = [(if dense { "nunito" } else { "jost" }, 0.70), (serif, 0.72), (rest, 0.72)][pick];
-            (c.to_string(), face(f, cap / ratio))
+            let (f, ratio) = [("jost", 0.70), (serif, 0.72), (l.face, 0.72)][(rnd(k, 4) * 3.0) as usize % 3];
+            face(f, cap / ratio)
         } else {
-            (c.to_string(), face(rest, size))
+            base
         };
-        let turn = (rnd(k, 2) - 0.5) * if own { 0.12 } else { 0.09 };
-        out.push(Glyph { s: g, font: styled(f), boxed: boxed == Some(k), turn, w: 0.0, space: false });
+        out.push(Glyph { s: c.to_string(), font: styled(f), boxed: inv, w: 0.0, space: false });
     }
     for g in &mut out {
         g.w = if g.space { size * 0.27 } else { width(&g.s, g.font) + if g.boxed { size * 0.22 } else { 0.0 } };
@@ -153,6 +259,8 @@ fn total(g: &[Glyph]) -> f32 {
     g.iter().map(|g| g.w).sum()
 }
 
+/// The letters stand upright: the app sets a text as one text, which can mix faces and put a box
+/// behind a letter, but can't turn one.
 fn drawn(g: Vec<Glyph>, ink: Color, ground: Color) -> El {
     let mut r = row().items_baseline();
     for g in g {
@@ -166,7 +274,7 @@ fn drawn(g: Vec<Glyph>, ink: Color, ground: Color) -> El {
         } else {
             row().items_baseline().child(t.color(ink))
         };
-        r = r.child(if g.turn == 0.0 { e } else { e.rotate(g.turn).instant_changes() });
+        r = r.child(e);
     }
     r
 }
@@ -178,68 +286,41 @@ fn kept(name: &str, keep: usize) -> String {
         return name.to_owned();
     }
     let head = keep.div_ceil(2);
-    format!("{}…{}", c[..head].iter().collect::<String>().trim_end(), c[c.len() - (keep - head)..].iter().collect::<String>().trim_start())
+    format!(
+        "{}…{}",
+        c[..head].iter().collect::<String>().trim_end_matches([' ', '.', '-']),
+        c[c.len() - (keep - head)..].iter().collect::<String>().trim_start_matches([' ', '.', '-'])
+    )
 }
 
-/// One line of ransom letters at most `w` wide, a name too long for it cut in the middle.
-fn ransom_line(bit: Bit, size: f32, ink: Color, ground: Color, w: f32, dense: bool) -> (El, f32) {
-    let (Bit::Own(t) | Bit::Name(t)) = bit;
+/// One line in `l`'s letters at most `w` wide, cut in the middle if it's too long; and its width.
+fn set_line(t: &str, l: Look3, ink: Color, ground: Color, w: f32) -> (El, f32) {
     let seed = key_seed(t);
     let mut keep = t.chars().count();
     loop {
-        let s = kept(t, keep);
-        let g = glyphs(&[if matches!(bit, Bit::Own(_)) { Bit::Own(&s) } else { Bit::Name(&s) }], size, seed, dense);
+        let g = glyphs(&kept(t, keep), l, seed);
         let tw = total(&g);
         if tw <= w || keep < 8 {
             return (drawn(g, ink, ground), tw);
         }
-        keep -= (((tw - w) / (size * 0.62)) as usize).max(1).min(keep - 7);
+        keep -= (((tw - w) / (l.size * 0.62)) as usize).max(1).min(keep - 7);
     }
 }
 
-/// A name in a `w` × `h` box: ransom letters, or Jost Heavy.
-fn name(t: &str, size: f32, ink: Color, ground: Color, w: f32, h: f32) -> El {
-    if full() {
-        row().w(w).h(h).items_center().child(ransom_line(Bit::Name(t), size, ink, ground, w, false).0)
-    } else {
-        line(t, face("jost", size * 1.03), ink, w, h)
-    }
-}
-/// A setting's name, or an own word where a name could be.
-fn label(t: &str, size: f32, ink: Color, ground: Color, w: f32, h: f32) -> El {
-    if full() {
-        row().w(w).h(h).items_center().child(ransom_line(Bit::Own(t), size, ink, ground, w, false).0)
-    } else {
-        line(t, face("jost", size * 1.1), ink, w, h)
-    }
+/// A text of `role` in a `w` × `h` box.
+fn say(role: Role, t: &str, ink: Color, ground: Color, w: f32, h: f32) -> El {
+    row().w(w).h(h).items_center().child(set_line(t, look(role), ink, ground, w).0)
 }
 
-/// A file's path in a list: its folder in the plain face, the file's own name in the names' one.
-fn file_name(t: &str, size: f32, ink: Color, ground: Color, w: f32, h: f32) -> El {
-    let cut = t.rfind('/').map_or(0, |k| k + 1);
-    if cut == 0 {
-        return name(t, size, ink, ground, w, h);
-    }
-    let font = detail_font(size - 0.5);
-    let fw = width(&t[..cut], font) + 0.5;
-    row().w(w).h(h).items_center().child(row().w(fw).child(text(t[..cut].to_owned()).font(font).color(ink))).child(name(
-        &t[cut..],
-        size,
-        ink,
-        ground,
-        w - fw,
-        h,
-    ))
+/// A dialog's title, at most two lines of `w`, as large as fits; its height.
+fn title(t: &str, w: f32) -> (El, f32) {
+    title_as(t, look(Role::Title), w)
 }
-
-/// A dialog's title in ransom letters, at most two lines of `w`, as large as fits; its height.
-fn ransom_title(bits: &[Bit], w: f32) -> (El, f32) {
-    let all: String = bits.iter().map(|&(Bit::Own(t) | Bit::Name(t))| t).collect();
-    let mut size = 21.0;
+fn title_as(t: &str, mut l: Look3, w: f32) -> (El, f32) {
     loop {
         let mut lines: Vec<Vec<Glyph>> = vec![vec![]];
         let mut word: Vec<Glyph> = vec![];
-        let mut g = glyphs(bits, size, key_seed(&all), true).into_iter().peekable();
+        let mut g = glyphs(t, l, key_seed(t)).into_iter().peekable();
         while let Some(x) = g.next() {
             let space = x.space;
             word.push(x);
@@ -251,7 +332,7 @@ fn ransom_title(bits: &[Bit], w: f32) -> (El, f32) {
                 lines.last_mut().unwrap().append(&mut word);
             }
         }
-        if lines.len() <= 2 || size < 15.0 {
+        if lines.len() <= 2 || l.size < 15.0 {
             let n = lines.len() as f32;
             let mut c = el().size(w, n * 25.0);
             for (k, l) in lines.into_iter().enumerate() {
@@ -259,14 +340,17 @@ fn ransom_title(bits: &[Bit], w: f32) -> (El, f32) {
             }
             return (c, n * 25.0);
         }
-        size -= 0.5;
+        l.size -= 0.5;
     }
 }
 
-/// A heading on its own off-white tag; and its height.
-fn tag(bit: Bit, size: f32, most: f32, shadow: bool) -> (El, f32) {
-    let (words, ww) = ransom_line(bit, size, black(), paper(), most, true);
-    let (tw, h) = (ww + 28.0, size * 1.65);
+/// A text on its own off-white tag; and its height.
+fn tag(role: Role, t: &str, most: f32, shadow: bool) -> (El, f32) {
+    tag_as(t, look(role), most, shadow)
+}
+fn tag_as(t: &str, l: Look3, most: f32, shadow: bool) -> (El, f32) {
+    let (words, ww) = set_line(t, l, black(), paper(), most);
+    let (tw, h) = (ww + 28.0, l.size * 1.7);
     let q = vec![[0.0, 3.0], [tw + 4.0, -1.0], [tw - 3.0, h], [5.0, h + 2.0]];
     let mut sh = Shape::new();
     if shadow {
@@ -280,12 +364,15 @@ fn tag(bit: Bit, size: f32, most: f32, shadow: bool) -> (El, f32) {
     (e, h + 5.0)
 }
 
-/// A number, and its unit after it in the plain face; one ink.
-fn number(value: &str, unit: &str, size: f32, ink: Color) -> El {
-    let r = row().items_baseline().gap(4.0).child(text(value.to_owned()).font(number_font(size)).color(ink));
-    if unit.is_empty() { r } else { r.child(text(unit.to_owned()).font(detail_font(11.5)).color(ink)) }
+/// A value, and its unit after it, small, in the plain face; one ink.
+fn value(v: &str, unit: &str, ink: Color) -> El {
+    let l = look(Role::Value);
+    let r = row().items_baseline().child(text(v.to_owned()).font(number_font(l.size)).color(ink));
+    if unit.is_empty() {
+        return r;
+    }
+    r.gap(if unit == "%" { 1.5 } else { 4.0 }).child(text(unit.to_owned()).font(detail_font(l.size * 0.82)).color(ink))
 }
-
 fn chevron(ink: Color) -> El {
     el().size(7.0, 12.0).child(layer(Shape::new().fill(vec![[0.0, 1.0], [7.0, 6.0], [1.0, 12.0], [2.6, 6.2]], ink), 7.0, 12.0))
 }
@@ -381,31 +468,10 @@ fn lean(seed: u32) -> f32 {
 
 // ------------------------------------------------------------------ the chips
 
-/// The smallest convex outline round `p`, clockwise as the other cuts are.
-fn hull(mut p: Pts) -> Pts {
-    p.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let half = |p: &mut dyn Iterator<Item = [f32; 2]>| {
-        let mut out: Pts = vec![];
-        for q in p {
-            while let [.., a, b] = out[..]
-                && (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) <= 0.0
-            {
-                out.pop();
-            }
-            out.push(q);
-        }
-        out.pop();
-        out
-    };
-    let mut out = half(&mut p.iter().copied());
-    out.extend(half(&mut p.iter().rev().copied()));
-    out
-}
-
 const CHIP: (f32, f32) = (32.0, 24.0);
 
 /// An appearance's chip, `k` times its size. The one in use is red in a double frame, larger.
-/// ◐'s two halves are slid apart along the cut, as the cards' are.
+/// None is cut: ◐ is a half-filled disc on the light one's ground.
 fn chip(half: Half, st: ChipState, seed: u32, k: f32) -> El {
     let (w, h) = (CHIP.0 * k, CHIP.1 * k);
     let (cx, cy) = (w / 2.0, h / 2.0);
@@ -414,76 +480,38 @@ fn chip(half: Half, st: ChipState, seed: u32, k: f32) -> El {
     let lift = k * if st.hover { 1.1 } else { 1.0 };
     let turn = (r(9) - 0.5) * 0.24 + if st.hover { 0.09 } else { 0.0 };
     let shape: Pts = turned(&q, turn, 0.0, 0.0).into_iter().map(|p| [cx + p[0] * lift, cy + p[1] * lift]).collect();
-    let cut = turn - (41.0f32 + 8.0 * (r(10) - 0.5)).to_radians();
-    let dir = [cut.cos(), cut.sin()];
-    let slide = 1.4 * lift;
-    let both = matches!(half, Half::Both);
-    // What's cut, with how far each piece slides and whether it's the light one.
-    let pieces: Vec<(Pts, [f32; 2], bool)> = if both {
-        [true, false]
-            .into_iter()
-            .map(|up| {
-                let by = if up { slide } else { -slide };
-                (half_plane([cx, cy], dir, up, 0.45 * lift), [dir[0] * by, dir[1] * by], up)
-            })
-            .collect()
-    } else {
-        vec![(vec![[-99.0, -99.0], [99.0, -99.0], [99.0, 99.0], [-99.0, 99.0]], [0.0, 0.0], half == Half::Light)]
-    };
-    let faces: Vec<Pts> = pieces.iter().map(|(c, by, _)| moved(&clip_convex(&shape, c), by[0], by[1])).collect();
     let mut sh = Shape::new();
-    let all = |mut sh: Shape, d: f32, by: [f32; 2], c: Color| {
-        for f in &faces {
-            sh = sh.fill(moved(&inflate(f, d * lift), by[0] * lift, by[1] * lift), c);
-        }
-        sh
-    };
     if st.focus {
-        sh = all(sh, 1.8, [3.6, 3.4], cyan());
+        sh = sh.fill(moved(&inflate(&shape, 1.8 * lift), 3.6 * lift, 3.4 * lift), cyan());
     } else if st.hover {
-        sh = all(all(sh, 0.0, [-3.6, -2.4], cyan()), 0.0, [3.8, 2.6], red());
+        sh = sh.fill(moved(&shape, -3.6 * lift, -2.4 * lift), cyan()).fill(moved(&shape, 3.8 * lift, 2.6 * lift), red());
     } else if !st.chosen {
-        sh = all(sh, 1.0, [2.6, 2.6], black());
+        sh = sh.fill(moved(&inflate(&shape, lift), 2.6 * lift, 2.6 * lift), black());
     }
     if st.chosen {
-        // One frame round both halves: each half's own would end in long spikes.
-        let whole = hull(faces.iter().flatten().copied().collect());
         for (d, c) in [(5.0, paper()), (3.4, black()), (1.7, paper())] {
-            sh = sh.fill(inflate(&whole, d * lift), c);
+            sh = sh.fill(inflate(&shape, d * lift), c);
         }
     } else {
-        sh = all(sh, 1.4, [0.0, 0.0], paper());
+        sh = sh.fill(inflate(&shape, 1.4 * lift), paper());
     }
-    for ((_, by, light), f) in pieces.iter().zip(&faces) {
-        let (ground, ink) = match (st.chosen, light) {
-            (true, _) => (red(), white()),
-            (_, true) => (paper(), black()),
-            _ => (black(), paper()),
-        };
-        // Inside its own rim, so ◐'s halves keep a line between them.
-        sh = sh.fill(if both { inflate(f, -0.35 * lift) } else { f.clone() }, ground);
-        if both {
-            // Each half disc as its own arc, `gap` off the cut.
-            let side = if *light { -1.0 } else { 1.0f32 };
-            let disc = |r: f32, gap: f32| -> Pts {
-                (0..=24)
-                    .map(|i| {
-                        let a = std::f32::consts::PI * i as f32 / 24.0;
-                        let (u, v) = (a.cos() * r * lift, (a.sin() * r + gap) * side * lift);
-                        [cx + dir[0] * u - dir[1] * v + by[0], cy + dir[1] * u + dir[0] * v + by[1]]
-                    })
-                    .collect()
+    let (ground, ink) = match (st.chosen, half) {
+        (true, _) => (red(), white()),
+        (_, Half::Dark) => (black(), paper()),
+        _ => (paper(), black()),
+    };
+    sh = sh.fill(shape, ground);
+    sh = match half {
+        Half::Light => sun(sh, cx, cy, 7.2 * lift, ink),
+        Half::Dark => moon(sh, cx, cy, 6.0 * lift, ink),
+        Half::Both => {
+            let disc = |r: f32, from: f32, by: f32| -> Pts {
+                (0..=32).map(|i| from + by * i as f32 / 32.0).map(|a| [cx + a.cos() * r * lift, cy + a.sin() * r * lift]).collect()
             };
-            sh = sh.fill(disc(5.7, 0.45), ink);
-            if st.chosen && !light {
-                sh = sh.fill(disc(3.7, 1.8), red());
-            }
-        } else if *light {
-            sh = sun(sh, cx, cy, 7.2 * lift, ink);
-        } else {
-            sh = moon(sh, cx, cy, 6.0 * lift, ink);
+            let tau = std::f32::consts::TAU;
+            sh.fill(disc(6.4, 0.0, tau), ink).fill(disc(4.7, 0.0, tau), ground).fill(disc(5.2, tau / 4.0, tau / 2.0), ink)
         }
-    }
+    };
     el().size(w, h).child(layer(sh, w, h))
 }
 
@@ -499,23 +527,17 @@ fn folders(s: &S) -> El {
     // Where this list is: larger than the rows and out at their left.
     let here = "The Long Way Home (2011-2018) Complete Series [1080p]";
     let grey = hex(SHEET);
-    let sub = if full() {
-        ransom_line(Bit::Name(here), 15.5, paper(), grey, w - 4.0, false).0
-    } else {
-        line(here, face("jost", 16.5).italic(), paper(), w - 4.0, 24.0)
-    };
-    body = body.child(at(row().h(24.0).items_center().child(sub), 0.0, 2.0));
+    body = body.child(at(say(Role::LeadName, here, paper(), grey, w - 4.0, 24.0), 0.0, 2.0));
     for (i, (t, items)) in SEASONS.into_iter().enumerate().take(n) {
         let chosen = i == 2;
         let (ink, ground) = if chosen { (white(), red()) } else { (paper(), grey) };
         let st = if chosen { State::Chosen } else { State::Rest };
         let x = 14.0 + step_offset(i);
-        let end =
-            row().gap(9.0).items_center().child(number(items, if items == "1" { "item" } else { "items" }, 17.0, ink)).child(chevron(ink));
+        let end = row().gap(9.0).items_center().child(value(items, if items == "1" { "item" } else { "items" }, ink)).child(chevron(ink));
         let r = el()
             .size(w, rh)
             .child(layer(highlight(st, w, rh, 11 + i as u32 * 7), w, rh))
-            .child(at(name(t, 14.0, ink, ground, w - x - 104.0, rh), x, 0.0))
+            .child(at(say(Role::Item, t, ink, ground, w - x - 104.0, rh), x, 0.0))
             .child(at(row().w(w - 6.0 + step_offset(i) * 0.5).h(rh).items_center().justify_end().child(end), 0.0, 0.0));
         body = body.child(at(r, 0.0, top + i as f32 * rh));
     }
@@ -527,7 +549,7 @@ fn folders(s: &S) -> El {
         .child(el().grow(1.0))
         .child(button(s, &PARTS, "d-cancel", "CANCEL", false, |_| {}))
         .child(button(s, &PARTS, "d-move", "MOVE", true, |_| {}));
-    let title = ransom_title(&[Bit::Own("Move "), Bit::Name("Series poster.jpg"), Bit::Own(" to")], w - 66.0);
+    let title = title("Move Series poster.jpg to", w - 66.0);
     shell_with(s, 4, w, title, true, body_h, body, foot)
 }
 
@@ -545,13 +567,13 @@ fn icon_row(r: &IconRow, i: usize, w: f32, h: f32, st: State, chips: [ChipState;
         .child(at(icon(r.ids, seed, 1.0, lean(seed)), px, (h - CARD.1) / 2.0));
     let nw = w - x - 10.0;
     if !r.chips {
-        return e.child(at(name(r.name, 15.5, ink, ground, nw, h - 2.0), x, 0.0));
+        return e.child(at(say(Role::Name, r.name, ink, ground, nw, h - 2.0), x, 0.0));
     }
     let mut strip = row().gap(7.0);
     for (k, half) in [Half::Both, Half::Light, Half::Dark].into_iter().enumerate() {
         strip = strip.child(chip(half, chips[k], seed + k as u32, 1.0));
     }
-    e.child(at(name(r.name, 14.0, ink, ground, nw, 22.0), x, 3.0)).child(at(strip, x - 3.0, 28.0))
+    e.child(at(say(Role::Name, r.name, ink, ground, nw, 22.0), x, 3.0)).child(at(strip, x - 3.0, 28.0))
 }
 
 const NO: ChipState = ChipState { hover: false, chosen: false, focus: false };
@@ -568,7 +590,7 @@ fn icons(s: &S) -> El {
     let mut lists = el();
     let mut y = 0.0;
     for (which, (t, list)) in [("Pairs", &PAIRS), ("Icons", &ICONS)].into_iter().enumerate() {
-        let (heading, hh) = tag(Bit::Own(t), 14.0, w, true);
+        let (heading, hh) = tag(Role::Heading, t, w, true);
         lists = lists.child(at(heading, 0.0, y));
         y += hh + 5.0;
         for (i, r) in list.iter().enumerate() {
@@ -588,7 +610,7 @@ fn icons(s: &S) -> El {
     let view = el().size(w + 2.0 * pad, body_h).clip_rounded(0.0).child(at(lists.size(w, y), pad, 0.0));
     let body = el().size(w, body_h).child(at(view, -pad, 0.0)).child(at(el().size(w, 1.0).fill(hex("#7a7a7a")), 0.0, body_h));
     let foot = row().w(w).items_center().child(el().grow(1.0)).child(button(s, &PARTS, "d-done", "DONE", true, |_| {}));
-    shell_with(s, 9, w, ransom_title(&[Bit::Own("App icon")], w - 28.0), false, body_h, body, foot)
+    shell_with(s, 9, w, title("App icon", w - 28.0), false, body_h, body, foot)
 }
 
 /// The App icon window's parts in every state.
@@ -599,7 +621,7 @@ fn icons_close() -> El {
     let rh = 58.0;
     let mut e = el().size(win_w, win_h).fill(hex(SHEET));
     let mut y = 14.0;
-    let (heading, hh) = tag(Bit::Own("Pairs"), 14.0, w, true);
+    let (heading, hh) = tag(Role::Heading, "Pairs", w, true);
     e = e.child(at(heading, 30.0, y));
     y += hh + 8.0;
     let rows: [(&IconRow, usize, State, [ChipState; 3]); 8] = [
@@ -631,26 +653,27 @@ fn icons_close() -> El {
 
 // ------------------------------------------------------------------ the conflict dialog, Show all
 
+/// The approved text button at rest on the dialog's grey: its letters in a thin black outline.
+fn text_button(t: &str) -> El {
+    let seed = key_seed(t);
+    let mut e = el();
+    for k in 0..12 {
+        let a = k as f32 * std::f32::consts::TAU / 12.0;
+        e = e.child(lettered(t, black(), black(), seed).pin(Some(a.cos() * 1.5), Some(a.sin() * 1.5), None, None));
+    }
+    e.child(lettered(t, paper(), hex(SHEET), seed)).scale(0.92)
+}
+
 fn clash(s: &S) -> El {
     let w = 484.0;
     let rh = 23.0;
     let (top, end) = (32.0, 36.0);
-    let title = ransom_title(
-        &[
-            Bit::Name("S01E01.mkv"),
-            Bit::Own(" of "),
-            Bit::Name("Planet Earth (2006)"),
-            Bit::Own(" is already in "),
-            Bit::Name("Series"),
-            Bit::Own(" · 1 of 18"),
-        ],
-        w - 66.0,
-    );
+    let title = title("S01E01.mkv of Planet Earth (2006) is already in Series · 1 of 18", w - 66.0);
     let n = (((room(title.1 / 25.0, w - 38.0) - top - end) / rh).floor() as usize).clamp(2, EPISODES.len());
     let list_h = n as f32 * rh;
     let body_h = top + list_h + end;
     let mut body = el().size(w, body_h);
-    let path = line("/Volumes/Archive/Series/Planet Earth (2006)/Season 1/S01E01.mkv", detail_font(13.0), paper(), w - 34.0, 22.0);
+    let path = say(Role::Path, "/Volumes/Archive/Series/Planet Earth (2006)/Season 1/S01E01.mkv", paper(), hex(SHEET), w - 34.0, 22.0);
     body = body.child(at(path, 0.0, 0.0)).child(at(folder_glyph(paper()), w - 24.0, 3.0));
     for (i, t) in EPISODES.iter().take(n).enumerate() {
         let chosen = i == 0;
@@ -658,7 +681,7 @@ fn clash(s: &S) -> El {
         let st = if chosen { State::Chosen } else { State::Rest };
         let x = 14.0 + step_offset(i);
         let e = el().size(w, rh).child(layer(highlight(st, w, rh, 31 + i as u32 * 5), w, rh)).child(at(
-            file_name(t, 13.0, ink, ground, w - x - 8.0, rh - 1.0),
+            say(Role::Item, t, ink, ground, w - x - 8.0, rh - 1.0),
             x,
             0.0,
         ));
@@ -668,10 +691,8 @@ fn clash(s: &S) -> El {
     let q = vec![[2.0, 1.0], [18.0, 0.0], [17.0, 17.0], [0.0, 16.0]];
     let check = Shape::new().fill(moved(&q, 3.0, 3.0), black()).fill(inflate(&q, 1.8), black()).fill(q, paper());
     body = body.child(at(el().size(20.0, 20.0).child(layer(check, 20.0, 20.0)), 4.0, y + 4.0));
-    let words = text("Apply to the remaining 17").font(detail_font(14.5)).color(paper());
-    body = body.child(at(row().h(26.0).items_center().child(words), 34.0, y + 1.0));
-    let quiet = lettered("HIDE LIST", paper(), hex(SHEET), key_seed("HIDE LIST")).scale(0.92);
-    body = body.child(at(row().w(w - 4.0).h(26.0).items_center().justify_end().child(quiet), 0.0, y));
+    body = body.child(at(say(Role::Label, "Apply to the remaining 17", paper(), hex(SHEET), 260.0, 26.0), 34.0, y + 1.0));
+    body = body.child(at(row().w(w - 4.0).h(26.0).items_center().justify_end().child(text_button("HIDE LIST")), 0.0, y));
     let foot = row()
         .w(w)
         .items_center()
@@ -744,28 +765,21 @@ fn torrent_list(s: &S, w: f32, rows: usize, hard: bool) -> (El, f32) {
     let (sw, sh_h) = (w - 10.0, h - 6.0);
     let sheet = jagged(0.0, 0.0, sw, sh_h, 1.2, 40.0, 77);
     let y0 = 34.0;
-    // The band sticks out past the sheet at both ends, and the sheet's white edge and black
-    // shadow go round it, so its red never meets the window's.
+    // The band stays inside the sheet.
     let (by, sel) = (y0 + 2.0 * TORRENT_H, rows > 2);
     let band = vec![
-        [-5.0, by + TORRENT_H / 2.0 + 2.0],
-        [7.0, by + 1.0],
-        [sw + 8.0, by - 1.0],
-        [sw + 1.0, by + TORRENT_H - 2.0],
-        [4.0, by + TORRENT_H],
+        [3.0, by + TORRENT_H / 2.0 + 2.0],
+        [11.0, by + 1.0],
+        [sw - 4.0, by - 1.0],
+        [sw - 10.0, by + TORRENT_H - 2.0],
+        [9.0, by + TORRENT_H],
     ];
     let mut sh = Shape::new().fill(moved(&sheet, 10.0, 9.0), black());
-    if sel {
-        sh = sh.fill(moved(&band, 7.0, 7.0), black());
-    }
     sh = sh.fill(inflate(&sheet, 3.5), paper());
-    if sel {
-        sh = sh.fill(inflate(&band, 3.5), paper());
-    }
     sh = sh.fill(sheet, black());
     sh = halftone(sh, sw - 8.0, sh_h - 6.0, 6.0, hex("#1e1e1e"), |x, y| ((x / (w - 14.0)) * (y / (h - 10.0)) * 3.4 - 0.6).max(0.0));
     if sel {
-        let sliver = moved(&living(sw * 0.36, TORRENT_H - 8.0, 3.0, 1.3, 7), sw * 0.6, by + 5.5);
+        let sliver = moved(&living(sw * 0.36, TORRENT_H - 8.0, 3.0, 1.3, 7), sw * 0.6 - 8.0, by + 5.5);
         sh = sh.fill(sliver, cyan()).fill(band, red());
     }
     let mut e = el().size(w, h).child(layer(sh, w, h));
@@ -774,7 +788,7 @@ fn torrent_list(s: &S, w: f32, rows: usize, hard: bool) -> (El, f32) {
     let name_w = cw - fixed;
     // The headings, on the approved strip.
     e = e.child(at(layer(Shape::new().fill(moved(&cut(sw - 12.0, 24.0, 12.0, 5), 6.0, 0.0), paper()), sw, 24.0), 0.0, 6.0));
-    let head = |t: &str| ransom_line(Bit::Own(t), 11.5, black(), paper(), 200.0, false).0;
+    let head = |t: &str| set_line(t, look(Role::Heading), black(), paper(), 200.0).0;
     e = e.child(at(row().h(24.0).items_center().child(head("Name")), x0 + 34.0, 6.0));
     let mut x = x0 + name_w;
     for (t, c) in columns() {
@@ -795,15 +809,18 @@ fn torrent_list(s: &S, w: f32, rows: usize, hard: bool) -> (El, f32) {
         }
         let play = matches!(t.kind, Kind::Paused | Kind::Error);
         r = r.child(at(row_button(play, 60 + i as u32), 2.0 + step, 7.0));
-        r = r.child(at(name(t.name, 14.0, ink, ground, name_w - 44.0 - step, TORRENT_H), 34.0 + step, 0.0));
+        r = r.child(at(say(Role::Name, t.name, ink, ground, name_w - 44.0 - step, TORRENT_H), 34.0 + step, 0.0));
         let mut x = name_w + step;
         for (c, w) in columns() {
-            let value = |v: &str| text(v.to_owned()).font(number_font(13.5)).color(if v == "–" && !on { off_grey() } else { ink });
+            let value = |v: &str| {
+                let (v, unit) = v.split_once(' ').unwrap_or((v, ""));
+                value(v, unit, ink)
+            };
             let cell = match *c {
                 "Progress" => (PARTS.progress)(s, &t, w - 14.0),
                 "Status" => {
                     let c = if t.kind == Kind::Error { hex("#ff4a55") } else { ink };
-                    text(t.status.to_uppercase()).font(face("jost", 12.5).tracking(0.3)).color(c)
+                    self::value(t.status, "", c)
                 }
                 "Down" if t.down != "–" => speed(t.down, true),
                 "Up" if t.up != "–" => speed(t.up, false),
@@ -865,18 +882,13 @@ fn main_window(s: &S, hard: bool) -> El {
         .size(inner, 28.0)
         .child(layer(strip, inner, 28.0))
         .child(at(ghost(30.0, Some(red())), 8.0, -7.0))
+        .child(at(row().h(24.0).items_center().child(value("Connected", "", paper())), 46.0, 0.0))
         .child(at(
-            row().h(24.0).items_center().child(ransom_line(Bit::Own("Connected"), 13.0, paper(), black(), 200.0, false).0),
-            46.0,
-            0.0,
-        ))
-        .child(at(
-            row()
-                .w(inner - 14.0)
-                .h(24.0)
-                .items_center()
-                .justify_end()
-                .child(text("↓ 68.0 MiB/s · ↑ 1.5 MiB/s").font(number_font(13.5)).color(paper())),
+            row().w(inner - 14.0).h(24.0).items_center().justify_end().gap(8.0).child(value("↓ 68.0", "MiB/s", paper())).child(value(
+                "↑ 1.5",
+                "MiB/s",
+                paper(),
+            )),
             0.0,
             0.0,
         ))
@@ -893,26 +905,26 @@ fn main_window(s: &S, hard: bool) -> El {
     let sh = Shape::new().fill(moved(&pane, 8.0, 7.0), black()).fill(inflate(&pane, 3.0), paper()).fill(pane, black());
     let mut e = el().size(w, h).child(layer(sh, w, h));
     let ink = paper();
-    e = e.child(at(tag(Bit::Name("Big Buck Bunny (2008)"), 18.0, w - 260.0, false).0, 0.0, 4.0));
+    e = e.child(at(tag(Role::LeadName, "Big Buck Bunny (2008)", w - 260.0, false).0, 0.0, 4.0));
     let sums = row()
         .w(w - 16.0)
         .h(26.0)
         .items_center()
         .justify_end()
         .gap(7.0)
-        .child(number("1.7", "GiB", 16.0, ink))
+        .child(value("1.7", "GiB", ink))
         .child(text("·").font(detail_font(13.0)).color(off_grey()))
-        .child(number("38.0", "MiB Off", 16.0, off_grey()));
+        .child(value("38.0", "MiB Off", off_grey()));
     e = e.child(at(sums, 0.0, 6.0));
-    e = e.child(at(line("~/Downloads/Big Buck Bunny (2008)", detail_font(12.5), ink, w * 0.6, 18.0), 16.0, 40.0));
+    e = e.child(at(say(Role::Path, "~/Downloads/Big Buck Bunny (2008)", ink, black(), w * 0.6, 18.0), 16.0, 40.0));
     let ty = 61.0;
-    e = e.child(layer(Shape::new().fill(vec![[12.0, ty + 2.0], [64.0, ty], [60.0, ty + 23.0], [6.0, ty + 25.0]], red()), w, h));
-    e = e.child(at(line("Files", face("nunito", 14.0), white(), 50.0, 24.0), 19.0, ty));
-    e = e.child(at(line("Info", face("nunito", 14.0), ink, 50.0, 24.0), 80.0, ty));
+    e = e.child(layer(Shape::new().fill(vec![[12.0, ty + 2.0], [67.0, ty], [63.0, ty + 23.0], [6.0, ty + 25.0]], red()), w, h));
+    e = e.child(at(say(Role::Label, "Files", white(), red(), 50.0, 24.0), 18.0, ty));
+    e = e.child(at(say(Role::Label, "Info", ink, black(), 50.0, 24.0), 80.0, ty));
     let hy = ty + 28.0;
     let (cp, cs, co) = (168.0, 100.0, 84.0);
     let name_w = w - cp - cs - co - 34.0;
-    e = e.child(layer(Shape::new().fill(moved(&cut(w - 14.0, 20.0, 9.0, 8), 6.0, hy), paper()), w, h));
+    e = e.child(layer(Shape::new().fill(moved(&cut(w - 14.0, 24.0, 12.0, 8), 6.0, hy), paper()), w, h));
     let heads = [
         ("File", 14.0, false),
         ("Progress", 14.0 + name_w, false),
@@ -920,14 +932,14 @@ fn main_window(s: &S, hard: bool) -> El {
         ("Priority", 14.0 + name_w + cp + cs + 18.0, false),
     ];
     for (t, x, right) in heads {
-        let r = row().w(if right { cs } else { 120.0 }).h(20.0).items_center();
+        let r = row().w(if right { cs } else { 120.0 }).h(24.0).items_center();
         let r = if right { r.justify_end() } else { r };
-        e = e.child(at(r.child(ransom_line(Bit::Own(t), 11.0, black(), paper(), 120.0, false).0), x, hy));
+        e = e.child(at(r.child(set_line(t, look(Role::Heading), black(), paper(), 120.0).0), x, hy));
     }
     let rh = 24.0;
     let mut plain = s.clone();
     plain.selected = None;
-    let fits = ((h - hy - 23.0) / rh).floor().max(0.0) as usize;
+    let fits = ((h - hy - 27.0) / rh).floor().max(0.0) as usize;
     for (k, (t, progress, kind, v, unit, prio)) in FILES.into_iter().take(fits).enumerate() {
         let off = prio == "Off";
         // Grey is only a file that's off, and then all of its row.
@@ -944,11 +956,11 @@ fn main_window(s: &S, hard: bool) -> El {
         let r = el()
             .size(w - 20.0, rh)
             .child(layer(sh, w - 20.0, rh))
-            .child(at(file_name(t, 13.5, ink, black(), name_w - 24.0, rh), 4.0 + step_offset(k), 0.0))
+            .child(at(say(Role::Item, t, ink, black(), name_w - 24.0, rh), 4.0 + step_offset(k), 0.0))
             .child(at(row().h(rh).items_center().child(bar), name_w + 4.0, 0.0))
-            .child(at(row().w(cs).h(rh).items_center().justify_end().child(number(v, unit, 14.5, ink)), name_w + cp + 4.0, 0.0))
-            .child(at(line(prio, detail_font(12.5), ink, co, rh), name_w + cp + cs + 22.0, 0.0));
-        e = e.child(at(r, 10.0, hy + 22.0 + k as f32 * rh));
+            .child(at(row().w(cs).h(rh).items_center().justify_end().child(value(v, unit, ink)), name_w + cp + 4.0, 0.0))
+            .child(at(row().h(rh).items_center().child(value(prio, "", ink)), name_w + cp + cs + 22.0, 0.0));
+        e = e.child(at(r, 10.0, hy + 26.0 + k as f32 * rh));
     }
     root.child(at(e, PADL, y)).child(foot)
 }
@@ -962,9 +974,8 @@ fn step_button(t: &str, seed: u32) -> El {
     el().size(w, h).center().child(layer(sh, w, h)).child(text(t.to_owned()).font(face("jost", 19.0)).color(paper()))
 }
 
-/// Settings' two previews, the light one's and the dark one's, leaning `toward` each other or apart.
-fn icon_pair(toward: bool) -> El {
-    let way = if toward { 1.0 } else { -1.0f32 };
+/// Settings' two previews, the light one's and the dark one's, leaning toward each other.
+fn icon_pair() -> El {
     let one = |id: &'static str, half: Half, deg: f32, seed: u32| {
         el().size(CARD.0, 54.0).child(at(icon(&[id], seed, 0.92, deg.to_radians()), 2.0, 1.0)).child(at(
             chip(half, NO, seed, 0.66),
@@ -972,7 +983,7 @@ fn icon_pair(toward: bool) -> El {
             36.0,
         ))
     };
-    row().gap(6.0).child(one("full-moon", Half::Light, 10.0 * way, 21)).child(one("dark-hour", Half::Dark, -7.5 * way, 22))
+    row().gap(6.0).child(one("full-moon", Half::Light, 10.0, 21)).child(one("dark-hour", Half::Dark, -7.5, 22))
 }
 
 fn slab_row(w: f32, h: f32, seed: u32, t: El, controls: El) -> El {
@@ -984,14 +995,14 @@ fn slab_row(w: f32, h: f32, seed: u32, t: El, controls: El) -> El {
     ))
 }
 
-fn app_icon_row(s: &S, w: f32, toward: bool, key: &str) -> El {
+fn app_icon_row(s: &S, w: f32) -> El {
     let controls = row()
         .gap(14.0)
         .items_center()
-        .child(name("Dark Hour", 13.0, paper(), hex(SLAB), 82.0, 24.0))
-        .child(icon_pair(toward))
-        .child((PARTS.button)(s, key, "CHOOSE…", false, Look::Idle));
-    slab_row(w, 64.0, 92, label("App icon", 14.0, paper(), hex(SLAB), 220.0, 61.0), controls)
+        .child(row().h(24.0).items_center().child(set_line("Dark Hour", look(Role::Name), paper(), hex(SLAB), 120.0).0))
+        .child(icon_pair())
+        .child((PARTS.button)(s, "ch", "CHOOSE…", false, Look::Idle));
+    slab_row(w, 64.0, 92, say(Role::Label, "App icon", paper(), hex(SLAB), 220.0, 61.0), controls)
 }
 
 fn settings(s: &S) -> El {
@@ -999,17 +1010,19 @@ fn settings(s: &S) -> El {
     let w = win_w - 40.0;
     let ground = Shape::new().fill(vec![[0.0, 0.0], [win_w, 0.0], [win_w, win_h], [0.0, win_h]], black());
     let ground = halftone(ground, win_w, win_h, 11.0, hex("#1d1d1d"), |x, y| (6.0 - ((win_w - x) * 0.7).hypot(win_h - y) / 75.0).max(0.0));
+    let scroll: f32 = env("P5_SCROLL").and_then(|v| v.parse().ok()).unwrap_or(0.0);
     let mut root = el().size(win_w, win_h).child(layer(ground, win_w, win_h));
-    let font = face("nunito", 14.5);
+    let mut tabs = el().size(win_w, 46.0).fill(black());
     let mut x = win_w / 2.0 - 140.0;
     for t in ["General", "Network", "Appearance"] {
-        let tw = width(t, font) + 24.0;
+        let tw = set_line(t, look(Role::Label), white(), red(), 200.0).1 + 24.0;
         let on = t == "Appearance";
         if on {
             let q = vec![[6.0, 2.0], [tw + 2.0, 0.0], [tw - 3.0, 26.0], [-1.0, 28.0]];
-            root = root.child(at(el().size(tw, 28.0).child(layer(Shape::new().fill(q, red()), tw, 28.0)), x, 10.0));
+            tabs = tabs.child(at(el().size(tw, 28.0).child(layer(Shape::new().fill(q, red()), tw, 28.0)), x, 10.0));
         }
-        root = root.child(at(line(t, font, if on { white() } else { paper() }, tw, 26.0).pl(12.0), x, 10.0));
+        let (ink, ground) = if on { (white(), red()) } else { (paper(), black()) };
+        tabs = tabs.child(at(say(Role::Label, t, ink, ground, tw, 26.0).pl(12.0), x, 10.0));
         x += tw + 8.0;
     }
     let btn = |key: &str, label: &str, look: Look| (PARTS.button)(s, key, label, false, look);
@@ -1017,8 +1030,8 @@ fn settings(s: &S) -> El {
         st.iter().enumerate().fold(row().gap(8.0), |r, (k, (h, c))| r.child(chip(*h, *c, seed + k as u32, 1.0)))
     };
     let slab = hex(SLAB);
-    let mut y = 54.0;
-    let (hd, hh) = tag(Bit::Own("Themes"), 15.0, w, false);
+    let mut y = 54.0 - scroll;
+    let (hd, hh) = tag(Role::Heading, "Themes", w, false);
     root = root.child(at(hd, 18.0, y));
     y += hh + 7.0;
     let current = row()
@@ -1027,7 +1040,7 @@ fn settings(s: &S) -> El {
         .child(strip(&[(Half::Light, NO), (Half::Dark, NO)], 3))
         .child(btn("e1", "EDIT…", Look::Idle))
         .child(btn("sv", "SAVE AS…", Look::Idle));
-    root = root.child(at(slab_row(w, 46.0, 90, label("Current theme", 14.0, paper(), slab, 260.0, 43.0), current), 20.0, y));
+    root = root.child(at(slab_row(w, 46.0, 90, say(Role::Label, "Current theme", paper(), slab, 260.0, 43.0), current), 20.0, y));
     y += 49.0;
     let night = row()
         .gap(16.0)
@@ -1035,32 +1048,192 @@ fn settings(s: &S) -> El {
         .child(strip(&[(Half::Both, NO), (Half::Light, NO), (Half::Dark, USED)], 12))
         .child(btn("e2", "EDIT…", Look::Idle))
         .child(btn("dl", "DELETE", Look::Idle));
-    root = root.child(at(slab_row(w, 46.0, 91, name("Night shift", 14.0, paper(), slab, 260.0, 43.0), night), 20.0, y));
+    root = root.child(at(slab_row(w, 46.0, 91, say(Role::Label, "Night shift", paper(), slab, 260.0, 43.0), night), 20.0, y));
     y += 63.0;
-    root = root.child(at(app_icon_row(s, w, env("P5_PAIR").as_deref() != Some("apart"), "ch"), 20.0, y));
+    root = root.child(at(app_icon_row(s, w), 20.0, y));
     y += 81.0;
+    // Room for "200%", so the buttons stay put as it changes.
     let zoom = row()
-        .gap(12.0)
         .items_center()
         .child(step_button("−", 5))
-        .child(row().w(62.0).justify_center().child(number("100", "%", 19.0, paper())))
+        .child(row().w(58.0).justify_center().child(value("100", "%", paper())))
         .child(step_button("+", 8))
+        .child(el().w(16.0))
         .child(btn("mi", "ACTUAL SIZE", Look::Disabled));
-    root.child(at(slab_row(w, 46.0, 93, label("Zoom", 14.0, paper(), slab, 260.0, 43.0), zoom), 20.0, y))
+    root.child(at(slab_row(w, 46.0, 93, say(Role::Label, "Zoom", paper(), slab, 260.0, 43.0), zoom), 20.0, y)).child(tabs)
 }
 
-/// The App icon setting, its pair leaning both ways.
-fn pair_close(s: &S) -> El {
+// ------------------------------------------------------------------ the comparison sheets
+
+fn plain(t: &str, ink: Color, w: f32) -> El {
+    line(t, detail_font(12.0), ink, w, 18.0)
+}
+
+/// One sample per role, on every ground it occurs on.
+fn roles() -> El {
     let (win_w, win_h) = crate::win();
-    let mut e = el().size(win_w, win_h).fill(black());
-    for (k, (t, toward)) in [("1: toward each other", true), ("2: apart", false)].into_iter().enumerate() {
-        let y = 16.0 + k as f32 * 106.0;
-        e = e.child(at(line(t, detail_font(12.5), paper(), 300.0, 18.0), 26.0, y));
-        e = e.child(at(app_icon_row(s, win_w - 48.0, toward, "ch"), 24.0, y + 24.0));
+    let (x0, top, rh) = (232.0, 40.0, 58.0);
+    let cw = (win_w - x0) / 5.0;
+    let mut e = el().size(win_w, win_h).fill(hex("#5a5a5a"));
+    let slab = hex(SLAB);
+    let grounds =
+        [("Black", black()), ("Dialog grey", hex(SHEET)), ("Settings' strips", slab), ("White band", paper()), ("Red (selected)", red())];
+    for (k, (t, _)) in grounds.iter().enumerate() {
+        e = e.child(at(plain(t, white(), cw), x0 + k as f32 * cw + 14.0, 12.0));
+    }
+    let table: [(Role, &str, &str, [&str; 5]); 8] = [
+        (Role::Title, "Title", "dialogs, sheets", ["", "", "", "App icon", ""]),
+        (Role::Heading, "Heading", "sections, columns", ["", "", "", "Progress", ""]),
+        (Role::LeadName, "Name, large", "pane, current folder", ["", "Сезон 5 - Дорога", "", "Big Buck Bunny", ""]),
+        (Role::Name, "Name", "torrents, app icons", ["Sintel (4K)", "Calling Card", "Dark Hour", "", "Big Buck Bunny"]),
+        (Role::Item, "Item", "files, folders", ["Storyboards.pdf", "シーズン6 - 長い道のり", "", "", "Season 3 - Crossroads"]),
+        (Role::Path, "Path", "destination, dialogs", ["~/Downloads/Sintel", "/Volumes/Archive/Series", "", "", ""]),
+        (Role::Label, "Label", "settings, checkboxes, tabs", ["Network", "Apply to all", "Current theme", "", "Appearance"]),
+        (Role::Value, "Value", "figures, status, priority", ["312.0|MiB", "24|items", "100|%", "", "Checking"]),
+    ];
+    for (i, (role, name, place, cells)) in table.into_iter().enumerate() {
+        let y = top + i as f32 * rh;
+        e = e.child(at(line(name, face("nunito", 15.0), white(), 200.0, 20.0), 18.0, y + 9.0));
+        e = e.child(at(plain(place, white(), 210.0), 18.0, y + 29.0));
+        for (k, t) in cells.into_iter().enumerate() {
+            let (gx, g) = (x0 + k as f32 * cw, grounds[k].1);
+            let mut cell = el().size(cw - 3.0, rh - 3.0).fill(if t.is_empty() { hex("#525252") } else { g });
+            if !t.is_empty() {
+                let ink = if k == 3 {
+                    black()
+                } else if k == 4 {
+                    white()
+                } else {
+                    paper()
+                };
+                let words = if role == Role::Value {
+                    let (v, u) = t.split_once('|').unwrap_or((t, ""));
+                    row().h(rh - 3.0).items_center().child(value(v, u, ink))
+                } else {
+                    say(role, t, ink, g, cw - 24.0, rh - 3.0)
+                };
+                cell = cell.child(at(words, 14.0, 0.0));
+            }
+            e = e.child(at(cell, gx, y));
+        }
     }
     e
 }
 
+/// How many letters are inverted: the three rules side by side, in ransom letters and in one face.
+fn counts() -> El {
+    let (win_w, win_h) = crate::win();
+    let cw = (win_w - 20.0) / 3.0;
+    let mut e = el().size(win_w, win_h).fill(black());
+    let rules = [
+        ("A: exactly one (the original design)", Count::One),
+        ("B: a third of the letters, no limit", Count::Third),
+        ("C: a third, at most two", Count::Capped),
+    ];
+    let blocks: [(Role, &str, &[&str]); 2] = [
+        (
+            Role::Name,
+            "Ransom",
+            &[
+                "Sintel (4K)",
+                "Dark Hour",
+                "Big Buck Bunny (2008)",
+                "ubuntu-24.04.3-desktop-amd64.iso",
+                "The Long Way Home (2011-2018) Complete Series [1080p]",
+                "Сезон 5 - Дорога домой",
+                "シーズン6 - 長い道のり",
+            ],
+        ),
+        (
+            Role::Item,
+            "Inverted",
+            &[
+                "S01E01.mkv",
+                "Storyboards.pdf",
+                "Season 1 - The Beginning",
+                "Planet Earth (2006)/Season 1/S01E05 - Пустыни.mkv",
+                "Season 4 - The Winter Campaign (Extended Edition)",
+                "Сезон 5 - Дорога домой",
+                "シーズン6 - 長い道のり",
+            ],
+        ),
+    ];
+    for (k, (t, count)) in rules.into_iter().enumerate() {
+        let x = 18.0 + k as f32 * cw;
+        e = e.child(at(line(t, face("nunito", 14.0), white(), cw, 20.0), x, 12.0));
+        let mut y = 44.0;
+        for (role, what, names) in blocks {
+            e = e.child(at(plain(what, hex("#b5b2ab"), cw), x, y));
+            y += 22.0;
+            for t in names {
+                let l = Look3 { count, ..look(role) };
+                e = e.child(at(row().h(27.0).items_center().child(set_line(t, l, paper(), black(), cw - 22.0).0), x, y));
+                y += 27.0;
+            }
+            y += 14.0;
+        }
+    }
+    e
+}
+
+/// Titles and headings: round 2's, round 2's with its capitals as written, and the two versions.
+fn titles() -> El {
+    let (win_w, win_h) = crate::win();
+    let cw = (win_w - 16.0) / 4.0;
+    let mut e = el().size(win_w, win_h).fill(hex(SHEET));
+    let words = ["App icon", "Move Series poster.jpg to", "S01E01.mkv of Planet Earth (2006) is already in Series · 1 of 18"];
+    let heads = ["Pairs", "Icons", "Themes", "Progress", "Priority", "Status"];
+    for (k, t) in
+        ["Round 2's lettering", "The same, normal capitals", "Version 1: inverted", "Version 2: calm ransom"].into_iter().enumerate()
+    {
+        let x = 16.0 + k as f32 * cw;
+        e = e.child(at(line(t, face("nunito", 14.0), white(), cw, 20.0), x, 12.0));
+        let mut y = 44.0;
+        let w = cw - 46.0;
+        let of = |l: Look3| match k {
+            0 | 1 => Look3 { set: Set::Ransom, count: Count::One, ..l },
+            2 => Look3 { set: Set::Inverted, ..l },
+            _ => Look3 { set: Set::Calm, ..l },
+        };
+        for t in words {
+            let t = if k == 0 { old_caps(t) } else { t.to_owned() };
+            let (words, h) = title_as(&t, of(look(Role::Title)), w);
+            let (bw, bh) = (cw - 18.0, h + 14.0);
+            let q = vec![[-3.0, 2.0], [bw + 2.0, -3.0], [bw - 4.0, bh + 1.0], [6.0, bh + 1.0]];
+            let bar = el().size(bw, bh).child(layer(Shape::new().fill(q, paper()), bw, bh)).child(at(words, 14.0, 7.0));
+            e = e.child(at(bar, x, y));
+            y += bh + 14.0;
+        }
+        for (i, t) in heads.into_iter().enumerate() {
+            let t = if k == 0 { old_caps(t) } else { t.to_owned() };
+            let (one, h) = tag_as(&t, of(look(Role::Heading)), 200.0, true);
+            e = e.child(at(one, x + (i % 2) as f32 * 128.0, y));
+            y += if i % 2 == 1 { h + 10.0 } else { 0.0 };
+        }
+    }
+    e
+}
+
+/// Round 2's capitals: Phantom's own words in capitals with some vowels lowered.
+fn old_caps(t: &str) -> String {
+    let own = t.replace("Series poster.jpg", "").replace("S01E01.mkv", "").replace("Planet Earth (2006)", "").replace("Series", "");
+    let seed = key_seed(t);
+    t.split_inclusive(' ')
+        .map(|w| {
+            if !own.contains(w.trim()) {
+                return w.to_owned();
+            }
+            w.chars()
+                .enumerate()
+                .map(
+                    |(k, c)| {
+                        if k > 0 && vowel(c) && noise(seed.wrapping_add(k as u32 * 13) + 9) > 0.35 { c } else { c.to_ascii_uppercase() }
+                    },
+                )
+                .collect()
+        })
+        .collect()
+}
 pub fn view(s: &S) -> El {
     set_text_dir(1);
     let (w, h) = crate::win();
@@ -1072,7 +1245,9 @@ pub fn view(s: &S) -> El {
         Some("settings") => settings(s),
         Some("icons-close") => icons_close(),
         Some("lists") => main_window(s, true),
-        Some("pair") => pair_close(s),
+        Some("roles") => roles(),
+        Some("counts") => counts(),
+        Some("titles") => titles(),
         _ => main_window(s, false),
     }
 }
