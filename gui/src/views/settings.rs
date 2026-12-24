@@ -1123,7 +1123,9 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
     }
     for (i, id) in icon.added.iter().enumerate() {
         let gone = id.clone();
-        let remove = ui
+        // On the row's chosen band while the icon is the one in use, as its name is.
+        let on_row = ui.on_chosen(chip_in_use(icon, Some(id), None));
+        let remove = on_row
             .button(format!("icon-image-{i}-remove"), "×")
             .ghost()
             .accessible(&format!("Remove {}", name(id)))

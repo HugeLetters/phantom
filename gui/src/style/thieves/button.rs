@@ -41,7 +41,7 @@
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 
 use super::fonts;
-use super::palette::{black, cyan, grey, off_strike, paper, red, white};
+use super::palette::{black, cyan, grey, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Size, Spring, Ui};
 
@@ -275,20 +275,13 @@ struct Amounts {
 /// what shouldn't draw the eye). Hovered, they turn red over the list's red zigzag, which thickens
 /// while it's pressed. Focused, a cyan tape cut on the slant lies under them, as the slab's focus
 /// is its cyan copy. Off, the hover goes, the letters fade to half and a deep red stroke strikes
-/// them through on the slant, rising to the right.
+/// them through on the slant, rising to the right. On the style's red, where red and see-through
+/// letters sink in, hover and off take other colors ([`QuietColors::of`]).
 fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<(&str, f32)>, a: Amounts, muted: bool) -> El {
     let Room { w, h, k } = at;
-    let c = &ui.tokens().c;
     let e = a.hov.clamp(0.0, 1.0);
-    let base = if muted { c.text_muted } else { c.text_base };
-    let ink = base.mix(red(), e).mix(base.alpha(0.55), a.dis);
-    // The boxed letter: the window's ground in the ink's box, whichever Tone.
-    let lit = base.r + base.g + base.b > 1.5;
-    let ground = if lit { black() } else { paper() };
-    // The hint's chips stay red as the letters turn red on hover; off, they fade with them.
-    let fade = 1.0 - 0.45 * a.dis;
-    let keys = Keys { chip: red().alpha(fade), ink: white().alpha(fade) };
-    let letters = lettered(b.label, hint.map(|(h, _)| (h, keys)), ink, ground, k);
+    let colors = QuietColors::of(&ui.tokens().c, muted, e, a.dis);
+    let letters = lettered(b.label, hint.map(|(h, _)| (h, colors.keys)), colors.ink, colors.ground, k);
     let focus = a.foc.clamp(0.0, 1.0) * (1.0 - e) * (1.0 - a.dis);
     let mut under = Shape::new();
     if focus > 0.001 {
@@ -297,11 +290,11 @@ fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<
         under = under.fill(tape, cyan().alpha(focus));
     }
     if e > 0.001 {
-        under = zigzag(under, w, h, k, (2.0 + a.prs) * k, red().alpha(e));
+        under = zigzag(under, w, h, k, (2.0 + a.prs) * k, colors.zigzag.alpha(e));
     }
     let mut over = Shape::new();
     if a.dis > 0.001 {
-        over = over.line([2.0 * k, h * 0.62], [w - 2.0 * k, h * 0.42], 2.0 * k, LineCap::Butt, off_strike().alpha(a.dis));
+        over = over.line([2.0 * k, h * 0.62], [w - 2.0 * k, h * 0.42], 2.0 * k, LineCap::Butt, colors.strike.alpha(a.dis));
     }
     let drawn = el()
         .size(w, h)
@@ -310,6 +303,47 @@ fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<
         .child(layer(over, w, h))
         .inert();
     wiring.attach(el().size(w, h).child(drawn))
+}
+
+/// A quiet button's colors.
+struct QuietColors {
+    ink: Color,
+    /// The boxed letter's.
+    ground: Color,
+    zigzag: Color,
+    strike: Color,
+    keys: Keys,
+}
+
+impl QuietColors {
+    /// Its colors on the ground that the tokens' `page` says, hovered by `e` and off by `dis`. On
+    /// the style's red: hovered, light letters turn black and dark ones off-white, the zigzag with
+    /// them; off, they're a solid pale grey struck through in black; the hint's chips are dark.
+    fn of(c: &rune_kit::Palette, muted: bool, e: f32, dis: f32) -> QuietColors {
+        let base = if muted { c.text_muted } else { c.text_base };
+        let light = |c: Color| c.r + c.g + c.b > 1.5;
+        // The boxed letter: the window's ground in the ink's box, whichever Tone.
+        let ground = if light(base) { black() } else { paper() };
+        if c.page == red() {
+            let (hot, on_hot) = if light(c.text_base) { (black(), paper()) } else { (paper(), black()) };
+            return QuietColors {
+                ink: base.mix(hot, e).mix(off_on_red(), dis),
+                ground: ground.mix(on_hot, e).mix(black(), dis),
+                zigzag: hot,
+                strike: black(),
+                keys: Keys { chip: red().mix(black(), e).mix(grey(black()), dis), ink: white().mix(grey(white()), dis) },
+            };
+        }
+        // The hint's chips stay red as the letters turn red on hover; off, they fade with them.
+        let fade = 1.0 - 0.45 * dis;
+        QuietColors {
+            ink: base.mix(red(), e).mix(base.alpha(0.55), dis),
+            ground,
+            zigzag: red(),
+            strike: off_strike(),
+            keys: Keys { chip: red().alpha(fade), ink: white().alpha(fade) },
+        }
+    }
 }
 
 /// The list's red zigzag ([`Zigzag`]) under a `w` × `h` box, in steps about 6 points long, its
@@ -420,6 +454,42 @@ mod tests {
                 // The spring's tail: what's left of the wipe on the rim is too thin to see.
                 assert!(wipe(&rim, w, 0.002).0 > right - 0.5, "{key} {w}: a sliver on the right as it leaves");
                 assert!(wipe(&rim, w, 1.0).0 <= left + 1e-3, "{key} {w}: a sliver on the left while held");
+            }
+        }
+    }
+
+    #[test]
+    fn a_quiet_button_reads_on_the_styles_red() {
+        use crate::style::oklab::contrast;
+        use crate::style::setting::{Value, Values};
+        use crate::style::{Style, phantom, thieves::THIEVES};
+        for tone in ["light", "dark"] {
+            let mut settings = Values::defaults(THIEVES.settings());
+            assert!(settings.set(phantom::TONE, Value::Choice(tone)));
+            let mut c = THIEVES.build(&settings).tokens.c;
+            for muted in [false, true] {
+                // Elsewhere hovering turns the letters red, as the zigzag is.
+                let hovered = QuietColors::of(&c, muted, 1.0, 0.0);
+                assert!(contrast(hovered.ink, red()) < 1.001 && hovered.zigzag == red(), "muted {muted}, in {tone}");
+            }
+            c.page = red();
+            for muted in [false, true] {
+                for (state, e, dis) in [("hovered", 1.0, 0.0), ("off", 0.0, 1.0)] {
+                    let q = QuietColors::of(&c, muted, e, dis);
+                    let line = if dis > 0.0 { q.strike } else { q.zigzag };
+                    for (what, color, on) in [
+                        ("letters", q.ink, red()),
+                        ("boxed letter", q.ground, q.ink),
+                        ("zigzag or strike", line, red()),
+                        ("hint's chips", q.keys.chip, red()),
+                        ("hint's letters", q.keys.ink, q.keys.chip),
+                    ] {
+                        let ratio = contrast(color, on);
+                        assert!(color.a == 1.0 && ratio >= 3.0, "{what}, {state}, muted {muted}, in {tone}: {ratio}");
+                    }
+                }
+                let [hovered, off] = [(1.0, 0.0), (0.0, 1.0)].map(|(e, dis)| contrast(QuietColors::of(&c, muted, e, dis).ink, red()));
+                assert!(off < hovered, "off is the weaker, muted {muted}, in {tone}: {off}, {hovered}");
             }
         }
     }

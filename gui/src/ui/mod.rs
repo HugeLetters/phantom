@@ -102,12 +102,14 @@ pub fn icon_radius(side: f32) -> f32 {
 
 impl Ui {
     /// This `Ui` for what sits on a highlight, `chosen` or not: on a chosen one, every text and
-    /// icon ink is the look's [`Colors::on_chosen`] where it sets one (Phantom Thieves' paper on
-    /// its red band), so a row's name, figures and status read on it; else this one as it is.
+    /// icon ink and the page's color are the look's [`Colors::on_chosen`] where it sets them (Phantom
+    /// Thieves' paper on its red band), so a row's name, figures and status read on it, and a block
+    /// there knows what it's drawn on; else this one as it is.
     pub fn on_chosen(&self, chosen: bool) -> std::borrow::Cow<'_, Ui> {
-        let Some(ink) = self.colors.on_chosen.filter(|_| chosen) else { return std::borrow::Cow::Borrowed(self) };
+        let Some((ink, ground)) = self.colors.on_chosen.filter(|_| chosen) else { return std::borrow::Cow::Borrowed(self) };
         let mut ui = self.clone();
         let c = &mut ui.k.c;
+        c.page = ground;
         for each in [&mut c.text_strong, &mut c.text_base, &mut c.text_weak, &mut c.text_muted, &mut c.text_faint, &mut c.icon_base] {
             *each = ink;
         }

@@ -54,6 +54,11 @@ pub fn switch_bar() -> Color {
 pub fn off_words() -> [Color; 3] {
     [hex("#343331"), hex("#959393"), hex("#d1cfca")]
 }
+/// The letters of a text button that's off on [`red`], where the off grey is hard to read: the small
+/// off word's.
+pub fn off_on_red() -> Color {
+    off_words()[2]
+}
 /// An off switch's wedges and bar rim.
 pub fn off_switch_rim() -> Color {
     hex("#54524e")
