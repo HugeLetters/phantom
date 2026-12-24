@@ -4797,6 +4797,13 @@ impl Model {
                 let (disk, inodes) = (&self.disk[k], &self.inodes[k]);
                 let (mut out, mut read) = (false, false);
                 let runs = p.runs();
+                // A stubbed one's file is its stub: what that held is gone with it (a Remove deleted it).
+                for f in 0..FILES {
+                    if p.stubbed[f] && p.have[f] > p.stub[f] {
+                        p.have[f] = p.stub[f];
+                        out = true;
+                    }
+                }
                 let mut offs: Vec<usize> = (0..FILES).filter(|&f| p.off[f] && !p.stubbed[f]).collect();
                 if last_first {
                     offs.reverse();
@@ -6542,6 +6549,30 @@ fn an_off_files_stub_dropped_while_away_leaves_none_of_its_pieces_had() {
         Undo,
         DestinationBack { pack: 1 },
     ]);
+}
+
+/// Rules 8 and 6: a Remove deletes an Off file's stub, so ⌘Z brings the torrent back without the pieces it
+/// held. They're let go of once the torrent is Ready, and then it starts and makes the files it gets. The
+/// model never let go of them, so it had the torrent wait for ever, no file made (#1388, macOS CI).
+#[test]
+fn an_off_files_stub_a_remove_deleted_is_let_go_of_before_the_torrent_starts() {
+    use Step::*;
+    let edited_off = |pack: usize, file: usize| [SetPriority { id: 0, file, priority: Priority::Off }, Edit { pack, file }];
+    // Paused, then resumed: with a file placed meanwhile, where CI's case ended.
+    let [off, edit] = edited_off(1, 1);
+    replay(&[
+        DeleteFile { pack: 1, file: 2 },
+        Add { pack: Some(1), paused: true },
+        off,
+        edit,
+        Remove(0),
+        Undo,
+        Burst(vec![PutAside { pack: 1, file: 2, what: OnDisk::Other }, Place { id: 0, files: vec![1], choice: None }]),
+        Resume(0),
+    ]);
+    // Running, at Files don't match for another file till that one goes.
+    let [off, edit] = edited_off(0, 1);
+    replay(&[Add { pack: Some(0), paused: false }, off, edit, Edit { pack: 0, file: 2 }, Remove(0), Undo, MoveAside { pack: 0, file: 2 }]);
 }
 
 /// Rule 6 at a start: a check there reads a stubbed file's stub, not what's at its own path. Here the Off
