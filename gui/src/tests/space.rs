@@ -204,8 +204,8 @@ proptest! {
     }
 }
 
-/// #1364: a torrent resumed downloads, and the need the hover says goes down with it: 2.6 s of three
-/// resumed torrents' frames take the disk's 13.0 GiB to 12.9.
+/// #1364: a torrent resumed downloads, and the need the hover says goes down with it: 13.0 GiB is 12.9 once
+/// the three have 52 MiB together.
 #[test]
 fn the_hover_says_what_is_left_as_the_torrents_download() {
     use Step::{Pause, Resume, Room};
