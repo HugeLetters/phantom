@@ -1754,6 +1754,14 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         let id = s.app_icon.added.last().cloned().unwrap_or_default();
         model::settings::choose_chip(s, Some(&id), Some(theme::Appearance::Dark));
     }),
+    // One icon in both halves, an image added: its row is chosen whole, with its chips and × on it.
+    ("settings-icons-one", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        model::settings::choose_icons(s);
+        model::settings::add_image(s, &platform::app_icon::manifest_dir().join("../03-invisible-thief.png"));
+        let id = s.app_icon.added.last().cloned().unwrap_or_default();
+        model::settings::choose_chip(s, Some(&id), None);
+    }),
     ("settings-icon-row", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());

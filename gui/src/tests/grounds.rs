@@ -11,6 +11,7 @@ use rune::Color;
 use rune_kit::Kit;
 
 use super::*;
+use crate::platform::app_icon::{Manifest, manifest_dir};
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::setting::{Setting, Values};
 use crate::style::theme::{Appearance, Looks};
@@ -148,6 +149,9 @@ fn every_part_of_the_main_window_is_built_for_what_it_sits_on() {
 fn every_part_of_settings_is_built_for_what_it_sits_on() {
     let open = |set: fn(&mut SettingsWindow)| {
         let mut s = SettingsWindow::detached();
+        // The icons there are: without them the App icon's sheet and Edit App icon show nothing.
+        let manifest = Manifest::load(&manifest_dir()).expect("the shipped icons");
+        s.app_icon = AppIcon::new(Some(manifest), None, Looks::default().app_icons(), |_| {});
         set(&mut s);
         ink_in(&s.looks);
         let mut rt = Runtime::new(s, views::settings::view, (760.0, 640.0), ENV);
