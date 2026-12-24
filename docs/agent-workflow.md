@@ -79,9 +79,11 @@
       steps) and no issue of its own; a new cause on the engine's side (what a person sees, or
       files) gets its own issue; a new model-only cause gets an entry in #773. An oracle failure (a
       person's files) always gets its own issue at once. The *Long runs* job (engine and lifecycle at
-      `PROPTEST_CASES=256`, GUI generated tests at 500) also runs on a PR that touches
-      `service/src/engine/`, `lifecycle/`, `undo/`, `settings_changes/`, `gui/src/model`, `gui/src/tests/generated.rs`,
-      `cases/` or `proptest-regressions/`; on any other PR it skips its steps and passes at once.
+      `PROPTEST_CASES=256`, GUI generated tests at 500) also runs on a PR that touches what a part
+      covers: `lifecycle/`, `undo/`, `settings_changes/` or `cases/` for both, `service/src/engine/`
+      for the engine's, `gui/src/model` or `gui/src/tests/generated.rs` for the GUI's, and the part's
+      `proptest-regressions/`; otherwise it passes at once. A PR that touches only `gui/`, `design/`,
+      `docs/` or `*.md` runs gui's tests alone, or none (`scripts/ci-scope.sh`); master runs everything.
       `master` is protected: merge only on green, and only through `scripts/land.sh <pr>`,
       never `gh pr merge` or the merge API directly. It merges the PR onto the newest master in a
       scratch worktree, checks and clippies that merge (a PR green on its own base can still break

@@ -1,0 +1,20 @@
+name: Test scope
+description: >-
+  Which tests this run needs (scripts/ci-scope.sh): all, gui or none. A push to master needs all.
+  The checkout must have `fetch-depth: 2`.
+outputs:
+  scope:
+    value: ${{ steps.scope.outputs.scope }}
+runs:
+  using: composite
+  steps:
+    - id: scope
+      shell: bash
+      # On a PR checkout HEAD is the merge commit, so HEAD^1 is the base.
+      run: |
+        scope=all
+        if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          scope=$(git diff --name-only --no-renames HEAD^1 HEAD | scripts/ci-scope.sh)
+        fi
+        echo "Tests to run: $scope"
+        echo "scope=$scope" >> "$GITHUB_OUTPUT"
