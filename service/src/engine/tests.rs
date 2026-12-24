@@ -4714,6 +4714,36 @@ async fn the_engine_starts_whatever_undo_json_holds() {
     }
 }
 
+/// The issue's lists that read but contradict themselves (#1386): each is reset, the engine starts and
+/// goes on taking commands, a Remove and its Undo among them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stack_that_contradicts_itself_is_reset_and_the_engine_goes_on() {
+    let entry = |id: u64| {
+        let mut entry = crate::engine::undo::machine::samples(1).remove(0);
+        entry.id = id;
+        serde_json::json!({ id.to_string(): entry })
+    };
+    let kept = |stack, last: u64| serde_json::json!({ "stack": stack, "steps": {}, "left": [], "last": last });
+    let bad = [
+        kept(serde_json::json!([{ "seq": 1, "done": entry(u64::MAX) }]), 1),
+        kept(serde_json::json!([]), u64::MAX),
+        kept(serde_json::json!([{ "seq": 1, "done": null }]), 1),
+    ];
+    for bad in bad.map(|b| b.to_string()) {
+        let dir = temp();
+        std::fs::write(dir.path().join("data/undo.json"), &bad).unwrap();
+        let engine = engine(dir.path()).await;
+        let pressed = tokio::time::timeout(Duration::from_secs(10), engine.undo()).await.expect("⌘Z answers");
+        assert!(matches!(pressed, Err(Failure::Refused(proto::Refusal::NothingToUndo))), "{bad}: {pressed:?}");
+        assert_eq!(std::fs::read_to_string(dir.path().join("data/undo.invalid.json")).unwrap(), bad, "kept aside");
+        let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        engine.command(id, TorrentCommand::Remove).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), engine.undo()).await.expect("⌘Z answers").unwrap();
+        engine.stop().await;
+    }
+}
+
 /// The torrent's folder replaced by a link to a folder elsewhere after a Delete that went file by
 /// file: nothing goes back through it. Each file stays in the Trash, and the undo says so.
 #[tokio::test(flavor = "multi_thread")]

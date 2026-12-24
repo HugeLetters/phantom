@@ -84,12 +84,22 @@ pub use answers::Tally;
 
 pub use proto::UNDO_DEPTH as DEPTH;
 
+/// The seqs and the torrent ids a list read from disk may hold ([`State::loaded`]): each leaves room
+/// for the ones given after it. Seqs are numbered from the clock, in nanoseconds; ids count up from 0.
+const MAX_SEQ: u64 = i64::MAX as u64;
+const MAX_ID: TorrentId = u32::MAX as TorrentId;
+
 /// What the machine needs of what a step holds of one torrent: an action's part under way, or what
 /// undoes it there (the entry).
 pub trait Holds: Clone {
     /// Of this torrent's part, what it does and the torrent, as clients name it: what a refusal of
     /// undoing it says (#235).
     fn named(&self) -> (UndoAction, proto::Named);
+
+    /// Whether it holds what carrying it out on torrent `t` relies on ([`State::loaded`]).
+    fn fits(&self, t: TorrentId) -> bool {
+        self.named().1.id == t
+    }
 }
 
 /// What `command` is on the undo stack; none: it can't be undone.
@@ -470,6 +480,87 @@ impl<R, E> State<R, E> {
         while self.left.len() > Left::KEPT {
             self.left.pop_front();
         }
+    }
+}
+
+impl<R: Holds, E: Holds> State<R, E> {
+    /// [`State::restored`] of a list read from disk, or the first rule it breaks. A list the machine
+    /// writes keeps every one, so a list that breaks one is damaged: none of it is used.
+    ///
+    /// - No seq is past `last`, and no seq nor torrent id is too large to count past.
+    /// - The stack's seqs increase. A committed entry has a part and no step; an unfinished one has
+    ///   its action's step, which isn't aborting.
+    /// - Only an action aborts. An action's or an undo's torrents are its parts', one at least under
+    ///   way; a command has one torrent.
+    /// - A torrent has one step running or aborting, at most.
+    /// - Each part fits its torrent ([`Holds::fits`]).
+    pub fn loaded(kept: Kept<R, E>) -> Result<Self, &'static str> {
+        match kept.broken() {
+            Some(rule) => Err(rule),
+            None => Ok(Self::restored(kept)),
+        }
+    }
+}
+
+impl<R: Holds, E: Holds> Kept<R, E> {
+    /// The first rule of [`State::loaded`] it breaks.
+    fn broken(&self) -> Option<&'static str> {
+        let seqs = self.stack.iter().map(|p| p.seq).chain(self.steps.keys().copied());
+        if self.last > MAX_SEQ || seqs.into_iter().any(|seq| seq > self.last) {
+            return Some("a seq past the last, or no room past it");
+        }
+        if !self.stack.windows(2).all(|w| w[0].seq < w[1].seq) {
+            return Some("the stack's seqs don't increase");
+        }
+        for p in &self.stack {
+            let step = self.steps.get(&p.seq);
+            match &p.done {
+                Some(done) if done.is_empty() || step.is_some() => return Some("a committed entry with no part, or with a step"),
+                Some(done) if !done.iter().all(|(t, e)| *t <= MAX_ID && e.fits(*t)) => return Some("an entry's part doesn't fit"),
+                None if !step.is_some_and(|s| matches!(s.what, What::Action(_)) && s.phase != StepPhase::Aborting) => {
+                    return Some("an unfinished entry without its action's step");
+                }
+                Some(_) | None => {}
+            }
+        }
+        let mut busy = BTreeSet::new();
+        for step in self.steps.values() {
+            if let Some(rule) = step.broken() {
+                return Some(rule);
+            }
+            if step.phase != StepPhase::Queued && !step.in_lanes().all(|t| busy.insert(t)) {
+                return Some("two steps under way on a torrent");
+            }
+        }
+        None
+    }
+}
+
+impl<R: Holds, E: Holds> Step<R, E> {
+    /// The first rule of [`State::loaded`] it breaks by itself.
+    fn broken(&self) -> Option<&'static str> {
+        if self.phase == StepPhase::Aborting && !matches!(self.what, What::Action(_)) {
+            return Some("aborting, and not an action");
+        }
+        if !self.torrents.iter().all(|t| *t <= MAX_ID) {
+            return Some("a torrent id with no room past it");
+        }
+        let (parts_fit, under_way) = match &self.what {
+            What::Action(parts) => (
+                parts.keys().eq(&self.torrents)
+                    && parts.iter().all(|(t, p)| match p {
+                        Part::Doing(r) => r.fits(*t),
+                        Part::Over(entry) => entry.as_ref().is_none_or(|e| e.fits(*t)),
+                    }),
+                parts.values().any(|p| p.doing().is_some()),
+            ),
+            What::Undo { parts, .. } => (
+                parts.keys().eq(&self.torrents) && parts.iter().all(|(t, p)| p.doing().is_none_or(|e| e.fits(*t))),
+                parts.values().any(|p| p.doing().is_some()),
+            ),
+            What::Command(_) => (self.torrents.len() == 1, true),
+        };
+        (!parts_fit || !under_way).then_some("its parts don't fit its torrents, or none is under way")
     }
 }
 
