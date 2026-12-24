@@ -1,6 +1,6 @@
 //! Text rounds 4 and 5 (#1012): every text has a [`Role`], and one table, [`look`], says how
-//! each role is set: in ransom letters (mixed faces), one letter inverted; or plain, in one face. Nothing at a call site changes a role's look. `P5_SCENE` as in
-//! [`super::text_r1`], plus `lists` (the main window, narrow, with names that stress the lettering),
+//! each role is set: in ransom letters (mixed faces), one letter inverted; or plain, in one face. Nothing at a call site changes a role's
+//! look. `P5_SCENE` as in [`super::text_r1`], plus `lists` (the main window, narrow, with names that stress the lettering),
 //! `statuses` (with the longest statuses), `app-states`, `pairs` (a pair's row in every state),
 //! `roles`, and `titles` (as round 3's comparison laid them out).
 
