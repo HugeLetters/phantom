@@ -358,11 +358,15 @@ fn new_folder_takes_one_there_as_the_drive_takes_names() {
             let service = album_and_movie().folder_on_disk(format!("/Users/me/Downloads/Album/{there}"));
             let mut rt = selected(service, 2, 1);
             file_pick(&mut rt, 2, MOVE_TO_FOLDER);
-            // The fake's drive tells no case apart.
-            rt.update(move |s, _| s.pane.details.as_mut().expect("the pane's details").tells_cases = tells_cases);
             tap(&mut rt, "folders-new");
             rt.paste(typed);
-            key(&mut rt, Key::Enter);
+            // The fake's drive tells no case apart, and its next snapshot would say so again: Return's
+            // submit goes in the same update as the case rule.
+            rt.update(move |s, _| {
+                s.pane.details.as_mut().expect("the pane's details").tells_cases = tells_cases;
+                assert!(crate::model::placing::submit_new_folder(s), "the field closed");
+            });
+            settle(&mut rt);
             let folders = rt.state.placing.folders.as_ref().expect("still open");
             let want = if tells_cases { typed } else { there };
             let at = format!("{typed:?} beside {there:?}, tells_cases {tells_cases}");
