@@ -26,6 +26,7 @@ mod default_folder;
 mod drives;
 mod files;
 mod folders;
+mod found;
 mod held;
 mod hold;
 mod in_use;

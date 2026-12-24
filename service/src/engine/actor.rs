@@ -64,6 +64,7 @@ use tracing::{debug, warn};
 use super::bitv;
 use super::drives;
 use super::files::{self, Expected, Factory, Watcher};
+use super::found::{self, FoundFiles};
 use super::held::Held;
 use super::machine::add;
 use super::machine::librqbit::{self as lib, Librqbit};
@@ -89,6 +90,7 @@ mod hooks;
 pub(super) mod landing;
 pub(super) mod letgo;
 pub(super) mod moving;
+mod opening;
 mod over;
 mod recheck;
 mod steps;
@@ -192,6 +194,13 @@ pub(super) enum Message {
         id: TorrentId,
         ticket: super::job::Ticket,
         rechecked: recheck::Rechecked,
+    },
+    /// Torrent `id`'s files are opened on, a slice of them opened by now, for the add `ticket` is of
+    /// (`opening.rs`).
+    GoOn {
+        id: TorrentId,
+        ticket: super::job::Ticket,
+        opening: Box<opening::Opening>,
     },
     /// librqbit is done reading torrent `id` as it was added (the pieces it saved, or a check): what
     /// was held for it goes on at once, not at the next poll, and the files a check read are noted.
@@ -1008,6 +1017,7 @@ impl Actor {
             | Message::FilesChanged(_)
             | Message::OffRead { .. }
             | Message::Rechecked { .. }
+            | Message::GoOn { .. }
             | Message::Initialized(_)
             | Message::Space(_)
             | Message::DefaultFolder(..)
@@ -1043,6 +1053,10 @@ impl Actor {
             }
             Message::Rechecked { id, ticket, rechecked } => {
                 self.rechecked(id, &ticket, rechecked).await;
+                self.run_steps().await;
+            }
+            Message::GoOn { id, ticket, opening } => {
+                self.go_on(id, &ticket, *opening).await;
                 self.run_steps().await;
             }
             Message::Initialized(id) => {
@@ -1160,8 +1174,8 @@ impl Actor {
             match &torrent.lib {
                 lib::Lib::In(handle) if matches!(handle.stats().state, TorrentStatsState::Live) => running.push(handle.clone()),
                 lib::Lib::Adding(task) => task.abort(),
-                // One whose files are checked again: compared with their notes at the next start (rule 10).
-                lib::Lib::In(_) | lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Out => {}
+                // One whose files are checked again, or opened: compared with their notes at the next start (rule 10).
+                lib::Lib::In(_) | lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Opening(_) | lib::Lib::Out => {}
             }
         }
         self.save();
@@ -1521,7 +1535,7 @@ impl Actor {
         let Some(t) = self.torrents.get(&id) else { return false };
         let to_run = t.lifecycle.wants == Wants::Run && t.lifecycle.phase == Phase::Ready;
         match self.reconcile(id, t) {
-            _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_)) => to_run,
+            _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_) | lib::Lib::Opening(_)) => to_run,
             // Its start comes after.
             Some(lib::Do::Resume | lib::Do::Order) => to_run,
             Some(lib::Do::Start | lib::Do::Hold(lib::Why::Start(gate::Status::Waits))) => true,
@@ -1650,33 +1664,32 @@ impl Actor {
     }
 
     /// Adds torrent `id` to librqbit as `adding` says, what's saved of its pieces settled
-    /// ([`Actor::add_to_librqbit`]).
+    /// ([`Actor::add_to_librqbit`]), once its files are opened ([`Actor::open_files`]).
     async fn add_with(&mut self, id: TorrentId, adding: AddAs) -> Result<(), Failure> {
-        let AddAs { checks, replaced, theirs } = adding;
-        let record = &self.torrents.get(&id).context("not in the list")?.record;
-        let (saved, paths) = (bitv::path(&self.session_folder(), &record.info_hash), record.paths());
-        let (normal, at) = (record.normal(), record.destination.clone());
-        // Its files as they are before librqbit reads any, and those it gets that aren't there.
-        let looked = drives::ask(&record.destination, move || {
-            let before: notes::Before = paths.iter().enumerate().filter_map(|(i, p)| Some((i, files::stamp(p)?))).collect();
-            let absent = |i: &usize| paths.get(*i).is_some_and(|p| std::fs::symlink_metadata(p).is_err());
-            let gone: Vec<usize> = normal.into_iter().filter(absent).collect();
-            // With its destination gone meanwhile every file seems gone, and is missing once it's back (#385).
-            let reached = files::reachable(&at).is_none();
-            (before, if reached { gone } else { Vec::new() })
-        });
-        // Its drive stopped answering: added once it does, by a size check, as ever ([`Actor::add_to_librqbit`]).
-        let Ok((before, gone)) = looked else { return Ok(()) };
+        let session = self.session_folder();
+        let torrent = self.torrents.get_mut(&id).context("not in the list")?;
         // A check the person asked for; not one in full for a file replaced by hand.
-        let asked = checks && !replaced && std::mem::take(&mut self.torrents.get_mut(&id).expect("just found").asked);
-        let unnoted = Unnoted { saved: bitv::Saved::at(&saved), asked, before };
-        let record = &self.torrents[&id].record;
+        let asked = adding.checks && !adding.replaced && std::mem::take(&mut torrent.asked);
+        let record = &torrent.record;
+        let unnoted = Unnoted { saved: bitv::Saved::at(&bitv::path(&session, &record.info_hash)), asked, before: notes::Before::new() };
+        let info = record.info.as_ref().context("a torrent without info isn't added")?;
+        let found = self.factory.found(&record.info_hash, &record.destination, info, record.paths());
+        self.open_files(id, opening::Opening { adding, unnoted, found }).await
+    }
+
+    /// Adds torrent `id` to librqbit, its files opened ([`Actor::open_files`]).
+    async fn add_opened(&mut self, id: TorrentId, opening: opening::Opening) -> Result<(), Failure> {
+        let opening::Opening { adding: AddAs { checks, theirs, replaced }, mut unnoted, mut found } = opening;
+        unnoted.before = std::mem::take(&mut found.before);
+        let record = &self.torrents.get(&id).context("not in the list")?.record;
+        let saved = bitv::path(&self.session_folder(), &record.info_hash);
         // A file it gets that isn't there is got from nothing once it's added by the person's check:
         // librqbit checks it (it had some), or it's made as the torrent starts. Its note goes now, so
         // an add cut short leaves it as one that went on would, not missing (#374). One known missing
         // isn't added. Any other add keeps it: a file that went stops the torrent, Missing files once
         // the grant finds it gone (#757).
-        if asked && gone.iter().any(|i| record.notes.contains_key(i)) {
+        let gone: Vec<usize> = record.normal().into_iter().filter(|i| found.absent.contains(i)).collect();
+        if unnoted.asked && gone.iter().any(|i| record.notes.contains_key(i)) {
             let torrent = self.torrents.get_mut(&id).expect("just found");
             torrent.record.notes.retain(|i, _| !gone.contains(i));
             self.save();
@@ -1684,7 +1697,7 @@ impl Actor {
         let record = &self.torrents[&id].record;
         // Nothing saved, librqbit checks it all: a check like any.
         let resumes = !checks && saved.exists();
-        let added = self.add_from_record(record).await;
+        let added = self.add_from_record(record, found).await;
         // Once librqbit is done reading it (its saved pieces, or a check), that's followed at once,
         // not at the next poll.
         if let Ok(handle) = &added {
@@ -1723,13 +1736,17 @@ impl Actor {
                 }
                 Ok(())
             }
-            Err(e) => {
-                let detail = format!("{e:#}");
-                torrent.observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
-                torrent.lib = lib::Lib::Out;
-                Err(proto::ServiceError::AddAgainFailed { id, detail }.into())
-            }
+            Err(e) => self.add_failed(id, &e),
         }
+    }
+
+    /// Torrent `id` couldn't be added to librqbit, for `e`: an Error, out of it.
+    fn add_failed(&mut self, id: TorrentId, e: &anyhow::Error) -> Result<(), Failure> {
+        let detail = format!("{e:#}");
+        let torrent = self.torrents.get_mut(&id).expect("being added");
+        torrent.observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
+        torrent.lib = lib::Lib::Out;
+        Err(proto::ServiceError::AddAgainFailed { id, detail }.into())
     }
 
     /// Gives each file of torrent `id` its drive has no room for a path it has (#1157): one that wasn't there to
@@ -1781,14 +1798,14 @@ impl Actor {
         });
     }
 
-    /// librqbit's torrent for `record`, added stopped.
-    async fn add_from_record(&self, record: &Record) -> Result<Held> {
+    /// librqbit's torrent for `record`, its files `found`, added stopped.
+    async fn add_from_record(&self, record: &Record, found: FoundFiles) -> Result<Held> {
         let info = record.info.as_ref().context("a torrent without info isn't added")?;
         let folder = record.output_folder().context("a torrent with info has its folder")?;
         // Its folder and priorities known, the files set Off aren't made (#67).
         let normal: Vec<usize> =
             self.torrents.get(&record.id).map(Torrent::gets_here).unwrap_or_else(|| record.normal()).into_iter().collect();
-        let storage = self.factory.for_add(record.destination.clone(), folder.clone(), record.paths(), record.stubs.clone());
+        let storage = self.factory.for_add(record.destination.clone(), folder.clone(), record.paths(), record.stubs.clone(), found);
         self.factory.storage().gets(&record.info_hash, record.normal());
         let opts = AddTorrentOptions {
             paused: true,
@@ -1812,8 +1829,8 @@ impl Actor {
     /// Takes torrent `id` out of librqbit, keeping its files; what librqbit saved of its pieces goes
     /// with it.
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
-        // Not in it yet: what its files are read again for isn't wanted any more, and what's saved stays.
-        if let Some(torrent) = self.torrents.get_mut(&id).filter(|t| matches!(t.lib, lib::Lib::Rechecking(_))) {
+        // Not in it yet: what its files are read again or opened for isn't wanted any more, and what's saved stays.
+        if let Some(torrent) = self.torrents.get_mut(&id).filter(|t| matches!(t.lib, lib::Lib::Rechecking(_) | lib::Lib::Opening(_))) {
             torrent.lib = lib::Lib::Out;
             return Ok(());
         }
@@ -2118,7 +2135,7 @@ impl Actor {
         let info = torrent.record.info.as_ref()?;
         // Not its files while librqbit checks them, or they're checked again to be added, nor while Replace
         // trashes them and makes them again (`over.rs`): only whether its destination can be reached.
-        let initializing = matches!(torrent.lib, lib::Lib::Rechecking(_))
+        let initializing = matches!(torrent.lib, lib::Lib::Rechecking(_) | lib::Lib::Opening(_))
             || torrent.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. }));
         let files = !initializing && !self.downloading_over(id);
         let record = &torrent.record;
@@ -2376,7 +2393,7 @@ impl Actor {
                 self.torrents.get_mut(&id).expect("just found").polled.checked_bytes = checked;
                 return;
             }
-            Some(lib::Lib::Adding(_) | lib::Lib::Out) | None => return,
+            Some(lib::Lib::Adding(_) | lib::Lib::Opening(_) | lib::Lib::Out) | None => return,
         };
         // What it has once it's done reading what it had: what it may write is judged from (rule 10).
         handle.baseline();
@@ -3445,15 +3462,17 @@ pub(super) async fn add_from(
         paths = record.paths();
     }
     factory.claim(id, paths.clone()).await?;
-    // Before librqbit's add, which starts its check: what the notes of the files it ends up noting keep
-    // (rule 10).
-    let before: notes::Before = paths.iter().enumerate().filter_map(|(i, p)| Some((i, files::stamp(p)?))).collect();
+    // Before librqbit's add, which holds up its whole session, and starts its check: `before` is what the notes
+    // of the files it ends up noting keep (rule 10).
+    let (hash, info) = (listed.info_hash.as_string(), record.info.as_ref().context("it has its info")?);
+    let mut found = found::all(|| factory.found(&hash, &destination, info, paths.clone())).await?;
+    let before = std::mem::take(&mut found.before);
     let all = (0..listed.info.iter_file_lengths().count()).collect();
-    factory.storage().gets(&listed.info_hash.as_string(), all);
+    factory.storage().gets(&hash, all);
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
     // from its path.
     let drive = drives::name(&destination);
-    let storage = factory.for_add(destination, output_folder.clone(), paths, BTreeSet::new());
+    let storage = factory.for_add(destination, output_folder.clone(), paths, BTreeSet::new(), found);
     let output_folder = output_folder.to_str().context("the destination isn't valid UTF-8")?.to_owned();
     let opts = AddTorrentOptions {
         paused: true,
@@ -3574,7 +3593,7 @@ fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Sh
         | Phase::DeleteFailed { .. }
         | Phase::Deleting { .. }
         | Phase::Deleted => {
-            if matches!(t.lib, lib::Lib::Out | lib::Lib::Rechecking(_)) {
+            if matches!(t.lib, lib::Lib::Out | lib::Lib::Rechecking(_) | lib::Lib::Opening(_)) {
                 counting::Held::Out
             } else {
                 counting::Held::Holds

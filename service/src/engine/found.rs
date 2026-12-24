@@ -1,0 +1,167 @@
+//! A torrent's files, opened before librqbit is given it (#1407). librqbit makes a torrent's storage with its
+//! whole session locked, so an open that hangs there, on a drive that's dying, would hold up every torrent.
+//! [`FoundFiles`] opens them first, on their drive's own thread ([`drives`]), a [`SLICE`] at a time, so what else
+//! asks that drive is answered between; the storage then takes them over ([`Factory::for_add`]) and asks no
+//! disk.
+//!
+//! It changes nothing on disk: each file is opened to read only, and closed again at once
+//! ([`Opened::Closed`]). Each is looked at before it's opened, so one edited after that differs from what its
+//! note comes to keep (rule 10).
+//!
+//! [`Factory::for_add`]: super::files::Factory::for_add
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use proto::AbsolutePath;
+use tokio::sync::oneshot;
+
+use super::drives;
+use super::files::{self, Folder, InitIn};
+use super::notes;
+use super::slots::{Opened, Slots};
+
+/// How long files are opened before the drive's thread is given up to whatever else waits for it. A file being
+/// opened is let finish.
+pub const SLICE: Duration = Duration::from_millis(500);
+
+/// How far a slice got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slice {
+    /// Every file is found, or the destination can't be reached.
+    Done,
+    /// Files are left for another.
+    More,
+    /// Another folder is at the destination than the one the slices before found files in: begin again.
+    Again,
+}
+
+/// A torrent's files as found at their paths.
+pub struct FoundFiles {
+    slots: Arc<Slots>,
+    init_in: InitIn,
+    destination: AbsolutePath,
+    /// Each file's path, by index; none for padding, which is never opened.
+    paths: Vec<Option<PathBuf>>,
+    files: Vec<(Option<PathBuf>, Opened)>,
+    /// Each file as it was just before it was opened.
+    pub before: notes::Before,
+    /// The files with nothing at their paths.
+    pub absent: BTreeSet<usize>,
+    /// The folder at the destination as the first slice began.
+    folder: Option<Folder>,
+    /// The destination can't be reached, or went as they were opened: the storage touches nothing.
+    away: bool,
+}
+
+impl FoundFiles {
+    pub(super) fn new(slots: Arc<Slots>, init_in: InitIn, destination: AbsolutePath, paths: Vec<Option<PathBuf>>) -> Self {
+        Self {
+            slots,
+            init_in,
+            destination,
+            paths,
+            files: Vec::new(),
+            before: notes::Before::new(),
+            absent: BTreeSet::new(),
+            folder: None,
+            away: false,
+        }
+    }
+
+    /// Whether its files are looked for at `paths`, padding's aside.
+    pub fn is_at(&self, paths: &[PathBuf]) -> bool {
+        self.paths.len() == paths.len() && self.paths.iter().zip(paths).all(|(own, path)| own.as_ref().is_none_or(|own| own == path))
+    }
+
+    /// The files, for the storage; none if the destination couldn't be reached.
+    pub(super) fn files(self) -> Option<Vec<(Option<PathBuf>, Opened)>> {
+        (!self.away).then_some(self.files)
+    }
+
+    /// Opens files for `slice`, one at least. On the drive's thread.
+    pub fn go_on(&mut self, slice: Duration) -> Result<Slice> {
+        let until = Instant::now() + slice;
+        if files::reachable(&self.destination).is_some() {
+            return Ok(self.gone());
+        }
+        let now = files::folder(&self.destination);
+        if self.folder.is_some() && self.folder != now {
+            return Ok(Slice::Again);
+        }
+        self.folder = now;
+        let (init_in, destination) = (self.init_in.clone(), self.destination.clone());
+        let mut done = false;
+        let there = init_in(&destination, &mut || {
+            done = self.open_until(until)?;
+            Ok(())
+        })?;
+        if !there {
+            return Ok(self.gone());
+        }
+        if !done {
+            return Ok(Slice::More);
+        }
+        // With its destination gone meanwhile every file seems gone, and is missing once it's back (#385).
+        if files::reachable(&self.destination).is_some() {
+            self.absent.clear();
+        }
+        Ok(Slice::Done)
+    }
+
+    fn gone(&mut self) -> Slice {
+        self.away = true;
+        self.absent.clear();
+        Slice::Done
+    }
+
+    /// Whether every file is opened.
+    fn open_until(&mut self, until: Instant) -> Result<bool> {
+        while let Some(path) = self.paths.get(self.files.len()) {
+            let index = self.files.len();
+            let opened = match path {
+                None => Opened::Closed(None),
+                Some(path) => {
+                    match files::stamp(path) {
+                        Some(stamp) => drop(self.before.insert(index, stamp)),
+                        None if std::fs::symlink_metadata(path).is_err() => drop(self.absent.insert(index)),
+                        None => {}
+                    }
+                    super::storage::open_closed(&self.slots, path)?
+                }
+            };
+            self.files.push((path.clone(), opened));
+            if self.files.len() < self.paths.len() && Instant::now() >= until {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// `begin`'s files, all of them, for a torrent's first add, off the actor: however long the drive takes, with no
+/// thread of the runtime's waiting meanwhile, so the add can be stopped. A drive already silent isn't waited for:
+/// the torrent is added with its files out of reach.
+pub async fn all(begin: impl Fn() -> FoundFiles) -> Result<FoundFiles> {
+    let mut found = begin();
+    if files::unavailable(&found.destination).is_some() {
+        found.gone();
+        return Ok(found);
+    }
+    loop {
+        let (answer, answered) = oneshot::channel();
+        drives::tell(&found.destination.clone(), move || {
+            let went = found.go_on(SLICE);
+            let _ = answer.send((found, went));
+        });
+        let (so_far, went) = answered.await.context("opening its files stopped")?;
+        found = match went? {
+            Slice::Done => return Ok(so_far),
+            Slice::More => so_far,
+            Slice::Again => begin(),
+        };
+    }
+}

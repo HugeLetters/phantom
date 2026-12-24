@@ -5265,7 +5265,7 @@ impl Sut {
                     let initializing = matches!(h.stats().state, librqbit::TorrentStatsState::Initializing { .. });
                     checks.is_held() && initializing && !super::bitv::path(&session, &t.record.info_hash).exists()
                 }
-                Lib::Rechecking(_) | Lib::Out => false,
+                Lib::Rechecking(_) | Lib::Opening(_) | Lib::Out => false,
             };
             super::trash::held_at(&gate) + actor.torrents.values().filter(|t| held(t)).count()
         });
@@ -5494,11 +5494,12 @@ impl Sut {
     /// (#773 `cc 16bcbbc3…`, #950).
     fn settle(&self, model: &Model) {
         let deadline = Instant::now() + SETTLE;
-        let resuming = || {
-            self.rt.block_on(
-                self.engine().inspect(|actor| actor.torrents.values().any(|t| matches!(t.lib, Lib::Resuming(_) | Lib::Rechecking(_)))),
-            )
-        };
+        let resuming =
+            || {
+                self.rt.block_on(self.engine().inspect(|actor| {
+                    actor.torrents.values().any(|t| matches!(t.lib, Lib::Resuming(_) | Lib::Rechecking(_) | Lib::Opening(_)))
+                }))
+            };
         loop {
             self.land_all();
             let seen = self.view();
@@ -6085,7 +6086,7 @@ impl StateMachineTest for EngineModel {
                     let t = &actor.torrents[&id];
                     let in_order = match &t.lib {
                         Lib::In(h) => h.file_order().unwrap_or_default() == t.record.file_order(),
-                        Lib::Adding(_) | Lib::Resuming(_) | Lib::Rechecking(_) | Lib::Out => true,
+                        Lib::Adding(_) | Lib::Resuming(_) | Lib::Rechecking(_) | Lib::Opening(_) | Lib::Out => true,
                     };
                     (t.record.ranks.clone(), in_order)
                 }));

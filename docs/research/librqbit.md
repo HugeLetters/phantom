@@ -204,6 +204,10 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   passes through (`engine/files.rs`, `engine/slots.rs`, #374,
   [ADR 0014](../adr/0014-surprises-stop-check-decides.md)). What librqbit writes into a file the gate
   has closed is kept aside and written in at the grant (`engine/parts.rs`).
+- **An add makes the storage with the whole session locked**: `add_torrent` holds the session's `db`
+  write lock across `create_and_init` (`session.rs`), so an `init` that waits for a disk holds up every
+  other call that needs the session's torrents, such as `delete`. *Phantom:* opens the files before the
+  add, and its `init` asks no disk (`engine/found.rs`, #1407).
 - **The JSON persistence saves only torrents whose storage factory is `FilesystemStorageFactory`**
   (`session_persistence/json.rs:135`, checked by `is_type_id`). *Phantom:* its `Factory` answers
   `is_type_id` as if it were that factory (`engine/files.rs`), so librqbit keeps saving the `.bitv`.

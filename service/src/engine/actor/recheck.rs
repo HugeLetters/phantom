@@ -142,16 +142,7 @@ impl Actor {
             // Not Ready any more, or its drive doesn't answer: as any event leaves it.
             None => self.carry_out(id).await,
         };
-        // A let-go that adds it back is over once it is (rule 6): not while it's checked again anew.
-        if let Some(torrent) = self.torrents.get(&id).filter(|t| t.record.phase.letting_go() && !matches!(t.lib, lib::Lib::Rechecking(_))) {
-            if added.is_err() {
-                bitv::forget(&bitv::path(&self.session_folder(), &torrent.record.info_hash));
-            }
-            self.let_go_ended(id);
-        }
-        if let Err(e) = added {
-            warn!(id, error = ?e, "couldn't add a torrent back once its edited files were checked again");
-        }
+        self.added_back(id, added);
     }
 
     /// Whether the files of torrent `id` that `rechecked` read are as they were before it read them, and

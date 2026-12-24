@@ -138,8 +138,25 @@ impl Slots {
         &self.parts
     }
 
+    /// [`Slots::open`], what was open before closed on the drive `destination` is on, waiting for none of it:
+    /// librqbit's session is locked meanwhile (#1407).
+    pub fn open_on(self: &Arc<Self>, files: Vec<(Option<PathBuf>, Opened)>, destination: &Path) -> Handle {
+        let (handle, before) = self.opened(files);
+        if let Some(before) = before {
+            drives::tell(destination, move || drop(before));
+        }
+        handle
+    }
+
     /// The files just opened, for the storage that opened them.
+    #[cfg(test)]
     pub fn open(self: &Arc<Self>, files: Vec<(Option<PathBuf>, Opened)>) -> Handle {
+        // What was open is closed with `now` free.
+        self.opened(files).0
+    }
+
+    /// The handle of the files just opened, and what was open before.
+    fn opened(self: &Arc<Self>, files: Vec<(Option<PathBuf>, Opened)>) -> (Handle, Option<Arc<Opening>>) {
         let (paths, files): (Vec<_>, Vec<_>) = files.into_iter().map(|(path, file)| (path, RwLock::new(file))).unzip();
         let paths = Arc::new(paths);
         let opening = Arc::new(Opening {
@@ -152,9 +169,7 @@ impl Slots {
         });
         let handle = Handle { slots: self.clone(), paths, opening: Arc::downgrade(&opening), number: 0 };
         let before = self.lock().replace(opening);
-        // Closed with `now` free.
-        drop(before);
-        handle
+        (handle, before)
     }
 
     /// Whether nothing is at file `index`'s path now; not for padding, nor while no storage has the files.
