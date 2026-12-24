@@ -322,7 +322,7 @@ impl QuietColors {
     fn of(c: &rune_kit::Palette, muted: bool, e: f32, dis: f32) -> QuietColors {
         let base = if muted { c.text_muted } else { c.text_base };
         let light = |c: Color| c.r + c.g + c.b > 1.5;
-        // The boxed letter: the window's ground in the ink's box, whichever Tone.
+        // The boxed letter: the window's ground in the ink's box.
         let ground = if light(base) { black() } else { paper() };
         if c.page == red() {
             let (hot, on_hot) = if light(c.text_base) { (black(), paper()) } else { (paper(), black()) };
@@ -461,36 +461,32 @@ mod tests {
     #[test]
     fn a_quiet_button_reads_on_the_styles_red() {
         use crate::style::oklab::contrast;
-        use crate::style::setting::{Value, Values};
-        use crate::style::{Style, phantom, thieves::THIEVES};
-        for tone in ["light", "dark"] {
-            let mut settings = Values::defaults(THIEVES.settings());
-            assert!(settings.set(phantom::TONE, Value::Choice(tone)));
-            let mut c = THIEVES.build(&settings).tokens.c;
-            for muted in [false, true] {
-                // Elsewhere hovering turns the letters red, as the zigzag is.
-                let hovered = QuietColors::of(&c, muted, 1.0, 0.0);
-                assert!(contrast(hovered.ink, red()) < 1.001 && hovered.zigzag == red(), "muted {muted}, in {tone}");
-            }
-            c.page = red();
-            for muted in [false, true] {
-                for (state, e, dis) in [("hovered", 1.0, 0.0), ("off", 0.0, 1.0)] {
-                    let q = QuietColors::of(&c, muted, e, dis);
-                    let line = if dis > 0.0 { q.strike } else { q.zigzag };
-                    for (what, color, on) in [
-                        ("letters", q.ink, red()),
-                        ("boxed letter", q.ground, q.ink),
-                        ("zigzag or strike", line, red()),
-                        ("hint's chips", q.keys.chip, red()),
-                        ("hint's letters", q.keys.ink, q.keys.chip),
-                    ] {
-                        let ratio = contrast(color, on);
-                        assert!(color.a == 1.0 && ratio >= 3.0, "{what}, {state}, muted {muted}, in {tone}: {ratio}");
-                    }
+        use crate::style::setting::Values;
+        use crate::style::{Style, thieves::THIEVES};
+        let mut c = THIEVES.build(&Values::defaults(THIEVES.settings())).tokens.c;
+        for muted in [false, true] {
+            // Elsewhere hovering turns the letters red, as the zigzag is.
+            let hovered = QuietColors::of(&c, muted, 1.0, 0.0);
+            assert!(contrast(hovered.ink, red()) < 1.001 && hovered.zigzag == red(), "muted {muted}");
+        }
+        c.page = red();
+        for muted in [false, true] {
+            for (state, e, dis) in [("hovered", 1.0, 0.0), ("off", 0.0, 1.0)] {
+                let q = QuietColors::of(&c, muted, e, dis);
+                let line = if dis > 0.0 { q.strike } else { q.zigzag };
+                for (what, color, on) in [
+                    ("letters", q.ink, red()),
+                    ("boxed letter", q.ground, q.ink),
+                    ("zigzag or strike", line, red()),
+                    ("hint's chips", q.keys.chip, red()),
+                    ("hint's letters", q.keys.ink, q.keys.chip),
+                ] {
+                    let ratio = contrast(color, on);
+                    assert!(color.a == 1.0 && ratio >= 3.0, "{what}, {state}, muted {muted}: {ratio}");
                 }
-                let [hovered, off] = [(1.0, 0.0), (0.0, 1.0)].map(|(e, dis)| contrast(QuietColors::of(&c, muted, e, dis).ink, red()));
-                assert!(off < hovered, "off is the weaker, muted {muted}, in {tone}: {off}, {hovered}");
             }
+            let [hovered, off] = [(1.0, 0.0), (0.0, 1.0)].map(|(e, dis)| contrast(QuietColors::of(&c, muted, e, dis).ink, red()));
+            assert!(off < hovered, "off is the weaker, muted {muted}: {off}, {hovered}");
         }
     }
 }
