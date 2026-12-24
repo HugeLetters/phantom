@@ -23,7 +23,7 @@ use crate::ui::layer::SCRIM;
 use crate::ui::wiring::Flags;
 use crate::ui::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceTokens, SurfaceWiring, Ui};
 
-/// The block, whole. `parent` is Phantom's tokens in Dark, whatever the Tone: the slabs are dark.
+/// The block, whole. `parent` is Phantom's tokens in Dark.
 pub fn block(parent: (Kit, Colors)) -> Surface {
     Surface { draw: Rc::new(draw), scrim: Rc::new(scrim), room: Rc::new(room), tokens: Some(Rc::new(tokens(parent))), exit: Some(CLOSES) }
 }

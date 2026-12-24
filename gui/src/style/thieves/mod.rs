@@ -65,19 +65,15 @@ impl Style for Thieves {
                 highlight: Some(Rc::new(highlight::highlight)),
                 progress_bar: Some(Rc::new(progress::bar)),
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
-                surface: Some({
-                    let dark = phantom::PHANTOM.build(&phantom::theme_half(true).settings);
-                    surface::block((dark.tokens, dark.colors))
-                }),
+                surface: Some(surface::block((parent.tokens.clone(), parent.colors))),
                 ..Default::default()
             },
             // What sits on the red band reads in paper, as the design's selected rows and tabs do.
             colors: crate::style::Colors { on_chosen: Some((palette::paper(), palette::red())), ..parent.colors },
             // Room in the band for a hovered button, swollen and tilted, below the window's top, and at the
-            // end of a theme's lines for Split's; its
-            // field's text 12 points into its slab; and
-            // room past each list's edges, the window's margin, for the band's wedge and the shards
-            // that reach past them (SPEC: List).
+            // end of a theme's lines for Split; its field's text 12 points into its slab; and room past
+            // each list's edges, the window's margin, for the band's wedge and the shards that reach past
+            // them (SPEC: List).
             spacing: Spacing {
                 toolbar: button::BAND,
                 list_bleed: parent.spacing.margin,
