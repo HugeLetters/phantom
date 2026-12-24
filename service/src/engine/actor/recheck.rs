@@ -53,27 +53,33 @@ impl Actor {
     /// Rules 5 and 10: torrent `id` is to be added back with the pieces librqbit saved, and each file
     /// edited in place since it was noted ([`notes::edited`]) has its pieces checked again first, off the
     /// actor ([`Layout::recheck`]). Whether any has: [`Actor::rechecked`] adds it back then. Nothing
-    /// changed, nothing's read.
-    pub(super) fn recheck_edited(&mut self, id: TorrentId) -> Result<bool> {
+    /// changed, nothing's read. Its drive not answering, it isn't added now either: a size check adds it
+    /// back once it does, and asks this again.
+    pub(in super::super) fn recheck_edited(&mut self, id: TorrentId) -> Result<bool> {
         let torrent = self.torrents.get_mut(&id).context("not in the list")?;
         let record = &torrent.record;
         let gets: BTreeSet<usize> = record.normal().into_iter().collect();
         let paths = record.paths();
-        let edited = notes::edited(&record.notes, &gets, &paths);
-        // Rule 6 (#942): a file set Off that changed since noted, or is gone, is read too, so a piece it shares with a file
-        // the torrent gets that fails is charged to it and not handed back, whether or not rule 6's own read
-        // of it ([`Actor::read_off_files`]) is in yet. Its note and stub stay that read's. So is one set
-        // Normal again from its stub, not checked since: what its stub held went with it, and its check
-        // judges it.
-        let off: BTreeSet<usize> = letgo::off_to_read(record).union(&torrent.unstubbed).copied().collect();
+        let (asked, unstubbed, at) = (record.clone(), torrent.unstubbed.clone(), paths.clone());
+        let looked = drives::ask(&record.destination, move || {
+            let edited = notes::edited(&asked.notes, &gets, &at);
+            // Rule 6 (#942): a file set Off that changed since noted, or is gone, is read too, so a piece it shares with a file
+            // the torrent gets that fails is charged to it and not handed back, whether or not rule 6's own read
+            // of it ([`Actor::read_off_files`]) is in yet. Its note and stub stay that read's. So is one set
+            // Normal again from its stub, not checked since: what its stub held went with it, and its check
+            // judges it.
+            let off: BTreeSet<usize> = letgo::off_to_read(&asked).union(&unstubbed).copied().collect();
+            // As they are before they're read: what their notes keep after (rule 10).
+            let before: notes::Before = edited.union(&off).filter_map(|&i| Some((i, files::stamp(at.get(i)?)?))).collect();
+            (edited, off, before)
+        });
+        let Ok((edited, off, before)) = looked else { return Ok(true) };
         if edited.is_empty() && off.is_empty() {
             return Ok(false);
         }
         let info = record.info.as_ref().context("added back without its info")?;
         let layout = Layout::of(info).context("its pieces can't be read from its .torrent")?;
         let files: BTreeSet<usize> = edited.union(&off).copied().collect();
-        // As they are before they're read: what their notes keep after (rule 10).
-        let before: notes::Before = files.iter().filter_map(|&i| Some((i, files::stamp(paths.get(i)?)?))).collect();
         let (job, ticket) = Job::new();
         torrent.lib = lib::Lib::Rechecking(job);
         torrent.polled.checked_bytes = 0;
@@ -116,7 +122,7 @@ impl Actor {
                 bitv::forget(&saved);
                 BTreeSet::new()
             });
-            self.add_with(id, super::Adding { checks: false, replaced: false, theirs }).await
+            self.add_with(id, super::AddAs { checks: false, replaced: false, theirs }).await
         } else {
             self.carry_out(id).await
         };

@@ -305,7 +305,6 @@ impl RecordPhase {
     }
 
     /// Whether it's letting go of its files set Off and gone (rule 6).
-    #[cfg(test)]
     pub fn letting_go(&self) -> bool {
         matches!(self, Self::Whole { letting_go: true, .. })
     }

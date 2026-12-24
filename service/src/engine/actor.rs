@@ -371,7 +371,7 @@ pub(super) struct Unnoted {
 }
 
 /// How a torrent is added to librqbit ([`Actor::add_with`]).
-struct Adding {
+struct AddAs {
     /// Nothing is saved of its pieces: librqbit checks them all.
     checks: bool,
     /// That's because a file it gets isn't the one noted, not because a check was due.
@@ -1446,8 +1446,10 @@ impl Actor {
         let (storage, hash, files) = (self.factory.storage().clone(), torrent.record.info_hash.clone(), files.clone());
         // Its stubs there are its own too (rule 6): written as it runs. One not there is made as librqbit
         // writes into it; one that isn't its own to write keeps what's written aside, and stops nothing.
-        let stubs: BTreeSet<usize> =
-            torrent.record.stub_paths().into_iter().filter(|(_, p)| files::stamp(p).is_some()).map(|(i, _)| i).collect();
+        let stub_paths = torrent.record.stub_paths();
+        let there = move || stub_paths.into_iter().filter(|(_, p)| files::stamp(p).is_some()).map(|(i, _)| i).collect::<BTreeSet<usize>>();
+        // Its drive doesn't answer: granted at a later event, once it does, as one busy is.
+        let Ok(stubs) = drives::ask(&destination, there) else { return Ok(false) };
         // Refused as busy, without a look, as a file held past `slots::BUSY_FOR` is (#468).
         #[cfg(test)]
         if self.hooks.busy_grants > 0 {
@@ -1616,9 +1618,15 @@ impl Actor {
         // (replaced by hand, or put where none was): checked in full instead, as librqbit's own look
         // at a few pieces passes it (#393).
         let paths = record.paths();
+        let (notes, normal) = (record.notes.clone(), record.normal());
+        let differs = move || notes::differs(&notes, normal.into_iter().filter_map(|i| Some((i, paths.get(i)?.clone()))));
         let replaced = !checks
             && saved.exists()
-            && notes::differs(&record.notes, record.normal().into_iter().filter_map(|i| Some((i, paths.get(i)?.clone()))));
+            && match drives::ask(&record.destination, differs) {
+                Ok(replaced) => replaced,
+                // Added once its drive answers, as above.
+                Err(_) => return Ok(()),
+            };
         let checks = checks || replaced;
         if checks {
             bitv::forget(&saved);
@@ -1638,18 +1646,29 @@ impl Actor {
                 }
             }
         }
-        self.add_with(id, Adding { checks, replaced, theirs: BTreeSet::new() }).await
+        self.add_with(id, AddAs { checks, replaced, theirs: BTreeSet::new() }).await
     }
 
     /// Adds torrent `id` to librqbit as `adding` says, what's saved of its pieces settled
     /// ([`Actor::add_to_librqbit`]).
-    async fn add_with(&mut self, id: TorrentId, adding: Adding) -> Result<(), Failure> {
-        let Adding { checks, replaced, theirs } = adding;
+    async fn add_with(&mut self, id: TorrentId, adding: AddAs) -> Result<(), Failure> {
+        let AddAs { checks, replaced, theirs } = adding;
         let record = &self.torrents.get(&id).context("not in the list")?.record;
         let (saved, paths) = (bitv::path(&self.session_folder(), &record.info_hash), record.paths());
+        let (normal, at) = (record.normal(), record.destination.clone());
+        // Its files as they are before librqbit reads any, and those it gets that aren't there.
+        let looked = drives::ask(&record.destination, move || {
+            let before: notes::Before = paths.iter().enumerate().filter_map(|(i, p)| Some((i, files::stamp(p)?))).collect();
+            let absent = |i: &usize| paths.get(*i).is_some_and(|p| std::fs::symlink_metadata(p).is_err());
+            let gone: Vec<usize> = normal.into_iter().filter(absent).collect();
+            // With its destination gone meanwhile every file seems gone, and is missing once it's back (#385).
+            let reached = files::reachable(&at).is_none();
+            (before, if reached { gone } else { Vec::new() })
+        });
+        // Its drive stopped answering: added once it does, by a size check, as ever ([`Actor::add_to_librqbit`]).
+        let Ok((before, gone)) = looked else { return Ok(()) };
         // A check the person asked for; not one in full for a file replaced by hand.
         let asked = checks && !replaced && std::mem::take(&mut self.torrents.get_mut(&id).expect("just found").asked);
-        let before = paths.iter().enumerate().filter_map(|(i, p)| Some((i, files::stamp(p)?))).collect();
         let unnoted = Unnoted { saved: bitv::Saved::at(&saved), asked, before };
         let record = &self.torrents[&id].record;
         // A file it gets that isn't there is got from nothing once it's added by the person's check:
@@ -1657,11 +1676,7 @@ impl Actor {
         // an add cut short leaves it as one that went on would, not missing (#374). One known missing
         // isn't added. Any other add keeps it: a file that went stops the torrent, Missing files once
         // the grant finds it gone (#757).
-        let gone: Vec<usize> =
-            record.normal().into_iter().filter(|i| paths.get(*i).is_some_and(|p| std::fs::symlink_metadata(p).is_err())).collect();
-        // Not with its destination gone meanwhile: every file seems gone then, and is missing once
-        // it's back (#385).
-        if asked && gone.iter().any(|i| record.notes.contains_key(i)) && files::unavailable(&record.destination).is_none() {
+        if asked && gone.iter().any(|i| record.notes.contains_key(i)) {
             let torrent = self.torrents.get_mut(&id).expect("just found");
             torrent.record.notes.retain(|i, _| !gone.contains(i));
             self.save();
@@ -3174,6 +3189,24 @@ fn keep_notes_of(
     notes::refresh(notes, which, paths, std::time::SystemTime::now(), tick, before)
 }
 
+/// What's at a file's path as a check ends ([`note_checked`]).
+struct AtPath {
+    /// The regular file there.
+    file: Option<notes::Identity>,
+    /// Something without a byte is there.
+    empty: bool,
+    /// Nothing is there, in a destination that can be reached.
+    gone: bool,
+}
+
+impl AtPath {
+    /// At `path`, in a destination that's `reached`: asked of the disk itself.
+    fn of(path: &Path, reached: bool) -> Self {
+        let there = std::fs::symlink_metadata(path);
+        Self { file: notes::Identity::at(path), empty: there.as_ref().is_ok_and(|m| m.len() == 0), gone: reached && there.is_err() }
+    }
+}
+
 /// Notes the files a check of `torrent` just read, as it ends, from its storage in `storage`, as
 /// [`gate::judged`] decides, finding `found` of each (ADR 0015): each the torrent's is noted
 /// ([`notes::checked`]); one found not its own, or found none at (by the person's check), has no note,
@@ -3184,7 +3217,17 @@ fn note_checked(torrent: &mut Torrent, storage: &super::storage::Storage, found:
     let normal = torrent.record.normal();
     let paths = torrent.record.paths();
     let record = &torrent.record;
-    let empty = |i: usize| paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).is_some_and(|m| m.len() == 0);
+    // What's at their paths now: none known if its drive doesn't answer, and then no note goes for it.
+    let looked: Vec<usize> =
+        normal.iter().chain(identities.keys()).chain(record.notes.keys()).copied().collect::<BTreeSet<_>>().into_iter().collect();
+    let (at, looked_at) = (record.destination.clone(), paths.clone());
+    let now: Option<BTreeMap<usize, AtPath>> = drives::ask(&record.destination, move || {
+        let reached = files::reachable(&at).is_none();
+        looked.into_iter().filter_map(|i| Some((i, AtPath::of(looked_at.get(i)?, reached)))).collect()
+    })
+    .ok();
+    let now_at = |i: usize| now.as_ref().and_then(|now| now.get(&i));
+    let empty = |i: usize| now_at(i).is_some_and(|at| at.empty);
     // One librqbit holds busy just now can't be looked at through its storage, and the file at its
     // path may not be the one the check read: it's judged by none of it (`At::Busy`). The grant finds
     // the file at its path isn't the one noted (`Refused::Changed`).
@@ -3216,17 +3259,14 @@ fn note_checked(torrent: &mut Torrent, storage: &super::storage::Storage, found:
     // meanwhile (an undo of a Move to Trash, while the check of another's ran), it's the one that
     // went, and the next check reads it.
     let noted_there = |i: usize| {
-        paths.get(i).is_some_and(|p| notes::noted(record.notes.get(&i), notes::Identity::at(p).as_ref()) == lifecycle::disk::Noted::Same)
+        now.is_none() || now_at(i).is_some_and(|at| notes::noted(record.notes.get(&i), at.file.as_ref()) == lifecycle::disk::Noted::Same)
     };
     let mut absent: BTreeSet<usize> =
         identities.iter().filter(|(i, at)| asked && at.is_none() && normal.contains(i) && !noted_there(**i)).map(|(i, _)| *i).collect();
     // One set Off that's gone from its path loses its note by any check (rule 6): no file there
     // answers to it, and the check leaves none of its pieces, so no let-go would drop it, and rule 10
     // would check the torrent at every start.
-    if files::unavailable(&record.destination).is_none() {
-        let gone = |i: usize| paths.get(i).is_some_and(|p| std::fs::symlink_metadata(p).is_err());
-        absent.extend(record.notes.keys().copied().filter(|i| !normal.contains(i) && gone(*i)));
-    }
+    absent.extend(record.notes.keys().copied().filter(|i| !normal.contains(i) && now_at(*i).is_some_and(|at| at.gone)));
     notes::checked(&mut torrent.record.notes, &read(true), &judged.own, &absent);
     // A file set Off that it read and found its own is noted too, so it's the torrent's once it's set
     // Normal again (one put back by hand meanwhile, say). One it found not its own loses its note
@@ -3234,7 +3274,8 @@ fn note_checked(torrent: &mut Torrent, storage: &super::storage::Storage, found:
     notes::checked(&mut torrent.record.notes, &read(false), &judged.own, &BTreeSet::new());
     // A file it just noted as the one at its path isn't replaced by hand any more, though no size
     // check has looked since: the destination may go before one does, keeping what it last found (#740).
-    let now = noted_now(&torrent.record);
+    let kept = torrent.record.clone();
+    let now = drives::ask(&torrent.record.destination, move || noted_now(&kept)).unwrap_or_default();
     torrent.replaced.retain(|i| !now.contains(i));
     judged.dont_match
 }

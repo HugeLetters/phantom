@@ -28,7 +28,7 @@
 //! torrent is added back to check in full.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use librqbit::TorrentStatsState;
@@ -39,6 +39,7 @@ use lifecycle::disk::Stamp;
 use lifecycle::gate;
 
 use super::super::bitv;
+use super::super::drives;
 use super::super::files;
 use super::super::notes::{self, Identity};
 use super::super::reuse;
@@ -322,10 +323,19 @@ impl Actor {
             return;
         }
         let (own, paths, record, coarse) = (torrent.record.own_paths(), torrent.record.paths(), torrent.record.clone(), self.coarse);
-        for i in off_files(&record).collect::<Vec<_>>() {
-            let Some(path) = own.get(i).cloned() else { continue };
-            let Some(now) = files::stamp(&path) else { continue };
-            let at = Identity::at(&path);
+        let off: Vec<_> = off_files(&record).filter_map(|i| Some((i, own.get(i)?.clone()))).collect();
+        let looked = drives::ask(&record.destination, move || {
+            let there = |(i, path): (usize, PathBuf)| Some((i, files::stamp(&path)?, Identity::at(&path), path));
+            off.into_iter().filter_map(there).collect::<Vec<_>>()
+        });
+        // Its drive stopped answering just now: read at a size check once it does, as any unavailable.
+        let Ok(looked) = looked else {
+            #[cfg(test)]
+            self.skipped(id, super::landing::Skipped::Unavailable);
+            return;
+        };
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        for (i, now, at, path) in looked {
             let note = record.notes.get(&i);
             let noted = notes::noted(note, at.as_ref());
             if gate::off(noted, note.and_then(|n| n.kept), Some(&now)) != gate::Off::Read || self.work.reads_off(&record.info_hash, i) {

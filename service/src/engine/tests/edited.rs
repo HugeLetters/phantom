@@ -116,17 +116,16 @@ async fn a_file_checked_again_holds_up_no_other_torrent() {
 }
 
 /// A Seeding torrent, `id`, whose a.bin was edited in place, being checked again after a Cancel check, held
-/// once it's read, before it answers; `other` is Seeding beside it.
+/// once it's read, before it answers.
 struct CheckedAgain {
     engine: Engine,
     id: u64,
-    other: u64,
     rechecks: Opens,
 }
 
 /// [`CheckedAgain`], a.bin edited by `edit`.
 async fn checked_again(dir: &Path, gate: &Arc<super::super::files::Gate>, edit: impl Fn(&Path)) -> CheckedAgain {
-    let (engine, id, other, rechecks) = seeding_beside_another(dir, gate).await;
+    let (engine, id, _, rechecks) = seeding_beside_another(dir, gate).await;
     edit(&file(dir, "a.bin"));
     gate.hold(true);
     engine.command(id, TorrentCommand::Check).await.unwrap();
@@ -134,7 +133,7 @@ async fn checked_again(dir: &Path, gate: &Arc<super::super::files::Gate>, edit: 
     engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
     checked_again_held(&rechecks).await;
     gate.hold(false);
-    CheckedAgain { engine, id, other, rechecks }
+    CheckedAgain { engine, id, rechecks }
 }
 
 /// The file at `path` written again with the bytes it has: edited in place, and still the torrent's.
@@ -315,6 +314,26 @@ async fn undos_go_on_while_a_file_is_checked_again() {
     settled(&engine).await;
     assert!(file(dir.path(), "c.bin").exists(), "put back");
     still_stopped(engine, id, &path).await;
+}
+
+/// A drive that stops answering just as a torrent on it is to be added back holds up nothing: its files are
+/// looked at on the drive's own thread, waited for only so long, and the torrent isn't added till it answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_gone_silent_as_a_torrent_is_added_back_is_waited_for_only_so_long() {
+    use super::super::drives;
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let (engine, id, ..) = seeding_beside_another(dir.path(), &gate).await;
+    edit(&file(dir.path(), "a.bin"));
+    let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+    let silence = drives::silence(&dir.path().join("downloads"), patience);
+    let later = tokio::time::timeout(STATUS_WITHIN, engine.inspect(move |a| a.recheck_edited(id).unwrap()));
+    assert!(later.await.expect("it isn't waited for"), "not added now");
+    assert_eq!(silence.outside(), 0, "nothing's asked of it by the actor itself");
+    assert!(!gate.waiting(), "no file of it is read");
+    silence.answers(true);
+    engine.stop().await;
 }
 
 /// Two torrents, each with a file edited in place, are checked again side by side.
