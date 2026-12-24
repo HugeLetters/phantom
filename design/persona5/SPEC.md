@@ -32,6 +32,9 @@ from wherever the element is, and no transition is written for a pair of states.
 - **Never blend through low contrast:** where text and its ground swap colors (red letters on
   paper becoming paper letters on red), the change moves as a wipe across the element, each side
   in its own colors.
+  - **Exception, a list row's progress number:** the number and its block change at once, in the frame
+    the row is selected or deselected (the user, 2026-12-24). A wipe there would tie the row's
+    highlight to the progress bar's insides.
 
 ### Progress
 
