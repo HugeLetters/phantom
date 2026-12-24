@@ -254,14 +254,18 @@ mod tests {
     use super::*;
     use crate::engine::{Config, Engine, Probes, files, space};
 
+    type Say = fn(proto::AbsolutePath) -> Message;
+
     /// A disk probe's report queued at every tick still settles; any other message doesn't (#1400).
     #[tokio::test]
     async fn only_a_probes_report_queued_after_a_tick_is_nothing_to_wait_for() {
         let folder = || proto::AbsolutePath::new("/nowhere").unwrap();
-        let cases: [(fn(proto::AbsolutePath) -> Message, &[&str]); 3] = [
+        // Sent each time the actor counts what's under way: before the tick, and after it.
+        let twice: &[&str] = &["FilesChanged", "FilesChanged"];
+        let cases: [(Say, &[&str]); 3] = [
             (|destination| Message::Space(space::Report { destination, found: space::Found::Stalled }), &[]),
             (|folder| Message::DefaultFolderProbe(default_folder::Report { folder, unavailable: None }), &[]),
-            (|path| Message::FilesChanged(vec![path.to_path_buf()]), &["FilesChanged"]),
+            (|path| Message::FilesChanged(vec![path.to_path_buf()]), twice),
         ];
         for (message, queued) in cases {
             let dir = tempfile::tempdir().unwrap();
@@ -277,12 +281,11 @@ mod tests {
                 speed_limits: Default::default(),
                 seeding: Default::default(),
             };
-            // Sent as the actor counts what's under way: after a tick, just before it reads its inbox.
             let inbox: Arc<OnceLock<mpsc::Sender<Message>>> = Arc::default();
             let to = inbox.clone();
             let held: Held = Arc::new(move |_| {
                 if let Some(to) = to.get() {
-                    to.try_send(message(folder())).ok().expect("room in the inbox");
+                    assert!(to.try_send(message(folder())).is_ok(), "room in the inbox");
                 }
                 0
             });
