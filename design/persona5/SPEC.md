@@ -145,7 +145,9 @@ switches when the new bar shows. Neither has an effect of its own.
 - **Rest:**
   - **Primary (Add):** a paper slab with red letters.
   - **Secondary:** a black slab with paper letters.
-  - **Both:** cut on the slant, over a black shadow.
+  - **Both:** cut on the slant, over a black shadow. Each button's key picks which way its sides
+    lean and which way its top and bottom edges slope, so neighbours differ and a button keeps its
+    posture.
 - **Hover:**
   - **Face:** the slab morphs into a living slab whose corners drift, 4 points in from the box.
     It keeps its own colors.

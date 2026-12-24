@@ -27,7 +27,7 @@ use rune::{Color, El, Family, Shape, TextStyle, canvas_with, el, row, text};
 use crate::style::Sides;
 
 use super::palette::{black, cyan, grey, off_strike, paper, placeholder, red};
-use super::shapes::{inflate, loose, moved};
+use super::shapes::{Posture, inflate, loose, moved};
 use crate::ui::{Editor, FieldData, FieldWiring, Spring, Ui};
 
 /// The springs: focus comes as the button's hover does; the refusal snaps in, as the press does;
@@ -124,7 +124,7 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
 /// The frame's shapes in a `w` × `h` box, its origin the box's, bottom first, each with its color:
 /// refused, focused and off as far as their amounts, and tilted about the box's middle.
 fn frame(w: f32, h: f32, refd: f32, foc: f32, off: f32) -> Vec<(Vec<[f32; 2]>, Color)> {
-    let slab = loose(w, h, 7.0, 41);
+    let slab = loose(w, h, 7.0, 41, Posture::SKETCH);
     let mut parts = Vec::new();
     if refd > 0.001 {
         parts.push((moved(&slab, REFUSED.0 * refd, REFUSED.1 * refd), red().alpha(refd)));

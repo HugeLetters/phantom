@@ -31,7 +31,7 @@
 use rune::{Color, El, Family, Shape, TextStyle, canvas, el, row, text};
 
 use super::palette::{black, cyan, off_strike, off_switch_rim, off_wipe, off_words, paper, red, switch_bar};
-use super::shapes::{activation_seed, clip_convex, cut, inflate, key_seed, loose, moved, noise, tilt};
+use super::shapes::{Posture, activation_seed, clip_convex, cut, inflate, key_seed, loose, moved, noise, tilt};
 use super::{fonts, palette};
 use crate::ui::{Spring, ToggleData, ToggleKind, ToggleWiring, Ui};
 
@@ -205,6 +205,7 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let (w, h) = BAR;
     let lean = h * BAR_LEAN;
     let bar = cut(w, h, lean, 0.5, key_seed(t.key));
+    let side = Posture::of(key_seed(t.key)).side();
     let on = a.on.clamp(0.0, 1.0);
     let pale = switch_bar().mix(paper(), on).mix(palette::grey(paper()), d);
     let rim_ink = black().mix(off_switch_rim(), d);
@@ -214,12 +215,12 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     // The paper patch between the wedges: each wedge is out as far as its word is small.
     let (left, right) = (wedge * (1.0 - on), w - wedge * on);
     // The wedges narrow toward the bar's foot, their inner edges leaning against the bar's.
-    let back = h * 0.25;
+    let back = h * 0.25 * side;
     let left_wedge = vec![[-20.0, -2.0], [left + back, -2.0], [left - back, h + 2.0], [-20.0, h + 2.0]];
     let right_wedge = vec![[right - back, -2.0], [w + 20.0, -2.0], [w + 20.0, h + 2.0], [right + back, h + 2.0]];
     let mut face = Shape::new().fill(inflate(&bar, BAR_RIM), pale).fill(inflate(&bar, BAR_RIM - 1.2), rim_ink).fill(bar.clone(), pale);
-    for (side, out) in [(left_wedge, left), (right_wedge, w - right)] {
-        let part = clip_convex(&side, &bar);
+    for (wedge, out) in [(left_wedge, left), (right_wedge, w - right)] {
+        let part = clip_convex(&wedge, &bar);
         if out > 0.01 && part.len() >= 3 {
             face = face.fill(part, rim_ink);
         }
@@ -273,8 +274,16 @@ fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
         let strike = Shape::new().line([-9.0, h * 1.15], [w + 9.0, h * -0.15], 5.0, rune::LineCap::Butt, off_strike().alpha(d));
         over = over.child(layer(strike, w, h));
     }
-    let posed_el =
-        posed(wiring, (w, h), BAR_RIM, BAR_LEAN, a.back(&inflate(&bar, BAR_RIM), 3.5), face, Some(over.instant_changes()), a.poses(0.06));
+    let posed_el = posed(
+        wiring,
+        (w, h),
+        BAR_RIM,
+        BAR_LEAN * side,
+        a.back(&inflate(&bar, BAR_RIM), 3.5),
+        face,
+        Some(over.instant_changes()),
+        a.poses(0.06),
+    );
     wiring.attach(posed_el)
 }
 
@@ -303,9 +312,10 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     // Inside its 1.5-point rim: 19 × 18 in all.
     let (w, h) = (16.0, 15.0);
     let slant = h * 0.35;
-    let boxed = loose(w, h, slant, key_seed(t.key));
+    let posture = Posture::of(key_seed(t.key));
+    let boxed = loose(w, h, slant, key_seed(t.key), posture);
     // The leaned box the wiring goes on, about as the loose cut leans.
-    let slope = slant * 0.75 / h;
+    let slope = posture.side() * slant * 0.75 / h;
     // Disabled, the box goes grey instead of paper and the red wipe a darker grey; the tick stays paper.
     let d = a.off;
     let mut face = Shape::new().fill(inflate(&boxed, 1.5), black()).fill(boxed.clone(), paper().mix(palette::grey(paper()), d));

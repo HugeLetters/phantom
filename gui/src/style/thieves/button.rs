@@ -27,7 +27,9 @@
 //! the rest.
 //!
 //! The slab at rest is the sketch's loose cut ([`loose`]), whose top and bottom edges slope, so
-//! it looks turned a few degrees even at rest and off. Rune hit-tests a leaned box, not a drawn
+//! it looks turned a few degrees even at rest and off. Which way its sides lean and its edges slope
+//! comes from the button's key ([`Posture`]), so neighbours stand at odds and a button never
+//! changes its own. Rune hit-tests a leaned box, not a drawn
 //! quad, so the wiring goes on the smallest leaned box holding the slab and its rim ([`cover`]):
 //! a click on any part of it lands. It reaches the shape the hover gives it
 //! ([`ButtonWiring::reach`]): the pointer is taken where the slab is at rest or is now, so a press
@@ -45,7 +47,7 @@ use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 
 use super::fonts;
 use super::palette::{black, cyan, destructive, destructive_hatch, grey, off_on_red, off_strike, paper, red, white};
-use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
+use super::shapes::{Leaned, Posture, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ground, Size, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
@@ -112,7 +114,8 @@ fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str, f32)>) {
 /// The slab's idle shape in its `w` × `h` box, the sketch's loose cut, and the leaned box that
 /// takes the pointer: the smallest that holds the slab and its rim.
 pub fn idle(key: &str, w: f32, h: f32) -> (Vec<[f32; 2]>, Leaned) {
-    let slab = loose(w, h, h * 0.5, key_seed(key));
+    let seed = key_seed(key);
+    let slab = loose(w, h, h * 0.5, seed, Posture::of(seed));
     let hit = cover(&inflate(&slab, RIM));
     (slab, hit)
 }

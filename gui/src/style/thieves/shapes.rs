@@ -25,31 +25,66 @@ pub fn tilt(seed: u32, min: f32, max: f32) -> f32 {
     if noise(seed.wrapping_add(17)) < 0.5 { -a } else { a }
 }
 
-/// A slab cut on the slant over the `w` × `h` box: the parallelogram leaning `lean` points
-/// (its top edge right, its bottom left), each corner knocked by up to `jitter` points. The
-/// switch's bar.
+/// Which way a slab cut at rest goes: its sides' lean and its edges' slope, each either way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Posture {
+    /// The top edge stands left of the bottom one, not right.
+    pub left: bool,
+    /// The top and bottom edges rise to the right, not fall.
+    pub rising: bool,
+}
+
+impl Posture {
+    /// Top right of the bottom, edges falling to the right: the design sketch's cut.
+    pub const SKETCH: Posture = Posture { left: false, rising: false };
+
+    /// The posture of `seed`. Its two draws are picked so that the buttons that stand side by side
+    /// don't all come out alike.
+    pub fn of(seed: u32) -> Posture {
+        let r = |k: u32| noise(seed.wrapping_mul(53).wrapping_add(k));
+        Posture { left: r(10) < 0.5, rising: r(18) < 0.5 }
+    }
+
+    /// The lean's sign: 1 with the top edge right, -1 with it left.
+    pub fn side(self) -> f32 {
+        if self.left { -1.0 } else { 1.0 }
+    }
+}
+
+/// A slab cut on the slant over the `w` × `h` box: the parallelogram leaning `lean` points, the
+/// way of `seed`'s [`Posture`], each corner knocked by up to `jitter` points. The switch's bar.
 pub fn cut(w: f32, h: f32, lean: f32, jitter: f32, seed: u32) -> Vec<[f32; 2]> {
     let r = |k: u32| (noise(seed.wrapping_mul(53).wrapping_add(k)) - 0.5) * 2.0 * jitter;
-    vec![[lean + r(1), r(2)], [w + r(3), r(4)], [w - lean + r(5), h + r(6)], [r(7), h + r(8)]]
+    let [a, b, c, d] = [[lean + r(1), r(2)], [w + r(3), r(4)], [w - lean + r(5), h + r(6)], [r(7), h + r(8)]];
+    if !Posture::of(seed).left {
+        return vec![a, b, c, d];
+    }
+    // Mirrored, and still clockwise from the top left.
+    let m = |p: [f32; 2]| [w - p[0], p[1]];
+    vec![m(b), m(a), m(d), m(c)]
 }
 
 /// The design sketch's loose cut over the `w` × `h` box (its `cut`): every corner moves in or out
-/// by up to `slant` points, the sides leaning the same way so the slab reads as one cut. Its top
-/// edge always falls to the right and its bottom edge rises to the left, so it looks turned a
-/// few degrees, by how much `seed` says.
-pub fn loose(w: f32, h: f32, slant: f32, seed: u32) -> Vec<[f32; 2]> {
+/// by up to `slant` points, the sides leaning the same way so the slab reads as one cut, and the top
+/// and bottom edges sloping together. `seed` says how far; `posture` says which way.
+pub fn loose(w: f32, h: f32, slant: f32, seed: u32, posture: Posture) -> Vec<[f32; 2]> {
     let r = |k: u32| noise(seed.wrapping_mul(53).wrapping_add(k));
     let lean = slant * (0.5 + 0.5 * r(1));
-    vec![
-        [lean * (0.6 + 0.4 * r(2)), -slant * 0.25 * r(3)],
-        [w + slant * 0.2 * r(4), slant * (0.15 + 0.25 * r(5))],
-        [w - lean * (0.6 + 0.4 * r(6)), h + slant * 0.2 * r(7)],
-        [-slant * 0.2 * r(8), h - slant * (0.1 + 0.25 * r(9))],
-    ]
+    // Each corner's x, then its y, clockwise from the top left.
+    let mut x = [lean * (0.6 + 0.4 * r(2)), w + slant * 0.2 * r(4), w - lean * (0.6 + 0.4 * r(6)), -slant * 0.2 * r(8)];
+    let mut y = [-slant * 0.25 * r(3), slant * (0.15 + 0.25 * r(5)), h + slant * 0.2 * r(7), h - slant * (0.1 + 0.25 * r(9))];
+    if posture.left {
+        x = [w - x[1], w - x[0], w - x[3], w - x[2]];
+    }
+    if posture.rising {
+        y = [y[1], y[0], y[3], y[2]];
+    }
+    (0..4).map(|i| [x[i], y[i]]).collect()
 }
 
 /// A box leaned as Rune's `El::slant` leans one: at `x`, `y`, `w` × `h`, its top edge moved right
-/// by `tan(angle) · h` and each horizontal edge shortened by as much, so it stays in its box.
+/// by `tan(angle) · h` (left, for a negative angle) against its bottom one, and each horizontal
+/// edge shortened by as much, so it stays in its box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Leaned {
     pub x: f32,
@@ -65,7 +100,8 @@ impl Leaned {
     pub fn corners(&self) -> [[f32; 2]; 4] {
         let lean = self.angle.tan() * self.h;
         let (x, y, w, h) = (self.x, self.y, self.w, self.h);
-        [[x + lean, y], [x + w, y], [x + w - lean, y + h], [x, y + h]]
+        let (right, left) = (lean.max(0.0), lean.min(0.0));
+        [[x + right, y], [x + w + left, y], [x + w - right, y + h], [x - left, y + h]]
     }
 }
 
@@ -344,10 +380,13 @@ mod tests {
     #[test]
     fn a_cover_holds_every_corner_of_the_loose_cut_and_leans_as_rune_leans() {
         for seed in 0..200 {
-            for (w, h) in [(57.6, 26.0), (120.0, 26.0), (40.0, 20.8)] {
-                let quad = inflate(&loose(w, h, h * 0.5, seed), 2.0);
+            for ((w, h), posture) in
+                [(57.6, 26.0), (120.0, 26.0), (39.2, 26.0), (40.0, 20.8)].into_iter().flat_map(|s| POSTURES.map(|p| (s, p)))
+            {
+                let quad = inflate(&loose(w, h, h * 0.5, seed, posture), 2.0);
                 let c = cover(&quad);
-                assert!(c.angle > 0.0 && c.angle.tan() * c.h < c.w, "seed {seed}: it leans right and stays a parallelogram: {c:?}");
+                let leans = c.angle * posture.side() > 0.0 && c.angle.abs().tan() * c.h < c.w;
+                assert!(leans, "seed {seed}, {posture:?}: it leans its way and stays a parallelogram: {c:?}");
                 for p in &quad {
                     assert!(holds(&c.corners(), *p, 1e-3), "seed {seed}: {p:?} is outside {c:?}");
                 }
@@ -367,12 +406,35 @@ mod tests {
     }
 
     #[test]
-    fn a_loose_cut_looks_turned_the_same_way_whatever_its_seed() {
-        for seed in 0..200 {
-            let q = loose(57.6, 26.0, 13.0, seed);
-            assert!(q[1][1] > q[0][1] && q[2][1] > q[3][1], "seed {seed}: the top falls and the bottom rises to the left: {q:?}");
+    fn a_loose_cut_goes_the_ways_its_posture_says_whatever_its_seed() {
+        for (seed, posture) in (0..200).flat_map(|s| POSTURES.map(|p| (s, p))) {
+            let q = loose(57.6, 26.0, 13.0, seed, posture);
+            let at = format!("seed {seed}, {posture:?}: {q:?}");
+            assert!((q[0][0] > q[3][0], q[1][0] > q[2][0]) == (!posture.left, !posture.left), "both sides lean its way: {at}");
+            assert!((q[1][1] < q[0][1], q[2][1] < q[3][1]) == (posture.rising, posture.rising), "both edges slope its way: {at}");
         }
     }
+
+    #[test]
+    fn keys_take_all_four_postures_and_each_keeps_its_own() {
+        let of = |i: usize| Posture::of(key_seed(&format!("button-{i}")));
+        for posture in POSTURES {
+            assert!((0..40).any(|i| of(i) == posture), "no key of 40 takes {posture:?}");
+        }
+        assert!((0..40).all(|i| of(i) == of(i)));
+        // Its size changes, as with its label, and its posture doesn't.
+        let seed = key_seed("add");
+        let [narrow, wide] = [57.6, 120.0].map(|w| loose(w, 26.0, 13.0, seed, Posture::of(seed)));
+        assert_eq!(narrow[0][0] > narrow[3][0], wide[0][0] > wide[3][0]);
+        assert_eq!(narrow[1][1] > narrow[0][1], wide[1][1] > wide[0][1]);
+    }
+
+    const POSTURES: [Posture; 4] = [
+        Posture::SKETCH,
+        Posture { left: true, rising: false },
+        Posture { left: false, rising: true },
+        Posture { left: true, rising: true },
+    ];
 
     #[test]
     fn a_zigzag_spans_its_ends_and_smoothing_only_rounds_its_corners() {
