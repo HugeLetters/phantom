@@ -1737,7 +1737,15 @@ impl Actor {
         let (files, at): (BTreeSet<usize>, _) = (edited.union(&off).copied().collect(), paths.clone());
         // As they are before they're read: what their notes keep after (rule 10).
         let before: notes::Before = files.iter().filter_map(|&i| Some((i, files::stamp(paths.get(i)?)?))).collect();
-        let recheck = tokio::task::spawn_blocking(move || layout.recheck(&files, &at)).await.map_err(|e| anyhow!("re-checking: {e}"))?;
+        #[cfg(test)]
+        let gate = self.hooks.rechecks.clone();
+        let recheck = tokio::task::spawn_blocking(move || {
+            #[cfg(test)]
+            gate.wait();
+            layout.recheck(&files, &at)
+        })
+        .await
+        .map_err(|e| anyhow!("re-checking: {e}"))?;
         bitv::mark(saved, &recheck.hashes, &recheck.fails).context("failed to keep what the re-check found")?;
         if edited.is_empty() {
             tracing::info!(id, ?off, fails = ?recheck.fails, "checked again the pieces of files set Off that aren't as noted");
