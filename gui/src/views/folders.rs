@@ -190,14 +190,17 @@ fn path_bar(f: &Folders, ui: &Ui, room: f32) -> El {
             Part::Folder { at, name } => {
                 let j = chain[*at];
                 let last = j == f.chosen;
-                let crumb = ui.dialog_small(name, !last).key(format!("folders-crumb-{j}"));
-                let crumb = match name == names[*at] {
+                let key = format!("folders-crumb-{j}");
+                let crumb = match last {
+                    true => ui.dialog_small(name, false).key(key),
+                    false => {
+                        let button = ui.button(key, name).muted().inline().on_press(move |s: &mut Phantom| placing::choose(s, j));
+                        button.build().cursor(rune::Cursor::Pointer)
+                    }
+                };
+                match name == names[*at] {
                     true => crumb,
                     false => crumb.help(names[*at].to_owned()),
-                };
-                match last {
-                    true => crumb,
-                    false => crumb.cursor(rune::Cursor::Pointer).on_press(move |s: &mut Phantom| placing::choose(s, j)),
                 }
             }
         });
