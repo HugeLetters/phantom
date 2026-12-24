@@ -60,6 +60,11 @@ fn declared(c: Column) -> TableColumn {
     }
 }
 
+/// A status's word that explains itself on hover: `why`.
+fn explained(ui: &Ui, word: &str, tone: Tone, why: impl Into<display::Sentence>) -> El {
+    ui.helped(ui.text(Role::Status, word).tone(tone).cut(Cut::End).build().shrink().min_w(0.0), &why.into())
+}
+
 pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
     // The list offers the torrent commands, for its selection, but Rename…: the details pane's
     // header offers it, as its field is the header's name (ADR 0013).
@@ -112,11 +117,11 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 // disk's picture on hover.
                 ("status", _) => match (space::short_on_space(s, id), status_reason(t)) {
                     (Some(why), _) => cui.warned_text(status_word(s, t), why, format!("short-on-space/{id}")),
-                    (None, Some(reason)) => cui.text_with_help(status_word(s, t), status_tone(&t.status), reason),
+                    (None, Some(reason)) => explained(&cui, status_word(s, t), status_tone(&t.status), reason),
                     // Moving, what's copied of what it copies, on hover (#24).
                     (None, None) => match display::move_progress(&t.status) {
-                        Some(copied) => cui.text_with_help(status_word(s, t), status_tone(&t.status), copied),
-                        None => cui.cell_text(status_word(s, t), status_tone(&t.status), false),
+                        Some(copied) => explained(&cui, status_word(s, t), status_tone(&t.status), copied),
+                        None => cui.text(Role::Status, status_word(s, t)).tone(status_tone(&t.status)).in_cell(),
                     },
                 },
                 ("progress", content) => {
@@ -130,12 +135,15 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                     cui.progress_bar(&ProgressData { key: &key, status: &t.status, bar })
                 }
                 // Nothing to show until the torrent's info arrives.
-                (_, None) => cui.cell_text("–", Tone::Muted, true),
-                ("size", Some(c)) => cui.cell_text(display::bytes(c.size_bytes), Tone::Normal, true),
-                ("down", _) => cui.cell_text(speed(t.download_bytes_per_sec), Tone::Normal, true),
-                ("up", _) => cui.cell_text(speed(t.upload_bytes_per_sec), Tone::Normal, true),
-                ("peers", _) => cui.cell_text(t.live_peers.to_string(), Tone::Normal, true),
-                _ => cui.cell_text(t.eta().map(display::duration).unwrap_or_else(|| "–".into()), Tone::Muted, true),
+                (_, None) => cui.text(Role::Value, "–").column().tone(Tone::Muted).in_cell(),
+                ("size", Some(c)) => cui.text(Role::Value, &display::bytes(c.size_bytes)).column().in_cell(),
+                ("down", _) => cui.text(Role::Value, &speed(t.download_bytes_per_sec)).column().in_cell(),
+                ("up", _) => cui.text(Role::Value, &speed(t.upload_bytes_per_sec)).column().in_cell(),
+                ("peers", _) => cui.text(Role::Value, &t.live_peers.to_string()).column().in_cell(),
+                _ => {
+                    let eta = t.eta().map(display::duration).unwrap_or_else(|| "–".into());
+                    cui.text(Role::Value, &eta).column().tone(Tone::Muted).in_cell()
+                }
             };
             let align = if matches!(column, "size" | "down" | "up" | "peers" | "eta") { Align::End } else { Align::Start };
             cui.cell(content, align)

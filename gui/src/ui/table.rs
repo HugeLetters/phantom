@@ -3,18 +3,25 @@
 //! from here too.
 
 use client::display::Sentence;
-use rune::{Align, El, el, icon, row, text};
+use rune::{Align, El, el, icon, row};
 
 use rune_kit::TableStyle;
 pub use rune_kit::{Cell, Table, TableColumn};
 
 use super::ground::marked;
-use super::{Icon, Tone, Ui, note_words};
+use super::{Cut, Icon, Role, Text, Tone, Ui, note_words};
 
 /// The toggle button's size: compact, so a row keeps its height.
 const TOGGLE_BUTTON: (f32, f32) = (24.0, 20.0);
 /// How much of the toggle shows while it is disabled, as the kit's neutral button does.
 const DISABLED: f32 = 0.5;
+
+impl Text<'_> {
+    /// As a table's cell shows it: one line, its end cut where the column is narrower, whole on hover.
+    pub fn in_cell(self) -> El {
+        self.cut(Cut::End).whole_on_hover().build().shrink().min_w(0.0)
+    }
+}
 
 impl Ui {
     /// The table, filling the height its parent gives it. Its rows are Highlights the look's
@@ -61,33 +68,14 @@ impl Ui {
         TableStyle { row_height: sp.row, header_height: sp.table_header, cell_pad: sp.cell_pad, ..TableStyle::from_kit(&self.k) }
     }
 
-    /// Text as a table draws it, in `tone`: for a cell that is an element, see [`Ui::cell`].
-    pub fn cell_text(&self, text_: impl Into<String>, tone: Tone, mono: bool) -> El {
-        let style = self.table_style();
-        let color = match tone {
-            Tone::Normal => style.text,
-            Tone::Muted => style.muted,
-            Tone::Good | Tone::Warning | Tone::Error => self.tone_color(tone),
-        };
-        let text_ = text_.into();
-        text(text_.clone())
-            .font(if mono { style.mono } else { style.font })
-            .color(color)
-            .truncate()
-            .shrink()
-            .min_w(0.0)
-            .help_when_truncated(text_)
-    }
-
     /// The fill of a selected row, for a list drawn as a table's rows are.
     pub fn selected_fill(&self) -> rune::Color {
         self.table_style().selected
     }
 
-    /// How wide a cell holding `text_` is, padding included, as [`Ui::cell_text`] sets it.
-    pub fn cell_width(&self, text_: &str) -> f32 {
-        let style = self.table_style();
-        rune::text::measure(text_, &[], style.font, None).0 + 2.0 * style.cell_pad
+    /// How wide a cell holding the status `word` is, padding included.
+    pub fn cell_width(&self, word: &str) -> f32 {
+        self.text(Role::Status, word).width() + 2.0 * self.spacing.cell_pad
     }
 
     /// The room a header's sort mark takes beside its title.
@@ -107,15 +95,9 @@ impl Ui {
         if active { grip.fill(tint) } else { grip }
     }
 
-    /// Text in `tone` that explains itself on hover: `help`.
-    pub fn text_with_help(&self, s: impl Into<String>, tone: Tone, help: impl Into<Sentence>) -> El {
-        let color = if tone == Tone::Normal { self.k.c.text_base } else { self.tone_color(tone) };
-        self.helped(text(s.into()).font(self.k.ty.text_small).color(color).truncate().shrink().min_w(0.0), &help.into())
-    }
-
     /// A status that carries a warning: its text and a warning icon after it, both in the warning
     /// color, the whole thing explaining itself on hover with `why`. `key` names the icon.
-    pub fn warned_text(&self, text_: impl Into<String>, why: impl Into<String>, key: impl Into<String>) -> El {
+    pub fn warned_text(&self, word: &str, why: impl Into<String>, key: impl Into<String>) -> El {
         let color = self.tone_color(Tone::Warning);
         let why = why.into();
         let icon = icon(self.icon(Icon::Warning), 14.0).color(color).key(key.into());
@@ -123,7 +105,7 @@ impl Ui {
             .gap(self.spacing.s2)
             .center_y()
             .min_w(0.0)
-            .child(text(text_.into()).font(self.k.ty.text_small).color(color).truncate().shrink().min_w(0.0))
+            .child(self.text(Role::Status, word).tone(Tone::Warning).cut(Cut::End).build().shrink().min_w(0.0))
             .child(icon)
             .help(why)
     }

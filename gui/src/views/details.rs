@@ -121,7 +121,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     // A path is a value, shown as `Ui::path` shows one, no icon: it isn't a setting. Words in its place are a label.
     let where_ = |room: f32| match &location {
         Location::Path(path) => ui.path("details-location", path, Some(room), false).max_w(room),
-        Location::Words(words) => ui.caption(*words).key("details-location").truncate().min_w(0.0).shrink(),
+        Location::Words(words) => ui.text(Role::Detail, words).cut(Cut::End).build().key("details-location").min_w(0.0).shrink(),
     };
     let tab = s.prefs.tab();
     // The pane's tabs, after `lead`: what's before them in the bar (the one-line header), which
@@ -137,77 +137,84 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     };
     // Another torrent's name is a new title, not this one resizing: the sides land at once
     // instead of sliding over a longer name.
-    let header =
-        match shape.header {
-            Header::Whole => {
-                // The name's line: the size (and Off) whole, the name in what it leaves.
-                let side = display::app::size_and_off(t.content.as_ref());
-                let side_width = ui.caption_width(&side);
-                let side = ui.caption(side).key("details-side");
-                let gap = || el().grow(1.0).min_w(ui.spacing().s7);
-                let first = row()
-                    .w_full()
-                    .h(ui.spacing().pane_name_line)
-                    .center_y()
-                    .child(heading((room - side_width - ui.spacing().s7).min(room * NAME_CAP), false))
-                    .child(gap())
-                    .child(side);
-                // The path's line: the problem whole, the path shortened to what it leaves.
-                let reason = reason.map(|(line, more)| {
-                    let width = ui.caption_width(&line).min(room * REASON_CAP);
-                    let text = ui.error_caption(line).key("details-reason").truncate().min_w(0.0).max_w(width + 1.0);
-                    (
-                        width,
-                        match more {
-                            Some(more) => ui.helped(text, &more),
-                            None => text,
-                        },
-                    )
-                });
-                let path_room = room - ui.spacing().s7 - reason.as_ref().map_or(0.0, |(w, _)| *w);
-                let second = row()
-                    .w_full()
-                    .h(ui.spacing().pane_line)
-                    .center_y()
-                    .child(where_(path_room.min(room * NAME_CAP)))
-                    .child(gap())
-                    .children(reason.map(|(_, r)| r));
-                let under = (reach.under > 0.0).then(|| el().h(reach.under));
-                let header = col().key("details-header").instant_changes().w_full();
-                let header =
-                    if reach.lead > 0.0 { header.pl(ui.spacing().s5 + reach.lead).pr(ui.spacing().s5) } else { header.px(ui.spacing().s5) };
-                header.pt(ui.spacing().s4 + reach.over).pb(ui.spacing().s3).child(first).children(under).child(second)
-            }
-            // One line: name · size · where, the tabs at its right; the problem it has on hover.
-            Header::OneLine | Header::Collapsed => {
-                let collapsed = shape.header == Header::Collapsed;
-                let tabs_room =
-                    if collapsed { 0.0 } else { ui.caption_width("Files") + ui.caption_width("Info") + 3.0 * ui.spacing().tabs_gap };
-                let room = room - tabs_room;
-                let name_room = (room * 0.45).max(120.0);
-                let size = ui.caption(size_label(t)).key("details-side");
-                // The rename field's box reaches the field's text inset past the name, and its
-                // frame the style's margin past that: the size starts no nearer.
-                let further = ui.spacing().field_text + ui.spacing().field_margin.right - ui.spacing().s4;
-                let name = heading(name_room, true);
-                let name = if further > 0.0 { name.mr(further) } else { name };
-                let line =
-                    row().grow(1.0).min_w(0.0).h_full().gap(ui.spacing().s4).center_y().child(name).child(size).child(
-                        row().gap(ui.spacing().s4).min_w(0.0).shrink().grow(1.0).child(ui.caption("·")).child(where_(room - name_room)),
-                    );
-                let line = if reach.lead > 0.0 { line.ml(reach.lead) } else { line };
-                let line = match reason {
-                    Some((line_, _)) if !collapsed => line.help(line_),
-                    _ => line,
-                };
-                tab_bar("details-header", Some(line), !collapsed).key("details-header").instant_changes().w_full().h(ui
-                    .spacing()
-                    .pane_name_line
-                    + ui.spacing().s4
-                    + ui.spacing().s3
-                    + header_room(ui).one_line)
-            }
-        };
+    let header = match shape.header {
+        Header::Whole => {
+            // The name's line: the size (and Off) whole, the name in what it leaves.
+            let side = display::app::size_and_off(t.content.as_ref());
+            let side = ui.text(Role::Value, &side).tone(Tone::Muted);
+            let side_width = side.width();
+            let side = side.build().key("details-side");
+            let gap = || el().grow(1.0).min_w(ui.spacing().s7);
+            let first = row()
+                .w_full()
+                .h(ui.spacing().pane_name_line)
+                .center_y()
+                .child(heading((room - side_width - ui.spacing().s7).min(room * NAME_CAP), false))
+                .child(gap())
+                .child(side);
+            // The path's line: the problem whole, the path shortened to what it leaves.
+            let reason = reason.map(|(line, more)| {
+                let text = ui.text(Role::Detail, &line).tone(Tone::Error).cut(Cut::End);
+                let width = text.width().min(room * REASON_CAP);
+                let text = text.build().key("details-reason").min_w(0.0).max_w(width + 1.0);
+                (
+                    width,
+                    match more {
+                        Some(more) => ui.helped(text, &more),
+                        None => text,
+                    },
+                )
+            });
+            let path_room = room - ui.spacing().s7 - reason.as_ref().map_or(0.0, |(w, _)| *w);
+            let second = row()
+                .w_full()
+                .h(ui.spacing().pane_line)
+                .center_y()
+                .child(where_(path_room.min(room * NAME_CAP)))
+                .child(gap())
+                .children(reason.map(|(_, r)| r));
+            let under = (reach.under > 0.0).then(|| el().h(reach.under));
+            let header = col().key("details-header").instant_changes().w_full();
+            let header =
+                if reach.lead > 0.0 { header.pl(ui.spacing().s5 + reach.lead).pr(ui.spacing().s5) } else { header.px(ui.spacing().s5) };
+            header.pt(ui.spacing().s4 + reach.over).pb(ui.spacing().s3).child(first).children(under).child(second)
+        }
+        // One line: name · size · where, the tabs at its right; the problem it has on hover.
+        Header::OneLine | Header::Collapsed => {
+            let collapsed = shape.header == Header::Collapsed;
+            // About as wide as the tabs' labels, which are the tab bar's own.
+            let label = |title: &str| ui.text(Role::Detail, title).width();
+            let tabs_room = if collapsed { 0.0 } else { label("Files") + label("Info") + 3.0 * ui.spacing().tabs_gap };
+            let room = room - tabs_room;
+            let name_room = (room * 0.45).max(120.0);
+            let size = ui.text(Role::Value, &size_label(t)).tone(Tone::Muted).build().key("details-side");
+            // The rename field's box reaches the field's text inset past the name, and its
+            // frame the style's margin past that: the size starts no nearer.
+            let further = ui.spacing().field_text + ui.spacing().field_margin.right - ui.spacing().s4;
+            let name = heading(name_room, true);
+            let name = if further > 0.0 { name.mr(further) } else { name };
+            let line = row().grow(1.0).min_w(0.0).h_full().gap(ui.spacing().s4).center_y().child(name).child(size).child(
+                row()
+                    .gap(ui.spacing().s4)
+                    .min_w(0.0)
+                    .shrink()
+                    .grow(1.0)
+                    .child(ui.text(Role::Detail, "·").build())
+                    .child(where_(room - name_room)),
+            );
+            let line = if reach.lead > 0.0 { line.ml(reach.lead) } else { line };
+            let line = match reason {
+                Some((line_, _)) if !collapsed => line.help(line_),
+                _ => line,
+            };
+            tab_bar("details-header", Some(line), !collapsed).key("details-header").instant_changes().w_full().h(ui
+                .spacing()
+                .pane_name_line
+                + ui.spacing().s4
+                + ui.spacing().s3
+                + header_room(ui).one_line)
+        }
+    };
 
     // Collapsed: only the header, which a click opens.
     if shape.header == Header::Collapsed {
@@ -331,9 +338,13 @@ pub const RENAME_FIELD: &str = "rename-over";
 /// button, which tells the bar as the row menu's Copy magnet link does.
 fn info(ui: &Ui, t: &TorrentInfo) -> El {
     let lines = info_lines(t).into_iter().map(|(label, text, key)| {
-        let value = ui.caption(text.clone()).key(key).truncate().min_w(0.0).shrink().help(text);
-        let line =
-            row().w_full().h(ui.spacing().info_line).gap(ui.spacing().s6).center_y().child(ui.caption(label).w(INFO_LABEL)).child(value);
+        let value = match key {
+            "info-uploaded" | "info-ratio" => ui.text(Role::Value, &text).tone(Tone::Muted),
+            _ => ui.text(Role::Detail, &text),
+        };
+        let value = value.cut(Cut::End).build().key(key).min_w(0.0).shrink().help(text);
+        let label = ui.text(Role::Detail, label).build().w(INFO_LABEL);
+        let line = row().w_full().h(ui.spacing().info_line).gap(ui.spacing().s6).center_y().child(label).child(value);
         if key == "info-magnet" {
             line.child(el().grow(1.0)).child(ui.button("copy-magnet", display::app::copy()).tab_stop().on_press_tx(copy_magnet).build())
         } else {
@@ -425,10 +436,12 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 // Just "Too big", which the column holds; the whole reason on hover.
                 "progress" if f.too_big.is_some() => {
                     let why = display::app::too_big(f.too_big.unwrap_or_default());
-                    cui.cell(cui.cell_text("Too big", Tone::Error, false).help(why), Align::Start)
+                    cui.cell(cui.text(Role::Status, "Too big").tone(Tone::Error).in_cell().help(why), Align::Start)
                 }
-                "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
-                "progress" if f.mismatched => cui.cell(cui.cell_text(display::app::doesnt_match(), Tone::Error, false), Align::Start),
+                "progress" if f.missing => cui.cell(cui.text(Role::Status, "Missing").tone(Tone::Error).in_cell(), Align::Start),
+                "progress" if f.mismatched => {
+                    cui.cell(cui.text(Role::Status, display::app::doesnt_match()).tone(Tone::Error).in_cell(), Align::Start)
+                }
                 // A halted torrent's files show no number, as it does (ADR 0015, rule 3).
                 // Beside the files at fault (Files don't match, Missing files), the others show it as
                 // Unchecked does: an empty bar, so only "Doesn't match" and "Missing" are red.
@@ -439,10 +452,10 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                     let bar = file_bar(Bar::of(f.progress(), status));
                     cui.cell(cui.progress_bar(&ProgressData { key: &key, status, bar }), Align::Start)
                 }
-                "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
+                "size" => cui.cell(cui.text(Role::Value, &display::bytes(f.size_bytes)).column().in_cell(), Align::End),
                 _ => {
                     let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };
-                    let label = cui.cell_text(client::display::priority(f.priority), tone, false);
+                    let label = cui.text(Role::Value, client::display::priority(f.priority)).tone(tone).in_cell();
                     cui.press_cell(label, settable.then_some(move |s: &mut Phantom| cycle_priority(&mut *s.service, &s.pane, index)))
                 }
             }
@@ -516,7 +529,7 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
     let field = ui
         .text_field("file-rename-field", &r.field, "Name")
         .plain()
-        .text_style(ui.text(Role::Item, "").plain().font())
+        .text_style(ui.text(Role::Text, "").plain().font())
         .height(ui.spacing().row - 4.0)
         .on_edit(|s: &mut Phantom| &mut s.placing.rename.as_mut().expect("the field is open").field)
         .on_submit(|s: &mut Phantom, _| placing::submit_rename(s))

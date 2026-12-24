@@ -54,18 +54,18 @@ impl Ui {
 
     /// The line of a link, as tall as a path's and in its look, cut in its middle to `room`; whole on hover.
     pub fn link(&self, key: &str, link: &str, room: f32) -> El {
-        let shown = super::shorten_middle(link, |t| self.caption_width(t) <= room);
-        self.path_line(key, None, self.caption(shown).key(key.to_owned()).truncate_middle().help(link.to_owned()))
+        let words = self.text(Role::Detail, link).cut(Cut::Middle).room(room).build();
+        self.path_line(key, None, words.key(key.to_owned()).help(link.to_owned()))
     }
 
     /// The line of a path that isn't set, as tall as one that is: `what`, muted, no icon.
     pub fn path_none(&self, key: &str, what: &str) -> El {
-        self.path_line(key, None, self.caption(what.to_owned()).key(key.to_owned()).truncate())
+        self.path_line(key, None, self.text(Role::Detail, what).cut(Cut::End).build().key(key.to_owned()))
     }
 
     /// An icon (if any) and `words`, one line as tall as the others of its kind.
     fn path_line(&self, key: &str, mark: Option<(Icon, rune::Color)>, words: El) -> El {
-        self.path_line_in(key, Role::Path, mark, words)
+        self.path_line_in(key, Role::Detail, mark, words)
     }
 
     /// [`path_line`](Self::path_line) for words set as `role`.
@@ -111,7 +111,7 @@ impl PathView<'_> {
         self
     }
 
-    /// In a table's cell, where it's the row's own name: a [`Role::Item`], its hover on the whole cell.
+    /// In a table's cell, where it's the row's own name: a [`Role::Text`], its hover on the whole cell.
     pub fn in_cell(mut self) -> Self {
         self.cell = true;
         self
@@ -128,7 +128,7 @@ impl PathView<'_> {
         let home = crate::platform::tilde_home();
         let whole = self.whole.as_deref().unwrap_or(self.path).display().to_string();
         let Shown { text: shown, drive } = shown(self.path, home.as_deref(), &crate::platform::volumes());
-        let role = if self.cell { Role::Item } else { Role::Path };
+        let role = if self.cell { Role::Text } else { Role::Detail };
         let icons = usize::from(self.changeable) as f32 * (ICON + ui.spacing.s3) + usize::from(drive) as f32 * (ICON + ui.spacing.s2);
         let words = ui.text(role, &shown).cut(Cut::Path).room(self.room.map(|room| room - icons));
         let ink = words.ink();

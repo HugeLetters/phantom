@@ -18,7 +18,7 @@ use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
 use crate::notice::{Listing, NoticeAction, Severity};
 use crate::service::Connection;
-use crate::ui::{Icon, NoticeParts, Tone, Ui};
+use crate::ui::{Icon, NoticeParts, Role, Tone, Ui};
 
 /// `room`: how tall the popover may be, above the bar; `width`: how wide the bar is.
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
@@ -35,16 +35,16 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
             let line = display::hard_to_reach();
             // What to do names the port, which the app has with the service's settings.
             let port = s.service_settings.as_ref().map(|settings| settings.listening_on);
-            (ui.bar_caption(line).key("reach").help(display::hover(cause, port)), ui.caption_width(line))
+            let words = ui.text(Role::Name, line);
+            let width = words.width();
+            (words.build().key("reach").help(display::hover(cause, port)), width)
         }
         None => {
-            let words = match tone {
-                Tone::Error => ui.error_caption(said),
-                _ => ui.bar_caption(said),
-            }
-            .key("connection");
+            let words = ui.text(Role::Name, said).tone(if tone == Tone::Error { Tone::Error } else { Tone::Normal });
+            let width = words.width();
+            let words = words.build().key("connection");
             let why = client::display::connection::connection_why(&s.connection);
-            (why.iter().fold(words, |words, why| ui.helped(words, why)), ui.caption_width(said))
+            (why.iter().fold(words, |words, why| ui.helped(words, why)), width)
         }
     };
     let down: u64 = s.torrents.iter().map(|t| t.download_bytes_per_sec).sum();
@@ -58,13 +58,13 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     };
     let line_room = width - words_room - CONNECTION_ROOM - MARK_ROOM;
     let left = words_room + CONNECTION_ROOM + s.bar.newest().map_or(0.0, |n| notice_need(ui, n, line_room));
-    let totals = if left + ui.caption_width(&speeds) <= width { speeds } else { String::new() };
+    let totals = if left + ui.text(Role::Value, &speeds).figures().width() <= width { speeds } else { String::new() };
 
     let mut bar = row().key("status").w_full().gap(ui.spacing().s4).center_y().child(ui.status_dot(tone)).child(words);
     if let Some(newest) = s.bar.newest() {
         bar = bar.child(notices(s, newest, ui, width, line_room, room, layer));
     }
-    bar.child(el().grow(1.0)).child(ui.bar_figures(totals).key("totals"))
+    bar.child(el().grow(1.0)).child(ui.text(Role::Value, &totals).figures().build().key("totals"))
 }
 
 /// What the bar keeps for the dot, the gaps and the notice's padding, its pill and ›, besides the
@@ -162,7 +162,13 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room
             .gap(ui.spacing().s1)
             .center_y()
             .child(step("notice-newer", Icon::Previous, client::display::app::newer(), Way::Newer, at > 0))
-            .child(ui.figures(client::display::app::notice_place(at, total)).key("notice-place"))
+            .child(
+                ui.text(Role::Value, &client::display::app::notice_place(at, total))
+                    .figures()
+                    .tone(Tone::Muted)
+                    .build()
+                    .key("notice-place"),
+            )
             .child(step("notice-older", Icon::Next, client::display::app::older(), Way::Older, at + 1 < total))
             .child(el().grow(1.0));
         col()

@@ -62,7 +62,7 @@ fn plain(_: &Ui, d: &TextData) -> Plain {
 /// `shown`, a letter after another, on lines `wrap` wide if it wraps, and how much room they take.
 fn lay(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (Vec<Letter>, (f32, f32)) {
     let Plain { font, .. } = plain(ui, d);
-    let caps = d.role == Role::Heading;
+    let caps = matches!(d.role, Role::Heading | Role::Status);
     let (mut letters, mut at, mut wide): (Vec<Letter>, _, f32) = (Vec::new(), (0.0, 0.0), 0.0);
     let mut n = 0;
     for word in shown.split_inclusive(' ') {
@@ -204,19 +204,7 @@ fn holds(wrong: BTreeSet<String>, asked: &Asked, expected: &[(&str, &str)]) {
 fn a_styles_own_lettering_fits_the_main_window() {
     static ASKED: Asked = Mutex::new(BTreeSet::new());
     static NOTING: Noting = Noting(&ASKED);
-    let expected = [
-        ("Heading", "Main"),
-        ("Item", "Chosen"),
-        ("Item", "Main"),
-        ("Item", "Secondary"),
-        ("Name", "Chosen"),
-        ("Name", "Main"),
-        ("Name", "Secondary"),
-        ("Path", "Main"),
-        ("Path", "Raised"),
-        ("Path", "Secondary"),
-        ("Title", "Secondary"),
-    ];
+    let expected = [("Heading", "Main")];
     holds(wrong_in(MAIN, main_window, &NOTING, check), &ASKED, &expected);
 }
 
@@ -225,14 +213,7 @@ fn a_styles_own_lettering_fits_the_main_window() {
 fn a_styles_own_lettering_fits_settings() {
     static ASKED: Asked = Mutex::new(BTreeSet::new());
     static NOTING: Noting = Noting(&ASKED);
-    let expected = [
-        ("Heading", "Main"),
-        ("Heading", "Secondary"),
-        ("Name", "Chosen"),
-        ("Name", "Secondary"),
-        ("Path", "Main"),
-        ("Title", "Secondary"),
-    ];
+    let expected = [("Heading", "Main")];
     holds(wrong_in(SETTINGS, settings_window, &NOTING, check), &ASKED, &expected);
 }
 
@@ -271,8 +252,13 @@ fn samples(ui: &Ui) -> Vec<Text<'_>> {
         ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM).large(),
         ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM).large().plain(),
         ui.text(Role::Name, "Sintel").line(24.0),
-        ui.text(Role::Item, LONG).cut(Cut::End).room(ROOM),
-        ui.text(Role::Path, PATH).cut(Cut::Path).room(ROOM),
+        ui.text(Role::Text, LONG).cut(Cut::End).room(ROOM),
+        ui.text(Role::Detail, PATH).cut(Cut::Path).room(ROOM),
+        ui.text(Role::Text, "Keep the Mac awake").large(),
+        ui.text(Role::Value, "3.3 GiB"),
+        ui.text(Role::Value, "1.1 MB/s").figures(),
+        ui.text(Role::Value, "1.1 MB/s").column(),
+        ui.text(Role::Status, "Seeding"),
     ]
 }
 
@@ -352,7 +338,7 @@ fn a_name_typed_over_is_plain() {
 #[test]
 fn a_path_on_a_chosen_row_isnt_quiet() {
     let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&PHANTOM)).ui;
-    let (quiet, chosen) = (ui.text(Role::Path, PATH).ink(), ui.on(Ground::Chosen).text(Role::Path, PATH).ink());
+    let (quiet, chosen) = (ui.text(Role::Detail, PATH).ink(), ui.on(Ground::Chosen).text(Role::Detail, PATH).ink());
     assert_eq!((quiet, chosen), (ui.tone_color(Tone::Muted), ui.tone_color(Tone::Normal)));
 }
 
