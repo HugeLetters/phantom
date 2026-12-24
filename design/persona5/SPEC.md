@@ -168,6 +168,11 @@ switches when the new bar shows. Neither has an effect of its own.
       hint's chips turn black.
     - **Disabled:** solid pale grey letters (`#d1cfca`) under a black strike, the hint's chips in
       the off grey of black.
+- **Inline (a folder in Move to Folder…'s path):** plain small text, as the line it's in, not ransom
+  letters: they'd move the line. At rest it's in the muted text colour.
+  - **Hover:** the letters take the full off-white, as the current folder's name, over the text-only
+    button's red zigzag. They don't turn red.
+  - **Press:** the same, with the zigzag thicker.
 
 - **Destructive (Replace):** a brighter deep red slab (`#c8000f`) under a hatch (`#8a0a12`) that runs
   a little past its edges, with no rim and no shadow. Its letters are paper, the boxed one deep red

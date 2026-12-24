@@ -128,11 +128,13 @@ pub struct Attach {
     pub hover: bool,
     /// A press held on it, by pointer or key: [`Flags::pressed`]. Off, it stays false.
     pub pressed: bool,
+    /// It takes the keyboard focus. Off, only the pointer (and assistive technology) press it.
+    pub focus: bool,
 }
 
 impl Attach {
     /// Everything: what [`Wiring::attach`] does.
-    pub const ALL: Attach = Attach { key: true, press: true, hover: true, pressed: true };
+    pub const ALL: Attach = Attach { key: true, press: true, hover: true, pressed: true, focus: true };
 }
 
 /// Where a control's flags are kept between frames: its local state ([`super::Ui::local`]).
@@ -491,7 +493,7 @@ impl<P: Part> Wiring<P> {
         if let Some(checked) = self.part.checked() {
             part = part.checked(checked);
         }
-        part = if enabled { part.focusable(true).disabled(false) } else { part.focusable(false).disabled(true) };
+        part = if enabled { part.focusable(attach.focus).disabled(false) } else { part.focusable(false).disabled(true) };
         if enabled && self.part.returns() {
             part = part.press_on_return();
         }

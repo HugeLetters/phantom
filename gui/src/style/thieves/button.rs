@@ -19,6 +19,9 @@
 //! the slant lies under them; off, they fade and a deep red stroke strikes them through on the
 //! slant.
 //!
+//! An inline button ([`Size::Inline`]) is its plain small text. Hovered or pressed, its letters
+//! take the full ink over the quiet button's red zigzag.
+//!
 //! A button's shortcut hint (Undo's Ctrl+Z) follows its label as ransom keys, each on a red chip
 //! in white letters ([`shortcut`]); on the press's red the chips go black, and off they sink with
 //! the rest.
@@ -95,7 +98,7 @@ const FINE: f32 = 1000.0;
 /// room it takes.
 fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str, f32)>) {
     let k = match b.size {
-        Size::Regular => 1.0,
+        Size::Regular | Size::Inline => 1.0,
         Size::Small => 0.8,
     };
     let h = 26.0 * k;
@@ -140,6 +143,9 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let dis = ui.spring(b.key, "disabled", f32::from(u8::from(f.disabled)), DISABLED).clamp(0.0, 1.0);
     let foc = ui.spring(b.key, "focused", f32::from(u8::from(f.focused)), FOCUS);
     let amounts = Amounts { hov, prs, dis, foc };
+    if b.size == Size::Inline {
+        return inline(ui, b, amounts, b.emphasis == Emphasis::Quiet { muted: true });
+    }
     if let Emphasis::Quiet { muted } = b.emphasis {
         return quiet(ui, b, wiring, Room { w, h, k }, hint, amounts, muted);
     }
@@ -349,6 +355,24 @@ fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<
         .child(layer(over, w, h))
         .inert();
     wiring.attach(el().size(w, h).child(drawn))
+}
+
+/// An inline button ([`Size::Inline`]): its label as it is, with no ransom letters to move the
+/// line. Hovered or pressed, the letters take the full ink, never red, over the quiet button's
+/// zigzag, which thickens while it's pressed. At rest it's the text alone.
+fn inline(ui: &Ui, b: &ButtonData, a: Amounts, muted: bool) -> El {
+    let e = a.hov.clamp(0.0, 1.0);
+    let colors = QuietColors::of(ui, muted, e, 0.0);
+    let font = ui.tokens().ty.text_small;
+    let ink = if muted { ui.tokens().c.text_muted } else { ui.tokens().c.text_base };
+    let ink = ink.mix(ui.tokens().c.text_base, e);
+    let under = (e > 0.001).then(|| {
+        let (w, h) = rune::text::measure(b.label, &[], font, None);
+        // Its foot below the text's, where the zigzag clears the letters.
+        let h = h + 4.0;
+        layer(zigzag(Shape::new(), w, h, 0.8, 1.6 + 0.8 * a.prs, colors.zigzag.alpha(e)), w, h)
+    });
+    el().children(under).child(text(b.label.to_owned()).font(font).color(ink))
 }
 
 /// A quiet button's colors.

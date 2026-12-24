@@ -23,7 +23,7 @@ fn is_thieves(style: &'static dyn Style) -> bool {
     style.id() == "phantom-thieves"
 }
 
-fn in_style(rt: &mut Runtime<Phantom>, style: &'static dyn Style) {
+pub(super) fn in_style(rt: &mut Runtime<Phantom>, style: &'static dyn Style) {
     rt.update(|s, _| {
         for half in [Appearance::Light, Appearance::Dark] {
             s.looks.borrow_mut().set(half, ThemeHalf { style, settings: Values::defaults(style.settings()) });

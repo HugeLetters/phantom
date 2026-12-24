@@ -10,11 +10,11 @@
 
 use std::rc::Rc;
 
-use rune::{El, Tx, TxHandler, text};
+use rune::{El, Tx, TxHandler, el, text};
 use rune_kit::ButtonVariant;
 
 use super::Ui;
-use super::wiring::{ButtonWiring, Flags, Handler, Parts, Press, Tracked, handler};
+use super::wiring::{Attach, ButtonWiring, Flags, Handler, Parts, Press, Tracked, handler};
 use crate::style::Colors;
 
 pub struct Button<'a> {
@@ -23,6 +23,7 @@ pub struct Button<'a> {
     label: String,
     kind: Kind,
     small: bool,
+    inline: bool,
     press: Option<TxHandler>,
     /// The same press as written, for a kit component ([`super::ButtonWiring::on_press`]).
     kit_press: Option<Handler>,
@@ -75,6 +76,9 @@ pub enum Size {
     Regular,
     /// As AppKit's small controls: inside a notice, a popover or the status bar.
     Small,
+    /// Only its label in small text, in a line of it (a folder of a path): no box, so it takes
+    /// the room the text would, and no Tab stop. It's never off.
+    Inline,
 }
 
 /// What a style's button slot draws ([`super::blocks::Button`]): the button's data, and what it's
@@ -101,6 +105,7 @@ impl Ui {
             label: label.to_owned(),
             kind: Kind::Plain,
             small: false,
+            inline: false,
             press: None,
             kit_press: None,
             when_disabled: None,
@@ -199,6 +204,12 @@ impl Button<'_> {
         self
     }
 
+    /// A press in a line of small text ([`Size::Inline`]).
+    pub fn inline(mut self) -> Self {
+        self.inline = true;
+        self
+    }
+
     /// No fill or border until it's hovered: a text button.
     pub fn borderless(mut self) -> Self {
         self.kind = Kind::Ghost;
@@ -243,7 +254,11 @@ impl Button<'_> {
                 (false, Kind::Ghost) => Emphasis::Quiet { muted: false },
                 (false, Kind::Muted) => Emphasis::Quiet { muted: true },
             },
-            size: if self.small { Size::Small } else { Size::Regular },
+            size: match (self.inline, self.small) {
+                (true, _) => Size::Inline,
+                (false, true) => Size::Small,
+                (false, false) => Size::Regular,
+            },
             fill: self.fill,
             hint: self.hint.as_deref(),
             flags: wiring.flags(),
@@ -256,7 +271,8 @@ impl Button<'_> {
             "control {}: a kit component was given the control's parts and not put in place with `hand_over`",
             self.key
         );
-        if wiring.claimed() { drawn } else { wiring.attach(drawn) }
+        let attach = Attach { focus: data.size != Size::Inline, ..Attach::ALL };
+        if wiring.claimed() { drawn } else { wiring.attach_with(drawn, attach) }
     }
 }
 
@@ -264,6 +280,15 @@ impl Button<'_> {
 /// wiring to be attached to all of it.
 pub fn phantom(ui: &Ui, b: &ButtonData, _: &ButtonWiring) -> El {
     let k = &ui.k;
+    if b.size == Size::Inline {
+        // Muted, it takes the text's full colour under the pointer; held, a fill behind it, as
+        // every text button has.
+        let lit = b.flags.hovered || b.flags.pressed;
+        let muted = b.emphasis == (Emphasis::Quiet { muted: true });
+        let ink = if muted && !lit { k.c.text_muted } else { k.c.text_base };
+        let held = b.flags.pressed.then(|| el().pin(Some(-4.0), Some(-2.0), Some(-4.0), Some(-2.0)).radius(k.radius.sm).fill(k.c.pressed));
+        return el().children(held).child(text(b.label.to_owned()).font(k.ty.text_small).color(ink));
+    }
     let disabled = b.flags.disabled;
     let mut inner = rune_kit::Button::new(b.label).disabled(disabled);
     if matches!(b.emphasis, Emphasis::Quiet { .. }) {

@@ -11,6 +11,8 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 use super::files::selected;
 use super::generated::{rect_of, texts_under};
 use super::placing::{file_pick, place, places_sent};
+use super::progress::in_style;
+use super::wired::every_style;
 use super::*;
 use crate::views::folders::{Part, path_parts};
 
@@ -334,4 +336,57 @@ fn the_list_fades_only_where_there_is_more() {
     assert_eq!(fades(&few), [0.0, 0.0], "everything shows: no fade");
     go_to(&mut few, "Season 1/Extras");
     assert_eq!(fades(&few), [0.0, 0.0]);
+}
+
+/// Frames until what a style draws has come to rest: its own springs, which [`settle`] doesn't land.
+fn rest(rt: &mut Runtime<Phantom>) {
+    for _ in 0..(1.0 / FRAME) as usize {
+        rt.frame(FRAME);
+    }
+}
+
+/// In every style, from the start: a click on a row goes into its folder, and every folder of the path
+/// that can be pressed draws otherwise under the pointer, and again held; the folder shown, no press,
+/// draws as it did (#1412).
+#[test]
+fn every_folder_of_the_path_that_can_be_pressed_shows_it() {
+    for style in every_style() {
+        let mut rt = selected(pack_in("Pack", 0), 0, 1);
+        in_style(&mut rt, style);
+        file_pick(&mut rt, 0, MOVE_TO_FOLDER);
+        rt.set_viewport(WIDE, 2.0);
+        rest(&mut rt);
+        for (row, path) in [("Season 1", ""), ("Extras", "Season 1"), ("Subs", "Season 1/Extras")] {
+            let path = if path.is_empty() { row.to_owned() } else { format!("{path}/{row}") };
+            let i = index_of(&rt, &path);
+            tap(&mut rt, &format!("folders-row-{i}"));
+            rest(&mut rt);
+            assert_eq!(here(&rt), path, "{}: the click went in", style.id());
+        }
+        let crumbs: Vec<String> = ["", "Season 1", "Season 1/Extras", "Season 1/Extras/Subs"]
+            .iter()
+            .map(|path| format!("folders-crumb-{}", index_of(&rt, path)))
+            .collect();
+        for (i, crumb) in crumbs.iter().enumerate() {
+            let shown = |rt: &mut Runtime<Phantom>| {
+                rest(rt);
+                rt.capture_subtree_pixels("folders-path").expect("the window draws on the CPU").rgba().to_vec()
+            };
+            rt.pointer_leave();
+            let idle = shown(&mut rt);
+            let (x, y) = rt.find(crumb).unwrap_or_else(|| panic!("no {crumb}"));
+            rt.pointer_move(x, y);
+            let hovered = shown(&mut rt);
+            let pressable = i + 1 < crumbs.len();
+            assert_eq!(idle != hovered, pressable, "{}: {crumb} hovered", style.id());
+            if pressable {
+                rt.pointer_down(x, y);
+                let held = shown(&mut rt);
+                assert!(held != hovered && held != idle, "{}: {crumb} held", style.id());
+                // Let go off it, so nothing is pressed.
+                rt.pointer_move(x, y + 200.0);
+                rt.pointer_up(x, y + 200.0);
+            }
+        }
+    }
 }
