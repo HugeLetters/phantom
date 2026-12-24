@@ -237,7 +237,18 @@ fn a_styles_own_lettering_fits_the_main_window() {
 fn a_styles_own_lettering_fits_settings() {
     static ASKED: Asked = Mutex::new(BTreeSet::new());
     static NOTING: Noting = Noting(&ASKED);
-    let expected = [("Heading", "Main")];
+    let expected = [
+        ("Detail", "Main"),
+        ("Detail", "Secondary"),
+        ("Heading", "Main"),
+        ("Heading", "Secondary"),
+        ("Name", "Chosen"),
+        ("Name", "Secondary"),
+        ("Text", "Main"),
+        ("Text", "Raised"),
+        ("Title", "Secondary"),
+        ("Value", "Main"),
+    ];
     holds(wrong_in(SETTINGS, settings_window, &NOTING, check), &ASKED, &expected);
 }
 
