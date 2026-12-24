@@ -675,7 +675,7 @@ fn icons(s: &S) -> El {
     // The end of the list, where the user's own images are.
     let added = env("P5_SCENE").as_deref() == Some("added");
     let mut lists = el();
-    let mut y = if added { -260.0 } else { 0.0 };
+    let mut y = if added { -112.0 } else { 0.0 };
     for (which, (t, list)) in [("Pairs", &PAIRS), ("Icons", &ICONS)].into_iter().enumerate() {
         let (heading, hh) = tag(Role::Heading, t, w, true);
         lists = lists.child(at(heading, 0.0, y));
@@ -905,12 +905,11 @@ fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
     let (x0, cw) = (10.0, sw - 30.0);
     let mut all = torrents(data);
     let columns = columns(&all[..rows], cw);
-    for (i, t) in all.iter_mut().enumerate().filter(|(i, _)| icons_r1::toggled(*i)) {
+    for (_, t) in all.iter_mut().enumerate().filter(|(i, _)| icons_r1::toggled(*i)) {
         // A press pauses a torrent that runs, and resumes one that doesn't.
         let runs = !matches!(t.kind, Kind::Paused | Kind::Error);
         let (kind, status) = if runs { (Kind::Paused, "Paused") } else { (Kind::Downloading, "Downloading") };
         *t = Torrent { kind, status, down: "–", up: "–", eta: "–", ..*t };
-        let _ = i;
     }
     let shown = &all[..rows];
     let fixed: f32 = columns.iter().map(|c| c.1).sum();
@@ -1011,6 +1010,7 @@ fn notice_line() -> El {
 /// The approved popover (option 1), with today's text.
 fn notices(s: &S) -> El {
     let (w, h) = (452.0, 176.0);
+    let notice = icons_r1::shown()[0];
     let (x, y) = (60.0, crate::win().1 - 36.0 - 14.0 - h);
     let tx = 180.0 + 8.0 - x;
     let card = jagged(0.0, 0.0, w, h, 1.4, 36.0, 141);
@@ -1027,9 +1027,9 @@ fn notices(s: &S) -> El {
         .h(28.0)
         .gap(2.0)
         .items_center()
-        .child(live(s, "newer", quiet(Icon::Previous), true, |_| {}))
-        .child(row().w(46.0).justify_center().child(text("1 of 3").font(number_font(13.0)).color(paper())))
-        .child(live(s, "older", quiet(Icon::Next), false, |_| {}));
+        .child(live(s, "newer", quiet(Icon::Previous), notice == 1, |_| icons_r1::step(-1, 0)))
+        .child(row().w(46.0).justify_center().child(text(format!("{notice} of 3")).font(number_font(13.0)).color(paper())))
+        .child(live(s, "older", quiet(Icon::Next), notice == 3, |_| icons_r1::step(1, 0)));
     e = e.child(at(pager, 10.0, 8.0));
     e = e.child(at(row().w(w - 12.0).h(28.0).items_center().justify_end().child(text_button("DISMISS ALL")), 0.0, 8.0));
     e = e.child(layer(Shape::new().line([14.0, 41.5], [w - 14.0, 40.0], 1.2, LineCap::Butt, paper().alpha(0.3)), w, h));
@@ -1049,7 +1049,8 @@ fn notices(s: &S) -> El {
         0.0,
         h - 42.0,
     ));
-    at(e, x, y)
+    let (win_w, win_h) = crate::win();
+    el().size(win_w, win_h).child(at(e, x, y))
 }
 
 fn main_window(s: &S, data: Data) -> El {
@@ -1162,8 +1163,8 @@ fn main_window(s: &S, data: Data) -> El {
 
 // ------------------------------------------------------------------ Settings, Appearance
 
-fn step_button(s: &S, key: &str, icon: Icon) -> El {
-    live(s, key, Btn { icon, loud: true, small: false, on: On::Strip }, false, |_| {})
+fn step_button(s: &S, key: &str, icon: Icon, by: i32) -> El {
+    live(s, key, Btn { icon, loud: true, small: false, on: On::Strip }, false, move |_| icons_r1::step(0, by))
 }
 
 /// Settings' two previews, the light one's and the dark one's, leaning toward each other.
@@ -1247,9 +1248,9 @@ fn settings(s: &S) -> El {
     // Room for "200%", so the buttons stay put as it changes.
     let zoom = row()
         .items_center()
-        .child(step_button(s, "zoom-out", Icon::Minus))
-        .child(row().w(52.0).justify_center().child(value("100", "%", paper())))
-        .child(step_button(s, "zoom-in", Icon::Plus))
+        .child(step_button(s, "zoom-out", Icon::Minus, -10))
+        .child(row().w(52.0).justify_center().child(value(&icons_r1::shown()[1].to_string(), "%", paper())))
+        .child(step_button(s, "zoom-in", Icon::Plus, 10))
         .child(el().w(16.0))
         .child(btn("mi", "ACTUAL SIZE", Look::Disabled));
     root.child(at(slab_row(w, 46.0, 93, say(Role::Label, "Zoom", paper(), slab, 260.0, 43.0), zoom), 20.0, y)).child(tabs)

@@ -11,8 +11,8 @@
 //! `P5_SCENE`: `set`, `styles` (the three in a menu), `states`, `film`; and text_r4's own windows, with
 //! `notices` and `added` besides.
 
+use rune::Path;
 use rune::shape::FillRule;
-use rune::{Path, TextStyle};
 
 use super::icon_shapes::{ALL, Icon, Rings, STEP, rings, sticker};
 use super::text_r1::{Pts, at, detail_font, line, number_font, white};
@@ -66,7 +66,7 @@ impl On {
     }
     /// The hover's second copy, beside the cyan one: likewise.
     fn copy(self) -> Color {
-        if self == On::Chosen { black() } else { red() }
+        if self.is_red() { black() } else { red() }
     }
     /// A quiet tile at rest (system 2): a step off the ground.
     fn tile(self) -> Color {
@@ -102,7 +102,7 @@ impl Btn {
     /// row's), 19 x 26 (an added icon's ×) and 39 x 26 (zoom's).
     pub fn hit(self) -> (f32, f32) {
         match (self.loud, self.small) {
-            (true, false) => (42.0, 30.0),
+            (true, false) => (46.0, 34.0),
             (true, true) => (34.0, 25.0),
             (false, false) => (34.0, 30.0),
             (false, true) => (26.0, 26.0),
@@ -175,7 +175,7 @@ pub fn draw(s: &S, sys: u8, key: &str, state: &str, b: Btn, a: Amounts) -> El {
     let (w, h) = b.face();
     let (shape, over) = match sys {
         1 => slab(s, key, b, a, w, h),
-        2 => tile(s, key, b, a, w, h),
+        2 => tile(key, b, a, w, h),
         _ => cut_round(s, key, b, a, w, h),
     };
     let seed = active_seed(s, key);
@@ -205,12 +205,12 @@ fn struck(sh: Shape, w: f32, h: f32, width: f32, c: Color, dis: f32) -> Shape {
     if dis <= 0.001 {
         return sh;
     }
-    sh.line([-2.0, h * 0.72], [w + 2.0, h * 0.30], width, LineCap::Butt, c.alpha(dis))
+    sh.line([-1.0, h * 0.94], [w + 1.0, h * 0.06], width, LineCap::Butt, c.alpha(dis))
 }
 
 /// 1: the text button's slab.
 fn slab(s: &S, key: &str, b: Btn, a: Amounts, w: f32, h: f32) -> (Shape, Shape) {
-    let k = if b.small { 0.62 } else { 1.0 };
+    let k = if b.small { 0.85 } else { 1.0 };
     let e = a.hov.max(0.0);
     let m = e.min(1.0);
     let p = a.prs.clamp(0.0, 1.0);
@@ -258,11 +258,11 @@ fn slab(s: &S, key: &str, b: Btn, a: Amounts, w: f32, h: f32) -> (Shape, Shape) 
         }
     }
     let ink = if b.loud { paper().mix(grey(paper()), a.dis) } else { ink };
-    (fill_rings(sh, &art, ink), struck(Shape::new(), w, h, if b.small { 2.2 } else { 3.2 }, b.on.strike(), a.dis))
+    (fill_rings(sh, &art, ink), struck(Shape::new(), w, h, if b.small { 1.8 } else { 2.8 }, b.on.strike(), a.dis))
 }
 
 /// 2: the chips' tile, inverting.
-fn tile(s: &S, key: &str, b: Btn, a: Amounts, w: f32, h: f32) -> (Shape, Shape) {
+fn tile(key: &str, b: Btn, a: Amounts, w: f32, h: f32) -> (Shape, Shape) {
     let r = |n: u32| noise(key_seed(key).wrapping_mul(37).wrapping_add(n));
     let k = if b.small { 0.8 } else { 1.0 };
     let e = a.hov.max(0.0);
@@ -311,15 +311,8 @@ fn tile(s: &S, key: &str, b: Btn, a: Amounts, w: f32, h: f32) -> (Shape, Shape) 
         sh = fill_rings(sh.fill(quad.clone(), paper()), &art, black());
         sh = open(sh, p, red(), white());
     }
-    (sh, struck(Shape::new(), w, h, if b.small { 2.2 } else { 3.2 }, b.on.strike_on_tile(b.loud), a.dis))
+    (sh, struck(Shape::new(), w, h, if b.small { 1.8 } else { 2.8 }, red(), a.dis))
 }
-impl On {
-    fn strike_on_tile(self, _loud: bool) -> Color {
-        // On a black or off-white tile, red always shows.
-        red()
-    }
-}
-
 /// 3: a sticker, cut along the icon's outline.
 fn cut_round(s: &S, key: &str, b: Btn, a: Amounts, w: f32, h: f32) -> (Shape, Shape) {
     let e = a.hov.max(0.0);
@@ -364,7 +357,7 @@ fn cut_round(s: &S, key: &str, b: Btn, a: Amounts, w: f32, h: f32) -> (Shape, Sh
         }
     }
     let ink = if b.loud { off(paper()) } else { b.on.ink().mix(b.on.off(), a.dis) };
-    (fill_rings(sh, &art, ink), struck(Shape::new(), w, h, if b.small { 2.2 } else { 3.2 }, b.on.strike(), a.dis))
+    (fill_rings(sh, &art, ink), struck(Shape::new(), w, h, if b.small { 1.8 } else { 2.8 }, b.on.strike(), a.dis))
 }
 
 /// The button under `key`, live. `P5_HOVER`, `P5_HELD` and `P5_FOCUS` name one to hold in that state.
@@ -375,17 +368,30 @@ pub fn live(s: &S, key: &str, b: Btn, off: bool, on_up: impl Fn(&mut S) + 'stati
         hov: if is("P5_HOVER") || is("P5_HELD") { 1.0 } else { hov },
         prs: if is("P5_HELD") { 1.0 } else { prs },
         foc: f32::from(u8::from(is("P5_FOCUS"))),
-        dis: f32::from(u8::from(off)),
+        dis: eased(s, &format!("{key}#off"), f32::from(u8::from(off)), (13.0, 1.0), (13.0, 1.0)).clamp(0.0, 1.0),
     };
-    if off {
-        return draw(s, system(), key, key, b, Amounts { dis: 1.0, ..no_amounts() });
-    }
-    interactive(draw(s, system(), key, key, b, a), key.to_owned(), on_up)
+    let a = if off { Amounts { hov: 0.0, prs: 0.0, foc: 0.0, ..a } } else { a };
+    interactive(draw(s, system(), key, key, b, a), key.to_owned(), move |s| {
+        if !off {
+            on_up(s);
+        }
+    })
 }
 
 thread_local! {
     /// The rows whose Pause or Resume was pressed.
     static PRESSED: std::cell::RefCell<std::collections::HashSet<usize>> = Default::default();
+}
+thread_local! {
+    /// The notice shown, of three, and the zoom, for the presses to change.
+    static SHOWN: std::cell::Cell<[i32; 2]> = const { std::cell::Cell::new([1, 100]) };
+}
+pub fn shown() -> [i32; 2] {
+    SHOWN.get()
+}
+pub fn step(notice: i32, zoom: i32) {
+    let [n, z] = SHOWN.get();
+    SHOWN.set([(n + notice).clamp(1, 3), z + zoom]);
 }
 pub fn toggled(i: usize) -> bool {
     PRESSED.with(|p| p.borrow().contains(&i))

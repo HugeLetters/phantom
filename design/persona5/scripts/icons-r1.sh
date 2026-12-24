@@ -18,7 +18,7 @@ stills() {
   for s in "$@"; do
     case $s in
       set) for n in 1 2 3; do P5_ICONS=$n snap "icons-$n" set 1240x600; done ;;
-      styles) snap icons-in-menus styles 1040x640 ;;
+      styles) snap icons-in-menus styles 1040x596 ;;
       *) for n in ${SYSTEMS:-1 2 3}; do P5_BTN=$n still "$n-$s" "$s"; done ;;
     esac
   done
@@ -26,12 +26,12 @@ stills() {
 still() {
   case $2 in
     states) snap "$1" states 860x450 3 ;;
-    main) P5_HOVER=tog-1 P5_POINT=40,142 snap "$1" main 960x600 ;;
-    twenty) P5_HOVER=tog-6 P5_POINT=45,300 snap "$1" twenty 960x800 ;;
-    settings) P5_HOVER=zoom-in P5_POINT=754,306 snap "$1" settings 960x600 ;;
-    notices) P5_HOVER=dismiss P5_POINT=489,440 snap "$1" notices 960x600 ;;
-    clash) P5_HOVER=reveal P5_POINT=708,214 snap "$1" clash 960x600 ;;
-    added) P5_HOVER=remove-0 P5_POINT=455,440 snap "$1" added 960x600 ;;
+    main) P5_HOVER=tog-1 P5_POINT=48,146 snap "$1" main 960x600 ;;
+    twenty) P5_HOVER=tog-6 P5_POINT=46,304 snap "$1" twenty 960x800 ;;
+    settings) P5_HOVER=zoom-in P5_POINT=755,311 snap "$1" settings 960x600 ;;
+    notices) P5_HOVER=dismiss P5_POINT=495,443 snap "$1" notices 960x600 ;;
+    clash) P5_HOVER=reveal P5_POINT=714,217 snap "$1" clash 960x600 ;;
+    added) P5_HOVER=remove-0 P5_POINT=457,451 snap "$1" added 960x600 ;;
   esac
 }
 
@@ -39,7 +39,7 @@ still() {
 frames() {
   mkdir -p "$1"
   P5_CURSOR="$SRC/scripts/icons-r1.json" P5_CUTS=$(cat "$SRC/scripts/icons-r1.cuts") P5_SCENE=film P5_WIN=960x600 "$BIN" --scene phantom-thieves-text \
-    --size 960x600 --scale 2 --script "$SRC/scripts/icons-r1.json" --pointer --out "$1" --fps "$2" --start 1.5 --duration "$DUR" \
+    --size 960x600 --scale 2 --script "$SRC/scripts/icons-r1.json" --pointer --out "$1" --fps "$2" --start 1.5 --duration "${DUR:-10.6}" \
     >/dev/null 2>>err.log || { cat err.log; return 1; }
 }
 enc() {
@@ -49,6 +49,6 @@ enc() {
 # film SYSTEM: at normal speed, and 4x slower from frames of its own.
 film() {
   export P5_BTN=$1
-  frames normal 60; enc normal "$1-pointer"; rm -rf normal
-  frames slow 240; enc slow "$1-pointer-4x-slower"; rm -rf slow
+  frames "normal-$1" 60; enc "normal-$1" "$1-pointer"; rm -rf "normal-$1"
+  frames "slow-$1" 240; enc "slow-$1" "$1-pointer-4x-slower"; rm -rf "slow-$1"
 }
