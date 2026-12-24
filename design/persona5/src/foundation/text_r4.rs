@@ -7,6 +7,8 @@
 
 use rune::Pixels;
 
+use super::icon_shapes::Icon;
+use super::icons_r1::{self, Btn, On, glyph, live, star};
 use super::text_r1::{
     ChipState, EPISODES, Half, ICONS, IconRow, PAIRS, Pts, SEASONS, State, at, detail_font, highlight, line, moon, number_font, room,
     shell_with, sun, svg_of, white, width,
@@ -349,7 +351,14 @@ fn status_width(t: &str) -> f32 {
     width(&l.cased(t), number_font(l.size))
 }
 fn chevron(ink: Color) -> El {
-    el().size(7.0, 12.0).child(layer(Shape::new().fill(vec![[0.0, 1.0], [7.0, 6.0], [1.0, 12.0], [2.6, 6.2]], ink), 7.0, 12.0))
+    el().size(10.0, 12.0).child(at(glyph(Icon::ChevronRight, 12.0, ink), -1.0, 0.0))
+}
+/// A torrent's or an icon's name, and a column's heading, for the icons' sheets.
+pub(super) fn name(t: &str, ink: Color, ground: Color) -> El {
+    set_line(t, look(Role::Name), ink, ground, 400.0).0
+}
+pub(super) fn heading(t: &str) -> El {
+    set_line(t, look(Role::Heading), black(), paper(), 200.0).0
 }
 
 // ------------------------------------------------------------------ a row's motion
@@ -663,8 +672,10 @@ fn icons(s: &S) -> El {
     let body_h = room(1.0, w).min(394.0);
     let col_w = (w - 18.0) / 2.0;
     let rh = 58.0;
+    // The end of the list, where the user's own images are.
+    let added = env("P5_SCENE").as_deref() == Some("added");
     let mut lists = el();
-    let mut y = 0.0;
+    let mut y = if added { -260.0 } else { 0.0 };
     for (which, (t, list)) in [("Pairs", &PAIRS), ("Icons", &ICONS)].into_iter().enumerate() {
         let (heading, hh) = tag(Role::Heading, t, w, true);
         lists = lists.child(at(heading, 0.0, y));
@@ -692,7 +703,19 @@ fn icons(s: &S) -> El {
             }
             lists = lists.child(at(e, (i % 2) as f32 * (col_w + 18.0), y + (i / 2) as f32 * rh));
         }
-        y += rh * 3.0 + 8.0;
+        y += rh * 3.0 + if added && which == 1 { 0.0 } else { 8.0 };
+    }
+    if added {
+        let mine = [
+            IconRow { name: "Lighthouse", ids: &["sea-of-souls"], chips: true },
+            IconRow { name: "Night train", ids: &["phantom-thief-alt"], chips: true },
+        ];
+        for (i, r) in mine.iter().enumerate() {
+            let e = icon_row(r, i + 12, col_w, rh, Amounts::default(), [NO; 3]);
+            let remove = live(s, &format!("remove-{i}"), Btn::quiet(Icon::Close, On::Sheet), false, |_| {});
+            lists = lists.child(at(e.child(at(remove, col_w - 34.0, 2.0)), (i % 2) as f32 * (col_w + 18.0), y));
+        }
+        y += rh + 8.0;
     }
     let pad = 24.0;
     let view = el().size(w + 2.0 * pad, body_h).clip_rounded(0.0).child(at(lists.size(w, y), pad, 0.0));
@@ -724,7 +747,7 @@ fn clash(s: &S) -> El {
     let body_h = top + list_h + end;
     let mut body = el().size(w, body_h);
     let path = say(Role::Path, "/Volumes/Archive/Series/Planet Earth (2006)/Season 1/S01E01.mkv", paper(), hex(SHEET), w - 34.0, 22.0);
-    body = body.child(at(path, 0.0, 0.0)).child(at(folder_glyph(paper()), w - 24.0, 3.0));
+    body = body.child(at(path, 0.0, 0.0)).child(at(live(s, "reveal", Btn::quiet(Icon::Reveal, On::Sheet), false, |_| {}), w - 29.0, -2.0));
     for (i, t) in EPISODES.iter().take(n).enumerate() {
         let chosen = i == 0;
         let (ink, ground) = if chosen { (white(), red()) } else { (paper(), hex(SHEET)) };
@@ -766,15 +789,19 @@ enum Data {
     Hard,
     /// The app's longest statuses.
     Statuses,
+    /// Twenty torrents.
+    Twenty,
+    /// The usual ones, with a notice in the status bar.
+    Notices,
 }
 
 /// The torrents: name, progress, kind, status, size, down, up, peers, ETA.
-fn torrents(data: Data) -> [Torrent; 6] {
+fn torrents(data: Data) -> Vec<Torrent> {
     let t = |name, progress, kind, status, size, down, up, peers, eta| Torrent { name, progress, kind, status, size, down, up, peers, eta };
     let hard = data == Data::Hard;
     let w = |a: &'static str, b: &'static str| if data == Data::Statuses { b } else { a };
     let n = |a: &'static str, b: &'static str| if hard { b } else { a };
-    [
+    let mut all = vec![
         t("debian-13.7.0-amd64-netinst.iso", 0.545, Kind::Downloading, "Downloading", "756.0 MiB", "68.0 MiB/s", "–", "32", "5s"),
         t(
             n("ubuntu-24.04.3-desktop-amd64.iso", "The Long Way Home (2011-2018) Complete Series [1080p BluRay x265]"),
@@ -801,7 +828,30 @@ fn torrents(data: Data) -> [Torrent; 6] {
         ),
         t(n("Sintel (4K)", "シーズン6 - 長い道のり"), 0.0, Kind::Fetching, "Fetching info", "–", "–", "–", "–", "–"),
         t("Tears of Steel (2012)", 0.06, Kind::Error, w("Error", "Files don't match"), "3.3 GiB", "–", "–", "0", "–"),
-    ]
+    ];
+    if data == Data::Twenty {
+        let more = [
+            "Cosmos Laundromat (2015)",
+            "Spring (2019)",
+            "Elephants Dream (2006)",
+            "fedora-workstation-43.iso",
+            "Sprite Fright (2021)",
+            "Agent 327 (2017)",
+            "nixos-26.05-x86_64.iso",
+            "Coffee Run (2020)",
+            "Charge (2022)",
+            "opensuse-tumbleweed.iso",
+            "Wing It! (2023)",
+            "Caminandes (2013)",
+            "raspios-trixie-arm64.img",
+            "Planet Earth (2006)",
+        ];
+        for (k, name) in more.into_iter().enumerate() {
+            let like = all[[1, 3, 0, 1, 1, 3, 1, 5, 1, 0, 3, 1, 1, 3][k]];
+            all.push(Torrent { name, ..like });
+        }
+    }
+    all
 }
 
 const FILES: [(&str, f32, Kind, &str, &str, &str); 5] = [
@@ -813,19 +863,6 @@ const FILES: [(&str, f32, Kind, &str, &str, &str); 5] = [
 ];
 
 const TORRENT_H: f32 = 32.0;
-
-/// A torrent's own Pause or Resume: a stand-in for the undesigned part.
-fn row_button(play: bool, seed: u32) -> El {
-    let q = cut(22.0, 18.0, 4.0, seed);
-    let mut sh = Shape::new().fill(inflate(&q, 1.2), hex("#8a8782")).fill(q, black());
-    if play {
-        sh = sh.fill(vec![[8.0, 4.5], [15.5, 9.0], [7.4, 13.5]], paper());
-    } else {
-        sh = sh.fill(vec![[7.6, 4.8], [10.2, 4.8], [9.4, 13.2], [6.8, 13.2]], paper());
-        sh = sh.fill(vec![[12.6, 4.8], [15.2, 4.8], [14.4, 13.2], [11.8, 13.2]], paper());
-    }
-    el().size(22.0, 18.0).child(layer(sh, 22.0, 18.0))
-}
 
 /// The columns after Name, for a list `cw` wide. As in the app, Status is as wide as its longest word,
 /// and columns go from the right end where Name would get too narrow.
@@ -866,8 +903,16 @@ fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
     }
     let mut e = el().size(w, h).child(layer(sh, w, h));
     let (x0, cw) = (10.0, sw - 30.0);
-    let shown = &torrents(data)[..rows];
-    let columns = columns(shown, cw);
+    let mut all = torrents(data);
+    let columns = columns(&all[..rows], cw);
+    for (i, t) in all.iter_mut().enumerate().filter(|(i, _)| icons_r1::toggled(*i)) {
+        // A press pauses a torrent that runs, and resumes one that doesn't.
+        let runs = !matches!(t.kind, Kind::Paused | Kind::Error);
+        let (kind, status) = if runs { (Kind::Paused, "Paused") } else { (Kind::Downloading, "Downloading") };
+        *t = Torrent { kind, status, down: "–", up: "–", eta: "–", ..*t };
+        let _ = i;
+    }
+    let shown = &all[..rows];
     let fixed: f32 = columns.iter().map(|c| c.1).sum();
     let name_w = cw - fixed;
     // The headings, on the approved strip.
@@ -894,7 +939,8 @@ fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
             r = r.child(layer(rule, cw + 8.0, TORRENT_H));
         }
         let play = matches!(t.kind, Kind::Paused | Kind::Error);
-        r = r.child(at(row_button(play, 60 + i as u32), 2.0 + step, 7.0));
+        let toggle = icons_r1::row_toggle(s, i, play, if on { On::Chosen } else { On::Black });
+        r = r.child(at(toggle, step, (TORRENT_H - 26.0) / 2.0));
         r = r.child(at(say(Role::Name, t.name, ink, ground, name_w - 44.0 - step, TORRENT_H), 34.0 + step, 0.0));
         let mut x = name_w + step;
         for (c, w) in &columns {
@@ -951,32 +997,99 @@ fn status_bar(inner: f32, state: &str, speeds: bool, wrong: bool) -> El {
     }
     e.rotate(-0.004)
 }
+/// The newest notice's line in the status bar, for the popover to hang on: a stand-in.
+fn notice_line() -> El {
+    row()
+        .h(24.0)
+        .gap(6.0)
+        .items_center()
+        .child(star(16.0, red(), white(), 0.0))
+        .child(text("Couldn't read the torrent list").font(detail_font(13.0)).color(paper()))
+        .child(glyph(Icon::ChevronRight, 11.0, paper()))
+}
+
+/// The approved popover (option 1), with today's text.
+fn notices(s: &S) -> El {
+    let (w, h) = (452.0, 176.0);
+    let (x, y) = (60.0, crate::win().1 - 36.0 - 14.0 - h);
+    let tx = 180.0 + 8.0 - x;
+    let card = jagged(0.0, 0.0, w, h, 1.4, 36.0, 141);
+    let tail = vec![[tx - 18.0, h - 4.0], [tx + 14.0, h - 4.0], [tx - 2.0, h + 16.0]];
+    let sh = Shape::new()
+        .fill(moved(&card, 8.0, 7.0), black())
+        .fill(inflate(&tail, 3.0), paper())
+        .fill(inflate(&card, 3.0), paper())
+        .fill(card, black())
+        .fill(tail, black());
+    let mut e = el().size(w, h).child(layer(sh, w, h));
+    let quiet = |icon| Btn::quiet(icon, On::Black);
+    let pager = row()
+        .h(28.0)
+        .gap(2.0)
+        .items_center()
+        .child(live(s, "newer", quiet(Icon::Previous), true, |_| {}))
+        .child(row().w(46.0).justify_center().child(text("1 of 3").font(number_font(13.0)).color(paper())))
+        .child(live(s, "older", quiet(Icon::Next), false, |_| {}));
+    e = e.child(at(pager, 10.0, 8.0));
+    e = e.child(at(row().w(w - 12.0).h(28.0).items_center().justify_end().child(text_button("DISMISS ALL")), 0.0, 8.0));
+    e = e.child(layer(Shape::new().line([14.0, 41.5], [w - 14.0, 40.0], 1.2, LineCap::Butt, paper().alpha(0.3)), w, h));
+    e = e.child(at(star(20.0, red(), white(), s.t * 0.8), 14.0, 52.0));
+    e = e.child(at(line("Couldn't read the torrent list", face("nunito", 15.0), paper(), w - 90.0, 24.0), 44.0, 50.0));
+    e = e.child(at(live(s, "dismiss", quiet(Icon::Close), false, |_| {}), w - 38.0, 49.0));
+    let lines = [
+        "Phantom started with an empty list",
+        "The damaged file was saved as:",
+        "~/Library/Application Support/Phantom/records.invalid.db",
+    ];
+    for (k, t) in lines.into_iter().enumerate() {
+        e = e.child(at(line(t, detail_font(13.0), paper(), w - 60.0, 18.0), 44.0, 75.0 + k as f32 * 18.0));
+    }
+    e = e.child(at(
+        row().w(w - 12.0).h(BAR_H).items_center().justify_end().child(button(s, &PARTS, "p-show", "SHOW IN FILES", false, |_| {})),
+        0.0,
+        h - 42.0,
+    ));
+    at(e, x, y)
+}
+
 fn main_window(s: &S, data: Data) -> El {
     let (win_w, win_h) = crate::win();
     let inner = win_w - PADL * 2.0;
     let small = win_h < 480.0;
     let mut root = el().size(win_w, win_h).child((PARTS.background)(s, win_w, win_h));
-    let burger = (0..3).fold(Shape::new(), |sh, k| {
-        let y = 9.0 + k as f32 * 6.0;
-        sh.fill(vec![[2.0, y + 0.6], [19.0, y - 0.6], [18.0, y + 2.2], [1.0, y + 2.8]], paper())
-    });
     let used = [button_box("ADD"), button_box("ADD FILE…")].iter().sum::<f32>() + 16.0 + 40.0;
     let bar = row()
         .w(inner)
         .h(BAR_H)
         .items_center()
         .gap(8.0)
-        .child(el().size(24.0, 30.0).child(layer(burger, 24.0, 30.0)))
+        .child(el().size(24.0, 30.0).child(at(
+            live(s, "menu", Btn { icon: Icon::Menu, loud: false, small: false, on: On::Main }, false, |_| {}),
+            -5.0,
+            0.0,
+        )))
         .child((PARTS.field)(s, inner - used, "Paste a magnet link, .torrent URL or info hash"))
         .child((PARTS.button)(s, "add", "ADD", true, Look::Disabled))
         .child((PARTS.button)(s, "open", "ADD FILE…", false, Look::Idle));
     root = root.child(at(bar, PADL, 12.0));
-    let (list, list_h) = torrent_list(s, inner, if small { 5 } else { 6 }, data);
+    let (list, list_h) = torrent_list(
+        s,
+        inner,
+        if data == Data::Twenty {
+            20
+        } else if small {
+            5
+        } else {
+            6
+        },
+        data,
+    );
     root = root.child(at(list, PADL, 54.0));
 
     let foot = status_bar(inner, "Connected", true, false);
     let foot = at(foot, PADL, win_h - 36.0);
-    if small {
+    let foot = if data == Data::Notices { el().size(win_w, win_h).child(foot).child(at(notice_line(), 180.0, win_h - 36.0)) } else { foot };
+    if small || data == Data::Twenty {
         return root.child(foot);
     }
 
@@ -1049,11 +1162,8 @@ fn main_window(s: &S, data: Data) -> El {
 
 // ------------------------------------------------------------------ Settings, Appearance
 
-fn step_button(t: &str, seed: u32) -> El {
-    let (w, h) = (34.0, BAR_H - 6.0);
-    let q = cut(w, h, h * 0.4, seed);
-    let sh = Shape::new().fill(moved(&q, 4.0, 4.0), black()).fill(inflate(&q, 2.0), paper()).fill(q, black());
-    el().size(w, h).center().child(layer(sh, w, h)).child(text(t.to_owned()).font(face("jost", 19.0)).color(paper()))
+fn step_button(s: &S, key: &str, icon: Icon) -> El {
+    live(s, key, Btn { icon, loud: true, small: false, on: On::Strip }, false, |_| {})
 }
 
 /// Settings' two previews, the light one's and the dark one's, leaning toward each other.
@@ -1137,9 +1247,9 @@ fn settings(s: &S) -> El {
     // Room for "200%", so the buttons stay put as it changes.
     let zoom = row()
         .items_center()
-        .child(step_button("−", 5))
-        .child(row().w(58.0).justify_center().child(value("100", "%", paper())))
-        .child(step_button("+", 8))
+        .child(step_button(s, "zoom-out", Icon::Minus))
+        .child(row().w(52.0).justify_center().child(value("100", "%", paper())))
+        .child(step_button(s, "zoom-in", Icon::Plus))
         .child(el().w(16.0))
         .child(btn("mi", "ACTUAL SIZE", Look::Disabled));
     root.child(at(slab_row(w, 46.0, 93, say(Role::Label, "Zoom", paper(), slab, 260.0, 43.0), zoom), 20.0, y)).child(tabs)
@@ -1281,7 +1391,9 @@ fn cursor(s: &S, base: El) -> El {
             script.lines().filter_map(|l| Some([number(l, "t")?, number(l, "x")?, number(l, "y")?])).collect()
         });
     }
-    let Some([_, x, y]) = PATH.with(|p| p.iter().rev().find(|e| e[0] <= s.t).or(p.first()).copied()) else {
+    // `P5_POINT` rests it at one place, for a still.
+    let still = env("P5_POINT").and_then(|p| p.split_once(',').and_then(|(x, y)| Some([0.0, x.parse().ok()?, y.parse().ok()?])));
+    let Some([_, x, y]) = still.or_else(|| PATH.with(|p| p.iter().rev().find(|e| e[0] <= s.t).or(p.first()).copied())) else {
         return base;
     };
     let arrow = |d: f32| {
@@ -1306,16 +1418,33 @@ pub fn view(s: &S, reduced: bool) -> El {
     let (w, h) = crate::win();
     let over = |base: El, over: El| el().size(w, h).child(base).child(at(over, 0.0, 0.0));
     match env("P5_SCENE").as_deref() {
-        Some("icons") => cursor(s, over(settings(s), icons(s))),
+        Some("icons" | "added") => cursor(s, over(settings(s), icons(s))),
         Some("folders") => over(main_window(s, Data::Usual), folders(s)),
-        Some("clash") => over(main_window(s, Data::Usual), clash(s)),
-        Some("settings") => settings(s),
+        Some("clash") => cursor(s, over(main_window(s, Data::Usual), clash(s))),
+        Some("settings") => cursor(s, settings(s)),
+        Some("twenty") => cursor(s, main_window(s, Data::Twenty)),
+        Some("notices") => cursor(s, over(main_window(s, Data::Notices), notices(s))),
+        // One clip of every use: the main window with its notices, then the conflict dialog, then Settings.
+        Some("film") => {
+            let cuts: Vec<f32> = env("P5_CUTS").expect("P5_CUTS").split(',').map(|v| v.parse().expect("seconds")).collect();
+            let shown = if s.t < cuts[0] {
+                over(main_window(s, Data::Notices), notices(s))
+            } else if s.t < cuts[1] {
+                over(main_window(s, Data::Usual), clash(s))
+            } else {
+                settings(s)
+            };
+            cursor(s, shown)
+        }
+        Some("set") => icons_r1::set(),
+        Some("styles") => icons_r1::styles(),
+        Some("states") => icons_r1::states(s),
         Some("lists") => main_window(s, Data::Hard),
         Some("statuses") => main_window(s, Data::Statuses),
         Some("roles") => roles(),
         Some("titles") => titles(),
         Some("pairs") => pairs(),
         Some("app-states") => app_states(),
-        _ => main_window(s, Data::Usual),
+        _ => cursor(s, main_window(s, Data::Usual)),
     }
 }

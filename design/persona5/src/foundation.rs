@@ -8,6 +8,8 @@
 //! or closed, and keeps all its layers at every state: a closed panel is still in the tree, at
 //! zero opacity and inert.
 
+mod icon_shapes;
+mod icons_r1;
 pub mod text_r1;
 pub mod text_r4;
 mod titled;
