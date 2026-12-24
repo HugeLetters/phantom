@@ -105,7 +105,8 @@ impl Stuck {
             engine.command(film, command).await.unwrap();
         }
 
-        disk.hung.lock().unwrap().insert(find(&engine, played).await.info_hash);
+        let hash = find(&engine, played).await.info_hash;
+        disk.hung.lock().unwrap().insert(hash);
         let mut streams = Vec::new();
         for _ in 0..8 {
             streams.push(engine.stream(played, video).await.unwrap().expect("it streams").read(0..PIECE as u64));
