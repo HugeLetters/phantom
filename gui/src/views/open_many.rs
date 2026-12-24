@@ -9,7 +9,7 @@ use rune::{El, KeyEvent, Tx};
 use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::opening::{What, answer_open_many};
-use crate::ui::{Asks, DialogButtons, Ui};
+use crate::ui::{Asks, DialogButtons, Role, Ui};
 
 /// How many names it lists before "+N more".
 const NAMES: usize = 5;
@@ -29,6 +29,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     };
     let names: Vec<String> = ask.items.iter().take(NAMES).map(name).collect();
     let rest = ask.items.len().saturating_sub(NAMES);
+    let role = if ask.what == What::Torrents { Role::Name } else { Role::Item };
     let content = |ui: &Ui| {
         let cancel = presses(ui.button("open-many-cancel", &cancel).on_press(|s: &mut Phantom| answer_open_many(s, false)).build(), false);
         let open = presses(
@@ -36,7 +37,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             true,
         );
         let foot = DialogButtons::new(open).cancel(cancel);
-        (ui.dialog_names("open-many-body", &names, (rest > 0).then(|| display::app::open_many_more(rest)), window), foot)
+        (ui.dialog_names("open-many-body", role, &names, (rest > 0).then(|| display::app::open_many_more(rest)), window), foot)
     };
     let asks = Asks { key: "open-many", title: &title, name: None, window };
     ui.dialog(asks, content, |s: &mut Phantom| answer_open_many(s, false), on_key, layer);

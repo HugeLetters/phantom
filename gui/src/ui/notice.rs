@@ -8,7 +8,7 @@ use rune_kit::{Placement, popover, scrim};
 
 use std::ops::Add;
 
-use super::{Ground, Icon, Tone, Ui};
+use super::{Ground, Icon, Role, Tone, Ui};
 use crate::notice::{Line, Listing};
 
 /// Of the popover's padding (the look's `s5`), what's inside the scrolling body, so a focused
@@ -160,6 +160,7 @@ impl Ui {
         let texts = listing.into_iter().flat_map(Listing::lines).map(|l| {
             mark + match l {
                 Line::Name(t) | Line::Muted(t) => self.sentence_width(t, k.ty.text_small, f32::INFINITY),
+                Line::Path(t) if std::path::Path::new(t).is_absolute() => self.text(Role::Path, t).width(),
                 Line::Path(t) => advance(t, k.ty.text_small),
             }
         });

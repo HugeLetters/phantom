@@ -376,10 +376,4 @@ impl Ui {
     pub fn in_place(&self, field: El, behind: rune::Color) -> El {
         (self.blocks.field_focus)(self, field, behind)
     }
-
-    /// A [`heading`](Self::heading)'s text style and the panel's color, for a field in place of a
-    /// heading (the details pane's name).
-    pub fn heading_field_look(&self) -> (rune::TextStyle, rune::Color) {
-        (self.k.ty.ui_medium, self.k.c.bg_base)
-    }
 }

@@ -89,7 +89,7 @@ Render with the steps in [agent-workflow.md](agent-workflow.md) (step 5), reachi
 - **Stills.** Both Tones, 960x600, 640x600 and the 640x320 minimum. Is any text cut off or
   shortened, anything out of its box, anything misaligned? Is a long path or name on one line, cut
   in the middle (a path in pairs of segments from the outside in), with the whole text on hover, rather than
-  wrapped or cut at its end ([gui/GUIDELINES.md](../gui/GUIDELINES.md), *a dynamic value*)? A new one is built with `Ui::path` or `ui.dialog_value`.
+  wrapped or cut at its end ([gui/GUIDELINES.md](../gui/GUIDELINES.md), *a dynamic value*)? A new one is built with `Ui::path` or `Ui::text` with a cut.
 - **Dialog buttons.** Placed by role through `DialogButtons`, none by hand: the dialog's own action (its
   verb) rightmost, where the eye ends, Cancel just left of it, never split apart; the default (focus,
   bright, Return) is the safe choice, Cancel when the verb trashes. Actions that don't answer the

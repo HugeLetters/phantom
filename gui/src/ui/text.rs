@@ -1,19 +1,265 @@
-//! Text that isn't part of another block: a heading over an area; a text shortened in its middle.
+//! The Text, a kit part ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 13): a text says what it is
+//! ([`Role`]), how large, how it's shortened and in what tone, never a font or a color:
+//! `ui.text(Role::Name, name).large().cut(Cut::Middle).room(room).build()`.
+//!
+//! A style's block ([`TextSlot`]) sets it from that and the ground it's on ([`Ui::ground`]), and never
+//! learns which screen it's in. It draws a text and measures one, and a screen that lays something out
+//! by a text's size asks the same block ([`Text::width`]). What of a text there's room for is worked
+//! out here, by the block's own measure, so every style shortens alike. [`phantom`] is Phantom's own.
 
-use rune::{El, text};
+use std::borrow::Cow;
+use std::rc::Rc;
 
-use super::Ui;
+use rune::{Color, El, TextStyle, text};
+
+use super::ground::Ground;
+use super::{Tone, Ui};
+
+/// What a text is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// A dialog's or a sheet's.
+    Title,
+    /// Over a section, or for all an area has to say.
+    Heading,
+    /// A torrent's, an App icon's.
+    Name,
+    /// One of many: a file, a folder.
+    Item,
+    /// Where something is.
+    Path,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextSize {
+    Regular,
+    /// The one its area is about: the details pane's name.
+    Large,
+}
+
+/// How a text gives way where it's too long for its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// It doesn't: one line, whole.
+    Never,
+    /// Over as many lines as it takes.
+    Wrap,
+    /// One line, its end cut.
+    End,
+    /// One line, cut in its middle ([`shorten_middle`]).
+    Middle,
+    /// One line, a path cut by whole segments from the outside in ([`shorten_path`]).
+    Path,
+}
+
+/// What a style's text block sets a text from.
+pub struct TextData<'a> {
+    pub role: Role,
+    pub size: TextSize,
+    /// [`Tone::Muted`] is a text that's off: a role that's quieter than others is so by its role.
+    pub tone: Tone,
+    pub cut: Cut,
+    /// The text as the screen gave it, which is what a screen reader hears, whatever is drawn.
+    pub text: &'a str,
+    /// How wide its place is, where the screen knows before it's laid out.
+    pub room: Option<f32>,
+    /// How tall a line of it is, where the screen lays it out by one.
+    pub line: Option<f32>,
+    /// It's being typed over (Rename): set as [`TextSlot::plain`] says, letter for letter.
+    pub plain: bool,
+}
+
+/// A text in one face and one ink.
+#[derive(Clone, Copy)]
+pub struct Plain {
+    pub font: TextStyle,
+    pub ink: Color,
+}
+
+/// The face and ink of a text's plain form: what a field opened over it types in, and the ink of a glyph
+/// in its line (a drive's, before a path).
+pub type PlainText = Rc<dyn Fn(&Ui, &TextData) -> Plain>;
+/// How wide and tall [`DrawText`] draws `shown`, a form of the data's text: on one line, or wrapped at a
+/// width.
+pub type MeasureText = Rc<dyn Fn(&Ui, &TextData, &str, Option<f32>) -> (f32, f32)>;
+/// Draws a text. `shown` is what of it there's room for, or all of it where the room isn't known: the slot
+/// then lets Rune cut it in its box, as Phantom's does. A screen reader hears the text as the screen gave
+/// it, which Phantom puts on what's returned; a style that sets letters in elements of their own hides
+/// them (`a11y_hidden`).
+pub type DrawText = Rc<dyn Fn(&Ui, &TextData, &str) -> El>;
+
+/// A style's text block, whole: what it draws and what it measures belong together.
+#[derive(Clone)]
+pub struct TextSlot {
+    pub draw: DrawText,
+    pub measure: MeasureText,
+    pub plain: PlainText,
+}
+
+impl TextSlot {
+    /// Phantom's.
+    pub(super) fn phantom() -> TextSlot {
+        TextSlot { draw: Rc::new(phantom), measure: Rc::new(phantom_measure), plain: Rc::new(phantom_plain) }
+    }
+}
+
+/// A text to show or to measure: [`Ui::text`]'s builder.
+pub struct Text<'a> {
+    ui: &'a Ui,
+    data: TextData<'a>,
+    hover: bool,
+}
 
 impl Ui {
-    /// The name of what an area shows, cut to one line.
-    pub fn heading(&self, s: impl Into<String>) -> El {
-        text(s.into()).font(self.k.ty.ui_medium).color(self.k.c.text_base).truncate()
+    /// `text`, which is a `role`: one line, whole, of the usual size, until told otherwise.
+    pub fn text<'a>(&'a self, role: Role, text: &'a str) -> Text<'a> {
+        let data =
+            TextData { role, size: TextSize::Regular, tone: Tone::Normal, cut: Cut::Never, text, room: None, line: None, plain: false };
+        Text { ui: self, data, hover: false }
+    }
+}
+
+impl<'a> Text<'a> {
+    pub fn large(mut self) -> Self {
+        self.data.size = TextSize::Large;
+        self
     }
 
-    /// How wide `s` is set as a [`heading`](Self::heading).
-    pub fn heading_width(&self, s: &str) -> f32 {
-        rune::text::measure(s, &[], self.k.ty.ui_medium, None).0
+    /// An error, a warning, or off ([`Tone::Muted`]).
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.data.tone = tone;
+        self
     }
+
+    pub fn cut(mut self, cut: Cut) -> Self {
+        self.data.cut = cut;
+        self
+    }
+
+    /// How wide its place is, if that's known yet. Without it a text is cut where it's laid out.
+    pub fn room(mut self, room: impl Into<Option<f32>>) -> Self {
+        self.data.room = room.into();
+        self
+    }
+
+    /// How tall a line of it is, in place of the look's.
+    pub fn line(mut self, height: f32) -> Self {
+        self.data.line = Some(height);
+        self
+    }
+
+    /// It's being typed over.
+    pub fn plain(mut self) -> Self {
+        self.data.plain = true;
+        self
+    }
+
+    /// All of it on hover, while it's cut.
+    pub fn whole_on_hover(mut self) -> Self {
+        self.hover = true;
+        self
+    }
+
+    /// The face of its plain form, for a field over it.
+    pub fn font(&self) -> TextStyle {
+        self.face().font
+    }
+
+    /// The ink of its plain form, for a glyph in its line.
+    pub fn ink(&self) -> Color {
+        self.face().ink
+    }
+
+    fn face(&self) -> Plain {
+        (self.ui.blocks.text.plain)(self.ui, &self.data)
+    }
+
+    /// How wide it's drawn, on one line.
+    pub fn width(&self) -> f32 {
+        self.measured(&self.shown(), None).0
+    }
+
+    /// How tall it's drawn.
+    pub fn height(&self) -> f32 {
+        let wrap = self.data.room.filter(|_| self.data.cut == Cut::Wrap);
+        self.measured(&self.shown(), wrap).1
+    }
+
+    /// Whether its room takes less than all of it.
+    pub fn is_cut(&self) -> bool {
+        self.shown() != self.data.text
+    }
+
+    fn measured(&self, shown: &str, wrap: Option<f32>) -> (f32, f32) {
+        (self.ui.blocks.text.measure)(self.ui, &self.data, shown, wrap)
+    }
+
+    /// What of it there's room for.
+    fn shown(&self) -> Cow<'a, str> {
+        let whole = self.data.text;
+        let Some(room) = self.data.room else { return whole.into() };
+        let width = |t: &str| self.measured(t, None).0;
+        match self.data.cut {
+            Cut::Never | Cut::Wrap => whole.into(),
+            Cut::End => shorten_end(whole, |t| width(t) <= room).into(),
+            Cut::Middle => shorten_middle(whole, |t| width(t) <= room).into(),
+            Cut::Path => shorten_path(whole, room, width).into(),
+        }
+    }
+
+    pub fn build(self) -> El {
+        let (shown, whole) = (self.shown(), self.data.text);
+        let drawn = (self.ui.blocks.text.draw)(self.ui, &self.data, &shown).label(whole);
+        match (self.hover, shown == whole) {
+            (false, _) => drawn,
+            // Where the room is a guess or unknown, its own box may still cut it.
+            (true, true) => drawn.help_when_truncated(whole),
+            (true, false) => drawn.help(whole),
+        }
+    }
+}
+
+/// Phantom's text: one face, one ink.
+fn phantom(ui: &Ui, d: &TextData, shown: &str) -> El {
+    let Plain { font, ink } = phantom_plain(ui, d);
+    let set = |t: &str| text(t.to_owned()).font(font).color(ink);
+    match d.cut {
+        Cut::Never => set(shown),
+        Cut::Wrap => set(shown).wrap(),
+        // Cut as it's laid out, so a column being dragged has no gap at its end.
+        Cut::End => set(d.text).truncate(),
+        // Cut again only where its box is narrower than the room it was given.
+        Cut::Middle | Cut::Path => set(shown).truncate_middle(),
+    }
+}
+
+fn phantom_measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
+    rune::text::measure(shown, &[], phantom_plain(ui, d).font, wrap)
+}
+
+fn phantom_plain(ui: &Ui, d: &TextData) -> Plain {
+    let ty = &ui.k.ty;
+    let font = match (d.role, d.size) {
+        (Role::Heading, TextSize::Large) => ty.body_medium,
+        (Role::Title | Role::Heading, _) | (Role::Name, TextSize::Large) => ty.ui_medium,
+        (Role::Name | Role::Item | Role::Path, _) => ty.text_small,
+    };
+    let ink = match d.tone {
+        // Quiet beside what it's the place of; the one a list is asking about isn't.
+        Tone::Normal if d.role == Role::Path && ui.ground() != Ground::Chosen => ui.k.c.text_muted,
+        tone => ui.tone_color(tone),
+    };
+    Plain { font: d.line.map_or(font, |line| font.lh(line)), ink }
+}
+
+/// `text` with its end cut until `fits` says it does.
+fn shorten_end(text: &str, fits: impl Fn(&str) -> bool) -> String {
+    if fits(text) {
+        return text.to_owned();
+    }
+    let ends: Vec<usize> = letters(text).collect();
+    let cut = |end: usize| format!("{}…", text[..end].trim_end());
+    cut(ends[..ends.partition_point(|&end| fits(&cut(end)))].last().copied().unwrap_or(0))
 }
 
 /// `text`, which isn't a path (a name, a link), shortened in the middle until `fits` says it does: its end

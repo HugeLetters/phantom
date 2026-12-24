@@ -37,7 +37,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A dynamic value takes one line, cut in the middle, with the whole value on hover** (#87). A path,
   and any text that can be long (a torrent, folder, theme or icon name), is one line: cut with "…" in
   its middle when it doesn't fit, its whole text in a tooltip while it's cut. A path is cut by
-  segments (next rule) and drawn by `Ui::path`; any other text keeps both ends (`shorten_middle`; in a dialog, `ui.dialog_value`).
+  segments (next rule) and drawn by `Ui::path`; any other text keeps both ends (`Ui::text` with `Cut::Middle`).
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
   a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
   cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). A notice's list cuts a path or a link, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).

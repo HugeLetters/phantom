@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, Ground, Place, ProgressData, Tab, Table, TableColumn, TabsPlace, Tone, Ui};
+use crate::ui::{Bar, Cut, Ground, Place, ProgressData, Role, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,9 +95,9 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     // The name, shortened in the middle to what the right side leaves; its hover is the whole of
     // it where it was cut, and after a Rename the original name under it, with no label (#331). rune's tooltip is one plain
     // text, so it isn't muted. A renamed name shown whole says nothing the heading doesn't: its hover is the original alone.
-    let name_hover = |shown: &str| {
+    let name_hover = |cut: bool| {
         let mut lines = Vec::new();
-        if shown != name {
+        if cut {
             lines.push(name.to_owned());
         }
         lines.extend(t.original_name.as_deref().map(str::to_owned));
@@ -105,13 +105,15 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     };
     // `tight`: the size follows the name at once (the one-line header), so a field's box stops short of it.
     let heading = |room: f32, tight: bool| {
-        let shown = crate::ui::shorten_middle(name, |text| ui.heading_width(text) <= room);
+        let text = ui.text(Role::Name, name).large().cut(Cut::Middle).room(room);
         if s.rename.editing(t.id) {
-            let reach = if tight { (ui.heading_width(&shown) + ui.spacing().field_text + CARET).min(room) } else { room };
-            return rename_field(s, ui, ui.heading(shown).min_w(0.0).shrink(), reach);
+            let text = text.plain();
+            let reach = if tight { (text.width() + ui.spacing().field_text + CARET).min(room) } else { room };
+            return rename_field(s, ui, text, reach);
         }
-        let heading = ui.heading(shown.clone()).key("details-name").min_w(0.0).shrink();
-        match name_hover(&shown) {
+        let hover = name_hover(text.is_cut());
+        let heading = text.build().key("details-name").min_w(0.0).shrink();
+        match hover {
             Some(hover) => heading.help(hover),
             None => heading,
         }
@@ -242,12 +244,11 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
 /// (the 60 % cap), or short of the size in the one-line header; a long name scrolls inside it. Its
 /// tooltip, while the name typed is refused, is drawn by the window under the element keyed
 /// [`RENAME_FIELD`].
-fn rename_field(s: &Phantom, ui: &Ui, title: El, room: f32) -> El {
-    let (font, _) = ui.heading_field_look();
+fn rename_field(s: &Phantom, ui: &Ui, title: Text, room: f32) -> El {
     let height = ui.spacing().pane_name_line + 2.0 * BOX_OUT;
     let field = ui
         .text_field("rename-field", &s.rename.field, "Name")
-        .text_style(font)
+        .text_style(title.font())
         .refused(s.rename.note().is_some())
         .height(height)
         .on_edit(|s: &mut Phantom| &mut s.rename.field)
@@ -270,7 +271,7 @@ fn rename_field(s: &Phantom, ui: &Ui, title: El, room: f32) -> El {
         .center_y()
         .min_w(0.0)
         .shrink()
-        .child(title.opacity(0.0))
+        .child(title.build().min_w(0.0).shrink().opacity(0.0))
         .child(boxed)
         .child(ui.focus_goes_nowhere())
 }
@@ -515,7 +516,7 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
     let field = ui
         .text_field("file-rename-field", &r.field, "Name")
         .plain()
-        .text_style(ui.cell_font())
+        .text_style(ui.text(Role::Item, "").plain().font())
         .height(ui.spacing().row - 4.0)
         .on_edit(|s: &mut Phantom| &mut s.placing.rename.as_mut().expect("the field is open").field)
         .on_submit(|s: &mut Phantom, _| placing::submit_rename(s))
@@ -531,7 +532,11 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
         .min_w(0.0);
     // The folder inside the field's face, so the name follows it where it was.
     let inset = ui.spacing().field_text;
-    let folder = (!r.folder.is_empty()).then(|| ui.cell_text(r.folder.clone(), Tone::Muted, false).key("folder").pl(inset));
+    let folder = (!r.folder.is_empty()).then(|| {
+        // Off: it isn't what's typed over.
+        let folder = ui.text(Role::Item, &r.folder).plain().tone(Tone::Muted).cut(Cut::End).whole_on_hover().build();
+        row().key("folder").shrink().pl(inset).child(folder)
+    });
     let field = if folder.is_some() { field.ml(-inset) } else { field };
     let inside = row().w_full().min_w(0.0).center_y().children(folder).child(field);
     let field = ui.in_place(inside, ui.selected_fill()).grow(1.0).min_w(0.0).ml(-inset);

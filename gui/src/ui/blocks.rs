@@ -29,6 +29,9 @@
 //! The progress bar, a kit part too ([`ProgressBar`]), takes no input: the slot gets the status and the
 //! value, and no wiring.
 //!
+//! The Text, a kit part too ([`TextSlot`]), takes no input: the slot gets what the text is, its size, cut
+//! and tone, and both draws it and measures it.
+//!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
@@ -42,7 +45,7 @@ use rune::El;
 use super::text_field::{Editor, FieldData};
 use super::{
     BandSide, ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData, TabsWiring,
-    ToggleData, ToggleWiring, Tone, Ui,
+    TextSlot, ToggleData, ToggleWiring, Tone, Ui,
 };
 
 /// Draws a button of its own size and shape from its data and what it's doing now
@@ -96,6 +99,7 @@ pub struct BlockOverrides {
     pub band: Option<Band>,
     pub field_focus: Option<FieldFocus>,
     pub surface: Option<Surface>,
+    pub text: Option<TextSlot>,
 }
 
 /// Every block, as a look draws it.
@@ -112,6 +116,7 @@ pub struct Blocks {
     pub band: Band,
     pub field_focus: FieldFocus,
     pub surface: Surface,
+    pub text: TextSlot,
 }
 
 impl Blocks {
@@ -130,6 +135,7 @@ impl Blocks {
             band: Rc::new(super::tabs::phantom_band),
             field_focus: Rc::new(super::text_field::phantom_focus),
             surface: Surface::phantom(),
+            text: TextSlot::phantom(),
         }
     }
 
@@ -152,6 +158,7 @@ impl Blocks {
             band: style.band.clone().unwrap_or(self.band),
             field_focus: style.field_focus.clone().unwrap_or(self.field_focus),
             surface: style.surface.clone().unwrap_or(self.surface),
+            text: style.text.clone().unwrap_or(self.text),
         }
     }
 

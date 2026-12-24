@@ -40,7 +40,6 @@ impl Ui {
                 });
                 let taken = l.answer.map_or(0.0, |a| ui.caption_width(a).min(room * ANSWER) + ui.spacing.s4);
                 let path = ui.path_of(&format!("{key}-{i}-path"), l.below).whole(l.path.to_path_buf()).room(room - taken);
-                let path = if l.current { path.lit() } else { path };
                 let line = row().key(format!("{key}-{i}")).w_full().h(LINE).px(pad).gap(ui.spacing.s4).center_y().radius(ui.k.radius.sm);
                 line.child(path.build().shrink().min_w(0.0)).child(el().grow(1.0)).children(answer)
             };

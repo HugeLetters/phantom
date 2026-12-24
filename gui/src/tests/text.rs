@@ -1,0 +1,367 @@
+//! The Text kit part (design/ui-kit.md §2, part 13): the screens say what a text is, how large and how
+//! it's cut, and a style's block does the rest. Held to a stand-in style whose lettering is nothing like
+//! Phantom's, as a style may draw it: letters of mixed faces, sizes and weights, one of them in a tilted
+//! box, capitals for a role. It's in every headless scene, so a screen that sizes a text by any other
+//! measure than the block's own shows here.
+
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+use rune::{Color, El, Env, Family, Runtime, TextStyle, el, text};
+
+use super::grounds::{main_window, settings_window, wrong_in};
+use super::*;
+use crate::scenes::{MAIN, SETTINGS};
+use crate::style::setting::{Setting, Values};
+use crate::style::thieves::fonts;
+use crate::style::{Built, Style, phantom::PHANTOM};
+use crate::ui::{BlockOverrides, Cut, Ground, Plain, Role, Text, TextData, TextSize, TextSlot, Tone, Ui};
+
+/// Phantom, its texts in cut-out letters.
+struct CutOut;
+
+static CUT_OUT: CutOut = CutOut;
+
+impl Style for CutOut {
+    fn id(&self) -> &'static str {
+        "cut-out"
+    }
+    fn name(&self) -> &'static str {
+        "Cut out"
+    }
+    fn parent(&self) -> Option<&'static dyn Style> {
+        Some(&PHANTOM)
+    }
+    fn settings(&self) -> &'static [Setting] {
+        PHANTOM.settings()
+    }
+    fn build(&self, settings: &Values) -> Built {
+        let text =
+            TextSlot { draw: Rc::new(draw), measure: Rc::new(|ui, d, shown, wrap| lay(ui, d, shown, wrap).1), plain: Rc::new(plain) };
+        Built { blocks: BlockOverrides { text: Some(text), ..Default::default() }, ..PHANTOM.build(settings) }
+    }
+}
+
+/// A letter as it's laid: where, in what, and whether it's the one in the box.
+struct Letter {
+    at: (f32, f32),
+    size: (f32, f32),
+    shown: String,
+    font: TextStyle,
+    boxed: bool,
+}
+
+/// What a boxed letter has on each side.
+const PAD: f32 = 2.0;
+
+fn plain(_: &Ui, d: &TextData) -> Plain {
+    let size = if d.size == TextSize::Large { 17.0 } else { 13.0 };
+    Plain { font: TextStyle::new(size, 700.0).family(Family::Named(fonts::ROUNDED)).lh(d.line.unwrap_or(19.0)), ink: Color::BLACK }
+}
+
+/// `shown`, a letter after another, on lines `wrap` wide if it wraps, and how much room they take.
+fn lay(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (Vec<Letter>, (f32, f32)) {
+    let Plain { font, .. } = plain(ui, d);
+    let caps = d.role == Role::Heading;
+    let (mut letters, mut at, mut wide): (Vec<Letter>, _, f32) = (Vec::new(), (0.0, 0.0), 0.0);
+    let mut n = 0;
+    for word in shown.split_inclusive(' ') {
+        let mut set: Vec<Letter> = Vec::new();
+        let mut x = 0.0;
+        for c in word.chars() {
+            // The second letter is in a box, and every third is large and of another face.
+            let boxed = !d.plain && n == 1;
+            let font = match n % 3 {
+                0 if !d.plain => TextStyle { size: font.size * 1.2, weight: 900.0, ..font }.family(Family::Named(fonts::SERIF)),
+                _ => font,
+            };
+            let c = if caps && !d.plain { c.to_uppercase().to_string() } else { c.to_string() };
+            // A space alone measures nothing at a line's end.
+            let w = rune::text::advance(&c, font) + if boxed { 2.0 * PAD } else { 0.0 };
+            set.push(Letter { at: (x, 0.0), size: (w, font.line_height), shown: c, font, boxed });
+            x += w;
+            n += 1;
+        }
+        if at.0 > 0.0 && wrap.is_some_and(|wrap| at.0 + x > wrap) {
+            at = (0.0, at.1 + font.line_height);
+        }
+        letters.extend(set.into_iter().map(|l| Letter { at: (at.0 + l.at.0, at.1), ..l }));
+        at.0 += x;
+        wide = wide.max(at.0);
+    }
+    (letters, (wide, at.1 + font.line_height))
+}
+
+fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
+    let (letters, (w, h)) = lay(ui, d, shown, d.room.filter(|_| d.cut == Cut::Wrap));
+    let Plain { ink, .. } = plain(ui, d);
+    let letters = letters.into_iter().map(|l| {
+        let letter = text(l.shown).font(l.font).color(if l.boxed { Color::WHITE } else { ink }).a11y_hidden();
+        // The box leans, the letter in it doesn't.
+        let behind = l.boxed.then(|| el().pin(Some(0.0), Some(1.0), Some(0.0), Some(1.0)).fill(ink).rotate(0.12));
+        el().absolute(l.at.0, l.at.1).size(l.size.0, l.size.1).center().children(behind).child(letter)
+    });
+    el().size(w, h).trace_name(DRAWN).children(letters.collect::<Vec<_>>())
+}
+
+/// Marks what the stand-in drew.
+const DRAWN: &str = "cut out";
+
+/// The texts `rt` shows in cut-out letters: each, what's drawn of it, where, and its place in the elements.
+fn drawn<S: 'static>(rt: &Runtime<S>) -> Vec<(String, String, [f32; 4], usize)> {
+    let elements = rt.elements();
+    let of = |i: usize| -> String {
+        let inside = |mut at: usize| loop {
+            match elements[at].parent {
+                Some(up) if up == i => return true,
+                Some(up) => at = up,
+                None => return false,
+            }
+        };
+        (0..elements.len()).filter(|&at| inside(at)).filter_map(|at| elements[at].text.clone()).collect()
+    };
+    let texts = elements.iter().enumerate().filter(|(_, e)| !e.exiting && e.trace_name == Some(DRAWN));
+    texts.map(|(i, e)| (e.label.clone().expect("a text is read as the screen gave it"), of(i), e.rect, i)).collect()
+}
+
+/// What of a scene breaks the part's promises, in `wrong`: a text that's read as it's drawn rather than as
+/// it was given, or that takes more room than its place has.
+fn check<S: 'static>(scene: &str, rt: &Runtime<S>, wrong: &mut BTreeSet<String>) {
+    let elements = rt.elements();
+    for (whole, shown, rect, i) in drawn(rt) {
+        let mut say = |what: String| wrong.insert(format!("{scene}: {whole:?}, drawn {shown:?}, {what} ({})", elements[i].path));
+        let cut = shown.contains('…') && !whole.contains('…');
+        if !cut && shown.to_lowercase() != whole.to_lowercase() {
+            say("reads as another text".into());
+        }
+        // As far as what clips it, or the window's edge: the letters are where the part measured them.
+        let mut up = elements[i].parent;
+        while let Some(at) = up {
+            let [x, _, w, _] = elements[at].rect;
+            if elements[at].clips && rect[0] + rect[2] > x + w + 0.5 {
+                say(format!("ends at {} in a place that ends at {}", rect[0] + rect[2], x + w));
+                break;
+            }
+            up = elements[at].parent;
+        }
+        // The name under Rename's field gives the field its size, unseen.
+        if elements[i].opacity == 0.0 {
+            continue;
+        }
+        let beside =
+            elements[i].parent.map(|parent| elements.iter().enumerate().filter(move |(at, e)| *at > i && e.parent == Some(parent)));
+        for (_, next) in beside.into_iter().flatten() {
+            let ([x, y, w, h], [nx, ny, nw, nh]) = (rect, next.rect);
+            if nw > 0.5 && nh > 0.5 && nx < x + w - 0.5 && nx + nw > x + 0.5 && ny < y + h - 0.5 && ny + nh > y + 0.5 {
+                say(format!("runs into {}", next.path));
+            }
+        }
+    }
+}
+
+/// Each role asked for, and the ground it was on.
+type Asked = Mutex<BTreeSet<(String, String)>>;
+
+/// [`CUT_OUT`], noting what it's asked for.
+struct Noting(&'static Asked);
+
+impl Style for Noting {
+    fn id(&self) -> &'static str {
+        CUT_OUT.id()
+    }
+    fn name(&self) -> &'static str {
+        CUT_OUT.name()
+    }
+    fn parent(&self) -> Option<&'static dyn Style> {
+        CUT_OUT.parent()
+    }
+    fn settings(&self) -> &'static [Setting] {
+        CUT_OUT.settings()
+    }
+    fn build(&self, settings: &Values) -> Built {
+        let mut built = CUT_OUT.build(settings);
+        let slot = built.blocks.text.as_mut().expect("it draws its texts");
+        let (draws, asked) = (slot.draw.clone(), self.0);
+        slot.draw = Rc::new(move |ui, d, shown| {
+            asked.lock().unwrap().insert((format!("{:?}", d.role), format!("{:?}", ui.ground())));
+            draws(ui, d, shown)
+        });
+        built
+    }
+}
+
+/// That nothing's `wrong`, and the block was `asked` for the `expected` roles on the grounds they're on.
+fn holds(wrong: BTreeSet<String>, asked: &Asked, expected: &[(&str, &str)]) {
+    assert!(wrong.is_empty(), "{} texts:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
+    let asked = asked.lock().unwrap();
+    let asked: Vec<(&str, &str)> = asked.iter().map(|(role, ground)| (role.as_str(), ground.as_str())).collect();
+    assert_eq!(asked, expected);
+}
+
+/// The main window's texts of the five roles go through the block, and have room for the letters they
+/// were measured in, in every scene.
+#[test]
+fn a_styles_own_lettering_fits_the_main_window() {
+    static ASKED: Asked = Mutex::new(BTreeSet::new());
+    static NOTING: Noting = Noting(&ASKED);
+    let expected = [
+        ("Heading", "Main"),
+        ("Item", "Chosen"),
+        ("Item", "Main"),
+        ("Item", "Secondary"),
+        ("Name", "Chosen"),
+        ("Name", "Main"),
+        ("Name", "Secondary"),
+        ("Path", "Main"),
+        ("Path", "Raised"),
+        ("Path", "Secondary"),
+        ("Title", "Secondary"),
+    ];
+    holds(wrong_in(MAIN, main_window, &NOTING, check), &ASKED, &expected);
+}
+
+/// Settings' too.
+#[test]
+fn a_styles_own_lettering_fits_settings() {
+    static ASKED: Asked = Mutex::new(BTreeSet::new());
+    static NOTING: Noting = Noting(&ASKED);
+    let expected = [
+        ("Heading", "Main"),
+        ("Heading", "Secondary"),
+        ("Name", "Chosen"),
+        ("Name", "Secondary"),
+        ("Path", "Main"),
+        ("Title", "Secondary"),
+    ];
+    holds(wrong_in(SETTINGS, settings_window, &NOTING, check), &ASKED, &expected);
+}
+
+struct Sample {
+    ui: Ui,
+    show: fn(&Ui) -> Vec<Text<'_>>,
+}
+
+/// Each text `show` gives, drawn one under another in `style`: its rect.
+fn rects(style: &'static dyn Style, show: fn(&Ui) -> Vec<Text<'_>>) -> Vec<[f32; 4]> {
+    let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui;
+    let view = |s: &Sample, _: &mut rune::Cx<Sample>| {
+        let texts = (s.show)(&s.ui).into_iter().enumerate().map(|(i, t)| {
+            // A wrapping text is as wide as its room, as its place is.
+            rune::row().w(ROOM).child(t.build().key(format!("sample-{i}")).shrink())
+        });
+        rune::col().items_start().children(texts.collect::<Vec<_>>())
+    };
+    let mut rt = Runtime::new(Sample { ui, show }, view, (900.0, 600.0), Env { system_dark: true, scale: 1.0 });
+    settle(&mut rt);
+    let elements = rt.elements();
+    let rect = |i: usize| elements.iter().find(|e| e.key.as_deref() == Some(&format!("sample-{i}"))).map(|e| e.rect);
+    (0..).map_while(rect).collect()
+}
+
+const ROOM: f32 = 150.0;
+const LONG: &str = "The Making of the Dragon and Other Stories";
+const PATH: &str = "~/Movies/Archive of Films/Extras/Behind the Scenes";
+
+fn samples(ui: &Ui) -> Vec<Text<'_>> {
+    vec![
+        ui.text(Role::Title, LONG).cut(Cut::Wrap).room(ROOM),
+        ui.text(Role::Heading, "Icons"),
+        ui.text(Role::Heading, "Icons").large(),
+        ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM),
+        ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM).large(),
+        ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM).large().plain(),
+        ui.text(Role::Name, "Sintel").line(24.0),
+        ui.text(Role::Item, LONG).cut(Cut::End).room(ROOM),
+        ui.text(Role::Path, PATH).cut(Cut::Path).room(ROOM),
+    ]
+}
+
+/// What the part says a text takes is what it takes, in Phantom's letters and in the stand-in's.
+#[test]
+fn a_text_measures_as_its_drawn() {
+    for style in [&PHANTOM as &'static dyn Style, &CUT_OUT] {
+        let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui;
+        for (i, ([_, _, w, h], text)) in rects(style, samples).into_iter().zip(samples(&ui)).enumerate() {
+            assert!((h - text.height()).abs() < 0.6, "{} {i}: {h} tall, measured {}", style.id(), text.height());
+            // The first wraps, in its place's width.
+            if i > 0 {
+                assert!(text.width() <= ROOM, "{} {i}: {} in {ROOM}", style.id(), text.width());
+                // Phantom's end cut is Rune's, which fills the place.
+                let slack = if text.is_cut() && style.id() == PHANTOM.id() { 12.0 } else { 1.0 };
+                assert!((w - text.width()).abs() < slack, "{} {i}: {w} wide, measured {}", style.id(), text.width());
+            }
+        }
+    }
+}
+
+/// However a style's letters are wide, a text is cut as its cut says: once, a path by whole segments.
+#[test]
+fn a_text_is_cut_by_its_styles_own_measure() {
+    let mut rt = Runtime::new(
+        Sample { ui: crate::style::Look::build(&crate::style::ThemeHalf::defaults(&CUT_OUT)).ui, show: samples },
+        |s: &Sample, _: &mut rune::Cx<Sample>| rune::col().children((s.show)(&s.ui).into_iter().map(Text::build).collect::<Vec<_>>()),
+        (900.0, 600.0),
+        Env { system_dark: true, scale: 1.0 },
+    );
+    settle(&mut rt);
+    let drawn: Vec<(String, String)> = drawn(&rt).into_iter().map(|(whole, shown, ..)| (whole, shown)).collect();
+    // The title is whole, over lines.
+    assert_eq!(drawn[0], (LONG.into(), LONG.into()));
+    // A role's capitals are its look's: it's read as it was written.
+    assert_eq!(drawn[1], ("Icons".into(), "ICONS".into()));
+    for (whole, shown) in &drawn[3..6] {
+        let (start, end) = shown.split_once('…').expect("a long name is cut");
+        assert!(whole == LONG && !start.is_empty() && !end.is_empty() && whole.starts_with(start) && whole.ends_with(end), "{shown}");
+    }
+    let (_, end) = &drawn[7];
+    assert!(end.ends_with('…') && LONG.starts_with(end.trim_end_matches('…')), "{end}");
+    let (whole, path) = &drawn[8];
+    assert!(whole == PATH && path.starts_with("~/Mo") && path.contains('…') && path.ends_with("Scenes"), "{path}");
+}
+
+/// The main window as the scene named `name` has it, in cut-out letters.
+fn scene(name: &str) -> Runtime<Phantom> {
+    let set = MAIN.iter().find(|(scene, _)| *scene == name).expect("the scene").1;
+    let mut rt = main_window(set, &CUT_OUT);
+    rt.frame(0.0);
+    settle(&mut rt);
+    rt
+}
+
+/// A name being renamed is set plain, and the field over it types in that same face.
+#[test]
+fn a_name_typed_over_is_plain() {
+    for (name, key, size) in [("rename", "rename-field", 17.0), ("place-refused", "file-rename-field", 13.0)] {
+        let rt = scene(name);
+        let elements = rt.elements();
+        let typed = elements.iter().filter(|e| e.path.contains(key)).find_map(|e| e.text_style.as_ref()).expect("the field's text");
+        assert_eq!((typed.size, typed.weight), (size, 700.0), "{name}");
+        // Beside it, or under it: the pane's name, or the file's folder.
+        let room = if name == "rename" { "details-name-room" } else { "folder" };
+        let letters: Vec<f32> = elements
+            .iter()
+            .filter(|e| !e.exiting && e.path.contains(room) && !e.path.contains(key) && e.text.is_some())
+            .filter_map(|e| e.text_style.as_ref().map(|t| t.size))
+            .collect();
+        assert!(!letters.is_empty() && letters.iter().all(|&s| s == size), "{name}: {letters:?}");
+    }
+}
+
+/// In Phantom a path is quiet beside what it's the place of, but not on a chosen row: the file a clash
+/// dialog's list is asking about.
+#[test]
+fn a_path_on_a_chosen_row_isnt_quiet() {
+    let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&PHANTOM)).ui;
+    let (quiet, chosen) = (ui.text(Role::Path, PATH).ink(), ui.on(Ground::Chosen).text(Role::Path, PATH).ink());
+    assert_eq!((quiet, chosen), (ui.tone_color(Tone::Muted), ui.tone_color(Tone::Normal)));
+}
+
+/// A screen reader hears each text once, as the screen gave it, and none of the letters it's drawn in.
+#[test]
+fn a_screen_reader_hears_the_text_and_not_its_letters() {
+    let rt = scene("long-name");
+    let (whole, shown, ..) = drawn(&rt).into_iter().find(|(_, shown, ..)| shown.contains('…')).expect("a name that's cut");
+    let heard = rt.accessibility_json().to_string();
+    assert!(heard.contains(&whole), "{whole} in {heard}");
+    assert!(!heard.contains(&shown) && !heard.contains("\"…\""), "{shown}");
+}

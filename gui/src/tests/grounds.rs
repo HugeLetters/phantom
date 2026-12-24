@@ -97,33 +97,47 @@ fn check<S: 'static>(scene: &str, rt: &Runtime<S>, right: &[AtomicUsize; 4], wro
     }
 }
 
-/// Sets both halves of `looks` in the inked look.
-fn ink_in(looks: &Rc<RefCell<Looks>>) {
+/// Sets both halves of `looks` in `style`, which has Phantom's settings.
+fn dress(looks: &Rc<RefCell<Looks>>, style: &'static dyn Style) {
     for half in Appearance::BOTH {
         let settings = looks.borrow().theme().get(half).settings.clone();
         let settings =
             if looks.borrow().theme().get(half).style.id() == PHANTOM.id() { settings } else { Values::defaults(PHANTOM.settings()) };
-        looks.borrow_mut().set(half, ThemeHalf { style: &INKED, settings });
+        looks.borrow_mut().set(half, ThemeHalf { style, settings });
     }
 }
 
-/// Holds every one of `scenes` to it, in the window `open` makes of a scene.
-fn hold<W: 'static>(scenes: &'static [Scene<W>], open: fn(fn(&mut W)) -> Runtime<W>, shown: &[Ground]) {
-    let (next, right) = (AtomicUsize::new(0), [const { AtomicUsize::new(0) }; 4]);
-    let wrong = std::thread::scope(|threads| {
+/// Makes a scene's window, as its setter has it, in a style.
+type Open<W> = fn(fn(&mut W), &'static dyn Style) -> Runtime<W>;
+
+/// What `check` finds wrong with each of `scenes`, settled in the window `open` makes of it in `style`.
+pub(super) fn wrong_in<W: 'static>(
+    scenes: &'static [Scene<W>],
+    open: Open<W>,
+    style: &'static dyn Style,
+    check: impl Fn(&str, &Runtime<W>, &mut BTreeSet<String>) + Sync,
+) -> BTreeSet<String> {
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|threads| {
         let work = || {
             let mut wrong = BTreeSet::new();
             while let Some((name, set)) = scenes.get(next.fetch_add(1, Ordering::Relaxed)) {
-                let mut rt = open(*set);
+                let mut rt = open(*set, style);
                 rt.frame(0.0);
                 settle(&mut rt);
-                check(name, &rt, &right, &mut wrong);
+                check(name, &rt, &mut wrong);
             }
             wrong
         };
         let all: Vec<_> = (0..4).map(|_| threads.spawn(work)).collect();
-        all.into_iter().flat_map(|t| t.join().expect("the scenes show")).collect::<BTreeSet<_>>()
-    });
+        all.into_iter().flat_map(|t| t.join().expect("the scenes show")).collect()
+    })
+}
+
+/// Holds every one of `scenes` to it, in the window `open` makes of a scene.
+fn hold<W: 'static>(scenes: &'static [Scene<W>], open: Open<W>, shown: &[Ground]) {
+    let right = [const { AtomicUsize::new(0) }; 4];
+    let wrong = wrong_in(scenes, open, &INKED, |name, rt, wrong| check(name, rt, &right, wrong));
     assert!(wrong.is_empty(), "{} parts are built with the `ui` of another ground:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
     for ground in shown {
         assert!(right[*ground as usize].load(Ordering::Relaxed) > 0, "no scene shows a part on {ground:?}");
@@ -132,31 +146,35 @@ fn hold<W: 'static>(scenes: &'static [Scene<W>], open: fn(fn(&mut W)) -> Runtime
 
 const ENV: Env = Env { system_dark: true, scale: 1.0 };
 
+/// The main window as `set` has it, in `style`.
+pub(super) fn main_window(set: fn(&mut Phantom), style: &'static dyn Style) -> Runtime<Phantom> {
+    let mut s = Phantom::new(Box::new(MemoryService::new()));
+    set(&mut s);
+    dress(&s.looks, style);
+    let mut rt = Runtime::new(s, views::view, (960.0, 600.0), ENV);
+    rt.poll = Some(poll);
+    rt
+}
+
+/// Settings as `set` has it, in `style`.
+pub(super) fn settings_window(set: fn(&mut SettingsWindow), style: &'static dyn Style) -> Runtime<SettingsWindow> {
+    let mut s = SettingsWindow::detached();
+    // The icons there are: without them the App icon's sheet and Edit App icon show nothing.
+    let manifest = Manifest::load(&manifest_dir()).expect("the shipped icons");
+    s.app_icon = AppIcon::new(Some(manifest), None, Looks::default().app_icons(), |_| {});
+    set(&mut s);
+    dress(&s.looks, style);
+    let mut rt = Runtime::new(s, views::settings::view, (760.0, 640.0), ENV);
+    rt.poll = Some(crate::settings_poll);
+    rt
+}
+
 #[test]
 fn every_part_of_the_main_window_is_built_for_what_it_sits_on() {
-    let open = |set: fn(&mut Phantom)| {
-        let mut s = Phantom::new(Box::new(MemoryService::new()));
-        set(&mut s);
-        ink_in(&s.looks);
-        let mut rt = Runtime::new(s, views::view, (960.0, 600.0), ENV);
-        rt.poll = Some(poll);
-        rt
-    };
-    hold(MAIN, open, &GROUNDS);
+    hold(MAIN, main_window, &GROUNDS);
 }
 
 #[test]
 fn every_part_of_settings_is_built_for_what_it_sits_on() {
-    let open = |set: fn(&mut SettingsWindow)| {
-        let mut s = SettingsWindow::detached();
-        // The icons there are: without them the App icon's sheet and Edit App icon show nothing.
-        let manifest = Manifest::load(&manifest_dir()).expect("the shipped icons");
-        s.app_icon = AppIcon::new(Some(manifest), None, Looks::default().app_icons(), |_| {});
-        set(&mut s);
-        ink_in(&s.looks);
-        let mut rt = Runtime::new(s, views::settings::view, (760.0, 640.0), ENV);
-        rt.poll = Some(crate::settings_poll);
-        rt
-    };
-    hold(SETTINGS, open, &GROUNDS);
+    hold(SETTINGS, settings_window, &GROUNDS);
 }

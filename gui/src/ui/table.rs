@@ -79,16 +79,6 @@ impl Ui {
             .help_when_truncated(text_)
     }
 
-    /// The ink of a table's text, as [`cell_text`](Self::cell_text) sets it in [`Tone::Normal`].
-    pub fn cell_ink(&self) -> rune::Color {
-        self.table_style().text
-    }
-
-    /// The font a table's cells are in.
-    pub fn cell_font(&self) -> rune::TextStyle {
-        self.table_style().font
-    }
-
     /// The fill of a selected row, for a list drawn as a table's rows are.
     pub fn selected_fill(&self) -> rune::Color {
         self.table_style().selected

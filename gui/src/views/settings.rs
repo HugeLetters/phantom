@@ -28,7 +28,7 @@ use crate::model::settings::{close_picker, escape_picker, follow_color, follow_l
 use crate::style::oklab::Gamut;
 use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::style::theme::{Appearance, Theme};
-use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, HalfChip, Halves, Icon, ListRowParts, PopupParts, Tone, Ui};
+use crate::ui::{At as MenuAt, Cut, Entry, FIELD_HEIGHT, HalfChip, Halves, Icon, ListRowParts, PopupParts, Role, Tone, Ui};
 
 /// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
 #[cfg(test)]
@@ -345,7 +345,7 @@ fn switch(setting: &ServiceSetting, which: Switch, sheet: &SettingsSheet, ui: &U
 
 /// A section of a tab: `title` over `content`.
 fn section(ui: &Ui, title: &str, content: El) -> El {
-    col().w_full().gap(ui.spacing().s4).child(ui.heading(title)).child(content)
+    col().w_full().gap(ui.spacing().s4).child(ui.text(Role::Heading, title).cut(Cut::End).build()).child(content)
 }
 
 /// The editor of a theme's style settings, in two columns, ☀ Light and ☾ Dark
@@ -1195,9 +1195,9 @@ fn icon_sheet(
             .key("app_icon_tiles")
             .w_full()
             .gap(ui.spacing().s4)
-            .child(ui.heading("Pairs"))
+            .child(ui.text(Role::Heading, "Pairs").cut(Cut::End).build())
             .child(ui.list_grid(pairs.collect()))
-            .child(ui.heading("Icons"))
+            .child(ui.text(Role::Heading, "Icons").cut(Cut::End).build())
             .child(ui.list_grid(rows))
             .on_drop_files(|s: &mut SettingsWindow, files, _| files.iter().for_each(|f| add_image(s, f)))
             .accepts_extensions(&crate::ui::IMAGES);
