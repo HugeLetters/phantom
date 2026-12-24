@@ -5,6 +5,9 @@
 //!
 //! `P5_PLAY=keys` opens the palette at [`OPENS`], moves its band by [`MOVES`], as ↓ and ↑ would, and
 //! closes it at [`CLOSES`]: headless frames have no keyboard.
+//!
+//! Palette round 2: `P5_SHEET=A|B|C` is the shape of option 3's sheet ([`Sheet`]); unset, round 1's.
+//! With it, `P5_PLAY=keys` moves down the list and then types "appe" ([`DOWN`], [`TYPED`]).
 
 use super::*;
 use crate::destructive::Amounts as Press;
@@ -115,7 +118,23 @@ fn entries(query: &str) -> Vec<Entry> {
             e(Some(&I_MOVE), "Move to…", "", "", ""),
             e(Some(&I_RENAME), "Rename…", "", "", ""),
         ],
-        "appe" => vec![
+        "a" => vec![
+            head("Settings", e(None, "Appearance", "Settings", "", "")),
+            e(None, "Keep awake", "General", "Off", ""),
+            e(None, "Edit…", "Appearance ▸ Current theme", "", ""),
+            e(None, "Themes", "Appearance", "", ""),
+            e(None, "App icon…", "Appearance", "", ""),
+            head("Big Buck Bunny (2008)", e(Some(&I_PAUSE), "Pause", "", "", "")),
+            e(Some(&I_CANCEL), "Cancel check", "", "", ""),
+        ],
+        "ap" => vec![
+            head("Settings", e(None, "Appearance", "Settings", "", "")),
+            e(None, "Edit…", "Appearance ▸ Current theme", "", ""),
+            e(None, "Themes", "Appearance", "", ""),
+            e(None, "App icon…", "Appearance", "", ""),
+            e(None, "Keep awake", "General", "Off", ""),
+        ],
+        "app" | "appe" => vec![
             head("Settings", e(None, "Appearance", "Settings", "", "")),
             e(None, "Edit…", "Appearance ▸ Current theme", "", ""),
             e(None, "Themes", "Appearance", "", ""),
@@ -132,21 +151,155 @@ const OPENS: f32 = 2.0;
 const MOVES: [(f32, i32); 9] = [(2.9, 1), (3.15, 1), (3.4, 1), (3.95, 1), (4.0, 1), (4.05, 1), (4.1, 1), (4.75, -1), (5.0, -1)];
 const CLOSES: f32 = 5.6;
 
-/// Where the palette is in its life, the row highlighted, and how long the keys have had it there.
-fn timeline(t: f32) -> (Result<f32, f32>, usize, f32) {
+/// Round 2's clip: ↓ down the list, then "appe" typed, then ↓ once.
+const DOWN: [f32; 7] = [2.7, 2.95, 3.2, 3.45, 3.7, 3.95, 6.25];
+const TYPED: [(f32, &str); 4] = [(4.55, "a"), (4.95, "ap"), (5.35, "app"), (5.75, "appe")];
+const CLOSES_TYPED: f32 = 6.8;
+
+/// Where the palette is in its life, the row highlighted, how long the keys have had it there, and
+/// what's typed.
+fn timeline(t: f32) -> (Result<f32, f32>, usize, f32, String) {
+    let query = env("P5_QUERY").unwrap_or_default();
     if env("P5_PLAY").is_none() {
-        return (Ok(9.0), env("P5_AT").map_or(0, |v| v.parse().expect("P5_AT")), 9.0);
+        return (Ok(9.0), env("P5_AT").map_or(0, |v| v.parse().expect("P5_AT")), 9.0, query);
     }
+    let round2 = env("P5_SHEET").is_some();
+    let closes = if round2 { CLOSES_TYPED } else { CLOSES };
     let life = if t < OPENS {
         Err(99.0)
-    } else if t < CLOSES {
+    } else if t < closes {
         Ok(t - OPENS)
     } else {
-        Err(t - CLOSES)
+        Err(t - closes)
     };
-    let done = MOVES.iter().filter(|m| m.0 <= t + 1e-4);
+    let moves: Vec<(f32, i32)> = if round2 { DOWN.iter().map(|&t| (t, 1)).collect() } else { MOVES.to_vec() };
+    // A keystroke puts the band back on the first row.
+    let typed = TYPED.iter().rfind(|k| round2 && k.0 <= t + 1e-4);
+    let from = typed.map_or(0.0, |k| k.0);
+    let done = moves.iter().filter(|m| m.0 > from && m.0 <= t + 1e-4);
     let at = done.clone().map(|m| m.1).sum::<i32>() as usize;
-    (life, at, done.last().map_or(9.0, |m| t - m.0))
+    let since = done.last().map_or(typed.map_or(9.0, |k| t - k.0), |m| t - m.0);
+    (life, at, since, typed.map_or(query, |k| k.1.to_owned()))
+}
+
+// ------------------------------------------------------------------ round 2: the sheet's shape
+
+/// A: straight sides, each at its own angle. B: the notices popover's wandering edge. C: both.
+#[derive(Clone, Copy, PartialEq)]
+enum Sheet {
+    A,
+    B,
+    C,
+}
+
+fn sheet_kind() -> Option<Sheet> {
+    env("P5_SHEET").map(|v| match v.as_str() {
+        "A" => Sheet::A,
+        "B" => Sheet::B,
+        "C" => Sheet::C,
+        _ => panic!("P5_SHEET"),
+    })
+}
+
+/// A wandering edge: at each place along it, how far out it bends and how thick the outline is,
+/// straight in between. The places are fixed, never spread over the sheet's height, so a sheet that
+/// grows or shrinks only uncovers or hides bends: none moves.
+type Bends = [(f32, f32, f32)];
+/// Down the left side, from the sheet's top. It starts straight, under the field.
+const LEFT: [(f32, f32, f32); 10] = [
+    (0.0, 0.0, 3.2),
+    (18.0, 0.0, 3.2),
+    (52.0, 4.5, 6.5),
+    (98.0, -2.0, 3.0),
+    (158.0, 3.5, 8.0),
+    (204.0, -2.5, 4.0),
+    (262.0, 5.0, 6.0),
+    (318.0, -1.0, 3.0),
+    (372.0, 3.0, 7.0),
+    (480.0, 0.0, 3.5),
+];
+const RIGHT: [(f32, f32, f32); 10] = [
+    (0.0, 0.0, 3.2),
+    (18.0, 0.0, 3.2),
+    (44.0, -1.5, 3.0),
+    (82.0, 4.5, 7.0),
+    (140.0, -2.0, 3.5),
+    (226.0, 4.0, 8.0),
+    (276.0, -2.5, 3.0),
+    (340.0, 3.5, 6.0),
+    (398.0, -1.0, 3.5),
+    (480.0, 0.0, 3.5),
+];
+/// Along the bottom, from the left; it moves up and down with the sheet's end.
+const BOTTOM: [(f32, f32, f32); 9] = [
+    (-80.0, 0.0, 4.0),
+    (24.0, 3.5, 8.0),
+    (92.0, -3.0, 3.0),
+    (178.0, 2.5, 4.5),
+    (236.0, -2.0, 8.0),
+    (322.0, 4.0, 3.5),
+    (388.0, -2.5, 6.0),
+    (440.0, 2.0, 3.0),
+    (540.0, 0.0, 4.0),
+];
+
+fn along(bends: &Bends, at: f32) -> (f32, f32) {
+    let i = bends.iter().position(|b| b.0 >= at).unwrap_or(bends.len() - 1).max(1);
+    let (a, b) = (bends[i - 1], bends[i]);
+    let k = ((at - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+    (a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k)
+}
+
+/// The sheet of a `w`-wide content box ending at `end`: its black face, or with `rim` the outline's
+/// outer edge.
+fn sheet_points(kind: Sheet, w: f32, end: f32, rim: bool) -> Vec<[f32; 2]> {
+    // Each side's x at the top and how much further out it is per point down; the bottom's
+    // clearance under the last row at the right end, and its rise per point to the right.
+    let (left, right, bottom) = match kind {
+        Sheet::A => ((-3.0, 0.085), (6.0, 0.035), (7.0, 0.05)),
+        Sheet::B => ((-9.0, 0.0), (9.0, 0.0), (11.0, 0.0)),
+        Sheet::C => ((-7.0, 0.075), (7.0, 0.03), (10.0, 0.045)),
+    };
+    let torn = kind != Sheet::A;
+    let off = |bends: &Bends, at: f32| {
+        let (out, thick) = if torn { along(bends, at) } else { (0.0, 3.6) };
+        out + if rim { thick } else { 0.0 }
+    };
+    let fl = |y: f32| left.0 - left.1 * y - off(&LEFT, y);
+    let fr = |y: f32| w + right.0 + right.1 * y + off(&RIGHT, y);
+    let g = |x: f32| end + bottom.0 + bottom.1 * (w + 8.0 - x) + off(&BOTTOM, x);
+    let corner = |f: &dyn Fn(f32) -> f32, from: f32| {
+        let mut x = from;
+        for _ in 0..6 {
+            x = f(g(x));
+        }
+        [x, g(x)]
+    };
+    let (bl, br) = (corner(&fl, 0.0), corner(&fr, w));
+    let top = if rim { -3.2 } else { 0.0 };
+    let mut pts = vec![[fl(0.0), top], [fr(0.0), top]];
+    if torn {
+        pts.extend(RIGHT.iter().filter(|b| b.0 > 0.0 && b.0 < br[1] - 1.0).map(|b| [fr(b.0), b.0]));
+    }
+    pts.push(br);
+    if torn {
+        pts.extend(BOTTOM.iter().rev().filter(|b| b.0 > bl[0] + 1.0 && b.0 < br[0] - 1.0).map(|b| [b.0, g(b.0)]));
+    }
+    pts.push(bl);
+    if torn {
+        pts.extend(LEFT.iter().rev().filter(|b| b.0 > 0.0 && b.0 < bl[1] - 1.0).map(|b| [fl(b.0), b.0]));
+    }
+    pts
+}
+
+/// Round 2's sheet under a `w`-wide card whose rows end at `end`, drawn past the card's box.
+fn sheet_el(kind: Sheet, w: f32, end: f32) -> El {
+    const PAD: f32 = 60.0;
+    let m = |p: Vec<[f32; 2]>| moved(&p, PAD, PAD);
+    let (face, rim) = (m(sheet_points(kind, w, end, false)), m(sheet_points(kind, w, end, true)));
+    let sh = Shape::new().fill(moved(&rim, 7.0, 6.0), black().alpha(0.8)).fill(rim, paper()).fill(face, black());
+    let (cw, ch) = (w + 2.0 * PAD, end + 2.0 * PAD);
+    at(el().size(cw, ch).child(layer(sh, cw, ch)), -PAD, -PAD)
 }
 
 // ------------------------------------------------------------------ shared
@@ -204,7 +357,7 @@ fn palette_row(e: &Entry, i: usize, w: f32, chosen: Option<f32>) -> El {
 }
 
 /// The rows under their headings, `w` wide; and their height.
-fn rows(query: &str, w: f32, now: usize, since: f32) -> (El, f32) {
+fn rows(query: &str, w: f32, now: usize, since: f32, max_h: f32) -> (El, f32) {
     let list = entries(query);
     let mut e = el();
     let mut y = 0.0;
@@ -213,6 +366,10 @@ fn rows(query: &str, w: f32, now: usize, since: f32) -> (El, f32) {
         return (e.child(at(line, 0.0, 0.0)).size(w, ROW), ROW);
     }
     for (i, one) in list.iter().enumerate() {
+        // The app scrolls what doesn't fit; here the list ends at the last whole row.
+        if y + ROW + if one.heading.is_some() { 31.0 } else { 0.0 } > max_h {
+            break;
+        }
         if let Some(h) = one.heading {
             let l = look(Role::Heading);
             match opt() {
@@ -258,8 +415,7 @@ const HINT: &str = "Type a command or a setting";
 
 fn palette(s: &S) -> El {
     let (win_w, win_h) = crate::win();
-    let query = env("P5_QUERY").unwrap_or_default();
-    let (life, now, since) = timeline(s.t);
+    let (life, now, since, query) = timeline(s.t);
     if life.is_err_and(|v| v > 1.0) {
         return el();
     }
@@ -270,7 +426,7 @@ fn palette(s: &S) -> El {
     match opt() {
         // 1: the menu's panel, its field in it.
         1 => {
-            let (list, lh) = rows(&query, w - 24.0, now, since);
+            let (list, lh) = rows(&query, w - 24.0, now, since, f32::MAX);
             let h = 52.0 + lh + 9.0;
             let fw = w - 48.0 - 18.0;
             let field =
@@ -289,7 +445,7 @@ fn palette(s: &S) -> El {
         }
         // 2: the dialogs' stepped slabs, the field where a dialog has its title's bar.
         2 => {
-            let (list, lh) = rows(&query, w - 12.0, now, since);
+            let (list, lh) = rows(&query, w - 12.0, now, since, f32::MAX);
             let head = 47.0;
             let h = head + lh;
             let y = PALETTE_Y + 14.0;
@@ -316,21 +472,31 @@ fn palette(s: &S) -> El {
         }
         // 3: the field on its own, wider than the lists' torn sheet that drops from behind it.
         _ => {
-            let (list, lh) = rows(&query, w - 24.0, now, since);
+            let kind = sheet_kind();
+            // Round 2's sheet must end inside the window, its lowest corner and shadow too.
+            let max_h = if kind.is_some() { win_h - 141.0 } else { f32::MAX };
+            let (list, lh) = rows(&query, w - 24.0, now, since, max_h);
             let (top, h) = (31.0, lh + 40.0);
-            let sheet = jagged(0.0, 0.0, w, h, 1.2, 40.0, 77);
-            let sh =
-                Shape::new().fill(moved(&sheet, 9.0, 8.0), black().alpha(0.8)).fill(inflate(&sheet, 3.2), paper()).fill(sheet, black());
+            let sheet = match kind {
+                Some(k) => sheet_el(k, w, 30.0 + lh),
+                None => {
+                    let p = jagged(0.0, 0.0, w, h, 1.2, 40.0, 77);
+                    let sh = Shape::new().fill(moved(&p, 9.0, 8.0), black().alpha(0.8)).fill(inflate(&p, 3.2), paper()).fill(p, black());
+                    layer(sh, w, h)
+                }
+            };
             let drop = match life {
                 Ok(u) => (1.0 - snap((u - 0.02).max(0.0), 0.17), ease_out((u - 0.02) / 0.05)),
                 Err(v) => ((v / 0.09).clamp(0.0, 1.0).powi(2), 1.0 - (v / 0.09).clamp(0.0, 1.0)),
             };
-            let card = el().size(w, h).child(layer(sh, w, h)).child(at(list, 12.0, 30.0));
+            let card = el().size(w, h).child(sheet).child(at(list, 12.0, 30.0));
             // It comes from behind the field: nothing of it shows over the field's middle.
+            // Round 2's sheet gets wider than the field, so it starts just above the field's foot.
+            let from = PALETTE_Y + if kind.is_some() { 26.0 } else { 12.0 };
             let behind = el()
-                .size(win_w, win_h - PALETTE_Y - 12.0)
+                .size(win_w, win_h - from)
                 .clip_rounded(0.0)
-                .child(at(card, x, top - 26.0).offset(0.0, -0.3 * h * drop.0).opacity(drop.1).instant_changes());
+                .child(at(card, x, PALETTE_Y + 12.0 - from + top - 26.0).offset(0.0, -0.3 * h * drop.0).opacity(drop.1).instant_changes());
             let (fw, fh) = (w + 34.0, 36.0);
             let field = el()
                 .size(fw, fh)
@@ -343,7 +509,7 @@ fn palette(s: &S) -> El {
                 Err(v) => (1.0 - ease_out((v - 0.04).max(0.0) / 0.07), 1.0, -30.0 * (v / 0.11).clamp(0.0, 1.0).powi(2)),
             };
             el().size(win_w, win_h)
-                .child(at(behind, 0.0, PALETTE_Y + 12.0))
+                .child(at(behind, 0.0, from))
                 .child(at(field, x - 17.0, PALETTE_Y - 4.0).offset(dx, 0.0).scale(k).opacity(a).instant_changes())
         }
     }
