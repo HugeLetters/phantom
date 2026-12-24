@@ -37,7 +37,7 @@ pub fn require_data_dir() {
 
 /// What to say instead of starting, if the program at `exe` runs from a build folder and
 /// `data_dir` (`PHANTOM_DATA_DIR`) isn't set; an empty one isn't a folder, so it isn't set.
-pub fn refusal(exe: &Path, data_dir: Option<&OsStr>) -> Option<String> {
+fn refusal(exe: &Path, data_dir: Option<&OsStr>) -> Option<String> {
     if data_dir.is_some_and(|dir| !dir.is_empty()) {
         return None;
     }
