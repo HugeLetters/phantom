@@ -380,7 +380,7 @@ async fn a_drive_gone_silent_as_a_torrent_is_added_back_is_waited_for_only_so_lo
     edit(&file(dir.path(), "a.bin"));
     let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
     let silence = drives::silence(&dir.path().join("downloads"), patience);
-    let later = tokio::time::timeout(STATUS_WITHIN, engine.inspect(move |a| a.recheck_edited(id).unwrap()));
+    let later = tokio::time::timeout(STATUS_WITHIN, engine.inspect(move |a| a.recheck_edited(id, false).unwrap()));
     assert!(later.await.expect("it isn't waited for"), "not added now");
     assert_eq!(silence.outside(), 0, "nothing's asked of it by the actor itself");
     assert!(!gate.waiting(), "no file of it is read");

@@ -8,7 +8,8 @@
 //! Message::Rechecked --the torrent's job, its files as read--> the pieces saved marked, the files judged
 //!                                                              and noted, then added: Lib::Resuming
 //!                    --not its job any more--> dropped
-//!                    --a file changed as it was read--> asked again: add_to_librqbit
+//!                    --a file changed as it was read--> asked again: add_or_recheck
+//!                    --and again, the second time--> checked in full, as librqbit checks: Lib::In
 //! ```
 //!
 //! Until the answer is in, nothing of it is kept: the pieces saved, the notes and the record are as they
@@ -40,6 +41,8 @@ pub(in super::super) struct Rechecked {
     before: notes::Before,
     /// What was read: none if it stopped before its end.
     read: Option<Recheck>,
+    /// It's the second read: a file changed during the first.
+    again: bool,
 }
 
 impl Rechecked {
@@ -54,8 +57,8 @@ impl Actor {
     /// edited in place since it was noted ([`notes::edited`]) has its pieces checked again first, off the
     /// actor ([`Layout::recheck`]). Whether any has: [`Actor::rechecked`] adds it back then. Nothing
     /// changed, nothing's read. Its drive not answering, it isn't added now either: a size check adds it
-    /// back once it does, and asks this again.
-    pub(in super::super) fn recheck_edited(&mut self, id: TorrentId) -> Result<bool> {
+    /// back once it does, and asks this again. `again`: a file changed as they were last read.
+    pub(in super::super) fn recheck_edited(&mut self, id: TorrentId, again: bool) -> Result<bool> {
         let torrent = self.torrents.get_mut(&id).context("not in the list")?;
         let record = &torrent.record;
         let gets: BTreeSet<usize> = record.normal().into_iter().collect();
@@ -93,7 +96,7 @@ impl Actor {
             #[cfg(test)]
             gate.wait();
             if let Some(inbox) = inbox.upgrade() {
-                let _ = inbox.blocking_send(Message::Rechecked { id, ticket, rechecked: Rechecked { edited, off, before, read } });
+                let _ = inbox.blocking_send(Message::Rechecked { id, ticket, rechecked: Rechecked { edited, off, before, read, again } });
             }
             #[cfg(test)]
             drop(under_way);
@@ -103,7 +106,8 @@ impl Actor {
 
     /// A re-check of torrent `id`'s files is over ([`Actor::recheck_edited`]): what it found is kept, and
     /// the torrent added back. Dropped if the torrent waits for it no more: gone, back again since, or
-    /// out of reach. Of files that aren't as they were when they were read, it's asked again.
+    /// out of reach. Of files that aren't as they were when they were read, it's asked again, once: changed again,
+    /// the torrent is checked in full.
     pub(super) async fn rechecked(&mut self, id: TorrentId, ticket: &Ticket, rechecked: Rechecked) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         if !matches!(&torrent.lib, lib::Lib::Rechecking(job) if job.is(ticket)) {
@@ -115,16 +119,28 @@ impl Actor {
         if self.away(id) {
             return self.size_check(id).await;
         }
-        let added = if self.torrents[&id].lifecycle.phase == Phase::Ready && self.as_read(id, &rechecked) {
-            let saved = bitv::path(&self.session_folder(), &self.torrents[&id].record.info_hash);
-            let theirs = self.keep_rechecked(id, rechecked).unwrap_or_else(|e| {
-                warn!(id, error = %e, "couldn't check again the pieces of a file edited since it was noted: checked in full");
-                bitv::forget(&saved);
-                BTreeSet::new()
-            });
-            self.add_with(id, super::AddAs { checks: false, replaced: false, theirs }).await
-        } else {
-            self.carry_out(id).await
+        let saved = bitv::path(&self.session_folder(), &self.torrents[&id].record.info_hash);
+        let ready = self.torrents[&id].lifecycle.phase == Phase::Ready;
+        let added = match ready.then(|| self.as_read(id, &rechecked)).flatten() {
+            Some(true) => {
+                let theirs = self.keep_rechecked(id, rechecked).unwrap_or_else(|e| {
+                    warn!(id, error = %e, "couldn't check again the pieces of a file edited since it was noted: checked in full");
+                    bitv::forget(&saved);
+                    BTreeSet::new()
+                });
+                self.add_with(id, super::AddAs { checks: false, replaced: false, theirs }).await
+            }
+            Some(false) => {
+                // Something keeps writing it: read for ever, its torrent's commands would never run. Checked in
+                // full, they do, as while any check runs.
+                if rechecked.again {
+                    tracing::info!(id, "a file changed each time it was checked again: checked in full");
+                    bitv::forget(&saved);
+                }
+                self.add_or_recheck(id, false, true).await
+            }
+            // Not Ready any more, or its drive doesn't answer: as any event leaves it.
+            None => self.carry_out(id).await,
         };
         // A let-go that adds it back is over once it is (rule 6): not while it's checked again anew.
         if let Some(torrent) = self.torrents.get(&id).filter(|t| t.record.phase.letting_go() && !matches!(t.lib, lib::Lib::Rechecking(_))) {
@@ -139,8 +155,8 @@ impl Actor {
     }
 
     /// Whether the files of torrent `id` that `rechecked` read are as they were before it read them, and
-    /// none it gets was replaced meanwhile. No, if its drive doesn't answer.
-    fn as_read(&self, id: TorrentId, rechecked: &Rechecked) -> bool {
+    /// none it gets was replaced meanwhile. None if its drive doesn't answer.
+    fn as_read(&self, id: TorrentId, rechecked: &Rechecked) -> Option<bool> {
         let record = &self.torrents[&id].record;
         let (paths, notes, gets) = (record.paths(), record.notes.clone(), record.normal());
         let read: Vec<_> = rechecked.files().map(|i| (i, rechecked.before.get(&i).copied())).collect();
@@ -148,7 +164,7 @@ impl Actor {
             read.into_iter().all(|(i, before)| paths.get(i).and_then(|p| files::stamp(p)) == before)
                 && !notes::differs(&notes, gets.into_iter().filter_map(|i| Some((i, paths.get(i)?.clone()))))
         });
-        as_read.unwrap_or(false)
+        as_read.ok()
     }
 
     /// Keeps what `rechecked` found of torrent `id`: the pieces saved have those that hash now and none
@@ -158,7 +174,7 @@ impl Actor {
     /// noted (changed, or gone) only has its pieces that fail dropped (rule 6, #942): it's judged by rule
     /// 6's own read.
     fn keep_rechecked(&mut self, id: TorrentId, rechecked: Rechecked) -> Result<BTreeSet<usize>> {
-        let Rechecked { edited, off, before, read } = rechecked;
+        let Rechecked { edited, off, before, read, again: _ } = rechecked;
         let read = read.context("the re-check stopped")?;
         let session = self.session_folder();
         let coarse = self.coarse;

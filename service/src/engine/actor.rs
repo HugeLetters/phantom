@@ -1582,6 +1582,12 @@ impl Actor {
     /// ([`lib::Lib::Resuming`]). Not while its drive doesn't answer. On failure it's an Error, out of librqbit, until Resume or Check adds
     /// it again.
     async fn add_to_librqbit(&mut self, id: TorrentId, checks: bool) -> Result<(), Failure> {
+        self.add_or_recheck(id, checks, false).await
+    }
+
+    /// [`Actor::add_to_librqbit`]; `again`: a file of it changed as its edited files were checked again, so
+    /// they're read a second time, the last ([`Actor::rechecked`]).
+    async fn add_or_recheck(&mut self, id: TorrentId, checks: bool, again: bool) -> Result<(), Failure> {
         // On a drive that doesn't answer it's added once it does, by a size check: a write into its
         // files may be under way still (#1116), and what's read of them now would be none of them.
         if self.silent(id).is_some() {
@@ -1631,7 +1637,7 @@ impl Actor {
         // first (rules 5 and 10), and it's added once they are ([`Actor::rechecked`]): what it hands librqbit
         // holds no piece that doesn't hash.
         if !checks && saved.exists() {
-            match self.recheck_edited(id) {
+            match self.recheck_edited(id, again) {
                 Ok(true) => return Ok(()),
                 Ok(false) => {}
                 Err(e) => {
