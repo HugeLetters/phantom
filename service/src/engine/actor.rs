@@ -1151,7 +1151,6 @@ impl Actor {
             }
         }
         let mut running = Vec::new();
-        let session = self.session_folder();
         // The files librqbit may have written since their notes were kept: kept again once it's stopped.
         let wrote: Vec<(TorrentId, BTreeSet<usize>)> =
             self.torrents.iter().map(|(id, t)| (*id, t.written())).filter(|(_, files)| !files.is_empty()).collect();
@@ -1161,13 +1160,8 @@ impl Actor {
             match &torrent.lib {
                 lib::Lib::In(handle) if matches!(handle.stats().state, TorrentStatsState::Live) => running.push(handle.clone()),
                 lib::Lib::Adding(task) => task.abort(),
-                // Its files are compared with their notes at the next start (rule 10), but only memory names
-                // those set Normal from their stubs: what these held is gone, so it's checked in full then.
-                lib::Lib::Rechecking(_) if !torrent.unstubbed.is_empty() => {
-                    bitv::forget(&bitv::path(&session, &torrent.record.info_hash));
-                }
-                lib::Lib::Rechecking(_) => {}
-                lib::Lib::In(_) | lib::Lib::Resuming(_) | lib::Lib::Out => {}
+                // One whose files are checked again: compared with their notes at the next start (rule 10).
+                lib::Lib::In(_) | lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Out => {}
             }
         }
         self.save();
@@ -2284,7 +2278,13 @@ impl Actor {
         let session = self.session_folder();
         let Some(torrent) = self.torrents.get_mut(&id) else { return Ok(()) };
         torrent.unnoted = None;
-        let (Some(had), true) = (torrent.before_check.take(), ready) else { return Ok(()) };
+        let (Some(mut had), true) = (torrent.before_check.take(), ready) else { return Ok(()) };
+        // What it had of a file set Normal from its stub went with the stub, whose note is gone too, so a start
+        // after a crash couldn't tell (rule 10). Those that hash at its own path are marked as they're checked
+        // again (`recheck.rs`).
+        if let Some(info) = &torrent.record.info {
+            had = bitv::cleared(had, info.pieces_of(&torrent.unstubbed));
+        }
         let saved = bitv::path(&session, &torrent.record.info_hash);
         if let Err(e) = bitv::put(&saved, &had) {
             warn!(id, error = %e, "couldn't put back the pieces it had before its check: checked in full");
