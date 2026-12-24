@@ -178,7 +178,7 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
         Some(v) => bar.range_value((f64::from(v) * 1e4).round() / 1e4, 0.0, 1.0).a11y_value(percent(v)),
         None => bar.a11y_hidden(),
     };
-    row().w_full().gap(GAP).center_y().child(bar).child(block(ui, shown)).instant_changes()
+    row().w_full().gap(GAP).center_y().child(bar).child(block(ui, d.key, shown)).instant_changes()
 }
 
 /// The face of the numbers.
@@ -186,11 +186,63 @@ fn face() -> TextStyle {
     TextStyle::new(14.0, 800.0).family(Family::Named(fonts::GEOMETRIC)).tracking(0.4).features("'tnum' 1")
 }
 
+/// What a row's number block and its Highlight tell each other, so the band can wipe over the
+/// block (a demo).
+#[derive(Default)]
+pub(super) struct Wipe {
+    /// The block's and the row drawing's laid-out rects, window points.
+    pub block: Option<[f32; 4]>,
+    pub row: Option<[f32; 4]>,
+    /// A Highlight draws this block's selected look.
+    pub claimed: bool,
+    /// The selected look covers the whole block.
+    pub covered: bool,
+    pub label: String,
+}
+
+impl Wipe {
+    pub fn live(&self) -> bool {
+        self.claimed && self.block.is_some() && self.row.is_some()
+    }
+}
+
+pub(super) fn wipe_key(key: &str) -> String {
+    format!("{key}\u{0}thieves-wipe")
+}
+
+fn width() -> f32 {
+    (rune::text::measure("100%", &[], face(), None).0 + 2.0 * PAD + SLANT).ceil()
+}
+
 /// The number on its block, one width for every row: "100%" as its face sets it, and even room.
-fn block(ui: &Ui, d: Drawing) -> El {
+fn block(ui: &Ui, key: &str, d: Drawing) -> El {
     let selected = ui.ground() == Ground::Chosen;
-    let (label, ink) = number(d, selected);
-    let w = (rune::text::measure("100%", &[], face(), None).0 + 2.0 * PAD + SLANT).ceil();
+    let wipe = ui.local::<Wipe>(&wipe_key(key));
+    let (live, covered) = {
+        let mut m = wipe.borrow_mut();
+        m.label = number(d, true).0;
+        (m.live() && !ui.reduced_motion(), m.covered)
+    };
+    let placed = el().size(width(), BLOCK).center().on_layout_any(move |r, _| wipe.borrow_mut().block = Some(r));
+    // Under the Highlight's wipe, the block is as at rest, or nothing once it's covered.
+    if live && selected && covered {
+        return placed;
+    }
+    let chosen = selected && !live;
+    let (label, ink) = number(d, chosen);
+    let [ground, text] = parts(ui, label, ink, chosen, None);
+    placed.child(ground).child(text)
+}
+
+/// The block as on a selected row, for the wipe to show. With `at`, the sliver stands at that time,
+/// else it runs on the window's clock.
+pub(super) fn chosen_look(ui: &Ui, label: String, at: Option<f64>) -> El {
+    let [ground, text] = parts(ui, label, paper(), true, at);
+    el().size(width(), BLOCK).center().child(ground).child(text)
+}
+
+fn parts(ui: &Ui, label: String, ink: Color, selected: bool, at: Option<f64>) -> [El; 2] {
+    let w = width();
     let ground = move |t: f64, s: Shape| {
         let s = s.fill(vec![[SLANT, 0.0], [w, 0.0], [w - SLANT, BLOCK], [0.0, BLOCK]], if selected { deep_red() } else { paper() });
         if !selected {
@@ -200,17 +252,18 @@ fn block(ui: &Ui, d: Drawing) -> El {
         let pulse = 3.0 + 3.0 * (0.5 + 0.5 * wave(t, 5.0));
         s.fill(vec![[w - 3.0, -1.0], [w + pulse, BLOCK * 0.3], [w - 3.0 + pulse * 0.4, BLOCK + 1.0], [w - 8.0, BLOCK]], cyan())
     };
-    let ground = if selected && !ui.reduced_motion() {
+    let ground = if selected && at.is_none() && !ui.reduced_motion() {
         ui.canvas_on_clock(|_| 0.0, move |_, t, s| ground(t, s))
     } else {
-        canvas_with(move |_, _| ground(STILL, Shape::new()))
+        let at = at.unwrap_or(STILL);
+        canvas_with(move |_, _| ground(at, Shape::new()))
     };
-    el().size(w, BLOCK)
-        .center()
-        .child(ground.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden())
+    [
+        ground.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden(),
         // As the block behind it, the ink changes at once. A row's `instant_changes` leaves colours on
         // their springs.
-        .child(text(label).font(face()).color(ink).motion(Spring::NONE))
+        text(label).font(face()).color(ink).motion(Spring::NONE),
+    ]
 }
 
 /// How long until a bar moving as `design`'s does draws otherwise than at `now`: an error's only

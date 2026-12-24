@@ -38,6 +38,7 @@
 use rune::{El, Shape as Drawing, canvas_with, el};
 
 use super::palette::{cyan, red};
+use super::progress::{Wipe, chosen_look, wipe_key};
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
 use crate::ui::{HighlightData, HighlightWiring, Shape, Spring, Ui};
 
@@ -233,6 +234,42 @@ fn slab(w: f32, h: f32, lean: f32, k: f32) -> Vec<[f32; 2]> {
     clip_convex(&cut, &[[-8.0, -4.0], [edge, -4.0], [edge, h + 4.0], [-8.0, h + 4.0]])
 }
 
+/// Where the block is drawn over, clipped in strips a point tall to the band's slanted right edge as
+/// it is in this very frame.
+fn wiped(ui: &Ui, m: &mut Wipe, a: Amounts, side: f32) -> Option<El> {
+    m.claimed = !ui.reduced_motion();
+    m.covered = false;
+    if !m.claimed || !m.live() || a.band <= 0.001 {
+        return None;
+    }
+    let ([bx, by, bw, bh], [rx, ry, rw, rh]) = (m.block?, m.row?);
+    // The block, in the row drawing's coordinates.
+    let (x, y) = (bx - rx, by - ry);
+    let b = band(rw, rh, a.band_seed, a.room);
+    let stretch = |p: [f32; 2]| b[0][0] + (p[0] - b[0][0]) * a.band;
+    let (top, foot) = (stretch(b[2]), stretch(b[3]));
+    let edge = |at: f32| (top + (foot - top) * (at - b[2][1]) / (b[3][1] - b[2][1])).min(rw - 1.0 + a.room) - x;
+    // Past the block and its sliver.
+    let (wide, tall) = (bw + 8.0, bh + 2.0);
+    // Pinned from the content's own box, which the drawing's starts `side` points into.
+    let over = el().key("wipe").pin(Some(side + x), Some(y), None, None).size(wide, tall).inert().a11y_hidden();
+    let strips = tall.ceil() as usize;
+    if (0..=strips).all(|i| edge(y + i as f32 - 1.0) >= wide) {
+        m.covered = true;
+        return Some(over.child(chosen_look(ui, m.label.clone(), None).pin(Some(0.0), Some(0.0), None, None)));
+    }
+    let at = ui.clock();
+    Some((0..strips).fold(over, |over, i| {
+        let top = i as f32 - 1.0;
+        let shown = edge(y + top + 0.5).clamp(0.0, wide);
+        if shown <= 0.0 {
+            return over;
+        }
+        let inner = chosen_look(ui, m.label.clone(), Some(at)).pin(Some(0.0), Some(-top), None, None);
+        over.child(el().key(format!("strip{i}")).pin(Some(0.0), Some(top), None, None).size(shown, 1.0).clip_rounded(0.0).child(inner))
+    }))
+}
+
 /// The Highlight's slot ([`crate::ui::blocks::Highlight`]).
 pub fn highlight(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -> El {
     let f = h.flags;
@@ -278,6 +315,14 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -
         t: sliver_moves.then(|| ui.clock() as f32),
     };
 
+    // The number block's selected look, shown left of the band's right edge (a demo).
+    let wipe = ui.local::<Wipe>(&wipe_key(key));
+    let over = if h.shape == Shape::Row { wiped(ui, &mut wipe.borrow_mut(), a, side) } else { None };
+    let content = match over {
+        Some(over) => content.child(over),
+        None => content,
+    };
+
     // Behind the content, and never taking the pointer: the drawing, turned on a row or an item.
     let turn = match h.shape {
         Shape::Row | Shape::Item => ui.spring(key, "turn", tilt(band_seed, 0.0032, 0.0096) * sk, KICK),
@@ -291,6 +336,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -
         .instant_changes()
         .paint_order(-1)
         .inert()
+        .on_layout_any(move |r, _| wipe.borrow_mut().row = Some(r))
         .child(canvas_with(move |[w, h], _| draw(a, w, h)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     // The keyboard focus is the shard (a segment's and a tab's, the sliver), never Rune's ring.
     let content = if h.indicator { content } else { content.no_focus_ring() };
