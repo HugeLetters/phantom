@@ -217,7 +217,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     Check, a Move, a Move to Trash, letting go of an Off file, a drive back, ⌘Z), the same compare
     runs first. A file that's still the one noted but changed since (edited in place) has only its
     pieces checked again: those that still match are kept, the rest are no longer offered, and the
-    file is judged as a Check judges it (rule 2). Another file at its path still gets a Check.
+    file is judged as a Check judges it (rule 2). Another file at its path still gets a Check. So does a
+    file that changes again both times it's read for this: something is still writing it.
 
     A note keeps a file as it was **before** the read it vouches for (a Check's, rule 6's, the re-check at
     an add-back), never as it was after. A file written while it was read differs from its note at the next

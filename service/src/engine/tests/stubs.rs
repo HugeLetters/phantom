@@ -30,6 +30,11 @@ fn edit() -> Vec<u8> {
 }
 
 async fn pack(dir: &Path) -> Pack {
+    pack_on(engine(dir).await, dir).await
+}
+
+/// [`pack`], on `engine`.
+async fn pack_on(engine: Engine, dir: &Path) -> Pack {
     let seeded = dir.join("seed/pack");
     std::fs::create_dir_all(&seeded).unwrap();
     let (readme, chapter) = (bytes(9 * 1024, 7), bytes(41 * 1024, 9));
@@ -38,7 +43,6 @@ async fn pack(dir: &Path) -> Pack {
     let (seeder, torrent, _, _) = super::seed(dir, &seeded, PIECE as u32).await;
     // Downloaded from the seeder, so it has a peer to get a piece from again.
     let downloads = dir.join("downloads");
-    let engine = engine(dir).await;
     let id = add(&engine, &downloads, AddSource::TorrentFile(torrent), false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     let (ir, ic) = (index_of(&engine, id, "README.txt").await, index_of(&engine, id, "chapter1.txt").await);
@@ -322,6 +326,69 @@ async fn an_edited_off_file_set_normal_again_doesnt_match() {
     assert!(!stubbed.exists() && stubs(&engine, id).await.is_empty(), "its stub dropped");
     assert_eq!(std::fs::read(file(dir.path(), "README.txt")).unwrap(), edit(), "the person's file stays");
     engine.stop().await;
+}
+
+/// #1407, rules 6 and 10: a stubbed file set Normal again, the Check of it cancelled, and Phantom stopped or
+/// crashed meanwhile. What its stub held went with the stub, so none of it is saved as had. With nothing at its
+/// path its pieces are checked again as that comes, and it's downloaded after. A file there has no note, so the
+/// torrent is checked in full: the person's own is Files don't match, and the torrent's seeds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_as_a_file_set_normal_from_its_stub_is_checked_again_trusts_none_of_its_stub() {
+    let cases = [None, Some(edit()), Some(bytes(9 * 1024, 7))].into_iter().flat_map(|at| [(at.clone(), true), (at, false)]);
+    side_by_side(3, cases, |(at, crash)| async move {
+        let dir = temp();
+        let gate = std::sync::Arc::new(super::super::files::Gate::default());
+        let _opens = Opens(gate.clone());
+        let Pack { _seeder: _kept, engine: first, id, readme, bytes: (torrents, _), hash, .. } =
+            pack_on(engine_gated(dir.path(), &gate).await, dir.path()).await;
+        let path = file(dir.path(), "README.txt");
+        std::fs::write(&path, edit()).unwrap();
+        until_stubbed(&first, id, readme).await;
+        until_sliver(&stub_of(&first, id, readme).await, &torrents[..SLIVER]).await;
+        wait_for(&first, id, Status::Seeding).await;
+        match &at {
+            None => std::fs::remove_file(&path).unwrap(),
+            Some(bytes) => std::fs::write(&path, bytes).unwrap(),
+        }
+        settled(&first).await;
+        let rechecks = Opens(first.inspect(|a| a.hooks.rechecks.clone()).await);
+        rechecks.0.hold(true);
+        gate.hold(true);
+        first.command(id, TorrentCommand::SetPriority { files: vec![readme], priority: Priority::Normal }).await.unwrap();
+        wait_for(&first, id, Status::Checking).await;
+        first.command(id, TorrentCommand::CancelCheck).await.unwrap();
+        match at {
+            None => assert!(eventually(10, || rechecks.0.waiting()).await, "README.txt was never checked again"),
+            Some(_) => {
+                wait_for(&first, id, Status::Checking).await;
+                assert!(!rechecks.0.waiting(), "checked in full");
+            }
+        }
+        gate.hold(false);
+        let (session, its_own) = first
+            .inspect(move |a| (a.session_folder(), a.torrents[&id].record.info.as_ref().unwrap().pieces_of(&BTreeSet::from([readme]))))
+            .await;
+        match crash {
+            true => first.kill().await,
+            false => first.stop().await,
+        }
+        drop(first);
+        // A check in full may have ended first, and saved what it read at README.txt's path.
+        if at.is_none() {
+            let saved = std::fs::read(super::super::bitv::path(&session, &hash)).unwrap();
+            let without = super::super::bitv::cleared(saved.clone(), its_own);
+            assert_eq!(saved, without, "crash: {crash}: what README.txt had was its stub's");
+        }
+        rechecks.0.hold(false);
+        let engine = engine(dir.path()).await;
+        let theirs = at == Some(edit());
+        let status = if theirs { Status::FilesDontMatch } else { Status::Seeding };
+        wait_for(&engine, id, status).await;
+        settled(&engine).await;
+        assert!(std::fs::read(&path).unwrap() == if theirs { edit() } else { torrents }, "crash: {crash}: what's at README.txt's path");
+        engine.stop().await;
+    })
+    .await;
 }
 
 /// #773 `6923947b`, rule 6: a Delete that comes while a file set Off is being read waits for the read.

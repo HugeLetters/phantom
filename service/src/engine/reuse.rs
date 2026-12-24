@@ -177,8 +177,9 @@ impl Layout {
     /// `paths`: which don't hash now, and what each of `files` holds by rule 2, as a check's end judges
     /// a file from what librqbit's storage read (`actor::found`): a piece that hashes is the torrent's,
     /// one that doesn't is other bytes if every block of it holds a byte other than zero. A part cut short
-    /// or that can't be read doesn't hash; one that can't be read makes its file other bytes.
-    pub fn recheck(&self, files: &BTreeSet<usize>, paths: &[PathBuf]) -> Recheck {
+    /// or that can't be read doesn't hash; one that can't be read makes its file other bytes. `went` hears
+    /// the bytes of each piece as it's read, and says whether to go on: none if not.
+    pub fn recheck(&self, files: &BTreeSet<usize>, paths: &[PathBuf], went: impl Fn(u64) -> bool) -> Option<Recheck> {
         let mut marks = Marks::new(self.piece_length, self.files.iter().map(|&(start, len, _)| (start, len)));
         let mut opened: BTreeMap<usize, Option<File>> = BTreeMap::new();
         let pieces: BTreeSet<u64> = files.iter().flat_map(|&i| self.pieces_of(i)).collect();
@@ -217,6 +218,9 @@ impl Layout {
                 true => hashes.insert(piece),
                 false => fails.insert(piece),
             };
+            if !went(to - from) {
+                return None;
+            }
         }
         let found = files
             .iter()
@@ -232,7 +236,7 @@ impl Layout {
                 (i, found)
             })
             .collect();
-        Recheck { hashes, fails, found }
+        Some(Recheck { hashes, fails, found })
     }
 }
 
@@ -314,7 +318,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let torrent: Vec<u8> = (1..=12).collect();
         let layout = layout(&[12], &torrent);
-        let recheck = |bytes: &[u8]| layout.recheck(&BTreeSet::from([0]), &[file_of(dir.path(), "a", bytes)]);
+        let recheck = |bytes: &[u8]| layout.recheck(&BTreeSet::from([0]), &[file_of(dir.path(), "a", bytes)], |_| true).unwrap();
         let found = [(0, gate::Found { matches: true, ..Default::default() })].into();
         assert_eq!(recheck(&torrent), Recheck { hashes: BTreeSet::from([0, 1, 2]), fails: BTreeSet::new(), found });
         let mut edited = torrent.clone();
