@@ -360,6 +360,7 @@ fn new_folder_takes_one_there_as_the_drive_takes_names() {
             file_pick(&mut rt, 2, MOVE_TO_FOLDER);
             tap(&mut rt, "folders-new");
             rt.paste(typed);
+            settle(&mut rt);
             // The fake's drive tells no case apart, and its next snapshot would say so again: Return's
             // submit goes in the same update as the case rule.
             rt.update(move |s, _| {
