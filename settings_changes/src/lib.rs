@@ -20,6 +20,7 @@
 pub mod port;
 
 use std::collections::VecDeque;
+use std::num::NonZeroU16;
 
 use proto::{AbsolutePath, ListenPort, Refusal, SeedingLimits, Setting, SettingChange, SettingName, SpeedLimits, Unavailable};
 
@@ -189,14 +190,16 @@ pub fn restored(name: SettingName, now: &Settings, was: &Settings) -> Settings {
 }
 
 /// What makes `world`, the settings the engine and the keeping awake were last told, match the
-/// state: keeping awake first, then a restart for a new listener or UPnP (the engine starts with
-/// every setting), then what the running engine is told. Nothing else restarts, even while a
-/// pinned port is taken.
-pub fn next(state: &State, world: &Settings) -> Option<Do> {
+/// state, the engine listening `on` a port: keeping awake first, then a restart for UPnP or a new
+/// port the engine doesn't listen on already (it starts with every setting), then what the running
+/// engine is told. Nothing else restarts, even while a pinned port is taken. `None`: the world runs
+/// with the state's settings, which it has been told from now on.
+pub fn next(state: &State, world: &Settings, on: NonZeroU16) -> Option<Do> {
     let settings = &state.settings;
+    let listens = settings.listen_port == world.listen_port || settings.listen_port.is_some_and(|port| port.port() == on);
     if settings.keep_awake != world.keep_awake {
         Some(Do::KeepAwake(settings.keep_awake))
-    } else if settings.listen_port != world.listen_port || settings.upnp != world.upnp {
+    } else if !listens || settings.upnp != world.upnp {
         Some(Do::Restart)
     } else if settings.speed_limits != world.speed_limits {
         Some(Do::SetLimits(settings.speed_limits))
@@ -232,15 +235,15 @@ impl machine::Machine for SettingsMachine {
     type State = State;
     type Event = Event;
     type Refusal = Refusal;
-    type World = Settings;
+    type World = tests::Told;
     type Do = Do;
 
     fn decide(state: &State, event: &Event) -> Result<State, Refusal> {
         decide(state, event)
     }
 
-    fn next(state: &State, world: &Settings) -> Option<Do> {
-        next(state, world)
+    fn next(state: &State, world: &tests::Told) -> Option<Do> {
+        next(state, &world.settings, world.on)
     }
 }
 

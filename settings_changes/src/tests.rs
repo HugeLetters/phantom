@@ -222,61 +222,101 @@ fn every_sequence_follows_the_table() {
     sequences::<M>(State::every(), 40, &decide_rows(), &decide_always());
 }
 
+/// The settings the world was last told, and the port the engine listens on.
+#[derive(Debug, Clone)]
+pub struct Told {
+    pub settings: Settings,
+    pub on: NonZeroU16,
+}
+
+every!(Told {
+    // The ports the settings name, and a temporary one.
+    Told { .. } => Settings::every()
+        .into_iter()
+        .flat_map(|settings| [51413, 6881, 50000].map(|on| Told { settings: settings.clone(), on: p(on) })),
+});
+
+/// Whether the engine listens where the settings say: told that very port setting, or on its number.
+fn listens(s: &State, w: &Told) -> bool {
+    s.settings.listen_port == w.settings.listen_port
+        || matches!(s.settings.listen_port, Some(ListenPort::Picked(port) | ListenPort::Pinned(port)) if port == w.on)
+}
+
 /// Whether the world has the settings' keeping awake, listener and UPnP.
-fn runs_the_listener(s: &State, w: &Settings) -> bool {
-    s.settings.keep_awake == w.keep_awake && s.settings.listen_port == w.listen_port && s.settings.upnp == w.upnp
+fn runs_the_listener(s: &State, w: &Told) -> bool {
+    s.settings.keep_awake == w.settings.keep_awake && listens(s, w) && s.settings.upnp == w.settings.upnp
 }
 
 #[test]
 fn next_follows_the_table() {
-    type R = Row<State, Settings, Option<Do>>;
+    type R = Row<State, Told, Option<Do>>;
     let rows: Vec<R> = vec![
-        Row { says: "the world runs with the settings: nothing to do", when: |s, w| s.settings == *w, then: |_, _, d| d.is_none() },
+        Row {
+            says: "the world runs with the settings, whether the port in use is picked or pinned: nothing to do",
+            when: |s, w| Settings { listen_port: s.settings.listen_port, ..w.settings.clone() } == s.settings && listens(s, w),
+            then: |_, _, d| d.is_none(),
+        },
         Row {
             says: "keeping awake is told first",
-            when: |s, w| s.settings.keep_awake != w.keep_awake,
+            when: |s, w| s.settings.keep_awake != w.settings.keep_awake,
             then: |s, _, d| *d == Some(Do::KeepAwake(s.settings.keep_awake)),
         },
         Row {
-            says: "a new listener or UPnP starts the engine again",
-            when: |s, w| s.settings.keep_awake == w.keep_awake && !runs_the_listener(s, w),
+            says: "a new port the engine doesn't listen on, or UPnP, starts the engine again",
+            when: |s, w| s.settings.keep_awake == w.settings.keep_awake && !runs_the_listener(s, w),
             then: |_, _, d| *d == Some(Do::Restart),
         },
         Row {
             says: "then the running engine is told the speed limits",
-            when: |s, w| runs_the_listener(s, w) && s.settings.speed_limits != w.speed_limits,
+            when: |s, w| runs_the_listener(s, w) && s.settings.speed_limits != w.settings.speed_limits,
             then: |s, _, d| *d == Some(Do::SetLimits(s.settings.speed_limits)),
         },
         Row {
             says: "then the seeding limits",
-            when: |s, w| runs_the_listener(s, w) && s.settings.speed_limits == w.speed_limits && s.settings.seeding != w.seeding,
+            when: |s, w| {
+                runs_the_listener(s, w) && s.settings.speed_limits == w.settings.speed_limits && s.settings.seeding != w.settings.seeding
+            },
             then: |s, _, d| *d == Some(Do::SetSeeding(s.settings.seeding)),
         },
         Row {
             says: "then the default folder",
             when: |s, w| {
                 runs_the_listener(s, w)
-                    && (s.settings.speed_limits, s.settings.seeding) == (w.speed_limits, w.seeding)
-                    && s.settings.default_destination != w.default_destination
+                    && (s.settings.speed_limits, s.settings.seeding) == (w.settings.speed_limits, w.settings.seeding)
+                    && s.settings.default_destination != w.settings.default_destination
             },
             then: |s, _, d| *d == Some(Do::SetDefaultDestination(s.settings.default_destination.clone())),
         },
     ];
-    table(next, &rows, &[]);
+    table(<M as machine::Machine>::next, &rows, &[]);
+}
+
+/// The port in use, set to be kept or pinned: nothing to do. With a pinned one taken, so the engine
+/// listens on another, picking the port again restarts it (#1359).
+#[test]
+fn a_restart_is_only_to_listen_elsewhere() {
+    let [picked, pinned] = [ListenPort::Picked, ListenPort::Pinned].map(|port| Settings { listen_port: Some(port(p(6881))), ..plain() });
+    let says = |to: &Settings, told: &Settings, on| next(&State::new(to.clone(), 1), told, p(on));
+    assert_eq!(says(&pinned, &picked, 6881), None);
+    assert_eq!(says(&picked, &pinned, 6881), None);
+    assert_eq!(says(&pinned, &pinned, 50000), None, "taken, and nothing changed");
+    assert_eq!(says(&picked, &pinned, 50000), Some(Do::Restart), "taken, and picked again");
+    assert_eq!(says(&pinned, &plain(), 51413), Some(Do::Restart), "another port");
 }
 
 /// Carried out, one [`Do`] after another, the world runs with the settings, each Do once.
 #[test]
 fn carrying_out_what_next_says_makes_the_world_run_with_the_settings() {
     for state in State::every() {
-        for start in Settings::every() {
-            let mut world = start.clone();
+        for start in Told::every() {
+            let mut world = start.settings.clone();
             let mut done = Vec::new();
-            while let Some(todo) = next(&state, &world) {
+            while let Some(todo) = next(&state, &world, start.on) {
                 assert!(!done.contains(&todo), "{todo:?} twice, from {start:?} to {state:?}");
                 world = carried_out(&world, &todo, &state);
                 done.push(todo);
             }
+            world.listen_port = state.settings.listen_port;
             assert_eq!(world, state.settings, "from {start:?}, after {done:?}");
         }
     }

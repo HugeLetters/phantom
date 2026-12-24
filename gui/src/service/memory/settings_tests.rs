@@ -43,8 +43,9 @@ fn setting() -> impl Strategy<Value = Setting> {
 fn decided(fake: &MemoryService, event: &Event) -> Result<rules::State, proto::Refusal> {
     let after = rules::decide(&fake.settings, event)?;
     let mut world = fake.running_with.clone();
+    let on = fake.starting(world.listen_port).on;
     let mut restarts = false;
-    while let Some(todo) = rules::next(&after, &world) {
+    while let Some(todo) = rules::next(&after, &world, on) {
         restarts |= todo == rules::Do::Restart;
         world = rules::carried_out(&world, &todo, &after);
     }

@@ -1331,8 +1331,9 @@ impl MemoryService {
     /// leaves them as they were: the real service stops instead, which the fake doesn't.
     fn run_with(&mut self, after: rules::State) -> Result<(), Failure> {
         let mut world = self.running_with.clone();
+        let on = self.starting(world.listen_port).on;
         let mut restarted = false;
-        while let Some(todo) = rules::next(&after, &world) {
+        while let Some(todo) = rules::next(&after, &world, on) {
             if todo == rules::Do::Restart {
                 if self.restarts_fail {
                     return Err(Failure::Failed(proto::ServiceError::NotRestarted { detail: "no room".into() }));
@@ -1341,7 +1342,8 @@ impl MemoryService {
             }
             world = rules::carried_out(&world, &todo, &after);
         }
-        (self.settings, self.running_with) = (after, world);
+        self.running_with = after.settings.clone();
+        self.settings = after;
         self.settings_changed(restarted);
         Ok(())
     }

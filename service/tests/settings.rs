@@ -381,11 +381,15 @@ impl Case {
                 self.client.settings().unwrap()
             }
             Step::Port(port) => {
-                self.stored.listen_port = match (port, self.stored.listen_port) {
-                    (Some(port), _) => ListenPort::Pinned(port),
-                    (None, kept) => ListenPort::Picked(kept.port()),
+                let (was, restarts) = (self.stored.listen_port.port(), engine_restarts());
+                self.stored.listen_port = match port {
+                    Some(port) => ListenPort::Pinned(port),
+                    None => ListenPort::Picked(was),
                 };
-                self.client.set_setting(Setting::ListenPort(port)).unwrap()
+                let answer = self.client.set_setting(Setting::ListenPort(port)).unwrap();
+                let moved = usize::from(self.stored.listen_port.port() != was);
+                prop_assert_eq!(engine_restarts() - restarts, moved, "the engine restarts only to listen on another port");
+                answer
             }
             Step::BadPort(text) => {
                 prop_assert!(matches!(setting::port(&text), Err(ValueProblem::NotAPort | ValueProblem::PortOutOfRange)));
@@ -442,7 +446,9 @@ impl Case {
                 drop(held);
                 self.stored.default_destination = Some(folder);
                 self.stored.listen_port = ListenPort::Picked(port);
-                self.client.set_setting(Setting::ListenPort(None)).unwrap()
+                let picked = self.client.set_setting(Setting::ListenPort(None)).unwrap();
+                prop_assert_eq!(engine_restarts(), restarts + 1, "off the temporary port");
+                picked
             }
             Step::Restart => {
                 self.stop()?;
