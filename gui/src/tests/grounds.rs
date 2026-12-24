@@ -107,10 +107,13 @@ fn dress(looks: &Rc<RefCell<Looks>>, style: &'static dyn Style) {
     }
 }
 
+/// Makes a scene's window, as its setter has it, in a style.
+type Open<W> = fn(fn(&mut W), &'static dyn Style) -> Runtime<W>;
+
 /// What `check` finds wrong with each of `scenes`, settled in the window `open` makes of it in `style`.
 pub(super) fn wrong_in<W: 'static>(
     scenes: &'static [Scene<W>],
-    open: fn(fn(&mut W), &'static dyn Style) -> Runtime<W>,
+    open: Open<W>,
     style: &'static dyn Style,
     check: impl Fn(&str, &Runtime<W>, &mut BTreeSet<String>) + Sync,
 ) -> BTreeSet<String> {
@@ -132,7 +135,7 @@ pub(super) fn wrong_in<W: 'static>(
 }
 
 /// Holds every one of `scenes` to it, in the window `open` makes of a scene.
-fn hold<W: 'static>(scenes: &'static [Scene<W>], open: fn(fn(&mut W), &'static dyn Style) -> Runtime<W>, shown: &[Ground]) {
+fn hold<W: 'static>(scenes: &'static [Scene<W>], open: Open<W>, shown: &[Ground]) {
     let right = [const { AtomicUsize::new(0) }; 4];
     let wrong = wrong_in(scenes, open, &INKED, |name, rt, wrong| check(name, rt, &right, wrong));
     assert!(wrong.is_empty(), "{} parts are built with the `ui` of another ground:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
