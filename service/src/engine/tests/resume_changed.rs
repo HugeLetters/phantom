@@ -121,3 +121,42 @@ async fn resume_asks_about_a_file_never_read() {
     asks(&engine, id, "never read").await;
     engine.stop().await;
 }
+
+/// Resume at once after an edit of a file set Off, beside a file of the person's in the torrent's place
+/// (#1414): letting go of the edited one adds the torrent back to a check, and Resume, taken while that runs,
+/// starts nothing. The check ends at Files don't match and the next Resume asks. With a seeder to download
+/// from, neither of the person's files is written into, moved or sent to the Trash.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_during_the_check_after_an_off_files_edit_writes_into_nothing() {
+    use std::os::unix::fs::FileExt;
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let factory = super::super::files::Factory::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
+    let engine = engine_factory(dir.path(), factory).await;
+    let (_seeder, source, _, _) = pack(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    let (a, b) = (file(dir.path(), "a.bin"), file(dir.path(), "b.bin"));
+    let off = find_index(&engine, id, "b.bin").await;
+    engine.command(id, TorrentCommand::SetPriority { files: vec![off], priority: Priority::Off }).await.unwrap();
+    put(dir.path(), &a, &bytes(3 * PIECE, 0x5a));
+    gate.hold(true);
+    std::fs::OpenOptions::new().write(true).open(&b).unwrap().write_all_at(&[0xee; PIECE], PIECE as u64).unwrap();
+    let were = (as_it_is(&a), as_it_is(&b));
+    let started = engine.inspect(move |actor| actor.torrents[&id].started).await;
+
+    engine.command(id, TorrentCommand::Resume).await.expect("taken: it's being checked");
+    assert_eq!(find(&engine, id).await.status, Status::Checking);
+    settled(&engine).await;
+    assert_eq!((as_it_is(&a), as_it_is(&b)), were, "while it's checked");
+    gate.hold(false);
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    asks(&engine, id, "the check read it").await;
+    assert_eq!((as_it_is(&a), as_it_is(&b)), were, "once it's checked");
+    assert_eq!(engine.inspect(move |actor| actor.torrents[&id].started).await, started, "never started");
+    assert!(trashed(dir.path()).is_empty(), "nothing in the Trash");
+    engine.stop().await;
+}
