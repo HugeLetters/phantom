@@ -794,19 +794,14 @@ async fn a_move_to_trash_closes_the_handle_to_a_file_replaced_by_hand_before_the
     engine.command(id, TorrentCommand::Pause).await.unwrap();
     let path = dir.path().join("downloads/pack").join(name(&engine, id, 0).await);
     let open = open_on(&path);
-    assert_eq!(open(), 0, "let go of as it was paused (#1157)");
+    // On its drive's thread, which the Pause doesn't wait for (#835).
+    assert!(eventually(10, || open() == 0).await, "let go of as it was paused (#1157)");
     // The file librqbit had open keeps another name (moved aside by hand), so it isn't one gone for
     // good, which the watch closes on its own.
     std::fs::hard_link(&path, dir.path().join("kept.bin")).unwrap();
     replace_by_hand(&path);
     engine.inspect(|a| a.hooks.letting_go_held = true).await;
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
-    for _ in 0..500 {
-        if open() == 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
     assert_eq!(open(), 0, "the handle to the file replaced is closed while the let-go waits");
     assert_eq!(librqbit_progress(&engine, id).await[0], 65536, "librqbit hasn't been added back yet");
     engine.inspect(|a| a.hooks.letting_go_held = false).await;
