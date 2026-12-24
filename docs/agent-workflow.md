@@ -190,6 +190,9 @@
      `cases::prop_state_machine!` (same form as proptest's): its cases run on several runners. One
      whose cases compute (the GUI's, rendering) keeps proptest's own: nextest already runs as
      many tests as there are cores, and more runners only cost CPU (the GUI's took a third more).
+   - A GUI test's time is mostly building and laying out its windows. A frame builds only what
+     changed, while `settle_all` has the next frame do it all, so send what has to cross first with
+     plain frames and land the springs once, at the end (`Desk::settle_after`).
    - Use the existing small fixtures (`complete_torrent`, `multi_file_torrent`, 16 KiB pieces)
      rather than new large files.
 
