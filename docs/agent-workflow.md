@@ -81,7 +81,8 @@
    1b. *Early feedback on engine work, optional:* before pushing, `scripts/heavy.sh --if-free <seconds>
       cargo nextest run --workspace` (and `cargo clippy --workspace --all-targets -- -D warnings`: a
       warning fails, as in CI) takes a slot only if one is free right now; otherwise it exits 75 at
-      once and you rely on CI. It never replaces CI.   2. *PR CI* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint (fmt, clippy
+      once and you rely on CI. It never replaces CI.
+   2. *PR CI* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint (fmt, clippy
       `-D warnings`), Linux tests, macOS tests (with `appkit` and `open_events`), Windows (a real
       MSVC `cargo check`). All but macOS are required, as is *Long runs* below; macOS isn't,
       because its runners are often short (a quarter of runs get none). An engine-model case goes
@@ -206,7 +207,8 @@
    seed in that file's regressions file, on top of its cases, and a seed is an RNG seed: once the
    generator changes it draws another case, so it no longer pins the bug.
 5. **Artifacts:** for every user-visible change, render the real app headlessly, from a debug build,
-   never `--release` (`gui`'s feature `headless` is on by default):   - stills: `target/debug/phantom-gui --snap out.png --scene <scene> --size 960x600 --scale 2`
+   never `--release` (`gui`'s feature `headless` is on by default):
+   - stills: `target/debug/phantom-gui --snap out.png --scene <scene> --size 960x600 --scale 2`
      (both `--theme dark` and `light` when colors change), plus the 640x320 minimum size. Add
      `--at 0.5` when the scene shows anything the service sends later, such as a torrent's files:
      the first frame has none yet;
