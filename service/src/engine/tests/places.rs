@@ -10,6 +10,9 @@ use super::super::stream::Reading;
 use super::*;
 use crate::platform::{Pretend, pretend};
 
+/// A whole torrent that's paused.
+const DONE: Status = Status::Done { reached: None };
+
 /// The reads of some torrents wait while it's held.
 struct Disk {
     gate: Arc<Gate>,
@@ -43,11 +46,13 @@ impl Disk {
     }
 }
 
-/// Writes `<name>/a.bin` into `downloads` and returns a .torrent of it, complete once added.
+/// Writes `<name>/a.mkv` and `<name>/b.bin` into `downloads` and returns a .torrent of them, complete once added.
 async fn on_disk(downloads: &Path, name: &str) -> AddSource {
     let folder = downloads.join(name);
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("a.bin"), super::checks::bytes(2 * PIECE, 3)).unwrap();
+    for (file, by) in [("a.mkv", 3), ("b.bin", 5)] {
+        std::fs::write(folder.join(file), super::checks::bytes(2 * PIECE, by)).unwrap();
+    }
     let options = librqbit::CreateTorrentOptions {
         name: None,
         trackers: vec!["http://127.0.0.1:1/announce".into()],
@@ -87,22 +92,23 @@ impl Stuck {
     async fn new(dir: &Path, before: Option<TorrentCommand>) -> Self {
         let (downloads, other, mounts) = two_drives(dir);
         let (engine, disk) = Disk::engine(dir).await;
-        let pack = add(&engine, &downloads, complete_torrent(dir).await, false).await.unwrap().id;
-        wait_for(&engine, pack, Status::Seeding).await;
+        let played = add(&engine, &downloads, on_disk(&downloads, "played").await, false).await.unwrap().id;
+        wait_for(&engine, played, Status::Seeding).await;
+        let video = index_of(&engine, played, "a.mkv").await;
         let film = add(&engine, &downloads, on_disk(&downloads, "film").await, false).await.unwrap().id;
         wait_for(&engine, film, Status::Seeding).await;
         engine.command(film, TorrentCommand::Pause).await.unwrap();
-        wait_for(&engine, film, Status::Paused).await;
+        wait_for(&engine, film, DONE).await;
         let elsewhere = add(&engine, &other, torrent_file("c.bin"), true).await.unwrap().id;
         wait_for(&engine, elsewhere, Status::Paused).await;
         if let Some(command) = before {
             engine.command(film, command).await.unwrap();
         }
 
-        disk.hung.lock().unwrap().insert(find(&engine, pack).await.info_hash);
+        disk.hung.lock().unwrap().insert(find(&engine, played).await.info_hash);
         let mut streams = Vec::new();
         for _ in 0..8 {
-            streams.push(engine.stream(pack, 0).await.unwrap().expect("it streams").read(0..PIECE as u64));
+            streams.push(engine.stream(played, video).await.unwrap().expect("it streams").read(0..PIECE as u64));
         }
         assert!(eventually(20, || disk.waiting() == 8).await, "{} reads hang", disk.waiting());
         Self { engine, disk, _streams: streams, _mounts: mounts, film, elsewhere }
@@ -122,7 +128,7 @@ impl Stuck {
     async fn ends(self) {
         assert_eq!(self.disk.waiting(), 8, "the places were held throughout");
         self.disk.gate.hold(false);
-        wait_for(&self.engine, self.film, Status::Paused).await;
+        wait_for(&self.engine, self.film, DONE).await;
         self.engine.stop().await;
     }
 }
@@ -163,7 +169,7 @@ async fn three_torrents_of_a_drive_are_checked_at_once_at_most() {
     assert!(eventually(20, || disk.waiting() == 3).await, "{} checks read", disk.waiting());
     // One added since, on another drive, is checked whole: the two left over had their turn to start.
     let apart = add(&engine, &other, on_disk(&other, "apart").await, true).await.unwrap().id;
-    wait_for(&engine, apart, Status::Paused).await;
+    wait_for(&engine, apart, DONE).await;
     let reading: HashSet<String> = disk.waiting.lock().unwrap().iter().cloned().collect();
     assert_eq!((disk.waiting(), reading.len()), (3, 3));
     for &id in &ids {
@@ -171,7 +177,7 @@ async fn three_torrents_of_a_drive_are_checked_at_once_at_most() {
     }
     disk.gate.hold(false);
     for id in ids {
-        wait_for(&engine, id, Status::Paused).await;
+        wait_for(&engine, id, DONE).await;
     }
     engine.stop().await;
 }
