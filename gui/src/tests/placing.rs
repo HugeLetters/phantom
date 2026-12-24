@@ -348,6 +348,35 @@ fn a_folder_made_by_hand_is_listed_and_the_files_go_there() {
     assert_eq!(places_sent(&probe), [(vec![1], place(&[(2, "haha/front.jpg")]))]);
 }
 
+/// New Folder… takes a folder that's there as the torrent's drive takes names (#1383): on one that
+/// tells no case apart, any spelling of it picks it; on one that does, another spelling is another
+/// folder.
+#[test]
+fn new_folder_takes_one_there_as_the_drive_takes_names() {
+    for tells_cases in [false, true] {
+        for (there, typed) in [("Extras", "extras"), ("STRASSE", "straße"), ("σ", "ς")] {
+            let service = album_and_movie().folder_on_disk(format!("/Users/me/Downloads/Album/{there}"));
+            let mut rt = selected(service, 2, 1);
+            file_pick(&mut rt, 2, MOVE_TO_FOLDER);
+            tap(&mut rt, "folders-new");
+            rt.paste(typed);
+            settle(&mut rt);
+            // The fake's drive tells no case apart, and its next snapshot would say so again: Return's
+            // submit goes in the same update as the case rule.
+            rt.update(move |s, _| {
+                s.pane.details.as_mut().expect("the pane's details").tells_cases = tells_cases;
+                assert!(crate::model::placing::submit_new_folder(s), "the field closed");
+            });
+            settle(&mut rt);
+            let folders = rt.state.placing.folders.as_ref().expect("still open");
+            let want = if tells_cases { typed } else { there };
+            let at = format!("{typed:?} beside {there:?}, tells_cases {tells_cases}");
+            assert_eq!(folders.folders[folders.chosen].path, want, "{at}");
+            assert_eq!(folders.folders.len(), 3 + usize::from(tells_cases), "{at}");
+        }
+    }
+}
+
 fn placing_row(rt: &Runtime<Phantom>, path: &str) -> usize {
     rt.state.placing.folders.as_ref().and_then(|f| f.folders.iter().position(|x| x.path == path)).expect("listed")
 }

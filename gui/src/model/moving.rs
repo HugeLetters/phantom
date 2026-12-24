@@ -424,9 +424,8 @@ impl Round {
         listed
     }
 
-    /// Whether a file of this Move is, or is to be, at `path`, whatever its letters' case.
+    /// Whether a file of this Move is, or is to be, at `path`, as [`folded`] takes paths.
     fn has(&self, path: &Path) -> bool {
-        let folded = |p: &Path| p.to_string_lossy().to_lowercase();
         let given = self.left.front().into_iter().flat_map(|(_, found, _)| self.given.iter().map(|(i, c)| (&found[*i], c)));
         let chosen = self.chosen.values().filter_map(|(choice, found)| match choice {
             Choice::Files(files) => Some(found.iter().zip(files)),
@@ -436,6 +435,13 @@ impl Round {
         let there = self.all.iter().flat_map(|(_, found, _)| found.iter().map(|f| f.path.to_path_buf()));
         there.chain(named).any(|p| folded(&p) == folded(path))
     }
+}
+
+/// `path` as the dialog compares it, by `proto::layout`'s rule for a drive that tells no case
+/// apart, on every drive (#1383): the destination's case rule isn't known here, so it takes the one
+/// that tells the least apart.
+fn folded(path: &Path) -> String {
+    proto::layout::folded(&path.to_string_lossy(), false)
 }
 
 /// Where a file found goes under the name `choice` gives it, if it does.
@@ -954,7 +960,6 @@ fn answered(files: &[FileChoice], found: Vec<Found>) -> proto::Answered {
 /// for torrent `id`, only that file, the other answers kept. A name the service can't tie to a file asks about them all.
 fn ask_again(s: &mut Phantom, move_: Move, id: TorrentId, files: Vec<FileChoice>, found: Vec<Found>, path: AbsolutePath) {
     let mut kept: Vec<(Found, FileChoice)> = found.into_iter().zip(files).collect();
-    let folded = |p: &Path| p.to_string_lossy().to_lowercase();
     let taken = |(f, c): &(Found, FileChoice)| renamed(f, c).is_some_and(|p| folded(&p) == folded(&path));
     match kept.iter().any(taken) {
         true => kept.retain(|k| !taken(k)),

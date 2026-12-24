@@ -1193,6 +1193,25 @@ fn a_name_that_cant_be_taken_is_noted_and_escape_goes_back() {
     assert!(moves_sent(&probe).is_empty());
 }
 
+/// Rename… takes two names for one as a drive that tells no case apart does (`proto::layout::folded`),
+/// on every drive: a name another file of the Move was given is noted in any such spelling. So
+/// `A.txt` is refused beside `a.txt` even where the drive would take both (decided, #1383).
+#[test]
+fn a_name_another_file_was_given_is_taken_in_any_spelling() {
+    for (given, typed) in [("a.txt", "A.txt"), ("STRASSE.flac", "straße.flac"), ("σ.flac", "ς.flac")] {
+        let (mut rt, probe) = asked_album(2);
+        press(&mut rt, "clash-rename");
+        type_name(&mut rt, given);
+        press(&mut rt, "clash-move");
+        press(&mut rt, "clash-rename");
+        type_name(&mut rt, typed);
+        press(&mut rt, "clash-move");
+        assert!(rt.find("clash-name-note-icon").is_some(), "{typed:?} beside {given:?}: noted");
+        assert!(title(&rt).ends_with("2 of 2"), "{typed:?}: still asked: {}", title(&rt));
+        assert!(moves_sent(&probe).is_empty(), "{typed:?}: nothing sent");
+    }
+}
+
 /// A name taken on disk by the time the Move runs asks again about that file alone, the other answers
 /// kept, its suggested name past the one taken; nothing moved.
 #[test]
