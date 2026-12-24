@@ -106,7 +106,7 @@ is reached. Its unit tests aren't compiled there: most start an engine.
 
 | Gap | Where |
 |---|---|
-| The data folder: `data_dir` panics without `HOME` and uses the XDG layout, not `%APPDATA%` | `proto/src/lib.rs` `data_dir` |
+| The data folder: `data_dir` panics without `HOME` and uses the XDG layout, not `%APPDATA%` | `proto/src/files.rs` `data_dir` |
 | The default Downloads folder is `HOME/Downloads` | `service/src/run.rs`, `downloads` in `gui/src/model.rs` and `gui/src/model/settings.rs`; `home_relative` in `gui/src/views/details.rs` shortens paths by it |
 | Opening and revealing run macOS's `open`; a video streamed to a player has none (`platform::player::Windows`: no default app, so Open is a plain Open) (`file_manager`, the Linux arm, is `cfg`-gated: its `file://` URIs are built byte-wise through `std::os::unix`) | `gui/src/platform/mod.rs`, `SystemDesktop::show`, `open_args` |
 | The restart after an update runs `/bin/sh` | `gui/src/platform/mod.rs`, `relaunch_command` |

@@ -9,7 +9,7 @@ A setting kept in `settings.json`, changed by `SetSetting`, undone by `UndoSetti
 app alone keeps is [gui/RECIPES.md](../gui/RECIPES.md). The matches over `Setting` and
 `SettingName` have no `_` arm, so the compiler lists the places that still need an arm.
 
-1. **The protocol**, `proto/src/lib.rs`: a variant of `SettingName` with its row in
+1. **The protocol**, `proto/src/settings.rs`: a variant of `SettingName` with its row in
    `SettingName::ALL` and `SettingName::key`; a variant of `Setting` with its arm in
    `Setting::name`; a field of `Settings` for what clients read. A value with a range is a type
    with a checked `new`, refused with a `Refusal` variant (`SpeedLimit`, `Ratio`).

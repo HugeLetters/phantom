@@ -201,7 +201,7 @@ The GUI's only idle wakeups, 2 + 2 per second, are the `blocking` crate's thread
 
 ### 12. GUI: one redraw per snapshot while downloading
 
-The service sends a changed snapshot at most every 100 ms (`proto::SNAPSHOTS_EVERY`, [proto/src/lib.rs:520](../../proto/src/lib.rs#L520); [service/src/run.rs:644](../../service/src/run.rs#L644)). While anything downloads, the GUI redraws about 10 times a second: 18 wakeups/s and 0.9–1.2% CPU with software painting. What changes on screen is speed, progress and ETA, which people read about once a second.
+The service sends a changed snapshot at most every 100 ms (`proto::SNAPSHOTS_EVERY`, [proto/src/snapshot.rs:12](../../proto/src/snapshot.rs#L12); [service/src/run.rs:644](../../service/src/run.rs#L644)). While anything downloads, the GUI redraws about 10 times a second: 18 wakeups/s and 0.9–1.2% CPU with software painting. What changes on screen is speed, progress and ETA, which people read about once a second.
 
 **Fix:** a user-visible choice (smoothness against cost), so it's for the user. 250 ms or 500 ms would keep the progress bar moving. Also, send nothing while no client's window is visible, which the GUI would have to tell the service. **Gain:** ≈60–80% of the GUI's CPU while downloading. On macOS with the GPU this is smaller in CPU and similar in wakeups.
 
