@@ -29,6 +29,7 @@ mod folders;
 mod held;
 mod hold;
 mod in_use;
+mod job;
 mod machine;
 #[cfg(test)]
 mod model_tests;

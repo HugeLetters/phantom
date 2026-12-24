@@ -8,7 +8,8 @@
 //!
 //! ```text
 //! Adding --its add ends--> In            Adding --fetching info fails--> Out
-//! Out --Resume--> Resuming --read--> In  Out --Check--> In          In, Resuming --TakeOut--> Out
+//! Out --Resume--> Resuming --read--> In  Out --Check--> In          In, Resuming, Rechecking --TakeOut--> Out
+//! Out --Resume, a file edited--> Rechecking --its pieces checked again--> Resuming
 //! ```
 //!
 //! A torrent that's away or not checked is out of librqbit: it gets a full check when it comes
@@ -28,6 +29,8 @@ use std::collections::BTreeSet;
 use lifecycle::gate;
 use lifecycle::{Phase, State};
 
+use super::super::job::Job;
+
 /// Where the torrent is in librqbit.
 #[derive(Debug, Clone)]
 pub enum Lib<H, T> {
@@ -40,6 +43,11 @@ pub enum Lib<H, T> {
     /// its lifecycle hears nothing, until that's over: its row stays as it was, and its steps wait
     /// on its lane, as behind one running there. One librqbit checks in full is a check like any.
     Resuming(H),
+    /// To be added with the pieces it had, once those of its files edited since they were noted are
+    /// checked again, off the actor (rules 5 and 10): librqbit doesn't have it yet, so nothing is had,
+    /// written or offered of it. As while it's resuming, its lifecycle hears nothing and its steps wait on
+    /// its lane; clients see it Checking.
+    Rechecking(Job),
     /// librqbit doesn't have it: it never had it, it's been taken out, or it isn't added yet since
     /// it was listed (at a start, or brought back by an undo). What clients see of it is what its
     /// record, or librqbit, last said.
@@ -51,7 +59,7 @@ impl<H, T> Lib<H, T> {
     pub fn torrent(&self) -> Option<&H> {
         match self {
             Lib::In(h) | Lib::Resuming(h) => Some(h),
-            Lib::Adding(_) | Lib::Out => None,
+            Lib::Adding(_) | Lib::Rechecking(_) | Lib::Out => None,
         }
     }
 }
@@ -124,10 +132,12 @@ pub fn reconcile<H: Librqbit, T>(facts: &Facts<H, T>) -> Option<Do> {
     use Phase as P;
     let Facts { state: s, lib, normal, in_order, live, may_start, may_run } = *facts;
     match lib {
-        // Nothing until the add ends, or librqbit trusts the pieces it had; but away, its sampling
-        // can't go on: out, as any away.
+        // Nothing until the add ends, its edited files are checked again, or librqbit trusts the pieces it
+        // had; but away, neither can go on: out, as any away.
         Lib::Adding(_) => None,
-        Lib::Resuming(_) => matches!(s.phase, P::DestinationUnavailable { .. } | P::Moving { .. }).then_some(Do::TakeOut),
+        Lib::Resuming(_) | Lib::Rechecking(_) => {
+            matches!(s.phase, P::DestinationUnavailable { .. } | P::Moving { .. }).then_some(Do::TakeOut)
+        }
         Lib::Out => match &s.phase {
             // A check is entered by adding it, with nothing saved.
             P::CheckDue { .. } | P::Checking { .. } => Some(Do::Check),
@@ -235,6 +245,7 @@ mod tests {
         Lib::Adding(_) => [Lib::Adding(())],
         Lib::In(_) => fakes().into_iter().map(Lib::In),
         Lib::Resuming(_) => fakes().into_iter().map(Lib::Resuming),
+        Lib::Rechecking(_) => [Lib::Rechecking(Job::new().0)],
         Lib::Out => [Lib::Out],
     });
 
@@ -251,12 +262,12 @@ mod tests {
     fn librqbit_is_made_to_match_the_lifecycle_and_the_record_one_step_at_a_time() {
         let rows: [Row<State, L, Option<Do>>; 6] = [
             Row {
-                says: "nothing is done while it's being added, or while librqbit reads the pieces it was added back with, \
-                       but take out one whose destination went meanwhile, or that moves",
-                when: |_, lib| matches!(lib, Lib::Adding(_) | Lib::Resuming(_)),
+                says: "nothing is done while it's being added, while its edited files are checked again, or while librqbit reads \
+                       the pieces it was added back with, but take out one whose destination went meanwhile, or that moves",
+                when: |_, lib| matches!(lib, Lib::Adding(_) | Lib::Resuming(_) | Lib::Rechecking(_)),
                 then: |s, lib, todo| {
                     *todo
-                        == (matches!(lib, Lib::Resuming(_))
+                        == (matches!(lib, Lib::Resuming(_) | Lib::Rechecking(_))
                             && matches!(s.phase, Phase::DestinationUnavailable { .. } | Phase::Moving { .. }))
                         .then_some(Do::TakeOut)
                 },

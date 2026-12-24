@@ -1266,7 +1266,7 @@ impl Actor {
         }
         let busy = match &torrent.lib {
             lib::Lib::In(handle) => matches!(handle.stats().state, TorrentStatsState::Initializing { .. }),
-            lib::Lib::Adding(_) | lib::Lib::Resuming(_) => true,
+            lib::Lib::Adding(_) | lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) => true,
             lib::Lib::Out => false,
         };
         if busy || !self.steps.machine().idle(id) || self.ending {

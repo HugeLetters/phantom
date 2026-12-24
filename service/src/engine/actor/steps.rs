@@ -690,9 +690,9 @@ impl Actor {
     /// Whether what runs on torrent `id`'s lane is held: librqbit samples its pieces, or a move a
     /// start finishes moves it (one asked for is a step of the lane itself).
     fn holds(&self, id: TorrentId) -> bool {
-        self.torrents
-            .get(&id)
-            .is_some_and(|t| matches!(t.lib, lib::Lib::Resuming(_)) || matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. }))
+        self.torrents.get(&id).is_some_and(|t| {
+            matches!(t.lib, lib::Lib::Resuming(_) | lib::Lib::Rechecking(_)) || matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. })
+        })
     }
 
     /// Whether a step is held while librqbit samples its torrent's pieces.
@@ -909,7 +909,7 @@ impl view::Torrents<Running, undo::Entry> for Actor {
     }
 
     fn now(&self, id: TorrentId) -> Option<State> {
-        self.torrents.get(&id).filter(|t| t.lifecycle.status(false).is_some()).map(|t| t.lifecycle.clone())
+        self.torrents.get(&id).filter(|t| t.lifecycle.status(false).is_some()).map(super::Torrent::shown)
     }
 
     fn row(&self, id: TorrentId, priorities: &BTreeMap<usize, Priority>, state: Option<&State>) -> Option<TorrentInfo> {

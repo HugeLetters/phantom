@@ -300,11 +300,11 @@ async fn until(engine: &Engine, id: u64, want: impl Fn(&Status) -> bool) {
 }
 
 /// Waits up to 10 seconds for librqbit to be done reading the pieces it saved of torrent `id`, as
-/// it resumes (at a start, after an undo): its row is its record's until then.
+/// it resumes (at a start, after an undo), its edited files checked again first: its row is its record's until then.
 async fn sampled(engine: &Engine, id: u64) {
     for _ in 0..1000 {
-        if engine.inspect(move |a| !a.torrents.get(&id).is_some_and(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)))).await
-        {
+        use super::machine::librqbit::Lib;
+        if engine.inspect(move |a| !a.torrents.get(&id).is_some_and(|t| matches!(t.lib, Lib::Resuming(_) | Lib::Rechecking(_)))).await {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;

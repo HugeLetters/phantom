@@ -57,6 +57,9 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) off_read_clock: Arc<std::sync::Mutex<Option<std::time::SystemTime>>>,
     /// How many reads of files set Off came back ([`Message::OffRead`]), for a test to wait on.
     pub(in crate::engine) off_read_came: usize,
+    /// A test's gate on the re-check of files edited in place, as their torrent is added back
+    /// ([`Actor::recheck_edited`]): while it's held, each waits at it, its files read, before it answers.
+    pub(in crate::engine) rechecks: Arc<super::files::Gate>,
     /// A test's fault: the next let-go fails to put back the pieces it kept aside.
     pub(in crate::engine) fail_letting_go: bool,
     /// A test's gate on noting what a check read: while it's held, a check librqbit ended isn't noted,

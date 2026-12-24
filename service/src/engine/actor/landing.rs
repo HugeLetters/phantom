@@ -88,7 +88,11 @@ impl Actor {
     pub(super) fn parked(&mut self, message: Message) -> Option<Message> {
         let Some(landing) = &mut self.hooks.landing else { return Some(message) };
         match message {
-            Message::AddFinished { .. } | Message::Claim { .. } | Message::Probed { .. } | Message::OffRead { .. } => {
+            Message::AddFinished { .. }
+            | Message::Claim { .. }
+            | Message::Probed { .. }
+            | Message::OffRead { .. }
+            | Message::Rechecked { .. } => {
                 landing.parked.get_mut().unwrap().push(message);
                 None
             }
@@ -218,6 +222,7 @@ fn kind(message: &Message) -> &'static str {
         Message::Probed { .. } => "Probed",
         Message::FilesChanged(_) => "FilesChanged",
         Message::OffRead { .. } => "OffRead",
+        Message::Rechecked { .. } => "Rechecked",
         Message::Initialized(_) => "Initialized",
         Message::Space(_) => "Space",
         Message::DefaultFolder(..) => "DefaultFolder",
@@ -239,7 +244,8 @@ fn order(message: &Message) -> (u8, TorrentId, usize) {
         Message::AddFinished { id, .. } => (6, *id, 0),
         Message::Claim { id, .. } => (7, *id, 0),
         Message::OffRead { id, index, .. } => (8, *id, *index),
-        _ => (9, 0, 0),
+        Message::Rechecked { id, .. } => (9, *id, 0),
+        _ => (10, 0, 0),
     }
 }
 
