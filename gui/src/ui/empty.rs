@@ -3,7 +3,7 @@
 use client::display::Sentence;
 use rune::{El, col, el, text};
 
-use super::Ui;
+use super::{Role, Ui};
 
 /// The widest the hint of an area that has nothing to show gets, which the smallest window has room for.
 const HINT_WIDTH: f32 = 420.0;
@@ -16,7 +16,7 @@ impl Ui {
             .h_full()
             .center()
             .gap(self.spacing.s3)
-            .child(text(title.to_owned()).font(self.k.ty.body_medium).color(self.k.c.text_base))
+            .child(self.text(Role::Heading, title).large().build())
             .children((!hint.is_empty()).then(|| text(hint.to_owned()).font(self.k.ty.text_small).color(self.k.c.text_muted)))
     }
 
@@ -32,7 +32,7 @@ impl Ui {
             .center()
             .gap(self.spacing.s3)
             .px(self.spacing.s7)
-            .child(text(title.to_owned()).font(self.k.ty.body_medium).color(self.k.c.text_base))
+            .child(self.text(Role::Heading, title).large().build())
             .children(hint)
             .children(action.map(|action| el().mt(self.spacing.s3).child(action)))
     }

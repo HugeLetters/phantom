@@ -32,7 +32,7 @@ use std::rc::Rc;
 
 use super::ground::{Ground, marked};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
-use super::{Icon, ToggleKind, Tone, Ui};
+use super::{Cut, Icon, Role, ToggleKind, Tone, Ui};
 
 /// How big a chip is, square.
 const CHIP: f32 = 22.0;
@@ -682,7 +682,7 @@ impl Ui {
             let glyph = if open { k.glyph.chevron_down } else { k.glyph.caret_right };
             head = head.child(icon(glyph, 12.0).color(k.c.text_muted).a11y_hidden());
         }
-        head = head.child(text(title.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).wrap());
+        head = head.child(self.text(Role::Heading, title).cut(Cut::Wrap).build());
         let left = col()
             .key(format!("{key}-{}", if open.is_some() { "section" } else { "title" }))
             .w_full()
@@ -905,10 +905,10 @@ impl Ui {
     ) -> El {
         let body_key = key.clone();
         let body = |ui: &Ui| {
-            let (k, ListRowParts { picture, chips, remove }) = (&ui.k, parts(ui));
-            let name = text(label.to_owned()).key("name").font(k.ty.text_small.lh(NAME_LH)).color(k.c.text_base);
+            let ListRowParts { picture, chips, remove } = parts(ui);
+            let name = ui.text(Role::Name, label).cut(Cut::Middle).line(NAME_LH).build().key("name");
             let chips = (!chips.is_empty()).then(|| row().gap(CHIPS_APART).children(chips).mt(NAME_CHIPS));
-            let words = col().grow(1.0).shrink().min_w(0.0).child(name.truncate_middle().a11y_hidden()).children(chips);
+            let words = col().grow(1.0).shrink().min_w(0.0).child(name.a11y_hidden()).children(chips);
             let remove = remove.map(|remove| el().group_opacity(0.0, 1.0).child(remove));
             row()
                 .key(body_key)

@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use rune::{El, KeyEvent, Tx, col, el, row, text};
 
-use super::Ui;
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
+use super::{Cut, Role, Ui};
 
 /// The widest a dialog gets.
 const WIDTH: f32 = 520.0;
@@ -138,34 +138,17 @@ impl Ui {
         self.surface_room(&Asks { key: "", title: "", name: None, window }.surface()).width
     }
 
-    /// A dynamic value in a dialog that isn't a path (a name), muted, on one line in `room` points: cut in
-    /// its middle when too long, with the whole value in a tooltip while it's cut. A path is [`Ui::path`]'s.
-    pub fn dialog_value(&self, value: &str, room: f32) -> El {
-        let k = &self.k;
-        let shown = super::shorten_middle(value, |t| self.caption_fits(t, room));
-        let line = text(shown.clone()).font(k.ty.text_small).color(k.c.text_muted).truncate_middle().shrink().min_w(0.0);
-        // If rune cuts it too (the room is an estimate), its own tooltip shows the whole.
-        match shown == value {
-            true => line.help_when_truncated(value),
-            false => line.help(value),
-        }
-    }
-
     /// Small text in a dialog, `muted` or not, one line that never shrinks.
     pub fn dialog_small(&self, s: &str, muted: bool) -> El {
         let k = &self.k;
         text(s.to_owned()).font(k.ty.text_small).color(if muted { k.c.text_muted } else { k.c.text_base })
     }
 
-    /// `names` one to a line, each cut in the middle where it's too long for the dialog (whole on
+    /// `names`, each a `role`, one to a line, each cut in the middle where it's too long for the dialog (whole on
     /// hover), then `more` under them when there is any.
-    pub fn dialog_names(&self, key: &str, names: &[String], more: Option<String>, window: Option<(f32, f32)>) -> El {
+    pub fn dialog_names(&self, key: &str, role: Role, names: &[String], more: Option<String>, window: Option<(f32, f32)>) -> El {
         let room = self.dialog_room(window);
-        let lines = names.iter().map(|name| {
-            let shown = super::shorten_middle(name, |t| self.caption_fits(t, room));
-            let line = text(shown.clone()).font(self.k.ty.text_small).color(self.k.c.text_base).max_lines(1);
-            if shown == *name { line } else { line.help(name.clone()) }
-        });
+        let lines = names.iter().map(|name| self.text(role, name).cut(Cut::Middle).room(room).whole_on_hover().build());
         let more = more.map(|m| self.dialog_line(&m).key(format!("{key}-more")));
         col().key(key.to_owned()).w_full().gap(self.spacing.s2).children(lines).children(more)
     }

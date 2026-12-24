@@ -36,6 +36,7 @@ mod space;
 mod streaming;
 mod surfaces;
 mod tab;
+mod text;
 mod tooltips;
 mod undo;
 mod undo_place;

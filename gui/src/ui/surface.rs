@@ -14,13 +14,14 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use rune::{BoolHandler, El, KeyEvent, Tx, TxHandler, col, el, row, text};
+use rune::{BoolHandler, El, KeyEvent, Tx, TxHandler, col, el, row};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, popover};
 
 use super::Ui;
 use super::ground::Ground;
 use super::layer::{Hung, SCRIM};
 use super::wiring::{ButtonWiring, Flags, Parts, Press, Tracked, handler};
+use super::{Cut, Role};
 
 /// How far over the page a surface is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,7 +304,6 @@ fn phantom_room(ui: &Ui, data: &SurfaceData) -> Room {
 /// In Dark it's lighter than the window, with a hairline border, so it stands out from what it covers.
 fn phantom_dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
     let k = &ui.k;
-    let c = &k.c;
     let key = data.key;
     let dismiss = wiring.close(|_| {
         IconButton::new(k.glyph.close)
@@ -313,7 +313,9 @@ fn phantom_dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &Sur
             .build(k)
             .size(ui.spacing.dismiss, ui.spacing.dismiss)
     });
-    let title = text(data.title.to_owned()).key(format!("{key}-title")).font(k.ty.ui_medium.lh(TITLE_LINE)).color(c.text_base).wrap();
+    // Beside the ×, which hangs out by 2 points.
+    let room = phantom_room(ui, data).width - ui.spacing.s6 - (ui.spacing.dismiss - 2.0);
+    let title = ui.text(Role::Title, data.title).cut(Cut::Wrap).room(room).line(TITLE_LINE).build().key(format!("{key}-title"));
     let head = row()
         .key("header")
         .w_full()
@@ -363,7 +365,7 @@ fn phantom_sheet(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &Surf
         .px(ui.spacing.s7)
         .pt(ui.spacing.s7)
         .pb(ui.spacing.s4)
-        .child(text(data.title.to_owned()).font(k.ty.ui_medium.lh(16.0)).color(k.c.text_base));
+        .child(ui.text(Role::Title, data.title).line(16.0).build());
     let panel = col()
         .w_full()
         .shrink()

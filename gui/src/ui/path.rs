@@ -3,16 +3,16 @@
 use std::path::{Component, Path, PathBuf};
 
 use client::display::{Piece, Sentence};
-use rune::{El, icon, row, text};
+use rune::{El, icon, row};
 
-use super::{Icon, Tone, Ui};
+use super::{Cut, Icon, Role, Tone, Ui};
 
 /// How big the icon before a path is.
 const ICON: f32 = 14.0;
 
 impl Ui {
     /// `path`, the one way the app shows a path as a value: small, muted, regular weight, on one
-    /// line, cut in pairs of segments from the outside in ([`shorten_path`](super::shorten_path)), the whole
+    /// line, cut in pairs of segments from the outside in ([`shorten_path`](super::text::shorten_path)), the whole
     /// path on hover. The text is keyed `key`, its line `{key}-line` (its width is `room`
     /// as laid out last, `None` before the first layout), the icon `{key}-icon`.
     ///
@@ -37,7 +37,7 @@ impl Ui {
     /// [`Ui::path`] as a builder, for a path shown as its place shows text: in a table's cells, or
     /// below a folder the place already names.
     pub fn path_of<'a>(&'a self, key: &str, path: &'a Path) -> PathView<'a> {
-        PathView { ui: self, key: key.to_owned(), path, whole: None, room: None, changeable: false, cell: false, lit: false, note: None }
+        PathView { ui: self, key: key.to_owned(), path, whole: None, room: None, changeable: false, cell: false, note: None }
     }
     /// The line of a path that can't be reached, in its place and as tall as it: the warning icon
     /// and `why`, on one line in `room` (its width as laid out last): the paths `why` names each have
@@ -65,12 +65,12 @@ impl Ui {
 
     /// An icon (if any) and `words`, one line as tall as the others of its kind.
     fn path_line(&self, key: &str, mark: Option<(Icon, rune::Color)>, words: El) -> El {
-        self.path_line_in(key, self.k.ty.text_small, mark, words)
+        self.path_line_in(key, Role::Path, mark, words)
     }
 
-    /// [`path_line`](Self::path_line) for words set in `font`.
-    fn path_line_in(&self, key: &str, font: rune::TextStyle, mark: Option<(Icon, rune::Color)>, words: El) -> El {
-        let height = rune::text::measure("Ag", &[], font, None).1.max(ICON);
+    /// [`path_line`](Self::path_line) for words set as `role`.
+    fn path_line_in(&self, key: &str, role: Role, mark: Option<(Icon, rune::Color)>, words: El) -> El {
+        let height = self.text(role, "Ag").height().max(ICON);
         let mut line = row().key(format!("{key}-line")).w_full().h(height).gap(self.spacing.s3).center_y();
         if let Some((glyph, color)) = mark {
             line = line.child(icon(self.icon(glyph), ICON).color(color).key(format!("{key}-icon")));
@@ -88,7 +88,6 @@ pub struct PathView<'a> {
     room: Option<f32>,
     changeable: bool,
     cell: bool,
-    lit: bool,
     note: Option<String>,
 }
 
@@ -112,15 +111,9 @@ impl PathView<'_> {
         self
     }
 
-    /// In a table's cell: its font and ink, its row's height, where it's the row's own name.
+    /// In a table's cell, where it's the row's own name: a [`Role::Item`], its hover on the whole cell.
     pub fn in_cell(mut self) -> Self {
         self.cell = true;
-        self
-    }
-
-    /// In the text's own color, not muted: the one of a list that's being asked about.
-    pub(super) fn lit(mut self) -> Self {
-        self.lit = true;
         self
     }
 
@@ -134,14 +127,12 @@ impl PathView<'_> {
         let ui = self.ui;
         let home = crate::platform::tilde_home();
         let whole = self.whole.as_deref().unwrap_or(self.path).display().to_string();
-        let Shown { text: mut shown, drive } = shown(self.path, home.as_deref(), &crate::platform::volumes());
-        let (font, ink) = if self.cell { (ui.cell_font(), ui.cell_ink()) } else { (ui.k.ty.text_small, ui.k.c.text_muted) };
-        let ink = if self.lit { ui.k.c.text_base } else { ink };
-        if let Some(room) = self.room {
-            let icons = usize::from(self.changeable) as f32 * (ICON + ui.spacing.s3) + usize::from(drive) as f32 * (ICON + ui.spacing.s2);
-            shown = super::shorten_path(&shown, room - icons, |t| rune::text::measure(t, &[], font, None).0);
-        }
-        let words = text(shown).font(font).color(ink).key(self.key.clone()).truncate_middle().help(whole);
+        let Shown { text: shown, drive } = shown(self.path, home.as_deref(), &crate::platform::volumes());
+        let role = if self.cell { Role::Item } else { Role::Path };
+        let icons = usize::from(self.changeable) as f32 * (ICON + ui.spacing.s3) + usize::from(drive) as f32 * (ICON + ui.spacing.s2);
+        let words = ui.text(role, &shown).cut(Cut::Path).room(self.room.map(|room| room - icons));
+        let ink = words.ink();
+        let words = words.build().key(self.key.clone()).help(whole);
         // In a cell, the whole cell shows the hover, as a table's text does.
         let words = if self.cell { words.w_full() } else { words };
         let words = match self.note {
@@ -160,7 +151,7 @@ impl PathView<'_> {
             false => words,
         };
         let mark = self.changeable.then_some((Icon::Folder, ui.k.c.text_muted));
-        ui.path_line_in(&self.key, font, mark, words)
+        ui.path_line_in(&self.key, role, mark, words)
     }
 }
 
