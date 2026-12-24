@@ -291,6 +291,55 @@ fn next_follows_the_table() {
     table(<M as machine::Machine>::next, &rows, &[]);
 }
 
+/// A set answers the change it made, the newest listed, and none for the value the setting has; an
+/// undo answers the change it took back. One refused leaves the state as it was.
+#[test]
+fn a_set_and_an_undo_answer_their_change() {
+    let mut state = State::new(plain(), 1);
+    let look = |_: &AbsolutePath| Some(Unavailable::DriveNotConnected { name: "MyDisk".into() });
+    let upnp = SettingChange { seq: 1, name: SettingName::Upnp, by: Some(7) };
+    assert_eq!(state.set(Setting::Upnp(Some(false)), Some(7), look), Ok(Some(upnp.clone())));
+    assert_eq!(state.set(Setting::Upnp(Some(false)), Some(8), look), Ok(None), "the value it has");
+    let awake = SettingChange { seq: 2, name: SettingName::KeepAwake, by: None };
+    assert_eq!(state.set(Setting::KeepAwake(Some(true)), None, look), Ok(Some(awake.clone())));
+    let before = state.clone();
+    let refused = state.set(Setting::DefaultDestination(Some(folder("/Volumes/MyDisk"))), None, look);
+    assert!(matches!(refused, Err(Refusal::DefaultDestination { .. })), "{refused:?}");
+    assert_eq!(state, before);
+    assert_eq!([state.undo(), state.undo()], [Ok(awake), Ok(upnp)], "newest first");
+    assert_eq!(state.settings, plain());
+    assert_eq!(state.undo(), Err(Refusal::NothingToUndo));
+}
+
+/// Clients see the port setting saved while it's the port in use, and the one the engine was
+/// started with while it isn't: a pinned one taken, or a restart still to come.
+#[test]
+fn clients_see_the_port_the_engine_runs_with() {
+    let [picked, pinned] = [ListenPort::Picked(p(6881)), ListenPort::Pinned(p(6881))];
+    let rows = [
+        (picked, picked, 6881, picked),
+        (pinned, picked, 6881, pinned),
+        (pinned, pinned, 50000, pinned),
+        (ListenPort::Pinned(p(7000)), picked, 6881, picked),
+    ];
+    let missing = Some(Unavailable::FolderMissing { path: folder("/films") });
+    for (saved, started, on, seen) in rows {
+        let settings = Settings { listen_port: Some(saved), ..custom() };
+        let clients = settings.for_clients(Listening { port: started, on: p(on) }, missing.clone());
+        let expected = proto::Settings {
+            default_destination: Some(folder("/films")),
+            default_destination_unavailable: missing.clone(),
+            listen_port: seen,
+            listening_on: p(on),
+            upnp: false,
+            keep_awake: true,
+            speed_limits: custom().speed_limits,
+            seeding: custom().seeding,
+        };
+        assert_eq!(clients, expected, "saved {saved:?}, started with {started:?}, on {on}");
+    }
+}
+
 /// The port in use, set to be kept or pinned: nothing to do. With a pinned one taken, so the engine
 /// listens on another, picking the port again restarts it (#1359).
 #[test]

@@ -26,10 +26,6 @@ pub(crate) trait Effects: Send + Sync + 'static {
     /// service is stopping.
     fn engine(&self) -> impl Future<Output = Result<Lease, Refusal>> + Send;
 
-    /// The settings as the actor last published them, as clients see them with what `running`
-    /// listens on.
-    fn client_settings(&self, running: &Running) -> proto::Settings;
-
     /// The settings changed: counts up [`proto::Configured::at`], so every subscriber sends them
     /// again. The new count.
     fn configured(&self) -> u64;
@@ -154,37 +150,37 @@ impl Core {
     /// at as an add's is: one that doesn't exist is never created. One that changes the value is a
     /// settings change, `by` the client's id for it, from the moment it's saved.
     async fn set(&mut self, service: &impl Effects, setting: Setting, by: Option<u64>) -> Result<proto::SettingSet, Failure> {
-        let set = rules::Command::set(setting, by, |folder| Destination::parse(folder.clone()).err());
-        let after = rules::decide(&self.state, &rules::Event::Command(set))?;
-        self.apply(service, after).await
+        // Before the change is worked out: the first start, if it's still to come, picks the port.
+        let running = self.engine(service).await?;
+        let mut after = self.state.clone();
+        let change = after.set(setting, by, |folder| Destination::parse(folder.clone()).err())?;
+        let (settings, at) = self.apply(service, running, after).await?;
+        Ok(proto::SettingSet { settings, change, at })
     }
 
     /// Undoes the newest settings change: its setting goes back to what it was, as [`rules`]
-    /// decide. Taken off first, so one refused is gone.
+    /// decide. Taken off first, so one that fails is gone.
     async fn undo(&mut self, service: &impl Effects) -> Result<proto::SettingUndone, Failure> {
-        let after = rules::decide(&self.state, &rules::Event::Command(rules::Command::Undo))?;
-        let change = self.state.changes.newest().cloned().expect("an undo decided takes the newest");
+        let running = self.engine(service).await?;
+        let mut after = self.state.clone();
+        let change = after.undo()?;
         self.state.changes = after.changes.clone();
         self.published();
         service.configured();
-        let settings = self.apply(service, after).await?.settings;
+        let (settings, _) = self.apply(service, running, after).await?;
         Ok(proto::SettingUndone { change, settings })
     }
 
     /// Goes to the settings decided `after`, carrying out what [`rules::next`] says. UPnP, or
     /// a port the engine doesn't listen on, has `main`'s loop restart it, and is answered once it's
-    /// back.
-    async fn apply(&mut self, service: &impl Effects, after: rules::State) -> Result<proto::SettingSet, Failure> {
-        // Refused before anything is saved, as when the service is stopping: what's saved is what's
-        // applied. Let go before a restart, which waits for every holder of the engine.
-        let running = self.engine(service).await?;
+    /// back: with the settings as clients see them, and the count they were sent at.
+    async fn apply(&mut self, service: &impl Effects, running: Lease, after: rules::State) -> Result<(proto::Settings, u64), Failure> {
         super::save(&after.settings, &self.dir)?;
-        let before = std::mem::replace(&mut self.state.settings, after.settings.clone());
-        let before = rules::State { settings: before, changes: self.state.changes.clone() };
+        self.state.settings = after.settings.clone();
         // The settings as saved; their change once it's carried out, with the count.
         self.published();
         let mut restarts = false;
-        while let Some(todo) = rules::next(&after, &self.world, running.listening_on) {
+        while let Some(todo) = rules::next(&after, &self.world, running.listening.on) {
             match &todo {
                 rules::Do::KeepAwake(on) => service.keep_awake(*on),
                 // Once the change is in: the next engine starts with every setting.
@@ -196,15 +192,15 @@ impl Core {
             self.world = rules::carried_out(&self.world, &todo, &after);
         }
         self.world = after.settings.clone();
+        // Let go before a restart, which waits for every holder of the engine.
         drop(running);
         self.state = after;
         self.published();
-        let change = self.state.made_since(&before);
         let at = service.configured();
         if restarts {
             self.restart(service).await?;
         }
-        Ok(proto::SettingSet { settings: service.client_settings(&*self.engine(service).await?), change, at })
+        Ok((self.engine(service).await?.settings(&self.state.settings), at))
     }
 
     /// The engine, to carry a change out on, once it's up. A change that came while the service

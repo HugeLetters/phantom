@@ -65,9 +65,8 @@ pub(crate) struct Service {
 /// The engine and the settings it was started with.
 pub(crate) struct Running {
     pub(crate) engine: Engine,
-    pub(crate) listening_on: NonZeroU16,
-    /// The port setting it was started with.
-    listen_port: proto::ListenPort,
+    /// The port setting it was started with, and the port it listens on.
+    pub(crate) listening: Listening,
     /// How many requests hold this engine now ([`Lease`]), for a restart to wait on.
     leases: watch::Sender<usize>,
 }
@@ -103,7 +102,12 @@ impl Drop for Lease {
 
 impl Running {
     fn new(engine: Engine, listening_on: NonZeroU16, listen_port: proto::ListenPort) -> Self {
-        Self { engine, listening_on, listen_port, leases: watch::channel(0).0 }
+        Self { engine, listening: Listening { port: listen_port, on: listening_on }, leases: watch::channel(0).0 }
+    }
+
+    /// `settings` as clients see them, with what it listens on and reaches.
+    pub(crate) fn settings(&self, settings: &Settings) -> proto::Settings {
+        settings.for_clients(self.listening, self.engine.default_unavailable())
     }
 
     /// Starts the engine as `settings` say, deciding the port ([`settings::start_listening`]),
@@ -140,10 +144,6 @@ impl streaming::Files for Service {
 impl Effects for Service {
     fn engine(&self) -> impl Future<Output = Result<Lease, Refusal>> + Send {
         self.running()
-    }
-
-    fn client_settings(&self, running: &Running) -> proto::Settings {
-        self.settings(running)
     }
 
     fn configured(&self) -> u64 {
@@ -827,7 +827,7 @@ impl Service {
             Request::Undo => Response::Undone(self.running().await?.engine.undo().await?),
             Request::Subscribe { .. } => unreachable!("handled by serve_requests"),
             Request::Reach => Response::Reach(self.running().await?.engine.reach()),
-            Request::Settings => Response::Settings(self.settings(&*self.running().await?)),
+            Request::Settings => Response::Settings(self.running().await?.settings(&self.settings.now().settings)),
             Request::SetSetting { setting, by } => Response::SettingSet(self.set(setting, by).await?),
             Request::UndoSetting => Response::SettingUndone(self.undo_setting().await?),
             Request::Shutdown => unreachable!("handled by serve_requests"),
@@ -840,27 +840,7 @@ impl Service {
         let running = self.running.borrow().clone()?;
         let at = *self.configured.borrow();
         let now = self.settings.now();
-        Some(proto::Configured { at, settings: self.view(&running, &now.settings), changes: now.changes.listed() })
-    }
-
-    fn settings(&self, running: &Running) -> proto::Settings {
-        self.view(running, &self.settings.now().settings)
-    }
-
-    /// `settings` as clients see them, with what `running` listens on and reaches.
-    /// While it restarts for another port, the port is the one it was started with.
-    fn view(&self, running: &Running, settings: &Settings) -> proto::Settings {
-        let listen_port = settings.listen_port.filter(|port| port.port() == running.listening_on);
-        proto::Settings {
-            default_destination: settings.default_destination.clone(),
-            default_destination_unavailable: running.engine.default_unavailable(),
-            listen_port: listen_port.unwrap_or(running.listen_port),
-            listening_on: running.listening_on,
-            upnp: settings.upnp,
-            keep_awake: settings.keep_awake,
-            speed_limits: settings.speed_limits,
-            seeding: settings.seeding,
-        }
+        Some(proto::Configured { at, settings: running.settings(&now.settings), changes: now.changes.listed() })
     }
 
     /// The settings and their changes now.
@@ -925,7 +905,7 @@ mod set_tests {
     }
 
     /// An engine off the network, its data in `dir`.
-    async fn offline_engine(dir: &std::path::Path) -> Engine {
+    pub(super) async fn offline_engine(dir: &std::path::Path) -> Engine {
         let config = engine::Config::new(dir.to_owned(), dir.join("downloads"), 0, false, Default::default(), Default::default());
         Engine::start(engine::Config { offline: true, ..config }).await.unwrap()
     }
@@ -1238,22 +1218,22 @@ mod set_tests {
                 let (service, running) = with_engine(dir.path()).await;
                 let start = service.rules();
                 let answered = two_clients(&service, [first, second].map(|changes| changes.into_iter().map(Some).collect())).await;
-                let mut taken: Vec<(u64, rules::Event, Option<proto::SettingChange>)> = Vec::new();
+                let look = |folder: &proto::AbsolutePath| Destination::parse(folder.clone()).err();
+                let mut taken: Vec<(u64, (Setting, u64), Option<proto::SettingChange>)> = Vec::new();
                 for (setting, by, answer) in answered {
-                    let event = rules::Event::Command(rules::Command::set(setting.unwrap(), Some(by), |folder| Destination::parse(folder.clone()).err()));
+                    let setting = setting.unwrap();
                     match answer {
-                        Ok(Answer::Set(set)) => taken.push((set.at, event, set.change)),
-                        Err(Failure::Refused(refusal)) => prop_assert_eq!(rules::decide(&start, &event).err(), Some(refusal), "refused whatever came first"),
+                        Ok(Answer::Set(set)) => taken.push((set.at, (setting, by), set.change)),
+                        Err(Failure::Refused(refusal)) => prop_assert_eq!(start.clone().set(setting, Some(by), look).err(), Some(refusal), "refused whatever came first"),
                         other => prop_assert!(false, "{:?}", other.map(drop)),
                     }
                 }
                 taken.sort_by_key(|(at, ..)| *at);
                 prop_assert!(taken.windows(2).all(|w| w[0].0 < w[1].0), "one at a time: each its own count");
                 let mut state = start;
-                for (_, event, change) in &taken {
-                    let next = rules::decide(&state, event).expect("taken, so decided");
-                    prop_assert_eq!(change, &next.made_since(&state), "answered as the machine decides it, in the order taken");
-                    state = next;
+                for (_, (setting, by), change) in taken {
+                    let made = state.set(setting, Some(by), look).expect("taken, so decided");
+                    prop_assert_eq!(change, made, "answered as the machine decides it, in the order taken");
                 }
                 prop_assert_eq!(&service.rules(), &state, "nothing lost");
                 prop_assert_eq!(&settings::load(dir.path()).unwrap().value, &state.settings, "and saved");
@@ -1315,25 +1295,20 @@ mod set_tests {
                 let running = Arc::new(Running::new(engine, port, proto::ListenPort::Picked(port)));
                 let service = service(dir.path(), State::Idle { since: Instant::now() }, Some(running.clone()));
                 for step in steps {
-                    let before = service.rules();
-                    let (event, answer) = match step {
-                        Some(setting) => {
-                            let set = rules::Command::set(setting.clone(), Some(5), |folder| Destination::parse(folder.clone()).err());
-                            (set, service.set(setting, Some(5)).await.map(|set| set.change))
-                        }
-                        None => (rules::Command::Undo, service.undo_setting().await.map(|undone| Some(undone.change))),
+                    let mut expected = service.rules();
+                    let (decided, answer) = match step {
+                        Some(setting) => (
+                            expected.set(setting.clone(), Some(5), |folder| Destination::parse(folder.clone()).err()),
+                            service.set(setting, Some(5)).await.map(|set| set.change),
+                        ),
+                        None => (expected.undo().map(Some), service.undo_setting().await.map(|undone| Some(undone.change))),
                     };
-                    let decided = rules::decide(&before, &rules::Event::Command(event.clone()));
                     match (answer, decided) {
                         (Err(Failure::Refused(refusal)), Err(decided)) => prop_assert_eq!(refusal, decided),
-                        (Ok(change), Ok(decided)) => {
-                            prop_assert_eq!(&service.rules(), &decided, "kept as decided");
-                            let made = match event {
-                                rules::Command::Undo => before.changes.newest().cloned(),
-                                rules::Command::Set { .. } => decided.made_since(&before),
-                            };
+                        (Ok(change), Ok(made)) => {
+                            prop_assert_eq!(&service.rules(), &expected, "kept as decided");
                             prop_assert_eq!(change, made, "the change it answers is the one decided");
-                            prop_assert_eq!(&settings::load(dir.path()).unwrap().value, &decided.settings, "and saved");
+                            prop_assert_eq!(&settings::load(dir.path()).unwrap().value, &expected.settings, "and saved");
                         }
                         (answer, decided) => prop_assert!(false, "answered {:?}, decided {:?}", answer.map(drop), decided.map(drop)),
                     }
@@ -1346,6 +1321,79 @@ mod set_tests {
     }
 }
 
+/// A change sent before the first engine is up.
+#[cfg(test)]
+mod first_start_tests {
+    use proto::{Direction, ListenPort, SpeedLimit};
+
+    use super::*;
+
+    /// A service that hasn't started its engine yet: it counts the restarts asked for, and says when
+    /// a change waits for the engine.
+    struct Starting {
+        running: watch::Sender<Option<Arc<Running>>>,
+        waiting: watch::Sender<bool>,
+        restarts: std::sync::atomic::AtomicUsize,
+        dir: PathBuf,
+    }
+
+    /// The port its first start picks.
+    fn picked() -> NonZeroU16 {
+        NonZeroU16::new(51413).unwrap()
+    }
+
+    impl Effects for Starting {
+        async fn engine(&self) -> Result<Lease, Refusal> {
+            self.waiting.send_replace(true);
+            let mut running = self.running.subscribe();
+            let running = running.wait_for(Option::is_some).await.expect("the sender is self's").clone();
+            Ok(Lease::new(running.expect("waited for")))
+        }
+
+        fn configured(&self) -> u64 {
+            0
+        }
+
+        fn keep_awake(&self, _on: bool) {}
+
+        async fn ask_restart(&self) {
+            self.restarts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        async fn start(&self, settings: &mut Settings, _carried: engine::WaitingMoves) -> Result<Running> {
+            settings.listen_port = Some(ListenPort::Picked(picked()));
+            Ok(Running::new(set_tests::offline_engine(&self.dir).await, picked(), ListenPort::Picked(picked())))
+        }
+    }
+
+    /// The very first start picks the port while a change waits for its engine: the change keeps that
+    /// port, saved with it, and the engine isn't started again (#1360).
+    #[tokio::test]
+    async fn a_change_during_the_first_start_keeps_the_port_it_picks_and_restarts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (actor, core) = SettingsActor::new(rules::State::new(Settings::default(), 1), dir.path().to_owned());
+        let service = Arc::new(Starting {
+            running: watch::channel(None).0,
+            waiting: watch::channel(false).0,
+            restarts: Default::default(),
+            dir: dir.path().to_owned(),
+        });
+        tokio::spawn(core.run(Arc::downgrade(&service)));
+        let limit = SpeedLimit::new(SpeedLimit::MIN).unwrap();
+        let first_start = async {
+            service.waiting.subscribe().wait_for(|waiting| *waiting).await.unwrap();
+            let started = actor.start(Default::default()).await.unwrap();
+            service.running.send_replace(Some(Arc::new(started)));
+        };
+        let change = actor.set(Setting::SpeedLimit { direction: Direction::Download, limit: Some(limit) }, None);
+        let (answer, ()) = tokio::join!(change, first_start);
+        assert_eq!(service.restarts.load(std::sync::atomic::Ordering::SeqCst), 0, "no restart: {answer:?}");
+        let answered = answer.unwrap().settings;
+        assert_eq!((answered.listen_port, answered.speed_limits.download), (ListenPort::Picked(picked()), Some(limit)));
+        let saved = settings::load(dir.path()).unwrap().value;
+        assert_eq!((saved.listen_port, saved.speed_limits.download), (Some(ListenPort::Picked(picked())), Some(limit)), "saved");
+    }
+}
 #[cfg(test)]
 mod stop_tests {
     use super::*;

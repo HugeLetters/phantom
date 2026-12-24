@@ -1115,18 +1115,7 @@ impl MemoryService {
     /// started with decided, on the port, or, while another program has a pinned one, on a
     /// temporary port.
     fn current_settings(&self) -> Settings {
-        let stored = self.stored();
-        let Listening { port, on } = self.starting(self.running_with.listen_port);
-        Settings {
-            default_destination: stored.default_destination.clone(),
-            default_destination_unavailable: self.default_unavailable(),
-            listen_port: port,
-            listening_on: on,
-            upnp: stored.upnp,
-            keep_awake: stored.keep_awake,
-            speed_limits: stored.speed_limits,
-            seeding: stored.seeding,
-        }
+        self.stored().for_clients(self.starting(self.running_with.listen_port), self.default_unavailable())
     }
 
     /// Why the default destination can't be reached, while there is one and it can't.
@@ -1306,18 +1295,17 @@ impl MemoryService {
     /// `setting`, as `SetSetting` `by` the client's id, decided by the service's machine. The
     /// settings now.
     fn change_setting(&mut self, setting: Setting, by: Option<u64>) -> Result<proto::SettingSet, Failure> {
-        let before = self.settings.clone();
-        let set = rules::Command::set(setting, by, |folder| self.unreachable.get(&**folder).cloned());
-        let after = rules::decide(&before, &rules::Event::Command(set)).map_err(Failure::Refused)?;
+        let mut after = self.settings.clone();
+        let change = after.set(setting, by, |folder| self.unreachable.get(&**folder).cloned()).map_err(Failure::Refused)?;
         self.run_with(after)?;
-        Ok(proto::SettingSet { settings: self.current_settings(), change: self.settings.made_since(&before), at: self.settings_at })
+        Ok(proto::SettingSet { settings: self.current_settings(), change, at: self.settings_at })
     }
 
     /// Takes back the newest settings change, as `UndoSetting`: taken off first, so one whose
     /// restart fails is dropped all the same.
     fn undo_setting_now(&mut self) -> Result<proto::SettingUndone, Failure> {
-        let after = rules::decide(&self.settings, &rules::Event::Command(rules::Command::Undo)).map_err(Failure::Refused)?;
-        let change = self.settings.changes.newest().cloned().expect("an undo decided takes the newest");
+        let mut after = self.settings.clone();
+        let change = after.undo().map_err(Failure::Refused)?;
         if let Err(failed) = self.run_with(after.clone()) {
             self.settings.changes = after.changes;
             self.settings_changed(false);
