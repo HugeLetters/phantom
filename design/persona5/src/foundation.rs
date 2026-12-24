@@ -8,6 +8,7 @@
 //! or closed, and keeps all its layers at every state: a closed panel is still in the tree, at
 //! zero opacity and inert.
 
+pub mod text_r1;
 mod titled;
 
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, col, el, row, text};

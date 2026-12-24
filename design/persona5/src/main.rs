@@ -279,7 +279,9 @@ fn sheet(s: &S, p: &Parts) -> El {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let p = &themes::PARTS;
-    if let Some(b) = s.board {
+    if s.text_round {
+        foundation::text_r1::view(s)
+    } else if let Some(b) = s.board {
         destructive::view(s, b)
     } else if s.stage.is_some() {
         foundation::view(s, p)
@@ -408,6 +410,8 @@ fn main() {
                 common::set_theme(Theme::JoseShop);
                 s.status_flip = true;
             }),
+            // The text round (#1012), see foundation/text_r1.rs.
+            ("phantom-thieves-text", foundation::text_r1::scene),
             // The destructive button (#1012), see destructive.rs.
             ("phantom-thieves-destructive-rest", |s| s.board = Some(destructive::Board::Rest)),
             ("phantom-thieves-destructive-states", |s| s.board = Some(destructive::Board::States)),

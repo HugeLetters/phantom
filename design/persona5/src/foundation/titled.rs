@@ -31,7 +31,7 @@ const NAME_RED: &str = "#c8000f";
 /// The bar's tilt: the text's too, as in the game (2 to 3 degrees there; less here, for names).
 const BAR_TILT: f32 = 1.6;
 
-fn face(name: &str, size: f32) -> TextStyle {
+pub(super) fn face(name: &str, size: f32) -> TextStyle {
     let (family, weight) = match name {
         "besley" => ("Besley", 900.0),
         "jost" => ("Jost*", 800.0),
@@ -52,10 +52,10 @@ fn middle_cut(name: &str, keep: usize) -> String {
 }
 
 /// A title: what's before the file's name, the name, and what's after it.
-type Title = (&'static str, &'static str, &'static str);
+pub(super) type Title = (&'static str, &'static str, &'static str);
 
 /// The title in at most two lines of `w`, its name cut in the middle if it must be; and its height.
-fn title(font: TextStyle, (before, name, after): Title, w: f32, ink: Color, name_ink: Color) -> (El, f32) {
+pub(super) fn title(font: TextStyle, (before, name, after): Title, w: f32, ink: Color, name_ink: Color) -> (El, f32) {
     let most = font.line_height * 2.0 + 1.0;
     let mut keep = name.chars().count();
     loop {
@@ -126,7 +126,7 @@ fn look(opt: u8) -> Look {
 }
 
 /// The ×: the rim widens into the upper slab's top right corner, and a black × is cut in it (round 10).
-struct CloseMark {
+pub(super) struct CloseMark {
     /// Its middle, in the content's points.
     at: [f32; 2],
     tilt: f32,
@@ -135,7 +135,7 @@ struct CloseMark {
 }
 
 impl CloseMark {
-    fn of(quads: &[Quad; 2]) -> CloseMark {
+    pub(super) fn of(quads: &[Quad; 2]) -> CloseMark {
         let [left, corner, foot, _] = quads[0];
         let unit = |a: [f32; 2], b: [f32; 2]| {
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -150,7 +150,7 @@ impl CloseMark {
         CloseMark { at, tilt: (-u[1]).atan2(-u[0]), patch: moved(&patch, -at[0], -at[1]) }
     }
 
-    fn draw(self, s: &S) -> El {
+    pub(super) fn draw(self, s: &S) -> El {
         /// The box that takes the pointer.
         const HIT: f32 = 32.0;
         let (hov, prs) = hp(s, "d-close");
@@ -363,7 +363,7 @@ fn within(k: f32, quads: &[Quad; 2], edge: [f32; 2], (x0, y0): (f32, f32)) -> f3
 /// Round 7: what still moves inside the scaled dialog. The slabs fan out to their own tilts first,
 /// and the content shows only once they lie still under it, well before the scale peaks; closing,
 /// the content is gone before they fold.
-fn one_pose(lf: Result<f32, f32>) -> StackPose {
+pub(super) fn one_pose(lf: Result<f32, f32>) -> StackPose {
     let fade = |x: f32| x.clamp(0.0, 1.0);
     let fan = |k: f32| [-0.2, 0.15].map(|t| (1.0, t * k));
     match lf {
@@ -401,14 +401,14 @@ enum Kind {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Edge {
+pub(super) struct Edge {
     kind: Kind,
     /// All its widths' scale: under 1 where the window has no room for it.
     k: f32,
 }
 
 impl Edge {
-    fn of(opt: u8, seed: u32) -> Edge {
+    pub(super) fn of(opt: u8, seed: u32) -> Edge {
         let kind = match opt {
             30 => Kind::Shadow,
             31 => Kind::Frame,
@@ -433,7 +433,7 @@ impl Edge {
     }
 
     /// Its size where the slabs lie this near the window's edge: it stops 2 points short of it.
-    fn fitted(self, quads: &[Quad; 2], (x0, y0): (f32, f32), (win_w, win_h): (f32, f32)) -> Edge {
+    pub(super) fn fitted(self, quads: &[Quad; 2], (x0, y0): (f32, f32), (win_w, win_h): (f32, f32)) -> Edge {
         let room = quads.iter().flatten().fold([f32::MAX; 2], |r, p| {
             let (x, y) = (x0 + p[0], y0 + p[1]);
             [r[0].min(x).min(y), r[1].min(win_w - x).min(win_h - y)]
@@ -511,7 +511,7 @@ fn widened(q: &[[f32; 2]], ends: [[f32; 2]; 4]) -> Vec<[f32; 2]> {
 }
 
 /// The two slabs over the window, in round 5's pop-in.
-fn posed_slabs(quads: &[Quad; 2], pose: &StackPose, edge: Edge, (x0, y0): (f32, f32)) -> El {
+pub(super) fn posed_slabs(quads: &[Quad; 2], pose: &StackPose, edge: Edge, (x0, y0): (f32, f32)) -> El {
     let (win_w, win_h) = crate::win();
     let posed = std::array::from_fn(|i| {
         let (q, (k, turn)) = (&quads[i], pose.slabs[i]);

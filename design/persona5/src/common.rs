@@ -29,6 +29,15 @@ pub fn jose_shop() -> bool {
     JOSE_SHOP.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The text round's direction ([`crate::foundation::text_r1`]), 1–3; 0 outside it: the text as it was.
+static TEXT_DIR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub fn set_text_dir(d: u8) {
+    TEXT_DIR.store(d, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn text_dir() -> u8 {
+    TEXT_DIR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The theme's main color: red, or Jose's blue.
 pub fn red() -> Color {
     if jose_shop() { hex("#1f4fe0") } else { hex("#e60012") }
@@ -107,6 +116,10 @@ pub fn caps(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(700.0)).family(Family::Named(JOSE_SHOP_FAMILY)).tracking(0.3);
     }
+    if text_dir() > 0 {
+        // The settled bars' numbers (#1012) are in Jost Heavy.
+        return TextStyle::new(size, 800.0).family(Family::Named("Jost*"));
+    }
     TextStyle::new(size, weight).family(Family::Named(faced("Avenir Next Condensed"))).tracking(0.4)
 }
 pub fn sans(size: f32, weight: f32) -> TextStyle {
@@ -118,6 +131,9 @@ pub fn sans(size: f32, weight: f32) -> TextStyle {
 pub fn figures(size: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, 500.0).family(Family::Named(JOSE_SHOP_FAMILY)).features("'tnum' 1");
+    }
+    if text_dir() > 0 {
+        return TextStyle::new(size + 1.0, 800.0).family(Family::Named("Jost*")).italic().features("'tnum' 1");
     }
     TextStyle::new(size, 600.0).family(Family::Named(faced("Avenir Next Condensed"))).features("'tnum' 1")
 }
@@ -167,6 +183,8 @@ pub struct S {
     pub stage: Option<crate::foundation::Stage>,
     /// The destructive button's sheets and close-ups (`destructive`).
     pub board: Option<crate::destructive::Board>,
+    /// The text round's windows (`foundation::text_r1`).
+    pub text_round: bool,
 }
 
 impl S {
@@ -188,6 +206,7 @@ impl S {
             play: false,
             stage: None,
             board: None,
+            text_round: false,
         }
     }
 
@@ -405,5 +424,9 @@ pub const COLS: [(&str, f32); 7] =
 
 /// The columns that fit: a narrow window keeps the first three, as Phantom's list drops the rest.
 pub fn cols() -> &'static [(&'static str, f32)] {
-    if crate::win().0 < 800.0 { &COLS[..3] } else { &COLS }
+    /// The text round's: room for Peers' heading, which runs into Up's.
+    const TEXT: [(&str, f32); 7] =
+        [("Progress", 150.0), ("Status", 116.0), ("Size", 70.0), ("Down", 80.0), ("Up", 78.0), ("Peers", 64.0), ("ETA", 46.0)];
+    let all = if text_dir() > 0 { &TEXT } else { &COLS };
+    if crate::win().0 < 800.0 { &all[..3] } else { all }
 }

@@ -33,6 +33,10 @@ pub(crate) fn list_font(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, 600.0).family(Family::Named(JOSE_SHOP_FAMILY));
     }
+    if text_dir() == 3 && size > 13.0 {
+        // Besley runs wider: a size down, so a name still ends before its progress.
+        return TextStyle::new(size - 1.2, 900.0).family(Family::Named("Besley, Jost*"));
+    }
     TextStyle::new(size, weight.max(800.0)).family(Family::Named(faced("Optima")))
 }
 
@@ -369,7 +373,11 @@ pub(crate) fn progress(s: &S, t: &Torrent, w: f32) -> El {
     let (pw, ph) = (46.0, 17.0);
     // The pill reports the client's number as it is; only the bar is smoothed. A torrent still
     // fetching its info shows "??" while the report is 0, not while the smoothed bar is.
-    let pct = if t.kind == Kind::Fetching && reported_progress(s, t) <= 0.0 {
+    // An error's progress is unknown (#1012).
+    let unknown = text_dir() > 0 && t.kind == Kind::Error;
+    let zero = Torrent { progress: 0.0, ..*t };
+    let t = if unknown { &zero } else { t };
+    let pct = if unknown || t.kind == Kind::Fetching && reported_progress(s, t) <= 0.0 {
         "??".to_owned()
     } else {
         format!("{:.0}%", (reported_progress(s, t) * 100.0).floor())
@@ -402,9 +410,17 @@ pub(crate) fn progress(s: &S, t: &Torrent, w: f32) -> El {
         ink = paper();
     } else {
         pill = pill.fill(vec![[5.0, 0.0], [pw, 0.0], [pw - 5.0, ph], [0.0, ph]], paper());
+        // The settled bars' numbers: black, and grey where there's none.
+        if text_dir() > 0 {
+            ink = if pct == "??" { hex("#77736d") } else { black() };
+        }
     }
     let bar = el().size(bw, h).child(layer(sh, bw, h)).offset(twitch, 0.0);
-    let tag = el().size(pw, ph).center().child(layer(pill, pw, ph)).child(text(pct).font(caps(14.0, 900.0)).color(ink));
+    let tag = el()
+        .size(pw, ph)
+        .center()
+        .child(layer(pill, pw, ph))
+        .child(text(pct.clone()).font(caps(if text_dir() > 0 && pct.len() > 3 { 12.5 } else { 14.0 }, 900.0)).color(ink));
     row().w(w).items_center().gap(6.0).child(bar).child(tag)
 }
 
@@ -496,5 +512,8 @@ pub(crate) fn speed_cell(v: &str, down: bool, t: f32) -> El {
     let (pw, ph) = (66.0, 18.0);
     let corners = living(pw - 8.0, ph - 4.0, 2.5, t, key_seed(v) ^ down as u32);
     let slab = Shape::new().fill(moved(&corners, 4.0, 2.0), c);
-    el().size(pw, ph).center().child(layer(slab, pw, ph)).child(text(v.to_owned()).font(figures(13.0)).color(black()))
+    el().size(pw, ph)
+        .center()
+        .child(layer(slab, pw, ph))
+        .child(text(v.to_owned()).font(figures(if text_dir() > 0 { 11.0 } else { 13.0 })).color(black()))
 }
