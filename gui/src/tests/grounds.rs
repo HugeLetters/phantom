@@ -1,0 +1,158 @@
+//! Every part is built with the `Ui` of what it sits on (design/ui-kit.md §2): in a look whose ink
+//! differs by [`Ground`], every text and icon has the ink of the surface it's in. The surfaces are
+//! whatever the headless scenes show, and a scene added for a new one is held to it as well. What sits on
+//! what is the kit's own word: whatever makes a ground marks it (`ui::ground`), and anything over a
+//! window's page that no ground marks fails too.
+
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use rune::Color;
+use rune_kit::Kit;
+
+use super::*;
+use crate::scenes::{MAIN, SETTINGS, Scene};
+use crate::style::setting::{Setting, Values};
+use crate::style::theme::{Appearance, Looks};
+use crate::style::{Built, Style, ThemeHalf, phantom::PHANTOM};
+use crate::ui::{Ground, Grounds, Tokens, inked};
+
+const GROUNDS: [Ground; 4] = [Ground::Main, Ground::Secondary, Ground::Raised, Ground::Chosen];
+
+/// The ink of everything on `ground`, a color Phantom has nowhere.
+fn ink(ground: Ground) -> Color {
+    let [r, g, b] = match ground {
+        Ground::Main => [0.91, 0.13, 0.17],
+        Ground::Secondary => [0.11, 0.83, 0.19],
+        Ground::Raised => [0.23, 0.29, 0.97],
+        Ground::Chosen => [0.87, 0.79, 0.07],
+    };
+    Color { r, g, b, a: 1.0 }
+}
+
+/// Phantom, its ink telling the ground.
+struct Inked;
+
+static INKED: Inked = Inked;
+
+impl Style for Inked {
+    fn id(&self) -> &'static str {
+        "inked"
+    }
+    fn name(&self) -> &'static str {
+        "Inked"
+    }
+    fn parent(&self) -> Option<&'static dyn Style> {
+        Some(&PHANTOM)
+    }
+    fn settings(&self) -> &'static [Setting] {
+        PHANTOM.settings()
+    }
+    fn build(&self, settings: &Values) -> Built {
+        let parent = PHANTOM.build(settings);
+        let kit = |ground: Ground| -> Kit {
+            let mut kit = parent.tokens.clone();
+            inked(&mut kit, ink(ground));
+            kit
+        };
+        let on = |ground: Ground| Some(Tokens { kit: kit(ground), colors: parent.colors.clone() });
+        let grounds = Grounds { secondary: on(Ground::Secondary), raised: on(Ground::Raised), chosen: |_| Some(ink(Ground::Chosen)) };
+        Built { tokens: kit(Ground::Main), grounds, ..parent }
+    }
+}
+
+/// The ground whose ink `color` is, however see-through.
+fn told(color: Color) -> Option<Ground> {
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+    GROUNDS.into_iter().find(|g| {
+        let i = ink(*g);
+        near(i.r, color.r) && near(i.g, color.g) && near(i.b, color.b)
+    })
+}
+
+/// Checks what a window draws: each text and icon that isn't in the ink of what it sits on, in `wrong`;
+/// how many are, by ground, in `right`.
+fn check<S: 'static>(scene: &str, rt: &Runtime<S>, right: &[AtomicUsize; 4], wrong: &mut BTreeSet<String>) {
+    let elements = rt.elements();
+    for e in elements.iter().filter(|e| !e.exiting) {
+        let Some(built) = e.text_color.and_then(told) else { continue };
+        let mut above = Some(e);
+        let sits = loop {
+            let Some(at) = above else { break None };
+            if let Some(ground) = at.trace_name.and_then(|name| GROUNDS.into_iter().find(|g| name == g.mark())) {
+                break Some(ground);
+            }
+            above = at.parent.map(|i| &elements[i]);
+        };
+        if sits == Some(built) {
+            right[built as usize].fetch_add(1, Ordering::Relaxed);
+        } else {
+            wrong.insert(format!(
+                "{scene}: {:?} at {} is built for {built:?} and sits on {sits:?}",
+                e.text.as_deref().unwrap_or("an icon"),
+                e.path
+            ));
+        }
+    }
+}
+
+/// Sets both halves of `looks` in the inked look.
+fn ink_in(looks: &Rc<RefCell<Looks>>) {
+    for half in Appearance::BOTH {
+        let settings = looks.borrow().theme().get(half).settings.clone();
+        let settings =
+            if looks.borrow().theme().get(half).style.id() == PHANTOM.id() { settings } else { Values::defaults(PHANTOM.settings()) };
+        looks.borrow_mut().set(half, ThemeHalf { style: &INKED, settings });
+    }
+}
+
+/// Holds every one of `scenes` to it, in the window `open` makes of a scene.
+fn hold<W: 'static>(scenes: &'static [Scene<W>], open: fn(fn(&mut W)) -> Runtime<W>, shown: &[Ground]) {
+    let (next, right) = (AtomicUsize::new(0), [const { AtomicUsize::new(0) }; 4]);
+    let wrong = std::thread::scope(|threads| {
+        let work = || {
+            let mut wrong = BTreeSet::new();
+            while let Some((name, set)) = scenes.get(next.fetch_add(1, Ordering::Relaxed)) {
+                let mut rt = open(*set);
+                rt.frame(0.0);
+                settle(&mut rt);
+                check(name, &rt, &right, &mut wrong);
+            }
+            wrong
+        };
+        let all: Vec<_> = (0..4).map(|_| threads.spawn(work)).collect();
+        all.into_iter().flat_map(|t| t.join().expect("the scenes show")).collect::<BTreeSet<_>>()
+    });
+    assert!(wrong.is_empty(), "{} parts are built with the `ui` of another ground:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
+    for ground in shown {
+        assert!(right[*ground as usize].load(Ordering::Relaxed) > 0, "no scene shows a part on {ground:?}");
+    }
+}
+
+const ENV: Env = Env { system_dark: true, scale: 1.0 };
+
+#[test]
+fn every_part_of_the_main_window_is_built_for_what_it_sits_on() {
+    let open = |set: fn(&mut Phantom)| {
+        let mut s = Phantom::new(Box::new(MemoryService::new()));
+        set(&mut s);
+        ink_in(&s.looks);
+        let mut rt = Runtime::new(s, views::view, (960.0, 600.0), ENV);
+        rt.poll = Some(poll);
+        rt
+    };
+    hold(MAIN, open, &GROUNDS);
+}
+
+#[test]
+fn every_part_of_settings_is_built_for_what_it_sits_on() {
+    let open = |set: fn(&mut SettingsWindow)| {
+        let mut s = SettingsWindow::detached();
+        set(&mut s);
+        ink_in(&s.looks);
+        let mut rt = Runtime::new(s, views::settings::view, (760.0, 640.0), ENV);
+        rt.poll = Some(crate::settings_poll);
+        rt
+    };
+    hold(SETTINGS, open, &GROUNDS);
+}

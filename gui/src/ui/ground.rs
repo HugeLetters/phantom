@@ -1,0 +1,127 @@
+//! Grounds: what a part sits on ([design/ui-kit.md](../../../design/ui-kit.md) §2). A [`Ui`] carries the
+//! one it draws on, and whatever makes a new one (a dialog, a popover, a chosen row) hands what's in it a
+//! `Ui` of its own ([`Ui::on`]). No part takes its ground as an argument, and a style that draws otherwise
+//! on one asks [`Ui::ground`], never what color is under it.
+
+use std::borrow::Cow;
+
+use rune::{Color, El};
+use rune_kit::Kit;
+
+use super::Ui;
+use crate::style::Colors;
+
+/// What a part sits on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ground {
+    /// The window, with the panels and cards on it.
+    #[default]
+    Main,
+    /// A dialog or a sheet.
+    Secondary,
+    /// A popover, a menu, a tooltip, the command palette.
+    Raised,
+    /// A chosen row, or a list's chosen item, on any of the others.
+    Chosen,
+}
+
+/// The colors and fonts of what's on one ground.
+#[derive(Clone)]
+pub struct Tokens {
+    pub kit: Kit,
+    pub colors: Colors,
+}
+
+/// What a look draws with on each ground but [`Ground::Main`], whose tokens are the look's own.
+#[derive(Clone)]
+pub struct Grounds {
+    /// `None`: as on the window. So is `raised`.
+    pub secondary: Option<Tokens>,
+    pub raised: Option<Tokens>,
+    /// The ink of every text and icon on a chosen row, by the ground its list is on, for a look whose
+    /// highlight its own inks don't read on. `None` keeps each its own.
+    pub chosen: fn(Ground) -> Option<Color>,
+}
+
+impl Default for Grounds {
+    fn default() -> Self {
+        Self { secondary: None, raised: None, chosen: |_| None }
+    }
+}
+
+impl Ui {
+    /// What this `Ui` draws on.
+    pub fn ground(&self) -> Ground {
+        self.ground
+    }
+
+    /// This `Ui` for what sits on `ground`: the look's tokens there, and nothing else changed. The kit's
+    /// surfaces and highlights hand their content one. A screen calls it only to say what a part it
+    /// builds elsewhere really sits on (a table's cells, on a chosen row), never to pick a look.
+    pub fn on(&self, ground: Ground) -> Cow<'_, Ui> {
+        if ground == self.ground {
+            return Cow::Borrowed(self);
+        }
+        let (main, looks) = &*self.grounds;
+        let mut ui = Ui { ground, ..self.clone() };
+        let tokens = match ground {
+            Ground::Main => main,
+            Ground::Secondary => looks.secondary.as_ref().unwrap_or(main),
+            Ground::Raised => looks.raised.as_ref().unwrap_or(main),
+            Ground::Chosen => {
+                if let Some(ink) = (looks.chosen)(self.ground) {
+                    inked(&mut ui.k, ink);
+                }
+                return Cow::Owned(ui);
+            }
+        };
+        (ui.k, ui.colors) = (tokens.kit.clone(), tokens.colors.clone());
+        Cow::Owned(ui)
+    }
+
+    /// Floats what `draw` pushes to `layer`, the window's overlays: everything over a window's page goes
+    /// there through here, and is drawn with the `Ui` of the ground it makes.
+    pub(super) fn float<R>(&self, ground: Ground, layer: &mut Vec<El>, draw: impl FnOnce(&Ui, &mut Vec<El>) -> R) -> R {
+        let from = layer.len();
+        let drawn = draw(&self.on(ground), layer);
+        let floated: Vec<El> = layer.drain(from..).map(|el| marked(el, ground)).collect();
+        layer.extend(floated);
+        drawn
+    }
+}
+
+/// Every text and icon `kit` colors, in `ink`.
+pub fn inked(kit: &mut Kit, ink: Color) {
+    let c = &mut kit.c;
+    for each in [&mut c.text_strong, &mut c.text_base, &mut c.text_weak, &mut c.text_muted, &mut c.text_faint, &mut c.icon_base] {
+        *each = ink;
+    }
+    for tone in [&mut c.success, &mut c.warning, &mut c.danger] {
+        tone.icon = ink;
+        tone.fg = ink;
+    }
+}
+
+#[cfg(test)]
+impl Ground {
+    /// What marks an element as this ground.
+    pub fn mark(self) -> &'static str {
+        match self {
+            Ground::Main => "on Main",
+            Ground::Secondary => "on Secondary",
+            Ground::Raised => "on Raised",
+            Ground::Chosen => "on Chosen",
+        }
+    }
+}
+
+/// `el`, as `ground` to what's in it: what the tests hold its parts to (`tests::grounds`).
+#[cfg(test)]
+pub(super) fn marked(el: El, ground: Ground) -> El {
+    el.trace_name(ground.mark())
+}
+
+#[cfg(not(test))]
+pub(super) fn marked(el: El, _: Ground) -> El {
+    el
+}

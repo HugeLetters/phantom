@@ -123,6 +123,7 @@ impl Style for Phantom {
         let resolved = colors::apply(&mut tokens, settings);
         Built {
             colors: Colors::of(&tokens),
+            grounds: Default::default(),
             spacing: Spacing::phantom(),
             tokens,
             blocks: Default::default(),

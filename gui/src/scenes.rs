@@ -17,7 +17,7 @@ use crate::style::theme::{self, Theme};
 use super::*;
 
 /// A scene: its name, and what sets it up in a window `W`.
-type Scene<W> = (&'static str, fn(&mut W));
+pub(crate) type Scene<W> = (&'static str, fn(&mut W));
 
 /// The main window's scenes.
 pub(crate) const MAIN: &[Scene<Phantom>] = &[

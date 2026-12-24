@@ -139,9 +139,12 @@ mod tests {
         let mut layer = vec![el().key("under").absolute(0.0, 0.0).size(10.0, 10.0)];
         for (i, key) in KEYS.into_iter().enumerate().filter(|(i, _)| s.open[*i]) {
             let asks = Asks { key, title: key, name: None, window: Some((600.0, 400.0)) };
-            let verb = ui.button(format!("{key}-verb"), "OK").first_focus(true).on_press(|_: &mut Window| {}).build();
+            let content = |ui: &Ui| {
+                let verb = ui.button(format!("{key}-verb"), "OK").first_focus(true).on_press(|_: &mut Window| {}).build();
+                (el().h(20.0), DialogButtons::new(verb))
+            };
             let close = move |s: &mut Window| s.open[i] = false;
-            ui.dialog(asks, el().h(20.0), DialogButtons::new(verb), close, |_, _, _| false, &mut layer);
+            ui.dialog(asks, content, close, |_, _, _| false, &mut layer);
         }
         layer.extend(s.note.then(|| el().key("over").absolute(0.0, 0.0).size(10.0, 10.0)));
         ui.root(el().key("page").w_full().h_full(), layer)

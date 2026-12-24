@@ -245,8 +245,8 @@ the sliver for tabs, `4db16bef`; segments have the sliver until the user says wh
 mark).
 
 **What sits on it takes the style's ink.** A style has its own tokens, text included (the user,
-`131fadb7`): `Colors::on_chosen` is the ink of everything on a chosen highlight, and a screen
-builds what sits on one with `ui.on_chosen(chosen)`, whose every text and icon ink is it. Phantom
+`131fadb7`): `Grounds::chosen` is the ink of everything on a chosen highlight, which hands its content
+a `ui` whose every text and icon ink is it ([grounds](../../design/ui-kit.md#grounds-what-a-part-sits-on)). Phantom
 sets none, so its rows keep their inks on its blue; Phantom Thieves sets paper on its red band.
 
 ## The tab bar
@@ -292,7 +292,7 @@ drawn over the window sits in: the frame, not what's in it. The user's choice (`
 style gets the pieces and places them, as a tab bar's does, since a style that only drew behind a
 finished dialog couldn't move its title.
 
-**What the slot gets.** Four things, each a function of the look:
+**What the slot gets.** Three things, each a function of the look:
 - **draw**, `Fn(&Ui, &SurfaceData, SurfaceParts, &SurfaceWiring) -> Vec<El>`: the surface's key, its
   level (a dialog's so far), the window, the title's words and which of them are a file's name (what a
   style cuts when the title is too long), the body and the buttons as the screen built them. It
@@ -302,10 +302,10 @@ finished dialog couldn't move its title.
 - **room**, `Fn(&Ui, &SurfaceData) -> Room`: how wide the body is, and how much of the window's height
   the frame takes, so a list is sized before the frame is drawn. The style works it out with the code
   that draws the frame, not from a number written beside it (the user: "ideally should be
-  derivable"), and a test holds the two together;
-- **tokens**: the colors and fonts of what sits on it. A screen builds a dialog's body and buttons with
-  `ui.on_surface(level)`, as it builds what's on a chosen highlight with `ui.on_chosen`. Phantom sets
-  none.
+  derivable"), and a test holds the two together.
+
+The colors and fonts of what sits on it are the look's `Grounds::secondary`, in the `ui` the surface
+hands the screen to build its body and buttons with. Phantom sets none.
 
 **The wiring** (`SurfaceWiring`) carries the behaviour, Phantom's in every style: `panel(el)` puts the
 key, the role, the focus kept inside, Escape and the dialog's keys on the element that holds it all;

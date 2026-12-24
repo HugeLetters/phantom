@@ -8,6 +8,7 @@ use rune::{Align, El, el, icon, row, text};
 use rune_kit::TableStyle;
 pub use rune_kit::{Cell, Table, TableColumn};
 
+use super::ground::marked;
 use super::{Icon, Tone, Ui, note_words};
 
 /// The toggle button's size: compact, so a row keeps its height.
@@ -161,6 +162,8 @@ impl Ui {
             .box_shadow(rune::Shadow { spread: 1.0, color: c.border_muted, ..Default::default() })
             .radius((self.k.radius.sm - 1.0).max(0.0))
             .child(icon(self.icon(icon_), 12.0).key("toggle-glyph").color(color));
+        // On its own fill, whatever its row is.
+        let button = marked(button, self.ground);
         match off {
             None => button.cursor(rune::Cursor::Pointer).hover(c.hover).press(c.pressed).help(label),
             // Greyed to half, as the kit's neutral button is while disabled: no hover or press, and the

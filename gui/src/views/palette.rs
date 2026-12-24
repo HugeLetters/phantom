@@ -15,14 +15,15 @@ pub fn overlay<H: Host>(s: &H, ui: &Ui, window: Option<(f32, f32)>, layer: &mut 
     if !s.palette().is_open() {
         return;
     }
-    let field = ui
-        .text_field("palette-field", &s.palette().query, "Commands and settings")
-        .placeholder(if s.palette().sub.is_some() { "Choose" } else { "Type a command or a setting" })
-        .on_edit(|s: &mut H| &mut s.palette_mut().query)
-        .on_submit(palette::run::<H>)
-        .on_change(|s: &mut H, _: &mut Tx| palette::edited(s))
-        .on_key(on_key::<H>)
-        .build();
+    let field = |ui: &Ui| {
+        ui.text_field("palette-field", &s.palette().query, "Commands and settings")
+            .placeholder(if s.palette().sub.is_some() { "Choose" } else { "Type a command or a setting" })
+            .on_edit(|s: &mut H| &mut s.palette_mut().query)
+            .on_submit(palette::run::<H>)
+            .on_change(|s: &mut H, _: &mut Tx| palette::edited(s))
+            .on_key(on_key::<H>)
+            .build()
+    };
     let mut group = None;
     let rows = listed(s)
         .into_iter()

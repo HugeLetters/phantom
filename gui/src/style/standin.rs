@@ -58,6 +58,7 @@ impl Style for StandIn {
         resolved.set_color("accent", accent);
         Built {
             colors: Colors::of(&tokens),
+            grounds: Default::default(),
             spacing: Spacing::phantom(),
             tokens,
             blocks: Default::default(),

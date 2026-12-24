@@ -31,7 +31,7 @@ use std::rc::Rc;
 
 use super::setting::{Resolved, Setting, Values};
 use super::{Built, Spacing, Style, phantom};
-use crate::ui::BlockOverrides;
+use crate::ui::{BlockOverrides, Ground, Grounds, Tokens};
 
 pub struct Thieves;
 
@@ -65,11 +65,16 @@ impl Style for Thieves {
                 highlight: Some(Rc::new(highlight::highlight)),
                 progress_bar: Some(Rc::new(progress::bar)),
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
-                surface: Some(surface::block((parent.tokens.clone(), parent.colors.clone()))),
+                surface: Some(surface::block()),
                 ..Default::default()
             },
-            // What sits on the red band reads in paper, as the design's selected rows and tabs do.
-            colors: crate::style::Colors { on_chosen: Some((palette::paper(), palette::red())), ..parent.colors },
+            grounds: Grounds {
+                secondary: Some(surface::tokens(Tokens { kit: parent.tokens.clone(), colors: parent.colors.clone() })),
+                // What sits on the red band reads in paper, as the design's selected rows and tabs do; in a
+                // dialog's list, whose own text is paper, in white.
+                chosen: |list| Some(if list == Ground::Secondary { palette::white() } else { palette::paper() }),
+                ..Default::default()
+            },
             // Room in the band for a hovered button, swollen and tilted, below the window's top, and at the
             // end of a theme's lines for Split; its field's text 12 points into its slab; and room past
             // each list's edges, the window's margin, for the band's wedge and the shards that reach past

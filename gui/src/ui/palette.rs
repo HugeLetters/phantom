@@ -5,7 +5,7 @@
 
 use rune::{BoolHandler, El, Tx, TxHandler, col, el, icon, row, text};
 
-use super::{Icon, On, Place, Shape, Ui};
+use super::{Ground, Icon, Place, Shape, Ui};
 
 /// One command as the palette lists it.
 pub struct PaletteRow {
@@ -40,9 +40,9 @@ const SIDE: f32 = 16.0;
 const TOP: f32 = 48.0;
 
 impl Ui {
-    /// The panel keyed `<key>-panel` in `layer` (which the page hands to [`Ui::root`]), `field`
-    /// at its top, `rows` under it with the `at`-th highlighted, `empty` in their place when
-    /// there are none. It's modal: the window under it takes nothing; Escape and a press outside
+    /// The panel keyed `<key>-panel` in `layer` (which the page hands to [`Ui::root`]), at its top the
+    /// field that `field` builds with the panel's own `Ui`, `rows` under it with the `at`-th highlighted,
+    /// `empty` in their place when there are none. It's modal: the window under it takes nothing; Escape and a press outside
     /// call `on_close`, a press on a row `on_pick` with its index. The rows scroll when the window
     /// is too short for them; row `i` is keyed by `row_key(i)`. `choices`: the list's label while it
     /// lists one setting's choices ("Corners, 3 choices"). It is as wide as its widest row, between
@@ -51,7 +51,29 @@ impl Ui {
     pub fn palette<S: 'static>(
         &self,
         key: &str,
-        field: El,
+        field: impl FnOnce(&Ui) -> El,
+        choices: Option<String>,
+        rows: Vec<PaletteRow>,
+        at: usize,
+        empty: &str,
+        window: Option<f32>,
+        height: Option<f32>,
+        row_key: impl Fn(usize) -> String,
+        on_pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
+        on_hover: impl Fn(&mut S, usize, bool) + Clone + 'static,
+        on_close: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+        layer: &mut Vec<El>,
+    ) {
+        self.float(Ground::Raised, layer, |ui, layer| {
+            ui.palette_on_its_ground(key, field, choices, rows, at, empty, window, height, row_key, on_pick, on_hover, on_close, layer)
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn palette_on_its_ground<S: 'static>(
+        &self,
+        key: &str,
+        field: impl FnOnce(&Ui) -> El,
         choices: Option<String>,
         rows: Vec<PaletteRow>,
         at: usize,
@@ -91,7 +113,7 @@ impl Ui {
                     .help_row("Back")
                     .help_keys(["Esc"]),
             )
-            .child(field.grow(1.0).min_w(0.0));
+            .child(field(self).grow(1.0).min_w(0.0));
         // The list ends at a whole row, however short the window: no row is cut in half.
         let whole = height.map(|h| self.whole_rows(&rows, h));
         let mut list = col().key("rows").role("listbox").w_full().items_stretch().padding(self.spacing.s2);
@@ -125,50 +147,51 @@ impl Ui {
             }
             let pick = on_pick.clone();
             let hovered = on_hover.clone();
-            // On the chosen band, the look's ink.
-            let ink = self.on_chosen(i == at);
-            let c = &ink.k.c;
-            let mut item = row()
-                .key(row_key(i))
-                .role("option")
-                .label(r.read.unwrap_or_else(|| r.label.clone()))
-                .focus_selected(r.selected)
-                .h(self.spacing.palette_row)
-                .px(self.spacing.s5)
-                .gap(self.spacing.s5)
-                .center_y()
-                .child(match r.icon {
-                    Some(i) => icon(self.icon(i), self.spacing.palette_icon).key("icon").color(c.icon_base).a11y_hidden(),
-                    // An empty slot the icon's size.
-                    None => el().w(self.spacing.palette_icon).h(self.spacing.palette_icon),
-                })
-                .child(text(r.label).key("label").font(k.ty.ui_compact).color(c.text_base).truncate().shrink());
-            // What's left of the row is the place, which gives way first; the value and the key
-            // keep their width.
-            item = item.child(match r.place {
-                Some(place) => {
-                    text(place).key("place").font(k.ty.small_medium).color(c.text_faint).truncate().grow(1.0).shrink().a11y_hidden()
+            let content = |ui: &Ui| {
+                let (k, c) = (&ui.k, &ui.k.c);
+                let mut item = row()
+                    .key(row_key(i))
+                    .role("option")
+                    .label(r.read.unwrap_or_else(|| r.label.clone()))
+                    .focus_selected(r.selected)
+                    .h(ui.spacing.palette_row)
+                    .px(ui.spacing.s5)
+                    .gap(ui.spacing.s5)
+                    .center_y()
+                    .child(match r.icon {
+                        Some(i) => icon(ui.icon(i), ui.spacing.palette_icon).key("icon").color(c.icon_base).a11y_hidden(),
+                        // An empty slot the icon's size.
+                        None => el().w(ui.spacing.palette_icon).h(ui.spacing.palette_icon),
+                    })
+                    .child(text(r.label).key("label").font(k.ty.ui_compact).color(c.text_base).truncate().shrink());
+                // What's left of the row is the place, which gives way first; the value and the key
+                // keep their width.
+                item = item.child(match r.place {
+                    Some(place) => {
+                        text(place).key("place").font(k.ty.small_medium).color(c.text_faint).truncate().grow(1.0).shrink().a11y_hidden()
+                    }
+                    None => el().grow(1.0),
+                });
+                if let Some(value) = r.value {
+                    item = item.child(text(value).key("value").font(k.ty.ui_compact).color(c.text_muted).a11y_hidden());
                 }
-                None => el().grow(1.0),
-            });
-            if let Some(value) = r.value {
-                item = item.child(text(value).key("value").font(k.ty.ui_compact).color(c.text_muted).a11y_hidden());
-            }
-            if let Some(hint) = r.hint {
-                item = item
-                    .shortcut_hint(hint.clone())
-                    .child(text(hint).key("hint").font(k.ty.small_medium).color(c.text_faint).a11y_hidden());
-            }
+                if let Some(hint) = r.hint {
+                    item = item
+                        .shortcut_hint(hint.clone())
+                        .child(text(hint).key("hint").font(k.ty.small_medium).color(c.text_faint).a11y_hidden());
+                }
+                item
+            };
             // An item of a list on a float, chosen while it's the highlighted row (the keys move
             // it), hovered under the pointer (which previews it, and runs it on a click).
             let item = self
-                .highlight(format!("{key}\u{0}{}", row_key(i)), Shape::Item, On::Float, Place::Palette)
+                .highlight(format!("{key}\u{0}{}", row_key(i)), Shape::Item, Place::Palette)
                 .index(i)
                 .room(self.spacing.list_bleed)
                 .selected(i == at)
                 .on_select(TxHandler::new(move |s: &mut S, tx: &mut Tx| pick(s, i, tx)))
                 .on_hover(BoolHandler::new(move |s: &mut S, on: bool, _: &mut Tx| hovered(s, i, on)))
-                .build(item);
+                .build(content);
             list = list.child(item);
         }
         // Where the look leaves room past a list's edges, the list reaches into it past the panel's.

@@ -27,7 +27,7 @@ use crate::model::Phantom;
 use crate::model::moving::{
     Clash, apply_to_rest, cancel, choose, close_name, explain, rename, reveal, show_all, show_in_list, submit_name,
 };
-use crate::ui::{Asks, DialogButtons, FileLine, Icon, Level, Ui};
+use crate::ui::{Asks, DialogButtons, FileLine, Icon, Ui};
 
 /// What a line's Reveal in Finder button and the gaps before it take (the Replace dialog's too).
 pub(super) const REVEAL: f32 = 36.0;
@@ -35,8 +35,6 @@ pub(super) const REVEAL: f32 = 36.0;
 /// The open clash dialog, in `layer`. `window` is the window's size, when known.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
     let Some(clash) = crate::model::moving::shown(s) else { return };
-    // The tooltips are over the dialog; the rest is on it.
-    let (over, ui) = (ui, &*ui.on_surface(Level::Modal));
     let [use_existing, replace, cancel_label, rename_to] = display::moving::clash_choices();
     let [use_help, replace_help, rename_help] = display::moving::clash_choice_help();
     let rename_help = if clash.other.is_some() { display::moving::clash_another_rename_help() } else { rename_help };
@@ -44,15 +42,19 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let presses = |button: El, act: fn(&mut Phantom, &mut Tx)| {
         button.on_key(move |s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx| return_does(ev, || act(s, tx)))
     };
-    let cancel_button = presses(ui.button("clash-cancel", cancel_label).on_press(cancel).build(), |s, _| cancel(s));
+    let cancel_button = |ui: &Ui| presses(ui.button("clash-cancel", cancel_label).on_press(cancel).build(), |s, _| cancel(s));
     // Over the row of buttons: with four buttons beside it, it wouldn't fit.
-    let rest = (clash.remaining > 0).then(|| {
-        ui.checkbox("clash-apply-to-rest", &display::moving::clash_apply_to_remaining(clash.remaining), clash.apply_to_rest, apply_to_rest)
-    });
-    let all = (clash.all.len() > 1).then(|| {
-        let label = display::moving::clash_show_all(clash.all.len(), clash.show_all);
-        presses(ui.button("clash-show-all", &label).borderless().muted().small().on_press_tx(show_all).build(), show_all)
-    });
+    let over_buttons = |ui: &Ui| {
+        let rest = (clash.remaining > 0).then(|| {
+            let label = display::moving::clash_apply_to_remaining(clash.remaining);
+            ui.checkbox("clash-apply-to-rest", &label, clash.apply_to_rest, apply_to_rest)
+        });
+        let all = (clash.all.len() > 1).then(|| {
+            let label = display::moving::clash_show_all(clash.all.len(), clash.show_all);
+            presses(ui.button("clash-show-all", &label).borderless().muted().small().on_press_tx(show_all).build(), show_all)
+        });
+        above(rest, all)
+    };
     if let Some(naming) = &clash.renaming {
         let [rename_it, move_it] = display::moving::clash_name_choices();
         let (what, go) = match (&clash.other, clash.files.first().and_then(|f| f.file_name())) {
@@ -62,59 +64,63 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         };
         let title = display::moving::clash_title(&display::moving::clash_new_name(&what, &clash.to), clash.at, clash.of);
         let asks = Asks { key: "clash", title: &title, name: Some(&what), window };
-        let foot =
-            DialogButtons::new(ui.button("clash-move", go).primary().tab_stop().on_press_tx(submit_name).build()).cancel(cancel_button);
-        // The torrent's own name is one torrent's: the box is hidden meanwhile.
-        let above = if clash.other.is_some() { None } else { above(rest, all) };
-        let body = col().key("clash-body").w_full().gap(ui.spacing().s5).child(name_field(ui, naming)).children(list(clash, ui, asks));
-        ui.dialog(asks, body, foot.above(above), cancel, |_: &mut Phantom, _: &KeyEvent, _: &mut Tx| false, layer);
+        let content = |ui: &Ui| {
+            let go = ui.button("clash-move", go).primary().tab_stop().on_press_tx(submit_name).build();
+            // The torrent's own name is one torrent's: the box is hidden meanwhile.
+            let above = if clash.other.is_some() { None } else { over_buttons(ui) };
+            let body = col().key("clash-body").w_full().gap(ui.spacing().s5).child(name_field(ui, naming)).children(list(clash, ui, asks));
+            (body, DialogButtons::new(go).cancel(cancel_button(ui)).above(above))
+        };
+        ui.dialog(asks, content, cancel, |_: &mut Phantom, _: &KeyEvent, _: &mut Tx| false, layer);
         // Over the dialog, under its field.
         if let Some(why) = naming.note() {
-            over.tooltip_under("clash-name-note", "clash-name-field", why, layer);
+            ui.tooltip_under("clash-name-note", "clash-name-field", why, layer);
         }
         return;
     }
-    // What a choice does, in a tooltip under it while the pointer rests on it.
-    let explained = |key: &'static str, button: El, message: &str| {
-        ui.explained(button, message, move |s: &mut Phantom, resting| explain(s, key, resting))
-    };
-    let rename_button = ui.button("clash-rename", rename_to).on_press(rename).primary().first_focus(true);
-    let rename_button = explained("clash-rename", presses(rename_button.build(), |s, _| rename(s)), rename_help);
-    let foot = DialogButtons::new(rename_button).cancel(cancel_button).above(above(rest, all));
-    let mut body = col().key("clash-body").w_full().gap(ui.spacing().s5);
-    let (question, foot) = match &clash.other {
-        Some(_) => {
-            body = body.child(ui.dialog_line(display::moving::clash_another_keeps()));
-            let show = ui.button("clash-show-in-list", display::moving::clash_show_in_list()).on_press_tx(show_in_list).build();
-            (display::moving::clash_question_another(&clash.name, &clash.to), foot.other(presses(show, show_in_list)))
-        }
-        None => {
-            let question = match &clash.renames {
-                Some(new) => display::moving::clash_question_rename(&clash.name, new, &clash.files, &clash.to),
-                None => display::moving::clash_question(&clash.name, &clash.files, &clash.to),
-            };
-            let replace_it: fn(&mut Phantom, &mut Tx) = |s, tx| choose(s, proto::Clash::Replace, tx);
-            let use_it: fn(&mut Phantom, &mut Tx) = |s, tx| choose(s, proto::Clash::UseExisting, tx);
-            let replace = ui.button("clash-replace", replace).destructive().on_press_tx(replace_it).build();
-            let use_existing = ui.button("clash-use-existing", use_existing).on_press_tx(use_it).build();
-            let replace = explained("clash-replace", presses(replace, replace_it), replace_help);
-            let use_existing = explained("clash-use-existing", presses(use_existing, use_it), use_help);
-            (question, foot.other(replace).other(use_existing))
-        }
+    let question = match (&clash.other, &clash.renames) {
+        (Some(_), _) => display::moving::clash_question_another(&clash.name, &clash.to),
+        (None, Some(new)) => display::moving::clash_question_rename(&clash.name, new, &clash.files, &clash.to),
+        (None, None) => display::moving::clash_question(&clash.name, &clash.files, &clash.to),
     };
     let title = display::moving::clash_title(&question, clash.at, clash.of);
     let name = asked_name(clash);
     let asks = Asks { key: "clash", title: &title, name: Some(&name), window };
-    let body = body.child(paths(clash, ui, asks)).children(list(clash, ui, asks));
+    let content = |ui: &Ui| {
+        // What a choice does, in a tooltip under it while the pointer rests on it.
+        let explained = |key: &'static str, button: El, message: &str| {
+            ui.explained(button, message, move |s: &mut Phantom, resting| explain(s, key, resting))
+        };
+        let rename_button = ui.button("clash-rename", rename_to).on_press(rename).primary().first_focus(true);
+        let rename_button = explained("clash-rename", presses(rename_button.build(), |s, _| rename(s)), rename_help);
+        let foot = DialogButtons::new(rename_button).cancel(cancel_button(ui)).above(over_buttons(ui));
+        let body = col().key("clash-body").w_full().gap(ui.spacing().s5);
+        let (body, foot) = match &clash.other {
+            Some(_) => {
+                let show = ui.button("clash-show-in-list", display::moving::clash_show_in_list()).on_press_tx(show_in_list).build();
+                (body.child(ui.dialog_line(display::moving::clash_another_keeps())), foot.other(presses(show, show_in_list)))
+            }
+            None => {
+                let replace_it: fn(&mut Phantom, &mut Tx) = |s, tx| choose(s, proto::Clash::Replace, tx);
+                let use_it: fn(&mut Phantom, &mut Tx) = |s, tx| choose(s, proto::Clash::UseExisting, tx);
+                let replace = ui.button("clash-replace", replace).destructive().on_press_tx(replace_it).build();
+                let use_existing = ui.button("clash-use-existing", use_existing).on_press_tx(use_it).build();
+                let replace = explained("clash-replace", presses(replace, replace_it), replace_help);
+                let use_existing = explained("clash-use-existing", presses(use_existing, use_it), use_help);
+                (body, foot.other(replace).other(use_existing))
+            }
+        };
+        (body.child(paths(clash, ui, asks)).children(list(clash, ui, asks)), foot)
+    };
     let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || rename(s));
-    ui.dialog(asks, body, foot, cancel, on_key, layer);
+    ui.dialog(asks, content, cancel, on_key, layer);
     if let Some(key) = clash.explained.as_deref().filter(|k| k.starts_with("clash-reveal-")) {
-        over.tooltip_below("clash-tip", key, display::app::reveal(), layer);
+        ui.tooltip_below("clash-tip", key, display::app::reveal(), layer);
     }
     // Over the dialog, under the choice the pointer rests on.
     let help = [("clash-use-existing", use_help), ("clash-replace", replace_help), ("clash-rename", rename_help)];
     if let Some((key, message)) = help.into_iter().find(|(key, _)| clash.explained.as_deref() == Some(*key)) {
-        over.tooltip_below("clash-tip", key, message, layer);
+        ui.tooltip_below("clash-tip", key, message, layer);
     }
 }
 

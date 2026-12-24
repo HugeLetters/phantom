@@ -27,7 +27,7 @@
 //! to rune-kit's segmented control.
 //!
 //! The progress bar, a kit part too ([`ProgressBar`]), takes no input: the slot gets the status, the
-//! value and whether its row is selected, and no wiring.
+//! value, and no wiring.
 //!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
@@ -64,7 +64,7 @@ pub type Highlight = Rc<dyn Fn(&Ui, &HighlightData, El, &HighlightWiring) -> El>
 /// field from a kit component of its own: the text, and what changes and submits it.
 pub type Field = Rc<dyn Fn(&Ui, &FieldData, Editor, &FieldWiring) -> El>;
 /// Draws a progress bar and its number from a status, a value or why there's none ([`super::Bar`]),
-/// and whether its row is selected ([`ProgressData`]).
+/// ([`ProgressData`]).
 pub type ProgressBar = Rc<dyn Fn(&Ui, &ProgressData) -> El>;
 /// Draws a dot in the color of `tone`.
 pub type StatusDot = Rc<dyn Fn(&Ui, Tone) -> El>;

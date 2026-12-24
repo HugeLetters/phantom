@@ -15,6 +15,7 @@ mod dialog;
 mod empty;
 mod exit;
 mod file_lines;
+mod ground;
 pub mod highlight;
 mod icon;
 pub mod layer;
@@ -37,6 +38,8 @@ mod text_field;
 mod toggle;
 pub mod wiring;
 
+use std::rc::Rc;
+
 use rune::{El, col, el, row};
 use rune_kit::Kit;
 
@@ -50,14 +53,18 @@ pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::{Asks, DialogButtons};
 pub use file_lines::FileLine;
 #[cfg(test)]
+pub use ground::inked;
+pub use ground::{Ground, Grounds, Tokens};
+#[cfg(test)]
 pub use highlight::{HighlightAttach, HighlightFlags};
-pub use highlight::{HighlightData, HighlightWiring, On, Place, Shape};
+pub use highlight::{HighlightData, HighlightWiring, Place, Shape};
 pub use icon::Icon;
 pub use local::{Locals, Spring};
 #[cfg(test)]
 pub use menu::off_key;
 pub use menu::{At, Entry};
 pub use notice::NOTICES_REST;
+pub use notice::NoticeParts;
 pub use palette::PaletteRow;
 #[cfg(test)]
 pub(crate) use path::shown;
@@ -66,11 +73,13 @@ pub use scroll_fade::fading;
 pub use sentence::note_words;
 #[cfg(test)]
 pub use sheet::CHIP_REACH;
-pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, titlebar};
+pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, ListRowParts, titlebar};
 #[cfg(test)]
 pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 pub use status::Tone;
-pub use surface::{Level, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfacePlace, SurfaceTokens, SurfaceWiring};
+#[cfg(test)]
+pub use surface::Level;
+pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfacePlace, SurfaceWiring};
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
@@ -87,6 +96,10 @@ pub struct Ui {
     k: Kit,
     /// The colors the look sets that `k` has no field for.
     colors: Colors,
+    /// What it draws on ([`Ui::on`]); `k` and `colors` are the look's there.
+    ground: Ground,
+    /// The look's tokens on the window, and on the other grounds.
+    grounds: Rc<(Tokens, Grounds)>,
     /// The room between and around things, and the fixed heights, as the look sets them.
     spacing: Spacing,
     blocks: Blocks,
@@ -105,28 +118,11 @@ pub fn icon_radius(side: f32) -> f32 {
 }
 
 impl Ui {
-    /// This `Ui` for what sits on a highlight, `chosen` or not: on a chosen one, every text and
-    /// icon ink and the page's color are the look's [`Colors::on_chosen`] where it sets them (Phantom
-    /// Thieves' paper on its red band), so a row's name, figures and status read on it, and a block
-    /// there knows what it's drawn on; else this one as it is.
-    pub fn on_chosen(&self, chosen: bool) -> std::borrow::Cow<'_, Ui> {
-        let Some((ink, ground)) = self.colors.on_chosen.filter(|_| chosen) else { return std::borrow::Cow::Borrowed(self) };
-        let mut ui = self.clone();
-        let c = &mut ui.k.c;
-        c.page = ground;
-        for each in [&mut c.text_strong, &mut c.text_base, &mut c.text_weak, &mut c.text_muted, &mut c.text_faint, &mut c.icon_base] {
-            *each = ink;
-        }
-        for tone in [&mut c.success, &mut c.warning, &mut c.danger] {
-            tone.icon = ink;
-            tone.fg = ink;
-        }
-        std::borrow::Cow::Owned(ui)
-    }
-
-    /// The look of `tokens` and `blocks`, as a style resolved them, moving as `motion` says.
-    pub fn new(tokens: Kit, colors: Colors, spacing: Spacing, blocks: Blocks, motion: Motion) -> Self {
-        Self { k: tokens, colors, spacing, blocks, motion, locals: Locals::default() }
+    /// The look of `main`, its tokens on the window, and `grounds`, those elsewhere, with `blocks`, as a
+    /// style resolved them, moving as `motion` says.
+    pub fn new(main: Tokens, grounds: Grounds, spacing: Spacing, blocks: Blocks, motion: Motion) -> Self {
+        let Tokens { kit: k, colors } = main.clone();
+        Self { k, colors, ground: Ground::Main, grounds: Rc::new((main, grounds)), spacing, blocks, motion, locals: Locals::default() }
     }
 
     /// The look's spacing, which screens lay out with.
@@ -217,7 +213,7 @@ impl Ui {
                     tx.blur();
                 }
             });
-        rune_kit::root(page, std::iter::once(nowhere).chain(self.floating(overlays)).collect::<Vec<_>>())
+        rune_kit::root(ground::marked(page, Ground::Main), std::iter::once(nowhere).chain(self.floating(overlays)).collect::<Vec<_>>())
     }
 
     /// A marker for an element whose leaving takes the focus in it nowhere: drawn beside it, going

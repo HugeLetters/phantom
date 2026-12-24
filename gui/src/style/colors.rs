@@ -43,11 +43,6 @@ pub struct Colors {
     pub pressed_over_hover: Color,
     /// A text field's sheen, top and bottom.
     pub field_sheen: (Color, Color),
-    /// A chosen highlight (a selected row, the palette's picked item), for a style whose highlight
-    /// its own inks don't read on: the ink of everything on it, then the highlight's own color, which
-    /// blocks there read as the page's. Phantom Thieves' paper on its red band. `None` keeps each
-    /// text's own, as Phantom does on its selected blue.
-    pub on_chosen: Option<(Color, Color)>,
 }
 
 impl Colors {
@@ -89,7 +84,6 @@ impl Colors {
             tile_hover: stacked(row_hover, k.alpha(c.text_base, 0.04)),
             pressed_over_hover: pressed_over(c.hover, c.pressed),
             field_sheen: (k.light(0.06), k.light(0.02)),
-            on_chosen: None,
         }
     }
 

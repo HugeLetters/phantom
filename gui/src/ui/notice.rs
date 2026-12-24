@@ -8,7 +8,7 @@ use rune_kit::{Placement, popover, scrim};
 
 use std::ops::Add;
 
-use super::{Icon, Tone, Ui};
+use super::{Ground, Icon, Tone, Ui};
 use crate::notice::{Line, Listing};
 
 /// Of the popover's padding (the look's `s5`), what's inside the scrolling body, so a focused
@@ -27,6 +27,15 @@ pub const NOTICES_REST: &str = "notices-rest";
 /// far it reaches below it.
 const TAIL_IN: f32 = 18.0;
 const TAIL_DEPTH: f32 = 6.0;
+
+/// What the notices' popover holds ([`Ui::notice_panel`]).
+pub struct NoticeParts {
+    /// How wide the popover is ([`Ui::popover_width`]).
+    pub width: f32,
+    /// Stays over the content as it scrolls. `None`: no head, and no room kept for one.
+    pub head: Option<El>,
+    pub content: El,
+}
 
 impl Ui {
     /// A button of the status bar's: its notice, keyed `notice`, or another (`key`): the `mark` of the newest's severity
@@ -196,10 +205,10 @@ impl Ui {
         super::tab_stop(super::ringed(button.build(&muted), &self.k))
     }
 
-    /// `trigger` (the bar's notice), with `content` above it while `open`: a raised panel attached
-    /// to it by a tail, the style's radius and a soft shadow, `width` wide (as
-    /// [`popover_width`](Self::popover_width) gives it), at most `room` tall, `content` scrolling past it under a `head` that stays
-    /// (`None`: no head, and no room kept for one). The panel goes into `layer`. It's modal: focus
+    /// `trigger` (the bar's notice), with a panel above it while `open`, holding what `parts` builds with
+    /// the panel's own `Ui`: a raised panel attached to it by a tail, the style's radius and a soft
+    /// shadow, at most `room` tall, its content scrolling past that. The panel goes into `layer`. It's
+    /// modal: focus
     /// goes into it as it opens and stays there for Tab, and back to `trigger` once it closes.
     /// Escape and pressing outside it call `on_close`.
     #[allow(clippy::too_many_arguments)]
@@ -207,9 +216,7 @@ impl Ui {
         &self,
         key: &str,
         trigger: El,
-        width: f32,
-        head: Option<El>,
-        content: El,
+        parts: impl FnOnce(&Ui) -> NoticeParts,
         room: f32,
         open: bool,
         on_close: impl Fn(&mut S) + Clone + 'static,
@@ -221,6 +228,23 @@ impl Ui {
         if !open {
             return trigger;
         }
+        self.float(Ground::Raised, layer, |ui, layer| {
+            layer.push(scrim(format!("{key}-scrim"), on_close.clone()));
+            let surface = ui.notice_surface(key, parts(ui), room, on_close, on_key);
+            layer.push(popover::anchored(&ui.k, surface, &anchor, Placement::TopStart, TAIL_DEPTH + 4.0));
+        });
+        trigger
+    }
+
+    /// [`Ui::notice_panel`]'s panel, on the ground it makes.
+    fn notice_surface<S: 'static>(
+        &self,
+        key: &str,
+        NoticeParts { width, head, content }: NoticeParts,
+        room: f32,
+        on_close: impl Fn(&mut S) + 'static,
+        on_key: impl Fn(&mut S, &rune::KeyEvent, &mut rune::Tx) -> bool + 'static,
+    ) -> El {
         let k = &self.k;
         let tallest = room.max(80.0);
         let head_room = if head.is_some() { HEAD_ROOM } else { 0.0 };
@@ -260,11 +284,8 @@ impl Ui {
             .child(rest)
             // Keys while the focus is anywhere in it, on its head, its body or itself.
             .on_key(on_key);
-        let panel = panel.modal(true, on_close.clone());
-        let surface = k.elevate(panel.radius(k.radius.lg).fill(fill).border(1.0, border), &k.elevation.overlay);
-        layer.push(scrim(format!("{key}-scrim"), on_close));
-        layer.push(popover::anchored(k, surface, &anchor, Placement::TopStart, TAIL_DEPTH + 4.0));
-        trigger
+        let panel = panel.modal(true, on_close);
+        k.elevate(panel.radius(k.radius.lg).fill(fill).border(1.0, border), &k.elevation.overlay)
     }
 
     /// The edge of the notices popover's panel: `std_border` over the page, a surface raised over

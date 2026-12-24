@@ -1,4 +1,4 @@
-//! A modal dialog over the window: `ui.dialog(asks, body, foot, close, on_key, &mut layer)`.
+//! A modal dialog over the window: `ui.dialog(asks, |ui| (body, foot), close, on_key, &mut layer)`.
 //! Its title is the question it asks; there's no message under it: what each choice does is its
 //! tooltip. Its buttons are a [`DialogButtons`]: placed by role, so no dialog orders its own.
 
@@ -87,20 +87,22 @@ impl Asks<'_> {
 }
 
 impl Ui {
-    /// A dialog, in `layer` (which the page hands to [`Ui::root`]): the question it asks, then
-    /// `body`, then `foot` along its bottom, in the look's [`super::Surface`]. The screen builds
-    /// both with [`Ui::on_surface`]. It's modal: the window under it takes nothing, keys while the
-    /// focus is in it go to `on_key` first, and Escape or its × calls `on_close`.
+    /// A dialog, in `layer` (which the page hands to [`Ui::root`]): the question it asks, then the body
+    /// and, along its bottom, the buttons `content` builds with the dialog's own `Ui`, in the look's
+    /// [`super::Surface`]. It's modal: the window under it takes nothing, keys while the focus is in it
+    /// go to `on_key` first, and Escape or its × calls `on_close`.
     pub fn dialog<S: 'static>(
         &self,
         asks: Asks,
-        body: El,
-        foot: DialogButtons,
+        content: impl FnOnce(&Ui) -> (El, DialogButtons),
         on_close: impl Fn(&mut S) + 'static,
         on_key: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static,
         layer: &mut Vec<El>,
     ) {
-        let parts = SurfaceParts { body, buttons: self.dialog_buttons(foot) };
+        let parts = |ui: &Ui| {
+            let (body, foot) = content(ui);
+            SurfaceParts { body, buttons: ui.dialog_buttons(foot) }
+        };
         self.surface(&asks.surface(), parts, Acts { on_close: Rc::new(on_close), on_key: Rc::new(on_key) }, layer);
     }
 

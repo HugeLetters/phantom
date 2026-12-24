@@ -23,6 +23,7 @@ use std::rc::Rc;
 use rune::{BoolHandler, El, PointerHandler, TxHandler, el};
 
 use super::Ui;
+use super::ground::{Ground, marked};
 use super::sheet::{LIT, LIT_OVER};
 use super::wiring::{Attach, Claim, Part, Parts, Tracked as CoreTracked, Wiring};
 
@@ -39,18 +40,9 @@ pub enum Shape {
     Segment,
 }
 
-/// What a highlight sits on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum On {
-    /// The window's ground, or a panel or card on it.
-    Ground,
-    /// A surface over the window: a dialog, a sheet, the palette, a popup.
-    Float,
-}
-
 /// Which of Phantom's screens it is, for Phantom's own slot alone: each still draws its highlight
 /// as it did before the kit, until the questions on unifying them are answered. Every other style
-/// reads [`Shape`] and [`On`], and ignores it.
+/// reads [`Shape`] and what it sits on ([`Ui::ground`]), and ignores it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     /// The torrent list and the Files list: the table's selected fill, its hover tint easing in.
@@ -100,8 +92,6 @@ pub struct HighlightData<'a> {
     /// What it's found by, and the key of its local state ([`Ui::local`]): unique in the window.
     pub key: &'a str,
     pub shape: Shape,
-    #[allow(dead_code, reason = "part of the kit; no style that ships reads it: the room past a list's edges is `bleed` and `room`")]
-    pub on: On,
     /// Phantom's own place for it ([`Place`]): only Phantom's slot reads it.
     pub place: Place,
     /// Whether the list selects several at once (⌘ and ⇧ with a click).
@@ -261,7 +251,6 @@ pub struct HighlightBuilder<'u> {
     ui: &'u Ui,
     key: String,
     shape: Shape,
-    on: On,
     place: Place,
     several: bool,
     index: usize,
@@ -355,9 +344,15 @@ impl<'u> HighlightBuilder<'u> {
         self
     }
 
-    /// `content` drawn as the look's style draws this highlight, with Phantom's behaviour attached.
-    pub fn build(self, content: El) -> El {
+    /// What `content` builds, drawn as the look's style draws this highlight, with Phantom's behaviour
+    /// attached. It's handed the `Ui` of what it sits on: a chosen row or item is a ground of its own
+    /// ([`Ground::Chosen`]); a tab or a segment isn't.
+    pub fn build(self, content: impl FnOnce(&Ui) -> El) -> El {
         let ui = self.ui;
+        let content = match self.shape {
+            Shape::Row | Shape::Item if self.selected => marked(content(&ui.on(Ground::Chosen)), Ground::Chosen),
+            Shape::Row | Shape::Item | Shape::Tab | Shape::Segment => content(ui),
+        };
         let tracked = ui.local::<Tracked>(&format!("{}\u{0}highlight", self.key));
         let flags = {
             let t = tracked.borrow();
@@ -394,7 +389,6 @@ impl<'u> HighlightBuilder<'u> {
         let data = HighlightData {
             key: &self.key,
             shape: self.shape,
-            on: self.on,
             place: self.place,
             several: self.several,
             index: self.index,
@@ -412,14 +406,13 @@ impl<'u> HighlightBuilder<'u> {
 }
 
 impl Ui {
-    /// A highlight keyed `key` (unique in the window), of `shape` on `on`, at Phantom's `place`:
+    /// A highlight keyed `key` (unique in the window), of `shape`, at Phantom's `place`:
     /// give it what the screen knows, then its content ([`HighlightBuilder::build`]).
-    pub fn highlight(&self, key: impl Into<String>, shape: Shape, on: On, place: Place) -> HighlightBuilder<'_> {
+    pub fn highlight(&self, key: impl Into<String>, shape: Shape, place: Place) -> HighlightBuilder<'_> {
         HighlightBuilder {
             ui: self,
             key: key.into(),
             shape,
-            on,
             place,
             several: false,
             index: 0,

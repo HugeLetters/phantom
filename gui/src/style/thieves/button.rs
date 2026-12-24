@@ -43,7 +43,7 @@ use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 use super::fonts;
 use super::palette::{black, cyan, destructive, destructive_hatch, grey, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
-use crate::ui::{ButtonData, ButtonWiring, Emphasis, Size, Spring, Ui};
+use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ground, Size, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
 const HOVER_IN: Spring = Spring { omega: 17.0, zeta: 0.62 };
@@ -326,7 +326,7 @@ struct Amounts {
 fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<(&str, f32)>, a: Amounts, muted: bool) -> El {
     let Room { w, h, k } = at;
     let e = a.hov.clamp(0.0, 1.0);
-    let colors = QuietColors::of(&ui.tokens().c, muted, e, a.dis);
+    let colors = QuietColors::of(ui, muted, e, a.dis);
     let letters = lettered(b.label, hint.map(|(h, _)| (h, colors.keys)), colors.ink, colors.ground, k);
     let focus = a.foc.clamp(0.0, 1.0) * (1.0 - e) * (1.0 - a.dis);
     let mut under = Shape::new();
@@ -362,15 +362,16 @@ struct QuietColors {
 }
 
 impl QuietColors {
-    /// Its colors on the ground that the tokens' `page` says, hovered by `e` and off by `dis`. On
-    /// the style's red: hovered, light letters turn black and dark ones off-white, the zigzag with
+    /// Its colors on `ui`'s ground, hovered by `e` and off by `dis`. On a chosen row, the style's red:
+    /// hovered, light letters turn black and dark ones off-white, the zigzag with
     /// them; off, they're a solid pale grey struck through in black; the hint's chips are dark.
-    fn of(c: &rune_kit::Palette, muted: bool, e: f32, dis: f32) -> QuietColors {
+    fn of(ui: &Ui, muted: bool, e: f32, dis: f32) -> QuietColors {
+        let c = &ui.tokens().c;
         let base = if muted { c.text_muted } else { c.text_base };
         let light = |c: Color| c.r + c.g + c.b > 1.5;
         // The boxed letter: the window's ground in the ink's box.
         let ground = if light(base) { black() } else { paper() };
-        if c.page == red() {
+        if ui.ground() == Ground::Chosen {
             let (hot, on_hot) = if light(c.text_base) { (black(), paper()) } else { (paper(), black()) };
             return QuietColors {
                 ink: base.mix(hot, e).mix(off_on_red(), dis),
@@ -507,18 +508,18 @@ mod tests {
     #[test]
     fn a_quiet_button_reads_on_the_styles_red() {
         use crate::style::oklab::contrast;
-        use crate::style::setting::Values;
-        use crate::style::{Style, thieves::THIEVES};
-        let mut c = THIEVES.build(&Values::defaults(THIEVES.settings())).tokens.c;
+        use crate::style::{Look, ThemeHalf, thieves::THIEVES};
+        let ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
         for muted in [false, true] {
             // Elsewhere hovering turns the letters red, as the zigzag is.
-            let hovered = QuietColors::of(&c, muted, 1.0, 0.0);
+            let hovered = QuietColors::of(&ui, muted, 1.0, 0.0);
             assert!(contrast(hovered.ink, red()) < 1.001 && hovered.zigzag == red(), "muted {muted}");
         }
-        c.page = red();
-        for muted in [false, true] {
+        // Chosen in the window's lists, and in a dialog's.
+        for (list, muted) in [Ground::Main, Ground::Secondary].into_iter().flat_map(|g| [(g, false), (g, true)]) {
+            let ui = ui.on(list).on(Ground::Chosen).into_owned();
             for (state, e, dis) in [("hovered", 1.0, 0.0), ("off", 0.0, 1.0)] {
-                let q = QuietColors::of(&c, muted, e, dis);
+                let q = QuietColors::of(&ui, muted, e, dis);
                 let line = if dis > 0.0 { q.strike } else { q.zigzag };
                 for (what, color, on) in [
                     ("letters", q.ink, red()),
@@ -531,7 +532,7 @@ mod tests {
                     assert!(color.a == 1.0 && ratio >= 3.0, "{what}, {state}, muted {muted}: {ratio}");
                 }
             }
-            let [hovered, off] = [(1.0, 0.0), (0.0, 1.0)].map(|(e, dis)| contrast(QuietColors::of(&c, muted, e, dis).ink, red()));
+            let [hovered, off] = [(1.0, 0.0), (0.0, 1.0)].map(|(e, dis)| contrast(QuietColors::of(&ui, muted, e, dis).ink, red()));
             assert!(off < hovered, "off is the weaker, muted {muted}: {off}, {hovered}");
         }
     }

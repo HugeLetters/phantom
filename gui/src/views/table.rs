@@ -15,7 +15,7 @@ use rune::{Align, BoolHandler, Cursor, Drag, El, Phase, PointerHandler, Tx, el, 
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Bar, On, Place, ProgressData, Shape, Table, TableColumn, Tone, Ui};
+use crate::ui::{Bar, Ground, Place, ProgressData, Shape, Table, TableColumn, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -95,9 +95,9 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .cell(move |s: &Phantom, i, column| {
             let t = &s.torrents[i];
             let id = t.id;
-            // On the chosen band, the look's ink; the toggle is a button on its own fill, and keeps its own.
+            // What the row sits on; the toggle is a button on its own fill, and keeps the list's.
             let plain = &cui;
-            let cui = plain.on_chosen(s.table.is_selected(&id.to_string()));
+            let cui = plain.on(if s.table.is_selected(&id.to_string()) { Ground::Chosen } else { plain.ground() });
             let content = match (column, t.content) {
                 (ROOM_LEFT | ROOM_RIGHT, _) => return plain.cell(el(), Align::Start),
                 (TOGGLE_ID, _) => {
@@ -124,7 +124,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                         (status, Some(c)) => Bar::of(c.progress(), status),
                     };
                     let key = id.to_string();
-                    cui.progress_bar(&ProgressData { key: &key, status: &t.status, bar, selected: s.table.is_selected(&key) })
+                    cui.progress_bar(&ProgressData { key: &key, status: &t.status, bar })
                 }
                 // Nothing to show until the torrent's info arrives.
                 (_, None) => cui.cell_text("–", Tone::Muted, true),
@@ -151,7 +151,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                     tx.live_only();
                 }
             });
-            rui.highlight(key.clone(), Shape::Row, On::Ground, Place::List)
+            rui.highlight(key.clone(), Shape::Row, Place::List)
                 .index(i)
                 .bleed(rui.table_room())
                 .room(rui.spacing().list_bleed)
@@ -161,7 +161,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 .cursor(s.screen.list_focus.marks(s.table.cursor(), &key, i, s.torrents.iter().map(|t| t.id.to_string())))
                 .on_menu(menu)
                 .on_hover(hovered)
-                .build(cells)
+                .build(|_| cells)
         })
         .on_sort(|s: &mut Phantom, column, dir, _| sort(&mut s.torrents, column, dir))
         // Double-click (which selects its row first), or Return: Open, for the one torrent

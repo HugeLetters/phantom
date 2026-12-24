@@ -28,7 +28,7 @@ use crate::model::settings::{close_picker, escape_picker, follow_color, follow_l
 use crate::style::oklab::Gamut;
 use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::style::theme::{Appearance, Theme};
-use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, HalfChip, Halves, Icon, Level, PopupParts, Tone, Ui};
+use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, HalfChip, Halves, Icon, ListRowParts, PopupParts, Tone, Ui};
 
 /// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
 #[cfg(test)]
@@ -120,8 +120,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let window = cx.layout(&format!("{key}-sheet")).map(|at| (at[2], at[3]));
     let mut overlays = Vec::new();
     edit_sheet(s, sheet, ui, room, window, &mut overlays);
-    let on = ui.on_surface(Level::Modal);
-    icon_sheet(&s.app_icon, sheet, &on, appearance, chip_faces(s.looks().theme()), columns, window, &mut overlays);
+    icon_sheet(&s.app_icon, sheet, ui, appearance, chip_faces(s.looks().theme()), columns, window, &mut overlays);
     if let Some(open) = sheet.customize() {
         customize::sheet(s, open, ui, window, &mut overlays);
     }
@@ -772,32 +771,36 @@ fn style_control(
             if let (Some(picker), Some(field)) =
                 (editor.picker.as_ref().filter(|p| p.side == side && p.key == key), editor.color(side, key))
             {
-                let field = ui
-                    .text_field(control_key.clone(), &field.text, &format!("{} hex", setting.label))
-                    .on_edit(move |s: &mut SettingsWindow| s.sheet.as_mut().expect("the sheet is open").color_edit(side, key))
-                    .on_submit(move |s: &mut SettingsWindow, tx| submit_color(s, side, key, tx))
-                    // As tall as the button beside it; the popup gives it the row's room.
-                    .height(FIELD_HEIGHT)
-                    .build();
-                let button = ui
-                    .button(format!("{control_key}-follow"), &follow_label(setting, of))
-                    .disabled(set.is_none())
-                    .tab_stop()
-                    .on_press(move |s: &mut SettingsWindow| follow_color(s, side, key))
-                    .build();
-                // On a wide-color screen only: which space the hex is in.
-                let switch = (picker.gamut == Gamut::P3).then(|| {
-                    ui.space_switch(&format!("{control_key}-space"), picker.space, move |s: &mut SettingsWindow, space| set_space(s, space))
-                });
-                let warnings = half
-                    .resolved
-                    .warnings(key)
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, w)| (w.to_owned(), Tone::Warning, format!("{control_key}-warning-{i}")));
-                let lines = warnings.collect();
-                let most = half.resolved.room(key).into_iter().map(str::to_owned).collect();
-                let parts = PopupParts { field, switch, button, button_below: false, lines, most };
+                let parts = |ui: &Ui| {
+                    let field = ui
+                        .text_field(control_key.clone(), &field.text, &format!("{} hex", setting.label))
+                        .on_edit(move |s: &mut SettingsWindow| s.sheet.as_mut().expect("the sheet is open").color_edit(side, key))
+                        .on_submit(move |s: &mut SettingsWindow, tx| submit_color(s, side, key, tx))
+                        // As tall as the button beside it; the popup gives it the row's room.
+                        .height(FIELD_HEIGHT)
+                        .build();
+                    let button = ui
+                        .button(format!("{control_key}-follow"), &follow_label(setting, of))
+                        .disabled(set.is_none())
+                        .tab_stop()
+                        .on_press(move |s: &mut SettingsWindow| follow_color(s, side, key))
+                        .build();
+                    // On a wide-color screen only: which space the hex is in.
+                    let switch = (picker.gamut == Gamut::P3).then(|| {
+                        ui.space_switch(&format!("{control_key}-space"), picker.space, move |s: &mut SettingsWindow, space| {
+                            set_space(s, space)
+                        })
+                    });
+                    let warnings = half
+                        .resolved
+                        .warnings(key)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, w)| (w.to_owned(), Tone::Warning, format!("{control_key}-warning-{i}")));
+                    let lines = warnings.collect();
+                    let most = half.resolved.room(key).into_iter().map(str::to_owned).collect();
+                    PopupParts { field, switch, button, button_below: false, lines, most }
+                };
                 ui.color_popup(
                     &control_key,
                     &swatch_key,
@@ -932,25 +935,27 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room, wi
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
     let [light_ui, dark_ui] = [light.ui.in_window(&s.locals), dark.ui.in_window(&s.locals)];
     let halves = [Half { ui: &light_ui, resolved: &light.resolved }, Half { ui: &dark_ui, resolved: &dark.resolved }];
-    let body = self::editor(&theme, &open.editor, sheet, ui, halves, room, open.focus.is_none(), open.focus, &mut menu);
-    let restore = {
-        use crate::model::settings::{RESTORE, restorable, restore_defaults};
-        let apart = theme.light.style.id() != theme.dark.style.id();
-        let menu_open = open.editor.menu == Some((RESTORE, Side::Both));
-        let toggle = |s: &mut SettingsWindow| toggle_menu(s, RESTORE, Side::Both);
-        let button = Restore { key: "edit-restore", apart, open: menu_open, toggle, restore: restore_defaults, close: close_menu };
-        restore_defaults_button(button, |side| restorable(&theme, side), ui, &mut menu)
+    let content = |ui: &Ui| {
+        let body = self::editor(&theme, &open.editor, sheet, ui, halves, room, open.focus.is_none(), open.focus, &mut menu);
+        let restore = {
+            use crate::model::settings::{RESTORE, restorable, restore_defaults};
+            let apart = theme.light.style.id() != theme.dark.style.id();
+            let menu_open = open.editor.menu == Some((RESTORE, Side::Both));
+            let toggle = |s: &mut SettingsWindow| toggle_menu(s, RESTORE, Side::Both);
+            let button = Restore { key: "edit-restore", apart, open: menu_open, toggle, restore: restore_defaults, close: close_menu };
+            restore_defaults_button(button, |side| restorable(&theme, side), ui, &mut menu)
+        };
+        (body, Some(restore))
     };
     ui.over_sheet(
         EDIT,
         &title,
         EDITOR_WIDTH,
         window,
-        body,
+        content,
         |s: &mut SettingsWindow| {
             escape(s);
         },
-        Some(restore),
         Some(Box::new(themes::cancel)),
         themes::close,
         overlays,
@@ -981,8 +986,7 @@ pub(super) fn restore_defaults_button(
     layer: &mut Vec<El>,
 ) -> El {
     let (light, dark) = (Side::Only(Appearance::Light), Side::Only(Appearance::Dark));
-    let on = ui.on_surface(Level::Modal);
-    let button = on.button(key, display::app::restore_defaults()).tab_stop();
+    let button = ui.button(key, display::app::restore_defaults()).tab_stop();
     if !apart {
         return button.disabled(!restorable(Side::Both)).on_press(move |s: &mut SettingsWindow| restore(s, Side::Both)).build();
     }
@@ -1109,112 +1113,108 @@ fn icon_sheet(
             true
         })
     };
-    let pairs = manifest.pairs().iter().enumerate().map(|(i, pair)| {
-        let help = display::settings::use_icon_pair(&name(&pair.light), &name(&pair.dark));
-        let in_use = pair_in_use(icon, i);
-        let key = format!("icon-pair-{i}");
-        let tile = ui.list_row(
-            key.clone(),
-            ui.row_pair(icon.image_in(&pair.light, Appearance::Light), icon.image_in(&pair.dark, Appearance::Dark)),
-            &pair.name,
-            &pair.name,
-            &help,
-            in_use,
-            in_use,
-            Vec::new(),
-            None,
-            move |s: &mut SettingsWindow| choose_pair(s, i),
-        );
-        keys(tile, key, Box::new(move |s, _| choose_pair(s, i)))
-    });
-    let row = |key: String, id: Option<&str>, image: Option<&rune::Image>, label: &str, help: &str, remove: Option<El>| {
-        let shown = id.map_or_else(|| "the theme's icon".to_owned(), name);
-        let halves = [None, Some(Appearance::Light), Some(Appearance::Dark)];
-        let chips = halves.map(|half| {
-            let in_use = chip_in_use(icon, id, half);
-            let help = match (half, id) {
-                (None, None) => display::settings::follow_theme_help().to_owned(),
-                (None, Some(_)) => display::settings::use_icon(&shown, "Light and Dark"),
-                (Some(half), _) => display::settings::use_icon(&shown, half.label()),
-            };
-            let id = id.map(str::to_owned);
-            ui.icon_chip(
-                format!("{key}-{}", half.map_or("both", Appearance::key)),
-                half.map(|h| h == Appearance::Dark),
-                faces,
+    let content = |ui: &Ui| {
+        let pairs = manifest.pairs().iter().enumerate().map(|(i, pair)| {
+            let help = display::settings::use_icon_pair(&name(&pair.light), &name(&pair.dark));
+            let in_use = pair_in_use(icon, i);
+            let key = format!("icon-pair-{i}");
+            let tile = ui.list_row(
+                key.clone(),
+                &pair.name,
+                &pair.name,
+                &help,
                 in_use,
-                help,
-                move |s: &mut SettingsWindow| choose_chip(s, id.as_deref(), half),
-            )
+                in_use,
+                |ui| {
+                    let picture = ui.row_pair(icon.image_in(&pair.light, Appearance::Light), icon.image_in(&pair.dark, Appearance::Dark));
+                    ListRowParts { picture, chips: Vec::new(), remove: None }
+                },
+                move |s: &mut SettingsWindow| choose_pair(s, i),
+            );
+            keys(tile, key, Box::new(move |s, _| choose_pair(s, i)))
         });
-        let action = match id {
-            None => display::settings::follow_theme_help().to_owned(),
-            Some(_) => display::settings::use_icon(&shown, "Light and Dark"),
+        let row = |key: String, id: Option<&str>, image: Option<&rune::Image>, label: &str, help: &str, remove: Option<usize>| {
+            let shown = id.map_or_else(|| "the theme's icon".to_owned(), name);
+            let halves = [None, Some(Appearance::Light), Some(Appearance::Dark)];
+            let action = match id {
+                None => display::settings::follow_theme_help().to_owned(),
+                Some(_) => display::settings::use_icon(&shown, "Light and Dark"),
+            };
+            let both = id.map(str::to_owned);
+            let lit = halves.iter().any(|half| chip_in_use(icon, id, *half));
+            let parts = |ui: &Ui| {
+                let chips = halves.map(|half| {
+                    let in_use = chip_in_use(icon, id, half);
+                    let help = match (half, id) {
+                        (None, None) => display::settings::follow_theme_help().to_owned(),
+                        (None, Some(_)) => display::settings::use_icon(&shown, "Light and Dark"),
+                        (Some(half), _) => display::settings::use_icon(&shown, half.label()),
+                    };
+                    let id = id.map(str::to_owned);
+                    ui.icon_chip(
+                        format!("{key}-{}", half.map_or("both", Appearance::key)),
+                        half.map(|h| h == Appearance::Dark),
+                        faces,
+                        in_use,
+                        help,
+                        move |s: &mut SettingsWindow| choose_chip(s, id.as_deref(), half),
+                    )
+                });
+                let remove = remove.zip(id.map(str::to_owned)).map(|(i, gone)| {
+                    ui.button(format!("icon-image-{i}-remove"), "×")
+                        .ghost()
+                        .accessible(&format!("Remove {}", name(&gone)))
+                        .on_press(move |s: &mut SettingsWindow| remove_image(s, &gone))
+                        .build()
+                });
+                ListRowParts { picture: ui.row_icon(image), chips: chips.to_vec(), remove }
+            };
+            let tile =
+                ui.list_row(key.clone(), label, &action, help, chip_in_use(icon, id, None), lit, parts, move |s: &mut SettingsWindow| {
+                    choose_chip(s, both.as_deref(), None)
+                });
+            let picked = id.map(str::to_owned);
+            keys(tile, key, Box::new(move |s, _| choose_chip(s, picked.as_deref(), None)))
         };
-        let both = id.map(str::to_owned);
-        let lit = halves.iter().any(|half| chip_in_use(icon, id, *half));
-        let tile = ui.list_row(
-            key.clone(),
-            ui.row_icon(image),
-            label,
-            &action,
-            help,
-            chip_in_use(icon, id, None),
-            lit,
-            chips.to_vec(),
-            remove,
-            move |s: &mut SettingsWindow| choose_chip(s, both.as_deref(), None),
-        );
-        let picked = id.map(str::to_owned);
-        keys(tile, key, Box::new(move |s, _| choose_chip(s, picked.as_deref(), None)))
+        let mut rows = vec![row(
+            "icon-follow".into(),
+            None,
+            icon.image_in(&icon.style_icon(appearance == Appearance::Dark).unwrap_or_else(|| manifest.default().id.clone()), appearance),
+            "Follow theme",
+            "The icon of the theme each Appearance shows",
+            None,
+        )];
+        for one in manifest.icons() {
+            rows.push(row(format!("icon-{}", one.id), Some(&one.id), icon.image_in(&one.id, appearance), &one.name, &one.name, None));
+        }
+        for (i, id) in icon.added.iter().enumerate() {
+            rows.push(row(format!("icon-image-{i}"), Some(id), icon.image(id), &name(id), &name(id), Some(i)));
+        }
+        rows.push(keys(ui.list_add("icon-add", choose_image), "icon-add".into(), Box::new(choose_image)));
+        let mut body = col()
+            .key("app_icon_tiles")
+            .w_full()
+            .gap(ui.spacing().s4)
+            .child(ui.heading("Pairs"))
+            .child(ui.list_grid(pairs.collect()))
+            .child(ui.heading("Icons"))
+            .child(ui.list_grid(rows))
+            .on_drop_files(|s: &mut SettingsWindow, files, _| files.iter().for_each(|f| add_image(s, f)))
+            .accepts_extensions(&crate::ui::IMAGES);
+        if let Some(why) = sheet.refused(Row::Image) {
+            body = body.child(ui.error_caption(why).key("image-refused"));
+        }
+        (body, None)
     };
-    let mut rows = vec![row(
-        "icon-follow".into(),
-        None,
-        icon.image_in(&icon.style_icon(appearance == Appearance::Dark).unwrap_or_else(|| manifest.default().id.clone()), appearance),
-        "Follow theme",
-        "The icon of the theme each Appearance shows",
-        None,
-    )];
-    for one in manifest.icons() {
-        rows.push(row(format!("icon-{}", one.id), Some(&one.id), icon.image_in(&one.id, appearance), &one.name, &one.name, None));
-    }
-    for (i, id) in icon.added.iter().enumerate() {
-        let gone = id.clone();
-        // On the row's chosen band while the icon is the one in use, as its name is.
-        let on_row = ui.on_chosen(chip_in_use(icon, Some(id), None));
-        let remove = on_row
-            .button(format!("icon-image-{i}-remove"), "×")
-            .ghost()
-            .accessible(&format!("Remove {}", name(id)))
-            .on_press(move |s: &mut SettingsWindow| remove_image(s, &gone))
-            .build();
-        rows.push(row(format!("icon-image-{i}"), Some(id), icon.image(id), &name(id), &name(id), Some(remove)));
-    }
-    rows.push(keys(ui.list_add("icon-add", choose_image), "icon-add".into(), Box::new(choose_image)));
-    let mut body = col()
-        .key("app_icon_tiles")
-        .w_full()
-        .gap(ui.spacing().s4)
-        .child(ui.heading("Pairs"))
-        .child(ui.list_grid(pairs.collect()))
-        .child(ui.heading("Icons"))
-        .child(ui.list_grid(rows))
-        .on_drop_files(|s: &mut SettingsWindow, files, _| files.iter().for_each(|f| add_image(s, f)))
-        .accepts_extensions(&crate::ui::IMAGES);
-    if let Some(why) = sheet.refused(Row::Image) {
-        body = body.child(ui.error_caption(why).key("image-refused"));
-    }
     ui.over_sheet(
         "icons",
         display::settings::setting_label("app_icon"),
         ICONS_WIDTH,
         window,
-        body,
+        content,
         |s: &mut SettingsWindow| {
             escape(s);
         },
-        None,
         None,
         close_icons,
         overlays,

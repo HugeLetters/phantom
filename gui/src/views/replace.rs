@@ -12,13 +12,11 @@ use rune::{El, KeyEvent, Tx, col, el, row};
 use super::clash::{REVEAL, above, return_does};
 use crate::model::Phantom;
 use crate::model::replacing::{Answer, Ask, answer, apply_to_rest, cancel, explain, reveal, show_all, shown};
-use crate::ui::{Asks, DialogButtons, FileLine, Icon, Level, Ui};
+use crate::ui::{Asks, DialogButtons, FileLine, Icon, Ui};
 
 /// The dialog, in `layer`, while it's drawn.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
     let Some(ask) = shown(s) else { return };
-    // The tooltips are over the dialog; the rest is on it.
-    let (over, ui) = (ui, &*ui.on_surface(Level::Modal));
     let [cancel_label, replace_label] = display::torrents::replace_choices();
     let [keep_help, replace_help] = display::moving::replace_help();
     let file = ask.yours().and_then(|f| f.file_name()).map(|f| f.to_string_lossy());
@@ -32,40 +30,44 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let presses = |button: El, act: fn(&mut Phantom, &mut Tx)| {
         button.on_key(move |s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx| return_does(ev, || act(s, tx)))
     };
-    // What a choice does, in a tooltip under it while the pointer rests on it.
-    let explained = |key: &'static str, button: El, message: &str| {
-        ui.explained(button, message, move |s: &mut Phantom, resting| explain(s, key, resting))
+    let content = |ui: &Ui| {
+        // What a choice does, in a tooltip under it while the pointer rests on it.
+        let explained = |key: &'static str, button: El, message: &str| {
+            ui.explained(button, message, move |s: &mut Phantom, resting| explain(s, key, resting))
+        };
+        let cancel_button = ui.button("replace-cancel", cancel_label).primary().first_focus(true).on_press(cancel).build();
+        let cancel_button = presses(cancel_button, |s, _| cancel(s));
+        let replace_it: fn(&mut Phantom, &mut Tx) = |s, tx| answer(s, Answer::Replace, tx);
+        let keep_it: fn(&mut Phantom, &mut Tx) = |s, tx| answer(s, Answer::Keep, tx);
+        let replace = presses(ui.button("replace-replace", replace_label).destructive().on_press_tx(replace_it).build(), replace_it);
+        let mut foot = DialogButtons::new(explained("replace-replace", replace, replace_help)).cancel(cancel_button);
+        // With no file named there's none to keep.
+        if ask.yours().is_some() {
+            let keep = presses(ui.button("replace-keep", display::moving::replace_keep()).on_press_tx(keep_it).build(), keep_it);
+            foot = foot.other(explained("replace-keep", keep, keep_help));
+        }
+        let rest = (ask.remaining() > 0).then(|| {
+            let label = display::moving::clash_apply_to_remaining(ask.remaining());
+            ui.checkbox("replace-apply-to-rest", &label, ask.apply_to_rest, apply_to_rest)
+        });
+        let all = (ask.of() > 1).then(|| {
+            let label = display::moving::clash_show_all(ask.of(), ask.show_all);
+            presses(ui.button("replace-show-all", &label).borderless().muted().small().on_press_tx(show_all).build(), show_all)
+        });
+        let foot = foot.above(above(rest, all));
+        let mut body = col().key("replace-body").w_full().gap(ui.spacing().s5).child(path(ask, ui, window));
+        if ask.show_all {
+            let listed = ask.listed();
+            let lines = listed.iter().map(|l| FileLine { path: &l.path, below: &l.below, current: l.current, answer: l.answer });
+            body = body.child(ui.file_lines("replace-all", lines, asks));
+        }
+        (body, foot)
     };
-    let cancel_button = ui.button("replace-cancel", cancel_label).primary().first_focus(true).on_press(cancel).build();
-    let cancel_button = presses(cancel_button, |s, _| cancel(s));
-    let replace_it: fn(&mut Phantom, &mut Tx) = |s, tx| answer(s, Answer::Replace, tx);
-    let keep_it: fn(&mut Phantom, &mut Tx) = |s, tx| answer(s, Answer::Keep, tx);
-    let replace = presses(ui.button("replace-replace", replace_label).destructive().on_press_tx(replace_it).build(), replace_it);
-    let mut foot = DialogButtons::new(explained("replace-replace", replace, replace_help)).cancel(cancel_button);
-    // With no file named there's none to keep.
-    if ask.yours().is_some() {
-        let keep = presses(ui.button("replace-keep", display::moving::replace_keep()).on_press_tx(keep_it).build(), keep_it);
-        foot = foot.other(explained("replace-keep", keep, keep_help));
-    }
-    let rest = (ask.remaining() > 0).then(|| {
-        ui.checkbox("replace-apply-to-rest", &display::moving::clash_apply_to_remaining(ask.remaining()), ask.apply_to_rest, apply_to_rest)
-    });
-    let all = (ask.of() > 1).then(|| {
-        let label = display::moving::clash_show_all(ask.of(), ask.show_all);
-        presses(ui.button("replace-show-all", &label).borderless().muted().small().on_press_tx(show_all).build(), show_all)
-    });
-    let foot = foot.above(above(rest, all));
-    let mut body = col().key("replace-body").w_full().gap(ui.spacing().s5).child(path(ask, ui, window));
-    if ask.show_all {
-        let listed = ask.listed();
-        let lines = listed.iter().map(|l| FileLine { path: &l.path, below: &l.below, current: l.current, answer: l.answer });
-        body = body.child(ui.file_lines("replace-all", lines, asks));
-    }
     let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || cancel(s));
-    ui.dialog(asks, body, foot, cancel, on_key, layer);
+    ui.dialog(asks, content, cancel, on_key, layer);
     let help = [("replace-reveal", display::app::reveal()), ("replace-keep", keep_help), ("replace-replace", replace_help)];
     if let Some((key, message)) = help.into_iter().find(|(key, _)| ask.explained.as_deref() == Some(*key)) {
-        over.tooltip_below("replace-tip", key, message, layer);
+        ui.tooltip_below("replace-tip", key, message, layer);
     }
 }
 

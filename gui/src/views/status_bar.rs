@@ -18,7 +18,7 @@ use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
 use crate::notice::{Listing, NoticeAction, Severity};
 use crate::service::Connection;
-use crate::ui::{Icon, Tone, Ui};
+use crate::ui::{Icon, NoticeParts, Tone, Ui};
 
 /// `room`: how tall the popover may be, above the bar; `width`: how wide the bar is.
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
@@ -107,16 +107,17 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
         }),
         window,
     );
-    let (head, body) = match s.bar.shown() {
-        Some((entry, at, total)) => popover_of(s, ui, entry, at, total, ui.notice_room(width)),
-        None => (None, el()),
+    let parts = |ui: &Ui| {
+        let (head, content) = match s.bar.shown() {
+            Some((entry, at, total)) => popover_of(s, ui, entry, at, total, ui.notice_room(width)),
+            None => (None, el()),
+        };
+        NoticeParts { width, head, content }
     };
     ui.notice_panel(
         "notices",
         line,
-        width,
-        head,
-        body,
+        parts,
         room,
         open,
         |s: &mut Phantom| {

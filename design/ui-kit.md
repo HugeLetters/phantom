@@ -124,12 +124,12 @@ reads the variant.
 |---|---|---|---|---|---|
 | 1 | **Ground** | window: main, settings | — | both windows' backgrounds; under the band | — (`page`, `window_page`) |
 | 2 | **Surface** | level: panel, card, float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | panel: details pane · card: settings cards · float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)) |
-| 3 | **Highlight** | shape: row, item, tab, segment · on: ground, float · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` (all but menus and pop-up lists: [mapping](#highlight-mapped-1320)) |
+| 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` (all but menus and pop-up lists: [mapping](#highlight-mapped-1320)) |
 | 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture · size: regular, small, in-row · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
 | 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | `field_focus`; #1321 `field` |
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
-| 8 | **Progress bar** | value: fraction, halted (why), done, moving, waiting · in a highlight (selected) | changing status | torrent list, files list, details | `progress_bar` |
+| 8 | **Progress bar** | value: fraction, halted (why), done, moving, waiting | changing status | torrent list, files list, details | `progress_bar` |
 | 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot` |
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, the divider, column grips | — |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
@@ -137,6 +137,27 @@ reads the variant.
 | 13 | **Text** | role: title, heading, label, caption, figures, key, group, placeholder · tone · on a highlight | — | every text: see [§3 text](#text) for today's 20 styles | — |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
+
+### Grounds: what a part sits on
+
+`ui` carries the ground it draws on (`ui/ground.rs`), and a part takes none as a parameter:
+
+| `Ground` | What makes it |
+|---|---|
+| `Main` | the window, its panels and cards |
+| `Secondary` | a dialog, a sheet |
+| `Raised` | a popover, a menu, a tooltip, the command palette |
+| `Chosen` | a selected row, a list's chosen item |
+
+- Whatever makes a ground hands its content its own `ui`: `ui.dialog(asks, |ui| …)`. Build the content
+  with that one, not the window's.
+- `ui.on(ground)` is that `ui`. A screen calls it only to say what a part it builds elsewhere really
+  sits on (a table's cells on a selected row), never to pick a look.
+- A style gives the tokens of each ground in `Built::grounds`. A part that draws otherwise on one asks
+  `ui.ground()`, never what color is under it.
+
+`tests::grounds` holds every text and icon in the headless scenes to it, so a new surface needs a scene.
+The Ground part of the table above is the window's own background, which makes `Main`.
 
 ### Compositions, not parts
 
@@ -168,7 +189,7 @@ These are built from kit parts and need no slot of their own:
   tooltip are one Surface: level, tail, size. The scrim under modal
   surfaces is the window's, one for all of them ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-layer-of-modals)).
 - **Highlights:** list row, file row, folder row, App icon row, menu item, palette row, pop-up
-  item, tab and segment are one Highlight: shape and what it sits on.
+  item, tab and segment are one Highlight: its shape.
 - **Marks:** status dot, ✓ ⚠ ⛔ ⓘ, the refusal's icon and the count pill are one Mark: shape and tone.
 - **Fields:** link, rename in place, port, hex, New Folder, search are one Field: frame and width.
 - **Tabs and segmented controls** are one Segments part: use (tabs or a choice). Settings' tabs are
@@ -322,7 +343,7 @@ Bar; `field_focus` folds into Field's `in place` frame; `icons` stays.
 
 ### Highlight, mapped (#1320)
 
-Every Phantom use of a highlight goes through `ui.highlight(key, shape, on, place)` and the look's
+Every Phantom use of a highlight goes through `ui.highlight(key, shape, place)` and the look's
 `highlight` slot. Every other style reads the shape and what it sits on. Phantom's own slot draws
 each `place` as before the kit, with the unifications the user chose (`742bb9fb`):
 - one hover, eased in and out, on every row, item and segment: `Colors::row_hover`, the window's
@@ -331,23 +352,23 @@ each `place` as before the kit, with the unifications the user chose (`742bb9fb`
 - a segment's pick slides, on the Hex switch too;
 - the App icon rows keep their tiles.
 
-| Use | Code | Shape · on | Phantom's place |
+| Use | Code | Shape · ground | Phantom's place |
 |---|---|---|---|
-| Torrent list | `views/table.rs` | row · ground, several | `List` |
-| Files list | `views/details.rs` | row · ground, several | `List` |
-| Folder browser | `views/folders.rs` | row · float | `Folders` |
-| App icon list | `ui/sheet.rs` `list_row` | row · float, in use | `Icons` |
-| Command palette | `ui/palette.rs` | item · float | `Palette` |
-| Details tabs | `ui/tabs.rs` `Ui::tab` (was the `tab` slot) | tab · ground | `PaneTab` |
-| Segmented choice | `ui/sheet.rs` `choice`, its indicator too | segment · ground, slides | `Choice` |
-| Hex's sRGB / P3 | `ui/color_picker.rs` `space_switch`, its indicator too | segment · float, slides | `Space` |
+| Torrent list | `views/table.rs` | row · Main, several | `List` |
+| Files list | `views/details.rs` | row · Main, several | `List` |
+| Folder browser | `views/folders.rs` | row · Secondary | `Folders` |
+| App icon list | `ui/sheet.rs` `list_row` | row · Secondary, in use | `Icons` |
+| Command palette | `ui/palette.rs` | item · Raised | `Palette` |
+| Details tabs | `ui/tabs.rs` `Ui::tab` (was the `tab` slot) | tab · Main | `PaneTab` |
+| Segmented choice | `ui/sheet.rs` `choice`, its indicator too | segment · Main, slides | `Choice` |
+| Hex's sRGB / P3 | `ui/color_picker.rs` `space_switch`, its indicator too | segment · Raised, slides | `Space` |
 
 Still rune-kit's, with no hook for an app's highlight at rune 343b304: menus (`Menu`) and the
 pop-up list's options (`Select`). A Rune issue asks for an item builder in each; until then a style
 can only recolor them through a cloned `Kit`. Settings' tabs are the tab bar's (below).
 
 A highlight shows **no press** in any style: the `pressed` flag is gone (`b78475dc`). What sits on a
-chosen highlight takes the style's ink, `Colors::on_chosen` through `ui.on_chosen(chosen)`: Phantom
+chosen highlight takes the style's ink there ([`Chosen`](#grounds-what-a-part-sits-on)): Phantom
 sets none, Phantom Thieves paper on its red band.
 
 A highlight may draw past its list's edges (the user, `61155e8c`). Where a look leaves room there

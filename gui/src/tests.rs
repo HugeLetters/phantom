@@ -8,6 +8,7 @@ mod fields;
 mod files;
 mod folders;
 mod generated;
+mod grounds;
 mod highlight;
 mod lights;
 // The menu bar is macOS's alone, its keys and names too.

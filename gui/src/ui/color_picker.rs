@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use rune::{Align, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row, text};
 use rune_kit::{Placement, popover};
 
-use super::{Tone, Ui};
+use super::{Ground, Tone, Ui};
 use crate::style::oklab::{Gamut, Okhsl, encode_extended};
 use crate::style::setting::{Rgb, Space};
 
@@ -123,11 +123,11 @@ impl Ui {
         let indicator =
             el().key("indicator").h(FIELD_HEIGHT).a11y_hidden().grid_cell(picked).animated_changes().transition(rune::Transition::none());
         let indicator = self
-            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment, super::On::Float, super::Place::Space)
+            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment, super::Place::Space)
             .selected(true)
             .slides()
             .indicator()
-            .build(indicator);
+            .build(|_| indicator);
         let mut group = row()
             .key(key.to_owned())
             .role("radiogroup")
@@ -163,23 +163,42 @@ impl Ui {
                 .grid_cell(i)
                 .child(label);
             let segment = self
-                .highlight(segment_key, super::Shape::Segment, super::On::Float, super::Place::Space)
+                .highlight(segment_key, super::Shape::Segment, super::Place::Space)
                 .index(i)
                 .selected(on)
                 .slides()
                 .takes_focus()
                 .on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_pick(s, this)))
-                .build(super::tab_stop(segment));
+                .build(|_| super::tab_stop(segment));
             group = group.child(segment);
         }
         group
     }
 
     /// The picker of `at`, measured against `gamut`, in a popup beside the element keyed `anchor`
-    /// (its swatch), keyed `<key>-popup`; it goes into `layer`, modal. `on_pick` hears what's picked, `on_close` a press
+    /// (its swatch), keyed `<key>-popup`, with the `parts` built with its own `Ui`; it goes into `layer`, modal. `on_pick` hears what's picked, `on_close` a press
     /// outside, `on_escape` Escape. The square is keyed `<key>-square`, the bar `<key>-bar`.
     #[allow(clippy::too_many_arguments)]
     pub fn color_popup<S: 'static>(
+        &self,
+        key: &str,
+        anchor: &str,
+        at: Okhsl,
+        gamut: Gamut,
+        parts: impl FnOnce(&Ui) -> PopupParts,
+        on_pick: impl Fn(&mut S, Pick) + Clone + 'static,
+        on_close: impl Fn(&mut S) + 'static,
+        on_escape: impl Fn(&mut S) + 'static,
+        layer: &mut Vec<El>,
+    ) {
+        self.float(Ground::Raised, layer, |ui, layer| {
+            layer.push(ui.popup(key, anchor, at, gamut, parts(ui), on_pick, on_close, on_escape));
+        });
+    }
+
+    /// [`Ui::color_popup`]'s popup, with its own scrim, on the ground it makes.
+    #[allow(clippy::too_many_arguments)]
+    fn popup<S: 'static>(
         &self,
         key: &str,
         anchor: &str,
@@ -189,8 +208,7 @@ impl Ui {
         on_pick: impl Fn(&mut S, Pick) + Clone + 'static,
         on_close: impl Fn(&mut S) + 'static,
         on_escape: impl Fn(&mut S) + 'static,
-        layer: &mut Vec<El>,
-    ) {
+    ) -> El {
         let k = &self.k;
         let (w, h) = SQUARE;
         let square_px = image("square", gamut, (w as u32, h as u32), (quantized(at.s), 0, 0), square_at(at.s));
@@ -346,8 +364,7 @@ impl Ui {
         let room = tallest.key(room_key).anchored(anchor, first.0, first.1, GAP).a11y_hidden().inert();
         // Modal over the sheet, with its own scrim inside it: a press outside closes it as
         // `on_close` says, Escape as `on_escape` does.
-        let scope = el()
-            .key(format!("{key}-layer"))
+        el().key(format!("{key}-layer"))
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
@@ -359,8 +376,7 @@ impl Ui {
                 }
                 _ => popover::anchored(k, surface, anchor, placement, GAP),
             })
-            .modal(false, on_escape);
-        layer.push(scope);
+            .modal(false, on_escape)
     }
 }
 

@@ -30,6 +30,7 @@ pub fn titlebar(band: f32, zoom: f32) -> rune::Titlebar {
 
 use std::rc::Rc;
 
+use super::ground::{Ground, marked};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Icon, ToggleKind, Tone, Ui};
 
@@ -122,11 +123,11 @@ impl Ui {
         // The selection: an indicator sliding between the segments, drawn as the selected
         // segment's highlight.
         let indicator = self
-            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment, super::On::Ground, super::Place::Choice)
+            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment, super::Place::Choice)
             .selected(true)
             .slides()
             .indicator()
-            .build(el().key("indicator").h(self.spacing.row).a11y_hidden().grid_cell(selected));
+            .build(|_| el().key("indicator").h(self.spacing.row).a11y_hidden().grid_cell(selected));
         let mut group = row()
             .role("radiogroup")
             .focus_group()
@@ -161,13 +162,13 @@ impl Ui {
                 .grid_cell(i)
                 .child(label);
             let segment = self
-                .highlight(format!("{key}\u{0}segment{i}"), super::Shape::Segment, super::On::Ground, super::Place::Choice)
+                .highlight(format!("{key}\u{0}segment{i}"), super::Shape::Segment, super::Place::Choice)
                 .index(i)
                 .selected(on)
                 .slides()
                 .takes_focus()
                 .on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_pick(s, i)))
-                .build(super::tab_stop(segment));
+                .build(|_| super::tab_stop(segment));
             group = group.child(if on && first_focus { segment.tab_index(1) } else { segment });
         }
         // As narrow as the cell it's in (an editor's half): the row shows it only where its labels
@@ -367,7 +368,8 @@ impl Ui {
             ([page], [text]) => el().key("face").absolute(0.0, 0.0).size(CHIP, CHIP).fill(*page).child(glyph(*text, centre)),
             _ => el().key("face"),
         };
-        let face = face.radius(k.radius.sm).clip_rounded(k.radius.sm);
+        // On the look's own page, whatever the chip is on.
+        let face = marked(face.radius(k.radius.sm).clip_rounded(k.radius.sm), Ground::Main);
         // A hairline over the look, so a chip the color of the window doesn't vanish; in use, an
         // outline 2 pt wide in the half's accent, 1 pt out from the chip.
         let edge = el().key("edge").absolute(0.0, 0.0).size(CHIP, CHIP).radius(k.radius.sm).border(1.0, c.border_base).a11y_hidden();
@@ -439,9 +441,9 @@ impl Ui {
             .child(controls)
     }
 
-    /// A sheet over the window (a theme's editor, the App icon's tiles): `title` over
-    /// `body`, and Done right under it, `on_cancel`'s Cancel (`<key>-cancel`) left of it if there's
-    /// one; as tall as they are, up to the window less the title band above and 20 pt below, past
+    /// A sheet over the window (a theme's editor, the App icon's tiles): `title` over the body
+    /// `content` builds with the sheet's own `Ui`, and Done right under it, `on_cancel`'s Cancel
+    /// (`<key>-cancel`) left of it if there's one, and at the left the button `content` gives, if any; as tall as they are, up to the window less the title band above and 20 pt below, past
     /// which the body
     /// scrolls; up to `max_w` wide. Modal, keyed `<key>-sheet`, over a scrim. Escape calls
     /// `on_escape`, Done `on_done`, as does Return wherever the focus is (Done is the default
@@ -455,42 +457,12 @@ impl Ui {
         title: &str,
         max_w: f32,
         window: Option<(f32, f32)>,
-        body: El,
+        content: impl FnOnce(&Ui) -> (El, Option<El>),
         on_escape: impl Fn(&mut S) + 'static,
-        leading: Option<El>,
         on_cancel: Option<OnSheet<S>>,
         on_done: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) {
-        let on = self.on_surface(Level::Modal);
-        let k = &on.k;
-        // A hairline right under the body, the card's width, drawn only while the body can scroll.
-        let scrolls = rune::runtime_slot(|| BodyScrolls(Live::new(0.0)), None).borrow().0.clone();
-        let watch = scrolls.clone();
-        let body = col()
-            .key("body")
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .px(self.spacing.s7)
-            .scroll(ScrollSpec { stick_bottom: false })
-            .on_scroll_offset(move |at| {
-                watch.set(if at.max[1] > 0.5 { 1.0 } else { 0.0 });
-            })
-            .child(body);
-        let rule = col().key("body-rule-pad").w_full().px(self.spacing.s7).a11y_hidden().child(
-            el().key("body-rule")
-                .w_full()
-                .h(1.0)
-                .fill(k.c.text_base.alpha(0.2))
-                .a11y_hidden()
-                .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
-        );
-        let done = on.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
-        let mut buttons = super::DialogButtons::new(done).other_all(leading);
-        if let Some(cancel) = on_cancel {
-            buttons = buttons.cancel(on.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
-        }
         let data = SurfaceData {
             key,
             level: Level::Modal,
@@ -502,14 +474,42 @@ impl Ui {
             name_in_title: None,
             gone: 0.0,
         };
-        let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).child(rule);
-        let parts = SurfaceParts { body, buttons: on.dialog_buttons(buttons) };
-        on.surface(
-            &data,
-            parts,
-            Acts { on_close: Rc::new(on_escape), on_key: Rc::new(|_: &mut S, _: &rune::KeyEvent, _: &mut rune::Tx| false) },
-            layer,
-        );
+        let parts = |ui: &Ui| {
+            let (body, leading) = content(ui);
+            let k = &ui.k;
+            // A hairline right under the body, the card's width, drawn only while the body can scroll.
+            let scrolls = rune::runtime_slot(|| BodyScrolls(Live::new(0.0)), None).borrow().0.clone();
+            let watch = scrolls.clone();
+            let body = col()
+                .key("body")
+                .w_full()
+                .shrink()
+                .min_h(0.0)
+                .px(ui.spacing.s7)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .on_scroll_offset(move |at| {
+                    watch.set(if at.max[1] > 0.5 { 1.0 } else { 0.0 });
+                })
+                .child(body);
+            let rule = col().key("body-rule-pad").w_full().px(ui.spacing.s7).a11y_hidden().child(
+                el().key("body-rule")
+                    .w_full()
+                    .h(1.0)
+                    .fill(k.c.text_base.alpha(0.2))
+                    .a11y_hidden()
+                    .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
+            );
+            let done = ui.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
+            let mut buttons = super::DialogButtons::new(done).other_all(leading);
+            if let Some(cancel) = on_cancel {
+                buttons =
+                    buttons.cancel(ui.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
+            }
+            let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).child(rule);
+            SurfaceParts { body, buttons: ui.dialog_buttons(buttons) }
+        };
+        let acts = Acts { on_close: Rc::new(on_escape), on_key: Rc::new(|_: &mut S, _: &rune::KeyEvent, _: &mut rune::Tx| false) };
+        self.surface(&data, parts, acts, layer);
     }
 
     /// A raised card of rows, with a hairline between each.
@@ -519,6 +519,8 @@ impl Ui {
 
     /// [`Ui::card`] whose lines may be headers (`(line, true)`): a section's or a group's, with no
     /// hairline above or below it; rows keep theirs between them.
+    ///
+    /// It's this look's own card wherever it stands: in a theme's editor, a half's stands on the sheet.
     pub fn card_with_headers(&self, lines: impl IntoIterator<Item = (El, bool)>) -> El {
         let k = &self.k;
         let lines: Vec<(El, bool)> = lines.into_iter().collect();
@@ -547,7 +549,7 @@ impl Ui {
         if !last {
             card = card.child(el().w_full().h(self.spacing.s2).a11y_hidden());
         }
-        card
+        marked(card, self.ground)
     }
 
     /// A row of a theme's editor, the sheet's body split down the middle: the left half is
@@ -585,7 +587,7 @@ impl Ui {
         let line = match fit {
             Fit::Stacked => col().w_full().child(row().w_full().min_h(STACK_HEAD).center_y().child(name.wrap())).child(left_cell),
             Fit::Compact => {
-                let name = name.w(self.row_label_width(label));
+                let name = name.w(light.row_label_width(label));
                 row().w_full().gap(self.spacing.s6).center_y().child(name).child(left_cell)
             }
             Fit::Aligned => row().w_full().gap(self.spacing.s6).center_y().child(name.w(HALF_LABEL).wrap()).child(left_cell),
@@ -604,7 +606,8 @@ impl Ui {
         self.halves_line(key, left, right, [light.tokens().c.bg_base, dark.tokens().c.bg_base])
     }
 
-    /// A line of the editor in two halves, `left` on `pages[0]` and `right` on `pages[1]`, each
+    /// A line of the editor in two halves, `left` on `pages[0]` and `right` on `pages[1]`: each its look's
+    /// own window or card, a [`Ground::Main`] wherever the sheet is. Each is
     /// grown to the line's height so the seam runs through unbroken; keyed `key`, its halves
     /// `<key>-left` and `<key>-right`.
     fn halves_line(&self, key: &str, left: El, right: El, pages: [rune::Color; 2]) -> El {
@@ -617,7 +620,7 @@ impl Ui {
                 .fill(page)
                 .justify_start()
                 .grid_cell(cell)
-                .child(content)
+                .child(marked(content, Ground::Main))
         };
         row().key(key.to_owned()).w_full().equal_columns(2).child(half(left, pages[0], "left", 0)).child(half(right, pages[1], "right", 1))
     }
@@ -879,8 +882,8 @@ impl Ui {
         self.half_chip(key, chip, false, Some(Box::new(on_press)))
     }
 
-    /// A row of the App icon's list (a designed pair, or an icon): its `picture`, as tall as the
-    /// row's content, its `label` on one line (cut in the middle when it doesn't fit, whole in the
+    /// A row of the App icon's list (a designed pair, or an icon), from the `parts` built with the row's
+    /// own `Ui`: its `picture`, as tall as the row's content, its `label` on one line (cut in the middle when it doesn't fit, whole in the
     /// hover) and, for an icon, `chips` (◐ ☀ ☾, [`Ui::icon_chip`]) under it. An image a person added
     /// has `remove`, an × at the row's end that shows while the pointer is on the row.
     ///
@@ -892,41 +895,40 @@ impl Ui {
     pub fn list_row<S: 'static>(
         &self,
         key: String,
-        picture: El,
         label: &str,
         action: &str,
         help: &str,
         in_use: bool,
         lit: bool,
-        chips: Vec<El>,
-        remove: Option<El>,
+        parts: impl FnOnce(&Ui) -> ListRowParts,
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
-        let k = &self.k;
-        // The name on the chosen band in the look's ink.
-        let ink = self.on_chosen(in_use).k.c.text_base;
-        let name = text(label.to_owned()).key("name").font(k.ty.text_small.lh(NAME_LH)).color(ink).truncate_middle().a11y_hidden();
-        let chips = (!chips.is_empty()).then(|| row().gap(CHIPS_APART).children(chips).mt(NAME_CHIPS));
-        let words = col().grow(1.0).shrink().min_w(0.0).child(name).children(chips);
-        let remove = remove.map(|remove| el().group_opacity(0.0, 1.0).child(remove));
-        let body = row()
-            .key(key.clone())
-            .role("button")
-            .label(action.to_owned())
-            .help(help.to_owned())
-            .w_full()
-            .h(ROW_H)
-            .px(ROW_PAD)
-            .gap(ROW_PAD * 2.0 + 2.0)
-            .center_y()
-            .focusable(true)
-            .hover_group()
-            .child(picture)
-            .child(words)
-            .children(remove);
+        let body_key = key.clone();
+        let body = |ui: &Ui| {
+            let (k, ListRowParts { picture, chips, remove }) = (&ui.k, parts(ui));
+            let name = text(label.to_owned()).key("name").font(k.ty.text_small.lh(NAME_LH)).color(k.c.text_base);
+            let chips = (!chips.is_empty()).then(|| row().gap(CHIPS_APART).children(chips).mt(NAME_CHIPS));
+            let words = col().grow(1.0).shrink().min_w(0.0).child(name.truncate_middle().a11y_hidden()).children(chips);
+            let remove = remove.map(|remove| el().group_opacity(0.0, 1.0).child(remove));
+            row()
+                .key(body_key)
+                .role("button")
+                .label(action.to_owned())
+                .help(help.to_owned())
+                .w_full()
+                .h(ROW_H)
+                .px(ROW_PAD)
+                .gap(ROW_PAD * 2.0 + 2.0)
+                .center_y()
+                .focusable(true)
+                .hover_group()
+                .child(picture)
+                .child(words)
+                .children(remove)
+        };
         // A row of a list on a sheet: chosen whole while it's in use (a press does nothing then),
         // in use while either appearance shows it.
-        let row = self.highlight(key, super::Shape::Row, super::On::Float, super::Place::Icons).selected(in_use).in_use(lit).takes_focus();
+        let row = self.highlight(key, super::Shape::Row, super::Place::Icons).selected(in_use).in_use(lit).takes_focus();
         let row = if in_use { row } else { row.on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_press(s))) };
         row.build(body)
     }
@@ -997,7 +999,7 @@ impl Ui {
                     .child(text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden()),
             )
             .child(text("Add image…".to_owned()).font(k.ty.text_small).color(k.c.text_muted).a11y_hidden());
-        self.highlight(key.to_owned(), super::Shape::Row, super::On::Float, super::Place::IconsAdd).takes_focus().build(tile)
+        self.highlight(key.to_owned(), super::Shape::Row, super::Place::IconsAdd).takes_focus().build(|_| tile)
     }
 
     /// The list's rows in two columns, the most that fit the sheet; one column where two don't.
@@ -1044,7 +1046,7 @@ impl Ui {
                     .fill(page)
                     .border(1.0, k.c.border_base)
                     .center()
-                    .child(glyph)
+                    .child(marked(glyph, Ground::Main))
             });
             let width = if half.is_some() { PREVIEW + 6.0 } else { PREVIEW };
             el().key(format!("app-icon-preview-{which}")).size(width, PREVIEW).child(tile).children(mark)
@@ -1058,6 +1060,14 @@ impl Ui {
 pub enum Halves {
     Joined(El),
     Split(Option<El>, Option<El>),
+}
+
+/// What an App icon list's row holds besides its label ([`Ui::list_row`]).
+pub struct ListRowParts {
+    pub picture: El,
+    pub chips: Vec<El>,
+    /// The × at the row's end.
+    pub remove: Option<El>,
 }
 
 /// How big an App icon row's preview is.

@@ -1,6 +1,6 @@
 //! The progress bar, the kit's part 8 (design/ui-kit.md §2): how far a torrent or a file is, or that
 //! nothing is known, drawn whole by the look's slot ([`super::blocks::ProgressBar`]) from its status,
-//! its value and whether its row is selected. It takes no input, so it has no wiring.
+//! its value and what it sits on ([`Ui::ground`]: a chosen row or not). It takes no input, so it has no wiring.
 
 use proto::{Halted, Status};
 use rune::{Align, El, el, row, text};
@@ -36,8 +36,6 @@ pub struct ProgressData<'a> {
     pub key: &'a str,
     pub status: &'a Status,
     pub bar: Bar,
-    /// Its row is selected: it sits on the look's chosen highlight.
-    pub selected: bool,
 }
 
 impl Ui {

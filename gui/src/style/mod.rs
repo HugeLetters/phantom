@@ -33,7 +33,7 @@ use rune::El;
 use rune_kit::Kit;
 
 use crate::model::Phantom;
-use crate::ui::{BlockOverrides, Blocks, Ui};
+use crate::ui::{BlockOverrides, Blocks, Grounds, Tokens, Ui};
 pub use colors::Colors;
 use setting::{Resolved, Setting, Values};
 pub use spacing::{Sides, Spacing};
@@ -64,6 +64,8 @@ pub struct Built {
     pub tokens: Kit,
     /// The colors its blocks draw that `tokens` has no field for.
     pub colors: Colors,
+    /// What it draws with on a dialog, a popover and a chosen row, where that isn't `tokens` and `colors`.
+    pub grounds: Grounds,
     /// The room between and around things, and the fixed heights.
     pub spacing: Spacing,
     /// The blocks it draws itself; the rest are its parent's.
@@ -195,7 +197,7 @@ impl Look {
         }
         let base = (Blocks::phantom(phantom::icon), Screens::phantom());
         let (blocks, screens) = chain.iter().rev().fold(base, |(blocks, screens), (b, s)| (blocks.over(b), screens.over(s)));
-        let ui = Ui::new(built.tokens, built.colors, built.spacing, blocks, built.motion);
+        let ui = Ui::new(Tokens { kit: built.tokens, colors: built.colors }, built.grounds, built.spacing, blocks, built.motion);
         Look { style: look.style.id(), ui, screens, app_icon: built.app_icon, resolved: built.resolved }
     }
 }

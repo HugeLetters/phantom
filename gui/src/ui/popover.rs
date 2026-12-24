@@ -7,7 +7,7 @@ use client::display::Sentence;
 use rune::{El, col, icon, row, text};
 use rune_kit::{Placement, popover, scrim};
 
-use super::{Icon, Ui, note_words};
+use super::{Ground, Icon, Ui, note_words};
 
 /// How long the pointer rests on an [`explained`](Ui::explained) control before its tooltip shows.
 const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
@@ -22,11 +22,12 @@ impl Ui {
     /// in Light and about half as strong in Dark, and the corners and type of this file's notes, whose own edge is fainter. Told to Rune once a view
     /// (`cx.help_look(ui.help_look())`); on macOS it replaces AppKit's own tooltip.
     pub fn help_look(&self) -> rune::HelpLook {
-        let k = &self.k;
+        let ui = &*self.on(Ground::Raised);
+        let k = &ui.k;
         rune::HelpLook::system(false)
-            .fill(self.raised_fill())
+            .fill(ui.raised_fill())
             .ink(k.c.text_base)
-            .ring(1.0, self.tooltip_edge())
+            .ring(1.0, ui.tooltip_edge())
             .radius(k.radius.md)
             .padding(self.spacing.s5, self.spacing.s3)
             .font(k.ty.text_small)
@@ -56,8 +57,10 @@ impl Ui {
         if !open {
             return trigger;
         }
-        layer.push(scrim(format!("{key}-scrim"), on_close));
-        layer.push(popover::anchored(&self.k, self.refusal(key, message), &anchor, Placement::Bottom, 4.0));
+        self.float(Ground::Raised, layer, |ui, layer| {
+            layer.push(scrim(format!("{key}-scrim"), on_close));
+            layer.push(popover::anchored(&ui.k, ui.refusal(key, message), &anchor, Placement::Bottom, 4.0));
+        });
         trigger
     }
 
@@ -67,8 +70,10 @@ impl Ui {
     pub fn tooltip_under(&self, key: &str, anchor: &str, message: impl Into<Sentence>, layer: &mut Vec<El>) {
         let message = message.into();
         let shown = note_words(&message);
-        let tip = self.heard(self.refusal(key, &shown), &shown, &message).inert();
-        layer.push(popover::anchored(&self.k, tip, anchor, Placement::BottomStart, 4.0));
+        self.float(Ground::Raised, layer, |ui, layer| {
+            let tip = ui.heard(ui.refusal(key, &shown), &shown, &message).inert();
+            layer.push(popover::anchored(&ui.k, tip, anchor, Placement::BottomStart, 4.0));
+        });
     }
 
     /// `trigger`, which says what it does in a tooltip under it ([`tooltip_below`](Self::tooltip_below))
@@ -87,8 +92,10 @@ impl Ui {
     pub fn tooltip_below(&self, key: &str, anchor: &str, message: impl Into<Sentence>, layer: &mut Vec<El>) {
         let message = message.into();
         let shown = note_words(&message);
-        let tip = self.heard(self.tooltip(key, &shown), &shown, &message).inert();
-        layer.push(popover::anchored(&self.k, tip, anchor, Placement::Bottom, 4.0));
+        self.float(Ground::Raised, layer, |ui, layer| {
+            let tip = ui.heard(ui.tooltip(key, &shown), &shown, &message).inert();
+            layer.push(popover::anchored(&ui.k, tip, anchor, Placement::Bottom, 4.0));
+        });
     }
 
     /// The one look of every "this text isn't allowed" note (Add's, a refused name in Rename,

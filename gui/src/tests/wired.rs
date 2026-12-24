@@ -18,7 +18,7 @@ use crate::ui::highlight::HIGHLIGHTS;
 use crate::ui::wiring::{Attach, BUILT, Flags, PRESSED, TAP, WIRED};
 use crate::ui::{
     BlockOverrides, Blocks, ButtonData, ButtonWiring, HighlightAttach, HighlightData, HighlightFlags, HighlightWiring, Locals, Shape,
-    Spring, Ui,
+    Spring, Tokens, Ui,
 };
 
 /// Where a test's slot puts the wiring.
@@ -180,6 +180,7 @@ impl Style for KitStyle {
     fn build(&self, _: &Values) -> Built {
         let tokens = rune_kit::Kit::neutral(false);
         Built {
+            grounds: Default::default(),
             colors: Colors::of(&tokens),
             spacing: Spacing::phantom(),
             tokens,
@@ -221,7 +222,7 @@ fn poll(s: &mut Window, now: f64, tx: &mut Tx) -> bool {
 fn window(place: Place) -> Runtime<Window> {
     let k = rune_kit::Kit::neutral(true);
     let blocks = Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { button: Some(slot(place)), ..Default::default() });
-    let ui = Ui::new(k.clone(), Colors::of(&k), Spacing::phantom(), blocks, Motion::default());
+    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, Motion::default());
     let state = Window {
         ui,
         locals: Locals::default(),
@@ -964,7 +965,7 @@ fn a_kit_switch_takes_the_wirings_toggle_from_the_mouse_and_space_once_each() {
     let k = rune_kit::Kit::neutral(true);
     let blocks =
         Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { toggle: Some(Rc::new(kit_switch)), ..Default::default() });
-    let ui = Ui::new(k.clone(), Colors::of(&k), Spacing::phantom(), blocks, Motion::default());
+    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, Motion::default());
     let mut rt = Runtime::new(
         Switched { ui, locals: Locals::default(), on: false },
         switched_view,
