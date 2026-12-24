@@ -13,6 +13,30 @@ impl ::undo::Holds for Entry {
     fn named(&self) -> (proto::UndoAction, proto::Named) {
         (self.action, proto::Named { id: self.id, name: self.name.clone() })
     }
+
+    /// Its own torrent's, the record it adds back too; and what's in the Trash at paths from the root,
+    /// a Rename's old name a single name (the disk's own, which needn't be a [`proto::FileName`]).
+    fn fits(&self, t: proto::TorrentId) -> bool {
+        use super::Back;
+        use crate::engine::store::RecordPhase;
+        let absolute = |items: &[super::Trashed]| items.iter().all(|i| i.from.is_absolute());
+        let back = match &self.back {
+            Back::Gone { saved, .. } => {
+                // A start takes these for paths from the root (`Actor`'s, of a Delete cut short).
+                let deleting = match &saved.phase {
+                    RecordPhase::Deleting { files, .. } => files.as_slice(),
+                    RecordPhase::Whole { .. } | RecordPhase::DeleteFailed { .. } => &[],
+                };
+                saved.id == t && absolute(saved.phase.trashed()) && deleting.iter().all(|p| p.is_absolute())
+            }
+            Back::Renamed { name, .. } => {
+                let mut parts = std::path::Path::new(name).components();
+                matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None))
+            }
+            Back::InList { .. } | Back::Files { .. } | Back::Placed { .. } | Back::Priorities { .. } => true,
+        };
+        self.id == t && absolute(&self.put_back) && back
+    }
 }
 
 /// The torrents `stack` names, by info hash: each entry's, each part of a step under way's (an
@@ -49,7 +73,7 @@ pub fn samples(n: usize) -> Vec<Entry> {
                     notes: Default::default(),
                 },
                 2 => Back::InList { kept: Vec::new() },
-                _ => Back::Gone { saved: super::Saved::sample(), source: Source::Stash(stash) },
+                _ => Back::Gone { saved: super::Saved { id: i as u64, ..super::Saved::sample() }, source: Source::Stash(stash) },
             };
             let action = match i {
                 _ if i % 7 == 4 => proto::UndoAction::TrashFiles { count: 2 },

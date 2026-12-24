@@ -317,8 +317,8 @@ pub fn found(data_dir: &Path, info_hash: &str) -> Option<Stash> {
 }
 
 /// The stack as kept, loaded at start: never failing, as Undo is a convenience and the service
-/// must start. A file that doesn't read whole (not JSON, or an older or newer build's) is no stack:
-/// it's kept beside it as `undo.invalid.json`, as a bad `settings.json` is, before the next save
+/// must start. A file that doesn't read whole (not JSON, or an older or newer build's), or that reads
+/// but contradicts itself ([`::undo::State::loaded`]), is no stack: it's kept beside it as `undo.invalid.json`, as a bad `settings.json` is, before the next save
 /// writes over it. Nothing in it is repaired.
 pub fn load(dir: &Path) -> ::undo::State<Running, Entry> {
     let path = dir.join(FILE);
@@ -330,8 +330,9 @@ pub fn load(dir: &Path) -> ::undo::State<Running, Entry> {
             return ::undo::State::default();
         }
     };
-    match serde_json::from_slice::<::undo::Kept<Running, Entry>>(&bytes) {
-        Ok(kept) => ::undo::State::restored(kept),
+    let read = serde_json::from_slice::<::undo::Kept<Running, Entry>>(&bytes).map_err(|e| e.to_string());
+    match read.and_then(|kept| ::undo::State::loaded(kept).map_err(str::to_owned)) {
+        Ok(state) => state,
         Err(e) => {
             warn!(error = %e, "{FILE} doesn't read: nothing to undo, the file kept as undo.invalid.json");
             if let Err(e) = std::fs::write(proto::files::invalid_copy(&path), &bytes) {
@@ -343,6 +344,11 @@ pub fn load(dir: &Path) -> ::undo::State<Running, Entry> {
 }
 
 pub fn save(dir: &Path, state: &::undo::State<Running, Entry>) -> Result<()> {
+    // Every list any engine test saves must load: one refused would lose the person's history.
+    #[cfg(test)]
+    if let Err(rule) = ::undo::State::loaded(state.kept()) {
+        panic!("a list that wouldn't load, {rule}: {state:?}");
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(&serde_json::to_vec_pretty(&state.kept())?)?;
     tmp.as_file().sync_all()?;
@@ -406,13 +412,13 @@ pub fn tidy<'a>(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use proptest::collection::{btree_map, btree_set, vec};
     use proptest::option::of;
     use proptest::prelude::*;
     use proptest::sample::select;
-    use proto::{Named, TorrentCommand};
+    use proto::TorrentCommand;
 
     use super::*;
 
@@ -525,14 +531,6 @@ mod tests {
         (absolute(), why).prop_map(|(path, why)| proto::InTrash { path, why })
     }
 
-    fn not_back() -> impl Strategy<Value = proto::NotBack> {
-        (any::<u64>(), "\\PC{0,6}", index(), cant_undo()).prop_map(|(id, name, count, why)| proto::NotBack {
-            torrent: Named { id, name },
-            action: UndoAction::TrashFiles { count },
-            why,
-        })
-    }
-
     fn listed() -> impl Strategy<Value = Seen> {
         (any::<u64>(), of("\\PC{0,6}"), of(absolute())).prop_map(|(id, name, location)| Seen {
             info: TorrentInfo {
@@ -568,16 +566,6 @@ mod tests {
         ]
     }
 
-    fn a_running() -> impl Strategy<Value = Running> {
-        ("\\PC{0,6}", "[0-9a-f]{40}", any::<u64>(), of(listed()), doing()).prop_map(|(name, info_hash, id, listed, doing)| Running {
-            name,
-            info_hash,
-            id,
-            listed,
-            doing,
-        })
-    }
-
     fn an_entry() -> impl Strategy<Value = Entry> {
         let deleting =
             (vec(path(), 0..2), vec(trashed(), 0..2), of(a_stash()), any::<bool>()).prop_map(|(files, trashed, stash, unchecked)| {
@@ -592,7 +580,7 @@ mod tests {
             vec(kept, 0..2).prop_map(|kept| Back::InList { kept }),
             (vec((index(), priority(), path()), 0..3), btree_map(index(), a_note(), 0..3))
                 .prop_map(|(previous, notes)| Back::Files { previous, notes }),
-            ("\\PC{1,6}", btree_map(index(), of(file_path()), 0..3)).prop_map(|(name, placed)| Back::Renamed { name, placed }),
+            (name(), btree_map(index(), of(file_path()), 0..3)).prop_map(|(name, placed)| Back::Renamed { name: name.to_string(), placed }),
             btree_map(index(), of(file_path()), 0..3).prop_map(|was| Back::Placed { was }),
             vec((index(), priority()), 0..3).prop_map(|previous| Back::Priorities { previous }),
         ];
@@ -600,76 +588,158 @@ mod tests {
             select(vec![UndoAction::Remove, UndoAction::Delete, UndoAction::Rename]),
             index().prop_map(|count| UndoAction::PlaceFiles { count }),
         ];
-        (action, "\\PC{0,6}", any::<u64>(), back, vec(trashed(), 0..3), of(listed())).prop_map(
-            |(action, name, id, back, put_back, listed)| Entry {
-                action,
-                name,
-                info_hash: format!("{id:040x}"),
-                id,
-                back,
-                put_back,
-                listed,
-            },
-        )
+        (action, "\\PC{0,6}", 0..3u64, back, vec(trashed(), 0..3), of(listed())).prop_map(|(action, name, id, back, put_back, listed)| {
+            Entry { action, name, info_hash: format!("{id:040x}"), id, back, put_back, listed }
+        })
     }
 
-    fn a_step() -> impl Strategy<Value = ::undo::Step<Running, Entry>> {
-        use ::undo::{Step, StepPhase, Undid, What};
-        let acted = prop_oneof![2 => a_running().prop_map(Part::Doing), 1 => of(an_entry()).prop_map(Part::Over)];
-        let undid = prop_oneof![
-            vec(in_trash(), 0..2).prop_map(|stayed| Undid::Back { stayed }),
-            not_back().prop_map(|not| Undid::Refused { not }),
-        ];
-        let undoing = prop_oneof![2 => an_entry().prop_map(Part::Doing), 1 => undid.prop_map(Part::Over)];
+    /// What happens to the machine, as the actor makes it happen: a part is picked by number, of
+    /// those under way.
+    #[derive(Debug, Clone)]
+    enum Op {
+        Action(BTreeSet<TorrentId>, Doing),
+        Command(TorrentId, TorrentCommand),
+        Undo,
+        Moved(usize, Doing),
+        /// An action's part over with what undoes it, or not; an undo's carried out; a command's done.
+        End(usize, Option<Box<Entry>>, Vec<proto::InTrash>),
+        Refused(usize, proto::CantUndo),
+        Dequeue(TorrentId),
+        Stopping,
+        Restarting,
+        /// The engine starts again from what it saved.
+        Restarted(BTreeSet<TorrentId>),
+    }
+
+    fn op() -> impl Strategy<Value = Op> {
+        let torrent = || 0..3u64;
         let command = prop_oneof![
             Just(TorrentCommand::Resume),
             (absolute(), of(answered()), of(name())).prop_map(|(to, clash, name)| TorrentCommand::Move { to, clash, name }),
             (btree_set(index(), 0..3), of(vec(path(), 0..3))).prop_map(|(keep, asked)| TorrentCommand::Replace { keep, asked }),
         ];
-        let what = prop_oneof![
-            3 => btree_map(any::<u64>(), acted, 1..3).prop_map(What::Action),
-            2 => (any::<u64>(), btree_map(any::<u64>(), undoing, 1..3)).prop_map(|(of, parts)| What::Undo { of, parts }),
-            1 => command.prop_map(What::Command),
-        ];
-        (what, select(vec![StepPhase::Queued, StepPhase::Running, StepPhase::Aborting]), any::<u64>()).prop_map(|(what, phase, id)| {
-            let torrents = match &what {
-                What::Action(parts) => parts.keys().copied().collect(),
-                What::Undo { parts, .. } => parts.keys().copied().collect(),
-                What::Command(_) => [id].into(),
-            };
-            Step { torrents, what, phase }
+        let entry = of(an_entry().prop_map(Box::new));
+        prop_oneof![
+            5 => (btree_set(torrent(), 1..3), doing()).prop_map(|(t, d)| Op::Action(t, d)),
+            2 => (torrent(), command).prop_map(|(t, c)| Op::Command(t, c)),
+            3 => Just(Op::Undo),
+            2 => (any::<usize>(), doing()).prop_map(|(n, d)| Op::Moved(n, d)),
+            5 => (any::<usize>(), entry, vec(in_trash(), 0..2)).prop_map(|(n, e, s)| Op::End(n, e, s)),
+            1 => (any::<usize>(), cant_undo()).prop_map(|(n, why)| Op::Refused(n, why)),
+            1 => torrent().prop_map(Op::Dequeue),
+            1 => Just(Op::Stopping),
+            1 => Just(Op::Restarting),
+            1 => btree_set(torrent(), 0..2).prop_map(Op::Restarted),
+        ]
+    }
+
+    /// The engine's records and entries are of their own torrent.
+    fn of_torrent(mut entry: Entry, t: TorrentId) -> Entry {
+        entry.id = t;
+        if let Back::Gone { saved, .. } = &mut entry.back {
+            saved.id = t;
+        }
+        entry
+    }
+
+    fn running(t: TorrentId, doing: Doing) -> Running {
+        Running { name: format!("t{t}"), info_hash: format!("{t:040x}"), id: t, listed: None, doing }
+    }
+
+    type Machine = ::undo::State<Running, Entry>;
+
+    /// The parts under way.
+    fn under_way(state: &Machine) -> Vec<(u64, TorrentId)> {
+        use ::undo::{StepPhase, What};
+        state
+            .steps()
+            .filter(|(_, s)| s.phase != StepPhase::Queued)
+            .flat_map(|(seq, s)| {
+                let doing = |t: &TorrentId| match &s.what {
+                    What::Action(parts) => parts[t].doing().is_some(),
+                    What::Undo { parts, .. } => parts[t].doing().is_some(),
+                    What::Command(_) => true,
+                };
+                s.torrents.iter().filter(move |t| doing(t)).map(move |t| (seq, *t))
+            })
+            .collect()
+    }
+
+    /// `state` once `op` happens: as it was, where it can't.
+    fn after(state: Machine, op: &Op) -> Machine {
+        use ::undo::{Arrival, Command, Event, Observed, What, decide};
+        let part = |n: usize| {
+            let parts = under_way(&state);
+            (!parts.is_empty()).then(|| parts[n % parts.len()])
+        };
+        let over = |n: usize, entry: Option<&Entry>, how: Result<Vec<proto::InTrash>, proto::CantUndo>| {
+            let (seq, t) = part(n)?;
+            Some(match &state.step(seq)?.what {
+                What::Action(_) => Observed::ActionOver(seq, t, entry.map(|e| of_torrent(e.clone(), t))),
+                What::Undo { .. } => Observed::UndoOver(seq, t, how),
+                What::Command(_) => Observed::CommandOver(seq, t),
+            })
+        };
+        let observed = |what| Some(Event::Observed(what));
+        let event = match op {
+            Op::Action(torrents, doing) => {
+                let parts = torrents.iter().map(|&t| (t, running(t, doing.clone()))).collect();
+                observed(Observed::Arrived { seq: 0, what: Arrival::Action(parts) })
+            }
+            Op::Command(t, c) => observed(Observed::Arrived { seq: 0, what: Arrival::Command(*t, c.clone()) }),
+            Op::Undo => Some(Event::Command(Command::Undo)),
+            Op::Moved(n, doing) => part(*n).and_then(|(seq, t)| observed(Observed::Moved(seq, t, running(t, doing.clone())))),
+            Op::End(n, entry, stayed) => over(*n, entry.as_deref(), Ok(stayed.clone())).map(Event::Observed),
+            Op::Refused(n, why) => over(*n, None, Err(why.clone())).map(Event::Observed),
+            Op::Dequeue(t) => Some(Event::Command(Command::Dequeue(*t))),
+            Op::Stopping => observed(Observed::Stopping),
+            Op::Restarting => observed(Observed::Restarting),
+            Op::Restarted(touched) => {
+                let loaded = read_back(&state);
+                return decide(&loaded, &Event::Observed(Observed::Restarted { touched: touched.clone() })).unwrap();
+            }
+        };
+        match event.and_then(|e| decide(&state, &e).ok()) {
+            Some(next) => next,
+            None => state,
+        }
+    }
+
+    /// `state` as written and read again, which it must pass: [`load`] without the disk.
+    fn read_back(state: &Machine) -> Machine {
+        let bytes = serde_json::to_vec(&state.kept()).unwrap();
+        let loaded = Machine::loaded(serde_json::from_slice(&bytes).unwrap());
+        loaded.unwrap_or_else(|rule| panic!("wouldn't load, {rule}: {state:?}"))
+    }
+
+    /// A state the machine reaches, every one on the way loading; `full`, from a stack at its limit.
+    fn reached() -> impl Strategy<Value = Machine> {
+        (any::<bool>(), vec(an_entry(), ::undo::DEPTH + 2), vec(op(), 0..40)).prop_map(|(full, entries, ops)| {
+            let fill = entries.into_iter().flat_map(|e| {
+                let t = [e.id % 3].into();
+                [Op::Action(t, Doing::Delete), Op::End(0, Some(Box::new(e)), Vec::new())]
+            });
+            let ops = fill.filter(|_| full).chain(ops);
+            ops.fold(Machine::default(), |state, op| {
+                let next = after(state, &op);
+                read_back(&next);
+                next
+            })
         })
     }
 
-    fn a_left() -> impl Strategy<Value = proto::Left> {
-        use proto::Leave;
-        let why = prop_oneof![
-            (vec(not_back(), 0..2), vec(in_trash(), 0..2)).prop_map(|(refused, stayed)| Leave::Undone { refused, stayed }),
-            cant_undo().prop_map(|why| Leave::Refused { why }),
-            select(vec![Leave::Aged, Leave::Changed, Leave::Dropped]),
-        ];
-        (any::<u64>(), why).prop_map(|(seq, why)| proto::Left { seq, why })
-    }
-
-    /// Whatever the stack and the steps under way hold, each action running with what it holds.
-    fn any_kept() -> impl Strategy<Value = ::undo::Kept<Running, Entry>> {
-        let pressed = (any::<u64>(), of(btree_map(any::<u64>(), an_entry(), 1..3))).prop_map(|(seq, done)| ::undo::Pressed { seq, done });
-        (vec(pressed, 0..3), btree_map(any::<u64>(), a_step(), 0..3), vec(a_left(), 0..3), any::<u64>())
-            .prop_map(|(stack, steps, left, last)| ::undo::Kept { stack, steps, left: left.into(), last })
-    }
-
     proptest! {
-        /// What's saved loads back whole, whatever it holds, and saves again as the same bytes; cut
-        /// short anywhere, it's no stack, and is kept aside.
+        /// Every state the machine reaches, a running action's, an undo's and a full stack's among
+        /// them, loads back whole, and saves again as the same bytes; cut short anywhere, it's no
+        /// stack, and is kept aside.
         #[test]
-        fn a_stack_loads_back_as_saved_or_not_at_all(kept in any_kept(), cut in any::<prop::sample::Index>()) {
+        fn a_stack_loads_back_as_saved_or_not_at_all(state in reached(), cut in any::<prop::sample::Index>()) {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join(FILE);
-            let state = ::undo::State::restored(kept);
             save(dir.path(), &state).unwrap();
             let bytes = std::fs::read(&path).unwrap();
             let loaded = load(dir.path());
-            prop_assert_eq!(&loaded, &state);
+            prop_assert_eq!(&loaded, &::undo::State::restored(state.kept()));
             prop_assert!(!proto::files::invalid_copy(&path).exists());
             save(dir.path(), &loaded).unwrap();
             prop_assert_eq!(std::fs::read(&path).unwrap(), &bytes[..]);
@@ -680,6 +750,7 @@ mod tests {
             prop_assert_eq!(std::fs::read(proto::files::invalid_copy(&path)).unwrap(), short);
         }
     }
+
     /// A file that doesn't read whole is no stack, however much of it would: nothing is repaired
     /// (no migration code), and the file is kept aside.
     #[test]
@@ -715,7 +786,7 @@ mod tests {
             ("a committed entry of no torrent", |k| k["stack"][0]["done"] = json!({})),
             ("a committed entry still with a step", |k| k["stack"][3]["done"] = k["stack"][0]["done"].clone()),
             ("an unfinished entry without a step", |k| drop(k["steps"].as_object_mut().unwrap().remove("4"))),
-            ("an unfinished entry whose step is a command", |k| k["steps"]["4"]["what"] = json!({"command": "pause"})),
+            ("an unfinished entry whose step is a command", |k| k["steps"]["4"]["what"] = json!({"command": proto::TorrentCommand::Pause})),
             ("an entry on the stack aborting", |k| k["steps"]["4"]["phase"] = json!("aborting")),
             ("an undo aborting", |k| k["steps"]["5"]["phase"] = json!("aborting")),
             ("a step of no torrent", |k| {
@@ -726,11 +797,11 @@ mod tests {
             ("a step with a part for a torrent it isn't on", |k| k["steps"]["4"]["torrents"] = json!([10])),
             ("a step with every part over", |k| k["steps"]["4"]["what"]["action"]["9"] = json!({"over": null})),
             ("a command of two torrents", |k| {
-                k["steps"]["7"] = json!({"torrents": [1, 2], "what": {"command": "pause"}, "phase": "queued"});
+                k["steps"]["7"] = json!({"torrents": [1, 2], "what": {"command": proto::TorrentCommand::Pause}, "phase": "queued"});
                 k["last"] = json!(7);
             }),
             ("two steps under way on a torrent", |k| {
-                k["steps"]["7"] = json!({"torrents": [9], "what": {"command": "pause"}, "phase": "running"});
+                k["steps"]["7"] = json!({"torrents": [9], "what": {"command": proto::TorrentCommand::Pause}, "phase": "running"});
                 k["last"] = json!(7);
             }),
             ("an entry of another torrent", |k| k["stack"][0]["done"]["0"]["id"] = json!(7)),

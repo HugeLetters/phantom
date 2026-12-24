@@ -26,6 +26,11 @@ impl Holds for Run {
         };
         (action, proto::Named { id: 0, name: "t0".into() })
     }
+
+    /// It names no torrent of its own.
+    fn fits(&self, _: TorrentId) -> bool {
+        true
+    }
 }
 
 /// What undoes an action on one torrent: the items it moved.
@@ -882,6 +887,7 @@ impl Sim {
     fn apply(&mut self, e: &E) {
         let Ok(next) = decide(&self.state, e) else { return };
         assert!(sound(&next), "{e:?} made {next:?}");
+        assert_eq!(S::loaded(next.kept()).err(), None, "{e:?} made a list that wouldn't load: {next:?}");
         self.state = next;
         self.world.follow(e, &self.state);
         while let Some(d) = super::next(&self.state, &self.world) {
@@ -957,6 +963,7 @@ impl Sim {
                 let lost: Vec<TorrentId> = undos.chain(self.underway().into_iter().map(|(_, t)| t)).collect();
                 self.lost.extend(lost);
                 self.world = World::default();
+                self.state = S::loaded(self.state.kept()).expect("what was saved loads");
                 self.apply(&Event::Observed(Observed::Restarted { touched: BTreeSet::new() }));
             }
             Op::Move(n) | Op::End(n) | Op::Fail(n) => {
