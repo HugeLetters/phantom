@@ -7,6 +7,7 @@
 
 use rune::Pixels;
 
+use super::grounds::{self, Dir};
 use super::text_r1::{
     ChipState, EPISODES, Half, ICONS, IconRow, PAIRS, Pts, SEASONS, State, at, detail_font, highlight, line, moon, number_font, room,
     shell_with, sun, svg_of, white, width,
@@ -766,6 +767,10 @@ enum Data {
     Hard,
     /// The app's longest statuses.
     Statuses,
+    /// Fourteen torrents and no pane.
+    Long,
+    /// No torrents.
+    Empty,
 }
 
 /// The torrents: name, progress, kind, status, size, down, up, peers, ETA.
@@ -845,7 +850,7 @@ fn columns(torrents: &[Torrent], cw: f32) -> Vec<(&'static str, f32)> {
 fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
     let h = 40.0 + rows as f32 * TORRENT_H + 8.0;
     let (sw, sh_h) = (w - 10.0, h - 6.0);
-    let sheet = jagged(0.0, 0.0, sw, sh_h, 1.2, 40.0, 77);
+    let d = grounds::dir();
     let y0 = 34.0;
     // The band stays inside the sheet.
     let (by, sel) = (y0 + 2.0 * TORRENT_H, rows > 2);
@@ -856,18 +861,23 @@ fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
         [sw - 10.0, by + TORRENT_H - 2.0],
         [9.0, by + TORRENT_H],
     ];
-    let mut sh = Shape::new().fill(moved(&sheet, 10.0, 9.0), black());
-    sh = sh.fill(inflate(&sheet, 3.5), paper());
-    sh = sh.fill(sheet, black());
-    sh = halftone(sh, sw - 8.0, sh_h - 6.0, 6.0, hex("#1e1e1e"), |x, y| ((x / (w - 14.0)) * (y / (h - 10.0)) * 3.4 - 0.6).max(0.0));
+    let mut sh = if d == Dir::Today {
+        let sheet = jagged(0.0, 0.0, sw, sh_h, 1.2, 40.0, 77);
+        Shape::new().fill(moved(&sheet, 10.0, 9.0), black()).fill(inflate(&sheet, 3.5), paper()).fill(sheet, black())
+    } else {
+        d.sheet(sw, sh_h, 77, 0.74)
+    };
+    if d.sheet_dots() {
+        sh = halftone(sh, sw - 8.0, sh_h - 6.0, 6.0, hex("#1e1e1e"), |x, y| ((x / (w - 14.0)) * (y / (h - 10.0)) * 3.4 - 0.6).max(0.0));
+    }
     if sel {
         let sliver = moved(&living(sw * 0.36, TORRENT_H - 8.0, 3.0, 1.3, 7), sw * 0.6 - 8.0, by + 5.5);
         sh = sh.fill(sliver, cyan()).fill(band, red());
     }
     let mut e = el().size(w, h).child(layer(sh, w, h));
     let (x0, cw) = (10.0, sw - 30.0);
-    let shown = &torrents(data)[..rows];
-    let columns = columns(shown, cw);
+    let shown: Vec<Torrent> = torrents(data).into_iter().cycle().take(rows).collect();
+    let columns = columns(&shown, cw);
     let fixed: f32 = columns.iter().map(|c| c.1).sum();
     let name_w = cw - fixed;
     // The headings, on the approved strip.
@@ -938,7 +948,9 @@ fn speed(v: &str, down: bool) -> El {
 /// The status bar: the approved strip and ghost, the app's state, and the speeds while it's connected.
 fn status_bar(inner: f32, state: &str, speeds: bool, wrong: bool) -> El {
     let ribbon = cut(inner, 24.0, 12.0, 19);
-    let strip = Shape::new().fill(moved(&ribbon, 0.0, 4.0), paper()).fill(ribbon, black());
+    let strip = Shape::new();
+    // The new directions run the band out to the window's edges: `Dir::status_band`.
+    let strip = if grounds::dir() == Dir::Today { strip.fill(moved(&ribbon, 0.0, 4.0), paper()).fill(ribbon, black()) } else { strip };
     let ink = if wrong { error_red() } else { paper() };
     let mut e = el().size(inner, 28.0).child(layer(strip, inner, 28.0)).child(at(ghost(30.0, Some(red())), 8.0, -7.0)).child(at(
         say(Role::AppState, state, ink, black(), inner - 60.0, 24.0),
@@ -951,11 +963,46 @@ fn status_bar(inner: f32, state: &str, speeds: bool, wrong: bool) -> El {
     }
     e.rotate(-0.004)
 }
+
+/// The list with no torrents: the app's words, in the middle of the same sheet.
+fn empty_list(w: f32, h: f32) -> (El, f32) {
+    let d = grounds::dir();
+    let (sw, sh_h) = (w - 10.0, h - 6.0);
+    let hint = "Paste a magnet link (⌘V), drop a .torrent file here, or click Add file… (⌘O)";
+    let words = col()
+        .size(sw, sh_h)
+        .items_center()
+        .justify_center()
+        .gap(12.0)
+        .child(set_line("No torrents", look(Role::LeadName), paper(), black(), sw - 40.0).0)
+        .child(text(hint).font(face("nunito", 13.5)).color(paper()));
+    (el().size(w, h).child(layer(d.quiet_sheet(sw, sh_h, 0.6), w, h)).child(words).rotate(-0.004), h)
+}
+
 fn main_window(s: &S, data: Data) -> El {
     let (win_w, win_h) = crate::win();
     let inner = win_w - PADL * 2.0;
     let small = win_h < 480.0;
-    let mut root = el().size(win_w, win_h).child((PARTS.background)(s, win_w, win_h));
+    let d = grounds::dir();
+    let rows = if small {
+        5
+    } else if data == Data::Long {
+        14
+    } else {
+        6
+    };
+    let alone = small || matches!(data, Data::Long | Data::Empty);
+    // The pane opens at `P5_OPEN` seconds, or is there from the start.
+    let opened = env("P5_OPEN").map_or(-9.0, |v| v.parse::<f32>().expect("seconds"));
+    let open = !alone && s.t >= opened;
+    let mut root = el().size(win_w, win_h);
+    root = root.child(if d == Dir::Today {
+        (PARTS.background)(s, win_w, win_h)
+    } else {
+        let gap = 54.0 + 48.0 + rows as f32 * TORRENT_H + d.gap() / 2.0 - 3.0;
+        d.window((win_w, win_h), open.then_some(gap), data == Data::Empty, s.t, s.t - opened, REDUCED.get()).instant_changes()
+    });
+    root = root.child(d.status_band((win_w, win_h)));
     let burger = (0..3).fold(Shape::new(), |sh, k| {
         let y = 9.0 + k as f32 * 6.0;
         sh.fill(vec![[2.0, y + 0.6], [19.0, y - 0.6], [18.0, y + 2.2], [1.0, y + 2.8]], paper())
@@ -971,20 +1018,24 @@ fn main_window(s: &S, data: Data) -> El {
         .child((PARTS.button)(s, "add", "ADD", true, Look::Disabled))
         .child((PARTS.button)(s, "open", "ADD FILE…", false, Look::Idle));
     root = root.child(at(bar, PADL, 12.0));
-    let (list, list_h) = torrent_list(s, inner, if small { 5 } else { 6 }, data);
+    let (list, list_h) = if data == Data::Empty { empty_list(inner, win_h - 54.0 - 46.0) } else { torrent_list(s, inner, rows, data) };
     root = root.child(at(list, PADL, 54.0));
 
-    let foot = status_bar(inner, "Connected", true, false);
-    let foot = at(foot, PADL, win_h - 36.0);
-    if small {
+    let foot = status_bar(inner, "Connected", data != Data::Empty, false);
+    let foot = at(foot, PADL, win_h - if d == Dir::Today { 36.0 } else { 29.0 });
+    if !open {
         return root.child(foot);
     }
 
-    let y = 54.0 + list_h + 14.0;
+    let y = 54.0 + list_h + d.gap();
     let h = win_h - 46.0 - y;
     let w = inner - 10.0;
-    let pane = jagged(0.0, 0.0, w, h, 1.2, 40.0, 31);
-    let sh = Shape::new().fill(moved(&pane, 8.0, 7.0), black()).fill(inflate(&pane, 3.0), paper()).fill(pane, black());
+    let sh = if d == Dir::Today {
+        let pane = jagged(0.0, 0.0, w, h, 1.2, 40.0, 31);
+        Shape::new().fill(moved(&pane, 8.0, 7.0), black()).fill(inflate(&pane, 3.0), paper()).fill(pane, black())
+    } else {
+        d.sheet(w, h, 31, 0.24)
+    };
     let mut e = el().size(w, h).child(layer(sh, w, h));
     let ink = paper();
     e = e.child(at(tag(Role::LeadName, "Big Buck Bunny (2008)", w - 260.0, false).0, 0.0, 4.0));
@@ -1070,7 +1121,7 @@ fn icon_pair() -> El {
 
 fn slab_row(w: f32, h: f32, seed: u32, t: El, controls: El) -> El {
     let q = vec![[4.0, 1.0], [w, 2.5 * noise(seed)], [w - 6.0, h - 3.0], [-3.0, h - 2.0 - 2.0 * noise(seed + 1)]];
-    el().size(w, h).child(layer(Shape::new().fill(q, hex(SLAB)), w, h)).child(at(t, 16.0, 0.0)).child(at(
+    el().size(w, h).child(layer(grounds::dir().settings_row(&q), w, h)).child(at(t, 16.0, 0.0)).child(at(
         row().w(w - 18.0).h(h - 2.0).items_center().justify_end().child(controls),
         0.0,
         0.0,
@@ -1081,20 +1132,26 @@ fn app_icon_row(s: &S, w: f32) -> El {
     let controls = row()
         .gap(14.0)
         .items_center()
-        .child(row().h(24.0).items_center().child(set_line("Dark Hour", look(Role::Name), paper(), hex(SLAB), 120.0).0))
+        .child(row().h(24.0).items_center().child(set_line("Dark Hour", look(Role::Name), paper(), grounds::dir().row_fill(), 120.0).0))
         .child(icon_pair())
         .child((PARTS.button)(s, "ch", "CHOOSE…", false, Look::Idle));
-    slab_row(w, 64.0, 92, say(Role::Label, "App icon", paper(), hex(SLAB), 220.0, 61.0), controls)
+    slab_row(w, 64.0, 92, say(Role::Label, "App icon", paper(), grounds::dir().row_fill(), 220.0, 61.0), controls)
 }
 
 fn settings(s: &S) -> El {
     let (win_w, win_h) = crate::win();
-    let w = win_w - 40.0;
+    let d = grounds::dir();
+    // Inside the sheet, where there is one.
+    let left = if d == Dir::Rays { 30.0 } else { 20.0 };
+    let w = win_w - 2.0 * left;
     let ground = Shape::new().fill(vec![[0.0, 0.0], [win_w, 0.0], [win_w, win_h], [0.0, win_h]], black());
     let ground = halftone(ground, win_w, win_h, 11.0, hex("#1d1d1d"), |x, y| (6.0 - ((win_w - x) * 0.7).hypot(win_h - y) / 75.0).max(0.0));
     let scroll: f32 = env("P5_SCROLL").and_then(|v| v.parse().ok()).unwrap_or(0.0);
-    let mut root = el().size(win_w, win_h).child(layer(ground, win_w, win_h));
-    let mut tabs = el().size(win_w, 46.0).fill(black());
+    let ground =
+        if d == Dir::Today { layer(ground, win_w, win_h) } else { d.settings((win_w, win_h), s.t, REDUCED.get()).instant_changes() };
+    // What scrolls, clipped to the sheet where there is one.
+    let mut root = el().size(win_w, if d == Dir::Rays { win_h - 17.0 } else { win_h }).clip_rounded(0.0);
+    let mut tabs = el().size(win_w, 46.0).child(d.tab_band(win_w));
     let mut x = win_w / 2.0 - 140.0;
     for t in ["General", "Network", "Appearance"] {
         let tw = set_line(t, look(Role::Label), white(), red(), 200.0).1 + 24.0;
@@ -1111,10 +1168,10 @@ fn settings(s: &S) -> El {
     let strip = |st: &[(Half, ChipState)], seed: u32| {
         st.iter().enumerate().fold(row().gap(8.0), |r, (k, (h, c))| r.child(chip(*h, *c, seed + k as u32, 1.0)))
     };
-    let slab = hex(SLAB);
-    let mut y = 54.0 - scroll;
-    let (hd, hh) = tag(Role::Heading, "Themes", w, false);
-    root = root.child(at(hd, 18.0, y));
+    let slab = d.row_fill();
+    let mut y = if d == Dir::Today { 54.0 } else { 66.0 } - scroll;
+    let (hd, hh) = tag(Role::Heading, "Themes", w, d == Dir::Poster);
+    root = root.child(at(hd, left - 2.0, y));
     y += hh + 7.0;
     let current = row()
         .gap(16.0)
@@ -1122,17 +1179,17 @@ fn settings(s: &S) -> El {
         .child(strip(&[(Half::Light, NO), (Half::Dark, NO)], 3))
         .child(btn("e1", "EDIT…", Look::Idle))
         .child(btn("sv", "SAVE AS…", Look::Idle));
-    root = root.child(at(slab_row(w, 46.0, 90, say(Role::Label, "Current theme", paper(), slab, 260.0, 43.0), current), 20.0, y));
-    y += 49.0;
+    root = root.child(at(slab_row(w, 46.0, 90, say(Role::Label, "Current theme", paper(), slab, 260.0, 43.0), current), left, y));
+    y += if d == Dir::Poster { 55.0 } else { 49.0 };
     let night = row()
         .gap(16.0)
         .items_center()
         .child(strip(&[(Half::Both, NO), (Half::Light, NO), (Half::Dark, USED)], 12))
         .child(btn("e2", "EDIT…", Look::Idle))
         .child(btn("dl", "DELETE", Look::Idle));
-    root = root.child(at(slab_row(w, 46.0, 91, say(Role::Label, "Night shift", paper(), slab, 260.0, 43.0), night), 20.0, y));
+    root = root.child(at(slab_row(w, 46.0, 91, say(Role::Label, "Night shift", paper(), slab, 260.0, 43.0), night), left, y));
     y += 63.0;
-    root = root.child(at(app_icon_row(s, w), 20.0, y));
+    root = root.child(at(app_icon_row(s, w), left, y));
     y += 81.0;
     // Room for "200%", so the buttons stay put as it changes.
     let zoom = row()
@@ -1142,7 +1199,8 @@ fn settings(s: &S) -> El {
         .child(step_button("+", 8))
         .child(el().w(16.0))
         .child(btn("mi", "ACTUAL SIZE", Look::Disabled));
-    root.child(at(slab_row(w, 46.0, 93, say(Role::Label, "Zoom", paper(), slab, 260.0, 43.0), zoom), 20.0, y)).child(tabs)
+    root = root.child(at(slab_row(w, 46.0, 93, say(Role::Label, "Zoom", paper(), slab, 260.0, 43.0), zoom), left, y));
+    el().size(win_w, win_h).child(ground).child(at(root, 0.0, 0.0)).child(at(tabs, 0.0, 0.0))
 }
 
 // ------------------------------------------------------------------ the comparison sheets
@@ -1311,6 +1369,10 @@ pub fn view(s: &S, reduced: bool) -> El {
         Some("clash") => over(main_window(s, Data::Usual), clash(s)),
         Some("settings") => settings(s),
         Some("lists") => main_window(s, Data::Hard),
+        Some("long") => main_window(s, Data::Long),
+        Some("empty") => main_window(s, Data::Empty),
+        Some("reds") => grounds::reds(s),
+        Some("compare") => grounds::compare(|| main_window(s, Data::Usual), || settings(s)),
         Some("statuses") => main_window(s, Data::Statuses),
         Some("roles") => roles(),
         Some("titles") => titles(),

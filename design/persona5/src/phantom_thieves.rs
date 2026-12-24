@@ -229,7 +229,7 @@ pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: b
     }
     let mut strike = Shape::new();
     if dis > 0.001 {
-        strike = strike.line([-4.0, h * 0.70], [w + 4.0, h * 0.36], 3.6, LineCap::Butt, red().alpha(dis));
+        strike = crate::foundation::grounds::off_strike(strike, [-4.0, h * 0.70], [w + 4.0, h * 0.36], 3.6, dis);
     }
     // Rune tweens text color for at least 0.1 s (even with `Spring::NONE`), passing through red on
     // red, so the label would vanish for a moment. Instead both labels are always there, in rest
