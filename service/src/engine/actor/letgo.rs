@@ -215,12 +215,17 @@ impl Actor {
         if self.crashes_at(CrashAt::AddedBack).await {
             return;
         }
+        // Its other files edited in place are checked again before it's added back: 4. comes then
+        // (`recheck.rs`), and till then the flag stays, as for any crash from here.
+        if self.torrents.get(&id).is_some_and(|t| matches!(t.lib, lib::Lib::Rechecking(_))) {
+            return;
+        }
         // 4.
         self.let_go_ended(id);
     }
 
     /// The let-go of torrent `id` is over: its flag cleared, and the stash it kept goes.
-    fn let_go_ended(&mut self, id: TorrentId) {
+    pub(super) fn let_go_ended(&mut self, id: TorrentId) {
         if let Some(torrent) = self.torrents.get_mut(&id) {
             torrent.record.phase.let_go_ended();
         }
@@ -394,7 +399,7 @@ impl Actor {
         let Some(torrent) = self.torrents.get(&id) else { return false };
         let in_librqbit = match &torrent.lib {
             lib::Lib::In(handle) => !matches!(handle.stats().state, TorrentStatsState::Initializing { .. }),
-            lib::Lib::Adding(_) | lib::Lib::Resuming(_) | lib::Lib::Out => false,
+            lib::Lib::Adding(_) | lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Out => false,
         };
         let phase = match &torrent.lifecycle.phase {
             Phase::Ready => true,

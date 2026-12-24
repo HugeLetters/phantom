@@ -738,8 +738,11 @@ impl Sut {
             std::thread::sleep(Duration::from_millis(5));
         }
         // And once librqbit has sampled it where it is now: checks held from here on don't hold that.
-        let resuming =
-            move |a: &mut Actor| a.torrents.get(&id).is_some_and(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)));
+        let resuming = move |a: &mut Actor| {
+            a.torrents
+                .get(&id)
+                .is_some_and(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_) | super::machine::librqbit::Lib::Rechecking(_)))
+        };
         while self.rt.block_on(self.engine().inspect(resuming)) {
             assert!(Instant::now() < deadline, "librqbit never sampled the moved torrent");
             std::thread::sleep(Duration::from_millis(5));
@@ -1598,9 +1601,10 @@ fn under_way(actor: &mut Actor) -> Option<super::undo::Entry> {
     super::undo::undoing(actor.steps.machine()).next().cloned()
 }
 
-/// Whether librqbit samples a torrent's pieces.
+/// Whether librqbit samples a torrent's pieces, or its edited files are checked again before that.
 fn resuming(actor: &mut Actor) -> bool {
-    actor.torrents.values().any(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)))
+    use super::machine::librqbit::Lib;
+    actor.torrents.values().any(|t| matches!(t.lib, Lib::Resuming(_) | Lib::Rechecking(_)))
 }
 
 /// The torrents whose librqbit side and phase disagree, and why.
@@ -1616,6 +1620,7 @@ fn librqbit_side_disagrees(actor: &mut Actor) -> Vec<String> {
         }
         let agrees = match &t.lib {
             Lib::Adding(_) => *phase == Phase::FetchingInfo,
+            Lib::Rechecking(_) => *phase == Phase::Ready,
             // Never away or not checked in librqbit: out until checked.
             Lib::In(h) | Lib::Resuming(h) => {
                 let in_session = actor.session.get(TorrentIdOrHash::Id(h.id())).is_some_and(|s| Arc::ptr_eq(&s, h));
@@ -1657,6 +1662,7 @@ fn kind<H, T>(s: &super::machine::librqbit::Lib<H, T>) -> &'static str {
         Lib::Adding(_) => "Adding",
         Lib::In(_) => "In",
         Lib::Resuming(_) => "Resuming",
+        Lib::Rechecking(_) => "Rechecking",
         Lib::Out => "Out",
     }
 }

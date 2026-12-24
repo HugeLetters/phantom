@@ -199,7 +199,7 @@ impl Actor {
         let Some(torrent) = self.torrents.get(&id) else { return 0 };
         let handle = match &torrent.lib {
             lib::Lib::In(handle) => handle,
-            lib::Lib::Resuming(_) => {
+            lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) => {
                 let saved = bitv::path(&self.session_folder(), &torrent.record.info_hash);
                 return std::fs::read(saved).map_or(0, |bits| bitv::pieces(&bits));
             }
