@@ -3525,29 +3525,25 @@ fn a_tone_change_in_settings_redraws_both_windows_at_once() {
     assert_eq!(fill(&d.settings, "settings-sheet"), Some(dark.layer_01), "and Settings");
 }
 
-/// The theme sheet's halves move on Settings' clock: in Phantom Thieves a Tone segment's hover (a
-/// red zigzag fading in) shows there as anywhere. Each half drew with its look alone, outside the
-/// window's state, so its springs never moved: no hover, and no focus mark on a segment.
+/// The theme sheet's halves move on Settings' clock: in Phantom Thieves a control's hover (its
+/// slab's spring) shows there as anywhere. Each half drew with its look alone, outside the window's
+/// state, so its springs never moved: no hover, and no focus mark.
 #[test]
-fn a_segments_hover_shows_on_the_theme_sheet() {
+fn a_controls_hover_shows_on_the_theme_sheet() {
     let mut d = desk(MemoryService::new());
     open_with_shortcut(&mut d);
     press(&mut d, &format!("settings-tabs/#0/segment{}", Tab::ALL.iter().position(|t| *t == Tab::Appearance).unwrap()));
     press(&mut d, "active-edit");
     let thieves = crate::style::begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
-    for (half, tone) in [(Appearance::Light, "light"), (Appearance::Dark, "dark")] {
-        let mut settings = crate::style::setting::Values::defaults(thieves.settings());
-        assert!(settings.set(crate::style::phantom::TONE, Value::Choice(tone)));
-        d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf { style: thieves, settings });
-    }
+    // In Light only, so its column draws its own Style pop-up.
+    d.main.state.looks.borrow_mut().set(Appearance::Light, crate::style::ThemeHalf::defaults(thieves));
     d.settle();
-    let shot = |d: &mut Desk| d.settings.capture_subtree_pixels("edit-tone-light").expect("drawn on the CPU").rgba().to_vec();
+    let shot = |d: &mut Desk| d.settings.capture_subtree_pixels("edit-theme-light-trigger").expect("drawn on the CPU").rgba().to_vec();
     let rest = shot(&mut d);
-    // Light's Tone is Light: Dark isn't picked, and hovers.
-    let (x, y) = d.settings.find("edit-tone-light/#0/segment1").expect("Tone's Dark for Light");
+    let (x, y) = d.settings.find("edit-theme-light-trigger").expect("Light's Style");
     d.settings.pointer_move(x, y);
     d.wait(0.6);
-    assert!(shot(&mut d) != rest, "Dark hovered draws as at rest");
+    assert!(shot(&mut d) != rest, "hovered draws as at rest");
 }
 
 /// The themes are columns: ☀, ☾, Edit… and the last button sit at the same x in the Active

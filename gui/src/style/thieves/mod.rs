@@ -1,7 +1,8 @@
 //! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
 //! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, and a band tall enough for the
-//! button to swell and tilt in. Everything else is still Phantom's, its parent, in the Tone its own Tone says. In every build,
+//! button to swell and tilt in. Everything else is still Phantom's, its parent, drawn dark in Light and in Dark:
+//! the style has no settings. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through [`super::begun`]).
 //!
@@ -26,23 +27,13 @@ pub use shapes::{Leaned, inflate};
 
 use std::rc::Rc;
 
-use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
+use super::setting::{Resolved, Setting, Values};
 use super::{Built, Spacing, Style, phantom};
 use crate::ui::BlockOverrides;
 
 pub struct Thieves;
 
 pub static THIEVES: Thieves = Thieves;
-
-static SETTINGS: [Setting; 1] = [Setting::new(
-    phantom::TONE,
-    "Tone",
-    Kind::Choice {
-        choices: &[Choice { id: "light", label: "Light" }, Choice { id: "dark", label: "Dark" }],
-        default: "dark",
-        show: Show::Segments,
-    },
-)];
 
 impl Style for Thieves {
     fn id(&self) -> &'static str {
@@ -58,12 +49,11 @@ impl Style for Thieves {
     }
 
     fn settings(&self) -> &'static [Setting] {
-        &SETTINGS
+        &[]
     }
 
-    fn build(&self, settings: &Values) -> Built {
-        let dark = settings.get(phantom::TONE) != Some(Value::Choice("light"));
-        let half = phantom::theme_half(dark);
+    fn build(&self, _: &Values) -> Built {
+        let half = phantom::theme_half(true);
         let parent = phantom::PHANTOM.build(&half.settings);
         Built {
             blocks: BlockOverrides {

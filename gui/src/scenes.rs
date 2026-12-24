@@ -25,7 +25,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service());
         s.table.select("0");
     }),
-    // The demo in Phantom Thieves, each half in its own Tone, a link in the field so Add can
+    // The demo in Phantom Thieves, a link in the field so Add can
     // take it (#1012: only its button and its faces are its own so far).
     ("thieves", |s| {
         s.service = Box::new(demo_service());
@@ -2289,12 +2289,11 @@ fn demo_themes() -> Vec<saved::SavedTheme> {
         .to_vec()
 }
 
-/// Phantom Thieves in both halves, each in its own Tone (#1012).
+/// Phantom Thieves in both halves (#1012).
 fn in_thieves(looks: &crate::windows::Shared<theme::Looks>) {
     if let Some(style) = style::find("phantom-thieves") {
-        for (half, tone) in [(theme::Appearance::Light, "light"), (theme::Appearance::Dark, "dark")] {
-            let mut settings = style::setting::Values::defaults(style.settings());
-            assert!(settings.set(style::phantom::TONE, style::setting::Value::Choice(tone)));
+        for half in theme::Appearance::BOTH {
+            let settings = style::setting::Values::defaults(style.settings());
             looks.borrow_mut().set(half, style::ThemeHalf { style, settings });
         }
     }
