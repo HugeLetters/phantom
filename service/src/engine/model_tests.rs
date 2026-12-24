@@ -292,7 +292,8 @@ enum Step {
     /// `step`, what the engine's jobs come to in it landing the last first (#1097).
     LastFirst(Box<Step>),
     /// A burst whose steps come at once: what each leads to lands only with the last (#1097). Before a Kill
-    /// as the last, one regular tick: what that starts is over, and the engine never heard.
+    /// as the last, one regular tick: what that starts is over, and the engine never heard. A command that
+    /// waits for the read of a changed file comes while the check it leads to runs (`Model::holds_checks_for`).
     AtOnce(Vec<Step>),
     /// Set the files Off, then move those on disk to the Trash (#151).
     TrashFiles {
@@ -408,6 +409,13 @@ impl Step {
     /// too, at once after it (#1097). The engine looks at the disk only once both are there.
     fn defers(&self, n: usize) -> bool {
         matches!(self, Step::AtOnce(steps) if steps[n].by_hand() && steps.get(n + 1).is_some_and(Step::by_hand))
+    }
+
+    /// Whether it ends in a command that waits, after a change by hand, for the read of a file set Off (rule 6)
+    /// and for its let-go, but not for the check that may start.
+    fn asks_behind_a_read(&self) -> bool {
+        matches!(self, Step::AtOnce(steps) if matches!(&steps[..], [change, command] if change.by_hand()
+            && matches!(command, Step::Resume(_) | Step::Check(_) | Step::Move(_) | Step::Delete(_) | Step::TrashFiles { .. })))
     }
 
     /// Which of a pack's files it changes by hand.
@@ -3841,6 +3849,7 @@ impl ReferenceStateMachine for EngineModel {
         }
         if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut model = model.clone();
+            model.checks_held |= model.holds_checks_for(step);
             return steps.iter().enumerate().all(|(n, next)| {
                 model.unheard = step.unheard(n) || step.reads_after(n);
                 model.deferred = step.defers(n);
@@ -4082,6 +4091,8 @@ impl ReferenceStateMachine for EngineModel {
             .collect();
         if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut trail = Vec::new();
+            let holds_checks = model.holds_checks_for(step);
+            model.checks_held |= holds_checks;
             for (n, next) in steps.iter().enumerate() {
                 model.unheard = step.unheard(n) || step.reads_after(n);
                 model.deferred = step.defers(n);
@@ -4089,6 +4100,10 @@ impl ReferenceStateMachine for EngineModel {
                 trail.push(model.clone());
             }
             model.deferred = false;
+            if holds_checks {
+                model = <Self as ReferenceStateMachine>::apply(model, &Step::ReleaseChecks);
+                trail.push(model.clone());
+            }
             model.trail = trail;
             return model;
         }
@@ -4515,6 +4530,15 @@ impl ReferenceStateMachine for EngineModel {
 }
 
 impl Model {
+    /// Whether the checks `step` leads to are held till its command is answered: librqbit runs a check by
+    /// itself, so whether one is over as the command behind it is decided is a race, and either answer is right
+    /// (a check under way takes a Resume and refuses a Move, #1414). The other order is the two steps one by one.
+    /// Not where `preconditions` lets no check be held, or released: a Move to Trash that waits at the gate.
+    fn holds_checks_for(&self, step: &Step) -> bool {
+        let waits = self.held && matches!(step, Step::AtOnce(steps) if matches!(steps.last(), Some(Step::TrashFiles { .. })));
+        step.asks_behind_a_read() && !waits && !self.checks_held && !self.pending.iter().any(|p| p.aborted)
+    }
+
     /// Another file is at the path of `file`.
     fn new_inode(&mut self, pack: usize, file: usize) {
         self.inodes[pack][file] = self.made.other();
@@ -5618,9 +5642,17 @@ impl StateMachineTest for EngineModel {
         }
         if let Step::AtOnce(steps) = step {
             let last = steps.len() - 1;
+            // A state more than its steps: its checks are held till it's answered (`Model::holds_checks_for`).
+            let released = model.trail.get(steps.len());
+            if released.is_some() {
+                sut.checks.hold(true);
+            }
             for (n, (step, model)) in steps.into_iter().zip(&model.trail).enumerate() {
                 sut.unheard = n < last || matches!(step, Step::Kill);
                 sut = <Self as StateMachineTest>::apply(sut, model, step);
+            }
+            if let Some(released) = released {
+                sut = <Self as StateMachineTest>::apply(sut, released, Step::ReleaseChecks);
             }
             return sut;
         }
@@ -6297,6 +6329,28 @@ fn an_off_file_edited_at_once_with_a_remove_is_read_after_its_undo() {
         Undo,
         Burst(vec![HoldTrash, Delete(0)]),
     ]);
+}
+
+/// A Resume or a Move at once after an edit of a file set Off, beside a file replaced by hand (#1414,
+/// `5c24fa9f`): it waits for the edited file's read and its let-go (rule 6), which adds the torrent back to a
+/// check, not for that check. Checking, a Resume is taken and a Move refused; the check then stops the torrent
+/// at Files don't match (rule 2). 20 times each, as whether that check was over was a race.
+#[test]
+fn a_command_at_once_after_an_edit_of_an_off_file_comes_while_its_check_runs() {
+    use Step::*;
+    let case = |command: Step| {
+        replay(&[
+            Add { pack: Some(0), paused: true },
+            Overwrite { pack: 0, file: 2 },
+            SetPriority { id: 0, file: 0, priority: Priority::Off },
+            AtOnce(vec![Edit { pack: 0, file: 0 }, command]),
+        ]);
+    };
+    std::thread::scope(|scope| {
+        for command in &[Resume(0), Move(0)] {
+            (0..20).for_each(|_| drop(scope.spawn(|| case(command.clone()))));
+        }
+    });
 }
 
 /// #983 (`cc d9d40c5d…`): a file of the person's taken as it was at a Move's target (Use existing)
