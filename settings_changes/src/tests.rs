@@ -33,13 +33,13 @@ fn minutes(minutes: u64) -> SeedTime {
 
 /// A fresh data dir's, as the first start picked its port.
 fn plain() -> Settings {
-    Settings { listen_port: ListenPort::Picked(p(51413)), ..Settings::default() }
+    Settings { listen_port: Some(ListenPort::Picked(p(51413))), ..Settings::default() }
 }
 
 /// Every setting other than the defaults.
 fn custom() -> Settings {
     Settings {
-        listen_port: ListenPort::Pinned(p(6881)),
+        listen_port: Some(ListenPort::Pinned(p(6881))),
         upnp: false,
         default_destination: Some(folder("/films")),
         keep_awake: true,
@@ -64,7 +64,7 @@ every!(Settings {
         custom(),
         Settings { keep_awake: true, ..plain() },
         Settings { upnp: false, ..plain() },
-        Settings { listen_port: ListenPort::Pinned(p(51413)), ..plain() },
+        Settings { listen_port: Some(ListenPort::Pinned(p(51413))), ..plain() },
         Settings { speed_limits: custom().speed_limits, ..plain() },
         Settings { seeding: custom().seeding, ..plain() },
         Settings { default_destination: custom().default_destination, ..plain() },
@@ -114,7 +114,7 @@ every!(Event {
         set(Setting::SeedTime(None)),
     ],
     Event::Command(Command::Undo) => [Event::Command(Command::Undo)],
-    Event::Observed(Observed::Started(_)) => [true, false].map(|free| Event::Observed(Observed::Started(port::Observed::Starting { free, fresh: p(50000) }))),
+    Event::Observed(Observed::Started(_)) => [ListenPort::Picked(p(50000)), ListenPort::Pinned(p(6881))].map(|port| Event::Observed(Observed::Started(port))),
 });
 
 /// Whether `now` holds the value `setting` gives, from `before`: what each kind's `None` is, and
@@ -122,9 +122,10 @@ every!(Event {
 fn holds(setting: &Setting, before: &Settings, now: &Settings) -> bool {
     match setting {
         Setting::DefaultDestination(folder) => now.default_destination == *folder,
-        Setting::ListenPort(Some(port)) => now.listen_port == ListenPort::Pinned(*port),
+        Setting::ListenPort(Some(port)) => now.listen_port == Some(ListenPort::Pinned(*port)),
         Setting::ListenPort(None) => {
-            now.listen_port.port() == before.listen_port.port() && !matches!(now.listen_port, ListenPort::Pinned(_))
+            now.listen_port.map(ListenPort::port) == before.listen_port.map(ListenPort::port)
+                && !matches!(now.listen_port, Some(ListenPort::Pinned(_)))
         }
         Setting::Upnp(on) => now.upnp == on.unwrap_or(true),
         Setting::KeepAwake(on) => now.keep_awake == on.unwrap_or(false),
@@ -190,12 +191,11 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
         },
         Row {
-            says: "a start decides the port as the port's machine does, and nothing else",
+            says: "a start's port is the setting, and nothing else changes",
             when: |_, e| matches!(e, Event::Observed(_)),
             then: |s, e, out| {
-                let (Event::Observed(Observed::Started(started)), Ok(out)) = (e, out) else { return false };
-                let Ok(port) = port::decide(&s.settings.listen_port, &port::Event::Observed(*started));
-                out.settings == Settings { listen_port: port, ..s.settings.clone() } && out.changes == s.changes
+                let (Event::Observed(Observed::Started(port)), Ok(out)) = (e, out) else { return false };
+                out.settings == Settings { listen_port: Some(*port), ..s.settings.clone() } && out.changes == s.changes
             },
         },
     ]
