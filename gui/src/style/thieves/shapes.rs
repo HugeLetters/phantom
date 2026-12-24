@@ -237,6 +237,62 @@ pub fn clip_convex(poly: &[[f32; 2]], clip: &[[f32; 2]]) -> Vec<[f32; 2]> {
     out
 }
 
+/// A circle of radius `r` about (`x`, `y`), of as few corners as it needs at that size.
+pub fn circle(x: f32, y: f32, r: f32) -> Vec<[f32; 2]> {
+    let n = if r < 2.0 {
+        6
+    } else if r < 5.0 {
+        10
+    } else {
+        18
+    };
+    (0..n).map(|i| i as f32 * std::f32::consts::TAU / n as f32).map(|a| [x + a.cos() * r, y + a.sin() * r]).collect()
+}
+
+/// Whether `p` is inside the convex polygon `poly`.
+pub fn inside(poly: &[[f32; 2]], p: [f32; 2]) -> bool {
+    let sides = (0..poly.len()).map(|i| {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    });
+    let (mut left, mut right) = (false, false);
+    for side in sides.filter(|s| s.abs() >= 1e-4) {
+        left |= side > 0.0;
+        right |= side < 0.0;
+    }
+    !(left && right)
+}
+
+/// The part of the segment from `a` to `b` inside the convex polygon `poly`, if any is.
+pub fn clip_segment(a: [f32; 2], b: [f32; 2], poly: &[[f32; 2]]) -> Option<([f32; 2], [f32; 2])> {
+    let n = poly.len();
+    let cx = poly.iter().map(|p| p[0]).sum::<f32>() / n as f32;
+    let cy = poly.iter().map(|p| p[1]).sum::<f32>() / n as f32;
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    let d = [b[0] - a[0], b[1] - a[1]];
+    for i in 0..n {
+        let (p, q) = (poly[i], poly[(i + 1) % n]);
+        // The edge's inward normal: the side the centre is on.
+        let mut normal = [q[1] - p[1], p[0] - q[0]];
+        if normal[0] * (cx - p[0]) + normal[1] * (cy - p[1]) < 0.0 {
+            normal = [-normal[0], -normal[1]];
+        }
+        let from = normal[0] * (a[0] - p[0]) + normal[1] * (a[1] - p[1]);
+        let along = normal[0] * d[0] + normal[1] * d[1];
+        if along.abs() < 1e-6 {
+            if from < 0.0 {
+                return None;
+            }
+        } else if along > 0.0 {
+            t0 = t0.max(-from / along);
+        } else {
+            t1 = t1.min(-from / along);
+        }
+    }
+    let at = |t: f32| [a[0] + d[0] * t, a[1] + d[1] * t];
+    (t0 < t1).then(|| (at(t0), at(t1)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

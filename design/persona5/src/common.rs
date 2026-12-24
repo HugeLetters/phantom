@@ -82,27 +82,35 @@ pub fn cyan() -> Color {
     hex("#3fe0f0")
 }
 
-// ------------------------------------------------------------------ fonts (macOS system fonts)
+// ------------------------------------------------------------------ fonts
 
-/// Condensed caps for labels: Avenir Next Condensed ships with macOS, so a theme can name it
-/// without bundling it.
+// Phantom Thieves is set in the three faces the app bundles (gui/src/style/thieves/fonts, the
+// same name lists as its fonts.rs), so it looks the same on every system. Each is one weight.
+/// The serif: Besley Black.
+pub const SERIF: &str = "Besley, Besley Black, Superclarendon, DejaVu Serif";
+/// The rounded sans most text is set in: Nunito Bold.
+pub const ROUNDED: &str = "Nunito, Arial Rounded MT Bold, DejaVu Sans";
+/// The geometric sans for figures and a few letters: Jost* Heavy.
+pub const GEOMETRIC: &str = "Jost*, Jost, Futura, DejaVu Sans";
+
+/// Caps for labels and numbers.
 pub fn caps(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(700.0)).family(Family::Named(JOSE_SHOP_FAMILY)).tracking(0.3);
     }
-    TextStyle::new(size, weight).family(Family::Named("Avenir Next Condensed")).tracking(0.4)
+    TextStyle::new(size, 800.0).family(Family::Named(GEOMETRIC)).tracking(0.4).features("'tnum' 1")
 }
 pub fn sans(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, weight.min(600.0)).family(Family::Named(JOSE_SHOP_FAMILY));
     }
-    TextStyle::new(size, weight).family(Family::Named("Avenir Next"))
+    TextStyle::new(size, 700.0).family(Family::Named(ROUNDED))
 }
 pub fn figures(size: f32) -> TextStyle {
     if jose_shop() {
         return TextStyle::new(size * 0.95, 500.0).family(Family::Named(JOSE_SHOP_FAMILY)).features("'tnum' 1");
     }
-    TextStyle::new(size, 600.0).family(Family::Named("Avenir Next Condensed")).features("'tnum' 1")
+    TextStyle::new(size, 800.0).family(Family::Named(GEOMETRIC)).features("'tnum' 1")
 }
 
 // ------------------------------------------------------------------ state
@@ -146,6 +154,12 @@ pub struct S {
     pub status_flip: bool,
     /// The `play` scene: the primary button reads Switch and swaps the two themes.
     pub play: bool,
+    /// A status board (#1012 step 5, src/status.rs): its rows instead of the six.
+    pub board: Option<std::rc::Rc<crate::status::Board>>,
+    /// Every row selected, or none, to compare how each status draws on the selection.
+    pub select_all: Option<bool>,
+    /// When `hovered` last changed, for a tooltip's delay.
+    pub hovered_at: f32,
 }
 
 impl S {
@@ -165,6 +179,9 @@ impl S {
             progress_demo: None,
             status_flip: false,
             play: false,
+            board: None,
+            select_all: None,
+            hovered_at: 0.0,
         }
     }
 
@@ -210,6 +227,7 @@ pub fn interactive(e: El, key: String, on_up: impl Fn(&mut S) + 'static) -> El {
         .on_hover_change(move |s: &mut S, inside, _| {
             if inside {
                 s.hovered = Some(k1.clone());
+                s.hovered_at = s.t;
                 s.activations += 1;
                 s.activated.insert(k1.clone(), s.activations);
             } else if s.hovered.as_deref() == Some(&k1) {
@@ -243,6 +261,31 @@ pub enum Kind {
     Paused,
     Fetching,
     Error,
+    // Today's Phantom's statuses the P5 design predates (#1012, src/status.rs).
+    Done,
+    Unchecked,
+    MissingFiles,
+    FilesDontMatch,
+    /// Destination unavailable: its drive isn't connected.
+    DestUnavailable,
+    WaitingForDrive,
+    Moving,
+    WaitingToMove,
+}
+
+impl Kind {
+    /// No number to show: "??" in the pill. (A torrent fetching its info has none either, until
+    /// it reports some.)
+    pub fn unknown(self) -> bool {
+        matches!(
+            self,
+            Kind::Error | Kind::Unchecked | Kind::MissingFiles | Kind::FilesDontMatch | Kind::DestUnavailable | Kind::WaitingForDrive
+        )
+    }
+    /// Phantom words these in the error tone: they need the person.
+    pub fn error_tone(self) -> bool {
+        matches!(self, Kind::Error | Kind::MissingFiles | Kind::FilesDontMatch | Kind::DestUnavailable)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -349,16 +392,28 @@ pub const MANY: [&str; 16] = [
 
 /// Whether row `i` is selected: the primary selection or one of the others.
 pub fn row_selected(s: &S, i: usize) -> bool {
+    if let Some(all) = s.select_all {
+        return all;
+    }
+    if let Some(b) = &s.board {
+        return b.sel.contains(&i);
+    }
     s.selected == Some(i)
 }
 
 /// How many torrents the list shows.
 pub fn count(s: &S) -> usize {
+    if let Some(b) = &s.board {
+        return b.rows.len();
+    }
     if s.scrolling { MANY.len() * 4 } else { TORRENTS.len() }
 }
 
 /// The torrent at `i`: with a long list, the six repeat under other names.
 pub fn torrent(s: &S, i: usize) -> Torrent {
+    if let Some(b) = &s.board {
+        return b.torrent(s.t, i);
+    }
     let t = TORRENTS[i % TORRENTS.len()];
     let t = if s.scrolling { Torrent { name: MANY[i % MANY.len()], ..t } } else { t };
     let t = if let Some(demo) = s.progress_demo { Torrent { progress: demo_progress(demo, s.t), ..t } } else { t };
@@ -377,5 +432,17 @@ pub const ERRORS: &[(&str, &str)] = &[
 ];
 
 /// Column widths of the torrent list (Name takes the rest).
+/// The bar's length in the list, as designed; the number block's gap and the cell's own padding.
+const BAR_W: f32 = 86.0;
+const BAR_ROOM: f32 = BAR_W + 6.0 + 12.0;
+
+/// The columns a scene shows: a status board's are wider for today's longest words. Progress is as
+/// wide as the bar and the number block need, so a wider face never shortens the bar.
+pub fn cols(s: &S) -> [(&'static str, f32); 7] {
+    let mut cols = if s.board.is_some() { crate::status::COLS } else { COLS };
+    cols[0].1 = BAR_ROOM + crate::themes::block().0;
+    cols
+}
+
 pub const COLS: [(&str, f32); 7] =
     [("Progress", 150.0), ("Status", 116.0), ("Size", 70.0), ("Down", 78.0), ("Up", 78.0), ("Peers", 48.0), ("ETA", 44.0)];

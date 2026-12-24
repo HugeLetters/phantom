@@ -26,8 +26,10 @@
 //! [`TabsWiring`] that puts each tab's behaviour on what the slot draws for it, or hands the picks
 //! to rune-kit's segmented control.
 //!
-//! Still to come with Persona 5's other blocks: selection as a progress input (P5 draws its bar by
-//! selection too; the torrent's halted status it has: [`super::Bar`]), and the cells themselves.
+//! The progress bar, a kit part too ([`ProgressBar`]), takes no input: the slot gets the status, the
+//! value and whether its row is selected, and no wiring.
+//!
+//! Still to come with Persona 5's other blocks: the cells themselves.
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
@@ -39,7 +41,7 @@ use rune::El;
 
 use super::text_field::{Editor, FieldData};
 use super::{
-    BandSide, Bar, ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, TabsData, TabsWiring, ToggleData,
+    BandSide, ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, TabsData, TabsWiring, ToggleData,
     ToggleWiring, Tone, Ui,
 };
 
@@ -61,8 +63,9 @@ pub type Highlight = Rc<dyn Fn(&Ui, &HighlightData, El, &HighlightWiring) -> El>
 /// refused value, and while it's off. Phantom keys what it returns. Its [`FieldWiring`] is for a style that builds the
 /// field from a kit component of its own: the text, and what changes and submits it.
 pub type Field = Rc<dyn Fn(&Ui, &FieldData, Editor, &FieldWiring) -> El>;
-/// Draws a progress bar: a fraction, or a torrent halted with no number and why ([`Bar`]).
-pub type ProgressBar = Rc<dyn Fn(&Ui, Bar) -> El>;
+/// Draws a progress bar and its number from a status, a value or why there's none ([`super::Bar`]),
+/// and whether its row is selected ([`ProgressData`]).
+pub type ProgressBar = Rc<dyn Fn(&Ui, &ProgressData) -> El>;
 /// Draws a dot in the color of `tone`.
 pub type StatusDot = Rc<dyn Fn(&Ui, Tone) -> El>;
 /// Draws a tab bar, the kit's Segments in its tabs use: the tabs and the one shown ([`TabsData`]),

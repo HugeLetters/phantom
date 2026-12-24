@@ -48,31 +48,60 @@ pub(crate) fn jose_shop_bar_fill(t: &Torrent) -> Color {
 /// state in Jose's motifs (see `jose_shop_pattern`). An errored bar twitches now and then; a paused
 /// one has z's rising from its sleeping crescents.
 pub(crate) fn jose_shop_bar(s: &S, t: &Torrent, bw: f32, h: f32) -> El {
+    jose_shop_bars(&[(s, t, 1.0)], bw, h)
+}
+
+/// One track and rim with each of `layers`' fills on it at its strength: two of them cross-fade a
+/// bar changing status, the track staying as it is.
+pub(crate) fn jose_shop_bars(layers: &[(&S, &Torrent, f32)], bw: f32, h: f32) -> El {
     let navy = hex("#0b1f5c");
-    let sel = is_selected(s, t);
-    let p = t.progress.clamp(0.0, 1.0);
-    // Fetching has no fill until it's given progress (as a general bar).
-    let fw = (bw * p).max(if p > 0.0 { 8.0 } else { 0.0 });
+    // The selection is the row's, the same for every layer.
+    let sel = is_selected(layers[0].0, layers[0].1);
     let (th, ty) = (10.0, (h - 10.0) / 2.0);
     let quad = move |x0: f32, x1: f32| -> Vec<[f32; 2]> {
         rounded((x1 - x0).max(th), th, th / 2.0).into_iter().map(|q| [q[0] + x0, q[1] + ty]).collect()
     };
     let track = quad(0.0, bw);
-    let track_c = if sel { hex("#fffbe6").alpha(0.75) } else { navy.alpha(0.85) };
-    let mut sh = Shape::new().fill(track.clone(), track_c);
-    sh = jose_shop_pattern(s, t, sh, bw, h, fw, sel, &quad);
-    let rim: Vec<[f32; 2]> = track.iter().copied().chain(std::iter::once(track[0])).collect();
-    let rim_c = if sel { navy.alpha(0.8) } else { jose_shop_pale().alpha(0.7) };
-    sh = sh.stroke(rim, 1.0, rim_c);
+    // Lemon marks vanish on the selection's cream track, so Paused and Fetching keep the navy
+    // track there, with a pale rim.
+    let keeps_navy = |t: &Torrent| matches!(t.kind, Kind::Paused | Kind::Fetching);
+    let dark: f32 = if sel {
+        layers.iter().filter(|(_, t, _)| keeps_navy(t)).map(|l| l.2).sum::<f32>().min(1.0)
+    } else {
+        0.0
+    };
+    let cream_sel = sel && dark < 0.5;
+    // Fetching has no fill until it's given progress (as a general bar).
+    let fill_w = |t: &Torrent| {
+        let p = t.progress.clamp(0.0, 1.0);
+        (bw * p).max(if p > 0.0 { 8.0 } else { 0.0 })
+    };
     let mut e = el().size(bw, h);
-    if fw > 0.0 {
+    for &(_, t, a) in layers {
+        let fw = fill_w(t);
         let c = if t.kind == Kind::Seeding { hex("#7fe3ff") } else { jose_shop_bar_fill(t) };
         // Fetching's fill is a soft lemon; its glow is gentler to match.
         let ga = if t.kind == Kind::Fetching { 0.3 } else { 0.7 };
-        e = e.child(layer(Shape::new().fill(quad(0.0, fw), c.alpha(ga)), bw, h).blur(4.0));
+        let glow = if fw > 0.0 { Shape::new().fill(quad(0.0, fw), c.alpha(ga)) } else { Shape::new() };
+        e = e.child(layer(glow, bw, h).blur(4.0).opacity(a).instant_changes());
     }
-    e = e.child(layer(sh, bw, h));
-    if t.kind == Kind::Error {
+    // The two tracks cross-fade with the fills.
+    if sel {
+        e = e.child(layer(Shape::new().fill(track.clone(), hex("#fffbe6").alpha(0.75 * (1.0 - dark))), bw, h).instant_changes());
+    }
+    let navy_a = if sel { dark } else { 1.0 };
+    e = e.child(layer(Shape::new().fill(track.clone(), navy.alpha(0.85 * navy_a)), bw, h).instant_changes());
+    for &(s, t, a) in layers {
+        let on_cream = sel && !keeps_navy(t);
+        let fill = jose_shop_pattern(s, t, Shape::new(), bw, h, fill_w(t), on_cream, &quad);
+        e = e.child(layer(fill, bw, h).opacity(a).instant_changes());
+    }
+    let rim: Vec<[f32; 2]> = track.iter().copied().chain(std::iter::once(track[0])).collect();
+    let rim_c = if cream_sel { navy.alpha(0.8) } else { jose_shop_pale().alpha(0.7) };
+    e = e.child(layer(Shape::new().stroke(rim, 1.0, rim_c), bw, h));
+    if let [(s, t, _)] = layers
+        && t.kind == Kind::Error
+    {
         // Now and then the whole bar shakes for a moment, side to side and up and down.
         let (rate, len, amp, vy) = (0.4, 0.05, 0.9, 0.8);
         // Offsets spring by default, which smoothed every twitch away: this bar's land at once.
@@ -84,29 +113,32 @@ pub(crate) fn jose_shop_bar(s: &S, t: &Torrent, bw: f32, h: f32) -> El {
             e = e.offset((s.t * 55.0).sin() * amp * fall, (s.t * 43.0).cos() * vy * fall);
         }
     }
-    if t.kind == Kind::Paused {
-        // Two tiny z's rising from every other sleeping moon, fading, each a little out of step;
-        // they grow in with their moon. With no moon yet (near 0) one pair rises at the start.
-        let mut moons: Vec<(f32, f32)> = Vec::new();
-        let mut x = 6.0;
-        while x < fw - 2.0 {
-            let u = ((fw - 2.0 - x) / 10.0).clamp(0.0, 1.0);
-            moons.push((x, u * u * (3.0 - 2.0 * u)));
-            x += 10.0;
-        }
-        if moons.is_empty() {
-            moons.push((-2.0, 1.0));
-        }
-        for (j, &(mx, g)) in moons.iter().enumerate().filter(|(j, _)| j % 2 == 0) {
-            for k in 0..2 {
-                let u = (s.t * 0.4 + k as f32 * 0.5 + j as f32 * 0.37).fract();
-                let a = (1.0 - u) * smooth_in(u) * g;
-                e = e.child(text("z".to_owned()).font(list_font(6.5, 900.0)).color(jose_shop_pale().alpha(a)).pin(
-                    Some((mx + 2.0 + 3.0 * k as f32 + 2.0 * u).max(2.0)),
-                    Some((h - 10.0) / 2.0 + 1.0 - 3.0 * u),
-                    None,
-                    None,
-                ));
+    for &(s, t, fade) in layers {
+        let fw = fill_w(t);
+        if t.kind == Kind::Paused {
+            // Two tiny z's rising from every other sleeping moon, fading, each a little out of step;
+            // they grow in with their moon. With no moon yet (near 0) one pair rises at the start.
+            let mut moons: Vec<(f32, f32)> = Vec::new();
+            let mut x = 6.0;
+            while x < fw - 2.0 {
+                let u = ((fw - 2.0 - x) / 10.0).clamp(0.0, 1.0);
+                moons.push((x, u * u * (3.0 - 2.0 * u)));
+                x += 10.0;
+            }
+            if moons.is_empty() {
+                moons.push((-2.0, 1.0));
+            }
+            for (j, &(mx, g)) in moons.iter().enumerate().filter(|(j, _)| j % 2 == 0) {
+                for k in 0..2 {
+                    let u = (s.t * 0.4 + k as f32 * 0.5 + j as f32 * 0.37).fract();
+                    let a = (1.0 - u) * smooth_in(u) * g;
+                    e = e.child(text("z".to_owned()).font(list_font(6.5, 900.0)).color(jose_shop_pale().alpha(a * fade)).pin(
+                        Some((mx + 2.0 + 3.0 * k as f32 + 2.0 * u).max(2.0)),
+                        Some((h - 10.0) / 2.0 + 1.0 - 3.0 * u),
+                        None,
+                        None,
+                    ));
+                }
             }
         }
     }
@@ -221,26 +253,20 @@ pub(crate) fn jose_shop_pattern(
             while x < fwm {
                 let (x0, x1) = (x.max(0.0), (x + 4.0).min(fwm));
                 if x1 > x0 + 0.5 {
-                    sh = sh.fill(vec![[x0 + 3.0, ty + 1.0], [x1 + 3.0, ty + 1.0], [x1, ty + 9.0], [x0, ty + 9.0]], navy.alpha(0.8));
+                    // Cut by the fill's round end, which a stripe's lean would poke past.
+                    let stripe = vec![[x0 + 3.0, ty + 1.0], [x1 + 3.0, ty + 1.0], [x1, ty + 9.0], [x0, ty + 9.0]];
+                    let r = clip_convex(&stripe, &quad(0.0, fwm));
+                    if r.len() >= 3 {
+                        sh = sh.fill(r, navy.alpha(0.8));
+                    }
                 }
                 x += 8.0;
             }
         }
+        // Today's other statuses are src/status.rs's.
+        _ => {}
     }
     sh
-}
-
-/// Jose's percent: the number alone, in the row's colors (red on error), now that the card's
-/// smoke keeps it legible.
-pub(crate) fn jose_shop_pill(s: &S, t: &Torrent, pct: &str, pw: f32, ph: f32) -> El {
-    let ink = if t.kind == Kind::Error {
-        hex("#ff5a6a")
-    } else if is_selected(s, t) {
-        on_select()
-    } else {
-        paper()
-    };
-    el().size(pw, ph).center().child(text(pct.to_owned()).font(list_font(13.5, 800.0)).color(ink))
 }
 
 /// The footer moon's phase over time, 0 new to 1 full, as a connection goes: waxing while

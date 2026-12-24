@@ -58,7 +58,7 @@ pub use notice::NOTICES_REST;
 pub use palette::PaletteRow;
 #[cfg(test)]
 pub(crate) use path::shown;
-pub use progress::Bar;
+pub use progress::{Bar, ProgressData, percent};
 pub use scroll_fade::fading;
 pub use sentence::note_words;
 #[cfg(test)]

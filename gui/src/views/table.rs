@@ -15,7 +15,7 @@ use rune::{Align, BoolHandler, Cursor, Drag, El, Phase, PointerHandler, Tx, el, 
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Bar, On, Place, Shape, Table, TableColumn, Tone, Ui};
+use crate::ui::{Bar, On, Place, ProgressData, Shape, Table, TableColumn, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -116,16 +116,18 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                         None => cui.cell_text(status_word(s, t), status_tone(&t.status), false),
                     },
                 },
-                // Nothing to show until the torrent's info arrives. Not an indeterminate bar: a
-                // magnet can fetch for minutes, and a looping animation would keep the window
-                // drawing the whole time.
-                (_, None) => cui.cell_text("–", Tone::Muted, true),
-                // Moving, what's copied of what it copies (#24); its status says how much on hover.
-                ("progress", _) if matches!(t.status, Status::Moving { total, .. } if total > 0) => {
-                    let Status::Moving { done, total, .. } = t.status else { unreachable!() };
-                    cui.progress_bar(Bar::Fraction((done as f64 / total as f64) as f32))
+                ("progress", content) => {
+                    let bar = match (&t.status, content) {
+                        (_, None) => Bar::NoInfo,
+                        // Moving, what's copied of what it copies (#24); its status says how much on hover.
+                        (Status::Moving { done, total, .. }, _) if *total > 0 => Bar::Fraction((*done as f64 / *total as f64) as f32),
+                        (status, Some(c)) => Bar::of(c.progress(), status),
+                    };
+                    let key = id.to_string();
+                    cui.progress_bar(&ProgressData { key: &key, status: &t.status, bar, selected: s.table.is_selected(&key) })
                 }
-                ("progress", Some(c)) => cui.progress_bar(Bar::of(c.progress(), &t.status)),
+                // Nothing to show until the torrent's info arrives.
+                (_, None) => cui.cell_text("–", Tone::Muted, true),
                 ("size", Some(c)) => cui.cell_text(display::bytes(c.size_bytes), Tone::Normal, true),
                 ("down", _) => cui.cell_text(speed(t.download_bytes_per_sec), Tone::Normal, true),
                 ("up", _) => cui.cell_text(speed(t.upload_bytes_per_sec), Tone::Normal, true),

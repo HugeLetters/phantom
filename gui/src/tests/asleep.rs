@@ -1,6 +1,7 @@
 //! A window draws a frame only when something asks for one, unlike the other tests, which draw
 //! every frame: what a style draws as it's hovered starts at once in a window that was asleep
-//! (#1370), the first time and after another app was in front, in every style.
+//! (#1370), the first time and after another app was in front, in every style. What moves bars do in
+//! such a window is in [`super::progress`].
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,42 +21,47 @@ const SOON: f64 = 0.2;
 
 /// A window drawn as Rune's host draws it: a frame when the runtime asks for the next one, one of
 /// its timers is due or the window is woken, and none otherwise.
-struct Asleep<S: 'static> {
-    rt: Runtime<S>,
+pub(super) struct Asleep<S: 'static> {
+    pub rt: Runtime<S>,
     woken: Arc<AtomicBool>,
+    /// The last frame moved something: the next comes at once.
+    animating: bool,
 }
 
 impl<S: 'static> Asleep<S> {
-    /// `rt`'s window, woken as `main` wires it, everything in it at rest.
-    fn new(mut rt: Runtime<S>, locals: impl Fn(&S) -> &Locals) -> Self {
+    /// `rt`'s window, woken as `main` wires it, `secs` after it was last handed something.
+    pub fn new(rt: Runtime<S>, secs: f64, locals: impl Fn(&S) -> &Locals) -> Self {
         let woken = Arc::new(AtomicBool::new(false));
         let wakes = woken.clone();
         let wake: Waker = Arc::new(move || wakes.store(true, Ordering::Relaxed));
         locals(&rt.state).wake_with(wake);
-        rt.frame(FRAME);
-        let mut window = Self { rt, woken };
-        window.pass(3.0);
+        let mut window = Self { rt, woken, animating: false };
+        window.handle();
+        window.pass(secs);
         window
     }
 
-    /// `secs` go by. Returns how many frames were drawn.
-    fn pass(&mut self, secs: f64) -> usize {
-        let (end, mut frames) = (self.rt.clock() + secs, 1);
-        // What came before (the pointer, the focus) asks for a frame itself.
-        let mut animating = self.rt.frame(FRAME);
-        while self.rt.clock() < end {
-            let wait = match self.rt.next_wake() {
-                _ if self.woken.swap(false, Ordering::Relaxed) || animating => FRAME,
-                Some(due) => due.as_secs_f64().max(FRAME),
-                None => break,
+    /// The frame that what reaches the window (input, the service's news) asks for.
+    pub fn handle(&mut self) {
+        self.animating = self.rt.frame(FRAME);
+    }
+
+    /// `secs` go by. Returns how many frames the window draws by itself.
+    pub fn pass(&mut self, secs: f64) -> usize {
+        let (end, mut frames) = (self.rt.clock() + secs, 0);
+        loop {
+            let at_once = self.woken.swap(false, Ordering::Relaxed) || self.animating;
+            let wait = if at_once || self.rt.has_pending_input() || self.rt.live_pending() {
+                FRAME
+            } else {
+                self.rt.next_wake().map_or(f64::INFINITY, |due| due.as_secs_f64().max(FRAME))
             };
             if self.rt.clock() + wait > end {
-                break;
+                return frames;
             }
-            animating = self.rt.frame(wait);
+            self.animating = self.rt.frame(wait);
             frames += 1;
         }
-        frames
     }
 
     fn pixels(&mut self) -> Vec<u8> {
@@ -77,11 +83,14 @@ impl<S: 'static> Asleep<S> {
             assert!(self.pass(1.0) < 5, "{at}: asleep before {key} is hovered {when}");
             let rest = self.pixels();
             self.rt.pointer_move(x, y);
+            self.handle();
             let frames = self.pass(SOON);
             assert!(self.pixels() != rest, "{at}: {key} hovered {when} draws as at rest after {frames} frames");
             self.rt.pointer_leave();
+            self.handle();
             for front in [false, true] {
                 self.rt.window_focus(front);
+                self.handle();
                 self.pass(1.0);
             }
         }
@@ -102,7 +111,7 @@ fn windows(style: &'static dyn Style) -> (Asleep<Phantom>, Asleep<SettingsWindow
     crate::model::settings::show_tab(&mut d.settings.state, Tab::Network);
     d.settle();
     settle(&mut d.main);
-    (Asleep::new(d.main, |s| &s.screen.locals), Asleep::new(d.settings, |s| &s.locals))
+    (Asleep::new(d.main, 3.0, |s| &s.screen.locals), Asleep::new(d.settings, 3.0, |s| &s.locals))
 }
 
 #[test]
@@ -127,8 +136,10 @@ fn a_window_sleeps_again_once_its_springs_have_landed() {
         let (mut main, _) = windows(style);
         let (x, y) = main.middle("viewport/rows/0");
         main.rt.pointer_move(x, y);
+        main.handle();
         main.pass(SOON);
         main.rt.pointer_leave();
+        main.handle();
         main.pass(3.0);
         let frames = main.pass(1.0);
         assert!(frames < 5, "{}: {frames} frames in a second at rest", style.id());

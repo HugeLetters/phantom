@@ -36,6 +36,18 @@ from wherever the element is, and no transition is written for a pair of states.
 ### Progress
 
 - **The pill shows the report.** The percentage shows the client's latest number, unsmoothed.
+  Where there's none it shows "??" (never "—"). Each theme colours it its own way:
+
+  | number | Phantom Thieves | Jose's shop |
+  |---|---|---|
+  | normal status | black | the row's text colour |
+  | unknown ("??": fetching, waiting for drive, unchecked) | grey | grey |
+  | error (always "??") | red | red |
+  | any status, on a selected row | off-white | the row's text colour; errors stay red |
+- **One block width for every row:** the measured width of "100%" in the number's face, plus 5
+  points each side (and the Phantom Thieves block's 5-point slant). It isn't a fixed number, so a
+  wider face can't overflow it. The bar stays 86 points long: a wider block widens the column, it
+  doesn't shorten the bar.
 - **The bar follows the reports smoothly:**
   - **Speed:** it estimates the speed as the median of the last three steps.
   - **Target:** it carries on at that speed for at most one report interval past the last report.
@@ -45,6 +57,37 @@ from wherever the element is, and no transition is written for a pair of states.
 - **Any status, any value:** every status's bar works as a general bar from 0 to 100. At 0 a bar
   shows its smallest stub. Fetching is the exception: at 0 it means "no value yet", with "??" and
   no fill.
+
+#### Which bar a status takes
+
+Six designs; no status has a bar of its own. A bar standing still is the same drawing with its
+animation stopped.
+
+| bar | running | standing still |
+|---|---|---|
+| Downloading | Downloading, Moving (what's copied) | Done (full), Waiting to move |
+| Seeding | Seeding | |
+| Checking | Checking | |
+| Paused | | Paused |
+| Fetching | Fetching info, Waiting for drive | Unchecked |
+| Error | Error, Missing files, Files don't match, Destination unavailable | |
+
+The four errors have no number, and each theme draws their bar where its design looks best: Phantom
+Thieves at 0 (the smallest stub), Jose's shop full, its stripes cut by the round end. On a selected
+row every bar and number block is drawn as the theme draws any selected one; no status is an
+exception.
+
+#### A bar changing status
+
+0.32 s, starting in the frame the status changes. The status word switches in that frame. The number
+switches when the new bar shows. Neither has an effect of its own.
+
+- **Phantom Thieves:** a shutter on the bar only: the old bar closes to a line (0.16 s), the new
+  one opens from it (0.16 s), evenly. The number switches at the line. The open shutter is just the
+  bar and its shadow, not the row's height, so it moves from its first frame.
+- **Jose's shop:** a crossfade on one track, which stays as it is: the old fill fades out (1 − k²)
+  while the new one fades in (1 − (1 − k)²), so the two never thin out half way. The number
+  switches as it starts.
 
 ### The list
 
@@ -57,8 +100,6 @@ from wherever the element is, and no transition is written for a pair of states.
 
 ### Not yet designed
 
-- A progress bar changing status (downloading to seeding, to error, to paused): today the pattern
-  swaps at once.
 - The footer's connection states beyond Jose's shop's moon.
 - Errors: Phantom Thieves' errors panel is kept as a reference only; the main theme is being
   redesigned.
@@ -87,14 +128,14 @@ from wherever the element is, and no transition is written for a pair of states.
 ### Type
 
 - **Ransom lettering** for the title, buttons, column headings and the connection state:
-  - **Capital:** the first letter in Superclarendon, larger (18).
-  - **Lowercase:** at least one letter and at most half the word go lowercase, in Superclarendon
-    14.5.
-  - **The rest:** Arial Rounded MT Bold 14.
+  - **Capital:** the first letter in Besley, larger (18).
+  - **Lowercase:** at least one letter and at most half the word go lowercase, in Besley 14.5.
+  - **The rest:** Nunito 14.
   - **Boxed:** one letter (never the first) is set inverted in a box.
-- **List text:** torrent names and statuses in Optima, extra bold. Optima Nova Black is the game's
-  list face.
-- **Figures:** Avenir Next Condensed, tabular.
+- **Faces:** the three the app bundles (`gui/src/style/thieves/fonts`): Besley Black, Nunito Bold
+  and Jost Heavy.
+- **List text:** torrent names and statuses in Nunito Bold.
+- **Figures:** Jost Heavy, tabular.
 
 ### Buttons
 
@@ -151,14 +192,16 @@ from wherever the element is, and no transition is written for a pair of states.
   - **Sliver:** a cyan sliver under its right part stretches with the band, so it comes and goes
     with it.
   - **Name:** one letter of the selected name is inverted.
-- **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver.
+- **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver and
+  off-white text. The text colours are in [Progress](#progress).
 - **Speeds:** black figures on a living slab, cyan for down, magenta for up.
 - **Rows added:** slam in from the right with an overshoot (0.38 s).
 
 ### Progress bars
 
 The track is black, level at the top and bottom with leaning sides, and its patterns run straight.
-A paper shadow sits 2.5 points down and right: red for an error, none while seeding. Every fill
+A paper shadow sits 2.5 points down and right: red for an unselected error, paper for a selected one,
+none while seeding. Every fill
 runs past the end at 100 and is cut flush by the track's edge, so 100 lines up with the shadow.
 
 | status | fill |
@@ -166,7 +209,7 @@ runs past the end at 100 and is cut flush by the track's edge, so 100 lines up w
 | Downloading | a red arrowhead with paper stripes racing through it (26 pt/s); never drawn smaller than at 15%, so a stripe always shows |
 | Seeding | paper with red chevrons marching out (10 pt/s); a chevron at the fill's end is cut by it |
 | Checking | paper halftone, the dots growing towards the front, a red slit scanning across; a slanted front edge |
-| Paused | frozen grey blocks (`#9a9a9a`); the pill's number grey |
+| Paused | frozen grey blocks (`#9a9a9a`) |
 | Fetching | a paper shard sliding to and fro over the whole bar; with progress, a pale paper fill (55%) under it |
 | Error | a torn red edge with a bolt just past it, the bar twitching now and then; near the end the edge stops 20 points short and the bolt itself stretches right until the red fills the bar |
 
@@ -242,11 +285,13 @@ SF Compact Rounded throughout. The column headings are hand-set capitals.
 ### Progress bars
 
 A rounded, glowing track: navy with a pale-lemon rim; on the selection, pale cream with a navy
-rim.
+rim. The number is the row's text colour there, or the error red (`#ff5a6a`) as elsewhere. Lemon marks
+would vanish on the cream track, so on the selection Downloading draws its stars in navy, and
+Paused and Fetching keep the navy track, with its pale rim and lemon marks.
 
 | status | fill |
 |---|---|
-| Downloading | lemon (navy on the selection) with small stars |
+| Downloading | lemon with small stars |
 | Seeding | cyan (`#7fe3ff`) with stars rising through it |
 | Checking | pale lemon with small stars growing along it, a brighter wave passing; a star grows in as the fill reaches it |
 | Paused | dim lemon crescents, each growing in as the fill reaches it; tiny z's rising from every other moon, or one pair at the start before any moon |

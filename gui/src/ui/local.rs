@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Tx, Waker};
+use rune::{El, LiveRev, Shape, Tx, Waker, canvas_with_live};
 
 use super::Ui;
 
@@ -39,6 +39,51 @@ struct Store {
     wake: RefCell<Option<Waker>>,
     /// The window's width in the view's points ([`Ui::in_room`]); 0 until told.
     width: Cell<f32>,
+    painted: Painted,
+}
+
+/// How long after a time a drawing next changes: 0 while it moves.
+pub type Next = fn(f64) -> f64;
+
+/// What the window paints from its clock ([`Ui::canvas_on_clock`]). A drawing says when it next
+/// changes as it's painted, so one out of sight (a row scrolled away, still built) asks for nothing.
+struct Painted {
+    /// Moved on to paint them again, without building the view.
+    rev: LiveRev,
+    /// When the first of those painted since it moved on draws otherwise; infinite for none.
+    due: Cell<f64>,
+}
+
+impl Default for Painted {
+    fn default() -> Painted {
+        Painted { rev: LiveRev::default(), due: Cell::new(f64::INFINITY) }
+    }
+}
+
+impl Painted {
+    /// Paints them again if they're due at `now`; how long until the window polls for them again, if
+    /// it does. Painted again, they say when they're next due only after this, so it looks once more
+    /// at the next frame.
+    fn poll(&self, now: f64) -> Option<f64> {
+        let due = self.due.get();
+        if due > now {
+            return due.is_finite().then_some(due - now);
+        }
+        self.due.set(f64::INFINITY);
+        self.rev.bump();
+        Some(0.0)
+    }
+}
+
+impl Store {
+    /// Wakes the window for a frame, unless its poll already asked for one.
+    fn wake(&self) {
+        if !self.asked.get()
+            && let Some(wake) = &*self.wake.borrow()
+        {
+            wake();
+        }
+    }
 }
 
 struct Entry {
@@ -67,8 +112,13 @@ impl Locals {
         let last = self.0.view.get();
         self.0.entries.borrow_mut().retain(|_, e| e.used >= last);
         self.0.now.set(now);
+        // A window no one sees paints nothing; Rune polls it once when it shows again.
+        let painted = tx.window_visible().then(|| self.0.painted.poll(now)).flatten();
+        if let Some(wait) = painted {
+            tx.wake_after(Duration::from_secs_f64(wait.max(0.0)));
+        }
         let moving = self.0.moving.replace(false);
-        self.0.asked.set(moving);
+        self.0.asked.set(moving || painted == Some(0.0));
         if moving {
             tx.wake_after(Duration::ZERO);
         }
@@ -88,12 +138,15 @@ impl Locals {
     /// Something drawn from the clock is still changing: the window draws another frame. The poll
     /// before this view asked for it if something moved by then; else the window is woken.
     pub(super) fn keep_drawing(&self) {
-        if !self.0.moving.replace(true)
-            && !self.0.asked.get()
-            && let Some(wake) = &*self.0.wake.borrow()
-        {
-            wake();
+        if !self.0.moving.replace(true) {
+            self.0.wake();
         }
+    }
+
+    /// How many times the window's view was built.
+    #[cfg(test)]
+    pub fn views(&self) -> u64 {
+        self.0.view.get()
     }
 
     /// How many elements have local state now.
@@ -175,6 +228,29 @@ impl Ui {
     /// block drawn from the clock, such as a shake, then doesn't move.
     pub fn reduced_motion(&self) -> bool {
         self.locals.0.reduced.get()
+    }
+
+    /// A canvas painted from the window's clock, for motion that goes on for as long as it's shown (a
+    /// pattern racing through a bar). `draw` gets its size, the time and an empty shape to draw in, and
+    /// is run again as it's painted: the view isn't built or laid out for it, as it is for
+    /// [`Ui::clock`]. `next` says how long after a time it next draws otherwise: 0 while it moves.
+    ///
+    /// Rune's own loops (`El::looping`) cost less only where Rune can move what's drawn without a
+    /// frame of the window: rectangles and text sliding sideways in a rectangular clip, all of them in
+    /// sight, with nothing else on the clock. A [`Shape`], a leaning edge or a mask isn't that.
+    pub fn canvas_on_clock(&self, next: Next, draw: impl Fn([f32; 2], f64, Shape) -> Shape + 'static) -> El {
+        let store = self.locals.0.clone();
+        let rev = store.painted.rev.clone();
+        canvas_with_live(&rev, move |size, _, shape| {
+            let now = store.now.get();
+            // Painted after the frame's poll, so it asks for the frame that polls for it itself.
+            let due = now + next(now);
+            if due < store.painted.due.get() {
+                store.painted.due.set(due);
+                store.wake();
+            }
+            draw(size, now, shape)
+        })
     }
 
     /// `name`'s value for the element keyed `key`, gliding toward `target` on `spring` and kept
