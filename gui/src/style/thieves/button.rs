@@ -368,7 +368,7 @@ fn inline(ui: &Ui, b: &ButtonData, a: Amounts, muted: bool) -> El {
         let (w, h) = rune::text::measure(b.label, &[], font, None);
         // Its foot below the text's, where the zigzag clears the letters.
         let h = h + 4.0;
-        layer(zigzag(Shape::new(), w, h, 0.8, (1.6 + 0.8 * a.prs), colors.zigzag.alpha(e)), w, h)
+        layer(zigzag(Shape::new(), w, h, 0.8, 1.6 + 0.8 * a.prs, colors.zigzag.alpha(e)), w, h)
     });
     el().children(under).child(text(b.label.to_owned()).font(font).color(colors.ink))
 }
