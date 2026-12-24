@@ -63,11 +63,10 @@ pub struct Snapshot {
     /// destination. `None` while it can, or there's none.
     pub default_destination_unavailable: Option<Unavailable>,
     /// Why peers on the internet likely can't connect, while that's likely ([`Reach::Hard`]).
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     pub hard_to_reach: Option<HardToReach>,
     /// The files saved under other names since the service's engine started, their drive having no room for
     /// those they have, oldest first.
-    #[serde(default)]
     pub saved_as: Vec<SavedAs>,
     /// The settings and their changes, as they are now (#221): a change from any client shows in
     /// every client at once.
@@ -178,6 +177,17 @@ impl Volume {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each is always sent, `null` included: `Option` alone would take an absent one.
+    #[test]
+    fn a_snapshot_without_a_field_it_always_has_does_not_arrive() {
+        let sent = serde_json::to_value(Snapshot::default()).unwrap();
+        for field in ["hard_to_reach", "saved_as"] {
+            let mut cut = sent.clone();
+            cut.as_object_mut().unwrap().remove(field).unwrap();
+            assert!(serde_json::from_value::<Snapshot>(cut).is_err(), "{field}");
+        }
+    }
 
     /// Why a torrent has no details, decided in one place for every client: not in the list, its
     /// fetch failed, or no info yet (fetching, or not watched).
