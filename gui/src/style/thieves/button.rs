@@ -19,8 +19,8 @@
 //! the slant lies under them; off, they fade and a deep red stroke strikes them through on the
 //! slant.
 //!
-//! An inline button ([`Size::Inline`]) is its plain small text, with the quiet button's hover and
-//! press.
+//! An inline button ([`Size::Inline`]) is its plain small text. Hovered or pressed, its letters
+//! take the full ink over the quiet button's red zigzag.
 //!
 //! A button's shortcut hint (Undo's Ctrl+Z) follows its label as ransom keys, each on a red chip
 //! in white letters ([`shortcut`]); on the press's red the chips go black, and off they sink with
@@ -358,19 +358,21 @@ fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<
 }
 
 /// An inline button ([`Size::Inline`]): its label as it is, with no ransom letters to move the
-/// line, under the quiet button's hover and press: red letters over the red zigzag, which thickens
-/// while it's pressed. At rest it's the text alone.
+/// line. Hovered or pressed, the letters take the full ink, never red, over the quiet button's
+/// zigzag, which thickens while it's pressed. At rest it's the text alone.
 fn inline(ui: &Ui, b: &ButtonData, a: Amounts, muted: bool) -> El {
     let e = a.hov.clamp(0.0, 1.0);
     let colors = QuietColors::of(ui, muted, e, 0.0);
     let font = ui.tokens().ty.text_small;
+    let ink = if muted { ui.tokens().c.text_muted } else { ui.tokens().c.text_base };
+    let ink = ink.mix(ui.tokens().c.text_base, e);
     let under = (e > 0.001).then(|| {
         let (w, h) = rune::text::measure(b.label, &[], font, None);
         // Its foot below the text's, where the zigzag clears the letters.
         let h = h + 4.0;
         layer(zigzag(Shape::new(), w, h, 0.8, 1.6 + 0.8 * a.prs, colors.zigzag.alpha(e)), w, h)
     });
-    el().children(under).child(text(b.label.to_owned()).font(font).color(colors.ink))
+    el().children(under).child(text(b.label.to_owned()).font(font).color(ink))
 }
 
 /// A quiet button's colors.
