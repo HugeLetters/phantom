@@ -516,13 +516,13 @@ fn icon(ids: &[&str], seed: u32, k: f32, angle: f32, open: f32) -> El {
     };
     let split = ids.len() == 2 && ids[0] != ids[1];
     let layers: Vec<String> = if split {
-        // While they meet, the light half runs on a little under the dark one: two soft edges side by
-        // side would let the ground through as a line.
-        let under = 1.2 * (1.0 - open / 0.12).max(0.0);
+        // While they meet, the light half runs on a little under the dark one, and the dark picture a
+        // little past its card: soft edges side by side would let what's under them through as a line.
+        let meet = (1.0 - open / 0.12).max(0.0);
         let half = |upper: bool| {
-            let under = if upper { under } else { 0.0 };
+            let (under, past) = if upper { (1.6 * meet, 1.6 * meet) } else { (0.0, 0.6 * meet) };
             let c = clip_convex(&card, &half_plane(mid, dir, upper, 0.55 * open - under));
-            let p = clip_convex(&pic, &half_plane(mid, dir, upper, 1.9 * open - under));
+            let p = clip_convex(&pic, &half_plane(mid, dir, upper, 1.9 * open - past));
             (c, p, if upper { SLIDE * open } else { -SLIDE * open })
         };
         let (light, dark) = (half(true), half(false));
@@ -793,8 +793,8 @@ fn torrents(data: Data) -> [Torrent; 6] {
         t(
             n("archlinux-2026.11.01-x86_64.iso", "Сезон 5 - Дорога домой"),
             0.25,
-            Kind::Paused,
-            w("Paused", "Files don't match"),
+            if data == Data::Statuses { Kind::Error } else { Kind::Paused },
+            w("Paused", "Destination unavailable"),
             "1.2 GiB",
             "–",
             "–",
@@ -802,7 +802,7 @@ fn torrents(data: Data) -> [Torrent; 6] {
             "–",
         ),
         t(n("Sintel (4K)", "シーズン6 - 長い道のり"), 0.0, Kind::Fetching, "Fetching info", "–", "–", "–", "–", "–"),
-        t("Tears of Steel (2012)", 0.06, Kind::Error, w("Error", "Destination unavailable"), "3.3 GiB", "–", "–", "0", "–"),
+        t("Tears of Steel (2012)", 0.06, Kind::Error, w("Error", "Files don't match"), "3.3 GiB", "–", "–", "0", "–"),
     ]
 }
 
@@ -834,7 +834,7 @@ fn row_button(play: bool, seed: u32) -> El {
 fn columns(torrents: &[Torrent], cw: f32) -> Vec<(&'static str, f32)> {
     let status = torrents.iter().map(|t| status_width(t.status)).fold(60.0, f32::max).ceil() + 18.0;
     let mut all =
-        vec![("Progress", 146.0), ("Status", status), ("Size", 78.0), ("Down", 90.0), ("Up", 82.0), ("Peers", 58.0), ("ETA", 42.0)];
+        vec![("Progress", 146.0), ("Status", status), ("Size", 78.0), ("Down", 90.0), ("Up", 82.0), ("Peers", 58.0), ("ETA", 54.0)];
     if crate::win().0 < 800.0 {
         all.truncate(3);
     }
@@ -875,12 +875,14 @@ fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
     // The headings, on the approved strip.
     e = e.child(at(layer(Shape::new().fill(moved(&cut(sw - 12.0, 24.0, 12.0, 5), 6.0, 0.0), paper()), sw, 24.0), 0.0, 6.0));
     let head = |t: &str| set_line(t, look(Role::Heading), black(), paper(), 200.0).0;
-    e = e.child(at(row().h(24.0).items_center().child(head("Name")), x0 + 34.0, 6.0));
+    // In the strip's middle, whose cut slopes a little against the list's own tilt.
+    let head_y = |x: f32| 4.0 + 2.6 * x / sw;
+    e = e.child(at(row().h(24.0).items_center().child(head("Name")), x0 + 34.0, head_y(x0)));
     let mut x = x0 + name_w;
     for (t, c) in &columns {
         let r = row().w(c - 6.0).h(24.0).items_center();
         let r = if matches!(*t, "Progress" | "Status") { r } else { r.justify_end() };
-        e = e.child(at(r.child(head(t)), x + 6.0, 6.0));
+        e = e.child(at(r.child(head(t)), x + 6.0, head_y(x)));
         x += c;
     }
     for (i, t) in shown.iter().enumerate() {
@@ -1016,7 +1018,7 @@ fn main_window(s: &S, data: Data) -> El {
     for (t, x, right) in heads {
         let r = row().w(if right { cs } else { 120.0 }).h(24.0).items_center();
         let r = if right { r.justify_end() } else { r };
-        e = e.child(at(r.child(set_line(t, look(Role::Heading), black(), paper(), 120.0).0), x, hy));
+        e = e.child(at(r.child(set_line(t, look(Role::Heading), black(), paper(), 120.0).0), x, hy - 1.8 + 3.4 * x / w));
     }
     let rh = 24.0;
     let mut plain = s.clone();
