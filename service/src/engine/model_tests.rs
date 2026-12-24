@@ -5395,13 +5395,18 @@ impl Sut {
         // SETTLE passes with nothing landing, not in all: a loaded machine slows every job, and many
         // engines side by side (#1097) take long in all, while a stuck one lands nothing.
         let mut deadline = Instant::now() + SETTLE;
+        let mut ticks = 0; // Since anything landed.
         while let Ok(landed) = self.rt.block_on(self.land()) {
             match landed {
-                Landed::One(_) => deadline = Instant::now() + SETTLE,
-                Landed::Ticked => std::thread::sleep(Duration::from_millis(1)),
+                Landed::One(_) => (deadline, ticks) = (Instant::now() + SETTLE, 0),
+                Landed::Ticked(left) => {
+                    ticks += 1;
+                    let late = Instant::now() >= deadline;
+                    assert!(!late, "the engine's jobs didn't settle in {SETTLE:?}: {ticks} ticks, the last left {left:?}");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
                 Landed::Settled => return,
             }
-            assert!(Instant::now() < deadline, "the engine's jobs didn't settle in {SETTLE:?}");
         }
     }
 

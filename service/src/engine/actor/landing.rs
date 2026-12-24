@@ -54,14 +54,25 @@ pub(in crate::engine) enum Skipped {
 /// The skips so far, each with its torrent, shared by every start of a test's engine.
 pub(in crate::engine) type Skips = Arc<Mutex<Vec<(TorrentId, Skipped)>>>;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(in crate::engine) enum Landed {
     /// A result landed: what it was, its torrent, and its file if it's one's.
     One((u8, TorrentId, usize)),
     /// None was left, and it ticked, which started nothing more.
     Settled,
-    /// None was left, and it ticked, which started something.
-    Ticked,
+    /// None was left, and it ticked, which left something to wait for.
+    Ticked(Left),
+}
+
+/// What a tick left to wait for.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::engine) struct Left {
+    /// Jobs and checks under way ([`Actor::under_way`]).
+    under_way: usize,
+    /// A task's result is parked.
+    task_parked: bool,
+    /// The kinds of the messages queued, but the disk probes' reports.
+    queued: Vec<&'static str>,
 }
 
 impl Actor {
@@ -166,10 +177,60 @@ impl Actor {
         }
         self.tick(None).await;
         self.work.tasks.park();
-        match self.under_way() == 0 && self.work.tasks.none_parked() && inbox.is_empty() {
+        let left = self.left(inbox).await;
+        match left.under_way == 0 && !left.task_parked && left.queued.is_empty() {
             true => Landed::Settled,
-            false => Landed::Ticked,
+            false => Landed::Ticked(left),
         }
+    }
+
+    /// What's left to wait for after a tick, handling what's queued.
+    async fn left(&mut self, inbox: &mut mpsc::Receiver<Message>) -> Left {
+        // Counted before the inbox is read, as in `jobs_over`.
+        let (under_way, task_parked) = (self.under_way(), !self.work.tasks.none_parked());
+        // The probes report by the clock (the disks' every 200 ms in the model tests), so a tick
+        // slower than that always ends with a report queued: nothing waits for one (#1400).
+        let mut queued = Vec::new();
+        for _ in 0..inbox.len() {
+            let Ok(message) = inbox.try_recv() else { break };
+            if !matches!(message, Message::Space(_) | Message::DefaultFolderProbe(_)) {
+                queued.push(kind(&message));
+            }
+            if let Some(message) = self.parked(message) {
+                self.handle(message).await;
+            }
+        }
+        Left { under_way, task_parked, queued }
+    }
+}
+
+fn kind(message: &Message) -> &'static str {
+    match message {
+        Message::Add { .. } => "Add",
+        Message::Command { .. } => "Command",
+        Message::Moves { .. } => "Moves",
+        Message::Clashes { .. } => "Clashes",
+        Message::FreeName { .. } => "FreeName",
+        Message::OwnFolder { .. } => "OwnFolder",
+        Message::Stream { .. } => "Stream",
+        Message::AddFinished { .. } => "AddFinished",
+        Message::Claim { .. } => "Claim",
+        Message::Probed { .. } => "Probed",
+        Message::FilesChanged(_) => "FilesChanged",
+        Message::OffRead { .. } => "OffRead",
+        Message::Initialized(_) => "Initialized",
+        Message::Space(_) => "Space",
+        Message::DefaultFolder(..) => "DefaultFolder",
+        Message::DefaultFolderProbe(_) => "DefaultFolderProbe",
+        Message::Stop(..) => "Stop",
+        Message::Resume(..) => "Resume",
+        Message::Seeding(_) => "Seeding",
+        Message::HardToReach(_) => "HardToReach",
+        Message::Undo(_) => "Undo",
+        Message::Land(..) => "Land",
+        Message::Tick(..) => "Tick",
+        Message::Inspect(_) => "Inspect",
+        Message::Kill(_) => "Kill",
     }
 }
 
@@ -179,5 +240,62 @@ fn order(message: &Message) -> (u8, TorrentId, usize) {
         Message::Claim { id, .. } => (7, *id, 0),
         Message::OffRead { id, index, .. } => (8, *id, *index),
         _ => (9, 0, 0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, OnceLock};
+    use std::time::Duration;
+
+    use tokio::sync::mpsc;
+
+    use super::super::{AddInto, default_folder};
+    use super::*;
+    use crate::engine::{Config, Engine, Probes, files, space};
+
+    /// A disk probe's report queued at every tick still settles; any other message doesn't (#1400).
+    #[tokio::test]
+    async fn only_a_probes_report_queued_after_a_tick_is_nothing_to_wait_for() {
+        let folder = || proto::AbsolutePath::new("/nowhere").unwrap();
+        let cases: [(fn(proto::AbsolutePath) -> Message, &[&str]); 3] = [
+            (|destination| Message::Space(space::Report { destination, found: space::Found::Stalled }), &[]),
+            (|folder| Message::DefaultFolderProbe(default_folder::Report { folder, unavailable: None }), &[]),
+            (|path| Message::FilesChanged(vec![path.to_path_buf()]), &["FilesChanged"]),
+        ];
+        for (message, queued) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let config = Config {
+                data_dir: dir.path().join("data"),
+                download_dir: dir.path().join("downloads"),
+                listen_port: 0,
+                upnp: false,
+                offline: true,
+                size_check_every: Duration::from_secs(3600),
+                poll_every: Duration::from_secs(3600),
+                trash: crate::engine::trash::into(dir.path().join("trash"), Default::default(), Default::default()),
+                speed_limits: Default::default(),
+                seeding: Default::default(),
+            };
+            // Sent as the actor counts what's under way: after a tick, just before it reads its inbox.
+            let inbox: Arc<OnceLock<mpsc::Sender<Message>>> = Arc::default();
+            let to = inbox.clone();
+            let held: Held = Arc::new(move |_| {
+                if let Some(to) = to.get() {
+                    to.try_send(message(folder())).ok().expect("room in the inbox");
+                }
+                0
+            });
+            let probes = Probes { landing: Some(held), ..Probes::real() };
+            let add_into: AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+                Box::pin(super::super::add_into(session, id, add, destination, download_dir, factory))
+            });
+            let engine = Engine::start_with(config, add_into, files::Factory::new(Arc::new(files::init_in)), probes).await.unwrap();
+            inbox.set(engine.actor.clone()).ok().unwrap();
+            let landed = engine.land(false).await.unwrap();
+            let left = Left { under_way: 0, task_parked: false, queued: queued.to_vec() };
+            assert_eq!(landed, if queued.is_empty() { Landed::Settled } else { Landed::Ticked(left) });
+            engine.kill().await;
+        }
     }
 }
