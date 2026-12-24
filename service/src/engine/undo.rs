@@ -774,7 +774,8 @@ mod tests {
         use serde_json::{Value, json};
         let good = serde_json::to_value(machine::sample_state().kept()).unwrap();
         // The sample: entries 1 to 3 committed, 4 running with its step, 5 an undo, 6 committed.
-        let breaks: &[(&str, fn(&mut Value))] = &[
+        type Break = (&'static str, fn(&mut Value));
+        let breaks: &[Break] = &[
             ("two entries with one seq", |k| k["stack"][1]["seq"] = json!(1)),
             ("entries out of order", |k| k["stack"].as_array_mut().unwrap().swap(0, 1)),
             ("a seq past the last", |k| k["last"] = json!(5)),
