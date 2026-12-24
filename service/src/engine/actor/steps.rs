@@ -687,11 +687,13 @@ impl Actor {
         self.torrents.get(&id).is_some_and(|t| self.work.reading_off(&t.record.info_hash))
     }
 
-    /// Whether what runs on torrent `id`'s lane is held: librqbit samples its pieces, or a move a
+    /// Whether what runs on torrent `id`'s lane is held: librqbit samples its pieces, or its files are read or
+    /// opened before librqbit is given it, or a move a
     /// start finishes moves it (one asked for is a step of the lane itself).
     fn holds(&self, id: TorrentId) -> bool {
         self.torrents.get(&id).is_some_and(|t| {
-            matches!(t.lib, lib::Lib::Resuming(_) | lib::Lib::Rechecking(_)) || matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. })
+            matches!(t.lib, lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Opening(_))
+                || matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. })
         })
     }
 

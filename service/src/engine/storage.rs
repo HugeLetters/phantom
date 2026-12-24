@@ -431,6 +431,7 @@ impl Storage {
         Files {
             layout,
             destination,
+            found: None,
             files: Handle::default(),
             lens: Arc::default(),
             shown: torrent.shown(),
@@ -527,6 +528,8 @@ impl Layout {
 pub(super) struct Files {
     layout: Layout,
     destination: PathBuf,
+    /// Its files, opened before librqbit was given the torrent (`found.rs`), until `init` takes them.
+    found: Option<Vec<(Option<PathBuf>, Opened)>>,
     /// Its files, as opened; padding (BEP 47) is never opened.
     files: Handle,
     /// Each file's length, by index.
@@ -542,6 +545,12 @@ pub(super) struct Files {
 }
 
 impl Files {
+    /// With its files `found` already: its `init` asks no disk.
+    pub(super) fn with_found(mut self, found: Vec<(Option<PathBuf>, Opened)>) -> Self {
+        self.found = Some(found);
+        self
+    }
+
     #[cfg(test)]
     fn at(&self, at: At) {
         if let Some(hook) = &self.hook {
@@ -681,24 +690,24 @@ impl Files {
             Ok(true)
         })
     }
+}
 
-    /// File `index` at `path` if it's there, closed.
-    fn open_closed(&self, path: &Path) -> Result<Opened> {
-        // Opened to read, a folder would pass for a file, and a pipe would wait for someone to write into it.
-        if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file() && !m.is_symlink()) {
-            bail!("{path:?} isn't a file");
+/// The file at `path`, of the torrent whose files `slots` are, if it's there, closed. On its drive's thread.
+pub(super) fn open_closed(slots: &Slots, path: &Path) -> Result<Opened> {
+    // Opened to read, a folder would pass for a file, and a pipe would wait for someone to write into it.
+    if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file() && !m.is_symlink()) {
+        bail!("{path:?} isn't a file");
+    }
+    match open(path) {
+        // Let go of until the torrent runs: a check opens it for each read (`in_use::File::rest`).
+        Ok(file) => {
+            let file = slots.file(path, file, false)?;
+            file.rest();
+            Ok(Opened::Closed(Some(file)))
         }
-        match open(path) {
-            // Let go of until the torrent runs: a check opens it for each read (`in_use::File::rest`).
-            Ok(file) => {
-                let file = self.torrent.slots.file(path, file, false)?;
-                file.rest();
-                Ok(Opened::Closed(Some(file)))
-            }
-            // A link there isn't it (#267): as if nothing were.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound || is_link(&e) => Ok(Opened::Closed(None)),
-            Err(e) => Err(e).with_context(|| format!("opening {path:?}")),
-        }
+        // A link there isn't it (#267): as if nothing were.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound || is_link(&e) => Ok(Opened::Closed(None)),
+        Err(e) => Err(e).with_context(|| format!("opening {path:?}")),
     }
 }
 
@@ -821,6 +830,13 @@ impl TorrentStorage for Files {
             marks: Marks::new(piece_length, metadata.file_infos.iter().map(|info| (info.offset_in_torrent, info.len))),
         }));
         *self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = self.shown.clone();
+        if let Some(found) = self.found.take() {
+            if found.len() != metadata.file_infos.len() {
+                bail!("{} files found of {}", found.len(), metadata.file_infos.len());
+            }
+            self.files = self.torrent.slots.open_on(found, &self.destination);
+            return Ok(());
+        }
         let mut files = Vec::with_capacity(metadata.file_infos.len());
         for (index, info) in metadata.file_infos.iter().enumerate() {
             if info.attrs.padding {
@@ -828,10 +844,10 @@ impl TorrentStorage for Files {
                 continue;
             }
             let path = self.layout.of(index, &info.relative_filename);
-            let file = self.open_closed(&path)?;
+            let file = open_closed(&self.torrent.slots, &path)?;
             files.push((Some(path), file));
         }
-        self.files = self.torrent.slots.open(files);
+        self.files = self.torrent.slots.open_on(files, &self.destination);
         Ok(())
     }
 
@@ -936,6 +952,7 @@ impl TorrentStorage for Files {
         Ok(Box::new(Files {
             layout: self.layout.clone(),
             destination: self.destination.clone(),
+            found: None,
             files: self.files.hand_on(&self.destination),
             lens: self.lens.clone(),
             shown: self.shown.clone(),

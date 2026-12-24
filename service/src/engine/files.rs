@@ -58,6 +58,7 @@ const DEBOUNCE: Duration = Duration::from_millis(250);
 
 pub use lifecycle::disk::{Disk, Expected, Found, Stamp};
 
+use super::found::FoundFiles;
 use super::notes::{self, Identity, Note};
 #[cfg(test)]
 pub use super::storage::At;
@@ -205,6 +206,8 @@ pub struct Factory {
     claims: Option<super::places::Claims>,
     /// The one torrent's destination and layout, for its add.
     layout: Option<(AbsolutePath, Layout)>,
+    /// Its files, opened before librqbit is given the torrent, until its storage takes them.
+    found: Arc<Mutex<Option<FoundFiles>>>,
     /// How many storages it made that aren't Phantom's own (`Files`), for a test.
     #[cfg(test)]
     librqbits_own: Arc<std::sync::atomic::AtomicUsize>,
@@ -264,6 +267,7 @@ impl Factory {
             storage: Storage::default(),
             claims: None,
             layout: None,
+            found: Arc::default(),
             #[cfg(test)]
             librqbits_own: Arc::default(),
         }
@@ -369,9 +373,24 @@ impl Factory {
 
     /// For one add of a torrent into `destination`, its files in librqbit's output `folder`; each file at its path in `paths`, by index
     /// ([`Record::paths`](super::store::Record::paths): renamed, placed or stubbed), those `stubbed` at their
-    /// stubs (rule 6).
-    pub fn for_add(&self, destination: AbsolutePath, folder: PathBuf, paths: Vec<PathBuf>, stubbed: BTreeSet<usize>) -> Self {
-        Self { layout: Some((destination, Layout::new(folder).at_paths(paths, stubbed))), ..self.clone() }
+    /// stubs (rule 6). `found`: all of them opened already, so librqbit, whose whole session is locked as it makes
+    /// the storage, waits for no disk (#1407).
+    pub(super) fn for_add(
+        &self,
+        destination: AbsolutePath,
+        folder: PathBuf,
+        paths: Vec<PathBuf>,
+        stubbed: BTreeSet<usize>,
+        found: FoundFiles,
+    ) -> Self {
+        let layout = Some((destination, Layout::new(folder).at_paths(paths, stubbed)));
+        Self { layout, found: Arc::new(Mutex::new(Some(found))), ..self.clone() }
+    }
+
+    /// The files of torrent `info_hash` (`info`) in `destination`, each to be found at its path in `paths`.
+    pub(super) fn found(&self, info_hash: &str, destination: &AbsolutePath, info: &super::store::Info, paths: Vec<PathBuf>) -> FoundFiles {
+        let paths = info.files.iter().zip(paths).map(|(file, path)| (!file.padding).then_some(path)).collect();
+        FoundFiles::new(self.storage.torrent(info_hash).slots.clone(), self.init_in.clone(), destination.clone(), paths)
     }
 
     /// Whether librqbit's storage for the torrent touches nothing (`true`) or its files. The
@@ -438,6 +457,13 @@ impl Factory {
             self.librqbits_own.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             return Ok(Box::new(FilesystemStorageFactory::default().create(shared, metadata)?));
         };
+        if let Some(found) = self.found.lock().unwrap().take() {
+            return Ok(match found.files() {
+                Some(found) => Box::new(self.storage.files(hash, layout, destination.to_path_buf()).with_found(found)),
+                None => Box::new(UnavailableStorage),
+            });
+        }
+        // Made again by librqbit, for a torrent it has.
         if unavailable(&destination).is_some() {
             return Ok(Box::new(UnavailableStorage));
         }
@@ -591,13 +617,13 @@ pub fn init_in(destination: &Path, init: &mut dyn FnMut() -> Result<()>) -> Resu
 
 /// A folder, by its device and inode.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Folder {
+pub(super) struct Folder {
     dev: u64,
     ino: u64,
 }
 
 /// Which folder is at `path`, if one is.
-fn folder(path: &Path) -> Option<Folder> {
+pub(super) fn folder(path: &Path) -> Option<Folder> {
     fs::metadata(path).ok().filter(|m| m.is_dir()).map(|m| Folder { dev: m.dev(), ino: m.ino() })
 }
 

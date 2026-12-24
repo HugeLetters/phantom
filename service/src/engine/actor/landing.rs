@@ -92,7 +92,8 @@ impl Actor {
             | Message::Claim { .. }
             | Message::Probed { .. }
             | Message::OffRead { .. }
-            | Message::Rechecked { .. } => {
+            | Message::Rechecked { .. }
+            | Message::GoOn { .. } => {
                 landing.parked.get_mut().unwrap().push(message);
                 None
             }
@@ -223,6 +224,7 @@ fn kind(message: &Message) -> &'static str {
         Message::FilesChanged(_) => "FilesChanged",
         Message::OffRead { .. } => "OffRead",
         Message::Rechecked { .. } => "Rechecked",
+        Message::GoOn { .. } => "GoOn",
         Message::Initialized(_) => "Initialized",
         Message::Space(_) => "Space",
         Message::DefaultFolder(..) => "DefaultFolder",
@@ -245,7 +247,8 @@ fn order(message: &Message) -> (u8, TorrentId, usize) {
         Message::Claim { id, .. } => (7, *id, 0),
         Message::OffRead { id, index, .. } => (8, *id, *index),
         Message::Rechecked { id, .. } => (9, *id, 0),
-        _ => (10, 0, 0),
+        Message::GoOn { id, .. } => (10, *id, 0),
+        _ => (11, 0, 0),
     }
 }
 
