@@ -245,7 +245,9 @@ fn slab(s: &S, key: &str, b: Btn, a: Amounts, w: f32, h: f32) -> (Shape, Shape) 
             sh = sh.fill(moved(&inflate(&shape, 1.0), d, d), cyan().alpha(focus));
         }
         let rim = inflate(&shape, if b.small { 1.5 } else { 2.0 });
-        sh = sh.fill(rim.clone(), off(paper().mix(black(), p))).fill(shape.clone(), off(black()));
+        // Black while it is smaller than the icon: off-white would run into the icon's own.
+        let small = ((0.85 - there) / 0.25).clamp(0.0, 1.0);
+        sh = sh.fill(rim.clone(), off(paper().mix(black(), p.max(small)))).fill(shape.clone(), off(black()));
         let x = w + 5.0 - (w + 10.0) * p;
         if p > 0.001 {
             let side = [[x, -8.0], [w + 8.0, -8.0], [w + 8.0, h + 8.0], [x, h + 8.0]];
@@ -282,8 +284,10 @@ fn tile(key: &str, b: Btn, a: Amounts, w: f32, h: f32) -> (Shape, Shape) {
         sh = sh.fill(moved(&quad, -3.6 * d, -2.4 * d), cyan()).fill(moved(&quad, 3.8 * d, 2.6 * d), b.on.copy());
     }
     // A tile opening over another from its middle line, the icon on it in its own ink.
+    // It is shut before its spring settles: the last sliver would strike the icon through.
     let open = |sh: Shape, u: f32, face: Color, ink: Color| {
-        if u <= 0.004 {
+        let u = (u - 0.25) / 0.75;
+        if u <= 0.0 {
             return sh;
         }
         let half = (h / 2.0 + 1.0) * u.min(1.0);
@@ -305,7 +309,7 @@ fn tile(key: &str, b: Btn, a: Amounts, w: f32, h: f32) -> (Shape, Shape) {
         sh = open(sh, foc, cyan(), black());
         sh = open(sh, e, paper(), black());
     }
-    if p > 0.004 {
+    if p > 0.25 {
         // The chip in use: red in an off-white edge.
         sh = sh.fill(inflate(&quad, 1.6 * p), paper());
         sh = fill_rings(sh.fill(quad.clone(), paper()), &art, black());
@@ -658,7 +662,7 @@ pub fn states(s: &S) -> El {
                 3 => Amounts { foc: 1.0, ..z },
                 _ => Amounts { dis: 1.0, ..z },
             };
-            let mut r = row().h(rh - 2.0).gap(if btns.len() > 2 { 6.0 } else { 14.0 }).items_center();
+            let mut r = row().h(rh - 2.0).gap(if btns.len() > 2 { 12.0 } else { 14.0 }).items_center();
             for (n, b) in btns.iter().enumerate() {
                 r = r.child(draw(s, sys, &format!("u{i}-{n}"), &format!("u{i}-{n}-{k}"), *b, a));
             }

@@ -39,7 +39,7 @@ still() {
 frames() {
   mkdir -p "$1"
   P5_CURSOR="$SRC/scripts/icons-r1.json" P5_CUTS=$(cat "$SRC/scripts/icons-r1.cuts") P5_SCENE=film P5_WIN=960x600 "$BIN" --scene phantom-thieves-text \
-    --size 960x600 --scale 2 --script "$SRC/scripts/icons-r1.json" --pointer --out "$1" --fps "$2" --start 1.5 --duration "${DUR:-10.6}" \
+    --size 960x600 --scale 2 --script "$SRC/scripts/icons-r1.json" --out "$1" --fps "$2" --start 1.5 --duration "${DUR:-10.6}" \
     >/dev/null 2>>err.log || { cat err.log; return 1; }
 }
 enc() {
