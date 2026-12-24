@@ -292,6 +292,8 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -
         .paint_order(-1)
         .inert()
         .child(canvas_with(move |[w, h], _| draw(a, w, h)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    // The keyboard focus is the shard (a segment's and a tab's, the sliver), never Rune's ring.
+    let content = if h.indicator { content } else { content.no_focus_ring() };
     match h.shape {
         Shape::Row => {
             // The rows of a list that selects several step right as the game's lists do, and in on
@@ -308,8 +310,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -
         Shape::Item => content.child(behind),
         // The indicator slides between the segments as Phantom's does.
         Shape::Segment if h.indicator => content.token_motion(ui.tokens().motion.control).child(behind),
-        // Its keyboard focus is the shard, not Rune's ring.
-        Shape::Segment => content.no_focus_ring().child(behind),
+        Shape::Segment => content.child(behind),
         // A tab's content is its label: the tab is the label over the bar's bottom, the drawing
         // reaching past it each side.
         Shape::Tab => rune::col().h_full().justify_end().pb(ui.spacing().tab_mark_gap + 2.0).px(TAB_REACH).child(behind).child(content),

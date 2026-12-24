@@ -1,4 +1,4 @@
-//! A menu of choices: `ui.menu(...)` draws the kit's menu in the current look, for a context menu
+//! A menu of choices: `ui.menu_at_least(...)` draws the kit's menu in the current look, for a context menu
 //! at a point or a dropdown under its trigger. Screens say what the choices are and what a pick
 //! or a dismissal does; the look, the keyboard focus and Escape and outside presses are the kit's.
 //!
@@ -12,7 +12,7 @@ use client::display::Sentence;
 use rune::{El, Tx, el};
 use rune_kit::{MenuEntry, MenuItem, Placement};
 
-use super::{Icon, Ui, note_words};
+use super::{Icon, Ui, note_words, shorten_middle};
 
 /// One entry of a menu.
 pub enum Entry {
@@ -61,6 +61,17 @@ const SUB_MIN_WIDTH: f32 = 160.0;
 /// An item's icon, and the kit's gap between an item's parts.
 const ICON: f32 = 14.0;
 const GAP: f32 = 8.0;
+
+/// What a menu of `entries` gives an item besides its label and key: its padding (12 and 6), the
+/// icon's slot and its gap in a menu with a [`gutter`], the column the kit keeps at the right in
+/// a menu with a check (16, a gap each side of its spacer), the frame's padding (2 a side), and two
+/// points to spare, as widths round.
+fn around(entries: &[Entry]) -> f32 {
+    let icon = if gutter(entries) { ICON + GAP } else { 0.0 };
+    let checks = entries.iter().any(|e| matches!(e, Entry::Choice { checked: Some(_), .. } | Entry::Disabled { checked: Some(_), .. }));
+    let column = if checks { 2.0 * GAP + 16.0 } else { 0.0 };
+    12.0 + 6.0 + icon + column + 4.0 + 2.0
+}
 
 /// A pull-down's submenu handler ([`Ui::pull_down`]).
 type OnSub<S> = std::rc::Rc<dyn Fn(&mut S, &str, bool)>;
@@ -113,22 +124,7 @@ impl Ui {
     }
 
     /// `trigger`, with a menu of `entries` while `open` says where. A pick calls `on_pick` with
-    /// the choice's id; Escape and a press outside call `on_close`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn menu<S: 'static>(
-        &self,
-        key: impl Into<String>,
-        trigger: El,
-        open: Option<At>,
-        entries: Vec<Entry>,
-        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
-        on_close: impl Fn(&mut S) + 'static,
-        layer: &mut Vec<El>,
-    ) -> El {
-        self.menu_at_least(MIN_WIDTH, key, trigger, open, entries, on_pick, on_close, layer)
-    }
-
-    /// [`Ui::menu`] as narrow as its items allow, down to `least` (a pull-down of short words).
+    /// the choice's id; Escape and a press outside call `on_close`. As narrow as its items allow, down to `least`.
     #[allow(clippy::too_many_arguments)]
     pub fn menu_at_least<S: 'static>(
         &self,
@@ -177,9 +173,11 @@ impl Ui {
         layer: &mut Vec<El>,
     ) -> El {
         // As wide as its widest item, so no label is cut ("Delete 3 torrents (files to the
-        // Trash)"), and never narrower than a short menu has always been.
-        let width = self.menu_width(&entries).max(least);
-        let with_gutter = gutter(&entries);
+        // Trash)"), and never narrower than a short menu has always been. Only where the window
+        // hasn't the room is it narrower, its long names cut in the middle.
+        let room = self.window_width().map_or(f32::MAX, |w| w - 2.0 * EDGE);
+        let width = self.menu_width(&entries).max(least).min(room);
+        let (with_gutter, pad) = (gutter(&entries), around(&entries));
         let key = key.into();
         let mut menu = rune_kit::Menu::new(key.clone()).trigger(trigger).open(open.is_some()).min_width(width);
         menu = match open {
@@ -189,7 +187,7 @@ impl Ui {
         for entry in entries {
             menu = match entry {
                 Entry::Separator => menu.separator(),
-                item => menu.item(self.menu_item(&key, item, with_gutter, &on_pick, on_sub.as_ref())),
+                item => menu.item(self.menu_item(&key, item, with_gutter, room, pad, &on_pick, on_sub.as_ref())),
             };
         }
         // The kit draws a checked item's mark at the right edge; Phantom's is the icon in the gutter
@@ -200,11 +198,15 @@ impl Ui {
     }
 
     /// A choice, or a submenu with its own, as the kit draws it, in a menu with a `gutter` or not.
+    #[allow(clippy::too_many_arguments)]
     fn menu_item<S: 'static>(
         &self,
         menu: &str,
         entry: Entry,
         with_gutter: bool,
+        // The widest the window lets a menu be, and what of its width isn't label or key ([`around`]).
+        room: f32,
+        pad: f32,
         on_pick: &(impl Fn(&mut S, &str, &mut Tx) + Clone + 'static),
         on_sub: Option<&OnSub<S>>,
     ) -> MenuItem {
@@ -215,7 +217,19 @@ impl Ui {
             Entry::Separator => unreachable!("not an item"),
         };
         let pick = on_pick.clone();
-        let mut item = MenuItem::new(label).on_select_tx(move |s: &mut S, tx: &mut Tx| pick(s, &id, tx));
+        // What the menu's width leaves the label, past what [`Ui::menu_width`] counts around it.
+        let rest = match &entry {
+            Entry::Choice { hint, .. } | Entry::Disabled { hint, .. } => hint.as_deref().map_or(0.0, |h| GAP + self.hint_width(h)),
+            Entry::Sub { .. } => GAP + 16.0,
+            Entry::Separator => 0.0,
+        };
+        let space = room - pad - rest;
+        let shown = shorten_middle(&label, |t| self.label_width(t) <= space);
+        let cut = shown != label;
+        let mut item = MenuItem::new(shown).on_select_tx(move |s: &mut S, tx: &mut Tx| pick(s, &id, tx));
+        if cut {
+            item = item.a11y_label(label.clone()).help(label);
+        }
         item = match icon {
             Some(icon) => item.icon(self.icon(icon)),
             // An empty slot the icon's size, so every label starts at the same x.
@@ -250,13 +264,13 @@ impl Ui {
             }
             Entry::Sub { id, entries, open, .. } => {
                 // As wide as its widest item, as the menu itself is: no label cut.
-                let width = self.menu_width(&entries).max(SUB_MIN_WIDTH);
-                let sub_gutter = gutter(&entries);
+                let width = self.menu_width(&entries).max(SUB_MIN_WIDTH).min(room);
+                let (sub_gutter, pad) = (gutter(&entries), around(&entries));
                 let sub = entries
                     .into_iter()
                     .map(|e| match e {
                         Entry::Separator => MenuEntry::Separator,
-                        item => MenuEntry::item(self.menu_item(menu, item, sub_gutter, on_pick, on_sub)),
+                        item => MenuEntry::item(self.menu_item(menu, item, sub_gutter, room, pad, on_pick, on_sub)),
                     })
                     .collect();
                 let item = item.submenu(sub, open).submenu_min_width(width);
@@ -276,15 +290,11 @@ impl Ui {
     /// item out: its padding, its icon (in a menu with a [`gutter`]), its label and its key, with the
     /// gaps between.
     pub fn menu_width(&self, entries: &[Entry]) -> f32 {
-        let k = &self.k;
-        let measure = |text: &str, style| rune::text::measure(text, &[], style, None).0;
-        let hint_style = rune::TextStyle { line_height: 11.0, ..k.ty.small_medium };
-        let icon = if gutter(entries) { ICON + GAP } else { 0.0 };
+        let around = around(entries);
         let item = |label: &str, hint: &Option<String>| {
-            // The item's padding (12 and 6), the icon's slot and its gap, the frame's padding (2 a side).
-            let mut w = 12.0 + 6.0 + icon + 4.0 + self.label_width(label);
+            let mut w = around + self.label_width(label);
             if let Some(hint) = hint {
-                w += GAP + measure(hint, hint_style);
+                w += GAP + self.hint_width(hint);
             }
             w
         };
@@ -295,8 +305,12 @@ impl Ui {
             Entry::Sub { label, .. } => item(label, &None) + GAP + 16.0,
             Entry::Separator => 0.0,
         });
-        // A point to spare, as widths round.
-        widest.fold(0.0, f32::max).ceil() + 2.0
+        widest.fold(0.0, f32::max).ceil()
+    }
+
+    /// How wide an item's key is, set as the kit sets it.
+    fn hint_width(&self, hint: &str) -> f32 {
+        rune::text::measure(hint, &[], rune::TextStyle { line_height: 11.0, ..self.k.ty.small_medium }, None).0
     }
 
     /// How wide an item's `label` is, set as the kit sets it, whole.

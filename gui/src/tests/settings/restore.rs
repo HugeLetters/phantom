@@ -8,7 +8,7 @@ use rune::{Key, KeyEvent, Mods};
 
 use super::super::Desk;
 use super::super::focus_path;
-use super::{appearance_tab, cmd, press, tab_to};
+use super::{appearance_tab, choose, cmd, press, tab_to};
 use crate::settings::file;
 use crate::style::ThemeHalf;
 use crate::style::setting::{Rgb, Value};
@@ -51,8 +51,7 @@ fn sheet(path: Option<&Path>) -> Desk {
 fn apart(d: &mut Desk) {
     let sample = crate::style::styles().iter().position(|t| t.id() == "sample").expect("the tests' second theme");
     press(d, "edit-theme-split");
-    press(d, "edit-theme-dark-trigger");
-    press(d, &format!("option{sample}"));
+    choose(d, "edit-theme-dark", sample);
 }
 
 fn enabled(d: &Desk, key: &str) -> bool {

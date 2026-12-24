@@ -612,8 +612,8 @@ pub fn show_themes(s: &mut SettingsWindow, tx: &mut Tx) {
     show(s, themes::SETTING, None, Some(tx));
 }
 
-/// The App icon's Choose…: Settings at Appearance with the sheet of every icon open, its first chip
-/// (◐ of Follow style) focused.
+/// The App icon's Choose…: Settings at Appearance with the sheet of every icon open, the tile of
+/// the icon in use focused.
 pub fn show_icons(s: &mut SettingsWindow, tx: &mut Tx) {
     if s.sheet.is_none() {
         open(s);
@@ -626,8 +626,7 @@ pub fn show_icons(s: &mut SettingsWindow, tx: &mut Tx) {
         unfocus_fields(sheet);
     }
     choose_icons(s);
-    tx.blur();
-    tx.focus_when_shown("icon-follow-both", true);
+    focus_icon_in_use(s, tx);
 }
 
 /// [`show_setting`], with `chip` the one of the saved themes that takes the focus, if the

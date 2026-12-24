@@ -41,6 +41,13 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
   a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
   cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). A notice's list cuts a path or a link, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).
+- **A pop-up's list or a menu is as wide as its longest name** (with the tick and padding), whatever
+  its button's width (the user). A name is cut only where the window itself hasn't the room: in the
+  middle, the whole name on hover (`ui/menu.rs`; rune-kit's `Select` list is 160 pt whatever it
+  holds, so Phantom's pop-ups are its menus). Enforced:
+  `a_pop_ups_list_cuts_no_name_while_the_window_has_room` and
+  `a_name_too_long_for_the_window_is_cut_in_the_middle_and_whole_on_hover` in
+  `gui/src/tests/settings/keys.rs`.
 - **A path is shortened with one "…", from the middle out** (the user, 2026-12-22 and 2026-12-23, #1351).
   Segments are kept in pairs from the outside in (first and last, then second and second to last, …), as many
   whole pairs as fit. The next pair is cut from the inside, the left one keeping its start and the right one its
@@ -348,6 +355,11 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   (`a_late_icon_undo_does_not_end_a_look_sheet_opened_after_the_icon_sheet`,
   `the_icon_sheets_step_is_older_than_a_look_sheets_done_that_came_after`,
   `a_late_icon_undo_does_not_land_in_the_next_icon_sheet` in `tests/settings.rs`).
+- **The App icon's sheet works from the keyboard** (the user): the arrows move from tile to tile
+  in every direction, on from Pairs into Icons, picking nothing and scrolling the tile into view;
+  Return or Space picks; opened from the keyboard, it starts on the icon in use. Return is Done's
+  where no tile shows the keyboard's focus. A tile shows the style's own focus mark, never a second
+  ring. Enforced: `gui/src/tests/settings/keys.rs`.
 - **The App icon's sheet is a list of rows, two columns where two fit** (the user, 2026-12-17):
   a pair or an icon is a row with its picture at the start, the name beside it on one line (cut in the
   middle only where it doesn't fit, the full name on hover) and, for an icon, ◐ ☀ ☾ under the name.

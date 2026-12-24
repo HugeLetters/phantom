@@ -66,6 +66,8 @@ pub enum Place {
     Asked,
     /// The App icon list: quiet tiles, the accent over what's in use, a tile's hover and press.
     Icons,
+    /// The App icon list's last tile, "+ Add image…": the window's hover, no fill at rest.
+    IconsAdd,
     /// A segmented choice: hover and press on the segments; the selection an indicator sliding
     /// between them.
     Choice,
@@ -481,6 +483,7 @@ pub fn phantom(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -> 
             // The text's own color, faint: the band shows on a dialog in Dark too.
             if f.selected { r.fill(c.text_base.alpha(0.09)) } else { r }
         }
+        Place::IconsAdd => content.radius(k.radius.md).hover(c.hover).focus_ring(2.0, 1.0, c.border_focus),
         Place::Icons => {
             // Every row is a quiet tile, so a chip the color of the sheet still stands off it; what's
             // in use is the accent over the tile, under the row's picture and words.

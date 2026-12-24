@@ -183,7 +183,7 @@ impl Ui {
         labels.len() as f32 * (widest(labels, font) + 2.0 * self.spacing.s4)
     }
 
-    /// How wide [`Ui::dropdown`]'s (or [`Ui::popup_button`]'s) button is showing the longest of
+    /// How wide [`Ui::popup_button`]'s button is showing the longest of
     /// `options` whole: 8 before the value, then 4, the 16 pt chevron and 4.
     pub fn dropdown_width(&self, options: &[&str]) -> f32 {
         widest(options, rune::TextStyle { line_height: 16.0, ..self.k.ty.ui_medium }) + 32.0
@@ -265,51 +265,16 @@ impl Ui {
     }
 
     /// A pop-up button (`Phantom ⌄`) named `label`, showing `current` of `options`; `open`, its
-    /// list under it, drawn into `layer` (the overlays over everything else), whose option a press
-    /// chooses (`on_choose` with its index). A press on the button calls `on_toggle`, a press
-    /// outside or Escape `on_close`. Keyed `key`: its button `<key>-trigger`, its options
-    /// `<key>-content/…/option<index>`. `max_w`: the room it has, its value cut with "…" past it
-    /// (the tooltip and the list read it whole). `first_focus`: first in the Tab order. Tab reaches it with
-    /// Full Keyboard Access off.
+    /// list under it, drawn into `layer` (the overlays over everything else): a [`Ui::menu_at_least`] as
+    /// wide as its longest option, a check at the chosen one, whose option a press chooses
+    /// (`on_choose` with its index). A press on the button calls `on_toggle`, a press outside or
+    /// Escape `on_close`. Keyed `key`: its button `<key>-trigger`, its list `<key>-menu-content/…`.
+    /// `max_w`: the room the button has, its value cut with "…" past it (the tooltip and the list
+    /// read it whole). `first_focus`: first in the Tab order. Tab reaches it with Full Keyboard
+    /// Access off. Space opens it; Return does too where it `opens_on_return`, else it's the
+    /// default button's.
     #[allow(clippy::too_many_arguments)]
     pub fn popup_button<S: 'static>(
-        &self,
-        key: String,
-        label: &str,
-        options: &[&str],
-        current: usize,
-        open: bool,
-        first_focus: bool,
-        on_toggle: impl Fn(&mut S) + 'static,
-        on_close: impl Fn(&mut S) + 'static,
-        on_choose: impl Fn(&mut S, usize) + Clone + 'static,
-        max_w: Option<f32>,
-        layer: &mut Vec<El>,
-    ) -> El {
-        let names: Vec<String> = options.iter().map(|o| (*o).to_owned()).collect();
-        let select = Select::new(key.clone(), options)
-            .label(label)
-            .current(options.get(current).copied())
-            .open(open)
-            .on_toggle(on_toggle)
-            .on_close(on_close)
-            .on_choose(move |s: &mut S, chosen: &str, _| {
-                if let Some(i) = names.iter().position(|n| n == chosen) {
-                    on_choose(s, i)
-                }
-            })
-            .build(&self.k, layer);
-        let select = super::tab_stop(select).max_w(max_w.unwrap_or(f32::MAX)).help(options.get(current).copied().unwrap_or_default());
-        let select = if first_focus { select.tab_index(1) } else { select };
-        el().key(key).child(select)
-    }
-
-    /// [`Ui::popup_button`] for options too long for the kit's pop-up list, which is never wider
-    /// than 160 pt and cuts them: the same button, its list a [`Ui::menu`] as wide as its longest
-    /// option, a check at the chosen one. Keyed as `popup_button` is, but its options
-    /// `<key>-menu-content/…`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn dropdown<S: 'static>(
         &self,
         key: String,
         label: &str,
@@ -321,6 +286,7 @@ impl Ui {
         on_close: impl Fn(&mut S) + 'static,
         on_choose: impl Fn(&mut S, usize) + Clone + 'static,
         max_w: Option<f32>,
+        opens_on_return: bool,
         layer: &mut Vec<El>,
     ) -> El {
         let button = Select::new(key.clone(), options)
@@ -329,9 +295,8 @@ impl Ui {
             .open(open)
             .on_toggle(on_toggle.clone())
             .trigger(&self.k)
-            // Space opens it as a press does; Return does too, as it does a button.
             .on_key(move |s: &mut S, ev: &rune::KeyEvent, _: &mut rune::Tx| {
-                let enter = ev.key == rune::Key::Enter && ev.mods == rune::Mods::default();
+                let enter = opens_on_return && ev.key == rune::Key::Enter && ev.mods == rune::Mods::default();
                 if enter {
                     on_toggle(s);
                 }
@@ -355,7 +320,7 @@ impl Ui {
                 on_choose(s, i)
             }
         };
-        let menu = self.menu(format!("{key}-menu"), button, open.then_some(At::Below), entries, pick, on_close, layer);
+        let menu = self.menu_at_least(0.0, format!("{key}-menu"), button, open.then_some(At::Below), entries, pick, on_close, layer);
         el().key(key).child(menu)
     }
 
@@ -1037,7 +1002,7 @@ impl Ui {
     /// The list's last row: "+ Add image…", which `on_press` follows with a file dialog.
     pub fn list_add<S: 'static>(&self, key: &str, on_press: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
         let k = &self.k;
-        row()
+        let tile = row()
             .key(key.to_owned())
             .role("button")
             .label("Add image…".to_owned())
@@ -1046,10 +1011,7 @@ impl Ui {
             .px(ROW_PAD)
             .gap(ROW_PAD * 2.0 + 2.0)
             .center_y()
-            .radius(k.radius.md)
-            .hover(k.c.hover)
             .focusable(true)
-            .focus_ring(2.0, 1.0, k.c.border_focus)
             .on_press_tx(on_press)
             .child(
                 el().key("picture")
@@ -1059,7 +1021,8 @@ impl Ui {
                     .center()
                     .child(text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden()),
             )
-            .child(text("Add image…".to_owned()).font(k.ty.text_small).color(k.c.text_muted).a11y_hidden())
+            .child(text("Add image…".to_owned()).font(k.ty.text_small).color(k.c.text_muted).a11y_hidden());
+        self.highlight(key.to_owned(), super::Shape::Row, super::On::Float, super::Place::IconsAdd).takes_focus().build(tile)
     }
 
     /// The list's rows in two columns, the most that fit the sheet; one column where two don't.

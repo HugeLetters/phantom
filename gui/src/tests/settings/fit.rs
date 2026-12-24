@@ -161,8 +161,7 @@ fn a_style_in_each_half_shows_every_label_and_value_whole() {
         for width in WIDTHS {
             let mut d = theme_sheet(width, dark, true);
             let sample = crate::style::styles().iter().position(|t| t.id() == "sample").expect("the tests' second theme");
-            press(&mut d, "edit-theme-dark-trigger");
-            press(&mut d, &format!("option{sample}"));
+            choose(&mut d, "edit-theme-dark", sample);
             assert!(d.settings.find("halves-columns").is_some(), "a column for each theme");
             texts_whole(&d, width, &format!("apart at {width} pt, dark {dark}"));
         }

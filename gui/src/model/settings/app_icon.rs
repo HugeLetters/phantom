@@ -5,7 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use client::display;
-use rune::{FileDialogOptions, Tx};
+use rune::{FileDialogOptions, Key, Tx};
 
 use crate::platform::app_icon::loader::Loader;
 use crate::platform::app_icon::wide::wide;
@@ -665,6 +665,62 @@ fn choice_of(halves: [Option<String>; 2]) -> Option<Icons> {
         [dark, light] if dark == light => Some(Icons::One { icon: id(dark) }),
         [dark, light] => Some(Icons::Pair { dark: id(dark), light: id(light) }),
     }
+}
+
+/// The App icon sheet's tiles by their keys, in the order they're laid out: the Pairs, then the
+/// Icons (Follow theme's, each icon's, each added image's, "Add image…").
+pub fn icon_tiles(icon: &AppIcon) -> [Vec<String>; 2] {
+    let pairs = icon.manifest.as_ref().map_or(0, |m| m.pairs().len());
+    let pairs = (0..pairs).map(|i| format!("icon-pair-{i}")).collect();
+    let mut icons = vec!["icon-follow".to_owned()];
+    icons.extend(icon.manifest.iter().flat_map(|m| m.icons()).map(|one| format!("icon-{}", one.id)));
+    icons.extend((0..icon.added.len()).map(|i| format!("icon-image-{i}")));
+    icons.push("icon-add".to_owned());
+    [pairs, icons]
+}
+
+/// The tile an arrow takes the focus to from the tile `from`, each section a grid of `columns`:
+/// left and right along its line, up and down in its column, on into the next section, a shorter
+/// line giving its last tile. `None` at an edge.
+pub fn tile_beside(sections: &[Vec<String>; 2], columns: usize, from: &str, key: &Key) -> Option<String> {
+    let columns = columns.max(1);
+    let lines: Vec<&[String]> = sections.iter().flat_map(|s| s.chunks(columns)).collect();
+    let (line, column) = lines.iter().enumerate().find_map(|(l, tiles)| Some((l, tiles.iter().position(|t| t == from)?)))?;
+    let (line, column) = match key {
+        Key::Left => (line, column.checked_sub(1)?),
+        Key::Right => (line, column + 1),
+        Key::Up => (line.checked_sub(1)?, column),
+        Key::Down => (line + 1, column),
+        _ => return None,
+    };
+    let tiles = lines.get(line)?;
+    let column = if matches!(key, Key::Up | Key::Down) { column.min(tiles.len() - 1) } else { column };
+    tiles.get(column).cloned()
+}
+
+/// The key of the tile of the icon in use: its pair's, else its row's, the first with a half of
+/// it where the halves differ.
+fn tile_in_use(icon: &AppIcon) -> String {
+    let [pairs, icons] = icon_tiles(icon);
+    if let Some(pair) = pairs.into_iter().enumerate().find_map(|(i, key)| pair_in_use(icon, i).then_some(key)) {
+        return pair;
+    }
+    let ids = std::iter::once(None)
+        .chain(icon.manifest.iter().flat_map(|m| m.icons()).map(|one| Some(one.id.as_str())))
+        .chain(icon.added.iter().map(|id| Some(id.as_str())));
+    let rows: Vec<_> = ids.zip(icons).collect();
+    let halves = [Some(Appearance::Light), Some(Appearance::Dark)];
+    let row = rows.iter().find(|(id, _)| chip_in_use(icon, *id, None));
+    let row = row.or_else(|| rows.iter().find(|(id, _)| halves.iter().any(|h| chip_in_use(icon, *id, *h))));
+    row.map_or_else(|| "icon-follow".to_owned(), |(_, key)| key.clone())
+}
+
+/// Gives the focus to the App icon sheet's tile of the icon in use, scrolled into view.
+pub fn focus_icon_in_use(s: &mut SettingsWindow, tx: &mut Tx) {
+    let tile = tile_in_use(&s.app_icon);
+    tx.blur();
+    tx.focus_when_shown(tile.clone(), true);
+    tx.scroll_into_view(tile);
 }
 
 /// What a chip under an icon's tile (`id`; `None`, Follow style's) chooses: ◐ (`half` `None`) it in

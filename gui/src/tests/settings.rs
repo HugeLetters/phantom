@@ -2195,8 +2195,7 @@ impl StateMachineTest for Sheet {
             Step::Split(key) => press(d, &format!("edit-{key}-split")),
             Step::Join(key) => press(d, &format!("edit-{key}-join")),
             Step::Style(side, i) => {
-                press(d, &format!("edit-theme-{}-trigger", side.key()));
-                press(d, &format!("option{i}"));
+                choose(d, &format!("edit-theme-{}", side.key()), *i);
             }
             Step::ActiveChip(half) => press(d, &format!("active-{}", half.key())),
             Step::Apply(i, half) => press(d, &format!("preset-{i}-{}", half.map_or("both", Appearance::key))),
@@ -4102,8 +4101,7 @@ fn headings_sit_on_a_band_in_both_layouts() {
     bands(&d, "one style");
     let sample = crate::style::styles().iter().position(|t| t.id() == "sample").expect("the tests' second theme");
     press(&mut d, "edit-theme-split");
-    press(&mut d, "edit-theme-dark-trigger");
-    press(&mut d, &format!("option{sample}"));
+    choose(&mut d, "edit-theme-dark", sample);
     assert!(d.settings.find("halves-columns").is_some(), "two columns");
     bands(&d, "two columns");
 }
@@ -4377,8 +4375,7 @@ fn a_style_in_each_half_has_its_own_column() {
     press(&mut d, "active-edit");
     press(&mut d, "edit-theme-split");
     let sample = crate::style::styles().iter().position(|t| t.id() == "sample").expect("the tests' second theme");
-    press(&mut d, "edit-theme-dark-trigger");
-    press(&mut d, &format!("option{sample}"));
+    choose(&mut d, "edit-theme-dark", sample);
     let theme = d.main.state.looks.borrow().theme().clone();
     assert_eq!(theme.dark.style.id(), "sample");
     assert!(d.settings.find("edit-tone-light").is_some() && d.settings.find("edit-tone-dark").is_none(), "Tone under ☀ only");
@@ -4418,8 +4415,7 @@ fn a_style_in_each_half_has_its_own_column() {
     press(&mut d, "edit-every-color-light-section");
     assert!(d.settings.find("edit-faint_text-light-swatch").is_none(), "closed again");
     // Phantom in the Dark half's pop-up: one style, Tone split as its values differ.
-    press(&mut d, "edit-theme-dark-trigger");
-    press(&mut d, "option0");
+    choose(&mut d, "edit-theme-dark", 0);
     assert_eq!(halves(&d, "tone"), [Some(Value::Choice("light")), Some(Value::Choice("dark"))], "a fresh install's Dark half");
     assert!(d.settings.find("edit-tone-join").is_some(), "Tone joins again");
 }
@@ -6496,8 +6492,7 @@ fn tab_reaches_every_control_on_the_theme_sheet() {
     assert_eq!(tab_round(&mut d, true), split, "with Full Keyboard Access, Theme split");
     assert_eq!(tab_round(&mut d, false), split, "without, Theme split");
     let sample = crate::style::styles().iter().position(|t| t.id() == "sample").expect("the tests' second theme");
-    press(&mut d, "edit-theme-dark-trigger");
-    press(&mut d, &format!("option{sample}"));
+    choose(&mut d, "edit-theme-dark", sample);
     let mut apart = strings(&["edit-theme-light-trigger", "edit-tone-light", "edit-corners-light-trigger", "edit-motion-light-trigger"]);
     apart.extend(crate::style::phantom::colors::Base::ALL.map(|b| format!("edit-{}-light-swatch", b.key())));
     apart.extend(strings(&[
@@ -6655,28 +6650,29 @@ fn return_presses_done_on_the_theme_sheet() {
     );
 }
 
-/// On the App icon's sheet, Return presses Done too, with nothing focused or with a tile focused.
+/// On the App icon's sheet, Return presses Done too: after a press opened it, nothing showing
+/// the focus, or with a chip focused. On a tile the keyboard reached, it picks
+/// (`keys::return_and_space_pick_the_focused_tile_and_escape_closes`).
 #[test]
 fn return_presses_done_on_the_app_icons_sheet() {
     let icons = |d: &Desk| d.settings.state.sheet.as_ref().is_some_and(|s| s.icons().is_some());
-    for tab in [false, true] {
+    for chip in [false, true] {
         let mut d = appearance_tab();
         press(&mut d, "app-icon-choose");
         assert!(icons(&d), "its sheet");
-        if tab {
-            d.settings.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
-            d.settle();
-            assert!(super::focus_path(&d.settings).is_some_and(|p| p.contains("icons-sheet")), "the focus in the sheet");
+        if chip {
+            tab_to(&mut d, "icon-follow-both");
         }
         d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
         d.settle();
-        assert!(!icons(&d), "Return presses Done (focus in the sheet: {tab})");
+        assert!(!icons(&d), "Return presses Done (a chip focused: {chip})");
     }
 }
 
 mod customize;
 mod ends;
 mod fit;
+mod keys;
 mod restore;
 mod saves;
 mod size;
