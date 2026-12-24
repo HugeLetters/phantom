@@ -1371,7 +1371,7 @@ pub fn view(s: &S, reduced: bool) -> El {
         Some("lists") => main_window(s, Data::Hard),
         Some("long") => main_window(s, Data::Long),
         Some("empty") => main_window(s, Data::Empty),
-        Some("reds") => grounds::reds(s),
+        Some("stars") => grounds::stars_alone(),
         Some("compare") => grounds::compare(|| main_window(s, Data::Usual), || settings(s)),
         Some("statuses") => main_window(s, Data::Statuses),
         Some("roles") => roles(),

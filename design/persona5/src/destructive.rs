@@ -9,7 +9,7 @@
 //! the right and it shrinks. The keyboard's focus is the same cyan copy, off the same grey and
 //! red strike.
 
-use rune::{Color, El, LineCap, Shape, col, el, row, text};
+use rune::{Color, El, Shape, col, el, row, text};
 
 use crate::common::*;
 use crate::motion::*;
@@ -146,7 +146,7 @@ pub fn destructive_button(s: &S, key: &str, state: &str, label: &str, opt: u8, a
     }
     let mut strike = Shape::new();
     if a.dis > 0.001 {
-        strike = strike.line([-4.0, h * 0.70], [w + 4.0, h * 0.36], 3.6, LineCap::Butt, red().alpha(a.dis));
+        strike = crate::foundation::grounds::off_strike(strike, [-4.0, h * 0.70], [w + 4.0, h * 0.36], 3.6, a.dis);
     }
 
     let seed_l = key_seed(label);

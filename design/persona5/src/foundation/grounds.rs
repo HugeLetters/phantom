@@ -1,17 +1,18 @@
-//! The window's backgrounds (#1012, round 1): what lies behind Phantom Thieves' main window, its
+//! The window's backgrounds (#1012, rounds 1 and 2): what lies behind Phantom Thieves' main window, its
 //! panes and Settings, in three directions. `P5_GROUND` picks one, and without it everything is
 //! drawn as text round 5 left it:
 //! - `1` **still rays:** the red with its rays, deeper and standing still; the list, the pane and
 //!   Settings' sections on torn black sheets;
 //! - `2` **torn poster:** a dark red wall under one off-white and one black shard with nested stars;
-//!   the panes are stepped black slabs, as the dialogs are;
+//!   the panes are stepped black slabs, as the dialogs are. The user's choice; `A`, `B` and `C` are it
+//!   with round 2's stars ([`super::star_field`]);
 //! - `3` **red cut:** a black window with no panes, slashed by one red cut between its parts.
 //!
 //! [`Dir`]'s methods are the only place that says what a direction draws. The boards at the end
-//! (`P5_SCENE=compare`, `reds`) set the directions side by side.
+//! (`P5_SCENE=compare`, `stars`) show the stars' three versions side by side, and one of them alone.
 
+use super::star_field::Stars;
 use super::*;
-use crate::themes::PARTS;
 
 /// A direction of the round, or what it's compared with.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -25,33 +26,35 @@ pub enum Dir {
 thread_local! {
     /// A board draws several directions in one picture.
     static FORCED: std::cell::Cell<Option<Dir>> = const { std::cell::Cell::new(None) };
-    static STRIKE: std::cell::Cell<Option<Strike>> = const { std::cell::Cell::new(None) };
+    static FORCED_STARS: std::cell::Cell<Option<Stars>> = const { std::cell::Cell::new(None) };
 }
 
 pub fn dir() -> Dir {
     FORCED.get().unwrap_or_else(|| match env("P5_GROUND").as_deref() {
         None => Dir::Today,
         Some("1") => Dir::Rays,
-        Some("2") => Dir::Poster,
+        Some("2" | "A" | "B" | "C") => Dir::Poster,
         Some("3") => Dir::Slash,
-        Some(d) => panic!("P5_GROUND: 1-3, not {d}"),
+        Some(d) => panic!("P5_GROUND: 1-3 or A-C, not {d}"),
     })
 }
 
-/// `make` drawn in the direction `d`.
-fn drawn_in<T>(d: Dir, make: impl FnOnce() -> T) -> T {
-    let before = FORCED.replace(Some(d));
-    let made = make();
-    FORCED.set(before);
-    made
+/// The torn poster's star pattern: round 2's A, B or C, or round 1's one big star.
+fn star_pattern() -> Stars {
+    FORCED_STARS.get().unwrap_or_else(|| match env("P5_GROUND").as_deref() {
+        Some("A") => Stars::Game,
+        Some("B") => Stars::Quiet,
+        Some("C") => Stars::Repeat,
+        _ => Stars::One,
+    })
 }
 
 /// The off-white of a shard: a step darker than the bands and the field, which lie on it.
-fn shard_white() -> Color {
+pub fn shard_white() -> Color {
     hex("#e4e1da")
 }
 
-type Pts = Vec<[f32; 2]>;
+pub type Pts = Vec<[f32; 2]>;
 
 fn boxed(w: f32, h: f32) -> Pts {
     vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]
@@ -170,7 +173,17 @@ impl Dir {
                 })
             }
             Dir::Poster => {
-                let mut sh = Shape::new().fill(full.clone(), self.ground_red());
+                // The black shard with its stars; the wall and the off-white shard then cover what sticks out.
+                let dark = vec![[w * 0.60, 0.0], [w, 0.0], [w, h], [w * 0.26, h]];
+                let mut sh = Shape::new().fill(full.clone(), black());
+                sh = match star_pattern() {
+                    Stars::One => stars(sh, [w - 96.0, 34.0], 26.0, w * 1.25, 34.0, 13.0, 0.24, hex("#33302f"), &dark),
+                    // A black edge along the off-white shard, so the stars' lines don't run into it.
+                    pattern => pattern
+                        .draw(sh, (w, h), &dark)
+                        .fill(vec![[w * 0.60, 0.0], [w * 0.655 + 5.0, 0.0], [w * 0.335 + 5.0, h], [w * 0.26, h]], black()),
+                };
+                sh = sh.fill(vec![[0.0, 0.0], [w * 0.60, 0.0], [w * 0.26, h], [0.0, h]], self.ground_red());
                 // The wall's own shadows: two broad cuts a shade deeper.
                 for q in [
                     vec![[0.0, h * 0.10], [w * 0.20, 0.0], [w * 0.27, 0.0], [0.0, h * 0.42]],
@@ -178,10 +191,6 @@ impl Dir {
                 ] {
                     sh = sh.fill(q, self.ground_deep());
                 }
-                // The black shard with the nested stars, then the off-white one over its edge.
-                let dark = vec![[w * 0.60, 0.0], [w, 0.0], [w, h], [w * 0.26, h]];
-                sh = sh.fill(dark.clone(), black());
-                sh = stars(sh, [w - 96.0, 34.0], 26.0, w * 1.25, 34.0, 13.0, 0.24, hex("#33302f"), &dark);
                 sh = sh.fill(vec![[w * 0.50, 0.0], [w * 0.655, 0.0], [w * 0.335, h], [w * 0.115, h]], shard_white());
                 sh.fill(vec![[w * 0.485, 0.0], [w * 0.492, 0.0], [w * 0.098, h], [w * 0.082, h]], shard_white())
             }
@@ -335,88 +344,14 @@ impl Dir {
 
 // ------------------------------------------------------------------ the off strike
 
-/// The line through a part that's off.
-#[derive(Clone, Copy)]
-pub struct Strike {
-    core: Color,
-    /// A black edge along both sides.
-    edged: bool,
-}
-
-const fn strike(core: Color, edged: bool) -> Strike {
-    Strike { core, edged }
-}
-
-impl Strike {
-    fn now() -> Strike {
-        STRIKE.get().unwrap_or_else(|| if dir() == Dir::Today { strike(red(), false) } else { strike(strike_red(), true) })
-    }
-}
-
-/// The proposed strike's red: lighter than every red it could lie on.
-fn strike_red() -> Color {
-    hex("#ff4854")
-}
-
-/// The off strike from `a` to `b`, `width` thick, at `alpha`.
+/// The line through a part that's off, from `a` to `b`, `width` thick, at `alpha`: the app's dark red
+/// (`off_strike` in `gui/src/style/thieves/palette.rs`), with no edge.
 pub fn off_strike(sh: Shape, a: [f32; 2], b: [f32; 2], width: f32, alpha: f32) -> Shape {
-    let s = Strike::now();
-    let long = (b[0] - a[0]).hypot(b[1] - a[1]);
-    let u = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
-    // With its edge the line is a little thicker than without, no more: the word under it still shows.
-    let (width, edge) = if s.edged { (width * 0.82, (width * 0.28).clamp(0.9, 1.2)) } else { (width, 0.0) };
-    let sh = if s.edged {
-        let (a, b) = ([a[0] - u[0] * edge, a[1] - u[1] * edge], [b[0] + u[0] * edge, b[1] + u[1] * edge]);
-        sh.line(a, b, width + 2.0 * edge, LineCap::Butt, black().alpha(alpha))
-    } else {
-        sh
-    };
-    sh.line(a, b, width, LineCap::Butt, s.core.alpha(alpha))
+    sh.line(a, b, width, LineCap::Butt, deep().alpha(alpha))
 }
 
 // ------------------------------------------------------------------ the boards
 
-/// The app's field that's off (`gui/src/style/thieves/field.rs`).
-fn field_off(w: f32) -> El {
-    let h = 28.0;
-    let slab = cut(w, h, 7.0, 41);
-    let sh = Shape::new().fill(moved(&slab, 6.0, 5.0), grey(black())).fill(inflate(&slab, 2.0), grey(black())).fill(slab, grey(paper()));
-    let over = off_strike(Shape::new(), [-6.0, h * 0.60], [w + 6.0, h * 0.44], 2.6, 1.0);
-    el().size(w, h)
-        .child(layer(sh, w, h))
-        .child(row().size(w, h).items_center().px(12.0).child(text("51413").font(super::titled::face("nunito", 13.0)).color(grey(red()))))
-        .child(layer(over, w, h))
-}
-
-/// The app's switch that's off and can't be changed (`gui/src/style/thieves/toggle.rs`), at rest.
-fn switch_off() -> El {
-    let (w, h) = (76.0, 14.0);
-    let bar = vec![[2.8, 0.0], [w, 0.4], [w - 2.8, h], [0.0, h - 0.3]];
-    let (pale, rim) = (grey(paper()), hex("#54524e"));
-    let mut sh = Shape::new().fill(moved(&inflate(&bar, 3.0), 3.0, 3.0), black());
-    sh = sh.fill(inflate(&bar, 3.0), pale).fill(inflate(&bar, 1.8), rim).fill(bar.clone(), pale);
-    let x = w * 0.86;
-    sh = sh.fill(clip_convex(&[[x - 3.5, -2.0], [w + 20.0, -2.0], [w + 20.0, h + 2.0], [x + 3.5, h + 2.0]], &bar), rim);
-    let mut word = row().items_center();
-    for (c, k, turn, lift) in [("O", 1.1, -0.07, 0.6), ("N", 0.97, 0.06, -0.8)] {
-        let font = super::titled::face("jost", 24.0 * k);
-        word = word.child(text(c).font(font).color(hex("#343331")).text_stroke(2.4, hex("#959393")).rotate(turn).mt(lift));
-    }
-    let word = row().size(72.0, 48.0).items_center().child(word).origin(0.0, 0.5).scale_xy(0.72, 1.0).rotate(-0.11).pixel_snap(false);
-    let over = off_strike(Shape::new(), [-9.0, h * 1.15], [w + 9.0, h * -0.15], 5.0, 1.0);
-    el().size(w, h)
-        .child(layer(sh, w, h))
-        .child(word.pin(Some(-4.0), Some(h / 2.0 - 23.0), None, None).instant_changes())
-        .child(layer(over, w, h))
-}
-
-fn contrast(a: Color, b: Color) -> f32 {
-    let (a, b) = (a.luminance(), b.luminance());
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-fn code(c: Color) -> String {
-    c.hex()[..7].to_owned()
-}
 fn note(t: String, size: f32, ink: Color) -> El {
     text(t).font(super::titled::face("nunito", size)).color(ink)
 }
@@ -424,95 +359,30 @@ fn put(e: El, x: f32, y: f32) -> El {
     e.pin(Some(x), Some(y), None, None)
 }
 
-/// The direction's reds beside each other, then four strikes on the parts that are off, on every
-/// background they occur on; under each its contrast. 1400 × 900.
-pub fn reds(s: &S) -> El {
-    let d = dir();
-    let (w, h) = (1400.0, 900.0);
-    let mut e = el().size(w, h).fill(hex("#5a5a5a"));
-    // The reds.
-    let chosen = red();
-    let swatches: [(&str, Color, f32); 4] = [
-        ("Background red", d.ground_red(), 0.0),
-        ("Its deeper shade", d.ground_deep(), 0.0),
-        ("Selected row", chosen, 0.0),
-        ("Proposed off strike", strike_red(), 0.0),
-    ];
-    for (k, (t, c, _)) in swatches.into_iter().enumerate() {
-        let x = 170.0 + k as f32 * 305.0;
-        e = e.child(put(el().size(305.0, 96.0).fill(c), x, 0.0));
-        e = e.child(put(note(format!("{t}  {}", code(c)), 16.0, hex("#ffffff")), x + 14.0, 12.0));
-        let on = [("black", black()), ("background", d.ground_red()), ("selected", chosen)];
-        let line = on
-            .into_iter()
-            .filter(|(_, o)| code(*o) != code(c))
-            .map(|(n, o)| format!("{n} {:.1}", contrast(c, o)))
-            .collect::<Vec<_>>()
-            .join(" · ");
-        e = e.child(put(note(line, 13.0, hex("#ffffff")), x + 14.0, 38.0));
-    }
-    let options = [
-        ("Now in the app", strike(hex("#a8000c"), false)),
-        ("The selected row's red", strike(red(), false)),
-        ("Lighter red", strike(strike_red(), false)),
-        ("Proposed: black edge", strike(strike_red(), true)),
-    ];
-    let window = if d == Dir::Slash { black() } else { d.ground_red() };
-    let grounds = [
-        (if d == Dir::Slash { "Window (black)" } else { "Window (red)" }, window),
-        (if d == Dir::Slash { "Red cut" } else { "Pane, black" }, if d == Dir::Slash { d.ground_red() } else { black() }),
-        ("Settings' row", d.row_fill()),
-        ("Dialog", hex("#424242")),
-    ];
-    for (k, (t, o)) in options.into_iter().enumerate() {
-        let x = 170.0 + k as f32 * 305.0;
-        e = e.child(put(note(format!("{t}, {}", code(o.core)), 15.0, hex("#ffffff")), x + 14.0, 108.0));
-        for (j, (name, g)) in grounds.into_iter().enumerate() {
-            let y = 136.0 + j as f32 * 190.0;
-            if k == 0 {
-                e = e.child(put(note(name.into(), 16.0, hex("#ffffff")), 16.0, y + 70.0)).child(put(
-                    note(code(g), 13.0, hex("#ffffff")),
-                    16.0,
-                    y + 92.0,
-                ));
-            }
-            STRIKE.set(Some(o));
-            let one = |key: &str, label: &str, primary: bool| (PARTS.button)(s, key, label, primary, Look::Disabled);
-            let cell = el()
-                .size(302.0, 186.0)
-                .fill(g)
-                .child(put(one("add", "ADD", true), 22.0, 20.0))
-                .child(put(one("mi", "ACTUAL SIZE", false), 108.0, 20.0))
-                .child(put(field_off(118.0), 24.0, 82.0))
-                .child(put(switch_off(), 188.0, 90.0));
-            STRIKE.set(None);
-            // What the line is told from: beside it the edge where it has one, else the ground.
-            let slab = grey(paper());
-            let far = |on: Color| {
-                let own = contrast(o.core, on);
-                if o.edged { own.max(contrast(black(), on)) } else { own }
-            };
-            let line = format!("background {:.1} · light slab {:.1} · dark slab {:.1}", far(g), far(slab), far(grey(black())));
-            let ink = if g.luminance() > 0.4 { black() } else { hex("#ffffff") };
-            e = e.child(put(cell.child(put(note(line, 13.0, ink), 14.0, 156.0)), x, y));
-        }
-    }
-    e
-}
-
-/// The three directions side by side: `main` above, `settings` below. 1980 × 878.
+/// The torn poster's three star patterns side by side: `main` above, `settings` below. 1980 × 878.
 pub fn compare(main: impl Fn() -> El, settings: impl Fn() -> El) -> El {
     let mut e = el().size(1980.0, 878.0).fill(hex("#5a5a5a"));
     let k = 0.6667;
     let (ww, wh) = crate::win();
-    for (i, (d, t)) in [(Dir::Rays, "1  Still rays"), (Dir::Poster, "2  Torn poster"), (Dir::Slash, "3  Red cut")].into_iter().enumerate() {
+    let versions =
+        [(Stars::Game, "A  Scattered, the game's colours"), (Stars::Quiet, "B  Scattered, quiet"), (Stars::Repeat, "C  Repeating, quiet")];
+    for (i, (p, t)) in versions.into_iter().enumerate() {
         let x = 15.0 + i as f32 * 655.0;
         e = e.child(put(note(t.into(), 20.0, hex("#ffffff")), x, 8.0));
-        let (m, st) = drawn_in(d, || (main(), settings()));
+        FORCED_STARS.set(Some(p));
+        let (m, st) = (main(), settings());
+        FORCED_STARS.set(None);
         for (win, y) in [(m, 42.0), (st, 462.0)] {
             let clip = el().size(ww, wh).clip_rounded(0.0).child(win);
             e = e.child(put(clip.origin(0.0, 0.0).scale(k), x, y));
         }
     }
     e
+}
+
+/// The pattern alone over the whole window, and nothing else.
+pub fn stars_alone() -> El {
+    let (w, h) = crate::win();
+    let full = boxed(w, h);
+    layer(star_pattern().draw(Shape::new().fill(full.clone(), black()), (w, h), &full), w, h)
 }

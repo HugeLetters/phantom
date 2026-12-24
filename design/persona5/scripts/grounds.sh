@@ -17,7 +17,6 @@ one() {
   export P5_GROUND=$1
   local s
   for s in main settings empty long clash; do snap "$1-$s" "$s"; done
-  snap "$1-reds" reds 960x600 1400x900
   snap "$1-main-720" main 720x600
   snap "$1-settings-720" settings 720x600
   for s in main settings empty clash; do snap "$1-$s-640" "$s" 640x320; done
@@ -25,8 +24,6 @@ one() {
 stills() {
   local d
   for d in ${DIRS:-1 2 3}; do one "$d"; done
-  unset P5_GROUND
-  snap compare compare 960x600 1980x878
 }
 
 # frames DIR FPS [ARG...]
