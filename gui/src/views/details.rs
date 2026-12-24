@@ -141,7 +141,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         Header::Whole => {
             // The name's line: the size (and Off) whole, the name in what it leaves.
             let side = display::app::size_and_off(t.content.as_ref());
-            let side = ui.text(Role::Value, &side).tone(Tone::Muted);
+            let side = ui.text(Role::Value, &side).quiet();
             let side_width = side.width();
             let side = side.build().key("details-side");
             let gap = || el().grow(1.0).min_w(ui.spacing().s7);
@@ -187,7 +187,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             let tabs_room = if collapsed { 0.0 } else { label("Files") + label("Info") + 3.0 * ui.spacing().tabs_gap };
             let room = room - tabs_room;
             let name_room = (room * 0.45).max(120.0);
-            let size = ui.text(Role::Value, &size_label(t)).tone(Tone::Muted).build().key("details-side");
+            let size = ui.text(Role::Value, &size_label(t)).quiet().build().key("details-side");
             // The rename field's box reaches the field's text inset past the name, and its
             // frame the style's margin past that: the size starts no nearer.
             let further = ui.spacing().field_text + ui.spacing().field_margin.right - ui.spacing().s4;
@@ -339,7 +339,7 @@ pub const RENAME_FIELD: &str = "rename-over";
 fn info(ui: &Ui, t: &TorrentInfo) -> El {
     let lines = info_lines(t).into_iter().map(|(label, text, key)| {
         let value = match key {
-            "info-uploaded" | "info-ratio" => ui.text(Role::Value, &text).tone(Tone::Muted),
+            "info-uploaded" | "info-ratio" => ui.text(Role::Value, &text).quiet(),
             _ => ui.text(Role::Detail, &text),
         };
         let value = value.cut(Cut::End).build().key(key).min_w(0.0).shrink().help(text);

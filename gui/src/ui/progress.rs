@@ -55,7 +55,7 @@ pub(super) fn phantom(ui: &Ui, d: &ProgressData) -> El {
     let mut look = k.clone();
     look.c.border_weak = rune::Color::TRANSPARENT;
     let (fill, label) = match d.bar {
-        Bar::NoInfo => return ui.text(Role::Value, "–").column().tone(Tone::Muted).in_cell(),
+        Bar::NoInfo => return ui.text(Role::Value, "–").column().quiet().in_cell(),
         Bar::Fraction(fraction) => (fraction, percent(fraction)),
         Bar::Halted(Halted::Unchecked | Halted::WaitingForDrive) => (0.0, "—".into()),
         Bar::Halted(Halted::MissingFiles | Halted::FilesDontMatch | Halted::DestinationUnavailable | Halted::Error) => {

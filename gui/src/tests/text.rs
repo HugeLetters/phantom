@@ -163,8 +163,15 @@ fn check<S: 'static>(scene: &str, rt: &Runtime<S>, wrong: &mut BTreeSet<String>)
     }
 }
 
-/// Each role asked for, and the ground it was on.
-type Asked = Mutex<BTreeSet<(String, String)>>;
+/// What the block was asked for.
+struct Asks {
+    /// Each role, and the ground it was on.
+    grounds: BTreeSet<(String, String)>,
+    /// Each text, and what was said of it: `"off"`, `"quiet"`, both or neither.
+    said: BTreeSet<(String, &'static str)>,
+}
+
+type Asked = Mutex<Asks>;
 
 /// [`CUT_OUT`], noting what it's asked for.
 struct Noting(&'static Asked);
@@ -187,7 +194,16 @@ impl Style for Noting {
         let slot = built.blocks.text.as_mut().expect("it draws its texts");
         let (draws, asked) = (slot.draw.clone(), self.0);
         slot.draw = Rc::new(move |ui, d, shown| {
-            asked.lock().unwrap().insert((format!("{:?}", d.role), format!("{:?}", ui.ground())));
+            let said = match (d.tone == Tone::Muted, d.quiet) {
+                (true, true) => "off and quiet",
+                (true, false) => "off",
+                (false, true) => "quiet",
+                (false, false) => "",
+            };
+            let mut asked = asked.lock().unwrap();
+            asked.grounds.insert((format!("{:?}", d.role), format!("{:?}", ui.ground())));
+            asked.said.insert((d.text.to_owned(), said));
+            drop(asked);
             draws(ui, d, shown)
         });
         built
@@ -198,7 +214,7 @@ impl Style for Noting {
 fn holds(wrong: BTreeSet<String>, asked: &Asked, expected: &[(&str, &str)]) {
     assert!(wrong.is_empty(), "{} texts:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
     let asked = asked.lock().unwrap();
-    let asked: Vec<(&str, &str)> = asked.iter().map(|(role, ground)| (role.as_str(), ground.as_str())).collect();
+    let asked: Vec<(&str, &str)> = asked.grounds.iter().map(|(role, ground)| (role.as_str(), ground.as_str())).collect();
     assert_eq!(asked, expected);
 }
 
@@ -206,7 +222,7 @@ fn holds(wrong: BTreeSet<String>, asked: &Asked, expected: &[(&str, &str)]) {
 /// were measured in, in every scene.
 #[test]
 fn a_styles_own_lettering_fits_the_main_window() {
-    static ASKED: Asked = Mutex::new(BTreeSet::new());
+    static ASKED: Asked = Mutex::new(Asks { grounds: BTreeSet::new(), said: BTreeSet::new() });
     static NOTING: Noting = Noting(&ASKED);
     let expected = [
         ("Detail", "Chosen"),
@@ -230,12 +246,19 @@ fn a_styles_own_lettering_fits_the_main_window() {
         ("Value", "Secondary"),
     ];
     holds(wrong_in(MAIN, main_window, &NOTING, check), &ASKED, &expected);
+    // A file that's Off is told apart from what's only quiet: an item count, a status.
+    let asked = ASKED.lock().unwrap();
+    let said = |text: &str| asked.said.iter().filter(|(t, _)| t == text).map(|(_, said)| *said).collect::<Vec<_>>();
+    assert_eq!(said("Off"), ["off"]);
+    assert_eq!(said("Paused"), ["quiet"]);
+    let counts: Vec<_> = asked.said.iter().filter(|(t, _)| t.ends_with(" items")).collect();
+    assert!(!counts.is_empty() && counts.iter().all(|(_, said)| *said == "quiet"), "{counts:?}");
 }
 
 /// Settings' too.
 #[test]
 fn a_styles_own_lettering_fits_settings() {
-    static ASKED: Asked = Mutex::new(BTreeSet::new());
+    static ASKED: Asked = Mutex::new(Asks { grounds: BTreeSet::new(), said: BTreeSet::new() });
     static NOTING: Noting = Noting(&ASKED);
     let expected = [
         ("Detail", "Main"),
@@ -250,6 +273,9 @@ fn a_styles_own_lettering_fits_settings() {
         ("Value", "Main"),
     ];
     holds(wrong_in(SETTINGS, settings_window, &NOTING, check), &ASKED, &expected);
+    // The zoom is quiet, not off.
+    let asked = ASKED.lock().unwrap();
+    assert!(asked.said.contains(&("100%".into(), "quiet")) && asked.said.iter().all(|(_, said)| *said != "off"), "{:?}", asked.said);
 }
 
 struct Sample {

@@ -134,7 +134,7 @@ reads the variant.
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, the divider, column grips | — |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
-| 13 | **Text** | kind: title, heading, name, text, detail, value, status · size: regular, large · figures: free, equal, column · cut · tone: error, warning, off | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
+| 13 | **Text** | kind: title, heading, name, text, detail, value, status · size: regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
@@ -196,7 +196,10 @@ A `Value`'s figures are `Free` (as any letters), `Equal` (`.figures()`: a number
   it's written, and a screen reader hears it so, whole, however it's drawn or cut.
 - **`.plain()`** is a text being typed over (Rename).
 - A kind that's quieter than another (`Detail`) is so in the style's look for it; Phantom doesn't quiet it
-  on a chosen row. The tone `Muted` says the text is off, or a value beside what matters.
+  on a chosen row.
+- **Off and quiet are said apart.** The tone `Muted` is a text that's off (a file's priority `Off`, a renamed
+  file's folder, which can't be typed over). `.quiet()` is one beside what matters (the zoom, an item count, an
+  ETA, an ordinary status); a `Detail` is so by its kind. Phantom draws both in Muted text.
 - **A text that wraps with no room given** (a note under a setting, a warning) is wrapped by Rune in its
   box. A style that draws letters as elements of their own wraps those itself.
 

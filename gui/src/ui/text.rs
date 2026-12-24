@@ -72,9 +72,11 @@ pub enum Cut {
 pub struct TextData<'a> {
     pub role: Role,
     pub size: TextSize,
-    /// [`Tone::Muted`] is a text that's off, or a value beside what matters: a role that's quieter than
-    /// others is so by its role.
+    /// [`Tone::Muted`] is a text that's off, and only that.
     pub tone: Tone,
+    /// It's beside what matters, though not off (the zoom, an ETA). A kind that's always so (`Detail`)
+    /// is so by its role, without this.
+    pub quiet: bool,
     pub figures: Figures,
     pub cut: Cut,
     /// The text as the screen gave it, which is what a screen reader hears, whatever is drawn.
@@ -135,6 +137,7 @@ impl Ui {
             role,
             size: TextSize::Regular,
             tone: Tone::Normal,
+            quiet: false,
             figures: Figures::Free,
             cut: Cut::Never,
             text,
@@ -155,6 +158,12 @@ impl<'a> Text<'a> {
     /// An error, a warning, or off ([`Tone::Muted`]).
     pub fn tone(mut self, tone: Tone) -> Self {
         self.data.tone = tone;
+        self
+    }
+
+    /// Beside what matters ([`TextData::quiet`]).
+    pub fn quiet(mut self) -> Self {
+        self.data.quiet = true;
         self
     }
 
@@ -290,8 +299,9 @@ fn phantom_plain(ui: &Ui, d: &TextData) -> Plain {
         (Role::Name | Role::Text | Role::Detail | Role::Status, _) => ty.text_small,
     };
     let ink = match d.tone {
-        // Quiet beside what it's the place of; the one a list is asking about isn't.
-        Tone::Normal if d.role == Role::Detail && ui.ground() != Ground::Chosen => ui.k.c.text_muted,
+        // Phantom's grey for quiet too. A `Detail` is quiet beside what it's the place of; the one a list is
+        // asking about isn't.
+        Tone::Normal if d.quiet || (d.role == Role::Detail && ui.ground() != Ground::Chosen) => ui.k.c.text_muted,
         tone => ui.tone_color(tone),
     };
     Plain { font: d.line.map_or(font, |line| font.lh(line)), ink }

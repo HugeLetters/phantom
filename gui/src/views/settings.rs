@@ -228,7 +228,7 @@ fn zoom_row(s: &SettingsWindow, ui: &Ui) -> El {
         .gap(ui.spacing().s3)
         .center_y()
         .child(ui.button("zoom-out", "−").disabled(zoom.zoomed_out().is_none()).on_press(press(Step::Out)).build())
-        .child(ui.text(Role::Value, &format!("{}%", zoom.percent())).tone(Tone::Muted).build().key("zoom-value"))
+        .child(ui.text(Role::Value, &format!("{}%", zoom.percent())).quiet().build().key("zoom-value"))
         .child(ui.button("zoom-in", "+").disabled(zoom.zoomed_in().is_none()).on_press(press(Step::In)).build())
         .child(
             ui.button("zoom-actual", display::app::actual_size())
@@ -255,7 +255,7 @@ fn service_rows(tab: Tab, settings: &Settings, s: &SettingsWindow, sheet: &Setti
 fn notes(sheet: &SettingsSheet, row: Row, meaning: Option<String>) -> Vec<(String, Tone)> {
     match sheet.refused(row) {
         Some(why) => vec![(why.to_owned(), Tone::Error)],
-        None => meaning.map(|m| (m, Tone::Muted)).into_iter().collect(),
+        None => meaning.map(|m| (m, Tone::Normal)).into_iter().collect(),
     }
 }
 

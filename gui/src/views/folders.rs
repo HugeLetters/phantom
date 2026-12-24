@@ -259,9 +259,9 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
                 .cursor(rune::Cursor::Pointer)
                 .child(ui.text(Role::Text, &f.folders[i].name).cut(Cut::End).room(room).whole_on_hover().build())
                 .child(el().grow(1.0))
-                .child(ui.text(Role::Value, &items).tone(Tone::Muted).build())
+                .child(ui.text(Role::Value, &items).quiet().build())
                 // Quiet on the chosen row too, where Phantom doesn't quiet a detail by itself.
-                .child(ui.text(Role::Detail, "›").tone(Tone::Muted).build())
+                .child(ui.text(Role::Detail, "›").quiet().build())
         };
         // A row of a list on a dialog, chosen while the cursor is on it.
         rows.push(

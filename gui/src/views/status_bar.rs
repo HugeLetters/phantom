@@ -162,13 +162,7 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room
             .gap(ui.spacing().s1)
             .center_y()
             .child(step("notice-newer", Icon::Previous, client::display::app::newer(), Way::Newer, at > 0))
-            .child(
-                ui.text(Role::Value, &client::display::app::notice_place(at, total))
-                    .figures()
-                    .tone(Tone::Muted)
-                    .build()
-                    .key("notice-place"),
-            )
+            .child(ui.text(Role::Value, &client::display::app::notice_place(at, total)).figures().quiet().build().key("notice-place"))
             .child(step("notice-older", Icon::Next, client::display::app::older(), Way::Older, at + 1 < total))
             .child(el().grow(1.0));
         col()
