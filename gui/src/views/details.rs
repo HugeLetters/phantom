@@ -549,7 +549,7 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
         // Off: it isn't what's typed over.
         // The most it gets is its cell: a style that can't be cut in its box is cut to that.
         let room = s.pane.files.laid_out_width("path").map(|column| column - 2.0 * ui.spacing().cell_pad);
-        let folder = ui.text(Role::Text, &r.folder).plain().tone(Tone::Muted).cut(Cut::End).room(room).whole_on_hover().build();
+        let folder = ui.text(Role::Text, &r.folder).plain().quiet().cut(Cut::End).room(room).whole_on_hover().build();
         row().key("folder").shrink().pl(inset).child(folder)
     });
     let field = if folder.is_some() { field.ml(-inset) } else { field };
