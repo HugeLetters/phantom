@@ -28,10 +28,9 @@ pub fn titlebar(band: f32, zoom: f32) -> rune::Titlebar {
     rune::Titlebar::new(height).traffic_lights(LIGHTS_INSET, (height - rune::Chrome::TRAFFIC_LIGHT) / 2.0)
 }
 
-/// How much of the window a sheet over it leaves free below; above, it leaves the title band
-/// ([`HEADER`]) free: it fits its content up to the window less these, then scrolls.
-const SHEET_MARGIN: f32 = 20.0;
+use std::rc::Rc;
 
+use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Icon, ToggleKind, Tone, Ui};
 
 /// How big a chip is, square.
@@ -203,16 +202,17 @@ impl Ui {
     /// `label` and controls: [`Fit::Aligned`] (every row's controls in one column, after a label
     /// column) where they fit beside it; else [`Fit::Compact`], the left control right after
     /// the label's own text, where they fit there; else [`Fit::Stacked`]. `needs[0]` is the left
-    /// control's width, `needs[1]` the right one's, which sits beside the Join or Split. The left
+    /// control's width, `needs[1]` the right one's, which sits beside the Join or Split, whose cell is
+    /// `join` wide (the right half's [`crate::style::Spacing::join_cell`]). The left
     /// one, last on its line, may reach into its half's padding, short of the seam by `s1`, as
     /// Motion's does at 640 pt. A control that `shrinks` (a dropdown, which cuts its value with
     /// "…", see [`Ui::halves_room`]) never stacks: it's compact where the column leaves it less
     /// room than the label's text does. Unknown (`None`, before the first layout), the row is aligned.
-    pub fn halves_fit(&self, half: Option<f32>, label: &str, needs: [f32; 2], shrinks: bool) -> Fit {
+    pub fn halves_fit(&self, half: Option<f32>, label: &str, needs: [f32; 2], join: f32, shrinks: bool) -> Fit {
         let Some(half) = half else { return Fit::Aligned };
         let (s, inner) = (&self.spacing, half - 2.0 * self.spacing.s4);
         let left = inner + s.s4 - s.s1;
-        let beside = |label: f32| label + s.s6 + needs[0] <= left && needs[1] + s.s6 + HALF_TOGGLE <= inner;
+        let beside = |label: f32| label + s.s6 + needs[0] <= left && needs[1] + s.s6 + join <= inner;
         if beside(HALF_LABEL) {
             Fit::Aligned
         } else if beside(self.row_label_width(label)) || shrinks {
@@ -225,13 +225,13 @@ impl Ui {
     /// How wide a dropdown has in a [`Ui::halves_row`] `half` wide laid out as `fit`: on the left
     /// (the joined one's too) after the label, on the `right` beside the Join or Split. `None`
     /// before the first layout.
-    pub fn halves_room(&self, half: Option<f32>, label: &str, fit: Fit, right: bool) -> Option<f32> {
+    pub fn halves_room(&self, half: Option<f32>, label: &str, fit: Fit, join: f32, right: bool) -> Option<f32> {
         let (s, inner) = (&self.spacing, half? - 2.0 * self.spacing.s4);
         let label = match fit {
             Fit::Aligned => HALF_LABEL,
             _ => self.row_label_width(label),
         };
-        Some(if right { inner - s.s6 - HALF_TOGGLE } else { inner + s.s4 - s.s1 - label - s.s6 })
+        Some(if right { inner - s.s6 - join } else { inner + s.s4 - s.s1 - label - s.s6 })
     }
 
     /// How wide a dropdown has in a [`Ui::setting_row`] `row` wide ([`Fit::Compact`]): beside its
@@ -446,27 +446,24 @@ impl Ui {
     /// scrolls; up to `max_w` wide. Modal, keyed `<key>-sheet`, over a scrim. Escape calls
     /// `on_escape`, Done `on_done`, as does Return wherever the focus is (Done is the default
     /// button), unless the focused control takes Return itself. Tab reaches Cancel and Done with
-    /// Full Keyboard Access off. The overlays to draw it with ([`Ui::root`]).
+    /// Full Keyboard Access off. It goes on `layer`, the window's overlays ([`Ui::root`]); its popups and
+    /// menus are pushed after it.
     #[allow(clippy::too_many_arguments)]
     pub fn over_sheet<S: 'static>(
         &self,
         key: &str,
         title: &str,
         max_w: f32,
+        window: Option<(f32, f32)>,
         body: El,
         on_escape: impl Fn(&mut S) + 'static,
         leading: Option<El>,
         on_cancel: Option<OnSheet<S>>,
         on_done: impl Fn(&mut S) + 'static,
-    ) -> Vec<El> {
-        let k = &self.k;
-        let header = row()
-            .key("header")
-            .w_full()
-            .px(self.spacing.s7)
-            .pt(self.spacing.s7)
-            .pb(self.spacing.s4)
-            .child(text(title.to_owned()).font(k.ty.ui_medium.lh(16.0)).color(k.c.text_base));
+        layer: &mut Vec<El>,
+    ) {
+        let on = self.on_surface(Level::Modal);
+        let k = &on.k;
         // A hairline right under the body, the card's width, drawn only while the body can scroll.
         let scrolls = rune::runtime_slot(|| BodyScrolls(Live::new(0.0)), None).borrow().0.clone();
         let watch = scrolls.clone();
@@ -489,52 +486,30 @@ impl Ui {
                 .a11y_hidden()
                 .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
         );
-        let done = self.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
+        let done = on.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
         let mut buttons = super::DialogButtons::new(done).other_all(leading);
         if let Some(cancel) = on_cancel {
-            buttons =
-                buttons.cancel(self.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
+            buttons = buttons.cancel(on.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
         }
-        let done = col().w_full().px(self.spacing.s7).py(self.spacing.s5).child(self.dialog_buttons(buttons));
-        let panel = col()
-            .key(format!("{key}-sheet"))
-            .role("dialog")
-            .label(title.to_owned())
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .max_w(max_w)
-            .radius(k.radius.md)
-            .fill(k.c.layer_01)
-            .box_shadow(rune::Shadow { spread: 0.5, color: k.c.border_base, ..Default::default() })
-            .child(header)
-            .child(body)
-            .child(rule)
-            .child(done)
-            .token_motion(k.motion.overlay)
-            .modal(true, on_escape)
-            .modal_click_outside(false);
-        let scrim = el()
-            .key(format!("{key}-scrim"))
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(k.c.scrim)
-            .token_motion(k.motion.overlay)
-            .a11y_hidden();
-        let layer = col()
-            .key(format!("{key}-layer"))
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .px(self.spacing.s7)
-            // Under the title band, so the traffic lights in it never sit on the sheet.
-            .pt(HEADER)
-            .pb(SHEET_MARGIN)
-            .justify_center()
-            .items_center()
-            .child(panel);
-        vec![scrim, layer]
+        let data = SurfaceData {
+            key,
+            level: Level::Modal,
+            place: SurfacePlace::Sheet,
+            window,
+            top: HEADER,
+            width: max_w,
+            title,
+            name_in_title: None,
+            gone: 0.0,
+        };
+        let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).child(rule);
+        let parts = SurfaceParts { body, buttons: on.dialog_buttons(buttons) };
+        on.surface(
+            &data,
+            parts,
+            Acts { on_close: Rc::new(on_escape), on_key: Rc::new(|_: &mut S, _: &rune::KeyEvent, _: &mut rune::Tx| false) },
+            layer,
+        );
     }
 
     /// A raised card of rows, with a hairline between each.
@@ -621,7 +596,7 @@ impl Ui {
             left = left
                 .child(text(note).key(format!("{key}-refused")).font(light.tokens().ty.text_small).color(ink).wrap().pb(self.spacing.s2));
         }
-        let toggle = el().w(HALF_TOGGLE).center().children(toggle);
+        let toggle = el().w(dark.spacing.join_cell).center().children(toggle);
         let right = match fit == Fit::Stacked {
             true => col().w_full().child(row().w_full().min_h(STACK_HEAD).center_y().justify_end().child(toggle)).child(right_cell),
             false => row().w_full().gap(self.spacing.s6).center_y().child(right_cell).child(toggle),
@@ -755,7 +730,7 @@ impl Ui {
     /// the Dark's in the right.
     pub fn halves_header(&self, light: El, dark: El, looks: [&Ui; 2]) -> El {
         let left = row().w_full().gap(self.spacing.s6).child(el().w(HALF_LABEL)).child(light.grow(1.0).min_w(0.0));
-        let right = row().w_full().gap(self.spacing.s6).child(dark.grow(1.0).min_w(0.0)).child(el().w(HALF_TOGGLE));
+        let right = row().w_full().gap(self.spacing.s6).child(dark.grow(1.0).min_w(0.0)).child(el().w(looks[1].spacing.join_cell));
         self.halves_line("halves-header", left, right, looks.map(|l| l.tokens().c.bg_base))
     }
 
@@ -1088,9 +1063,8 @@ pub enum Halves {
 /// How big an App icon row's preview is.
 const PREVIEW: f32 = 24.0;
 
-/// How wide a theme's editor row's label is, and its Join or Split's cell.
+/// How wide a theme's editor row's label is.
 const HALF_LABEL: f32 = 96.0;
-const HALF_TOGGLE: f32 = 46.0;
 /// How an editor's row lays out its label and controls.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fit {

@@ -16,6 +16,8 @@ use std::time::Duration;
 use rune::{El, LiveRev, Shape, Tx, Waker, canvas_with_live};
 
 use super::Ui;
+use super::exit::Exits;
+use super::layer::Modals;
 
 /// A window's local state, every element's; cheap to clone (one store). Each window keeps its
 /// own, so the same key in two windows is two elements.
@@ -40,6 +42,8 @@ struct Store {
     /// The window's width in the view's points ([`Ui::in_room`]); 0 until told.
     width: Cell<f32>,
     painted: Painted,
+    exits: Exits,
+    modals: Modals,
 }
 
 /// How long after a time a drawing next changes: 0 while it moves.
@@ -128,6 +132,21 @@ impl Locals {
     /// The window's clock as its poll last read it, in seconds.
     pub(super) fn now(&self) -> f64 {
         self.0.now.get()
+    }
+
+    /// The view being built.
+    pub(super) fn view(&self) -> u64 {
+        self.0.view.get()
+    }
+
+    /// What has an exit ([`Ui::with_exit`]).
+    pub(super) fn exits(&self) -> &Exits {
+        &self.0.exits
+    }
+
+    /// The modals of the view being built ([`Ui::floating`]).
+    pub(super) fn modals(&self) -> &Modals {
+        &self.0.modals
     }
 
     /// Whether the window reduces motion, as its view last told Rune.

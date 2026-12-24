@@ -24,9 +24,9 @@ const WIDTH: f32 = 600.0;
 /// How big each half's icon is drawn.
 const PREVIEW: f32 = 64.0;
 
-/// The sheet, while it's open: the overlays to draw it with.
-pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui) -> Vec<El> {
-    let Some((_, icon)) = find(open.icon) else { return Vec::new() };
+/// The sheet, while it's open, on `overlays`.
+pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui, window: Option<(f32, f32)>, overlays: &mut Vec<El>) {
+    let Some((_, icon)) = find(open.icon) else { return };
     let looks = s.looks();
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
     drop(looks);
@@ -72,18 +72,19 @@ pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui) -> Vec<El> {
         close: customize::close_menu,
     };
     let restore = restore_defaults_button(button, |side| customize::restorable(s, side), ui, &mut layer);
-    let mut layers = ui.over_sheet(
+    ui.over_sheet(
         "customize",
         "Edit App icon",
         WIDTH,
+        window,
         body,
         customize::escape,
         Some(restore),
         Some(Box::new(customize::cancel)),
         customize::done,
+        overlays,
     );
-    layers.extend(layer);
-    layers
+    overlays.extend(layer);
 }
 
 fn index(half: Appearance) -> usize {

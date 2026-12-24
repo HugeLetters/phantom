@@ -54,6 +54,28 @@ pub fn unknown_number() -> Color {
     hex("#777777")
 }
 
+/// The slabs of a dialog.
+pub fn surface() -> Color {
+    hex("#424242")
+}
+/// The quieter text on them; the rest is [`paper`].
+pub fn surface_muted() -> Color {
+    hex("#dedede")
+}
+/// The lines over the window behind a dialog.
+pub fn scrim_lines() -> Color {
+    hex("#3c3c3c")
+}
+
+/// A destructive button's slab, and its letters where the slab is paper.
+pub fn destructive() -> Color {
+    hex("#c8000f")
+}
+/// The hatch over that slab, and over its paper while it's pressed.
+pub fn destructive_hatch() -> [Color; 2] {
+    [hex("#8a0a12"), hex("#e3c4bf")]
+}
+
 /// The field's placeholder.
 pub fn placeholder() -> Color {
     hex("#555555")

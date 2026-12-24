@@ -93,6 +93,23 @@ pub const ROUNDED: &str = "Nunito, Arial Rounded MT Bold, DejaVu Sans";
 /// The geometric sans for figures and a few letters: Jost* Heavy.
 pub const GEOMETRIC: &str = "Jost*, Jost, Futura, DejaVu Sans";
 
+/// The face to ask for where the sketch names a macOS one. With `P5_FACES=bundled` it's one of the
+/// three Phantom bundles for this theme (Besley Black, Nunito Bold, Jost* Heavy, their files in
+/// `P5_FONT_DIR`), so a render off the Mac has the app's own faces, not a fallback.
+pub fn faced(name: &'static str) -> &'static str {
+    static BUNDLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("P5_FACES").is_ok_and(|v| v == "bundled"));
+    if !*BUNDLED {
+        return name;
+    }
+    match name {
+        // Already the bundled faces.
+        n if n.starts_with("Besley") || n.starts_with("Jost") || n.starts_with("Nunito") => n,
+        "Superclarendon" | "Times New Roman" => "Besley",
+        "Futura" | "Impact" => "Jost*",
+        _ => "Nunito",
+    }
+}
+
 /// Caps for labels and numbers.
 pub fn caps(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
@@ -160,6 +177,10 @@ pub struct S {
     pub select_all: Option<bool>,
     /// When `hovered` last changed, for a tooltip's delay.
     pub hovered_at: f32,
+    /// A foundation part's scene (`foundation`): which part and option, and its panel's life.
+    pub stage: Option<crate::foundation::Stage>,
+    /// The destructive button's sheets and close-ups (`destructive`).
+    pub destructive: Option<crate::destructive::Board>,
 }
 
 impl S {
@@ -182,6 +203,8 @@ impl S {
             board: None,
             select_all: None,
             hovered_at: 0.0,
+            stage: None,
+            destructive: None,
         }
     }
 
@@ -437,12 +460,17 @@ const BAR_W: f32 = 86.0;
 const BAR_ROOM: f32 = BAR_W + 6.0 + 12.0;
 
 /// The columns a scene shows: a status board's are wider for today's longest words. Progress is as
-/// wide as the bar and the number block need, so a wider face never shortens the bar.
-pub fn cols(s: &S) -> [(&'static str, f32); 7] {
-    let mut cols = if s.board.is_some() { crate::status::COLS } else { COLS };
+/// wide as the bar and the number block need, so a wider face never shortens the bar. A narrow window
+/// keeps the first three, as Phantom's list drops the rest.
+pub fn cols(s: &S) -> Vec<(&'static str, f32)> {
+    let mut cols = Vec::from(if s.board.is_some() { crate::status::COLS } else { COLS });
+    if crate::win().0 < 800.0 {
+        cols.truncate(3);
+    }
     cols[0].1 = BAR_ROOM + crate::themes::block().0;
     cols
 }
 
 pub const COLS: [(&str, f32); 7] =
     [("Progress", 150.0), ("Status", 116.0), ("Size", 70.0), ("Down", 78.0), ("Up", 78.0), ("Peers", 48.0), ("ETA", 44.0)];
+

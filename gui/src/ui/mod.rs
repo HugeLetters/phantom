@@ -13,9 +13,11 @@ mod button;
 mod color_picker;
 mod dialog;
 mod empty;
+mod exit;
 mod file_lines;
 pub mod highlight;
 mod icon;
+pub mod layer;
 mod local;
 mod menu;
 mod notice;
@@ -27,6 +29,7 @@ mod scroll_fade;
 mod sentence;
 mod sheet;
 mod status;
+pub mod surface;
 mod table;
 pub mod tabs;
 mod text;
@@ -44,7 +47,7 @@ pub use blocks::{BlockOverrides, Blocks};
 pub use blocks::{ProgressBar, StatusDot};
 pub use button::{ButtonData, Emphasis, Size};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
-pub use dialog::DialogButtons;
+pub use dialog::{Asks, DialogButtons};
 pub use file_lines::FileLine;
 #[cfg(test)]
 pub use highlight::{HighlightAttach, HighlightFlags};
@@ -67,6 +70,7 @@ pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, titlebar};
 #[cfg(test)]
 pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 pub use status::Tone;
+pub use surface::{Level, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfacePlace, SurfaceTokens, SurfaceWiring};
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
@@ -198,7 +202,7 @@ impl Ui {
     }
 
     /// The window's root, around the page: where Rune routes window-level pastes and drops,
-    /// and where `overlays` (see [`Ui::note`]) and tooltips draw.
+    /// and where `overlays` (see [`Ui::note`]) and tooltips draw, in the order [`layer`] puts them in.
     pub fn root(&self, page: El, overlays: Vec<El>) -> El {
         let nowhere = el()
             .key(NOWHERE)
@@ -213,7 +217,7 @@ impl Ui {
                     tx.blur();
                 }
             });
-        rune_kit::root(page, std::iter::once(nowhere).chain(overlays).collect::<Vec<_>>())
+        rune_kit::root(page, std::iter::once(nowhere).chain(self.floating(overlays)).collect::<Vec<_>>())
     }
 
     /// A marker for an element whose leaving takes the focus in it nowhere: drawn beside it, going

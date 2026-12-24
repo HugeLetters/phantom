@@ -285,6 +285,80 @@ choice use's slot, a change of its own.
 (Phantom Thieves' sliver whose corners never rest). `ui.clock()` gives the window's clock and
 keeps frames coming while it's read, so a style pays for such motion only while it shows it.
 
+## The Surface
+
+The Surface is the kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 2) that something
+drawn over the window sits in: the frame, not what's in it. The user's choice (`c829966e`, 1 A): the
+style gets the pieces and places them, as a tab bar's does, since a style that only drew behind a
+finished dialog couldn't move its title.
+
+**What the slot gets.** Four things, each a function of the look:
+- **draw**, `Fn(&Ui, &SurfaceData, SurfaceParts, &SurfaceWiring) -> Vec<El>`: the surface's key, its
+  level (a dialog's so far), the window, the title's words and which of them are a file's name (what a
+  style cuts when the title is too long), the body and the buttons as the screen built them. It
+  returns the frame's elements, never the scrim;
+- **scrim**, `Fn(&Ui, &ScrimData) -> El`: what covers the window under every modal
+  ([below](#the-layer-of-modals)), and how far along its leaving is;
+- **room**, `Fn(&Ui, &SurfaceData) -> Room`: how wide the body is, and how much of the window's height
+  the frame takes, so a list is sized before the frame is drawn. The style works it out with the code
+  that draws the frame, not from a number written beside it (the user: "ideally should be
+  derivable"), and a test holds the two together;
+- **tokens**: the colors and fonts of what sits on it. A screen builds a dialog's body and buttons with
+  `ui.on_surface(level)`, as it builds what's on a chosen highlight with `ui.on_chosen`. Phantom sets
+  none.
+
+**The wiring** (`SurfaceWiring`) carries the behaviour, Phantom's in every style: `panel(el)` puts the
+key, the role, the focus kept inside, Escape and the dialog's keys on the element that holds it all;
+`close(draw)` builds the × from its flags with its press on it, or nothing for a sheet, which has
+Done; `reach(el)` makes a piece drawn past the panel's box take the pointer as the panel does.
+
+**A destructive button** is an emphasis of the Button (`ui.button(..).destructive()`): one whose press
+sends the person's file to the Trash. Phantom draws it as a secondary one.
+
+**Closing is the style's**, through the exit below: a style's surface says how many seconds its exit
+takes, and `SurfaceData::gone` how far along it is. Phantom's says none, and leaves as it did.
+
+**Who uses it:** the main window's four dialogs, and Settings' three sheets. The palette, menus,
+popovers and tooltips are still their own.
+
+## The layer of modals
+
+A dialog that took another's place used to bring a scrim of its own while the first one's left, so the
+window lightened, or darkened twice, for a moment. A scrim belongs to the window, not to a dialog: one
+place (`gui/src/ui/layer.rs`) puts in order what floats over a window's page, in both windows and for a
+sheet over a sheet.
+
+- **One scrim.** It comes with the first modal, under all of them, stays as it is while they change, and
+  leaves with the last. It waits 0.05 s before it leaves, so a modal that opens a frame or two after
+  another closed finds it untouched.
+- **The order:** the page's own popovers and menus, the scrim, the modals leaving, the modals open, then
+  what's anchored in the topmost. Focus and Escape go to the topmost modal, which is Rune's rule for the
+  last one drawn.
+- **What's anchored in a modal is one object with it.** A popup, a menu or a tooltip pushed after a modal
+  hangs on it: it's drawn at the modal's scale and opacity, and leaves with it. A style scales its modal by
+  `El::scale`, which an anchored overlay takes from its anchor; a matrix it doesn't take, and the popup
+  drifts from its control as the sheet opens. The style says how opaque the content is by
+  `wiring.shows(opacity)`.
+- **No registration.** A modal is on the layer because it's drawn through `ui.surface`. Popovers and menus
+  over the page keep their own places; they can come onto the layer the same way once one needs it.
+
+## Exits
+
+By the time something closes, the model has let go of it: the view no longer draws it, and no style
+is asked to. `ui.with_exit(key, seconds, draw)` (`gui/src/ui/exit.rs`) gives any part drawn over the page
+an exit of its own (the user: "a generic util for exit animations so we can make any custom exit
+animation"). While the view calls it, it draws what `draw(0.0)` returns. Once the view stops, the
+window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, and then drops it.
+
+- **It's a picture.** `draw` holds the elements as they were last built, so nothing shows later data. It's
+  inert and hidden from a screen reader, under whatever opens next; keys, clicks and the focus are the
+  window's already.
+- **It's the window's local state.** The model and its messages don't know of it: to the app it closed at
+  once, whatever closed it, a click, a key or the service's answer.
+- **Shown again on its way out,** it comes back from where it is. With Reduce Motion it goes at once.
+- **A part that doesn't use it** costs nothing. A row, which leaves from inside a list, needs its list
+  to say where it's drawn meanwhile; that's for the part that first wants it.
+
 ## Considered options
 
 - **Face slots** (Phantom builds the element, the style paints inside it): one code path for every
@@ -299,6 +373,13 @@ keeps frames coming while it's read, so a style pays for such motion only while 
   click's selection rules (⇧ extends from the anchor, ⌘ toggles) are rune-kit's table's own and
   out of reach, and a style moving the row's hit area would only buy the flicker the button's rule
   exists to stop.
+- **Rune's own exits for a style's closing** (`El::transition`; built first, for the dialog): presets, so
+  the slabs couldn't turn nor the text go first, and they play only for what the window's input
+  caused, so a dialog the service's answer closed vanished. The user took the drawn one (`2bce5354`).
+- **A scrim per modal, the second one's drawn at once when there's a first:** each modal has to know what
+  else is open, and the hatch still jumps as one's drawing takes over from the other's.
+- **A popup that waits for its sheet to settle:** a press while the sheet opens would seem to do nothing, and
+  closing would still part them.
 - **Rows: the cells handed as columns, the slot laying them out.** The header and the column
   grips are laid out by the same widths; a style that laid out its own cells would part them.
 - **A field's slot builds the editor from the value and Phantom's handlers:** each style would

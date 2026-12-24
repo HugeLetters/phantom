@@ -1,0 +1,7 @@
+[
+  {"t": 1.45, "type": "move", "key": "d-cancel"},
+  {"t": 1.8, "type": "down", "key": "d-cancel"},
+  {"t": 1.9, "type": "up", "key": "d-cancel"},
+  {"t": 3.8, "type": "down", "key": "d-cancel"},
+  {"t": 3.9, "type": "up", "key": "d-cancel"}
+]

@@ -1,11 +1,13 @@
-//! A modal dialog over the window: `ui.dialog("clash", title, body, foot, close, on_key, &mut layer)`.
+//! A modal dialog over the window: `ui.dialog(asks, body, foot, close, on_key, &mut layer)`.
 //! Its title is the question it asks; there's no message under it: what each choice does is its
 //! tooltip. Its buttons are a [`DialogButtons`]: placed by role, so no dialog orders its own.
 
+use std::rc::Rc;
+
 use rune::{El, KeyEvent, Tx, col, el, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, popover};
 
 use super::Ui;
+use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 
 /// The widest a dialog gets.
 const WIDTH: f32 = 520.0;
@@ -56,73 +58,56 @@ impl DialogButtons {
     }
 }
 
+/// What a dialog asks: the question, and what of the window it has.
+#[derive(Clone, Copy)]
+pub struct Asks<'a> {
+    /// Names its elements: `<key>-dialog`.
+    pub key: &'a str,
+    pub title: &'a str,
+    /// The file's or torrent's name in the title: what a style cuts where the title is too long.
+    pub name: Option<&'a str>,
+    /// The window's size, when known.
+    pub window: Option<(f32, f32)>,
+}
+
+impl Asks<'_> {
+    fn surface(&self) -> SurfaceData<'_> {
+        SurfaceData {
+            key: self.key,
+            level: Level::Modal,
+            place: SurfacePlace::Dialog,
+            window: self.window,
+            top: 0.0,
+            width: WIDTH,
+            title: self.title,
+            name_in_title: self.name.and_then(|name| self.title.find(name).map(|at| at..at + name.len())),
+            gone: 0.0,
+        }
+    }
+}
+
 impl Ui {
-    /// A dialog keyed `<key>-dialog`, in `layer` (which the page hands to [`Ui::root`]): `title`,
-    /// wrapped, the question it asks, then `body`, then `foot` along its bottom. It's modal: the
-    /// window under it takes nothing, keys while the focus is in it go to `on_key` first, and
-    /// Escape or its × calls `on_close`. In Dark it's lighter than the window, with a hairline
-    /// border, so it stands out from what it covers.
-    #[allow(clippy::too_many_arguments)]
+    /// A dialog, in `layer` (which the page hands to [`Ui::root`]): the question it asks, then
+    /// `body`, then `foot` along its bottom, in the look's [`super::Surface`]. The screen builds
+    /// both with [`Ui::on_surface`]. It's modal: the window under it takes nothing, keys while the
+    /// focus is in it go to `on_key` first, and Escape or its × calls `on_close`.
     pub fn dialog<S: 'static>(
         &self,
-        key: &str,
-        title: &str,
+        asks: Asks,
         body: El,
         foot: DialogButtons,
-        on_close: impl Fn(&mut S) + Clone + 'static,
+        on_close: impl Fn(&mut S) + 'static,
         on_key: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static,
         layer: &mut Vec<El>,
     ) {
-        let k = &self.k;
-        let c = &k.c;
-        let close = on_close.clone();
-        let close_on_return = on_close.clone();
-        let dismiss = IconButton::new(k.glyph.close)
-            .variant(IconButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
-            .label("Close")
-            .build(k)
-            .key("close")
-            .on_press(close)
-            // With the focus, Return presses it, rather than the dialog's own default.
-            .on_key(move |s: &mut S, ev: &KeyEvent, _: &mut Tx| {
-                let enter = matches!(ev.key, rune::Key::Enter) && ev.mods == rune::Mods::default();
-                if enter {
-                    close_on_return(s);
-                }
-                enter
-            })
-            .size(self.spacing.dismiss, self.spacing.dismiss)
-            .mt(-2.0)
-            .mr(-2.0);
-        let title = text(title.to_owned()).key(format!("{key}-title")).font(k.ty.ui_medium.lh(20.0)).color(c.text_base).wrap();
-        let head =
-            row().key("header").w_full().gap(self.spacing.s6).items_start().child(col().grow(1.0).min_w(0.0).child(title)).child(dismiss);
-        let panel = col()
-            .key(format!("{key}-dialog"))
-            .role("dialog")
-            .w_full()
-            .max_w(WIDTH)
-            .padding(self.spacing.s7)
-            .gap(self.spacing.dialog_gap)
-            .child(head)
-            .child(body)
-            .child(self.dialog_buttons(foot))
-            .on_key(on_key);
-        // Dark: a wash of the text's color over the raised surface, lifting it off the window.
-        let panel = match self.colors.dialog_wash {
-            Some(wash) => panel.radius(k.radius.lg).fill(wash),
-            None => panel,
-        };
-        let surface = popover::raised(k, panel, k.radius.lg);
-        let surface = match self.colors.dialog_fill {
-            Some(fill) => surface.fill(fill),
-            None => surface,
-        };
-        let surface = surface.border(1.0, self.colors.dialog_edge);
-        let surface = surface.modal(true, on_close).modal_click_outside(false).token_motion(k.motion.overlay);
-        layer.push(el().key(format!("{key}-scrim")).absolute(0.0, 0.0).w_full().h_full().fill(c.scrim).a11y_hidden());
-        layer.push(el().key(format!("{key}-layer")).absolute(0.0, 0.0).w_full().h_full().padding(self.spacing.s7).center().child(surface));
+        let parts = SurfaceParts { body, buttons: self.dialog_buttons(foot) };
+        self.surface(&asks.surface(), parts, Acts { on_close: Rc::new(on_close), on_key: Rc::new(on_key) }, layer);
+    }
+
+    /// How tall a list in a dialog's body may be before it scrolls: what the look's frame leaves of
+    /// the window, less `beside` (what else is in the body), within `least` and `most`.
+    pub fn dialog_list(&self, asks: Asks, beside: f32, least: f32, most: f32) -> f32 {
+        asks.window.map_or(most, |(_, h)| (h - self.surface_room(&asks.surface()).taken - beside).clamp(least, most))
     }
 
     /// The row of a dialog's or sheet's buttons, keyed `buttons` (its row `choices`), with the line over it, if any.
@@ -145,11 +130,10 @@ impl Ui {
         self.toggle(key, label, on, super::ToggleKind::Checkbox).tab_stop().on_toggle(on_toggle).build()
     }
 
-    /// How wide a line of a dialog's body is in a window of `window` (width, height), if known: the dialog
-    /// is as wide as [`WIDTH`] or the window less its margin, less its own padding.
+    /// How wide a line of a dialog's body is in a window of `window` (width, height), if known:
+    /// what the look's frame leaves.
     pub fn dialog_room(&self, window: Option<(f32, f32)>) -> f32 {
-        let s7 = self.spacing.s7;
-        window.map_or(WIDTH, |(w, _)| WIDTH.min(w - 2.0 * s7)) - 2.0 * s7
+        self.surface_room(&Asks { key: "", title: "", name: None, window }.surface()).width
     }
 
     /// A dynamic value in a dialog that isn't a path (a name), muted, on one line in `room` points: cut in
@@ -173,8 +157,8 @@ impl Ui {
 
     /// `names` one to a line, each cut in the middle where it's too long for the dialog (whole on
     /// hover), then `more` under them when there is any.
-    pub fn dialog_names(&self, key: &str, names: &[String], more: Option<String>) -> El {
-        let room = WIDTH - 2.0 * self.spacing.s7;
+    pub fn dialog_names(&self, key: &str, names: &[String], more: Option<String>, window: Option<(f32, f32)>) -> El {
+        let room = self.dialog_room(window);
         let lines = names.iter().map(|name| {
             let shown = super::shorten_middle(name, |t| self.caption_fits(t, room));
             let line = text(shown.clone()).font(self.k.ty.text_small).color(self.k.c.text_base).max_lines(1);

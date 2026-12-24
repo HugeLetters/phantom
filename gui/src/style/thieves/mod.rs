@@ -15,6 +15,8 @@ mod highlight;
 mod palette;
 mod progress;
 mod shapes;
+mod slabs;
+mod surface;
 mod tabs;
 mod toggle;
 
@@ -63,17 +65,19 @@ impl Style for Thieves {
                 highlight: Some(Rc::new(highlight::highlight)),
                 progress_bar: Some(Rc::new(progress::bar)),
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
+                surface: Some(surface::block((parent.tokens.clone(), parent.colors.clone()))),
                 ..Default::default()
             },
             // What sits on the red band reads in paper, as the design's selected rows and tabs do.
             colors: crate::style::Colors { on_chosen: Some((palette::paper(), palette::red())), ..parent.colors },
-            // Room in the band for a hovered button, swollen and tilted, below the window's top; its
-            // field's text 12 points into its slab; and
-            // room past each list's edges, the window's margin, for the band's wedge and the shards
-            // that reach past them (SPEC: List).
+            // Room in the band for a hovered button, swollen and tilted, below the window's top, and at the
+            // end of a theme's lines for Split; its field's text 12 points into its slab; and room past
+            // each list's edges, the window's margin, for the band's wedge and the shards that reach past
+            // them (SPEC: List).
             spacing: Spacing {
                 toolbar: button::BAND,
                 list_bleed: parent.spacing.margin,
+                join_cell: button::JOIN,
                 field_text: field::TEXT,
                 field_margin: field::MARGIN,
                 ..parent.spacing
