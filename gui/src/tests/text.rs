@@ -93,8 +93,12 @@ fn lay(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (Vec<Letter>, (
 }
 
 fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
+    let Plain { font, ink } = plain(ui, d);
+    // Where the screen doesn't know the room, it wraps in its box, as Rune lays it.
+    if d.cut == Cut::Wrap && d.room.is_none() {
+        return el().trace_name(DRAWN).child(text(shown.to_owned()).font(font).color(ink).wrap().a11y_hidden());
+    }
     let (letters, (w, h)) = lay(ui, d, shown, d.room.filter(|_| d.cut == Cut::Wrap));
-    let Plain { ink, .. } = plain(ui, d);
     let letters = letters.into_iter().map(|l| {
         let letter = text(l.shown).font(l.font).color(if l.boxed { Color::WHITE } else { ink }).a11y_hidden();
         // The box leans, the letter in it doesn't.
@@ -198,13 +202,33 @@ fn holds(wrong: BTreeSet<String>, asked: &Asked, expected: &[(&str, &str)]) {
     assert_eq!(asked, expected);
 }
 
-/// The main window's texts of the five roles go through the block, and have room for the letters they
+/// The main window's texts go through the block, and have room for the letters they
 /// were measured in, in every scene.
 #[test]
 fn a_styles_own_lettering_fits_the_main_window() {
     static ASKED: Asked = Mutex::new(BTreeSet::new());
     static NOTING: Noting = Noting(&ASKED);
-    let expected = [("Heading", "Main")];
+    let expected = [
+        ("Detail", "Chosen"),
+        ("Detail", "Main"),
+        ("Detail", "Raised"),
+        ("Detail", "Secondary"),
+        ("Heading", "Main"),
+        ("Name", "Chosen"),
+        ("Name", "Main"),
+        ("Name", "Secondary"),
+        ("Status", "Chosen"),
+        ("Status", "Main"),
+        ("Text", "Chosen"),
+        ("Text", "Main"),
+        ("Text", "Raised"),
+        ("Text", "Secondary"),
+        ("Title", "Secondary"),
+        ("Value", "Chosen"),
+        ("Value", "Main"),
+        ("Value", "Raised"),
+        ("Value", "Secondary"),
+    ];
     holds(wrong_in(MAIN, main_window, &NOTING, check), &ASKED, &expected);
 }
 
@@ -254,7 +278,7 @@ fn samples(ui: &Ui) -> Vec<Text<'_>> {
         ui.text(Role::Name, "Sintel").line(24.0),
         ui.text(Role::Text, LONG).cut(Cut::End).room(ROOM),
         ui.text(Role::Detail, PATH).cut(Cut::Path).room(ROOM),
-        ui.text(Role::Text, "Keep the Mac awake").large(),
+        ui.text(Role::Text, "UPnP").large(),
         ui.text(Role::Value, "3.3 GiB"),
         ui.text(Role::Value, "1.1 MB/s").figures(),
         ui.text(Role::Value, "1.1 MB/s").column(),
