@@ -1,5 +1,7 @@
 # GitHub-hosted CI (free on a public repo): the checks of docs/agent-workflow.md step 4, run in
 # the background. Rendering tests need a Vulkan adapter: mesa-vulkan-drivers gives Linux a software one (lavapipe). Hosted runners only, never self-hosted (the repo is public).
+# A PR that touches only gui/, design/, docs/ or *.md runs gui's tests alone, or none (scripts/ci-scope.sh);
+# master runs everything.
 # The long runs also run on a PR that touches the engine, lifecycle, undo, settings, the GUI model or the generated tests (the "Long runs" job).
 # scripts/windows-check.sh stays for local use: it type-checks with a stubbed C compiler.
 # Only master saves a build cache: GitHub keeps 10 GB per repository and drops the oldest, so with every
@@ -49,31 +51,46 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: scope
+        uses: ./.github/actions/ci-scope
       - uses: ./.github/actions/rust-toolchain
+        if: steps.scope.outputs.scope != 'none'
       - name: System packages
+        if: steps.scope.outputs.scope != 'none'
         uses: ./.github/actions/linux-packages
       - uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.scope != 'none'
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@v2
+        if: steps.scope.outputs.scope != 'none'
         with:
           tool: nextest
       - name: Isolated data and download folders
+        if: steps.scope.outputs.scope != 'none'
         run: |
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
-      - run: cargo nextest run --workspace --no-fail-fast
+      # --workspace even for gui alone: `-p gui` would build dependencies with other features than
+      # the cache holds.
+      - name: Tests
+        if: steps.scope.outputs.scope != 'none'
+        env:
+          FILTER: ${{ steps.scope.outputs.scope == 'gui' && 'package(gui)' || 'all()' }}
+        run: cargo nextest run --workspace --no-fail-fast -E "$FILTER"
       # The gate's proofs (#617, docs/research/formal-checks.md): Verus cached on its version; the Rust it
       # pins is the project's (rust-toolchain.toml). A lemma that fails fails the job; it runs even when a test failed, so one run shows both.
       - name: Verus
         id: verus
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.scope == 'all' }}
         uses: actions/cache@v4
         with:
           path: ~/tools/verus
           key: verus-0.2026.11.29.f823b28
       - name: Download Verus
-        if: ${{ !cancelled() && steps.verus.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.scope.outputs.scope == 'all' && steps.verus.outputs.cache-hit != 'true' }}
         run: |
           v=0.2026.11.29.f823b28
           mkdir -p ~/tools/verus "$RUNNER_TEMP/verus-zip"
@@ -81,41 +98,54 @@ jobs:
           unzip -q "$RUNNER_TEMP/verus-zip/verus.zip" -d "$RUNNER_TEMP/verus-zip/out"
           mv "$RUNNER_TEMP/verus-zip/out"/*/* ~/tools/verus/
       - name: Gate proofs (Verus)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.scope == 'all' }}
         run: formal/gate/verify.sh --local
       # What users install has no headless run: it refuses every Rune flag and any `--` argument it
       # doesn't take, before anything starts (#1085). Only a build without the feature has that.
       - run: cargo test -p gui --no-default-features --test unaccepted_flags
+        if: steps.scope.outputs.scope != 'none'
 
   macos-tests:
     name: macOS tests
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: scope
+        uses: ./.github/actions/ci-scope
       - uses: ./.github/actions/rust-toolchain
+        if: steps.scope.outputs.scope != 'none'
       - uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.scope != 'none'
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@v2
+        if: steps.scope.outputs.scope != 'none'
         with:
           tool: nextest
       - name: Isolated data and download folders
+        if: steps.scope.outputs.scope != 'none'
         run: |
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
       # The FSEvents watcher test never sees a change on the hosted runner's VM (fails twice, 137 s
       # each, though it passes on a Mac): it runs alone below, where its failure doesn't fail the job.
       - name: Tests (all but the FSEvents watcher test)
+        if: steps.scope.outputs.scope != 'none'
+        env:
+          PACKAGES: ${{ steps.scope.outputs.scope == 'gui' && 'package(gui)' || 'all()' }}
         run: >
           cargo nextest run --workspace --no-fail-fast
-          -E 'not test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check)'
+          -E "($PACKAGES) and not test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check)"
       - name: FSEvents watcher test (continue-on-error, FSEvents is silent on the hosted runner)
+        if: steps.scope.outputs.scope == 'all'
         continue-on-error: true
         run: >
           cargo nextest run -p service --retries 0
           -E 'test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check)'
       - name: AppKit and open-event tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.scope != 'none' }}
         run: cargo test -p gui --test appkit --test open_events
 
   windows:
@@ -156,19 +186,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
-      # Always runs, so it can be a required check: on a PR that touches none of these paths, every
-      # step below is skipped and the job succeeds in seconds. On a PR checkout HEAD is the merge
+      # Always runs, so it can be a required check: on a PR that touches none of its part's paths,
+      # every step below is skipped and the job succeeds in seconds. On a PR checkout HEAD is the merge
       # commit, so HEAD^1 is the base.
-      - name: Does this PR touch the long runs' code?
+      - name: Does this PR touch the long run's code?
         id: scope
+        env:
+          PART: ${{ matrix.part }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only HEAD^1 HEAD | grep -E '^(service/src/engine/|lifecycle/|undo/|settings_changes/|gui/src/model(/|\.rs$)|gui/src/tests/generated\.rs$|cases/|proptest-regressions/|\.config/nextest\.toml$|\.github/workflows/ci\.yml$)'; then
+          shared='^(lifecycle/|undo/|settings_changes/|cases/|\.config/nextest\.toml$|\.github/workflows/ci\.yml$)'
+          case $PART in
+            engine) own='^(service/src/engine/|service/proptest-regressions/)' ;;
+            GUI) own='^(gui/src/model(/|\.rs$)|gui/src/tests/generated\.rs$|gui/proptest-regressions/)' ;;
+          esac
+          if [ "$GITHUB_EVENT_NAME" = push ] || git diff --name-only --no-renames HEAD^1 HEAD | grep -E "$shared|$own"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No file the long runs cover changed: skipped."
+            echo "No file the long run covers changed: skipped."
           fi
       - uses: ./.github/actions/rust-toolchain
         if: steps.scope.outputs.run == 'true'
