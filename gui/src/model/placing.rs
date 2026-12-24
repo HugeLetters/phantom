@@ -428,7 +428,9 @@ pub fn submit_new_folder(s: &mut Phantom) -> bool {
     };
     let parent = f.folders[f.chosen].clone();
     let path = if parent.path.is_empty() { name.to_string() } else { format!("{}/{name}", parent.path) };
-    let at = match f.folders.iter().position(|folder| folder.path.to_lowercase() == path.to_lowercase()) {
+    let tells_cases = s.pane.details.as_ref().is_some_and(|d| d.id == f.id && d.tells_cases);
+    let key = |path: &str| proto::layout::folded(path, tells_cases);
+    let at = match f.folders.iter().position(|folder| key(&folder.path) == key(&path)) {
         Some(at) => at,
         None => {
             // After the chosen folder and those in it, so it's among them.
