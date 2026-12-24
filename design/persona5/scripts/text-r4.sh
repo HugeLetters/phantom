@@ -32,7 +32,7 @@ stills() {
 frames() {
   local dir=$1 fps=$2; shift 2
   mkdir -p "$dir"
-  P5_SCENE=icons P5_WIN=960x600 "$BIN" --scene phantom-thieves-text --size 960x600 --scale 2 --script "$SRC/scripts/pair.json" --pointer \
+  P5_CURSOR="$SRC/scripts/pair.json" P5_SCENE=icons P5_WIN=960x600 "$BIN" --scene phantom-thieves-text --size 960x600 --scale 2 --script "$SRC/scripts/pair.json" --pointer \
     --out "$dir" --fps "$fps" --start 1.5 --duration "${DUR:-5}" "$@" >/dev/null 2>>err.log || { cat err.log; return 1; }
 }
 enc() {

@@ -1270,6 +1270,31 @@ fn app_states() -> El {
     e
 }
 
+/// The pointer over `base`, drawn for a clip: headless frames have none. `P5_CURSOR` is the clip's
+/// pointer script, one event a line.
+fn cursor(s: &S, base: El) -> El {
+    thread_local! {
+        static PATH: Vec<[f32; 3]> = env("P5_CURSOR").map_or(vec![], |path| {
+            let number = |line: &str, key: &str| -> Option<f32> {
+                let rest = line.split_once(&format!("\"{key}\":"))?.1;
+                rest.split([',', '}']).next()?.trim().parse().ok()
+            };
+            let script = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            script.lines().filter_map(|l| Some([number(l, "t")?, number(l, "x")?, number(l, "y")?])).collect()
+        });
+    }
+    let Some([_, x, y]) = PATH.with(|p| p.iter().rev().find(|e| e[0] <= s.t).or(p.first()).copied()) else {
+        return base;
+    };
+    let arrow = |d: f32| {
+        let head = inflate(&[[0.0, 0.0], [11.0, 11.0], [0.0, 15.5]], d);
+        (head, inflate(&[[3.2, 11.0], [5.8, 9.9], [8.8, 16.9], [6.2, 18.0]], d))
+    };
+    let ((edge, edge_tail), (head, tail)) = (arrow(1.3), arrow(0.0));
+    let sh = Shape::new().fill(edge, white()).fill(edge_tail, white()).fill(head, black()).fill(tail, black());
+    let (w, h) = crate::win();
+    el().size(w, h).child(base).child(at(el().size(20.0, 20.0).child(layer(sh, 20.0, 20.0)).instant_changes().inert(), x, y))
+}
 pub fn scene(s: &mut S) {
     super::text_r1::scene(s);
     if env("P5_SCENE").as_deref() == Some("icons") {
@@ -1283,7 +1308,7 @@ pub fn view(s: &S, reduced: bool) -> El {
     let (w, h) = crate::win();
     let over = |base: El, over: El| el().size(w, h).child(base).child(at(over, 0.0, 0.0));
     match env("P5_SCENE").as_deref() {
-        Some("icons") => over(settings(s), icons(s)),
+        Some("icons") => cursor(s, over(settings(s), icons(s))),
         Some("folders") => over(main_window(s, Data::Usual), folders(s)),
         Some("clash") => over(main_window(s, Data::Usual), clash(s)),
         Some("settings") => settings(s),
