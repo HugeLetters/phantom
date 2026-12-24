@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rune::{El, ScrollSpec, col, el, row};
 
-use super::{Asks, Place, Role, Shape, Tone, Ui};
+use super::{Asks, Place, Role, Shape, Ui};
 
 /// A file of the list.
 pub struct FileLine<'a> {

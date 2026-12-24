@@ -16,7 +16,7 @@ use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
-use crate::ui::{Asks, Cut, DialogButtons, Place, Role, Shape, Tone, Ui};
+use crate::ui::{Asks, Cut, DialogButtons, Place, Role, Shape, Ui};
 
 /// The tallest the list grows before it scrolls, and at least, however short the window.
 const LIST_MAX: f32 = 340.0;
