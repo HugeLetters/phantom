@@ -22,6 +22,7 @@ pub mod port;
 use std::collections::VecDeque;
 use std::num::NonZeroU16;
 
+use port::Listening;
 use proto::{AbsolutePath, ListenPort, Refusal, SeedingLimits, Setting, SettingChange, SettingName, SpeedLimits, Unavailable};
 
 /// The service's settings: plain data. The service keeps them in `settings.json`, in a format of
@@ -55,6 +56,25 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// The settings as clients see them: what the running engine is `listening` on, and why the
+    /// default folder is `unavailable`, if it is. While it's about to restart for another port, the
+    /// port is still the one it was started with.
+    pub fn for_clients(&self, listening: Listening, unavailable: Option<Unavailable>) -> proto::Settings {
+        let Self { listen_port, upnp, default_destination, keep_awake, speed_limits, seeding } = self.clone();
+        proto::Settings {
+            default_destination,
+            default_destination_unavailable: unavailable,
+            listen_port: listen_port.filter(|port| port.port() == listening.on).unwrap_or(listening.port),
+            listening_on: listening.on,
+            upnp,
+            keep_awake,
+            speed_limits,
+            seeding,
+        }
+    }
+}
+
 /// The settings and the changes an `UndoSetting` takes back.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
@@ -68,10 +88,24 @@ impl State {
         Self { settings, changes: Changes::new(first) }
     }
 
-    /// The change this state has that `before` didn't: the one a [`Command::Set`] made, if it
-    /// counts.
-    pub fn made_since(&self, before: &State) -> Option<SettingChange> {
-        self.changes.kept.back().map(|(change, _)| change).filter(|change| change.seq >= before.changes.next).cloned()
+    /// A client's `SetSetting`, `by` its id for it ([`Command::set`]): the change it made, `None` if
+    /// the setting had that value. Refused, the state is as it was.
+    pub fn set(
+        &mut self,
+        setting: Setting,
+        by: Option<u64>,
+        look: impl FnOnce(&AbsolutePath) -> Option<Unavailable>,
+    ) -> Result<Option<SettingChange>, Refusal> {
+        let next = self.changes.next;
+        *self = decide(self, &Event::Command(Command::set(setting, by, look)))?;
+        Ok(self.changes.newest().filter(|change| change.seq >= next).cloned())
+    }
+
+    /// `UndoSetting`: the change it took back.
+    pub fn undo(&mut self) -> Result<SettingChange, Refusal> {
+        let newest = self.changes.newest().cloned();
+        *self = decide(self, &Event::Command(Command::Undo))?;
+        newest.ok_or(Refusal::NothingToUndo)
     }
 }
 

@@ -7,8 +7,8 @@
 use std::num::NonZeroU16;
 
 use proptest::prelude::*;
-use proto::{AbsolutePath, Direction, Ratio, SeedTime, Setting, SpeedLimit, Unavailable};
-use settings_changes::{self as rules, Command, Event, Observed};
+use proto::{AbsolutePath, Direction, Ratio, SeedTime, Setting, SettingChange, SpeedLimit, Unavailable};
+use settings_changes::{self as rules, Event, Observed};
 
 use super::MemoryService;
 use client::Failure;
@@ -38,10 +38,15 @@ fn setting() -> impl Strategy<Value = Setting> {
     ]
 }
 
-/// The machine's decision for `event` on what the fake kept, then, if the engine started again,
+/// The change the machine makes of `step` (an undo for `None`) on what the fake kept, and the state
+/// it leads to: then, if the engine started again,
 /// the port that start decided, as the fake's pretend OS has it.
-fn decided(fake: &MemoryService, event: &Event) -> Result<rules::State, proto::Refusal> {
-    let after = rules::decide(&fake.settings, event)?;
+fn decided(fake: &MemoryService, step: &Option<Setting>) -> Result<(rules::State, Option<SettingChange>), proto::Refusal> {
+    let mut after = fake.settings.clone();
+    let change = match step {
+        Some(setting) => after.set(setting.clone(), Some(3), |folder| fake.unreachable.get(&**folder).cloned())?,
+        None => Some(after.undo()?),
+    };
     let mut world = fake.running_with.clone();
     let on = fake.starting(world.listen_port).on;
     let mut restarts = false;
@@ -50,10 +55,10 @@ fn decided(fake: &MemoryService, event: &Event) -> Result<rules::State, proto::R
         world = rules::carried_out(&world, &todo, &after);
     }
     if !restarts {
-        return Ok(after);
+        return Ok((after, change));
     }
     let started = Observed::Started(fake.starting(after.settings.listen_port).port);
-    Ok(rules::decide(&after, &Event::Observed(started)).expect("never refused"))
+    Ok((rules::decide(&after, &Event::Observed(started)).expect("never refused"), change))
 }
 
 proptest! {
@@ -63,25 +68,16 @@ proptest! {
             .unreachable(GONE, Unavailable::DriveNotConnected { name: "MyDisk".into() })
             .port_taken(TAKEN);
         for step in steps {
-            let before = fake.settings.clone();
-            let event = match &step {
-                Some(setting) => Event::Command(Command::set(setting.clone(), Some(3), |folder| fake.unreachable.get(&**folder).cloned())),
-                None => Event::Command(Command::Undo),
-            };
-            let expected = decided(&fake, &event);
+            let expected = decided(&fake, &step);
             let answered = match step {
                 Some(setting) => fake.change_setting(setting, Some(3)).map(|set| (set.settings, set.change)),
                 None => fake.undo_setting_now().map(|undone| (undone.settings, Some(undone.change))),
             };
             match (&answered, &expected) {
                 (Err(Failure::Refused(refusal)), Err(decided)) => prop_assert_eq!(refusal, decided),
-                (Ok((settings, change)), Ok(decided)) => {
+                (Ok((settings, change)), Ok((decided, made))) => {
                     prop_assert_eq!(&fake.settings, decided, "kept as decided");
-                    let made = match event {
-                        Event::Command(Command::Undo) => before.changes.newest().cloned(),
-                        _ => decided.made_since(&before),
-                    };
-                    prop_assert_eq!(change, &made, "the change it answers is the one decided");
+                    prop_assert_eq!(change, made, "the change it answers is the one decided");
                     let stored = &decided.settings;
                     prop_assert_eq!(
                         (&settings.default_destination, settings.upnp, settings.keep_awake, settings.speed_limits, settings.seeding),
