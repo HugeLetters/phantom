@@ -12,7 +12,7 @@ use client::display::Sentence;
 use rune::{El, Tx, el};
 use rune_kit::{MenuEntry, MenuItem, Placement};
 
-use super::{Icon, Ui, note_words, shorten_middle};
+use super::{Ground, Icon, Ui, note_words, shorten_middle};
 
 /// One entry of a menu.
 pub enum Entry {
@@ -161,6 +161,24 @@ impl Ui {
 
     #[allow(clippy::too_many_arguments)]
     fn built_menu<S: 'static>(
+        &self,
+        least: f32,
+        key: impl Into<String>,
+        trigger: El,
+        open: Option<At>,
+        entries: Vec<Entry>,
+        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_sub: Option<OnSub<S>>,
+        on_close: impl Fn(&mut S) + 'static,
+        layer: &mut Vec<El>,
+    ) -> El {
+        self.float(Ground::Raised, layer, |ui, layer| {
+            ui.menu_on_its_ground(least, key, trigger, open, entries, on_pick, on_sub, on_close, layer)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn menu_on_its_ground<S: 'static>(
         &self,
         least: f32,
         key: impl Into<String>,

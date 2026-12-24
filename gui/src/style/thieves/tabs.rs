@@ -10,7 +10,7 @@ use rune::{El, el, row, text};
 
 use super::palette::paper;
 
-use crate::ui::{On, Place, Shape, TabsData, TabsPlace, TabsWiring, Ui};
+use crate::ui::{Place, Shape, TabsData, TabsPlace, TabsWiring, Ui};
 
 /// How tall a Settings tab is: the segmented control's height.
 const SETTINGS_TAB: f32 = 28.0;
@@ -25,12 +25,12 @@ pub fn tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> 
         let ink = if on { paper() } else { k.c.text_muted };
         let label = text(tab.label.clone()).font(k.ty.text_small_medium).color(ink);
         let lit = ui
-            .highlight(tab.key.clone(), Shape::Tab, On::Ground, Place::PaneTab)
+            .highlight(tab.key.clone(), Shape::Tab, Place::PaneTab)
             .index(i)
             .selected(on)
             .cursor(focused == Some(i))
             .on_select(wiring.pick(i))
-            .build(label)
+            .build(|_| label)
             .no_focus_ring();
         wiring.tab(i, lit)
     });

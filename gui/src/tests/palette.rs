@@ -548,6 +548,7 @@ fn a_screen_that_registers_no_command_offers_none() {
                 std::rc::Rc::new(|_: &Phantom, _: &crate::ui::Ui, _: &proto::TorrentInfo, _| rune::el());
             let tokens = rune_kit::Kit::neutral(true);
             Built {
+                grounds: Default::default(),
                 colors: crate::style::Colors::of(&tokens),
                 spacing: crate::style::Spacing::phantom(),
                 tokens,

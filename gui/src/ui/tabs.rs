@@ -16,7 +16,7 @@ use std::rc::Rc;
 use rune::{BoolHandler, El, Tx, TxHandler, el, row, text};
 use rune_kit::SegmentedControl;
 
-use super::{On, Place, Shape, Ui, keyed};
+use super::{Place, Shape, Ui, keyed};
 
 /// Which free room of the band, either side of the link field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,10 +212,10 @@ pub(super) fn phantom_tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &
                 let color = if on { k.c.text_base } else { k.c.text_muted };
                 let label = text(tab.label.clone()).font(k.ty.text_small_medium).color(color);
                 let lit = ui
-                    .highlight(tab.key.clone(), Shape::Tab, On::Ground, Place::PaneTab)
+                    .highlight(tab.key.clone(), Shape::Tab, Place::PaneTab)
                     .selected(on)
                     .on_select(wiring.pick(i))
-                    .build(label)
+                    .build(|_| label)
                     .focus_ring(2.0, 1.0, k.c.border_focus);
                 wiring.tab(i, lit)
             });

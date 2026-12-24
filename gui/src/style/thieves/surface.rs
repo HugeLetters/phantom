@@ -12,25 +12,24 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{El, Family, LineCap, Shape, Span, TextStyle, Transition, canvas, canvas_with, col, el, rich};
-use rune_kit::Kit;
 
-use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_muted, white};
+use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_muted};
 use super::shapes::{cover, inflate, moved, noise, turned};
 use super::slabs::{Content, Quad, ROOM, Recipe, slabs};
 use super::{button, fonts};
-use crate::style::Colors;
 use crate::ui::layer::SCRIM;
 use crate::ui::wiring::Flags;
-use crate::ui::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceTokens, SurfaceWiring, Ui};
+use crate::ui::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Tokens, Ui};
 
-/// The block, whole. `parent` is Phantom's tokens in Dark.
-pub fn block(parent: (Kit, Colors)) -> Surface {
-    Surface { draw: Rc::new(draw), scrim: Rc::new(scrim), room: Rc::new(room), tokens: Some(Rc::new(tokens(parent))), exit: Some(CLOSES) }
+/// The block, whole.
+pub fn block() -> Surface {
+    Surface { draw: Rc::new(draw), scrim: Rc::new(scrim), room: Rc::new(room), exit: Some(CLOSES) }
 }
 
-/// What's on the slabs reads in the off-white, its quieter text a little greyer, all of it in the
-/// rounded face.
-fn tokens((mut k, colors): (Kit, Colors)) -> SurfaceTokens {
+/// The tokens of what's on the slabs, from Phantom's in Dark: it reads in the off-white, its quieter text
+/// a little greyer, all of it in the rounded face.
+pub fn tokens(mut tokens: Tokens) -> Tokens {
+    let k = &mut tokens.kit;
     let c = &mut k.c;
     (c.text_strong, c.text_base, c.icon_base) = (paper(), paper(), paper());
     (c.text_weak, c.text_muted, c.text_faint) = (surface_muted(), surface_muted(), surface_muted());
@@ -50,7 +49,7 @@ fn tokens((mut k, colors): (Kit, Colors)) -> SurfaceTokens {
     ] {
         *each = TextStyle { weight: 700.0, ..*each }.family(Family::Named(fonts::ROUNDED));
     }
-    SurfaceTokens { tokens: k, colors: Colors { on_chosen: Some((white(), red())), ..colors } }
+    tokens
 }
 
 /// The widest its content gets.

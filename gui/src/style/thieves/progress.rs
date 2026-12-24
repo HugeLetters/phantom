@@ -22,7 +22,7 @@ use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas_with, el, row, t
 use super::fonts;
 use super::palette::{black, cyan, deep_red, frozen, paper, red, unknown_number};
 use super::shapes::{circle, clip_convex, clip_segment, inside, moved, noise};
-use crate::ui::{Bar, ProgressData, Ui, percent};
+use crate::ui::{Bar, Ground, ProgressData, Ui, percent};
 
 /// How long a change of status takes, in seconds: half to close, half to open.
 pub const SHUTTER: f64 = 0.32;
@@ -170,7 +170,7 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     let top = whole * (1.0 - open) / 2.0;
     let window = el().pin(Some(-ENDS), Some(top), Some(-ENDS), None).h(whole * open);
     let window = if open < 1.0 { window.clip_rounded(0.0) } else { window };
-    let drawn = filled(ui, d.key, shown, d.selected).pin(Some(ENDS), Some(ROOM - top), Some(ENDS), None).h(BAR);
+    let drawn = filled(ui, d.key, shown).pin(Some(ENDS), Some(ROOM - top), Some(ENDS), None).h(BAR);
     let bar = el().key("progress-bar").grow(1.0).min_w(0.0).h(whole).child(window.child(drawn));
     // The bar's value is the torrent's own, not what the shutter still shows.
     let bar = bar.role("progressbar");
@@ -178,7 +178,7 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
         Some(v) => bar.range_value((f64::from(v) * 1e4).round() / 1e4, 0.0, 1.0).a11y_value(percent(v)),
         None => bar.a11y_hidden(),
     };
-    row().w_full().gap(GAP).center_y().child(bar).child(block(ui, shown, d.selected)).instant_changes()
+    row().w_full().gap(GAP).center_y().child(bar).child(block(ui, shown)).instant_changes()
 }
 
 /// The face of the numbers.
@@ -187,7 +187,8 @@ fn face() -> TextStyle {
 }
 
 /// The number on its block, one width for every row: "100%" as its face sets it, and even room.
-fn block(ui: &Ui, d: Drawing, selected: bool) -> El {
+fn block(ui: &Ui, d: Drawing) -> El {
+    let selected = ui.ground() == Ground::Chosen;
     let (label, ink) = number(d, selected);
     let w = (rune::text::measure("100%", &[], face(), None).0 + 2.0 * PAD + SLANT).ceil();
     let ground = move |t: f64, s: Shape| {
@@ -221,7 +222,8 @@ const TWITCH: f64 = 0.7;
 const TWITCHING: f64 = 0.08;
 
 /// The bar alone, its shadow under it.
-fn filled(ui: &Ui, key: &str, d: Drawing, selected: bool) -> El {
+fn filled(ui: &Ui, key: &str, d: Drawing) -> El {
+    let selected = ui.ground() == Ground::Chosen;
     let value = d.value.unwrap_or(0.0);
     if !d.moves || ui.reduced_motion() {
         return canvas_with(move |[w, _], _| draw(d, value, STILL, selected, w, Shape::new())).inert();

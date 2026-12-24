@@ -5,23 +5,22 @@
 //! A style's surface block ([`Surface`], [ADR 0016]) gets the pieces, places them and draws the
 //! panel, the title, the × and the scrim. Phantom's behaviour comes in the [`SurfaceWiring`]:
 //! Escape, the focus kept inside, what × does, what a screen reader hears. The block also says how
-//! much of the window its frame leaves ([`Room`]), worked out by the code that draws it, and the
-//! tokens of what's on it ([`Ui::on_surface`]). [`phantom`] is Phantom's own.
+//! much of the window its frame leaves ([`Room`]), worked out by the code that draws it. What's on it is
+//! built on a ground of its own ([`Ground::Secondary`]). [`phantom`] is Phantom's own.
 //!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
-use std::borrow::Cow;
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
 use rune::{BoolHandler, El, KeyEvent, Tx, TxHandler, col, el, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, popover};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, popover};
 
 use super::Ui;
+use super::ground::Ground;
 use super::layer::{Hung, SCRIM};
 use super::wiring::{ButtonWiring, Flags, Parts, Press, Tracked, handler};
-use crate::style::Colors;
 
 /// How far over the page a surface is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +60,7 @@ pub struct SurfaceData<'a> {
     pub gone: f32,
 }
 
-/// What a surface holds, as the screen built it with the surface's own look ([`Ui::on_surface`]).
+/// What a surface holds, as the screen built it with the surface's own `Ui`.
 #[derive(Clone)]
 pub struct SurfaceParts {
     /// A sheet's scrolls, and has the padding `s7` at its sides, inside what it clips.
@@ -96,20 +95,12 @@ pub type DrawSurface = Rc<dyn Fn(&Ui, &SurfaceData, SurfaceParts, &SurfaceWiring
 /// How much room the frame that [`DrawSurface`] draws for the same data leaves.
 pub type SurfaceRoom = Rc<dyn Fn(&Ui, &SurfaceData) -> Room>;
 
-/// The colors and fonts of what's on a surface, where they aren't the window's.
-#[derive(Clone)]
-pub struct SurfaceTokens {
-    pub tokens: Kit,
-    pub colors: Colors,
-}
-
-/// A style's surface block, whole: its frame, the room that leaves, and the tokens of what's on it.
+/// A style's surface block, whole: its frame and the room that leaves.
 #[derive(Clone)]
 pub struct Surface {
     pub draw: DrawSurface,
     pub scrim: DrawScrim,
     pub room: SurfaceRoom,
-    pub tokens: Option<Rc<SurfaceTokens>>,
     /// How many seconds it's drawn for as it leaves ([`Ui::with_exit`]); `None` leaves by Rune's exit,
     /// if `draw` sets any.
     pub exit: Option<f32>,
@@ -118,7 +109,7 @@ pub struct Surface {
 impl Surface {
     /// Phantom's.
     pub(super) fn phantom() -> Surface {
-        Surface { draw: Rc::new(phantom), scrim: Rc::new(phantom_scrim), room: Rc::new(phantom_room), tokens: None, exit: None }
+        Surface { draw: Rc::new(phantom), scrim: Rc::new(phantom_scrim), room: Rc::new(phantom_room), exit: None }
     }
 }
 
@@ -193,23 +184,26 @@ pub(super) struct Acts<S> {
 }
 
 impl Ui {
-    /// This `Ui` for what sits on a surface: in the surface's own tokens where the look's surface
-    /// has any (Phantom Thieves' off-white on its grey slabs), else this one as it is.
-    pub fn on_surface(&self, _: Level) -> Cow<'_, Ui> {
-        match &self.blocks.surface.tokens {
-            None => Cow::Borrowed(self),
-            Some(own) => Cow::Owned(Ui { k: own.tokens.clone(), colors: own.colors.clone(), ..self.clone() }),
-        }
-    }
-
     /// What the look's frame for `data` leaves.
     pub(super) fn surface_room(&self, data: &SurfaceData) -> Room {
         (self.blocks.surface.room)(self, data)
     }
 
-    /// A surface drawn as the look draws it, with its behaviour, on `layer`, the window's overlays.
-    /// What's pushed there after it is over it, and goes where it goes.
-    pub(super) fn surface<S: 'static>(&self, data: &SurfaceData, parts: SurfaceParts, acts: Acts<S>, layer: &mut Vec<El>) {
+    /// A surface drawn as the look draws it, with its behaviour, on `layer`, the window's overlays, holding
+    /// what `parts` builds with the surface's own `Ui`. What's pushed there after it is over it, and goes
+    /// where it goes.
+    pub(super) fn surface<S: 'static>(
+        &self,
+        data: &SurfaceData,
+        parts: impl FnOnce(&Ui) -> SurfaceParts,
+        acts: Acts<S>,
+        layer: &mut Vec<El>,
+    ) {
+        self.float(Ground::Secondary, layer, |ui, layer| ui.framed(data, parts(ui), acts, layer));
+    }
+
+    /// The frame round `parts`, on the surface's own ground.
+    fn framed<S: 'static>(&self, data: &SurfaceData, parts: SurfaceParts, acts: Acts<S>, layer: &mut Vec<El>) {
         let Acts { on_close, on_key } = acts;
         let sheet = data.place == SurfacePlace::Sheet;
         let key = key_of(data);

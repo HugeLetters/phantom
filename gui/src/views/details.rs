@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, On, Place, ProgressData, Tab, Table, TableColumn, TabsPlace, Tone, Ui};
+use crate::ui::{Bar, Ground, Place, ProgressData, Tab, Table, TableColumn, TabsPlace, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -398,9 +398,9 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         .cell(move |s: &Phantom, i, column| {
             let f = &files(s)[i];
             let index = f.index;
-            // On the chosen band, the look's ink.
+            // What the row sits on.
             let plain = &cui;
-            let cui = plain.on_chosen(s.pane.files.is_selected(&index.to_string()));
+            let cui = plain.on(if s.pane.files.is_selected(&index.to_string()) { Ground::Chosen } else { plain.ground() });
             match column {
                 ROOM_LEFT | ROOM_RIGHT => plain.cell(el(), Align::Start),
                 "path" if s.placing.rename.as_ref().is_some_and(|r| r.index == index && Some(r.id) == pane_id(s)) => {
@@ -435,9 +435,8 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                     let status = pane_status(s);
                     // Its torrent in the key: the same row of another torrent's files is no change of status.
                     let key = format!("file\u{0}{}\u{0}{index}", pane_id(s).unwrap_or_default());
-                    let selected = s.pane.files.is_selected(&index.to_string());
                     let bar = file_bar(Bar::of(f.progress(), status));
-                    cui.cell(cui.progress_bar(&ProgressData { key: &key, status, bar, selected }), Align::Start)
+                    cui.cell(cui.progress_bar(&ProgressData { key: &key, status, bar }), Align::Start)
                 }
                 "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
                 _ => {
@@ -455,7 +454,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
             let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
                 super::file_menu::open(s, index, press.window(), tx)
             });
-            rui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row, On::Ground, Place::List)
+            rui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row, Place::List)
                 .index(i)
                 .bleed(rui.table_room())
                 .room(rui.spacing().list_bleed)
@@ -463,7 +462,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 .selected(s.pane.files.is_selected(&key))
                 .cursor(s.screen.files_focus.marks(s.pane.files.cursor(), &key, i, files(s).iter().map(|f| f.index.to_string())))
                 .on_menu(menu)
-                .build(cells)
+                .build(|_| cells)
         })
         .on_sort(|s: &mut Phantom, column, dir, _| {
             if let Some(details) = &mut s.pane.details {

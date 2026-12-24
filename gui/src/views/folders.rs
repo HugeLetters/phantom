@@ -16,7 +16,7 @@ use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
-use crate::ui::{Asks, DialogButtons, Level, On, Place, Shape, Tone, Ui};
+use crate::ui::{Asks, DialogButtons, Place, Shape, Tone, Ui};
 
 /// The tallest the list grows before it scrolls, and at least, however short the window.
 const LIST_MAX: f32 = 340.0;
@@ -32,31 +32,33 @@ const SEPARATOR: &str = "  ›  ";
 /// `window` is the window's size, when known: the list scrolls in what it leaves.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
     let Some(f) = s.placing.folders.as_ref().filter(|_| crate::overlay::up(s) == Some(Overlay::Folders)) else { return };
-    // The tooltips are over the dialog; the rest is on it.
-    let (over, ui) = (ui, &*ui.on_surface(Level::Modal));
     let file = placing::asked_file(s, f);
     let asks = Asks { key: "folders", title: &f.title, name: file.as_deref(), window };
     let [cancel, move_, folder_name] = display::moving::place_choices();
     let presses =
         |button: El, act: fn(&mut Phantom)| button.on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || act(s)));
-    let new = presses(ui.button("folders-new", display::moving::new_folder()).on_press(placing::new_folder).build(), placing::new_folder);
-    let cancel = presses(ui.button("folders-cancel", cancel).on_press(placing::close_folders).build(), placing::close_folders);
-    let go = ui.button("folders-move", move_).primary().first_focus(f.naming.is_none()).on_press(placing::move_files);
-    let go = presses(go.build(), placing::move_files);
-    let foot = DialogButtons::new(go).cancel(cancel).other(new);
-    let list = ui
-        .list_room(
-            crate::ui::fading(
-                col()
-                    .key("folders-body")
-                    .max_h(ui.dialog_list(asks, BESIDE, LIST_MIN, LIST_MAX))
-                    .scroll(ScrollSpec { stick_bottom: false }),
+    let content = |ui: &Ui| {
+        let new =
+            presses(ui.button("folders-new", display::moving::new_folder()).on_press(placing::new_folder).build(), placing::new_folder);
+        let cancel = presses(ui.button("folders-cancel", cancel).on_press(placing::close_folders).build(), placing::close_folders);
+        let go = ui.button("folders-move", move_).primary().first_focus(f.naming.is_none()).on_press(placing::move_files);
+        let go = presses(go.build(), placing::move_files);
+        let foot = DialogButtons::new(go).cancel(cancel).other(new);
+        let list = ui
+            .list_room(
+                crate::ui::fading(
+                    col()
+                        .key("folders-body")
+                        .max_h(ui.dialog_list(asks, BESIDE, LIST_MIN, LIST_MAX))
+                        .scroll(ScrollSpec { stick_bottom: false }),
+                )
+                .padding(RING_ROOM),
+                RING_ROOM,
             )
-            .padding(RING_ROOM),
-            RING_ROOM,
-        )
-        .children(rows(f, ui, folder_name));
-    let body = col().key("folders-all").w_full().gap(4.0).child(path_bar(f, ui, ui.dialog_room(window))).child(list);
+            .children(rows(f, ui, folder_name));
+        let body = col().key("folders-all").w_full().gap(4.0).child(path_bar(f, ui, ui.dialog_room(window))).child(list);
+        (body, foot)
+    };
     let on_key = |s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx| {
         // The name field has the arrows for its text; only Return means something else there.
         if s.placing.folders.as_ref().is_some_and(|f| f.naming.is_some()) && !matches!(ev.key, Key::Enter) {
@@ -82,12 +84,12 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             _ => return_does(ev, || placing::move_files(s)),
         }
     };
-    ui.dialog(asks, body, foot, placing::close_folders, on_key, layer);
+    ui.dialog(asks, content, placing::close_folders, on_key, layer);
     if let Some(why) = f.note() {
-        over.tooltip_under("folders-new-note", "folders-new-field", display::name_problem(why), layer);
+        ui.tooltip_under("folders-new-note", "folders-new-field", display::name_problem(why), layer);
     }
     if let Some(why) = &f.refused {
-        over.tooltip_below("folders-note", "folders-move", why.words(), layer);
+        ui.tooltip_below("folders-note", "folders-move", why.words(), layer);
     }
 }
 
@@ -236,24 +238,24 @@ fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
             1 => "1 item".to_owned(),
             n => format!("{n} items"),
         };
-        // On the chosen band, the look's ink.
-        let ink = ui.on_chosen(f.cursor == Some(i));
-        let line = row()
-            .key(format!("folders-row-{i}"))
-            .w_full()
-            .h(height)
-            .center_y()
-            .gap(8.0)
-            .pl(pad)
-            .pr(pad)
-            .cursor(rune::Cursor::Pointer)
-            .child(ink.cell_text(f.folders[i].name.clone(), Tone::Normal, false))
-            .child(el().grow(1.0))
-            .child(ink.dialog_small(&items, true))
-            .child(ink.dialog_small("›", true));
+        let line = |ui: &Ui| {
+            row()
+                .key(format!("folders-row-{i}"))
+                .w_full()
+                .h(height)
+                .center_y()
+                .gap(8.0)
+                .pl(pad)
+                .pr(pad)
+                .cursor(rune::Cursor::Pointer)
+                .child(ui.cell_text(f.folders[i].name.clone(), Tone::Normal, false))
+                .child(el().grow(1.0))
+                .child(ui.dialog_small(&items, true))
+                .child(ui.dialog_small("›", true))
+        };
         // A row of a list on a dialog, chosen while the cursor is on it.
         rows.push(
-            ui.highlight(format!("folders-row-{i}"), Shape::Row, On::Float, Place::Folders)
+            ui.highlight(format!("folders-row-{i}"), Shape::Row, Place::Folders)
                 .index(i)
                 .room(ui.spacing().list_bleed)
                 .selected(f.cursor == Some(i))

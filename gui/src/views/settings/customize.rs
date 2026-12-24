@@ -34,52 +34,56 @@ pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui, window: Optio
     let [light_ui, dark_ui] = [light.ui.in_window(&s.locals), dark.ui.in_window(&s.locals)];
     let uis = [&light_ui, &dark_ui];
     let mut layer = Vec::new();
-    let header = ui.halves_header(uis[0].half_heading(false), uis[1].half_heading(true), uis);
-    let pictures = Appearance::BOTH.map(|half| Some(picture(s, icon, half, uis[index(half)])));
-    let [l, d] = pictures;
-    let mut lines =
-        vec![(header, false), (ui.halves_row("customize-icon", "Icon", Halves::Split(l, d), uis, None, Vec::new(), Fit::Aligned), false)];
-    let joinable = customize::joinable(s);
-    for setting in icon.settings {
-        let key = setting.key;
-        let joined = customize::joined(s, open, key);
-        let cells = match joined {
-            true => Halves::Joined(swatch(s, open, icon, setting, Side::Both, uis[0], &mut layer)),
-            false => {
-                let [l, d] =
-                    Appearance::BOTH.map(|half| Some(swatch(s, open, icon, setting, Side::Only(half), uis[index(half)], &mut layer)));
-                Halves::Split(l, d)
-            }
+    let content = |ui: &Ui| {
+        let header = ui.halves_header(uis[0].half_heading(false), uis[1].half_heading(true), uis);
+        let pictures = Appearance::BOTH.map(|half| Some(picture(s, icon, half, uis[index(half)])));
+        let [l, d] = pictures;
+        let mut lines = vec![
+            (header, false),
+            (ui.halves_row("customize-icon", "Icon", Halves::Split(l, d), uis, None, Vec::new(), Fit::Aligned), false),
+        ];
+        let joinable = customize::joinable(s);
+        for setting in icon.settings {
+            let key = setting.key;
+            let joined = customize::joined(s, open, key);
+            let cells = match joined {
+                true => Halves::Joined(swatch(s, open, icon, setting, Side::Both, uis[0], &mut layer)),
+                false => {
+                    let [l, d] =
+                        Appearance::BOTH.map(|half| Some(swatch(s, open, icon, setting, Side::Only(half), uis[index(half)], &mut layer)));
+                    Halves::Split(l, d)
+                }
+            };
+            let toggle = joinable.then(|| {
+                uis[1].join_control(
+                    &format!("customize-{key}"),
+                    setting.label,
+                    joined,
+                    move |s: &mut SettingsWindow| customize::split(s, key),
+                    move |s: &mut SettingsWindow| customize::join(s, key),
+                )
+            });
+            lines.push((ui.halves_row(&format!("customize-{key}"), setting.label, cells, uis, toggle, Vec::new(), Fit::Aligned), false));
+        }
+        let body = col().w_full().child(ui.halves_card(lines, uis));
+        let button = Restore {
+            key: "customize-restore",
+            apart: !joinable,
+            open: open.menu,
+            toggle: customize::toggle_menu,
+            restore: customize::restore_defaults,
+            close: customize::close_menu,
         };
-        let toggle = joinable.then(|| {
-            uis[1].join_control(
-                &format!("customize-{key}"),
-                setting.label,
-                joined,
-                move |s: &mut SettingsWindow| customize::split(s, key),
-                move |s: &mut SettingsWindow| customize::join(s, key),
-            )
-        });
-        lines.push((ui.halves_row(&format!("customize-{key}"), setting.label, cells, uis, toggle, Vec::new(), Fit::Aligned), false));
-    }
-    let body = col().w_full().child(ui.halves_card(lines, uis));
-    let button = Restore {
-        key: "customize-restore",
-        apart: !joinable,
-        open: open.menu,
-        toggle: customize::toggle_menu,
-        restore: customize::restore_defaults,
-        close: customize::close_menu,
+        let restore = restore_defaults_button(button, |side| customize::restorable(s, side), ui, &mut layer);
+        (body, Some(restore))
     };
-    let restore = restore_defaults_button(button, |side| customize::restorable(s, side), ui, &mut layer);
     ui.over_sheet(
         "customize",
         "Edit App icon",
         WIDTH,
         window,
-        body,
+        content,
         customize::escape,
-        Some(restore),
         Some(Box::new(customize::cancel)),
         customize::done,
         overlays,
@@ -148,40 +152,42 @@ fn swatch(
         move |s: &mut SettingsWindow| open_picker(s, side, key),
     );
     let Some(picker) = open.picker.as_ref().filter(|p| p.half == side && p.key == key) else { return swatch };
-    let field = ui
-        .text_field(control.clone(), &picker.field, &format!("{label} hex"))
-        .on_edit(customize::field)
-        .on_submit(|s: &mut SettingsWindow, _| submit_hex(s))
-        .height(FIELD_HEIGHT)
-        .build();
-    // One that can't follow holds the button off for the row.
-    let unfollowing = halves.iter().copied().find(|&half| !can_follow(s, icon.id, half));
-    let followable = unfollowing.is_none();
-    let original_button = ui
-        .button(format!("{control}-original"), "Original")
-        .disabled(tints.iter().all(|&t| t == Tint::Original))
-        .tab_stop()
-        .on_press(original)
-        .build();
-    let follow_button = ui
-        .button(format!("{control}-follow"), "Follow theme")
-        .disabled(tints.iter().all(|&t| t == Tint::Follow) || !followable)
-        .tab_stop()
-        .on_press(follow)
-        .build();
-    // A button that's off takes no hover: the reason is on what holds it.
-    let follow_button = match unfollowing {
-        None => follow_button,
-        Some(half) => row().key(format!("{control}-follow-why")).help(not_followed(half)).child(follow_button),
+    let parts = |ui: &Ui| {
+        let field = ui
+            .text_field(control.clone(), &picker.field, &format!("{label} hex"))
+            .on_edit(customize::field)
+            .on_submit(|s: &mut SettingsWindow, _| submit_hex(s))
+            .height(FIELD_HEIGHT)
+            .build();
+        // One that can't follow holds the button off for the row.
+        let unfollowing = halves.iter().copied().find(|&half| !can_follow(s, icon.id, half));
+        let followable = unfollowing.is_none();
+        let original_button = ui
+            .button(format!("{control}-original"), "Original")
+            .disabled(tints.iter().all(|&t| t == Tint::Original))
+            .tab_stop()
+            .on_press(original)
+            .build();
+        let follow_button = ui
+            .button(format!("{control}-follow"), "Follow theme")
+            .disabled(tints.iter().all(|&t| t == Tint::Follow) || !followable)
+            .tab_stop()
+            .on_press(follow)
+            .build();
+        // A button that's off takes no hover: the reason is on what holds it.
+        let follow_button = match unfollowing {
+            None => follow_button,
+            Some(half) => row().key(format!("{control}-follow-why")).help(not_followed(half)).child(follow_button),
+        };
+        let buttons = row().gap(ui.spacing().s3).child(original_button).child(follow_button);
+        // On a wide-color screen only: which space the hex is in.
+        let switch = (picker.gamut == Gamut::P3).then(|| {
+            ui.space_switch(&format!("{control}-space"), picker.space, move |s: &mut SettingsWindow, space| customize::set_space(s, space))
+        });
+        // With the switch the buttons are too wide to leave the field room: they take a row of their own.
+        let button_below = switch.is_some();
+        PopupParts { field, switch, button: buttons, button_below, lines: Vec::new(), most: Vec::new() }
     };
-    let buttons = row().gap(ui.spacing().s3).child(original_button).child(follow_button);
-    // On a wide-color screen only: which space the hex is in.
-    let switch = (picker.gamut == Gamut::P3).then(|| {
-        ui.space_switch(&format!("{control}-space"), picker.space, move |s: &mut SettingsWindow, space| customize::set_space(s, space))
-    });
-    // With the switch the buttons are too wide to leave the field room: they take a row of their own.
-    let button_below = switch.is_some();
-    let parts = PopupParts { field, switch, button: buttons, button_below, lines: Vec::new(), most: Vec::new() };
     ui.color_popup(
         &control,
         &swatch_key,

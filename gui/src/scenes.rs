@@ -17,7 +17,7 @@ use crate::style::theme::{self, Theme};
 use super::*;
 
 /// A scene: its name, and what sets it up in a window `W`.
-type Scene<W> = (&'static str, fn(&mut W));
+pub(crate) type Scene<W> = (&'static str, fn(&mut W));
 
 /// The main window's scenes.
 pub(crate) const MAIN: &[Scene<Phantom>] = &[
@@ -1753,6 +1753,14 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::add_image(s, &platform::app_icon::manifest_dir().join("../03-invisible-thief.png"));
         let id = s.app_icon.added.last().cloned().unwrap_or_default();
         model::settings::choose_chip(s, Some(&id), Some(theme::Appearance::Dark));
+    }),
+    // One icon in both halves, an image added: its row is chosen whole, with its chips and × on it.
+    ("settings-icons-one", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        model::settings::choose_icons(s);
+        model::settings::add_image(s, &platform::app_icon::manifest_dir().join("../03-invisible-thief.png"));
+        let id = s.app_icon.added.last().cloned().unwrap_or_default();
+        model::settings::choose_chip(s, Some(&id), None);
     }),
     ("settings-icon-row", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));

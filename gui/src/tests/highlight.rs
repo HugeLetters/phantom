@@ -11,16 +11,16 @@ use rune::{El, Env, Runtime, Tx, TxHandler, el};
 use super::FRAME;
 use crate::style::{Look, Style, ThemeHalf, begun, styles};
 use crate::ui::highlight::HIGHLIGHTS;
-use crate::ui::{HighlightFlags, Locals, On, Place, Shape, Tab, TabsPlace, Ui};
+use crate::ui::{Ground, HighlightFlags, Locals, Place, Shape, Tab, TabsPlace, Ui};
 
 /// Every shape, on what it sits, at one of Phantom's places that draws it.
-const CASES: [(Shape, On, Place); 6] = [
-    (Shape::Row, On::Ground, Place::List),
-    (Shape::Row, On::Float, Place::Folders),
-    (Shape::Item, On::Float, Place::Palette),
-    (Shape::Tab, On::Ground, Place::PaneTab),
-    (Shape::Segment, On::Ground, Place::Choice),
-    (Shape::Segment, On::Float, Place::Space),
+const CASES: [(Shape, Ground, Place); 6] = [
+    (Shape::Row, Ground::Main, Place::List),
+    (Shape::Row, Ground::Secondary, Place::Folders),
+    (Shape::Item, Ground::Raised, Place::Palette),
+    (Shape::Tab, Ground::Main, Place::PaneTab),
+    (Shape::Segment, Ground::Main, Place::Choice),
+    (Shape::Segment, Ground::Raised, Place::Space),
 ];
 
 /// Where the content is, and its size.
@@ -30,7 +30,7 @@ const SIZE: (f32, f32) = (160.0, 28.0);
 struct Window {
     ui: Ui,
     locals: Locals,
-    case: (Shape, On, Place),
+    case: (Shape, Ground, Place),
     selected: bool,
     cursor: bool,
     /// It has a press of its own that picks it; a list's row has none (the table selects it).
@@ -40,18 +40,18 @@ struct Window {
 
 fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
     s.locals.begin();
-    let ui = s.ui.in_window(&s.locals);
     let (shape, on, place) = s.case;
+    let ui = s.ui.in_window(&s.locals).on(on).into_owned();
     let picks = s.picks.clone();
     let content = match shape {
         // A tab's content is its label; the tab is as tall as its bar.
         Shape::Tab => rune::text("Files".to_owned()),
         _ => rune::row().key("content").size(SIZE.0, SIZE.1).child(rune::text("Content".to_owned())),
     };
-    let lit = ui.highlight("lit", shape, on, place).several(shape == Shape::Row && on == On::Ground).selected(s.selected).cursor(s.cursor);
+    let lit = ui.highlight("lit", shape, place).several(shape == Shape::Row && on == Ground::Main).selected(s.selected).cursor(s.cursor);
     let lit =
         if s.picks_itself { lit.on_select(TxHandler::new(move |_: &mut Window, _: &mut Tx| picks.set(picks.get() + 1))) } else { lit };
-    let lit = lit.build(content);
+    let lit = lit.build(|_| content);
     let lit = match shape {
         Shape::Tab => el().key("bar").size(SIZE.0, SIZE.1).child(lit.key("tab")),
         _ => lit,
@@ -63,7 +63,7 @@ fn poll(s: &mut Window, now: f64, tx: &mut Tx) -> bool {
     s.locals.poll(now, tx)
 }
 
-fn window(style: &'static dyn Style, case: (Shape, On, Place)) -> Runtime<Window> {
+fn window(style: &'static dyn Style, case: (Shape, Ground, Place)) -> Runtime<Window> {
     let look = Look::build(&ThemeHalf::defaults(style));
     let state = Window {
         ui: look.ui,
@@ -173,7 +173,7 @@ fn in_every_style_a_highlight_picked_hovered_or_the_cursor_draws_otherwise_than_
                 assert!(hovered != rest, "{at}: hovered draws as at rest");
             }
             // The cursor shows on a list that selects several and wherever a style draws it.
-            if case.0 == Shape::Row && case.1 == On::Ground {
+            if case.0 == Shape::Row && case.1 == Ground::Main {
                 rt.update(|s, _| (s.selected, s.cursor) = (false, true));
                 wait(&mut rt, 0.8);
                 assert!(pixels(&mut rt) != rest, "{at}: the cursor draws as at rest");
