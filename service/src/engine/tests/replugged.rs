@@ -55,7 +55,9 @@ async fn a_drive_plugged_in_again_under_another_number_keeps_its_files() {
         }
         all.push((under, id, before));
     }
-    disk.renumber();
+    if disk.renumber().is_none() {
+        return;
+    }
     for (under, id, before) in all {
         let engine = engine(under, Default::default()).await;
         if under == Under::Deleted {

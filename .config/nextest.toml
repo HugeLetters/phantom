@@ -31,10 +31,32 @@ run-wrapper = 'own-folder'
 
 [test-groups]
 cpu = { max-threads = "num-cpus" }
+# The tests that mount a disk image: `hdiutil` stops answering with several at once (#1181). CI's Mac runs
+# the group after the others, whose load does the same. `engine::tests::disk_image` fails a test left out.
+disk-image = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = 'package(gui)'
 test-group = 'cpu'
+
+[[profile.default.overrides]]
+filter = '''
+test(=engine::moving::tests::a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_block_the_next_try)
+| test(=engine::moving::tests::an_exfat_volume_takes_a_move_and_never_overwrites)
+| test(=engine::tests::a_download_on_exfat_or_fat_is_still_the_torrents_after_a_check)
+| test(=engine::tests::a_preallocated_file_is_counted_once_on_hfs_and_exfat)
+| test(=engine::tests::a_torrent_bigger_than_its_disk_is_warned_of_then_fails_when_the_disk_is_full)
+| test(=engine::tests::checks::a_torrent_on_a_read_only_drive_is_checked_and_seeded)
+| test(=engine::tests::names::a_file_too_big_for_the_drive_isnt_downloaded_and_the_rest_is)
+| test(=engine::tests::names::two_names_that_are_one_on_the_drive_are_told_apart_as_added_and_as_moved)
+| test(=engine::tests::placed::a_drive_that_tells_cases_apart_takes_a_name_in_another_case)
+| test(=engine::tests::replugged::a_drive_plugged_in_again_under_another_number_keeps_its_files)
+| test(=engine::tests::stubs::two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each)
+| test(=engine::tests::the_free_space_shown_follows_writes_and_deletes_on_the_disk)
+| test(=engine::tests::volume_inside::a_place_and_a_move_back_refused_at_a_volume_inside_the_torrents_folder_name_that_folder)
+| test(=engine::tests::volume_inside::an_undo_of_a_rename_refused_at_a_volume_inside_the_torrents_folder_names_that_folder)
+'''
+test-group = 'disk-image'
 
 [profile.budget]
 slow-timeout = { period = "20s", terminate-after = 1 }

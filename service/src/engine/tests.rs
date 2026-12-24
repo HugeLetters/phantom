@@ -13,6 +13,9 @@ use proto::{
 use tempfile::TempDir;
 use tokio::sync::oneshot;
 
+#[cfg(target_os = "macos")]
+use disk_image::SmallDisk;
+
 use super::actor::Message;
 use super::{Config, Destination, Engine, Failure, Fetched, Source, first_failure, prepare, stopping};
 
@@ -3114,180 +3117,6 @@ mod add_source_is_accepted {
             };
             let expected = librqbit::Magnet::parse(&format!("magnet:?xt=urn:btih:{info_hash}")).unwrap().as_id20().unwrap().as_string();
             prop_assert_eq!(prepared.unwrap().info_hash, expected);
-        }
-    }
-}
-
-/// A disk image, mounted in `dir` out of Finder's sight, and detached when dropped. macOS only:
-/// `hdiutil` makes it.
-#[cfg(target_os = "macos")]
-struct SmallDisk {
-    image: PathBuf,
-    mount: PathBuf,
-    /// The RAM disks [`SmallDisk::renumber`] plugged in.
-    others: Vec<String>,
-}
-
-/// Runs `hdiutil`, one at a time across the tests: two at once can fail with "Resource busy", and then it's
-/// tried again.
-#[cfg(target_os = "macos")]
-pub(super) fn hdiutil(args: &[&str]) -> String {
-    try_hdiutil(args, None).unwrap_or_else(|said| panic!("hdiutil {args:?}: {said}"))
-}
-
-/// What `hdiutil attach` says when a runner can't mount an image's file system (#1181): a macOS CI VM does
-/// so for exFAT and FAT, after a minute or more.
-#[cfg(target_os = "macos")]
-const UNMOUNTABLE: &str = "no mountable file systems";
-
-/// Attaches an image through [`hdiutil`]. None, with the reason printed, where the runner can't mount it:
-/// the test skips (only on that answer; any other failure panics).
-#[cfg(target_os = "macos")]
-pub(super) fn attach(args: &[&str]) -> Option<String> {
-    // A runner whose disk arbitration is stuck (#1181) gave no answer once, and won't now.
-    if WEDGED.load(std::sync::atomic::Ordering::SeqCst) {
-        return skipped(args, Err(format!("{UNMOUNTABLE}: an earlier hdiutil gave no answer")));
-    }
-    skipped(args, try_hdiutil(args, Some(ATTACH_WITHIN)))
-}
-
-#[cfg(target_os = "macos")]
-fn skipped(args: &[&str], tried: Result<String, String>) -> Option<String> {
-    match tried {
-        Ok(out) => Some(out),
-        Err(said) if said.contains(UNMOUNTABLE) => {
-            eprintln!("skipped: this runner can't mount the image: hdiutil {args:?}: {}", said.trim());
-            None
-        }
-        Err(said) => panic!("hdiutil {args:?}: {said}"),
-    }
-}
-
-/// How long a runner gets to answer an image's attach, the call that can skip: a healthy one takes seconds, a stuck one (#1181) minutes.
-#[cfg(target_os = "macos")]
-const ATTACH_WITHIN: Duration = Duration::from_secs(30);
-
-/// Set once an `hdiutil` call got no answer in time: the rest of the run's images are skipped at once.
-#[cfg(target_os = "macos")]
-static WEDGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// `hdiutil args`, killed and None if it hasn't ended within `within` (None: it's waited for).
-#[cfg(target_os = "macos")]
-fn hdiutil_within(args: &[&str], within: Option<Duration>) -> Option<std::process::Output> {
-    let child = std::process::Command::new("hdiutil")
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let pid = child.id();
-    let (done, answer) = std::sync::mpsc::channel();
-    std::thread::spawn(move || done.send(child.wait_with_output().unwrap()));
-    let Some(within) = within else { return answer.recv().ok() };
-    answer.recv_timeout(within).ok().or_else(|| {
-        let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
-        None
-    })
-}
-
-/// [`hdiutil`], and what it said on stderr if it failed.
-#[cfg(target_os = "macos")]
-fn try_hdiutil(args: &[&str], within: Option<Duration>) -> Result<String, String> {
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut out = None;
-    for _ in 0..5 {
-        let _spawning = crate::spawn_lock::spawning();
-        let Some(tried) = hdiutil_within(args, within) else {
-            WEDGED.store(true, std::sync::atomic::Ordering::SeqCst);
-            return Err(format!("{UNMOUNTABLE}: hdiutil gave no answer in {within:?}"));
-        };
-        let busy = String::from_utf8_lossy(&tried.stderr).contains("busy");
-        out = Some(tried);
-        if !busy {
-            break;
-        }
-        std::thread::sleep(Duration::from_secs(1));
-    }
-    let out = out.expect("tried");
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
-    }
-    Ok(String::from_utf8(out.stdout).unwrap())
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn a_runner_that_cant_mount_an_image_skips_and_any_other_failure_fails() {
-    let said = "hdiutil: attach failed - no mountable file systems\n";
-    assert_eq!(skipped(&["attach"], Err(said.into())), None);
-    assert_eq!(skipped(&["attach"], Ok("/dev/disk9".into())).as_deref(), Some("/dev/disk9"));
-    let other = std::panic::catch_unwind(|| skipped(&["attach"], Err("hdiutil: attach failed - Resource busy\n".into())));
-    assert!(other.is_err());
-}
-
-#[cfg(target_os = "macos")]
-impl SmallDisk {
-    /// 4 MB of HFS+. None where the runner can't mount it (#1181): the test skips.
-    fn new(dir: &Path) -> Option<Self> {
-        Self::of(dir, "4m", "HFS+")
-    }
-
-    /// `size` (as hdiutil takes it) of file system `fs`. None where the runner can't mount it (#1181): the
-    /// test skips.
-    fn of(dir: &Path, size: &str, fs: &str) -> Option<Self> {
-        let name: String = fs.chars().filter(char::is_ascii_alphanumeric).collect();
-        let image = dir.join(format!("{name}.dmg"));
-        let mount = dir.join(&name);
-        // A stuck runner doesn't answer a create either: it goes through the same skip.
-        attach(&["create", "-quiet", "-size", size, "-fs", fs, "-volname", "PhantomTest", image.to_str().unwrap()])?;
-        attach(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()])?;
-        Some(Self { image, mount, others: Vec::new() })
-    }
-
-    /// Unplugs it, other drives taking its number, and plugs it in again under another one.
-    fn renumber(&mut self) {
-        use std::os::unix::fs::MetadataExt;
-        let mount = self.mount.clone();
-        let number = || std::fs::metadata(&mount).unwrap().dev();
-        let was = number();
-        for _ in 0..10 {
-            hdiutil(&["detach", "-quiet", "-force", mount.to_str().unwrap()]);
-            self.others.push(hdiutil(&["attach", "-nomount", "ram://2048"]).trim().to_owned());
-            self.plug();
-            if number() != was {
-                return;
-            }
-        }
-        panic!("the drive kept its number");
-    }
-
-    fn plug(&self) {
-        attach(&["attach", "-quiet", "-nobrowse", "-mountpoint", self.mount.to_str().unwrap(), self.image.to_str().unwrap()])
-            .expect("an image that mounted mounts again");
-    }
-
-    /// The same disk, attached again so that nothing can be written to it.
-    fn read_only(self) -> Self {
-        hdiutil(&["detach", "-quiet", "-force", self.mount.to_str().unwrap()]);
-        attach(&["attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", self.mount.to_str().unwrap(), self.image.to_str().unwrap()])
-            .expect("an image that mounted mounts again");
-        self
-    }
-
-    /// What the service reads: Finder's figure (`space::disk`), which for an image volume may be
-    /// `statfs`'s own.
-    fn free(&self) -> u64 {
-        crate::platform::disk(&self.mount, crate::platform::Fresh::Now).expect("mounted").free_bytes
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl Drop for SmallDisk {
-    fn drop(&mut self) {
-        for disk in std::iter::once(self.mount.to_str().unwrap()).chain(self.others.iter().map(String::as_str)) {
-            let _ = std::panic::catch_unwind(|| hdiutil(&["detach", "-quiet", "-force", disk]));
         }
     }
 }
@@ -6734,6 +6563,8 @@ mod crashed;
 mod cut_add;
 mod delete_cut_short;
 mod deny;
+#[cfg(target_os = "macos")]
+pub(super) mod disk_image;
 mod edited;
 mod file_order;
 mod folders;

@@ -131,19 +131,29 @@ jobs:
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
       # The FSEvents watcher test never sees a change on the hosted runner's VM (fails twice, 137 s
       # each, though it passes on a Mac): it runs alone below, where its failure doesn't fail the job.
-      - name: Tests (all but the FSEvents watcher test)
+      - name: Tests (all but the FSEvents watcher and disk-image tests)
         if: steps.scope.outputs.scope != 'none'
         env:
           PACKAGES: ${{ steps.scope.outputs.scope == 'gui' && 'package(gui)' || 'all()' }}
         run: >
           cargo nextest run --workspace --no-fail-fast
-          -E "($PACKAGES) and not test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check)"
+          -E "($PACKAGES) and not group(=disk-image) and not test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check)"
+      # With nothing beside them: under the other tests' load the runner's hdiutil stops answering (#1181).
+      - name: Disk-image tests
+        if: ${{ !cancelled() && steps.scope.outputs.scope == 'all' }}
+        run: cargo nextest run --workspace --no-fail-fast -E 'group(=disk-image)'
       - name: FSEvents watcher test (continue-on-error, FSEvents is silent on the hosted runner)
         if: steps.scope.outputs.scope == 'all'
         continue-on-error: true
         run: >
           cargo nextest run -p service --retries 0
           -E 'test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check)'
+      # `engine::tests::disk_image` lists them: this runner couldn't mount their image.
+      - name: Disk-image tests skipped
+        if: ${{ !cancelled() }}
+        run: |
+          skips="$RUNNER_TEMP/disk-image-skips"
+          [ ! -s "$skips" ] || sort -u "$skips" | sed 's/^/::warning title=Disk-image test skipped::/'
       - name: AppKit and open-event tests
         if: ${{ !cancelled() && steps.scope.outputs.scope != 'none' }}
         run: cargo test -p gui --test appkit --test open_events
