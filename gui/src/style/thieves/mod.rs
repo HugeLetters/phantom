@@ -65,7 +65,7 @@ impl Style for Thieves {
                 highlight: Some(Rc::new(highlight::highlight)),
                 progress_bar: Some(Rc::new(progress::bar)),
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
-                surface: Some(surface::block((parent.tokens.clone(), parent.colors))),
+                surface: Some(surface::block((parent.tokens.clone(), parent.colors.clone()))),
                 ..Default::default()
             },
             // What sits on the red band reads in paper, as the design's selected rows and tabs do.
