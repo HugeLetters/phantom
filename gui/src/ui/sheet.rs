@@ -419,7 +419,6 @@ impl Ui {
     /// last is as wide as a "Save as…" button, the widest it holds.
     #[allow(clippy::too_many_arguments)]
     pub fn theme_row(&self, key: &str, name: &str, both: Option<El>, light: El, dark: El, edit: El, last: El) -> El {
-        let k = &self.k;
         let name = self.text(Role::Text, name).large().cut(Cut::Wrap).build().grow(1.0).min_w(96.0);
         let both = both.unwrap_or_else(|| el().key("no-both").size(CHIP, CHIP).a11y_hidden());
         // An unseen "Save as…" in the same cell sets its width; the real button fills it.
@@ -778,7 +777,6 @@ impl Ui {
     /// [`Ui::setting_row_in`] with its lines under the label already built: a note
     /// ([`Ui::setting_note`]) or a path ([`Ui::path`]).
     pub fn setting_row_under(&self, key: &str, label: &str, control: El, notes: Vec<El>, fit: Fit) -> El {
-        let k = &self.k;
         let name = |cut: Cut| self.text(Role::Text, label).large().cut(cut).build();
         // Beside its control, a row's notes sit tight under its label and the control is centred
         // against both; a row of one line is as tall as before.

@@ -27,7 +27,7 @@ use crate::model::Phantom;
 use crate::model::moving::{
     Clash, apply_to_rest, cancel, choose, close_name, explain, rename, reveal, show_all, show_in_list, submit_name,
 };
-use crate::ui::{Asks, DialogButtons, FileLine, Icon, Ui};
+use crate::ui::{Asks, DialogButtons, FileLine, Icon, Role, Ui};
 
 /// What a line's Reveal in Finder button and the gaps before it take (the Replace dialog's too).
 pub(super) const REVEAL: f32 = 36.0;

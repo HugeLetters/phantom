@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use rune::{El, KeyEvent, Tx, col, el, row, text};
+use rune::{El, KeyEvent, Tx, col, el, row};
 
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Cut, Role, Ui};
