@@ -61,16 +61,27 @@
      bend either side until the two agree.
    - **Before proposing any behaviour**, search the ADRs and issues' "Decided:" lines for the topic, and
      quote any earlier decision in the proposal.
-4. **Checks:** three tiers; CI does the wide ones, so you don't.
-   1. *Local, while working:* `cargo fmt`; the tests your change adds or touches (a new one seen
-      failing before it passes); `cargo check` of the touched crates. Apart from 1b, don't run the
-      full workspace, clippy or the Windows check locally unless CI is down. Only what CI can't do stays local:
-      stills and GIFs (step 5), measurements, Linux desktop checks, installing a build.
-   1b. *Early feedback, optional:* before pushing, `scripts/heavy.sh --if-free <seconds> cargo nextest
-      run --workspace` (and `cargo clippy --workspace --all-targets -- -D warnings`: a warning fails, as in CI) takes a slot only if one is
-      free right now; otherwise it exits 75 at once and you rely on CI. A quiet machine finishes the
-      suite in about a minute, CI in 5–12. It never replaces CI.
-   2. *PR CI* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint (fmt, clippy
+4. **Checks:** run what your change can break; CI runs the full suite, once per PR.
+   1. *Local, while working:* `cargo fmt`; `cargo check` of the touched crates; the tests your change
+      adds or touches (a new one seen failing before it passes); and the row below that matches.
+      Each command goes after `scripts/heavy.sh <seconds>`.
+
+      | Changed | Run |
+      | --- | --- |
+      | a style (`gui/src/style/`) | `cargo nextest run --workspace -E 'package(gui) and test(/thieves\|wired\|highlight\|style/)'` |
+      | a view | `cargo nextest run --workspace -E 'package(gui) and test(/<screen>/)'`, e.g. `settings`, `files` |
+      | the GUI's model (`gui/src/model*`) | `cargo nextest run -p gui` |
+      | the service | `cargo nextest run -p service` |
+      | a shared crate (`lifecycle`, `proto`, …) | `cargo nextest run --workspace -E 'rdeps(<crate>)'` |
+      | scripts only | the script's own `scripts/test-*.sh`, if it has one; no cargo |
+
+      The whole workspace, clippy and the Windows check run locally only for engine work or with CI
+      down. Also local, because CI can't do them: stills and GIFs (step 5), measurements, Linux
+      desktop checks, installing a build.
+   1b. *Early feedback on engine work, optional:* before pushing, `scripts/heavy.sh --if-free <seconds>
+      cargo nextest run --workspace` (and `cargo clippy --workspace --all-targets -- -D warnings`: a
+      warning fails, as in CI) takes a slot only if one is free right now; otherwise it exits 75 at
+      once and you rely on CI. It never replaces CI.   2. *PR CI* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint (fmt, clippy
       `-D warnings`), Linux tests, macOS tests (with `appkit` and `open_events`), Windows (a real
       MSVC `cargo check`). All but macOS are required, as is *Long runs* below; macOS isn't,
       because its runners are often short (a quarter of runs get none). An engine-model case goes
@@ -89,9 +100,10 @@
       A conflict means rebase. A known flake gets one rerun
       (`gh run rerun --failed`); a second failure is real, or goes to its flake issue with the log.
       Don't merge on a red macOS job: a failure there is a failure. If it gets no runner (cancelled
-      with no steps run), rerun it once; if that gets none either, run the macOS part locally
-      (`PHANTOM_HEAVY_WHERE=mac scripts/heavy.sh <seconds> cargo nextest run --workspace`, then
-      `cargo test -p gui --test appkit --test open_events`) and say so in the PR.
+      with no steps run), rerun it once; if that gets none either, run the macOS part once,
+      headless, on the Mac (warm since #1382):
+      `PHANTOM_HEAVY_WHERE=mac scripts/heavy.sh <seconds> cargo nextest run --workspace`, then
+      `cargo test -p gui --test appkit --test open_events`. Say so in the PR.
    3. *Master CI:* after every merge the same workflow runs the long runs again. A failure
       reaches the desk through the existing automation. Run a long run locally only to reproduce
       a CI failure, with its seed (`PROPTEST_CASES` as in CI).
@@ -193,11 +205,8 @@
    from `proptest-regressions/` in the same PR. Every property test in a source file replays every
    seed in that file's regressions file, on top of its cases, and a seed is an RNG seed: once the
    generator changes it draws another case, so it no longer pins the bug.
-5. **Artifacts:** for every user-visible change, render the real app headlessly (a debug build, or
-   for stills of an optimized one a prerelease build, `PHANTOM_HEAVY_WHERE=mac scripts/heavy.sh 3600
-   cargo build --release`: `gui`'s feature `headless` is on by default; what users install is built
-   with `--no-default-features`, which has no headless run, #778):
-   - stills: `target/debug/phantom-gui --snap out.png --scene <scene> --size 960x600 --scale 2`
+5. **Artifacts:** for every user-visible change, render the real app headlessly, from a debug build,
+   never `--release` (`gui`'s feature `headless` is on by default):   - stills: `target/debug/phantom-gui --snap out.png --scene <scene> --size 960x600 --scale 2`
      (both `--theme dark` and `light` when colors change), plus the 640x320 minimum size. Add
      `--at 0.5` when the scene shows anything the service sends later, such as a torrent's files:
      the first frame has none yet;
