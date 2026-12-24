@@ -51,7 +51,7 @@ fn decided(fake: &MemoryService, event: &Event) -> Result<rules::State, proto::R
     if !restarts {
         return Ok(after);
     }
-    let started = Observed::Started(fake.starting(after.settings.listen_port));
+    let started = Observed::Started(fake.starting(after.settings.listen_port).port);
     Ok(rules::decide(&after, &Event::Observed(started)).expect("never refused"))
 }
 
@@ -87,7 +87,7 @@ proptest! {
                         (&stored.default_destination, stored.upnp, stored.keep_awake, stored.speed_limits, stored.seeding),
                         "answered as kept"
                     );
-                    prop_assert_eq!(Some(settings.listen_port), stored.listen_port.sent(), "listening as started");
+                    prop_assert_eq!(Some(settings.listen_port), stored.listen_port, "listening as started");
                     prop_assert_eq!(fake.snapshot().settings.unwrap().changes, decided.changes.listed(), "listing what it keeps");
                 }
                 (answer, decided) => prop_assert!(false, "answered {:?}, decided {:?}", answer, decided),

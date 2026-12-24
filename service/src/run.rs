@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use proto::{Refusal, Request, Response, ServiceError, Setting};
-use settings_changes as rules;
+use settings_changes::{self as rules, port::Listening};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, info, warn};
@@ -111,12 +111,12 @@ impl Running {
     /// turn. A port newly picked is in `settings` once it has started, not saved: the caller keeps
     /// it ([`settings::save`]), so a start that fails keeps nothing of it (#771).
     pub(crate) async fn start(dir: &std::path::Path, settings: &mut Settings, carried: engine::WaitingMoves) -> Result<Self> {
-        let settings::Listening { on: port, sent: listen_port, setting } = settings::start_listening(settings.listen_port)?;
-        info!(port, upnp = settings.upnp, "peer listener");
+        let Listening { port, on } = settings::start_listening(settings.listen_port)?;
+        info!(port = on, upnp = settings.upnp, "peer listener");
         let engine = Engine::start(engine::Config::new(
             dir.to_owned(),
             download_dir(),
-            port.get(),
+            on.get(),
             settings.upnp,
             settings.speed_limits,
             settings.seeding.into(),
@@ -124,8 +124,8 @@ impl Running {
         .await?;
         engine.set_default_destination(settings.default_destination.clone()).await;
         engine.resume(carried).await;
-        settings.listen_port = setting;
-        Ok(Self::new(engine, port, listen_port))
+        settings.listen_port = Some(port);
+        Ok(Self::new(engine, on, port))
     }
 }
 
@@ -950,7 +950,7 @@ mod set_tests {
         // The port saved, taken meanwhile: a start picks another.
         let taken = std::net::TcpListener::bind((platform::any_address(), 0)).unwrap();
         let port = NonZeroU16::new(taken.local_addr().unwrap().port()).unwrap();
-        let saved = Settings { listen_port: settings_changes::port::State::Picked(port), ..Settings::default() };
+        let saved = Settings { listen_port: Some(proto::ListenPort::Picked(port)), ..Settings::default() };
         settings::save(&saved, dir.path()).unwrap();
         // The next engine can't start: its session folder is a file.
         std::fs::write(dir.path().join("session"), b"").unwrap();

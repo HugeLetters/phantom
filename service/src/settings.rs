@@ -14,10 +14,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use proto::files;
 use proto::tolerant::{self, Decoded};
-use proto::{AbsolutePath, Ratio, SeedTime, SeedingLimits, SpeedLimit, SpeedLimits};
+use proto::{AbsolutePath, ListenPort, Ratio, SeedTime, SeedingLimits, SpeedLimit, SpeedLimits};
 use serde::{Deserialize, Serialize};
 pub use settings_changes::Settings;
-use settings_changes::port::{self, Do, Event, Observed, State as ListenPort};
+use settings_changes::port::{self, Listening};
 use tracing::{info, warn};
 
 /// `settings.json` as written, the same since before [`ListenPort`]: its port is two fields, 0
@@ -47,9 +47,9 @@ impl Default for File {
 impl From<File> for Settings {
     fn from(file: File) -> Self {
         let listen_port = match (NonZeroU16::new(file.listen_port), file.listen_port_pinned) {
-            (None, _) => ListenPort::Unpicked,
-            (Some(port), false) => ListenPort::Picked(port),
-            (Some(port), true) => ListenPort::Pinned(port),
+            (None, _) => None,
+            (Some(port), false) => Some(ListenPort::Picked(port)),
+            (Some(port), true) => Some(ListenPort::Pinned(port)),
         };
         Self {
             listen_port,
@@ -65,8 +65,8 @@ impl From<File> for Settings {
 impl From<Settings> for File {
     fn from(settings: Settings) -> Self {
         Self {
-            listen_port: settings.listen_port.port().map_or(0, NonZeroU16::get),
-            listen_port_pinned: matches!(settings.listen_port, ListenPort::Pinned(_)),
+            listen_port: settings.listen_port.map_or(0, |port| port.port().get()),
+            listen_port_pinned: matches!(settings.listen_port, Some(ListenPort::Pinned(_))),
             upnp: settings.upnp,
             default_destination: settings.default_destination,
             keep_awake: settings.keep_awake,
@@ -105,40 +105,23 @@ pub fn keep_port(settings: &Settings, dir: &Path) {
     }
 }
 
-/// What a start listens on ([`start_listening`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Listening {
-    /// The port the engine listens on.
-    pub on: NonZeroU16,
-    /// The port setting as clients see it.
-    pub sent: proto::ListenPort,
-    /// The port setting after the start: a port newly picked, kept once the engine is up.
-    pub setting: ListenPort,
-}
-
-/// What a start with the port setting `listen_port` listens on, decided by the [`port`] machine
-/// from whether the port is free. Nothing is saved: a port newly picked is kept by the caller,
+/// What a start with the port setting `listen_port` listens on, decided by
+/// [`port::start`] from whether the port is free. Nothing is saved: a port newly picked is kept by the caller,
 /// once the engine has started on it.
 // Port policy: a random port is picked once and kept, so a forward the user set up by hand on
 // their router keeps working across restarts. A port the user set (pinned) is never changed. UPnP
 // is on by default, as in Transmission and qBittorrent, so most routers forward the port without
 // the user doing anything.
-pub fn start_listening(listen_port: ListenPort) -> Result<Listening> {
-    let free = listen_port.port().is_some_and(port_is_free);
-    let observed = Observed::Starting { free, fresh: random_free_port()? };
-    let Ok(decided) = port::decide(&listen_port, &Event::Observed(observed));
-    if decided != listen_port {
-        info!(old = ?listen_port, new = ?decided, "picked a listen port");
+pub fn start_listening(listen_port: Option<ListenPort>) -> Result<Listening> {
+    let free = listen_port.is_some_and(|port| port_is_free(port.port()));
+    let listening = port::start(listen_port, free, random_free_port()?);
+    if listen_port != Some(listening.port) {
+        info!(old = ?listen_port, new = ?listening.port, "picked a listen port");
     }
-    let sent = decided.sent().context("no listen port after a start")?;
-    let on = match port::next(&decided, &observed).context("no listen port after a start")? {
-        Do::Listen(on) => on,
-        Do::ListenTemporarily(on) => {
-            warn!(pinned = ?decided, temporary = on, "pinned listen port is taken, using a temporary one");
-            on
-        }
-    };
-    Ok(Listening { on, sent, setting: decided })
+    if listening.on != listening.port.port() {
+        warn!(pinned = ?listening.port, temporary = listening.on, "pinned listen port is taken, using a temporary one");
+    }
+    Ok(listening)
 }
 
 fn path(dir: &Path) -> PathBuf {
@@ -162,9 +145,9 @@ mod tests {
 
     use super::*;
 
-    fn listen_port() -> impl Strategy<Value = ListenPort> {
+    fn listen_port() -> impl Strategy<Value = Option<ListenPort>> {
         let port = || (1..=u16::MAX).prop_map(|p| NonZeroU16::new(p).unwrap());
-        prop_oneof![Just(ListenPort::Unpicked), port().prop_map(ListenPort::Picked), port().prop_map(ListenPort::Pinned)]
+        proptest::option::of(prop_oneof![port().prop_map(ListenPort::Picked), port().prop_map(ListenPort::Pinned)])
     }
 
     fn settings() -> impl Strategy<Value = Settings> {
@@ -227,7 +210,7 @@ mod tests {
   "seed_time": 90
 }"#;
         let settings = Settings {
-            listen_port: ListenPort::Pinned(NonZeroU16::new(51413).unwrap()),
+            listen_port: Some(ListenPort::Pinned(NonZeroU16::new(51413).unwrap())),
             upnp: false,
             default_destination: Some(AbsolutePath::new("/Volumes/Media").unwrap()),
             keep_awake: true,
@@ -257,7 +240,7 @@ mod tests {
             file["listen_port_pinned"] = "yes".into();
             std::fs::write(path(dir.path()), serde_json::to_vec(&file).unwrap()).unwrap();
             let loaded = load(dir.path()).unwrap();
-            let listen_port = settings.listen_port.port().map_or(ListenPort::Unpicked, ListenPort::Picked);
+            let listen_port = settings.listen_port.map(|port| ListenPort::Picked(port.port()));
             prop_assert_eq!(loaded, Decoded { value: Settings { listen_port, ..settings }, reset: vec![] });
             prop_assert!(!files::invalid_copy(&path(dir.path())).exists());
         }
@@ -268,9 +251,9 @@ mod tests {
             let file = serde_json::json!({ "listen_port": port, "listen_port_pinned": pinned });
             let loaded = tolerant::decode::<File>(&serde_json::to_vec(&file).unwrap(), &INTERNAL);
             let expected = match NonZeroU16::new(port) {
-                None => ListenPort::Unpicked,
-                Some(port) if pinned => ListenPort::Pinned(port),
-                Some(port) => ListenPort::Picked(port),
+                None => None,
+                Some(port) if pinned => Some(ListenPort::Pinned(port)),
+                Some(port) => Some(ListenPort::Picked(port)),
             };
             prop_assert_eq!(Settings::from(loaded.value).listen_port, expected);
             prop_assert!(loaded.reset.is_empty());
@@ -279,29 +262,27 @@ mod tests {
         /// A start against real sockets: the port it listens on is the state's when free; a picked
         /// port that's taken is replaced, a pinned one kept.
         #[test]
-        fn a_start_listens_where_the_machine_says(listen_port in listen_port(), taken in any::<bool>()) {
+        fn a_start_listens_where_the_port_rule_says(listen_port in listen_port(), taken in any::<bool>()) {
             let _ports = ports_lock();
             let _no_spawns = crate::spawn_lock::rebinding();
             // A port that's free, held while `taken`.
             let (holder, free) = outside_ephemeral();
             let _held = taken.then_some(holder);
-            let listen_port = match listen_port {
-                ListenPort::Unpicked => ListenPort::Unpicked,
+            let listen_port = listen_port.map(|port| match port {
                 ListenPort::Picked(_) => ListenPort::Picked(free),
                 ListenPort::Pinned(_) => ListenPort::Pinned(free),
-            };
-            let Listening { on: port, setting, .. } = start_listening(listen_port).unwrap();
+            });
+            let Listening { port, on } = start_listening(listen_port).unwrap();
             match listen_port {
-                ListenPort::Unpicked => prop_assert_eq!(setting, ListenPort::Picked(port)),
-                ListenPort::Picked(p) if !taken => prop_assert_eq!((setting, port), (ListenPort::Picked(p), p)),
-                ListenPort::Picked(p) => {
-                    prop_assert_eq!(setting, ListenPort::Picked(port));
-                    prop_assert_ne!(port, p);
+                None => prop_assert_eq!(port, ListenPort::Picked(on)),
+                Some(saved) if !taken => prop_assert_eq!((port, on), (saved, free)),
+                Some(ListenPort::Picked(_)) => {
+                    prop_assert_eq!(port, ListenPort::Picked(on));
+                    prop_assert_ne!(on, free);
                 }
-                ListenPort::Pinned(p) if !taken => prop_assert_eq!((setting, port), (listen_port, p)),
-                ListenPort::Pinned(p) => {
-                    prop_assert_eq!(setting, listen_port);
-                    prop_assert_ne!(port, p);
+                Some(ListenPort::Pinned(_)) => {
+                    prop_assert_eq!(port, ListenPort::Pinned(free));
+                    prop_assert_ne!(on, free);
                 }
             }
         }

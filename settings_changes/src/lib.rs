@@ -2,7 +2,7 @@
 //! client's `SetSetting` or `UndoSetting` does to them, and what the service carries out so the
 //! engine runs with them. Its [`State`] is the [`Settings`] and the
 //! [`Changes`] an `UndoSetting` takes back. [`decide`] holds every rule of a change: what each
-//! setting's value is (a default for `None`, the port as [`port`] decides it), what's refused and
+//! setting's value is (a default for `None`; an unset port stays, picked rather than pinned), what's refused and
 //! why (a limit out of range; a folder that can't be reached, a fact the shell looks up and sends
 //! with the command), and which changes count (one that changes the value). [`next`] says what
 //! makes the world (what the engine and the keeping awake were last told) match: a [`Do`] at a time,
@@ -21,15 +21,14 @@ pub mod port;
 
 use std::collections::VecDeque;
 
-use port::State as ListenPort;
-use proto::{AbsolutePath, Refusal, SeedingLimits, Setting, SettingChange, SettingName, SpeedLimits, Unavailable};
+use proto::{AbsolutePath, ListenPort, Refusal, SeedingLimits, Setting, SettingChange, SettingName, SpeedLimits, Unavailable};
 
 /// The service's settings: plain data. The service keeps them in `settings.json`, in a format of
 /// its own (`service/src/settings.rs`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    /// Port for incoming peer connections ([`port`]).
-    pub listen_port: ListenPort,
+    /// Port for incoming peer connections ([`port`]); `None`: not picked yet, until the first start.
+    pub listen_port: Option<ListenPort>,
     /// Ask the router to forward the port to us.
     pub upnp: bool,
     /// Where an add that names no destination goes. None: clients ask on every add.
@@ -45,7 +44,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            listen_port: ListenPort::Unpicked,
+            listen_port: None,
             upnp: true,
             default_destination: None,
             keep_awake: false,
@@ -111,8 +110,8 @@ impl Command {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Observed {
-    /// The engine started (again): the port it decided ([`port::Observed::Starting`]).
-    Started(port::Observed),
+    /// The engine started (again): the port setting after it ([`port::start`]).
+    Started(ListenPort),
 }
 
 /// What the shell carries out so the world runs with the settings.
@@ -147,9 +146,8 @@ pub fn decide(state: &State, event: &Event) -> Result<State, Refusal> {
             let (change, was) = changes.take_newest().ok_or(Refusal::NothingToUndo)?;
             Ok(State { settings: restored(change.name, &state.settings, &was), changes })
         }
-        Event::Observed(Observed::Started(started)) => {
-            let Ok(listen_port) = port::decide(&state.settings.listen_port, &port::Event::Observed(*started));
-            Ok(State { settings: Settings { listen_port, ..state.settings.clone() }, changes: state.changes.clone() })
+        Event::Observed(Observed::Started(port)) => {
+            Ok(State { settings: Settings { listen_port: Some(*port), ..state.settings.clone() }, changes: state.changes.clone() })
         }
     }
 }
@@ -163,11 +161,8 @@ fn set(settings: &Settings, setting: &Setting, unreachable: Option<&Unavailable>
             None => new.default_destination = Some(folder.clone()),
         },
         Setting::DefaultDestination(None) => new.default_destination = None,
-        Setting::ListenPort(port) => {
-            let command = port.map_or(port::Command::Unset, port::Command::Set);
-            let Ok(decided) = port::decide(&new.listen_port, &port::Event::Command(command));
-            new.listen_port = decided;
-        }
+        Setting::ListenPort(Some(port)) => new.listen_port = Some(ListenPort::Pinned(*port)),
+        Setting::ListenPort(None) => new.listen_port = new.listen_port.map(|kept| ListenPort::Picked(kept.port())),
         Setting::Upnp(upnp) => new.upnp = upnp.unwrap_or(Settings::default().upnp),
         Setting::KeepAwake(on) => new.keep_awake = on.unwrap_or(Settings::default().keep_awake),
         Setting::SeedRatio(ratio) => new.seeding.ratio = *ratio,

@@ -47,10 +47,13 @@ use lifecycle::seeding::Meter;
 use lifecycle::{Do, Event, Librqbit, Observation, Phase, State, Wants, counting};
 use proto::layout::Spelling;
 use proto::{
-    AbsolutePath, AddSource, Added, Content, Details, File, Kept, KeptWhy, Needs, Priority, Refusal, Setting, Settings, Snapshot, Status,
-    TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal, Unavailable, UndoAction, Undoable, Volume,
+    AbsolutePath, AddSource, Added, Content, Details, File, Kept, KeptWhy, ListenPort, Needs, Priority, Refusal, Setting, Settings,
+    Snapshot, Status, TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal, Unavailable, UndoAction, Undoable, Volume,
 };
-use settings_changes::{self as rules, port};
+use settings_changes::{
+    self as rules,
+    port::{self, Listening},
+};
 
 use client::Failure;
 
@@ -1113,16 +1116,12 @@ impl MemoryService {
     /// temporary port.
     fn current_settings(&self) -> Settings {
         let stored = self.stored();
-        let started = self.starting(self.running_with.listen_port);
-        let listening_on = match port::next(&self.running_with.listen_port, &started) {
-            Some(port::Do::Listen(port) | port::Do::ListenTemporarily(port)) => port,
-            None => unreachable!("the fake's port is picked from the start"),
-        };
+        let Listening { port, on } = self.starting(self.running_with.listen_port);
         Settings {
             default_destination: stored.default_destination.clone(),
             default_destination_unavailable: self.default_unavailable(),
-            listen_port: self.running_with.listen_port.sent().expect("picked from the start"),
-            listening_on,
+            listen_port: port,
+            listening_on: on,
             upnp: stored.upnp,
             keep_awake: stored.keep_awake,
             speed_limits: stored.speed_limits,
@@ -1135,17 +1134,17 @@ impl MemoryService {
         self.stored().default_destination.as_ref().and_then(|folder| self.unreachable.get(&**folder).cloned())
     }
 
-    /// What an engine starting finds of `port`: whether another program has it, and the port the
-    /// OS would give, the highest one free.
-    fn starting(&self, port: port::State) -> port::Observed {
-        let free = port.port().is_some_and(|p| !self.taken.contains(&p));
+    /// What an engine starting with the port `saved` listens on: another program may have it, and
+    /// the port the OS would give is the highest one free.
+    fn starting(&self, saved: Option<ListenPort>) -> Listening {
+        let free = saved.is_some_and(|p| !self.taken.contains(&p.port()));
         let fresh = (1..=u16::MAX).rev().filter_map(NonZeroU16::new).find(|p| !self.taken.contains(p)).expect("a free port");
-        port::Observed::Starting { free, fresh }
+        port::start(saved, free, fresh)
     }
 
     /// The engine started (again): its port decided, as the service's.
     fn started(&mut self) {
-        let started = rules::Observed::Started(self.starting(self.stored().listen_port));
+        let started = rules::Observed::Started(self.starting(self.stored().listen_port).port);
         self.settings = rules::decide(&self.settings, &rules::Event::Observed(started)).expect("never refused");
         self.running_with.listen_port = self.stored().listen_port;
     }
@@ -2270,7 +2269,7 @@ fn downloads() -> PathBuf {
 /// The settings a fake starts with: its port picked, adds into [`DOWNLOADS`].
 fn initial_settings() -> rules::Settings {
     rules::Settings {
-        listen_port: port::State::Picked(NonZeroU16::new(51413).unwrap()),
+        listen_port: Some(ListenPort::Picked(NonZeroU16::new(51413).unwrap())),
         default_destination: Some(AbsolutePath::new(downloads()).expect("absolute")),
         ..rules::Settings::default()
     }
