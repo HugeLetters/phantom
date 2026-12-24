@@ -206,7 +206,7 @@ async fn a_stop_or_a_crash_waits_for_no_held_open() {
         let ending = async {
             match crash {
                 true => held.engine.kill().await,
-                false => drop(held.engine.stop().await),
+                false => held.engine.stop().await,
             }
         };
         tokio::time::timeout(ANSWERED_WITHIN, ending).await.expect("it waits for the open");
