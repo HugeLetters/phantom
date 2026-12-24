@@ -15,8 +15,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::undo::{Arrival, Command, Do, Observed, Part, StepPhase, What, view};
-use proto::{Named, NotBack, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
+use ::undo::{Arrival, Command, Do, Holds, Observed, Part, StepPhase, Tally, What, view};
+use proto::{Named, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
 use tokio::sync::oneshot;
 use tracing::warn;
 
@@ -32,7 +32,7 @@ pub(super) type UndoReply = oneshot::Sender<Result<Undone, Failure>>;
 /// Undo's machine as the actor drives it: the stack and the lanes, the parts the actor carries out,
 /// and the clients waiting on them. The actor saves it after each change, written ahead.
 pub(in super::super) struct Steps {
-    machine: ::undo::State<Running, undo::Entry, TorrentCommand>,
+    machine: ::undo::State<Running, undo::Entry>,
     /// The parts the actor carries out now: the machine's world.
     world: ::undo::World,
     /// Each command's client, by batch, with what failed so far and how many parts it waits on.
@@ -44,7 +44,7 @@ pub(in super::super) struct Steps {
     /// action was when the Undo came: none for one finished at start.
     undo_replies: BTreeMap<u64, (UndoReply, Option<Undoable>)>,
     /// How each part of an undo went so far, by the seq of the action it takes back.
-    tallies: BTreeMap<u64, Tally>,
+    tallies: BTreeMap<u64, Tally<Failure>>,
     /// The Cancel checks judged on the torrent as clients saw it, behind other steps: one that finds
     /// no check at its turn is done, as asked.
     cancels_judged: BTreeSet<u64>,
@@ -69,17 +69,6 @@ struct Batch {
     closed: bool,
 }
 
-/// How the parts of an undo went so far.
-#[derive(Default)]
-struct Tally {
-    action: Option<UndoAction>,
-    back: Vec<Named>,
-    refused: Vec<NotBack>,
-    stayed: Vec<proto::InTrash>,
-    /// A part's failure, as it was: an undo of one torrent is answered with it.
-    failed: Option<Failure>,
-}
-
 /// What the actor finds that ends no step.
 pub(super) enum Fact {
     /// Running action `seq` moved an item of torrent `id`: that part holds this now.
@@ -93,15 +82,15 @@ pub(super) enum Fact {
     Restarted(BTreeSet<TorrentId>),
 }
 
-/// How a step's part ended: an action's with what undoes it (none: it changed nothing), an undo's
-/// carried out, a command done; or one that couldn't.
+/// How a step's part ended.
 pub(super) enum Over {
-    Finished(Option<undo::Entry>),
-    Failed,
-    /// An undo carried out, but what stayed in the Trash (ADR 0015).
-    Back(Vec<proto::InTrash>),
-    /// An undo refused, for this reason (#200).
-    Refused(proto::CantUndo),
+    /// An action's, with what undoes it (none: it changed nothing).
+    Action(Option<undo::Entry>),
+    /// An undo's: carried out, but what stayed in the Trash (ADR 0015), or refused, for this reason
+    /// (#200).
+    Undo(Result<Vec<proto::InTrash>, proto::CantUndo>),
+    /// A command's, done or refused.
+    Command,
 }
 
 /// A step's part over ([`Steps::end`]), whose client is still to hear how it went: whether an Undo
@@ -140,7 +129,7 @@ impl Steps {
         self.machine = ::undo::State::restored(kept);
     }
 
-    pub(super) fn new(machine: ::undo::State<Running, undo::Entry, TorrentCommand>) -> Self {
+    pub(super) fn new(machine: ::undo::State<Running, undo::Entry>) -> Self {
         Self {
             machine,
             world: Default::default(),
@@ -154,7 +143,7 @@ impl Steps {
     }
 
     /// The stack and the lanes, as they are.
-    pub(in super::super) fn machine(&self) -> &::undo::State<Running, undo::Entry, TorrentCommand> {
+    pub(in super::super) fn machine(&self) -> &::undo::State<Running, undo::Entry> {
         &self.machine
     }
 
@@ -188,7 +177,7 @@ impl Steps {
     /// A step arrives, its client's `batch` waiting on each of its parts: its seq. Numbered from the
     /// clock, not only past the last, so seqs stay larger than any a client was told of, even once
     /// `undo.json` is lost (a notice's Undo goes by them).
-    pub(super) fn arrive(&mut self, what: Arrival<Running, TorrentCommand>, batch: Option<u64>) -> u64 {
+    pub(super) fn arrive(&mut self, what: Arrival<Running>, batch: Option<u64>) -> u64 {
         let judged = match &what {
             Arrival::Command(id, TorrentCommand::CancelCheck) => !self.machine.idle(*id),
             Arrival::Command(..) | Arrival::Action(_) => false,
@@ -243,24 +232,23 @@ impl Steps {
             match &step.what {
                 What::Action(parts) => {
                     ended.named = match parts.get(&id) {
-                        Some(Part::Doing(r)) => Some((r.doing.action(), Named { id, name: r.name.clone() })),
+                        Some(Part::Doing(r)) => Some(r.named()),
                         Some(Part::Over(_)) | None => None,
                     }
                 }
                 What::Undo { of, parts } => {
                     ended.of = Some(*of);
                     if let Some(Part::Doing(entry)) = parts.get(&id) {
-                        ended.named = Some((entry.action, Named { id, name: entry.name.clone() }));
+                        ended.named = Some(entry.named());
                     }
                 }
                 What::Command(_) => {}
             }
         }
         let observed = match over {
-            Over::Finished(entry) => Observed::Finished(seq, id, entry),
-            Over::Failed => Observed::Failed(seq, id),
-            Over::Back(stayed) => Observed::Back { seq, torrent: id, stayed },
-            Over::Refused(why) => Observed::Refused { seq, torrent: id, why },
+            Over::Action(entry) => Observed::ActionOver(seq, id, entry),
+            Over::Undo(how) => Observed::UndoOver(seq, id, how),
+            Over::Command => Observed::CommandOver(seq, id),
         };
         self.decide(::undo::Event::Observed(observed));
         ended.last = self.machine.step(seq).map(|s| std::mem::discriminant(&s.what)) != kind;
@@ -295,38 +283,14 @@ impl Steps {
             }
             Outcome::Undone(answer) => {
                 let Some(of) = ended.of else { return Vec::new() };
-                let tally = self.tallies.entry(of).or_default();
                 let (action, named) = ended.named.unwrap_or_else(|| (UndoAction::Remove, Named { id, name: format!("torrent {id}") }));
-                match answer {
-                    Ok((undo, stayed)) => {
-                        tally.action.get_or_insert(undo.action);
-                        tally.back.extend(undo.torrents);
-                        tally.stayed.extend(stayed);
-                    }
-                    Err(failure) => {
-                        let why = failure.cant_undo();
-                        tally.action.get_or_insert(action);
-                        tally.refused.push(NotBack { torrent: named, action, why });
-                        // Of one torrent, answered with its failure as it was.
-                        tally.failed = Some(failure);
-                    }
-                }
+                let part = answer.map_err(|failure| (failure.cant_undo(), failure));
+                self.tallies.entry(of).or_default().add(action, named, part);
                 if !ended.last {
                     return Vec::new();
                 }
-                let tally = self.tallies.remove(&of).unwrap_or_default();
-                let (reply, asked) = match self.undo_replies.remove(&of) {
-                    Some((reply, asked)) => (Some(reply), asked),
-                    None => (None, None),
-                };
-                let action = tally.action.or(asked.as_ref().map(|u| u.action)).unwrap_or(UndoAction::Remove);
-                let result = match (tally.back.is_empty(), tally.failed, &tally.refused[..]) {
-                    // Of one torrent, its failure as it was.
-                    (true, Some(failed), [_]) => Err(failed),
-                    (false, _, _) | (true, None, _) | (true, Some(_), [] | [_, _, ..]) => {
-                        ::undo::undone(of, action, tally.back, tally.refused, tally.stayed).map_err(Failure::Refused)
-                    }
-                };
+                let reply = self.undo_replies.remove(&of).map(|(reply, _)| reply);
+                let result = self.tallies.remove(&of).unwrap_or_default().answer(of, Failure::Refused);
                 match reply {
                     Some(reply) => vec![Answer::Undo(reply, result)],
                     None => {
@@ -345,7 +309,7 @@ impl Steps {
     /// that it's back). Otherwise the Undo's client hears once it's back, or why not.
     pub(super) fn undo(&mut self, reply: UndoReply) -> Vec<Answer> {
         let Some(top) = self.machine.top().cloned() else { return vec![Answer::Undo(reply, Err(proto::Refusal::NothingToUndo.into()))] };
-        let asked = undo::undoable(&self.machine, top.seq);
+        let asked = self.machine.undoable(top.seq);
         let queued = self.machine.step(top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
         self.decide(::undo::Event::Command(Command::Undo));
         match (queued, asked) {
@@ -373,7 +337,7 @@ impl Steps {
         Some(todo)
     }
 
-    fn decide(&mut self, event: ::undo::Event<Running, undo::Entry, TorrentCommand>) {
+    fn decide(&mut self, event: ::undo::Event<Running, undo::Entry>) {
         self.machine =
             ::undo::decide(&self.machine, &event).expect("only an Undo is ever refused, of an empty stack, which `undo` answers");
         self.world.follow(&event, &self.machine);
@@ -495,7 +459,7 @@ impl Actor {
                 self.cancel_move(*id, command.action()).await;
             }
         }
-        match doing_of(&command) {
+        match ::undo::action_of(&command) {
             Some(_) => {
                 let parts: BTreeMap<TorrentId, Running> =
                     doing.iter().filter_map(|(id, own)| Some((*id, self.running(*id, doing_of(own)?)))).collect();
@@ -753,7 +717,7 @@ impl Actor {
         if let Some(action) = touches
             && let Some(reason) = self.silent(id)
         {
-            let over = if part { Over::Failed } else { Over::Finished(None) };
+            let over = if part { Over::Action(None) } else { Over::Command };
             return self.step_ended(seq, id, over, Err(Failure::torrent(id, Refusal::DestinationUnavailable { action, reason })));
         }
         match step.what {
@@ -780,7 +744,7 @@ impl Actor {
             What::Command(TorrentCommand::Replace { keep, asked }) => self.replace(id, seq, keep, asked).await,
             What::Command(command) => {
                 let answer = self.command(id, command).await;
-                let ended = self.end(seq, id, Over::Finished(None));
+                let ended = self.end(seq, id, Over::Command);
                 self.answer_step(ended, Outcome::Done(answer));
             }
         }
@@ -817,7 +781,7 @@ impl Actor {
                 let (ended, removed) = self.remove(id, UndoAction::Remove, seq).await;
                 (ended, removed.map_err(Failure::from))
             }
-            Err(e) => (self.end(seq, id, Over::Failed), Err(e)),
+            Err(e) => (self.end(seq, id, Over::Action(None)), Err(e)),
         };
         self.answer_step(ended, Outcome::Done(removed));
     }
@@ -832,7 +796,7 @@ impl Actor {
             .map_or_else(Vec::new, |t| asked.iter().map(|&i| (i, t.record.priority(i))).filter(|(_, had)| *had != priority).collect());
         let answer = self.command(id, TorrentCommand::SetPriority { files: asked, priority }).await;
         let over = match (&answer, self.torrents.get(&id)) {
-            (Ok(()), Some(torrent)) if !previous.is_empty() => Over::Finished(Some(undo::Entry {
+            (Ok(()), Some(torrent)) if !previous.is_empty() => Over::Action(Some(undo::Entry {
                 action: UndoAction::SetPriority { count: previous.len() },
                 name: name_of(torrent),
                 info_hash: torrent.record.info_hash.clone(),
@@ -841,8 +805,7 @@ impl Actor {
                 put_back: Vec::new(),
                 listed: None,
             })),
-            (Ok(()), _) => Over::Finished(None),
-            (Err(_), _) => Over::Failed,
+            (Ok(()), _) | (Err(_), _) => Over::Action(None),
         };
         self.step_ended(seq, id, over, answer);
     }
@@ -888,7 +851,7 @@ impl Actor {
     /// having changed nothing, as one that waited its turn is dropped.
     fn abort(&mut self, seq: u64) {
         for id in self.work.abort(seq) {
-            let ended = self.end(seq, id, Over::Finished(None));
+            let ended = self.end(seq, id, Over::Action(None));
             self.answer_step(ended, Outcome::Done(Ok(())));
         }
     }
@@ -1025,7 +988,7 @@ fn doing_of(command: &TorrentCommand) -> Option<Doing> {
 
 /// Whether `what`'s part on torrent `id` reads or writes its files (which action, for a refusal), and
 /// whether it's a part of an action or an undo (else a command).
-fn touches<E>(what: &What<Running, E, TorrentCommand>, id: TorrentId) -> (Option<proto::Action>, bool) {
+fn touches<E>(what: &What<Running, E>, id: TorrentId) -> (Option<proto::Action>, bool) {
     match what {
         What::Action(parts) => match parts.get(&id) {
             Some(Part::Doing(running)) => match running.doing {

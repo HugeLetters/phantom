@@ -242,7 +242,7 @@ pub(super) struct Setup {
     /// When a finished torrent stops seeding.
     pub seeding: seeding::Limits,
     /// The undo stack, as kept.
-    pub undo: ::undo::State<undo::Running, undo::Entry, TorrentCommand>,
+    pub undo: ::undo::State<undo::Running, undo::Entry>,
 }
 
 /// A test's hook, run on the actor.
@@ -888,7 +888,7 @@ impl Actor {
             torrents,
             details,
             volumes,
-            undo: undo::stacked(self.steps.machine()),
+            undo: self.steps.machine().stacked(),
             left: self.steps.machine().why_left().cloned().collect(),
             default_unavailable: self.default_unavailable.clone(),
             hard_to_reach: self.hard_to_reach,
@@ -2602,7 +2602,7 @@ impl Actor {
                     torrent.record.phase = was;
                 }
                 if let Some(seq) = seq {
-                    self.step_ended(seq, id, steps::Over::Failed, Err(e));
+                    self.step_ended(seq, id, steps::Over::Action(None), Err(e));
                 }
                 return;
             }
@@ -2703,7 +2703,7 @@ impl Actor {
             _ => Vec::new(),
         };
         let (ended, answer) = match self.event(id, Event::Observed(Observation::Trashed { kept: kept.clone(), moved })).await {
-            Err(e) => (seq.map(|seq| self.end(seq, id, steps::Over::Failed)), Err(e)),
+            Err(e) => (seq.map(|seq| self.end(seq, id, steps::Over::Action(None))), Err(e)),
             // Its step ends there, written ahead of its record going.
             Ok(()) => {
                 let (ended, taken_off) = self.delete_ended(id, moved, seq, before).await;

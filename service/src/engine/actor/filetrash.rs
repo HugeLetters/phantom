@@ -7,7 +7,7 @@
 //!
 //! Each file is closed as it moves (`Storage::take`), and its pieces are let go of before the step
 //! ends (`letgo.rs`, rule 6): nothing reads or seeds it from the Trash, and an undo of it waits for
-//! that. ⌘Z while it runs waits for it to end, then puts back what it moved (`::undo::Runs`). Nothing
+//! that. ⌘Z while it runs waits for it to end, then puts back what it moved (`::undo`'s machine). Nothing
 //! of it is written ahead but the priorities it set Off: a crash in between drops it from the stack,
 //! the files that went stay in the Trash, Off, and the next start checks the torrent (ADR 0015,
 //! rule 10: a file set Off and noted is gone).
@@ -57,7 +57,7 @@ impl Actor {
     pub(super) async fn trash_files(&mut self, id: TorrentId, seq: u64, indices: Vec<usize>) {
         if let Err(e) = self.start_trashing_files(id, seq, indices).await {
             self.work.files_trashed(id);
-            self.step_ended(seq, id, Over::Failed, Err(e));
+            self.step_ended(seq, id, Over::Action(None), Err(e));
         }
     }
 
@@ -149,9 +149,9 @@ impl Actor {
                 // An aborted one is told as it was asked, whatever moved before it stopped.
                 let action = if aborted { running.doing.action() } else { UndoAction::TrashFiles { count: moved.len() } };
                 let back = Back::Files { previous, notes };
-                Over::Finished(Some(Entry { action, name, info_hash, id, back, put_back: moved, listed: running.listed }))
+                Over::Action(Some(Entry { action, name, info_hash, id, back, put_back: moved, listed: running.listed }))
             }
-            _ => Over::Failed,
+            _ => Over::Action(None),
         };
         let ended = self.end(seq, id, over);
         self.size_check(id).await;

@@ -230,7 +230,7 @@ pub struct MemoryService {
     /// the Undo came.
     undo_replies: BTreeMap<u64, UndoReply>,
     /// How each part of an undo went so far, by the action it takes back.
-    tallies: BTreeMap<u64, steps::Tally>,
+    tallies: BTreeMap<u64, ::undo::Tally<Failure>>,
     /// Each step's part under way: when on the app clock it ends.
     due: BTreeMap<(u64, TorrentId), f64>,
     /// Answers to hand over at the next poll, each after its delay.
@@ -291,7 +291,7 @@ impl PartialEq for Left {
     }
 }
 
-impl ::undo::Undoes for Left {
+impl ::undo::Holds for Left {
     fn named(&self) -> (UndoAction, proto::Named) {
         (self.action, proto::Named { id: self.info.id, name: self.info.display_name().to_owned() })
     }
@@ -299,7 +299,8 @@ impl ::undo::Undoes for Left {
 
 impl Left {
     fn undoable(&self, seq: u64) -> Undoable {
-        Undoable { seq, action: self.action, torrents: vec![proto::Named { id: self.info.id, name: self.info.display_name().to_owned() }] }
+        let (action, torrent) = ::undo::Holds::named(self);
+        Undoable { seq, action, torrents: vec![torrent] }
     }
 }
 
@@ -1245,7 +1246,7 @@ impl MemoryService {
     fn snapshot(&mut self) -> Snapshot {
         let torrents = self.listing();
         let all = torrents.iter().filter_map(|t| self.details(t.id)).collect();
-        let undo = self.stacked();
+        let undo = self.undo.stacked();
         let left: Vec<proto::Left> = self.undo.why_left().cloned().collect();
         let unavailable = self.default_unavailable();
         let now = Some((
@@ -2091,7 +2092,7 @@ impl MemoryService {
                 Some(_) if !theirs.contains(index) => undo::AtPath::Free,
                 Some(_) => undo::AtPath::Other,
             };
-            match undo::item(undo::InTrash::AsItWent, at) {
+            match undo::item(undo::TrashSpot::AsItWent, at) {
                 undo::Item::PutBack => {
                     on_disk.insert(*index, Some(*stamp));
                     back.push(*index);

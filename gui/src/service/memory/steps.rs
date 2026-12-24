@@ -10,9 +10,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::undo::{self, Arrival, Do, Observed, Part, StepPhase, What, view};
+use ::undo::{self, Arrival, Do, Holds, Observed, Part, StepPhase, What, view};
 use lifecycle::{Event, Phase, State};
-use proto::{Named, NotBack, Priority, Refusal, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
+use proto::{Named, Priority, Refusal, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undone};
 
 use client::Failure;
 
@@ -64,7 +64,13 @@ pub(super) enum Doing {
 
 impl Run {
     pub fn action(&self) -> UndoAction {
-        match &self.doing {
+        self.doing.action()
+    }
+}
+
+impl Doing {
+    fn action(&self) -> UndoAction {
+        match self {
             Doing::Remove => UndoAction::Remove,
             Doing::Delete => UndoAction::Delete,
             Doing::TrashFiles { asked, .. } => UndoAction::TrashFiles { count: asked.len() },
@@ -75,10 +81,9 @@ impl Run {
     }
 }
 
-/// As the engine's: ⌘Z waits for a Move to Trash still running (ADR 0015).
-impl undo::Runs for Run {
-    fn waited_for(&self) -> bool {
-        matches!(self.doing, Doing::TrashFiles { .. })
+impl undo::Holds for Run {
+    fn named(&self) -> (UndoAction, Named) {
+        (self.action(), self.left.named().1)
     }
 }
 
@@ -102,21 +107,10 @@ fn doing_of(command: &TorrentCommand) -> Option<Doing> {
     }
 }
 
-pub(super) type Machine = undo::State<Run, Left, TorrentCommand>;
+pub(super) type Machine = undo::State<Run, Left>;
 
 /// What the fake tells Undo's machine it saw.
-type Observation = Observed<Run, Left, TorrentCommand>;
-
-/// How the parts of an undo went so far, by the seq of the action it takes back.
-#[derive(Default)]
-pub(super) struct Tally {
-    action: Option<UndoAction>,
-    back: Vec<Named>,
-    refused: Vec<NotBack>,
-    stayed: Vec<proto::InTrash>,
-    /// A part's failure, as it was: an undo of one torrent is answered with it, as the engine's.
-    failed: Option<Failure>,
-}
+type Observation = Observed<Run, Left>;
 
 /// Why an undo that ended so couldn't be done, as the engine says it: its own refusal's reason, or
 /// else the failure itself.
@@ -223,9 +217,10 @@ impl MemoryService {
                 self.cancel_move(id, command.action());
             }
         }
-        match doing_of(&command) {
-            Some(does) if !doing.is_empty() => {
-                let parts = doing.iter().map(|&id| (id, self.run(id, does.clone()))).collect();
+        match undo::action_of(&command) {
+            Some(_) if !doing.is_empty() => {
+                let does = doing_of(&command);
+                let parts = doing.iter().filter_map(|&id| Some((id, self.run(id, does.clone()?)))).collect();
                 self.decide(Observed::Arrived { seq: 0, what: Arrival::Action(parts) });
                 let seq = self.undo.last_seq();
                 self.batch_of.extend(doing.iter().map(|&id| ((seq, id), batch)));
@@ -245,15 +240,14 @@ impl MemoryService {
 
     /// What an action of torrent `id` holds as it comes: the torrent as clients see it now.
     fn run(&self, id: TorrentId, doing: Doing) -> Run {
-        let mut run = Run { left: self.keep(id, UndoAction::Remove), doing };
-        run.left = self.keep(id, run.action());
+        let mut left = self.keep(id, doing.action());
         if let Some(info) = self.listed(id) {
-            run.left.info = TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..info };
+            left.info = TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..info };
         }
-        run
+        Run { left, doing }
     }
 
-    pub(super) fn decide(&mut self, observed: Observed<Run, Left, TorrentCommand>) {
+    pub(super) fn decide(&mut self, observed: Observed<Run, Left>) {
         let event = undo::Event::Observed(observed);
         self.undo = undo::decide(&self.undo, &event).expect("an observation is never refused");
         self.world.follow(&event, &self.undo);
@@ -290,7 +284,7 @@ impl MemoryService {
         let Some(top) = self.undo.top().cloned() else {
             return self.ready.push((answer(done, Err(Failure::Refused(Refusal::NothingToUndo))), 0.0));
         };
-        let asked = self.undoable(top.seq);
+        let asked = self.undo.undoable(top.seq);
         let queued = self.undo.step(top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
         self.undo = undo::decide(&self.undo, &undo::Event::Command(undo::Command::Undo)).expect("something on the stack");
         self.changed = true;
@@ -359,7 +353,7 @@ impl MemoryService {
             What::Command(proto::TorrentCommand::Move { to, clash, name }) => {
                 let (to, clash, name) = (to.clone(), clash.clone(), name.clone());
                 if let Some(failed) = self.start_move(seq, id, &to, clash.as_ref(), name.as_deref()) {
-                    self.decide(Observed::Finished(seq, id, None));
+                    self.decide(Observed::CommandOver(seq, id));
                     self.step_answered(seq, id, failed);
                 }
                 return;
@@ -367,7 +361,7 @@ impl MemoryService {
             What::Command(command) => {
                 let command = command.clone();
                 let failed = self.command_now(id, &command);
-                self.decide(Observed::Finished(seq, id, None));
+                self.decide(Observed::CommandOver(seq, id));
                 return self.step_answered(seq, id, failed);
             }
         };
@@ -406,16 +400,16 @@ impl MemoryService {
                             self.torrents.iter().find(|t| t.id == id).is_some_and(|t| self.trash_partly.contains(t.display_name()));
                         let failed = self.trashed(id);
                         let how = match self.torrents.iter().any(|t| t.id == id) {
-                            false => Observed::Finished(seq, id, Some(run.left.clone())),
+                            false => Observed::ActionOver(seq, id, Some(run.left.clone())),
                             // Partly done: it stays in the list, and what moved is on the stack, as the engine's.
                             true if partly => {
                                 let moved = self.first_in_the_trash(id).into_iter().map(|(i, stamp)| (i, stamp, 0)).collect();
                                 let previous = self.files.get(&id).into_iter().flatten().map(|f| (f.index, f.priority)).collect();
                                 let trashed = Some(FilesTrashed { previous, moved });
-                                Observed::Finished(seq, id, Some(Left { trashed, ..run.left.clone() }))
+                                Observed::ActionOver(seq, id, Some(Left { trashed, ..run.left.clone() }))
                             }
                             // Refused: it stays as it was, and changed nothing.
-                            true => Observed::Failed(seq, id),
+                            true => Observed::ActionOver(seq, id, None),
                         };
                         (how, failed)
                     }
@@ -429,13 +423,13 @@ impl MemoryService {
                     Doing::Remove | Doing::TrashFiles { .. } => {
                         let (left, failed) = self.files_trashed(id, &run);
                         let how = match (left, aborted) {
-                            (Some(left), _) => Observed::Finished(seq, id, Some(left)),
+                            (Some(left), _) => Observed::ActionOver(seq, id, Some(left)),
                             // Aborted, it puts each file's priority back all the same.
                             (None, true) => {
                                 let trashed = FilesTrashed { previous: trashed_previous(&run), moved: Vec::new() };
-                                Observed::Finished(seq, id, Some(Left { trashed: Some(trashed), ..run.left.clone() }))
+                                Observed::ActionOver(seq, id, Some(Left { trashed: Some(trashed), ..run.left.clone() }))
                             }
-                            (None, false) => Observed::Failed(seq, id),
+                            (None, false) => Observed::ActionOver(seq, id, None),
                         };
                         (how, failed)
                     }
@@ -446,44 +440,26 @@ impl MemoryService {
                 let Some(Part::Doing(entry)) = parts.get(&id).cloned() else { return };
                 let undone = self.undone(&entry, of);
                 // Failed for no reason of Undo's: still refused, with the failure as its reason, as the engine's.
-                self.decide(match &undone {
-                    Ok((_, stayed)) => Observed::Back { seq, torrent: id, stayed: stayed.clone() },
-                    Err(failure) => Observed::Refused { seq, torrent: id, why: cant_undo(failure) },
-                });
-                let tally = self.tallies.entry(of).or_default();
-                let named = Named { id, name: entry.info.display_name().to_owned() };
-                match undone {
-                    Ok((undo, stayed)) => {
-                        tally.action.get_or_insert(undo.action);
-                        tally.back.extend(undo.torrents);
-                        tally.stayed.extend(stayed);
-                    }
-                    Err(failure) => {
-                        let why = cant_undo(&failure);
-                        tally.action.get_or_insert(entry.action);
-                        tally.refused.push(NotBack { torrent: named, action: entry.action, why });
-                        tally.failed = Some(failure);
-                    }
-                }
+                let how = match &undone {
+                    Ok((_, stayed)) => Ok(stayed.clone()),
+                    Err(failure) => Err(cant_undo(failure)),
+                };
+                self.decide(Observed::UndoOver(seq, id, how));
+                let (_, named) = entry.named();
+                let part = undone.map_err(|failure| (cant_undo(&failure), failure));
+                self.tallies.entry(of).or_default().add(entry.action, named, part);
                 // Once each part is over, its client hears what came back, and what didn't.
                 if self.undo.step(seq).is_none() {
-                    self.undo_answered(of, entry.action);
+                    self.undo_answered(of);
                 }
             }
-            What::Command(_) => self.decide(Observed::Finished(seq, id, None)),
+            What::Command(_) => self.decide(Observed::CommandOver(seq, id)),
         }
     }
 
     /// Every part of the undo of action `of` is over: its client hears what came back, and what didn't.
-    fn undo_answered(&mut self, of: u64, action: UndoAction) {
-        let tally = self.tallies.remove(&of).unwrap_or_default();
-        let result = match (tally.back.is_empty(), tally.failed, &tally.refused[..]) {
-            // Of one torrent, its failure as it was.
-            (true, Some(failed), [_]) => Err(failed),
-            (false, _, _) | (true, None, _) | (true, Some(_), [] | [_, _, ..]) => {
-                undo::undone(of, tally.action.unwrap_or(action), tally.back, tally.refused, tally.stayed).map_err(Failure::Refused)
-            }
-        };
+    fn undo_answered(&mut self, of: u64) {
+        let result = self.tallies.remove(&of).unwrap_or_default().answer(of, Failure::Refused);
         if let Some((done, _)) = self.undo_replies.remove(&of) {
             self.ready.push((answer(done, result), 0.0));
         }
@@ -492,14 +468,7 @@ impl MemoryService {
     /// Action `seq`'s part on torrent `id` ended as `how`, `failed` if it did. One aborted is answered
     /// as undone, and rolled back next, once every part is over, if it changed anything; nothing
     /// changed, its Undo is answered.
-    fn ended(
-        &mut self,
-        seq: u64,
-        id: TorrentId,
-        how: Observed<Run, Left, TorrentCommand>,
-        failed: Option<(TorrentId, Failure)>,
-        aborted: bool,
-    ) {
+    fn ended(&mut self, seq: u64, id: TorrentId, how: Observed<Run, Left>, failed: Option<(TorrentId, Failure)>, aborted: bool) {
         self.decide(how);
         if !aborted {
             return self.step_answered(seq, id, failed);
@@ -525,8 +494,8 @@ impl MemoryService {
         let aborted = self.undo.step(seq).is_some_and(|s| s.phase == StepPhase::Aborting);
         self.forget(&[id]);
         let how = match left {
-            Some(left) => Observed::Finished(seq, id, Some(left)),
-            None => Observed::Failed(seq, id),
+            Some(left) => Observed::ActionOver(seq, id, Some(left)),
+            None => Observed::ActionOver(seq, id, None),
         };
         self.ended(seq, id, how, None, aborted);
     }
@@ -539,16 +508,16 @@ impl MemoryService {
         let named = || self.torrents.iter().find(|t| t.id == id).map_or_else(|| format!("torrent {id}"), |t| t.display_name().to_owned());
         if self.removed_behind(seq, id) {
             let failed = refused(proto::TorrentRefusal::NotRenamed { name: named(), why: proto::NotMoved::Cancelled });
-            return self.ended(seq, id, Observed::Failed(seq, id), failed, aborted);
+            return self.ended(seq, id, Observed::ActionOver(seq, id, None), failed, aborted);
         }
         let (how, failed) = match self.rename(id, &name, clash) {
             Ok(Some((was, placed))) => {
                 let placed = Some(placed).filter(|p| !p.is_empty());
                 let left = Left { renamed: Some(was), placed, ..self.keep(id, UndoAction::Rename) };
-                (Observed::Finished(seq, id, Some(left)), None)
+                (Observed::ActionOver(seq, id, Some(left)), None)
             }
-            Ok(None) => (Observed::Finished(seq, id, None), None),
-            Err(why) => (Observed::Failed(seq, id), refused(why)),
+            Ok(None) => (Observed::ActionOver(seq, id, None), None),
+            Err(why) => (Observed::ActionOver(seq, id, None), refused(why)),
         };
         self.ended(seq, id, how, failed, aborted);
     }
@@ -567,11 +536,11 @@ impl MemoryService {
             .collect();
         let failed = self.command_now(id, &TorrentCommand::SetPriority { files: asked.to_vec(), priority });
         let how = match (&failed, previous.is_empty()) {
-            (Some(_), _) => Observed::Failed(seq, id),
-            (None, true) => Observed::Finished(seq, id, None),
+            (Some(_), _) => Observed::ActionOver(seq, id, None),
+            (None, true) => Observed::ActionOver(seq, id, None),
             (None, false) => {
                 let action = UndoAction::SetPriority { count: previous.len() };
-                Observed::Finished(seq, id, Some(Left { priorities: Some(previous), ..self.keep(id, action) }))
+                Observed::ActionOver(seq, id, Some(Left { priorities: Some(previous), ..self.keep(id, action) }))
             }
         };
         self.ended(seq, id, how, failed, aborted);
@@ -588,7 +557,13 @@ impl MemoryService {
             let files = self.files.get(&id).into_iter().flatten().filter(|f| to.contains_key(&f.index));
             let files = files.map(|f| f.path.to_string_lossy().into_owned()).collect();
             let why = proto::NotPlaced::Failed { why: proto::NotMoved::Cancelled };
-            return self.ended(seq, id, Observed::Failed(seq, id), refused(proto::TorrentRefusal::NotPlaced { files, why }), aborted);
+            return self.ended(
+                seq,
+                id,
+                Observed::ActionOver(seq, id, None),
+                refused(proto::TorrentRefusal::NotPlaced { files, why }),
+                aborted,
+            );
         }
         let action = self.part(seq, id).map_or(UndoAction::PlaceFiles { count: to.len() }, Run::action);
         match self.place_files(id, to, clash) {
@@ -607,8 +582,8 @@ impl MemoryService {
                     false => self.finish(seq, id),
                 }
             }
-            Ok(None) => self.ended(seq, id, Observed::Finished(seq, id, None), None, aborted),
-            Err(why) => self.ended(seq, id, Observed::Failed(seq, id), refused(why), aborted),
+            Ok(None) => self.ended(seq, id, Observed::ActionOver(seq, id, None), None, aborted),
+            Err(why) => self.ended(seq, id, Observed::ActionOver(seq, id, None), refused(why), aborted),
         }
     }
 
@@ -628,12 +603,12 @@ impl MemoryService {
             let files = left.placed.iter().flatten().map(|(i, _)| self.files.get(&id).into_iter().flatten().find(|f| f.index == *i));
             let files = files.flatten().map(|f| f.path.to_string_lossy().into_owned()).collect();
             let why = proto::TorrentRefusal::NotPlaced { files, why: proto::NotPlaced::Failed { why: proto::NotMoved::Cancelled } };
-            return Some((Observed::Failed(seq, id), Some((id, Failure::Refused(Refusal::Torrent { id, why })))));
+            return Some((Observed::ActionOver(seq, id, None), Some((id, Failure::Refused(Refusal::Torrent { id, why })))));
         }
         self.event(id, moves(lifecycle::moving::Event::Placed { adopted: Default::default() }));
         self.event(id, moves(lifecycle::moving::Event::Ended { here: None, left: Default::default() }));
         self.refresh(id);
-        Some((Observed::Finished(seq, id, Some(left)), None))
+        Some((Observed::ActionOver(seq, id, Some(left)), None))
     }
 
     /// What action `seq`'s part on torrent `id` holds, while it's under way.
@@ -682,38 +657,6 @@ impl MemoryService {
     /// The torrents clients see, by id.
     pub(super) fn listing(&self) -> Vec<TorrentInfo> {
         view::listing(self, &self.undo)
-    }
-
-    /// What clients see of the undo stack, oldest first.
-    pub(super) fn stacked(&self) -> Vec<Undoable> {
-        self.undo.stack().iter().filter_map(|p| self.undoable(p.seq)).collect()
-    }
-
-    /// What clients see of action `seq` on the stack, running or done, as the engine's: its
-    /// torrents, but those whose part changed nothing; a Delete if any part is one.
-    fn undoable(&self, seq: u64) -> Option<Undoable> {
-        let done = self.undo.stack().iter().find(|p| p.seq == seq).and_then(|p| p.done.as_ref());
-        let parts: Vec<Undoable> = match (done, self.undo.step(seq).map(|s| &s.what)) {
-            (Some(done), _) => done.values().map(|left| left.undoable(seq)).collect(),
-            (None, Some(What::Action(parts))) => parts
-                .values()
-                .filter_map(|p| match p {
-                    Part::Doing(run) => Some(Undoable { action: run.action(), ..run.left.undoable(seq) }),
-                    Part::Over(Some(left)) => Some(left.undoable(seq)),
-                    Part::Over(None) => None,
-                })
-                .collect(),
-            (None, Some(What::Undo { .. } | What::Command(_)) | None) => Vec::new(),
-        };
-        let mut parts = parts.into_iter();
-        let mut one = parts.next()?;
-        for part in parts {
-            if part.action == UndoAction::Delete {
-                one.action = UndoAction::Delete;
-            }
-            one.torrents.extend(part.torrents);
-        }
-        Some(one)
     }
 
     /// The answers ready to hand over.

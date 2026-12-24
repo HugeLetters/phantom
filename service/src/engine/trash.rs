@@ -15,7 +15,7 @@ use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ::undo::{AtPath, InTrash, Item};
+use ::undo::{AtPath, Item, TrashSpot};
 use proto::{KeptWhy, Stayed};
 use serde::{Deserialize, Serialize};
 
@@ -302,10 +302,10 @@ pub fn tidy(dir: &Path) {
 
 /// What's where `item` went in the Trash, and at the path it had inside `destination`: what
 /// [`::undo::item`] decides from. Nothing is reached through a symbolic link.
-pub fn judge(item: &Trashed, destination: &Path) -> (InTrash, AtPath) {
+pub fn judge(item: &Trashed, destination: &Path) -> (TrashSpot, AtPath) {
     let in_trash = match (&item.to, &item.seen) {
-        (Some(to), Some(seen)) if identity(to).is_some_and(|now| now.is.is(&seen.is)) => InTrash::AsItWent,
-        _ => InTrash::Gone,
+        (Some(to), Some(seen)) if identity(to).is_some_and(|now| now.is.is(&seen.is)) => TrashSpot::AsItWent,
+        _ => TrashSpot::Gone,
     };
     (in_trash, at_path(item, destination))
 }
@@ -358,7 +358,7 @@ pub fn put_back(items: &[Trashed], destination: &Path, trash: &Trash, clear: &dy
 
 fn put_back_one(item: &Trashed, destination: &Path, trash: &Trash, clear: &dyn Fn(&Path) -> bool, done: &mut Vec<(Trashed, Item)>) {
     let (in_trash, mut at) = judge(item, destination);
-    if (in_trash, at) == (InTrash::AsItWent, AtPath::Other) && clear(&item.from) {
+    if (in_trash, at) == (TrashSpot::AsItWent, AtPath::Other) && clear(&item.from) {
         at = judge(item, destination).1;
     }
     let what = match (::undo::item(in_trash, at), &item.to) {

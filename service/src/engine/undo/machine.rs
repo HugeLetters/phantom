@@ -1,19 +1,15 @@
 //! The undo stack's machine is the shared one ([`::undo`], #150, #190), which the GUI's fake
 //! service runs too, over the engine's own [`Running`] steps and [`Entry`]s.
 
-use proto::TorrentCommand;
+use super::{Entry, Running};
 
-use super::{Doing, Entry, Running};
-
-/// ⌘Z waits for a Move to Trash still running (ADR 0015): it moves all it was asked to, then its
-/// undo puts them back.
-impl ::undo::Runs for Running {
-    fn waited_for(&self) -> bool {
-        matches!(self.doing, Doing::TrashFiles { .. })
+impl ::undo::Holds for Running {
+    fn named(&self) -> (proto::UndoAction, proto::Named) {
+        (self.doing.action(), proto::Named { id: self.id, name: self.name.clone() })
     }
 }
 
-impl ::undo::Undoes for Entry {
+impl ::undo::Holds for Entry {
     fn named(&self) -> (proto::UndoAction, proto::Named) {
         (self.action, proto::Named { id: self.id, name: self.name.clone() })
     }
@@ -21,7 +17,7 @@ impl ::undo::Undoes for Entry {
 
 /// The torrents `stack` names, by info hash: each entry's, each part of a step under way's (an
 /// action's, an undo's), so what's kept aside of them stays while an undo may bring them back.
-pub fn info_hashes(stack: &::undo::State<Running, Entry, TorrentCommand>) -> std::collections::BTreeSet<String> {
+pub fn info_hashes(stack: &::undo::State<Running, Entry>) -> std::collections::BTreeSet<String> {
     use ::undo::Part;
     let entries = stack.stack().iter().filter_map(|p| p.done.as_ref()).flat_map(|d| d.values()).map(|e| e.info_hash.clone());
     let steps = stack.steps().flat_map(|(_, step)| match &step.what {
@@ -67,14 +63,14 @@ pub fn samples(n: usize) -> Vec<Entry> {
 
 /// A state with some of each: [`samples`] done on the stack, one running, an undo under way.
 #[cfg(test)]
-pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
+pub fn sample_state() -> ::undo::State<Running, Entry> {
     let (mut stack, mut steps) = (Vec::new(), std::collections::BTreeMap::new());
     let one = |id: u64| std::iter::once(id).collect();
     for (i, e) in samples(3).into_iter().enumerate() {
         let seq = i as u64 + 1;
         stack.push(::undo::Pressed { seq, done: Some(std::collections::BTreeMap::from([(e.id, e)])) });
     }
-    let running = Running { name: "t9".into(), info_hash: format!("{:040x}", 9), id: 9, listed: None, doing: Doing::Delete };
+    let running = Running { name: "t9".into(), info_hash: format!("{:040x}", 9), id: 9, listed: None, doing: super::Doing::Delete };
     stack.push(::undo::Pressed { seq: 4, done: None });
     steps.insert(
         4,

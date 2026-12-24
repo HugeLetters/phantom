@@ -1022,7 +1022,7 @@ impl Sut {
                 let press = ids.clone();
                 let (top, entries) = self.rt.block_on(self.engine().inspect(move |actor| {
                     let ids_of = |p: &::undo::Pressed<super::undo::Entry>| {
-                        super::undo::undoable(actor.steps.machine(), p.seq).map(|u| u.torrents.iter().map(|t| t.id).collect::<Vec<_>>())
+                        actor.steps.machine().undoable(p.seq).map(|u| u.torrents.iter().map(|t| t.id).collect::<Vec<_>>())
                     };
                     // Only this press's entries: one an earlier press left stays, of these torrents or others.
                     let new = |p: &&::undo::Pressed<super::undo::Entry>| !earlier.contains(&p.seq);
@@ -1074,12 +1074,7 @@ impl Sut {
                 // Only its own torrent's put-back is held (#190): every other pack's Delete, and
                 // whatever else the steps do meanwhile, goes on and is answered, never delayed by it.
                 let top = self.rt.block_on(self.engine().inspect(|actor| {
-                    actor
-                        .steps
-                        .machine()
-                        .top()
-                        .and_then(|p| super::undo::undoable(actor.steps.machine(), p.seq))
-                        .map(|u| u.torrents[0].name.clone())
+                    actor.steps.machine().top().and_then(|p| actor.steps.machine().undoable(p.seq)).map(|u| u.torrents[0].name.clone())
                 }));
                 let pack = top.and_then(|name| name.trim_start_matches("pack").parse::<usize>().ok());
                 // The torrent it brings back is the pack's that left last.
@@ -1401,10 +1396,7 @@ impl Sut {
         let dropped = self.rt.block_on(self.engine().inspect(move |actor| {
             let machine = actor.steps.machine();
             super::undo::undoing(machine).next().is_none()
-                && !machine
-                    .stack()
-                    .iter()
-                    .any(|p| super::undo::undoable(machine, p.seq).is_some_and(|u| u.torrents.iter().any(|t| t.id == id)))
+                && !machine.stack().iter().any(|p| machine.undoable(p.seq).is_some_and(|u| u.torrents.iter().any(|t| t.id == id)))
         }));
         assert!(dropped, "an undo cut short is dropped with its torrent's entries, and nothing runs it");
         let listed = self.rt.block_on(self.engine().listing()).iter().any(|t| t.id == id);
