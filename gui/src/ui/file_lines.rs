@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rune::{El, ScrollSpec, col, el, row};
 
-use super::{Asks, Place, Role, Shape, Ui};
+use super::{Asks, Place, Role, Shape, Tone, Ui};
 
 /// A file of the list.
 pub struct FileLine<'a> {
@@ -35,7 +35,7 @@ impl Ui {
             let line = |ui: &Ui| {
                 let answer = l.answer.map(|answer| {
                     let shown = super::shorten_middle(answer, |t| ui.text(Role::Detail, t).width() <= room * ANSWER);
-                    let line = ui.text(Role::Detail, &shown).build().key(format!("{key}-{i}-answer")).max_lines(1);
+                    let line = ui.text(Role::Detail, &shown).tone(Tone::Muted).build().key(format!("{key}-{i}-answer")).max_lines(1);
                     if shown == answer { line } else { line.help(answer.to_owned()) }
                 });
                 let taken = l.answer.map_or(0.0, |a| ui.text(Role::Detail, a).width().min(room * ANSWER) + ui.spacing.s4);
