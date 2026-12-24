@@ -101,7 +101,7 @@ pub type PlainText = Rc<dyn Fn(&Ui, &TextData) -> Plain>;
 /// width.
 pub type MeasureText = Rc<dyn Fn(&Ui, &TextData, &str, Option<f32>) -> (f32, f32)>;
 /// Draws a text. `shown` is what of it there's room for, or all of it where the room isn't known: the slot
-/// then lets Rune cut it in its box, as Phantom's does. A screen reader hears the text as the screen gave
+/// then lets Rune cut or wrap it in its box, as Phantom's does. A screen reader hears the text as the screen gave
 /// it, which Phantom puts on what's returned; a style that sets letters in elements of their own hides
 /// them (`a11y_hidden`).
 pub type DrawText = Rc<dyn Fn(&Ui, &TextData, &str) -> El>;
