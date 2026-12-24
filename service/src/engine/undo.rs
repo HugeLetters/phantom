@@ -697,6 +697,67 @@ mod tests {
         }
     }
 
+    /// One that reads but breaks a rule of a list Phantom writes (#1386) is reset as one that doesn't.
+    #[test]
+    fn a_stack_that_contradicts_itself_is_reset_and_kept_aside() {
+        use serde_json::{Value, json};
+        let good = serde_json::to_value(machine::sample_state().kept()).unwrap();
+        // The sample: entries 1 to 3 committed, 4 running with its step, 5 an undo, 6 committed.
+        let breaks: &[(&str, fn(&mut Value))] = &[
+            ("two entries with one seq", |k| k["stack"][1]["seq"] = json!(1)),
+            ("entries out of order", |k| k["stack"].as_array_mut().unwrap().swap(0, 1)),
+            ("a seq past the last", |k| k["last"] = json!(5)),
+            ("no room above the last", |k| k["last"] = json!(u64::MAX)),
+            ("no room above a step", |k| {
+                k["steps"]["18446744073709551615"] = k["steps"]["4"].clone();
+                k["last"] = json!(u64::MAX);
+            }),
+            ("a committed entry of no torrent", |k| k["stack"][0]["done"] = json!({})),
+            ("a committed entry still with a step", |k| k["stack"][3]["done"] = k["stack"][0]["done"].clone()),
+            ("an unfinished entry without a step", |k| drop(k["steps"].as_object_mut().unwrap().remove("4"))),
+            ("an unfinished entry whose step is a command", |k| k["steps"]["4"]["what"] = json!({"command": "pause"})),
+            ("an entry on the stack aborting", |k| k["steps"]["4"]["phase"] = json!("aborting")),
+            ("an undo aborting", |k| k["steps"]["5"]["phase"] = json!("aborting")),
+            ("a step of no torrent", |k| {
+                k["steps"]["4"]["torrents"] = json!([]);
+                k["steps"]["4"]["what"]["action"] = json!({});
+            }),
+            ("a step on a torrent it has no part for", |k| k["steps"]["4"]["torrents"] = json!([9, 10])),
+            ("a step with a part for a torrent it isn't on", |k| k["steps"]["4"]["torrents"] = json!([10])),
+            ("a step with every part over", |k| k["steps"]["4"]["what"]["action"]["9"] = json!({"over": null})),
+            ("a command of two torrents", |k| {
+                k["steps"]["7"] = json!({"torrents": [1, 2], "what": {"command": "pause"}, "phase": "queued"});
+                k["last"] = json!(7);
+            }),
+            ("two steps under way on a torrent", |k| {
+                k["steps"]["7"] = json!({"torrents": [9], "what": {"command": "pause"}, "phase": "running"});
+                k["last"] = json!(7);
+            }),
+            ("an entry of another torrent", |k| k["stack"][0]["done"]["0"]["id"] = json!(7)),
+            ("a part of another torrent", |k| k["steps"]["4"]["what"]["action"]["9"]["doing"]["id"] = json!(7)),
+            ("a record of another torrent", |k| k["stack"][0]["done"]["0"]["back"]["gone"]["saved"]["id"] = json!(7)),
+            ("a torrent id with no room above it", |k| {
+                let mut entry = k["stack"][0]["done"]["0"].clone();
+                entry["id"] = json!(u64::MAX);
+                entry["back"]["gone"]["saved"]["id"] = json!(u64::MAX);
+                k["stack"][0]["done"] = json!({ u64::MAX.to_string(): entry });
+            }),
+            ("a relative path in the Trash", |k| k["stack"][1]["done"]["1"]["put_back"] = json!([{"from": "a", "to": null}])),
+            ("a rename to a path", |k| k["stack"][4]["done"]["8"]["back"] = json!({"renamed": {"name": "../a", "placed": {}}})),
+        ];
+        for (what, change) in breaks {
+            let dir = tempfile::tempdir().unwrap();
+            let mut kept = good.clone();
+            change(&mut kept);
+            assert_ne!(kept, good, "{what}");
+            let bytes = serde_json::to_vec(&kept).unwrap();
+            serde_json::from_slice::<::undo::Kept<Running, Entry>>(&bytes).unwrap_or_else(|e| panic!("{what} reads: {e}"));
+            std::fs::write(dir.path().join(FILE), &bytes).unwrap();
+            assert_eq!(load(dir.path()), ::undo::State::default(), "{what}");
+            assert_eq!(std::fs::read(dir.path().join("undo.invalid.json")).unwrap(), bytes, "{what}: kept aside");
+        }
+    }
+
     #[test]
     fn a_stash_goes_once_nothing_names_it() {
         let dir = tempfile::tempdir().unwrap();
