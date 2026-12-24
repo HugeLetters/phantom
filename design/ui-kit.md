@@ -47,7 +47,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Row menu, file menu, columns menu | `ui/menu.rs` `context_menu(_subs)` (rune-kit `Menu`) | greyed items' notes: `off_notes` |
 | Divider (list / details) | `ui/mod.rs` `divider` | a grip |
 | Details pane | `ui/mod.rs` `panel`; `views/details.rs` | |
-| Name, renamed in place | `ui/text.rs` `heading`; slot `Blocks::field_focus` (`ui/text_field.rs`) | accent line under the text |
+| Name, renamed in place | `ui/text.rs` `Ui::text` (Name, large); slot `Blocks::field_focus` (`ui/text_field.rs`) | accent line under the text |
 | Files · Info tabs | slots `Blocks::tab`, `Blocks::tab_bar` (`ui/tabs.rs`) | underline in the accent |
 | Files list | `ui/table.rs` `table` | as the torrent list |
 | Info lines, paths | `ui/status.rs` `caption`; `ui/path.rs` `path` | |
@@ -71,7 +71,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Palette headings, keys, places, values | `ui/palette.rs` | four text styles |
 | Dialogs: clash, replace, open many | `ui/dialog.rs` `dialog`, `Choices`, `checkbox` | panel, scrim, × |
 | × of a dialog | `ui/dialog.rs`: rune-kit `IconButton` with `k.glyph.close` | not the style's `Icon::Close` |
-| Dialog text | `ui/dialog.rs` `dialog_value`, `dialog_small`, `dialog_names`, `dialog_line` | |
+| Dialog text | `ui/dialog.rs` `dialog_small`, `dialog_names`, `dialog_line` | |
 | Folder browser | `views/folders.rs` in a `dialog` | rows drawn in the view: `selected_fill`, `c.hover` |
 | New Folder's field | `views/folders.rs` via `text_field` | |
 | Refusals | `ui/popover.rs` `refusal`, `tooltip_under` | error icon + text |
@@ -134,7 +134,7 @@ reads the variant.
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, the divider, column grips | — |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
-| 13 | **Text** | role: title, heading, label, caption, figures, key, group, placeholder · tone · on a highlight | — | every text: see [§3 text](#text) for today's 20 styles | — |
+| 13 | **Text** | role: title, heading, name, item, path; still to come: subheading, label, value, status, app state, detail, key, placeholder · size: regular, large · cut · tone: error, warning, off | — | every text: [roles](#text-what-it-is-not-how-it-looks), and [§3 text](#text) for today's 20 styles | `text` |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
@@ -159,6 +159,40 @@ reads the variant.
 `tests::grounds` holds every text and icon in the headless scenes to it, so a new surface needs a scene.
 The Ground part of the table above is the window's own background, which makes `Main`.
 
+### Text: what it is, not how it looks
+
+A screen says what a text is, how large, how it's cut and in what tone, never a font or a color
+(`ui/text.rs`):
+
+```rust
+ui.text(Role::Name, name).large().cut(Cut::Middle).room(room).build()
+```
+
+| `Role` | What it is | Where |
+|---|---|---|
+| `Title` | a dialog's or a sheet's | every Surface in Phantom's frame |
+| `Heading` | over a section; large: all an area has to say | Settings' sections, the App icon's Pairs and Icons, the theme editor's sections; the empty and the unavailable list |
+| `Name` | a torrent's, an App icon's; large: the one its area is about | the torrent list, the App icon list, torrents to open; the details pane |
+| `Item` | one of many: a file, a folder | the Files list, the folder browser's rows, files to open |
+| `Path` | where something is | `Ui::path`: the pane, Settings' default folder, the dialogs, a notice's list |
+
+- **A style's slot** (`TextSlot`) sets a text from that and `ui.ground()`, and isn't told the screen. It
+  draws (`draw`), measures (`measure`), and gives the face and ink of the text's plain form (`plain`),
+  which a field opened over it types in.
+- **Measuring is the part's.** A screen that lays out by a text's size asks `.width()`, `.height()` or
+  `.is_cut()` of the same text it draws, never `rune::text::measure` with a font.
+- **The part cuts** (`Cut`: at the end, in the middle, a path by whole segments), by the slot's own measure,
+  to the `room` the screen gives; a slot gets what's left to show. With no room given the slot leaves the
+  cut to Rune, in the text's box.
+- **Capitals are a style's look for a role.** A screen passes the text as it's written, and a screen reader
+  hears it so, whole, however it's drawn or cut.
+- **`.plain()`** is a text being typed over (Rename).
+- A role that's quieter than another (a path) is so in the style's look for it. The tone `Muted` says the
+  text is off.
+
+Not on the part yet: the other roles; the title Phantom Thieves' own Surface draws; a [`Sentence`](../gui/src/ui/sentence.rs), with the names and paths in
+it; the column headers, which rune-kit's table draws; the path row over the folder browser.
+
 ### Compositions, not parts
 
 These are built from kit parts and need no slot of their own:
@@ -176,7 +210,7 @@ These are built from kit parts and need no slot of their own:
 | Newest notice in the status bar | Button (quiet, label is the line) + Mark (count) |
 | Tooltip, note, refusal | Surface (tip) + Text + Mark (refusal: error) |
 | Setting row | Text (label, caption) + a control + Mark for its note |
-| Path | Text (caption) + Icons (folder, drive) |
+| Path | Text (path) + Icons (folder, drive) |
 | Empty state, unavailable | Text (heading, caption) + Button |
 | Look Preset row, halves | Text + Button (chips) + Rule |
 | Color popup | Surface (float) + Field + Segments + two sliders (Phantom's only, see below) |
@@ -295,10 +329,8 @@ tooltips (Rune's help and Phantom's note) differ in edge and shadow.
 
 About twenty font and color pairs for eight roles. The ones that are one role:
 
-- **Title:** `ui_medium` at line height 20 (dialog), 16 (sheet).
-- **Heading:** `ui_medium` in `heading`, `section_title`, a field in place.
-- **Caption (small, muted):** `caption`, `dialog_line`, `dialog_small`, `dialog_value`, the empty
-  state's hint, the path.
+- **Title, Heading, Name, Item, Path:** the [Text part](#text-what-it-is-not-how-it-looks)'s.
+- **Caption (small, muted):** `caption`, `dialog_line`, `dialog_small`, the empty state's hint.
 - **Key (a shortcut):** `small_medium` dimmed in menus, `small_medium` in `text_faint` in the
   palette, `text_xsmall` at `HINT_INK` in a button.
 - **Group:** the palette's headings (`small_medium`, faint), Settings' group headers
@@ -332,7 +364,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 | Mark | `status_dot` slot | ⚠ `2f682739`; SPEC (status bar, footer) |
 | Rule, Bar | `band` slot | SPEC (toolbar, status bar) |
 | Focus mark | each slot draws its own (ADR 0016) | button 1a–1f, field, toggle, tabs, row's cyan shard |
-| Text | — | SPEC: type, per style |
+| Text | `text` slot: five roles | SPEC: type, per style |
 | Icons | `icons` slot | the folder icon, noted on #1012 |
 | Motion | `ui.local`, `ui.spring`, `ui.clock` (#1304); ADR 0010 | each entry's own open, close and hover motion |
 

@@ -129,7 +129,7 @@ impl<'a> Shown<'a> {
         let short = match piece {
             Piece::Text(_) => return,
             Piece::Name(_) => super::shorten_middle(shown, |t| width(t, font) <= room),
-            Piece::Path(_) => super::shorten_path(shown, room, |t| width(t, font)),
+            Piece::Path(_) => super::text::shorten_path(shown, room, |t| width(t, font)),
         };
         *cut = short != *shown;
         *shown = short;

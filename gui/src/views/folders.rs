@@ -16,7 +16,7 @@ use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
-use crate::ui::{Asks, DialogButtons, Place, Shape, Tone, Ui};
+use crate::ui::{Asks, Cut, DialogButtons, Place, Role, Shape, Ui};
 
 /// The tallest the list grows before it scrolls, and at least, however short the window.
 const LIST_MAX: f32 = 340.0;
@@ -25,6 +25,8 @@ const LIST_MIN: f32 = 64.0;
 const BESIDE: f32 = 45.0;
 /// Inside the scrolling list, so the name field's focus ring isn't cut off at its edges.
 const RING_ROOM: f32 = 4.0;
+/// Between what a folder's row says.
+const GAP: f32 = 8.0;
 /// Between the parts of the path, as the path bar sets them.
 const SEPARATOR: &str = "  ›  ";
 
@@ -55,7 +57,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
                 .padding(RING_ROOM),
                 RING_ROOM,
             )
-            .children(rows(f, ui, folder_name));
+            .children(rows(f, ui, folder_name, ui.dialog_room(window)));
         let body = col().key("folders-all").w_full().gap(4.0).child(path_bar(f, ui, ui.dialog_room(window))).child(list);
         (body, foot)
     };
@@ -207,7 +209,8 @@ fn path_bar(f: &Folders, ui: &Ui, room: f32) -> El {
 
 /// The folders in the one shown, one row each (its name, how many items it holds), the picked one
 /// filled; New Folder…'s field, while it's open, first; a muted line when there are none.
-fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
+/// `room` is how wide a row is.
+fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
     let height = ui.spacing().row;
     let pad = ui.spacing().s4;
     let mut rows: Vec<El> = Vec::new();
@@ -238,17 +241,19 @@ fn rows(f: &Folders, ui: &Ui, label: &str) -> Vec<El> {
             1 => "1 item".to_owned(),
             n => format!("{n} items"),
         };
+        // What the padding, the gaps, the count and the arrow leave the name.
+        let room = room - 2.0 * pad - 3.0 * GAP - ui.caption_width(&items) - ui.caption_width("›");
         let line = |ui: &Ui| {
             row()
                 .key(format!("folders-row-{i}"))
                 .w_full()
                 .h(height)
                 .center_y()
-                .gap(8.0)
+                .gap(GAP)
                 .pl(pad)
                 .pr(pad)
                 .cursor(rune::Cursor::Pointer)
-                .child(ui.cell_text(f.folders[i].name.clone(), Tone::Normal, false))
+                .child(ui.text(Role::Item, &f.folders[i].name).cut(Cut::End).room(room).whole_on_hover().build())
                 .child(el().grow(1.0))
                 .child(ui.dialog_small(&items, true))
                 .child(ui.dialog_small("›", true))

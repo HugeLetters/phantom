@@ -15,7 +15,7 @@ use rune::{Align, BoolHandler, Cursor, Drag, El, Phase, PointerHandler, Tx, el, 
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Bar, Ground, Place, ProgressData, Shape, Table, TableColumn, Tone, Ui};
+use crate::ui::{Bar, Cut, Ground, Place, ProgressData, Role, Shape, Table, TableColumn, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -103,7 +103,10 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 (TOGGLE_ID, _) => {
                     return plain.cell(layout_toggle(s, plain, t), Align::Center);
                 }
-                ("name", _) => cui.cell_text(t.display_name(), Tone::Normal, false),
+                ("name", _) => {
+                    let room = s.table.laid_out_width("name").map(|column| column - 2.0 * cui.spacing().cell_pad);
+                    cui.text(Role::Name, t.display_name()).cut(Cut::End).room(room).whole_on_hover().build()
+                }
                 // The free-space warning, while its disk is short for the torrents that need it (#127,
                 // #209): its status as ever, in the warning color with a warning icon, and the
                 // disk's picture on hover.

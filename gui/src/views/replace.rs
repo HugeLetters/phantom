@@ -12,7 +12,7 @@ use rune::{El, KeyEvent, Tx, col, el, row};
 use super::clash::{REVEAL, above, return_does};
 use crate::model::Phantom;
 use crate::model::replacing::{Answer, Ask, answer, apply_to_rest, cancel, explain, reveal, show_all, shown};
-use crate::ui::{Asks, DialogButtons, FileLine, Icon, Ui};
+use crate::ui::{Asks, Cut, DialogButtons, FileLine, Icon, Role, Ui};
 
 /// The dialog, in `layer`, while it's drawn.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
@@ -74,7 +74,9 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
 /// The person's file asked about, as the clash dialog shows its path: below the folder the torrent was
 /// added into, a Reveal in Finder icon at its end. The torrent's name when none is named.
 fn path(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
-    let Some(yours) = ask.yours() else { return ui.dialog_value(ask.name(), ui.dialog_room(window)) };
+    let Some(yours) = ask.yours() else {
+        return ui.text(Role::Path, ask.name()).cut(Cut::Middle).room(ui.dialog_room(window)).whole_on_hover().build();
+    };
     let name = yours.file_name().map_or_else(|| yours.display().to_string(), |n| n.to_string_lossy().into_owned());
     let button = ui.glyph_button(Icon::Reveal, &display::app::reveal_file(&name)).on_press(reveal);
     // With the focus, Return presses it, as on any button of the dialog; the tooltip is anchored
