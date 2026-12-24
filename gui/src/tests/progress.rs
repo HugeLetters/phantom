@@ -242,3 +242,50 @@ fn a_moving_bar_scrolled_into_sight_moves_and_out_of_it_stops() {
     window.pass(2.0);
     assert_eq!(window.pass(2.0), 0, "back among the still ones");
 }
+
+/// The pixels of the number's box on the row, about its number `label`: between its slanted sides, and
+/// short of the sliver that pulses at its right end.
+fn number_box(rt: &mut Runtime<Phantom>, label: &str) -> Vec<u8> {
+    let [x, y, w, h] = rt.elements().into_iter().find(|e| !e.exiting && e.text.as_deref() == Some(label)).expect("the number").rect;
+    let image = rt.capture_subtree_pixels("app").expect("the window draws on the CPU");
+    let (width, bytes) = (image.size().0 as usize, image.rgba());
+    let px = |v: f32| (v * 2.0).round() as usize;
+    let (left, right) = (px(x - 2.0), px(x + w + 2.0));
+    (px(y + h / 2.0 - 8.0)..px(y + h / 2.0 + 8.0))
+        .flat_map(|row| bytes[(row * width + left) * 4..(row * width + right) * 4].to_vec())
+        .collect()
+}
+
+/// On Phantom Thieves' selected row the number and its box change in the row's first frame, with no
+/// fade, and change back the same way (#1419).
+#[test]
+fn a_rows_number_takes_its_selected_look_at_once_and_loses_it_at_once() {
+    let mut rt = list(&THIEVES, Status::Paused);
+    let rest = number_box(&mut rt, "50%");
+    rt.update(|s, _| s.table.select("7"));
+    rt.frame(FRAME);
+    let first = number_box(&mut rt, "50%");
+    wait(&mut rt, 1.0);
+    let selected = number_box(&mut rt, "50%");
+    assert!(selected != rest, "selected draws otherwise");
+    assert!(first == selected, "selected from the first frame");
+    rt.update(|s, _| s.table.clear_selection());
+    rt.frame(FRAME);
+    assert!(number_box(&mut rt, "50%") == rest, "at rest from the first frame");
+}
+
+/// A change of status changes the number's colour at the shutter's middle, with no fade.
+#[test]
+fn a_new_statuss_number_takes_its_colour_at_once() {
+    let mut rt = list(&THIEVES, Status::Paused);
+    fails(&mut rt);
+    let mut frames = 0;
+    while !has(&rt, "??") {
+        rt.frame(FRAME);
+        frames += 1;
+        assert!(frames < 60, "the number changes");
+    }
+    let first = number_box(&mut rt, "??");
+    wait(&mut rt, 1.0);
+    assert!(number_box(&mut rt, "??") == first, "red from its first frame");
+}

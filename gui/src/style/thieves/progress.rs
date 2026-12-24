@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::mem::{Discriminant, discriminant};
 
 use proto::{Halted, Status};
-use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas_with, el, row, text};
+use rune::{Color, El, Family, LineCap, Shape, Spring, TextStyle, canvas_with, el, row, text};
 
 use super::fonts;
 use super::palette::{black, cyan, deep_red, frozen, paper, red, unknown_number};
@@ -208,7 +208,9 @@ fn block(ui: &Ui, d: Drawing) -> El {
     el().size(w, BLOCK)
         .center()
         .child(ground.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden())
-        .child(text(label).font(face()).color(ink))
+        // As the block behind it, the ink changes at once. A row's `instant_changes` leaves colours on
+        // their springs.
+        .child(text(label).font(face()).color(ink).motion(Spring::NONE))
 }
 
 /// How long until a bar moving as `design`'s does draws otherwise than at `now`: an error's only
