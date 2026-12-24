@@ -182,8 +182,23 @@ pub(crate) fn sides(x: f32, w: f32, h: f32, rest: El, pressed: El) -> El {
 /// the right; becoming disabled greys the slab and strikes it through in red; the keyboard's focus
 /// turns the shadow cyan. `key` picks its cut, `state` keeps its springs.
 pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: bool, a: Amounts) -> El {
+    slab_with(s, key, state, button_w(label), primary, a, (0.92, 1.0), &|ink, bg| lettered(label, ink, bg, key_seed(label)))
+}
+
+/// [`slab_button`], `w` wide, with `label` drawn in the ink and on the ground it's given. `pose`:
+/// how small a press makes it, and how much of its tilt it takes.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn slab_with(
+    s: &S,
+    key: &str,
+    state: &str,
+    w: f32,
+    primary: bool,
+    a: Amounts,
+    (small, sway): (f32, f32),
+    label: &dyn Fn(Color, Color) -> El,
+) -> El {
     let Amounts { hov, prs, dis, foc } = a;
-    let w = button_w(label);
     let h = BAR_H - 6.0;
     let seed = active_seed(s, key);
     let slab = cut(w, h, h * 0.5, key_seed(key));
@@ -193,7 +208,7 @@ pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: b
     let mut scale = 1.0 + 0.08 * e + 0.03 * foc * (1.0 - m);
     let mut turn = tilt(seed, 0.04, 0.11) * e;
     // Pressed, the button shrinks and tilts less; let go, it swells back up and re-tilts.
-    scale += (0.92 - scale) * pressed_k;
+    scale += (small - scale) * pressed_k;
     turn += (tilt(seed, 0.02, 0.05) - turn) * pressed_k;
     // The tight living slab: 4 pt in from the box at the sides and 3 at the top and bottom,
     // drifting at most 2 pt, so its edges stay clear of the letters. The idle slab turns
@@ -235,13 +250,7 @@ pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: b
     // red, so the label would vanish for a moment. Instead both labels are always there, in rest
     // and press colors, each clipped to its side of the wipe.
     let rest = if primary { (red(), paper()) } else { (paper(), black()) };
-    let labels = sides(
-        wipe_x.clamp(0.0, w),
-        w,
-        h,
-        lettered(label, off(rest.0), off(rest.1), key_seed(label)),
-        lettered(label, off(paper()), off(red()), key_seed(label)),
-    );
+    let labels = sides(wipe_x.clamp(0.0, w), w, h, label(off(rest.0), off(rest.1)), label(off(paper()), off(red())));
     let face = el().size(w, h).child(layer(face_sh, w, h)).child(labels).child(layer(strike, w, h));
     let drawn = el().size(w + 6.0, BAR_H).child(layer(back, w, h).pin(Some(0.0), Some(3.0), None, None)).child(face.pin(
         Some(0.0),
@@ -249,7 +258,7 @@ pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: b
         None,
         None,
     ));
-    posed(s, state, drawn, scale, turn)
+    posed(s, state, drawn, scale, turn * sway)
 }
 
 /// The settled faces (#1304): Besley Black, Nunito Bold and Jost* Heavy, from `P5_FONT_DIR`, or

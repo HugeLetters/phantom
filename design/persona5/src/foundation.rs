@@ -223,6 +223,9 @@ pub(crate) fn eased(s: &S, key: &str, goal: f32, up: (f32, f32), down: (f32, f32
     ST.with(|st| {
         let mut st = st.borrow_mut();
         let (x, v, at) = st.entry(key.to_owned()).or_insert((goal, 0.0, s.t));
+        if text_r4::reduced() {
+            (*x, *v) = (goal, 0.0);
+        }
         let mut left = (s.t - *at).clamp(0.0, 1.0);
         *at = s.t;
         while left > 0.0 {
@@ -1590,6 +1593,9 @@ fn menu_h(items: &[Item]) -> f32 {
 }
 
 fn pick(s: &mut S) {
+    if s.pop.open {
+        text_r4::popups::chose(s);
+    }
     close_dialog(s);
 }
 

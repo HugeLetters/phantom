@@ -185,6 +185,8 @@ pub struct S {
     pub board: Option<crate::destructive::Board>,
     /// The text round's windows (`foundation::text_r1`).
     pub text_round: bool,
+    /// A setting's pop-up (`foundation::text_r4::popups`).
+    pub pop: crate::foundation::text_r4::popups::Pop,
 }
 
 impl S {
@@ -207,6 +209,7 @@ impl S {
             stage: None,
             board: None,
             text_round: false,
+            pop: Default::default(),
         }
     }
 

@@ -155,6 +155,9 @@ pub(crate) fn button_amounts(s: &S, key: &str, look: Look) -> [f32; 3] {
         let (x, at) = st.entry(key.to_owned()).or_insert(([target[0], 0.0, target[1], 0.0, target[2], 0.0], s.t));
         let mut left = (s.t - *at).clamp(0.0, 1.0);
         *at = s.t;
+        if crate::foundation::text_r4::reduced() {
+            *x = [target[0], 0.0, target[1], 0.0, target[2], 0.0];
+        }
         while left > 0.0 {
             let dt = left.min(1.0 / 240.0);
             left -= dt;

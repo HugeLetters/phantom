@@ -5,6 +5,8 @@
 //! statuses), `app-states`, `pairs` (a pair's row in every state), `roles`, and `titles` (as
 //! round 3's comparison laid them out).
 
+pub mod popups;
+
 use rune::Pixels;
 
 use super::text_r1::{
@@ -386,6 +388,10 @@ impl Amounts {
 
 thread_local! {
     static REDUCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Whether the window reduces motion: every spring is then where it's going at once.
+pub fn reduced() -> bool {
+    REDUCED.get()
 }
 
 /// The value at `key` on its way to `goal` at the time `t`, on a spring (ω, ζ) that keeps its speed
@@ -987,7 +993,13 @@ fn main_window(s: &S, data: Data) -> El {
     let sh = Shape::new().fill(moved(&pane, 8.0, 7.0), black()).fill(inflate(&pane, 3.0), paper()).fill(pane, black());
     let mut e = el().size(w, h).child(layer(sh, w, h));
     let ink = paper();
-    e = e.child(at(tag(Role::LeadName, "Big Buck Bunny (2008)", w - 260.0, false).0, 0.0, 4.0));
+    let editing = popups::editing();
+    let name = if editing == Some(popups::Editing::Name) {
+        popups::name_field(w * 0.6)
+    } else {
+        tag(Role::LeadName, "Big Buck Bunny (2008)", w - 260.0, false).0
+    };
+    e = e.child(at(name, 0.0, 4.0));
     let sums = row()
         .w(w - 16.0)
         .h(26.0)
@@ -1024,8 +1036,15 @@ fn main_window(s: &S, data: Data) -> El {
     let fits = ((h - hy - 27.0) / rh).floor().max(0.0) as usize;
     for (k, (t, progress, kind, v, unit, prio)) in FILES.into_iter().take(fits).enumerate() {
         let off = prio == "Off";
+        let chosen = editing == Some(popups::Editing::File) && k == 1;
         // Grey is only a file that's off, and then all of its row.
-        let ink = if off { off_grey() } else { paper() };
+        let ink = if off {
+            off_grey()
+        } else if chosen {
+            white()
+        } else {
+            paper()
+        };
         let torrent = Torrent { name: "", progress, kind, status: "", size: "", down: "", up: "", peers: "", eta: "" };
         let bar = (PARTS.progress)(&plain, &torrent, cp - 26.0).opacity(if off { 0.62 } else { 1.0 });
         let sh = Shape::new().line(
@@ -1038,7 +1057,11 @@ fn main_window(s: &S, data: Data) -> El {
         let r = el()
             .size(w - 20.0, rh)
             .child(layer(sh, w - 20.0, rh))
-            .child(at(say(Role::Item, t, ink, black(), name_w - 24.0, rh), 4.0 + step_offset(k), 0.0))
+            .child(if chosen {
+                at(popups::file_field(w - 20.0, rh, 4.0 + step_offset(k), name_w - 24.0), 0.0, 0.0)
+            } else {
+                at(say(Role::Item, t, ink, black(), name_w - 24.0, rh), 4.0 + step_offset(k), 0.0)
+            })
             .child(at(row().h(rh).items_center().child(bar), name_w + 4.0, 0.0))
             .child(at(row().w(cs).h(rh).items_center().justify_end().child(value(v, unit, ink)), name_w + cp + 4.0, 0.0))
             .child(at(row().h(rh).items_center().child(value(prio, "", ink)), name_w + cp + cs + 22.0, 0.0));
@@ -1298,6 +1321,7 @@ pub fn scene(s: &mut S) {
     if env("P5_SCENE").as_deref() == Some("icons") {
         s.selected = Some(0);
     }
+    popups::scene(s);
 }
 
 pub fn view(s: &S, reduced: bool) -> El {
@@ -1306,6 +1330,7 @@ pub fn view(s: &S, reduced: bool) -> El {
     let (w, h) = crate::win();
     let over = |base: El, over: El| el().size(w, h).child(base).child(at(over, 0.0, 0.0));
     match env("P5_SCENE").as_deref() {
+        Some(n) if popups::draws(n) => popups::view(s, n),
         Some("icons") => cursor(s, over(settings(s), icons(s))),
         Some("folders") => over(main_window(s, Data::Usual), folders(s)),
         Some("clash") => over(main_window(s, Data::Usual), clash(s)),
