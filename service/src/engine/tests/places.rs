@@ -8,7 +8,12 @@ use super::super::drives;
 use super::super::files::{Factory, Gate};
 use super::super::stream::Reading;
 use super::*;
-use crate::platform::{Pretend, pretend};
+
+#[cfg(target_os = "linux")]
+type Mounts = crate::platform::Pretend;
+/// On macOS two folders outside `/Volumes` are two drives as they are.
+#[cfg(not(target_os = "linux"))]
+type Mounts = ();
 
 /// A whole torrent that's paused.
 const DONE: Status = Status::Done { reached: None };
@@ -64,13 +69,19 @@ async fn on_disk(downloads: &Path, name: &str) -> AddSource {
 }
 
 /// Two folders under `dir`, each a drive of its own.
-fn two_drives(dir: &Path) -> (PathBuf, PathBuf, Pretend) {
+fn two_drives(dir: &Path) -> (PathBuf, PathBuf, Mounts) {
     let (downloads, other) = (dir.join("downloads"), dir.join("other"));
     for folder in [&downloads, &other] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    let mounts = pretend(dir);
-    mounts.set(&[&downloads, &other], &[&downloads, &other]);
+    #[cfg(target_os = "linux")]
+    let mounts = {
+        let mounts = crate::platform::pretend(dir);
+        mounts.set(&[&downloads, &other], &[&downloads, &other]);
+        mounts
+    };
+    #[cfg(not(target_os = "linux"))]
+    let mounts = ();
     assert_ne!(drives::name(&downloads), drives::name(&other));
     (downloads, other, mounts)
 }
@@ -80,7 +91,7 @@ struct Stuck {
     engine: Engine,
     disk: Disk,
     _streams: Vec<Reading>,
-    _mounts: Pretend,
+    _mounts: Mounts,
     /// Paused, its files whole, on the stuck drive.
     film: u64,
     /// On the other drive, paused.
