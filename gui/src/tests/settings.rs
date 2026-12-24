@@ -21,7 +21,7 @@
 //! - a limit's field shows what's stored exactly, or nothing when unlimited;
 //! - the tab shows its own settings and no others, and every setting is on exactly one tab;
 //! - a switch toggled twice before the first answer ends where two toggles put it;
-//! - with restarts failing, a new port or UPnP stores nothing and goes to the status bar as an error;
+//! - with restarts failing, UPnP or a port not listened on yet stores nothing and goes to the status bar as an error;
 //! - Open settings from the settings-reset notice focuses the first reset setting's control on
 //!   its tab;
 //! - the current theme is the model's and kept as it is, the window is drawn in the look of
@@ -488,7 +488,7 @@ impl Stored {
     }
 }
 
-/// A new port or UPnP restarts the torrents.
+/// UPnP, or a port not listened on yet, restarts the torrents.
 fn restarts(name: SettingName) -> bool {
     matches!(name, SettingName::ListenPort | SettingName::Upnp)
 }
@@ -636,7 +636,7 @@ impl Model {
             Fld::Port => {
                 let port = setting::port(&text).unwrap();
                 if self.stored.port != ListenPort::Pinned(port) {
-                    if self.restarts_fail {
+                    if self.port_fails(ListenPort::Pinned(port)) {
                         self.errors += 1;
                         self.port_refused = Some((text, None));
                         return;
@@ -1664,13 +1664,18 @@ impl Model {
         }
     }
 
-    /// Another client's change, as the service takes it: a new port or UPnP fails while restarts
-    /// do, and a folder that can't be reached is refused.
+    /// Another client's change, as the service takes it: UPnP and a port not listened on yet fail
+    /// while restarts do, and a folder that can't be reached is refused.
     fn other(&mut self, other: Other) {
         let before = self.stored.clone();
         match other {
-            Other::Port(_) | Other::Upnp(_) if self.restarts_fail => {}
-            Other::Port(port) => self.stored.port = ListenPort::Pinned(NonZeroU16::new(port).unwrap()),
+            Other::Upnp(_) if self.restarts_fail => {}
+            Other::Port(port) => {
+                let port = ListenPort::Pinned(NonZeroU16::new(port).unwrap());
+                if !self.port_fails(port) {
+                    self.stored.port = port;
+                }
+            }
             Other::Upnp(on) => self.stored.upnp = on,
             Other::KeepAwake(on) => self.stored.keep_awake = on,
             Other::DownloadLimit(limit) => self.stored.speed_limits.download = limit,
@@ -1690,7 +1695,18 @@ impl Model {
     /// Whether setting `name` back to what it was in `was` fails: it needs a restart, which only a
     /// change of what runs does (a setting set to what it is restarts nothing), and restarts fail.
     fn restart_fails(&self, name: SettingName, was: &Stored) -> bool {
-        self.restarts_fail && restarts(name) && !self.stored.same(was, name)
+        match name {
+            SettingName::ListenPort => self.port_fails(was.port),
+            _ => self.restarts_fail && restarts(name) && !self.stored.same(was, name),
+        }
+    }
+
+    /// Whether setting the port to `to` fails: restarts fail, and it needs one, as the service
+    /// listens on another port (the fake's highest while the one pinned is taken).
+    fn port_fails(&self, to: ListenPort) -> bool {
+        let stored = self.stored.port;
+        let on = if stored.port().get() == TAKEN { u16::MAX } else { stored.port().get() };
+        self.restarts_fail && stored != to && to.port().get() != on
     }
 
     /// Another client undoes the service's newest change; one refused is dropped.
@@ -1824,7 +1840,7 @@ fn act(mut m: Model, step: &Step) -> Model {
         Step::SendLimit(d) => m.send(Fld::Limit(*d)),
         Step::SendPort => m.send(Fld::Port),
         Step::Blur => {}
-        Step::PickPort if m.restarts_fail => {
+        Step::PickPort if m.port_fails(ListenPort::Picked(m.stored.port.port())) => {
             m.errors += 1;
             m.port_refused = Some((m.field.clone(), None));
         }

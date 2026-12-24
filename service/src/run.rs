@@ -65,8 +65,8 @@ pub(crate) struct Service {
 /// The engine and the settings it was started with.
 pub(crate) struct Running {
     pub(crate) engine: Engine,
-    listening_on: NonZeroU16,
-    /// The port setting it was started with, as clients see it.
+    pub(crate) listening_on: NonZeroU16,
+    /// The port setting it was started with.
     listen_port: proto::ListenPort,
     /// How many requests hold this engine now ([`Lease`]), for a restart to wait on.
     leases: watch::Sender<usize>,
@@ -848,11 +848,13 @@ impl Service {
     }
 
     /// `settings` as clients see them, with what `running` listens on and reaches.
+    /// While it restarts for another port, the port is the one it was started with.
     fn view(&self, running: &Running, settings: &Settings) -> proto::Settings {
+        let listen_port = settings.listen_port.filter(|port| port.port() == running.listening_on);
         proto::Settings {
             default_destination: settings.default_destination.clone(),
             default_destination_unavailable: running.engine.default_unavailable(),
-            listen_port: running.listen_port,
+            listen_port: listen_port.unwrap_or(running.listen_port),
             listening_on: running.listening_on,
             upnp: settings.upnp,
             keep_awake: settings.keep_awake,
@@ -890,9 +892,19 @@ mod set_tests {
     /// A service in `dir`, its lifetime `state`, running `running` if any, with its settings'
     /// actor.
     pub(super) fn service(dir: &std::path::Path, state: State, running: Option<Arc<Running>>) -> Arc<Service> {
-        let (events, _) = mpsc::unbounded_channel();
-        let (_, lifetime) = watch::channel(state);
-        let (settings, actor) = SettingsActor::new(rules::State::new(Settings::default(), 1), dir.to_owned());
+        service_of(dir, watch::channel(state).1, running, Settings::default()).0
+    }
+
+    /// A service in `dir` going by `lifetime`, running `running` if any, its settings `saved`, and
+    /// what it asks of `main`'s loop.
+    fn service_of(
+        dir: &std::path::Path,
+        lifetime: watch::Receiver<State>,
+        running: Option<Arc<Running>>,
+        saved: Settings,
+    ) -> (Arc<Service>, mpsc::UnboundedReceiver<Event>) {
+        let (events, inbox) = mpsc::unbounded_channel();
+        let (settings, actor) = SettingsActor::new(rules::State::new(saved, 1), dir.to_owned());
         let service = Arc::new(Service {
             running: watch::channel(running).0,
             stopping: watch::channel(None).0,
@@ -909,19 +921,27 @@ mod set_tests {
             stop_progress: std::sync::OnceLock::new(),
         });
         tokio::spawn(actor.run(Arc::downgrade(&service)));
-        service
+        (service, inbox)
+    }
+
+    /// An engine off the network, its data in `dir`.
+    async fn offline_engine(dir: &std::path::Path) -> Engine {
+        let config = engine::Config::new(dir.to_owned(), dir.join("downloads"), 0, false, Default::default(), Default::default());
+        Engine::start(engine::Config { offline: true, ..config }).await.unwrap()
+    }
+
+    /// A service whose engine was started with the port setting `port` and listens `on`, and what
+    /// it asks of `main`'s loop.
+    async fn listening(dir: &std::path::Path, port: proto::ListenPort, on: NonZeroU16) -> (Arc<Service>, mpsc::UnboundedReceiver<Event>) {
+        let running = Arc::new(Running::new(offline_engine(dir).await, on, port));
+        let saved = Settings { listen_port: Some(port), ..Settings::default() };
+        service_of(dir, watch::channel(State::Idle { since: Instant::now() }).1, Some(running), saved)
     }
 
     /// A service with an offline engine running, and that engine.
     pub(super) async fn with_engine(dir: &std::path::Path) -> (Arc<Service>, Arc<Running>) {
-        let engine = Engine::start(engine::Config {
-            offline: true,
-            ..engine::Config::new(dir.to_owned(), dir.join("downloads"), 0, false, Default::default(), Default::default())
-        })
-        .await
-        .unwrap();
         let port = NonZeroU16::new(51413).unwrap();
-        let running = Arc::new(Running::new(engine, port, proto::ListenPort::Picked(port)));
+        let running = Arc::new(Running::new(offline_engine(dir).await, port, proto::ListenPort::Picked(port)));
         (service(dir, State::Idle { since: Instant::now() }, Some(running.clone())), running)
     }
 
@@ -956,25 +976,8 @@ mod set_tests {
         std::fs::write(dir.path().join("session"), b"").unwrap();
 
         let (_, running) = with_engine(first.path()).await;
-        let (events, mut inbox) = mpsc::unbounded_channel();
         let (lifetime, published) = watch::channel(State::Idle { since: Instant::now() });
-        let (settings, actor) = SettingsActor::new(rules::State::new(saved.clone(), 1), dir.path().to_owned());
-        let service = Arc::new(Service {
-            running: watch::channel(Some(running)).0,
-            stopping: watch::channel(None).0,
-            dir: dir.path().to_owned(),
-            settings,
-            configured: watch::channel(1).0,
-            reset: Vec::new(),
-            start_report: std::sync::OnceLock::new(),
-            events,
-            lifetime: published,
-            build_id: String::new(),
-            awake: awake::KeepAwake::start(false),
-            streaming: Default::default(),
-            stop_progress: std::sync::OnceLock::new(),
-        });
-        tokio::spawn(actor.run(Arc::downgrade(&service)));
+        let (service, mut inbox) = service_of(dir.path(), published, Some(running), saved.clone());
         // `main`'s loop, for a restart alone.
         let looping = service.clone();
         tokio::spawn(async move {
@@ -994,6 +997,73 @@ mod set_tests {
         drop(taken);
     }
 
+    /// What a change (an undo for `None`) answers. These services have no loop to restart them, so
+    /// one that asks for a restart is refused.
+    async fn restarts(
+        service: &Service,
+        inbox: &mut mpsc::UnboundedReceiver<Event>,
+        change: Option<Setting>,
+    ) -> Result<proto::Settings, Failure> {
+        let answer = match change {
+            Some(setting) => service.set(setting, None).await.map(|set| set.settings),
+            None => service.undo_setting().await.map(|undone| undone.settings),
+        };
+        let asked = inbox.try_recv().is_ok_and(|event| event == Event::Command(Command::Restart));
+        assert_eq!(answer.is_err(), asked, "{answer:?}");
+        answer
+    }
+
+    /// A change of the port that leaves the engine listening where it does restarts nothing
+    /// (#1359): Return on the port it picked, Pick automatically, and an undo of either. Each is
+    /// saved, and answered as set. Another port restarts it.
+    #[tokio::test]
+    async fn a_port_set_to_the_one_in_use_restarts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let [port, other] = [51413, 6881].map(|n| NonZeroU16::new(n).unwrap());
+        let (picked, pinned) = (proto::ListenPort::Picked(port), proto::ListenPort::Pinned(port));
+        let (service, mut inbox) = listening(dir.path(), picked, port).await;
+        let steps = [
+            ("Return without a change", Some(Setting::ListenPort(Some(port))), pinned),
+            ("its undo", None, picked),
+            ("Return again", Some(Setting::ListenPort(Some(port))), pinned),
+            ("Pick automatically", Some(Setting::ListenPort(None)), picked),
+            ("its undo", None, pinned),
+        ];
+        for (says, change, expected) in steps {
+            let answered = restarts(&service, &mut inbox, change).await.unwrap_or_else(|e| panic!("{says}: {e:?}"));
+            assert_eq!((answered.listen_port, answered.listening_on), (expected, port), "{says}");
+            assert_eq!(settings::load(dir.path()).unwrap().value.listen_port, Some(expected), "{says}: saved");
+        }
+        assert!(restarts(&service, &mut inbox, Some(Setting::ListenPort(Some(other)))).await.is_err(), "another port restarts it");
+    }
+
+    /// With a pinned port another program has, so the engine listens on a temporary one: another
+    /// change restarts nothing, Pick automatically does, to find a free port.
+    #[tokio::test]
+    async fn a_pinned_port_taken_restarts_only_to_listen_elsewhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let [port, temporary] = [6881, 50000].map(|n| NonZeroU16::new(n).unwrap());
+        let pinned = proto::ListenPort::Pinned(port);
+        let (service, mut inbox) = listening(dir.path(), pinned, temporary).await;
+        let limit = Setting::SpeedLimit { direction: Direction::Download, limit: Some(SpeedLimit::new(SpeedLimit::MIN).unwrap()) };
+        for change in [Some(limit), Some(Setting::KeepAwake(Some(true))), None] {
+            let answered = restarts(&service, &mut inbox, change.clone()).await.unwrap_or_else(|e| panic!("{change:?}: {e:?}"));
+            assert_eq!((answered.listen_port, answered.listening_on), (pinned, temporary), "{change:?}");
+        }
+        assert!(restarts(&service, &mut inbox, Some(Setting::ListenPort(None))).await.is_err(), "Pick automatically restarts it");
+    }
+
+    /// The temporary port pinned is the one in use; undone, the port another program had is tried
+    /// again.
+    #[tokio::test]
+    async fn pinning_the_temporary_port_restarts_nothing_and_its_undo_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let [port, temporary] = [6881, 50000].map(|n| NonZeroU16::new(n).unwrap());
+        let (service, mut inbox) = listening(dir.path(), proto::ListenPort::Pinned(port), temporary).await;
+        let answered = restarts(&service, &mut inbox, Some(Setting::ListenPort(Some(temporary)))).await.unwrap();
+        assert_eq!((answered.listen_port, answered.listening_on), (proto::ListenPort::Pinned(temporary), temporary));
+        assert!(restarts(&service, &mut inbox, None).await.is_err(), "the undo restarts it");
+    }
     #[derive(Debug)]
     enum Answer {
         Set(proto::SettingSet),

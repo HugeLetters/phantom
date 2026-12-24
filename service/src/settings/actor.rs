@@ -1,8 +1,8 @@
 //! The service's settings as an actor: one task owns them, the settings machine's state
 //! ([`rules::State`]: the settings and their changes) and what the engine was last told. Clients'
 //! changes and undos are messages to it ([`SettingsActor`]), taken one at a time in the order
-//! they came, each answered once it's carried out: saved, told to the engine and, for a new port
-//! or UPnP, the engine started again. It starts every engine: the first, as the service starts,
+//! they came, each answered once it's carried out: saved, told to the engine and, for UPnP or a port
+//! it doesn't listen on, the engine started again. It starts every engine: the first, as the service starts,
 //! and a restart's, from inside the change it's carrying out, so the port that start decides is
 //! its own too. Everyone else reads the settings it last published.
 
@@ -171,8 +171,9 @@ impl Core {
         Ok(proto::SettingUndone { change, settings })
     }
 
-    /// Goes to the settings decided `after`, carrying out what [`rules::next`] says. A new port or
-    /// UPnP has `main`'s loop restart the engine, and is answered once it's back.
+    /// Goes to the settings decided `after`, carrying out what [`rules::next`] says. UPnP, or
+    /// a port the engine doesn't listen on, has `main`'s loop restart it, and is answered once it's
+    /// back.
     async fn apply(&mut self, service: &impl Effects, after: rules::State) -> Result<proto::SettingSet, Failure> {
         // Refused before anything is saved, as when the service is stopping: what's saved is what's
         // applied. Let go before a restart, which waits for every holder of the engine.
@@ -183,7 +184,7 @@ impl Core {
         // The settings as saved; their change once it's carried out, with the count.
         self.published();
         let mut restarts = false;
-        while let Some(todo) = rules::next(&after, &self.world) {
+        while let Some(todo) = rules::next(&after, &self.world, running.listening_on) {
             match &todo {
                 rules::Do::KeepAwake(on) => service.keep_awake(*on),
                 // Once the change is in: the next engine starts with every setting.
@@ -194,6 +195,7 @@ impl Core {
             }
             self.world = rules::carried_out(&self.world, &todo, &after);
         }
+        self.world = after.settings.clone();
         drop(running);
         self.state = after;
         self.published();
