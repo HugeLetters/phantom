@@ -1867,8 +1867,7 @@ fn menu_row(
                 if f > 0.001 {
                     bg = bg.fill(sliver, cyan()).fill(band, red().alpha(1.0 - 0.25 * pa));
                 }
-                // White, as all text on the band since text round 4: the menu's off-white is 4.24:1 on it.
-                over_ink = if text_r4::popups::on() { text_r4::popups::on_band() } else { paper() };
+                over_ink = paper();
                 turn = tilt(seed, 0.004, 0.012) * ha.min(1.0);
             }
             1 => {
@@ -2021,7 +2020,9 @@ fn menu_row(
     } else if pt() && (n == 1 || n == 4) {
         // Paper over the red band and the black panel alike; the accent turns paper on the band.
         let lit = ha > 0.5;
-        line(paper(), if lit { paper().alpha(0.8) } else { hint_c }, if lit { paper() } else { accent })
+        // A setting's list has the lists' white on the band: off-white is 4.24:1 on it.
+        let on_band = if text_r4::popups::on() { text_r4::popups::on_band() } else { paper() };
+        line(if lit { on_band } else { paper() }, if lit { paper().alpha(0.8) } else { hint_c }, if lit { on_band } else { accent })
     } else {
         line(text_c, hint_c, accent)
     };
