@@ -20,7 +20,7 @@ use super::super::Failure;
 use super::super::drives;
 use super::super::found::{FoundFiles, SLICE, Slice};
 use super::super::job::{Job, Ticket};
-use super::{Actor, AddAs, Message, Unnoted, bitv, lib};
+use super::{Actor, AddAs, Message, Observation, Unnoted, bitv, lib};
 
 /// An add under way whose files are being opened.
 pub(in super::super) struct Opening {
@@ -73,7 +73,15 @@ impl Actor {
 
     fn go_on_later(&mut self, id: TorrentId, opening: Opening) {
         let (job, ticket) = Job::new();
-        self.torrents.get_mut(&id).expect("being added").lib = lib::Lib::Opening(job);
+        let session = self.session_folder();
+        let torrent = self.torrents.get_mut(&id).expect("being added");
+        torrent.lib = lib::Lib::Opening(job);
+        // To be checked in full, it's Checking from now, not only once librqbit has it: a check Phantom decides on
+        // itself would leave it shown as it was till then, and let through what a check refuses.
+        if opening.adding.checks || !bitv::path(&session, &torrent.record.info_hash).exists() {
+            torrent.polled.checked_bytes = 0;
+            torrent.observed(Observation::Checking);
+        }
         let inbox = self.inbox.clone();
         #[cfg(test)]
         let (gate, under_way) = (self.hooks.between_slices.clone(), self.hooks.jobs.clone());

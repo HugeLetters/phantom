@@ -382,3 +382,35 @@ async fn another_folder_put_at_the_destination_between_slices_is_looked_at_anew(
     assert_eq!(super::moving::bytes_in(&downloads), before);
     engine.stop().await;
 }
+
+/// A file replaced by hand while its torrent was off the list: the check in full that Phantom decides on as it's
+/// added back is shown from the first slice on, not only once librqbit has the torrent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_in_full_is_shown_between_slices() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let details = engine.details(id).await.unwrap();
+    let first = details.location.join(&details.files[0].path);
+    engine.command(id, TorrentCommand::Remove).await.unwrap();
+    let copy = dir.path().join("copy");
+    std::fs::copy(&first, &copy).unwrap();
+    std::fs::rename(&copy, &first).unwrap();
+    let gate = engine
+        .inspect(|a| {
+            a.hooks.slice = Some(Duration::ZERO);
+            a.hooks.between_slices.clone()
+        })
+        .await;
+    gate.hold(true);
+    let gate = Opens(gate);
+    let undone = tokio::spawn(engine.undo_later());
+    assert!(eventually(10, || gate.0.waiting()).await, "its files are opened in one go");
+    wait_for(&engine, id, Status::Checking).await;
+    assert!(gate.0.waiting(), "its files are opened still");
+    gate.0.hold(false);
+    undone.await.unwrap().unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.stop().await;
+}
