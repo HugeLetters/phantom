@@ -16,7 +16,7 @@ use crate::common::{set_text_dir, text_dir as dir};
 use crate::slabs::{CLOSE, Content, ROOM, Recipe, slabs};
 use crate::themes::{PARTS, step_offset};
 
-type Pts = Vec<[f32; 2]>;
+pub(super) type Pts = Vec<[f32; 2]>;
 
 // ------------------------------------------------------------------ the roles
 
@@ -29,7 +29,7 @@ struct Inks {
     quiet: Color,
 }
 
-fn white() -> Color {
+pub(super) fn white() -> Color {
     hex("#ffffff")
 }
 /// On the near-black sheets and grounds.
@@ -58,11 +58,11 @@ fn name_font(size: f32) -> TextStyle {
     }
 }
 /// A detail beside or under it.
-fn detail_font(size: f32) -> TextStyle {
+pub(super) fn detail_font(size: f32) -> TextStyle {
     face("nunito", size)
 }
 /// A number, in every direction: Jost Heavy on the slant, as the game sets its counts.
-fn number_font(size: f32) -> TextStyle {
+pub(super) fn number_font(size: f32) -> TextStyle {
     face("jost", size).italic().features("'tnum' 1")
 }
 /// A label beside a control.
@@ -73,12 +73,12 @@ fn label_font() -> TextStyle {
     }
 }
 
-fn at(e: El, x: f32, y: f32) -> El {
+pub(super) fn at(e: El, x: f32, y: f32) -> El {
     e.pin(Some(x), Some(y), None, None)
 }
 
 /// One line of text in a `w` × `h` box, cut in the middle where it doesn't fit.
-fn line(t: &str, font: TextStyle, ink: Color, w: f32, h: f32) -> El {
+pub(super) fn line(t: &str, font: TextStyle, ink: Color, w: f32, h: f32) -> El {
     row().w(w).h(h).items_center().child(text(t.to_owned()).font(font).color(ink).truncate_middle().shrink().min_w(0.0))
 }
 
@@ -95,7 +95,7 @@ fn number(value: &str, unit: &str, size: f32, i: Inks) -> El {
     if unit.is_empty() { r } else { r.child(text(unit.to_owned()).font(detail_font(11.5)).color(i.quiet)) }
 }
 
-fn width(t: &str, font: TextStyle) -> f32 {
+pub(super) fn width(t: &str, font: TextStyle) -> f32 {
     rune::text::measure(t, &[], font, None).0
 }
 
@@ -148,7 +148,7 @@ fn chevron(ink: Color) -> El {
 // ------------------------------------------------------------------ a row's state
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
+pub(super) enum State {
     Rest,
     Hover,
     /// Chosen, or a pair in use: the red band.
@@ -158,7 +158,7 @@ enum State {
 }
 
 /// The settled highlight round a `w` × `h` row, with 12 points of room past its edges.
-fn highlight(st: State, w: f32, h: f32, seed: u32) -> Shape {
+pub(super) fn highlight(st: State, w: f32, h: f32, seed: u32) -> Shape {
     let out = 12.0;
     let mut sh = Shape::new();
     match st {
@@ -192,7 +192,7 @@ fn highlight(st: State, w: f32, h: f32, seed: u32) -> Shape {
 
 // ------------------------------------------------------------------ the icons' cut-outs
 
-fn svg_of(id: &str) -> &'static str {
+pub(super) fn svg_of(id: &str) -> &'static str {
     macro_rules! pick {
         ($($id:literal),*) => { match id { $($id => include_str!(concat!("../../../icons/picks/", $id, ".svg")),)* _ => panic!("{id}") } };
     }
@@ -387,20 +387,20 @@ fn icon(ids: &[&str], seed: u32, k: f32) -> El {
 // ------------------------------------------------------------------ the light, both and dark chips
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Half {
+pub(super) enum Half {
     Both,
     Light,
     Dark,
 }
 
 #[derive(Clone, Copy, Default)]
-struct ChipState {
-    hover: bool,
-    chosen: bool,
-    focus: bool,
+pub(super) struct ChipState {
+    pub(super) hover: bool,
+    pub(super) chosen: bool,
+    pub(super) focus: bool,
 }
 
-fn sun(mut sh: Shape, cx: f32, cy: f32, r: f32, c: Color) -> Shape {
+pub(super) fn sun(mut sh: Shape, cx: f32, cy: f32, r: f32, c: Color) -> Shape {
     sh = sh.fill(circle(cx, cy, r * 0.48), c);
     for i in 0..8 {
         let a = i as f32 * std::f32::consts::TAU / 8.0 + 0.2;
@@ -410,7 +410,7 @@ fn sun(mut sh: Shape, cx: f32, cy: f32, r: f32, c: Color) -> Shape {
     sh
 }
 
-fn moon(sh: Shape, cx: f32, cy: f32, r: f32, c: Color) -> Shape {
+pub(super) fn moon(sh: Shape, cx: f32, cy: f32, r: f32, c: Color) -> Shape {
     let p = |x: f32, y: f32| [cx + x * r, cy + y * r];
     let path = Path::new()
         .move_to(p(0.35, -1.0))
@@ -533,12 +533,18 @@ fn chip(half: Half, st: ChipState, seed: u32, on_band: bool) -> El {
 /// The settled dialog round `body` (`body_h` tall) and `foot`, at rest, its content `w` wide.
 #[allow(clippy::too_many_arguments)]
 fn shell(s: &S, seed: u32, w: f32, words: (&'static str, &'static str, &'static str), close: bool, body_h: f32, body: El, foot: El) -> El {
+    let font = TextStyle { line_height: 25.0, ..face("jost", 23.0) };
+    let titled = title(font, words, w - if close { 66.0 } else { 28.0 }, black(), black());
+    shell_with(s, seed, w, titled, close, body_h, body, foot)
+}
+
+/// The same frame round any title: its lines and their height.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn shell_with(s: &S, seed: u32, w: f32, (title_el, title_h): (El, f32), close: bool, body_h: f32, body: El, foot: El) -> El {
     let win = crate::win();
     let (win_w, win_h) = win;
     let bar_tilt = 1.6f32;
     let bar_w = if close { w - 38.0 } else { w };
-    let font = TextStyle { line_height: 25.0, ..face("jost", 23.0) };
-    let (title_el, title_h) = title(font, words, bar_w - 28.0, black(), black());
     let (bar_h, head_h) = head(title_h, bar_w);
     let (g1, g2) = gaps();
     let body_y = head_h + g1;
@@ -567,15 +573,15 @@ fn shell(s: &S, seed: u32, w: f32, words: (&'static str, &'static str, &'static 
         .child(at(content, x0, y0))
 }
 
-fn head(title_h: f32, bar_w: f32) -> (f32, f32) {
+pub(super) fn head(title_h: f32, bar_w: f32) -> (f32, f32) {
     let bar_h = title_h + 14.0;
     (bar_h, bar_h + bar_w * 1.6f32.to_radians().sin() + 4.0)
 }
-fn gaps() -> (f32, f32) {
+pub(super) fn gaps() -> (f32, f32) {
     if crate::win().1 < 480.0 { (8.0, 6.0) } else { (20.0, 18.0) }
 }
 /// The body's room in this window under a title `lines` long.
-fn room(lines: f32, bar_w: f32) -> f32 {
+pub(super) fn room(lines: f32, bar_w: f32) -> f32 {
     let (g1, g2) = gaps();
     crate::win().1 - 2.0 * ROOM[1] - head(lines * 25.0, bar_w).1 - g1 - g2 - BAR_H
 }
@@ -596,7 +602,7 @@ fn slab(w: f32, h: f32, seed: u32) -> Pts {
 
 // ------------------------------------------------------------------ Move to Folder…
 
-const SEASONS: [(&str, &str); 8] = [
+pub(super) const SEASONS: [(&str, &str); 8] = [
     ("Season 1 - The Beginning", "12"),
     ("Season 2 - Into the Dark", "24"),
     ("Season 3 - Crossroads", "3"),
@@ -715,10 +721,10 @@ fn folders_close() -> El {
 
 // ------------------------------------------------------------------ the App icon sheet
 
-struct IconRow {
-    ids: &'static [&'static str],
-    name: &'static str,
-    chips: bool,
+pub(super) struct IconRow {
+    pub(super) ids: &'static [&'static str],
+    pub(super) name: &'static str,
+    pub(super) chips: bool,
 }
 const fn pair(ids: &'static [&'static str], name: &'static str) -> IconRow {
     IconRow { ids, name, chips: false }
@@ -726,7 +732,7 @@ const fn pair(ids: &'static [&'static str], name: &'static str) -> IconRow {
 const fn one(ids: &'static [&'static str], name: &'static str) -> IconRow {
     IconRow { ids, name, chips: true }
 }
-const PAIRS: [IconRow; 6] = [
+pub(super) const PAIRS: [IconRow; 6] = [
     pair(&["full-moon", "dark-hour"], "Dark Hour"),
     pair(&["memento-mori", "memento-mori-dark-hour"], "Memento Mori"),
     pair(&["sea-of-souls", "sea-of-souls-dark-hour"], "Sea of Souls"),
@@ -734,7 +740,7 @@ const PAIRS: [IconRow; 6] = [
     pair(&["phantom-thief", "phantom-thief-alt-2"], "Phantom Thief (Alt 2)"),
     pair(&["black-mask", "calling-card"], "Calling Card"),
 ];
-const ICONS: [IconRow; 6] = [
+pub(super) const ICONS: [IconRow; 6] = [
     one(&["phantom"], "Follow theme"),
     one(&["phantom"], "Phantom"),
     one(&["dark-hour"], "Dark Hour"),
@@ -886,7 +892,7 @@ fn icons_close() -> El {
 
 // ------------------------------------------------------------------ the conflict dialog, Show all
 
-const EPISODES: [&str; 8] = [
+pub(super) const EPISODES: [&str; 8] = [
     "Planet Earth (2006)/Season 1/S01E01.mkv",
     "Planet Earth (2006)/Season 1/S01E02.mkv",
     "Planet Earth (2006)/Season 1/S01E03.mkv",
