@@ -8,6 +8,7 @@ use std::path::Path;
 use std::process::Command;
 
 use super::Show;
+use super::launch_args::file_uri;
 
 /// A program and its arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,7 +49,7 @@ pub fn commands(path: &Path, how: Show, is_dir: bool) -> Vec<Cmd> {
 /// FreeDesktop's `FileManager1.ShowItems` through `gdbus`, for every path in one call: it takes a
 /// list, so the file manager selects items that share a folder in one window.
 pub fn show_items(paths: &[&Path]) -> Cmd {
-    let uris: Vec<String> = paths.iter().map(|path| format!("'{}'", proto::platform::file_uri(path))).collect();
+    let uris: Vec<String> = paths.iter().map(|path| format!("'{}'", file_uri(path))).collect();
     Cmd::new(
         "gdbus",
         [

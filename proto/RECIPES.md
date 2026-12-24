@@ -10,9 +10,9 @@ is in its own doc comment. The service states typed reasons and `client` words t
 A request and its answer: a `Request` variant, a `Response` variant, and the data between them.
 The compiler lists what is left: `Service::handle` and the matches over `Action` have no `_` arm.
 
-1. **The contract**, `proto/src/lib.rs`: a variant of `Request` and one of `Response`, each with a
+1. **The contract**, `proto/src/`: a variant of `Request` and one of `Response` (`request.rs`), each with a
    doc comment saying what the request does and what answers it, and the types they carry
-   (parsed at the edge, as `FileName` is). A reason to refuse is a variant of `Refusal` or
+   (in the module of their topic, parsed at the edge, as `FileName` is). A reason to refuse is a variant of `Refusal` or
    `TorrentRefusal` with its facts, never a sentence. A new torrent command is a variant of
    `TorrentCommand` with its arm in `TorrentCommand::action`; its `Action` has its field in
    `Actions` (`new`, `get`) and its row in `Action::ALL`.
@@ -37,8 +37,8 @@ Tests:
 
 - The rule in `lifecycle`: a row of the machine's table (`lifecycle/src/lib.rs`, `lifecycle/src/samples.rs`
   for new `every!` samples).
-- `proto/src/lib.rs`: `every_action_is_in_all` covers a new `Action`; a new shape that travels
-  oddly gets a round-trip test beside `a_refusal_travels_as_its_facts`.
+- `proto/src/torrent.rs`: `every_action_is_in_all` covers a new `Action`; a new shape that travels
+  oddly gets a round-trip test beside `a_refusal_travels_as_its_facts` (`refusal.rs`).
 - `client/src/display/label_tests.rs`: a new `TorrentRefusal` in `every_answer_off`; a new `Refusal` in the
   `refusal` tests.
 - The service: the engine against a real session (`service/src/engine/tests/`), the generated

@@ -65,31 +65,6 @@ pub fn data_home() -> Option<PathBuf> {
     xdg.or_else(|| Some(home()?.join(".local/share")))
 }
 
-/// `path` as a `file://` URI: every byte but a letter, digit, `-._~` and `/` percent-encoded, so
-/// spaces, quotes and Unicode reach whoever reads it, and any text around it, unchanged.
-pub fn file_uri(path: &std::path::Path) -> String {
-    let mut uri = String::from("file://");
-    for &byte in path.as_os_str().as_encoded_bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => uri.push(byte as char),
-            _ => uri.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    uri
-}
-
-#[cfg(test)]
-mod uri_tests {
-    use super::file_uri;
-    use std::path::Path;
-
-    #[test]
-    fn a_file_uri_encodes_all_but_the_plain_bytes() {
-        assert_eq!(file_uri(Path::new("/home/me/My Films/it's #1.mkv")), "file:///home/me/My%20Films/it%27s%20%231.mkv");
-        assert_eq!(file_uri(Path::new("/é")), "file:///%C3%A9");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
