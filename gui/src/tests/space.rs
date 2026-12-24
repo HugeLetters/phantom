@@ -1,5 +1,6 @@
 //! Free space (#127, #209), generated: three torrents downloading to one disk with 5.5 GiB free, of
-//! 3, 4 and 6 GiB, so no sum is near the edge (and a few MiB downloaded meanwhile change none).
+//! 3, 4 and 6 GiB, so no sum is near the edge. One resumed downloads (20 MiB a second), at most 0.3 GiB in
+//! all: that changes no warning, only how much is still needed, by what its row shows downloaded.
 //! Steps pause and resume them, set their files Off and back, remove them, and free space on the
 //! disk or fill it again. After every step:
 //! - the disk is short exactly while the torrents wanted running need more than is free together,
@@ -134,7 +135,10 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
     let mut hovers: Vec<&str> = elements.iter().filter_map(|e| e.help.as_deref()).filter(|h| h.contains(" is short on space: ")).collect();
     hovers.sort();
     let free = client::display::bytes(m.free());
-    let needs = client::display::bytes((0..3).map(|i| m.needs(i)).sum());
+    let got = |i: usize| rt.state.torrents.iter().find(|t| t.id == i as u64).and_then(|t| t.content?.progress_bytes).unwrap_or(0);
+    let still = |i: usize| m.needs(i).saturating_sub(got(i));
+    assert!((0..3).map(got).sum::<u64>() < GIB / 2, "no sum is near the edge");
+    let needs = client::display::bytes((0..3).map(still).sum());
     let others = match warned.len() {
         0 | 1 => "this torrent still needs".to_owned(),
         2 => "this and 1 other torrent still need".to_owned(),
@@ -145,7 +149,7 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
         .iter()
         .map(|&i| match m.needs(i) > m.free() {
             true => {
-                format!("Macintosh HD is short on space: {free} free; this torrent still needs {}.", client::display::bytes(m.needs(i)))
+                format!("Macintosh HD is short on space: {free} free; this torrent still needs {}.", client::display::bytes(still(i)))
             }
             false => format!("Macintosh HD is short on space: {free} free; {others} {needs}."),
         })
@@ -171,6 +175,21 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
     assert_eq!(needed, expected, "which torrents need space: wanted running, files Off not counting");
 }
 
+/// Takes `steps`, checking the app after each.
+fn follow(steps: &[Step]) {
+    let (mut rt, disk, probe) = start();
+    let mut m = Model { running: [true; 3], ..Model::default() };
+    check(&rt, &m);
+    for step in steps {
+        if !m.can(step) {
+            continue;
+        }
+        run(&mut rt, &disk, &probe, step);
+        m.apply(step);
+        check(&rt, &m);
+    }
+}
+
 fn config() -> Config {
     let cases = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(32);
     Config { cases, ..Config::default() }
@@ -181,18 +200,17 @@ proptest! {
 
     #[test]
     fn free_space_warnings_follow_what_the_torrents_need(steps in proptest::collection::vec(step(), 1..16)) {
-        let (mut rt, disk, probe) = start();
-        let mut m = Model { running: [true; 3], ..Model::default() };
-        check(&rt, &m);
-        for step in &steps {
-            if !m.can(step) {
-                continue;
-            }
-            run(&mut rt, &disk, &probe, step);
-            m.apply(step);
-            check(&rt, &m);
-        }
+        follow(&steps);
     }
+}
+
+/// #1364: a torrent resumed downloads, and the need the hover says goes down with it: 13.0 GiB is 12.9 once
+/// the three have 52 MiB together.
+#[test]
+fn the_hover_says_what_is_left_as_the_torrents_download() {
+    use Step::{Pause, Resume, Room};
+    let resumed = [Pause(1), Pause(2), Resume(2), Resume(1), Pause(0), Pause(0), Resume(0)];
+    follow(&[&resumed[..], &[const { Room(false) }; 8]].concat());
 }
 
 /// An example, not a property (the generated steps above cover several torrents, the wording a
