@@ -44,7 +44,7 @@
 #   environment     the caller's; a relative PHANTOM_DATA_DIR or PHANTOM_DOWNLOAD_DIR is made absolute.
 #                   stdin is empty
 #
-# A prerelease build (optimized, with headless runs for measurements and stills): `cargo build
+# A prerelease build (optimized, with headless runs for measurements): `cargo build
 # --release`, `gui`'s feature `headless` being on by default, with PHANTOM_HEAVY_WHERE=mac to get
 # the binary here; what users install is `--no-default-features` (scripts/package-*.sh, #778).
 #
