@@ -378,9 +378,8 @@ fn run(steps: &[Step]) {
 
 /// Frames until the fake has answered everything asked, and each window ran what the other posted.
 fn desk_quiet(d: &mut Desk) {
-    for _ in 0..ROWS + 2 {
-        d.settle();
-    }
+    // As long on the app clock as that many `settle`s, the springs landed once.
+    d.settle_after((ROWS + 2) * 4 - 1);
 }
 
 /// A key in the window in front, the focus off any field.

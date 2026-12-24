@@ -189,13 +189,21 @@ impl Desk {
         }
     }
 
-    /// Frames until what one window posted the other has run, and every spring has landed.
+    /// Frames until what one window posted the other has run, and every spring has landed. The
+    /// springs are landed once, for the last frame: [`Runtime::settle_all`] also has that frame build
+    /// and lay out its window anew, most of a test's time, while a frame on its own builds only what
+    /// changed.
     pub fn settle(&mut self) {
-        for _ in 0..3 {
+        self.settle_after(3);
+    }
+
+    /// [`Self::settle`], with `frames` frames for messages to cross before the springs land.
+    pub fn settle_after(&mut self, frames: u64) {
+        for _ in 0..frames {
             self.frame(FRAME);
-            self.main.settle_all();
-            self.settings.settle_all();
         }
+        self.main.settle_all();
+        self.settings.settle_all();
         self.frame(FRAME);
     }
 
