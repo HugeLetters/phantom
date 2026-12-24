@@ -203,6 +203,11 @@ async fn the_torrents_own_commands_wait_till_its_file_is_checked_again() {
         assert!(unanswered(&mut done).await, "{command:?} waits for its torrent");
         let leaves = matches!(command, TorrentCommand::Remove | TorrentCommand::Delete);
         assert_eq!(engine.listing().await.iter().all(|t| t.id != id), leaves, "{command:?}: off the list at once, as ever");
+        if command == TorrentCommand::Pause {
+            let row = find(&engine, id).await;
+            assert_eq!(row.status, Status::Checking);
+            assert!(!matches!(row.actions.get(Action::Resume), proto::Answer::Refused { .. }), "shown paused at once: Resume is offered");
+        }
         assert!(["a.bin", "b.bin", "c.bin"].iter().all(|f| file(dir.path(), f).exists()), "{command:?} touches nothing yet");
         rechecks.0.hold(false);
         done.await.unwrap();
@@ -234,6 +239,53 @@ async fn a_file_edited_again_as_its_checked_again_is_read_again() {
     until(&engine, id, |s| *s == Status::FilesDontMatch).await;
     assert_eq!(rechecked(&engine, id).await, 1, "only what was read of the file as it is now is kept");
     still_stopped(engine, id, &path).await;
+}
+
+/// A file another app keeps writing: changed again each time it's read, it isn't read again for ever. After the
+/// second read the torrent is checked in full, as any Check is, so the Remove that waited runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_keeps_changing_is_checked_in_full_and_a_remove_runs() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let path = file(dir.path(), "a.bin");
+    // Each edit has a time of its own, whatever the file system's tick. None before the file was made: macOS
+    // would move that back too, and it would be another file.
+    let edit_at = |seconds| {
+        edit(&path);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() + Duration::from_secs(seconds))
+            .unwrap();
+    };
+    let CheckedAgain { engine, id, rechecks: first } = checked_again(dir.path(), &gate, |_| edit_at(0)).await;
+    // The next read waits at a gate of its own, held.
+    let next = || async {
+        let next = Arc::new(super::super::files::Gate::default());
+        next.hold(true);
+        let gate = next.clone();
+        engine.inspect(move |a| a.hooks.rechecks = gate).await;
+        Opens(next)
+    };
+    let mut removed = Box::pin(engine.sent(id, TorrentCommand::Remove).await);
+    let second = next().await;
+    edit_at(1);
+    first.0.hold(false);
+    checked_again_held(&second).await;
+    assert!(unanswered(&mut removed).await, "it waits while the file is read again");
+    let third = next().await;
+    gate.hold(true);
+    edit_at(2);
+    second.0.hold(false);
+    let removed = tokio::time::timeout(Duration::from_secs(15), removed).await;
+    assert!(matches!(removed, Ok(Ok(()))), "the Remove runs: {removed:?}");
+    assert!(!third.0.waiting(), "not read a third time by a re-check");
+    assert!(engine.listing().await.iter().all(|t| t.id != id));
+    assert_eq!(std::fs::read(&path).unwrap()[PIECE..], [0xee; PIECE], "the person's edit stays");
+    gate.hold(false);
+    engine.stop().await;
 }
 
 /// A stop, or a crash, while a file is checked again waits for none of it and keeps none of it: the next
