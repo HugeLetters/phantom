@@ -4,6 +4,8 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::engine::Progress;
+#[cfg(target_os = "macos")]
+use crate::engine::tests::disk_image::SmallDisk;
 use proto::{Answered, Clash};
 
 /// Why a move isn't planned, as these tests tell it.
@@ -889,30 +891,6 @@ fn a_landing_by_copy_taken_back_removes_the_copies_and_keeps_the_staged_files() 
     }
 }
 
-/// A disk image of a file system, mounted in `dir` until it drops.
-#[cfg(target_os = "macos")]
-struct Volume(PathBuf);
-
-#[cfg(target_os = "macos")]
-impl Volume {
-    /// None where the runner can't mount the image (#1181).
-    fn mounted(dir: &Path, fs: &str) -> Option<Self> {
-        let name: String = fs.chars().filter(char::is_ascii_alphanumeric).collect();
-        let (image, mount) = (dir.join(format!("{name}.dmg")), dir.join(format!("{name}-mnt")));
-        crate::engine::tests::attach(&["create", "-quiet", "-size", "64m", "-fs", fs, "-volname", "PxTest904", image.to_str().unwrap()])?;
-        std::fs::create_dir(&mount).unwrap();
-        crate::engine::tests::attach(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()])?;
-        Some(Volume(mount))
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl Drop for Volume {
-    fn drop(&mut self) {
-        let _ = std::panic::catch_unwind(|| crate::engine::tests::hdiutil(&["detach", "-quiet", "-force", self.0.to_str().unwrap()]));
-    }
-}
-
 /// #1119: real exFAT and FAT volumes, where a file's inode changes at its first byte: a landing's copy a
 /// crash cut short is still known as Phantom's. The run again lands it, a restore removes it, and a
 /// person's file put in its place stays.
@@ -921,9 +899,9 @@ impl Drop for Volume {
 fn a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_block_the_next_try() {
     for fs in ["ExFAT", "MS-DOS FAT32"] {
         let dir = tempfile::tempdir().unwrap();
-        let Some(volume) = Volume::mounted(dir.path(), fs) else { continue };
+        let Some(volume) = SmallDisk::of(dir.path(), "64m", fs) else { continue };
         for then in ["land", "restore", "another's"] {
-            let (mut plan, trash, _) = set_up(&volume.0.join(then), None, None, false);
+            let (mut plan, trash, _) = set_up(&volume.mount.join(then), None, None, false);
             written_long_ago(&mut plan);
             staged(&mut plan);
             let item = plan.items.iter().find(|i| i.index == 0).unwrap();
@@ -961,8 +939,8 @@ fn a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_block_the_next_try() {
 #[test]
 fn an_exfat_volume_takes_a_move_and_never_overwrites() {
     let dir = tempfile::tempdir().unwrap();
-    let Some(volume) = Volume::mounted(dir.path(), "ExFAT") else { return };
-    let mount = volume.0.clone();
+    let Some(volume) = SmallDisk::of(dir.path(), "64m", "ExFAT") else { return };
+    let mount = volume.mount.clone();
 
     // The real system answer is what the landing falls back on: no flag set.
     let probe = (mount.join("p"), mount.join("q"));

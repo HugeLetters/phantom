@@ -7,30 +7,13 @@ use super::moving::{bytes_in, move_to, moved};
 use super::renaming::rename;
 use super::*;
 
-/// Detaches the volume mounted at its path when dropped.
-struct Mounted(PathBuf);
-
-impl Drop for Mounted {
-    fn drop(&mut self) {
-        let _ = std::panic::catch_unwind(|| hdiutil(&["detach", "-quiet", "-force", self.0.to_str().unwrap()]));
-    }
-}
-
-/// Mounts a new, empty volume at `at`, out of Finder's sight. None where the runner can't.
-fn mount(dir: &Path, at: &Path) -> Option<Mounted> {
-    let image = dir.join("inside.dmg");
-    attach(&["create", "-quiet", "-size", "64m", "-fs", "APFS", "-volname", "PxTest1352", image.to_str().unwrap()])?;
-    attach(&["attach", "-quiet", "-nobrowse", "-mountpoint", at.to_str().unwrap(), image.to_str().unwrap()])?;
-    Some(Mounted(at.to_owned()))
-}
-
 fn place(index: usize, path: &str) -> TorrentCommand {
     TorrentCommand::PlaceFiles { to: [(index, FilePath::new(path).unwrap())].into(), clash: None }
 }
 
 /// A seeding `pack` whose b.bin is at `S1/b.bin`, with S1 then made a volume holding it. None where the
 /// runner can't mount one.
-async fn pack_with_a_volume(dir: &Path) -> Option<(Engine, u64, Mounted)> {
+async fn pack_with_a_volume(dir: &Path) -> Option<(Engine, u64, SmallDisk)> {
     let downloads = dir.join("downloads");
     let engine = engine(dir).await;
     let id = add(&engine, &downloads, complete_torrent(dir).await, false).await.unwrap().id;
@@ -41,7 +24,7 @@ async fn pack_with_a_volume(dir: &Path) -> Option<(Engine, u64, Mounted)> {
     engine.stop().await;
     let s1 = downloads.join("pack/S1");
     std::fs::rename(s1.join("b.bin"), dir.join("b.bin")).unwrap();
-    let volume = mount(dir, &s1)?;
+    let volume = SmallDisk::at(dir, "64m", "APFS", &s1)?;
     std::fs::copy(dir.join("b.bin"), s1.join("b.bin")).unwrap();
     let engine = super::engine(dir).await;
     wait_for(&engine, id, Status::Seeding).await;
