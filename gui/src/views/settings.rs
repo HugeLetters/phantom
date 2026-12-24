@@ -28,7 +28,7 @@ use crate::model::settings::{close_picker, escape_picker, follow_color, follow_l
 use crate::style::oklab::Gamut;
 use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::style::theme::{Appearance, Theme};
-use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, HalfChip, Halves, Icon, PopupParts, Tone, Ui};
+use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, HalfChip, Halves, Icon, Level, PopupParts, Tone, Ui};
 
 /// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
 #[cfg(test)]
@@ -111,19 +111,21 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
         columns: Appearance::BOTH
             .map(|a| cx.layout_with(&format!("{EDIT}-theme-{}-row", Side::Only(a).key()), floor_width).map(|w| w as f32)),
     };
-    let mut overlays = edit_sheet(s, sheet, ui, room);
     // The App icon's list is two columns, or one where two don't fit: whether its first two pairs
     // share a line, as last laid out.
     let columns = match (cx.layout("icon-pair-0"), cx.layout("icon-pair-1")) {
         (Some(first), Some(second)) if second[1] > first[1] => 1,
         _ => 2,
     };
-    overlays.extend(icon_sheet(&s.app_icon, sheet, ui, appearance, chip_faces(s.looks().theme()), columns));
+    let window = cx.layout(&format!("{key}-sheet")).map(|at| (at[2], at[3]));
+    let mut overlays = Vec::new();
+    edit_sheet(s, sheet, ui, room, window, &mut overlays);
+    let on = ui.on_surface(Level::Modal);
+    icon_sheet(&s.app_icon, sheet, &on, appearance, chip_faces(s.looks().theme()), columns, window, &mut overlays);
     if let Some(open) = sheet.customize() {
-        overlays.extend(customize::sheet(s, open, ui));
+        customize::sheet(s, open, ui, window, &mut overlays);
     }
     // Last, over the sheets: the command palette (#434), the main window's panel.
-    let window = cx.layout(&format!("{key}-sheet")).map(|at| (at[2], at[3]));
     super::palette::overlay(s, ui, window, &mut overlays);
     let root = ui.root(page, overlays);
     // Off macOS the size it's left at is kept (`model::settings::size`); AppKit keeps the Mac's.
@@ -403,8 +405,9 @@ fn editor(
     match rows {
         StyleRows::Same { rows, .. } => {
             let needs = looks.map(|l| l.dropdown_width(&names));
-            let fit = ui.halves_fit(room.half, "Style", if style_joined { [needs[0], 0.0] } else { needs }, true);
-            let max = |right| ui.halves_room(room.half, "Style", fit, right);
+            let join = looks[1].spacing().join_cell;
+            let fit = ui.halves_fit(room.half, "Style", if style_joined { [needs[0], 0.0] } else { needs }, join, true);
+            let max = |right| ui.halves_room(room.half, "Style", fit, join, right);
             let style = match style_joined {
                 true => Halves::Joined(pop_up(Side::Both, looks[0], max(false), layer)),
                 false => Halves::Split(
@@ -578,8 +581,9 @@ fn same_row(
     // Segments only where they fit whole on a line of their own, in both halves alike.
     let segments = looks.iter().all(|l| segments_fit(setting, l, ui.stacked_room(half)));
     let needs = looks.map(|l| control_width(setting, l, segments));
-    let fit = ui.halves_fit(half, setting.label, if row.joined { [needs[0], 0.0] } else { needs }, shrinks(setting, segments));
-    let max = |right| ui.halves_room(half, setting.label, fit, right);
+    let join = looks[1].spacing().join_cell;
+    let fit = ui.halves_fit(half, setting.label, if row.joined { [needs[0], 0.0] } else { needs }, join, shrinks(setting, segments));
+    let max = |right| ui.halves_room(half, setting.label, fit, join, right);
     let (cells, sides) = match row.joined {
         true => {
             let both = style_control(setting, Side::Both, row.light, editor, halves[0], of, segments, max(false), focus(Side::Both), layer);
@@ -912,13 +916,13 @@ fn active_row(
 
 /// The sheet over Settings of the theme being edited: its name ("Current theme" for the Active
 /// one), the editor, and Done; then the Style pop-up's list, while it's open.
-fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) -> Vec<El> {
-    let Some(open) = sheet.edit() else { return Vec::new() };
+fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room, window: Option<(f32, f32)>, overlays: &mut Vec<El>) {
+    let Some(open) = sheet.edit() else { return };
     let (title, theme) = match &open.target {
         Target::Active => ("Current theme".to_owned(), s.looks().theme().clone()),
         Target::Saved(name) => match s.saved.get(name) {
             Some(saved) => (name.as_str().to_owned(), saved.theme.clone()),
-            None => return Vec::new(),
+            None => return,
         },
     };
     let mut menu = Vec::new();
@@ -937,10 +941,11 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
         let button = Restore { key: "edit-restore", apart, open: menu_open, toggle, restore: restore_defaults, close: close_menu };
         restore_defaults_button(button, |side| restorable(&theme, side), ui, &mut menu)
     };
-    let mut layers = ui.over_sheet(
+    ui.over_sheet(
         EDIT,
         &title,
         EDITOR_WIDTH,
+        window,
         body,
         |s: &mut SettingsWindow| {
             escape(s);
@@ -948,9 +953,9 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
         Some(restore),
         Some(Box::new(themes::cancel)),
         themes::close,
+        overlays,
     );
-    layers.extend(menu);
-    layers
+    overlays.extend(menu);
 }
 
 /// What a Restore Defaults button does: its key, whether another style (icon) is in each half, whether its
@@ -976,7 +981,8 @@ pub(super) fn restore_defaults_button(
     layer: &mut Vec<El>,
 ) -> El {
     let (light, dark) = (Side::Only(Appearance::Light), Side::Only(Appearance::Dark));
-    let button = ui.button(key, display::app::restore_defaults()).tab_stop();
+    let on = ui.on_surface(Level::Modal);
+    let button = on.button(key, display::app::restore_defaults()).tab_stop();
     if !apart {
         return button.disabled(!restorable(Side::Both)).on_press(move |s: &mut SettingsWindow| restore(s, Side::Both)).build();
     }
@@ -1065,6 +1071,7 @@ fn chip_faces(theme: &Theme) -> [(rune::Color, rune::Color); 2] {
 /// then "+ Add image…". Rows are in two columns where two fit; a row with anything in use is filled.
 /// An added image's row has an × on hover. An image file dropped on the sheet is added too. Done
 /// closes it.
+#[allow(clippy::too_many_arguments)]
 fn icon_sheet(
     icon: &AppIcon,
     sheet: &SettingsSheet,
@@ -1072,11 +1079,13 @@ fn icon_sheet(
     appearance: Appearance,
     faces: [(rune::Color, rune::Color); 2],
     columns: usize,
-) -> Vec<El> {
+    window: Option<(f32, f32)>,
+    overlays: &mut Vec<El>,
+) {
     if sheet.icons().is_none() {
-        return Vec::new();
+        return;
     }
-    let Some(manifest) = &icon.manifest else { return Vec::new() };
+    let Some(manifest) = &icon.manifest else { return };
     let name = |id: &str| icon.name(id);
     let tiles = icon_tiles(icon);
     // A tile's keys: the arrows move the focus to the tile beside it, picking nothing; Return picks
@@ -1200,6 +1209,7 @@ fn icon_sheet(
         "icons",
         display::settings::setting_label("app_icon"),
         ICONS_WIDTH,
+        window,
         body,
         |s: &mut SettingsWindow| {
             escape(s);
@@ -1207,7 +1217,8 @@ fn icon_sheet(
         None,
         None,
         close_icons,
-    )
+        overlays,
+    );
 }
 
 /// What Return on an App icon tile does.

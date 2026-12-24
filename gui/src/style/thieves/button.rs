@@ -41,7 +41,7 @@
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 
 use super::fonts;
-use super::palette::{black, cyan, grey, off_on_red, off_strike, paper, red, white};
+use super::palette::{black, cyan, destructive, destructive_hatch, grey, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Size, Spring, Ui};
 
@@ -56,9 +56,16 @@ const FOCUS: Spring = HOVER_IN;
 /// The room around the slab for its copies, its shadow and its swell.
 const PAD: f32 = 6.0;
 
+/// A regular button's height with that room.
+pub const HEIGHT: f32 = 26.0 + 2.0 * PAD;
+
 /// The band's height: a hovered button, swollen to 106.4% and tilted, with its copies, stays
 /// clear of the window's top edge. Phantom's is 40.
 pub const BAND: f32 = 54.0;
+
+/// The cell of a small Split: its slab (60.8 points). Hovered, its copies reach 7 points past the cell,
+/// inside the card's padding. Phantom's is 46.
+pub const JOIN: f32 = 64.0;
 
 /// What a button keeps between frames, besides its springs: how many times it was activated, and
 /// whether it was active last frame.
@@ -137,6 +144,7 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         return quiet(ui, b, wiring, Room { w, h, k }, hint, amounts, muted);
     }
     let primary = b.emphasis == Emphasis::Primary;
+    let trashes = b.emphasis == Emphasis::Destructive;
 
     let (slab, hit) = idle(b.key, w, h);
     // The pose: swollen and tilted as the hover comes in, a little swollen while focused, shrunk
@@ -161,7 +169,9 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         let m = e.min(1.0);
         face_pts = slab.iter().zip(tight).map(|(a, b)| [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m]).collect();
         let d = |n: u32| e * k * (3.0 + 3.0 * (0.5 + 0.5 * (t * (2.0 + n as f32) + n as f32).sin()));
-        back = back.fill(moved(&face_pts, -d(1), -d(2) * 0.7), cyan()).fill(moved(&face_pts, d(3), d(4) * 0.7), red());
+        // Pressed, a destructive slab is paper, so its paper copy goes red.
+        let far = if trashes { paper().mix(destructive(), prs) } else { cyan() };
+        back = back.fill(moved(&face_pts, -d(1), -d(2) * 0.7), far).fill(moved(&face_pts, d(3), d(4) * 0.7), red());
     }
     // Behind the slab, over the copies: the focus's cyan copy, and the shadow fading.
     let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - e.clamp(0.0, 1.0));
@@ -171,23 +181,39 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     }
     // Off, the shadow stays, greyed with the slab.
     let shadow = (1.0 - e.clamp(0.0, 1.0)) * (1.0 - focus_copy);
-    behind = behind.fill(moved(&slab, 4.0, 4.0), black().mix(grey(black()), dis).alpha(shadow));
+    if !trashes {
+        behind = behind.fill(moved(&slab, 4.0, 4.0), black().mix(grey(black()), dis).alpha(shadow));
+    }
 
     // The face, in its rest colors, the red coming in as the wipe from the right; off, both
     // sides grey out.
     let off = |c: Color| c.mix(grey(c), dis);
-    let (rest_fill, rest_edge) = if primary { (paper(), black()) } else { (black(), paper()) };
+    let (rest_fill, rest_edge) = match b.emphasis {
+        Emphasis::Primary => (paper(), black()),
+        Emphasis::Destructive => (destructive(), destructive()),
+        _ => (black(), paper()),
+    };
+    let (press_fill, press_edge) = if trashes { (paper(), paper()) } else { (red(), black()) };
     let fill = off(rest_fill);
-    let edge = off(rest_edge.mix(black(), prs));
+    let edge = off(if trashes { rest_edge } else { rest_edge.mix(black(), prs) });
     let rim = inflate(&face_pts, RIM);
     let mut face = Shape::new().fill(rim.clone(), edge).fill(face_pts.clone(), fill);
     let (wipe_x, to) = wipe(&rim, w, prs);
     if prs > 0.001 {
         let pressed = vec![[wipe_x, -5.0], [to + 1.0, -5.0], [to + 1.0, h + 5.0], [wipe_x, h + 5.0]];
-        for (clip, color) in [(&rim, off(black())), (&face_pts, off(red()))] {
+        for (clip, color) in [(&rim, off(press_edge)), (&face_pts, off(press_fill))] {
             let part = clip_convex(&pressed, clip);
             if part.len() >= 3 {
                 face = face.fill(part, color);
+            }
+        }
+    }
+    if trashes {
+        // Over all of the box, so its lines run a little past the slab's loose corners.
+        let cut = wipe_x.clamp(0.0, w);
+        for ((from, to), color) in [(0.0, cut), (cut, w)].into_iter().zip(destructive_hatch()) {
+            for line in hatch([from, to], w, h, k) {
+                face = face.fill(line, off(color));
             }
         }
     }
@@ -200,11 +226,12 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     }
     // Both labels are always there, each clipped to its side of the wipe: a label changing color
     // would pass through red on red ([ADR 0010]). Off, both grey out.
-    let (ink, ground) = if primary { (red(), paper()) } else { (paper(), black()) };
+    let (ink, ground) = if primary { (red(), paper()) } else { (paper(), rest_fill) };
+    let (press_ink, press_ground) = if trashes { (destructive(), paper()) } else { (paper(), red()) };
     // The hint's chips: red, black on the wipe's red; off, they grey out too.
     let keys = |chip: Color| Keys { chip: off(chip), ink: off(white()) };
     let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(red()))), off(ink), off(ground), k);
-    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(black()))), off(paper()), off(red()), k);
+    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(black()))), off(press_ink), off(press_ground), k);
     let side = |x: f32, width: f32, label: El| {
         el().pin(Some(x), Some(0.0), None, None)
             .size(width, h)
@@ -252,6 +279,25 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let upright = el().size(hit.w, hit.h).slant(-hit.angle).child(slab_box);
     let part = wiring.attach(el().size(hit.w, hit.h).slant(hit.angle).child(upright));
     el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None))
+}
+
+/// A destructive slab's hatch from `x0` to `x1` of its `w` × `h` box: lines at 45°, 5 apart.
+fn hatch([x0, x1]: [f32; 2], w: f32, h: f32, k: f32) -> Vec<Vec<[f32; 2]>> {
+    let (pitch, half) = (5.0 * k, 1.2 * k / (2.0 * std::f32::consts::SQRT_2));
+    if x1 <= x0 {
+        return Vec::new();
+    }
+    let clip = [[x0, 0.0], [x1, 0.0], [x1, h], [x0, h]];
+    (0..)
+        .map(|i| -h - pitch + i as f32 * pitch)
+        .take_while(|x| *x < w + pitch)
+        .map(|x| {
+            let (a, b) = ([x - pitch, h + pitch], [x + h + pitch, -pitch]);
+            let quad = [[a[0] - half, a[1] - half], [b[0] - half, b[1] - half], [b[0] + half, b[1] + half], [a[0] + half, a[1] + half]];
+            clip_convex(&quad, &clip)
+        })
+        .filter(|line| line.len() >= 3)
+        .collect()
 }
 
 /// Where the press's wipe stands at `prs`, from the right, and where it ends. It starts and ends

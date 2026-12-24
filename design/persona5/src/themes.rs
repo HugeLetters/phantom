@@ -93,7 +93,7 @@ pub(crate) fn button(s: &S, key: &str, label: &str, primary: bool, look: Look) -
         return jose_shop_button(s, key, label, primary, look);
     }
     let [hov, prs, dis] = button_amounts(s, key, look);
-    phantom_thieves_button(s, key, label, primary, hov, prs, dis.clamp(0.0, 1.0))
+    slab_button(s, key, key, label, primary, crate::destructive::Amounts { hov, prs, dis: dis.clamp(0.0, 1.0), foc: 0.0 })
 }
 
 pub(crate) fn panel(_: &S, w: f32, h: f32, content: El) -> El {

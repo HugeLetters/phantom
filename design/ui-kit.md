@@ -94,7 +94,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Hex / OKLCH switch | `ui/color_picker.rs` `space_switch`: drawn by hand | a third segmented control |
 | Path (default folder) | `ui/path.rs` | folder or drive glyph |
 | Look Preset rows, half chips | `ui/sheet.rs` `theme_row`, `half_chip` | in use: outlined in the accent |
-| Editor sheet, App icon sheet | `ui/sheet.rs` `over_sheet` | own panel and scrim |
+| Editor sheet, App icon sheet | `ui/sheet.rs` `over_sheet` | the Surface's panel, the window's scrim |
 | Halves (Light / Dark columns) | `ui/sheet.rs` `halves_*`, `half_heading` | |
 | Join / Split | `ui/sheet.rs` `join_toggle` (small button) | |
 | App icon list rows, + Add image… | `ui/sheet.rs` `list_row`, `list_add` | own hover, press and "lit" fill |
@@ -123,9 +123,9 @@ reads the variant.
 | # | Kit part | Variants (parameters) | States (flags) | Where it's used | Slot today |
 |---|---|---|---|---|---|
 | 1 | **Ground** | window: main, settings | — | both windows' backgrounds; under the band | — (`page`, `window_page`) |
-| 2 | **Surface** | level: panel, card, float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | panel: details pane · card: settings cards · float: menus, notices popover, pop-up lists · modal (draws its scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | — |
+| 2 | **Surface** | level: panel, card, float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | panel: details pane · card: settings cards · float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)) |
 | 3 | **Highlight** | shape: row, item, tab, segment · on: ground, float · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` (all but menus and pop-up lists: [mapping](#highlight-mapped-1320)) |
-| 4 | **Button** | emphasis: primary, secondary, quiet · content: label, icon, picture · size: regular, small, in-row · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
+| 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture · size: regular, small, in-row · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
 | 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | `field_focus`; #1321 `field` |
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
@@ -165,7 +165,8 @@ These are built from kit parts and need no slot of their own:
 - **Buttons:** primary, secondary, text (`ghost`, `borderless`, `muted`), small, icon (☰, ×, ‹, ›),
   the row toggle, the notice line and the chips are one Button: emphasis, content, size.
 - **Surfaces:** panel, card, menu, notices popover, pop-up list, dialog, sheet, palette and
-  tooltip are one Surface: level, tail, size. A modal surface draws its own scrim.
+  tooltip are one Surface: level, tail, size. The scrim under modal
+  surfaces is the window's, one for all of them ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-layer-of-modals)).
 - **Highlights:** list row, file row, folder row, App icon row, menu item, palette row, pop-up
   item, tab and segment are one Highlight: shape and what it sits on.
 - **Marks:** status dot, ✓ ⚠ ⛔ ⓘ, the refusal's icon and the count pill are one Mark: shape and tone.
@@ -233,7 +234,8 @@ swatch (`ui/color_picker.rs:105`).
 - **Two dropdowns:** `popup_button` (rune-kit `Select`, its own list) and `dropdown` (a `Select`
   trigger opening `ui.menu`): two list looks for one control.
 - **`ghost()` and `borderless()`** set the same rune-kit variant (`ui/button.rs`).
-- **Two ×:** a dialog's is a rune-kit `IconButton` with `k.glyph.close`, regular size; the notices'
+- **Two ×:** a dialog's is its Surface's: in Phantom a rune-kit `IconButton` with `k.glyph.close`, regular
+  size, in Phantom Thieves the rim's white corner; the notices'
   is `glyph_button(Icon::Close)`, small. A style's `Icon::Close` never reaches the dialog.
 - **Buttons drawn by hand** with their own hover and press: the row toggle (`c.hover`, `c.pressed`),
   the notice line (`k.interactive`), chips and tiles (`hover`, `pressed_over_hover`), App icon rows
@@ -401,8 +403,8 @@ through this slot.
 (`7608d4f8`, which is `762e3d0a` 1d). Jose's shop has a lemon glow (proposed) and a lemon
 rectangle (tabs).
 
-**Surface:** Phantom Thieves' dialog is a black card with cyan and red copies (`7608d4f8` option 3,
-the user's pick); the menu, popover and tooltip recommend the black torn sheet (`7608d4f8` option
+**Surface:** Phantom Thieves' dialog is two grey slabs in an off-white rim, the title on a white bar and
+the × in the rim's corner ([SPEC](persona5/SPEC.md), Dialog; rounds 1–10 from `7608d4f8`); the menu, popover and tooltip recommend the black torn sheet (`7608d4f8` option
 1's). Jose's shop's dialog is a glass board with a cream rim; its menu, popover and tooltip are the
 list's lemon-rimmed glass, and the user calls the plain navy "boring" in the menu entry.
 

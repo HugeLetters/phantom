@@ -12,18 +12,22 @@ use rune::{El, KeyEvent, Tx, col, el, row};
 use super::clash::{REVEAL, above, return_does};
 use crate::model::Phantom;
 use crate::model::replacing::{Answer, Ask, answer, apply_to_rest, cancel, explain, reveal, show_all, shown};
-use crate::ui::{DialogButtons, FileLine, Icon, Ui};
+use crate::ui::{Asks, DialogButtons, FileLine, Icon, Level, Ui};
 
 /// The dialog, in `layer`, while it's drawn.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
     let Some(ask) = shown(s) else { return };
+    // The tooltips are over the dialog; the rest is on it.
+    let (over, ui) = (ui, &*ui.on_surface(Level::Modal));
     let [cancel_label, replace_label] = display::torrents::replace_choices();
     let [keep_help, replace_help] = display::moving::replace_help();
-    let question = match ask.yours().and_then(|f| f.file_name()) {
-        Some(file) => display::moving::replace_question_file(&file.to_string_lossy()),
+    let file = ask.yours().and_then(|f| f.file_name()).map(|f| f.to_string_lossy());
+    let question = match &file {
+        Some(file) => display::moving::replace_question_file(file),
         None => display::torrents::replace_question().to_owned(),
     };
     let title = display::moving::clash_title(&question, ask.at(), ask.of());
+    let asks = Asks { key: "replace", title: &title, name: file.as_deref(), window };
     // A button with the focus takes Return itself and presses; with none, Return is Cancel.
     let presses = |button: El, act: fn(&mut Phantom, &mut Tx)| {
         button.on_key(move |s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx| return_does(ev, || act(s, tx)))
@@ -36,7 +40,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let cancel_button = presses(cancel_button, |s, _| cancel(s));
     let replace_it: fn(&mut Phantom, &mut Tx) = |s, tx| answer(s, Answer::Replace, tx);
     let keep_it: fn(&mut Phantom, &mut Tx) = |s, tx| answer(s, Answer::Keep, tx);
-    let replace = presses(ui.button("replace-replace", replace_label).on_press_tx(replace_it).build(), replace_it);
+    let replace = presses(ui.button("replace-replace", replace_label).destructive().on_press_tx(replace_it).build(), replace_it);
     let mut foot = DialogButtons::new(explained("replace-replace", replace, replace_help)).cancel(cancel_button);
     // With no file named there's none to keep.
     if ask.yours().is_some() {
@@ -55,13 +59,13 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     if ask.show_all {
         let listed = ask.listed();
         let lines = listed.iter().map(|l| FileLine { path: &l.path, below: &l.below, current: l.current, answer: l.answer });
-        body = body.child(ui.file_lines("replace-all", lines, window));
+        body = body.child(ui.file_lines("replace-all", lines, asks));
     }
     let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || cancel(s));
-    ui.dialog("replace", &title, body, foot, cancel, on_key, layer);
+    ui.dialog(asks, body, foot, cancel, on_key, layer);
     let help = [("replace-reveal", display::app::reveal()), ("replace-keep", keep_help), ("replace-replace", replace_help)];
     if let Some((key, message)) = help.into_iter().find(|(key, _)| ask.explained.as_deref() == Some(*key)) {
-        ui.tooltip_below("replace-tip", key, message, layer);
+        over.tooltip_below("replace-tip", key, message, layer);
     }
 }
 

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rune::{El, ScrollSpec, col, el, row};
 
-use super::{On, Place, Shape, Ui};
+use super::{Asks, On, Place, Shape, Ui};
 
 /// A file of the list.
 pub struct FileLine<'a> {
@@ -18,19 +18,19 @@ pub struct FileLine<'a> {
     pub answer: Option<&'a str>,
 }
 
-/// How tall a line is, how many show before the list scrolls, and what the dialog takes around it.
+/// How tall a line is, how many show before the list scrolls, and what else the dialog's body has.
 const LINE: f32 = 22.0;
 const LINES: f32 = 8.0;
-const AROUND: f32 = 222.0;
+const BESIDE: f32 = 62.0;
 /// The most of a line an answer takes ("Rename: a long name (2).mkv"), cut in its middle past it.
 const ANSWER: f32 = 0.45;
 impl Ui {
     /// `lines` one under another, the one asked about now as the look draws a chosen row (in Phantom,
     /// a band, its path in the text's own color), what was answered at the end of its line. About eight show, fewer in a short window (one at least);
     /// the rest scroll, the edges fading. Its key is `key`, its lines' `<key>-<n>`.
-    pub fn file_lines<'a>(&self, key: &str, lines: impl Iterator<Item = FileLine<'a>>, window: Option<(f32, f32)>) -> El {
+    pub fn file_lines<'a>(&self, key: &str, lines: impl Iterator<Item = FileLine<'a>>, asks: Asks) -> El {
         let pad = self.spacing.s3;
-        let room = self.dialog_room(window) - 2.0 * pad;
+        let room = self.dialog_room(asks.window) - 2.0 * pad;
         let lines = lines.enumerate().map(|(i, l)| {
             let ink = self.on_chosen(l.current);
             let answer = l.answer.map(|answer| {
@@ -53,10 +53,7 @@ impl Ui {
         });
         let most = LINES * LINE;
         let list = super::fading(
-            col()
-                .key(key.to_owned())
-                .max_h(window.map_or(most, |(_, h)| (h - AROUND).clamp(LINE, most)))
-                .scroll(ScrollSpec { stick_bottom: false }),
+            col().key(key.to_owned()).max_h(self.dialog_list(asks, BESIDE, LINE, most)).scroll(ScrollSpec { stick_bottom: false }),
         );
         // As wide as the dialog's body, and past it by the room the look draws its highlight in.
         self.list_room(list, 0.0).children(lines.collect::<Vec<_>>())

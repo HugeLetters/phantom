@@ -83,7 +83,8 @@ pub fn cover(pts: &[[f32; 2]]) -> Leaned {
     let left = pts.iter().map(along).fold(f32::INFINITY, f32::min);
     let right = pts.iter().map(along).fold(f32::NEG_INFINITY, f32::max);
     let h = bottom - top;
-    Leaned { x: left, y: top, w: right - left + t * h, h, angle: t.atan() }
+    // Leaning left, its top edge starts at the box's left and its foot stands in from it.
+    Leaned { x: left + (t * h).min(0.0), y: top, w: right - left + (t * h).abs(), h, angle: t.atan() }
 }
 
 /// A shard over the `w` × `h` box: a quad sheared one way or the other, its corners knocked out
@@ -184,6 +185,12 @@ impl Zigzag {
 /// `pts` moved by (`dx`, `dy`).
 pub fn moved(pts: &[[f32; 2]], dx: f32, dy: f32) -> Vec<[f32; 2]> {
     pts.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()
+}
+
+/// `pts` turned `a` radians about (`cx`, `cy`).
+pub fn turned(pts: &[[f32; 2]], a: f32, cx: f32, cy: f32) -> Vec<[f32; 2]> {
+    let (s, c) = a.sin_cos();
+    pts.iter().map(|p| [cx + (p[0] - cx) * c - (p[1] - cy) * s, cy + (p[0] - cx) * s + (p[1] - cy) * c]).collect()
 }
 
 /// `pts` grown outward by `d` with mitred corners: drawn under `pts`, a thick outline that keeps

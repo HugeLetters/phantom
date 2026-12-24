@@ -3,6 +3,7 @@
 mod asleep;
 mod band;
 mod copying;
+mod dialogs;
 mod fields;
 mod files;
 mod folders;
@@ -459,7 +460,9 @@ fn toggle(rt: &Runtime<Phantom>, id: TorrentId) -> Option<String> {
 /// The element keyed `key` is drawn where a click would reach it, not scrolled out of the list.
 fn on_screen<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
     let Some((x, y)) = rt.find(key) else { return false };
-    rt.element_at(x, y).is_some_and(|picked| picked.path().contains(key))
+    // What holds a sheet's popups is as large as the window, and takes no pointer.
+    let picked = rt.elements_at(x, y).into_iter().find(|picked| !picked.path().ends_with("-hung"));
+    picked.is_some_and(|picked| picked.path().contains(key))
 }
 
 /// What the status bar's error notices say, one at a time, oldest first: the short line, then what

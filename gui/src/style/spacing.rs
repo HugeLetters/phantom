@@ -75,6 +75,9 @@ pub struct Spacing {
     /// A settings line, and a cell of a line with a control for each half.
     pub setting_row: f32,
     pub halves_cell: f32,
+    /// The cell of such a line's Join or Split, at its end: as wide as the style's own small button, whose
+    /// drawing stays inside the card.
+    pub join_cell: f32,
     /// How far a text field's text sits in from either end of the field: the style's, as its
     /// field's frame wants. A field edited in place (Rename) starts this far left of the text it
     /// replaces, so the text stays where it was, and the one-line pane header keeps the name this
@@ -134,6 +137,7 @@ impl Spacing {
             dismiss: 20.0,
             setting_row: 36.0,
             halves_cell: 44.0,
+            join_cell: 46.0,
             field_text: 8.0,
             field_margin: Sides::default(),
         }
@@ -161,7 +165,7 @@ mod tests {
         assert_eq!((t.tabs_gap, t.tab_mark_gap, t.dialog_gap), (18.0, 5.0, 14.0));
         assert_eq!((t.palette_row, t.palette_section), (28.0, 24.0));
         assert_eq!((t.palette_icon, t.count_h, t.count_min_w, t.count_pad, t.toggle_inset), (14.0, 16.0, 26.0, 9.0, 1.0));
-        assert_eq!((t.dismiss, t.setting_row, t.halves_cell, t.field_text), (20.0, 36.0, 44.0, 8.0));
+        assert_eq!((t.dismiss, t.setting_row, t.halves_cell, t.join_cell, t.field_text), (20.0, 36.0, 44.0, 46.0, 8.0));
         assert_eq!(t.field_margin, Sides::default());
         let kit = rune_kit::TableStyle::from_kit(&rune_kit::Kit::neutral(false));
         assert_eq!((t.row, t.table_header, t.cell_pad), (kit.row_height, kit.header_height, kit.cell_pad), "the kit's table");

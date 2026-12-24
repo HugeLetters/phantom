@@ -1,0 +1,19 @@
+[
+  {"t": 1.0, "type": "move", "key": "m-pause"},
+  {"t": 1.4, "type": "move", "key": "m-check"},
+  {"t": 1.7, "type": "down", "key": "m-check"},
+  {"t": 1.85, "type": "up", "key": "m-check"},
+  {"t": 2.8, "type": "move", "key": "m-open"},
+  {"t": 3.2, "type": "move", "key": "m-show"},
+  {"t": 3.6, "type": "move", "key": "m-move"},
+  {"t": 4.3, "type": "move", "key": "m-sub-films"},
+  {"t": 4.7, "type": "move", "key": "m-sub-isos"},
+  {"t": 5.1, "type": "down", "key": "m-sub-isos"},
+  {"t": 5.35, "type": "up", "key": "m-sub-isos"},
+  {"t": 6.9, "type": "move", "key": "m-fopen"},
+  {"t": 7.3, "type": "move", "key": "m-priority"},
+  {"t": 8.0, "type": "move", "key": "m-sub-normal"},
+  {"t": 8.4, "type": "move", "key": "m-sub-high"},
+  {"t": 8.8, "type": "down", "key": "m-sub-high"},
+  {"t": 8.95, "type": "up", "key": "m-sub-high"}
+]

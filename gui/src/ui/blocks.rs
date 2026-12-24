@@ -41,8 +41,8 @@ use rune::El;
 
 use super::text_field::{Editor, FieldData};
 use super::{
-    BandSide, ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, TabsData, TabsWiring, ToggleData,
-    ToggleWiring, Tone, Ui,
+    BandSide, ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData, TabsWiring,
+    ToggleData, ToggleWiring, Tone, Ui,
 };
 
 /// Draws a button of its own size and shape from its data and what it's doing now
@@ -95,6 +95,7 @@ pub struct BlockOverrides {
     pub tab_bar: Option<TabBar>,
     pub band: Option<Band>,
     pub field_focus: Option<FieldFocus>,
+    pub surface: Option<Surface>,
 }
 
 /// Every block, as a look draws it.
@@ -110,6 +111,7 @@ pub struct Blocks {
     pub tab_bar: TabBar,
     pub band: Band,
     pub field_focus: FieldFocus,
+    pub surface: Surface,
 }
 
 impl Blocks {
@@ -127,6 +129,7 @@ impl Blocks {
             tab_bar: Rc::new(super::tabs::phantom_tab_bar),
             band: Rc::new(super::tabs::phantom_band),
             field_focus: Rc::new(super::text_field::phantom_focus),
+            surface: Surface::phantom(),
         }
     }
 
@@ -148,6 +151,7 @@ impl Blocks {
             tab_bar: style.tab_bar.clone().unwrap_or(self.tab_bar),
             band: style.band.clone().unwrap_or(self.band),
             field_focus: style.field_focus.clone().unwrap_or(self.field_focus),
+            surface: style.surface.clone().unwrap_or(self.surface),
         }
     }
 

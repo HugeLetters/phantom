@@ -1,0 +1,10 @@
+[
+  {"t": 0.8, "type": "move", "key": "tab-1"},
+  {"t": 1.4, "type": "down", "key": "tab-1"},
+  {"t": 1.65, "type": "up", "key": "tab-1"},
+  {"t": 2.6, "type": "move", "key": "tab-0"},
+  {"t": 3.1, "type": "down", "key": "tab-0"},
+  {"t": 3.6, "type": "up", "key": "tab-0"},
+  {"t": 4.2, "type": "move", "key": "tab-1"},
+  {"t": 4.9, "type": "move", "key": "row-0"}
+]
