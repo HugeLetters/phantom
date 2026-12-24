@@ -1,6 +1,5 @@
-//! Text round 4 (#1012), the final one: every text has a [`Role`], and one table, [`look`], says how
-//! each role is set: in ransom letters (mixed faces) or in one face, one letter inverted in either;
-//! or plain and heavy. Nothing at a call site changes a role's look. `P5_SCENE` as in
+//! Text rounds 4 and 5 (#1012): every text has a [`Role`], and one table, [`look`], says how
+//! each role is set: in ransom letters (mixed faces), one letter inverted; or plain, in one face. Nothing at a call site changes a role's look. `P5_SCENE` as in
 //! [`super::text_r1`], plus `lists` (the main window, narrow, with names that stress the lettering),
 //! `statuses` (with the longest statuses), `app-states`, `pairs` (a pair's row in every state),
 //! `roles`, and `titles` (as round 3's comparison laid them out).
@@ -63,8 +62,6 @@ enum Role {
 enum Set {
     /// Mixed faces and sizes, one letter inverted.
     Ransom,
-    /// One face, one letter inverted.
-    Inverted,
     Plain,
 }
 
@@ -89,9 +86,9 @@ fn look(role: Role) -> Look4 {
         Role::Heading => (Set::Ransom, "jost", 13.5),
         Role::Name => (Set::Ransom, "nunito", 14.0),
         Role::LeadName => (Set::Ransom, "nunito", 17.0),
-        Role::Item => (Set::Inverted, "nunito", 13.5),
-        Role::Path => (Set::Inverted, "nunito", 13.0),
-        Role::Label => (Set::Inverted, "nunito", 14.5),
+        Role::Item => (Set::Plain, "nunito", 13.5),
+        Role::Path => (Set::Plain, "nunito", 13.0),
+        Role::Label => (Set::Plain, "nunito", 14.5),
         Role::Value | Role::Status => (Set::Plain, "jost", 14.0),
         Role::AppState => (Set::Ransom, "nunito", 14.0),
     };
