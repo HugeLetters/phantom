@@ -24,6 +24,14 @@ pub fn draws(scene: &str) -> bool {
     ["palette", "popup", "popup-motion", "segments", "rename-file", "rename-name", "popup-states", "segment-states"].contains(&scene)
 }
 
+/// Whether one of these scenes is drawn, and its ink on the red band.
+pub fn on() -> bool {
+    env("P5_SCENE").is_some_and(|n| draws(&n))
+}
+pub fn on_band() -> Color {
+    white()
+}
+
 fn opt() -> u8 {
     env("P5_OPT").map_or(1, |v| v.parse().expect("P5_OPT"))
 }

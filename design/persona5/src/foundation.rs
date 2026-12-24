@@ -1867,7 +1867,8 @@ fn menu_row(
                 if f > 0.001 {
                     bg = bg.fill(sliver, cyan()).fill(band, red().alpha(1.0 - 0.25 * pa));
                 }
-                over_ink = paper();
+                // White, as all text on the band since text round 4: the menu's off-white is 4.24:1 on it.
+                over_ink = if text_r4::popups::on() { text_r4::popups::on_band() } else { paper() };
                 turn = tilt(seed, 0.004, 0.012) * ha.min(1.0);
             }
             1 => {
