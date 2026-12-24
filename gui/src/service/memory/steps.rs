@@ -19,26 +19,86 @@ use client::Failure;
 use super::{FilesTrashed, Left, MemoryService};
 use crate::service::{Done, Incoming, answer};
 
+/// The priorities a Move to Trash's files had once it started; none for another action.
+pub(super) fn trashed_previous(run: &Run) -> Vec<(usize, Priority)> {
+    match &run.doing {
+        Doing::TrashFiles { previous, .. } => previous.clone(),
+        Doing::Remove | Doing::Delete | Doing::Rename { .. } | Doing::PlaceFiles { .. } | Doing::SetPriority { .. } => Vec::new(),
+    }
+}
+
 /// What an action holds while it runs: what brings its torrent back, as it was when the command
-/// came, the files a Move to Trash was asked for, and the priorities they had once it started.
+/// came, and what it does.
 #[derive(Clone)]
 pub(super) struct Run {
-    pub action: UndoAction,
     pub left: Left,
-    pub asked: Vec<usize>,
-    pub previous: Vec<(usize, Priority)>,
+    pub doing: Doing,
+}
+
+/// What a running action does, with what that takes, as the engine's.
+#[derive(Clone)]
+pub(super) enum Doing {
+    Remove,
+    Delete,
+    /// The files asked for, and the priorities they had once it started.
+    TrashFiles {
+        asked: Vec<usize>,
+        previous: Vec<(usize, Priority)>,
+    },
     /// A Rename's new name, and what its clash dialog answered.
-    pub rename: Option<(String, Option<proto::Answered>)>,
+    Rename {
+        name: String,
+        clash: Option<proto::Answered>,
+    },
     /// A Place's new paths (#358), and what its clash dialog answered.
-    pub place: Option<(BTreeMap<usize, proto::FilePath>, Option<proto::Answered>)>,
+    PlaceFiles {
+        to: BTreeMap<usize, proto::FilePath>,
+        clash: Option<proto::Answered>,
+    },
     /// A priority change's priority (#1032), for the files `asked`.
-    pub setting: Option<Priority>,
+    SetPriority {
+        asked: Vec<usize>,
+        priority: Priority,
+    },
+}
+
+impl Run {
+    pub fn action(&self) -> UndoAction {
+        match &self.doing {
+            Doing::Remove => UndoAction::Remove,
+            Doing::Delete => UndoAction::Delete,
+            Doing::TrashFiles { asked, .. } => UndoAction::TrashFiles { count: asked.len() },
+            Doing::Rename { .. } => UndoAction::Rename,
+            Doing::PlaceFiles { to, .. } => UndoAction::PlaceFiles { count: to.len() },
+            Doing::SetPriority { asked, .. } => UndoAction::SetPriority { count: asked.len() },
+        }
+    }
 }
 
 /// As the engine's: ⌘Z waits for a Move to Trash still running (ADR 0015).
 impl undo::Runs for Run {
     fn waited_for(&self) -> bool {
-        matches!(self.action, UndoAction::TrashFiles { .. })
+        matches!(self.doing, Doing::TrashFiles { .. })
+    }
+}
+
+/// What a running action of `command` holds as it arrives; none: it isn't an action.
+fn doing_of(command: &TorrentCommand) -> Option<Doing> {
+    match command {
+        TorrentCommand::Remove => Some(Doing::Remove),
+        TorrentCommand::Delete => Some(Doing::Delete),
+        TorrentCommand::TrashFiles { files } => Some(Doing::TrashFiles { asked: files.clone(), previous: Vec::new() }),
+        TorrentCommand::Rename { name, clash } => Some(Doing::Rename { name: name.to_string(), clash: clash.clone() }),
+        TorrentCommand::PlaceFiles { to, clash } => Some(Doing::PlaceFiles { to: to.clone(), clash: clash.clone() }),
+        // A step of its own on the stack, as the engine's (#1032).
+        TorrentCommand::SetPriority { files, priority } => Some(Doing::SetPriority { asked: files.clone(), priority: *priority }),
+        TorrentCommand::Pause
+        | TorrentCommand::Resume
+        | TorrentCommand::Check
+        | TorrentCommand::CancelCheck
+        | TorrentCommand::Move { .. }
+        | TorrentCommand::CancelMove
+        | TorrentCommand::Replace { .. } => None,
     }
 }
 
@@ -75,14 +135,6 @@ pub(super) struct Batch {
     left: usize,
     failed: Vec<(TorrentId, Failure)>,
     done: Done<Vec<(TorrentId, Failure)>>,
-}
-
-/// Whether `action` takes its torrent off the list (a Remove, a Delete) rather than moving files.
-fn leaves(action: UndoAction) -> bool {
-    match action {
-        UndoAction::Remove | UndoAction::Delete => true,
-        UndoAction::TrashFiles { .. } | UndoAction::Rename | UndoAction::PlaceFiles { .. } | UndoAction::SetPriority { .. } => false,
-    }
 }
 
 impl MemoryService {
@@ -165,46 +217,15 @@ impl MemoryService {
         let batch = self.next_batch;
         self.next_batch += 1;
         self.batches.insert(batch, Batch { left: doing.len(), failed: refused, done });
-        let action = match &command {
-            TorrentCommand::Remove => Some((UndoAction::Remove, Vec::new())),
-            TorrentCommand::Delete => Some((UndoAction::Delete, Vec::new())),
-            TorrentCommand::TrashFiles { files } => Some((UndoAction::TrashFiles { count: files.len() }, files.clone())),
-            TorrentCommand::Rename { .. } => Some((UndoAction::Rename, Vec::new())),
-            TorrentCommand::PlaceFiles { to, .. } => Some((UndoAction::PlaceFiles { count: to.len() }, Vec::new())),
-            // A step of its own on the stack, as the engine's (#1032).
-            TorrentCommand::SetPriority { files, .. } => Some((UndoAction::SetPriority { count: files.len() }, files.clone())),
-            TorrentCommand::Pause
-            | TorrentCommand::Resume
-            | TorrentCommand::Check
-            | TorrentCommand::CancelCheck
-            | TorrentCommand::Move { .. }
-            | TorrentCommand::CancelMove
-            | TorrentCommand::Replace { .. } => None,
-        };
         // A Remove or a Delete cancels a move of its torrent first, as it comes (#24).
         if let TorrentCommand::Remove | TorrentCommand::Delete = &command {
             for &id in &doing {
                 self.cancel_move(id, command.action());
             }
         }
-        match action {
-            Some((action, asked)) if !doing.is_empty() => {
-                let rename = match &command {
-                    TorrentCommand::Rename { name, clash } => Some((name.to_string(), clash.clone())),
-                    _ => None,
-                };
-                let place = match &command {
-                    TorrentCommand::PlaceFiles { to, clash } => Some((to.clone(), clash.clone())),
-                    _ => None,
-                };
-                let setting = match &command {
-                    TorrentCommand::SetPriority { priority, .. } => Some(*priority),
-                    _ => None,
-                };
-                let parts = doing
-                    .iter()
-                    .map(|&id| (id, Run { rename: rename.clone(), place: place.clone(), setting, ..self.run(id, action, asked.clone()) }))
-                    .collect();
+        match doing_of(&command) {
+            Some(does) if !doing.is_empty() => {
+                let parts = doing.iter().map(|&id| (id, self.run(id, does.clone()))).collect();
                 self.decide(Observed::Arrived { seq: 0, what: Arrival::Action(parts) });
                 let seq = self.undo.last_seq();
                 self.batch_of.extend(doing.iter().map(|&id| ((seq, id), batch)));
@@ -223,12 +244,13 @@ impl MemoryService {
     }
 
     /// What an action of torrent `id` holds as it comes: the torrent as clients see it now.
-    fn run(&self, id: TorrentId, action: UndoAction, asked: Vec<usize>) -> Run {
-        let mut left = self.keep(id, action);
+    fn run(&self, id: TorrentId, doing: Doing) -> Run {
+        let mut run = Run { left: self.keep(id, UndoAction::Remove), doing };
+        run.left = self.keep(id, run.action());
         if let Some(info) = self.listed(id) {
-            left.info = TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..info };
+            run.left.info = TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..info };
         }
-        Run { action, left, asked, previous: Vec::new(), rename: None, place: None, setting: None }
+        run
     }
 
     pub(super) fn decide(&mut self, observed: Observed<Run, Left, TorrentCommand>) {
@@ -303,9 +325,9 @@ impl MemoryService {
         let Some(step) = self.undo.step(seq) else { return };
         let secs = match &step.what {
             What::Action(parts) => match parts.get(&id) {
-                Some(Part::Doing(run)) => match run.action {
-                    UndoAction::Remove => return self.removed(seq, id),
-                    UndoAction::Delete => {
+                Some(Part::Doing(run)) => match run.doing.clone() {
+                    Doing::Remove => return self.removed(seq, id),
+                    Doing::Delete => {
                         self.event(id, Event::Command(proto::Action::Delete));
                         // Without info it has no files: it leaves, as on a Remove.
                         if !self.machines.get(&id).is_some_and(|m| matches!(m.state.phase, Phase::Deleting { .. })) {
@@ -313,25 +335,21 @@ impl MemoryService {
                         }
                         self.trash_secs
                     }
-                    UndoAction::TrashFiles { .. } => {
-                        let asked = run.asked.clone();
+                    Doing::TrashFiles { asked, .. } => {
                         self.files_off(seq, id, &asked);
                         self.trash_secs
                     }
                     // Renamed as it starts: the fake's disk renames at once.
-                    UndoAction::Rename => {
-                        let (name, clash) = run.rename.clone().unwrap_or_default();
+                    Doing::Rename { name, clash } => {
                         return self.renamed(seq, id, name, clash.as_ref());
                     }
                     // Placed as it starts; Moving for as long as a move takes.
-                    UndoAction::PlaceFiles { .. } => {
-                        let (to, clash) = run.place.clone().unwrap_or_default();
+                    Doing::PlaceFiles { to, clash } => {
                         return self.placed(seq, id, &to, clash.as_ref(), now);
                     }
                     // Set as it starts, as the command is.
-                    UndoAction::SetPriority { .. } => {
-                        let (asked, setting) = (run.asked.clone(), run.setting);
-                        return self.priority_set(seq, id, &asked, setting);
+                    Doing::SetPriority { asked, priority } => {
+                        return self.priority_set(seq, id, &asked, priority);
                     }
                 },
                 Some(Part::Over(_)) | None => return,
@@ -382,8 +400,8 @@ impl MemoryService {
         match step.what {
             What::Action(parts) => {
                 let Some(Part::Doing(run)) = parts.get(&id).cloned() else { return };
-                let how = match run.action {
-                    UndoAction::Delete => {
+                let how = match run.doing {
+                    Doing::Delete => {
                         let partly =
                             self.torrents.iter().find(|t| t.id == id).is_some_and(|t| self.trash_partly.contains(t.display_name()));
                         let failed = self.trashed(id);
@@ -402,19 +420,19 @@ impl MemoryService {
                         (how, failed)
                     }
                     // Over as it started (`renamed`, `priority_set`).
-                    UndoAction::Rename | UndoAction::SetPriority { .. } => return,
+                    Doing::Rename { .. } | Doing::SetPriority { .. } => return,
                     // Its files placed as it started: its move's time is over (`placed`).
-                    UndoAction::PlaceFiles { .. } => match self.place_over(seq, id) {
+                    Doing::PlaceFiles { .. } => match self.place_over(seq, id) {
                         Some(ended) => ended,
                         None => return,
                     },
-                    UndoAction::Remove | UndoAction::TrashFiles { .. } => {
+                    Doing::Remove | Doing::TrashFiles { .. } => {
                         let (left, failed) = self.files_trashed(id, &run);
                         let how = match (left, aborted) {
                             (Some(left), _) => Observed::Finished(seq, id, Some(left)),
                             // Aborted, it puts each file's priority back all the same.
                             (None, true) => {
-                                let trashed = FilesTrashed { previous: run.previous.clone(), moved: Vec::new() };
+                                let trashed = FilesTrashed { previous: trashed_previous(&run), moved: Vec::new() };
                                 Observed::Finished(seq, id, Some(Left { trashed: Some(trashed), ..run.left.clone() }))
                             }
                             (None, false) => Observed::Failed(seq, id),
@@ -537,9 +555,8 @@ impl MemoryService {
 
     /// A priority change, step `seq`'s part on torrent `id` (#1032): its files `asked` set to `setting`
     /// now, as the command is, or why not; what it changed is on the stack, as the engine's.
-    fn priority_set(&mut self, seq: u64, id: TorrentId, asked: &[usize], setting: Option<Priority>) {
+    fn priority_set(&mut self, seq: u64, id: TorrentId, asked: &[usize], priority: Priority) {
         let aborted = self.undo.step(seq).is_some_and(|s| s.phase == StepPhase::Aborting);
-        let Some(priority) = setting else { return self.ended(seq, id, Observed::Failed(seq, id), None, aborted) };
         let previous: Vec<(usize, Priority)> = self
             .files
             .get(&id)
@@ -573,7 +590,7 @@ impl MemoryService {
             let why = proto::NotPlaced::Failed { why: proto::NotMoved::Cancelled };
             return self.ended(seq, id, Observed::Failed(seq, id), refused(proto::TorrentRefusal::NotPlaced { files, why }), aborted);
         }
-        let action = self.part(seq, id).map_or(UndoAction::PlaceFiles { count: to.len() }, |run| run.action);
+        let action = self.part(seq, id).map_or(UndoAction::PlaceFiles { count: to.len() }, Run::action);
         match self.place_files(id, to, clash) {
             Ok(Some(was)) => {
                 let left = Left { placed: Some(was), ..self.keep(id, action) };
@@ -642,7 +659,10 @@ impl MemoryService {
         self.size_check(id);
         self.refresh(id);
         if let Some(run) = self.part(seq, id) {
-            let run = Run { previous, ..run.clone() };
+            let mut run = run.clone();
+            if let Doing::TrashFiles { previous: kept, .. } = &mut run.doing {
+                *kept = previous;
+            }
             self.decide(Observed::Moved(seq, id, run));
         }
     }
@@ -678,7 +698,7 @@ impl MemoryService {
             (None, Some(What::Action(parts))) => parts
                 .values()
                 .filter_map(|p| match p {
-                    Part::Doing(run) => Some(Undoable { action: run.action, ..run.left.undoable(seq) }),
+                    Part::Doing(run) => Some(Undoable { action: run.action(), ..run.left.undoable(seq) }),
                     Part::Over(Some(left)) => Some(left.undoable(seq)),
                     Part::Over(None) => None,
                 })
@@ -730,16 +750,13 @@ impl view::Torrents<Run, Left> for MemoryService {
     }
 
     fn acting<'a>(&'a self, run: &'a Run) -> view::Acting<'a> {
-        match (leaves(run.action), run.action) {
-            (_, UndoAction::Rename | UndoAction::PlaceFiles { .. }) => view::Acting::Renames,
-            (_, UndoAction::SetPriority { .. }) => match run.setting {
-                Some(priority) => view::Acting::Sets { asked: &run.asked, priority },
-                None => view::Acting::Renames,
-            },
-            (true, _) => {
+        match &run.doing {
+            Doing::Rename { .. } | Doing::PlaceFiles { .. } => view::Acting::Renames,
+            Doing::SetPriority { asked, priority } => view::Acting::Sets { asked, priority: *priority },
+            Doing::Remove | Doing::Delete => {
                 view::Acting::Leaves { was: Some(view::Was { info: &run.left.info, state: Some(run.left.machine.state.clone()) }) }
             }
-            (false, _) => view::Acting::Trashes { asked: &run.asked, previous: run.previous.clone() },
+            Doing::TrashFiles { asked, previous } => view::Acting::Trashes { asked, previous: previous.clone() },
         }
     }
 

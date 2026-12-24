@@ -20,7 +20,7 @@ use ::undo::{StepPhase, What};
 
 use super::super::notes::{self, Identity, Note};
 use super::super::store::{Info, Record, RecordPhase, Saved};
-use super::super::undo::{self, Back, Entry, Source, Stash};
+use super::super::undo::{self, Back, Doing, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
 use super::steps::{Ended, Over};
 use super::work::TaskEnd;
@@ -758,7 +758,7 @@ impl Actor {
             .filter(|(_, r)| {
                 // Rolled back at start, by its step (`run`): the torrent is Deleting again.
                 let deleting = self.torrents.get(&r.id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. }));
-                !(r.action == UndoAction::Delete && deleting)
+                !(r.doing == Doing::Delete && deleting)
             })
             .map(|(seq, r)| (seq, r.id))
             .collect();

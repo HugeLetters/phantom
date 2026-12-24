@@ -66,8 +66,6 @@ pub struct Seen {
 /// A step running (#190): its command came and it hasn't ended.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Running {
-    /// A Move to Trash's count is of the files asked about, until it ends.
-    pub action: UndoAction,
     pub name: String,
     pub info_hash: String,
     pub id: TorrentId,
@@ -75,22 +73,46 @@ pub struct Running {
     /// [`Entry::listed`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<Seen>,
-    /// A Move to Trash's, once it starts: each file asked about with the priority it had. What it
-    /// moves isn't written ahead: a crash drops it (ADR 0015).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub previous: Vec<(usize, Priority, PathBuf)>,
-    /// A Move to Trash's files, by index, as asked.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub asked: Vec<usize>,
-    /// A Rename's (#331): the name it gives, and, written ahead once it starts, the one it had.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub renaming: Option<Renaming>,
-    /// A Place's (#358): where its files go, and, written ahead once it starts, where they were.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub placing: Option<Placing>,
-    /// A priority change's (#1032): the priority it sets the files `asked`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub setting: Option<Priority>,
+    pub doing: Doing,
+}
+
+/// What a running action does, with what that takes.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    Remove,
+    Delete,
+    TrashFiles {
+        /// The files, by index, as asked.
+        asked: Vec<usize>,
+        /// Once it starts: each file asked about with the priority it had. What it moves isn't
+        /// written ahead: a crash drops it (ADR 0015).
+        previous: Vec<(usize, Priority, PathBuf)>,
+    },
+    /// A Rename (#331).
+    Rename(Renaming),
+    /// A Place (#358).
+    PlaceFiles(Placing),
+    /// A priority change (#1032): the files `asked`, set to `priority`.
+    SetPriority {
+        asked: Vec<usize>,
+        priority: Priority,
+    },
+}
+
+impl Doing {
+    /// The action, as clients name it: a Move to Trash's and a Place's count is of the files asked
+    /// about, until it ends.
+    pub fn action(&self) -> UndoAction {
+        match self {
+            Doing::Remove => UndoAction::Remove,
+            Doing::Delete => UndoAction::Delete,
+            Doing::TrashFiles { asked, .. } => UndoAction::TrashFiles { count: asked.len() },
+            Doing::Rename(_) => UndoAction::Rename,
+            Doing::PlaceFiles(placing) => UndoAction::PlaceFiles { count: placing.to.len() },
+            Doing::SetPriority { asked, .. } => UndoAction::SetPriority { count: asked.len() },
+        }
+    }
 }
 
 /// Where a Place's files go or were, by librqbit's index: each one's path in the torrent's own folder,
@@ -98,15 +120,22 @@ pub struct Running {
 pub type Places = BTreeMap<usize, Option<proto::FilePath>>;
 
 /// A Place under way (#358): where it puts the torrent's files, as asked, what its clash dialog answered
-/// for what's there (none if it wasn't asked), and, once it starts, where each of them is going (as
-/// decided, the files already there left out) and where each was, which its undo gives back.
+/// for what's there (none if it wasn't asked), and, once it starts, how it goes.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Placing {
     pub to: Places,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clash: Option<proto::Answered>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub was: Option<Places>,
+    pub going: Option<Going>,
+}
+
+/// Where each file of a Place under way is going (as decided, the files already there left out) and
+/// where each was, which its undo gives back.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Going {
+    pub to: Places,
+    pub was: Places,
 }
 
 /// A Rename under way: the name it gives the torrent on disk, what its clash dialog answered for
@@ -126,7 +155,7 @@ pub struct Renaming {
 
 impl Running {
     pub fn undoable(&self, seq: u64) -> Undoable {
-        Undoable { seq, action: self.action, torrents: vec![Named { id: self.id, name: self.name.clone() }] }
+        Undoable { seq, action: self.doing.action(), torrents: vec![Named { id: self.id, name: self.name.clone() }] }
     }
 }
 
@@ -344,8 +373,8 @@ pub fn load(dir: &Path) -> ::undo::State<Running, Entry, TorrentCommand> {
             return ::undo::State::default();
         }
     };
-    match serde_json::from_slice::<Kept>(&bytes) {
-        Ok(kept) => ::undo::State::restored(kept.stack, kept.steps, kept.left, kept.last),
+    match serde_json::from_slice::<::undo::Kept<Running, Entry, TorrentCommand>>(&bytes) {
+        Ok(kept) => ::undo::State::restored(kept),
         Err(e) => {
             warn!(error = %e, "{FILE} doesn't read: nothing to undo, the file kept as undo.invalid.json");
             if let Err(e) = std::fs::write(proto::files::invalid_copy(&path), &bytes) {
@@ -356,18 +385,9 @@ pub fn load(dir: &Path) -> ::undo::State<Running, Entry, TorrentCommand> {
     }
 }
 
-/// What `undo.json` holds: the stack, the steps under way, why entries left, the last seq given.
-#[derive(Deserialize)]
-struct Kept {
-    stack: Vec<::undo::Pressed<Entry>>,
-    steps: BTreeMap<u64, ::undo::Step<Running, Entry, TorrentCommand>>,
-    left: Vec<proto::Left>,
-    last: u64,
-}
-
 pub fn save(dir: &Path, state: &::undo::State<Running, Entry, TorrentCommand>) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    tmp.write_all(&serde_json::to_vec_pretty(state)?)?;
+    tmp.write_all(&serde_json::to_vec_pretty(&state.kept())?)?;
     tmp.as_file().sync_all()?;
     tmp.persist(dir.join(FILE))?;
     Ok(())
@@ -431,6 +451,11 @@ pub fn tidy<'a>(
 mod tests {
     use std::collections::BTreeMap;
 
+    use proptest::collection::{btree_map, btree_set, vec};
+    use proptest::option::of;
+    use proptest::prelude::*;
+    use proptest::sample::select;
+
     use super::*;
 
     #[test]
@@ -452,13 +477,259 @@ mod tests {
         assert!(!dir.path().join("undo.invalid.json").exists(), "nothing dropped, nothing kept aside");
     }
 
+    /// A few of each number the maps are keyed by, and the ends of the range.
+    fn index() -> impl Strategy<Value = usize> {
+        prop_oneof![0..4usize, Just(usize::MAX)]
+    }
+
+    fn time() -> impl Strategy<Value = std::time::SystemTime> {
+        (1..5_000_000_000u64, 0..1_000_000_000u32).prop_map(|(s, n)| std::time::UNIX_EPOCH + std::time::Duration::new(s, n))
+    }
+
+    fn name() -> impl Strategy<Value = proto::FileName> {
+        prop_oneof!["[a-z]{1,4}", "\\PC{1,6}"].prop_filter_map("a name", |n| proto::FileName::new(n).ok())
+    }
+
+    fn file_path() -> impl Strategy<Value = proto::FilePath> {
+        vec(name(), 1..3).prop_map(|parts| proto::FilePath::new(parts.iter().map(|p| p.as_str()).collect::<Vec<_>>().join("/")).unwrap())
+    }
+
+    fn path() -> impl Strategy<Value = PathBuf> {
+        file_path().prop_map(|p| Path::new("/d").join(p.to_path_buf()))
+    }
+
+    fn absolute() -> impl Strategy<Value = proto::AbsolutePath> {
+        path().prop_map(|p| proto::AbsolutePath::new(p).unwrap())
+    }
+
+    fn priority() -> impl Strategy<Value = Priority> {
+        select(Priority::ALL.to_vec())
+    }
+
+    fn file_identity() -> impl Strategy<Value = super::super::notes::Identity> {
+        (any::<u64>(), any::<u64>(), of(time())).prop_map(|(dev, ino, birth)| super::super::notes::Identity { dev, ino, birth })
+    }
+
+    fn seen_on_disk() -> impl Strategy<Value = trash::Seen> {
+        let stamp = (any::<u64>(), any::<i64>(), any::<i64>()).prop_map(|(len, secs, nanos)| trash::Stamp { len, secs, nanos });
+        (file_identity(), of(stamp)).prop_map(|(is, file)| trash::Seen { is, file })
+    }
+
+    fn a_stash() -> impl Strategy<Value = Stash> {
+        (path(), vec((path(), of(seen_on_disk())), 0..3)).prop_map(|(dir, files)| Stash { dir, files })
+    }
+
+    fn a_note() -> impl Strategy<Value = Note> {
+        use super::super::notes::Why;
+        let kept = (any::<u64>(), of(time())).prop_map(|(len, modified)| lifecycle::disk::Kept { len, modified });
+        (file_identity(), select(vec![Why::Made, Why::Matched, Why::Chosen]), of(kept)).prop_map(|(file, why, kept)| Note {
+            file,
+            why,
+            kept,
+        })
+    }
+
+    fn trashed() -> impl Strategy<Value = Trashed> {
+        (path(), of(path()), of(seen_on_disk())).prop_map(|(from, to, seen)| Trashed { from, to, seen })
+    }
+
+    /// A clash dialog's answer: a map keyed by number inside the tagged commands.
+    fn answered() -> impl Strategy<Value = proto::Answered> {
+        use proto::{Choice, Clash};
+        let choice = prop_oneof![Just(Choice::UseExisting), Just(Choice::Replace), name().prop_map(|name| Choice::Rename { name })];
+        let found = (index(), absolute(), any::<[u64; 3]>(), any::<[i64; 2]>())
+            .prop_map(|(index, path, [dev, ino, len], [secs, nanos])| proto::Found { index, path, dev, ino, len, secs, nanos });
+        (select(vec![Clash::UseExisting, Clash::Replace, Clash::Rename]), btree_map(index(), choice, 0..3), vec(found, 0..3))
+            .prop_map(|(rest, files, found)| proto::Answered { rest, files, found })
+    }
+
+    fn cant_undo() -> impl Strategy<Value = proto::CantUndo> {
+        use proto::{CantUndo, TorrentRefusal, Unavailable};
+        prop_oneof![
+            Just(CantUndo::InList),
+            absolute().prop_map(|path| CantUndo::PathTaken { path }),
+            absolute().prop_map(|path| CantUndo::Destination { reason: Unavailable::FolderMissing { path } }),
+            (any::<u64>(), "\\PC{0,6}").prop_map(|(id, name)| CantUndo::Refused {
+                refusal: Box::new(proto::Refusal::Torrent {
+                    id,
+                    why: TorrentRefusal::NotPlaced {
+                        files: vec![name],
+                        why: proto::NotPlaced::Failed { why: proto::NotMoved::Interrupted }
+                    },
+                }),
+            }),
+        ]
+    }
+
+    fn in_trash() -> impl Strategy<Value = proto::InTrash> {
+        use proto::Stayed;
+        let why = prop_oneof![Just(Stayed::Taken), "\\PC{0,6}".prop_map(|detail| Stayed::Failed { detail })];
+        (absolute(), why).prop_map(|(path, why)| proto::InTrash { path, why })
+    }
+
+    fn not_back() -> impl Strategy<Value = proto::NotBack> {
+        (any::<u64>(), "\\PC{0,6}", index(), cant_undo()).prop_map(|(id, name, count, why)| proto::NotBack {
+            torrent: Named { id, name },
+            action: UndoAction::TrashFiles { count },
+            why,
+        })
+    }
+
+    fn listed() -> impl Strategy<Value = Seen> {
+        (any::<u64>(), of("\\PC{0,6}"), of(absolute())).prop_map(|(id, name, location)| Seen {
+            info: TorrentInfo {
+                id,
+                info_hash: format!("{id:040x}"),
+                name,
+                status: proto::Status::Done { reached: Some(proto::Reached::Ratio(proto::Ratio::new(200).unwrap())) },
+                content: Some(proto::Content { size_bytes: id, full_size_bytes: u64::MAX, progress_bytes: None }),
+                uploaded_bytes: id,
+                download_bytes_per_sec: 0,
+                upload_bytes_per_sec: 0,
+                live_peers: 0,
+                original_name: None,
+                trackers: vec!["http://t/announce".into()],
+                location,
+                actions: Default::default(),
+            },
+        })
+    }
+
+    fn doing() -> impl Strategy<Value = Doing> {
+        let places = || btree_map(index(), of(file_path()), 0..3);
+        let going = (places(), places()).prop_map(|(to, was)| Going { to, was });
+        prop_oneof![
+            Just(Doing::Remove),
+            Just(Doing::Delete),
+            (vec(index(), 0..3), vec((index(), priority(), path()), 0..3))
+                .prop_map(|(asked, previous)| Doing::TrashFiles { asked, previous }),
+            (name(), of(answered()), of("\\PC{1,6}"), btree_map(index(), file_path(), 0..3))
+                .prop_map(|(to, clash, was, layout)| Doing::Rename(Renaming { to: to.to_string(), clash, was, layout })),
+            (places(), of(answered()), of(going)).prop_map(|(to, clash, going)| Doing::PlaceFiles(Placing { to, clash, going })),
+            (vec(index(), 0..3), priority()).prop_map(|(asked, priority)| Doing::SetPriority { asked, priority }),
+        ]
+    }
+
+    fn a_running() -> impl Strategy<Value = Running> {
+        ("\\PC{0,6}", "[0-9a-f]{40}", any::<u64>(), of(listed()), doing()).prop_map(|(name, info_hash, id, listed, doing)| Running {
+            name,
+            info_hash,
+            id,
+            listed,
+            doing,
+        })
+    }
+
+    fn an_entry() -> impl Strategy<Value = Entry> {
+        let deleting =
+            (vec(path(), 0..2), vec(trashed(), 0..2), of(a_stash()), any::<bool>()).prop_map(|(files, trashed, stash, unchecked)| {
+                crate::engine::store::RecordPhase::Deleting { files, trashed, stash, unchecked }
+            });
+        let saved = (deleting, btree_map(index(), a_note(), 0..3), btree_map(index(), file_path(), 0..3))
+            .prop_map(|(phase, notes, layout)| Saved { phase, notes, layout, ..Saved::sample() });
+        let source = prop_oneof![a_stash().prop_map(Source::Stash), "\\PC{0,6}".prop_map(Source::Magnet)];
+        let kept = absolute().prop_map(|path| proto::Kept { path, why: proto::KeptWhy::Interrupted });
+        let back = prop_oneof![
+            (saved, source).prop_map(|(saved, source)| Back::Gone { saved, source }),
+            vec(kept, 0..2).prop_map(|kept| Back::InList { kept }),
+            (vec((index(), priority(), path()), 0..3), btree_map(index(), a_note(), 0..3))
+                .prop_map(|(previous, notes)| Back::Files { previous, notes }),
+            ("\\PC{1,6}", btree_map(index(), of(file_path()), 0..3)).prop_map(|(name, placed)| Back::Renamed { name, placed }),
+            btree_map(index(), of(file_path()), 0..3).prop_map(|was| Back::Placed { was }),
+            vec((index(), priority()), 0..3).prop_map(|previous| Back::Priorities { previous }),
+        ];
+        let action = prop_oneof![
+            select(vec![UndoAction::Remove, UndoAction::Delete, UndoAction::Rename]),
+            index().prop_map(|count| UndoAction::PlaceFiles { count }),
+        ];
+        (action, "\\PC{0,6}", any::<u64>(), back, vec(trashed(), 0..3), of(listed())).prop_map(
+            |(action, name, id, back, put_back, listed)| Entry {
+                action,
+                name,
+                info_hash: format!("{id:040x}"),
+                id,
+                back,
+                put_back,
+                listed,
+            },
+        )
+    }
+
+    fn a_step() -> impl Strategy<Value = ::undo::Step<Running, Entry, TorrentCommand>> {
+        use ::undo::{Step, StepPhase, Undid, What};
+        let acted = prop_oneof![2 => a_running().prop_map(Part::Doing), 1 => of(an_entry()).prop_map(Part::Over)];
+        let undid = prop_oneof![
+            vec(in_trash(), 0..2).prop_map(|stayed| Undid::Back { stayed }),
+            not_back().prop_map(|not| Undid::Refused { not }),
+            Just(Undid::Failed),
+        ];
+        let undoing = prop_oneof![2 => an_entry().prop_map(Part::Doing), 1 => undid.prop_map(Part::Over)];
+        let command = prop_oneof![
+            Just(TorrentCommand::Resume),
+            (absolute(), of(answered()), of(name())).prop_map(|(to, clash, name)| TorrentCommand::Move { to, clash, name }),
+            (btree_set(index(), 0..3), of(vec(path(), 0..3))).prop_map(|(keep, asked)| TorrentCommand::Replace { keep, asked }),
+        ];
+        let what = prop_oneof![
+            3 => btree_map(any::<u64>(), acted, 1..3).prop_map(What::Action),
+            2 => (any::<u64>(), btree_map(any::<u64>(), undoing, 1..3)).prop_map(|(of, parts)| What::Undo { of, parts }),
+            1 => command.prop_map(What::Command),
+        ];
+        (what, select(vec![StepPhase::Queued, StepPhase::Running, StepPhase::Aborting]), any::<u64>()).prop_map(|(what, phase, id)| {
+            let torrents = match &what {
+                What::Action(parts) => parts.keys().copied().collect(),
+                What::Undo { parts, .. } => parts.keys().copied().collect(),
+                What::Command(_) => [id].into(),
+            };
+            Step { torrents, what, phase }
+        })
+    }
+
+    fn a_left() -> impl Strategy<Value = proto::Left> {
+        use proto::Leave;
+        let why = prop_oneof![
+            (vec(not_back(), 0..2), vec(in_trash(), 0..2)).prop_map(|(refused, stayed)| Leave::Undone { refused, stayed }),
+            cant_undo().prop_map(|why| Leave::Refused { why }),
+            select(vec![Leave::Aged, Leave::Changed, Leave::Dropped]),
+        ];
+        (any::<u64>(), why).prop_map(|(seq, why)| proto::Left { seq, why })
+    }
+
+    /// Whatever the stack and the steps under way hold, each action running with what it holds.
+    fn any_kept() -> impl Strategy<Value = ::undo::Kept<Running, Entry, TorrentCommand>> {
+        let pressed = (any::<u64>(), of(btree_map(any::<u64>(), an_entry(), 1..3))).prop_map(|(seq, done)| ::undo::Pressed { seq, done });
+        (vec(pressed, 0..3), btree_map(any::<u64>(), a_step(), 0..3), vec(a_left(), 0..3), any::<u64>())
+            .prop_map(|(stack, steps, left, last)| ::undo::Kept { stack, steps, left: left.into(), last })
+    }
+
+    proptest! {
+        /// What's saved loads back whole, whatever it holds, and saves again as the same bytes; cut
+        /// short anywhere, it's no stack, and is kept aside.
+        #[test]
+        fn a_stack_loads_back_as_saved_or_not_at_all(kept in any_kept(), cut in any::<prop::sample::Index>()) {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(FILE);
+            let state = ::undo::State::restored(kept);
+            save(dir.path(), &state).unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            let loaded = load(dir.path());
+            prop_assert_eq!(&loaded, &state);
+            prop_assert!(!proto::files::invalid_copy(&path).exists());
+            save(dir.path(), &loaded).unwrap();
+            prop_assert_eq!(std::fs::read(&path).unwrap(), &bytes[..]);
+
+            let short = &bytes[..cut.index(bytes.len())];
+            std::fs::write(&path, short).unwrap();
+            prop_assert_eq!(load(dir.path()), ::undo::State::default());
+            prop_assert_eq!(std::fs::read(proto::files::invalid_copy(&path)).unwrap(), short);
+        }
+    }
     /// A file that doesn't read whole is no stack, however much of it would: nothing is repaired
     /// (no migration code), and the file is kept aside.
     #[test]
     fn a_stack_that_doesnt_read_whole_is_reset_and_kept_aside() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("undo.json");
-        let good = serde_json::to_value(machine::sample_state()).unwrap();
+        let good = serde_json::to_value(machine::sample_state().kept()).unwrap();
         let mut one_bad = good.clone();
         one_bad["stack"].as_array_mut().unwrap().insert(1, serde_json::json!({"action": "move"}));
         for bytes in [b"not json".to_vec(), b"[1, 2]".to_vec(), serde_json::to_vec(&one_bad).unwrap()] {
@@ -477,9 +748,10 @@ mod tests {
         let unnamed = stash(dir.path(), "cc", b"t", &[]).unwrap();
         let mut entry = machine::samples(1).pop().unwrap();
         entry.back = Back::Gone { saved: Saved::sample(), source: Source::Stash(kept.clone()) };
-        let one = std::iter::once(entry.id).collect();
         let done = Some(BTreeMap::from([(entry.id, entry)]));
-        let state = ::undo::State::restored(vec![::undo::Pressed { seq: 1, torrents: one, done }], Default::default(), [], 1);
+        let kept_stack = vec![::undo::Pressed { seq: 1, done }];
+        let state =
+            ::undo::State::restored(::undo::Kept { stack: kept_stack, steps: Default::default(), left: Default::default(), last: 1 });
         let destination = proto::AbsolutePath::new("/x").unwrap();
         let mut record = Record::new("bb".into(), 1, None, destination, Vec::new(), Default::default());
         record.phase = crate::engine::store::RecordPhase::Deleting {

@@ -21,7 +21,7 @@ use anyhow::Context;
 use proto::{KeptWhy, Priority, TorrentId, UndoAction};
 
 use super::super::notes::Note;
-use super::super::undo::{self, Back, Entry};
+use super::super::undo::{self, Back, Doing, Entry};
 use super::super::{Failure, trash};
 use super::steps::{Fact, Over};
 use super::undoing::name_of;
@@ -90,7 +90,11 @@ impl Actor {
             .collect();
         let notes = record.notes.iter().filter(|(i, _)| previous.iter().any(|(p, _, _)| p == *i)).map(|(&i, n)| (i, *n)).collect();
         // Written ahead with the step: what its undo sets them back to.
-        self.log(step, id, |running| running.previous = previous.clone());
+        self.log(step, id, |running| {
+            if let Doing::TrashFiles { previous: kept, .. } = &mut running.doing {
+                *kept = previous.clone();
+            }
+        });
         let chosen: Vec<PathBuf> = previous.iter().map(|(_, _, path)| path.clone()).collect();
         // Off first: a file that goes while it's Normal would make the torrent Missing files.
         let chosen_indices: Vec<usize> = previous.iter().map(|(i, _, _)| *i).collect();
@@ -143,7 +147,7 @@ impl Actor {
         let over = match (name.clone(), self.torrents.get(&id).map(|t| t.record.info_hash.clone()), running) {
             (Some(name), Some(info_hash), Some(running)) if aborted || !moved.is_empty() => {
                 // An aborted one is told as it was asked, whatever moved before it stopped.
-                let action = if aborted { running.action } else { UndoAction::TrashFiles { count: moved.len() } };
+                let action = if aborted { running.doing.action() } else { UndoAction::TrashFiles { count: moved.len() } };
                 let back = Back::Files { previous, notes };
                 Over::Finished(Some(Entry { action, name, info_hash, id, back, put_back: moved, listed: running.listed }))
             }

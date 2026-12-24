@@ -3,13 +3,13 @@
 
 use proto::TorrentCommand;
 
-use super::{Entry, Running};
+use super::{Doing, Entry, Running};
 
 /// ⌘Z waits for a Move to Trash still running (ADR 0015): it moves all it was asked to, then its
 /// undo puts them back.
 impl ::undo::Runs for Running {
     fn waited_for(&self) -> bool {
-        matches!(self.action, proto::UndoAction::TrashFiles { .. })
+        matches!(self.doing, Doing::TrashFiles { .. })
     }
 }
 
@@ -72,21 +72,10 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
     let one = |id: u64| std::iter::once(id).collect();
     for (i, e) in samples(3).into_iter().enumerate() {
         let seq = i as u64 + 1;
-        stack.push(::undo::Pressed { seq, torrents: one(e.id), done: Some(std::collections::BTreeMap::from([(e.id, e)])) });
+        stack.push(::undo::Pressed { seq, done: Some(std::collections::BTreeMap::from([(e.id, e)])) });
     }
-    let running = Running {
-        action: proto::UndoAction::Delete,
-        name: "t9".into(),
-        info_hash: format!("{:040x}", 9),
-        id: 9,
-        listed: None,
-        previous: Vec::new(),
-        asked: Vec::new(),
-        renaming: None,
-        placing: None,
-        setting: None,
-    };
-    stack.push(::undo::Pressed { seq: 4, torrents: one(9), done: None });
+    let running = Running { name: "t9".into(), info_hash: format!("{:040x}", 9), id: 9, listed: None, doing: Doing::Delete };
+    stack.push(::undo::Pressed { seq: 4, done: None });
     steps.insert(
         4,
         ::undo::Step {
@@ -105,7 +94,7 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
         put_back: Vec::new(),
         listed: None,
     };
-    stack.push(::undo::Pressed { seq: 6, torrents: one(8), done: Some(std::collections::BTreeMap::from([(8, priorities)])) });
+    stack.push(::undo::Pressed { seq: 6, done: Some(std::collections::BTreeMap::from([(8, priorities)])) });
     let undoing = samples(6).pop().unwrap();
     let parts = [(undoing.id, ::undo::Part::Doing(undoing.clone()))].into();
     steps.insert(
@@ -116,5 +105,5 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
     let refused = proto::Leave::Refused { why: proto::CantUndo::NotKept };
     let why = [proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() }, refused, proto::Leave::Aged, proto::Leave::Dropped];
     let left = why.into_iter().enumerate().map(|(i, why)| proto::Left { seq: 10 + i as u64, why });
-    ::undo::State::restored(stack, steps, left, 6)
+    ::undo::State::restored(::undo::Kept { stack, steps, left: left.collect(), last: 6 })
 }

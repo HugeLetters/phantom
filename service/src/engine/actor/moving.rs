@@ -59,7 +59,7 @@ use super::super::moving::{self, Restored, Stop};
 use super::super::names;
 use super::super::notes::{self, Identity};
 use super::super::store::{Layouts, Moving, Names};
-use super::super::undo::{self, Back, Entry};
+use super::super::undo::{self, Back, Doing, Entry};
 use super::super::{Failure, bitv};
 use super::steps::Over;
 use super::work::TaskEnd;
@@ -209,7 +209,7 @@ impl Actor {
         }
         let was = self.torrents.get(&id).map(|t| (t.record.disk_name(), t.record.layout.clone()));
         if let (StepOf::Rename(seq), Some(mut running), Some((was, layout))) = (&step, self.action_part(step.seq(), id).cloned(), was)
-            && let Some(renaming) = running.renaming.as_mut()
+            && let Doing::Rename(renaming) = &mut running.doing
         {
             (renaming.was, renaming.layout) = (was, layout);
             self.report(super::steps::Fact::Moved(*seq, id, running));
@@ -236,7 +236,10 @@ impl Actor {
         match step {
             StepOf::Move(seq) => self.step_ended(seq, id, Over::Finished(None), outcome.map(|_| ())),
             StepOf::Rename(seq) => {
-                let renaming = self.action_part(seq, id).and_then(|r| r.renaming.clone());
+                let renaming = self.action_part(seq, id).and_then(|r| match &r.doing {
+                    Doing::Rename(renaming) => Some(renaming.clone()),
+                    Doing::Remove | Doing::Delete | Doing::TrashFiles { .. } | Doing::PlaceFiles(_) | Doing::SetPriority { .. } => None,
+                });
                 let over = match (&outcome, renaming.and_then(|r| Some((r.was?, r.layout)))) {
                     (Ok(true), Some((was, layout))) => {
                         self.torrents.get(&id).map_or(Over::Failed, |t| Over::Finished(Some(renamed(t, was, &layout))))
@@ -251,10 +254,13 @@ impl Actor {
                 self.step_ended(seq, id, over, outcome.map(|_| ()));
             }
             StepOf::Place(seq) => {
-                let placing = self.action_part(seq, id).and_then(|r| r.placing.clone());
-                let over = match (&outcome, placing.and_then(|p| Some((p.was?, p.to)))) {
-                    (Ok(true), Some((was, now))) => {
-                        self.torrents.get(&id).map_or(Over::Failed, |t| Over::Finished(Some(placed_entry(t, was, now.len()))))
+                let going = self.action_part(seq, id).and_then(|r| match &r.doing {
+                    Doing::PlaceFiles(placing) => placing.going.clone(),
+                    Doing::Remove | Doing::Delete | Doing::TrashFiles { .. } | Doing::Rename(_) | Doing::SetPriority { .. } => None,
+                });
+                let over = match (&outcome, going) {
+                    (Ok(true), Some(undo::Going { to, was })) => {
+                        self.torrents.get(&id).map_or(Over::Failed, |t| Over::Finished(Some(placed_entry(t, was, to.len()))))
                     }
                     (Ok(true), None) => {
                         warn!(id, "a place without where its files were: it can't be undone");
@@ -294,10 +300,9 @@ impl Actor {
             Err(e) => return self.move_over(step, id, Err(e)),
         };
         if let (StepOf::Place(seq), Some(mut running)) = (&step, self.action_part(step.seq(), id).cloned())
-            && let Some(placing) = running.placing.as_mut()
+            && let Doing::PlaceFiles(placing) = &mut running.doing
         {
-            placing.to = decided.now.clone();
-            placing.was = Some(decided.was.clone());
+            placing.going = Some(undo::Going { to: decided.now.clone(), was: decided.was.clone() });
             self.report(super::steps::Fact::Moved(*seq, id, running));
         }
         let begun = self.begin(id, decided.planned).await;
@@ -467,7 +472,7 @@ impl Actor {
     /// Whether a Remove or a Delete of torrent `id` waits behind step `seq` on its lane (a Move
     /// joins its lane at its turn, so by place, not by seq).
     fn removed_behind(&self, seq: u64, id: TorrentId) -> bool {
-        self.steps.machine().removed_behind(seq, id, |r| matches!(r.action, UndoAction::Remove | UndoAction::Delete))
+        self.steps.machine().removed_behind(seq, id, |r| matches!(r.doing, Doing::Remove | Doing::Delete))
     }
 
     /// What each of `files` of `record` (by index, with its path inside its destination) is at the old

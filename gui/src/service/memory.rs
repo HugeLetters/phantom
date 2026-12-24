@@ -1779,8 +1779,9 @@ impl MemoryService {
         let partly = self.trash_partly.contains(&name);
         let refused = partly || self.trash_refusing.contains(&name);
         let mut moved = Vec::new();
+        let previous = steps::trashed_previous(run);
         if let (false, Some(machine)) = (self.trash_refusing.contains(&name), self.machines.get_mut(&id)) {
-            for (index, _) in &run.previous {
+            for (index, _) in &previous {
                 if let Some(stamp) = machine.on_disk.get_mut(index).and_then(Option::take) {
                     // Forgotten as it goes (ADR 0014): none of it is had any more.
                     let file = self.files.get_mut(&id).and_then(|fs| fs.iter_mut().find(|f| f.index == *index));
@@ -1797,7 +1798,7 @@ impl MemoryService {
         self.changed = true;
         let left = (!moved.is_empty()).then(|| Left {
             action: UndoAction::TrashFiles { count: moved.len() },
-            trashed: Some(FilesTrashed { previous: run.previous.clone(), moved }),
+            trashed: Some(FilesTrashed { previous, moved }),
             ..run.left.clone()
         });
         if !refused {
