@@ -362,9 +362,9 @@ struct QuietColors {
 }
 
 impl QuietColors {
-    /// Its colors on `ui`'s ground, hovered by `e` and off by `dis`. On a chosen row, the style's red:
-    /// hovered, light letters turn black and dark ones off-white, the zigzag with
-    /// them; off, they're a solid pale grey struck through in black; the hint's chips are dark.
+    /// Its colors on `ui`'s ground, hovered by `e` and off by `dis`. On a chosen row, the style's red,
+    /// whose ink is light: hovered, the letters turn black, and the zigzag with them; off, they're a
+    /// solid pale grey struck through in black; the hint's chips are dark.
     fn of(ui: &Ui, muted: bool, e: f32, dis: f32) -> QuietColors {
         let c = &ui.tokens().c;
         let base = if muted { c.text_muted } else { c.text_base };
@@ -372,11 +372,10 @@ impl QuietColors {
         // The boxed letter: the window's ground in the ink's box.
         let ground = if light(base) { black() } else { paper() };
         if ui.ground() == Ground::Chosen {
-            let (hot, on_hot) = if light(c.text_base) { (black(), paper()) } else { (paper(), black()) };
             return QuietColors {
-                ink: base.mix(hot, e).mix(off_on_red(), dis),
-                ground: ground.mix(on_hot, e).mix(black(), dis),
-                zigzag: hot,
+                ink: base.mix(black(), e).mix(off_on_red(), dis),
+                ground: ground.mix(paper(), e).mix(black(), dis),
+                zigzag: black(),
                 strike: black(),
                 keys: Keys { chip: red().mix(black(), e).mix(grey(black()), dis), ink: white().mix(grey(white()), dis) },
             };
