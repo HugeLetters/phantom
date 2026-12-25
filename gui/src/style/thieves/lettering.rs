@@ -3,7 +3,7 @@
 //! a box. The letters stand upright, and are picked from the whole text, so a name looks the same at
 //! every width, cut or not, on every frame and after a restart.
 
-use rune::{Color, El, Family, Span, SpanBox, TextStyle, el, text};
+use rune::{Color, El, Family, Span, SpanBox, TextStyle, el, row, text};
 
 use super::fonts;
 use super::shapes::{key_seed, noise};
@@ -258,9 +258,11 @@ pub(super) fn line(glyphs: &[Glyph], ink: Color, ground: Color, height: f32) -> 
     let Some(first) = glyphs.first() else { return el().h(height).a11y_hidden() };
     let content: String = glyphs.iter().map(|g| g.text.as_str()).collect();
     let (mut spans, mut families, mut boxes) = (Vec::new(), Vec::new(), Vec::new());
-    // The boxed letter's box is an element behind the text: a span's background would be as tall as the
-    // font's ascent and descent, taller than the line.
-    let mut behind = None;
+    // The boxed letter is set once more, in its box, over the room the text leaves it: on the text's
+    // baseline and as high as the line, where a span's background is as high as the font's ascent and
+    // descent.
+    let mut over = None;
+    let total = width(glyphs);
     let (mut start, mut x) = (0, 0.0);
     for g in glyphs {
         let range = start..start + g.text.len();
@@ -273,12 +275,14 @@ pub(super) fn line(glyphs: &[Glyph], ink: Color, ground: Color, height: f32) -> 
         if g.boxed {
             let pad = (g.width - rune::text::advance(&g.text, g.font)) / 2.0;
             boxes.push((range, SpanBox::new().pad(pad)));
-            behind = Some(el().absolute(x, 0.0).w(g.width).h(height).fill(ink));
+            let letter = text(g.text.clone()).font(g.font).color(ground).a11y_hidden();
+            over = Some(row().w(g.width).ml(x - total).justify_center().items_baseline().fill(ink).child(letter));
         }
         x += g.width;
     }
     let letters = text(content).font(first.font).spans(spans).span_families(families).span_boxes(boxes);
-    el().w(width(glyphs)).h(height).center().children(behind).child(letters.a11y_hidden()).a11y_hidden()
+    let letters = letters.w(total).a11y_hidden();
+    el().w(total).h(height).center().child(row().items_baseline().child(letters).children(over)).a11y_hidden()
 }
 #[cfg(test)]
 mod tests {
