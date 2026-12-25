@@ -55,7 +55,16 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
                     t(4, "Big Buck Bunny (2008)", Status::Checking, 900 * mib, 1700 * mib, 0, 0, 18),
                     t(2, "Сезон 5 - Дорога домой", Status::Paused, 300 * mib, 1200 * mib, 0, 0, 0),
                     t(3, "シーズン6 - 長い道のり", Status::FetchingInfo, 0, 0, 0, 0, 0),
-                    t(5, "Tears of Steel (2012)", Status::MissingFiles, 200 * mib, 3300 * mib, 0, 0, 0),
+                    t(
+                        5,
+                        "Tears of Steel (2012)",
+                        Status::Error { failure: proto::TorrentFailure::DiskFull },
+                        200 * mib,
+                        3300 * mib,
+                        0,
+                        0,
+                        0,
+                    ),
                 ])
                 .with_files(4, bunny_files()),
         );
