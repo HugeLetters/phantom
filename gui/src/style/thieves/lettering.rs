@@ -369,9 +369,9 @@ mod tests {
         let all = glyphs(name, name, Base::Geometric, 20.0, 22.0);
         let whole = width(&all);
         let lines = wrap(all, whole * 0.6);
-        // The space a line ends with may hang past it.
-        assert!(lines.len() > 1 && lines.iter().all(|l| width(l) <= whole * 0.6 + 8.0), "{lines:?}");
-        let text: String = lines.iter().flatten().map(|g| g.text.as_str()).collect();
-        assert_eq!(text, name);
+        assert!(lines.len() > 1 && lines.iter().all(|l| width(l) <= whole * 0.6), "{lines:?}");
+        // The space a line is broken after is left out.
+        let text = |line: &Vec<Glyph>| line.iter().map(|g| g.text.as_str()).collect::<String>();
+        assert_eq!(lines.iter().map(text).collect::<Vec<_>>().join(" "), name);
     }
 }
