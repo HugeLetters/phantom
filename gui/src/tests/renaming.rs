@@ -116,8 +116,10 @@ fn pane_layout(rt: &Runtime<Phantom>, name: &str) -> (Vec<(String, [f32; 4])>, [
         rest.filter(|e| e.key.as_deref().is_some_and(|k| k != "fill")).map(|e| (e.key.clone().unwrap_or_default(), e.rect)).collect();
     // Open, the text is the field's own: the title under it is undrawn.
     let text_at = elements.iter().find(|e| e.key.as_deref() == Some("rename-field") && !e.exiting).map_or(name_at, |e| e.path.clone());
-    let text =
-        elements.iter().find(|e| !e.exiting && e.path.starts_with(&text_at) && e.text.as_deref() == Some(name)).expect("the name's text");
+    let text = elements
+        .iter()
+        .find(|e| !e.exiting && e.path.starts_with(&text_at) && [&e.text, &e.label].iter().any(|t| t.as_deref() == Some(name)))
+        .expect("the name's text");
     (rest, [text.rect[0], text.rect[1]])
 }
 

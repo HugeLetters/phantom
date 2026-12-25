@@ -203,7 +203,7 @@ A `Value`'s figures are `Free` (as any letters), `Equal` (`.figures()`: a number
   file's folder, which can't be typed over). `.quiet()` is one beside what matters (the zoom, an item count, an
   ETA, an ordinary status); a `Detail` is so by its kind. Phantom draws both in Muted text.
 - **A text that wraps with no room given** (a note under a setting, a warning) is wrapped by Rune in its
-  box. A style that draws letters as elements of their own wraps those itself.
+  box. A style that sets letters in different faces (Phantom Thieves' ransom letters) wraps those itself.
 
 Not on the part ([§3](#text)) are the texts that fit no kind and those the part can't draw.
 
@@ -364,7 +364,8 @@ palette, `text_xsmall` at `HINT_INK` in a button.
 
 The App icon list's names are cut by Rune in their box. The part can't take that over with Phantom's
 picture unchanged: where the two cut in the middle, Rune keeps the extra letter at the start and
-`shorten_middle` at the end. A style that draws letters as elements of their own needs a room there first.
+`shorten_middle` at the end. Phantom Thieves' ransom names are cut by Rune too: the letters after the
+boxed one are one rich text, which gives way in its box.
 
 ### Icons
 

@@ -7,9 +7,9 @@
 //! at the far left. Escape or × is Cancel, which skips the whole torrent. It's modal as the clash dialog is.
 
 use client::display;
-use rune::{El, KeyEvent, Tx, col, el, row};
+use rune::{El, KeyEvent, Tx, col};
 
-use super::clash::{REVEAL, above, return_does};
+use super::clash::{REVEAL, above, return_does, reveal_line};
 use crate::model::Phantom;
 use crate::model::replacing::{Answer, Ask, answer, apply_to_rest, cancel, explain, reveal, show_all, shown};
 use crate::ui::{Asks, Cut, DialogButtons, FileLine, Icon, Role, Ui};
@@ -96,5 +96,5 @@ fn path(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
         .build();
     let room = ui.dialog_room(window) - REVEAL;
     let path = ui.path_of("replace-path", yours).whole(ask.folder().join(yours)).room(room).build().shrink().min_w(0.0);
-    row().w_full().gap(ui.spacing().s4).center_y().child(path).child(el().grow(1.0)).child(button)
+    reveal_line(ui, path, button)
 }

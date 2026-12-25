@@ -49,6 +49,22 @@ pub fn grey(c: Color) -> Color {
 pub fn off_icon() -> Color {
     hex("#a8a5a0")
 }
+/// What's wrong, as a text on black or on a settings strip.
+pub fn error() -> Color {
+    hex("#ff4a55")
+}
+/// The same on a dialog's grey, where [`error`] is hard to read.
+pub fn error_on_surface() -> Color {
+    hex("#ff9aa0")
+}
+/// A text that's off (a file not downloaded), and nothing else.
+pub fn off_text() -> Color {
+    hex("#9a9792")
+}
+/// The same on a dialog's grey.
+pub fn off_text_on_surface() -> Color {
+    hex("#b6b3ae")
+}
 
 /// A paused progress bar's blocks.
 pub fn frozen() -> Color {

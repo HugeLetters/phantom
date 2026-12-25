@@ -33,7 +33,45 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.magnet = rune::TextEdit::new(NOBODY);
         in_thieves(&s.looks);
     }),
-    // `clashes` in Phantom Thieves (#1012): its checkbox is the style's.
+    // Phantom Thieves' texts (#1012): long names, two scripts the ransom faces lack or half have, an
+    // error, a file that's off.
+    ("thieves-long-names", |s| {
+        let mib = MIB;
+        listed(
+            s,
+            MemoryService::new()
+                .with_torrents(vec![
+                    t(0, "debian-13.7.0-amd64-netinst.iso", Status::Downloading, 412 * mib, 756 * mib, 68 * mib, 0, 32),
+                    t(
+                        1,
+                        "The Long Way Home (2011) Complete Series [1080p BluRay x265]",
+                        Status::Seeding,
+                        6100 * mib,
+                        6100 * mib,
+                        0,
+                        3 * mib / 2,
+                        7,
+                    ),
+                    t(4, "Big Buck Bunny (2008)", Status::Checking, 900 * mib, 1700 * mib, 0, 0, 18),
+                    t(2, "Сезон 5 - Дорога домой", Status::Paused, 300 * mib, 1200 * mib, 0, 0, 0),
+                    t(3, "シーズン6 - 長い道のり", Status::FetchingInfo, 0, 0, 0, 0, 0),
+                    t(
+                        5,
+                        "Tears of Steel (2012)",
+                        Status::Error { failure: proto::TorrentFailure::DiskFull },
+                        200 * mib,
+                        3300 * mib,
+                        0,
+                        0,
+                        0,
+                    ),
+                ])
+                .with_files(4, bunny_files()),
+        );
+        model::command(&mut *s.service, &[4], proto::TorrentCommand::SetPriority { files: vec![1], priority: Priority::Off });
+        s.table.select("4");
+        in_thieves(&s.looks);
+    }), // `clashes` in Phantom Thieves (#1012): its checkbox is the style's.
     ("clashes-thieves", |s| {
         s.service = Box::new(moves());
         s.table.select("1");

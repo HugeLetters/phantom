@@ -109,7 +109,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                     return plain.cell(layout_toggle(s, &cui, t), Align::Center);
                 }
                 ("name", _) => {
-                    let room = s.table.laid_out_width("name").map(|column| column - 2.0 * cui.spacing().cell_pad);
+                    let room = s.table.laid_out_width("name").map(|column| cui.cell_room(column));
                     cui.text(Role::Name, t.display_name()).cut(Cut::End).room(room).whole_on_hover().build()
                 }
                 // The free-space warning, while its disk is short for the torrents that need it (#127,

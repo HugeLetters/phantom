@@ -308,7 +308,7 @@ fn phantom_plain(ui: &Ui, d: &TextData) -> Plain {
 }
 
 /// `text` with its end cut until `fits` says it does.
-fn shorten_end(text: &str, fits: impl Fn(&str) -> bool) -> String {
+pub(crate) fn shorten_end(text: &str, fits: impl Fn(&str) -> bool) -> String {
     if fits(text) {
         return text.to_owned();
     }

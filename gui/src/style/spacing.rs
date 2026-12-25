@@ -40,6 +40,9 @@ pub struct Spacing {
     pub table_header: f32,
     /// The room either side of a table cell's content.
     pub cell_pad: f32,
+    /// How much narrower than its table a row's cells are together: the room a style's Highlight takes
+    /// inside the row to step it. The column that gives way (Name, File) loses it ([`crate::ui::Ui::cell_room`]).
+    pub row_step: f32,
     /// The status bar's notice line, a button.
     pub status_line: f32,
     /// The divider between the list and the pane.
@@ -116,6 +119,7 @@ impl Spacing {
             row: 28.0,
             table_header: 30.0,
             cell_pad: 10.0,
+            row_step: 0.0,
             status_line: 20.0,
             divider: 10.0,
             pane_name_line: 22.0,
@@ -155,7 +159,7 @@ mod tests {
     fn tokens_equal_todays_lengths() {
         let t = Spacing::phantom();
         assert_eq!([t.s1, t.s2, t.s3, t.s4, t.s5, t.s6, t.s7], [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0]);
-        assert_eq!((t.margin, t.toolbar, t.cell_pad, t.list_bleed), (12.0, 40.0, 10.0, 0.0));
+        assert_eq!((t.margin, t.toolbar, t.cell_pad, t.list_bleed, t.row_step), (12.0, 40.0, 10.0, 0.0, 0.0));
         assert_eq!((t.row, t.table_header), (layout::ROW, layout::TABLE_HEADER));
         assert_eq!((t.row, t.table_header), (28.0, 30.0));
         assert_eq!((t.status_line, t.divider), (20.0, layout::DIVIDER));

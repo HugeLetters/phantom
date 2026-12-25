@@ -39,6 +39,7 @@ mod streaming;
 mod surfaces;
 mod tab;
 mod text;
+mod thieves_text;
 mod tooltips;
 mod undo;
 mod undo_place;

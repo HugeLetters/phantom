@@ -55,7 +55,8 @@ fn fails(rt: &mut Runtime<Phantom>) {
 }
 
 fn has(rt: &Runtime<Phantom>, text: &str) -> bool {
-    rt.elements().iter().any(|e| !e.exiting && e.text.as_deref() == Some(text))
+    // A style may set a word in other letters: it's read as it was given.
+    rt.elements().iter().any(|e| !e.exiting && [&e.text, &e.label].iter().any(|t| t.as_deref() == Some(text)))
 }
 
 fn builds(rt: &Runtime<Phantom>) -> u64 {
@@ -189,7 +190,9 @@ fn a_change_of_status_runs_to_its_end_in_a_window_asleep() {
     becomes(&mut window, done());
     let frames = window.pass(1.0);
     let whole = (SHUTTER / FRAME) as usize;
-    assert!((whole - 2..=whole + 4).contains(&frames), "{frames} frames, of {whole}, then none");
+    // The list slides too where the Status column is as wide as the new word, not the old: a few frames more.
+    assert!((whole - 2..=whole + 12).contains(&frames), "{frames} frames, of {whole}, then none");
+    assert_eq!(window.pass(1.0), 0, "then asleep");
     let fresh = pixels(&mut list(&THIEVES, done()), "progress-bar");
     assert!(pixels(&mut window.rt, "progress-bar") == fresh, "the new bar, open");
 }

@@ -55,6 +55,8 @@ const KICK: Spring = Spring { omega: std::f32::consts::TAU / 0.28, zeta: 0.55 };
 const NUDGE: f32 = 8.0;
 /// How far the steps go: five levels from 0 to this.
 const STEP: f32 = 7.0;
+/// What a row that steps takes from its cells: its step and the hover's, each side of them together.
+pub(super) const ROW_STEP: f32 = STEP + NUDGE;
 /// With no room past the list's edges: how far inside the row's left edge the band's wedge has
 /// its point, and how far inside its right edge the band and its sliver end at rest.
 const WEDGE: f32 = 4.0;
@@ -302,7 +304,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -
                 // The whole row steps, its right end giving the room back (SPEC: "Rows: step right at
                 // random per row"), so its figures step with its name.
                 let inset = ui.spring(key, "inset", step(h.index) + NUDGE * ha * (1.0 - sk), KICK).max(0.0);
-                content.pl(inset).pr((STEP + NUDGE - inset).max(0.0)).instant_changes().child(behind)
+                content.pl(inset).pr((ROW_STEP - inset).max(0.0)).instant_changes().child(behind)
             } else {
                 content.child(behind)
             }
