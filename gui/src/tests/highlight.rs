@@ -11,6 +11,7 @@ use rune::{El, Env, Runtime, Tx, TxHandler, el};
 use super::FRAME;
 use crate::style::{Look, Style, ThemeHalf, begun, styles};
 use crate::ui::highlight::HIGHLIGHTS;
+use crate::ui::wiring::BUILT;
 use crate::ui::{Ground, HighlightFlags, Locals, Place, Shape, Tab, TabsPlace, Ui};
 
 /// Every shape, on what it sits, at one of Phantom's places that draws it.
@@ -301,6 +302,13 @@ fn in_every_style_the_segment_tab_reaches_is_the_focused_one() {
         let from = HIGHLIGHTS.with(|b| b.borrow().len());
         for _ in 0..3 {
             rt.frame(FRAME);
+        }
+        // A style that draws a choice of two as one control hears it of the whole.
+        if rt.state.ui.blocks().either.is_some() {
+            let last = BUILT.with(|b| b.borrow().iter().rev().find(|e| e.0 == "tone").map(|e| e.1.focused));
+            assert_eq!(last, Some(true), "{at}: the choice has the focus");
+            assert!(rt.elements().iter().any(|e| e.focused && e.label.as_deref() == Some("Dark")), "{at}: on Dark, picked");
+            continue;
         }
         let focused: Vec<String> = HIGHLIGHTS
             .with(|b| b.borrow()[from..].iter().filter(|e| e.0.starts_with("tone") && e.2.focused).map(|e| e.0.clone()).collect());

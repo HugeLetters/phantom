@@ -147,6 +147,7 @@ impl Draws {
         let blocks = BlockOverrides {
             surface: None,
             text: None,
+            either: None,
             icons,
             button: self
                 .button

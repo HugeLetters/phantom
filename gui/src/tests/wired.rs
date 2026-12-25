@@ -1450,3 +1450,345 @@ fn phantom_thieves_icon_buttons_take_the_pointer_wherever_phantoms_do() {
         }
     }
 }
+
+/// A window with Phantom Thieves' switch, or a choice of two in its place under the same key.
+struct TwoWords {
+    ui: Ui,
+    locals: Locals,
+    /// The words of the choice; `None`: the switch.
+    words: Option<[&'static str; 2]>,
+    first: bool,
+    off: bool,
+    picks: u32,
+}
+
+fn two_words_view(s: &TwoWords, cx: &mut rune::Cx<TwoWords>) -> El {
+    s.locals.begin();
+    let ui = s.ui.in_window(&s.locals);
+    ui.motion(cx);
+    let drawn = match s.words {
+        None => ui.toggle("two", "Go", s.first, crate::ui::ToggleKind::Switch).tab_stop().disabled(s.off).on_toggle(|s: &mut TwoWords| {
+            s.first = !s.first;
+            s.picks += 1;
+        }),
+        Some([first, second]) => {
+            let either = crate::ui::either::EitherOf {
+                key: "two".to_owned(),
+                label: "Go",
+                options: [(first, true), (second, false)].map(|(word, value)| crate::ui::either::EitherOption {
+                    key: format!("two-{word}"),
+                    word,
+                    value,
+                }),
+                chosen: s.first,
+                first_focus: false,
+                disabled: s.off,
+            };
+            let drawn = ui.either(either, |s: &mut TwoWords, first| {
+                s.first = first;
+                s.picks += 1;
+            });
+            return el().key("root").w_full().h_full().child(drawn.expect("the style draws it").absolute(AT.0, AT.1));
+        }
+    };
+    el().key("root").w_full().h_full().child(drawn.build().absolute(AT.0, AT.1))
+}
+
+fn two_words(words: Option<[&'static str; 2]>, first: bool, reduce: bool) -> Runtime<TwoWords> {
+    let ui = crate::style::Look::build(&ThemeHalf::defaults(&crate::style::thieves::THIEVES)).ui;
+    let mut rt = Runtime::new(
+        TwoWords { ui, locals: Locals::default(), words, first, off: false, picks: 0 },
+        two_words_view,
+        (300.0, 120.0),
+        Env { system_dark: true, scale: 2.0 },
+    );
+    if reduce {
+        rt.set_system_reduced_motion(true);
+    }
+    rt.poll = Some(|s: &mut TwoWords, now, tx| s.locals.poll(now, tx));
+    // Its own faces: the words are measured in them.
+    rt.update(|_, tx| crate::style::thieves::fonts::register(tx));
+    for _ in 0..3 {
+        rt.frame(FRAME);
+    }
+    rt
+}
+
+fn drawn(rt: &mut Runtime<TwoWords>) -> Vec<u8> {
+    rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec()
+}
+
+/// Every letter and drawing's place, and how much of it shows.
+fn placed(rt: &Runtime<TwoWords>) -> Vec<([f32; 4], f32, Option<String>)> {
+    rt.elements().into_iter().filter(|e| e.text.is_some()).map(|e| (e.rect, e.opacity, e.text.map(|t| t.to_string()))).collect()
+}
+
+/// The middle of the control, and a point on its other word.
+const ON_TWO: (f32, f32) = (AT.0 + 41.0, AT.1 + 10.0);
+const ON_OTHER: (f32, f32) = (AT.0 + 66.0, AT.1 + 10.0);
+
+#[derive(Clone, Copy, Debug)]
+enum Hand {
+    To((f32, f32)),
+    Down,
+    Up,
+    Tab,
+    /// Space, held, and let go.
+    Space,
+    SpaceUp,
+    Blur,
+    Rest,
+}
+
+/// A choice of two is the switch: with its words, it draws the switch's frames under the same hand,
+/// hovered, pressed, dragged off, flipped there and back, focused and flipped by Space. Its second word alone has other
+/// colors, so there the letters' places and strengths are compared.
+#[test]
+fn phantom_thieves_choice_of_two_is_its_switch_frame_by_frame() {
+    use Hand::*;
+    let away = To((1.0, 1.0));
+    let hands = [
+        To(ON_TWO),
+        Rest,
+        Down,
+        Rest,
+        Up,
+        Rest,
+        away,
+        Rest,
+        To(ON_OTHER),
+        Down,
+        Up,
+        Rest,
+        away, // flipped there and back
+        Tab,
+        Rest,
+        To(ON_TWO),
+        Down,
+        Up,
+        Rest,
+        Down,
+        Up,
+        away,
+        Rest, // from the keyboard's focus, which still shows
+        Space,
+        Rest,
+        SpaceUp,
+        Rest,
+        Space,
+        SpaceUp,
+        Rest, // held, and tapped
+        To(ON_TWO),
+        Down,
+        Rest,
+        away,
+        Rest,
+        Up,
+        Rest, // pressed, and let go elsewhere
+        Blur,
+        Rest,
+        To(ON_TWO),
+        Down,
+        Up,
+        away,
+        Rest,
+        Space,
+        SpaceUp,
+        Rest, // from the pointer's focus, which doesn't show
+    ];
+    for reduce in [false, true] {
+        let mut both = [None, Some(["ON", "OFF"])].map(|words| two_words(words, true, reduce));
+        let (mut moved, mut alike) = (0, 0);
+        let mut before = Vec::new();
+        for (step, hand) in hands.into_iter().enumerate() {
+            for rt in &mut both {
+                match hand {
+                    To((x, y)) => rt.pointer_move(x, y),
+                    Down => {
+                        let (x, y) = rt.pointer().expect("it moved");
+                        rt.pointer_down(x, y);
+                    }
+                    Up => {
+                        let (x, y) = rt.pointer().expect("it moved");
+                        rt.pointer_up(x, y);
+                    }
+                    Tab => {
+                        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+                    }
+                    Space => {
+                        rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+                    }
+                    SpaceUp => {
+                        rt.key_up(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+                    }
+                    Blur => rt.update(|_, tx| tx.blur()),
+                    Rest => {}
+                }
+            }
+            for frame in 0..if matches!(hand, Rest) { 45 } else { 4 } {
+                let at = format!("reduced {reduce}, step {step} ({hand:?}), frame {frame}");
+                let [switch, choice] = &mut both;
+                switch.frame(FRAME);
+                let flags = last_two();
+                choice.frame(FRAME);
+                assert_eq!(flags, last_two(), "{at}: what it's drawn from");
+                assert_eq!((switch.state.first, switch.state.picks), (choice.state.first, choice.state.picks), "{at}: its value");
+                let letters = placed(switch);
+                // The small word stands in the middle of its wedge, which the choice finds by measuring it
+                // and the switch keeps where the user approved it, under two points away along its tilt.
+                for (a, b) in letters.iter().zip(placed(choice)) {
+                    let near = a.0.iter().zip(b.0).zip([2.0, 0.3, 0.01, 0.01]).all(|((a, b), off)| (a - b).abs() < off);
+                    assert!(near && a.1 == b.1 && a.2 == b.2, "{at}: a letter, {a:?} and {b:?}");
+                }
+                moved += usize::from(letters != before);
+                let small = letters.iter().filter(|(_, opacity, _)| *opacity > 0.0).count() > 2;
+                before = letters;
+                if switch.state.first && frame > 40 && !small {
+                    alike += 1;
+                    assert!(drawn(switch) == drawn(choice), "{at}: its pixels");
+                }
+            }
+        }
+        assert_eq!(both[0].state.picks, 8, "the hand flipped it");
+        // How much it moves under Reduce Motion is the switch's to say.
+        assert!((reduce || moved > 100) && alike > 10, "it moved in {moved} frames, and its pixels were compared in {alike}");
+    }
+}
+
+/// `<key>` pressed and let go.
+fn tap(rt: &mut Runtime<TwoWords>, key: Key) {
+    let ev = KeyEvent { key, mods: Mods::default() };
+    rt.key(ev.clone());
+    rt.frame(FRAME);
+    rt.key_up(ev);
+    rt.frame(FRAME);
+}
+
+/// It stays a choice: two named radios in a named group, for a screen reader and the keys. Tab
+/// reaches the one chosen, an arrow picks the other and moves the focus to it, and Space or a press of
+/// the pointer anywhere on it picks the other, as on a switch, which the arrows go on from.
+#[test]
+fn phantom_thieves_choice_of_two_is_two_named_options_to_the_keys_and_a_screen_reader() {
+    let mut rt = two_words(Some(["sRGB", "P3"]), true, false);
+    let radios = |rt: &Runtime<TwoWords>| -> Vec<(String, bool, bool)> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.role == "radio")
+            .map(|e| (e.label.unwrap_or_default().to_string(), e.item_selected, e.focused))
+            .collect()
+    };
+    let said = |srgb: (bool, bool), p3: (bool, bool)| vec![("sRGB".to_owned(), srgb.0, srgb.1), ("P3".to_owned(), p3.0, p3.1)];
+    assert_eq!(radios(&rt), said((true, false), (false, false)));
+    // Nothing else of the control is read out: no letters, no button.
+    fn node<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+        if v["key"] == key { Some(v) } else { v["children"].as_array()?.iter().find_map(|c| node(c, key)) }
+    }
+    let tree = rt.accessibility_json();
+    let group = node(&tree, "two").unwrap_or_else(|| panic!("the group is read out: {tree}"));
+    let heard: Vec<_> = group["children"]
+        .as_array()
+        .expect("its options")
+        .iter()
+        .map(|c| (c["key"].as_str(), c["children"].as_array().map_or(0, Vec::len)))
+        .collect();
+    assert_eq!(heard, [(Some("two-sRGB"), 0), (Some("two-P3"), 0)], "{group}");
+    assert!(rt.accessibility_action("two-P3", rune::accesskit::Action::Click, None), "a screen reader picks P3");
+    rt.frame(FRAME);
+    assert!(!rt.state.first);
+    assert!(rt.accessibility_action("two-sRGB", rune::accesskit::Action::Click, None), "and sRGB");
+    rt.frame(FRAME);
+    assert!(rt.state.first);
+    rt.state.picks = 0;
+    tap(&mut rt, Key::Tab);
+    assert_eq!(radios(&rt), said((true, true), (false, false)), "Tab reaches the one chosen");
+    for (key, srgb) in [(Key::Right, false), (Key::Right, true), (Key::Left, false), (Key::Left, true)] {
+        tap(&mut rt, key.clone());
+        assert_eq!(rt.state.first, srgb, "{key:?} picks the other");
+        assert_eq!(radios(&rt), said((srgb, srgb), (!srgb, !srgb)), "{key:?} moves the focus with it");
+        assert!(last_two().focused, "{key:?}: it shows the keyboard focus");
+    }
+    super::wait(&mut rt, TAP + 0.1);
+    for srgb in [false, true] {
+        tap(&mut rt, Key::Text(" ".into()));
+        assert_eq!(rt.state.first, srgb, "Space picks the other");
+        assert_eq!(radios(&rt), said((srgb, srgb), (!srgb, !srgb)), "and moves the focus with it");
+        assert!(last_two().focused, "which still shows");
+    }
+    assert_eq!(rt.state.picks, 6);
+    tap(&mut rt, Key::Home);
+    assert_eq!((rt.state.first, rt.state.picks), (true, 6), "the first option, chosen, stays so");
+    assert!(rt.accessibility_action("two-sRGB", rune::accesskit::Action::Click, None));
+    rt.frame(FRAME);
+    assert_eq!((rt.state.first, rt.state.picks), (true, 6), "a screen reader picking the one chosen changes nothing");
+    // Either end of it, as the switch.
+    for (x, y) in [ON_TWO, ON_OTHER, (AT.0 + 8.0, AT.1 + 10.0), ON_OTHER] {
+        let before = rt.state.first;
+        click_at(&mut rt, (x, y));
+        rt.frame(FRAME);
+        assert_eq!(rt.state.first, !before, "a press at {x} picks the other");
+        assert_eq!(radios(&rt), said((!before, !before), (before, before)), "a press at {x}: which takes the focus");
+    }
+    tap(&mut rt, Key::Right);
+    assert!(!rt.state.first, "an arrow goes on from there");
+    rt.update(|_, tx| tx.blur());
+    rt.frame(FRAME);
+    click_at(&mut rt, ON_TWO);
+    rt.frame(FRAME);
+    assert_eq!(radios(&rt), said((true, true), (false, false)), "a press gives it the focus, as the switch's does");
+    assert!(!last_two().focused, "the pointer's, which doesn't show");
+    tap(&mut rt, Key::Right);
+    assert!(last_two().focused, "an arrow shows where it went");
+    // Off, neither takes the keys or the pointer.
+    rt.update(|s, _| s.off = true);
+    rt.frame(FRAME);
+    let picks = rt.state.picks;
+    click_at(&mut rt, ON_TWO);
+    tap(&mut rt, Key::Right);
+    assert_eq!(rt.state.picks, picks);
+}
+
+fn last_two() -> Flags {
+    BUILT.with(|b| b.borrow().iter().rev().find(|e| e.0 == "two").expect("it was built").1)
+}
+
+/// At rest, hovered or not, it asks for no frames.
+#[test]
+fn phantom_thieves_choice_of_two_draws_no_frame_at_rest() {
+    let mut rt = two_words(Some(["sRGB", "P3"]), true, false);
+    for hovered in [false, true] {
+        if hovered {
+            rt.pointer_move(ON_TWO.0, ON_TWO.1);
+        }
+        super::wait(&mut rt, 2.0);
+        let views = rt.state.locals.views();
+        super::wait(&mut rt, 1.0);
+        assert_eq!(rt.state.locals.views(), views, "hovered {hovered}: at rest the view isn't built again");
+    }
+}
+
+/// The bar grows only for words that need it, and holds each word clear of the other's wedge.
+#[test]
+fn phantom_thieves_choice_of_two_is_as_wide_as_its_words_need() {
+    let ui = crate::style::Look::build(&ThemeHalf::defaults(&crate::style::thieves::THIEVES)).ui;
+    let width = |words: [&str; 2]| ui.choice_width(&words);
+    assert_eq!(width(["ON", "OFF"]), 82.0, "the switch's");
+    assert!(width(["Square", "Round"]) > 82.0);
+    for words in [["sRGB", "P3"], ["Light", "Dark"], ["Square", "Round"]] {
+        for first in [true, false] {
+            let mut rt = two_words(Some(words), first, false);
+            rt.pointer_move(ON_TWO.0, ON_TWO.1);
+            super::wait(&mut rt, 1.5);
+            let shown: Vec<_> = placed(&rt).into_iter().filter(|(_, opacity, _)| *opacity > 0.5).collect();
+            assert_eq!(shown.len(), words[0].len() + words[1].len(), "{words:?}: both words show, hovered");
+            // The words in order, the first's letters left of the second's.
+            let (one, two) = shown.split_at(words[0].len());
+            let right = one.iter().map(|(r, ..)| r[0] + r[2]).fold(f32::MIN, f32::max);
+            let left = two.iter().map(|(r, ..)| r[0]).fold(f32::MAX, f32::min);
+            assert!(
+                right <= left,
+                "{words:?}, the {} chosen: the first ends at {right}, the second starts at {left}",
+                if first { "first" } else { "second" }
+            );
+        }
+    }
+}

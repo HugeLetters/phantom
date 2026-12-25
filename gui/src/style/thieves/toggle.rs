@@ -14,9 +14,7 @@
 //!   grey, its word dark grey in a light grey rim) and a fat deep red strike runs through it,
 //!   rising to the right, past both ends (the user's pick, desk 7f224815).
 //!
-//! - **Switch:** a pale bar in a black and paper rim; the set value, ON or OFF, a big word in
-//!   Jost* breaking out of it askew, the other small in paper on a black wedge at its other end.
-//!   The value changing swaps them, each growing or shrinking at its own end.
+//! - **Switch:** a control of two words, ON and OFF ([`super::two_words`]).
 //! - **Checkbox:** a paper box, cut loose as the button's slab is; ticked, red wipes across it
 //!   from the left, a paper tick on its side of the wipe. Its label is in Nunito.
 //!
@@ -28,11 +26,12 @@
 //!
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 
-use rune::{Color, El, Family, Shape, TextStyle, canvas, el, row, text};
+use rune::{El, Family, Shape, TextStyle, canvas, el, row, text};
 
-use super::palette::{black, cyan, off_strike, off_switch_rim, off_wipe, off_words, paper, red, switch_bar};
-use super::shapes::{activation_seed, clip_convex, cut, inflate, key_seed, loose, moved, noise, tilt};
-use super::{fonts, palette};
+use super::palette::{black, cyan, off_wipe, paper, red};
+use super::shapes::{activation_seed, clip_convex, inflate, key_seed, loose, moved, tilt};
+use super::{fonts, palette, two_words};
+use crate::ui::wiring::{Flags, Part, Wiring};
 use crate::ui::{Spring, ToggleData, ToggleKind, ToggleWiring, Ui};
 
 /// The button's springs: hover in with a slight overshoot, hover out, press.
@@ -56,37 +55,38 @@ struct Activations {
 }
 
 /// What a toggle is drawn from: each 0–1, on its spring.
-struct Amounts {
-    hovered: f32,
+pub(super) struct Amounts {
+    pub hovered: f32,
     pressed: f32,
-    focused: f32,
-    on: f32,
+    pub focused: f32,
+    /// The value: 1 on, or on the first of two words.
+    pub on: f32,
     /// How disabled it is: it greys (the switch strikes through too), and neither a hover nor a
     /// press changes it.
-    off: f32,
+    pub off: f32,
     /// This activation's seed: its tilt.
     seed: u32,
 }
 
-fn amounts(ui: &Ui, t: &ToggleData) -> Amounts {
-    let f = t.flags;
+/// The amounts of the toggle keyed `key`, doing `f`, `on` or not.
+pub(super) fn amounts(ui: &Ui, key: &str, f: Flags, on: bool) -> Amounts {
     let active = (f.hovered || f.pressed) && !f.disabled;
-    let memory = ui.local::<Activations>(t.key);
+    let memory = ui.local::<Activations>(key);
     let seed = {
         let mut m = memory.borrow_mut();
         if active && !m.active {
             m.count += 1;
         }
         m.active = active;
-        activation_seed(t.key, m.count)
+        activation_seed(key, m.count)
     };
     let amount = |b: bool| f32::from(u8::from(b));
     Amounts {
-        hovered: ui.spring(t.key, "hovered", amount(active), if active { HOVER_IN } else { HOVER_OUT }).max(0.0),
-        pressed: ui.spring(t.key, "pressed", amount(f.pressed && !f.disabled), PRESS).clamp(0.0, 1.0),
-        focused: ui.spring(t.key, "focused", amount(f.focused), FOCUS),
-        on: ui.spring(t.key, "on", amount(t.checked), if t.checked { ON } else { OFF }),
-        off: ui.spring(t.key, "disabled", amount(f.disabled), OFF).clamp(0.0, 1.0),
+        hovered: ui.spring(key, "hovered", amount(active), if active { HOVER_IN } else { HOVER_OUT }).max(0.0),
+        pressed: ui.spring(key, "pressed", amount(f.pressed && !f.disabled), PRESS).clamp(0.0, 1.0),
+        focused: ui.spring(key, "focused", amount(f.focused), FOCUS),
+        on: ui.spring(key, "on", amount(on), if on { ON } else { OFF }),
+        off: ui.spring(key, "disabled", amount(f.disabled), OFF).clamp(0.0, 1.0),
         seed,
     }
 }
@@ -94,7 +94,7 @@ fn amounts(ui: &Ui, t: &ToggleData) -> Amounts {
 impl Amounts {
     /// The pose the hover gives it (swollen by `swell`, tilted), and the one it shows now, with
     /// the press shrinking it: each a scale and a turn.
-    fn poses(&self, swell: f32) -> ((f32, f32), (f32, f32)) {
+    pub(super) fn poses(&self, swell: f32) -> ((f32, f32), (f32, f32)) {
         let e = self.hovered;
         let scale = 1.0 + swell * e + 0.03 * self.focused * (1.0 - e.min(1.0));
         let turn = tilt(self.seed, 0.03, 0.07) * e;
@@ -104,7 +104,7 @@ impl Amounts {
     }
 
     /// Behind the shape: the focus's cyan copy, the hover's copies sliding out, the shadow fading.
-    fn back(&self, shape: &[[f32; 2]], slide: f32) -> Shape {
+    pub(super) fn back(&self, shape: &[[f32; 2]], slide: f32) -> Shape {
         let e = self.hovered.min(1.0);
         let focus_copy = self.focused.clamp(0.0, 1.0) * (1.0 - e);
         let mut back = Shape::new();
@@ -121,15 +121,14 @@ impl Amounts {
 
 /// The toggle's slot ([`crate::ui::blocks::Toggle`]).
 pub fn toggle(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
-    let a = amounts(ui, t);
     match t.kind {
-        ToggleKind::Switch => switch(t, &a, wiring),
-        ToggleKind::Checkbox => checkbox(ui, t, &a, wiring),
+        ToggleKind::Switch => two_words::switch(ui, t, wiring),
+        ToggleKind::Checkbox => checkbox(ui, t, &amounts(ui, t.key, t.flags, t.checked), wiring),
     }
 }
 
 /// A drawing that takes no pointer, pinned over the `w` × `h` box at its top left.
-fn layer(shape: Shape, w: f32, h: f32) -> El {
+pub(super) fn layer(shape: Shape, w: f32, h: f32) -> El {
     canvas(shape).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert()
 }
 
@@ -139,8 +138,8 @@ fn layer(shape: Shape, w: f32, h: f32) -> El {
 /// past it the shape the hover gives it. Its box is `inner` with the rim; what it draws past that
 /// (copies, the shadow, the swell) overflows.
 #[allow(clippy::too_many_arguments)]
-fn posed(
-    wiring: &ToggleWiring,
+pub(super) fn posed<P: Part>(
+    wiring: &Wiring<P>,
     (iw, ih): (f32, f32),
     rim: f32,
     slope: f32,
@@ -163,137 +162,6 @@ fn posed(
     let reached = pose(reach).child(wiring.reach(shape()));
     // Inside the leaned part, the same box leaned back, so what's in it stands as drawn.
     el().size(w, h).slant(angle).child(el().size(w, h).slant(-angle).child(drawn).child(reached))
-}
-
-/// The switch's bar, inside its rim.
-const BAR: (f32, f32) = (76.0, 14.0);
-/// How the bar leans: less than the button's slab, as the game's do.
-const BAR_LEAN: f32 = 0.2;
-/// How much of the bar the other value's black wedge takes: at rest, and holding its word.
-const SLIVER: f32 = 0.14;
-const WEDGE: f32 = 0.4;
-/// The bar's rim: black, then a paper line outside it, as the game rims it.
-const BAR_RIM: f32 = 3.0;
-/// How narrow the big word's letters are set: the game's are tall and narrow.
-const NARROW: f32 = 0.72;
-/// The words' sizes: the set value's, breaking out of the bar, and the other's, on its wedge.
-const BIG: f32 = 24.0;
-const SMALL: f32 = 9.0;
-
-/// The switch, borrowed from the game's settings: a slanted pale bar in a black and paper rim, the
-/// set value a big lettered word breaking out of it askew (ON at its left, OFF at its right), the
-/// other small in paper on a black wedge at the bar's other end. Off, it's all grey where it was
-/// paper, as the game's are.
-///
-/// The value changing swaps the words, each at its own end: the new one grows big there (landing
-/// with the value's overshoot going on), the old one shrinks away (into its wedge, hovered), and
-/// the old wedge draws back as the new one wipes in. Every part follows the value's spring, so no
-/// frame drops one look for another. The words grow by scaling type set at its resting size,
-/// so no frame sets the letters anew.
-///
-/// Disabled, the bar and wedges grey, the word is dark grey in a light grey rim (two greys far
-/// enough apart to stay lettered) and a fat deep red strike runs through the bar and the word,
-/// rising to the right, past both ends.
-///
-/// At rest the wedge is a sliver; hovered or focused (the game's selected row), it widens and
-/// shows the other word.
-fn switch(t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
-    // The words grey by colour: a narrowed, tilted word drawn under an opacity goes through a
-    // coarse layer and blurs.
-    let [off_ink, off_rim, off_small] = off_words();
-    let d = a.off;
-    let (w, h) = BAR;
-    let lean = h * BAR_LEAN;
-    let bar = cut(w, h, lean, 0.5, key_seed(t.key));
-    let on = a.on.clamp(0.0, 1.0);
-    let pale = switch_bar().mix(paper(), on).mix(palette::grey(paper()), d);
-    let rim_ink = black().mix(off_switch_rim(), d);
-    // How selected it is: the game's selected row, here the hover or the focus.
-    let picked = a.hovered.max(a.focused).clamp(0.0, 1.0);
-    let wedge = w * (SLIVER + (WEDGE - SLIVER) * picked);
-    // The paper patch between the wedges: each wedge is out as far as its word is small.
-    let (left, right) = (wedge * (1.0 - on), w - wedge * on);
-    // The wedges narrow toward the bar's foot, their inner edges leaning against the bar's.
-    let back = h * 0.25;
-    let left_wedge = vec![[-20.0, -2.0], [left + back, -2.0], [left - back, h + 2.0], [-20.0, h + 2.0]];
-    let right_wedge = vec![[right - back, -2.0], [w + 20.0, -2.0], [w + 20.0, h + 2.0], [right + back, h + 2.0]];
-    let mut face = Shape::new().fill(inflate(&bar, BAR_RIM), pale).fill(inflate(&bar, BAR_RIM - 1.2), rim_ink).fill(bar.clone(), pale);
-    for (side, out) in [(left_wedge, left), (right_wedge, w - right)] {
-        let part = clip_convex(&side, &bar);
-        if out > 0.01 && part.len() >= 3 {
-            face = face.fill(part, rim_ink);
-        }
-    }
-    // About how wide a word is at `size`, narrowed: for setting a small one in its wedge's middle.
-    let wide = |word: &str, size: f32| word.chars().count() as f32 * size * 0.62 * NARROW;
-    // Each word stands on its own end of the bar: ON's left edge, OFF's right. Big, it breaks out
-    // past that end a little; small, it's in the middle of its wedge at its widest.
-    let full = w * WEDGE;
-    let ends = |word: &str, word_on: bool| -> (f32, f32) {
-        if word_on { (-4.0, full / 2.0 - wide(word, SMALL) / 2.0) } else { (w + 4.0, w - full / 2.0 + wide(word, SMALL) / 2.0) }
-    };
-    // Every copy is always there, in its own ink, shown by its opacity, which lands at once: Rune
-    // eases a colour, and a word coming into the tree fades in, either greying a word as it comes.
-    let mut over = el().size(w, h);
-    for (word, word_on) in [("ON", true), ("OFF", false)] {
-        // How set this word is, with the value's overshoot: its size, place and ink follow it.
-        let mine = if word_on { a.on } else { 1.0 - a.on };
-        let m = mine.clamp(0.0, 1.0);
-        let size = SMALL + (BIG - SMALL) * mine.max(0.0);
-        let (at_big, at_small) = ends(word, word_on);
-        let x = at_small + (at_big - at_small) * m;
-        // Big, it's black in its value's own rim; small, paper. It changes ink at once, while it's
-        // hardly bigger than the small word: a narrowed, tilted word drawn half seen goes through
-        // a coarse layer and blurs, a grey ghost over the bar.
-        let big_seen = if m > 0.06 { 1.0 } else { 0.0 };
-        let small_seen = (1.0 - big_seen) * ((picked - 0.5) * 2.0).clamp(0.0, 1.0);
-        let rim = if word_on { paper() } else { switch_bar() }.mix(off_rim, d);
-        let big_ink = black().mix(off_ink, d);
-        let small_ink = paper().mix(off_small, d);
-        let seed = key_seed(t.key) ^ key_seed(word);
-        // Askew, as the game's words sit: each its own way, a little low, breaking out of the
-        // bar's foot.
-        let turn = tilt(seed, 0.09, 0.15);
-        let (bw, bh) = (BIG * 3.0, BIG * 2.0);
-        for (ink, rim, seen, set) in [(big_ink, rim, big_seen, BIG), (small_ink, rim.alpha(0.0), small_seen, SMALL)] {
-            // Set at its resting size and grown by scaling it as one picture: type set at each
-            // size on the way snaps its baseline to whole pixels, and a word creeping to rest
-            // (going off has no overshoot to carry it there) hopped up and down.
-            let k = size / set;
-            let lettered = big_word(word, set, ink, rim, seed);
-            let line =
-                row().size(bw, bh).center_y().pin(Some(if word_on { x } else { x - bw }), Some(h / 2.0 - bh / 2.0 + 1.0 * m), None, None);
-            let placed = if word_on { line.origin(0.0, 0.5) } else { line.justify_end().origin(1.0, 0.5) };
-            let placed = placed.child(lettered).scale_xy(NARROW * k, k).rotate(turn * m).pixel_snap(false);
-            over = over.child(placed.opacity(seen).instant_changes());
-        }
-    }
-    if d > 0.001 {
-        // A fat deep red strike through the bar and its word, rising to the right.
-        let strike = Shape::new().line([-9.0, h * 1.15], [w + 9.0, h * -0.15], 5.0, rune::LineCap::Butt, off_strike().alpha(d));
-        over = over.child(layer(strike, w, h));
-    }
-    let posed_el =
-        posed(wiring, (w, h), BAR_RIM, BAR_LEAN, a.back(&inflate(&bar, BAR_RIM), 3.5), face, Some(over.instant_changes()), a.poses(0.06));
-    wiring.attach(posed_el)
-}
-
-/// A word as the game letters its ON and OFF: heavy capitals in Jost*, the first a little larger,
-/// each tilted and set off its line a little, in `ink`, in a thick `rim`.
-fn big_word(word: &str, size: f32, ink: Color, rim: Color, seed: u32) -> El {
-    let mut r = row().items_center();
-    for (i, ch) in word.chars().enumerate() {
-        let n = seed.wrapping_add(i as u32 * 13);
-        let grow = if i == 0 { 1.1 } else { 0.94 + 0.08 * noise(n + 5) };
-        let font = TextStyle::new(size * grow, 800.0).family(Family::Named(fonts::GEOMETRIC)).lh(size * grow);
-        let mut letter = text(ch.to_string()).font(font).color(ink);
-        if rim.a > 0.01 {
-            letter = letter.text_stroke(size * 0.1, rim);
-        }
-        let lift = (noise(n + 7) - 0.5) * size * 0.12;
-        r = r.child(letter.rotate((noise(n + 2) - 0.5) * 0.22).mt(lift));
-    }
-    r
 }
 
 /// The checkbox: a paper box in a black rim, cut loose as the button's slab is (each its own, from

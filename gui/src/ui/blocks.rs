@@ -48,8 +48,8 @@ use rune::El;
 use super::backdrop::Backdrop;
 use super::text_field::{Editor, FieldData};
 use super::{
-    BandSide, ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData, TabsWiring,
-    TextSlot, ToggleData, ToggleWiring, Tone, Ui,
+    BandSide, ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData,
+    TabsWiring, TextSlot, ToggleData, ToggleWiring, Tone, Ui,
 };
 
 /// Draws a button of its own size and shape from its data and what it's doing now
@@ -95,6 +95,7 @@ pub struct BlockOverrides {
     pub icons: Option<Icons>,
     pub button: Option<Button>,
     pub toggle: Option<Toggle>,
+    pub either: Option<EitherSlot>,
     pub highlight: Option<Highlight>,
     pub field: Option<Field>,
     pub progress_bar: Option<ProgressBar>,
@@ -113,6 +114,9 @@ pub struct Blocks {
     pub icons: Vec<(Icon, &'static rune::Icon)>,
     pub button: Button,
     pub toggle: Toggle,
+    /// A choice of two short values drawn as one control; `None`: as every other segmented choice,
+    /// Phantom's way, from highlights ([`Ui::either`]).
+    pub either: Option<EitherSlot>,
     pub highlight: Highlight,
     pub field: Field,
     pub progress_bar: ProgressBar,
@@ -133,6 +137,7 @@ impl Blocks {
             icons: Icon::every().into_iter().map(|i| (i, icon(i))).collect(),
             button: Rc::new(super::button::phantom),
             toggle: Rc::new(super::toggle::phantom),
+            either: None,
             highlight: Rc::new(super::highlight::phantom),
             field: Rc::new(super::text_field::phantom),
             progress_bar: Rc::new(super::progress::phantom),
@@ -157,6 +162,7 @@ impl Blocks {
             icons: self.icons,
             button: style.button.clone().unwrap_or(self.button),
             toggle: style.toggle.clone().unwrap_or(self.toggle),
+            either: style.either.clone().or(self.either),
             highlight: style.highlight.clone().unwrap_or(self.highlight),
             field: style.field.clone().unwrap_or(self.field),
             progress_bar: style.progress_bar.clone().unwrap_or(self.progress_bar),

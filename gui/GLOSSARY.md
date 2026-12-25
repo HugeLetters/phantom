@@ -39,6 +39,12 @@ press asks Phantom to flip the value; the slot never flips it
 checkbox is a choice a dialog applies with its answer.
 _Avoid_: check, toggle button
 
+**Choice of two**:
+A segmented choice of exactly two values (the hex's `sRGB | P3`), which a style may draw as one
+control (Phantom Thieves: its switch with other words). It's no toggle: neither value is off, and a
+screen reader hears two named options ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)).
+_Avoid_: binary toggle, switch (for the choice)
+
 **Editor**:
 A text field's editing, which Phantom builds and a field's slot places: Rune's text, typing, caret,
 selection and IME with Phantom's handlers on it. A style may set its font and colors and draw the

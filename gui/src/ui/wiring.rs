@@ -168,11 +168,20 @@ pub trait Part {
         false
     }
 
+    /// The key of what takes the focus as a pointer's press goes down on it, where that isn't the
+    /// control itself (a choice's option).
+    fn focuses(&self) -> Option<&str> {
+        None
+    }
+
     /// Puts the part's own behaviour on `part` in place of the control's (its key, role, focus and
     /// press), as `attach` says: `Ok` with what to place, or `Err(part)` for the core to wire it as
     /// a control. A highlight's content keeps the screen's key, role and focus (a list's row is no
     /// control of its own), so it attaches its own.
-    fn attach(&self, part: El, _: Attach) -> Result<El, El> {
+    fn attach(_: &Wiring<Self>, part: El, _: Attach) -> Result<El, El>
+    where
+        Self: Sized,
+    {
         Err(part)
     }
 }
@@ -240,6 +249,9 @@ impl Part for Flip {
 
 /// A toggle's wiring: the core, its value, and what sets it.
 pub type ToggleWiring = Wiring<Flip>;
+
+/// The wiring of a choice of two ([`super::Ui::either`]): the core, on a group of two radios.
+pub type EitherWiring = Wiring<super::either::Either>;
 
 /// A text field's part: its text, which Phantom keeps, and what changes and submits it, for a kit
 /// component ([`FieldWiring::on_change`], [`FieldWiring::on_submit`]). Phantom attaches nothing to
@@ -446,6 +458,36 @@ impl<P: Part> Wiring<P> {
         }))
     }
 
+    /// What's read out for it.
+    pub(super) fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// `el` takes the control's focus: whether it's on, a Tab stop, first in the Tab order. In a
+    /// choice, the `chosen` option alone is that.
+    pub(super) fn focusable(&self, el: El, chosen: bool) -> El {
+        let mut el = el.focusable(!self.disabled).disabled(self.disabled);
+        if self.tab_stop {
+            el = super::tab_stop(el);
+        }
+        if self.first_focus && chosen {
+            el = el.tab_index(1);
+        }
+        el
+    }
+
+    /// `el` gives the control the focus as a press goes down on it, for an `el` Rune focuses nothing
+    /// for.
+    pub(super) fn focused_by_press(&self, el: El) -> El {
+        let tracked = self.tracked.clone();
+        let key = self.part.focuses().unwrap_or(&self.key).to_owned();
+        el.on_any_press_handler(AnyPressHandler::any(move |button, _, tx| {
+            if button == PointerButton::Primary && tracked.borrow().over {
+                tx.focus(key.clone(), false);
+            }
+        }))
+    }
+
     /// Makes `el`, drawn inside the part that took the wiring and past its shape (a slab swollen
     /// on hover), take the pointer for the control too: over it, the control is hovered, and a
     /// press on it is the control's, and focuses it as one on the part does. So the control takes
@@ -460,12 +502,7 @@ impl<P: Part> Wiring<P> {
         let Some(press) = self.press().filter(|_| !self.disabled) else { return el };
         // Rune focuses only a focusable element it presses, and this isn't one: the control takes
         // the focus as the press goes down, as a press on its part gives it.
-        let (tracked, key) = (self.tracked.clone(), self.key.clone());
-        let el = el.on_any_press_handler(AnyPressHandler::any(move |button, _, tx| {
-            if button == PointerButton::Primary && tracked.borrow().over {
-                tx.focus(key.clone(), false);
-            }
-        }));
+        let el = self.focused_by_press(el);
         let on = self.press_attached.clone();
         // As the part does: with the press turned off, the style puts it.
         el.on_press_handler(TxHandler::from_erased(move |state, tx| {
@@ -490,7 +527,7 @@ impl<P: Part> Wiring<P> {
     /// [`Self::attach`], with only what `attach` says.
     pub fn attach_with(&self, part: El, attach: Attach) -> El {
         self.claim(Claim::Attached);
-        let part = match self.part.attach(part, attach) {
+        let part = match P::attach(self, part, attach) {
             Ok(done) => return done,
             Err(part) => part,
         };
@@ -544,13 +581,51 @@ impl<P: Part> Wiring<P> {
 
     /// The handlers that keep the flags: each one changes them and so draws the control again.
     fn track(&self, part: El, attach: Attach) -> El {
+        let part = self.track_pointer(part.chain_on_focus_change_handler(self.heard_focus()), attach);
+        if attach.pressed && !self.disabled { self.track_keys(part) } else { part }
+    }
+
+    /// What keeps [`Flags::focused`].
+    fn heard_focus(&self) -> BoolHandler {
         let focus = self.tracked.clone();
-        let mut part = part.chain_on_focus_change_handler(BoolHandler::any(move |focused, tx| {
+        BoolHandler::any(move |focused, tx| {
             let mut t = focus.borrow_mut();
             t.flags.focused = focused && tx.focus_visible();
             // A key held as the focus leaves never comes up here.
             t.key &= focused;
-        }));
+        })
+    }
+
+    /// [`Self::track`] on a `group` whose options take the focus, but for the pointer's part: the focus
+    /// inside it is the control's, whichever option has it.
+    pub(super) fn track_group(&self, group: El, attach: Attach) -> El {
+        let group = group.chain_on_focus_within_change_handler(self.heard_focus());
+        if attach.pressed && !self.disabled { self.track_keys(group) } else { group }
+    }
+
+    /// An `option` of a group the focus comes to shows it when the keyboard moved it there, though the
+    /// pointer had put it in the group. Not by the press key: that flips it, and a switch shows no focus for it.
+    pub(super) fn track_arrival(&self, option: El) -> El {
+        let tracked = self.tracked.clone();
+        option.chain_on_focus_change_handler(BoolHandler::any(move |focused, tx| {
+            let mut t = tracked.borrow_mut();
+            t.flags.focused |= focused && tx.focus_visible() && !t.key;
+        }))
+    }
+
+    /// `press`, run only for the key that presses the control ([`presses`]) as it goes down.
+    pub(super) fn by_key(&self, press: TxHandler) -> TxHandler {
+        let tracked = self.tracked.clone();
+        TxHandler::from_erased(move |state, tx| {
+            let key = tracked.borrow().key;
+            if key {
+                press.call(state, tx);
+            }
+        })
+    }
+
+    /// Those of [`Flags::hovered`], and of [`Flags::pressed`] by the pointer.
+    pub(super) fn track_pointer(&self, mut part: El, attach: Attach) -> El {
         // Over the part, or over what reaches past it: Rune hovers an element while the pointer
         // is over it or over a descendant that takes the pointer.
         let hover = self.tracked.clone();
@@ -570,24 +645,25 @@ impl<P: Part> Wiring<P> {
                 t.held = inside;
                 t.flags.pressed = inside;
             }));
-            // A key press shows as a pointer press does: down while the key is. Rune presses on
-            // the key going down, after these see it; they never take the key. A preview, as
-            // `on_key` would make the part a Tab stop and focus it on a click.
-            let default = self.returns();
-            let key_down = self.tracked.clone();
-            part = part.chain_on_key_preview_handler(KeyHandler::any(move |ev, tx| {
-                if presses(ev, default) && !tx.key_repeat() {
-                    key_down.borrow_mut().key = true;
-                }
-                false
-            }));
-            let key_up = self.tracked.clone();
-            // Taken only when it lets the control go, so the control is drawn again.
-            part = part.chain_on_key_up_handler(KeyHandler::any(move |ev, _| {
-                presses(ev, default) && std::mem::take(&mut key_up.borrow_mut().key)
-            }));
         }
         part
+    }
+
+    /// Those of [`Flags::pressed`] by a key, which shows as a pointer press does: down while the key
+    /// is. Rune presses on the key going down, after these see it; they never take the key.
+    fn track_keys(&self, part: El) -> El {
+        // A preview, as `on_key` would make the part a Tab stop and focus it on a click.
+        let default = self.returns();
+        let key_down = self.tracked.clone();
+        let part = part.chain_on_key_preview_handler(KeyHandler::any(move |ev, tx| {
+            if presses(ev, default) && !tx.key_repeat() {
+                key_down.borrow_mut().key = true;
+            }
+            false
+        }));
+        let key_up = self.tracked.clone();
+        // Taken only when it lets the control go, so the control is drawn again.
+        part.chain_on_key_up_handler(KeyHandler::any(move |ev, _| presses(ev, default) && std::mem::take(&mut key_up.borrow_mut().key)))
     }
 }
 
