@@ -954,9 +954,10 @@ impl Swarm {
         Self::of(dir, &[4 * PIECE; 3], PIECE as u32).await
     }
 
-    /// `f0`, `f1`, …, each as long as `lens` says, in pieces of `piece` bytes.
+    /// `f0`, `f1`, …, in that order in the torrent on any disk, each as long as `lens` says, in pieces of `piece` bytes.
     async fn of(dir: &Path, lens: &[usize], piece: u32) -> Self {
-        use librqbit::{AddTorrent, AddTorrentOptions, CreateTorrentOptions, ListenerOptions, SessionOptions};
+        use librqbit::{AddTorrent, AddTorrentOptions, ListenerOptions, SessionOptions};
+        use sha1w::ISha1;
         let quiet = |at: PathBuf| async move {
             let options = SessionOptions {
                 dht: None,
@@ -969,18 +970,24 @@ impl Swarm {
         };
         let pack = dir.join("seed/pack");
         std::fs::create_dir_all(&pack).unwrap();
-        let mut files = BTreeMap::new();
+        let (mut files, mut listed, mut whole) = (BTreeMap::new(), String::new(), Vec::new());
         for (n, len) in lens.iter().enumerate() {
             let bytes: Vec<u8> = (0..*len).map(|i| ((i * 7 + i / 251 + n * 31) % 255 + 1) as u8).collect();
             std::fs::write(pack.join(format!("f{n}")), &bytes).unwrap();
+            listed += &format!("d6:lengthi{len}e4:pathl2:f{n}ee");
+            whole.extend_from_slice(&bytes);
             files.insert(format!("f{n}"), bytes);
         }
+        let hash = |piece: &[u8]| {
+            let mut sha = sha1w::Sha1::new();
+            sha.update(piece);
+            sha.finish()
+        };
+        let pieces: Vec<u8> = whole.chunks(piece as usize).flat_map(hash).collect();
         let seeder = quiet(dir.join("seeder")).await;
         let (held, open) = tracker_held(seeder.listen_addr().unwrap().port());
-        let trackers = vec![held];
-        let options = CreateTorrentOptions { trackers, piece_length: Some(piece), ..Default::default() };
-        let spawner = librqbit::spawn_utils::BlockingSpawner::new(2);
-        let torrent = librqbit::create_torrent(&pack, options, &spawner).await.unwrap().as_bytes().unwrap().to_vec();
+        let info = format!("d5:filesl{listed}e4:name4:pack12:piece lengthi{piece}e6:pieces{}:", pieces.len());
+        let torrent = [format!("d8:announce{}:{held}4:info{info}", held.len()).as_bytes(), &pieces, b"ee"].concat();
         let options = AddTorrentOptions { overwrite: true, output_folder: Some(pack.to_str().unwrap().into()), ..Default::default() };
         let seeding = seeder.add_torrent(AddTorrent::from_bytes(torrent.clone()), Some(options)).await.unwrap().into_handle().unwrap();
         assert!(eventually(20, || seeding.stats().finished && seeding.live().is_some()).await, "the seeder has everything");
@@ -1192,6 +1199,7 @@ struct Stepped {
     engine: Engine,
     id: u64,
     f1: PathBuf,
+    /// `f1`'s, so `f2` is still to be granted once it is.
     index: usize,
     /// Where a slice still at it is held.
     held: Opens,
@@ -1233,8 +1241,7 @@ impl Stepped {
         let dir = temp();
         let swarm = Swarm::of(dir.path(), &[60_000, 600_000, 60_000], 1 << 20).await;
         let downloads = dir.path().join("downloads");
-        // Which file comes when is the torrent's: `f1`'s place in it says which grant to hold.
-        let index = super::super::store::Info::parse(&swarm.torrent).unwrap().files.iter().position(|f| f.len == 600_000).unwrap();
+        let index = 1;
         let at = match midway {
             Midway::NotMade => Some(At::Making),
             Midway::Empty => Some(At::Made),
