@@ -1504,9 +1504,7 @@ impl Actor {
         // file changed, so nothing of it is checked while it can't be read (#890).
         let reached = gate::may_all(gate::All::Start, &gate::Torrent { away: self.away(id), ..Default::default() });
         if !refused.is_empty() && reached != gate::May::Allow {
-            if let Some(inbox) = self.inbox.upgrade() {
-                let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
-            }
+            self.look_at_granted(id, destination);
             return Ok(false);
         }
         if let Some(detail) = refused.iter().find_map(|(_, r)| match r {
@@ -1537,10 +1535,8 @@ impl Actor {
             return Ok(false);
         }
         // One gone too: the size check finds it Missing files (#757).
-        if (any(Refused::NotItsOwn) || any(Refused::Gone))
-            && let Some(inbox) = self.inbox.upgrade()
-        {
-            let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
+        if any(Refused::NotItsOwn) || any(Refused::Gone) {
+            self.look_at_granted(id, destination);
         }
         // One busy is granted at the next event: the size checks' come every few seconds.
         Ok(refused.is_empty())
@@ -2073,6 +2069,9 @@ impl Actor {
         #[cfg(test)]
         self.hooks.size_check();
         let Some(seen) = seen else { return };
+        if let Some(torrent) = self.torrents.get_mut(&id) {
+            torrent.granting.looked();
+        }
         if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow the torrent's files");
         }
