@@ -1692,10 +1692,7 @@ async fn an_edit_of_a_short_file_is_found_though_a_grant_lengthened_it_since() {
         let short = paused_at(3 << 16).await;
         if edited {
             use std::os::unix::fs::FileExt;
-            let file = std::fs::File::options().write(true).open(&path).unwrap();
-            let was = file.metadata().unwrap().modified().unwrap();
-            file.write_all_at(&[9; 64], 0).unwrap();
-            file.set_modified(was - Duration::from_secs(60)).unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().write_all_at(&[9; 64], 0).unwrap();
         }
         let longer = paused_at(6 << 16).await;
         assert!(short < longer && longer < 1 << 20, "{short}, then {longer} bytes long");
