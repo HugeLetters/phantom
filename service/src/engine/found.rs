@@ -26,7 +26,7 @@ use super::slots::{Opened, Slots};
 
 /// How long files are opened before the drive's thread is given up to whatever else waits for it. A file being
 /// opened is let finish.
-pub const SLICE: Duration = Duration::from_millis(500);
+pub const SLICE: Duration = Duration::ZERO;
 
 /// How far a slice got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
