@@ -168,13 +168,22 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
         let path = ui.path(&format!("clash-path-{i}"), f, Some(room), false).shrink().min_w(0.0);
         let name = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
         let key = format!("clash-reveal-{i}");
-        let button = ui.glyph_button(Icon::Reveal, &display::app::reveal_file(&name)).on_press(move |s: &mut Phantom| reveal(s, i));
+        let (tip, explaining) = (key.clone(), ui.clone());
         // With the focus, Return presses it, as on any button of the dialog; the tooltip is
         // anchored to the keyed element around it.
-        let button = ui.glyph_el(button).on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s, i)));
-        let tip = key.clone();
-        let button = ui.explained(button, display::app::reveal(), move |s: &mut Phantom, resting| explain(s, &tip, resting));
-        let button = el().key(key).child(button);
+        let button = ui
+            .button(key, "")
+            .icon(Icon::Reveal)
+            .accessible(&display::app::reveal_file(&name))
+            .muted()
+            .small()
+            .tab_stop()
+            .on_press(move |s: &mut Phantom| reveal(s, i))
+            .on_part(move |part| {
+                let part = part.on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s, i)));
+                explaining.explained(part, display::app::reveal(), move |s: &mut Phantom, resting| explain(s, &tip, resting))
+            })
+            .build();
         row().w_full().gap(ui.spacing().s4).center_y().child(path).child(el().grow(1.0)).child(button)
     });
     crate::ui::fading(

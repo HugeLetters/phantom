@@ -231,20 +231,21 @@ fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
     let strong = s.screen.hot == Some(id) || s.table.is_selected(&id.to_string());
     let (command, offer) = crate::commands::row_toggle(s, t);
     let pausing = command == crate::commands::OnTorrents::Pause;
+    let key = format!("toggle-button-{id}");
     let button = match offer {
         crate::commands::Offer::Enabled => {
-            let button = ui.row_toggle(pausing, strong, None).on_press(move |s: &mut Phantom| crate::model::toggle_row(s, id));
+            let button = ui.row_toggle(key, pausing, strong, None).on_press(move |s: &mut Phantom| crate::model::toggle_row(s, id));
             // Pause on a torrent waiting for its destination keeps it from starting by itself once
             // the destination is back: the tip says what ❚❚ stops there.
             match (pausing, &t.status) {
-                (true, Status::DestinationUnavailable { .. }) => button.help(PAUSE_UNAVAILABLE_TIP),
+                (true, Status::DestinationUnavailable { .. }) => button.on_part(|part| part.help(PAUSE_UNAVAILABLE_TIP)),
                 _ => button,
             }
         }
         // A press on it is taken, so it doesn't reach the row and select it.
-        _ => ui.row_toggle(pausing, strong, Some(&toggle_off_tip(t, &offer))).on_press(|_: &mut Phantom| {}),
+        _ => ui.row_toggle(key, pausing, strong, Some(&toggle_off_tip(t, &offer))).on_press_disabled(|_: &mut Phantom| {}),
     };
-    row().w_full().h_full().center().child(button)
+    row().w_full().h_full().center().child(button.build())
 }
 
 /// Torrent `t`'s Status cell: its status, but Restoring once an undo has been putting it back for a

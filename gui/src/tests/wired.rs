@@ -130,6 +130,10 @@ fn slot(place: Place) -> crate::ui::blocks::Button {
 /// A button built from rune-kit's own: the wiring hands it the press, the kit draws hover, press
 /// and focus, and the control is put in place.
 fn kit_button<S: 'static>(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
+    // rune-kit's text button draws no icon: an icon alone stays Phantom's.
+    if b.icon.is_some() && b.label.is_empty() {
+        return crate::ui::button_phantom(ui, b, wiring);
+    }
     let button = rune_kit::Button::new(b.label).disabled(b.flags.disabled).on_press_tx(wiring.on_press::<S>());
     wiring.hand_over(button.build(ui.tokens()))
 }
@@ -1395,5 +1399,28 @@ fn phantom_thieves_switch_grows_its_words_without_setting_their_type_anew_or_jum
             before = now;
         }
         assert_eq!(rt.state.flips, 1, "it was flipped");
+    }
+}
+
+/// An icon-only button is the kit Button's (`ui.button(..).icon(..)`), so a style draws them all:
+/// rune-kit's icon button is named only by the Button part and by the dialog frame's ×.
+#[test]
+fn only_the_button_part_and_the_dialog_frame_build_an_icon_button() {
+    fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("a folder of sources") {
+            let path = entry.expect("an entry").path();
+            match path.is_dir() {
+                true => sources(&path, found),
+                false => found.push(path),
+            }
+        }
+    }
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&src, &mut files);
+    let may = ["ui/button.rs", "ui/surface.rs", "tests/wired.rs"].map(|f| src.join(f));
+    for file in files.iter().filter(|f| f.extension().is_some_and(|e| e == "rs") && !may.contains(f)) {
+        let source = std::fs::read_to_string(file).expect("a source file");
+        assert!(!source.contains("IconButton"), "{}: build it with `ui.button(..).icon(..)`", file.display());
     }
 }

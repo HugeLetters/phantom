@@ -10,11 +10,13 @@
 
 use std::rc::Rc;
 
-use rune::{El, Tx, TxHandler, el, text};
-use rune_kit::ButtonVariant;
+use rune::{El, Tx, TxHandler, el, icon, row, text};
+use rune_kit::{ButtonVariant, IconButton, IconButtonVariant};
 
-use super::Ui;
-use super::wiring::{Attach, ButtonWiring, Flags, Handler, Parts, Press, Tracked, handler};
+use super::ground::marked;
+use super::table::{DISABLED, TOGGLE_BUTTON};
+use super::wiring::{Attach, ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
+use super::{Icon, Ui};
 use crate::style::Colors;
 
 pub struct Button<'a> {
@@ -42,6 +44,9 @@ pub struct Button<'a> {
     primary: bool,
     destructive: bool,
     disabled: bool,
+    icon: Option<Icon>,
+    in_row: bool,
+    on_part: Option<OnPart>,
 }
 
 /// How much a button stands out before it's primary: Phantom's builder's word, which
@@ -76,6 +81,9 @@ pub enum Size {
     Regular,
     /// As AppKit's small controls: inside a notice, a popover or the status bar.
     Small,
+    /// A table row's own button (its Pause or Resume): a little under the row's height, and no Tab
+    /// stop, as the row has the keys.
+    InRow,
     /// Only its label in small text, in a line of it (a folder of a path): no box, so it takes
     /// the room the text would, and no Tab stop. It's never off.
     Inline,
@@ -87,6 +95,10 @@ pub struct ButtonData<'a> {
     /// What tests and menus find it by; the key of its local state ([`Ui::local`]).
     pub key: &'a str,
     pub label: &'a str,
+    /// The button's content is this icon, at rest as strong as its emphasis says (muted or not).
+    /// `label` is then empty, but for a sign Phantom writes as text (×, −, +), which another style
+    /// may draw as the icon instead.
+    pub icon: Option<Icon>,
     /// How much it stands out: primary, secondary or quiet.
     pub emphasis: Emphasis,
     pub size: Size,
@@ -118,11 +130,37 @@ impl Ui {
             primary: false,
             destructive: false,
             disabled: false,
+            icon: None,
+            in_row: false,
+            on_part: None,
         }
     }
 }
 
 impl Button<'_> {
+    /// Its content is `icon` ([`ButtonData::icon`]). A button with no label says what it does with
+    /// [`Button::accessible`].
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// A table row's own button ([`Size::InRow`]).
+    pub fn in_row(mut self) -> Self {
+        self.in_row = true;
+        self
+    }
+
+    /// What the screen adds to the element that takes the pointer and the focus: a tooltip, keys of
+    /// its own. Each call adds to the ones before.
+    pub fn on_part(mut self, add: impl FnOnce(El) -> El + 'static) -> Self {
+        self.on_part = Some(match self.on_part.take() {
+            Some(before) => Box::new(move |part| add(before(part))),
+            None => Box::new(add),
+        });
+        self
+    }
+
     /// The action a group of buttons leads with. While it's off it looks as quiet as any button
     /// that's off (#33): the lead's color is for when it can act.
     pub fn primary(mut self) -> Self {
@@ -241,11 +279,13 @@ impl Button<'_> {
             first_focus: self.first_focus,
             tab_stop: self.tab_stop,
             default: self.default,
+            on_part: self.on_part,
         };
         let wiring = ButtonWiring::new(Press::new(self.kit_press), parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
         let data = ButtonData {
             key: &self.key,
             label: &self.label,
+            icon: self.icon,
             // No button is both primary and text only; one that were would lead as primary.
             emphasis: match (self.primary, self.kind) {
                 _ if self.destructive => Emphasis::Destructive,
@@ -254,10 +294,11 @@ impl Button<'_> {
                 (false, Kind::Ghost) => Emphasis::Quiet { muted: false },
                 (false, Kind::Muted) => Emphasis::Quiet { muted: true },
             },
-            size: match (self.inline, self.small) {
-                (true, _) => Size::Inline,
-                (false, true) => Size::Small,
-                (false, false) => Size::Regular,
+            size: match (self.inline, self.in_row, self.small) {
+                (true, ..) => Size::Inline,
+                (false, true, _) => Size::InRow,
+                (false, false, true) => Size::Small,
+                (false, false, false) => Size::Regular,
             },
             fill: self.fill,
             hint: self.hint.as_deref(),
@@ -271,7 +312,7 @@ impl Button<'_> {
             "control {}: a kit component was given the control's parts and not put in place with `hand_over`",
             self.key
         );
-        let attach = Attach { focus: data.size != Size::Inline, ..Attach::ALL };
+        let attach = Attach { focus: !matches!(data.size, Size::Inline | Size::InRow), ..Attach::ALL };
         if wiring.claimed() { drawn } else { wiring.attach_with(drawn, attach) }
     }
 }
@@ -288,6 +329,9 @@ pub fn phantom(ui: &Ui, b: &ButtonData, _: &ButtonWiring) -> El {
         let ink = if muted && !lit { k.c.text_muted } else { k.c.text_base };
         let held = b.flags.pressed.then(|| el().pin(Some(-4.0), Some(-2.0), Some(-4.0), Some(-2.0)).radius(k.radius.sm).fill(k.c.pressed));
         return el().children(held).child(text(b.label.to_owned()).font(k.ty.text_small).color(ink));
+    }
+    if let Some(icon) = b.icon.filter(|_| b.label.is_empty()) {
+        return icon_only(ui, b, icon);
     }
     let disabled = b.flags.disabled;
     let mut inner = rune_kit::Button::new(b.label).disabled(disabled);
@@ -319,4 +363,46 @@ pub fn phantom(ui: &Ui, b: &ButtonData, _: &ButtonWiring) -> El {
     }
     let built = super::ringed(inner.build(k), k);
     if b.fill { built.w_full() } else { built }
+}
+
+/// Phantom's button whose content is an icon: rune-kit's icon button, muted, or for a table row's
+/// own, a small neutral button.
+fn icon_only(ui: &Ui, b: &ButtonData, glyph: Icon) -> El {
+    if b.size == Size::InRow {
+        return in_row(ui, b, glyph);
+    }
+    let k = &ui.k;
+    let (variant, size) = match b.size {
+        Size::Small => (IconButtonVariant::GhostMuted, rune_kit::ControlSize::Small),
+        _ => (IconButtonVariant::Ghost, rune_kit::ControlSize::Regular),
+    };
+    // Rune lights a muted button's icon under the pointer, toward `icon_base`; these stay muted.
+    let mut muted = k.clone();
+    muted.c.icon_base = muted.c.icon_muted;
+    let button = IconButton::new(ui.icon(glyph)).variant(variant).control_size(size).disabled(b.flags.disabled);
+    super::ringed(button.build(&muted), k)
+}
+
+/// A table row's button (#33), keyed `toggle-button`: its icon in a small rounded button, the
+/// look's neutral button fill at rest, a step stronger on hover, stronger again pressed; off, the
+/// same button greyed. The icon is muted, or in full strength where the button isn't
+/// ([`Emphasis::Quiet`]).
+fn in_row(ui: &Ui, b: &ButtonData, glyph: Icon) -> El {
+    let c = &ui.k.c;
+    let color = if b.emphasis == (Emphasis::Quiet { muted: true }) { c.text_muted } else { c.text_base };
+    let button = row()
+        .key("toggle-button")
+        .w(TOGGLE_BUTTON.0 - 2.0)
+        .h(TOGGLE_BUTTON.1 - 2.0)
+        .mx(ui.spacing.toggle_inset)
+        .my(ui.spacing.toggle_inset)
+        .center()
+        .fill(c.bg_button_neutral)
+        // Around the fill, not over it, so it takes in the row's own color (selected, hovered).
+        .box_shadow(rune::Shadow { spread: 1.0, color: c.border_muted, ..Default::default() })
+        .radius((ui.k.radius.sm - 1.0).max(0.0))
+        .child(icon(ui.icon(glyph), 12.0).key("toggle-glyph").color(color));
+    // On its own fill, whatever its row is.
+    let button = marked(button, ui.ground());
+    if b.flags.disabled { button.opacity(DISABLED) } else { button.cursor(rune::Cursor::Pointer).hover(c.hover).press(c.pressed) }
 }

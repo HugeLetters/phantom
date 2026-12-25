@@ -300,6 +300,7 @@ impl TextField<'_> {
             first_focus: false,
             tab_stop: false,
             default: false,
+            on_part: None,
         };
         let text = Text::new(self.edit.text.clone(), self.kit_edit, self.kit_change, self.kit_submit);
         let wiring = FieldWiring::new(text, parts, ui.local::<Tracked>(&self.key), ui.locals.clone());

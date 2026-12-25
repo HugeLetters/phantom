@@ -193,6 +193,18 @@ static PREVIOUS: Drawing = Drawing {
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/>"#,
 };
 
+static MINUS: Drawing = Drawing {
+    name: "phantom-minus",
+    view: 24.0,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5 12h14"/>"#,
+};
+
+static PLUS: Drawing = Drawing {
+    name: "phantom-plus",
+    view: 24.0,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5 12h14M12 5v14"/>"#,
+};
+
 static NEXT: Drawing = Drawing {
     name: "phantom-next",
     view: 24.0,
@@ -238,6 +250,8 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::Info => &INFO,
         Icon::Error => &ERROR,
         Icon::Close => &CLOSE,
+        Icon::Minus => &MINUS,
+        Icon::Plus => &PLUS,
         Icon::Previous => &PREVIOUS,
         Icon::Next => &NEXT,
         Icon::ResumeSolid => &RESUME_SOLID,

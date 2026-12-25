@@ -288,6 +288,8 @@ pub struct Wiring<P> {
     first_focus: bool,
     tab_stop: bool,
     default: bool,
+    /// What the screen adds to the part ([`super::Button::on_part`]), put on as it's attached.
+    on_part: RefCell<Option<OnPart>>,
     tracked: Rc<RefCell<Tracked>>,
     /// The window's clock, for a tap's press.
     locals: Locals,
@@ -308,7 +310,11 @@ pub(super) struct Parts {
     pub first_focus: bool,
     pub tab_stop: bool,
     pub default: bool,
+    pub on_part: Option<OnPart>,
 }
+
+/// What a screen adds to a control's part.
+pub(super) type OnPart = Box<dyn FnOnce(El) -> El>;
 
 /// Whether `ev` is a key that presses a focused control: Space, or Return on one it `returns` (the
 /// default button, a switch).
@@ -322,7 +328,7 @@ fn presses(ev: &KeyEvent, returns: bool) -> bool {
 
 impl<P: Part> Wiring<P> {
     pub(super) fn new(part: P, parts: Parts, tracked: Rc<RefCell<Tracked>>, locals: Locals) -> Wiring<P> {
-        let Parts { key, label, disabled, press, when_disabled, first_focus, tab_stop, default } = parts;
+        let Parts { key, label, disabled, press, when_disabled, first_focus, tab_stop, default, on_part } = parts;
         Wiring {
             part,
             key,
@@ -333,6 +339,7 @@ impl<P: Part> Wiring<P> {
             first_focus,
             tab_stop,
             default,
+            on_part: RefCell::new(on_part),
             tracked,
             locals,
             claim: Cell::new(Claim::Open),
@@ -508,6 +515,9 @@ impl<P: Part> Wiring<P> {
         }
         if self.first_focus {
             part = part.tab_index(1);
+        }
+        if let Some(add) = self.on_part.borrow_mut().take() {
+            part = add(part);
         }
         part = self.track(part, attach);
         // Rune draws its default ring on a control none of whose parts sets a ring or turns it

@@ -18,7 +18,7 @@ A **kit part** is one entry of the kit below. "Kit" alone would clash with rune-
 holds the tokens and whose components (`Menu`, `Select`, `Table`…) Phantom wraps today; this doc
 always says "kit part" for ours and "rune-kit" for theirs.
 
-Surveyed at `origin/master` 1bbc8b1c8, with the open PRs #1304, #1319–#1322 and the Persona 5
+Surveyed at `origin/master` 1bbc8b1c8 (icon buttons since moved onto the Button, #1012), with the open PRs #1304, #1319–#1322 and the Persona 5
 entries on the design desk.
 
 ## 1. Inventory
@@ -35,7 +35,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Link field | `ui/text_field.rs` (rune-kit `TextInput` + sheen + 1 pt outline inside on focus) | placeholder shortened to fit |
 | Add (primary), Add file… | `ui/button.rs` (rune-kit `Button`, ring 2.5 pt out) | Add's "why it's off" is a note |
 | Add's note | `ui/popover.rs` `note` → `refusal` | tooltip surface with the error icon |
-| ☰ main menu button | `ui/notice.rs` `ghost_icon_button` (rune-kit `IconButton`, Ghost) | |
+| ☰ main menu button | `ui.button` with `Icon::Menu` (`views/main_menu.rs`) | Phantom: rune-kit `IconButton` |
 | Main menu | `ui/menu.rs` `pull_down` (rune-kit `Menu`) | submenus |
 | Torrent list | `ui/table.rs` `table` (rune-kit `Table`, `TableStyle`) | rows' hover and selection are rune-kit's |
 | Column header, sort mark | rune-kit `Table`; grip `ui/table.rs` `column_grip` | grip tinted `grip_active` |
@@ -43,7 +43,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Status with ⚠ | `ui/table.rs` `warned_text` (`Icon::Warning`, 14 pt) | short of space |
 | Status with a reason | `views/table.rs` `explained` | Rune's help tooltip |
 | Progress bar | slot `Blocks::progress_bar` (`ui/progress.rs`) | fraction or halted |
-| Row toggle (▶ / ❚❚) | `ui/table.rs` `row_toggle`: drawn by hand | own hover and press colors |
+| Row toggle (▶ / ❚❚) | `ui/table.rs` `row_toggle`: the Button, `in_row` | Phantom: own hover and press colors |
 | Row menu, file menu, columns menu | `ui/menu.rs` `context_menu(_subs)` (rune-kit `Menu`) | greyed items' notes: `off_notes` |
 | Divider (list / details) | `ui/mod.rs` `divider` | a grip |
 | Details pane | `ui/mod.rs` `panel`; `views/details.rs` | |
@@ -57,7 +57,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Count pill | `ui/notice.rs` `notice_pill` | `count_fill` per tone |
 | Notices popover | `ui/notice.rs` `notice_panel`: raised, tail, scrolls | |
 | Notice mark, line, list | `ui/notice.rs` `notice_mark`, `notice_title`, `notice_listing` | |
-| ×, ‹, › | `ui/notice.rs` `glyph_button` (rune-kit `IconButton`, GhostMuted, small) | |
+| ×, ‹, › | `ui.button` with an icon, muted, small (`views/status_bar.rs`) | Phantom: rune-kit `IconButton` |
 | Undo, Show log, Try again | `ui/button.rs`, `.small()` | |
 | Help tooltips (`.help`) | `ui/popover.rs` `help_look`: Rune draws them | |
 | Explained tooltips | `ui/popover.rs` `explained`, `tooltip_below` | |
@@ -104,7 +104,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 
 | Element | Drawn by |
 |---|---|
-| Icons (34) | `ui/icon.rs` `Icon`, slot `Blocks::icons` (each icon on its own) |
+| Icons (36) | `ui/icon.rs` `Icon`, slot `Blocks::icons` (each icon on its own) |
 | rune-kit glyphs used directly | `k.glyph.close` (dialog ×), `chevron_down` / `caret_right` (section title), rune-kit's menu chevron, sort mark, `Select` chevron; menu checks blanked (`ui/menu.rs` `BLANK`) |
 | Focus rings | `ui/mod.rs` `ringed` (2 pt, 2.5 out), and per block: see [§3](#3-duplication) |
 | Scroll fade | `ui/scroll_fade.rs` `fading` |
@@ -227,6 +227,12 @@ These are built from kit parts and need no slot of their own:
 | Look Preset row, halves | Text + Button (chips) + Rule |
 | Color popup | Surface (float) + Field + Segments + two sliders (Phantom's only, see below) |
 
+### Icon content
+
+An icon-only button is the Button with `icon` (`ui.button(key, "").icon(Icon::Close)`), said for a
+screen reader with `accessible`; its emphasis says how strong it rests. A sign a button writes as text
+(× on an added App icon, zoom − +) keeps its label and names the icon too, so a style can draw either.
+
 ### Merged by variant
 
 - **Buttons:** primary, secondary, text (`ghost`, `borderless`, `muted`), small, icon (☰, ×, ‹, ›),
@@ -303,10 +309,10 @@ swatch (`ui/color_picker.rs:105`).
 - **`ghost()` and `borderless()`** set the same rune-kit variant (`ui/button.rs`).
 - **Two ×:** a dialog's is its Surface's: in Phantom a rune-kit `IconButton` with `k.glyph.close`, regular
   size, in Phantom Thieves the rim's white corner; the notices'
-  is `glyph_button(Icon::Close)`, small. A style's `Icon::Close` never reaches the dialog.
-- **Buttons drawn by hand** with their own hover and press: the row toggle (`c.hover`, `c.pressed`),
-  the notice line (`k.interactive`), chips and tiles (`hover`, `pressed_over_hover`), App icon rows
-  (`tile_hover`). Four recipes for one press.
+  is the Button with `Icon::Close`, small. A style's `Icon::Close` never reaches the dialog.
+- **Buttons drawn by hand** with their own hover and press: the notice line (`k.interactive`), chips
+  and tiles (`hover`, `pressed_over_hover`), App icon rows (`tile_hover`). Phantom's in-row Button
+  has a fourth recipe (`c.hover`, `c.pressed`).
 
 ### Surfaces
 
