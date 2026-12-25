@@ -337,12 +337,6 @@ impl Slots {
             .asked
             .keep(|| ())
             .and_then(|()| self.parts.write_into(index, &file, &want.asked))
-            .inspect(|_wrote| {
-                #[cfg(test)]
-                if *_wrote {
-                    self.at(super::storage::At::WrittenIn);
-                }
-            })
             .and_then(|_| want.asked.keep(|| ()))
             .and_then(|()| super::storage::grow(&file, want.size));
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).

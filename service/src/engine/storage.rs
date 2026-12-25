@@ -57,11 +57,10 @@ pub enum At {
     Made,
     Growing,
     /// A grant about to look whether a file is at its path, about to open or make one, about to give one it
-    /// made its first byte, with what was kept aside of one written into it, and with one written and lengthened.
+    /// made its first byte, and with one written and lengthened.
     Looking,
     Granting,
     Lasting,
-    WrittenIn,
     Grown,
 }
 
