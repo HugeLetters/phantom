@@ -227,21 +227,24 @@ fn a_styles_own_lettering_fits_the_main_window() {
     let expected = [
         ("Detail", "Chosen"),
         ("Detail", "Main"),
+        ("Detail", "Panel"),
         ("Detail", "Raised"),
         ("Detail", "Secondary"),
-        ("Heading", "Main"),
+        ("Heading", "Panel"),
         ("Name", "Chosen"),
         ("Name", "Main"),
+        ("Name", "Panel"),
         ("Name", "Secondary"),
         ("Status", "Chosen"),
-        ("Status", "Main"),
+        ("Status", "Panel"),
         ("Text", "Chosen"),
-        ("Text", "Main"),
+        ("Text", "Panel"),
         ("Text", "Raised"),
         ("Text", "Secondary"),
         ("Title", "Secondary"),
         ("Value", "Chosen"),
         ("Value", "Main"),
+        ("Value", "Panel"),
         ("Value", "Raised"),
         ("Value", "Secondary"),
     ];
@@ -261,16 +264,17 @@ fn a_styles_own_lettering_fits_settings() {
     static ASKED: Asked = Mutex::new(Asks { grounds: BTreeSet::new(), said: BTreeSet::new() });
     static NOTING: Noting = Noting(&ASKED);
     let expected = [
-        ("Detail", "Main"),
+        ("Detail", "Panel"),
         ("Detail", "Secondary"),
         ("Heading", "Main"),
+        ("Heading", "Panel"),
         ("Heading", "Secondary"),
         ("Name", "Chosen"),
         ("Name", "Secondary"),
-        ("Text", "Main"),
+        ("Text", "Panel"),
         ("Text", "Raised"),
         ("Title", "Secondary"),
-        ("Value", "Main"),
+        ("Value", "Panel"),
     ];
     holds(wrong_in(SETTINGS, settings_window, &NOTING, check), &ASKED, &expected);
     // The zoom is quiet, not off.

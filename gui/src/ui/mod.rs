@@ -181,14 +181,12 @@ impl Ui {
         row().w_full().h(height).center().cursor(rune::Cursor::ResizeRow).child(el().w(36.0).h(4.0).radius(2.0).fill(self.k.c.border_weak))
     }
 
-    /// A raised, rounded area for the main content.
-    pub fn panel(&self) -> El {
-        self.panel_unclipped().clip_rounded(self.k.radius.md)
-    }
-
-    /// A [`panel`](Self::panel) that lets what's in it draw past its edges.
-    pub fn panel_unclipped(&self) -> El {
-        col().radius(self.k.radius.md).fill(self.k.c.bg_base)
+    /// A panel on the window for its main content, keyed `key`, as wide as its parent: `content` is built
+    /// for [`Ground::Panel`]. It clips what's in it, unless that `bleeds`, drawing past the panel's edges.
+    pub fn panel(&self, key: &str, bleeds: bool, content: impl FnOnce(&Ui) -> El) -> El {
+        let panel = col().key(key).w_full().radius(self.k.radius.md).fill(self.k.c.bg_base).child(content(&self.on(Ground::Panel)));
+        let panel = ground::marked(panel, Ground::Panel);
+        if bleeds { panel } else { panel.clip_rounded(self.k.radius.md) }
     }
 
     /// `list`, a column of rows that clips them (a scroll viewport) and is as wide as its parent,

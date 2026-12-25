@@ -511,23 +511,26 @@ impl Ui {
         self.surface(&data, parts, acts, layer);
     }
 
-    /// A raised card of rows, with a hairline between each.
-    pub fn card(&self, rows: impl IntoIterator<Item = El>) -> El {
-        self.card_with_headers(rows.into_iter().map(|r| (r, false)))
+    /// A card of rows on the window, keyed `key`, with a hairline between each: `rows` are built for
+    /// [`Ground::Panel`].
+    pub fn card<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R) -> El {
+        let ui = self.on(Ground::Panel);
+        ui.card_with_headers(key, rows(&ui).into_iter().map(|r| (r, false)))
     }
 
     /// [`Ui::card`] whose lines may be headers (`(line, true)`): a section's or a group's, with no
     /// hairline above or below it; rows keep theirs between them.
     ///
-    /// It's this look's own card wherever it stands: in a theme's editor, a half's stands on the sheet.
-    pub fn card_with_headers(&self, lines: impl IntoIterator<Item = (El, bool)>) -> El {
+    /// It's this look's own card wherever it stands: in a theme's editor, a half's stands on the sheet. Its
+    /// lines are built for [`Ground::Panel`], a theme's editor's half being one.
+    pub fn card_with_headers(&self, key: &str, lines: impl IntoIterator<Item = (El, bool)>) -> El {
         let k = &self.k;
         let lines: Vec<(El, bool)> = lines.into_iter().collect();
         let (first, last) = (lines.first().is_some_and(|l| l.1), lines.last().is_some_and(|l| l.1));
         // A header sits on a band of the window's color across the whole card, as in the one-style
         // layout ([`Ui::halves_card`]); rows keep the card's padding.
         let mut card =
-            col().w_full().radius(k.radius.md).clip_rounded(k.radius.md).fill(k.c.bg_base).border(1.0, self.colors.border_on_page);
+            col().key(key).w_full().radius(k.radius.md).clip_rounded(k.radius.md).fill(k.c.bg_base).border(1.0, self.colors.border_on_page);
         if !first {
             card = card.child(el().w_full().h(self.spacing.s2).a11y_hidden());
         }
@@ -548,7 +551,7 @@ impl Ui {
         if !last {
             card = card.child(el().w_full().h(self.spacing.s2).a11y_hidden());
         }
-        marked(card, self.ground)
+        marked(card, Ground::Panel)
     }
 
     /// A row of a theme's editor, the sheet's body split down the middle: the left half is
@@ -606,7 +609,7 @@ impl Ui {
     }
 
     /// A line of the editor in two halves, `left` on `pages[0]` and `right` on `pages[1]`: each its look's
-    /// own window or card, a [`Ground::Main`] wherever the sheet is. Each is
+    /// own window or card, a [`Ground::Panel`] wherever the sheet is. Each is
     /// grown to the line's height so the seam runs through unbroken; keyed `key`, its halves
     /// `<key>-left` and `<key>-right`.
     fn halves_line(&self, key: &str, left: El, right: El, pages: [rune::Color; 2]) -> El {
@@ -619,7 +622,7 @@ impl Ui {
                 .fill(page)
                 .justify_start()
                 .grid_cell(cell)
-                .child(marked(content, Ground::Main))
+                .child(marked(content, Ground::Panel))
         };
         row().key(key.to_owned()).w_full().equal_columns(2).child(half(left, pages[0], "left", 0)).child(half(right, pages[1], "right", 1))
     }

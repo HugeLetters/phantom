@@ -14,9 +14,12 @@ use crate::style::Colors;
 /// What a part sits on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Ground {
-    /// The window, with the panels and cards on it.
+    /// The window itself: its toolbar, its status bar, a heading over Settings' cards.
     #[default]
     Main,
+    /// A panel on the window ([`Ui::panel`]) or a card's rows ([`Ui::card`]): the list, the details pane,
+    /// Settings' rows, a half of a theme's editor.
+    Panel,
     /// A dialog or a sheet.
     Secondary,
     /// A popover, a menu, a tooltip, the command palette.
@@ -35,7 +38,8 @@ pub struct Tokens {
 /// What a look draws with on each ground but [`Ground::Main`], whose tokens are the look's own.
 #[derive(Clone)]
 pub struct Grounds {
-    /// `None`: as on the window. So is `raised`.
+    /// `None`: as on the window. So are `secondary` and `raised`.
+    pub panel: Option<Tokens>,
     pub secondary: Option<Tokens>,
     pub raised: Option<Tokens>,
     /// The ink of every text and icon on a chosen row, by the ground its list is on, for a look whose
@@ -45,7 +49,7 @@ pub struct Grounds {
 
 impl Default for Grounds {
     fn default() -> Self {
-        Self { secondary: None, raised: None, chosen: |_| None }
+        Self { panel: None, secondary: None, raised: None, chosen: |_| None }
     }
 }
 
@@ -66,6 +70,7 @@ impl Ui {
         let mut ui = Ui { ground, ..self.clone() };
         let tokens = match ground {
             Ground::Main => main,
+            Ground::Panel => looks.panel.as_ref().unwrap_or(main),
             Ground::Secondary => looks.secondary.as_ref().unwrap_or(main),
             Ground::Raised => looks.raised.as_ref().unwrap_or(main),
             Ground::Chosen => {
@@ -108,6 +113,7 @@ impl Ground {
     pub fn mark(self) -> &'static str {
         match self {
             Ground::Main => "on Main",
+            Ground::Panel => "on Panel",
             Ground::Secondary => "on Secondary",
             Ground::Raised => "on Raised",
             Ground::Chosen => "on Chosen",

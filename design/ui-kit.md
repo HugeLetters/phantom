@@ -144,7 +144,8 @@ reads the variant.
 
 | `Ground` | What makes it |
 |---|---|
-| `Main` | the window, its panels and cards |
+| `Main` | the window itself: under the toolbar, the status bar, Settings' headings |
+| `Panel` | `ui.panel`: the list and the details pane, empty or not · `ui.card`: Settings' rows · a half of a theme's editor |
 | `Secondary` | a dialog, a sheet |
 | `Raised` | a popover, a menu, a tooltip, the command palette |
 | `Chosen` | a selected row, a list's chosen item |
@@ -157,7 +158,8 @@ reads the variant.
   `ui.ground()`, never what color is under it.
 
 `tests::grounds` holds every text and icon in the headless scenes to it, so a new surface needs a scene.
-The Ground part of the table above is the window's own background, which makes `Main`.
+The Ground part of the table above is the window's own background, which makes `Main`. So a style can tell
+a text straight on the window (a Settings heading) from the same text on a panel ("No torrents").
 
 ### Text: what it is, not how it looks
 
@@ -414,13 +416,13 @@ each `place` as before the kit, with the unifications the user chose (`742bb9fb`
 
 | Use | Code | Shape · ground | Phantom's place |
 |---|---|---|---|
-| Torrent list | `views/table.rs` | row · Main, several | `List` |
-| Files list | `views/details.rs` | row · Main, several | `List` |
+| Torrent list | `views/table.rs` | row · Panel, several | `List` |
+| Files list | `views/details.rs` | row · Panel, several | `List` |
 | Folder browser | `views/folders.rs` | row · Secondary | `Folders` |
 | App icon list | `ui/sheet.rs` `list_row` | row · Secondary, in use | `Icons` |
 | Command palette | `ui/palette.rs` | item · Raised | `Palette` |
-| Details tabs | `ui/tabs.rs` `Ui::tab` (was the `tab` slot) | tab · Main | `PaneTab` |
-| Segmented choice | `ui/sheet.rs` `choice`, its indicator too | segment · Main, slides | `Choice` |
+| Details tabs | `ui/tabs.rs` `Ui::tab` (was the `tab` slot) | tab · Panel | `PaneTab` |
+| Segmented choice | `ui/sheet.rs` `choice`, its indicator too | segment · Panel, slides | `Choice` |
 | Hex's sRGB / P3 | `ui/color_picker.rs` `space_switch`, its indicator too | segment · Raised, slides | `Space` |
 
 Still rune-kit's, with no hook for an app's highlight at rune 343b304: menus (`Menu`) and the

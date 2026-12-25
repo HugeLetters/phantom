@@ -628,7 +628,7 @@ mod tests {
             assert!(contrast(hovered.ink, red()) < 1.001 && hovered.zigzag == red(), "muted {muted}");
         }
         // Chosen in the window's lists, and in a dialog's.
-        for (list, muted) in [Ground::Main, Ground::Secondary].into_iter().flat_map(|g| [(g, false), (g, true)]) {
+        for (list, muted) in [Ground::Panel, Ground::Secondary].into_iter().flat_map(|g| [(g, false), (g, true)]) {
             let ui = ui.on(list).on(Ground::Chosen).into_owned();
             for (state, e, dis) in [("hovered", 1.0, 0.0), ("off", 0.0, 1.0)] {
                 let q = QuietColors::of(&ui, muted, e, dis);
