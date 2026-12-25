@@ -190,8 +190,10 @@ pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: b
     let e = hov.max(0.0);
     let m = e.min(1.0);
     let pressed_k = prs.clamp(0.0, 1.0);
-    let mut scale = 1.0 + 0.08 * e + 0.03 * foc * (1.0 - m);
-    let mut turn = tilt(seed, 0.04, 0.11) * e;
+    // The panes' round (`P5_PANES`) needs the swell and the tilts the app has: the spec's.
+    let (swell, least, most) = if std::env::var_os("P5_PANES").is_some() { (0.064, 0.032, 0.088) } else { (0.08, 0.04, 0.11) };
+    let mut scale = 1.0 + swell * e + 0.03 * foc * (1.0 - m);
+    let mut turn = tilt(seed, least, most) * e;
     // Pressed, the button shrinks and tilts less; let go, it swells back up and re-tilts.
     scale += (0.92 - scale) * pressed_k;
     turn += (tilt(seed, 0.02, 0.05) - turn) * pressed_k;

@@ -5,6 +5,9 @@
 //! statuses), `app-states`, `pairs` (a pair's row in every state), `roles`, and `titles` (as
 //! round 3's comparison laid them out).
 
+mod panes;
+
+pub use panes::reach;
 use rune::Pixels;
 
 use super::grounds::{self, Dir};
@@ -1033,7 +1036,11 @@ fn main_window(s: &S, data: Data) -> El {
         .child(el().size(24.0, 30.0).child(layer(burger, 24.0, 30.0)))
         .child((PARTS.field)(s, inner - used, "Paste a magnet link, .torrent URL or info hash"))
         .child((PARTS.button)(s, "add", "ADD", true, Look::Disabled))
-        .child((PARTS.button)(s, "open", "ADD FILE…", false, Look::Idle));
+        .child((PARTS.button)(s, "open", "ADD FILE…", false, match env("P5_TOOL").as_deref() {
+            Some("hover") => Look::Hover,
+            Some("press") => Look::Press,
+            _ => Look::Idle,
+        }));
     root = root.child(at(bar, pad, 12.0));
     // Collapsed, the header is all of the pane: its box, 20 under the list's and 46 off the window's foot.
     const HEADER: f32 = 36.0;
@@ -1399,6 +1406,10 @@ pub fn scene(s: &mut S) {
     if env("P5_SCENE").as_deref() == Some("icons") {
         s.selected = Some(0);
     }
+    // Which hover of a button it is: each tilts its own way.
+    if let Some(n) = env("P5_SEED") {
+        s.activations = n.parse().expect("a number");
+    }
 }
 
 pub fn view(s: &S, reduced: bool) -> El {
@@ -1416,6 +1427,8 @@ pub fn view(s: &S, reduced: bool) -> El {
         Some("empty") => main_window(s, Data::Empty),
         Some("stars") => grounds::stars_alone(reduced),
         Some("compare") => grounds::compare(|| main_window(s, Data::Usual), || settings(s)),
+        Some("panes") => panes::window(s),
+        Some("panes-compare") => panes::compare(s),
         Some("statuses") => main_window(s, Data::Statuses),
         Some("roles") => roles(),
         Some("titles") => titles(),

@@ -345,6 +345,9 @@ fn system_fonts() -> &'static [&'static [u8]] {
 }
 
 fn main() {
+    if std::env::var_os("P5_REACH").is_some() {
+        return foundation::text_r4::reach();
+    }
     if std::env::var_os("P5_BENCH").is_some() {
         return bench::run();
     }
