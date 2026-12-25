@@ -85,7 +85,7 @@ fn each_kind_is_set_as_its_look_says() {
     assert_ne!(name(false), name(true));
 }
 
-/// The widest figures the list shows fit its fixed columns whole, at the padding the style leaves.
+/// The widest figures the list shows fit its fixed columns whole, with the padding before them.
 #[test]
 fn the_widest_figures_fit_their_columns() {
     let mut rt = in_style_with(&THIEVES, long_status());
@@ -94,7 +94,8 @@ fn the_widest_figures_fit_their_columns() {
     let ui = ui();
     for (value, column) in [("1023.9 MiB", 84.0), ("1023.9 MiB/s", 92.0)] {
         let width = ui.text(Role::Value, value).column().width();
-        let room = column - 2.0 * ui.spacing().cell_pad;
+        // Rounded as the parts' boxes are.
+        let room = column - ui.spacing().cell_pad + 0.5;
         assert!(width <= room, "{value}: {width} in {room}");
     }
 }

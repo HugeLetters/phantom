@@ -183,7 +183,9 @@ fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
                 // A column dragged narrow cuts each part in its box.
                 if cut { t.truncate().max_w(w.ceil()).min_w(0.0) } else { t.w(w) }
             });
-            row().items_baseline().h(s.line).min_w(0.0).children(parts.collect::<Vec<_>>())
+            let row = row().items_baseline().h(s.line).min_w(0.0).children(parts.collect::<Vec<_>>());
+            // In a column, the heavy figures may reach into the padding before them ("1023.9 MiB/s").
+            if cut { row.ml(-ui.spacing().cell_pad) } else { row }
         }
         Kind::Ransom(base) => ransom(ui, d, shown, &s, base, ink),
     }
