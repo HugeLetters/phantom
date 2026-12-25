@@ -1,4 +1,4 @@
-//! The window's backgrounds (#1012, rounds 1 and 2): what lies behind Phantom Thieves' main window, its
+//! The window's backgrounds (#1012, rounds 1 to 3): what lies behind Phantom Thieves' main window, its
 //! panes and Settings, in three directions. `P5_GROUND` picks one, and without it everything is
 //! drawn as text round 5 left it:
 //! - `1` **still rays:** the red with its rays, deeper and standing still; the list, the pane and
@@ -27,24 +27,33 @@ thread_local! {
     /// A board draws several directions in one picture.
     static FORCED: std::cell::Cell<Option<Dir>> = const { std::cell::Cell::new(None) };
     static FORCED_STARS: std::cell::Cell<Option<Stars>> = const { std::cell::Cell::new(None) };
+    /// The boxes (left, top, right, bottom) the next [`Dir::window`] shows nothing through, so that no moving
+    /// stars are worked out there.
+    static HIDDEN: std::cell::Cell<Vec<[f32; 4]>> = const { std::cell::Cell::new(vec![]) };
+}
+
+pub fn hide(boxes: Vec<[f32; 4]>) {
+    HIDDEN.set(boxes);
 }
 
 pub fn dir() -> Dir {
     FORCED.get().unwrap_or_else(|| match env("P5_GROUND").as_deref() {
         None => Dir::Today,
         Some("1") => Dir::Rays,
-        Some("2" | "A" | "B" | "C") => Dir::Poster,
+        Some("2" | "A" | "B" | "C" | "V1" | "V2") => Dir::Poster,
         Some("3") => Dir::Slash,
-        Some(d) => panic!("P5_GROUND: 1-3 or A-C, not {d}"),
+        Some(d) => panic!("P5_GROUND: 1-3, A-C, V1 or V2, not {d}"),
     })
 }
 
-/// The torn poster's star pattern: round 2's A, B or C, or round 1's one big star.
+/// The torn poster's star pattern: round 3's V1 or V2, round 2's A, B or C, or round 1's one big star.
 fn star_pattern() -> Stars {
     FORCED_STARS.get().unwrap_or_else(|| match env("P5_GROUND").as_deref() {
         Some("A") => Stars::Game,
         Some("B") => Stars::Quiet,
         Some("C") => Stars::Repeat,
+        Some("V1") => Stars::Slight,
+        Some("V2") => Stars::More,
         _ => Stars::One,
     })
 }
@@ -144,6 +153,7 @@ impl Dir {
     /// are two; `stars_too` where nothing is read in the lower right corner; `t` the time since the window opened, `pane` since the details pane did.
     pub fn window(self, (w, h): (f32, f32), gap: Option<f32>, stars_too: bool, t: f32, pane: f32, reduced: bool) -> El {
         let full = boxed(w, h);
+        let mut moving = None;
         let sh = match self {
             Dir::Today => Shape::new().fill(full, red()),
             Dir::Rays => {
@@ -175,15 +185,19 @@ impl Dir {
             Dir::Poster => {
                 // The black shard with its stars; the wall and the off-white shard then cover what sticks out.
                 let dark = vec![[w * 0.60, 0.0], [w, 0.0], [w, h], [w * 0.26, h]];
-                let mut sh = Shape::new().fill(full.clone(), black());
-                sh = match star_pattern() {
-                    Stars::One => stars(sh, [w - 96.0, 34.0], 26.0, w * 1.25, 34.0, 13.0, 0.24, hex("#33302f"), &dark),
+                let (pattern, hidden) = (star_pattern(), HIDDEN.take());
+                moving = pattern.shaded((w, h), [w * 0.655 + 5.0, w * 0.335 + 5.0], &hidden, reduced);
+                let sh = Shape::new();
+                let sh = match pattern {
+                    // They lie under this shape, with the same black edge.
+                    _ if moving.is_some() => sh,
+                    Stars::One => stars(sh.fill(full, black()), [w - 96.0, 34.0], 26.0, w * 1.25, 34.0, 13.0, 0.24, hex("#33302f"), &dark),
                     // A black edge along the off-white shard, so the stars' lines don't run into it.
                     pattern => pattern
-                        .draw(sh, (w, h), &dark)
+                        .draw(sh.fill(full, black()), (w, h), &dark, reduced)
                         .fill(vec![[w * 0.60, 0.0], [w * 0.655 + 5.0, 0.0], [w * 0.335 + 5.0, h], [w * 0.26, h]], black()),
                 };
-                sh = sh.fill(vec![[0.0, 0.0], [w * 0.60, 0.0], [w * 0.26, h], [0.0, h]], self.ground_red());
+                let mut sh = sh.fill(vec![[0.0, 0.0], [w * 0.60, 0.0], [w * 0.26, h], [0.0, h]], self.ground_red());
                 // The wall's own shadows: two broad cuts a shade deeper.
                 for q in [
                     vec![[0.0, h * 0.10], [w * 0.20, 0.0], [w * 0.27, 0.0], [0.0, h * 0.42]],
@@ -219,7 +233,10 @@ impl Dir {
                 sh
             }
         };
-        layer(sh, w, h)
+        match moving {
+            Some(stars) => el().size(w, h).child(stars).child(layer(sh, w, h)),
+            None => layer(sh, w, h),
+        }
     }
 
     /// The sheet a pane's content lies on, `w` × `h` from the shape's origin. `at` is how far down the
@@ -359,13 +376,16 @@ fn put(e: El, x: f32, y: f32) -> El {
     e.pin(Some(x), Some(y), None, None)
 }
 
-/// The torn poster's three star patterns side by side: `main` above, `settings` below. 1980 × 878.
+/// B, V1 and V2 side by side: `main` above, `settings` below. 1980 × 878.
 pub fn compare(main: impl Fn() -> El, settings: impl Fn() -> El) -> El {
     let mut e = el().size(1980.0, 878.0).fill(hex("#5a5a5a"));
     let k = 0.6667;
     let (ww, wh) = crate::win();
-    let versions =
-        [(Stars::Game, "A  Scattered, the game's colours"), (Stars::Quiet, "B  Scattered, quiet"), (Stars::Repeat, "C  Repeating, quiet")];
+    let versions = [
+        (Stars::Quiet, "B, as it was: one brightness"),
+        (Stars::Slight, "V1  Four brightnesses, very slight"),
+        (Stars::More, "V2  Four brightnesses, a little stronger"),
+    ];
     for (i, (p, t)) in versions.into_iter().enumerate() {
         let x = 15.0 + i as f32 * 655.0;
         e = e.child(put(note(t.into(), 20.0, hex("#ffffff")), x, 8.0));
@@ -381,8 +401,11 @@ pub fn compare(main: impl Fn() -> El, settings: impl Fn() -> El) -> El {
 }
 
 /// The pattern alone over the whole window, and nothing else.
-pub fn stars_alone() -> El {
+pub fn stars_alone(reduced: bool) -> El {
     let (w, h) = crate::win();
     let full = boxed(w, h);
-    layer(star_pattern().draw(Shape::new().fill(full.clone(), black()), (w, h), &full), w, h)
+    if let Some(e) = star_pattern().shaded((w, h), [0.0, 0.0], &[], reduced) {
+        return el().size(w, h).child(e).instant_changes();
+    }
+    layer(star_pattern().draw(Shape::new().fill(full.clone(), black()), (w, h), &full, reduced), w, h)
 }

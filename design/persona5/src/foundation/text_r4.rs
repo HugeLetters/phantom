@@ -1000,6 +1000,11 @@ fn main_window(s: &S, data: Data) -> El {
         (PARTS.background)(s, win_w, win_h)
     } else {
         let gap = 54.0 + 48.0 + rows as f32 * TORRENT_H + d.gap() / 2.0 - 3.0;
+        // Well inside the panes and the status bar, whose edges aren't level.
+        let (l, r) = (PADL + 8.0, win_w - PADL - 16.0);
+        let list = [l, 62.0, r, if open { gap - 18.0 } else { gap - 28.0 }];
+        let bar = [0.0, win_h - 30.0, win_w, win_h];
+        grounds::hide(if open { vec![list, [l, gap + 18.0, r, win_h - 56.0], bar] } else { vec![list, bar] });
         d.window((win_w, win_h), open.then_some(gap), data == Data::Empty, s.t, s.t - opened, REDUCED.get()).instant_changes()
     });
     root = root.child(d.status_band((win_w, win_h)));
@@ -1371,7 +1376,7 @@ pub fn view(s: &S, reduced: bool) -> El {
         Some("lists") => main_window(s, Data::Hard),
         Some("long") => main_window(s, Data::Long),
         Some("empty") => main_window(s, Data::Empty),
-        Some("stars") => grounds::stars_alone(),
+        Some("stars") => grounds::stars_alone(reduced),
         Some("compare") => grounds::compare(|| main_window(s, Data::Usual), || settings(s)),
         Some("statuses") => main_window(s, Data::Statuses),
         Some("roles") => roles(),

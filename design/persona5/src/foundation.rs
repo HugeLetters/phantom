@@ -9,7 +9,7 @@
 //! zero opacity and inert.
 
 pub mod grounds;
-mod star_field;
+pub mod star_field;
 pub mod text_r1;
 pub mod text_r4;
 mod titled;

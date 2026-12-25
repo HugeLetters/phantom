@@ -5,6 +5,7 @@
 //! `themes` fills in [`Parts`]; this file lays the parts out the way Phantom's window is laid out
 //! (toolbar, list, status bar), and as a component sheet.
 
+mod bench;
 mod common;
 mod destructive;
 mod foundation;
@@ -295,7 +296,9 @@ fn view(s: &S, cx: &mut Cx<S>) -> El {
 }
 
 fn poll(s: &mut S, t: f64, _: &mut Tx) -> bool {
-    s.t = t as f32;
+    // The stars start as the stills are taken; `P5_HOLD` keeps everything else there.
+    foundation::star_field::set_clock((t - 1.6).max(0.0));
+    s.t = if std::env::var_os("P5_HOLD").is_some() { 1.6 } else { t as f32 };
     foundation::tick(s);
     // A sketch: the motion is driven by time, so draw every frame.
     true
@@ -342,6 +345,9 @@ fn system_fonts() -> &'static [&'static [u8]] {
 }
 
 fn main() {
+    if std::env::var_os("P5_BENCH").is_some() {
+        return bench::run();
+    }
     let spec = AppSpec {
         poll: Some(poll),
         fonts: system_fonts(),
