@@ -2108,6 +2108,27 @@ async fn valid_pack(dir: &Path) -> AddSource {
     AddSource::TorrentFile(created.as_bytes().unwrap().to_vec())
 }
 
+/// A .torrent of a folder holding one file (`info.files` with one entry) has that file in the folder
+/// `info.name` (BEP 3): one already there is found, not downloaded again beside the folder (#1426).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_of_a_folder_with_one_file_keeps_it_in_its_folder() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("movie")).unwrap();
+    std::fs::write(downloads.join("movie/movie.bin"), vec![1; 65536]).unwrap();
+    let options = librqbit::CreateTorrentOptions { name: None, trackers: vec![], piece_length: Some(16384) };
+    let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
+    let created = librqbit::create_torrent(&downloads.join("movie"), options, &spawner).await.unwrap();
+    let source = AddSource::TorrentFile(created.as_bytes().unwrap().to_vec());
+
+    let id = add(&engine, &downloads, source, true).await.unwrap().id;
+
+    assert_eq!(engine.details(id).await.unwrap().location, downloads.join("movie"), "in its own folder");
+    wait_for(&engine, id, Status::Done { reached: None }).await;
+    engine.stop().await;
+}
+
 /// A Check the person asks of a torrent Done, cancelled, puts it back as it was (rule 5): Done, with
 /// what it had, added back to librqbit with those pieces, not checked in full (which, the gate held,
 /// would show Checking). The pieces were kept in memory only; nothing else is stored.
