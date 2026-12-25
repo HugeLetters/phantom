@@ -19,6 +19,7 @@ stills() {
     snap $v-main-640 640x320
     snap $v-main-720 720x600
     P5_DATA=long snap $v-long
+    P5_DATA=long P5_ON=16 snap $v-foot
     P5_DATA=empty snap $v-empty
     P5_DATA=empty snap $v-empty-640 640x320
     P5_DATA=drag P5_PANE=94 snap $v-least
@@ -70,9 +71,12 @@ film() {
   local k; for k in 0 230 300 400 560 700 1000 $((n - 1)); do
     cp film/"$(printf 'frame_%04d.png' $((first + k)))" "$OUT/$name-frame-$k.png"
   done
-  # What must not move: the poster beside the panes, the list's sides, the details' foot. 1 is still.
+  # What must not move: the poster beside the panes, the list's sides, the details' foot. The most any pixel there
+  # differs from the first frame, over all of them, of 255.
   local at; for at in 10:1080:0:0 8:1080:1912:0 36:290:0:110 30:290:1890:110 36:36:0:1052 30:36:1890:1052; do
-    echo "STILL $name $at: $(ffmpeg -loglevel error -start_number "$first" -i film/frame_%04d.png -vf crop=$at -f framemd5 - | grep -v '#' | awk '{ print $NF }' | sort -u | wc -l) different pictures"
+    echo "STILL $name $at: $(ffmpeg -loglevel error -loop 1 -i film/"$(printf 'frame_%04d.png' "$first")" -start_number "$first" -i film/frame_%04d.png \
+      -filter_complex "[0]crop=$at,format=gray[a];[1]crop=$at,format=gray[b];[a][b]blend=all_mode=difference:shortest=1,signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-" \
+      -f null - | sed -n 's/.*YMAX=//p' | sort -n | tail -1) at most"
   done
   rm -rf film
 }

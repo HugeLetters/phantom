@@ -2,7 +2,8 @@
 //! details, in three shapes, laid out as the app lays them out (`gui/src/model/layout.rs`), at any height and
 //! while the gap between them is dragged. `P5_SCENE=panes`, with:
 //! - `P5_PANES`: `A` stepped slab, `B` one sheet cut in two, `C` crooked paper; `today` the app's before the round; `strips` was dropped;
-//! - `P5_DATA`: `usual`, `long` (fourteen torrents, no details), `empty`, `drag` (fourteen torrents and twelve files);
+//! - `P5_DATA`: `usual`, `long` (twenty torrents, no details), `empty`, `drag` (fourteen torrents and twelve files);
+//! - `P5_ON`: the selected row, counted from 0; the third without it;
 //! - `P5_PANE`: the height the gap was dragged to; without it the pane is as tall as the app makes it;
 //! - `P5_GRIP`: `plate`, `lips` or `none`, and `P5_GAP`: `rest`, `hover` or `drag`;
 //! - `P5_DRAG=1`: [`drag_at`]'s drag, played from 1.6 s, with its pointer;
@@ -80,6 +81,8 @@ const TOOL_MID: f32 = 25.0;
 const TOOL_MID_TODAY: f32 = 27.0;
 /// How far past the box's right the black reaches at least, at any row: the band ends 2 inside it.
 const BLACK: f32 = 5.0;
+/// The one sheet's cut corner at the foot.
+const CUT: f32 = 16.0;
 const LEAST: f32 = ONE + HEAD + ROW;
 
 /// The most the pane may take of `room`.
@@ -245,11 +248,13 @@ fn sheet(v: Ver, p: Place) -> Sheet {
             let right = |y: f32| w + BLACK + 3.5 * (1.0 - u(y));
             let wide = |y: f32| (5.0 - 2.4 * u(y), 2.4 + 2.4 * u(y));
             let (first, last) = (!p.details, p.details || !p.gap);
-            let (c, d) = (15.0, 22.0);
-            let (lt, rt) = (wide(0.0), wide(h));
+            let (c, d) = (15.0, CUT);
+            // Each side's rim is measured where the side ends, so it's the same line at any height.
+            let right_rim = [wide(0.0).1, wide(if last { h - d } else { h }).1];
+            let left_rim = [wide(h).0, wide(if first { c } else { 0.0 }).0];
             // From the top left, clockwise: top, right side, (cut corner,) foot, left side(, cut corner).
             let mut q: Pts = vec![if first { [left(0.0) + c, top[0]] } else { [left(0.0), top[0]] }, [right(0.0), top[1]]];
-            let mut rim = vec![[3.0, 3.0], [lt.1, rt.1]];
+            let mut rim = vec![[3.0, 3.0], right_rim];
             let mut edge = vec![1.2, 1.6];
             if last {
                 q.extend([[right(h - d), foot[1] - d], [right(h) - d, foot[1]]]);
@@ -261,7 +266,7 @@ fn sheet(v: Ver, p: Place) -> Sheet {
                 edge.push(1.2);
             }
             q.push([left(h), foot[0]]);
-            rim.push([rt.0, lt.0]);
+            rim.push(left_rim);
             edge.push(1.6);
             if first {
                 q.push([left(c), top[0] + c]);
@@ -436,7 +441,21 @@ fn listed() -> [Torrent; 6] {
 }
 
 /// The list's headings and rows, level, in a `w` × `h` box that cuts them at its foot.
-fn list(s: &S, v: Ver, w: f32, h: f32, count: usize) -> El {
+/// `rows` cut at their box's foot, level, and at the sides only where the pane's black ends, so that the band's end
+/// is whole. Over a cut corner the clip is rounded just inside the cut: nothing scrolled there lies on the rim.
+fn cut_rows(rows: El, w: f32, h: f32, corner: bool) -> El {
+    let out = 8.0;
+    let level = el().size(w + out + BLACK, h).clip_rounded(0.0).child(at(rows, out, 0.0));
+    if !corner {
+        return el().size(w, h).child(at(level, -out, 0.0));
+    }
+    // The least radius whose arc is inside a corner cut at 45°, begun above the rows so that only the foot has it.
+    let r = 1.0 + (CUT - 1.0) * (1.0 + std::f32::consts::FRAC_1_SQRT_2);
+    let round = el().size(w + out + BLACK, h + r).clip_rounded(r).child(at(level, 0.0, r));
+    el().size(w, h).child(at(round, -out, -r))
+}
+
+fn list(s: &S, v: Ver, w: f32, h: f32, count: usize, corner: bool) -> El {
     let shown: Vec<Torrent> = listed().into_iter().cycle().take(count).collect();
     // The last column's text ends 10 inside the box, as in the app.
     let (x0, cw) = (10.0, w - 20.0);
@@ -445,19 +464,20 @@ fn list(s: &S, v: Ver, w: f32, h: f32, count: usize) -> El {
     let mut rows = el().size(w, h - HEAD);
     // Three or more: the third is selected. The band's right end leans as much as the app's ever does; the pane's
     // black lets it end 5 points further right than today, so the last column's text is all on it.
-    if count > 2 {
-        let by = 2.0 * ROW;
+    let chosen = std::env::var("P5_ON").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+    if count > chosen {
+        let by = chosen as f32 * ROW;
         let right = if v == Ver::Today { w - 2.0 } else { w + 2.8 };
         let band = vec![[4.0, by + ROW / 2.0 + 2.0], [20.0, by + 2.0], [right, by], [right - 11.0, by + ROW - 3.0], [16.0, by + ROW - 1.0]];
         let sliver = moved(&living(w * 0.36, ROW - 8.0, 3.0, 1.3, 7), w * 0.6 - 8.0, by + 4.0);
         rows = rows.child(layer(Shape::new().fill(sliver, cyan()).fill(band, red()), w, h));
     }
     for (i, t) in shown.iter().enumerate().take(((h - HEAD) / ROW).ceil() as usize) {
-        let on = i == 2;
+        let on = i == chosen;
         let (ink, ground) = if on { (white(), red()) } else { (paper(), black()) };
         let step = step_offset(i);
         let mut r = el().size(cw + 8.0, ROW);
-        if !on && i + 1 < count && i != 1 {
+        if !on && i + 1 < count && i + 1 != chosen {
             let rule = Shape::new().line([0.0, ROW - 0.5], [cw + 6.0, ROW - 0.5], 1.0, LineCap::Butt, hex("#333333"));
             r = r.child(layer(rule, cw + 8.0, ROW));
         }
@@ -488,7 +508,8 @@ fn list(s: &S, v: Ver, w: f32, h: f32, count: usize) -> El {
         }
         rows = rows.child(at(r, x0, i as f32 * ROW));
     }
-    let mut e = el().size(w, h).child(at(rows.clip_rounded(0.0), 0.0, HEAD));
+    let rows = cut_rows(rows, w, h - HEAD, corner);
+    let mut e = el().size(w, h).child(at(rows, 0.0, HEAD));
     let mut heads = vec![("Name", x0 + 34.0, 200.0, false)];
     let mut x = x0 + name_w;
     for (t, c) in &columns {
@@ -522,7 +543,7 @@ const MORE_FILES: [(&str, f32, Kind, &str, &str, &str); 7] = [
 ];
 
 /// The details in a `w` × `h` box, `files` of them.
-fn details(s: &S, w: f32, h: f32, header: Header, files: usize) -> El {
+fn details(s: &S, w: f32, h: f32, header: Header, files: usize, corner: bool) -> El {
     let ink = paper();
     let mut e = el().size(w, h);
     let tabs = |e: El, x: f32, y: f32| {
@@ -589,7 +610,7 @@ fn details(s: &S, w: f32, h: f32, header: Header, files: usize) -> El {
             .child(at(row().h(rh).items_center().child(value(prio, "", ink)), name_w + cp + cs + 22.0, 0.0));
         rows = rows.child(at(r, 10.0, k as f32 * rh));
     }
-    e = e.child(at(rows.clip_rounded(0.0), 0.0, hy + HEAD));
+    e = e.child(at(cut_rows(rows, w, view, corner), 0.0, hy + HEAD));
     let heads = [
         ("File", 14.0, 120.0, false),
         ("Progress", 14.0 + name_w, 120.0, false),
@@ -655,7 +676,7 @@ pub fn window(s: &S) -> El {
     let room = end - TOP;
     let (count, files) = match data {
         Show::Usual => (6, 5),
-        Show::Long => (14, 0),
+        Show::Long => (20, 0),
         Show::Empty => (0, 0),
         Show::Drag => (14, 12),
     };
@@ -700,12 +721,12 @@ pub fn window(s: &S) -> El {
 
     let list_h = pane.map_or(room, |(h, _)| room - GAP - h);
     let at_list = Place { w, h: list_h, y: TOP, end, details: false, gap: pane.is_some() };
-    let content = if count == 0 { nothing(w, list_h) } else { list(s, v, w, list_h, count) };
+    let content = if count == 0 { nothing(w, list_h) } else { list(s, v, w, list_h, count, v == Ver::OneSheet && pane.is_none()) };
     root = root.child(at(el().size(w, list_h).child(sheet(v, at_list).draw(w, list_h, lips)).child(content), MARGIN, TOP));
     if let Some((h, header)) = pane {
         let y = end - h;
         let place = Place { w, h, y, end, details: true, gap: true };
-        let e = el().size(w, h).child(sheet(v, place).draw(w, h, lips)).child(details(s, w, h, header, files));
+        let e = el().size(w, h).child(sheet(v, place).draw(w, h, lips)).child(details(s, w, h, header, files, v == Ver::OneSheet));
         root = root.child(at(e, MARGIN, y));
         // Nothing to grab with where the room is too small for a pane.
         if grip_kind() == "plate" && v != Ver::Today {
