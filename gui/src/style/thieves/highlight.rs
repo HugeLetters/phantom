@@ -107,6 +107,8 @@ struct Doing {
     hovered: bool,
     focused: bool,
     in_use: bool,
+    /// The window reduces motion: it's there at once.
+    still: bool,
     /// How far the drawing turns while it's chosen.
     tilt: f32,
     /// Where its row stands at rest, in a list whose rows step.
@@ -163,7 +165,7 @@ impl Moves for Springs {
     fn step(&mut self, now: f64) -> bool {
         let d = self.doing;
         let amount = |b: bool| f32::from(u8::from(b));
-        let go = |g: &mut Glide, target: f32, spring: Spring| g.toward(target, spring, now);
+        let go = |g: &mut Glide, target: f32, spring: Spring| if d.still { g.land(target, now) } else { g.toward(target, spring, now) };
         self.at = Shown {
             hover: go(&mut self.hovered, amount(d.hovered), HOVER).clamp(0.0, 1.0),
             band: go(&mut self.chosen, amount(d.chosen), if d.chosen { SELECT } else { DESELECT }),
@@ -340,6 +342,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         hovered,
         focused: f.focused && !h.indicator,
         in_use: f.in_use && !chosen,
+        still: ui.reduced_motion(),
         tilt: if in_list { tilt(band_seed, 0.0032, 0.0096) } else { 0.0 },
         step: steps.then(|| step(h.index)),
     };

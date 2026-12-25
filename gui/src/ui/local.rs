@@ -302,6 +302,12 @@ impl Glide {
         self.at
     }
 
+    /// Lands on `target` at once.
+    pub fn land(&mut self, target: f32, now: f64) -> f32 {
+        *self = Glide { at: target, speed: 0.0, stepped: now, started: true, resting: true };
+        target
+    }
+
     /// Whether it has landed.
     pub fn rests(&self) -> bool {
         self.resting
