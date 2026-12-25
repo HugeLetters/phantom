@@ -1436,7 +1436,9 @@ fn phantom_thieves_icon_buttons_take_the_pointer_wherever_phantoms_do() {
     };
     // Points half a point apart around each button's middle.
     let offsets = |n: i32| (-n..n).map(|i| i as f32 / 2.0 + 0.25);
-    for key in ["main-menu-button", "toggle-button-0"] {
+    // macOS has its menu bar, and no ☰.
+    let menu = (!cfg!(target_os = "macos")).then_some("main-menu-button");
+    for key in menu.into_iter().chain(["toggle-button-0"]) {
         let ((x, y), (px, py)) = (middle(&ours, key), middle(&theirs, key));
         let points: Vec<_> = offsets(40)
             .flat_map(|dx| offsets(30).map(move |dy| (dx, dy)))
