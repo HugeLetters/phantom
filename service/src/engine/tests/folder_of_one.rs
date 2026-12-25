@@ -257,8 +257,9 @@ async fn listed_before(dir: &Path, downloads: &Path, name: Option<&str>, files: 
 /// destination, nor the person's in it. It leaves the list, and no undo of it is saved that a start refuses.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_listed_before_with_no_place_of_its_own_touches_nothing() {
+    type Act = (&'static str, fn(&Path) -> TorrentCommand);
     let elsewhere = |dir: &Path| move_to(&dir.join("elsewhere"));
-    let acts: [(&str, fn(&Path) -> TorrentCommand); 7] = [
+    let acts: [Act; 7] = [
         ("resume", |_| TorrentCommand::Resume),
         ("check", |_| TorrentCommand::Check),
         ("rename", |_| rename("Film")),
