@@ -258,7 +258,10 @@ pub(super) fn line(glyphs: &[Glyph], ink: Color, ground: Color, height: f32) -> 
     let Some(first) = glyphs.first() else { return el().h(height).a11y_hidden() };
     let content: String = glyphs.iter().map(|g| g.text.as_str()).collect();
     let (mut spans, mut families, mut boxes) = (Vec::new(), Vec::new(), Vec::new());
-    let mut start = 0;
+    // The boxed letter's box is an element behind the text: a span's background would be as tall as the
+    // font's ascent and descent, taller than the line.
+    let mut behind = None;
+    let (mut start, mut x) = (0, 0.0);
     for g in glyphs {
         let range = start..start + g.text.len();
         start = range.end;
@@ -269,11 +272,13 @@ pub(super) fn line(glyphs: &[Glyph], ink: Color, ground: Color, height: f32) -> 
         }
         if g.boxed {
             let pad = (g.width - rune::text::advance(&g.text, g.font)) / 2.0;
-            boxes.push((range, SpanBox::new().bg(ink).pad(pad).radius(0.0)));
+            boxes.push((range, SpanBox::new().pad(pad)));
+            behind = Some(el().absolute(x, 0.0).w(g.width).h(height).fill(ink));
         }
+        x += g.width;
     }
     let letters = text(content).font(first.font).spans(spans).span_families(families).span_boxes(boxes);
-    el().w(width(glyphs)).h(height).center().child(letters.a11y_hidden()).a11y_hidden()
+    el().w(width(glyphs)).h(height).center().children(behind).child(letters.a11y_hidden()).a11y_hidden()
 }
 #[cfg(test)]
 mod tests {
