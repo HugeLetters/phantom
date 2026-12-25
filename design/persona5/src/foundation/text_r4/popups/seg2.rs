@@ -182,7 +182,8 @@ fn control(v: usize, labels: &[&str], d: &Drawn) -> (El, f32) {
                 let chip = vec![[x + 9.0, 5.0], [x + cell - 5.0, 6.0], [x + cell - 9.0, H - 5.0], [x + 5.0, H - 6.0]];
                 let chip = posed_pts(&chip, pose(*p), mid(i));
                 let ground = g(if v == 1 { paper() } else { black() });
-                top = copies(top, &chip, p.hov).fill(chip, ground.alpha(p.hov.min(1.0)));
+                // Opaque from the first frame: the copies start right behind it.
+                top = copies(top, &chip, p.hov).fill(chip, ground);
             }
             let (y0, y1) = if v == 1 { (-1.5, H + 1.0) } else { (-3.5, H + 3.0) };
             let knob = vec![[knob_x + 7.0, y0], [knob_x + cell + 3.0, y0 + 1.6], [knob_x + cell - 5.0, y1], [knob_x - 2.0, y1 - 1.6]];
