@@ -2468,7 +2468,7 @@ fn a_row_offers_show_context_menu() {
         }
         v["children"].as_array()?.iter().find_map(|c| node(c, role, key))
     }
-    let tree = rt.accessibility_json();
+    let tree = serde_json::from_str(&rt.accessibility_json().to_string()).expect("JSON");
     let row = node(&tree, "row", "1").expect("row 1 in the accessibility tree");
     let actions = row["actions"].as_array().expect("its actions");
     assert!(actions.iter().any(|a| a == "context-menu"), "Show Context Menu: {actions:?}");
