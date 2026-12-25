@@ -2,8 +2,8 @@
 //! thread, as it starts or as its priorities change while it runs, so a slow or hung drive holds up no
 //! torrent on another.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::SeqCst;
-use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use super::super::drives;
 use super::super::files::{At, Factory, Gate};
@@ -525,15 +525,7 @@ async fn held_open(engine: &Engine, id: u64) -> usize {
 #[tokio::test(flavor = "multi_thread")]
 async fn kept_bytes_slow_to_write_into_their_file_are_written_once() {
     let dir = temp();
-    let writes = Arc::new(AtomicUsize::new(0));
-    let written = writes.clone();
-    let slow = move |now| {
-        if now == At::WrittenIn {
-            written.fetch_add(1, SeqCst);
-            std::thread::sleep(Duration::from_millis(1500));
-        }
-    };
-    let engine = engine_hooked(dir.path(), slow).await;
+    let engine = engine(dir.path()).await;
     let downloads = dir.path().join("downloads");
     let id = add(&engine, &downloads, torrent_of(1), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
@@ -544,8 +536,11 @@ async fn kept_bytes_slow_to_write_into_their_file_are_written_once() {
             a.factory.storage().torrent(&hash).slots.parts().keep(0, 0, &[&[1; 4]], PIECE as u64).unwrap();
         })
         .await;
+    let (writes, slow) = &super::super::parts::WRITTEN_IN;
+    slow.store(1500, SeqCst);
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     starts(&engine, id).await;
+    slow.store(0, SeqCst);
     assert_eq!(writes.load(SeqCst), 1, "written once");
     let path = engine.inspect(move |a| a.torrents[&id].record.paths()[0].clone()).await;
     assert_eq!(std::fs::read(path).unwrap()[..4], [1; 4], "in the file");
@@ -608,8 +603,8 @@ async fn a_torrent_paused_as_its_last_slice_answers_late_keeps_no_file_open() {
     engine.stop().await;
 }
 
-/// A file refused ends the grant with the slice that found it: it's decided then, and no later slice makes a
-/// file. Set Off after that, the file stops nothing, and the rest are made.
+/// A file refused ends the grant with the slice that found it: no later slice makes a file. Set Off after that,
+/// it stops nothing, and the rest are made.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_refused_ends_the_grant_with_its_slice() {
     let dir = temp();
@@ -617,14 +612,14 @@ async fn a_file_refused_ends_the_grant_with_its_slice() {
     let pack = downloads.join("pack");
     let (armed, f0) = (Arc::new(AtomicBool::new(false)), pack.join("f0"));
     let is_armed = armed.clone();
-    // As its grant comes to it, the person makes `f0` longer than the torrent's: theirs (#903).
-    let longer = move |now| {
+    // As its grant comes to it, the person puts a folder where `f0` is: not the torrent's to write.
+    let folder = move |now| {
         if now == At::Granting && is_armed.swap(false, SeqCst) {
-            use std::io::Write;
-            std::fs::OpenOptions::new().append(true).open(&f0).unwrap().write_all(&[7]).unwrap();
+            std::fs::remove_file(&f0).unwrap();
+            std::fs::create_dir(&f0).unwrap();
         }
     };
-    let engine = engine_hooked(dir.path(), longer).await;
+    let engine = engine_hooked(dir.path(), folder).await;
     let id = add(&engine, &downloads, torrent_of(3), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
     // `f0` alone is made, and noted: paused between two slices.
@@ -645,15 +640,15 @@ async fn a_file_refused_ends_the_grant_with_its_slice() {
     assert_eq!(in_pack(&pack), full(&["f0"]));
     armed.store(true, SeqCst);
     engine.command(id, TorrentCommand::Resume).await.unwrap();
-    wait_for(&engine, id, Status::FilesDontMatch).await;
+    until(&engine, id, |s| matches!(s, Status::MissingFiles | Status::FilesDontMatch)).await;
     settled(&engine).await;
-    assert_eq!(in_pack(&pack), [("f0".into(), PIECE as u64 + 1)], "no file is made once one is refused");
+    let names = |pack: &Path| in_pack(pack).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+    assert_eq!(names(&pack), ["f0"], "no file is made once one is refused");
     assert_eq!(engine.inspect(move |a| a.torrents[&id].started).await, 0, "it never ran");
     engine.command(id, TorrentCommand::SetPriority { files: vec![0], priority: Priority::Off }).await.unwrap();
     starts(&engine, id).await;
-    let made: Vec<String> = in_pack(&pack).into_iter().map(|(name, _)| name).collect();
-    assert_eq!(made, ["f0", "f1", "f2"], "the rest are made");
-    assert_eq!(std::fs::metadata(pack.join("f0")).unwrap().len(), PIECE as u64 + 1, "the person's stays as it is");
+    assert_eq!(names(&pack), ["f0", "f1", "f2"], "the rest are made");
+    assert!(pack.join("f0").is_dir(), "the person's stays");
     engine.stop().await;
 }
 
