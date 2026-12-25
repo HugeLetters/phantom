@@ -1,6 +1,6 @@
 //! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
-//! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, and a band tall enough for the
+//! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its texts, and a band tall enough for the
 //! button to swell and tilt in. Everything else is still Phantom's, its parent, drawn dark in Light and in Dark:
 //! the style has no settings. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
@@ -14,12 +14,14 @@ pub mod fonts;
 mod highlight;
 mod icon_button;
 mod icons;
-mod palette;
+mod lettering;
+pub(crate) mod palette;
 mod progress;
 mod shapes;
 mod slabs;
 mod surface;
 mod tabs;
+mod text;
 mod toggle;
 
 #[cfg(test)]
@@ -69,6 +71,7 @@ impl Style for Thieves {
                 progress_bar: Some(Rc::new(progress::bar)),
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
                 surface: Some(surface::block()),
+                text: Some(text::block()),
                 ..Default::default()
             },
             grounds: Grounds {

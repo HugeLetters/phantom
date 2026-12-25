@@ -330,7 +330,7 @@ fn samples(ui: &Ui) -> Vec<Text<'_>> {
 /// What the part says a text takes is what it takes, in Phantom's letters and in the stand-in's.
 #[test]
 fn a_text_measures_as_its_drawn() {
-    for style in [&PHANTOM as &'static dyn Style, &CUT_OUT] {
+    for style in [&PHANTOM as &'static dyn Style, &CUT_OUT, &crate::style::thieves::THIEVES] {
         let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui;
         for (i, ([_, _, w, h], text)) in rects(style, samples).into_iter().zip(samples(&ui)).enumerate() {
             assert!((h - text.height()).abs() < 0.6, "{} {i}: {h} tall, measured {}", style.id(), text.height());

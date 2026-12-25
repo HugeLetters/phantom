@@ -115,9 +115,11 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     let heading = |room: f32, tight: bool| {
         let text = ui.text(Role::Name, name).large().cut(Cut::Middle).room(room);
         if s.rename.editing(t.id) {
+            // What the closed name takes, which the room under the field keeps.
+            let closed = text.width();
             let text = text.plain();
             let reach = if tight { (text.width() + ui.spacing().field_text + CARET).min(room) } else { room };
-            return rename_field(s, ui, text, reach);
+            return rename_field(s, ui, text, closed, reach);
         }
         let hover = name_hover(text.is_cut());
         let heading = text.build().key("details-name").min_w(0.0).shrink();
@@ -254,7 +256,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
 /// (the 60 % cap), or short of the size in the one-line header; a long name scrolls inside it. Its
 /// tooltip, while the name typed is refused, is drawn by the window under the element keyed
 /// [`RENAME_FIELD`].
-fn rename_field(s: &Phantom, ui: &Ui, title: Text, room: f32) -> El {
+fn rename_field(s: &Phantom, ui: &Ui, title: Text, closed: f32, room: f32) -> El {
     let height = ui.spacing().pane_name_line + 2.0 * BOX_OUT;
     let field = ui
         .text_field("rename-field", &s.rename.field, "Name")
@@ -281,7 +283,12 @@ fn rename_field(s: &Phantom, ui: &Ui, title: Text, room: f32) -> El {
         .center_y()
         .min_w(0.0)
         .shrink()
-        .child(title.build().min_w(0.0).shrink().opacity(0.0))
+        .child({
+            // A style may set the closed name in wider letters than it's typed in: nothing beside it moves.
+            let wider = (closed - title.width()).abs() > 0.5;
+            let under = title.build().min_w(0.0).shrink().opacity(0.0);
+            if wider { under.w(closed) } else { under }
+        })
         .child(boxed)
         .child(ui.focus_goes_nowhere())
 }

@@ -87,8 +87,8 @@ pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle};
-#[cfg(test)]
 pub use text::{Plain, TextData, TextSize};
+pub(crate) use text::{shorten_end, shorten_path};
 #[cfg(test)]
 pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags};
 pub use text_field::{Editor, FieldData};

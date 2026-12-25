@@ -11,8 +11,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use rune::{El, Family, LineCap, Shape, Span, TextStyle, Transition, canvas, canvas_with, col, el, rich};
+use rune::{El, Family, LineCap, Shape, TextStyle, Transition, canvas, canvas_with, col, el};
 
+use super::lettering::{self, Base, Glyph};
 use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_muted};
 use super::shapes::{cover, inflate, moved, noise, turned};
 use super::slabs::{Content, Quad, ROOM, Recipe, slabs};
@@ -143,7 +144,9 @@ fn room(_: &Ui, data: &SurfaceData) -> Room {
 /// A title as it fits its bar: two lines at most, the name in it cut in its middle.
 struct Title {
     text: String,
-    font: TextStyle,
+    lines: Vec<Vec<Glyph>>,
+    /// A line's height.
+    line: f32,
     h: f32,
 }
 
@@ -154,14 +157,14 @@ impl Title {
         let name = &data.title[name];
         let whole = name.chars().count();
         for (i, size) in SIZES.into_iter().enumerate() {
-            let font =
-                TextStyle { line_height: (size * 1.1).round(), ..TextStyle::new(size, 800.0) }.family(Family::Named(fonts::GEOMETRIC));
+            let line = (size * 1.1).round();
             let set = |keep: usize| {
                 let text = format!("{before}{}{after}", middle_cut(name, keep));
-                let (_, h) = rune::text::measure(&text, &[], font, Some(w));
-                Title { text, font, h }
+                let lines = lettering::wrap(lettering::glyphs(data.title, &text, Base::Geometric, size, line), w);
+                let h = lines.len() as f32 * line;
+                Title { text, lines, line, h }
             };
-            let fits = |t: &Title| t.h <= 2.0 * font.line_height + 1.0;
+            let fits = |t: &Title| t.lines.len() <= 2 && t.lines.iter().all(|l| lettering::width(l) <= w + 1.0);
             let least = if i + 1 < SIZES.len() { NAME.min(whole) } else { 1 };
             if !fits(&set(least)) && i + 1 < SIZES.len() {
                 continue;
@@ -177,7 +180,6 @@ impl Title {
         unreachable!("the last size returns")
     }
 }
-
 /// `name` with its middle cut out, `keep` characters left.
 fn middle_cut(name: &str, keep: usize) -> String {
     let n = name.chars().count();
@@ -406,8 +408,9 @@ fn head(key: &str, frame: &Frame, whole: &str, close: Option<El>) -> El {
     let (w, h) = (frame.bar_w, frame.bar_h());
     let (bar, y) = frame.bar();
     let title = &frame.title;
-    let text = rich(title.text.clone(), Vec::<Span>::new()).key(format!("{key}-title")).font(title.font).color(black()).w(w - 28.0);
-    let text = if title.text == whole { text } else { text.label(whole.to_owned()).help(whole.to_owned()) };
+    let lines = title.lines.iter().map(|line| lettering::line(line, black(), paper(), title.line));
+    let text = col().key(format!("{key}-title")).w(w - 28.0).h(title.h).children(lines.collect::<Vec<_>>()).label(whole.to_owned());
+    let text = if title.text == whole { text } else { text.help(whole.to_owned()) };
     let bar = el()
         .size(w, h)
         .child(canvas(Shape::new().fill(bar, paper())).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert())
@@ -610,10 +613,6 @@ mod tests {
         let mut d = data(LONG, (960.0, 600.0), SurfacePlace::Dialog);
         d.name_in_title = Some(0..LONG.find(" is already").unwrap());
         let t = Title::fit(&d, 418.0);
-        assert!(
-            t.h <= 2.0 * t.font.line_height + 1.0 && t.text.contains('…') && t.text.ends_with(" is already in Downloads"),
-            "{}",
-            t.text
-        );
+        assert!(t.h <= 2.0 * t.line + 1.0 && t.text.contains('…') && t.text.ends_with(" is already in Downloads"), "{}", t.text);
     }
 }

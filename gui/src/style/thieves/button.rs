@@ -46,6 +46,7 @@
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 
 use super::fonts;
+use super::lettering::MIXED;
 use super::palette::{black, cyan, destructive, destructive_hatch, grey, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use crate::ui::wiring::Attach;
@@ -518,10 +519,6 @@ struct Room {
     h: f32,
     k: f32,
 }
-
-/// The faces some letters take instead of the rounded one, as the pause menu mixes them, each with
-/// its weight and cap height: the three bundled ones.
-const MIXED: [(&str, f32, f32); 3] = [(fonts::GEOMETRIC, 800.0, 0.70), (fonts::SERIF, 900.0, 0.72), (fonts::ROUNDED, 700.0, 0.72)];
 
 /// `word` as ransom letters in `ink` on a face of `ground`, as the sketch sets them: a serif
 /// capital, the rest rounded with some letters in other faces, each tilted a little; at least one
