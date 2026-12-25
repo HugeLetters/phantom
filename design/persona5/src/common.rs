@@ -66,7 +66,7 @@ pub fn jose_shop_yellow_glow() -> Color {
 }
 
 /// Jose's rounded face.
-pub const JOSE_SHOP_FAMILY: &str = ".SF Compact Rounded";
+pub const JOSE_SHOP_FAMILY: &str = "'.SF Compact Rounded'";
 
 /// The color an error is drawn in: the main color, or on Jose's navy the bars' red, so an
 /// error's status, number and bar all match.
@@ -103,9 +103,9 @@ pub fn faced(name: &'static str) -> &'static str {
     }
     match name {
         // Already the bundled faces.
-        n if n.starts_with("Besley") || n.starts_with("Jost") || n.starts_with("Nunito") => n,
+        n if n.starts_with("Besley") || n.starts_with("'Jost*'") || n.starts_with("Nunito") => n,
         "Superclarendon" | "Times New Roman" => "Besley",
-        "Futura" | "Impact" => "Jost*",
+        "Futura" | "Impact" => "'Jost*'",
         _ => "Nunito",
     }
 }
