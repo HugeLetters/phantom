@@ -2697,3 +2697,28 @@ async fn a_persons_one_piece_file_put_where_one_was_missing_isnt_written_after_a
     ];
     strictly(std::iter::repeat_n(Case { start: Start::Whole, peer: false, paused: false, before: None, steps }, WIDTH)).await;
 }
+
+/// The oracle's own failing case, with one file a slice.
+#[tokio::test(flavor = "multi_thread")]
+async fn repro_missing() {
+    let peers = Arc::new(Peers::start().await);
+    let mut failed = 0;
+    for n in 0..8 {
+        let steps = vec![
+            Step::By(By::Put { file: 2, kind: OnePiece }),
+            Step::Settle,
+            Step::Do(Do::Off { file: 2 }),
+            Step::Do(Do::Resume),
+            Step::PeerOpens,
+            Step::Settle,
+            Step::By(By::Put { file: 1, kind: Filled }),
+        ];
+        eprintln!("REPRO ---- run {n}");
+        let case = Case { start: Start::Nothing, peer: false, paused: false, before: None, steps };
+        if let Err(why) = fails(&peers, &case, false).await {
+            failed += 1;
+            eprintln!("REPRO run {n} failed: {why}");
+        }
+    }
+    eprintln!("REPRO {failed} of 8 failed");
+}

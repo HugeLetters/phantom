@@ -1487,6 +1487,7 @@ impl Actor {
         // What it made is noted before librqbit is let write, and before anything else is done to the torrent.
         self.note_made(id);
         let Ok((all, so_far)) = granted else { return Ok(false) };
+        eprintln!("REPRO slice: all {all}, refused {:?}", so_far.refused);
         if !all {
             self.grant_later(id, so_far);
             return Ok(false);
@@ -2071,6 +2072,24 @@ impl Actor {
         #[cfg(test)]
         self.hooks.size_check();
         let Some(seen) = seen else { return };
+        if let Observation::Files(disk) = &seen {
+            for (i, f) in disk.files.iter().filter(|(_, f)| f.is_missing()) {
+                let t = &self.torrents[&id];
+                eprintln!(
+                    "REPRO size check: file {i} missing: had {} shared {} noted {:?}, note {:?}, phase {:?}, granting {}",
+                    f.file.progress_bytes,
+                    f.shared,
+                    f.noted,
+                    t.record.notes.contains_key(i),
+                    t.lifecycle.phase,
+                    match &t.granting {
+                        granting::Slices::None => "none",
+                        granting::Slices::Wait(..) => "waits",
+                        granting::Slices::Next(_) => "next",
+                    }
+                );
+            }
+        }
         if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow the torrent's files");
         }
