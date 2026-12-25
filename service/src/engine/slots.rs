@@ -350,7 +350,9 @@ impl Slots {
     /// File `index`, just made for a grant, or found empty and taken by it: to be noted Made. Not if the grant was
     /// given up: it then stays empty, and is the torrent's to take only at a later grant (rule 2).
     fn granted_made(&self, index: usize, file: &std::fs::File, want: &Want) -> std::io::Result<()> {
-        let record = |made: Identity| drop(self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(index, made));
+        let record = |made: Identity| {
+            self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(index, made);
+        };
         // Before its first byte, as from then on it isn't empty: the one step a grant given up is refused at.
         let empty = Identity::of_file(file);
         want.asked.keep(|| empty.map(record))?;
