@@ -33,7 +33,8 @@
 //! without end only off the actor. A read holds it only to find the file, which stays open until the
 //! read ends. [`Slots::now`] is never
 //! held while a file is read, written, opened or closed, so neither [`Slots::each`] nor a handle's
-//! drop waits for a disk that another thread waits for. No lock is taken under it.
+//! drop waits for a disk that another thread waits for. No lock is taken under it but [`Slots::made`]'s, under
+//! which none is.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -272,7 +273,7 @@ impl Slots {
                     Ok(file) => {
                         #[cfg(test)]
                         self.at(super::storage::At::Made);
-                        if let Err(e) = self.granted_made(index, &file, want) {
+                        if let Err(e) = self.granted_made(&opening, index, &file, want) {
                             *slot = closed(file);
                             return Err(fail(e));
                         }
@@ -331,7 +332,7 @@ impl Slots {
         };
         // The torrent's once it writes it: noted as made.
         if granted == Grant::Adopt {
-            self.granted_made(index, &file, want).map_err(fail)?;
+            self.granted_made(&opening, index, &file, want).map_err(fail)?;
         }
         // Whether Phantom changes it here: then its note is to keep it as it is after, however this ends.
         let changes = meta.len() < want.size || self.parts.has(index);
@@ -345,7 +346,7 @@ impl Slots {
             }
         };
         if changes {
-            self.record(index, &file);
+            self.record(Some(&opening), index, &file);
         }
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
         let file = unshared(file).and_then(|f| self.file(path, f, true)).map_err(fail)?;
@@ -373,23 +374,28 @@ impl Slots {
 
     /// File `index`, just made for a grant, or found empty and taken by it: to be noted Made. If the grant was given
     /// up it stays empty, which a torrent added anew may take (rule 2).
-    fn granted_made(&self, index: usize, file: &std::fs::File, want: &Want) -> std::io::Result<()> {
+    fn granted_made(&self, opening: &Arc<Opening>, index: usize, file: &std::fs::File, want: &Want) -> std::io::Result<()> {
         // Before its first byte, as from then on it isn't empty: the one step a grant given up is refused at.
         // Recorded all the same: a torrent that goes on without it (it was set Off) is to know its own file.
-        self.record(index, file);
+        self.record(Some(opening), index, file);
         want.asked.keep(|| ())?;
         #[cfg(test)]
         self.at(super::storage::At::Lasting);
         let _ = super::storage::lasting(file, want.size);
         // And after it, which can change its inode (`storage::lasting`): given up meanwhile or not, as another
         // than it is it would be taken for a person's.
-        self.record(index, file);
+        self.record(Some(opening), index, file);
         Ok(())
     }
 
-    /// File `index` is as Phantom just left it, open as `file`: to be noted so ([`Slots::take_made`]).
-    fn record(&self, index: usize, file: &std::fs::File) {
-        if let Some(made) = Identity::of_file(file) {
+    /// File `index` is as Phantom just left it, open as `file`: to be noted so ([`Slots::take_made`]). Not one a grant
+    /// of `opening` left once the torrent's files were opened anew: it was removed, and added again since, maybe to
+    /// another folder, so its files are others.
+    fn record(&self, opening: Option<&Arc<Opening>>, index: usize, file: &std::fs::File) {
+        let Some(made) = Identity::of_file(file) else { return };
+        // Locked till it's recorded: what's recorded before an add is dropped as that ends (`Actor::add_finished`).
+        let now = self.lock();
+        if opening.is_none_or(|opening| now.as_ref().is_none_or(|now| Arc::ptr_eq(now, opening))) {
             self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(index, made);
         }
     }
@@ -398,7 +404,7 @@ impl Slots {
     pub fn was_made(&self, index: usize, file: &std::fs::File, size: u64) {
         // One that can't be (a full disk) stays empty, as its note has it.
         let _ = super::storage::lasting(file, size);
-        self.record(index, file);
+        self.record(None, index, file);
     }
 
     /// The files made, lengthened or given their kept bytes since this was last asked, by index.

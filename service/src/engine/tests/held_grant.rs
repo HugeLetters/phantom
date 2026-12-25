@@ -122,6 +122,27 @@ async fn a_set_prioritys_held_grant_holds_up_no_other_torrent() {
     held.engine.stop().await;
 }
 
+/// A slice that ends once its torrent was removed, and added again to another folder, says nothing of the files there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_torrents_late_slice_isnt_taken_for_the_one_added_again_elsewhere() {
+    let dir = temp();
+    let held = engine_holding(dir.path(), At::Made, LATER).await;
+    held.gate.0.hold(true);
+    let id = add(&held.engine, &held.downloads, torrent_of(3), false).await.unwrap().id;
+    held.waits().await;
+    held.answered(id, TorrentCommand::Remove).await.unwrap();
+    let again = add(&held.engine, &dir.path().join("again"), torrent_of(3), true).await.unwrap().id;
+    wait_for(&held.engine, again, Status::Paused).await;
+    assert!(held.gate.0.waiting(), "the slice is still held");
+    held.gate.0.hold(false);
+    assert!(eventually(15, || drives::ask(&held.downloads, || ()).is_ok()).await, "it's over");
+    settled(&held.engine).await;
+    assert_eq!(find(&held.engine, again).await.status, Status::Paused);
+    held.engine.command(again, TorrentCommand::Resume).await.unwrap();
+    starts(&held.engine, again).await;
+    held.engine.stop().await;
+}
+
 /// A torrent of `f0`, `f1`, `f2` between two slices of granting them, one a slice, as it starts: `f0` is made.
 struct Between {
     engine: Engine,
