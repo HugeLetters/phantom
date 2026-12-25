@@ -579,9 +579,13 @@ impl Info {
     /// own in a destination ([`Info::place`]), or a path of it takes a name of Phantom's own there
     /// ([`super::storage::phantoms`]), a move's staging, which it would share.
     pub fn addable(&self, magnet_name: Option<&str>) -> Result<(), String> {
-        let place = self.place(magnet_name).map_err(|why| why.to_string())?;
-        let own = if self.is_file { Path::new("") } else { place.as_path() };
-        let mut paths = self.files.iter().map(|f| own.join(&f.path));
+        self.usable(self.place(magnet_name))
+    }
+
+    /// Whether it can be at `place`, one of its own in a destination ([`Info::addable`]); why not, if it can't.
+    pub fn usable(&self, place: Result<Inside, Outside>) -> Result<(), String> {
+        let place = place.map_err(|why| why.to_string())?;
+        let mut paths = self.files.iter().map(|f| if self.is_file { place.as_path().to_owned() } else { place.as_path().join(&f.path) });
         match paths.find(|p| p.components().any(|c| super::storage::phantoms(c.as_os_str()))) {
             Some(path) => Err(format!("{} takes the name of a folder of Phantom's own", path.display())),
             None => Ok(()),
@@ -1159,11 +1163,12 @@ impl Store {
 }
 
 /// The info in `torrent`, a record's .torrent as it was read; why it can't be used, if it can't: it can't be read,
-/// or gives the record no place in its destination, by `place`. An older build could list one such.
+/// or gives the record no place in its destination, by `place`, or one of Phantom's own ([`Info::usable`]). An older
+/// build could list one such.
 fn info_of(torrent: Result<Vec<u8>, String>, place: impl Fn(&Info) -> Result<Inside, Outside>) -> Result<Info, String> {
     let info = torrent.and_then(|bytes| Info::parse(&bytes).map_err(|e| format!("its .torrent isn't one: {e:#}")));
     let info = info.map_err(|why| format!("its .torrent can't be read: {why}"))?;
-    place(&info).map_err(|why| why.to_string())?;
+    info.usable(place(&info))?;
     Ok(info)
 }
 

@@ -270,7 +270,7 @@ async fn one_listed_before_with_no_place_of_its_own_touches_nothing() {
     ];
     let one: &[odd::File] = &[("ep.mkv", 2 * PIECE, false)];
     let padding: &[odd::File] = &[(".pad/16384", PIECE, true)];
-    let names = [(Some(".."), one), (Some("../out"), one), (Some("."), one), (None, padding)];
+    let names = [(Some(".."), one), (Some("../out"), one), (Some("."), one), (None, padding), (Some(".phantom"), one)];
     let cases = names.into_iter().flat_map(|named| acts.map(|act| (named, act)));
     side_by_side(6, cases, |((name, files), (act, command))| async move {
         let what = format!("{name:?} {act}");
@@ -287,7 +287,11 @@ async fn one_listed_before_with_no_place_of_its_own_touches_nothing() {
         let Status::Error { failure: proto::TorrentFailure::AddAgainFailed { detail } } = find(&engine, id).await.status else {
             panic!("{what}: {:?}", find(&engine, id).await)
         };
-        let why = if name.is_some_and(|name| name.contains("..")) { "leads out of its destination" } else { "it has no name" };
+        let why = match name {
+            Some(".phantom") => "takes the name of a folder of Phantom's own",
+            Some(name) if name.contains("..") => "leads out of its destination",
+            _ => "it has no name",
+        };
         assert!(detail.contains(why), "{what}: {detail}");
         let done = engine.command(id, command(dir.path())).await;
         assert_eq!(done.is_ok(), matches!(act, "delete" | "remove"), "{what}: {done:?}");
@@ -307,6 +311,35 @@ async fn one_listed_before_with_no_place_of_its_own_touches_nothing() {
         engine.stop().await;
     })
     .await;
+}
+
+/// Review of #1438: an older build put the one file of a folder called the same (`ep.mkv/ep.mkv`) where the folder
+/// goes. It's missing in its folder, and Resume and Check say what's in the way. Renamed, the torrent has a folder of
+/// its own to download to; the file stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_where_the_folder_goes_is_named_and_a_rename_gets_past_it() {
+    let dir = temp();
+    let downloads = persons(dir.path());
+    let id = listed_before(dir.path(), &downloads, Some("ep.mkv"), &[("ep.mkv", 2 * PIECE, false)]).await;
+    let engine = engine(dir.path()).await;
+    wait_for(&engine, id, Status::MissingFiles).await;
+    let before = tree(&downloads);
+    for command in [TorrentCommand::Resume, TorrentCommand::Check] {
+        let what = format!("{command:?}");
+        let answer = engine.command(id, command).await;
+        settled(&engine).await;
+        let said = format!("{answer:?} {:?}", find(&engine, id).await.status);
+        assert!(said.contains("ep.mkv, where its folder goes") && !said.contains("os error"), "{what}: {said}");
+        assert_eq!(tree(&downloads), before, "{what}");
+    }
+    engine.command(id, rename("Episode")).await.unwrap();
+    moved(&engine, id).await;
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    wait_for(&engine, id, Status::Downloading).await;
+    granted(&engine, id).await;
+    assert_eq!(std::fs::read(downloads.join("ep.mkv")).unwrap(), odd::bytes(0), "the file stays");
+    assert!(downloads.join("Episode/ep.mkv").is_file());
+    engine.stop().await;
 }
 
 /// The same of one an older build removed or deleted, whose undo would put it back: refused before anything is.

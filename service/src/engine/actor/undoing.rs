@@ -346,9 +346,9 @@ impl Actor {
                 }
                 // Before anything goes back: an older build took one with no place in its destination (#1426).
                 if let Some(record) = self.coming(entry)
-                    && let Some(Err(why)) = record.info.as_ref().map(|info| record.place_by(info))
+                    && let Some(Err(detail)) = record.info.as_ref().map(|info| info.usable(record.place_by(info)))
                 {
-                    return Err(CantUndo::Failed { detail: why.to_string() });
+                    return Err(CantUndo::Failed { detail });
                 }
                 Some(saved.destination.clone())
             }

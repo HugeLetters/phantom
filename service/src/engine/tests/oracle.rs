@@ -9,8 +9,9 @@
 //!
 //! Its files are being streamed all along ([`World::play`]).
 //!
-//! The person has an empty folder in the destination too ([`World::mine`]): no torrent beside it takes it, whatever
-//! its .torrent calls it ([`Step::AddOdd`], #1426).
+//! The person has an empty folder in the destination too ([`World::mine`]), and a file in a folder ([`World::notes`]):
+//! no torrent beside them takes either, whatever its .torrent calls it ([`Step::AddOdd`], #1426), nor one called as the
+//! file's folder ([`MEETS`]) the file.
 //!
 //! What's known to fail is [`KNOWN_OPEN`], each with a named, ignored case below. A gate PR that closes
 //! one deletes its entry and moves its cases out of `open!`, to pass: those whose failure ends with
@@ -38,6 +39,15 @@ const SIZES: [usize; 3] = [24576, 36864, 28672];
 const WIDTH: usize = 12;
 /// How long what must happen may take, on a loaded machine too.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Folders called as the person's own that holds [`World::notes`]: a torrent's files go in beside it.
+const MEETS: [(Option<&str>, &[odd::File]); 3] = [
+    (Some("Theirs"), &[("ep.mkv", PIECE, false)]),
+    (Some("./Theirs/."), &[("ep.mkv", PIECE, false), ("in/b.mkv", PIECE, false)]),
+    (Some("Theirs"), &[(".pad/16384", PIECE, true)]),
+];
+/// What's in [`World::notes`].
+const NOTES: &[u8] = b"the person's";
 
 /// The torrent's own `file`: no zero in it.
 fn own(file: usize) -> Vec<u8> {
@@ -443,7 +453,7 @@ enum Step {
     During(Do, By),
     /// Another torrent, one file of it at b.mkv's path.
     AddOther,
-    /// A folder oddly named, or not at all: the `which`th of [`odd::REFUSED`], then of [`odd::KEPT`]. Added where the
+    /// A folder oddly named, or not at all: the `which`th of [`odd::REFUSED`], then of [`odd::KEPT`], then of [`MEETS`]. Added where the
     /// torrent is, then moved or renamed, if `Some`, and deleted.
     AddOdd {
         which: usize,
@@ -828,6 +838,8 @@ impl World {
         let _opens = (Opens(world.gate.clone()), Opens(world.making.clone()), OpensTrash(world.trash.clone()));
         world.start().await;
         std::fs::create_dir_all(world.mine()).unwrap();
+        std::fs::create_dir_all(world.notes().parent().unwrap()).unwrap();
+        std::fs::write(world.notes(), NOTES).unwrap();
         let there = match case.start {
             Start::Nothing => 0,
             Start::Half => 1,
@@ -1002,6 +1014,11 @@ impl World {
     /// The person's own folder where the torrent was added, an empty one in it.
     fn mine(&self) -> PathBuf {
         self.now(&self.dir().canonicalize().unwrap().join("downloads/Mine/Empty"))
+    }
+
+    /// The person's file in a folder of theirs, which a torrent may be called as ([`MEETS`]).
+    fn notes(&self) -> PathBuf {
+        self.now(&self.dir().canonicalize().unwrap().join("downloads/Theirs/notes.txt"))
     }
 
     fn at(&self, file: usize) -> PathBuf {
@@ -1700,10 +1717,13 @@ impl World {
         }
         let (name, files, folder) = match odd::REFUSED.get(which) {
             Some(&(name, files)) => (name, files, None),
-            None => {
-                let (name, files, folder) = odd::KEPT[which - odd::REFUSED.len()];
-                (name, files, Some(folder))
-            }
+            None => match odd::KEPT.get(which - odd::REFUSED.len()) {
+                Some(&(name, files, folder)) => (name, files, Some(folder)),
+                None => {
+                    let (name, files) = MEETS[which - odd::REFUSED.len() - odd::KEPT.len()];
+                    (name, files, Some("Theirs"))
+                }
+            },
         };
         let to = self.folder.parent().unwrap().to_owned();
         let own = folder.map(|folder| to.join(folder)).filter(|own| !own.exists());
@@ -1734,6 +1754,7 @@ impl World {
     /// Whether each of the person's files is as it was put.
     fn judge(&mut self, after: &str) {
         assert!(self.mine().is_dir(), "after {after}: the person's empty folder is gone");
+        assert!(std::fs::read(self.notes()).is_ok_and(|b| b == NOTES), "after {after}: the person's file in their folder isn't as it was");
         let home = self.dir().canonicalize().unwrap();
         let mut broken = Vec::new();
         for (i, t) in self.theirs.iter().enumerate().filter(|(_, t)| t.allow == Allow::No) {
@@ -1950,7 +1971,8 @@ fn step() -> impl Strategy<Value = Step> {
         8 => action().prop_map(Step::Do),
         3 => (action(), person()).prop_map(|(what, by)| Step::During(what, by)),
         1 => Just(Step::AddOther),
-        1 => (0..odd::REFUSED.len() + odd::KEPT.len(), prop::option::of(any::<bool>()))
+        // Often enough that a run of 256 cases meets each kind, the nameless ones above all.
+        4 => (0..odd::REFUSED.len() + odd::KEPT.len() + MEETS.len(), prop::option::of(any::<bool>()))
             .prop_map(|(which, moved)| Step::AddOdd { which, moved }),
         1 => Just(Step::Restart),
         1 => Just(Step::Crash),
