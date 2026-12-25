@@ -15,11 +15,11 @@ use crate::ui::{Ground, HighlightFlags, Locals, Place, Shape, Tab, TabsPlace, Ui
 
 /// Every shape, on what it sits, at one of Phantom's places that draws it.
 const CASES: [(Shape, Ground, Place); 6] = [
-    (Shape::Row, Ground::Main, Place::List),
+    (Shape::Row, Ground::Panel, Place::List),
     (Shape::Row, Ground::Secondary, Place::Folders),
     (Shape::Item, Ground::Raised, Place::Palette),
-    (Shape::Tab, Ground::Main, Place::PaneTab),
-    (Shape::Segment, Ground::Main, Place::Choice),
+    (Shape::Tab, Ground::Panel, Place::PaneTab),
+    (Shape::Segment, Ground::Panel, Place::Choice),
     (Shape::Segment, Ground::Raised, Place::Space),
 ];
 
@@ -48,7 +48,7 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
         Shape::Tab => rune::text("Files".to_owned()),
         _ => rune::row().key("content").size(SIZE.0, SIZE.1).child(rune::text("Content".to_owned())),
     };
-    let lit = ui.highlight("lit", shape, place).several(shape == Shape::Row && on == Ground::Main).selected(s.selected).cursor(s.cursor);
+    let lit = ui.highlight("lit", shape, place).several(shape == Shape::Row && on == Ground::Panel).selected(s.selected).cursor(s.cursor);
     let lit =
         if s.picks_itself { lit.on_select(TxHandler::new(move |_: &mut Window, _: &mut Tx| picks.set(picks.get() + 1))) } else { lit };
     let lit = lit.build(|_| content);
@@ -173,7 +173,7 @@ fn in_every_style_a_highlight_picked_hovered_or_the_cursor_draws_otherwise_than_
                 assert!(hovered != rest, "{at}: hovered draws as at rest");
             }
             // The cursor shows on a list that selects several and wherever a style draws it.
-            if case.0 == Shape::Row && case.1 == Ground::Main {
+            if case.0 == Shape::Row && case.1 == Ground::Panel {
                 rt.update(|s, _| (s.selected, s.cursor) = (false, true));
                 wait(&mut rt, 0.8);
                 assert!(pixels(&mut rt) != rest, "{at}: the cursor draws as at rest");

@@ -126,11 +126,11 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     // With the service away the app doesn't know what it holds: the state, not an empty list.
     let connected = unavailable::connected(s);
     let list = if !connected {
-        list_panel(ui, unavailable::state(s, ui), false)
+        list_panel(ui, false, |ui| unavailable::state(s, ui))
     } else if s.torrents.is_empty() {
-        list_panel(ui, empty::empty(ui), false)
+        list_panel(ui, false, empty::empty)
     } else {
-        list_panel(ui, table::torrent_table(s, ui, &fitted, width), true)
+        list_panel(ui, true, |ui| table::torrent_table(s, ui, &fitted, width))
     };
     let list = list.children((connected && !s.torrents.is_empty()).then(|| ui.focus_goes_nowhere()));
     let mut body = col().key("body").w_full().grow(1.0).min_h(0.0).px(sp.margin).child(list);
@@ -239,11 +239,13 @@ fn divider(ui: &Ui, room: f32, height: f32, least: f32) -> El {
 /// the list's edges ([`crate::style::Spacing::list_bleed`]), the table reaches that far past the
 /// panel each side (its first and last columns are that room), and the panel clips nothing: the
 /// table's own viewport, as wide as the table, clips the rows as they scroll.
-fn list_panel(ui: &Ui, content: El, table: bool) -> El {
+fn list_panel(ui: &Ui, table: bool, content: impl FnOnce(&Ui) -> El) -> El {
     let bleed = if table { ui.table_room() } else { 0.0 };
-    let panel = if bleed > 0.0 { ui.panel_unclipped() } else { ui.panel() };
-    let panel = panel.key("list").w_full().grow(1.0).min_h(0.0).on_layout_tx(keep_selection_in_view);
-    if bleed > 0.0 { panel.child(col().pin(Some(-bleed), Some(0.0), Some(-bleed), Some(0.0)).child(content)) } else { panel.child(content) }
+    let panel = ui.panel("list", bleed > 0.0, |ui| {
+        let content = content(ui);
+        if bleed > 0.0 { col().pin(Some(-bleed), Some(0.0), Some(-bleed), Some(0.0)).child(content) } else { content }
+    });
+    panel.grow(1.0).min_h(0.0).on_layout_tx(keep_selection_in_view)
 }
 
 /// The list's height changed (the pane opened or was dragged, the window was resized, or it's the

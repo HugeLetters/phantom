@@ -28,7 +28,7 @@ use crate::model::settings::{close_picker, escape_picker, follow_color, follow_l
 use crate::style::oklab::Gamut;
 use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::style::theme::{Appearance, Theme};
-use crate::ui::{At as MenuAt, Cut, Entry, FIELD_HEIGHT, HalfChip, Halves, Icon, ListRowParts, PopupParts, Role, Tone, Ui};
+use crate::ui::{At as MenuAt, Cut, Entry, FIELD_HEIGHT, Ground, HalfChip, Halves, Icon, ListRowParts, PopupParts, Role, Tone, Ui};
 
 /// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
 #[cfg(test)]
@@ -159,17 +159,21 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
             .w_full()
             .gap(ui.spacing().s6)
             .child(section(ui, display::settings::setting_label(themes::SETTING), themes(s, sheet, ui, appearance)))
-            .child(ui.card([app_icon(&s.app_icon, sheet, ui, chip_faces(s.looks().theme()))]))
-            .child(ui.card([zoom_row(s, ui)])),
+            .child(ui.card("app-icon-card", |ui| [app_icon(&s.app_icon, sheet, ui, chip_faces(s.looks().theme()))]))
+            .child(ui.card("zoom-card", |ui| [zoom_row(s, ui)])),
         (Tab::Network, Some(settings)) => {
-            let rows = ui.card(service_rows(Tab::Network, settings, s, sheet, ui, folder_room));
+            let rows = ui.card("service-card", |ui| service_rows(Tab::Network, settings, s, sheet, ui, folder_room));
             match s.reach {
                 // Why, above the settings that mend it.
-                Some(cause) => col().w_full().gap(ui.spacing().s6).child(reach_card(ui, cause, settings.listening_on)).child(rows),
+                Some(cause) => col()
+                    .w_full()
+                    .gap(ui.spacing().s6)
+                    .child(ui.card("hard-to-reach", |ui| [reach_card(ui, cause, settings.listening_on)]))
+                    .child(rows),
                 None => rows,
             }
         }
-        (tab, Some(settings)) => ui.card(service_rows(tab, settings, s, sheet, ui, folder_room)),
+        (tab, Some(settings)) => ui.card("service-card", |ui| service_rows(tab, settings, s, sheet, ui, folder_room)),
         (_, None) => match sheet.refused(Row::All) {
             Some(why) => ui.text(Role::Detail, why).tone(Tone::Error).build().key("settings-unread"),
             None => ui.text(Role::Detail, "Reading the settings…").build().key("settings-reading"),
@@ -209,8 +213,7 @@ fn reach_card(ui: &Ui, cause: proto::HardToReach, port: std::num::NonZeroU16) ->
     });
     let body = row().gap(ui.spacing().s4).items_start().w_full().child(ui.notice_mark(Icon::Warning, Tone::Warning).mt(2.0)).child(text);
     // As a setting's row is padded, so the mark doesn't touch the card's edge.
-    let inside = col().key("reach-card").w_full().px(ui.spacing().s4).py(ui.spacing().s4).gap(ui.spacing().s5).child(body).children(button);
-    ui.card([inside])
+    col().key("reach-card").w_full().px(ui.spacing().s4).py(ui.spacing().s4).gap(ui.spacing().s5).child(body).children(button)
 }
 
 /// Zoom (#1018): the one zoom of every window, with the same steps ⌘+, ⌘− and ⌘0 take.
@@ -495,7 +498,7 @@ fn editor(
                         lines.push((row, false));
                     }
                 }
-                ui.card_with_headers(lines).min_w(0.0).grid_cell(index)
+                ui.card_with_headers(&format!("{EDIT}-card-{}", side.key()), lines).min_w(0.0).grid_cell(index)
             };
             let light = column(Side::Only(Appearance::Light), &light);
             let dark = column(Side::Only(Appearance::Dark), &dark);
@@ -827,6 +830,11 @@ fn style_control(
 /// current theme's chips open its Edit…, and it has Edit… and Save as…; a saved theme's, Edit… and
 /// Delete. `appearance` is the one the window shows.
 fn themes(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance) -> El {
+    let card = ui.card("themes-card", |ui| theme_rows(s, sheet, ui, appearance));
+    col().key(themes::SETTING).w_full().gap(ui.spacing().s4).child(card)
+}
+
+fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance) -> Vec<El> {
     let looks = s.looks();
     let active = looks.theme();
     let colors = |half: Appearance, theme: &Theme| {
@@ -888,7 +896,7 @@ fn themes(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
     if s.saved.list().is_empty() && sheet.save_as.is_none() {
         rows.push(ui.muted_row("none-saved", "None saved"));
     }
-    col().key(themes::SETTING).w_full().gap(ui.spacing().s4).child(ui.card(rows))
+    rows
 }
 
 /// The current theme's row: its chips, which open its Edit…, Edit… and Save as….
@@ -930,10 +938,11 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room, wi
     };
     let mut menu = Vec::new();
     // Both windows show the theme being edited, so each half's look is the one it shows, in this
-    // window: its blocks keep their state and move on its clock (a segment's hover and focus).
+    // window: its blocks keep their state and move on its clock (a segment's hover and focus). Each lies on
+    // a fill of its own, whatever the sheet is.
     let looks = s.looks();
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
-    let [light_ui, dark_ui] = [light.ui.in_window(&s.locals), dark.ui.in_window(&s.locals)];
+    let [light_ui, dark_ui] = [&light, &dark].map(|look| look.ui.in_window(&s.locals).on(Ground::Panel).into_owned());
     let halves = [Half { ui: &light_ui, resolved: &light.resolved }, Half { ui: &dark_ui, resolved: &dark.resolved }];
     let content = |ui: &Ui| {
         let body = self::editor(&theme, &open.editor, sheet, ui, halves, room, open.focus.is_none(), open.focus, &mut menu);

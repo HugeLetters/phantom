@@ -16,7 +16,7 @@ use crate::model::settings::{SettingsWindow, Side};
 use crate::style::icon::{IconSetting, StyleIcon, Tint, find};
 use crate::style::oklab::Gamut;
 use crate::style::theme::Appearance;
-use crate::ui::{FIELD_HEIGHT, Fit, Halves, PopupParts, Ui};
+use crate::ui::{FIELD_HEIGHT, Fit, Ground, Halves, PopupParts, Ui};
 
 /// How wide the sheet gets.
 const WIDTH: f32 = 600.0;
@@ -30,8 +30,9 @@ pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui, window: Optio
     let looks = s.looks();
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
     drop(looks);
-    // Each half's look in this window, so its blocks keep their state and move on its clock.
-    let [light_ui, dark_ui] = [light.ui.in_window(&s.locals), dark.ui.in_window(&s.locals)];
+    // Each half's look in this window, so its blocks keep their state and move on its clock, on the half's
+    // own fill, whatever the sheet is.
+    let [light_ui, dark_ui] = [&light, &dark].map(|look| look.ui.in_window(&s.locals).on(Ground::Panel).into_owned());
     let uis = [&light_ui, &dark_ui];
     let mut layer = Vec::new();
     let content = |ui: &Ui| {

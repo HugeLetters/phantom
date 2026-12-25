@@ -77,6 +77,14 @@ const NAME_CAP: f32 = 0.6;
 const REASON_CAP: f32 = 0.6;
 
 pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
+    // Where the look leaves room past a list's edges, the Files list reaches into it past the
+    // pane's (`file_table`), and the pane clips nothing.
+    let files = shape.header != Header::Collapsed && s.prefs.tab() == PaneTab::Files && s.pane.details.is_some() && t.content.is_some();
+    ui.panel("details", files && ui.spacing().list_bleed > 0.0, |ui| pane(s, ui, t, shape))
+}
+
+/// What the pane holds.
+fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     // The header offers Rename…, as its name is where the field opens (ADR 0013).
     s.mounted.offer([OnTorrents::Rename]);
     let fetching = t.content.is_none();
@@ -218,12 +226,11 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
 
     // Collapsed: only the header, which a click opens.
     if shape.header == Header::Collapsed {
-        let open = header
+        return header
             .role("button")
             .cursor(rune::Cursor::Pointer)
             .help(display::app::show_details())
             .on_press(|s: &mut Phantom| s.screen.pane_opened.set(true));
-        return ui.panel().key("details").w_full().child(open);
     }
 
     let tabs = tab_bar("pane-tabs", None, true).w_full().h(ui.spacing().pane_tabs);
@@ -237,11 +244,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         PaneTab::Files => el().grow(1.0),
         PaneTab::Info => info(ui, t),
     };
-    // Where the look leaves room past a list's edges, the Files list reaches into it past the
-    // pane's (`file_table`), and the pane clips nothing.
-    let room = tab == PaneTab::Files && s.pane.details.is_some() && !fetching && ui.spacing().list_bleed > 0.0;
-    let panel = if room { ui.panel_unclipped() } else { ui.panel() };
-    panel.key("details").w_full().child(col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0)))
+    col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0))
 }
 
 /// The rename field (#331), in place of the header's name, with a box of its own. The name's place
