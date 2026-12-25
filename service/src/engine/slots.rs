@@ -35,10 +35,11 @@
 //! held while a file is read, written, opened or closed, so neither [`Slots::each`] nor a handle's
 //! drop waits for a disk that another thread waits for. No lock is taken under it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use lifecycle::disk::Noted;
@@ -66,6 +67,25 @@ pub(super) struct Slots {
     handles: Arc<Handles>,
     #[cfg(test)]
     pub(super) hook: Option<super::storage::Hook>,
+}
+
+/// Whether the actor still waits for a slice of a grant (#1407). One it gave up on, its drive silent, can end
+/// much later, its torrent gone by then: from then on it records nothing, makes no other file, and neither
+/// writes into a file nor lengthens it.
+#[derive(Default)]
+pub(super) struct Asked(Mutex<bool>);
+
+impl Asked {
+    /// Nobody waits for it any more. Waits for no disk.
+    pub fn give_up(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = true;
+    }
+
+    /// Does `keep`, which must ask no drive, or fails if it was given up: one or the other, never beside it.
+    pub fn keep<T>(&self, keep: impl FnOnce() -> T) -> std::io::Result<T> {
+        let given_up = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if *given_up { Err(std::io::Error::other("nobody waits for it any more")) } else { Ok(keep()) }
+    }
 }
 
 /// What a storage's `init` opened.
@@ -192,15 +212,32 @@ impl Slots {
     /// Whether nothing is at file `index`'s path now; not for padding, nor while no storage has the files.
     fn nothing_at(&self, index: usize) -> bool {
         let Some(opening) = self.lock().clone() else { return false };
-        opening.paths.get(index).and_then(Option::as_ref).is_some_and(|path| std::fs::symlink_metadata(path).is_err())
+        opening.paths.get(index).and_then(Option::as_ref).is_some_and(|path| {
+            drives::wait_if_silenced(path);
+            std::fs::symlink_metadata(path).is_err()
+        })
+    }
+
+    /// Why file `index`, granted by a slice before, isn't any more: it's not at its path.
+    fn went(&self, index: usize) -> Option<Refused> {
+        let opening = self.lock().clone()?;
+        let (path, slot) = (opening.paths.get(index)?.as_ref()?, opening.files.get(index)?);
+        drives::wait_if_silenced(path);
+        let here = match &*slot.try_read().ok()? {
+            Opened::Open(file) | Opened::Closed(Some(file)) => file.is_at_its_path(),
+            Opened::Closed(None) | Opened::HandedOn => true,
+        };
+        (!here).then(|| if std::fs::symlink_metadata(path).is_err() { Refused::Gone } else { there(path) })
     }
 
     /// Opens file `index` for writing, as `want` says it may be ([`Opened::Closed`] to
     /// [`Opened::Open`]); one open already is looked at again. Waits for the file's writes
-    /// under way: on a blocking task, never the actor's.
+    /// under way, [`BUSY_FOR`] at most: on its drive's thread, never the actor's. Given up by the one who asked
+    /// ([`Asked`]), it fails, and leaves a file it made empty, which a later grant takes, or noted.
     pub fn grant(&self, index: usize, want: &Want) -> Result<(), Refused> {
         let Some(opening) = self.lock().clone() else { return Err(Refused::Changed) };
         let (Some(Some(path)), Some(slot)) = (opening.paths.get(index), opening.files.get(index)) else { return Ok(()) };
+        drives::wait_if_silenced(path);
         // One open already is only looked at, beside the writes under way.
         if let Opened::Open(file) = &*waiting(|| slot.try_read())? {
             return if file.is_at_its_path() { Ok(()) } else { Err(there(path)) };
@@ -213,26 +250,30 @@ impl Slots {
             *slot = Opened::Closed(None);
         }
         let fail = |e: std::io::Error| Refused::Failed(format!("{path:?}: {e}"));
+        let closed = |file| Opened::Closed(self.file(path, file, true).ok());
         let (file, made_now) = match &*slot {
             // Nothing there as it was opened: made, unless a note names a file (`gate::may`'s Make rows).
             // Something there since is another file.
             Opened::Closed(None) if make(want) != May::Allow => {
                 return Err(if std::fs::symlink_metadata(path).is_err() { Refused::Gone } else { there(path) });
             }
-            Opened::Closed(None) => match {
+            Opened::Closed(None) => {
                 #[cfg(test)]
                 self.at(super::storage::At::Making);
-                made(path, want)
-            } {
-                Ok(file) => {
-                    #[cfg(test)]
-                    self.at(super::storage::At::Made);
-                    self.was_made(index, &file, want.size);
-                    (Arc::new(file), true)
+                match made(path, want) {
+                    Ok(file) => {
+                        #[cfg(test)]
+                        self.at(super::storage::At::Made);
+                        if let Err(e) = self.granted_made(index, &file, want) {
+                            *slot = closed(file);
+                            return Err(fail(e));
+                        }
+                        (Arc::new(file), true)
+                    }
+                    Err(e) if matches!(fs::why(&e), Some(Why::Taken | Why::Link)) => return Err(there(path)),
+                    Err(e) => return Err(Refused::Failed(format!("making {path:?}: {e}"))),
                 }
-                Err(e) if matches!(fs::why(&e), Some(Why::Taken | Why::Link)) => return Err(there(path)),
-                Err(e) => return Err(Refused::Failed(format!("making {path:?}: {e}"))),
-            },
+            }
             Opened::Open(file) => return if file.is_at_its_path() { Ok(()) } else { Err(there(path)) },
             Opened::Closed(Some(file)) if !file.is_at_its_path() => return Err(there(path)),
             // Not the file the check read any more: the check is due again.
@@ -282,15 +323,35 @@ impl Slots {
         };
         // The torrent's once it writes it: noted as made.
         if granted == Grant::Adopt {
-            self.was_made(index, &file, want.size);
+            self.granted_made(index, &file, want).map_err(fail)?;
         }
         #[cfg(test)]
         self.at(super::storage::At::Growing);
-        let written = self.parts.write_into(index, &file).and_then(|_| super::storage::grow(&file, want.size));
+        let written = want
+            .asked
+            .keep(|| ())
+            .and_then(|()| self.parts.write_into(index, &file, &want.asked))
+            .and_then(|_| want.asked.keep(|| ()))
+            .and_then(|()| super::storage::grow(&file, want.size));
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
         let file = unshared(file).and_then(|f| self.file(path, f, true)).map_err(fail)?;
         *slot = if written.is_ok() { Opened::Open(file) } else { Opened::Closed(Some(file)) };
         written.map_err(fail)
+    }
+
+    /// File `index`, just made for a grant, or found empty and taken by it: to be noted Made. Not if the grant was
+    /// given up: it then stays empty, and is the torrent's to take only at a later grant (rule 2).
+    fn granted_made(&self, index: usize, file: &std::fs::File, want: &Want) -> std::io::Result<()> {
+        let record = || {
+            let made = Identity::of_file(file);
+            want.asked.keep(|| made.map(|made| self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(index, made)))
+        };
+        // Before its first byte, as from then on it isn't empty, and after it, which can change its inode
+        // (`storage::lasting`).
+        record()?;
+        let _ = super::storage::lasting(file, want.size);
+        record()?;
+        Ok(())
     }
 
     /// File `index`, of `size` bytes in the torrent, just made at its path by Phantom: to be noted Made.
@@ -401,11 +462,13 @@ pub(super) struct Want {
     /// A file the torrent gets that a note names is gone from its path: none is made or written
     /// (`gate::File::gone`, #864).
     pub gone: bool,
+    /// Whether the actor still waits for it.
+    pub asked: Arc<Asked>,
 }
 
 /// What the actor knows of a torrent as it asks for its files to be granted ([`Storage::grant`]):
 /// the gate decides from it, per file, what a [`Want`] says, so the rule of when a file is complete
-/// is the gate's. Owned, to go to a blocking task.
+/// is the gate's. Owned, to go to the drive's thread.
 ///
 /// [`Storage::grant`]: super::storage::Storage::grant
 pub(super) struct Granting {
@@ -418,12 +481,52 @@ pub(super) struct Granting {
     destination: PathBuf,
     /// Which file at each path is the torrent's, by index (its notes).
     noted: BTreeMap<usize, Identity>,
+    /// Whether the actor still waits for this slice.
+    pub asked: Arc<Asked>,
+}
+
+/// What the slices of a grant have granted so far, by index.
+#[derive(Default)]
+pub(super) struct Granted {
+    done: BTreeSet<usize>,
+    /// Why each of those that wasn't.
+    pub refused: Vec<(usize, Refused)>,
+}
+
+impl Granted {
+    /// Whether what's refused already ends it, whatever the files left come to.
+    pub fn ends(&self) -> bool {
+        self.refused.iter().any(|(_, why)| matches!(why, Refused::Failed(_) | Refused::Changed))
+    }
+
+    pub fn has(&self, index: usize) -> bool {
+        self.done.contains(&index)
+    }
+}
+
+/// How long a slice still grants files: one at least.
+pub(super) struct Left {
+    left: Duration,
+    begun: bool,
+}
+
+impl Left {
+    pub fn of(slice: Duration) -> Self {
+        Self { left: slice, begun: false }
+    }
 }
 
 impl Granting {
     pub fn of(info: &Info, progress: Vec<u64>, destination: PathBuf, notes: &BTreeMap<usize, Note>) -> Self {
         let noted = notes.iter().map(|(&i, note)| (i, note.file)).collect();
-        Self { files: info.files.iter().map(|f| (f.len, f.padding)).collect(), shared: info.shared_bytes(), progress, destination, noted }
+        Self {
+            files: info.files.iter().map(|f| (f.len, f.padding)).collect(),
+            shared: info.shared_bytes(),
+            progress,
+            destination,
+            noted,
+            asked: Arc::default(),
+        }
     }
 
     /// File `index`'s [`Want`]; none for padding or a file the torrent hasn't. A file is complete if
@@ -438,14 +541,36 @@ impl Granting {
             destination: self.destination.clone(),
             noted: self.noted.get(&index).copied(),
             gone,
+            asked: self.asked.clone(),
         })
     }
 
-    /// Grants each of `files` on `slots`, one after another: why each that isn't, by index. Whether one
-    /// of them a note names is gone from its path is read first, before any is made (#864).
-    pub fn grant(&self, slots: &Slots, files: &std::collections::BTreeSet<usize>) -> Vec<(usize, Refused)> {
+    /// Grants the files of `files` not granted yet on `slots`, one after another, while there's time `left`: whether
+    /// that's all of them. Every slice looks first, before it makes any, whether a file of them a note names is
+    /// gone from its path (#864), those the slices before made too: another folder can be at the destination by
+    /// now. The last looks whether each granted before is still the file at its path. On the drive's thread.
+    pub fn grant(&self, slots: &Slots, files: &BTreeSet<usize>, so_far: &mut Granted, left: &mut Left) -> bool {
+        let (before, rest): (Vec<usize>, Vec<usize>) = files.iter().partition(|i| so_far.has(**i));
         let gone = files.iter().any(|i| self.noted.contains_key(i) && slots.nothing_at(*i));
-        files.iter().filter_map(|&i| Some((i, slots.grant(i, &self.want(i, gone)?).err()?))).collect()
+        for i in rest {
+            if (left.begun && left.left.is_zero()) || self.asked.keep(|| ()).is_err() {
+                return false;
+            }
+            let begun = Instant::now();
+            if let Some(Err(why)) = self.want(i, gone).map(|want| slots.grant(i, &want)) {
+                so_far.refused.push((i, why));
+            }
+            so_far.done.insert(i);
+            *left = Left { left: left.left.saturating_sub(begun.elapsed()), begun: true };
+        }
+        for i in before {
+            if !so_far.refused.iter().any(|(refused, _)| *refused == i)
+                && let Some(why) = slots.went(i)
+            {
+                so_far.refused.push((i, why));
+            }
+        }
+        true
     }
 }
 
@@ -470,8 +595,9 @@ pub(super) enum Refused {
     Gone,
 }
 
-/// How long a grant waits for a file being written.
-const BUSY_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long a grant waits for a file being written: well within what the actor waits for its slice
+/// ([`drives::PATIENCE`]).
+const BUSY_FOR: Duration = Duration::from_millis(500);
 
 /// The lock `lock` takes, once it's free within [`BUSY_FOR`].
 fn waiting<G>(lock: impl Fn() -> std::sync::TryLockResult<G>) -> Result<G, Refused> {
@@ -491,7 +617,9 @@ fn waiting<G>(lock: impl Fn() -> std::sync::TryLockResult<G>) -> Result<G, Refus
 /// File `path`, not there when the check read the torrent, made now for writing: never over what's
 /// there since, nor through a link. Its folders too, from `want.destination` down.
 fn made(path: &Path, want: &Want) -> std::io::Result<std::fs::File> {
+    want.asked.keep(|| ())?;
     super::storage::make_folders(&want.destination, path.parent().unwrap_or(path)).map_err(std::io::Error::other)?;
+    want.asked.keep(|| ())?;
     std::fs::OpenOptions::new().read(true).write(true).create_new(true).open_no_follow(path)
 }
 
@@ -693,7 +821,6 @@ impl Drop for Handle {
 mod tests {
     use std::os::unix::fs::FileExt;
     use std::sync::mpsc;
-    use std::time::Duration;
 
     use super::super::storage::open_on;
     use super::*;
@@ -1100,7 +1227,15 @@ mod tests {
 
     /// What file `a` must be to be granted: noted as it is now, as a check that read it notes it.
     fn want(dir: &Dir, size: u64, complete: bool) -> Want {
-        Want { size, complete, whole: complete, destination: dir.0.path().to_owned(), noted: Identity::at(&dir.path("a")), gone: false }
+        Want {
+            size,
+            complete,
+            whole: complete,
+            destination: dir.0.path().to_owned(),
+            noted: Identity::at(&dir.path("a")),
+            gone: false,
+            asked: Arc::default(),
+        }
     }
 
     /// The same, with no note of the file.

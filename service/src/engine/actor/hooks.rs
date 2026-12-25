@@ -60,7 +60,7 @@ pub(in crate::engine) struct Hooks {
     /// A test's gate on the re-check of files edited in place, as their torrent is added back
     /// ([`Actor::recheck_edited`]): while it's held, each waits at it, its files read, before it answers.
     pub(in crate::engine) rechecks: Arc<super::files::Gate>,
-    /// How long files are opened in one go as a torrent is added back, for a test ([`Actor::open_files`]): none, one file.
+    /// How long files are opened in one go as a torrent is added back, or granted, for a test ([`Actor::slice`]): none, one file.
     pub(in crate::engine) slice: Option<std::time::Duration>,
     /// A test's gate between two such goes: while it's held, what's to go on waits there.
     pub(in crate::engine) between_slices: Arc<super::files::Gate>,

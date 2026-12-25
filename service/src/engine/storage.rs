@@ -20,7 +20,7 @@ use tracing::warn;
 use super::in_use::{self, InUse};
 use super::notes::Identity;
 use super::parts::Parts;
-use super::slots::{Granting, Handle, Opened, Refused, Slots};
+use super::slots::{Asked, Granted, Granting, Handle, Left, Opened, Slots};
 use super::undo::{Entry, Running};
 use crate::platform::fs::{self, FileExt, OpenOptionsExt, Why};
 
@@ -330,13 +330,33 @@ impl Storage {
     }
 
     /// Opens the files `files` (by index) of torrent `info_hash` for writing, each as `granting` says it
-    /// may be ([`Slots::grant`]): as the actor lets the torrent run. Why each that wasn't, by index. On a
-    /// blocking task, never the actor's.
-    pub(super) fn grant(&self, info_hash: &str, granting: &Granting, files: &BTreeSet<usize>) -> Vec<(usize, Refused)> {
+    /// may be ([`Slots::grant`]), then those of `stubs` (each at its path) that are there: as the actor lets the
+    /// torrent run. For one `slice`, going on from `so_far`: whether that's all of them. On the drive's thread.
+    pub(super) fn grant(
+        &self,
+        info_hash: &str,
+        granting: &Granting,
+        files: &BTreeSet<usize>,
+        stubs: &BTreeMap<usize, PathBuf>,
+        so_far: &mut Granted,
+        slice: std::time::Duration,
+    ) -> bool {
         let torrent = self.torrent(info_hash);
-        // It runs: its files are kept open once they're used.
-        torrent.slots.wake();
-        granting.grant(&torrent.slots, files)
+        let (slots, mut left) = (&torrent.slots, Left::of(slice));
+        let before: BTreeSet<usize> = files.iter().chain(stubs.keys()).copied().filter(|i| so_far.has(*i)).collect();
+        let all = if granting.grant(slots, files, so_far, &mut left) {
+            let there = stubs.iter().filter(|(_, path)| super::files::stamp(path).is_some()).map(|(i, _)| *i).collect();
+            granting.grant(slots, &there, so_far, &mut left)
+        } else {
+            so_far.ends()
+        };
+        match all && so_far.refused.iter().all(|(i, _)| stubs.contains_key(i)) {
+            // It runs: its files are kept open once they're used.
+            true => slots.wake(),
+            // None is held open till then.
+            false => slots.rest(|i| so_far.has(i) && !before.contains(&i)),
+        }
+        all
     }
 
     /// Lets go of every file of torrent `info_hash` (`in_use::File::rest`), then waits for the reads and
@@ -453,9 +473,12 @@ impl Storage {
         if let Some(torrent) = torrents.get(info_hash) {
             return torrent.clone();
         }
-        let slots = Slots::new(Parts::new(self.parts_of(info_hash)), self.in_use.clone());
+        #[cfg_attr(not(test), expect(unused_mut, reason = "a test's hook"))]
+        let mut slots = Slots::new(Parts::new(self.parts_of(info_hash)), self.in_use.clone());
         #[cfg(test)]
-        let slots = Slots { hook: self.hook.clone(), ..slots };
+        {
+            slots.hook = self.hook.clone();
+        }
         let slots = Arc::new(slots);
         let torrent = Arc::new(Torrent { slots, ..Torrent::default() });
         torrents.insert(info_hash.to_owned(), torrent.clone());
@@ -692,7 +715,7 @@ impl Files {
             }
             self.torrent.slots.was_made(index, &file, self.lens.get(index).copied().unwrap_or(0));
             // What was kept of it, from before it went: in it before anything else.
-            self.torrent.slots.parts().write_into(index, &file)?;
+            self.torrent.slots.parts().write_into(index, &file, &Asked::default())?;
             *opened = Opened::Open(self.torrent.slots.file(path, file, true)?);
             Ok(true)
         })

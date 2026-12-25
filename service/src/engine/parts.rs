@@ -24,8 +24,9 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use super::slots::Asked;
 use crate::platform::fs::FileExt;
 
 const MAGIC: &[u8; 8] = b"PHPARTS1";
@@ -56,7 +57,7 @@ struct Logs {
 }
 
 struct Log {
-    file: File,
+    file: Arc<File>,
     /// Where the next record goes: the end of the last whole one.
     end: u64,
     /// The bytes it holds of the torrent's file: each range's start, its end and where in the log
@@ -154,30 +155,41 @@ impl Parts {
     }
 
     /// Writes what's kept of file `index` into `file`, synced, then deletes its log: whether anything
-    /// went in. A failure leaves the log, to be written in again.
-    pub fn write_into(&self, index: usize, file: &File) -> std::io::Result<bool> {
+    /// went in. A failure leaves the log, to be written in again, and so does one that `asked` for it giving up.
+    pub fn write_into(&self, index: usize, file: &File, asked: &Asked) -> std::io::Result<bool> {
         #[cfg(test)]
         let at = |step: Step| {
             if let Some(stop) = self.stop {
                 stop(step);
             }
         };
-        let mut logs = self.lock();
-        let Some(log) = logs.by_file.get(&index) else { return Ok(false) };
-        let mut bytes = Vec::new();
-        for (&from, &(to, at)) in &log.index {
-            bytes.resize((to - from) as usize, 0);
-            log.file.read_exact_at(&mut bytes, at)?;
-            file.write_all_at(&bytes, from)?;
+        let mut wrote = false;
+        loop {
+            // Not locked while it's written: `file`'s drive may not answer, and the actor takes the lock too
+            // ([`Parts::forget_all`], #1407).
+            let Some((log, end, ranges)) = self.lock().by_file.get(&index).map(|l| (l.file.clone(), l.end, l.index.clone())) else {
+                return Ok(wrote);
+            };
+            let mut bytes = Vec::new();
+            for (from, (to, at)) in ranges {
+                bytes.resize((to - from) as usize, 0);
+                log.read_exact_at(&mut bytes, at)?;
+                file.write_all_at(&bytes, from)?;
+            }
+            #[cfg(test)]
+            at(Step::Written);
+            file.sync_all()?;
+            #[cfg(test)]
+            at(Step::Synced);
+            wrote = true;
+            let mut logs = self.lock();
+            // Forgotten or added to meanwhile: only what was written goes.
+            if logs.by_file.get(&index).is_some_and(|l| Arc::ptr_eq(&l.file, &log) && l.end == end) {
+                asked.keep(|| logs.by_file.remove(&index))?;
+                self.delete(index);
+                return Ok(true);
+            }
         }
-        #[cfg(test)]
-        at(Step::Written);
-        file.sync_all()?;
-        #[cfg(test)]
-        at(Step::Synced);
-        logs.by_file.remove(&index);
-        self.delete(index);
-        Ok(true)
     }
 
     /// Deletes what's kept of file `index`: its pieces are let go of.
@@ -227,7 +239,7 @@ impl Log {
         file.write_all(MAGIC)?;
         file.sync_all()?;
         File::open(dir)?.sync_all()?;
-        Ok(Self { file, end: MAGIC.len() as u64, index: BTreeMap::new() })
+        Ok(Self { file: Arc::new(file), end: MAGIC.len() as u64, index: BTreeMap::new() })
     }
 
     /// Records that `[from, to)` of the torrent's file is at `at` in the log, over what was before.
@@ -278,7 +290,7 @@ fn read(path: &Path) -> std::io::Result<Option<Log>> {
     if bytes.len() < MAGIC.len() || &bytes[..MAGIC.len()] != MAGIC {
         return Ok(None);
     }
-    let mut log = Log { file, end: MAGIC.len() as u64, index: BTreeMap::new() };
+    let mut log = Log { file: Arc::new(file), end: MAGIC.len() as u64, index: BTreeMap::new() };
     loop {
         let at = log.end as usize;
         let Some(head) = bytes.get(at..at + HEAD as usize) else { break };
@@ -398,13 +410,46 @@ mod tests {
         p.keep(0, 4, &[&[2; 4]], 100).unwrap();
         drop(p);
         let crashing = Parts { stop: Some(|s| assert_ne!(s, Step::Written, "crashed")), ..parts(dir.path()) };
-        let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crashing.write_into(0, &file)));
+        let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crashing.write_into(0, &file, &Asked::default())));
         assert!(crash.is_err());
         let again = parts(dir.path());
         assert!(again.has(0), "still kept");
-        assert!(again.write_into(0, &file).unwrap());
+        assert!(again.write_into(0, &file, &Asked::default()).unwrap());
         assert_eq!(std::fs::read(&path).unwrap(), [0, 0, 1, 1, 2, 2, 2, 2, 0, 0]);
         assert!(!again.has(0) && !dir.path().join("parts/t").exists(), "kept no more");
-        assert!(!again.write_into(0, &file).unwrap(), "nothing to write");
+        assert!(!again.write_into(0, &file, &Asked::default()).unwrap(), "nothing to write");
+    }
+    /// The actor forgets a torrent's parts while they're written into a file whose drive doesn't answer (#1407):
+    /// it waits for none of that.
+    #[test]
+    fn forgetting_all_waits_for_no_write() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static WRITTEN: AtomicBool = AtomicBool::new(false);
+        static FORGOTTEN: AtomicBool = AtomicBool::new(false);
+        fn until(done: &AtomicBool) {
+            let begun = std::time::Instant::now();
+            while !done.load(Ordering::SeqCst) {
+                assert!(begun.elapsed() < std::time::Duration::from_secs(10), "it waits for the write");
+                std::thread::yield_now();
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let held = |step| {
+            if step == Step::Written {
+                WRITTEN.store(true, Ordering::SeqCst);
+                until(&FORGOTTEN);
+            }
+        };
+        let p = Parts { stop: Some(held), ..parts(dir.path()) };
+        p.keep(0, 0, &[&[1; 4]], 100).unwrap();
+        let file = File::options().read(true).write(true).create(true).truncate(true).open(dir.path().join("f")).unwrap();
+        std::thread::scope(|s| {
+            let written = s.spawn(|| p.write_into(0, &file, &Asked::default()));
+            until(&WRITTEN);
+            p.forget_all();
+            FORGOTTEN.store(true, Ordering::SeqCst);
+            written.join().unwrap().unwrap();
+        });
+        assert!(!p.has(0) && !dir.path().join("parts/t/0").exists());
     }
 }

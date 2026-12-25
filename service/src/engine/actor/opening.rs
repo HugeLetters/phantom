@@ -35,10 +35,7 @@ impl Actor {
         let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
         let destination = torrent.record.destination.clone();
         let asked = opening.unnoted.asked;
-        #[cfg(not(test))]
-        let slice = SLICE;
-        #[cfg(test)]
-        let slice = self.hooks.slice.unwrap_or(SLICE);
+        let slice = self.slice();
         let looked = drives::ask(&destination, move || {
             let went = opening.found.go_on(slice);
             (opening, went)
@@ -82,17 +79,31 @@ impl Actor {
             torrent.polled.checked_bytes = 0;
             torrent.observed(Observation::Checking);
         }
+        self.go_on_at(Message::GoOn { id, ticket, opening: Box::new(opening) });
+    }
+
+    /// How long files are opened or granted in one go.
+    pub(super) fn slice(&self) -> std::time::Duration {
+        #[cfg(test)]
+        if let Some(slice) = self.hooks.slice {
+            return slice;
+        }
+        SLICE
+    }
+
+    /// Sends the actor `message`, to go on with what it has begun, after those that came before.
+    pub(super) fn go_on_at(&self, message: Message) {
         let inbox = self.inbox.clone();
         #[cfg(test)]
         let (gate, under_way) = (self.hooks.between_slices.clone(), self.hooks.jobs.clone());
-        // Waits for room in the inbox: lost, the torrent would never be added.
+        // Waits for room in the inbox: lost, the torrent would never be added, or started.
         tokio::spawn(async move {
             #[cfg(test)]
             if gate.is_held() {
                 let _ = tokio::task::spawn_blocking(move || gate.wait()).await;
             }
             if let Some(inbox) = inbox.upgrade() {
-                let _ = inbox.send(Message::GoOn { id, ticket, opening: Box::new(opening) }).await;
+                let _ = inbox.send(message).await;
             }
             #[cfg(test)]
             drop(under_way);

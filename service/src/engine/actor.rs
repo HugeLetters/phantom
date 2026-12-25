@@ -71,7 +71,7 @@ use super::machine::librqbit::{self as lib, Librqbit};
 use super::names;
 use super::notes;
 use super::places;
-use super::slots::{Granting, Refused};
+use super::slots::{Granted, Granting, Refused};
 use super::snapshot::{Published, Snapshot};
 use super::space;
 use super::store::{Gets, Info, Record, RecordPhase, Store};
@@ -84,6 +84,7 @@ use lifecycle::{counting, gate};
 
 mod claiming;
 mod filetrash;
+mod granting;
 #[cfg(test)]
 mod hooks;
 #[cfg(test)]
@@ -201,6 +202,12 @@ pub(super) enum Message {
         id: TorrentId,
         ticket: super::job::Ticket,
         opening: Box<opening::Opening>,
+    },
+    /// The rest of torrent `id`'s files are granted, a slice of them granted by now, for the grant `ticket` is of
+    /// (`granting.rs`).
+    GrantOn {
+        id: TorrentId,
+        ticket: super::job::Ticket,
     },
     /// librqbit is done reading torrent `id` as it was added (the pieces it saved, or a check): what
     /// was held for it goes on at once, not at the next poll, and the files a check read are noted.
@@ -395,6 +402,8 @@ pub(super) struct Torrent {
     pub(super) lifecycle: State,
     /// Its librqbit side.
     pub(super) lib: Lib,
+    /// Its grant under way, if its files take more than a slice (`granting.rs`). Memory only.
+    granting: granting::Slices,
     /// What librqbit said of it at the last poll, which clients see until the next.
     polled: Polled,
     /// Its files at their paths (by index), as the last size check found them.
@@ -1018,6 +1027,7 @@ impl Actor {
             | Message::OffRead { .. }
             | Message::Rechecked { .. }
             | Message::GoOn { .. }
+            | Message::GrantOn { .. }
             | Message::Initialized(_)
             | Message::Space(_)
             | Message::DefaultFolder(..)
@@ -1057,6 +1067,10 @@ impl Actor {
             }
             Message::GoOn { id, ticket, opening } => {
                 self.go_on(id, &ticket, *opening).await;
+                self.run_steps().await;
+            }
+            Message::GrantOn { id, ticket } => {
+                self.grant_on(id, &ticket).await;
                 self.run_steps().await;
             }
             Message::Initialized(id) => {
@@ -1442,39 +1456,46 @@ impl Actor {
     }
 
     /// Lets librqbit write the files `files` of torrent `id` (those it's to get), each if it's still the
-    /// file its check read ([`Storage::grant`](super::storage::Storage::grant)), off the actor. Whether
-    /// every one may be: if not, another file at a path makes the check due again (it's added again),
+    /// file its check read ([`Storage::grant`](super::storage::Storage::grant)), for a slice, on their drive's
+    /// thread; the rest at a message (`granting.rs`). Whether
+    /// every one may be: if not, there are files left, or another file at a path makes the check due again (it's added again),
     /// one that isn't the torrent's own (or is longer than its file, #903) makes its files not match (#374),
     /// one gone is size-checked, which finds it Missing files; one that can't be opened is an Error.
     async fn grant(&mut self, id: TorrentId, handle: &Held, files: &BTreeSet<usize>) -> Result<bool, Failure> {
-        let Some(torrent) = self.torrents.get(&id) else { return Ok(false) };
+        let slice = self.slice();
+        let Some(torrent) = self.torrents.get_mut(&id) else { return Ok(false) };
         let Some(info) = &torrent.record.info else { return Ok(true) };
-        let destination = torrent.record.destination.to_path_buf();
-        let granting = Granting::of(info, handle.stats().file_progress, destination.clone(), &torrent.record.notes);
-        let (storage, hash, files) = (self.factory.storage().clone(), torrent.record.info_hash.clone(), files.clone());
-        // Its stubs there are its own too (rule 6): written as it runs. One not there is made as librqbit
-        // writes into it; one that isn't its own to write keeps what's written aside, and stops nothing.
-        let stub_paths = torrent.record.stub_paths();
-        let there = move || stub_paths.into_iter().filter(|(_, p)| files::stamp(p).is_some()).map(|(i, _)| i).collect::<BTreeSet<usize>>();
-        // Its drive doesn't answer: granted at a later event, once it does, as one busy is.
-        let Ok(stubs) = drives::ask(&destination, there) else { return Ok(false) };
+        let Some(mut so_far) = torrent.granting.begin() else { return Ok(false) };
         // Refused as busy, without a look, as a file held past `slots::BUSY_FOR` is (#468).
         #[cfg(test)]
         if self.hooks.busy_grants > 0 {
             self.hooks.busy_grants -= 1;
             return Ok(false);
         }
-        let (refused, stubs_refused) = tokio::task::spawn_blocking(move || {
-            let refused = storage.grant(&hash, &granting, &files);
-            (refused, storage.grant(&hash, &granting, &stubs))
-        })
-        .await
-        .map_err(|e| anyhow!("granting its files: {e}"))?;
+        let destination = torrent.record.destination.to_path_buf();
+        let granting = Granting::of(info, handle.stats().file_progress, destination.clone(), &torrent.record.notes);
+        let (storage, hash, files) = (self.factory.storage().clone(), torrent.record.info_hash.clone(), files.clone());
+        // Its stubs there are its own too (rule 6): written as it runs. One not there is made as librqbit
+        // writes into it; one that isn't its own to write keeps what's written aside, and stops nothing.
+        let stubs: BTreeMap<usize, PathBuf> = torrent.record.stub_paths().into_iter().collect();
+        let (asked, its_stubs) = (granting.asked.clone(), stubs.clone());
+        let granted = drives::ask(&destination, move || (storage.grant(&hash, &granting, &files, &its_stubs, &mut so_far, slice), so_far));
+        // Its drive doesn't answer: granted at a later event, once it does, as one busy is.
+        if granted.is_err() {
+            asked.give_up();
+        }
+        // What it made is noted before librqbit is let write, and before anything else is done to the torrent.
+        self.note_made(id);
+        let Ok((all, so_far)) = granted else { return Ok(false) };
+        if !all {
+            self.grant_later(id, so_far);
+            return Ok(false);
+        }
+        let Granted { refused, .. } = so_far;
+        let (stubs_refused, refused): (Vec<_>, Vec<_>) = refused.into_iter().partition(|(i, _)| stubs.contains_key(i));
         if !stubs_refused.is_empty() {
             warn!(id, ?stubs_refused, "stubs not its own to write: what's written into them is kept aside");
         }
-        // What it made is noted before librqbit is let write.
-        self.note_made(id);
         if !refused.is_empty() {
             warn!(id, ?refused, "its files aren't the ones its check read, or not its own to write");
         }
@@ -1568,9 +1589,10 @@ impl Actor {
         let Some(torrent) = self.torrents.get(&id) else { return false };
         let (Some(info), Some(handle)) = (&torrent.record.info, torrent.lib.torrent()) else { return false };
         let granting = Granting::of(info, handle.stats().file_progress, torrent.record.destination.to_path_buf(), &torrent.record.notes);
-        let granted = self.factory.storage().grant(&torrent.record.info_hash, &granting, &torrent.record.normal()).is_empty();
+        let (files, mut so_far) = (torrent.record.normal(), Granted::default());
+        self.factory.storage().grant(&torrent.record.info_hash, &granting, &files, &BTreeMap::new(), &mut so_far, Duration::MAX);
         self.note_made(id);
-        granted
+        so_far.refused.is_empty()
     }
 
     /// Has librqbit, stopped, ask its peers for every piece it doesn't have of the files it gets.
@@ -1829,6 +1851,10 @@ impl Actor {
     /// Takes torrent `id` out of librqbit, keeping its files; what librqbit saved of its pieces goes
     /// with it.
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
+        // What's granted of its files goes with librqbit's storage of them.
+        if let Some(torrent) = self.torrents.get_mut(&id) {
+            torrent.granting = Default::default();
+        }
         // Not in it yet: what its files are read again or opened for isn't wanted any more, and what's saved stays.
         if let Some(torrent) = self.torrents.get_mut(&id).filter(|t| matches!(t.lib, lib::Lib::Rechecking(_) | lib::Lib::Opening(_))) {
             torrent.lib = lib::Lib::Out;
@@ -3026,6 +3052,7 @@ impl Torrent {
             meter: seeding::Meter::new(record.round),
             polled: Polled::default(),
             lib: lib::Lib::Out,
+            granting: Default::default(),
             there: BTreeSet::new(),
             names: Names::default(),
             replaced: BTreeSet::new(),

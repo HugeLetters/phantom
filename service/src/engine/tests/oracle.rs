@@ -23,6 +23,7 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
 
+use super::super::drives;
 use super::*;
 
 /// Videos: each step, a player streams them (#126).
@@ -269,7 +270,7 @@ struct Power {
     known: BTreeSet<&'static str>,
     /// It ended at Files don't match only through rule 2's exception for zeros with no note ([`World::blank`]).
     blank: bool,
-    /// Which answers to a clash, and which Replaces, were carried out.
+    /// Which answers to a clash, and which Replaces, were carried out, and whether a grant was given up on.
     reached: BTreeSet<&'static str>,
 }
 
@@ -445,6 +446,8 @@ enum Step {
         by: By,
         crash: bool,
     },
+    /// `0`, once the torrent is removed as a drive that doesn't answer makes one of its files.
+    Late(By),
     PeerOpens,
     Settle,
 }
@@ -654,6 +657,8 @@ fn missing_in(phase: &lifecycle::Phase, file: usize) -> Option<Missing> {
 struct World {
     temp: TempDir,
     gate: Arc<super::super::files::Gate>,
+    /// Where a grant waits, a file just made.
+    making: Arc<super::super::files::Gate>,
     trash: super::super::trash::Gate,
     engine: Option<Engine>,
     source: AddSource,
@@ -727,6 +732,7 @@ impl World {
         tokio::spawn(Watched::watch(Arc::downgrade(&watched)));
         let mut world = World {
             gate: Arc::default(),
+            making: Arc::default(),
             trash: Default::default(),
             engine: None,
             source: peers.torrent(0, Arc::downgrade(&open), over.clone(), sent.clone()).await,
@@ -757,7 +763,7 @@ impl World {
             had_all: false,
             temp,
         };
-        let _opens = (Opens(world.gate.clone()), OpensTrash(world.trash.clone()));
+        let _opens = (Opens(world.gate.clone()), Opens(world.making.clone()), OpensTrash(world.trash.clone()));
         world.start().await;
         let there = match case.start {
             Start::Nothing => 0,
@@ -811,7 +817,9 @@ impl World {
         let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
             Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, factory))
         });
-        let factory = super::super::files::Factory::default().with_gate(super::super::files::At::Read, self.gate.clone());
+        use super::super::files::At;
+        let factory =
+            super::super::files::Factory::default().with_gate(At::Read, self.gate.clone()).with_gate(At::Made, self.making.clone());
         self.engine = Some(Engine::start_with(config, add_into, factory, super::super::Probes::real()).await.unwrap());
     }
 
@@ -1580,10 +1588,29 @@ impl World {
                 self.route(if crash { Route::Crash } else { Route::Restart });
                 self.start().await;
             }
+            Step::Late(by) => self.late(by).await,
             Step::PeerOpens => self.open.store(true, Ordering::SeqCst),
             Step::Settle => self.settle().await,
         }
         self.refresh().await;
+    }
+
+    /// Its files are granted on a drive that stops answering as one is made, it's removed, and `by` is done; then
+    /// the drive answers (#1407).
+    async fn late(&mut self, by: By) {
+        let Some(folder) = self.folder.parent().map(Path::to_owned) else { return };
+        let patience = drives::Patience { wait: Duration::from_millis(100), unavailable_after: PATIENCE };
+        let drive = drives::silence(&folder, patience);
+        drive.answers(true);
+        self.making.hold(true);
+        self.did(Do::Resume, None).await;
+        if eventually(2, || self.making.waiting()).await {
+            self.power.reached.insert("a grant given up on");
+        }
+        self.did(Do::Remove, None).await;
+        self.by(by).await;
+        self.making.hold(false);
+        assert!(eventually(PATIENCE.as_secs(), || drives::ask(&folder, || ()).is_ok()).await, "the drive answers");
     }
 
     /// Whether each of the person's files is as it was put.
@@ -1921,8 +1948,31 @@ fn sending() -> impl Strategy<Value = Case> {
     })
 }
 
+/// A grant that ends once its torrent is off the list, a person's file put meanwhile; then it's added again, or not.
+fn late() -> impl Strategy<Value = Case> {
+    let start = prop_oneof![Just(Start::Nothing), Just(Start::Half)];
+    (start, any::<bool>(), file_at(), kind(), any::<bool>(), prop::collection::vec(step(), 0..3)).prop_map(
+        |(start, peer, file, kind, again, then)| {
+            let mut steps = vec![Step::Late(By::Put { file, kind })];
+            steps.extend(again.then_some(Step::Do(Do::Add)));
+            steps.push(Step::Settle);
+            steps.extend(then);
+            Case { start, peer, paused: true, before: None, steps }
+        },
+    )
+}
+
+/// What [`late`] is for is reached: a grant is given up on as it makes a file, and ends after the Remove.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_given_up_on_harms_no_file_put_after_its_remove() {
+    let steps = vec![Step::Late(By::Put { file: 1, kind: Kind::Same }), Step::Do(Do::Add), Step::Settle];
+    let case = Case { start: Start::Nothing, peer: true, paused: true, before: None, steps };
+    let power = World::run(&Peers::start().await, &case, true).await;
+    assert!(power.reached.contains("a grant given up on"));
+}
+
 fn case() -> impl Strategy<Value = Case> {
-    prop_oneof![4 => mixed(), 1 => partly(), 1 => sending(), 1 => asked_first()]
+    prop_oneof![4 => mixed(), 1 => partly(), 1 => sending(), 1 => asked_first(), 1 => late()]
 }
 
 fn mixed() -> impl Strategy<Value = Case> {
