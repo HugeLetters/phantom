@@ -2413,7 +2413,8 @@ impl Actor {
         let stats = handle.stats();
         let torrent = self.torrents.get_mut(&id).expect("just found");
         let partly_deleted = matches!(torrent.lifecycle.phase, Phase::DeleteFailed { .. });
-        let polled = Polled::of(&stats, &torrent.polled);
+        let mut polled = Polled::of(&stats, &torrent.polled);
+        polled.finished &= torrent.has_all_not_handed(&handle, &stats.file_progress);
         // Done downloading just now: what it wrote is on its disk.
         let completed = polled.finished && !torrent.polled.finished;
         // Partly deleted, librqbit still holds the stopped torrent and says it has a file that was
@@ -3116,6 +3117,16 @@ impl Torrent {
     pub(super) fn gets_here(&self) -> BTreeSet<usize> {
         let too_big = self.too_big();
         self.record.normal().into_iter().filter(|i| !too_big.contains(i)).collect()
+    }
+
+    /// Whether it has all of each file it gets that librqbit, which has `had` of each, isn't told to get yet: one set
+    /// Normal as it runs is still being granted (#1407), say, and librqbit is finished without it. An empty one isn't
+    /// had, as nothing but its grant makes it.
+    fn has_all_not_handed(&self, handle: &Held, had: &[u64]) -> bool {
+        let Some(info) = &self.record.info else { return true };
+        let handed = handle.gets();
+        let has = |i: &usize| info.files.get(*i).is_some_and(|f| f.len > 0 && had.get(*i).is_some_and(|had| *had >= f.len));
+        self.gets_here().difference(&handed).all(has)
     }
 
     pub(super) fn kept(&self) -> super::store::Saved {

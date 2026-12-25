@@ -43,12 +43,12 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use lifecycle::disk::Noted;
+use lifecycle::disk::{Noted, Stamp, changed_since_noted};
 use lifecycle::gate::{self, Act, Grant, May, There};
 
 use super::drives;
 use super::in_use::{File, Handles, InUse, Live};
-use super::notes::{Identity, Note};
+use super::notes::{self, Identity, Note};
 use super::parts::Parts;
 use super::store::Info;
 use crate::platform::fs::{self, MetadataExt, OpenOptionsExt, Why};
@@ -294,11 +294,7 @@ impl Slots {
             Opened::HandedOn => unreachable!("never in a slot"),
         };
         let meta = fs::opened(&file).map_err(fail)?;
-        let noted = match &want.noted {
-            None => Noted::None,
-            Some(noted) if noted.is(&Identity::of(&meta)) => Noted::Same,
-            Some(_) => Noted::Differs,
-        };
+        let noted = notes::noted(want.noted.as_ref(), Some(&Identity::of(&meta)));
         let facts = gate::Opened {
             len: meta.len(),
             size: want.size,
@@ -334,8 +330,11 @@ impl Slots {
         if granted == Grant::Adopt {
             self.granted_made(&opening, index, &file, want).map_err(fail)?;
         }
-        // Whether Phantom changes it here: then its note is to keep it as it is after, however this ends.
-        let changes = meta.len() < want.size || self.parts.has(index);
+        // Whether Phantom changes it here: then its note is to keep it as it is after, however this ends. Not one
+        // edited in place since it was noted: its note as it was is what the next start finds the edit by (rule 10).
+        let now = Stamp { inode: meta.ino(), len: meta.len(), modified: meta.modified().ok() };
+        let edited = noted == Noted::Same && changed_since_noted(noted, want.noted.and_then(|n| n.kept), Some(&now));
+        let changes = !edited && (meta.len() < want.size || self.parts.has(index));
         #[cfg(test)]
         self.at(super::storage::At::Growing);
         let written = loop {
@@ -508,7 +507,7 @@ pub(super) struct Want {
     pub destination: PathBuf,
     /// The file its note names (#374): the only one at its path it may write, but for an empty one
     /// where there's no note. None: no note.
-    pub noted: Option<Identity>,
+    pub noted: Option<Note>,
     /// A file the torrent gets that a note names is gone from its path: none is made or written
     /// (`gate::File::gone`, #864).
     pub gone: bool,
@@ -529,8 +528,8 @@ pub(super) struct Granting {
     /// The bytes librqbit says it has of each file, by index.
     progress: Vec<u64>,
     destination: PathBuf,
-    /// Which file at each path is the torrent's, by index (its notes).
-    noted: BTreeMap<usize, Identity>,
+    /// Which file at each path is the torrent's, by index.
+    noted: BTreeMap<usize, Note>,
     /// Whether the grant is still wanted.
     pub asked: Arc<Asked>,
 }
@@ -576,13 +575,12 @@ impl Left {
 
 impl Granting {
     pub fn of(info: &Info, progress: Vec<u64>, destination: PathBuf, notes: &BTreeMap<usize, Note>) -> Self {
-        let noted = notes.iter().map(|(&i, note)| (i, note.file)).collect();
         Self {
             files: info.files.iter().map(|f| (f.len, f.padding)).collect(),
             shared: info.shared_bytes(),
             progress,
             destination,
-            noted,
+            noted: notes.clone(),
             asked: Arc::default(),
         }
     }
@@ -1322,6 +1320,10 @@ mod tests {
         slots.grant(index, want, &mut Left::of(Duration::MAX)).map(|done| assert!(done))
     }
 
+    fn note(file: Identity) -> Note {
+        Note { file, why: notes::Why::Made, kept: None }
+    }
+
     /// What file `a` must be to be granted: noted as it is now, as a check that read it notes it.
     fn want(dir: &Dir, size: u64, complete: bool) -> Want {
         Want {
@@ -1329,7 +1331,7 @@ mod tests {
             complete,
             whole: complete,
             destination: dir.0.path().to_owned(),
-            noted: Identity::at(&dir.path("a")),
+            noted: Identity::at(&dir.path("a")).map(note),
             gone: false,
             asked: Arc::default(),
         }
@@ -1428,7 +1430,7 @@ mod tests {
         let dir = Dir::new();
         let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
-        let noted = Want { noted: Identity::at(&dir.path("a")), ..want(&dir, 8, false) };
+        let noted = want(&dir, 8, false);
         assert_eq!(grant(&slots, 1, &noted), Err(Refused::Gone));
         assert!(!dir.path("b").exists() && !write(&handle, 1, 1), "not made");
         assert!(slots.take_made().is_empty());
@@ -1509,7 +1511,7 @@ mod tests {
         let dir = Dir::new();
         let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
-        let other = Want { noted: Identity::at(&dir.path("a")).map(|a| Identity { ino: a.ino + 1, ..a }), ..want(&dir, 8, false) };
+        let other = Want { noted: Identity::at(&dir.path("a")).map(|a| note(Identity { ino: a.ino + 1, ..a })), ..want(&dir, 8, false) };
         assert_eq!(grant(&slots, 0, &other), Err(Refused::Theirs), "a note naming another file");
         assert!(!write(&handle, 0, 1), "nothing written");
         grant(&slots, 0, &want(&dir, 8, false)).unwrap();
@@ -1540,7 +1542,7 @@ mod tests {
         assert_eq!(std::fs::read(dir.path("a")).unwrap(), [0; 8]);
         std::fs::File::options().write(true).open(dir.path("a")).unwrap().set_len(0).unwrap();
         // A note naming another file counts as none (ADR 0015): an empty file is no one's yet.
-        let elsewhere = Identity::at(&dir.path("a")).map(|a| Identity { ino: a.ino + 1, ..a });
+        let elsewhere = Identity::at(&dir.path("a")).map(|a| note(Identity { ino: a.ino + 1, ..a }));
         grant(&slots, 0, &Want { noted: elsewhere, ..unnoted(&dir, 8) }).unwrap();
         assert!(write(&handle, 0, 1));
         assert_eq!(std::fs::read(dir.path("a")).unwrap().len(), 8, "grown to its length");
