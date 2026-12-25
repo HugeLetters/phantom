@@ -66,6 +66,9 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) between_slices: Arc<super::files::Gate>,
     /// The same between two slices of a grant.
     pub(in crate::engine) between_grants: Arc<super::files::Gate>,
+    /// Every slice of a grant answers late, for a test: its answer comes as a message, as from a drive slower
+    /// than the actor waits ([`Actor::grant`]).
+    pub(in crate::engine) late_grants: bool,
     /// A test's fault: the next let-go fails to put back the pieces it kept aside.
     pub(in crate::engine) fail_letting_go: bool,
     /// A test's gate on noting what a check read: while it's held, a check librqbit ended isn't noted,

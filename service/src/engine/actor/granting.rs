@@ -15,9 +15,10 @@
 //!
 //! While a slice is asked, nothing starts the torrent or hands it a file (the gate says `Waits`), and no size
 //! check looks at its files: one still to be made isn't missing. Whatever else is to be done to it meanwhile
-//! (a Pause, a take-out, a Remove, the stop) drops the grant ([`Actor::drop_grant`]), which gives up its slice:
-//! from then on that makes and records no other file (`slots::Asked`). The actor not waiting any longer gives
-//! up nothing: a slice that answers late counts, so a drive that's slow but answers gets every file granted.
+//! (a Pause, a take-out, a Remove, the stop, or a file set Off that a slice still at it was asked for) drops the
+//! grant ([`Actor::drop_grant`]), which gives up its slice: from then on that makes and records no other file
+//! (`slots::Asked`). The actor not waiting any longer gives up nothing: a slice that answers late counts, so a
+//! drive that's slow but answers gets every file granted.
 //!
 //! A grant ends in one place. A file refused ends it with the slice that found it, so no refusal is older than
 //! a slice. One that took more than a turn of the actor's ends with a look at its files as they are now, before
@@ -51,12 +52,20 @@ pub(in super::super) struct Grant {
     answered: Option<Slice>,
     /// Whether anything else was handled since it began: its end then looks at the files as they are.
     turns: bool,
+    /// The files a slice still at it past the actor's patience was asked for.
+    late_for: Option<BTreeSet<usize>>,
 }
 
 impl Grant {
     /// Whether a slice is asked and hasn't answered: nothing starts the torrent, or looks at its files.
     pub(super) fn waits(&self) -> bool {
         self.answered.is_none()
+    }
+
+    /// Whether a slice still at it was asked for a file the torrent gets no more (`gets` being those it does):
+    /// it would make one set Off since.
+    pub(super) fn outdated(&self, gets: &BTreeSet<usize>) -> bool {
+        self.late_for.as_ref().is_some_and(|files| !files.is_subset(gets))
     }
 }
 
@@ -115,8 +124,9 @@ impl Actor {
         if !slice.ends() {
             let mut granting = Granting::of(info, handle.stats().file_progress, destination.clone(), &torrent.record.notes);
             granting.asked = grant.asked.clone();
-            let (storage, hash, files) = (self.factory.storage().clone(), torrent.record.info_hash.clone(), files.clone());
+            let (storage, hash, asked_for) = (self.factory.storage().clone(), torrent.record.info_hash.clone(), files.clone());
             let (answer, mut answered) = oneshot::channel();
+            let files = files.clone();
             let mut so_far = slice.so_far;
             let _ = drives::ask(&destination, move || {
                 let all = storage.grant(&hash, &granting, &files, &stubs, &mut so_far, slice_for);
@@ -128,6 +138,7 @@ impl Actor {
                 Ok(slice) => slice,
                 // Still at it, its drive silent until it's over: it counts whenever it answers.
                 Err(oneshot::error::TryRecvError::Empty) => {
+                    grant.late_for = Some(asked_for);
                     let ticket = self.grant_waits(id, grant);
                     let inbox = self.inbox.clone();
                     #[cfg(test)]
@@ -144,8 +155,13 @@ impl Actor {
                 // Its drive was silent already, so it wasn't asked: begun again once the drive answers.
                 Err(oneshot::error::TryRecvError::Closed) => return Ok(false),
             };
+            // A test's drive whose every answer comes late, as a message.
+            #[cfg(test)]
+            let late = self.hooks.late_grants;
+            #[cfg(not(test))]
+            let late = false;
             // Files are left: others' messages first.
-            if !slice.ends() {
+            if !slice.ends() || late {
                 let ticket = self.grant_waits(id, grant);
                 self.go_on_at(Message::GrantOn { id, ticket, slice: Box::new(slice) });
                 return Ok(false);
@@ -171,7 +187,7 @@ impl Actor {
     pub(super) async fn grant_on(&mut self, id: TorrentId, ticket: &Ticket, slice: Slice) {
         let waits = |grant: &&mut Grant| grant.waits() && grant.job.as_ref().is_some_and(|job| job.is(ticket));
         let Some(grant) = self.torrents.get_mut(&id).and_then(|t| t.granting.as_mut()).filter(waits) else { return };
-        grant.answered = Some(slice);
+        (grant.answered, grant.late_for) = (Some(slice), None);
         // What it made is noted before anything else is done to the torrent.
         self.note_made(id);
         // Decides as any event of the torrent does: a start, or its priorities, takes the grant up.

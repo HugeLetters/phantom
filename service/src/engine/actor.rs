@@ -1420,7 +1420,7 @@ impl Actor {
                 Some(lib::Do::Hold(why)) => waits(why),
                 Some(lib::Do::Resume | lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop) | None => false,
             };
-            if !grants {
+            if !grants || torrent.granting.as_ref().is_some_and(|grant| grant.outdated(&torrent.gets_here())) {
                 self.drop_grant(id);
             }
             let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
@@ -1989,6 +1989,8 @@ impl Actor {
         let ids: Vec<TorrentId> = self
             .torrents
             .iter()
+            // Not while its files are granted, those just made coming back here: the grant's end looks (#1407).
+            .filter(|(_, t)| t.granting.is_none())
             .filter(|(_, t)| t.record.location().is_some_and(|l| changed.iter().any(|c| files::touches(c, &l))))
             .map(|(id, _)| *id)
             .collect();
@@ -2006,11 +2008,6 @@ impl Actor {
         }
         self.note_made(id);
         let seen = self.size_checked(id);
-        // Nothing looks at its files while they're granted, the watcher's reports of those just made neither:
-        // the grant's end does (#1407). Only whether its destination can be reached.
-        if seen.is_none() && self.torrents.get(&id).is_some_and(|t| t.granting.is_some()) {
-            return;
-        }
         if seen.is_some()
             && let Some(torrent) = self.torrents.get_mut(&id)
         {

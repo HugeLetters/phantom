@@ -452,6 +452,9 @@ enum Step {
     Settle,
     /// From here to the next restart, one file is opened or granted at a time.
     OneASlice,
+    /// From here to the next restart, every slice of a grant answers late, as a message: its drive is slower than
+    /// the actor waits.
+    LateSlices,
 }
 
 /// What's there as the torrent is added.
@@ -1592,6 +1595,7 @@ impl World {
             }
             Step::Late(by) => self.late(by).await,
             Step::OneASlice => self.engine().inspect(|a| a.hooks.slice = Some(Duration::ZERO)).await,
+            Step::LateSlices => self.engine().inspect(|a| a.hooks.late_grants = true).await,
             Step::PeerOpens => self.open.store(true, Ordering::SeqCst),
             Step::Settle => self.settle().await,
         }
@@ -1995,9 +1999,13 @@ async fn a_grant_given_up_on_harms_no_file_put_after_its_remove() {
 fn case() -> impl Strategy<Value = Case> {
     let case = prop_oneof![4 => mixed(), 1 => partly(), 1 => sending(), 1 => asked_first(), 1 => late()];
     // Its three files fit in one slice: some go one at a time.
-    (case, prop::bool::weighted(0.25)).prop_map(|(mut case, slices)| {
+    // And on some its drive answers every slice late.
+    (case, prop::bool::weighted(0.25), prop::bool::weighted(0.25)).prop_map(|(mut case, slices, late)| {
         if slices {
             case.steps.insert(0, Step::OneASlice);
+        }
+        if late {
+            case.steps.insert(0, Step::LateSlices);
         }
         case
     })
