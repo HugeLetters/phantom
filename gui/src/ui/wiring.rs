@@ -669,7 +669,7 @@ impl<P: Part> Wiring<P> {
 
 impl ButtonWiring {
     /// The press, for a kit component that has a handler of its own for it (a button's
-    /// `on_press_tx`): `Button::new(label).on_press_tx(wiring.on_press())`.
+    /// `on_press`): `Button::new(label).on_press(wiring.on_press())`.
     /// `S` is the window's state, as the control's builder was written for. Off, or a control with
     /// no press, it does nothing: the kit takes no press either. The control is the kit's from
     /// here on: it can't be attached, and it has one press.

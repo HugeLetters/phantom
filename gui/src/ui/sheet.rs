@@ -1007,7 +1007,7 @@ impl Ui {
             .gap(ROW_PAD * 2.0 + 2.0)
             .center_y()
             .focusable(true)
-            .on_press_tx(on_press)
+            .on_press(on_press)
             .child(
                 el().key("picture")
                     .size(ROW_PIC, ROW_PIC)

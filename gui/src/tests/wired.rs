@@ -134,7 +134,7 @@ fn kit_button<S: 'static>(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
     if b.icon.is_some() && b.label.is_empty() {
         return crate::ui::button_phantom(ui, b, wiring);
     }
-    let button = rune_kit::Button::new(b.label).disabled(b.flags.disabled).on_press_tx(wiring.on_press::<S>());
+    let button = rune_kit::Button::new(b.label).disabled(b.flags.disabled).on_press(wiring.on_press::<S>());
     wiring.hand_over(button.build(ui.tokens()))
 }
 
