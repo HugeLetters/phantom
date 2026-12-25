@@ -226,7 +226,12 @@ fn sheet(v: Ver, p: Place) -> Sheet {
             // The lower slab's sides are lines in the window, so its foot stays where it is while its top moves.
             let lean = |y: f32| 2.0 * (p.y + y - TOP) / (p.end - TOP);
             let side = |x: f32, y: f32| x + 0.4 - lean(y);
-            let q = vec![[side(bl, at - 7.0), at - 7.0], [side(br, at - 1.0), at - 1.0], [side(br, foot[1]), foot[1]], [side(bl, foot[0]), foot[0]]];
+            let q = vec![
+                [side(bl, at - 7.0), at - 7.0],
+                [side(br, at - 1.0), at - 1.0],
+                [side(br, foot[1]), foot[1]],
+                [side(bl, foot[0]), foot[0]],
+            ];
             s.piece(q, &rim, &last);
             if !p.details {
                 s.lip(2);
@@ -368,7 +373,9 @@ fn plate(g: Grip) -> El {
     let k = 1.0 + 0.10 * g.hover - 0.06 * g.held;
     let mut sh = Shape::new();
     if g.hover > 0.001 {
-        sh = sh.fill(mid(&moved(&q, -4.5 * g.hover, -2.0 * g.hover), k), cyan()).fill(mid(&moved(&q, 5.0 * g.hover, 2.0 * g.hover), k), red());
+        sh = sh
+            .fill(mid(&moved(&q, -4.5 * g.hover, -2.0 * g.hover), k), cyan())
+            .fill(mid(&moved(&q, 5.0 * g.hover, 2.0 * g.hover), k), red());
     }
     let face = black().mix(red(), g.held.clamp(0.0, 1.0));
     sh = sh.fill(mid(&inflate(&q, 2.7), k), black()).fill(mid(&inflate(&q, 1.6), k), paper()).fill(mid(&q, k), face);
@@ -632,9 +639,11 @@ fn toolbar(s: &S, win_w: f32, mid: f32) -> El {
         .child(slab_button(s, "open", "open", "ADD FILE…", false, a));
     // As in the app: the field and its buttons are in the window's middle, free room to drag the window by at both sides.
     let x = ((win_w - field - used) / 2.0).max(57.0);
-    el().size(win_w, 2.0 * mid)
-        .child(at(el().size(24.0, 30.0).child(layer(burger, 24.0, 30.0)), 16.0, mid - 15.0))
-        .child(at(bar, x, mid - BAR_H / 2.0))
+    el().size(win_w, 2.0 * mid).child(at(el().size(24.0, 30.0).child(layer(burger, 24.0, 30.0)), 16.0, mid - 15.0)).child(at(
+        bar,
+        x,
+        mid - BAR_H / 2.0,
+    ))
 }
 // ------------------------------------------------------------------ the window
 
@@ -775,6 +784,9 @@ pub fn reach() {
             }
         }
         let rest = inflate(&slab, 2.0).iter().chain(&moved(&slab, 4.0, 4.0)).map(|p| p[1] - h / 2.0).fold(0.0, f32::max);
-        println!("REACH {label}: at rest {rest:.1} below its middle; hovered, settled {:.1} below and {:.1} above; swinging in {:.1} below and {:.1} above (hover {worst})", far[1][0], -far[1][1], far[0][0], -far[0][1]);
+        println!(
+            "REACH {label}: at rest {rest:.1} below its middle; hovered, settled {:.1} below and {:.1} above; swinging in {:.1} below and {:.1} above (hover {worst})",
+            far[1][0], -far[1][1], far[0][0], -far[0][1]
+        );
     }
 }

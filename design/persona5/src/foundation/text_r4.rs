@@ -861,13 +861,8 @@ fn torrent_list(s: &S, w: f32, rows: usize, data: Data, room: Option<f32>) -> (E
     let y0 = 34.0;
     // The band stays inside the sheet.
     let (by, sel) = (y0 + 2.0 * row_h, rows > 2);
-    let band = vec![
-        [3.0, by + row_h / 2.0 + 2.0],
-        [11.0, by + 1.0],
-        [sw - 4.0, by - 1.0],
-        [sw - 10.0, by + row_h - 2.0],
-        [9.0, by + row_h],
-    ];
+    let band =
+        vec![[3.0, by + row_h / 2.0 + 2.0], [11.0, by + 1.0], [sw - 4.0, by - 1.0], [sw - 10.0, by + row_h - 2.0], [9.0, by + row_h]];
     let mut sh = if d == Dir::Today {
         let sheet = jagged(0.0, 0.0, sw, sh_h, 1.2, 40.0, 77);
         Shape::new().fill(moved(&sheet, 10.0, 9.0), black()).fill(inflate(&sheet, 3.5), paper()).fill(sheet, black())
@@ -1036,11 +1031,17 @@ fn main_window(s: &S, data: Data) -> El {
         .child(el().size(24.0, 30.0).child(layer(burger, 24.0, 30.0)))
         .child((PARTS.field)(s, inner - used, "Paste a magnet link, .torrent URL or info hash"))
         .child((PARTS.button)(s, "add", "ADD", true, Look::Disabled))
-        .child((PARTS.button)(s, "open", "ADD FILE…", false, match env("P5_TOOL").as_deref() {
-            Some("hover") => Look::Hover,
-            Some("press") => Look::Press,
-            _ => Look::Idle,
-        }));
+        .child((PARTS.button)(
+            s,
+            "open",
+            "ADD FILE…",
+            false,
+            match env("P5_TOOL").as_deref() {
+                Some("hover") => Look::Hover,
+                Some("press") => Look::Press,
+                _ => Look::Idle,
+            },
+        ));
     root = root.child(at(bar, pad, 12.0));
     // Collapsed, the header is all of the pane: its box, 20 under the list's and 46 off the window's foot.
     const HEADER: f32 = 36.0;
