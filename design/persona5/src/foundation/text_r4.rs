@@ -847,19 +847,23 @@ fn columns(torrents: &[Torrent], cw: f32) -> Vec<(&'static str, f32)> {
     all
 }
 
-fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
-    let h = 40.0 + rows as f32 * TORRENT_H + 8.0;
+/// `room`: the list's height, where something under it takes some of the rows' room; rows past it are
+/// clipped at the sheet's box.
+fn torrent_list(s: &S, w: f32, rows: usize, data: Data, room: Option<f32>) -> (El, f32) {
+    // `P5_ROWS`: the rows' height, to show the app's 28 points.
+    let row_h = env("P5_ROWS").map_or(TORRENT_H, |v| v.parse().expect("points"));
+    let h = room.unwrap_or(40.0 + rows as f32 * row_h + 8.0);
     let (sw, sh_h) = (w - 10.0, h - 6.0);
     let d = grounds::dir();
     let y0 = 34.0;
     // The band stays inside the sheet.
-    let (by, sel) = (y0 + 2.0 * TORRENT_H, rows > 2);
+    let (by, sel) = (y0 + 2.0 * row_h, rows > 2);
     let band = vec![
-        [3.0, by + TORRENT_H / 2.0 + 2.0],
+        [3.0, by + row_h / 2.0 + 2.0],
         [11.0, by + 1.0],
         [sw - 4.0, by - 1.0],
-        [sw - 10.0, by + TORRENT_H - 2.0],
-        [9.0, by + TORRENT_H],
+        [sw - 10.0, by + row_h - 2.0],
+        [9.0, by + row_h],
     ];
     let mut sh = if d == Dir::Today {
         let sheet = jagged(0.0, 0.0, sw, sh_h, 1.2, 40.0, 77);
@@ -871,7 +875,7 @@ fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
         sh = halftone(sh, sw - 8.0, sh_h - 6.0, 6.0, hex("#1e1e1e"), |x, y| ((x / (w - 14.0)) * (y / (h - 10.0)) * 3.4 - 0.6).max(0.0));
     }
     if sel {
-        let sliver = moved(&living(sw * 0.36, TORRENT_H - 8.0, 3.0, 1.3, 7), sw * 0.6 - 8.0, by + 5.5);
+        let sliver = moved(&living(sw * 0.36, row_h - 8.0, 3.0, 1.3, 7), sw * 0.6 - 8.0, by + 5.5);
         sh = sh.fill(sliver, cyan()).fill(band, red());
     }
     let mut e = el().size(w, h).child(layer(sh, w, h));
@@ -893,19 +897,20 @@ fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
         e = e.child(at(r.child(head(t)), x + 6.0, head_y(x)));
         x += c;
     }
+    let mut lines = el().size(w, sh_h - 1.0);
     for (i, t) in shown.iter().enumerate() {
         let on = i == 2;
         let (ink, ground) = if on { (white(), red()) } else { (paper(), black()) };
         let step = step_offset(i);
-        let y = y0 + i as f32 * TORRENT_H;
-        let mut r = el().size(cw + 8.0, TORRENT_H);
+        let y = y0 + i as f32 * row_h;
+        let mut r = el().size(cw + 8.0, row_h);
         if !on && i + 1 < rows && i != 1 {
-            let rule = Shape::new().line([0.0, TORRENT_H - 0.5], [cw + 6.0, TORRENT_H - 0.5], 1.0, LineCap::Butt, hex("#333333"));
-            r = r.child(layer(rule, cw + 8.0, TORRENT_H));
+            let rule = Shape::new().line([0.0, row_h - 0.5], [cw + 6.0, row_h - 0.5], 1.0, LineCap::Butt, hex("#333333"));
+            r = r.child(layer(rule, cw + 8.0, row_h));
         }
         let play = matches!(t.kind, Kind::Paused | Kind::Error);
         r = r.child(at(row_button(play, 60 + i as u32), 2.0 + step, 7.0));
-        r = r.child(at(say(Role::Name, t.name, ink, ground, name_w - 44.0 - step, TORRENT_H), 34.0 + step, 0.0));
+        r = r.child(at(say(Role::Name, t.name, ink, ground, name_w - 44.0 - step, row_h), 34.0 + step, 0.0));
         let mut x = name_w + step;
         for (c, w) in &columns {
             let value = |v: &str| {
@@ -923,13 +928,14 @@ fn torrent_list(s: &S, w: f32, rows: usize, data: Data) -> (El, f32) {
                 "Peers" => value(t.peers),
                 _ => value(t.eta),
             };
-            let b = row().w(w - 6.0).h(TORRENT_H).items_center();
+            let b = row().w(w - 6.0).h(row_h).items_center();
             let b = if matches!(*c, "Progress" | "Status") { b } else { b.justify_end() };
             r = r.child(at(b.child(cell), x + 6.0 - step * 0.6, 0.0));
             x += w;
         }
-        e = e.child(at(r, x0, y));
+        lines = lines.child(at(r, x0, y));
     }
+    e = e.child(at(if room.is_some() { lines.clip_rounded(0.0) } else { lines }, 0.0, 0.0));
     (e.rotate(-0.008), h)
 }
 
@@ -981,7 +987,13 @@ fn empty_list(w: f32, h: f32) -> (El, f32) {
 
 fn main_window(s: &S, data: Data) -> El {
     let (win_w, win_h) = crate::win();
-    let inner = win_w - PADL * 2.0;
+    // The two agreed differences from round 3's pictures (`P5_FIXES`): equal sides of 18 points to the
+    // panels' boxes, and the details' one-line header under a small window's list.
+    let fixes = env("P5_FIXES").is_some();
+    let pad = if fixes { 18.0 } else { PADL };
+    let inner = win_w - pad * 2.0;
+    // The list's sheet is 10 narrower than its element.
+    let list_w = if fixes { inner + 10.0 } else { inner };
     let small = win_h < 480.0;
     let d = grounds::dir();
     let rows = if small {
@@ -1001,7 +1013,7 @@ fn main_window(s: &S, data: Data) -> El {
     } else {
         let gap = 54.0 + 48.0 + rows as f32 * TORRENT_H + d.gap() / 2.0 - 3.0;
         // Well inside the panes and the status bar, whose edges aren't level.
-        let (l, r) = (PADL + 8.0, win_w - PADL - 16.0);
+        let (l, r) = (pad + 8.0, win_w - pad - 16.0);
         let list = [l, 62.0, r, if open { gap - 18.0 } else { gap - 28.0 }];
         let bar = [0.0, win_h - 30.0, win_w, win_h];
         grounds::hide(if open { vec![list, [l, gap + 18.0, r, win_h - 56.0], bar] } else { vec![list, bar] });
@@ -1022,19 +1034,28 @@ fn main_window(s: &S, data: Data) -> El {
         .child((PARTS.field)(s, inner - used, "Paste a magnet link, .torrent URL or info hash"))
         .child((PARTS.button)(s, "add", "ADD", true, Look::Disabled))
         .child((PARTS.button)(s, "open", "ADD FILE…", false, Look::Idle));
-    root = root.child(at(bar, PADL, 12.0));
-    let (list, list_h) = if data == Data::Empty { empty_list(inner, win_h - 54.0 - 46.0) } else { torrent_list(s, inner, rows, data) };
-    root = root.child(at(list, PADL, 54.0));
+    root = root.child(at(bar, pad, 12.0));
+    // Collapsed, the header is all of the pane: its box, 20 under the list's and 46 off the window's foot.
+    const HEADER: f32 = 36.0;
+    let header = fixes && small && data == Data::Usual;
+    let header_y = win_h - 46.0 - HEADER;
+    let room = header.then(|| header_y - 20.0 - 54.0 + 6.0);
+    let (list, list_h) =
+        if data == Data::Empty { empty_list(list_w, win_h - 54.0 - 46.0) } else { torrent_list(s, list_w, rows, data, room) };
+    root = root.child(at(list, pad, 54.0));
 
     let foot = status_bar(inner, "Connected", data != Data::Empty, false);
-    let foot = at(foot, PADL, win_h - if d == Dir::Today { 36.0 } else { 29.0 });
+    let foot = at(foot, pad, win_h - if d == Dir::Today { 36.0 } else { 29.0 });
+    if header {
+        root = root.child(at(one_line(inner, HEADER), pad, header_y));
+    }
     if !open {
         return root.child(foot);
     }
 
     let y = 54.0 + list_h + d.gap();
     let h = win_h - 46.0 - y;
-    let w = inner - 10.0;
+    let w = if fixes { inner } else { inner - 10.0 };
     let sh = if d == Dir::Today {
         let pane = jagged(0.0, 0.0, w, h, 1.2, 40.0, 31);
         Shape::new().fill(moved(&pane, 8.0, 7.0), black()).fill(inflate(&pane, 3.0), paper()).fill(pane, black())
@@ -1100,7 +1121,24 @@ fn main_window(s: &S, data: Data) -> El {
             .child(at(row().h(rh).items_center().child(value(prio, "", ink)), name_w + cp + cs + 22.0, 0.0));
         e = e.child(at(r, 10.0, hy + 26.0 + k as f32 * rh));
     }
-    root.child(at(e, PADL, y)).child(foot)
+    root.child(at(e, pad, y)).child(foot)
+}
+
+/// The details pane collapsed to its header's one line, in its own panel: the name on its plate, the
+/// size, and where it is, a path too long for the line cut by whole folders.
+fn one_line(w: f32, h: f32) -> El {
+    let (name, _) = tag(Role::LeadName, "Big Buck Bunny (2008)", w * 0.45, false);
+    let path = "~/Downloads/Big Buck Bunny (2008)";
+    let line = row()
+        .w(w - 12.0)
+        .h(h)
+        .items_center()
+        .gap(8.0)
+        .child(name)
+        .child(value("1.7", "GiB", paper()))
+        .child(text("·").font(detail_font(13.0)).color(off_grey()))
+        .child(text(path).font(face("nunito", 13.0)).color(paper()));
+    el().size(w, h).child(layer(grounds::dir().sheet(w, h, 31, 0.5), w, h)).child(at(line, 0.0, 1.0))
 }
 
 // ------------------------------------------------------------------ Settings, Appearance
