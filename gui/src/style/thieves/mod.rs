@@ -12,6 +12,7 @@ mod button;
 pub(crate) mod field;
 pub mod fonts;
 mod highlight;
+mod icons;
 mod palette;
 mod progress;
 mod shapes;
@@ -59,6 +60,7 @@ impl Style for Thieves {
         let parent = phantom::PHANTOM.build(&half.settings);
         Built {
             blocks: BlockOverrides {
+                icons: Some(Rc::new(|icon| Some(icons::icon(icon)))),
                 button: Some(Rc::new(button::slab)),
                 field: Some(Rc::new(field::slab)),
                 toggle: Some(Rc::new(toggle::toggle)),
