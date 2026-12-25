@@ -324,3 +324,15 @@ fn a_heading_wraps_in_its_place() {
     assert!(height("narrow") >= 2.0 * line, "{}", height("narrow"));
     assert_eq!(miscut(&rt), Vec::<String>::new());
 }
+
+/// Only a figure in a column reaches into the padding before it: the Info tab's values start in one line.
+#[test]
+fn the_info_tabs_values_start_in_one_line() {
+    let (_, set) = crate::scenes::MAIN.iter().find(|(name, _)| *name == "thieves-info-tab").expect("the scene");
+    let mut rt = main_window(*set, &PHANTOM);
+    rt.update(|s, _| in_thieves(s));
+    settle(&mut rt);
+    let elements = rt.elements();
+    let left = |key: &str| elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("a line").rect[0];
+    assert_eq!(["info-uploaded", "info-ratio", "info-hash"].map(left), [left("info-hash"); 3]);
+}

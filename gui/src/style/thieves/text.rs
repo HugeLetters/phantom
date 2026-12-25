@@ -10,7 +10,7 @@ use rune::{Color as Paint, El, Family, TextStyle, row, text};
 use super::fonts;
 use super::lettering::{self, Base};
 use super::palette::{black, error, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, surface, white};
-use crate::ui::{Cut, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
+use crate::ui::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
 
 /// The block, whole.
 pub fn block() -> TextSlot {
@@ -184,7 +184,7 @@ fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
             });
             let row = row().items_baseline().h(s.line).min_w(0.0).children(parts.collect::<Vec<_>>());
             // In a column, the heavy figures may reach into the padding before them ("1023.9 MiB/s").
-            if cut { row.ml(-ui.spacing().cell_pad) } else { row }
+            if d.figures == Figures::Column { row.ml(-ui.spacing().cell_pad) } else { row }
         }
         Kind::Ransom(base) => ransom(ui, d, shown, &s, base, ink),
     }
