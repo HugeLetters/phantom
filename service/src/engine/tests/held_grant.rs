@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering::SeqCst;
 
 use super::super::drives;
 use super::super::files::{At, Factory, Gate};
+use super::super::notes;
 use super::*;
 
 /// How long a command is given: a held grant answers it in no time.
@@ -915,7 +916,8 @@ async fn a_file_set_off_as_others_are_granted_to_a_running_torrent_is_dropped_at
     until_actor(&engine, "librqbit gets the rest", move |a| gets(a, id) == Some([1, 2].into())).await;
     engine.stop().await;
 }
-/// A pack of three files of four pieces each that a seeder has, which the engine meets once `open` is sent or
+
+/// A pack of files that a seeder has, which the engine meets once `open` is sent or
 /// dropped.
 struct Swarm {
     _seeder: Arc<librqbit::Session>,
@@ -926,7 +928,13 @@ struct Swarm {
 }
 
 impl Swarm {
+    /// Three files of four pieces each.
     async fn start(dir: &Path) -> Self {
+        Self::of(dir, &[4 * PIECE; 3], PIECE as u32).await
+    }
+
+    /// `f0`, `f1`, …, each as long as `lens` says, in pieces of `piece` bytes.
+    async fn of(dir: &Path, lens: &[usize], piece: u32) -> Self {
         use librqbit::{AddTorrent, AddTorrentOptions, CreateTorrentOptions, ListenerOptions, SessionOptions};
         let quiet = |at: PathBuf| async move {
             let options = SessionOptions {
@@ -941,15 +949,15 @@ impl Swarm {
         let pack = dir.join("seed/pack");
         std::fs::create_dir_all(&pack).unwrap();
         let mut files = BTreeMap::new();
-        for n in 0..3 {
-            let bytes: Vec<u8> = (0..4 * PIECE).map(|i| ((i * 7 + i / 251 + n * 31) % 255 + 1) as u8).collect();
+        for (n, len) in lens.iter().enumerate() {
+            let bytes: Vec<u8> = (0..*len).map(|i| ((i * 7 + i / 251 + n * 31) % 255 + 1) as u8).collect();
             std::fs::write(pack.join(format!("f{n}")), &bytes).unwrap();
             files.insert(format!("f{n}"), bytes);
         }
         let seeder = quiet(dir.join("seeder")).await;
         let (held, open) = tracker_held(seeder.listen_addr().unwrap().port());
         let trackers = vec![held];
-        let options = CreateTorrentOptions { trackers, piece_length: Some(PIECE as u32), ..Default::default() };
+        let options = CreateTorrentOptions { trackers, piece_length: Some(piece), ..Default::default() };
         let spawner = librqbit::spawn_utils::BlockingSpawner::new(2);
         let torrent = librqbit::create_torrent(&pack, options, &spawner).await.unwrap().as_bytes().unwrap().to_vec();
         let options = AddTorrentOptions { overwrite: true, output_folder: Some(pack.to_str().unwrap().into()), ..Default::default() };
@@ -1112,6 +1120,552 @@ fn torrent_of_len(count: usize, len: u64) -> AddSource {
     file.extend(b"ee");
     AddSource::TorrentFile(file)
 }
+/// Where a grant of `f1` is as it's stopped.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Midway {
+    /// Held on its drive: about to make it, with it just made and empty, and a byte long.
+    NotMade,
+    Empty,
+    OneByte,
+    /// Between two slices: three steps long, and as long as it's to be, others still to be granted.
+    PartLong,
+    Whole,
+}
+
+/// What stops it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum StopsAt {
+    Off,
+    Pause,
+    Check,
+    Remove,
+    Trash,
+    Quit,
+    Crash,
+    /// Set Off, then a quit or a crash before anything else.
+    OffQuit,
+    OffCrash,
+    Away,
+    Silent,
+    /// `f1` can't be opened to write by the next slice.
+    Refused,
+}
+
+/// What's done once the rest is downloaded, `f1` still Off.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Then {
+    Normal,
+    CheckThenNormal,
+    /// Set Normal as it's paused, checked, then resumed.
+    PausedNormalCheckResume,
+}
+
+/// Ends a slice of a grant with the next one held, once a condition set on it holds.
+type EndsSlice = Arc<std::sync::Mutex<Option<Box<dyn Fn() -> bool + Send>>>>;
+
+/// A torrent of `f0`, `f1` and `f2`, all in one piece, on a drive that writes zeros as a file is lengthened, granted a
+/// file, or a step of one, a slice. So what's downloaded of `f1` while it's Off is kept aside.
+struct Stepped {
+    dir: tempfile::TempDir,
+    swarm: Swarm,
+    engine: Engine,
+    id: u64,
+    f1: PathBuf,
+    index: usize,
+    /// Where a slice still at it is held.
+    held: Opens,
+    ends: EndsSlice,
+    patience: Option<drives::Silence>,
+}
+
+/// An engine that holds its `nth` grant to come to `at`, if any, and ends a slice where `ends` says; `weak`: on a drive
+/// that tells files apart by size and time alone.
+async fn stepping(dir: &Path, at: Option<(At, usize)>, held: Arc<Gate>, ends: EndsSlice, weak: bool) -> Engine {
+    let between: Arc<std::sync::OnceLock<Arc<Gate>>> = Arc::default();
+    let (next, seen) = (between.clone(), std::sync::atomic::AtomicUsize::new(0));
+    let hook = move |now| {
+        if at.is_some_and(|(at, nth)| now == at && seen.fetch_add(1, SeqCst) == nth) {
+            held.wait();
+        }
+        if now == At::Grown {
+            let mut ends = ends.lock().unwrap();
+            if ends.as_ref().is_some_and(|here| here()) {
+                *ends = None;
+                next.get().unwrap().hold(true);
+            }
+        }
+    };
+    let engine = if weak { engine_on_a_weak_drive(dir, hook).await } else { engine_hooked(dir, hook).await };
+    one_file_a_slice(&engine).await;
+    between.set(engine.inspect(|a| a.hooks.between_grants.clone()).await).unwrap_or_else(|_| panic!("set once"));
+    engine
+}
+
+impl Stepped {
+    /// Its first grant stopped `midway` through `f1`.
+    async fn at(midway: Midway, stops: StopsAt) -> Self {
+        Self::on(false, midway, stops).await
+    }
+
+    async fn on(weak: bool, midway: Midway, stops: StopsAt) -> Self {
+        super::super::storage::ZEROS_TAKE.store(1, SeqCst);
+        let dir = temp();
+        let swarm = Swarm::of(dir.path(), &[60_000, 600_000, 60_000], 1 << 20).await;
+        let downloads = dir.path().join("downloads");
+        // Which file comes when is the torrent's: `f1`'s place in it says which grant to hold.
+        let index = super::super::store::Info::parse(&swarm.torrent).unwrap().files.iter().position(|f| f.len == 600_000).unwrap();
+        let at = match midway {
+            Midway::NotMade => Some(At::Making),
+            Midway::Empty => Some(At::Made),
+            Midway::OneByte => Some(At::Lasting),
+            Midway::PartLong | Midway::Whole => None,
+        };
+        let (held, ends) = (Opens(Arc::default()), EndsSlice::default());
+        let engine = stepping(dir.path(), at.map(|at| (at, index)), held.0.clone(), ends.clone(), weak).await;
+        let id = add(&engine, &downloads, swarm.source(), true).await.unwrap().id;
+        wait_for(&engine, id, Status::Paused).await;
+        let mut torrent = Self { f1: downloads.join("pack/f1"), dir, swarm, engine, id, index, held, ends, patience: None };
+        torrent.patience(stops);
+        match at {
+            Some(_) => {
+                torrent.held.0.hold(true);
+                torrent.engine.command(id, TorrentCommand::Resume).await.unwrap();
+                assert!(eventually(10, || torrent.held.0.waiting()).await, "{midway:?}: `f1`'s grant is held");
+            }
+            None => {
+                let (f1, least) = (torrent.f1.clone(), if midway == Midway::Whole { 600_000 } else { 3 << 16 });
+                torrent.ends_once(move || len(&f1) >= Some(least));
+                torrent.engine.command(id, TorrentCommand::Resume).await.unwrap();
+                torrent.between().await;
+                let whole = len(&torrent.f1) == Some(600_000);
+                assert_eq!(whole, midway == Midway::Whole, "{midway:?}: {:?} long", len(&torrent.f1));
+            }
+        }
+        torrent
+    }
+
+    fn patience(&mut self, stops: StopsAt) {
+        let unavailable_after = if stops == StopsAt::Silent { Duration::from_millis(800) } else { LATER };
+        let patience = drives::Patience { wait: Duration::from_millis(300), unavailable_after };
+        // One at a time of a folder.
+        self.patience = None;
+        let silence = drives::silence(&self.dir.path().join("downloads"), patience);
+        silence.answers(true);
+        self.patience = Some(silence);
+    }
+
+    fn ends_once(&self, here: impl Fn() -> bool + Send + 'static) {
+        *self.ends.lock().unwrap() = Some(Box::new(here));
+    }
+
+    /// Waits until its grant is between two slices, the next held.
+    async fn between(&self) {
+        let gate = self.engine.inspect(|a| a.hooks.between_grants.clone()).await;
+        assert!(eventually(15, || gate.waiting()).await, "its grant goes on: `f1` is {:?} long", len(&self.f1));
+    }
+
+    async fn does(&self, command: TorrentCommand) {
+        let says = format!("{command:?}");
+        tokio::time::timeout(ANSWERED_WITHIN, self.engine.command(self.id, command)).await.expect(&says).expect(&says);
+    }
+
+    async fn set(&self, priority: Priority) {
+        self.does(TorrentCommand::SetPriority { files: vec![self.index], priority }).await;
+    }
+
+    /// The held grant goes on.
+    async fn lets_go(&self) {
+        self.held.0.hold(false);
+        let _ = self.engine.try_inspect(|a| a.hooks.between_grants.hold(false)).await;
+    }
+
+    /// Its drive answers: a slice held there is over.
+    async fn answers(&self) {
+        let downloads = self.dir.path().join("downloads");
+        assert!(eventually(15, || drives::ask(&downloads, || ()).is_ok()).await, "its drive answers");
+    }
+
+    /// Whether it's in the list and librqbit runs it.
+    async fn runs(&self) {
+        let id = self.id;
+        until_actor(&self.engine, "it runs", move |a| {
+            a.torrents.get(&id).and_then(|t| t.lib.torrent()).is_some_and(|handle| handle.live().is_some())
+        })
+        .await;
+    }
+
+    async fn kept(&self) -> u64 {
+        let (id, index) = (self.id, self.index);
+        self.engine.inspect(move |a| a.factory.storage().torrent(&a.torrents[&id].record.info_hash).slots.parts().bytes(index)).await
+    }
+
+    /// The engine gone, and another started in its place.
+    async fn starts_again(&mut self, crash: bool) {
+        let gate = self.engine.inspect(|a| a.hooks.between_grants.clone()).await;
+        match crash {
+            true => self.engine.kill().await,
+            false => self.engine.stop().await,
+        }
+        self.held.0.hold(false);
+        gate.hold(false);
+        self.patience(StopsAt::Quit);
+        self.ends = EndsSlice::default();
+        self.engine = stepping(self.dir.path(), None, Arc::default(), self.ends.clone(), false).await;
+    }
+
+    /// Its grant under way stopped by `stops`, and `f1` set Off, the torrent running without it.
+    async fn stopped(&mut self, stops: StopsAt) {
+        let downloads = self.dir.path().join("downloads");
+        match stops {
+            StopsAt::Off => {}
+            StopsAt::Pause => self.does(TorrentCommand::Pause).await,
+            StopsAt::Check => self.does(TorrentCommand::Check).await,
+            StopsAt::Remove => self.does(TorrentCommand::Remove).await,
+            StopsAt::Trash => {
+                let sent = tokio::spawn(self.engine.sent(self.id, TorrentCommand::TrashFiles { files: vec![self.index] }).await);
+                self.lets_go().await;
+                sent.await.unwrap().unwrap();
+            }
+            StopsAt::Quit => self.starts_again(false).await,
+            StopsAt::Crash => self.starts_again(true).await,
+            StopsAt::OffQuit | StopsAt::OffCrash => {
+                self.set(Priority::Off).await;
+                self.starts_again(stops == StopsAt::OffCrash).await;
+            }
+            StopsAt::Away => {
+                take_away(&downloads);
+                self.lets_go().await;
+                until(&self.engine, self.id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+                bring_back(&downloads);
+            }
+            StopsAt::Silent => {
+                if !self.held.0.waiting() {
+                    self.patience.as_ref().unwrap().answers(false);
+                    self.lets_go().await;
+                }
+                until(&self.engine, self.id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+                self.patience.as_ref().unwrap().answers(true);
+            }
+            StopsAt::Refused => {
+                use std::os::unix::fs::PermissionsExt;
+                let writable = |mode| std::fs::set_permissions(&self.f1, std::fs::Permissions::from_mode(mode)).unwrap();
+                writable(0o444);
+                self.lets_go().await;
+                until(&self.engine, self.id, |s| matches!(s, Status::Error { .. })).await;
+                writable(0o644);
+            }
+        }
+        // While it's stopped still: what a slice at it does once it's Off is what's looked for.
+        if !matches!(stops, StopsAt::Remove | StopsAt::Trash) {
+            self.set(Priority::Off).await;
+        }
+        self.lets_go().await;
+        self.answers().await;
+        if stops == StopsAt::Remove {
+            self.engine.undo_later().await.unwrap();
+            self.set(Priority::Off).await;
+        }
+        if matches!(stops, StopsAt::Pause | StopsAt::Refused) {
+            self.does(TorrentCommand::Resume).await;
+        }
+        self.runs().await;
+    }
+
+    /// The rest downloads, `f1` Off.
+    async fn rest_downloads(&self) {
+        let _ = self.swarm.open.send(());
+        wait_for(&self.engine, self.id, Status::Seeding).await;
+        settled(&self.engine).await;
+    }
+
+    /// `f1` is got, and everything is on disk: never told that its files don't match, nor that any is missing.
+    async fn ends_whole(&self, then: Then, says: &str) {
+        match then {
+            Then::Normal => self.set(Priority::Normal).await,
+            Then::CheckThenNormal => {
+                self.does(TorrentCommand::Check).await;
+                self.set(Priority::Normal).await;
+            }
+            Then::PausedNormalCheckResume => {
+                self.does(TorrentCommand::Pause).await;
+                self.set(Priority::Normal).await;
+                self.does(TorrentCommand::Check).await;
+                self.does(TorrentCommand::Resume).await;
+            }
+        }
+        self.whole(says).await;
+    }
+
+    async fn whole(&self, says: &str) {
+        let pack = self.f1.parent().unwrap();
+        let began = std::time::Instant::now();
+        loop {
+            let status = find(&self.engine, self.id).await.status;
+            assert!(
+                !matches!(status, Status::FilesDontMatch | Status::MissingFiles | Status::Error { .. }),
+                "{says}: {status:?}, `f1` {:?} long",
+                len(&self.f1)
+            );
+            if status == Status::Seeding && self.swarm.read(pack) == self.swarm.files {
+                break;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "{says}: {status:?}, `f1` {:?} long", len(&self.f1));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(self.kept().await, 0, "{says}: none kept aside");
+        self.engine.stop().await;
+    }
+}
+
+fn len(path: &Path) -> Option<u64> {
+    std::fs::metadata(path).ok().map(|m| m.len())
+}
+
+/// Each way a grant can be stopped `midway`, then `f1` Off as the rest downloads, then Normal: it's Phantom's own file,
+/// however short it was left, so it's downloaded.
+async fn stopped_midway_then_downloaded(midway: Midway) {
+    use StopsAt::*;
+    let held = matches!(midway, Midway::NotMade | Midway::Empty | Midway::OneByte);
+    let all = [Off, Pause, Check, Remove, Trash, Quit, Crash, OffQuit, OffCrash, Away, Silent, Refused];
+    let stops = all.into_iter().filter(|stops| match stops {
+        // Refused while the drive doesn't answer.
+        Check | Trash | Away => !held,
+        // Granted already, it isn't opened again.
+        Refused => midway == Midway::PartLong,
+        // Made just now, its record comes only once its drive answers: after a crash or a quit it's empty and no one's.
+        Quit | Crash | OffQuit | OffCrash => midway != Midway::Empty,
+        Off | Pause | Remove | Silent => true,
+    });
+    side_by_side(4, stops.enumerate(), move |(n, stops)| async move {
+        let then = [Then::Normal, Then::CheckThenNormal, Then::PausedNormalCheckResume][n % 3];
+        let says = format!("{midway:?}, {stops:?}, {then:?}");
+        let mut torrent = Stepped::at(midway, stops).await;
+        torrent.stopped(stops).await;
+        torrent.rest_downloads().await;
+        torrent.ends_whole(then, &says).await;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_set_off_before_its_grant_made_it_is_downloaded_once_normal_again() {
+    stopped_midway_then_downloaded(Midway::NotMade).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_a_given_up_grant_left_empty_is_downloaded_once_normal_again() {
+    stopped_midway_then_downloaded(Midway::Empty).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_a_given_up_grant_left_a_byte_long_is_downloaded_once_normal_again() {
+    stopped_midway_then_downloaded(Midway::OneByte).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_left_part_lengthened_is_downloaded_once_normal_again() {
+    stopped_midway_then_downloaded(Midway::PartLong).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_granted_before_its_grant_stopped_is_downloaded_once_normal_again() {
+    stopped_midway_then_downloaded(Midway::Whole).await;
+}
+
+/// The same once bytes of it are kept aside: its second grant stopped as it's still being lengthened, or with some of
+/// those bytes in it, then `f1` got again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_whose_kept_bytes_were_partly_written_in_is_downloaded_once_normal_again() {
+    use StopsAt::*;
+    let cases = [false, true].into_iter().flat_map(|partly| {
+        [Off, Pause, Check, Quit, Crash, OffQuit, OffCrash, Away, Silent, Refused].into_iter().map(move |stops| (partly, stops))
+    });
+    side_by_side(5, cases, |(partly, stops)| async move {
+        let says = format!("kept bytes partly written: {partly}, {stops:?}");
+        let mut torrent = Stepped::at(Midway::PartLong, Off).await;
+        torrent.stopped(Off).await;
+        torrent.rest_downloads().await;
+        assert_eq!(torrent.kept().await, 600_000, "{says}: all of it is kept aside");
+        torrent.patience(stops);
+        let id = torrent.id;
+        let slots = torrent.engine.inspect(move |a| a.factory.storage().torrent(&a.torrents[&id].record.info_hash).slots.clone()).await;
+        let (f1, index) = (torrent.f1.clone(), torrent.index);
+        torrent.ends_once(move || match partly {
+            true => slots.parts().bytes(index) <= 300_000,
+            false => len(&f1) >= Some(6 << 16),
+        });
+        let set = TorrentCommand::SetPriority { files: vec![index], priority: Priority::Normal };
+        let normal = tokio::spawn(torrent.engine.sent(id, set).await);
+        torrent.between().await;
+        let kept = torrent.kept().await;
+        assert_eq!((kept < 600_000, len(&torrent.f1) == Some(600_000)), (partly, partly), "{says}: {kept} kept");
+        torrent.stopped(stops).await;
+        let _ = normal.await;
+        torrent.ends_whole(Then::Normal, &says).await;
+    })
+    .await;
+}
+
+/// A person's change to a file Phantom left short, or to one it had whole: that isn't how Phantom left it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TheirsShort {
+    /// Cut to so many bytes, in place, while it's Off, or as its torrent runs with it.
+    Cut(u64),
+    CutWhole(u64),
+    /// Another file put over it, of its length and modified time.
+    PutOver,
+    /// Another put over it, longer than it but shorter than what's downloaded of it.
+    PutOverLonger,
+}
+
+/// The check of a file's length stays as strict for a person's: one they cut since Phantom left it short, or whole,
+/// isn't written into, on a drive that tells files apart by size and time alone too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_short_file_a_person_cut_isnt_taken_for_phantoms() {
+    use TheirsShort::*;
+    stays_theirs(&[Cut(1), Cut(1 + (1 << 16)), CutWhole(1), CutWhole(300_000)]).await;
+}
+
+/// Nor is one they put over it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_a_person_put_over_a_short_one_isnt_taken_for_phantoms() {
+    stays_theirs(&[TheirsShort::PutOver, TheirsShort::PutOverLonger]).await;
+}
+
+/// Each of `changes`, made as bytes of the file are kept aside, ends at Files don't match, the file as it was left.
+async fn stays_theirs(changes: &[TheirsShort]) {
+    use TheirsShort::*;
+    let cases = changes.iter().flat_map(|theirs| [(*theirs, false), (*theirs, true)]);
+    side_by_side(4, cases, |(theirs, weak)| async move {
+        let says = format!("{theirs:?}, weak drive: {weak}");
+        let midway = if matches!(theirs, CutWhole(_)) { Midway::Whole } else { Midway::PartLong };
+        let mut torrent = Stepped::on(weak, midway, StopsAt::Off).await;
+        torrent.stopped(StopsAt::Off).await;
+        // One granted already is written into though it's Off, till it's opened anew.
+        torrent.does(TorrentCommand::Check).await;
+        torrent.runs().await;
+        torrent.rest_downloads().await;
+        assert_eq!(torrent.kept().await, 600_000, "{says}: all of it is kept aside");
+        let (path, id) = (torrent.f1.clone(), torrent.id);
+        torrent
+            .engine
+            .inspect(move |_| {
+                let (was, long) = (std::fs::metadata(&path).unwrap().modified().unwrap(), len(&path).unwrap());
+                match theirs {
+                    Cut(to) | CutWhole(to) => {
+                        assert!(to < long, "cut to {to} from {long}");
+                        std::fs::File::options().write(true).open(&path).unwrap().set_len(to).unwrap()
+                    }
+                    PutOver | PutOverLonger => {
+                        let other = path.with_extension("theirs");
+                        let more = if theirs == PutOverLonger { 1000 } else { 0 };
+                        std::fs::write(&other, vec![9; (long + more) as usize]).unwrap();
+                        std::fs::File::options().write(true).open(&other).unwrap().set_modified(was).unwrap();
+                        std::fs::rename(&other, &path).unwrap();
+                    }
+                }
+            })
+            .await;
+        let theirs = std::fs::read(&torrent.f1).unwrap();
+        // Read, as a file set Off that changed (rule 6), then what it shares downloaded again, and kept aside again.
+        let index = torrent.index;
+        until_actor(&torrent.engine, "it's read, and the rest downloaded again", move |a| {
+            let t = &a.torrents[&id];
+            let read = t.record.stubs.contains(&index) || t.record.notes.get(&index).is_some_and(|n| n.why == notes::Why::Matched);
+            read && t.lib.torrent().is_some_and(|handle| handle.stats().finished && handle.stats().file_progress[index] == 600_000)
+        })
+        .await;
+        let _ = torrent
+            .engine
+            .command(torrent.id, TorrentCommand::SetPriority { files: vec![torrent.index], priority: Priority::Normal })
+            .await;
+        // Taken for Phantom's, it's written into, and its torrent seeds.
+        tokio::time::timeout(ANSWERED_WITHIN, until(&torrent.engine, id, |s| matches!(s, Status::FilesDontMatch | Status::Seeding)))
+            .await
+            .unwrap_or_else(|_| panic!("{says}: neither refused nor taken"));
+        settled(&torrent.engine).await;
+        assert_eq!(find(&torrent.engine, id).await.status, Status::FilesDontMatch, "{says}");
+        assert!(std::fs::read(&torrent.f1).unwrap() == theirs, "{says}: as the person left it");
+        torrent.engine.stop().await;
+    })
+    .await;
+}
+
+/// A file left part-lengthened by a pause, or a quit, is noted as it was left: the next start takes its torrent up
+/// without checking it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_after_a_grant_stopped_midway_checks_nothing() {
+    side_by_side(2, [false, true], |paused| async move {
+        super::super::storage::ZEROS_TAKE.store(1, SeqCst);
+        let dir = temp();
+        let ends = EndsSlice::default();
+        let old = stepping(dir.path(), None, Arc::default(), ends.clone(), false).await;
+        let id = add(&old, &dir.path().join("downloads"), torrent_of_len(1, 1 << 20), true).await.unwrap().id;
+        wait_for(&old, id, Status::Paused).await;
+        let path = first_path(&old, id).await;
+        let file = path.clone();
+        *ends.lock().unwrap() = Some(Box::new(move || len(&file) >= Some(3 << 16)));
+        let between = Opens(old.inspect(|a| a.hooks.between_grants.clone()).await);
+        old.command(id, TorrentCommand::Resume).await.unwrap();
+        assert!(eventually(10, || between.0.waiting()).await, "between two slices");
+        if paused {
+            old.command(id, TorrentCommand::Pause).await.unwrap();
+        }
+        old.stop().await;
+        between.0.hold(false);
+        let left = len(&path).unwrap();
+        assert!(left > 1 && left < 1 << 20, "{left} bytes long");
+        // Checked, it would wait here at its first read, Checking.
+        let reads = Opens(Arc::default());
+        reads.0.hold(true);
+        let next = engine_gated(dir.path(), &reads.0).await;
+        match paused {
+            true => {
+                wait_for(&next, id, Status::Paused).await;
+                settled(&next).await;
+                assert_eq!(find(&next, id).await.status, Status::Paused, "not checked");
+            }
+            false => starts(&next, id).await,
+        }
+        reads.0.hold(false);
+        next.stop().await;
+    })
+    .await;
+}
+
+/// A person's file put where a part-lengthened one is, between two steps of it, of its size, longer than the torrent's
+/// or shorter than it was, its modified time as it was: it stays as they left it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_put_over_a_part_lengthened_one_is_left_alone() {
+    side_by_side(3, 0..3, |n: usize| async move {
+        super::super::storage::ZEROS_TAKE.store(1, SeqCst);
+        let dir = temp();
+        let engine = engine_on_a_weak_drive(dir.path(), |_| ()).await;
+        let id = add(&engine, &dir.path().join("downloads"), torrent_of_len(1, 1 << 20), true).await.unwrap().id;
+        wait_for(&engine, id, Status::Paused).await;
+        let path = first_path(&engine, id).await;
+        one_file_a_slice(&engine).await;
+        let between = Opens(engine.inspect(|a| a.hooks.between_grants.clone()).await);
+        between.0.hold(true);
+        engine.command(id, TorrentCommand::Resume).await.unwrap();
+        assert!(eventually(10, || between.0.waiting()).await);
+        let part = len(&path).unwrap();
+        assert!(part < 1 << 20, "{part} long");
+        let theirs = vec![9; [part as usize, 2 << 20, 1000][n]];
+        let other = path.with_extension("theirs");
+        std::fs::write(&other, &theirs).unwrap();
+        let was = std::fs::metadata(&path).unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(&other).unwrap().set_modified(was).unwrap();
+        std::fs::rename(&other, &path).unwrap();
+        between.0.hold(false);
+        wait_for(&engine, id, Status::FilesDontMatch).await;
+        settled(&engine).await;
+        assert!(std::fs::read(&path).unwrap() == theirs, "of {} bytes", theirs.len());
+        engine.stop().await;
+    })
+    .await;
+}
+
 /// How long one grant holds up everything, on a drive that takes `PER_FILE_MS` (5) to write each of `FILES` (3000)
 /// files. Run by hand: `cargo nextest run -p service --run-ignored only -E 'test(/a_slow_drives_grant/)' --no-capture`.
 #[tokio::test(flavor = "multi_thread")]

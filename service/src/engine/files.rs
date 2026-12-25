@@ -67,9 +67,21 @@ use crate::platform::fs::{self, MetadataExt};
 use crate::platform::{self, Drive, Listener};
 
 /// Size-checks `files` now: each, and what's at its path, and what its note in `notes` says of it
-/// (#374); `shared`, each one's bytes in pieces it shares with other files, by index.
-pub fn disk_of(files: &[Expected], notes: &BTreeMap<usize, Note>, shared: &[u64]) -> Disk {
-    let found = |f: &Expected| Found { shared: shared.get(f.index).copied().unwrap_or(0), ..found(f, notes.get(&f.index)) };
+/// (#374); `shared`, each one's bytes in pieces it shares with other files, by index; `aside`, how many bytes of one
+/// are kept aside.
+///
+/// A file whose grant stopped midway is short, and what's downloaded of it since is kept aside, not in it: of one
+/// as Phantom left it ([`notes::as_left`]), those bytes needn't be in the file. Of any other they count, so one a
+/// person cut or replaced doesn't match (#903).
+pub fn disk_of(files: &[Expected], notes: &BTreeMap<usize, Note>, shared: &[u64], aside: impl Fn(usize) -> u64) -> Disk {
+    let found = |f: &Expected| {
+        let note = notes.get(&f.index);
+        let mut found = Found { shared: shared.get(f.index).copied().unwrap_or(0), ..found(f, note) };
+        if found.at.is_some_and(|at| at.len < f.progress_bytes && notes::as_left(note, found.noted, &at)) {
+            found.file.progress_bytes = f.progress_bytes.saturating_sub(aside(f.index));
+        }
+        found
+    };
     Disk { files: files.iter().map(|f| (f.index, found(f))).collect(), as_kept: false, pieces: false }
 }
 
@@ -1197,7 +1209,46 @@ mod tests {
     }
 
     fn found(path: PathBuf, size_bytes: u64, progress_bytes: u64) -> Found {
-        disk_of(&[expected(path, size_bytes, progress_bytes)], &BTreeMap::new(), &[]).files.remove(&0).unwrap()
+        disk_of(&[expected(path, size_bytes, progress_bytes)], &BTreeMap::new(), &[], |_| 0).files.remove(&0).unwrap()
+    }
+
+    /// A grant that stopped midway leaves its file short, and what's downloaded of it since is kept aside: only the
+    /// bytes that aren't must be in it. Only of the file as Phantom left it, though: one of the person's, one cut
+    /// since, or one a check read is to be as long as what was had of it (#903).
+    #[test]
+    fn only_a_file_as_phantom_left_it_may_be_short_by_what_is_kept_aside_of_it() {
+        use notes::Why;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a");
+        std::fs::write(&path, [0; 40]).unwrap();
+        let of = |path: &Path| Identity::at(path).unwrap();
+        let time = |path: &Path| std::fs::metadata(path).unwrap().modified().unwrap();
+        let note = |why, len, modified| Note { file: of(&path), why, kept: Some(lifecycle::disk::Kept { len, modified }) };
+        let refused = |note: Option<Note>, aside: u64| {
+            let notes: BTreeMap<_, _> = note.into_iter().map(|n| (0, n)).collect();
+            disk_of(&[expected(path.clone(), 100, 90)], &notes, &[], |_| aside).any_doesnt_match()
+        };
+        let as_left = note(Why::Made, 40, Some(time(&path)));
+        assert!(!refused(Some(as_left), 90) && !refused(Some(as_left), 50), "all that isn't in it is kept aside");
+        assert!(!refused(Some(note(Why::Chosen, 40, None)), 90), "made by a Replace, its time not settled");
+        assert!(refused(Some(as_left), 49), "a byte had is neither in it nor kept");
+        assert!(refused(Some(note(Why::Matched, 40, Some(time(&path)))), 90), "a check read it");
+        assert!(refused(None, 90), "no note");
+        assert!(refused(Some(note(Why::Made, 100, None)), 90), "cut since");
+        assert!(refused(Some(note(Why::Made, 40, Some(std::time::UNIX_EPOCH))), 90), "written since");
+        assert!(refused(Some(Note { kept: None, ..as_left }), 90), "of no known length");
+        // Its note kept anew after it was cut, as wherever librqbit may have written into it.
+        let mut notes = BTreeMap::from([(0, note(Why::Made, 100, None))]);
+        let now = std::time::SystemTime::now() + Duration::from_secs(1);
+        notes::refresh(&mut notes, |_| true, std::slice::from_ref(&path), now, Duration::ZERO, &notes::Before::new());
+        assert_eq!((notes[&0].why, notes[&0].kept.unwrap().len), (Why::Matched, 40));
+        assert!(refused(Some(notes[&0]), 90), "cut, then noted again");
+        // Another put over it, of its length and time.
+        let other = dir.path().join("b");
+        std::fs::write(&other, [9; 40]).unwrap();
+        std::fs::File::options().write(true).open(&other).unwrap().set_modified(time(&path)).unwrap();
+        std::fs::rename(&other, &path).unwrap();
+        assert!(refused(Some(as_left), 90), "replaced");
     }
 
     #[test]
@@ -1224,12 +1275,12 @@ mod tests {
         std::fs::write(&path, [0; 100]).unwrap();
         let (dest, files) = (abs(&destination), [expected(path, 100, 100)]);
 
-        let disk = seen(&dest, || disk_of(&files, &BTreeMap::new(), &[])).unwrap();
+        let disk = seen(&dest, || disk_of(&files, &BTreeMap::new(), &[], |_| 0)).unwrap();
         assert!(!disk.files[&0].is_missing(), "there all along");
 
         let away = dir.path().join("away");
         let gone = seen(&dest, || {
-            let disk = disk_of(&files, &BTreeMap::new(), &[]);
+            let disk = disk_of(&files, &BTreeMap::new(), &[], |_| 0);
             std::fs::rename(&destination, &away).unwrap();
             disk
         });

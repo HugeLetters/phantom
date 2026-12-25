@@ -2097,7 +2097,8 @@ impl Actor {
     /// them: as it's granted its files, and before each size check, which a write into a file set
     /// Off that isn't there may have made one for.
     fn note_made(&mut self, id: TorrentId) {
-        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        // With no info yet it has no file: what's recorded is of one of its hash removed before (`add_finished`).
+        let Some(torrent) = self.torrents.get_mut(&id).filter(|t| t.record.info.is_some()) else { return };
         let made = self.factory.storage().take_made(&torrent.record.info_hash);
         if made.is_empty() {
             return;
@@ -2130,6 +2131,7 @@ impl Actor {
         // Away, rule 10's compare for when it's back.
         let away = matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. });
         let (gets, paths): (BTreeSet<usize>, _) = (record.normal().into_iter().collect(), record.paths());
+        let slots = self.factory.storage().torrent(&record.info_hash).slots.clone();
         // On its drive's thread, waited for only so long (#835).
         let at = destination.clone();
         let found = drives::ask(&destination, move || {
@@ -2142,7 +2144,7 @@ impl Actor {
             // Gone while its files were size-checked, every one seemed missing: it's the destination
             // that is. Noted, one gone from its path went (#385); one let go of has no note, and is got
             // from nothing.
-            let disk = files::seen(&at, || files::disk_of(&expected, &notes, &shared))?;
+            let disk = files::seen(&at, || files::disk_of(&expected, &notes, &shared, |i| slots.parts().bytes(i)))?;
             let as_kept = away.then(|| !notes::back_checks(&notes, &gets, &paths));
             Ok(Some((disk, as_kept)))
         });
@@ -2572,6 +2574,11 @@ impl Actor {
                 unreachable!("an add that ended is never {stage:?}")
             }
         };
+        // What a grant of a torrent of this hash left recorded once that was removed: its notes went with it, and the
+        // file may have since.
+        if let Some(torrent) = self.torrents.get(&id) {
+            self.factory.storage().take_made(&torrent.record.info_hash);
+        }
         let torrent = self.torrents.get_mut(&id).expect("it was fetching");
         if let Some(unnoted) = &mut torrent.unnoted {
             unnoted.before = before;
@@ -3927,7 +3934,8 @@ mod uncounted_tests {
     #[test]
     fn an_error_without_a_check_ending_keeps_the_files_uncounted() {
         let expected = files::Expected { index: 0, path: "/gone/b.bin".into(), size_bytes: 10, progress_bytes: 10 };
-        let gone = BTreeMap::from([(1, lifecycle::disk::Gone::found(&files::disk_of(&[expected], &BTreeMap::new(), &[]).files[&0]))]);
+        let gone =
+            BTreeMap::from([(1, lifecycle::disk::Gone::found(&files::disk_of(&[expected], &BTreeMap::new(), &[], |_| 0).files[&0]))]);
         let error = Phase::Error { failure: Broke::Librqbit { detail: "drive gone".into() } };
         let away = Phase::DestinationUnavailable {
             reason: proto::Unavailable::FolderMissing { path: AbsolutePath::new("/away").unwrap() },

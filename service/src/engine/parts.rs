@@ -161,6 +161,11 @@ impl Parts {
         self.lock().by_file.contains_key(&index)
     }
 
+    /// How many bytes of file `index` are kept.
+    pub fn bytes(&self, index: usize) -> u64 {
+        self.lock().by_file.get(&index).map_or(0, |log| log.index.iter().map(|(from, (to, _))| to - from).sum())
+    }
+
     /// Writes everything kept of file `index` into `file` ([`Parts::write_some`]).
     pub fn write_into(&self, index: usize, file: &File) -> std::io::Result<()> {
         while !self.write_some(index, file, || true)? {}
@@ -486,6 +491,26 @@ mod tests {
         whole[STEP as usize..STEP as usize + 4].fill(2);
         assert!(std::fs::read(dir.path().join("f")).unwrap() == whole);
         assert!(!p.has(0) && !dir.path().join("parts/t").exists(), "kept no more");
+    }
+
+    /// What was written into the file, then kept anew, is the newer after a crash, though that finds the whole log.
+    #[test]
+    fn a_crash_midway_gives_the_newer_bytes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        let file = File::options().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+        let p = parts(dir.path());
+        for n in 0..2 {
+            p.keep(0, n * STEP, &[&vec![1; STEP as usize]], 9 * STEP).unwrap();
+        }
+        assert_eq!(p.bytes(0), 2 * STEP);
+        assert!(!p.write_some(0, &file, || true).unwrap());
+        assert_eq!(p.bytes(0), STEP);
+        p.keep(0, 0, &[&[2; 8]], 9 * STEP).unwrap();
+        drop(p);
+        parts(dir.path()).write_into(0, &file).unwrap();
+        let now = std::fs::read(&path).unwrap();
+        assert!(now[..8] == [2; 8] && now[8..].iter().all(|b| *b == 1) && now.len() as u64 == 2 * STEP);
     }
 
     /// The actor forgets a torrent's parts while they're written into a file whose drive doesn't answer (#1407):

@@ -59,7 +59,7 @@ pub(super) struct Slots {
     now: Mutex<Option<Arc<Opening>>>,
     /// What's kept aside of its files: outlives every storage, as it must a re-add.
     parts: Parts,
-    /// The files Phantom made at their paths, by index, until the actor notes them ([`Slots::take_made`]).
+    /// The files Phantom made at their paths, or changed as it granted them, by index, until the actor notes them ([`Slots::take_made`]).
     made: Mutex<BTreeMap<usize, Identity>>,
     /// Every torrent's files in use.
     in_use: Arc<InUse>,
@@ -70,8 +70,8 @@ pub(super) struct Slots {
 }
 
 /// Whether a grant is still wanted (#1407). A slice of one that was dropped (its torrent paused, taken out or
-/// removed while its drive didn't answer) can end much later: from then on it records no other file, makes none,
-/// and neither writes into a file nor lengthens it.
+/// removed while its drive didn't answer) can end much later: from then on it makes no other file, neither
+/// writes into one nor lengthens it, and records only how it leaves the one it's at.
 #[derive(Default)]
 pub(super) struct Asked(Mutex<bool>);
 
@@ -238,8 +238,8 @@ impl Slots {
     /// [`Opened::Open`]); one open already is looked at again. Whether it's done with it: a big one, with no time
     /// `left` as it was lengthened or written into, is the torrent's but still closed, and the next slice goes on
     /// with it. Waits for the file's writes under way, [`BUSY_FOR`] at most: on its drive's thread, never the
-    /// actor's. Given up by the one who asked ([`Asked`]), it fails, and leaves a file it made empty, which a later
-    /// grant takes, or noted.
+    /// actor's. Given up by the one who asked ([`Asked`]), it fails. A file it made or changed by then is
+    /// to be noted as it left it ([`Slots::take_made`]).
     pub fn grant(&self, index: usize, want: &Want, left: &mut Left) -> Result<bool, Refused> {
         let Some(opening) = self.lock().clone() else { return Err(Refused::Changed) };
         let (Some(Some(path)), Some(slot)) = (opening.paths.get(index), opening.files.get(index)) else { return Ok(true) };
@@ -333,6 +333,8 @@ impl Slots {
         if granted == Grant::Adopt {
             self.granted_made(index, &file, want).map_err(fail)?;
         }
+        // Whether Phantom changes it here: then its note is to keep it as it is after, however this ends.
+        let changes = meta.len() < want.size || self.parts.has(index);
         #[cfg(test)]
         self.at(super::storage::At::Growing);
         let written = loop {
@@ -342,6 +344,9 @@ impl Slots {
                 break step;
             }
         };
+        if changes {
+            self.record(index, &file);
+        }
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
         let file = unshared(file).and_then(|f| self.file(path, f, true)).map_err(fail)?;
         #[cfg(test)]
@@ -366,34 +371,37 @@ impl Slots {
         self.parts.write_some(index, file, || want.asked.keep(|| ()).is_ok() || is_at(file, path))
     }
 
-    /// File `index`, just made for a grant, or found empty and taken by it: to be noted Made. Not if the grant was
-    /// given up: it then stays empty, and is the torrent's to take only at a later grant (rule 2).
+    /// File `index`, just made for a grant, or found empty and taken by it: to be noted Made. If the grant was given
+    /// up it stays empty, which a torrent added anew may take (rule 2).
     fn granted_made(&self, index: usize, file: &std::fs::File, want: &Want) -> std::io::Result<()> {
-        let record = |made: Identity| {
-            self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(index, made);
-        };
         // Before its first byte, as from then on it isn't empty: the one step a grant given up is refused at.
-        let empty = Identity::of_file(file);
-        want.asked.keep(|| empty.map(record))?;
+        // Recorded all the same: a torrent that goes on without it (it was set Off) is to know its own file.
+        self.record(index, file);
+        want.asked.keep(|| ())?;
         #[cfg(test)]
         self.at(super::storage::At::Lasting);
         let _ = super::storage::lasting(file, want.size);
-        // And after it, which can change its inode (`storage::lasting`): given up meanwhile or not, as the file
-        // is recorded by now, and as another than it is it would be taken for a person's.
-        Identity::of_file(file).map(record);
+        // And after it, which can change its inode (`storage::lasting`): given up meanwhile or not, as another
+        // than it is it would be taken for a person's.
+        self.record(index, file);
         Ok(())
+    }
+
+    /// File `index` is as Phantom just left it, open as `file`: to be noted so ([`Slots::take_made`]).
+    fn record(&self, index: usize, file: &std::fs::File) {
+        if let Some(made) = Identity::of_file(file) {
+            self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(index, made);
+        }
     }
 
     /// File `index`, of `size` bytes in the torrent, just made at its path by Phantom: to be noted Made.
     pub fn was_made(&self, index: usize, file: &std::fs::File, size: u64) {
         // One that can't be (a full disk) stays empty, as its note has it.
         let _ = super::storage::lasting(file, size);
-        if let Some(made) = Identity::of_file(file) {
-            self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(index, made);
-        }
+        self.record(index, file);
     }
 
-    /// The files made since this was last asked, by index.
+    /// The files made, lengthened or given their kept bytes since this was last asked, by index.
     pub fn take_made(&self) -> BTreeMap<usize, Identity> {
         std::mem::take(&mut *self.made.lock().unwrap_or_else(PoisonError::into_inner))
     }

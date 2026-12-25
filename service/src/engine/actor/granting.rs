@@ -15,9 +15,9 @@
 //! While a slice is asked, nothing starts the torrent or hands it a file (the gate says `Waits`), and no size
 //! check looks at its files: one still to be made isn't missing. Whatever else is to be done to it meanwhile
 //! (a Pause, a take-out, a Remove, the stop, or a file set Off that a slice still at it was asked for) drops the
-//! grant ([`Actor::drop_grant`]), which gives up its slice: from then on that makes and records no other file
-//! (`slots::Asked`). The actor not waiting any longer gives up nothing: a slice that answers late counts, so a
-//! drive that's slow but answers gets every file granted.
+//! grant ([`Actor::drop_grant`]), which gives up its slice: from then on that makes no other file, and records only
+//! how it leaves the one it's at (`slots::Asked`). The actor not waiting any longer gives up nothing: a slice that
+//! answers late counts, so a drive that's slow but answers gets every file granted.
 //!
 //! The files a slice opened stay open, until the torrent stops if it's let run. However else a grant ends, each is let
 //! go of ([`Actor::rest_granted`]).
@@ -187,9 +187,9 @@ impl Actor {
     }
 
     /// Ends torrent `id`'s grant under way, if it has one, as the torrent isn't to start, or to get those files,
-    /// any more: a slice still at it on the drive's thread makes and records no other file from now, what it
-    /// recorded by now is noted, and the files it leaves open are let go of once it's over, unless the torrent
-    /// runs.
+    /// any more: a slice still at it on the drive's thread makes no other file from now, what it recorded by now is
+    /// noted (how it leaves the one it's at, at the next size check or the stop's end), and the files it leaves open
+    /// are let go of once it's over, unless the torrent runs.
     pub(super) fn drop_grant(&mut self, id: TorrentId) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Some(grant) = torrent.granting.take() else { return };
