@@ -263,14 +263,14 @@ fn going(disk: Disk, dir: std::path::PathBuf) -> InitIn {
 
 /// [`add_into`] between two gates. A gate dropped unopened stays shut.
 fn gated(adds: Adds) -> AddInto {
-    Arc::new(move |session, id, add, destination, download_dir, factory| {
+    Arc::new(move |session, id, add, destination, factory| {
         let (before, wait_before) = oneshot::channel();
         let (after, wait_after) = oneshot::channel();
         let (done, in_librqbit) = oneshot::channel();
         adds.lock().unwrap().push(Gates { id, before: Some(before), in_librqbit: Some(in_librqbit), after: Some(after) });
         Box::pin(async move {
             shut_unless_opened(wait_before).await;
-            let added = add_into(session, id, add, destination, download_dir, factory).await;
+            let added = add_into(session, id, add, destination, factory).await;
             let _ = done.send(());
             shut_unless_opened(wait_after).await;
             added

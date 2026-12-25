@@ -111,11 +111,11 @@ pub struct Saved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// The name it has on disk, once a Rename gave it one other than its info's (#331): a torrent
-    /// of one file's file, a torrent of several's own folder. None: as its info names it.
+    /// that is a file's file, one that is a folder's own folder. None: as its info names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_disk: Option<String>,
-    /// The folder the torrent's files go into; a torrent of several files has its own folder
-    /// inside it. Given by the add.
+    /// The folder the torrent's files go into; a torrent that is a folder has its own inside it.
+    /// Given by the add.
     pub destination: AbsolutePath,
     /// The trackers it names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -151,7 +151,7 @@ pub struct Saved {
     /// Its files placed away from their info's paths by Move to Folder… or Rename… (#358), by
     /// librqbit's index: each one's path inside the torrent's own folder, which a Move or Rename of the
     /// torrent carries along. Sparse: a file not in it is where its info puts it. Never set for a
-    /// torrent of one file, which has no folder ([`Record::file_path`]).
+    /// torrent that is a file ([`Info::is_file`]), which has no folder ([`Record::file_path`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layout: BTreeMap<usize, FilePath>,
 }
@@ -500,6 +500,9 @@ pub enum Gets {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Info {
     pub bytes: Arc<[u8]>,
+    /// The torrent is a file, straight in its destination: its info has BEP 3's `length`. Otherwise it's a
+    /// folder, however many files it holds, one too: its info has a list of `files` (#1426).
+    pub is_file: bool,
     pub files: Vec<FileOf>,
     pub piece_length: u32,
     /// Its own name, if it has one.
@@ -509,7 +512,7 @@ pub struct Info {
 /// A file of a torrent, as its info has it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileOf {
-    /// Inside the torrent's own folder (or the destination, for a torrent of one file).
+    /// Inside the torrent's own folder (or the destination, for a torrent that is a file).
     pub path: PathBuf,
     pub len: u64,
     /// BEP 47 padding, which only aligns the others and is never written.
@@ -556,16 +559,14 @@ impl Info {
                 pieces: f.pieces.clone(),
             })
             .collect();
-        Ok(Self { bytes: bytes.into(), files, piece_length: info.lengths().default_piece_length(), name })
+        // librqbit takes no info with both, or neither.
+        let is_file = info.info().files.is_none();
+        Ok(Self { bytes: bytes.into(), is_file, files, piece_length: info.lengths().default_piece_length(), name })
     }
 
     /// librqbit's index of the file clients number `shown`: they count the files without padding.
     pub fn lib_index(&self, shown: usize) -> Option<usize> {
         self.files.iter().enumerate().filter(|(_, f)| !f.padding).map(|(i, _)| i).nth(shown)
-    }
-
-    pub fn single(&self) -> bool {
-        self.files.len() == 1
     }
 
     /// Every file, by index: what a torrent gets until a priority changes.
@@ -581,14 +582,16 @@ impl Info {
         self.files.iter().map(|f| own.join(&f.path)).find(|p| p.components().any(|c| super::storage::phantoms(c.as_os_str())))
     }
 
-    /// The torrent's own folder in its destination, as librqbit names it: none for one file; its
-    /// name, else the magnet's `magnet_name`, else the stem of its longest file.
-    fn own_folder(&self, magnet_name: Option<&str>) -> Option<PathBuf> {
-        if self.single() {
+    /// The torrent's own folder in its destination, none if it's a file: its name, else the magnet's
+    /// `magnet_name`, else the stem of its longest file. As librqbit names one, but for a folder of one
+    /// file, which librqbit gives none (#1426).
+    pub fn own_folder(&self, magnet_name: Option<&str>) -> Option<PathBuf> {
+        if self.is_file {
             return None;
         }
-        let longest = || self.files.iter().max_by_key(|f| f.len).and_then(|f| f.path.file_stem()).map(PathBuf::from);
-        self.name.as_deref().or(magnet_name).map(PathBuf::from).or_else(longest)
+        let longest = || self.files.iter().filter(|f| !f.padding).max_by_key(|f| f.len)?.path.file_stem().map(PathBuf::from);
+        let named = self.name.as_deref().or(magnet_name).filter(|name| !name.is_empty());
+        named.map(PathBuf::from).or_else(longest)
     }
 }
 
@@ -782,28 +785,28 @@ impl Record {
         self.layout.get(&index).map_or_else(|| self.info_path(f), FilePath::to_path_buf)
     }
 
-    /// File `f`'s path in its folder as its info names it, wherever it's placed: but the file of a
-    /// torrent of one file, which is the torrent, under the name it has on disk.
+    /// File `f`'s path in its folder as its info names it, wherever it's placed: but of a torrent that is
+    /// a file, under the name it has on disk.
     pub fn info_path(&self, f: &FileOf) -> PathBuf {
-        match (&self.on_disk, self.info.as_ref().is_some_and(Info::single)) {
+        match (&self.on_disk, self.info.as_ref().is_some_and(|i| i.is_file)) {
             (Some(renamed), true) => PathBuf::from(renamed),
             (Some(_) | None, _) => f.path.clone(),
         }
     }
 
-    /// Where it is on disk: the file itself for a torrent of one file, its own folder otherwise.
+    /// Where it is on disk: the file itself for a torrent that is a file, its own folder otherwise.
     pub fn location(&self) -> Option<PathBuf> {
         let info = self.info.as_ref()?;
         let folder = self.output_folder()?;
-        Some(match &info.files[..] {
-            [only] => folder.join(self.file_path(0, only)),
-            _ => folder,
+        Some(match info.is_file {
+            true => folder.join(self.file_path(0, info.files.first()?)),
+            false => folder,
         })
     }
 
-    /// Its own folder on disk, for a torrent of several files; a torrent of one file has none.
+    /// Its own folder on disk; a torrent that is a file has none.
     pub fn own_folder(&self) -> Option<PathBuf> {
-        if self.info.as_ref()?.single() { None } else { self.location() }
+        if self.info.as_ref()?.is_file { None } else { self.location() }
     }
 
     /// Each of the torrent's files, by index: where librqbit reads and writes it, which notes, size
@@ -858,12 +861,12 @@ impl Record {
     }
 
     /// The name its info gives it on disk, which a Rename back to gives it again: its own folder's,
-    /// or its one file's.
+    /// or the file's it is.
     pub fn info_name(&self) -> Option<String> {
         let info = self.info.as_ref()?;
-        let name = match (&info.files[..], info.own_folder(self.name.as_deref())) {
-            ([only], _) => only.path.clone(),
-            (_, own) => own?,
+        let name = match info.is_file {
+            true => info.files.first()?.path.clone(),
+            false => info.own_folder(self.name.as_deref())?,
         };
         Some(name.to_string_lossy().into_owned())
     }
@@ -1437,6 +1440,23 @@ mod tests {
         assert_eq!(theirs, "Русская папка с музыкой");
         let info = Info::parse(&bytes).unwrap();
         assert_eq!(info.own_folder(None), Some(PathBuf::from(theirs)));
+    }
+
+    /// A file or a folder as the info says (BEP 3), never by how many files there are, with padding or not (#1426).
+    #[test]
+    fn a_torrent_is_a_file_only_where_its_info_has_a_length() {
+        let piece = |files: &str| [format!("d4:infod{files}12:piece lengthi16384e6:pieces20:").as_bytes(), &[7; 20], b"ee"].concat();
+        let file = Info::parse(&piece("6:lengthi9e4:name5:a.mkv")).unwrap();
+        assert!(file.is_file);
+        assert_eq!(file.own_folder(Some("magnet")), None);
+        let pad = "d4:attr1:p6:lengthi7e4:pathl4:.pad1:7ee";
+        for (files, name) in [("", "4:name1:M"), (pad, "4:name1:M"), ("", ""), (pad, ""), ("", "4:name0:")] {
+            let info = Info::parse(&piece(&format!("5:filesld6:lengthi9e4:pathl5:a.mkvee{files}e{name}"))).unwrap();
+            assert!(!info.is_file, "{files} {name}");
+            let named = name == "4:name1:M";
+            assert_eq!(info.own_folder(Some("magnet")), Some(if named { "M" } else { "magnet" }.into()));
+            assert_eq!(info.own_folder(Some("")), Some(if named { "M" } else { "a" }.into()), "its longest file's stem");
+        }
     }
 
     fn hash_of(bytes: &[u8]) -> String {

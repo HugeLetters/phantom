@@ -39,23 +39,23 @@ impl Rename {
 }
 
 /// Opens the field in place of torrent `id`'s name in the header, focused, with its name and the part of it before
-/// the extension selected: all of it for a torrent of several files, whose name is a folder's.
+/// the extension selected: all of it for a torrent that is a folder.
 pub fn open(s: &mut Phantom, id: TorrentId) {
     let Some(t) = s.torrents.iter().find(|t| t.id == id) else { return };
     let name = t.display_name().to_owned();
-    let one_file = s.pane.details.as_ref().filter(|d| d.id == id).is_some_and(|d| d.files.len() == 1);
+    let is_file = s.pane.details.as_ref().filter(|d| d.id == id).is_some_and(|d| d.is_file);
     let mut field = TextEdit::new(name.clone());
     field.anchor = 0;
-    field.focus = selected_end(&name, one_file);
+    field.focus = selected_end(&name, is_file);
     field.focused = true;
     s.rename = Rename { id: Some(id), field, refused: None, had_focus: false, leaves: None };
 }
 
 /// Where the selection of a name just opened for editing ends (it starts at 0), for the inline
-/// field and the clash dialog's alike: the stem of a torrent of one file, as Finder selects a
+/// field and the clash dialog's alike: the stem of a torrent that is a file, as Finder selects a
 /// file's name; all of a folder's.
-pub fn selected_end(name: &str, one_file: bool) -> usize {
-    if one_file { stem(name) } else { name.len() }
+pub fn selected_end(name: &str, is_file: bool) -> usize {
+    if is_file { stem(name) } else { name.len() }
 }
 
 /// Where a file's name ends before its extension, as Finder selects it: before the last `.`, unless

@@ -98,8 +98,7 @@ fn space_every(poll_every: Duration) -> Duration {
 pub struct Config {
     /// The data dir: the session's state, DHT state and the engine's own state go here.
     pub data_dir: PathBuf,
-    /// librqbit's own folder. Every add names its destination, so nothing goes here: librqbit
-    /// only uses it to name a torrent's own folder.
+    /// librqbit's own folder. Every add names its destination, so nothing goes here.
     pub download_dir: PathBuf,
     pub listen_port: u16,
     pub upnp: bool,
@@ -252,9 +251,7 @@ impl Engine {
     pub async fn start(config: Config) -> Result<Self> {
         Self::start_with(
             config,
-            Arc::new(|session, id, add, destination, download_dir, factory| {
-                Box::pin(actor::add_into(session, id, add, destination, download_dir, factory))
-            }),
+            Arc::new(|session, id, add, destination, factory| Box::pin(actor::add_into(session, id, add, destination, factory))),
             files::Factory::default(),
             Probes::real(),
         )
@@ -293,7 +290,7 @@ impl Engine {
         actor::checks_at_start(&mut records, &session_folder, &unavailable);
         let (signals, told) = mpsc::unbounded_channel();
         let session = Session::new_with_opts(
-            download_dir.clone(),
+            download_dir,
             SessionOptions {
                 default_storage_factory: Some(factory.clone().boxed()),
                 fastresume: true,
@@ -328,7 +325,6 @@ impl Engine {
             actor::Setup {
                 session: session.clone(),
                 data_dir,
-                download_dir,
                 factory,
                 size_check_every,
                 poll_every,

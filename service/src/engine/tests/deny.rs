@@ -107,9 +107,9 @@ async fn engine_seeing_adds_checked(dir: &Path) -> Engine {
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, factory| {
         Box::pin(async move {
-            let added = super::super::actor::add_into(session, id, add, destination, download_dir, factory).await?;
+            let added = super::super::actor::add_into(session, id, add, destination, factory).await?;
             if let librqbit::AddTorrentResponse::Added(_, handle) = &added.0 {
                 let deadline = std::time::Instant::now() + Duration::from_secs(20);
                 while matches!(handle.stats().state, librqbit::TorrentStatsState::Initializing { .. }) {
@@ -152,9 +152,8 @@ async fn engine_never_polling(dir: &Path) -> Engine {
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
-        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, factory))
-    });
+    let add_into: super::super::actor::AddInto =
+        Arc::new(|session, id, add, destination, factory| Box::pin(super::super::actor::add_into(session, id, add, destination, factory)));
     Engine::start_with(config, add_into, Default::default(), super::super::Probes::real()).await.unwrap()
 }
 
@@ -655,9 +654,8 @@ async fn engine_held(dir: &Path, trash: &super::super::trash::Gate, checks: &Arc
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
-        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, factory))
-    });
+    let add_into: super::super::actor::AddInto =
+        Arc::new(|session, id, add, destination, factory| Box::pin(super::super::actor::add_into(session, id, add, destination, factory)));
     let factory = super::super::files::Factory::default().with_gate(super::super::files::At::Read, checks.clone());
     Engine::start_with(config, add_into, factory, super::super::Probes::real()).await.unwrap()
 }

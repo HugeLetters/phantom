@@ -130,22 +130,22 @@ impl MemoryService {
         }
         let at = asked.at_destination.found.clone().unwrap_or_default();
         let mut new_name = new_name.map(String::from);
-        let several = self.files.get(&id).is_some_and(|fs| fs.len() > 1);
+        let is_file = self.is_file(id);
         if let Some(answer) = clash {
             // The files its answer renames go under their new names on the way (#1332).
             let own = to.join(new_name.as_deref().unwrap_or(&name));
-            let (base, news): (&Path, Vec<FilePath>) = match several {
-                true => (&own, self.files.get(&id).into_iter().flatten().map(|f| written_path(&f.path)).collect()),
-                false => (to, vec![FilePath::new(new_name.clone().unwrap_or(name.clone())).expect("a name")]),
+            let (base, news): (&Path, Vec<FilePath>) = match is_file {
+                true => (to, vec![FilePath::new(new_name.clone().unwrap_or(name.clone())).expect("a name")]),
+                false => (&own, self.files.get(&id).into_iter().flatten().map(|f| written_path(&f.path)).collect()),
             };
             let indices: Vec<usize> = self.files.get(&id).into_iter().flatten().map(|f| f.index).collect();
             let renamed = match self.renames(id, &at, &indices, &news, answer, base) {
                 Ok(renamed) => renamed,
                 Err(why) => return refused(why),
             };
-            match several {
-                true => self.set_paths(id, &renamed),
-                false => new_name = renamed.into_values().next().map(|p| p.to_string()).or(new_name),
+            match is_file {
+                false => self.set_paths(id, &renamed),
+                true => new_name = renamed.into_values().next().map(|p| p.to_string()).or(new_name),
             }
         }
         // What it takes as its own: each file there that its answer says to use.
@@ -162,7 +162,7 @@ impl MemoryService {
     }
 
     /// Where each clashing file of `at` (a torrent's files in order, as found at their new paths
-    /// `news`, each inside `base`: its own folder, or for a torrent of one file the folder it goes
+    /// `news`, each inside `base`: its own folder, or for a torrent that is a file the folder it goes
     /// to) that `answer` renames goes (#1332), as the engine places it ([`ladder::renames`]), by
     /// index (`indices`, in that order). Held: anything on the pretend disk at a new path, or another of its files'
     /// new paths, or a folder on their way.
@@ -189,7 +189,7 @@ impl MemoryService {
         let goes = indices.iter().zip(news).map(|(&i, new)| (i, new.to_path_buf()));
         let held = |_, inside: &Path| {
             there.contains(&key(&base.join(inside)))
-                // One file's name is a place in the folder: not another torrent's.
+                // The name of a torrent that is a file is a place in the folder: not another torrent's.
                 || matches!(self.at_name(id, base, &inside.to_string_lossy()), AtName::Anothers { .. })
         };
         ladder::renames(renaming, goes, Path::new(""), &DRIVE, held).map_err(|taken| {
@@ -199,15 +199,15 @@ impl MemoryService {
     }
 
     /// A name torrent `id` could take in `to`, as the engine finds one: its own with ` (2)`, ` (3)`…
-    /// (before the extension, for a torrent of one file), the first `at_name` finds free and no
+    /// (before the extension, for a torrent that is a file), the first `at_name` finds free and no
     /// other torrent has a path at.
     pub(super) fn free_name_for(&self, id: TorrentId, to: &AbsolutePath) -> Result<proto::FileName, Failure> {
         let gone = || Failure::Refused(Refusal::Torrent { id, why: TorrentRefusal::NotInList });
         let t = self.torrents.iter().find(|t| t.id == id).ok_or_else(gone)?;
         let name = t.display_name();
-        let one_file = self.files.get(&id).is_some_and(|fs| fs.len() == 1);
+        let is_file = self.is_file(id);
         let (stem, extension) = match name.rfind('.') {
-            Some(dot) if one_file && dot > 0 && dot + 1 < name.len() => name.split_at(dot),
+            Some(dot) if is_file && dot > 0 && dot + 1 < name.len() => name.split_at(dot),
             _ => (name, ""),
         };
         for n in 2..=proto::FileName::MAX_NUMBER {
@@ -237,14 +237,15 @@ impl MemoryService {
     /// it: one of its files is at the path of one of `left`'s, in any case. With that path, as `left`
     /// spells it.
     pub(super) fn another_has(&self, left: &super::Left) -> Option<(&proto::TorrentInfo, PathBuf)> {
-        let paths = |destination: &std::path::Path, name: &str, files: &[proto::File]| -> BTreeMap<Vec<String>, PathBuf> {
-            let at = |f: &proto::File| match files {
-                [_] => destination.join(&f.path),
-                _ => destination.join(name).join(&f.path),
+        let paths = |id: TorrentId, destination: &std::path::Path, name: &str, files: &[proto::File]| -> BTreeMap<Vec<String>, PathBuf> {
+            let at = |f: &proto::File| match self.are_file(id, files) {
+                true => destination.join(&f.path),
+                false => destination.join(name).join(&f.path),
             };
             files.iter().map(|f| (DRIVE.parts(&at(f)), at(f))).collect()
         };
         let ours = paths(
+            left.info.id,
             &left.destination.clone().unwrap_or_else(super::downloads),
             left.info.display_name(),
             left.files.as_deref().unwrap_or_default(),
@@ -253,8 +254,8 @@ impl MemoryService {
             let files = self.files.get(&o.id)?;
             let here = self.destinations.get(&o.id).cloned().unwrap_or_else(super::downloads);
             let there = self.moving.get(&o.id);
-            let there = there.map(|m| paths(&m.to, m.name.as_deref().unwrap_or(o.display_name()), files));
-            let theirs = [Some(paths(&here, o.display_name(), files)), there];
+            let there = there.map(|m| paths(o.id, &m.to, m.name.as_deref().unwrap_or(o.display_name()), files));
+            let theirs = [Some(paths(o.id, &here, o.display_name(), files)), there];
             theirs.iter().flatten().find_map(|t| ours.iter().find(|(key, _)| t.contains_key(*key)).map(|(_, path)| path.clone()))
         };
         self.torrents.iter().filter(|o| o.id != left.info.id).find_map(|o| shared(&o).map(|path| (o, path)))
@@ -274,7 +275,6 @@ impl MemoryService {
             Some(fs) if self.holding_all.contains(&**to) => fs.iter().map(|f| f.path.clone()).collect(),
             fs => vec![fs.and_then(|fs| fs.first()).map(|f| f.path.clone()).unwrap_or_default()],
         };
-        let several = self.files.get(&id).is_some_and(|fs| fs.len() > 1);
         let len = self.rewritten.get(&**to).copied().unwrap_or_default();
         let found = |(n, path)| proto::Found {
             index: n,
@@ -285,7 +285,7 @@ impl MemoryService {
             secs: 0,
             nanos: 0,
         };
-        let paths = files.into_iter().map(|file| if several { PathBuf::from(t.display_name()).join(file) } else { file });
+        let paths = files.into_iter().map(|file| if self.is_file(id) { file } else { PathBuf::from(t.display_name()).join(file) });
         Some(paths.filter_map(|inside| AbsolutePath::new(to.join(inside)).ok()).enumerate().map(found).collect())
     }
 

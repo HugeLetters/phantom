@@ -252,6 +252,8 @@ pub struct MemoryService {
     moving: BTreeMap<TorrentId, moving::Moving>,
     /// Paths something is at on the pretend disk, which a Rename never takes (`renaming.rs`).
     taken_on_disk: BTreeSet<PathBuf>,
+    /// Torrents that are a folder holding one file ([`with_folder_of_one`](Self::with_folder_of_one)).
+    folders_of_one: BTreeSet<TorrentId>,
     /// Folders the person made on the pretend disk ([`folder_on_disk`](MemoryService::folder_on_disk)).
     folders_on_disk: BTreeSet<PathBuf>,
     /// Places under way (`placing.rs`), by step and torrent: what undoes each, once its move's time
@@ -604,6 +606,7 @@ impl Default for MemoryService {
             move_failing: BTreeMap::new(),
             moving: BTreeMap::new(),
             taken_on_disk: BTreeSet::new(),
+            folders_of_one: BTreeSet::new(),
             folders_on_disk: BTreeSet::new(),
             placing: BTreeMap::new(),
         }
@@ -831,6 +834,30 @@ impl MemoryService {
             self.refresh(id);
         }
         self
+    }
+
+    /// Torrent `id` is a folder holding only `file` (#1426).
+    #[cfg(test)]
+    pub fn with_folder_of_one(mut self, id: TorrentId, file: File) -> Self {
+        self.folders_of_one.insert(id);
+        self.with_files(id, vec![file])
+    }
+
+    /// Torrent `id`'s files.
+    #[cfg(test)]
+    pub fn files_of(&self, id: TorrentId) -> Vec<File> {
+        self.files.get(&id).cloned().unwrap_or_default()
+    }
+
+    /// Whether torrent `id` is a file, not a folder.
+    fn is_file(&self, id: TorrentId) -> bool {
+        self.files.get(&id).is_some_and(|files| self.are_file(id, files))
+    }
+
+    /// [`Self::is_file`], of a torrent with `files` that may be off the list: the one torrent with one file
+    /// that's a folder is [`with_folder_of_one`](Self::with_folder_of_one)'s.
+    fn are_file(&self, id: TorrentId, files: &[File]) -> bool {
+        files.len() == 1 && !self.folders_of_one.contains(&id)
     }
 
     /// The files of torrent `id` at `indices` went missing from disk: it stops and is Missing
@@ -1363,13 +1390,13 @@ impl MemoryService {
     }
 
     /// The person's files of torrent `id` that don't match, each below the folder the torrent was added
-    /// into: its own folder or, for one file, the file's name in front.
+    /// into: its own folder or, for a torrent that is a file, the file's name in front.
     fn yours(&self, id: TorrentId) -> Vec<PathBuf> {
         let (Some(files), Some(t)) = (self.files.get(&id), self.torrents.iter().find(|t| t.id == id)) else { return Vec::new() };
         let mismatched = self.mismatched(id);
-        let named = |path: &Path| match files.len() {
-            1 => PathBuf::from(path),
-            _ => Path::new(t.display_name()).join(path),
+        let named = |path: &Path| match self.is_file(id) {
+            true => PathBuf::from(path),
+            false => Path::new(t.display_name()).join(path),
         };
         files.iter().filter(|f| mismatched.contains(&f.index)).map(|f| named(&f.path)).collect()
     }
@@ -1452,22 +1479,22 @@ impl MemoryService {
         self.torrents[idx].location = location;
     }
 
-    /// Where torrent `t` is on disk: the file itself for one file, its own folder otherwise.
+    /// Where torrent `t` is on disk: the file itself for a torrent that is a file, its own folder otherwise.
     fn location(&self, t: &TorrentInfo) -> Option<AbsolutePath> {
         let files = self.files.get(&t.id)?;
-        let location = match &files[..] {
-            [only] => self.place(t.id).join(&only.path),
-            _ => self.place(t.id),
+        let location = match self.is_file(t.id) {
+            true => self.place(t.id).join(&files.first()?.path),
+            false => self.place(t.id),
         };
         AbsolutePath::new(location).ok()
     }
 
-    /// The folder torrent `id`'s files' paths are in: its destination for one file, its own folder
-    /// there otherwise.
+    /// The folder torrent `id`'s files' paths are in: its destination for a torrent that is a file, its own
+    /// folder there otherwise.
     fn place(&self, id: TorrentId) -> PathBuf {
         let destination = self.destinations.get(&id).cloned().unwrap_or_else(downloads);
-        match (self.files.get(&id).map(Vec::len), self.torrents.iter().find(|t| t.id == id)) {
-            (Some(2..), Some(t)) => destination.join(t.display_name()),
+        match self.torrents.iter().find(|t| t.id == id) {
+            Some(t) if self.files.contains_key(&id) && !self.is_file(id) => destination.join(t.display_name()),
             _ => destination,
         }
     }
@@ -1494,7 +1521,7 @@ impl MemoryService {
             })
             .collect();
         // Its drive tells no case apart.
-        Some(Details { id, files, location: self.location(t)?, tells_cases: false })
+        Some(Details { id, is_file: self.is_file(id), files, location: self.location(t)?, tells_cases: false })
     }
 
     /// A pretend URL to stream file `file` of torrent `id` from, where the service gives one.

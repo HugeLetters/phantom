@@ -115,13 +115,14 @@ is short while what's free is unknown.
 _Avoid_: required space, remaining (as a noun)
 
 **Destination**:
-The folder a torrent's files go into. A torrent of several files gets its own folder there,
-named after it; a torrent of one file goes straight in.
+The folder a torrent's files go into. A torrent is a file or a folder, as its info says (a `length`, or a list of
+`files`), however many files it has: a folder may hold only one. One that is a folder gets its own there,
+named after it; one that is a file goes straight in.
 _Avoid_: location, output folder, save path, download dir
 
 **Path** (of a torrent or a file):
-Where it is on disk: a torrent's own folder inside its destination (the file itself for a torrent of one
-file), what the details pane's header shows; a file's, its place in that folder. The row menu's and the
+Where it is on disk: a torrent's own folder inside its destination (the file itself for a torrent that
+is a file), what the details pane's header shows; a file's, its place in that folder. The row menu's and the
 palette's Copy ▸ Path copies it; the destination is the folder it's in, and is only worded as such.
 _Avoid_: location (for the person's words: it's `TorrentInfo::location` in the code)
 
@@ -421,9 +422,9 @@ _Avoid_: relocate, change folder, set location
 
 **Rename…**:
 Give a torrent a new name on disk where it is (in the row menu and the palette, for one torrent;
-`phantom rename`): a torrent of one file its file's, a torrent of several its folder's (the files
+`phantom rename`): a torrent that is a file the file's, one that is a folder the folder's (the files
 in it keep theirs). The details pane's header name becomes a field with its name, the part before
-the extension selected, the text where the name was, as wide as the name may be there (60 % of the
+the extension selected (all of a folder's), the text where the name was, as wide as the name may be there (60 % of the
 header; a long name scrolls inside it), in a box of its own that grows outward round the text, so the text, the header and the pane stay where they were; the list's row shows the new name once done.
 Return or a click away renames it; only Escape doesn't. A name a file can't have (empty, with `/`
 or `:`, `.` or `..`, too long) keeps the field open, said in a tooltip under it until the next
@@ -433,7 +434,7 @@ and it keeps what it had, without a check. What's at the new name is decided fil
 are, and anything else at one of its files' paths brings Move's **clash dialog**, asking about the
 new name ("Live is already in Downloads"), file by file: Use existing, Replace, Rename… (another name)
 or Cancel (`phantom rename --clash`). Another torrent in the list keeping its files
-there refuses it, and so does a file or link at the name of a torrent of several files (no folder to
+there refuses it, and so does a file or link at the name of a torrent that is a folder (no folder to
 merge into). A Rename waits its turn behind a Move being asked
 about. Its undo asks nothing: anything at its paths under the old name refuses it (the path is
 taken), and nothing moves.
@@ -441,7 +442,7 @@ The list, search and sort go by the new name; its details show its info's own as
 name**. A file's Rename… (the file menu, for one file; `phantom rename-file`) gives it a new name in
 its folder, as **Move to Folder…** places it: the name in its row becomes a field, its folder before
 it, and another of its files' path refuses it under the field, as a name a file can't have does. The
-file of a torrent of one file is the torrent: its Rename… is the torrent's. One step of Undo. Cut short by quitting or a crash, it's finished or put back at the next
+file of a torrent that is a file is the torrent: its Rename… is the torrent's. One step of Undo. Cut short by quitting or a crash, it's finished or put back at the next
 start; after a crash, with nothing of it to undo, as for its undo cut short.
 _Avoid_: move (for a rename), retitle
 

@@ -583,10 +583,10 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
 /// The key of a file's Rename… field's place in its row, which its tooltip hangs under.
 pub const FILE_RENAME_FIELD: &str = "file-rename-over";
 
-/// Where file `f` of the pane's torrent is on disk: the torrent's location for a torrent of one file.
+/// Where file `f` of the pane's torrent is on disk: the torrent's location for one that is a file.
 fn on_disk_at(s: &Phantom, f: &File) -> PathBuf {
     match &s.pane.details {
-        Some(d) if d.files.len() == 1 => d.location.to_path_buf(),
+        Some(d) if d.is_file => d.location.to_path_buf(),
         Some(d) => d.location.join(&f.path),
         None => f.path.clone(),
     }

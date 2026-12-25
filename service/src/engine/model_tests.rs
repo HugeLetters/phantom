@@ -7,7 +7,8 @@
 //! and lists the model's torrents. librqbit is taken to be correct; the model is what Phantom
 //! promises.
 //!
-//! The torrents are two packs of three files, each already complete in its own destination, and a
+//! The torrents are two packs, folders of three files or, in half the cases, the second of one (#1426: nothing may
+//! treat it another way for that), each already complete in its own destination, and a
 //! magnet whose info never arrives. A step writes a file of the user's, `mine.txt`, or Finder's
 //! `.DS_Store` into a pack's folder: nothing may move the user's, and a folder of only the
 //! torrent's files and litter goes whole. Delete moves files to a trash of the case's own, which a
@@ -75,7 +76,6 @@ use std::time::{Duration, Instant};
 
 use lifecycle::counting;
 use proptest::prelude::*;
-use proptest::strategy::ValueTree;
 use proptest::test_runner::Config;
 use proptest_state_machine::{ReferenceStateMachine, StateMachineTest};
 use proto::{AbsolutePath, AddSource, Added, Priority, Status, TorrentCommand, TorrentId, TorrentRefusal, Unavailable};
@@ -87,6 +87,8 @@ use super::store::Rank;
 use super::{Config as EngineConfig, Destination, Engine, Failure};
 
 const PACKS: usize = 2;
+/// A pack's files, at most: one with fewer ([`Model::count`]) never has the rest, which the model keeps as
+/// files set Off that were never there.
 const FILES: usize = 3;
 const NAMES: [&str; FILES] = ["a.bin", "b.bin", "c.bin"];
 const PIECE: usize = 16384;
@@ -451,6 +453,8 @@ impl Step {
 
 #[derive(Debug, Clone)]
 struct Model {
+    /// How many files each pack has.
+    count: [usize; PACKS],
     disk: [[OnDisk; FILES]; PACKS],
     /// Each pack's destination is unavailable.
     unavailable: [bool; PACKS],
@@ -1439,7 +1443,7 @@ impl Model {
                 let mut p = Pack {
                     pack,
                     running: !paused,
-                    off: [false; FILES],
+                    off: std::array::from_fn(|f| f >= self.count[pack]),
                     ranks: BTreeMap::new(),
                     have: [Held::No; FILES],
                     missing: BTreeSet::new(),
@@ -3078,7 +3082,7 @@ impl Model {
                     // Listed again as it was while its aborted Delete is undone: its details come once it's back.
                     let files = match p.deleting() {
                         true => Vec::new(),
-                        false => (0..FILES)
+                        false => (0..self.count[p.pack])
                             .map(|f| {
                                 (
                                     p.priority(f),
@@ -3093,7 +3097,7 @@ impl Model {
                         status,
                         progress_bytes,
                         files,
-                        numbered: if p.deleting() { Vec::new() } else { vec![!facts.halted; FILES] },
+                        numbered: if p.deleting() { Vec::new() } else { vec![!facts.halted; self.count[p.pack]] },
                         // Not while its files are away, its Delete waits (no details are listed), or a check is due, under way
                         // or cancelled: what each note names then is a race with the check no status shows (the SUT's side says the same).
                         leaves: if self.unavailable[p.pack] || p.checking || p.unchecked || p.deleting() {
@@ -3235,49 +3239,7 @@ impl ReferenceStateMachine for EngineModel {
     type Transition = Step;
 
     fn init_state() -> BoxedStrategy<Model> {
-        let disk = [[OnDisk::Valid; FILES]; PACKS];
-        Just(Model {
-            disk,
-            unavailable: [false; PACKS],
-            torrents: BTreeMap::new(),
-            next_id: 0,
-            answer: Answer::None,
-            in_trash: Vec::new(),
-            next_item: 0,
-            undo: Vec::new(),
-            presses: 0,
-            refusing: None,
-            checks_held: false,
-            held: false,
-            pending: Vec::new(),
-            came: Vec::new(),
-            aborts: Vec::new(),
-            trail: Vec::new(),
-            unheard: false,
-            deferred: false,
-            last_first: false,
-            moved: BTreeSet::new(),
-            folder: [true; PACKS],
-            mine: [false; PACKS],
-            litter: [false; PACKS],
-            elsewhere: [false; PACKS],
-            away: [[OnDisk::Absent; FILES]; PACKS],
-            away_inodes: [[0; FILES]; PACKS],
-            placed: [[false; FILES]; PACKS],
-            aside: [[OnDisk::Absent; FILES]; PACKS],
-            aside_inodes: [[0; FILES]; PACKS],
-            // Each file its own: an edit of one changes no other's stamp (rule 10).
-            inodes: std::array::from_fn(|k| std::array::from_fn(|f| (k * FILES + f + 1) as u32)),
-            stamps: BTreeMap::new(),
-            made: Made { last: (PACKS * FILES) as u32 },
-            went: BTreeMap::new(),
-            folder_ids: [0; PACKS],
-            folder_back: [false; PACKS],
-            left_place: BTreeSet::new(),
-            put_back: BTreeSet::new(),
-            trashed_notes: BTreeMap::new(),
-        })
-        .boxed()
+        prop_oneof![Just([FILES; PACKS]), Just([FILES, 1])].prop_map(Model::start).boxed()
     }
 
     fn transitions(model: &Model) -> BoxedStrategy<Step> {
@@ -3824,7 +3786,8 @@ impl ReferenceStateMachine for EngineModel {
         }
         // The engine's tick within a step, at any point of it (#1097).
         let hows = proptest::collection::vec((proptest::option::weighted(0.3, 0..LOOKS), proptest::bool::weighted(0.3)), 5);
-        (proptest::strategy::Union::new_weighted(steps), hows).prop_map(|(step, hows)| step.timed(&hows)).boxed()
+        let model = model.clone();
+        (proptest::strategy::Union::new_weighted(steps), hows).prop_map(move |(step, hows)| model.within(step).timed(&hows)).boxed()
     }
 
     /// A restart only when what librqbit has is what's on disk (but for missing files, which
@@ -4530,6 +4493,110 @@ impl ReferenceStateMachine for EngineModel {
 }
 
 impl Model {
+    /// Every pack complete in its destination, of `count` files each, nothing listed.
+    fn start(count: [usize; PACKS]) -> Model {
+        let disk = std::array::from_fn(|k| std::array::from_fn(|f| if f < count[k] { OnDisk::Valid } else { OnDisk::Absent }));
+        Model {
+            count,
+            disk,
+            unavailable: [false; PACKS],
+            torrents: BTreeMap::new(),
+            next_id: 0,
+            answer: Answer::None,
+            in_trash: Vec::new(),
+            next_item: 0,
+            undo: Vec::new(),
+            presses: 0,
+            refusing: None,
+            checks_held: false,
+            held: false,
+            pending: Vec::new(),
+            came: Vec::new(),
+            aborts: Vec::new(),
+            trail: Vec::new(),
+            unheard: false,
+            deferred: false,
+            last_first: false,
+            moved: BTreeSet::new(),
+            folder: [true; PACKS],
+            mine: [false; PACKS],
+            litter: [false; PACKS],
+            elsewhere: [false; PACKS],
+            away: [[OnDisk::Absent; FILES]; PACKS],
+            away_inodes: [[0; FILES]; PACKS],
+            placed: [[false; FILES]; PACKS],
+            aside: [[OnDisk::Absent; FILES]; PACKS],
+            aside_inodes: [[0; FILES]; PACKS],
+            // Each file its own: an edit of one changes no other's stamp (rule 10).
+            inodes: std::array::from_fn(|k| std::array::from_fn(|f| (k * FILES + f + 1) as u32)),
+            stamps: BTreeMap::new(),
+            made: Made { last: (PACKS * FILES) as u32 },
+            went: BTreeMap::new(),
+            folder_ids: [0; PACKS],
+            folder_back: [false; PACKS],
+            left_place: BTreeSet::new(),
+            put_back: BTreeSet::new(),
+            trashed_notes: BTreeMap::new(),
+        }
+    }
+
+    /// `step` with each file it names one its pack has.
+    fn within(&self, step: Step) -> Step {
+        let count = |pack: usize| self.count[pack];
+        // A magnet's, or no torrent's: any is refused.
+        let of =
+            |id: TorrentId| self.torrents.get(&id).map_or(FILES, |t| if let Torrent::Pack(p) = t { self.count[p.pack] } else { FILES });
+        let some = |files: Vec<usize>, count: usize| files.into_iter().map(|f| f % count).collect::<BTreeSet<_>>().into_iter().collect();
+        let chose = |choice: Chose, count: usize| Chose { files: choice.files.into_iter().filter(|&f| f < count).collect(), ..choice };
+        match step {
+            Step::SetPriority { id, file, priority } => Step::SetPriority { id, file: file % of(id), priority },
+            Step::TrashFiles { id, files } => Step::TrashFiles { id, files: some(files, of(id)) },
+            Step::Place { id, files, choice } => {
+                Step::Place { id, files: some(files, of(id)), choice: choice.map(|choice| chose(choice, of(id))) }
+            }
+            Step::PlaceCrashed { id, files, once_moved } => Step::PlaceCrashed { id, files: some(files, of(id)), once_moved },
+            Step::MoveAnswered { id, choice } => Step::MoveAnswered { id, choice: chose(choice, of(id)) },
+            Step::DeleteFile { pack, file } => Step::DeleteFile { pack, file: file % count(pack) },
+            Step::PutBack { pack, file } => Step::PutBack { pack, file: file % count(pack) },
+            Step::Overwrite { pack, file } => Step::Overwrite { pack, file: file % count(pack) },
+            Step::Put { pack, file, what } => Step::Put { pack, file: file % count(pack), what },
+            Step::PutAway { pack, file, what } => Step::PutAway { pack, file: file % count(pack), what },
+            Step::Edit { pack, file } => Step::Edit { pack, file: file % count(pack) },
+            Step::PutAside { pack, file, what } => Step::PutAside { pack, file: file % count(pack), what },
+            Step::MoveAside { pack, file } => Step::MoveAside { pack, file: file % count(pack) },
+            Step::EmptyOne { pack, file } => Step::EmptyOne { pack, file: file % count(pack) },
+            Step::PutBackByHand { pack, file } => Step::PutBackByHand { pack, file: file.map(|f| f % count(pack)) },
+            Step::Refuse(what) => Step::Refuse(what.map(|(pack, file)| (pack, file.map(|f| f % count(pack))))),
+            Step::Burst(steps) => Step::Burst(steps.into_iter().map(|step| self.within(step)).collect()),
+            Step::AtOnce(steps) => Step::AtOnce(steps.into_iter().map(|step| self.within(step)).collect()),
+            Step::Ticked { at, step } => Step::Ticked { at, step: Box::new(self.within(*step)) },
+            Step::LastFirst(step) => Step::LastFirst(Box::new(self.within(*step))),
+            Step::Add { .. }
+            | Step::Pause(_)
+            | Step::Resume(_)
+            | Step::Check(_)
+            | Step::CancelCheck(_)
+            | Step::Remove(_)
+            | Step::Delete(_)
+            | Step::Selection { .. }
+            | Step::Relocate { .. }
+            | Step::DestinationGone { .. }
+            | Step::DestinationBack { .. }
+            | Step::Restart
+            | Step::Kill
+            | Step::HoldChecks
+            | Step::ReleaseChecks
+            | Step::HoldTrash
+            | Step::ReleaseTrash
+            | Step::Undo
+            | Step::EmptyTrash
+            | Step::WriteMine { .. }
+            | Step::WriteLitter { .. }
+            | Step::Move(_)
+            | Step::UndoCutShort => step,
+        }
+    }
+
     /// Whether the checks `step` leads to are held till its command is answered: librqbit runs a check by
     /// itself, so whether one is over as the command behind it is decided is a race, and either answer is right
     /// (a check under way takes a Resume and refuses a Move, #1414). The other order is the two steps one by one.
@@ -4982,7 +5049,7 @@ struct Sut {
     engine: Option<Engine>,
     /// Each pack's .torrent.
     sources: Vec<Vec<u8>>,
-    /// Each pack's file names, by index: the order the .torrent lists them in.
+    /// Each pack's file names, by index: the order the .torrent lists them in, then those it doesn't have.
     names: Vec<Vec<&'static str>>,
     /// The paths the trash refuses.
     refusing: Arc<Mutex<Vec<PathBuf>>>,
@@ -5270,9 +5337,8 @@ impl Sut {
             super::trash::held_at(&gate) + actor.torrents.values().filter(|t| held(t)).count()
         });
         let probes = super::Probes { disks: roomy_disks(), landing: Some(held), skips: self.skips.clone(), ..super::Probes::real() };
-        let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
-            Box::pin(super::actor::add_into(session, id, add, destination, download_dir, factory))
-        });
+        let add_into: super::actor::AddInto =
+            Arc::new(|session, id, add, destination, factory| Box::pin(super::actor::add_into(session, id, add, destination, factory)));
         self.engine = Some(self.rt.block_on(Engine::start_with(config, add_into, factory, probes)).unwrap());
     }
 
@@ -5572,7 +5638,7 @@ impl StateMachineTest for EngineModel {
     type SystemUnderTest = Sut;
     type Reference = EngineModel;
 
-    fn init_test(_: &Model) -> Sut {
+    fn init_test(model: &Model) -> Sut {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("data")).unwrap();
@@ -5582,7 +5648,7 @@ impl StateMachineTest for EngineModel {
                 let folder = pack_dir(dir.path(), k);
                 std::fs::create_dir_all(&folder).unwrap();
                 std::fs::create_dir_all(elsewhere(dir.path(), k)).unwrap();
-                for name in NAMES {
+                for name in &NAMES[..model.count[k]] {
                     std::fs::write(folder.join(name), content(k, name)).unwrap();
                 }
                 let options = librqbit::CreateTorrentOptions {
@@ -5602,7 +5668,10 @@ impl StateMachineTest for EngineModel {
             .map(|bytes| {
                 let files = librqbit::torrent_from_bytes(bytes).unwrap().info.data.files.unwrap();
                 let name = |path: &[_]| NAMES.into_iter().find(|n| n.as_bytes() == path).unwrap();
-                files.iter().map(|f| name(f.path[0].as_ref())).collect()
+                let listed: Vec<&str> = files.iter().map(|f| name(f.path[0].as_ref())).collect();
+                // Then those it doesn't have, never at their paths.
+                let not = NAMES.into_iter().filter(|n| !listed.contains(n));
+                listed.iter().copied().chain(not).collect()
             })
             .collect();
         let mut sut = Sut {
@@ -6195,7 +6264,7 @@ fn asked_of(id: TorrentId) -> impl Strategy<Value = Step> {
 
 /// [`replay`], with `before(n, sut)` run before step `n`.
 fn replay_with(steps: &[Step], before: impl Fn(usize, &Sut)) {
-    let mut model = EngineModel::init_state().new_tree(&mut proptest::test_runner::TestRunner::deterministic()).unwrap().current();
+    let mut model = Model::start([FILES; PACKS]);
     let mut sut = <EngineModel as StateMachineTest>::init_test(&model);
     for (n, step) in steps.iter().enumerate() {
         assert!(EngineModel::preconditions(&model, step), "{step:?} can't be taken here");
@@ -9668,7 +9737,7 @@ fn a_mismatch_forgotten_by_a_start_while_away_is_found_again_by_the_next_check()
             assert_eq!(status(sut.view()), Status::MissingFiles, "back, before the Check");
         }
     });
-    let mut model = EngineModel::init_state().new_tree(&mut proptest::test_runner::TestRunner::deterministic()).unwrap().current();
+    let mut model = Model::start([FILES; PACKS]);
     for step in &steps {
         model = <EngineModel as ReferenceStateMachine>::apply(model, step);
     }
@@ -9741,7 +9810,7 @@ fn an_edited_file_found_the_persons_then_emptied_is_downloaded_after_a_crash() {
 /// Runs `steps`, after which torrent 0 is at `status`.
 fn ends(steps: &[Step], status: &Status) {
     replay(steps);
-    let mut model = EngineModel::init_state().new_tree(&mut proptest::test_runner::TestRunner::deterministic()).unwrap().current();
+    let mut model = Model::start([FILES; PACKS]);
     for step in steps {
         model = <EngineModel as ReferenceStateMachine>::apply(model, step);
     }

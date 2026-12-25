@@ -522,7 +522,7 @@ async fn a_magnet_naming_phantoms_own_folders_is_refused_before_any_file_is_made
     let opts = AddTorrentOptions { overwrite: true, output_folder: Some(seed.to_str().unwrap().to_owned()), ..Default::default() };
     let Ok(AddTorrentResponse::Added(..)) = seeder.add_torrent(AddTorrent::from_bytes(bytes), Some(opts)).await else { panic!("seeded") };
     let leech_session = dir.path().join("leecher-session");
-    let leecher = librqbit::Session::new_with_opts(leech_session.clone(), quiet(false)).await.unwrap();
+    let leecher = librqbit::Session::new_with_opts(leech_session, quiet(false)).await.unwrap();
     let destination = dir.path().join("downloads");
     std::fs::create_dir_all(&destination).unwrap();
 
@@ -530,12 +530,10 @@ async fn a_magnet_naming_phantoms_own_folders_is_refused_before_any_file_is_made
     let at = AbsolutePath::new(destination.clone()).unwrap();
     let peers = vec![seeder.listen_addr().unwrap()];
     let factory = super::super::files::Factory::default();
-    let added = tokio::time::timeout(
-        Duration::from_secs(20),
-        super::super::actor::add_from(leecher.clone(), 0, magnet, at, leech_session, factory, peers),
-    )
-    .await
-    .expect("its info arrived");
+    let added =
+        tokio::time::timeout(Duration::from_secs(20), super::super::actor::add_from(leecher.clone(), 0, magnet, at, factory, peers))
+            .await
+            .expect("its info arrived");
     let refused = added.err().map(|e| format!("{e:#}"));
     assert!(refused.as_deref().is_some_and(|e| e.contains("takes the name of a folder of Phantom's own")), "{refused:?}");
     let made: Vec<_> = std::fs::read_dir(&destination).unwrap().flatten().map(|e| e.path()).collect();

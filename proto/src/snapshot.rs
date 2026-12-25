@@ -209,7 +209,8 @@ mod tests {
             actions: Actions::default(),
         };
         let failed = Status::Error { failure: TorrentFailure::FetchFailed { detail: "no peers".into() } };
-        let details = Details { id: 1, files: Vec::new(), location: AbsolutePath::new("/d/a").unwrap(), tells_cases: false };
+        let details =
+            Details { id: 1, is_file: false, files: Vec::new(), location: AbsolutePath::new("/d/a").unwrap(), tells_cases: false };
         let snapshot = Snapshot {
             torrents: vec![torrent(1, Status::Paused), torrent(2, Status::FetchingInfo), torrent(3, failed), torrent(4, Status::Paused)],
             details: vec![details.clone()],

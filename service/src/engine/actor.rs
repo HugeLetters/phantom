@@ -107,7 +107,7 @@ use work::{TaskEnd, Work};
 use hooks::Hooks;
 
 /// How an add reaches librqbit: [`add_into`], or in tests one whose waits the test controls.
-pub(super) type AddInto = Arc<dyn Fn(Arc<Session>, TorrentId, AddTorrent<'static>, AbsolutePath, PathBuf, Factory) -> Adding + Send + Sync>;
+pub(super) type AddInto = Arc<dyn Fn(Arc<Session>, TorrentId, AddTorrent<'static>, AbsolutePath, Factory) -> Adding + Send + Sync>;
 pub(super) type Adding = Pin<Box<dyn Future<Output = Result<Fetched>> + Send>>;
 /// What an add came to: librqbit's answer, and the torrent's files as they were before librqbit read any.
 /// And where its files went, if not at the paths its info has.
@@ -251,8 +251,6 @@ pub(super) enum Message {
 pub(super) struct Setup {
     pub session: Arc<Session>,
     pub data_dir: PathBuf,
-    /// librqbit's own folder, from which it names a torrent's own folder.
-    pub download_dir: PathBuf,
     pub factory: Factory,
     pub size_check_every: Duration,
     /// How often librqbit is polled; the destinations' disks are probed every [`super::space_every`] of it.
@@ -281,7 +279,6 @@ pub(super) type Waiting = (Prepared, bool, oneshot::Sender<Result<Added, Failure
 pub(super) struct Actor {
     pub(super) session: Arc<Session>,
     data_dir: PathBuf,
-    pub(super) download_dir: PathBuf,
     /// Which torrents librqbit may create files for: not those whose destination is unavailable.
     pub(super) factory: Factory,
     /// The ids given so far, and where the records are kept.
@@ -478,21 +475,8 @@ impl Actor {
         mut unavailable: BTreeMap<String, Unavailable>,
         unreadable: BTreeMap<String, String>,
     ) -> Self {
-        let Setup {
-            session,
-            data_dir,
-            download_dir,
-            factory,
-            size_check_every,
-            poll_every,
-            trash,
-            progress,
-            inbox,
-            add_into,
-            probes,
-            seeding,
-            undo,
-        } = setup;
+        let Setup { session, data_dir, factory, size_check_every, poll_every, trash, progress, inbox, add_into, probes, seeding, undo } =
+            setup;
         let mut torrents = BTreeMap::new();
         for mut record in records {
             let id = record.id;
@@ -622,7 +606,6 @@ impl Actor {
         let actor = Self {
             session,
             data_dir,
-            download_dir,
             factory,
             store,
             torrents,
@@ -1278,8 +1261,7 @@ impl Actor {
     pub(super) fn yours(&self, id: TorrentId) -> Vec<PathBuf> {
         let Ok(details) = self.details(id) else { return Vec::new() };
         let Some(name) = details.location.file_name() else { return Vec::new() };
-        let single = details.files.len() == 1;
-        let below = |f: &proto::File| if single { PathBuf::from(name) } else { Path::new(name).join(&f.path) };
+        let below = |f: &proto::File| if details.is_file { PathBuf::from(name) } else { Path::new(name).join(&f.path) };
         details.files.iter().filter(|f| f.mismatched).map(below).collect()
     }
 
@@ -2496,7 +2478,7 @@ impl Actor {
         let id = record.id;
         // Its own task: fetching info takes as long as it takes, and Remove can stop it.
         let factory = self.factory.clone().claiming(places::Claims::new(self.inbox.clone()));
-        let adding = (self.add_into)(self.session.clone(), id, add, record.destination.clone(), self.download_dir.clone(), factory);
+        let adding = (self.add_into)(self.session.clone(), id, add, record.destination.clone(), factory);
         let inbox = self.inbox.clone();
         #[cfg(test)]
         let job = self.hooks.jobs.clone();
@@ -2853,7 +2835,8 @@ impl Actor {
         for (shown, f) in files.iter_mut().enumerate() {
             f.index = shown;
         }
-        Ok(Details { id, files, location, tells_cases: torrent.names.tells_cases() })
+        let is_file = record.info.as_ref().is_some_and(|i| i.is_file);
+        Ok(Details { id, is_file, files, location, tells_cases: torrent.names.tells_cases() })
     }
 
     /// Files set Off aren't downloaded and drop out of the torrent's Size, down to none at all:
@@ -3441,10 +3424,9 @@ impl Librqbit for Held {
     }
 }
 
-/// Adds a new torrent to librqbit with its files in `destination`: a torrent of several files in
-/// its own folder there, named as librqbit names it. librqbit only names that folder inside its
-/// own (`download_dir`), so it first fetches the info without adding, then adds it with the peers
-/// it found meanwhile. `overwrite` lets a torrent resume into files that already exist. Stopped:
+/// Adds a new torrent to librqbit with its files in `destination`: a torrent that is a folder in
+/// its own there ([`Info::own_folder`]), which its info says, so it first fetches the info without
+/// adding, then adds it with the peers it found meanwhile. `overwrite` lets a torrent resume into files that already exist. Stopped:
 /// the actor starts it if it's wanted running. Under Phantom's id `id`: librqbit numbers a torrent
 /// from the ones it has saved, so two adds at once would otherwise get the same number, and the
 /// second the first's torrent. Every later add is the actor's, from the torrent's record.
@@ -3453,10 +3435,9 @@ pub(super) async fn add_into(
     id: TorrentId,
     add: AddTorrent<'static>,
     destination: AbsolutePath,
-    download_dir: PathBuf,
     factory: Factory,
 ) -> Result<Fetched> {
-    add_from(session, id, add, destination, download_dir, factory, Vec::new()).await
+    add_from(session, id, add, destination, factory, Vec::new()).await
 }
 
 /// [`add_into`], fetching the info from `peers` too, as a test's local seeder.
@@ -3465,29 +3446,34 @@ pub(super) async fn add_from(
     id: TorrentId,
     add: AddTorrent<'static>,
     destination: AbsolutePath,
-    download_dir: PathBuf,
     factory: Factory,
     peers: Vec<std::net::SocketAddr>,
 ) -> Result<Fetched> {
     let list =
         AddTorrentOptions { list_only: true, paused: true, initial_peers: Some(peers).filter(|p| !p.is_empty()), ..Default::default() };
+    // It names the folder of an info with no name.
+    let magnet_name = match &add {
+        AddTorrent::Url(url) => librqbit::Magnet::parse(url).ok().and_then(|m| m.name),
+        AddTorrent::TorrentFileBytes(_) => None,
+    };
     let listed = session.add_torrent(add, Some(list)).await?;
     let AddTorrentResponse::ListOnly(listed) = listed else { bail!("unexpected response to a list-only add") };
-    let own_folder = listed.output_folder.strip_prefix(&download_dir).context("librqbit put the torrent elsewhere")?;
+    let info = Info::parse(&listed.torrent_bytes)?;
+    let own_folder = info.own_folder(magnet_name.as_deref()).unwrap_or_default();
+    if !own_folder.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+        bail!("its folder's name, {}, leads out of its destination", own_folder.display());
+    }
     // A magnet's info is only in now: one taking a name of Phantom's own is refused before any of
     // its files is made, as a .torrent file is at its add.
-    for file in listed.info.iter_file_details() {
-        let path = own_folder.join(file.filename.to_pathbuf());
-        if path.components().any(|c| super::storage::phantoms(c.as_os_str())) {
-            bail!("{} takes the name of a folder of Phantom's own", path.display());
-        }
+    if let Some(path) = info.phantoms(magnet_name.as_deref()) {
+        bail!("{} takes the name of a folder of Phantom's own", path.display());
     }
-    let mut output_folder = destination.join(own_folder);
+    let mut output_folder = destination.join(&own_folder);
     // Never into a place an undo is putting files back to (#371): it waits till that's over.
     let mut paths: Vec<PathBuf> = listed.info.iter_file_details().map(|f| output_folder.join(f.filename.to_pathbuf())).collect();
     let name = own_folder.to_str().map(str::to_owned);
     let mut record = Record::new(listed.info_hash.as_string(), id, name, destination.clone(), Vec::new(), Wants::Stop);
-    record.info = Some(Info::parse(&listed.torrent_bytes)?);
+    record.info = Some(info);
     let renamed = names::fit_to_its_drive(&mut record, BTreeSet::new());
     let placed = (!renamed.is_empty()).then(|| (record.on_disk.clone(), record.layout.clone(), renamed));
     if placed.is_some() {
@@ -3746,7 +3732,7 @@ pub(super) fn to_trash(record: &Record) -> Option<ToTrash> {
     Some(ToTrash {
         location: record.location()?,
         files: record.paths(),
-        single: record.info.as_ref()?.single(),
+        single: record.info.as_ref()?.is_file,
         phantoms: record.phantom_folder()?,
     })
 }

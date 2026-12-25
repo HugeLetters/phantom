@@ -95,8 +95,8 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Give a torrent a new name on disk, where it is: a torrent of one file its file's, a torrent
-    /// of several its folder's (the files in it keep theirs); it keeps what it had. A folder at the
+    /// Give a torrent a new name on disk, where it is: a torrent that is a file the file's, one
+    /// that is a folder the folder's (the files in it keep theirs); it keeps what it had. A folder at the
     /// new name is merged into, and the torrent's own files there are used as they are; anything
     /// else at its files' paths there refuses it, as a Move's clash does, unless --clash says what to
     /// do with it. `phantom undo` renames it back
@@ -953,6 +953,7 @@ mod place_tests {
         };
         Details {
             id: 3,
+            is_file: false,
             files: vec![file(0, "e01.mkv"), file(1, "S1/e02.mkv")],
             location: proto::AbsolutePath::new("/d/Show").unwrap(),
             tells_cases: false,
