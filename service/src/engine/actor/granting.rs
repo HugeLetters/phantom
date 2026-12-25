@@ -225,7 +225,7 @@ impl Actor {
     /// #903) makes its files not match (#374), one that can't be opened is an Error, one busy is granted at a
     /// later event; one gone is a size check's to find Missing files, and no grant begins before it has looked.
     async fn grant_ended(&mut self, id: TorrentId, granted: Granted, turns: bool, destination: PathBuf) -> Result<bool, Failure> {
-        eprintln!("REPRO grant_ended {id} turns={turns} refused={:?}", granted.refused);
+        eprintln!("REPRO grant_ended {id} turns={turns} looked={:?} gone={:?} done={:?} refused={:?}", granted.looked, granted.gone, granted.done, granted.refused);
         let Granted { refused, stubs_refused, .. } = granted;
         if !stubs_refused.is_empty() {
             warn!(id, ?stubs_refused, "stubs not its own to write: what's written into them is kept aside");
