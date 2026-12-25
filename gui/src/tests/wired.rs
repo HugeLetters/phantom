@@ -1710,7 +1710,7 @@ fn phantom_thieves_choice_of_two_is_two_named_options_to_the_keys_and_a_screen_r
     fn node<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
         if v["key"] == key { Some(v) } else { v["children"].as_array()?.iter().find_map(|c| node(c, key)) }
     }
-    let tree = rt.accessibility_json();
+    let tree = serde_json::from_str(&rt.accessibility_json().to_string()).expect("JSON");
     let group = node(&tree, "two").unwrap_or_else(|| panic!("the group is read out: {tree}"));
     let heard: Vec<_> = group["children"]
         .as_array()
@@ -1719,10 +1719,10 @@ fn phantom_thieves_choice_of_two_is_two_named_options_to_the_keys_and_a_screen_r
         .map(|c| (c["key"].as_str(), c["children"].as_array().map_or(0, Vec::len)))
         .collect();
     assert_eq!(heard, [(Some("two-sRGB"), 0), (Some("two-P3"), 0)], "{group}");
-    assert!(rt.accessibility_action("two-P3", rune::accesskit::Action::Click, None), "a screen reader picks P3");
+    assert!(rt.accessibility_action("two-P3", rune::rune_a11y::Action::Click, None), "a screen reader picks P3");
     rt.frame(FRAME);
     assert!(!rt.state.first);
-    assert!(rt.accessibility_action("two-sRGB", rune::accesskit::Action::Click, None), "and sRGB");
+    assert!(rt.accessibility_action("two-sRGB", rune::rune_a11y::Action::Click, None), "and sRGB");
     rt.frame(FRAME);
     assert!(rt.state.first);
     rt.state.picks = 0;
@@ -1744,7 +1744,7 @@ fn phantom_thieves_choice_of_two_is_two_named_options_to_the_keys_and_a_screen_r
     assert_eq!(rt.state.picks, 6);
     tap(&mut rt, Key::Home);
     assert_eq!((rt.state.first, rt.state.picks), (true, 6), "the first option, chosen, stays so");
-    assert!(rt.accessibility_action("two-sRGB", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("two-sRGB", rune::rune_a11y::Action::Click, None));
     rt.frame(FRAME);
     assert_eq!((rt.state.first, rt.state.picks), (true, 6), "a screen reader picking the one chosen changes nothing");
     // Either end of it, as the switch.

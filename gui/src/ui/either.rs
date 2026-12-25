@@ -100,20 +100,20 @@ impl Part for Either {
             // The press picks the option not chosen: an arrow or a screen reader presses that one, and
             // Space the one chosen, which has the focus. Picking that one again changes nothing.
             let radio = match press.clone() {
-                Some(press) if on => radio.on_press_handler(wiring.by_key(press)),
-                Some(press) => radio.on_press_handler(press),
+                Some(press) if on => radio.on_press(wiring.by_key(press)),
+                Some(press) => radio.on_press(press),
                 None => radio,
             };
             radios = radios.child(wiring.focusable(wiring.track_arrival(radio), on));
         }
         let mut part = wiring.track_pointer(part, attach);
         if let (true, Some(press)) = (attach.press, press) {
-            part = part.on_press_handler(press);
+            part = part.on_press(press);
         }
         #[cfg(test)]
         let part = part.test_id(super::wiring::WIRED);
         // Beside a leaning part the pointer is on nothing, rather than on the radios under it.
-        let cover = el().a11y_hidden().preserve_focus_on_press(true).on_press_handler(TxHandler::from_erased(|_, _| {})).child(part);
+        let cover = el().a11y_hidden().preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})).child(part);
         // Apart from the part, whose own handler of a press tracks it: an element holds one.
         let cover = wiring.focused_by_press(cover);
         let group =
