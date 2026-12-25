@@ -71,9 +71,9 @@ film() {
   local k; for k in 0 230 300 400 560 700 1000 $((n - 1)); do
     cp film/"$(printf 'frame_%04d.png' $((first + k)))" "$OUT/$name-frame-$k.png"
   done
-  # What must not move: the poster beside the panes, the list's sides, the details' foot. The most any pixel there
+  # What must not move: the poster beside the panes, the list's sides, the details' foot, the list's top. The most any pixel there
   # differs from the first frame, over all of them, of 255.
-  local at; for at in 10:1080:0:0 8:1080:1912:0 36:290:0:110 30:290:1890:110 36:36:0:1052 30:36:1890:1052; do
+  local at; for at in 10:1080:0:0 8:1080:1912:0 36:290:0:110 30:290:1890:110 36:36:0:1052 30:36:1890:1052 400:10:600:1108 400:12:600:98; do
     echo "STILL $name $at: $(ffmpeg -loglevel error -loop 1 -i film/"$(printf 'frame_%04d.png' "$first")" -start_number "$first" -i film/frame_%04d.png \
       -filter_complex "[0]crop=$at,format=gray[a];[1]crop=$at,format=gray[b];[a][b]blend=all_mode=difference:shortest=1,signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-" \
       -f null - | sed -n 's/.*YMAX=//p' | sort -n | tail -1) at most"
@@ -82,7 +82,9 @@ film() {
 }
 # all: everything round 1 shows. A clip that fails doesn't lose the rest.
 all() {
-  reach; stills; gap B; tools 3120
+  reach; stills; gap B; tools 3120; films
+}
+films() {
   unset P5_PANES P5_DATA P5_SEED
   local c; for c in "B plate" "B lips" "A plate" "C plate"; do film $c || echo "FAILED $c"; done
 }

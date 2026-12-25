@@ -690,7 +690,8 @@ pub fn window(s: &S) -> El {
         let (p, held) = drag_at(t, gap_mid(LEAST) - 2.0);
         // As the app: the height at the press, less how far the pointer has gone down since, within the limits.
         let pulled = LEAST + held.unwrap_or(0.0);
-        let h = pulled.clamp(LEAST, top_most);
+        // To a whole pixel (the pictures are at 2x): between two, the foot's edge moves by up to one as the top does.
+        let h = (pulled.clamp(LEAST, top_most) * 2.0).round() / 2.0;
         dragged = Some(h);
         let over = held.is_some() || (p[1] - gap_mid(h)).abs() <= GAP / 2.0;
         let on = |b: bool| f32::from(u8::from(b));
