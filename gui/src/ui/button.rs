@@ -13,6 +13,8 @@ use std::rc::Rc;
 use rune::{El, Tx, TxHandler, el, icon, row, text};
 use rune_kit::{ButtonVariant, IconButton, IconButtonVariant};
 
+use super::ground::marked;
+use super::table::{DISABLED, TOGGLE_BUTTON};
 use super::wiring::{Attach, ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
 use super::{Icon, Ui};
 use crate::style::Colors;
@@ -390,8 +392,8 @@ fn in_row(ui: &Ui, b: &ButtonData, glyph: Icon) -> El {
     let color = if b.emphasis == (Emphasis::Quiet { muted: true }) { c.text_muted } else { c.text_base };
     let button = row()
         .key("toggle-button")
-        .w(super::table::TOGGLE_BUTTON.0 - 2.0)
-        .h(super::table::TOGGLE_BUTTON.1 - 2.0)
+        .w(TOGGLE_BUTTON.0 - 2.0)
+        .h(TOGGLE_BUTTON.1 - 2.0)
         .mx(ui.spacing.toggle_inset)
         .my(ui.spacing.toggle_inset)
         .center()

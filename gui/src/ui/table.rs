@@ -8,8 +8,7 @@ use rune::{Align, El, el, icon, row};
 use rune_kit::TableStyle;
 pub use rune_kit::{Cell, Table, TableColumn};
 
-use super::ground::marked;
-use super::{Cut, Icon, Role, Text, Tone, Ui, note_words};
+use super::{Button, Cut, Icon, Role, Text, Tone, Ui, note_words};
 
 /// The toggle button's size: compact, so a row keeps its height.
 pub(super) const TOGGLE_BUTTON: (f32, f32) = (24.0, 20.0);

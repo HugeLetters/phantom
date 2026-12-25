@@ -130,6 +130,10 @@ fn slot(place: Place) -> crate::ui::blocks::Button {
 /// A button built from rune-kit's own: the wiring hands it the press, the kit draws hover, press
 /// and focus, and the control is put in place.
 fn kit_button<S: 'static>(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
+    // rune-kit's text button draws no icon: an icon alone stays Phantom's.
+    if b.icon.is_some() && b.label.is_empty() {
+        return crate::ui::button_phantom(ui, b, wiring);
+    }
     let button = rune_kit::Button::new(b.label).disabled(b.flags.disabled).on_press_tx(wiring.on_press::<S>());
     wiring.hand_over(button.build(ui.tokens()))
 }
