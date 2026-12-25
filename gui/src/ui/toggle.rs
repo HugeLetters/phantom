@@ -117,6 +117,7 @@ impl Toggle<'_> {
             first_focus: self.first_focus,
             tab_stop: self.tab_stop,
             default: false,
+            on_part: None,
         };
         let wiring =
             ToggleWiring::new(Flip::new(self.kind, self.checked, self.kit), parts, ui.local::<Tracked>(&self.key), ui.locals.clone());

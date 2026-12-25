@@ -227,9 +227,9 @@ fn zoom_row(s: &SettingsWindow, ui: &Ui) -> El {
     let controls = row()
         .gap(ui.spacing().s3)
         .center_y()
-        .child(ui.button("zoom-out", "−").disabled(zoom.zoomed_out().is_none()).on_press(press(Step::Out)).build())
+        .child(ui.button("zoom-out", "−").icon(Icon::Minus).disabled(zoom.zoomed_out().is_none()).on_press(press(Step::Out)).build())
         .child(ui.text(Role::Value, &format!("{}%", zoom.percent())).quiet().build().key("zoom-value"))
-        .child(ui.button("zoom-in", "+").disabled(zoom.zoomed_in().is_none()).on_press(press(Step::In)).build())
+        .child(ui.button("zoom-in", "+").icon(Icon::Plus).disabled(zoom.zoomed_in().is_none()).on_press(press(Step::In)).build())
         .child(
             ui.button("zoom-actual", display::app::actual_size())
                 .disabled(zoom == crate::model::zoom::Zoom::ACTUAL)
@@ -1163,6 +1163,7 @@ fn icon_sheet(
                 });
                 let remove = remove.zip(id.map(str::to_owned)).map(|(i, gone)| {
                     ui.button(format!("icon-image-{i}-remove"), "×")
+                        .icon(Icon::Close)
                         .ghost()
                         .accessible(&format!("Remove {}", name(&gone)))
                         .on_press(move |s: &mut SettingsWindow| remove_image(s, &gone))

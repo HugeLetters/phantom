@@ -177,34 +177,6 @@ impl Ui {
         el().key(key.to_owned()).w_full().h(1.0).fill(self.k.c.border_weak).a11y_hidden()
     }
 
-    /// A small borderless icon button: ×, ‹, ›. `label` is what VoiceOver reads.
-    pub fn glyph_button(&self, glyph: Icon, label: &str) -> rune_kit::IconButton {
-        rune_kit::IconButton::new(self.icon(glyph))
-            .variant(rune_kit::IconButtonVariant::GhostMuted)
-            .control_size(rune_kit::ControlSize::Small)
-            .label(label)
-    }
-
-    /// A borderless icon button at the control's own size: the band's ☰. `label` is what
-    /// VoiceOver reads.
-    pub fn ghost_icon_button(&self, glyph: Icon, label: &str) -> rune_kit::IconButton {
-        rune_kit::IconButton::new(self.icon(glyph)).variant(rune_kit::IconButtonVariant::Ghost).label(label)
-    }
-
-    /// Builds a [`glyph_button`](Self::glyph_button), keyed.
-    pub fn glyph(&self, key: impl Into<String>, button: rune_kit::IconButton) -> El {
-        super::keyed(key, self.glyph_el(button))
-    }
-
-    /// Builds a [`glyph_button`](Self::glyph_button) without the key's wrapper, for handlers
-    /// (keys, hover) that must sit on the button itself, where the focus and the pointer are.
-    pub fn glyph_el(&self, button: rune_kit::IconButton) -> El {
-        // Rune lights a muted button's icon under the pointer, toward `icon_base`; these stay muted.
-        let mut muted = self.k.clone();
-        muted.c.icon_base = muted.c.icon_muted;
-        super::tab_stop(super::ringed(button.build(&muted), &self.k))
-    }
-
     /// `trigger` (the bar's notice), with a panel above it while `open`, holding what `parts` builds with
     /// the panel's own `Ui`: a raised panel attached to it by a tail, the style's radius and a soft
     /// shadow, at most `room` tall, its content scrolling past that. The panel goes into `layer`. It's

@@ -12,9 +12,9 @@ use super::ground::marked;
 use super::{Cut, Icon, Role, Text, Tone, Ui, note_words};
 
 /// The toggle button's size: compact, so a row keeps its height.
-const TOGGLE_BUTTON: (f32, f32) = (24.0, 20.0);
+pub(super) const TOGGLE_BUTTON: (f32, f32) = (24.0, 20.0);
 /// How much of the toggle shows while it is disabled, as the kit's neutral button does.
-const DISABLED: f32 = 0.5;
+pub(super) const DISABLED: f32 = 0.5;
 
 impl Text<'_> {
     /// As a table's cell shows it: one line, its end cut where the column is narrower, whole on hover.
@@ -110,39 +110,21 @@ impl Ui {
             .help(why)
     }
 
-    /// A row's toggle (#33): the icon for what a click does, `pausing` (❚❚) or resuming (▶), in a
-    /// small rounded button: the look's neutral button fill at rest, a step stronger on hover,
-    /// stronger again pressed. `off` is why it can't be pressed now (a torrent moving), when it can't:
-    /// then it's the same button greyed, with that as its hover tip. The icon is muted, in full strength while `strong` (its row hovered
-    /// or selected). It's a little under the row's height; the screen centres it in its cell. It's drawn
-    /// through the look's icon lookup, so a style can swap it. The screen gives it its press.
-    pub fn row_toggle(&self, pausing: bool, strong: bool, off: Option<&Sentence>) -> El {
-        let (icon_, label) = if pausing { (Icon::PauseSolid, "Pause") } else { (Icon::ResumeSolid, "Resume") };
-        let c = &self.k.c;
-        let color = if strong { c.text_base } else { c.text_muted };
-        let button = row()
-            .key("toggle-button")
-            .role("button")
-            .label(label)
-            .w(TOGGLE_BUTTON.0 - 2.0)
-            .h(TOGGLE_BUTTON.1 - 2.0)
-            .mx(self.spacing.toggle_inset)
-            .my(self.spacing.toggle_inset)
-            .center()
-            .fill(c.bg_button_neutral)
-            // Around the fill, not over it, so it takes in the row's own color (selected, hovered).
-            .box_shadow(rune::Shadow { spread: 1.0, color: c.border_muted, ..Default::default() })
-            .radius((self.k.radius.sm - 1.0).max(0.0))
-            .child(icon(self.icon(icon_), 12.0).key("toggle-glyph").color(color));
-        // On its own fill, whatever its row is.
-        let button = marked(button, self.ground);
+    /// A row's toggle (#33), keyed `key`: the kit Button whose content is the icon for what a click
+    /// does, `pausing` (❚❚) or resuming (▶), in the row's size ([`Size::InRow`](super::Size)). `off` is
+    /// why it can't be pressed now (a torrent moving), when it can't: then it's off, with that as its
+    /// hover tip. The icon rests muted, in full strength while `strong` (its row hovered or
+    /// selected). It's a little under the row's height; the screen centres it in its cell, and gives
+    /// it its press.
+    pub fn row_toggle(&self, key: impl Into<String>, pausing: bool, strong: bool, off: Option<&Sentence>) -> Button<'_> {
+        let (icon, label) = if pausing { (Icon::PauseSolid, "Pause") } else { (Icon::ResumeSolid, "Resume") };
+        let button = self.button(key, "").icon(icon).accessible(label).in_row().disabled(off.is_some());
+        let button = if strong { button.ghost() } else { button.muted() };
         match off {
-            None => button.cursor(rune::Cursor::Pointer).hover(c.hover).press(c.pressed).help(label),
-            // Greyed to half, as the kit's neutral button is while disabled: no hover or press, and the
-            // hover tip says why.
+            None => button.on_part(move |part| part.help(label)),
             Some(why) => {
-                let shown = note_words(why);
-                self.heard(button.disabled(true).opacity(DISABLED).help(shown.clone()), &shown, why)
+                let (ui, why, shown) = (self.clone(), why.clone(), note_words(why));
+                button.on_part(move |part| ui.heard(part.help(shown.clone()), &shown, &why))
             }
         }
     }

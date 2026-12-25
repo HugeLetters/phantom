@@ -231,6 +231,7 @@ impl Ui {
                 first_focus: false,
                 tab_stop: false,
                 default: false,
+                on_part: None,
             };
             let kit = Press::new(Some(handler(move |s: &mut S, _: &mut Tx| kit(s))));
             let button = ButtonWiring::new(kit, parts, self.local::<Tracked>("close"), self.locals.clone());

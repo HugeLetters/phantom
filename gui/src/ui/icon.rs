@@ -67,6 +67,10 @@ pub enum Icon {
     Error,
     /// ×: dismiss.
     Close,
+    /// −: a step down, as Zoom Out in settings.
+    Minus,
+    /// +: a step up, as Zoom In there.
+    Plus,
     /// ‹: a step back, toward the newer notices.
     Previous,
     /// ›: a step on, toward the older notices.
@@ -110,6 +114,8 @@ every!(Icon {
     Icon::Info => [Icon::Info],
     Icon::Error => [Icon::Error],
     Icon::Close => [Icon::Close],
+    Icon::Minus => [Icon::Minus],
+    Icon::Plus => [Icon::Plus],
     Icon::Previous => [Icon::Previous],
     Icon::Next => [Icon::Next],
     Icon::ResumeSolid => [Icon::ResumeSolid],

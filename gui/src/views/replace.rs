@@ -78,12 +78,22 @@ fn path(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
         return ui.text(Role::Detail, ask.name()).cut(Cut::Middle).room(ui.dialog_room(window)).whole_on_hover().build();
     };
     let name = yours.file_name().map_or_else(|| yours.display().to_string(), |n| n.to_string_lossy().into_owned());
-    let button = ui.glyph_button(Icon::Reveal, &display::app::reveal_file(&name)).on_press(reveal);
+    let explaining = ui.clone();
     // With the focus, Return presses it, as on any button of the dialog; the tooltip is anchored
     // to the keyed element around it.
-    let button = ui.glyph_el(button).on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s)));
-    let button = ui.explained(button, display::app::reveal(), |s: &mut Phantom, resting| explain(s, "replace-reveal", resting));
-    let button = el().key("replace-reveal").child(button);
+    let button = ui
+        .button("replace-reveal", "")
+        .icon(Icon::Reveal)
+        .accessible(&display::app::reveal_file(&name))
+        .muted()
+        .small()
+        .tab_stop()
+        .on_press(reveal)
+        .on_part(move |part| {
+            let part = part.on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s)));
+            explaining.explained(part, display::app::reveal(), |s: &mut Phantom, resting| explain(s, "replace-reveal", resting))
+        })
+        .build();
     let room = ui.dialog_room(window) - REVEAL;
     let path = ui.path_of("replace-path", yours).whole(ask.folder().join(yours)).room(room).build().shrink().min_w(0.0);
     row().w_full().gap(ui.spacing().s4).center_y().child(path).child(el().grow(1.0)).child(button)

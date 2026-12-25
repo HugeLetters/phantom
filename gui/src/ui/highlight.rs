@@ -384,6 +384,7 @@ impl<'u> HighlightBuilder<'u> {
             first_focus: false,
             tab_stop: false,
             default: false,
+            on_part: None,
         };
         let wiring = HighlightWiring::new(part, core, ui.local::<CoreTracked>(&format!("{}\u{0}core", self.key)), ui.locals.clone());
         let data = HighlightData {

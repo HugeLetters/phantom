@@ -98,7 +98,7 @@ const FINE: f32 = 1000.0;
 /// room it takes.
 fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str, f32)>) {
     let k = match b.size {
-        Size::Regular | Size::Inline => 1.0,
+        Size::Regular | Size::InRow | Size::Inline => 1.0,
         Size::Small => 0.8,
     };
     let h = 26.0 * k;
@@ -122,6 +122,10 @@ const RIM: f32 = 2.0;
 
 /// The button's slot ([`crate::ui::blocks::Button`]): the slab, or for a quiet button its letters.
 pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
+    // A button that's only an icon is Phantom's.
+    if b.icon.is_some() && b.label.is_empty() {
+        return crate::ui::button_phantom(ui, b, wiring);
+    }
     let (w, h, k, hint) = measure(b);
     let f = b.flags;
     let active = f.hovered || f.pressed;

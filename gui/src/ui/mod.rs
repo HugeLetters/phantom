@@ -48,7 +48,7 @@ use crate::style::{Colors, Motion, Spacing};
 pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use blocks::{ProgressBar, StatusDot};
-pub use button::{ButtonData, Emphasis, Size};
+pub use button::{Button, ButtonData, Emphasis, Size, phantom as button_phantom};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::{Asks, DialogButtons};
 pub use file_lines::FileLine;
@@ -239,11 +239,6 @@ fn ringed(button: El, k: &Kit) -> El {
 /// none, so Space still presses it and Return the default button.
 fn tab_stop(control: El) -> El {
     control.on_key_any(|_, _| false)
-}
-
-/// [`keyed`], for a screen that builds a kit component itself (the band's main menu button).
-pub fn keyed_el(key: impl Into<String>, e: El) -> El {
-    keyed(key, e)
 }
 
 /// Gives a kit component a key, for tests, scripts and anchoring menus.

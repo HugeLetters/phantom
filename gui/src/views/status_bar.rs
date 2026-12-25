@@ -18,7 +18,7 @@ use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
 use crate::notice::{Listing, NoticeAction, Severity};
 use crate::service::Connection;
-use crate::ui::{Icon, NoticeParts, Role, Tone, Ui};
+use crate::ui::{Button, Icon, NoticeParts, Role, Tone, Ui};
 
 /// `room`: how tall the popover may be, above the bar; `width`: how wide the bar is.
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
@@ -128,6 +128,11 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     )
 }
 
+/// A notice's ×, ‹ or ›: an icon alone, small and muted. `label` is what VoiceOver reads.
+fn glyph<'a>(ui: &'a Ui, key: &str, icon: Icon, label: &str) -> Button<'a> {
+    ui.button(key, "").icon(icon).accessible(label).muted().small().tab_stop()
+}
+
 /// The popover's head and body for the notice shown, `at` of `total` (newest first, from 0). The
 /// head, only while there are several: ‹ 2 of 3 › and Dismiss all, then a hairline; × is on the
 /// notice's own line, with one notice too. The body: the notice's mark, its line, what its list says, and
@@ -135,20 +140,17 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
 fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room: f32) -> (Option<El>, El) {
     let id = entry.id;
     let dismiss = || {
-        ui.glyph(
-            // The same key for every notice: the focus on × stays there as the next one shows.
-            "notice-dismiss",
-            ui.glyph_button(Icon::Close, client::display::app::dismiss()).on_press(move |s: &mut Phantom| s.bar.dismiss(id)),
-        )
+        // The same key for every notice: the focus on × stays there as the next one shows.
+        glyph(ui, "notice-dismiss", Icon::Close, client::display::app::dismiss()).on_press(move |s: &mut Phantom| s.bar.dismiss(id)).build()
     };
     let head = (total > 1).then(|| {
-        let step = |key: &'static str, glyph: Icon, label: &str, way: Way, there: bool| {
-            ui.glyph(
-                key,
-                ui.glyph_button(glyph, label).disabled(!there).on_press(move |s: &mut Phantom| {
+        let step = |key: &'static str, icon: Icon, label: &str, way: Way, there: bool| {
+            glyph(ui, key, icon, label)
+                .disabled(!there)
+                .on_press(move |s: &mut Phantom| {
                     s.bar.step(way);
-                }),
-            )
+                })
+                .build()
         };
         let all = ui
             .button("notice-dismiss-all", client::display::app::dismiss_all())
