@@ -5509,6 +5509,36 @@ impl Sut {
                 return;
             }
             if Instant::now() > deadline {
+                let state = || {
+                    self.rt.block_on(self.engine().inspect(|a| {
+                        a.torrents
+                            .iter()
+                            .map(|(id, t)| {
+                                let gets = t.record.normal();
+                                let there: Vec<(usize, bool, bool)> =
+                                    t.record.paths().iter().enumerate().map(|(i, p)| (i, gets.contains(&i), p.exists())).collect();
+                                (*id, t.lifecycle.phase.clone(), t.started, there)
+                            })
+                            .collect::<Vec<_>>()
+                    }))
+                };
+                eprintln!("REPRO MISMATCH (file, gets, there): {:?}", state());
+                self.checks.hold(false);
+                for (id, phase, ..) in state() {
+                    if let lifecycle::Phase::FilesDontMatch { files, .. } = phase {
+                        let files: Vec<usize> = files.into_iter().collect();
+                        eprintln!("REPRO FOLLOWUP {id}: set Off {files:?}");
+                        let done = self.rt.block_on(self.engine().command(id, proto::TorrentCommand::SetPriority { files, priority: Priority::Off }));
+                        eprintln!("REPRO FOLLOWUP {id}: {done:?}");
+                    }
+                }
+                let until = Instant::now() + Duration::from_secs(8);
+                let made = |s: &Vec<(TorrentId, lifecycle::Phase, u32, Vec<(usize, bool, bool)>)>| s.iter().all(|(.., there)| there.iter().all(|(_, gets, there)| !gets || *there));
+                while Instant::now() < until && !made(&state()) {
+                    self.land_all();
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                eprintln!("REPRO AFTER made={} (file, gets, there): {:?}", made(&state()), state());
                 assert_eq!(seen, want, "the engine didn't settle where the model says in {SETTLE:?}");
                 panic!("librqbit still reads a torrent's saved pieces after {SETTLE:?}");
             }
