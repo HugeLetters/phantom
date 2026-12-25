@@ -5,8 +5,8 @@
 //! the Highlight changes them all at once, while Phantom still lays them out.
 //!
 //! The slot gets the item's content as the screen laid it out: the part that takes the pointer,
-//! which it draws in and around but never moves ([ADR 0016]: the area that takes the pointer is
-//! the item's place, whatever its look does). It gets the part's variants and flags
+//! which it draws in and around, and may move only inside the item's place ([ADR 0016]: the area that
+//! takes the pointer is that place, whatever its look does). It gets the part's variants and flags
 //! ([`HighlightData`]) and its wiring ([`HighlightWiring`]): the press that picks it, the
 //! double-click that opens it, its menu, and the handlers that keep its flags. Phantom attaches the
 //! wiring to all the slot returns unless the slot attaches it to a part.

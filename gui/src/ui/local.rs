@@ -10,7 +10,7 @@
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use rune::{El, LiveRev, Shape, Tx, Waker, canvas_with_live};
@@ -42,12 +42,11 @@ struct Store {
     /// The window's width in the view's points ([`Ui::in_room`]); 0 until told.
     width: Cell<f32>,
     painted: Painted,
+    /// What's on its way as it's painted ([`Ui::moves`]).
+    movers: RefCell<Vec<Weak<dyn Mover>>>,
     exits: Exits,
     modals: Modals,
 }
-
-/// How long after a time a drawing next changes: 0 while it moves.
-pub type Next = fn(f64) -> f64;
 
 /// What the window paints from its clock ([`Ui::canvas_on_clock`]). A drawing says when it next
 /// changes as it's painted, so one out of sight (a row scrolled away, still built) asks for nothing.
@@ -80,6 +79,18 @@ impl Painted {
 }
 
 impl Store {
+    /// Moves on to `now` what's on its way ([`Ui::moves`]), to be painted again; whether any has
+    /// further to go.
+    fn go_on(&self, now: f64) -> bool {
+        let mut movers = self.movers.borrow_mut();
+        if movers.is_empty() {
+            return false;
+        }
+        movers.retain(|m| m.upgrade().is_some_and(|m| m.go_on(now)));
+        self.painted.rev.bump();
+        !movers.is_empty()
+    }
+
     /// Wakes the window for a frame, unless its poll already asked for one.
     fn wake(&self) {
         if !self.asked.get()
@@ -87,6 +98,56 @@ impl Store {
         {
             wake();
         }
+    }
+}
+
+/// What an element keeps moving as it's painted, on springs of its own ([`Ui::moves`]).
+pub trait Moves: Clone + Default + 'static {
+    /// Goes on to `now`, in seconds, and hands what's bound to it its values; whether it has further
+    /// to go. Asked again with nothing changed for the same time, it stays where it is.
+    fn step(&mut self, now: f64) -> bool;
+}
+
+/// What moves, and what it was before the last frame it moved on.
+#[derive(Default)]
+pub struct Moving<T> {
+    now: T,
+    before: T,
+    /// The time it last moved on to.
+    at: f64,
+    /// It has further to go.
+    further: bool,
+}
+
+impl<T> Moving<T> {
+    /// Whether it has further to go.
+    pub fn on_its_way(&self) -> bool {
+        self.further
+    }
+}
+
+impl<T> std::ops::Deref for Moving<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.now
+    }
+}
+
+/// A [`Moving`] of any kind, for the window's poll.
+trait Mover {
+    fn go_on(&self, now: f64) -> bool;
+}
+
+impl<T: Moves> Mover for RefCell<Moving<T>> {
+    fn go_on(&self, now: f64) -> bool {
+        let mut m = self.borrow_mut();
+        // Rune polls a frame again once a handler has run: it has moved on already.
+        if m.at != now {
+            m.before = m.now.clone();
+            m.at = now;
+            m.further = m.now.step(now);
+        }
+        m.further
     }
 }
 
@@ -116,14 +177,15 @@ impl Locals {
         let last = self.0.view.get();
         self.0.entries.borrow_mut().retain(|_, e| e.used >= last);
         self.0.now.set(now);
+        let on_the_way = self.0.go_on(now);
         // A window no one sees paints nothing; Rune polls it once when it shows again.
         let painted = tx.window_visible().then(|| self.0.painted.poll(now)).flatten();
         if let Some(wait) = painted {
             tx.wake_after(Duration::from_secs_f64(wait.max(0.0)));
         }
         let moving = self.0.moving.replace(false);
-        self.0.asked.set(moving || painted == Some(0.0));
-        if moving {
+        self.0.asked.set(moving || on_the_way || painted == Some(0.0));
+        if moving || on_the_way {
             tx.wake_after(Duration::ZERO);
         }
         moving
@@ -194,8 +256,8 @@ pub struct Spring {
 }
 
 /// Where a spring is and how fast it's going, and when it was last stepped.
-#[derive(Default)]
-struct Glide {
+#[derive(Clone, Default)]
+pub struct Glide {
     at: f32,
     speed: f32,
     stepped: f64,
@@ -211,6 +273,46 @@ const REST: f32 = 1e-3;
 const STEP: f64 = 1.0 / 240.0;
 /// The most time a spring catches up on at once: after a long pause it has landed anyway.
 const CATCH_UP: f64 = 1.0;
+
+impl Glide {
+    /// Goes on toward `target` on `spring` until `now`, and where it is then. It starts at its first
+    /// target.
+    pub fn toward(&mut self, target: f32, spring: Spring, now: f64) -> f32 {
+        if !self.started {
+            *self = Glide { at: target, speed: 0.0, stepped: now, started: true, resting: true };
+            return target;
+        }
+        if self.resting {
+            self.stepped = now;
+        }
+        let mut left = (now - self.stepped).clamp(0.0, CATCH_UP);
+        self.stepped = now;
+        let (w, z) = (spring.omega, spring.zeta);
+        while left > 0.0 {
+            let dt = left.min(STEP) as f32;
+            left -= STEP;
+            let pull = -w * w * (self.at - target) - 2.0 * z * w * self.speed;
+            self.speed += pull * dt;
+            self.at += self.speed * dt;
+        }
+        self.resting = (self.at - target).abs() < REST && self.speed.abs() < REST;
+        if self.resting {
+            (self.at, self.speed) = (target, 0.0);
+        }
+        self.at
+    }
+
+    /// Lands on `target` at once.
+    pub fn land(&mut self, target: f32, now: f64) -> f32 {
+        *self = Glide { at: target, speed: 0.0, stepped: now, started: true, resting: true };
+        target
+    }
+
+    /// Whether it has landed.
+    pub fn rests(&self) -> bool {
+        self.resting
+    }
+}
 
 impl Ui {
     /// This look in the window whose local state is `locals` ([`Ui::local`]): a view draws with
@@ -257,7 +359,7 @@ impl Ui {
     /// Rune's own loops (`El::looping`) cost less only where Rune can move what's drawn without a
     /// frame of the window: rectangles and text sliding sideways in a rectangular clip, all of them in
     /// sight, with nothing else on the clock. A [`Shape`], a leaning edge or a mask isn't that.
-    pub fn canvas_on_clock(&self, next: Next, draw: impl Fn([f32; 2], f64, Shape) -> Shape + 'static) -> El {
+    pub fn canvas_on_clock(&self, next: impl Fn(f64) -> f64 + 'static, draw: impl Fn([f32; 2], f64, Shape) -> Shape + 'static) -> El {
         let store = self.locals.0.clone();
         let rev = store.painted.rev.clone();
         canvas_with_live(&rev, move |size, _, shape| {
@@ -272,38 +374,48 @@ impl Ui {
         })
     }
 
+    /// What the element keyed `key` moves on springs as it's painted, as its local state: `change`
+    /// says where to, in the view, and the window's poll takes it there, frame by frame, without the
+    /// view being built. What's drawn from it is a [`Ui::canvas_on_clock`], or a `Live` value it holds.
+    ///
+    /// The poll has already moved it on by the time a view changes where it's going, so each view
+    /// of a frame goes that frame again, from before it: it turns on the frame that asked for it, for a
+    /// key as for a click.
+    pub fn moves<T: Moves>(&self, key: &str, change: impl FnOnce(&mut T)) -> Rc<RefCell<Moving<T>>> {
+        let store = &self.locals.0;
+        let moving = self.locals.get::<Moving<T>>(key);
+        let further = {
+            let (mut m, now) = (moving.borrow_mut(), store.now.get());
+            if m.at == now {
+                m.now = m.before.clone();
+            } else {
+                (m.before, m.at) = (m.now.clone(), now);
+            }
+            change(&mut m.now);
+            m.further = m.now.step(now);
+            m.further
+        };
+        if further {
+            let mover: Weak<dyn Mover> = Rc::downgrade(&(moving.clone() as Rc<dyn Mover>));
+            let mut movers = store.movers.borrow_mut();
+            if !movers.iter().any(|m| m.ptr_eq(&mover)) {
+                movers.push(mover);
+            }
+            store.wake();
+        }
+        moving
+    }
+
     /// `name`'s value for the element keyed `key`, gliding toward `target` on `spring` and kept
     /// as its local state: it starts at its first target, and the window draws frames while it's
     /// on its way, on the window's clock (virtual in a headless run).
     pub fn spring(&self, key: &str, name: &'static str, target: f32, spring: Spring) -> f32 {
         let glide = self.locals.get::<Glide>(&format!("{key}\u{0}spring\u{0}{name}"));
         let mut g = glide.borrow_mut();
-        let now = self.locals.0.now.get();
-        if !g.started {
-            *g = Glide { at: target, speed: 0.0, stepped: now, started: true, resting: true };
-            return target;
-        }
-        if g.resting {
-            g.stepped = now;
-        }
-        let mut left = (now - g.stepped).clamp(0.0, CATCH_UP);
-        g.stepped = now;
-        let (w, z) = (spring.omega, spring.zeta);
-        while left > 0.0 {
-            let dt = left.min(STEP) as f32;
-            left -= STEP;
-            let pull = -w * w * (g.at - target) - 2.0 * z * w * g.speed;
-            g.speed += pull * dt;
-            g.at += g.speed * dt;
-        }
-        if (g.at - target).abs() < REST && g.speed.abs() < REST {
-            g.at = target;
-            g.speed = 0.0;
-            g.resting = true;
-        } else {
-            g.resting = false;
+        let at = g.toward(target, spring, self.locals.now());
+        if !g.rests() {
             self.locals.keep_drawing();
         }
-        g.at
+        at
     }
 }

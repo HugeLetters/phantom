@@ -204,8 +204,9 @@ at once, while Phantom still lays them out.
   "not every state has to be telegraphed"), as Phantom's never did;
 - the content as the screen laid it out: a row's cells at their widths, a palette item, a tab's
   label, a segment. It's the part that takes the pointer: a style draws in and around it and may pad
-  inside it, but never moves it (an offset, a turn, a scale), so the area that takes the pointer is
-  always the item's place, whatever its look does, and the pointer at its very ends stays on it.
+  inside it. It may also move a row's content inside the row's place (Phantom Thieves' step), if the
+  place itself stays, takes the pointer everywhere, its very ends included, and is the box a screen
+  reader gets. The place never moves (an offset, a turn, a scale), whatever its look does.
 
 **Who uses it.**
 
@@ -284,6 +285,13 @@ in its choice use) but not this slot. A choice of exactly two has one of its own
 (Phantom Thieves' sliver whose corners never rest). A drawing that never rests is drawn as it's
 painted, through `ui.canvas_on_clock`, so the view isn't built for it: the sliver is. Reading
 `ui.clock()` in a block builds the view on every frame, so it's for motion that ends.
+
+**Springs without the view.** A highlight's springs are stepped by the window's poll (`Ui::moves`), and
+what they move is drawn at paint or laid out again by Rune, so a hover builds the view once and not for
+each of its frames (100 torrents: 21.0 → 3.5 ms a frame). A padding can't be laid out that way, so a row
+that steps is an element of its own, its place, with the content between two spacers whose widths move.
+The price: three more elements for each row, and the tables tell each row's place in the list themselves,
+as the list would number the outer element.
 
 ### A choice of two
 

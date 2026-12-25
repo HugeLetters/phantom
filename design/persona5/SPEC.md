@@ -231,6 +231,8 @@ and the kit's disclosure and submenu arrows and sort mark.
   - **Sliver:** a cyan sliver under its right part stretches with the band, so it comes and goes
     with it.
   - **Name:** one letter of the selected name is inverted.
+- **Reduce Motion:** every highlight, on a tab or a segment too, is there and gone at once, with no spring, and
+  the sliver stands still.
 - **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver and
   off-white text. The text colours are in [Progress](#progress).
 - **Speeds:** black figures on a living slab, cyan for down, magenta for up.

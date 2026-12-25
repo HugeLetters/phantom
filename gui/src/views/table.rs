@@ -172,7 +172,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 .cursor(s.screen.list_focus.marks(s.table.cursor(), &key, i, s.torrents.iter().map(|t| t.id.to_string())))
                 .on_menu(menu)
                 .on_hover(hovered)
-                .build(|_| cells)
+                .build(|_| cells.position_in_set(i + 1, s.torrents.len()))
         })
         .on_sort(|s: &mut Phantom, column, dir, _| sort(&mut s.torrents, column, dir))
         // Double-click (which selects its row first), or Return: Open, for the one torrent

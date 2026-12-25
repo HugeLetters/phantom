@@ -188,6 +188,81 @@ fn a_chosen_rows_sliver_moves_without_building_the_view() {
     assert_eq!(window.pass(1.0), 0, "nothing chosen, the window sleeps");
 }
 
+/// A row steps in under the pointer frame by frame, and the view is built once for each row the
+/// pointer reaches or leaves, not for each frame.
+#[test]
+fn a_hovered_row_moves_without_building_the_view() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]).paused());
+    in_style(&mut rt, &THIEVES);
+    let mut window = Asleep::new(rt, 3.0, |s| &s.screen.locals);
+    let left =
+        |w: &Asleep<Phantom>| w.rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with("/0/name")).expect("its name").rect[0];
+    let (from, built) = (left(&window), window.rt.state.screen.locals.views());
+    let (x, y) = window.middle("viewport/rows/0");
+    window.rt.pointer_move(x, y);
+    window.handle();
+    let (mut at, mut steps) = (from, 0);
+    for _ in 0..12 {
+        window.pass(FRAME);
+        steps += usize::from(left(&window) != at);
+        at = left(&window);
+    }
+    assert!(steps >= 8, "its cells move frame by frame: {steps} of 12");
+    window.pass(1.0);
+    assert_eq!(left(&window) - from, 8.0, "and land 8 points in");
+    let views = window.rt.state.screen.locals.views() - built;
+    assert!(views <= 2, "the view is built for the hover, not for its frames: {views} times");
+}
+
+/// Two paused torrents in Phantom Thieves, asleep under Reduce Motion.
+fn still() -> Asleep<Phantom> {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]).paused());
+    in_style(&mut rt, &THIEVES);
+    rt.set_system_reduced_motion(true);
+    Asleep::new(rt, 3.0, |s| &s.screen.locals)
+}
+
+fn cell(window: &Asleep<Phantom>, path: &str) -> [f32; 4] {
+    window.rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(path)).unwrap_or_else(|| panic!("no {path}")).rect
+}
+
+#[test]
+fn under_reduce_motion_a_hovered_row_has_stepped_in_at_once() {
+    let mut window = still();
+    let from = cell(&window, "/0/name")[0];
+    let (x, y) = window.middle("viewport/rows/0");
+    window.rt.pointer_move(x, y);
+    window.handle();
+    window.pass(2.5 * FRAME);
+    assert_eq!(cell(&window, "/0/name")[0] - from, 8.0);
+}
+
+/// Seen on the right of the row, as the band comes in from the left: in the Size cell, left of its
+/// figure, whose ink fades to the band's on its own.
+#[test]
+fn under_reduce_motion_a_chosen_rows_band_is_whole_at_once() {
+    let mut window = still();
+    let [x, y, _, h] = cell(&window, "/0/size");
+    let w = 24.0;
+    let seen = |window: &mut Asleep<Phantom>| {
+        let pixels = window.rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+        let across = pixels.size().0 as usize;
+        let scale = across as f32 / window.rt.viewport().0;
+        let at = |v: f32| (v * scale) as usize;
+        (at(y)..at(y + h))
+            .flat_map(|row| pixels.rgba()[4 * (row * across + at(x))..4 * (row * across + at(x + w))].to_vec())
+            .collect::<Vec<u8>>()
+    };
+    let rest = seen(&mut window);
+    window.rt.update(|s, _| s.table.select("0"));
+    window.handle();
+    window.pass(2.5 * FRAME);
+    let shown = seen(&mut window);
+    window.pass(1.0);
+    assert!(shown != rest, "the band is drawn");
+    assert!(seen(&mut window) == shown, "and is whole");
+}
+
 #[test]
 fn a_chosen_rows_sliver_out_of_sight_draws_no_frames() {
     let mut window = chosen(long_list(200));

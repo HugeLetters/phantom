@@ -28,18 +28,18 @@
 //! gives none, the list's edges would cut them flat (the user, `131fadb7`: it mustn't look
 //! clipped), so they stay inside, but for the slam's overshoot.
 //!
-//! The content stays where the screen put it, so it takes the pointer at its place whatever is
-//! drawn ([ADR 0016]): the step and the nudge are padding inside it, the drawing sits behind it
-//! and takes no pointer, and the tilt turns only the drawing.
+//! The content takes the pointer all over its place whatever is drawn ([ADR 0016]): a row that steps
+//! moves inside its place and reaches past both its ends, the drawing sits behind it and takes no
+//! pointer, and the tilt turns only the drawing. The springs move without the view ([`Ui::moves`]).
 //!
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
-use rune::{El, Shape as Drawing, canvas_with, el};
+use rune::{El, Live, Shape as Drawing, canvas_with, el};
 
 use super::palette::{cyan, red};
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
-use crate::ui::{HighlightData, HighlightWiring, Shape, Spring, Ui};
+use crate::ui::{Glide, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
 
 /// The spec's springs: hover, selecting with an overshoot (the slam), deselecting quickly.
 const HOVER: Spring = Spring { omega: 22.0, zeta: 1.0 };
@@ -57,6 +57,8 @@ const NUDGE: f32 = 8.0;
 const STEP: f32 = 7.0;
 /// What a row that steps takes from its cells: its step and the hover's, each side of them together.
 pub(super) const ROW_STEP: f32 = STEP + NUDGE;
+/// How far past its place's ends a row that steps reaches: further than it ever steps, overshoot and all.
+const REACH: f32 = ROW_STEP + 5.0;
 /// With no room past the list's edges: how far inside the row's left edge the band's wedge has
 /// its point, and how far inside its right edge the band and its sliver end at rest.
 const WEDGE: f32 = 4.0;
@@ -86,31 +88,107 @@ fn step(i: usize) -> f32 {
     prev as f32 * STEP / (levels - 1) as f32
 }
 
-/// Where each part of the drawing is now, 0–1 (the band past 1 on its slam), and what cuts it.
+/// How it's cut, and its room.
 #[derive(Clone, Copy)]
-struct Amounts {
+struct Cut {
     shape: Shape,
-    /// The band (or the slab): chosen.
-    band: f32,
-    /// The shard and the zigzag: hovered and not chosen.
-    hover: f32,
-    focus: f32,
-    in_use: f32,
     band_seed: u32,
     hover_seed: u32,
     focus_seed: u32,
     /// The room past the box's left and right edges that its list gives it ([`HighlightData::bleed`]
     /// and [`HighlightData::room`]).
     room: f32,
-    /// The window's clock as it's painted, for the sliver whose corners never rest; `None` while it
-    /// doesn't show or stands still.
-    t: Option<f32>,
 }
 
-/// The drawing behind the content, in a box `w` × `h`.
-fn draw(a: Amounts, w: f32, h: f32) -> Drawing {
+/// What it's doing, as the view last saw it: what the springs go toward.
+#[derive(Clone, Copy, Default)]
+struct Doing {
+    chosen: bool,
+    hovered: bool,
+    focused: bool,
+    in_use: bool,
+    /// The window reduces motion: it's there at once.
+    still: bool,
+    /// How far the drawing turns while it's chosen.
+    tilt: f32,
+    /// Where its row stands at rest, in a list whose rows step.
+    step: Option<f32>,
+}
+
+/// Its springs: what's drawn, and how far it's turned and its row has stepped, moved as it's painted
+/// ([`Ui::moves`]).
+#[derive(Clone)]
+struct Springs {
+    doing: Doing,
+    hovered: Glide,
+    chosen: Glide,
+    focused: Glide,
+    in_use: Glide,
+    turn: Glide,
+    inset: Glide,
+    at: Shown,
+    turned: Live<f32>,
+    /// The room at its row's left end and at its right one ([`ROW_STEP`] together, but on an overshoot).
+    left: Live<f32>,
+    right: Live<f32>,
+}
+
+/// How much of each part shows, 0–1 (the band past 1 on its slam).
+#[derive(Clone, Copy, Default)]
+struct Shown {
+    band: f32,
+    hover: f32,
+    focus: f32,
+    in_use: f32,
+}
+
+impl Default for Springs {
+    fn default() -> Springs {
+        let g = Glide::default;
+        Springs {
+            doing: Doing::default(),
+            hovered: g(),
+            chosen: g(),
+            focused: g(),
+            in_use: g(),
+            turn: g(),
+            inset: g(),
+            at: Shown::default(),
+            turned: Live::new(0.0),
+            left: Live::new(0.0),
+            right: Live::new(0.0),
+        }
+    }
+}
+
+impl Moves for Springs {
+    fn step(&mut self, now: f64) -> bool {
+        let d = self.doing;
+        let amount = |b: bool| f32::from(u8::from(b));
+        let go = |g: &mut Glide, target: f32, spring: Spring| if d.still { g.land(target, now) } else { g.toward(target, spring, now) };
+        self.at = Shown {
+            hover: go(&mut self.hovered, amount(d.hovered), HOVER).clamp(0.0, 1.0),
+            band: go(&mut self.chosen, amount(d.chosen), if d.chosen { SELECT } else { DESELECT }),
+            focus: go(&mut self.focused, amount(d.focused), FOCUS).clamp(0.0, 1.0),
+            in_use: go(&mut self.in_use, amount(d.in_use), FOCUS).clamp(0.0, 1.0),
+        };
+        let sk = self.at.band.clamp(0.0, 1.0);
+        // Each follows its amount on a kick, as the sketch's offsets and turns do.
+        self.turned.set(go(&mut self.turn, d.tilt * sk, KICK));
+        if let Some(step) = d.step {
+            let inset = go(&mut self.inset, step + NUDGE * self.at.hover * (1.0 - sk), KICK).max(0.0);
+            self.left.set(inset);
+            self.right.set((ROW_STEP - inset).max(0.0));
+        }
+        let springs = [&self.hovered, &self.chosen, &self.focused, &self.in_use, &self.turn];
+        !(springs.iter().all(|g| g.rests()) && (d.step.is_none() || self.inset.rests()))
+    }
+}
+
+/// The drawing behind the content at `t` seconds, in a box `w` × `h`.
+fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
     let mut d = Drawing::new();
-    match a.shape {
+    match c.shape {
         Shape::Row | Shape::Item => {
             if a.band > 0.001 {
                 // The band: its wedge's point at the left, its right end slanted back, cut fresh
@@ -118,41 +196,41 @@ fn draw(a: Amounts, w: f32, h: f32) -> Drawing {
                 // slam, and back. Under its right part, a cyan sliver that never rests, stretched
                 // with it from the same point, so it comes and goes with it. Both reach into the room
                 // past the list's edges, and the slam's overshoot ends where the room does.
-                let (k, out) = (a.band, a.room);
+                let (k, out) = (a.band, c.room);
                 let room = [[-out, -h], [w - 1.0 + out, -h], [w - 1.0 + out, 2.0 * h], [-out, 2.0 * h]];
-                let band = band(w, h, a.band_seed, out);
+                let band = band(w, h, c.band_seed, out);
                 let from = band[0][0];
                 let stretch = |p: [f32; 2]| [from + (p[0] - from) * k, p[1]];
                 let band: Vec<[f32; 2]> = band.into_iter().map(stretch).collect();
-                let sliver: Vec<[f32; 2]> = sliver(w, h, a.t.unwrap_or(0.0), a.band_seed, out).into_iter().map(stretch).collect();
+                let sliver: Vec<[f32; 2]> = sliver(w, h, t, c.band_seed, out).into_iter().map(stretch).collect();
                 d = d.fill(clip_convex(&sliver, &room), cyan()).fill(clip_convex(&band, &room), red());
             } else if a.in_use > 0.001 {
                 // In use: the sliver alone, still, a thin strip along its right part's foot, as a
                 // tab's: a tall row (the App icon list's) would make the band's sliver a block.
-                let sliver = living(w * 0.35, 5.0, 1.5, 0.0, a.band_seed);
+                let sliver = living(w * 0.35, 5.0, 1.5, 0.0, c.band_seed);
                 d = d.fill(moved(&sliver, w * 0.62, h - 7.0), cyan().alpha(a.in_use));
             }
             // The cursor: a cyan shard pointing at it, under the hover's red one.
             if a.focus > 0.001 {
-                d = d.fill(shard(h, a.focus_seed, a.room), cyan().alpha(a.focus));
+                d = d.fill(shard(h, c.focus_seed, c.room), cyan().alpha(a.focus));
             }
             if a.hover > 0.001 {
                 // A red shard points at the row or the item, and a zigzag runs under it, fading with
                 // the hover.
-                d = d.fill(shard(h, a.hover_seed, a.room), red().alpha(a.hover));
+                d = d.fill(shard(h, c.hover_seed, c.room), red().alpha(a.hover));
                 d = Zigzag { x0: 0.0, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, red().alpha(a.hover));
             }
         }
         Shape::Tab | Shape::Segment => {
             // The box reaches past the label by `TAB_REACH` on a tab: the slab covers it, the
             // zigzag stays under the label.
-            let (x0, x1) = if a.shape == Shape::Tab { (TAB_REACH, w - TAB_REACH) } else { (4.0, w - 4.0) };
-            let lean = 2.4 + 3.2 * noise(a.band_seed);
+            let (x0, x1) = if c.shape == Shape::Tab { (TAB_REACH, w - TAB_REACH) } else { (4.0, w - 4.0) };
+            let lean = 2.4 + 3.2 * noise(c.band_seed);
             if a.band > 0.001 {
                 // A red slanted slab, cut fresh each time, wiped in from its left end and out to it.
                 d = d.fill(slab(w, h, lean, a.band), red());
             } else if a.in_use > 0.001 {
-                let sliver = living((x1 - x0) * 0.35, 5.0, 1.5, 0.0, a.band_seed);
+                let sliver = living((x1 - x0) * 0.35, 5.0, 1.5, 0.0, c.band_seed);
                 d = d.fill(moved(&sliver, x0 + (x1 - x0) * 0.65, h - 6.0), cyan().alpha(a.in_use));
             }
             if a.hover > 0.001 {
@@ -237,7 +315,7 @@ fn slab(w: f32, h: f32, lean: f32, k: f32) -> Vec<[f32; 2]> {
 }
 
 /// The Highlight's slot ([`crate::ui::blocks::Highlight`]).
-pub fn highlight(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -> El {
+pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
     let f = h.flags;
     let key = h.key;
     // What's chosen: the selected one. A segment whose group slides an indicator leaves its
@@ -256,68 +334,77 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -
         (m.chosen, m.hovered) = (chosen, hovered);
         (activation_seed(&format!("{key}/band"), m.choices), activation_seed(&format!("{key}/hover"), m.hovers))
     };
-    let amount = |b: bool| f32::from(u8::from(b));
-    let ha = ui.spring(key, "hovered", amount(hovered), HOVER).clamp(0.0, 1.0);
-    let sa = ui.spring(key, "selected", amount(chosen), if chosen { SELECT } else { DESELECT });
-    let foc = ui.spring(key, "focused", amount(f.focused && !h.indicator), FOCUS).clamp(0.0, 1.0);
-    let used = ui.spring(key, "in use", amount(f.in_use && !chosen), FOCUS).clamp(0.0, 1.0);
-    let sk = sa.clamp(0.0, 1.0);
-    let sliver_moves = sa > 0.001 && matches!(h.shape, Shape::Row | Shape::Item);
+    let in_list = matches!(h.shape, Shape::Row | Shape::Item);
+    // The rows of a list that selects several step right as the game's lists do, and in on the hover.
+    let steps = h.shape == Shape::Row && h.several;
+    let doing = Doing {
+        chosen,
+        hovered,
+        focused: f.focused && !h.indicator,
+        in_use: f.in_use && !chosen,
+        still: ui.reduced_motion(),
+        tilt: if in_list { tilt(band_seed, 0.0032, 0.0096) } else { 0.0 },
+        step: steps.then(|| step(h.index)),
+    };
+    let springs = ui.moves::<Springs>(key, |s| s.doing = doing);
     // A row in a list that gives it room past its edges: its content's first and last `bleed`
     // points are that room, and the drawing is about the box inside them.
     let side = if h.shape == Shape::Row { h.bleed.max(0.0) } else { 0.0 };
-    // How far past that box it may draw: into the table's room, or into the room outside the box.
-    let reach = if matches!(h.shape, Shape::Row | Shape::Item) { h.room.max(0.0) } else { 0.0 };
-    let a = Amounts {
+    let cut = Cut {
         shape: h.shape,
-        band: sa,
-        hover: ha,
-        focus: foc,
-        in_use: used,
         band_seed,
         hover_seed,
         focus_seed: key_seed(key),
-        room: reach,
-        t: None,
+        // How far past that box it may draw: into the table's room, or into the room outside the box.
+        room: if in_list { h.room.max(0.0) } else { 0.0 },
     };
 
-    // Behind the content, and never taking the pointer: the drawing, turned on a row or an item.
-    let turn = match h.shape {
-        Shape::Row | Shape::Item => ui.spring(key, "turn", tilt(band_seed, 0.0032, 0.0096) * sk, KICK),
-        Shape::Tab | Shape::Segment => 0.0,
-    };
     // On a tab, from a little under the bar's top: the tab is as tall as the bar.
     let top = if h.shape == Shape::Tab { 4.0 } else { 0.0 };
-    // The sliver moves for as long as the row is chosen, so it's drawn from the clock as it's painted:
-    // the view isn't built again for it. It stands still while the window reduces motion.
-    let drawing = if sliver_moves && !ui.reduced_motion() {
-        ui.canvas_on_clock(|_| 0.0, move |[w, h], t, _| draw(Amounts { t: Some(t as f32), ..a }, w, h))
+    // While it's on its way, it's drawn from its springs as it's painted, and the view isn't built again
+    // for it; nor for the band's sliver, which moves for as long as the band shows, but stands still while
+    // the window reduces motion. At rest it's a plain drawing, which costs nothing to keep.
+    let on_its_way = springs.borrow().on_its_way();
+    let sliver_moves = in_list && !ui.reduced_motion();
+    let drawing = if on_its_way || (sliver_moves && springs.borrow().at.band > 0.001) {
+        let (now, then) = (springs.clone(), springs.clone());
+        let next = move |_| if sliver_moves && then.borrow().at.band > 0.001 { 0.0 } else { f64::INFINITY };
+        ui.canvas_on_clock(next, move |[w, h], t, _| draw(cut, now.borrow().at, if sliver_moves { t as f32 } else { 0.0 }, w, h))
     } else {
-        canvas_with(move |[w, h], _| draw(a, w, h))
+        let at = springs.borrow().at;
+        canvas_with(move |[w, h], _| draw(cut, at, 0.0, w, h))
     };
-    let behind = el()
-        .pin(Some(side), Some(top), Some(side), Some(0.0))
-        .rotate(turn)
-        .instant_changes()
-        .paint_order(-1)
-        .inert()
-        .child(drawing.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    // Behind the content, and never taking the pointer: the drawing, turned on a row or an item.
+    let behind = el().pin(Some(side), Some(top), Some(side), Some(0.0)).instant_changes().paint_order(-1).inert();
+    let behind = match &springs.borrow().turned {
+        turned if on_its_way && in_list => behind.live_rotation(turned),
+        turned => behind.rotate(turned.get()),
+    };
+    let behind = behind.child(drawing.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     // The keyboard focus is the shard (a segment's and a tab's, the sliver), never Rune's ring.
     let content = if h.indicator { content } else { content.no_focus_ring() };
     match h.shape {
-        Shape::Row => {
-            // The rows of a list that selects several step right as the game's lists do, and in on
-            // the hover. Each follows its amount on a kick, as the sketch's offsets and turns do.
-            if h.several {
-                // The whole row steps, its right end giving the room back (SPEC: "Rows: step right at
-                // random per row"), so its figures step with its name.
-                let inset = ui.spring(key, "inset", step(h.index) + NUDGE * ha * (1.0 - sk), KICK).max(0.0);
-                content.pl(inset).pr((ROW_STEP - inset).max(0.0)).instant_changes().child(behind)
-            } else {
-                content.child(behind)
-            }
+        // The whole row steps, its right end giving the room back (SPEC: "Rows: step right at random
+        // per row"), so its figures step with its name. The room at each end is an element of its own,
+        // whose width Rune lays out again without the view, as it can't a padding. The content reaches
+        // past both ends of its place, so it takes the pointer all over it however far it has stepped.
+        Shape::Row if steps => {
+            let end = |room: &Live<f32>| {
+                let end = el().instant_changes();
+                if on_its_way { end.live_width(room) } else { end.w(room.get()) }
+            };
+            let content = content.mx(-REACH).px(REACH).grow(1.0).instant_changes();
+            let place = rune::row().w_full().instant_changes().a11y_clip();
+            let place = match content.key_ref() {
+                Some(key) => place.key(key.to_owned()),
+                None => place,
+            };
+            let s = springs.borrow();
+            // Phantom's behaviour goes on the content, which is the row to accessibility, told as big as its
+            // place (`a11y_clip`), so VoiceOver's outline stays put.
+            place.child(behind).child(end(&s.left)).child(wiring.attach(content)).child(end(&s.right))
         }
-        Shape::Item => content.child(behind),
+        Shape::Row | Shape::Item => content.child(behind),
         // The indicator slides between the segments as Phantom's does.
         Shape::Segment if h.indicator => content.token_motion(ui.tokens().motion.control).child(behind),
         Shape::Segment => content.child(behind),

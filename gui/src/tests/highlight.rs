@@ -47,6 +47,7 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
     let content = match shape {
         // A tab's content is its label; the tab is as tall as its bar.
         Shape::Tab => rune::text("Files".to_owned()),
+        Shape::Row => rune::row().key("content").w_full().h(SIZE.1).child(rune::text("Content".to_owned())),
         _ => rune::row().key("content").size(SIZE.0, SIZE.1).child(rune::text("Content".to_owned())),
     };
     let lit = ui.highlight("lit", shape, place).several(shape == Shape::Row && on == Ground::Panel).selected(s.selected).cursor(s.cursor);
@@ -55,6 +56,8 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
     let lit = lit.build(|_| content);
     let lit = match shape {
         Shape::Tab => el().key("bar").size(SIZE.0, SIZE.1).child(lit.key("tab")),
+        // A row fills its list.
+        Shape::Row => el().key("list").size(SIZE.0, SIZE.1).child(lit),
         _ => lit,
     };
     el().key("root").w_full().h_full().child(lit.absolute(AT.0, AT.1))
@@ -99,7 +102,7 @@ fn wait(rt: &mut Runtime<Window>, seconds: f32) {
     }
 }
 
-/// The content's rect: what takes the pointer.
+/// The content's place: what takes the pointer. A style that shifts a row's content keys the place as it.
 fn content_rect(rt: &Runtime<Window>, shape: Shape) -> [f32; 4] {
     let key = if shape == Shape::Tab { "tab" } else { "content" };
     rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("the content is drawn").rect
