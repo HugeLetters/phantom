@@ -32,6 +32,11 @@ pub(in super::super) enum Slices {
 }
 
 impl Slices {
+    /// Whether files are left, for a message that hasn't come: nothing looks at them till then.
+    pub(super) fn waits(&self) -> bool {
+        matches!(self, Slices::Wait(..))
+    }
+
     /// What the slices before granted, for one that may go now; none while a message is waited for.
     pub(super) fn begin(&mut self) -> Option<Granted> {
         match std::mem::take(self) {
