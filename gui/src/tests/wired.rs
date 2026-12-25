@@ -1118,10 +1118,11 @@ fn in_every_style_a_row_says_its_place_in_the_list_and_its_own_box() {
                 rt.pointer_move(x + w / 2.0, y + h / 2.0);
                 rt.frame(FRAME);
             }
-            let tree = rt.accessibility_json();
+            let tree = serde_json::from_str(&rt.accessibility_json().to_string()).expect("JSON");
             let row = row(&tree).expect("the row is told");
             assert_eq!(row["position"], 2, "{}", style.id());
-            assert_eq!(row["bounds"], serde_json::json!([x, y, w, h]), "{}: hovered for {frames} frames", style.id());
+            let bounds: Vec<f32> = row["bounds"].as_array().expect("a box").iter().map(|n| n.as_f64().unwrap() as f32).collect();
+            assert_eq!(bounds, [x, y, w, h], "{}: hovered for {frames} frames", style.id());
         }
     }
 }
