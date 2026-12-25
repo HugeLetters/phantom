@@ -14,6 +14,8 @@
 //!   press that turns the button off (Add, taking the link) shows as any press, its wipe going back
 //!   out as it greys.
 //!
+//! A button whose content is an icon is [`super::icon_button`]'s, drawn from this file's pieces.
+//!
 //! A small button is the same slab at 80% ([`Size::Small`]). A quiet one ([`Emphasis::Quiet`]) is
 //! only its letters, turning red over the list's red zigzag on hover; focused, a cyan tape cut on
 //! the slant lies under them; off, they fade and a deep red stroke strikes them through on the
@@ -46,6 +48,7 @@ use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
 use super::fonts;
 use super::palette::{black, cyan, destructive, destructive_hatch, grey, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
+use crate::ui::wiring::Attach;
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ground, Size, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
@@ -57,7 +60,7 @@ const DISABLED: Spring = Spring { omega: 13.0, zeta: 1.0 };
 const FOCUS: Spring = HOVER_IN;
 
 /// The room around the slab for its copies, its shadow and its swell.
-const PAD: f32 = 6.0;
+pub(super) const PAD: f32 = 6.0;
 
 /// A regular button's height with that room.
 pub const HEIGHT: f32 = 26.0 + 2.0 * PAD;
@@ -79,7 +82,7 @@ struct Activations {
 }
 
 /// A drawing that takes no pointer, pinned over the `w` × `h` box at its top left.
-fn layer(shape: Shape, w: f32, h: f32) -> El {
+pub(super) fn layer(shape: Shape, w: f32, h: f32) -> El {
     canvas(shape).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert()
 }
 
@@ -96,7 +99,7 @@ const FINE: f32 = 1000.0;
 
 /// How big a button is drawn: its box `w` × `h`, the scale of its size, and its hint with the
 /// room it takes.
-fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str, f32)>) {
+pub(super) fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str, f32)>) {
     let k = match b.size {
         Size::Regular | Size::InRow | Size::Inline => 1.0,
         Size::Small => 0.8,
@@ -118,35 +121,16 @@ pub fn idle(key: &str, w: f32, h: f32) -> (Vec<[f32; 2]>, Leaned) {
 }
 
 /// The slab's rim, out from its face.
-const RIM: f32 = 2.0;
+pub(super) const RIM: f32 = 2.0;
 
 /// The button's slot ([`crate::ui::blocks::Button`]): the slab, or for a quiet button its letters.
 pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
-    // A button that's only an icon is Phantom's.
-    if b.icon.is_some() && b.label.is_empty() {
-        return crate::ui::button_phantom(ui, b, wiring);
+    if let Some(glyph) = b.icon {
+        return super::icon_button::draw(ui, b, wiring, glyph);
     }
     let (w, h, k, hint) = measure(b);
-    let f = b.flags;
-    let active = f.hovered || f.pressed;
-    let on = !f.disabled;
-    let memory = ui.local::<Activations>(b.key);
-    let seed = {
-        let mut m = memory.borrow_mut();
-        if active && !m.active {
-            m.count += 1;
-        }
-        m.active = active;
-        activation_seed(b.key, m.count)
-    };
-    // Off, it's drawn neither hovered nor pressed, as the sketch's disabled look wants.
-    let hovering = active && on;
-    let hov = ui.spring(b.key, "hovered", f32::from(u8::from(hovering)), if hovering { HOVER_IN } else { HOVER_OUT });
-    // A press shows even as it turns the button off: the wipe comes in, then goes as it dims.
-    let prs = ui.spring(b.key, "pressed", f32::from(u8::from(f.pressed)), PRESS).clamp(0.0, 1.0);
-    let dis = ui.spring(b.key, "disabled", f32::from(u8::from(f.disabled)), DISABLED).clamp(0.0, 1.0);
-    let foc = ui.spring(b.key, "focused", f32::from(u8::from(f.focused)), FOCUS);
-    let amounts = Amounts { hov, prs, dis, foc };
+    let (amounts, seed) = amounts(ui, b, false);
+    let Amounts { hov, prs, dis, foc, .. } = amounts;
     if b.size == Size::Inline {
         return inline(ui, b, amounts, b.emphasis == Emphasis::Quiet { muted: true });
     }
@@ -157,32 +141,9 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let trashes = b.emphasis == Emphasis::Destructive;
 
     let (slab, hit) = idle(b.key, w, h);
-    // The pose: swollen and tilted as the hover comes in, a little swollen while focused, shrunk
-    // and tilting less while pressed.
     let e = hov.max(0.0);
-    let mut scale = 1.0 + 0.064 * e + 0.03 * foc * (1.0 - e.min(1.0));
-    let mut turn = tilt(seed, 0.032, 0.088) * e;
-    // The pose before the press: the shape that takes the pointer past the idle one.
-    let reach_pose = (scale, turn);
-    scale += (0.92 - scale) * prs;
-    turn += (tilt(seed, 0.02, 0.05) - turn) * prs;
-
-    // Hovered, the face turns into the living slab, 4 points in from the box at the sides and 3
-    // at the top and bottom, its corners drifting at most 2 points so its edges stay clear of the
-    // letters; the copies drift out from behind it, each on its own wave. Both move with the
-    // window's clock, read only while the hover shows, so a button at rest draws no frames.
-    let mut face_pts = slab.clone();
-    let mut back = Shape::new();
-    if e > 0.001 {
-        let t = ui.clock() as f32;
-        let tight = moved(&living(w - 8.0 * k, h - 6.0 * k, 2.0 * k, t, seed), 4.0 * k, 3.0 * k);
-        let m = e.min(1.0);
-        face_pts = slab.iter().zip(tight).map(|(a, b)| [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m]).collect();
-        let d = |n: u32| e * k * (3.0 + 3.0 * (0.5 + 0.5 * (t * (2.0 + n as f32) + n as f32).sin()));
-        // Pressed, a destructive slab is paper, so its paper copy goes red.
-        let far = if trashes { paper().mix(destructive(), prs) } else { cyan() };
-        back = back.fill(moved(&face_pts, -d(1), -d(2) * 0.7), far).fill(moved(&face_pts, d(3), d(4) * 0.7), red());
-    }
+    let face_pts = living_face(ui, &slab, [w, h], k, amounts, seed);
+    let back = copies(ui, &face_pts, k, amounts, copy_colors(b.emphasis, prs, red()));
     // Behind the slab, over the copies: the focus's cyan copy, and the shadow fading.
     let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - e.clamp(0.0, 1.0));
     let mut behind = Shape::new();
@@ -198,26 +159,13 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     // The face, in its rest colors, the red coming in as the wipe from the right; off, both
     // sides grey out.
     let off = |c: Color| c.mix(grey(c), dis);
-    let (rest_fill, rest_edge) = match b.emphasis {
-        Emphasis::Primary => (paper(), black()),
-        Emphasis::Destructive => (destructive(), destructive()),
-        _ => (black(), paper()),
-    };
-    let (press_fill, press_edge) = if trashes { (paper(), paper()) } else { (red(), black()) };
+    let (rest_fill, rest_edge, _) = rest_colors(b.emphasis);
+    let (press_fill, press_edge, pressed_ink) = press_colors(b.emphasis);
     let fill = off(rest_fill);
     let edge = off(if trashes { rest_edge } else { rest_edge.mix(black(), prs) });
     let rim = inflate(&face_pts, RIM);
-    let mut face = Shape::new().fill(rim.clone(), edge).fill(face_pts.clone(), fill);
-    let (wipe_x, to) = wipe(&rim, w, prs);
-    if prs > 0.001 {
-        let pressed = vec![[wipe_x, -5.0], [to + 1.0, -5.0], [to + 1.0, h + 5.0], [wipe_x, h + 5.0]];
-        for (clip, color) in [(&rim, off(press_edge)), (&face_pts, off(press_fill))] {
-            let part = clip_convex(&pressed, clip);
-            if part.len() >= 3 {
-                face = face.fill(part, color);
-            }
-        }
-    }
+    let mut face = wiped(&rim, &face_pts, [w, h], prs, [fill, edge], [off(press_fill), off(press_edge)]);
+    let wipe_x = wipe(&rim, w, prs).0;
     if trashes {
         // Over all of the box, so its lines run a little past the slab's loose corners.
         let cut = wipe_x.clamp(0.0, w);
@@ -236,8 +184,8 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     }
     // Both labels are always there, each clipped to its side of the wipe: a label changing color
     // would pass through red on red ([ADR 0010]). Off, both grey out.
-    let (ink, ground) = if primary { (red(), paper()) } else { (paper(), rest_fill) };
-    let (press_ink, press_ground) = if trashes { (destructive(), paper()) } else { (paper(), red()) };
+    let (ink, ground) = (rest_colors(b.emphasis).2, if primary { paper() } else { rest_fill });
+    let (press_ink, press_ground) = (pressed_ink, if trashes { paper() } else { red() });
     // The hint's chips: red, black on the wipe's red; off, they grey out too.
     let keys = |chip: Color| Keys { chip: off(chip), ink: off(white()) };
     let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(red()))), off(ink), off(ground), k);
@@ -258,12 +206,118 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         .instant_changes()
         .inert();
 
-    // What takes the pointer is the leaned box that holds the slab's idle shape and its rim, and
-    // that box as the hover poses it, swollen and tilted, never shrunk by the press: the area under
-    // a pointer that was in it never goes (ADR 0016). Nothing drawn takes it: the copies, the
-    // shadow, the letters. Rune hit-tests a leaned box, not a drawn quad, so the box holds all of
-    // it: a click on any part of the slab lands, a little past its looser corners too.
-    let hit_box = || el().size(hit.w, hit.h).slant(hit.angle).pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None);
+    let picture = el()
+        .size(w, h)
+        .child(layer(back, w, h))
+        .child(layer(behind, w, h))
+        .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(layer(face, w, h)).child(labels).child(layer(strike, w, h)));
+    let part = wired(ui, b, wiring, amounts, seed, [hit, hit], [w, h], picture);
+    el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None))
+}
+
+/// The face's corners: `slab`'s, or, as the hover `e` comes in, the living slab's, 4 points in from
+/// the `w` × `h` box at the sides and 3 at the top and bottom, its corners drifting at most 2 points
+/// so its edges stay clear of what's on it. They move with the window's clock, read only while the
+/// hover shows, so a button at rest draws no frames.
+pub(super) fn living_face(ui: &Ui, slab: &[[f32; 2]], [w, h]: [f32; 2], k: f32, a: Amounts, seed: u32) -> Vec<[f32; 2]> {
+    let e = a.hov.max(0.0);
+    if e <= 0.001 {
+        return slab.to_vec();
+    }
+    let t = if a.at_once { 0.0 } else { ui.clock() as f32 };
+    let tight = moved(&living(w - 8.0 * k, h - 6.0 * k, 2.0 * k, t, seed), 4.0 * k, 3.0 * k);
+    let m = e.min(1.0);
+    slab.iter().zip(tight).map(|(a, b)| [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m]).collect()
+}
+
+/// The two copies that drift out from behind the face `pts` as the hover `e` comes in, each on its
+/// own wave.
+pub(super) fn copies(ui: &Ui, pts: &[[f32; 2]], k: f32, a: Amounts, (far, near): (Color, Color)) -> Shape {
+    let e = a.hov.max(0.0);
+    if e <= 0.001 {
+        return Shape::new();
+    }
+    let t = if a.at_once { 0.0 } else { ui.clock() as f32 };
+    let d = |n: u32| e * k * (3.0 + 3.0 * (0.5 + 0.5 * (t * (2.0 + n as f32) + n as f32).sin()));
+    Shape::new().fill(moved(pts, -d(1), -d(2) * 0.7), far).fill(moved(pts, d(3), d(4) * 0.7), near)
+}
+
+/// The two copies' colors: the cyan one (pressed, a destructive slab is paper, so its paper copy
+/// goes red), then `near`.
+pub(super) fn copy_colors(emphasis: Emphasis, prs: f32, near: Color) -> (Color, Color) {
+    (if emphasis == Emphasis::Destructive { paper().mix(destructive(), prs) } else { cyan() }, near)
+}
+
+/// A slab's face, rim and letters at rest.
+pub(super) fn rest_colors(emphasis: Emphasis) -> (Color, Color, Color) {
+    match emphasis {
+        Emphasis::Primary => (paper(), black(), red()),
+        Emphasis::Destructive => (destructive(), destructive(), paper()),
+        Emphasis::Secondary | Emphasis::Quiet { .. } => (black(), paper(), paper()),
+    }
+}
+
+/// The face, rim and letters the press's wipe brings.
+pub(super) fn press_colors(emphasis: Emphasis) -> (Color, Color, Color) {
+    if emphasis == Emphasis::Destructive { (paper(), paper(), destructive()) } else { (red(), black(), paper()) }
+}
+
+/// The face `pts` over its `rim`, the press's colors wiped in over both from the right as far as
+/// `prs`.
+pub(super) fn wiped(
+    rim: &[[f32; 2]],
+    pts: &[[f32; 2]],
+    [w, h]: [f32; 2],
+    prs: f32,
+    [fill, edge]: [Color; 2],
+    [press_fill, press_edge]: [Color; 2],
+) -> Shape {
+    let mut face = Shape::new().fill(rim.to_vec(), edge).fill(pts.to_vec(), fill);
+    if prs > 0.001 {
+        let (x, to) = wipe(rim, w, prs);
+        let pressed = vec![[x, -5.0], [to + 1.0, -5.0], [to + 1.0, h + 5.0], [x, h + 5.0]];
+        for (clip, color) in [(rim, press_edge), (pts, press_fill)] {
+            let part = clip_convex(&pressed, clip);
+            if part.len() >= 3 {
+                face = face.fill(part, color);
+            }
+        }
+    }
+    face
+}
+
+/// The button's part, leaned to `hit` (in the `w` × `h` slab's box), posed and wired, with
+/// `picture` (drawn in that box) on it; the caller pins it where `hit` is. `past`, posed, takes
+/// the pointer too.
+///
+/// What takes the pointer is the leaned box that holds the slab's idle shape and its rim, and that
+/// box as the hover poses it, swollen and tilted, never shrunk by the press: the area under a pointer
+/// that was in it never goes (ADR 0016). Nothing drawn takes it: the copies, the shadow, the letters.
+/// Rune hit-tests a leaned box, not a drawn quad, so the box holds all of it: a click on any part of
+/// the slab lands, a little past its looser corners too.
+#[allow(clippy::too_many_arguments, reason = "the slab's box, its area and what's drawn in it")]
+pub(super) fn wired(
+    ui: &Ui,
+    b: &ButtonData,
+    wiring: &ButtonWiring,
+    amounts: Amounts,
+    seed: u32,
+    [hit, past]: [Leaned; 2],
+    [w, h]: [f32; 2],
+    picture: El,
+) -> El {
+    let Amounts { hov, prs, foc, at_once, .. } = amounts;
+    // The pose: swollen and tilted as the hover comes in, a little swollen while focused, shrunk and
+    // tilting less while pressed.
+    let e = hov.max(0.0);
+    let mut scale = 1.0 + 0.064 * e + 0.03 * foc * (1.0 - e.min(1.0));
+    let mut turn = tilt(seed, 0.032, 0.088) * e;
+    // The pose before the press: the shape that takes the pointer past the idle one.
+    let reach_pose = (scale, turn);
+    scale += (0.92 - scale) * prs;
+    turn += (tilt(seed, 0.02, 0.05) - turn) * prs;
+
+    let past_box = el().size(past.w, past.h).slant(past.angle).pin(Some(PAD + past.x), Some(PAD + past.y), None, None);
     let frame = || el().size(w + 2.0 * PAD, h + 2.0 * PAD).pin(Some(-PAD), Some(-PAD), None, None);
     // The drawn pose eases on the sketch's kick, over the amounts' own springs, and is drawn as
     // one matrix: the slab and its letters turn and scale as one picture. Under Rune's `scale`,
@@ -272,23 +326,52 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     // hover or a press settled, and as the next began. It isn't snapped to whole pixels either:
     // Phantom moves it every frame, and a snap landing as a spring settles shows as the same hop
     // (Rune: `El::pixel_snap`). At rest the matrix is the identity, and Rune draws it as it is.
-    let scale = 1.0 + ui.spring(b.key, "pose scale", (scale - 1.0) * FINE, kick()) / FINE;
-    let turn = ui.spring(b.key, "pose turn", turn * FINE, kick()) / FINE;
+    if !at_once {
+        scale = 1.0 + ui.spring(b.key, "pose scale", (scale - 1.0) * FINE, kick()) / FINE;
+        turn = ui.spring(b.key, "pose turn", turn * FINE, kick()) / FINE;
+    }
     let (sin, cos) = turn.sin_cos();
     let drawn = frame()
         .transform_matrix([scale * cos, scale * sin, -scale * sin, scale * cos, 0.0, 0.0])
         .pixel_snap(false)
-        .child(layer(back, w, h).pin(Some(PAD), Some(PAD), None, None))
-        .child(layer(behind, w, h).pin(Some(PAD), Some(PAD), None, None))
-        .child(el().size(w, h).pin(Some(PAD), Some(PAD), None, None).child(layer(face, w, h)).child(labels).child(layer(strike, w, h)))
+        .child(el().size(w, h).pin(Some(PAD), Some(PAD), None, None).child(picture))
         .inert();
-    let reach = frame().scale(reach_pose.0).rotate(reach_pose.1).instant_changes().child(wiring.reach(hit_box()));
+    let reach = frame().scale(reach_pose.0).rotate(reach_pose.1).instant_changes().child(wiring.reach(past_box));
     // Inside the leaned part, the same box leaned back, so what's in it stands as drawn; in it,
     // the slab's box where it sits.
     let slab_box = el().size(w, h).pin(Some(-hit.x), Some(-hit.y), None, None).child(drawn).child(reach);
     let upright = el().size(hit.w, hit.h).slant(-hit.angle).child(slab_box);
-    let part = wiring.attach(el().size(hit.w, hit.h).slant(hit.angle).child(upright));
-    el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None))
+    // A row's button and a press in a line are no Tab stops.
+    let attach = Attach { focus: !matches!(b.size, Size::Inline | Size::InRow), ..Attach::ALL };
+    wiring.attach_with(el().size(hit.w, hit.h).slant(hit.angle).child(upright), attach)
+}
+
+/// The springs of a button's amounts, and the seed of this activation. `at_once` (Reduce Motion):
+/// each amount is where it's going, with no spring.
+pub(super) fn amounts(ui: &Ui, b: &ButtonData, at_once: bool) -> (Amounts, u32) {
+    let f = b.flags;
+    let active = f.hovered || f.pressed;
+    let memory = ui.local::<Activations>(b.key);
+    let seed = {
+        let mut m = memory.borrow_mut();
+        if active && !m.active {
+            m.count += 1;
+        }
+        m.active = active;
+        activation_seed(b.key, m.count)
+    };
+    // Off, it's drawn neither hovered nor pressed, as the sketch's disabled look wants.
+    let hovering = active && !f.disabled;
+    let amount = |name, on: bool, spring| {
+        let target = f32::from(u8::from(on));
+        if at_once { target } else { ui.spring(b.key, name, target, spring) }
+    };
+    let hov = amount("hovered", hovering, if hovering { HOVER_IN } else { HOVER_OUT });
+    // A press shows even as it turns the button off: the wipe comes in, then goes as it dims.
+    let prs = amount("pressed", f.pressed, PRESS).clamp(0.0, 1.0);
+    let dis = amount("disabled", f.disabled, DISABLED).clamp(0.0, 1.0);
+    let foc = amount("focused", f.focused, FOCUS);
+    (Amounts { hov, prs, dis, foc, at_once }, seed)
 }
 
 /// A destructive slab's hatch from `x0` to `x1` of its `w` × `h` box: lines at 45°, 5 apart.
@@ -320,11 +403,13 @@ fn wipe(rim: &[[f32; 2]], w: f32, prs: f32) -> (f32, f32) {
 
 /// A button's springs, each 0–1 but for the hover's overshoot.
 #[derive(Clone, Copy)]
-struct Amounts {
-    hov: f32,
-    prs: f32,
-    dis: f32,
-    foc: f32,
+pub(super) struct Amounts {
+    pub(super) hov: f32,
+    pub(super) prs: f32,
+    pub(super) dis: f32,
+    pub(super) foc: f32,
+    /// Nothing moves on its own: no spring, no drifting corner or copy.
+    pub(super) at_once: bool,
 }
 
 /// A quiet button ([`Emphasis::Quiet`]): only its ransom letters, in the window's ink (muted, for

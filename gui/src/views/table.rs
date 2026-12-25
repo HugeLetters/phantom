@@ -100,13 +100,13 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .cell(move |s: &Phantom, i, column| {
             let t = &s.torrents[i];
             let id = t.id;
-            // What the row sits on; the toggle is a button on its own fill, and keeps the list's.
+            // What the row sits on.
             let plain = &cui;
             let cui = plain.on(if s.table.is_selected(&id.to_string()) { Ground::Chosen } else { plain.ground() });
             let content = match (column, t.content) {
                 (ROOM_LEFT | ROOM_RIGHT, _) => return plain.cell(el(), Align::Start),
                 (TOGGLE_ID, _) => {
-                    return plain.cell(layout_toggle(s, plain, t), Align::Center);
+                    return plain.cell(layout_toggle(s, &cui, t), Align::Center);
                 }
                 ("name", _) => {
                     let room = s.table.laid_out_width("name").map(|column| column - 2.0 * cui.spacing().cell_pad);

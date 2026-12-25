@@ -182,6 +182,16 @@ switches when the new bar shows. Neither has an effect of its own.
   on paper. Hovered, its copies are paper and red; pressed, it wipes to paper with deep red letters
   (desk 8d7cc379). Scene `phantom-thieves-dialog-34` with `P5_DESTR=4` draws it.
 
+- **Icon buttons** (☰, a row's Pause and Resume, a notice's ‹ › ×, the × on an added app icon,
+  Show in Files, zoom − +), after the user's pick (desk 7e92397a):
+  - **Rest:** only the icon. Zoom − + keep the slab, as a text button does.
+  - **Hover, press and focus:** the text button's slab, black under paper, grows out from behind
+    the icon.
+  - **Disabled:** the icon greys under a deep red strike (`#a8000c`), with no edge; on the style's
+    red, a black one.
+  - **Box:** Phantom's, but 28 points wide for the small ones, so the slab stays off the words
+    beside it.
+
 ### Icons
 
 Solid shapes cut from paper (the user, desk 075e3cdc, 2026-12-25): straight cuts, no two edges
@@ -192,9 +202,7 @@ An icon takes the colour the screen gives it: off, muted and toned ones too. The
 
 Text characters and the kit's own marks are not icons and stay as Phantom draws them: the folder
 path's and the notice's ›, the status bar's ↓ and ↑, ☀ and ☾ after a theme's name in the palette,
-the × that removes an added app icon, and the kit's disclosure and submenu arrows and sort mark.
-
-The icon buttons drawn beside the icons in that round aren't decided.
+and the kit's disclosure and submenu arrows and sort mark.
 
 ### Text field
 

@@ -12,6 +12,7 @@ mod button;
 pub(crate) mod field;
 pub mod fonts;
 mod highlight;
+mod icon_button;
 mod icons;
 mod palette;
 mod progress;

@@ -5143,7 +5143,7 @@ fn the_times_reads_on_phantom_thieves_red_row() {
         let letters: Vec<_> = elements
             .iter()
             .filter(|e| !e.exiting && e.path.contains(remove))
-            .filter_map(|e| Some((e.text.clone()?, e.text_color?)))
+            .filter_map(|e| Some((e.path.clone(), e.text_color?)))
             .collect();
         assert!(!letters.is_empty(), "{state}: the × is drawn");
         let red = rune::Color { r: 0.791, g: 0.0, b: 0.006, a: 1.0 };
