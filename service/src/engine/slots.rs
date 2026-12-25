@@ -213,6 +213,8 @@ impl Slots {
     fn nothing_at(&self, index: usize) -> bool {
         let Some(opening) = self.lock().clone() else { return false };
         opening.paths.get(index).and_then(Option::as_ref).is_some_and(|path| {
+            #[cfg(test)]
+            self.at(super::storage::At::Looking);
             drives::wait_if_silenced(path);
             std::fs::symlink_metadata(path).is_err()
         })
@@ -237,6 +239,8 @@ impl Slots {
     pub fn grant(&self, index: usize, want: &Want) -> Result<(), Refused> {
         let Some(opening) = self.lock().clone() else { return Err(Refused::Changed) };
         let (Some(Some(path)), Some(slot)) = (opening.paths.get(index), opening.files.get(index)) else { return Ok(()) };
+        #[cfg(test)]
+        self.at(super::storage::At::Granting);
         drives::wait_if_silenced(path);
         // One open already is only looked at, beside the writes under way.
         if let Opened::Open(file) = &*waiting(|| slot.try_read())? {
@@ -331,10 +335,20 @@ impl Slots {
             .asked
             .keep(|| ())
             .and_then(|()| self.parts.write_into(index, &file, &want.asked))
+            .inspect(|_wrote| {
+                #[cfg(test)]
+                if *_wrote {
+                    self.at(super::storage::At::WrittenIn);
+                }
+            })
             .and_then(|_| want.asked.keep(|| ()))
             .and_then(|()| super::storage::grow(&file, want.size));
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
         let file = unshared(file).and_then(|f| self.file(path, f, true)).map_err(fail)?;
+        #[cfg(test)]
+        if written.is_ok() {
+            self.at(super::storage::At::Grown);
+        }
         *slot = if written.is_ok() { Opened::Open(file) } else { Opened::Closed(Some(file)) };
         written.map_err(fail)
     }
@@ -349,6 +363,8 @@ impl Slots {
         // Before its first byte, as from then on it isn't empty, and after it, which can change its inode
         // (`storage::lasting`).
         record()?;
+        #[cfg(test)]
+        self.at(super::storage::At::Lasting);
         let _ = super::storage::lasting(file, want.size);
         record()?;
         Ok(())
@@ -423,6 +439,11 @@ impl Slots {
         let held: Vec<_> = files.iter().map(|f| f.open().unwrap()).collect();
         f();
         drop(held);
+    }
+
+    #[cfg(test)]
+    pub fn held_open(&self) -> usize {
+        self.handles.held()
     }
 
     /// How many wait for its files to be let go of now ([`Slots::let_go`]).
@@ -1243,6 +1264,34 @@ mod tests {
         Want { noted: None, ..want(dir, size, false) }
     }
 
+    /// A grant given up just as it gives the file it made its first byte, the actor noting what it made by then
+    /// (#1407): recorded already, the file is recorded again after that byte, which gives it another inode on
+    /// exFAT and FAT. Left noted as it was before, it would be taken for a person's.
+    #[test]
+    fn a_file_recorded_as_made_is_recorded_again_after_its_first_byte_though_given_up() {
+        use super::super::storage::At;
+        let dir = Dir::new();
+        let asked = Arc::new(Asked::default());
+        let its: Arc<std::sync::OnceLock<Weak<Slots>>> = Arc::default();
+        let noted: Arc<Mutex<BTreeMap<usize, Identity>>> = Arc::default();
+        let (given_up, slots_then, noted_then) = (asked.clone(), its.clone(), noted.clone());
+        let mut slots = Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default());
+        slots.hook = Some(Arc::new(move |at| {
+            if at == At::Lasting {
+                given_up.give_up();
+                let slots = slots_then.get().and_then(Weak::upgrade).expect("its slots");
+                noted_then.lock().unwrap().extend(slots.take_made());
+            }
+        }));
+        let slots = Arc::new(slots);
+        its.set(Arc::downgrade(&slots)).ok().expect("set once");
+        let _handle = closed(&dir, &slots);
+        let granted = slots.grant(1, &Want { asked, ..unnoted(&dir, 8) });
+        assert!(matches!(granted, Err(Refused::Failed(_))), "given up: {granted:?}");
+        assert_eq!(noted.lock().unwrap().keys().collect::<Vec<_>>(), [&1], "noted as the grant was given up");
+        assert_eq!(std::fs::metadata(dir.path("b")).unwrap().len(), 1, "not lengthened");
+        assert_eq!(slots.take_made().get(&1).copied(), Identity::at(&dir.path("b")), "and again, as it is now");
+    }
     /// Granted, the file the check read may be written, what was kept aside of it in it first; one not
     /// there then, that no note names, is made now, of its full length. Nothing is written before.
     #[test]

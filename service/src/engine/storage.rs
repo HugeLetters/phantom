@@ -56,6 +56,11 @@ pub enum At {
     Making,
     Made,
     Growing,
+    Looking,
+    Granting,
+    Lasting,
+    WrittenIn,
+    Grown,
 }
 
 /// A test's hold on librqbit's storage: it returns once what's at `At` may go on.
