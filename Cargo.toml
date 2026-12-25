@@ -71,6 +71,11 @@ strip = "symbols"
 debug = false
 opt-level = 2
 
+# By default Cargo runs LTO over each optimized crate's own parts: it was about half the CPU time of
+# compiling the GUI's tests (docs/research/build-and-test-speed.md). It can't be set for one package.
+[profile.test]
+lto = "off"
+
 # The GUI tests spend their time in Rune, 5× faster optimized (#194). Rune's crates alone aren't
 # enough: its generic runtime, `Runtime<Phantom>`, is compiled in `gui`. Tests only; debug
 # assertions and overflow checks stay on.
