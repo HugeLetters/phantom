@@ -57,8 +57,9 @@ pub const REFUSED: [(Option<&str>, &[File]); 14] = [
 ];
 
 /// Folders named oddly, or by their longest file, with where they are in their destination.
-pub const KEPT: [(Option<&str>, &[File], &str); 9] = [
+pub const KEPT: [(Option<&str>, &[File], &str); 10] = [
     (Some("./odd"), ONE, "odd"),
+    (Some("./odd"), TWO, "odd"),
     (Some("odd/."), ONE, "odd"),
     (Some("odd/."), TWO, "odd"),
     (Some("odd//in/"), ONE, "odd/in"),

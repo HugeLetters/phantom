@@ -411,6 +411,7 @@ async fn a_magnet_of_a_folder_of_one_file_finds_it_in_its_folder() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_magnet_of_a_folder_with_no_place_of_its_own_is_refused() {
     let one: &[odd::File] = &[("ep.mkv", PIECE, false)];
+    let two: &[odd::File] = &[("ep.mkv", PIECE, false), ("b.mkv", PIECE, false)];
     let padding: &[odd::File] = &[(".pad/16384", PIECE, true)];
     let (none, out) = ("it has no name", "leads out of its destination");
     let cases = [
@@ -420,6 +421,9 @@ async fn a_magnet_of_a_folder_with_no_place_of_its_own_is_refused() {
         (Some("."), one, Some("Magnet"), none),
         (None, one, Some(".."), out),
         (Some(".."), one, Some("Magnet"), out),
+        // Of several files, which librqbit would refuse in its own words.
+        (Some("."), two, Some("Magnet"), none),
+        (None, two, Some(".."), out),
     ];
     side_by_side(3, cases, |(name, files, magnet, why)| async move {
         let dir = temp();

@@ -3447,8 +3447,14 @@ pub(super) async fn add_from(
     factory: Factory,
     peers: Vec<std::net::SocketAddr>,
 ) -> Result<Fetched> {
-    let list =
-        AddTorrentOptions { list_only: true, paused: true, initial_peers: Some(peers).filter(|p| !p.is_empty()), ..Default::default() };
+    let list = AddTorrentOptions {
+        list_only: true,
+        paused: true,
+        initial_peers: Some(peers).filter(|p| !p.is_empty()),
+        // Listing puts nothing there. Without one librqbit names the folder itself, and refuses `./a` of several files (#1426).
+        output_folder: Some(String::new()),
+        ..Default::default()
+    };
     // It names the folder of an info with no name.
     let magnet_name = match &add {
         AddTorrent::Url(url) => librqbit::Magnet::parse(url).ok().and_then(|m| m.name),
