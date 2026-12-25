@@ -91,6 +91,8 @@ impl Style for Thieves {
                 join_cell: button::JOIN,
                 field_text: field::TEXT,
                 field_margin: field::MARGIN,
+                // Room for the widest figures its texts set in the list's columns ("1023.9 MiB/s").
+                cell_pad: 5.0,
                 ..parent.spacing
             },
             screens: Default::default(),

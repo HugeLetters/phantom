@@ -85,6 +85,19 @@ fn each_kind_is_set_as_its_look_says() {
     assert_ne!(name(false), name(true));
 }
 
+/// The widest figures the list shows fit its fixed columns whole, at the padding the style leaves.
+#[test]
+fn the_widest_figures_fit_their_columns() {
+    let mut rt = in_style_with(&THIEVES, long_status());
+    settle(&mut rt);
+    let ui = rt.state.looks.borrow().shown().ui.clone();
+    for (value, column) in [("1023.9 MiB", 84.0), ("1023.9 MiB/s", 92.0)] {
+        let width = ui.text(Role::Value, value).column().width();
+        let room = column - 2.0 * ui.spacing().cell_pad;
+        assert!(width <= room, "{value}: {width} in {room}");
+    }
+}
+
 fn long_status() -> MemoryService {
     let status = Status::DestinationUnavailable { reason: drive_gone() };
     let t = proto::TorrentInfo { status, ..torrent(1, "Sintel") };
