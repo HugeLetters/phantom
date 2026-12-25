@@ -1794,8 +1794,12 @@ impl Actor {
     /// Takes torrent `id` out of librqbit, keeping its files; what librqbit saved of its pieces goes
     /// with it.
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
-        // Its grant under way goes with librqbit's storage of its files.
+        // Its grant under way goes with librqbit's storage of its files, and so does a look one left owed: added
+        // back, its files are read anew.
         self.drop_grant(id);
+        if let Some(torrent) = self.torrents.get_mut(&id) {
+            torrent.look_owed = false;
+        }
         // Not in it yet: what its files are read again or opened for isn't wanted any more, and what's saved stays.
         if let Some(torrent) = self.torrents.get_mut(&id).filter(|t| matches!(t.lib, lib::Lib::Rechecking(_) | lib::Lib::Opening(_))) {
             torrent.lib = lib::Lib::Out;
