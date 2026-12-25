@@ -337,6 +337,9 @@ and draws behind and around it. It takes no wiring.
   in the `tab_bar` slot. A strip of their own was rejected (the user, 2026-12-25): Phantom's window isn't split
   into a header and a body.
 
+The room between backgrounds is the style's `Spacing`: the window's `margin`, the `divider` (which the model
+lays the pane out with) and `card_gap` between a card's rows. With a gap, the kit draws no hairline between them.
+
 Phantom's own slot fills them as before; a row has nothing of its own there.
 
 ## The layer of modals

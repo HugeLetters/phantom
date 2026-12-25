@@ -154,3 +154,73 @@ fn in_every_style_a_panel_covers_its_box_and_takes_no_pointer() {
         }
     }
 }
+
+/// Phantom with a room between a card's rows and a taller divider.
+struct Roomy;
+
+static ROOMY: Roomy = Roomy;
+
+const CARD_GAP: f32 = 9.0;
+const DIVIDER: f32 = 20.0;
+
+impl Style for Roomy {
+    fn id(&self) -> &'static str {
+        "roomy"
+    }
+    fn name(&self) -> &'static str {
+        "Roomy"
+    }
+    fn parent(&self) -> Option<&'static dyn Style> {
+        Some(&PHANTOM)
+    }
+    fn settings(&self) -> &'static [Setting] {
+        PHANTOM.settings()
+    }
+    fn build(&self, settings: &Values) -> Built {
+        let mut built = PHANTOM.build(settings);
+        built.spacing.card_gap = CARD_GAP;
+        built.spacing.divider = DIVIDER;
+        built
+    }
+}
+
+/// A style's room between a card's rows is between each two of them, and nothing else moves in a row.
+#[test]
+fn a_styles_card_gap_sets_its_rows_apart() {
+    let rows = |style: &'static dyn Style| -> Vec<[f32; 4]> {
+        let mut rt = settings_window(scene(SETTINGS, "settings-network"), style);
+        rt.frame(0.0);
+        settle(&mut rt);
+        let elements = rt.elements();
+        let card = elements.iter().position(|e| e.key.as_deref() == Some("service-card") && !e.exiting).expect("the card");
+        // Its rows are as wide as it, taller than its padding.
+        let mut rows: Vec<_> =
+            elements.iter().filter(|e| e.parent == Some(card) && !e.exiting && e.rect[3] > 20.0).map(|e| e.rect).collect();
+        rows.sort_by(|a, b| a[1].total_cmp(&b[1]));
+        rows
+    };
+    let (touching, apart) = (rows(&PHANTOM), rows(&ROOMY));
+    assert!(touching.len() > 1 && touching.len() == apart.len(), "{touching:?} {apart:?}");
+    let gaps = |rows: &[[f32; 4]]| -> Vec<f32> { rows.windows(2).map(|w| w[1][1] - w[0][1] - w[0][3]).collect() };
+    assert!(gaps(&touching).iter().all(|g| (g - 1.0).abs() < 0.01), "a hairline between them: {:?}", gaps(&touching));
+    assert!(gaps(&apart).iter().all(|g| (g - CARD_GAP).abs() < 0.01), "{:?}", gaps(&apart));
+    for (a, b) in touching.iter().zip(&apart) {
+        assert_eq!((a[0], a[2], a[3]), (b[0], b[2], b[3]));
+    }
+}
+
+/// The pane is laid out with the style's divider: the list, the divider and the pane fill the body.
+#[test]
+fn a_styles_divider_is_the_one_the_pane_leaves_room_for() {
+    let mut rt = main_window(scene(MAIN, "thieves-details"), &ROOMY);
+    rt.frame(0.0);
+    settle(&mut rt);
+    // What the first layout measured, the next build lays out with.
+    settle(&mut rt);
+    let rect =
+        |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key}")).rect;
+    let (body, list, divider, pane) = (rect("body"), rect("list"), rect("divider"), rect("details"));
+    assert_eq!(divider[3], DIVIDER);
+    assert!((list[3] + divider[3] + pane[3] - body[3]).abs() < 0.5, "{list:?} {divider:?} {pane:?} in {body:?}");
+    assert!(list[3] >= crate::model::layout::LIST_MIN - 0.01, "the list keeps its least: {list:?}");
+}

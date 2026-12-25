@@ -158,7 +158,7 @@ fn pane_is_as_tall_as_its_content(w: f32, h: f32, n: usize) -> Result<(), TestCa
     let whole = under(Header::Whole);
     prop_assert!(pane <= whole + 0.5, "no blank under the files: {} of {}", pane, whole);
     prop_assert!(list >= layout::LIST_MIN - 0.5, "the list keeps its header and three rows: {}", list);
-    if whole <= layout::pane_most(room) {
+    if whole <= layout::pane_most(room, layout::DIVIDER) {
         prop_assert!((pane - whole).abs() < 0.5, "all of it, a list of two leaving the room: {} of {}", pane, whole);
     }
     let header = rect(&rt, "details-header")[3];
@@ -444,7 +444,7 @@ fn the_pane_takes_the_room_a_short_list_leaves() {
     settle(&mut rt);
     let room = rect(&rt, "body")[3];
     let pane = rect(&rt, "details")[3];
-    assert!((pane - layout::pane_most(room)).abs() < 0.5, "all but the list's least: {pane} of {room}");
+    assert!((pane - layout::pane_most(room, layout::DIVIDER)).abs() < 0.5, "all but the list's least: {pane} of {room}");
 
     let mut rt = app(long_list(30, 40));
     resize(&mut rt, 960.0, 700.0);
