@@ -1424,3 +1424,29 @@ fn only_the_button_part_and_the_dialog_frame_build_an_icon_button() {
         assert!(!source.contains("IconButton"), "{}: build it with `ui.button(..).icon(..)`", file.display());
     }
 }
+
+#[test]
+fn phantom_thieves_icon_buttons_take_the_pointer_wherever_phantoms_do() {
+    let phantom = styles()[0];
+    let thieves = begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
+    let (ours, theirs) = (in_style(thieves), in_style(phantom));
+    let middle = |rt: &Runtime<crate::model::Phantom>, key: &str| {
+        let e = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("drawn");
+        (e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0)
+    };
+    // Points half a point apart around each button's middle.
+    let offsets = |n: i32| (-n..n).map(|i| i as f32 / 2.0 + 0.25);
+    // macOS has its menu bar, and no ☰.
+    let menu = (!cfg!(target_os = "macos")).then_some("main-menu-button");
+    for key in menu.into_iter().chain(["toggle-button-0"]) {
+        let ((x, y), (px, py)) = (middle(&ours, key), middle(&theirs, key));
+        let points: Vec<_> = offsets(40)
+            .flat_map(|dx| offsets(30).map(move |dy| (dx, dy)))
+            .filter(|&(dx, dy)| lands(&theirs, key, px + dx, py + dy))
+            .collect();
+        assert!(!points.is_empty(), "{key}: Phantom's takes the pointer somewhere");
+        for (dx, dy) in points {
+            assert!(lands(&ours, key, x + dx, y + dy), "{key}: not {dx}, {dy} from its middle, which Phantom's takes");
+        }
+    }
+}

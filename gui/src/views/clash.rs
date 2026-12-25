@@ -186,16 +186,26 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
             .build();
         row().w_full().gap(ui.spacing().s4).center_y().child(path).child(el().grow(1.0)).child(button)
     });
+    // The list clips; it reaches past its place by what a look draws past a Reveal button, and pads
+    // its lines back to where they were.
+    let [side, end] = SLAB_ROOM;
     crate::ui::fading(
         col()
             .key("clash-files")
-            .w_full()
+            .self_stretch()
+            .mx(-side)
+            .px(side)
+            .my(-end)
+            .py(end)
             .gap(ui.spacing().s1)
-            .max_h(ui.dialog_list(asks, PATHS_BESIDE, PATHS_MIN, PATHS_MAX))
+            .max_h(ui.dialog_list(asks, PATHS_BESIDE, PATHS_MIN, PATHS_MAX) + 2.0 * end)
             .scroll(ScrollSpec { stick_bottom: false }),
     )
     .children(lines.collect::<Vec<_>>())
 }
+
+/// The room in the list of paths past a Reveal button, at its sides and ends.
+const SLAB_ROOM: [f32; 2] = [8.0, 6.0];
 
 /// The tallest the list of paths grows before it scrolls (about seven lines), and at least (one), however
 /// short the window; what else the dialog's body keeps clear.

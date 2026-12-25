@@ -10,6 +10,7 @@ mod folders;
 mod generated;
 mod grounds;
 mod highlight;
+mod icon_button;
 mod lights;
 // The menu bar is macOS's alone, its keys and names too.
 #[cfg(target_os = "macos")]

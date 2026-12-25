@@ -45,6 +45,11 @@ pub fn grey(c: Color) -> Color {
     Color::from_oklab([0.47 + (l - 0.5) * 0.6, 0.002, 0.0006, a])
 }
 
+/// A bare icon that's off, on black and grey; on the red it's [`off_on_red`].
+pub fn off_icon() -> Color {
+    hex("#a8a5a0")
+}
+
 /// A paused progress bar's blocks.
 pub fn frozen() -> Color {
     hex("#9a9a9a")

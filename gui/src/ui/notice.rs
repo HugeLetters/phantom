@@ -14,6 +14,8 @@ use crate::notice::{Line, Listing};
 /// Of the popover's padding (the look's `s5`), what's inside the scrolling body, so a focused
 /// control's ring isn't cut off at its edges; what its pager takes of its height.
 const RING_ROOM: f32 = 4.0;
+/// [`RING_ROOM`] at the sides, where the look may also draw past a button (the × on the right).
+const SIDE_ROOM: f32 = 8.0;
 const HEAD_ROOM: f32 = 40.0;
 /// The popover's width: as wide as the widest notice in the list needs, within these (the
 /// minimum fits the pager and Dismiss all).
@@ -229,7 +231,8 @@ impl Ui {
                 .max_h(tallest - 2.0 * self.spacing.s5 - head_room)
                 .scroll(ScrollSpec { stick_bottom: false }),
         )
-        .padding(RING_ROOM)
+        .px(SIDE_ROOM)
+        .py(RING_ROOM)
         .child(content);
         let fill = self.raised_fill();
         let border = self.raised_edge();
@@ -248,9 +251,10 @@ impl Ui {
             .role("dialog")
             .w(width)
             .max_h(tallest)
-            .padding(self.spacing.s5 - RING_ROOM)
+            .px(self.spacing.s5 - SIDE_ROOM)
+            .py(self.spacing.s5 - RING_ROOM)
             .gap(self.spacing.s1)
-            .children(head.map(|head| head.px(RING_ROOM)))
+            .children(head.map(|head| head.px(SIDE_ROOM)))
             .child(body)
             .child(self.tail(fill, border))
             .child(rest)

@@ -48,7 +48,9 @@ use crate::style::{Colors, Motion, Spacing};
 pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use blocks::{ProgressBar, StatusDot};
-pub use button::{Button, ButtonData, Emphasis, Size, phantom as button_phantom};
+#[cfg(test)]
+pub use button::phantom as button_phantom;
+pub use button::{Button, ButtonData, Emphasis, Size};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::{Asks, DialogButtons};
 pub use file_lines::FileLine;
@@ -80,6 +82,7 @@ pub use status::Tone;
 #[cfg(test)]
 pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfacePlace, SurfaceWiring};
+pub(crate) use table::TOGGLE_BUTTON;
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};

@@ -11,7 +11,7 @@ pub use rune_kit::{Cell, Table, TableColumn};
 use super::{Button, Cut, Icon, Role, Text, Tone, Ui, note_words};
 
 /// The toggle button's size: compact, so a row keeps its height.
-pub(super) const TOGGLE_BUTTON: (f32, f32) = (24.0, 20.0);
+pub(crate) const TOGGLE_BUTTON: (f32, f32) = (24.0, 20.0);
 /// How much of the toggle shows while it is disabled, as the kit's neutral button does.
 pub(super) const DISABLED: f32 = 0.5;
 

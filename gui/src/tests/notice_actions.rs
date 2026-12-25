@@ -832,3 +832,25 @@ fn a_failed_setting_offers_try_again_which_sends_it_again_once() {
     assert_eq!(ids.len(), 1);
     assert_ne!(ids[0], first, "the retry failed again, and told it");
 }
+
+/// Phantom Thieves' ‹ › draw a slab larger than Phantom's box: hovered, it stays off the place
+/// ("1 of 2") beside it.
+#[test]
+fn phantom_thieves_slab_under_a_pointer_stays_off_the_words_beside_it() {
+    let thieves = crate::style::begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
+    let mut rt = super::wired::in_style_with(thieves, MemoryService::new());
+    told(&mut rt, Notice::new("one"));
+    told(&mut rt, Notice::new("two"));
+    let last = newest(&rt);
+    show_notice(&mut rt, last);
+    let (x, y) = rt.find("notice-older").expect("›");
+    rt.pointer_move(x, y);
+    settle(&mut rt);
+    let elements = rt.elements();
+    let [px, _, pw, _] = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("notice-place")).expect("the place").rect;
+    // The slab's face: the small one's 24 × 20, a little swollen under the pointer.
+    let face =
+        elements.iter().find(|e| !e.exiting && e.path.contains("/notice-older/") && (23.0..27.0).contains(&e.rect[2])).expect("the slab");
+    // Its rim is 1.5 points out from the face.
+    assert!(face.rect[0] - 1.5 >= px + pw, "the slab at {:?} covers the place, which ends at {}", face.rect, px + pw);
+}
