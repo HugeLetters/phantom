@@ -223,12 +223,14 @@ pub fn standard(action: &str, title: &str, enabled: bool, shown: bool) {
     }
 }
 
-/// Rune's view answers the standard actions, so AppKit asks it whether each is offered.
+/// Rune's view (its class is `RuneView` at rev `591bc51`; recheck the name when Rune is updated: with
+/// another one nothing here says so, and no standard item greys) answers the standard actions, so
+/// AppKit asks it whether each is offered.
 fn hook() {
     if HOOKED.get() {
         return;
     }
-    let Some(class) = AnyClass::get(c"WinitView") else { return };
+    let Some(class) = AnyClass::get(c"RuneView") else { return };
     // SAFETY: main thread; the function has the ABI of `-(BOOL)validateMenuItem:(NSMenuItem *)item`.
     // Adding never replaces a method the class has.
     unsafe { class_addMethod(class, sel!(validateMenuItem:), validate as *const c_void, c"B@:@".as_ptr()) };
