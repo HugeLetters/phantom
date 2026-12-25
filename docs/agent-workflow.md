@@ -103,10 +103,10 @@
       A conflict means rebase. A known flake gets one rerun
       (`gh run rerun --failed`); a second failure is real, or goes to its flake issue with the log.
       Don't merge on a red macOS job: a failure there is a failure. If it gets no runner (cancelled
-      with no steps run), rerun it once; if that gets none either, run the macOS part once,
-      headless, on the Mac (warm since #1382):
-      `PHANTOM_HEAVY_WHERE=mac scripts/heavy.sh <seconds> cargo nextest run --workspace`, then
-      `cargo test -p gui --test appkit --test open_events`. Say so in the PR.
+      with no steps run), `scripts/land.sh` merges a PR that touches only the interface or docs, and
+      nothing made for the Mac (`scripts/without-mac.sh`), without it: the Linux job ran the same
+      tests, and master's CI runs them on a Mac after the merge. Any other PR waits: rerun the job
+      until it gets a runner. A run on our own Mac doesn't count for the merge.
    3. *Master CI:* after every merge the same workflow runs the long runs again. A failure
       reaches the desk through the existing automation. Run a long run locally only to reproduce
       a CI failure, with its seed (`PROPTEST_CASES` as in CI).
