@@ -682,6 +682,190 @@ async fn a_file_set_off_as_others_are_granted_to_a_running_torrent_is_dropped_at
     until_actor(&engine, "librqbit gets the rest", move |a| gets(a, id) == Some([1, 2].into())).await;
     engine.stop().await;
 }
+/// A pack of three files of four pieces each that a seeder has, which the engine meets once `open` is sent or
+/// dropped, and a leecher with nothing of it yet, which it meets at its next start.
+struct Swarm {
+    seeder: Arc<librqbit::Session>,
+    leecher: Arc<librqbit::Session>,
+    torrent: Vec<u8>,
+    open: std::sync::mpsc::Sender<()>,
+    /// Each file's bytes, by name.
+    files: BTreeMap<String, Vec<u8>>,
+}
+
+impl Swarm {
+    async fn start(dir: &Path) -> Self {
+        use librqbit::{AddTorrent, AddTorrentOptions, CreateTorrentOptions, ListenerOptions, SessionOptions};
+        let quiet = |at: PathBuf| async move {
+            let options = SessionOptions {
+                dht: None,
+                disable_trackers: true,
+                disable_local_service_discovery: true,
+                listen: Some(ListenerOptions { listen_addr: ([127, 0, 0, 1], 0).into(), ..Default::default() }),
+                ..Default::default()
+            };
+            librqbit::Session::new_with_opts(at, options).await.unwrap()
+        };
+        let pack = dir.join("seed/pack");
+        std::fs::create_dir_all(&pack).unwrap();
+        let mut files = BTreeMap::new();
+        for n in 0..3 {
+            let bytes: Vec<u8> = (0..4 * PIECE).map(|i| ((i * 7 + i / 251 + n * 31) % 255 + 1) as u8).collect();
+            std::fs::write(pack.join(format!("f{n}")), &bytes).unwrap();
+            files.insert(format!("f{n}"), bytes);
+        }
+        let (seeder, leecher) = (quiet(dir.join("seeder")).await, quiet(dir.join("leecher")).await);
+        let (held, open) = tracker_held(seeder.listen_addr().unwrap().port());
+        let trackers = vec![held, tracker(leecher.listen_addr().unwrap().port())];
+        let options = CreateTorrentOptions { trackers, piece_length: Some(PIECE as u32), ..Default::default() };
+        let spawner = librqbit::spawn_utils::BlockingSpawner::new(2);
+        let torrent = librqbit::create_torrent(&pack, options, &spawner).await.unwrap().as_bytes().unwrap().to_vec();
+        let options = AddTorrentOptions { overwrite: true, output_folder: Some(pack.to_str().unwrap().into()), ..Default::default() };
+        let seeding = seeder.add_torrent(AddTorrent::from_bytes(torrent.clone()), Some(options)).await.unwrap().into_handle().unwrap();
+        assert!(eventually(20, || seeding.stats().finished && seeding.live().is_some()).await, "the seeder has everything");
+        Self { seeder, leecher, torrent, open, files }
+    }
+
+    fn source(&self) -> AddSource {
+        AddSource::TorrentFile(self.torrent.clone())
+    }
+
+    /// What's in `folder` of its files, by name.
+    fn read(&self, folder: &Path) -> BTreeMap<String, Vec<u8>> {
+        self.files.keys().filter_map(|name| Some((name.clone(), std::fs::read(folder.join(name)).ok()?))).collect()
+    }
+}
+
+/// [`tracker`], its first answer held until the sender is sent to or dropped.
+fn tracker_held(port: u16) -> (String, std::sync::mpsc::Sender<()>) {
+    let tracker = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let announce = format!("http://{}/announce", tracker.local_addr().unwrap());
+    let (open, opened) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        let mut body = b"d8:intervali60e5:peers6:\x7f\x00\x00\x01".to_vec();
+        body.extend(port.to_be_bytes());
+        body.push(b'e');
+        let mut held = true;
+        for stream in tracker.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let _ = stream.read(&mut [0; 2048]);
+            if std::mem::take(&mut held) {
+                let _ = opened.recv();
+            }
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&body));
+        }
+    });
+    (announce, open)
+}
+
+/// One file a slice from now on: a slice that leaves files for the next lets go of those it opened.
+async fn one_file_a_slice(engine: &Engine) {
+    engine.inspect(|a| a.hooks.slice = Some(Duration::ZERO)).await;
+}
+
+/// A file an earlier slice of a grant opened is let go of as that slice ends, and opened again when it's first
+/// used: a peer's pieces are written into each, and once the torrent is started again, another peer is sent each.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_an_earlier_slice_let_go_of_are_downloaded_into_and_sent_from() {
+    use librqbit::{AddTorrent, AddTorrentOptions};
+    let dir = temp();
+    let swarm = Swarm::start(dir.path()).await;
+    let engine = engine(dir.path()).await;
+    one_file_a_slice(&engine).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, swarm.source(), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    starts(&engine, id).await;
+    assert_eq!(held_open(&engine, id).await, 1, "the last slice's alone is open");
+    // The seeder is met only now: every write into the other two opens its file again.
+    swarm.open.send(()).unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(swarm.read(&downloads.join("pack")) == swarm.files, "downloaded whole");
+    swarm.seeder.stop().await;
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    until(&engine, id, |s| matches!(s, Status::Done { .. })).await;
+    let leech = dir.path().join("leech");
+    std::fs::create_dir_all(&leech).unwrap();
+    let options = AddTorrentOptions { output_folder: Some(leech.to_str().unwrap().into()), ..Default::default() };
+    let leeching =
+        swarm.leecher.add_torrent(AddTorrent::from_bytes(swarm.torrent.clone()), Some(options)).await.unwrap().into_handle().unwrap();
+    // Granted again a file a slice, and read from by the leecher.
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    assert!(eventually(20, || leeching.stats().finished).await, "the leecher is sent everything");
+    assert!(swarm.read(&leech) == swarm.files, "sent whole");
+    engine.stop().await;
+    swarm.leecher.stop().await;
+}
+
+/// One of those replaced by a person before its first use isn't taken for the torrent's: a peer's pieces for it
+/// are kept aside, the person's bytes stay, and the size check finds Files don't match.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_an_earlier_slice_let_go_of_replaced_before_its_first_use_isnt_written() {
+    let dir = temp();
+    let swarm = Swarm::start(dir.path()).await;
+    let engine = engine(dir.path()).await;
+    one_file_a_slice(&engine).await;
+    let id = add(&engine, &dir.path().join("downloads"), swarm.source(), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    starts(&engine, id).await;
+    assert_eq!(held_open(&engine, id).await, 1, "the last slice's alone is open");
+    let theirs = vec![9; 4 * PIECE];
+    let (put, open) = (theirs.clone(), swarm.open.clone());
+    // All in one turn of the actor's, so no size check comes between: the person's file is put, the seeder met,
+    // and its pieces for that file written.
+    let (aside, path) = engine
+        .inspect(move |a| {
+            let torrent = &a.torrents[&id];
+            let path = torrent.record.paths()[0].clone();
+            let other = path.with_extension("theirs");
+            std::fs::write(&other, &put).unwrap();
+            std::fs::rename(&other, &path).unwrap();
+            open.send(()).unwrap();
+            let storage = a.factory.storage().torrent(&torrent.record.info_hash);
+            let began = std::time::Instant::now();
+            while !storage.slots.parts().has(0) && began.elapsed() < Duration::from_secs(15) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            (storage.slots.parts().has(0), path)
+        })
+        .await;
+    assert!(aside, "what the peer sent of it is kept aside");
+    assert!(std::fs::read(&path).unwrap() == theirs, "the person's bytes stay");
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert!(std::fs::read(&path).unwrap() == theirs, "and after the size check");
+    engine.stop().await;
+}
+
+/// The drive doesn't answer as one of those is opened again for a peer's write: that write alone waits. The actor
+/// goes on, and so do a torrent elsewhere and one on the same drive.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_silent_at_the_first_use_of_a_file_let_go_of_holds_up_no_other_torrent() {
+    let dir = temp();
+    let swarm = Swarm::start(dir.path()).await;
+    let held = engine_holding(dir.path(), At::Making, LATER).await;
+    one_file_a_slice(&held.engine).await;
+    let folder = held.downloads.join("in");
+    let opening = Opens(super::super::in_use::hold_again(&folder));
+    swarm.open.send(()).unwrap();
+    let id = add(&held.engine, &folder, swarm.source(), false).await.unwrap().id;
+    assert!(eventually(15, || opening.0.waiting()).await, "a write waits to open its file again");
+    for other in [held.elsewhere, held.beside] {
+        let answer = tokio::time::timeout(ANSWERED_WITHIN, held.engine.command(other, TorrentCommand::Pause)).await;
+        answer.expect("answered while the write waits").unwrap();
+        wait_for(&held.engine, other, Status::Done { reached: None }).await;
+    }
+    assert_eq!(held.engine.inspect(move |a| a.torrents[&id].started).await, 1, "the actor answers");
+    assert!(opening.0.waiting(), "the write waits still");
+    opening.0.hold(false);
+    wait_for(&held.engine, id, Status::Seeding).await;
+    assert!(swarm.read(&folder.join("pack")) == swarm.files, "downloaded whole");
+    held.engine.stop().await;
+}
 /// The disk full at a file of a later slice: an Error that says so, what was made still the torrent's.
 // macOS only: the disk is an image `hdiutil` makes.
 #[cfg(target_os = "macos")]
