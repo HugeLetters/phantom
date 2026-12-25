@@ -137,11 +137,12 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     if let Some(torrent) = shown_torrent(&s.table, &s.torrents, &s.pane).filter(|_| connected) {
         let files = torrent.content.map(|_| s.pane.details.as_ref().filter(|d| d.id == torrent.id).map_or(1, |d| d.files.len()));
         let header = details::header_room(ui);
-        if layout::pane_most(room) >= layout::pane_least(header) {
+        if layout::pane_most(room, sp.divider) >= layout::pane_least(header) {
             s.screen.pane_opened.set(false);
         }
         let opened = s.screen.pane_opened.get();
-        let pane = layout::pane_with(room, details::content(torrent, files), s.prefs.dragged(), s.torrents.len(), opened, header);
+        let pane =
+            layout::pane_with(room, details::content(torrent, files), s.prefs.dragged(), s.torrents.len(), opened, header, sp.divider);
         let shape = PaneShape { header: pane.header, width };
         // Keyed by the torrent: another one's pane takes this marker away, and the focus that was
         // in the pane (its files, its Rename field, Copy on Info) goes to the list's selected row
@@ -222,8 +223,9 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
 /// from a collapsed pane opens it at its least, over them); let
 /// go, its height is kept (`gui.json`).
 fn divider(ui: &Ui, room: f32, height: f32, least: f32) -> El {
-    let clamp = move |h: f32| h.clamp(least, layout::pane_most(room).max(least));
-    ui.divider(ui.spacing().divider).key("divider").on_drag(move |s: &mut Phantom, d: &mut Drag, _: &mut Tx| match d.phase {
+    let tall = ui.spacing().divider;
+    let clamp = move |h: f32| h.clamp(least, layout::pane_most(room, tall).max(least));
+    ui.divider(tall).key("divider").on_drag(move |s: &mut Phantom, d: &mut Drag, _: &mut Tx| match d.phase {
         Phase::Down => {
             d.data = height;
             s.screen.pane_opened.set(true);

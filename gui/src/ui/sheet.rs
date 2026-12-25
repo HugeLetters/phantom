@@ -512,7 +512,8 @@ impl Ui {
         self.surface(&data, parts, acts, layer);
     }
 
-    /// A card of rows on the window, keyed `key`, with a hairline between each: `rows` are built for
+    /// A card of rows on the window, keyed `key`, with a hairline between each, or the look's
+    /// [`crate::style::Spacing::card_gap`] where it has one: `rows` are built for
     /// [`Ground::Panel`].
     pub fn card<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R) -> El {
         let ui = self.on(Ground::Panel);
@@ -540,9 +541,10 @@ impl Ui {
                 card = card.child(col().w_full().px(self.spacing.s2).fill(k.c.page).child(line));
             } else {
                 if !header_before {
-                    card = card.child(
-                        col().w_full().px(self.spacing.s2).child(el().h(1.0).mx(self.spacing.s4).fill(k.c.border_weak).a11y_hidden()),
-                    );
+                    card = card.child(match self.spacing.card_gap {
+                        gap if gap > 0.0 => el().w_full().h(gap).a11y_hidden(),
+                        _ => col().w_full().px(self.spacing.s2).child(el().h(1.0).mx(self.spacing.s4).fill(k.c.border_weak).a11y_hidden()),
+                    });
                 }
                 let row = col().w_full().px(self.spacing.s2).child(line);
                 card = card.child(self.backdrop(&format!("{key}-{i}"), Backing::Row, false, row));

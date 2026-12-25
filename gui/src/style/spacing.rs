@@ -42,7 +42,7 @@ pub struct Spacing {
     pub cell_pad: f32,
     /// The status bar's notice line, a button.
     pub status_line: f32,
-    /// The divider between the list and the pane.
+    /// The divider between the list and the pane, which the model lays the pane out with.
     pub divider: f32,
     /// The pane's header: the name's line and the path's under it.
     pub pane_name_line: f32,
@@ -72,6 +72,9 @@ pub struct Spacing {
     pub toggle_inset: f32,
     /// A dialog's dismiss button: the side of its square.
     pub dismiss: f32,
+    /// The room between a card's rows (Settings), for a style that draws each on a background of its own: with
+    /// any, no hairline is drawn between them. Phantom's rows touch.
+    pub card_gap: f32,
     /// A settings line, and a cell of a line with a control for each half.
     pub setting_row: f32,
     pub halves_cell: f32,
@@ -135,6 +138,7 @@ impl Spacing {
             count_pad: 9.0,
             toggle_inset: 1.0,
             dismiss: 20.0,
+            card_gap: 0.0,
             setting_row: 36.0,
             halves_cell: 44.0,
             join_cell: 46.0,
@@ -166,7 +170,7 @@ mod tests {
         assert_eq!((t.palette_row, t.palette_section), (28.0, 24.0));
         assert_eq!((t.palette_icon, t.count_h, t.count_min_w, t.count_pad, t.toggle_inset), (14.0, 16.0, 26.0, 9.0, 1.0));
         assert_eq!((t.dismiss, t.setting_row, t.halves_cell, t.join_cell, t.field_text), (20.0, 36.0, 44.0, 46.0, 8.0));
-        assert_eq!(t.field_margin, Sides::default());
+        assert_eq!((t.card_gap, t.field_margin), (0.0, Sides::default()));
         let kit = rune_kit::TableStyle::from_kit(&rune_kit::Kit::neutral(false));
         assert_eq!((t.row, t.table_header, t.cell_pad), (kit.row_height, kit.header_height, kit.cell_pad), "the kit's table");
     }
