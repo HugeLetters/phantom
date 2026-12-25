@@ -453,9 +453,12 @@ impl Storage {
         if let Some(torrent) = torrents.get(info_hash) {
             return torrent.clone();
         }
-        let slots = Slots::new(Parts::new(self.parts_of(info_hash)), self.in_use.clone());
+        #[cfg_attr(not(test), expect(unused_mut, reason = "a test's hook"))]
+        let mut slots = Slots::new(Parts::new(self.parts_of(info_hash)), self.in_use.clone());
         #[cfg(test)]
-        let slots = Slots { hook: self.hook.clone(), ..slots };
+        {
+            slots.hook = self.hook.clone();
+        }
         let slots = Arc::new(slots);
         let torrent = Arc::new(Torrent { slots, ..Torrent::default() });
         torrents.insert(info_hash.to_owned(), torrent.clone());
