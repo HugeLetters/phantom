@@ -547,8 +547,10 @@ async fn kept_bytes_slow_to_write_into_their_file_are_written_once() {
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     starts(&engine, id).await;
     assert_eq!(writes.load(SeqCst), 1, "written once");
-    // A torrent of one file has it at its own name.
-    assert_eq!(std::fs::read(downloads.join("pack")).unwrap()[..4], [1; 4]);
+    let path = engine.inspect(move |a| a.torrents[&id].record.paths()[0].clone()).await;
+    assert_eq!(std::fs::read(path).unwrap()[..4], [1; 4], "in the file");
+    let kept = engine.inspect(move |a| a.factory.storage().torrent(&a.torrents[&id].record.info_hash).slots.parts().has(0)).await;
+    assert!(!kept, "and kept aside no more");
     engine.stop().await;
 }
 
@@ -598,8 +600,8 @@ async fn a_torrent_paused_as_its_last_slice_answers_late_keeps_no_file_open() {
     let at = downloads.clone();
     assert!(eventually(20, || drives::ask(&at, || ()).is_ok()).await, "the slice is over");
     settled(&engine).await;
-    // A torrent of one file has it at its own name.
-    assert_eq!(std::fs::metadata(downloads.join("pack")).unwrap().len(), PIECE as u64, "granted");
+    let path = engine.inspect(move |a| a.torrents[&id].record.paths()[0].clone()).await;
+    assert_eq!(std::fs::metadata(path).unwrap().len(), PIECE as u64, "granted");
     assert_eq!(held_open(&engine, id).await, 0);
     assert_eq!(engine.inspect(move |a| a.torrents[&id].started).await, 0);
     assert_eq!(find(&engine, id).await.status, Status::Paused);
