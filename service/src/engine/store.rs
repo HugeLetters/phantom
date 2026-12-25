@@ -1068,6 +1068,7 @@ impl Store {
             let has_torrent = before.is_some_and(|b| b.torrent);
             let torrent = record.info.as_ref().filter(|_| !has_torrent).map(|i| i.bytes.clone());
             if torrent.is_some() || before.is_none_or(|b| b.record != json) {
+                super::slots::COUNTS[5].0.fetch_add(json.len() as u64, std::sync::atomic::Ordering::Relaxed);
                 changed.push((record.info_hash.clone(), json.clone(), torrent));
             }
             next.rows.insert(record.info_hash.clone(), Row { record: json, torrent: has_torrent || record.info.is_some() });

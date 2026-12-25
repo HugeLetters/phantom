@@ -500,64 +500,61 @@ fn torrent_of_len(count: usize, len: u64) -> AddSource {
     file.extend(b"ee");
     AddSource::TorrentFile(file)
 }
-/// How long one grant holds up everything, on a drive that takes `PER_FILE_MS` (5) to write each of `FILES` (3000)
-/// files. Run by hand: `cargo nextest run -p service --run-ignored only -E 'test(/a_slow_drives_grant/)' --no-capture`.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "a measurement"]
-async fn a_slow_drives_grant_measured() {
-    let env = |name: &str, or: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
-    let (files, per_file) = (env("FILES", 3000), Duration::from_millis(env("PER_FILE_MS", 5)));
-    for running in [false, true] {
-        let dir = temp();
-        let is_slow = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let slows = is_slow.clone();
-        let slow: super::super::storage::Hook = Arc::new(move |now| {
-            if now == At::Growing && slows.load(std::sync::atomic::Ordering::SeqCst) {
-                std::thread::sleep(per_file);
-            }
-        });
-        let factory = Factory::new(Arc::new(super::super::files::init_in)).with_hook(slow);
-        let engine = Arc::new(engine_factory(dir.path(), factory).await);
-        let elsewhere = add(&engine, &dir.path().join("other"), complete_torrent_in(dir.path(), "other", 7).await, true).await.unwrap().id;
-        wait_for(&engine, elsewhere, Status::Done { reached: None }).await;
-        let id = add(&engine, &dir.path().join("downloads"), torrent_of(files as usize), true).await.unwrap().id;
-        wait_for(&engine, id, Status::Paused).await;
-        let rest: Vec<usize> = (1..files as usize).collect();
-        if running {
-            runs_with_the_first(&engine, id, files as usize).await;
+async fn counted(files: usize, asks: bool) {
+    use super::super::slots::{COUNTS, WHAT};
+    use std::sync::atomic::Ordering::SeqCst;
+    let per_file = Duration::from_millis(5);
+    let dir = temp();
+    let slow: super::super::storage::Hook = Arc::new(move |now| {
+        if now == At::Growing {
+            std::thread::sleep(per_file);
         }
-        is_slow.store(true, std::sync::atomic::Ordering::SeqCst);
-        let begun = std::time::Instant::now();
-        let command = match running {
-            true => TorrentCommand::SetPriority { files: rest, priority: Priority::Normal },
-            false => TorrentCommand::Resume,
-        };
-        let sent = tokio::spawn(engine.sent(id, command).await);
-        let (mut waits, mut commands) = (Vec::new(), Vec::new());
-        loop {
-            let asked = std::time::Instant::now();
-            let done =
-                engine.inspect(move |a| if running { a.torrents[&id].chosen_running == 1 } else { a.torrents[&id].started == 1 }).await;
-            waits.push(asked.elapsed());
-            if done {
-                break;
-            }
+    });
+    let engine = Arc::new(engine_factory(dir.path(), Factory::new(Arc::new(super::super::files::init_in)).with_hook(slow)).await);
+    let elsewhere = add(&engine, &dir.path().join("other"), complete_torrent_in(dir.path(), "other", 7).await, true).await.unwrap().id;
+    wait_for(&engine, elsewhere, Status::Done { reached: None }).await;
+    let id = add(&engine, &dir.path().join("downloads"), torrent_of(files), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    COUNTS.iter().for_each(|(n, ns)| {
+        n.store(0, SeqCst);
+        ns.store(0, SeqCst);
+    });
+    let begun = std::time::Instant::now();
+    let sent = tokio::spawn(engine.sent(id, TorrentCommand::Resume).await);
+    let mut commands = Duration::ZERO;
+    let mut sends = 0;
+    loop {
+        if engine.inspect(move |a| a.torrents[&id].started == 1).await {
+            break;
+        }
+        if asks {
             let asked = std::time::Instant::now();
             engine.command(elsewhere, TorrentCommand::SetPriority { files: vec![0], priority: Priority::High }).await.unwrap();
-            commands.push(asked.elapsed());
+            commands += asked.elapsed();
+            sends += 1;
+        } else {
+            tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        let started = begun.elapsed();
-        sent.await.unwrap().unwrap();
-        waits.sort();
-        commands.sort();
-        println!(
-            "MEASURED running={running} files={files} per_file={per_file:?}: granted in {started:?}; the actor held {:?} at most; \
-             a command elsewhere waited {:?} at most, {:?} in the middle, of {}",
-            waits.last().unwrap(),
-            commands.last(),
-            commands.get(commands.len() / 2),
-            commands.len()
-        );
-        engine.stop().await;
     }
+    println!("COUNTED files={files} asks={asks}: {:?} in all; {sends} commands waited {commands:?} in all", begun.elapsed());
+    for (what, (n, ns)) in WHAT.iter().zip(&COUNTS) {
+        println!("COUNTED   {what}: {} in {:?}", n.load(SeqCst), Duration::from_nanos(ns.load(SeqCst)));
+    }
+    sent.await.unwrap().unwrap();
+    engine.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn count_3000_quiet() {
+    counted(3000, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn count_3000_asked() {
+    counted(3000, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn count_20000_quiet() {
+    counted(20000, false).await;
 }

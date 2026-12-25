@@ -1479,13 +1479,14 @@ impl Actor {
         // writes into it; one that isn't its own to write keeps what's written aside, and stops nothing.
         let stubs: BTreeMap<usize, PathBuf> = torrent.record.stub_paths().into_iter().collect();
         let (asked, its_stubs) = (granting.asked.clone(), stubs.clone());
-        let granted = drives::ask(&destination, move || (storage.grant(&hash, &granting, &files, &its_stubs, &mut so_far, slice), so_far));
+        let granted = super::slots::counted(3, 1, || {
+            drives::ask(&destination, move || (storage.grant(&hash, &granting, &files, &its_stubs, &mut so_far, slice), so_far))
+        });
         // Its drive doesn't answer: granted at a later event, once it does, as one busy is.
         if granted.is_err() {
             asked.give_up();
         }
-        // What it made is noted before librqbit is let write, and before anything else is done to the torrent.
-        self.note_made(id);
+        super::slots::counted(4, 1, || self.note_made(id));
         let Ok((all, so_far)) = granted else { return Ok(false) };
         if !all {
             self.grant_later(id, so_far);
@@ -2064,10 +2065,11 @@ impl Actor {
             return;
         }
         self.note_made(id);
-        let seen = self.size_checked(id);
+        let files = self.torrents.get(&id).and_then(|t| t.record.info.as_ref()).map_or(0, |i| i.files.len() as u64);
+        let seen = super::slots::counted(6, files, || self.size_checked(id));
         #[cfg(test)]
         self.hooks.size_check();
-        self.size_check_files(id, seen.as_ref());
+        super::slots::counted(6, 0, || self.size_check_files(id, seen.as_ref()));
         #[cfg(test)]
         self.hooks.size_check();
         let Some(seen) = seen else { return };
@@ -3040,7 +3042,7 @@ impl Actor {
 
     /// Saves the records, as [`Actor::save`]: an error if it can't, for a save something relies on.
     pub(super) fn try_save(&self) -> Result<()> {
-        self.store.save(self.torrents.values().map(|t| &t.record))
+        super::slots::counted(5, 0, || self.store.save(self.torrents.values().map(|t| &t.record)))
     }
 }
 

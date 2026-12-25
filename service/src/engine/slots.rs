@@ -69,6 +69,25 @@ pub(super) struct Slots {
     pub(super) hook: Option<super::storage::Hook>,
 }
 
+/// What was counted, and the time it took: (count, ns) each.
+pub(super) static COUNTS: [(AtomicU64, AtomicU64); 7] = [const { (AtomicU64::new(0), AtomicU64::new(0)) }; 7];
+pub(super) const WHAT: [&str; 7] = [
+    "looks for a noted file",
+    "looks at files granted before",
+    "files granted",
+    "slices, on the actor",
+    "notes made",
+    "saves (count is bytes)",
+    "size checks (count is files)",
+];
+pub(super) fn counted<T>(what: usize, n: u64, f: impl FnOnce() -> T) -> T {
+    let begun = Instant::now();
+    let it = f();
+    COUNTS[what].0.fetch_add(n, Ordering::Relaxed);
+    COUNTS[what].1.fetch_add(begun.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    it
+}
+
 /// Whether the actor still waits for a slice of a grant (#1407). One it gave up on, its drive silent, can end
 /// much later, its torrent gone by then: from then on it records nothing, makes no other file, and neither
 /// writes into a file nor lengthens it.
@@ -551,13 +570,13 @@ impl Granting {
     /// now. The last looks whether each granted before is still the file at its path. On the drive's thread.
     pub fn grant(&self, slots: &Slots, files: &BTreeSet<usize>, so_far: &mut Granted, left: &mut Left) -> bool {
         let (before, rest): (Vec<usize>, Vec<usize>) = files.iter().partition(|i| so_far.has(**i));
-        let gone = files.iter().any(|i| self.noted.contains_key(i) && slots.nothing_at(*i));
+        let gone = files.iter().any(|i| self.noted.contains_key(i) && counted(0, 1, || slots.nothing_at(*i)));
         for i in rest {
             if (left.begun && left.left.is_zero()) || self.asked.keep(|| ()).is_err() {
                 return false;
             }
             let begun = Instant::now();
-            if let Some(Err(why)) = self.want(i, gone).map(|want| slots.grant(i, &want)) {
+            if let Some(Err(why)) = self.want(i, gone).map(|want| counted(2, 1, || slots.grant(i, &want))) {
                 so_far.refused.push((i, why));
             }
             so_far.done.insert(i);
@@ -565,7 +584,7 @@ impl Granting {
         }
         for i in before {
             if !so_far.refused.iter().any(|(refused, _)| *refused == i)
-                && let Some(why) = slots.went(i)
+                && let Some(why) = counted(1, 1, || slots.went(i))
             {
                 so_far.refused.push((i, why));
             }
