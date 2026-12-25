@@ -1857,8 +1857,9 @@ async fn a_file_emptied_from_the_trash_stays_gone_and_the_rest_comes_back() {
     }
     assert_eq!(stayed_of(engine.undo().await), [("a.bin".to_owned(), proto::Stayed::Emptied)]);
     assert!(!file(dir.path(), "a.bin").exists() && file(dir.path(), "b.bin").exists() && file(dir.path(), "c.bin").exists());
-    until(&engine, id, |s| *s != Status::Checking).await;
-    assert!(matches!(find(&engine, id).await.status, Status::MissingFiles), "{:?}", find(&engine, id).await.status);
+    // Once its grant has found it gone, if it takes several slices (#1407).
+    wait_for(&engine, id, Status::MissingFiles).await;
+    assert!(!file(dir.path(), "a.bin").exists(), "not made again");
     engine.stop().await;
 }
 
@@ -4931,7 +4932,8 @@ async fn undo_after_some_files_left_the_trash_goes_ahead_with_the_folder_that_is
     assert!(!file(dir.path(), "b.bin").exists(), "not made again");
     engine.command(id, TorrentCommand::Check).await.unwrap();
     wait_for(&engine, id, Status::Downloading).await;
-    assert!(file(dir.path(), "b.bin").exists(), "the person's Check gets it from nothing");
+    // By its grant, which can take several slices after that shows (#1407).
+    assert!(eventually(10, || file(dir.path(), "b.bin").exists()).await, "the person's Check gets it from nothing");
     engine.stop().await;
 }
 
