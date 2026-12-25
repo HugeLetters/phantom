@@ -182,6 +182,20 @@ switches when the new bar shows. Neither has an effect of its own.
   on paper. Hovered, its copies are paper and red; pressed, it wipes to paper with deep red letters
   (desk 8d7cc379). Scene `phantom-thieves-dialog-34` with `P5_DESTR=4` draws it.
 
+### Icons
+
+Solid shapes cut from paper (the user, desk 075e3cdc, 2026-12-25): straight cuts, no two edges
+parallel, strokes thicker at one end, one sign an icon, cut through so the ground shows in it.
+Warning and Error are the notices' star, and the sun, moon and half disc are the approved chips'.
+An icon takes the colour the screen gives it: off, muted and toned ones too. The app draws them in
+`gui/src/style/thieves/icons.rs`.
+
+Text characters and the kit's own marks are not icons and stay as Phantom draws them: the folder
+path's and the notice's ›, the status bar's ↓ and ↑, ☀ and ☾ after a theme's name in the palette,
+the × that removes an added app icon, and the kit's disclosure and submenu arrows and sort mark.
+
+The icon buttons drawn beside the icons in that round aren't decided.
+
 ### Text field
 
 - **Rest:** a paper slab cut on the slant with a black rim over a black shadow, black text, grey
