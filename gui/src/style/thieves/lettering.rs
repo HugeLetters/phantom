@@ -221,6 +221,11 @@ pub(super) fn width(glyphs: &[Glyph]) -> f32 {
     glyphs.iter().map(|g| g.width).sum()
 }
 
+/// How wide the space `glyphs` end with is, which may hang past a line's end.
+pub(super) fn hanging(glyphs: &[Glyph]) -> f32 {
+    glyphs.last().map_or(0.0, |g| rune::text::advance(&g.text, g.font) - rune::text::advance(g.text.trim_end(), g.font))
+}
+
 /// `glyphs` on lines `room` wide, broken after spaces; a word wider than that has a line of its own.
 pub(super) fn wrap(glyphs: Vec<Glyph>, room: f32) -> Vec<Vec<Glyph>> {
     let mut lines: Vec<Vec<Glyph>> = vec![Vec::new()];
@@ -231,10 +236,7 @@ pub(super) fn wrap(glyphs: Vec<Glyph>, room: f32) -> Vec<Vec<Glyph>> {
         word.push(glyph);
         if ends || glyphs.peek().is_none() {
             let line = lines.last_mut().expect("there's always a line");
-            // The space it ends with may hang past the line.
-            let trailing =
-                word.last().map_or(0.0, |g| rune::text::advance(&g.text, g.font) - rune::text::advance(g.text.trim_end(), g.font));
-            if !line.is_empty() && width(line) + width(&word) - trailing > room {
+            if !line.is_empty() && width(line) + width(&word) - hanging(&word) > room {
                 lines.push(Vec::new());
             }
             lines.last_mut().expect("there's always a line").append(&mut word);

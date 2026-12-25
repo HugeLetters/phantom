@@ -164,7 +164,7 @@ impl Title {
                 let h = lines.len() as f32 * line;
                 Title { text, lines, line, h }
             };
-            let fits = |t: &Title| t.lines.len() <= 2 && t.lines.iter().all(|l| lettering::width(l) <= w + 1.0);
+            let fits = |t: &Title| t.lines.len() <= 2 && t.lines.iter().all(|l| lettering::width(l) - lettering::hanging(l) <= w + 1.0);
             let least = if i + 1 < SIZES.len() { NAME.min(whole) } else { 1 };
             if !fits(&set(least)) && i + 1 < SIZES.len() {
                 continue;
@@ -614,5 +614,26 @@ mod tests {
         d.name_in_title = Some(0..LONG.find(" is already").unwrap());
         let t = Title::fit(&d, 418.0);
         assert!(t.h <= 2.0 * t.line + 1.0 && t.text.contains('…') && t.text.ends_with(" is already in Downloads"), "{}", t.text);
+    }
+
+    /// At every width where the whole title takes two lines, nothing of the name is cut: the space a
+    /// line ends with hangs past the bar, and takes no room from the name.
+    #[test]
+    fn a_name_is_cut_only_when_the_whole_title_takes_more_than_two_lines() {
+        let title = "debian-13.7.0-amd64-netinst.iso is already in Clash";
+        let mut d = data(title, (960.0, 600.0), SurfacePlace::Dialog);
+        d.name_in_title = Some(0..title.find(" is already").unwrap());
+        let line = (SIZES[0] * 1.1).round();
+        let mut whole = 0;
+        for w in 300..700 {
+            let w = w as f32;
+            let lines = lettering::wrap(lettering::glyphs(title, title, Base::Geometric, SIZES[0], line), w);
+            let widest = lines.iter().map(|l| lettering::width(l) - lettering::hanging(l)).fold(0.0, f32::max);
+            if lines.len() <= 2 && widest <= w {
+                whole += 1;
+                assert_eq!(Title::fit(&d, w).text, title, "{w} wide");
+            }
+        }
+        assert!(whole > 100, "{whole} widths have room for it");
     }
 }
