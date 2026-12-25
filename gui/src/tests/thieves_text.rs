@@ -178,13 +178,16 @@ fn miscut<S: 'static>(rt: &Runtime<S>) -> Vec<String> {
         if e.text_cut && (text.contains('/') || text.contains('…')) {
             wrong.push(format!("{text:?} is cut again: {}", tail(&e.path)));
         }
-        // What a button, a switch or a text field draws past itself is its own.
+        let above = || std::iter::successors(e.parent, |&at| elements[at].parent).map(|at| &elements[at]);
+        // What a button, a switch, a choice of two or a text field draws past itself is its own.
+        if above().any(|p| p.test_id.as_deref() == Some(crate::ui::wiring::WIRED)) {
+            continue;
+        }
         if e.path.contains("/buttons/") || e.path.contains("-switch/") || e.path.contains("-field/") || e.path.contains("/toolbar/") {
             continue;
         }
         let right = |[x, _, w, _]: [f32; 4]| x + w;
-        let around = std::iter::successors(e.parent, |&at| elements[at].parent).map(|at| &elements[at]).take(6);
-        if let Some(over) = around.map(|p| right(e.rect) - right(p.rect)).find(|&over| over > 0.6) {
+        if let Some(over) = above().take(6).map(|p| right(e.rect) - right(p.rect)).find(|&over| over > 0.6) {
             wrong.push(format!("{text:?} runs {over} out of its place: {}", tail(&e.path)));
         }
     }
