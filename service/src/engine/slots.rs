@@ -70,8 +70,8 @@ pub(super) struct Slots {
 }
 
 /// What was counted, and the time it took: (count, ns) each.
-pub(super) static COUNTS: [(AtomicU64, AtomicU64); 7] = [const { (AtomicU64::new(0), AtomicU64::new(0)) }; 7];
-pub(super) const WHAT: [&str; 7] = [
+pub(super) static COUNTS: [(AtomicU64, AtomicU64); 11] = [const { (AtomicU64::new(0), AtomicU64::new(0)) }; 11];
+pub(super) const WHAT: [&str; 11] = [
     "looks for a noted file",
     "looks at files granted before",
     "files granted",
@@ -79,6 +79,10 @@ pub(super) const WHAT: [&str; 7] = [
     "notes made",
     "saves (count is bytes)",
     "size checks (count is files)",
+    "messages of files changed, whole",
+    "size check ticks, whole",
+    "poll ticks, whole",
+    "GrantOn, whole",
 ];
 pub(super) fn counted<T>(what: usize, n: u64, f: impl FnOnce() -> T) -> T {
     let begun = Instant::now();

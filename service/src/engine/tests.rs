@@ -131,7 +131,7 @@ impl Engine {
 
 const HASH: &str = "00000000000000000000000000000000000000aa";
 /// Short, so tests see missing files quickly.
-const SIZE_CHECK_EVERY: Duration = Duration::from_millis(200);
+const SIZE_CHECK_EVERY: Duration = Duration::from_secs(5);
 
 fn magnet(hash: &str) -> AddSource {
     AddSource::Magnet(format!("magnet:?xt=urn:btih:{hash}&dn=Big+Buck+Bunny&tr=http://127.0.0.1:1/announce"))

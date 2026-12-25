@@ -821,9 +821,9 @@ impl Actor {
                     self.move_copied(copied).await;
                     self.run_steps().await;
                 }
-                _ = poll.tick(), if lands && self.polling() => self.poll_tick().await,
+                _ = poll.tick(), if lands && self.polling() => { let begun = std::time::Instant::now(); self.poll_tick().await; let c = &super::slots::COUNTS[9]; c.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed); c.1.fetch_add(begun.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed); },
                 _ = size_checks.tick(), if lands => {
-                    self.size_check_tick().await;
+                    { let begun = std::time::Instant::now(); self.size_check_tick().await; let c = &super::slots::COUNTS[8]; c.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed); c.1.fetch_add(begun.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed); };
                     #[cfg(test)]
                     if self.hooks.killed {
                         return;
@@ -1052,7 +1052,13 @@ impl Actor {
             Message::Claim { id, task, files, reply } => self.claim(id, task, files, reply),
             Message::Probed { probe, taken } => self.probed(&probe, taken),
             Message::FilesChanged(paths) => {
-                self.files_changed(&paths).await;
+                {
+                    let begun = std::time::Instant::now();
+                    self.files_changed(&paths).await;
+                    let c = &super::slots::COUNTS[7];
+                    c.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    c.1.fetch_add(begun.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+                };
                 #[cfg(test)]
                 self.hooks.changed.extend(paths);
                 self.changes_seen += 1;
@@ -1070,7 +1076,13 @@ impl Actor {
                 self.run_steps().await;
             }
             Message::GrantOn { id, ticket } => {
-                self.grant_on(id, &ticket).await;
+                {
+                    let begun = std::time::Instant::now();
+                    self.grant_on(id, &ticket).await;
+                    let c = &super::slots::COUNTS[10];
+                    c.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    c.1.fetch_add(begun.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+                };
                 self.run_steps().await;
             }
             Message::Initialized(id) => {
