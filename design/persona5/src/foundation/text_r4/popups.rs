@@ -6,7 +6,7 @@
 //! `P5_PLAY=keys` opens the palette at [`OPENS`], moves its band by [`MOVES`], as ↓ and ↑ would, and
 //! closes it at [`CLOSES`]: headless frames have no keyboard.
 //!
-//! Palette round 2: `P5_SHEET=A|B|C` is the shape of option 3's sheet ([`Sheet`]); unset, round 1's.
+//! Palette round 3: `P5_SHEET=1|2|3` is the shape of option 3's sheet ([`Sheet`]); unset, round 1's.
 //! With it, `P5_PLAY=keys` moves down the list and then types "appe" ([`DOWN`], [`TYPED`]).
 
 use super::*;
@@ -151,7 +151,7 @@ const OPENS: f32 = 2.0;
 const MOVES: [(f32, i32); 9] = [(2.9, 1), (3.15, 1), (3.4, 1), (3.95, 1), (4.0, 1), (4.05, 1), (4.1, 1), (4.75, -1), (5.0, -1)];
 const CLOSES: f32 = 5.6;
 
-/// Round 2's clip: ↓ down the list, then "appe" typed, then ↓ once.
+/// The clip of rounds 2 and 3: ↓ down the list, then "appe" typed, then ↓ once.
 const DOWN: [f32; 7] = [2.7, 2.95, 3.2, 3.45, 3.7, 3.95, 6.25];
 const TYPED: [(f32, &str); 4] = [(4.55, "a"), (4.95, "ap"), (5.35, "app"), (5.75, "appe")];
 const CLOSES_TYPED: f32 = 6.8;
@@ -163,8 +163,8 @@ fn timeline(t: f32) -> (Result<f32, f32>, usize, f32, String) {
     if env("P5_PLAY").is_none() {
         return (Ok(9.0), env("P5_AT").map_or(0, |v| v.parse().expect("P5_AT")), 9.0, query);
     }
-    let round2 = env("P5_SHEET").is_some();
-    let closes = if round2 { CLOSES_TYPED } else { CLOSES };
+    let typing = env("P5_SHEET").is_some();
+    let closes = if typing { CLOSES_TYPED } else { CLOSES };
     let life = if t < OPENS {
         Err(99.0)
     } else if t < closes {
@@ -172,9 +172,9 @@ fn timeline(t: f32) -> (Result<f32, f32>, usize, f32, String) {
     } else {
         Err(t - closes)
     };
-    let moves: Vec<(f32, i32)> = if round2 { DOWN.iter().map(|&t| (t, 1)).collect() } else { MOVES.to_vec() };
+    let moves: Vec<(f32, i32)> = if typing { DOWN.iter().map(|&t| (t, 1)).collect() } else { MOVES.to_vec() };
     // A keystroke puts the band back on the first row.
-    let typed = TYPED.iter().rfind(|k| round2 && k.0 <= t + 1e-4);
+    let typed = TYPED.iter().rfind(|k| typing && k.0 <= t + 1e-4);
     let from = typed.map_or(0.0, |k| k.0);
     let done = moves.iter().filter(|m| m.0 > from && m.0 <= t + 1e-4);
     let at = done.clone().map(|m| m.1).sum::<i32>() as usize;
@@ -182,122 +182,85 @@ fn timeline(t: f32) -> (Result<f32, f32>, usize, f32, String) {
     (life, at, since, typed.map_or(query, |k| k.1.to_owned()))
 }
 
-// ------------------------------------------------------------------ round 2: the sheet's shape
+// ------------------------------------------------------------------ round 3: the sheet's shape
 
-/// A: straight sides, each at its own angle. B: the notices popover's wandering edge. C: both.
+/// The notices popover's edge (`popover_card`: `jagged(…, 1.4, 36.0, 141)`, rimmed by
+/// `inflate(…, 3.0)`): how far a bend wanders, how often the edge turns, and the rim.
+const AMP: f32 = 1.4;
+const STEP: f32 = 36.0;
+const RIM: f32 = 3.0;
+
+/// 1: the notice's edge. 2: its bends [`DEEP`] times as deep, on a sheet about twice as tall.
+/// 3: its edge, on a sheet slightly out of square.
 #[derive(Clone, Copy, PartialEq)]
 enum Sheet {
-    A,
-    B,
-    C,
+    Notice,
+    Deeper,
+    Tilted,
 }
+const DEEP: f32 = 1.6;
+/// How much further out each of option 3's sides is per point down, and how much its bottom rises
+/// per point to the right: a third of round 2's A.
+const TILT: [f32; 3] = [0.085 / 3.0, 0.035 / 3.0, 0.05 / 3.0];
 
 fn sheet_kind() -> Option<Sheet> {
     env("P5_SHEET").map(|v| match v.as_str() {
-        "A" => Sheet::A,
-        "B" => Sheet::B,
-        "C" => Sheet::C,
+        "1" => Sheet::Notice,
+        "2" => Sheet::Deeper,
+        "3" => Sheet::Tilted,
         _ => panic!("P5_SHEET"),
     })
 }
 
-/// A wandering edge: at each place along it, how far out it bends and how thick the outline is,
-/// straight in between. The places are fixed, never spread over the sheet's height, so a sheet that
-/// grows or shrinks only uncovers or hides bends: none moves.
-type Bends = [(f32, f32, f32)];
-/// Down the left side, from the sheet's top. It starts straight, under the field.
-const LEFT: [(f32, f32, f32); 10] = [
-    (0.0, 0.0, 3.2),
-    (18.0, 0.0, 3.2),
-    (52.0, 4.5, 6.5),
-    (98.0, -2.0, 3.0),
-    (158.0, 3.5, 8.0),
-    (204.0, -2.5, 4.0),
-    (262.0, 5.0, 6.0),
-    (318.0, -1.0, 3.0),
-    (372.0, 3.0, 7.0),
-    (480.0, 0.0, 3.5),
-];
-const RIGHT: [(f32, f32, f32); 10] = [
-    (0.0, 0.0, 3.2),
-    (18.0, 0.0, 3.2),
-    (44.0, -1.5, 3.0),
-    (82.0, 4.5, 7.0),
-    (140.0, -2.0, 3.5),
-    (226.0, 4.0, 8.0),
-    (276.0, -2.5, 3.0),
-    (340.0, 3.5, 6.0),
-    (398.0, -1.0, 3.5),
-    (480.0, 0.0, 3.5),
-];
-/// Along the bottom, from the left; it moves up and down with the sheet's end.
-const BOTTOM: [(f32, f32, f32); 9] = [
-    (-80.0, 0.0, 4.0),
-    (24.0, 3.5, 8.0),
-    (92.0, -3.0, 3.0),
-    (178.0, 2.5, 4.5),
-    (236.0, -2.0, 8.0),
-    (322.0, 4.0, 3.5),
-    (388.0, -2.5, 6.0),
-    (440.0, 2.0, 3.0),
-    (540.0, 0.0, 4.0),
-];
-
-fn along(bends: &Bends, at: f32) -> (f32, f32) {
-    let i = bends.iter().position(|b| b.0 >= at).unwrap_or(bends.len() - 1).max(1);
-    let (a, b) = (bends[i - 1], bends[i]);
-    let k = ((at - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
-    (a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k)
+/// Bend `i` of `side` (0 left, 1 bottom, 2 right), drawn as [`jagged`] draws one: how far along the
+/// edge from its place, and how far out. It depends on nothing else, so a sheet that grows or
+/// shrinks only uncovers or hides bends: none moves.
+fn bend(side: u32, i: u32) -> (f32, f32) {
+    let seed: u32 = env("P5_SEED").map_or(556, |v| v.parse().expect("P5_SEED"));
+    let j = |k: u32| (noise(seed.wrapping_mul(97).wrapping_add(side * 64 + 2 * i + k)) - 0.5) * 2.0 * AMP;
+    (j(1) * 0.5, j(2).abs() - AMP * 0.5)
 }
 
-/// The sheet of a `w`-wide content box ending at `end`: its black face, or with `rim` the outline's
-/// outer edge.
-fn sheet_points(kind: Sheet, w: f32, end: f32, rim: bool) -> Vec<[f32; 2]> {
-    // Each side's x at the top and how much further out it is per point down; the bottom's
-    // clearance under the last row at the right end, and its rise per point to the right.
-    let (left, right, bottom) = match kind {
-        Sheet::A => ((-3.0, 0.085), (6.0, 0.035), (7.0, 0.05)),
-        Sheet::B => ((-9.0, 0.0), (9.0, 0.0), (11.0, 0.0)),
-        Sheet::C => ((-7.0, 0.075), (7.0, 0.03), (10.0, 0.045)),
+/// The black face of the sheet of a `w`-wide card whose rows end at `end`. Its top is behind the
+/// field.
+fn sheet_points(kind: Sheet, w: f32, end: f32) -> Vec<[f32; 2]> {
+    let deep = if kind == Sheet::Deeper { DEEP } else { 1.0 };
+    let [left, right, bottom] = if kind == Sheet::Tilted { TILT } else { [0.0; 3] };
+    let n = (w / STEP).round() as u32;
+    let mut low: Vec<[f32; 2]> = (0..=n)
+        .map(|i| {
+            let (along, out) = bend(1, i);
+            let x = w * i as f32 / n as f32;
+            let along = if i == 0 || i == n { 0.0 } else { along };
+            [x + along, end + 10.0 + out * deep + bottom * (w - x)]
+        })
+        .collect();
+    // The corners bend with their sides too.
+    let (bl, br) = (low[0][1], low[n as usize][1]);
+    low[0][0] = -bend(0, 0).1 * deep - left * bl;
+    low[n as usize][0] = w + bend(2, 0).1 * deep + right * br;
+    let side = |k: u32, corner: f32| {
+        (1..)
+            .map(move |i| {
+                let (along, out) = bend(k, i);
+                (i as f32 * STEP + along, out * deep)
+            })
+            .take_while(move |p| p.0 < corner - 10.0)
     };
-    let torn = kind != Sheet::A;
-    let off = |bends: &Bends, at: f32| {
-        let (out, thick) = if torn { along(bends, at) } else { (0.0, 3.6) };
-        out + if rim { thick } else { 0.0 }
-    };
-    let fl = |y: f32| left.0 - left.1 * y - off(&LEFT, y);
-    let fr = |y: f32| w + right.0 + right.1 * y + off(&RIGHT, y);
-    let g = |x: f32| end + bottom.0 + bottom.1 * (w + 8.0 - x) + off(&BOTTOM, x);
-    let corner = |f: &dyn Fn(f32) -> f32, from: f32| {
-        let mut x = from;
-        for _ in 0..6 {
-            x = f(g(x));
-        }
-        [x, g(x)]
-    };
-    let (bl, br) = (corner(&fl, 0.0), corner(&fr, w));
-    let top = if rim { -3.2 } else { 0.0 };
-    let mut pts = vec![[fl(0.0), top], [fr(0.0), top]];
-    if torn {
-        pts.extend(RIGHT.iter().filter(|b| b.0 > 0.0 && b.0 < br[1] - 1.0).map(|b| [fr(b.0), b.0]));
-    }
-    pts.push(br);
-    if torn {
-        pts.extend(BOTTOM.iter().rev().filter(|b| b.0 > bl[0] + 1.0 && b.0 < br[0] - 1.0).map(|b| [b.0, g(b.0)]));
-    }
-    pts.push(bl);
-    if torn {
-        pts.extend(LEFT.iter().rev().filter(|b| b.0 > 0.0 && b.0 < bl[1] - 1.0).map(|b| [fl(b.0), b.0]));
-    }
+    let mut pts = vec![[0.0, 0.0], [w, 0.0]];
+    pts.extend(side(2, br).map(|(y, out)| [w + out + right * y, y]));
+    pts.extend(low.iter().rev());
+    let mut up: Vec<[f32; 2]> = side(0, bl).map(|(y, out)| [-out - left * y, y]).collect();
+    up.reverse();
+    pts.extend(up);
     pts
 }
 
-/// Round 2's sheet under a `w`-wide card whose rows end at `end`, drawn past the card's box.
+/// Round 3's sheet, rimmed and shadowed as round 1's.
 fn sheet_el(kind: Sheet, w: f32, end: f32) -> El {
-    const PAD: f32 = 60.0;
-    let m = |p: Vec<[f32; 2]>| moved(&p, PAD, PAD);
-    let (face, rim) = (m(sheet_points(kind, w, end, false)), m(sheet_points(kind, w, end, true)));
-    let sh = Shape::new().fill(moved(&rim, 7.0, 6.0), black().alpha(0.8)).fill(rim, paper()).fill(face, black());
+    const PAD: f32 = 40.0;
+    let face = moved(&sheet_points(kind, w, end), PAD, PAD);
+    let sh = Shape::new().fill(moved(&face, 9.0, 8.0), black().alpha(0.8)).fill(inflate(&face, RIM), paper()).fill(face, black());
     let (cw, ch) = (w + 2.0 * PAD, end + 2.0 * PAD);
     at(el().size(cw, ch).child(layer(sh, cw, ch)), -PAD, -PAD)
 }
@@ -473,7 +436,7 @@ fn palette(s: &S) -> El {
         // 3: the field on its own, wider than the lists' torn sheet that drops from behind it.
         _ => {
             let kind = sheet_kind();
-            // Round 2's sheet must end inside the window, its lowest corner and shadow too.
+            // The sheet must end inside a short window, its lowest corner and shadow too.
             let max_h = if kind.is_some() { win_h - 141.0 } else { f32::MAX };
             let (list, lh) = rows(&query, w - 24.0, now, since, max_h);
             let (top, h) = (31.0, lh + 40.0);
@@ -491,8 +454,7 @@ fn palette(s: &S) -> El {
             };
             let card = el().size(w, h).child(sheet).child(at(list, 12.0, 30.0));
             // It comes from behind the field: nothing of it shows over the field's middle.
-            // Round 2's sheet gets wider than the field, so it starts just above the field's foot.
-            let from = PALETTE_Y + if kind.is_some() { 26.0 } else { 12.0 };
+            let from = PALETTE_Y + 12.0;
             let behind = el()
                 .size(win_w, win_h - from)
                 .clip_rounded(0.0)

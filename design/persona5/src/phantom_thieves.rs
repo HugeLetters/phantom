@@ -179,7 +179,7 @@ pub(crate) fn sides(x: f32, w: f32, h: f32, rest: El, pressed: El) -> El {
 /// `button_amounts`). One drawing at every state: a black-rimmed slab on a black shadow. As the
 /// hover comes in, the slab swells, tilts and turns into a drifting living shape, red and cyan
 /// copies of it peek out on either side, and the shadow fades. A press wipes a red face in from
-/// the right; becoming disabled greys the slab and strikes it through in red; the keyboard's focus
+/// the right; becoming disabled greys the slab and strikes it through in dark red; the keyboard's focus
 /// turns the shadow cyan. `key` picks its cut, `state` keeps its springs.
 pub(crate) fn slab_button(s: &S, key: &str, state: &str, label: &str, primary: bool, a: Amounts) -> El {
     slab_with(s, key, state, button_w(label), primary, a, (0.92, 1.0), &|ink, bg| lettered(label, ink, bg, key_seed(label)))
@@ -244,7 +244,7 @@ pub(crate) fn slab_with(
     }
     let mut strike = Shape::new();
     if dis > 0.001 {
-        strike = strike.line([-4.0, h * 0.70], [w + 4.0, h * 0.36], 3.6, LineCap::Butt, red().alpha(dis));
+        strike = strike.line([-4.0, h * 0.70], [w + 4.0, h * 0.36], 3.6, LineCap::Butt, deep().alpha(dis));
     }
     // Rune tweens text color for at least 0.1 s (even with `Spring::NONE`), passing through red on
     // red, so the label would vanish for a moment. Instead both labels are always there, in rest
