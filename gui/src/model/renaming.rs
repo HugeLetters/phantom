@@ -1,6 +1,6 @@
 //! Rename… (#331): the row menu's item (or the palette's) turns the name in the details pane's
 //! header into a text field holding it, the part before the extension selected as Finder does it
-//! (of a torrent of one file; a folder's whole name), and the field has the focus. Return renames
+//! (of a torrent that is a file; a folder's whole name), and the field has the focus. Return renames
 //! it, if the name is one a file can have, and so does a click away (the field losing the focus),
 //! as in Finder; a name a file can't have keeps the field open, and a tooltip under it says why
 //! until the next keystroke. Only Escape cancels, or the pane no longer showing the torrent.

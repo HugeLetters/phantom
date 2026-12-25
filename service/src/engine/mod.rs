@@ -207,7 +207,7 @@ struct Prepared {
     name: Option<String>,
     /// The trackers it names.
     trackers: Vec<String>,
-    /// The folder its files go into: a torrent of several files gets its own folder inside it.
+    /// The folder its files go into: a torrent that is a folder gets its own inside it.
     destination: AbsolutePath,
 }
 

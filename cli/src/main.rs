@@ -32,7 +32,7 @@ enum Command {
         source: String,
         #[arg(long)]
         paused: bool,
-        /// The folder its files go into (a torrent of several files gets its own folder there);
+        /// The folder its files go into (a torrent that is a folder gets its own there);
         /// the default destination if left out
         #[arg(long, value_name = "FOLDER")]
         destination: Option<PathBuf>,
@@ -90,8 +90,8 @@ enum Command {
         /// that meets one says which, and moves that torrent nothing
         #[arg(long, value_enum)]
         clash: Option<ClashArg>,
-        /// The name the torrent takes in FOLDER, its folder's (a torrent of several files) or its
-        /// file's, for one torrent: something at FOLDER/NAME as its turn comes refuses it
+        /// The name the torrent takes in FOLDER, its folder's or, of a torrent that is a
+        /// file, the file's, for one torrent: something at FOLDER/NAME as its turn comes refuses it
         #[arg(long)]
         name: Option<String>,
     },

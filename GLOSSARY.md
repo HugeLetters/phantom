@@ -192,7 +192,7 @@ checks the torrent.
 _Avoid_: delete (a file), discard
 
 **Move to Folder…**:
-Put the chosen files of a torrent of several files into a folder inside its own, each under its
+Put the chosen files of a torrent that is a folder into a folder inside its own, each under its
 name (the file menu and the palette; `phantom move-files`). It asks in Phantom's own folder browser:
 it opens in the torrent's own folder, shows the folders in the one it's in (the torrent's, and the
 real folders on disk inside its folder: no symlinks, nothing on another volume, #1331; a click goes in,
