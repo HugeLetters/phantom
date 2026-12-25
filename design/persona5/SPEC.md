@@ -130,15 +130,19 @@ switches when the new bar shows. Neither has an effect of its own.
 
 ### Type
 
-- **Ransom lettering** for the title, buttons, column headings and the connection state:
-  - **Capital:** the first letter in Besley, larger (18).
-  - **Lowercase:** at least one letter and at most half the word go lowercase, in Besley 14.5.
-  - **The rest:** Nunito 14.
-  - **Boxed:** one letter (never the first) is set inverted in a box.
+- **Ransom lettering** for dialog titles, buttons, column and section headings, and names (torrents,
+  App icons, the folder shown, the connection state). The first letter is large in Besley, some vowels
+  are small in Besley, a few letters take another face, and one letter (never the first) is set
+  inverted in a box. The rest is Nunito Bold in names and Jost Heavy in titles and headings. The
+  letters are picked from the whole text, so a name looks the same cut or whole, on every launch.
+  Besley has no Cyrillic, so Jost stands in; Japanese takes only the box; right-to-left text is plain.
+- **Plain** (Nunito Bold): paths, tabs, files, folders, setting names, checkbox lines, and any text
+  being typed over.
+- **Status:** slanted heavy capitals (Jost). An error is red.
+- **Figures:** slanted heavy Jost, tabular, with a small upright unit.
+- **Colour:** full off-white, and white on the red selected row. Grey means Off only.
 - **Faces:** the three the app bundles (`gui/src/style/thieves/fonts`): Besley Black, Nunito Bold
   and Jost Heavy.
-- **List text:** torrent names and statuses in Nunito Bold.
-- **Figures:** Jost Heavy, tabular.
 
 ### Buttons
 
@@ -263,7 +267,7 @@ Settled on the desk over rounds 1–10 (#1012). Scene `phantom-thieves-dialog-34
   from thin (1.5–2.5) at one end to thick (4.5–7.5) at the other, picked with the shape. It's drawn
   from the slabs in each frame, so it opens and closes with them, and it narrows where the window
   has no room.
-- **Title:** Jost Heavy 23, black, on an off-white bar slanted by 1.6°, at most two lines; a file's
+- **Title:** ransom letters on Jost Heavy 23, black, on an off-white bar slanted by 1.6°, at most two lines; a file's
   name is cut in the middle. Where even 16 characters of the name don't fit, it's set at 20, then 17.
 - **×:** the rim widens into the upper slab's top right corner, about 37 by 34, with a black × in it
   at the slab's own tilt. 32 by 32 takes the click. Under the pointer the corner turns red inside its
