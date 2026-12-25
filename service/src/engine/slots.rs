@@ -64,6 +64,8 @@ pub(super) struct Slots {
     in_use: Arc<InUse>,
     /// The handles of its files given out and still held.
     handles: Arc<Handles>,
+    #[cfg(test)]
+    pub(super) hook: Option<super::storage::Hook>,
 }
 
 /// What a storage's `init` opened.
@@ -95,7 +97,22 @@ pub(super) enum Opened {
 
 impl Slots {
     pub fn new(parts: Parts, in_use: Arc<InUse>) -> Self {
-        Self { now: Mutex::default(), parts, made: Mutex::default(), in_use, handles: Arc::default() }
+        Self {
+            now: Mutex::default(),
+            parts,
+            made: Mutex::default(),
+            in_use,
+            handles: Arc::default(),
+            #[cfg(test)]
+            hook: None,
+        }
+    }
+
+    #[cfg(test)]
+    fn at(&self, at: super::storage::At) {
+        if let Some(hook) = &self.hook {
+            hook(at);
+        }
     }
 
     /// Its file at `path`, open as `handle`, for writing too if `writes`.
@@ -202,8 +219,14 @@ impl Slots {
             Opened::Closed(None) if make(want) != May::Allow => {
                 return Err(if std::fs::symlink_metadata(path).is_err() { Refused::Gone } else { there(path) });
             }
-            Opened::Closed(None) => match made(path, want) {
+            Opened::Closed(None) => match {
+                #[cfg(test)]
+                self.at(super::storage::At::Making);
+                made(path, want)
+            } {
                 Ok(file) => {
+                    #[cfg(test)]
+                    self.at(super::storage::At::Made);
                     self.was_made(index, &file, want.size);
                     (Arc::new(file), true)
                 }
@@ -261,6 +284,8 @@ impl Slots {
         if granted == Grant::Adopt {
             self.was_made(index, &file, want.size);
         }
+        #[cfg(test)]
+        self.at(super::storage::At::Growing);
         let written = self.parts.write_into(index, &file).and_then(|_| super::storage::grow(&file, want.size));
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
         let file = unshared(file).and_then(|f| self.file(path, f, true)).map_err(fail)?;

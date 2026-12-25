@@ -52,6 +52,10 @@ pub enum At {
     Reading,
     /// A write with its file locked, as one a disk doesn't answer holds it.
     Writing,
+    /// A grant about to make a file, just after it's made, and before a granted one is written or lengthened.
+    Making,
+    Made,
+    Growing,
 }
 
 /// A test's hold on librqbit's storage: it returns once what's at `At` may go on.
@@ -449,7 +453,10 @@ impl Storage {
         if let Some(torrent) = torrents.get(info_hash) {
             return torrent.clone();
         }
-        let slots = Arc::new(Slots::new(Parts::new(self.parts_of(info_hash)), self.in_use.clone()));
+        let slots = Slots::new(Parts::new(self.parts_of(info_hash)), self.in_use.clone());
+        #[cfg(test)]
+        let slots = Slots { hook: self.hook.clone(), ..slots };
+        let slots = Arc::new(slots);
         let torrent = Arc::new(Torrent { slots, ..Torrent::default() });
         torrents.insert(info_hash.to_owned(), torrent.clone());
         torrent
