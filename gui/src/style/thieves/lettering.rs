@@ -221,32 +221,54 @@ pub(super) fn width(glyphs: &[Glyph]) -> f32 {
     glyphs.iter().map(|g| g.width).sum()
 }
 
-/// How wide the space `glyphs` end with is, which may hang past a line's end.
-pub(super) fn hanging(glyphs: &[Glyph]) -> f32 {
-    glyphs.last().map_or(0.0, |g| rune::text::advance(&g.text, g.font) - rune::text::advance(g.text.trim_end(), g.font))
-}
-
-/// `glyphs` on lines `room` wide, broken after spaces; a word wider than that has a line of its own.
+/// `glyphs` on lines `room` wide, broken after spaces; a word wider than that has a line of its own. The
+/// space a line was broken after is left out, so a line is as wide as what's seen of it.
 pub(super) fn wrap(glyphs: Vec<Glyph>, room: f32) -> Vec<Vec<Glyph>> {
     let mut lines: Vec<Vec<Glyph>> = vec![Vec::new()];
-    let mut word: Vec<Glyph> = Vec::new();
-    let mut glyphs = glyphs.into_iter().flat_map(words).peekable();
-    while let Some(glyph) = glyphs.next() {
-        let ends = glyph.text.ends_with(' ');
-        word.push(glyph);
-        if ends || glyphs.peek().is_none() {
-            let line = lines.last_mut().expect("there's always a line");
-            if !line.is_empty() && width(line) + width(&word) - hanging(&word) > room {
-                lines.push(Vec::new());
-            }
-            lines.last_mut().expect("there's always a line").append(&mut word);
+    for mut word in words(glyphs) {
+        let line = lines.last_mut().expect("there's always a line");
+        let space = word.last().map_or(0.0, |g| g.width - unspaced(g).width);
+        if !line.is_empty() && width(line) + width(&word) - space > room {
+            lines.push(Vec::new());
+        }
+        lines.last_mut().expect("there's always a line").append(&mut word);
+    }
+    for line in &mut lines {
+        while line.len() > 1 && line.last().is_some_and(|g| g.text.trim_end_matches(' ').is_empty()) {
+            line.pop();
+        }
+        if let Some(last) = line.last_mut() {
+            *last = unspaced(last);
         }
     }
     lines
 }
 
+/// `glyph` without the spaces it ends with.
+fn unspaced(glyph: &Glyph) -> Glyph {
+    let kept = glyph.text.trim_end_matches(' ');
+    if kept.len() == glyph.text.len() {
+        return glyph.clone();
+    }
+    Glyph { text: kept.to_owned(), width: rune::text::advance(kept, glyph.font), ..glyph.clone() }
+}
+
+/// `glyphs` word by word, each with the space after it.
+pub(super) fn words(glyphs: Vec<Glyph>) -> Vec<Vec<Glyph>> {
+    let mut words = vec![Vec::new()];
+    for glyph in glyphs.into_iter().flat_map(split) {
+        let ends = glyph.text.ends_with(' ');
+        words.last_mut().expect("there's always a word").push(glyph);
+        if ends {
+            words.push(Vec::new());
+        }
+    }
+    words.retain(|word| !word.is_empty());
+    words
+}
+
 /// A run cut after each of its spaces.
-fn words(glyph: Glyph) -> Vec<Glyph> {
+fn split(glyph: Glyph) -> Vec<Glyph> {
     if glyph.boxed || !glyph.text.trim_end().contains(' ') {
         return vec![glyph];
     }
