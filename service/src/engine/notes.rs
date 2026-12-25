@@ -243,12 +243,15 @@ pub fn checked(notes: &mut BTreeMap<usize, Note>, read: &BTreeMap<usize, Identit
     }
 }
 
-/// `notes` with the files Phantom made, or changed as it granted them, `made` (by index), noted Made. One noted
-/// already keeps the size it had, its time unsettled, until it's looked at ([`refresh`]).
+/// `notes` with the files Phantom made, or changed as it granted them, `made` (by index), noted Made: one a
+/// check read too, but not one the person chose, which stays Chosen. One noted already keeps the size it had, its time
+/// unsettled, until it's looked at ([`refresh`]).
 pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Identity>) {
     for (i, file) in made {
-        let kept = notes.get(&i).filter(|n| n.file.is(&file)).and_then(|n| n.kept).map(|k| Kept { modified: None, ..k });
-        notes.insert(i, Note { file, why: Why::Made, kept });
+        let was = notes.get(&i).filter(|n| n.file.is(&file));
+        let why = if was.is_some_and(|n| n.why == Why::Chosen) { Why::Chosen } else { Why::Made };
+        let kept = was.and_then(|n| n.kept).map(|k| Kept { modified: None, ..k });
+        notes.insert(i, Note { file, why, kept });
     }
 }
 
