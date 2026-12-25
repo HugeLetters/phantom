@@ -28,7 +28,9 @@ use crate::model::settings::{close_picker, escape_picker, follow_color, follow_l
 use crate::style::oklab::Gamut;
 use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::style::theme::{Appearance, Theme};
-use crate::ui::{At as MenuAt, Cut, Entry, FIELD_HEIGHT, Ground, HalfChip, Halves, Icon, ListRowParts, PopupParts, Role, Tone, Ui};
+use crate::ui::{
+    At as MenuAt, Cut, Entry, FIELD_HEIGHT, Ground, HalfChip, Halves, Icon, ListRowParts, PageRoom, PopupParts, Role, Tone, Ui,
+};
 
 /// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
 #[cfg(test)]
@@ -80,8 +82,11 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     cx.zoom(zoom);
     ui.in_room(cx.window_size().0);
     cx.set_titlebar(crate::ui::titlebar(crate::ui::HEADER, zoom));
+    // Only a look that cuts the page off round its tabs asks where they are.
+    let tabs = ui.cuts_page().then(|| cx.layout_with("settings-tabs", |[x, _, w, _]| [x, x + w])).flatten();
+    let room = PageRoom { window: cx.window_size().into(), tabs };
     let Some(sheet) = &s.sheet else {
-        return ui.root(ui.window_page("settings", "Settings", el(), None, |_: &mut SettingsWindow| {}), Vec::new());
+        return ui.root(ui.window_page("settings", "Settings", el(), None, room, |_: &mut SettingsWindow| {}), Vec::new());
     };
     // Read, it's keyed anew, a new modal to Rune, which then focuses the control asked for
     // (`first_focus`): before, the rows that hold it aren't there.
@@ -99,7 +104,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let line = |key: &str| cx.layout_with(&format!("{key}-line"), floor_width).map(|w| w as f32);
     let folder_room = line(FOLDER_PATH).or_else(|| line(FOLDER_PROBLEM));
     let body = settings(s, sheet, ui, appearance, folder_room);
-    let page = ui.window_page(key, "Settings", tabs, Some(body), |s: &mut SettingsWindow| {
+    let page = ui.window_page(key, "Settings", tabs, Some(body), room, |s: &mut SettingsWindow| {
         if !escape(s) {
             close(s)
         }

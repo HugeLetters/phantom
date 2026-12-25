@@ -393,6 +393,22 @@ gap with its height, cursor, drag and hover on it, and draws in it. It takes no 
 Phantom's slot is its grey bar, the same whatever the flags. Phantom Thieves shows
 nothing but under the pointer and in a drag (the user, 2026-12-25).
 
+## The page cut
+
+A style may end Settings' page under the tabs in a shape of its own. The page cut is a slot of the Ground part
+([design/ui-kit.md](../../design/ui-kit.md) §2, part 1), `Fn(&Ui, &PageCutData) -> Vec<El>`, with the two numbers of
+its threshold. With one, the page scrolls up to the window's top, behind the tabs, and the slot draws over the
+rows and under the tabs. Phantom has none: its page ends in a straight line under the tabs' band, as before.
+
+- **The cut never moves** (the user, 2026-12-25: "the cutoff is basically always there, just invisible"). It
+  depends on the window's size and the tabs' ends, never on the scroll. Only what's drawn along it comes and goes.
+- **The slot is told `past`, not the offset:** whether the page is scrolled past the threshold, which has some slack. The
+  view is built once as that changes, and what the slot moves goes on `Ui::moves`, so scrolling still builds nothing.
+- **What's cut away is the window's.** The slot covers it with boxes it hands to `PageCutData::above`: a press there
+  drags the window, nothing under them is hovered or pressed, and the wheel scrolls the page. Everything below takes its own
+  clicks, in what is the tabs' band too.
+- **The keyboard brings the whole row into view,** clear of the cut, not only the control that takes the focus.
+
 ## The layer of modals
 
 A dialog that took another's place used to bring a scrim of its own while the first one's left, so the

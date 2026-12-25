@@ -72,16 +72,23 @@ pub(super) fn plated(shape: Shape, q: &[[f32; 2]], fill: Color) -> Shape {
     shape.fill(inflate(q, edge), black()).fill(inflate(q, rim), paper()).fill(q.to_vec(), fill)
 }
 
-/// The poster, but for the black shard: the wall with two broad cuts a shade deeper, the off-white shard
-/// down the middle, and a thin strip of it to its left.
-fn poster(w: f32, h: f32) -> Shape {
+/// The poster's sheets, each under the next: the black shard, the wall with two broad cuts a shade deeper, the
+/// off-white shard down the middle, and a thin strip of it to its left. The black and the wall end just under
+/// the off-white: a cut across them ([`super::page_cut`]) then shows neither along its soft edge.
+pub(super) fn poster_sheets(w: f32, h: f32) -> [(Vec<[f32; 2]>, Color); 6] {
     let at = |points: [[f32; 2]; 4]| points.map(|[x, y]| [x * w, y * h]).to_vec();
-    Shape::new()
-        .fill(at([[0.0, 0.0], [0.60, 0.0], [0.26, 1.0], [0.0, 1.0]]), poster_red())
-        .fill(at([[0.0, 0.10], [0.20, 0.0], [0.27, 0.0], [0.0, 0.42]]), poster_shade())
-        .fill(at([[0.0, 0.72], [0.17, 0.55], [0.13, 1.0], [0.0, 1.0]]), poster_shade())
-        .fill(at([[0.50, 0.0], [0.655, 0.0], [0.335, 1.0], [0.115, 1.0]]), shard())
-        .fill(at([[0.485, 0.0], [0.492, 0.0], [0.098, 1.0], [0.082, 1.0]]), shard())
+    [
+        (at([[0.65, 0.0], [1.0, 0.0], [1.0, 1.0], [0.33, 1.0]]), black()),
+        (at([[0.0, 0.0], [0.505, 0.0], [0.12, 1.0], [0.0, 1.0]]), poster_red()),
+        (at([[0.0, 0.10], [0.20, 0.0], [0.27, 0.0], [0.0, 0.42]]), poster_shade()),
+        (at([[0.0, 0.72], [0.17, 0.55], [0.13, 1.0], [0.0, 1.0]]), poster_shade()),
+        (at([[0.50, 0.0], [0.655, 0.0], [0.335, 1.0], [0.115, 1.0]]), shard()),
+        (at([[0.485, 0.0], [0.492, 0.0], [0.098, 1.0], [0.082, 1.0]]), shard()),
+    ]
+}
+
+fn poster(w: f32, h: f32) -> Shape {
+    poster_sheets(w, h).into_iter().fold(Shape::new(), |shape, (sheet, color)| shape.fill(sheet, color))
 }
 
 /// The status bar's black in its box, which ends at the window's sides and foot: a slab whose top steps up
