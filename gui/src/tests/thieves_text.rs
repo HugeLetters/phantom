@@ -8,6 +8,7 @@ use rune::Color;
 use super::wired::in_style_with;
 use super::*;
 use crate::style::oklab::contrast;
+use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
 use crate::style::{Look, ThemeHalf};
 use crate::ui::{Cut, Ground, Role, Tone, Ui};
@@ -90,22 +91,32 @@ fn long_status() -> MemoryService {
     MemoryService::new().with_torrents(vec![t])
 }
 
-/// A status in capitals too wide for the smallest window takes its column with it: nothing is cut.
+/// A status's column is as wide as its capitals, measured by the style's own block: where Phantom still shows
+/// it, the capitals don't fit, and the column hides. Shown, the word is whole.
 #[test]
-fn a_status_too_wide_for_the_smallest_window_hides_its_column() {
-    let mut rt = in_style_with(&THIEVES, long_status());
-    rt.set_viewport((960.0, 600.0), 2.0);
-    settle(&mut rt);
-    assert!(rt.find("rows/1/status").is_some(), "shown with room");
+fn a_status_too_wide_for_the_window_hides_its_column() {
     let word = "Destination unavailable";
+    let shown = |style: &'static dyn crate::style::Style, width: f32| {
+        let mut rt = in_style_with(style, long_status());
+        rt.set_viewport((width, 320.0), 2.0);
+        settle(&mut rt);
+        rt.find("rows/1/status")
+            .is_some()
+            .then(|| rt.elements().iter().find(|e| !e.exiting && e.label.as_deref() == Some(word)).expect("the word").rect[2])
+    };
+    // Measured once a window has handed Rune the style's faces.
+    shown(&THIEVES, 960.0);
     let needed = ui().text(Role::Status, word).width();
-    let cell = rt.elements().iter().find(|e| !e.exiting && e.label.as_deref() == Some(word)).expect("the word").rect[2];
-    assert!(cell >= needed - 0.5, "whole: {cell} of {needed}");
-    rt.set_viewport((640.0, 320.0), 2.0);
-    settle(&mut rt);
-    assert!(rt.find("rows/1/status").is_none(), "hidden");
+    let mut only_phantom = 0;
+    for width in (520..=720).step_by(20).map(|w| w as f32) {
+        let ours = shown(&THIEVES, width);
+        if let Some(cell) = ours {
+            assert!(cell >= needed - 0.5, "cut at {width}: {cell} of {needed}");
+        }
+        only_phantom += usize::from(ours.is_none() && shown(&PHANTOM, width).is_some());
+    }
+    assert!(only_phantom > 0, "never hidden for its capitals");
 }
-
 /// Each text the screen gives is heard as given, never its letters.
 #[test]
 fn a_screen_reader_hears_the_words_and_not_the_letters() {

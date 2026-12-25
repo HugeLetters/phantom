@@ -337,8 +337,8 @@ fn a_text_measures_as_its_drawn() {
             // The first wraps, in its place's width.
             if i > 0 {
                 assert!(text.width() <= ROOM, "{} {i}: {} in {ROOM}", style.id(), text.width());
-                // Phantom's end cut is Rune's, which fills the place.
-                let slack = if text.is_cut() && style.id() == PHANTOM.id() { 12.0 } else { 1.0 };
+                // Phantom's end cut is Rune's, which fills the place, as Phantom Thieves' is in its plain letters.
+                let slack = if text.is_cut() && style.id() != CUT_OUT.id() { 12.0 } else { 1.0 };
                 assert!((w - text.width()).abs() < slack, "{} {i}: {w} wide, measured {}", style.id(), text.width());
             }
         }

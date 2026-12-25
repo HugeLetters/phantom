@@ -183,7 +183,7 @@ fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
                 // A column dragged narrow cuts each part in its box.
                 if cut { t.truncate().max_w(w.ceil()).min_w(0.0) } else { t.w(w) }
             });
-            row().items_baseline().min_w(0.0).children(parts.collect::<Vec<_>>())
+            row().items_baseline().h(s.line).min_w(0.0).children(parts.collect::<Vec<_>>())
         }
         Kind::Ransom(base) => ransom(ui, d, shown, &s, base, ink),
     }
