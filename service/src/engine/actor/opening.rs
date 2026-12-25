@@ -95,7 +95,9 @@ impl Actor {
     pub(super) fn go_on_at(&self, message: Message) {
         let inbox = self.inbox.clone();
         #[cfg(test)]
-        let (gate, under_way) = (self.hooks.between_slices.clone(), self.hooks.jobs.clone());
+        let gate = if matches!(message, Message::GrantOn { .. }) { &self.hooks.between_grants } else { &self.hooks.between_slices };
+        #[cfg(test)]
+        let (gate, under_way) = (gate.clone(), self.hooks.jobs.clone());
         // Waits for room in the inbox: lost, the torrent would never be added, or started.
         tokio::spawn(async move {
             #[cfg(test)]

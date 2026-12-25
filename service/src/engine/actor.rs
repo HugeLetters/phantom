@@ -2165,7 +2165,10 @@ impl Actor {
         // trashes them and makes them again (`over.rs`): only whether its destination can be reached.
         let initializing = matches!(torrent.lib, lib::Lib::Rechecking(_) | lib::Lib::Opening(_))
             || torrent.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. }));
-        let files = !initializing && !self.downloading_over(id);
+        // Nor between two slices of its grant: one still to be made isn't missing, though some of it was had (a
+        // piece it shares with another file), and the next slice looks for one that's gone itself (#1407).
+        let granting = torrent.granting.waits();
+        let files = !initializing && !granting && !self.downloading_over(id);
         let record = &torrent.record;
         let destination = record.destination.clone();
         let (expected, notes, shared) = (expected(torrent), record.notes.clone(), info.shared_bytes());
@@ -2203,7 +2206,13 @@ impl Actor {
             Err(reason) => Some(Observation::DestinationGone { reason }),
             Ok(None) => {
                 #[cfg(test)]
-                self.skipped(id, if initializing { landing::Skipped::Initializing } else { landing::Skipped::Replacing });
+                let why = match (initializing, granting) {
+                    (true, _) => landing::Skipped::Initializing,
+                    (false, true) => landing::Skipped::Granting,
+                    (false, false) => landing::Skipped::Replacing,
+                };
+                #[cfg(test)]
+                self.skipped(id, why);
                 None
             }
             Ok(Some((mut disk, as_kept))) => {

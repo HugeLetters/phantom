@@ -450,6 +450,8 @@ enum Step {
     Late(By),
     PeerOpens,
     Settle,
+    /// From here to the next restart, one file is opened or granted at a time.
+    OneASlice,
 }
 
 /// What's there as the torrent is added.
@@ -1589,6 +1591,7 @@ impl World {
                 self.start().await;
             }
             Step::Late(by) => self.late(by).await,
+            Step::OneASlice => self.engine().inspect(|a| a.hooks.slice = Some(Duration::ZERO)).await,
             Step::PeerOpens => self.open.store(true, Ordering::SeqCst),
             Step::Settle => self.settle().await,
         }
@@ -1962,6 +1965,24 @@ fn late() -> impl Strategy<Value = Case> {
     )
 }
 
+/// Found by this test with one file a slice (#1407): a file set Off, then taken away, has only the bytes of a piece
+/// it shares with another. Set Normal, it's made by a later slice of its grant, and the size check after the first
+/// isn't to call it missing, at every Resume again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_a_later_slice_makes_isnt_missing() {
+    let steps = vec![
+        Step::OneASlice,
+        Step::By(By::Put { file: 2, kind: OnePiece }),
+        Step::Settle,
+        Step::Do(Do::Off { file: 2 }),
+        Step::Do(Do::Resume),
+        Step::PeerOpens,
+        Step::Settle,
+        Step::By(By::Put { file: 1, kind: Filled }),
+    ];
+    World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: false, paused: false, before: None, steps }, false).await;
+}
+
 /// What [`late`] is for is reached: a grant is given up on as it makes a file, and ends after the Remove.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_grant_given_up_on_harms_no_file_put_after_its_remove() {
@@ -1972,7 +1993,14 @@ async fn a_grant_given_up_on_harms_no_file_put_after_its_remove() {
 }
 
 fn case() -> impl Strategy<Value = Case> {
-    prop_oneof![4 => mixed(), 1 => partly(), 1 => sending(), 1 => asked_first(), 1 => late()]
+    let case = prop_oneof![4 => mixed(), 1 => partly(), 1 => sending(), 1 => asked_first(), 1 => late()];
+    // Its three files fit in one slice: some go one at a time.
+    (case, prop::bool::weighted(0.25)).prop_map(|(mut case, slices)| {
+        if slices {
+            case.steps.insert(0, Step::OneASlice);
+        }
+        case
+    })
 }
 
 fn mixed() -> impl Strategy<Value = Case> {

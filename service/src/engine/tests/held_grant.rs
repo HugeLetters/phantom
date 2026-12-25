@@ -136,7 +136,7 @@ async fn between(dir: &Path) -> Between {
     let gate = engine
         .inspect(|a| {
             a.hooks.slice = Some(Duration::ZERO);
-            a.hooks.between_slices.clone()
+            a.hooks.between_grants.clone()
         })
         .await;
     gate.hold(true);
@@ -253,7 +253,7 @@ async fn between_slices_the_torrents_files_are_looked_at_by_no_poll_or_change() 
     let gate = engine
         .inspect(|a| {
             a.hooks.slice = Some(Duration::ZERO);
-            a.hooks.between_slices.clone()
+            a.hooks.between_grants.clone()
         })
         .await;
     gate.hold(true);

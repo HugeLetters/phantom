@@ -41,6 +41,8 @@ pub(in crate::engine) enum Skipped {
     Silent,
     /// librqbit had the torrent `Initializing`.
     Initializing,
+    /// Its files were being granted, some still to come.
+    Granting,
     /// Replace was trashing its files and making them again.
     Replacing,
     /// A Move of it went on instead.
