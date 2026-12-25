@@ -127,11 +127,13 @@ struct Draws {
     details: bool,
     button: bool,
     toggle: bool,
+    backdrop: bool,
 }
 
 fn draws() -> impl Strategy<Value = Draws> {
-    (any::<bool>(), any::<bool>(), any::<(bool, bool, bool)>(), 0..3u8, any::<bool>(), any::<bool>(), any::<bool>())
-        .prop_map(|(bar, dot, tabs, icons, details, button, toggle)| Draws { button, toggle, bar, dot, tabs, icons, details })
+    (any::<bool>(), any::<bool>(), any::<(bool, bool, bool)>(), 0..3u8, any::<bool>(), any::<(bool, bool, bool)>()).prop_map(
+        |(bar, dot, tabs, icons, details, (button, toggle, backdrop))| Draws { button, toggle, backdrop, bar, dot, tabs, icons, details },
+    )
 }
 
 impl Draws {
@@ -161,6 +163,9 @@ impl Draws {
             band: self.tabs.2.then(|| Rc::new(|_: &Ui, _| rune::el()) as Band),
             field: None,
             field_focus: None,
+            backdrop: self
+                .backdrop
+                .then(|| Rc::new(|_: &Ui, _: &crate::ui::BackdropData, el: rune::El| el) as crate::ui::backdrop::Backdrop),
         };
         let screens = ScreenOverrides {
             details: self.details.then(|| Rc::new(|_: &Phantom, _: &Ui, _: &TorrentInfo, _| rune::el()) as DetailsScreen),
@@ -203,6 +208,7 @@ proptest! {
         prop_assert!(nearest(&blocks.highlight, drawn.iter().map(|(b, _)| b.highlight.as_ref()).collect()), "the Highlight");
         prop_assert!(nearest(&blocks.tab_bar, drawn.iter().map(|(b, _)| b.tab_bar.as_ref()).collect()), "the tab bar");
         prop_assert!(nearest(&blocks.band, drawn.iter().map(|(b, _)| b.band.as_ref()).collect()), "the band's free room");
+        prop_assert!(nearest(&blocks.backdrop, drawn.iter().map(|(b, _)| b.backdrop.as_ref()).collect()), "the Backdrop");
         prop_assert!(nearest(&look.screens.details, drawn.iter().map(|(_, s)| s.details.as_ref()).collect()), "the details pane");
         for icon in <Icon as machine::Every>::every() {
             let expected = drawn.iter().find_map(|(b, _)| b.icons.as_ref().and_then(|f| f(icon))).unwrap_or(phantom::icon(icon));

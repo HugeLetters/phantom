@@ -321,6 +321,24 @@ takes, and `SurfaceData::gone` how far along it is. Phantom's says none, and lea
 **Who uses it:** the main window's four dialogs, and Settings' three sheets. The palette, menus,
 popovers and tooltips are still their own.
 
+## The Backdrop
+
+The Backdrop is the slot of the Ground part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1): the
+background of a window, of a panel on it (the list, the details pane), of Settings' cards and of each of their
+rows. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
+and draws behind and around it. It takes no wiring.
+
+- It never moves or resizes the element. What it draws past the edges (a rim, a shadow) takes no layout room
+  and no pointer.
+- A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
+- What's in a panel or a card is built for `Ground::Panel`, and what's straight on the window for
+  `Ground::Main`, so a style can treat the two apart without knowing the screen.
+- Settings' tabs and the status bar are straight on the window and have no backdrop. A style draws its tabs
+  in the `tab_bar` slot. A strip of their own was rejected (the user, 2026-12-25): Phantom's window isn't split
+  into a header and a body.
+
+Phantom's own slot fills them as before; a row has nothing of its own there.
+
 ## The layer of modals
 
 A dialog that took another's place used to bring a scrim of its own while the first one's left, so the
