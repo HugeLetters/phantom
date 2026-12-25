@@ -3,15 +3,14 @@
 //! heavy with its unit small and upright; the rest plain in the rounded face. Everything reads in full
 //! off-white but a text that's off, which is grey.
 
-use std::cell::Cell;
 use std::rc::Rc;
 
-use rune::{Color as Paint, El, Family, TextStyle, el, row, text};
+use rune::{Color as Paint, El, Family, TextStyle, row, text};
 
 use super::fonts;
 use super::lettering::{self, Base};
 use super::palette::{black, error, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, surface, white};
-use crate::ui::{Cut, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui, shorten_end, shorten_middle, shorten_path};
+use crate::ui::{Cut, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
 
 /// The block, whole.
 pub fn block() -> TextSlot {
@@ -202,43 +201,23 @@ fn one_face(d: &TextData, shown: &str, whole: &str, font: TextStyle, ink: Paint)
     }
 }
 
-/// A text in ransom letters. Rune can't cut or wrap letters set one beside another, so where the screen
-/// doesn't know its room, it's the room it was last laid out in.
+/// A text in ransom letters: a line of them is cut where its box is narrower, and wrapped by its words
+/// where the screen doesn't know its room.
 fn ransom(ui: &Ui, d: &TextData, shown: &str, s: &Set, base: Base, ink: Paint) -> El {
     let ground = behind(ui);
-    let lines = |shown: &str, room: Option<f32>| {
-        let glyphs = lettering::glyphs(d.text, shown, base, s.size, s.line);
-        match room.filter(|_| d.cut == Cut::Wrap) {
-            Some(room) => lettering::wrap(glyphs, room),
-            None => vec![glyphs],
+    let glyphs = lettering::glyphs(d.text, shown, base, s.size, s.line);
+    let line = |glyphs: &[lettering::Glyph], cut: Cut| lettering::line(glyphs, ink, ground, s.line, cut);
+    let lines = |lines: Vec<Vec<lettering::Glyph>>| lines.iter().map(|glyphs| line(glyphs, Cut::Never)).collect::<Vec<_>>();
+    match (d.cut, d.room) {
+        (Cut::Wrap, Some(room)) => rune::col().items_start().children(lines(lettering::wrap(glyphs, room))),
+        (Cut::Wrap, None) => {
+            // A hair over, so the words' widths don't add up to more than all of them.
+            let whole = lettering::width(&glyphs) + 0.5;
+            let words = lines(lettering::wrap(glyphs, 0.0));
+            row().flex_wrap().w_full().max_w(whole).min_w(0.0).shrink().children(words)
         }
-    };
-    let stacked = |lines: Vec<Vec<lettering::Glyph>>| {
-        let lines = lines.into_iter().map(|line| lettering::line(&line, ink, ground, s.line));
-        rune::col().items_start().children(lines.collect::<Vec<_>>())
-    };
-    if d.cut == Cut::Never || d.room.is_some() {
-        return el().child(stacked(lines(shown, d.room)));
+        (cut, _) => line(&glyphs, cut),
     }
-    let laid = ui.local::<Rc<Cell<f32>>>(&format!("thieves-text\0{:?}{:?}{}", d.role, d.size, d.text)).borrow().clone();
-    let width = |t: &str| lettering::width(&lettering::glyphs(d.text, t, base, s.size, s.line));
-    let room = laid.get();
-    let shown = match d.cut {
-        _ if room <= 0.0 => shown.to_owned(),
-        Cut::Never | Cut::Wrap => shown.to_owned(),
-        Cut::End => shorten_end(d.text, |t| width(t) <= room),
-        Cut::Middle => shorten_middle(d.text, |t| width(t) <= room),
-        Cut::Path => shorten_path(d.text, room, width),
-    };
-    let lines = lines(&shown, Some(room).filter(|&r| r > 0.0));
-    let height = lines.len() as f32 * s.line;
-    // As wide as the whole of it where there's room, whatever of it shows, so cutting it doesn't
-    // narrow the room it's cut to.
-    el().w_full().max_w(width(d.text).ceil()).min_w(0.0).shrink().h(height).child(stacked(lines)).on_layout_any(move |[_, _, w, _], tx| {
-        if (laid.replace(w) - w).abs() < 0.5 {
-            tx.live_only();
-        }
-    })
 }
 
 #[cfg(test)]

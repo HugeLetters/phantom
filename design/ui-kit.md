@@ -364,8 +364,8 @@ palette, `text_xsmall` at `HINT_INK` in a button.
 
 The App icon list's names are cut by Rune in their box. The part can't take that over with Phantom's
 picture unchanged: where the two cut in the middle, Rune keeps the extra letter at the start and
-`shorten_middle` at the end. Phantom Thieves' ransom names can't be cut by Rune, so with no room given
-they're cut to the box they were last laid out in.
+`shorten_middle` at the end. Phantom Thieves' ransom names are cut by Rune too: the letters after the
+boxed one are one rich text, which gives way in its box.
 
 ### Icons
 

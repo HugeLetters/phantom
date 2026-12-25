@@ -3,10 +3,11 @@
 //! a box. The letters stand upright, and are picked from the whole text, so a name looks the same at
 //! every width, cut or not, on every frame and after a restart.
 
-use rune::{Color, El, Family, Span, TextStyle, el, row, text};
+use rune::{Color, El, Family, Span, TextStyle, row, text};
 
 use super::fonts;
 use super::shapes::{key_seed, noise};
+use crate::ui::Cut;
 
 /// The faces some letters take instead of the one most are set in, as the pause menu mixes them, each
 /// with its weight and cap height: the three bundled ones.
@@ -253,26 +254,30 @@ fn words(glyph: Glyph) -> Vec<Glyph> {
 
 /// One line of `glyphs`, `height` high, in `ink` on `ground`, which the boxed letter's are swapped for.
 /// A rich text on either side of the boxed letter, not an element a letter: a list of names scrolls
-/// about as fast as one in a single face. A screen reader hears none of it: whoever places it says the
-/// text.
-pub(super) fn line(glyphs: &[Glyph], ink: Color, ground: Color, height: f32) -> El {
+/// about as fast as one in a single face. Where its box is narrower, Rune cuts the last of them as
+/// `cut` says, so no one has to know the box's width. A screen reader hears none of it: whoever places it
+/// says the text.
+pub(super) fn line(glyphs: &[Glyph], ink: Color, ground: Color, height: f32, cut: Cut) -> El {
     let boxed = glyphs.iter().position(|g| g.boxed);
     let (before, rest) = glyphs.split_at(boxed.unwrap_or(glyphs.len()));
-    let mut parts = vec![run(before, ink)];
-    if let Some((g, after)) = rest.split_first() {
+    let after = rest.get(1..).unwrap_or_default();
+    let mut parts = vec![run(before, ink, if after.is_empty() { cut } else { Cut::Never })];
+    if let Some(g) = rest.first() {
         let letter = text(g.text.clone()).font(g.font).color(ground).a11y_hidden();
         parts.push(Some(row().w(g.width).justify_center().items_baseline().fill(ink).child(letter)));
-        parts.push(run(after, ink));
+        parts.push(run(after, ink, cut));
     }
-    el().w(width(glyphs))
-        .h(height)
-        .center()
-        .child(row().items_baseline().children(parts.into_iter().flatten().collect::<Vec<_>>()))
-        .a11y_hidden()
+    let line = row().items_baseline().min_w(0.0).shrink().children(parts.into_iter().flatten().collect::<Vec<_>>());
+    let place = row().h(height).center_y().child(line);
+    let width = width(glyphs);
+    match cut {
+        Cut::Never | Cut::Wrap => place.w(width),
+        Cut::End | Cut::Middle | Cut::Path => place.w_full().max_w(width).min_w(0.0).shrink(),
+    }
 }
 
-/// `glyphs`, none of them boxed, as one rich text.
-fn run(glyphs: &[Glyph], ink: Color) -> Option<El> {
+/// `glyphs`, none of them boxed, as one rich text, cut in its box as `cut` says.
+fn run(glyphs: &[Glyph], ink: Color, cut: Cut) -> Option<El> {
     let first = glyphs.first()?;
     let content: String = glyphs.iter().map(|g| g.text.as_str()).collect();
     let (mut spans, mut families) = (Vec::new(), Vec::new());
@@ -285,8 +290,14 @@ fn run(glyphs: &[Glyph], ink: Color) -> Option<El> {
             families.push((range, family));
         }
     }
-    Some(text(content).font(first.font).color(ink).spans(spans).span_families(families).w(width(glyphs)).a11y_hidden())
+    let run = text(content).font(first.font).color(ink).spans(spans).span_families(families).w(width(glyphs)).a11y_hidden();
+    Some(match cut {
+        Cut::Never | Cut::Wrap => run,
+        Cut::End => run.truncate(),
+        Cut::Middle | Cut::Path => run.truncate_middle(),
+    })
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

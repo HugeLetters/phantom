@@ -61,6 +61,12 @@ impl Ui {
         cover.paint_order(1).inert()
     }
 
+    /// The room for the content of a row's cell in the column that takes what the others leave (Name, File),
+    /// `column` wide as laid out last: less the cell's padding, and what the style's rows step by.
+    pub fn cell_room(&self, column: f32) -> f32 {
+        column - 2.0 * self.spacing.cell_pad - self.spacing.row_step
+    }
+
     /// The kit's table style, with the look's row and header heights and cell padding.
     pub(super) fn table_style(&self) -> TableStyle {
         let sp = &self.spacing;

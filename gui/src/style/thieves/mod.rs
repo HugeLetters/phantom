@@ -88,6 +88,7 @@ impl Style for Thieves {
             spacing: Spacing {
                 toolbar: button::BAND,
                 list_bleed: parent.spacing.margin,
+                row_step: highlight::ROW_STEP,
                 join_cell: button::JOIN,
                 field_text: field::TEXT,
                 field_margin: field::MARGIN,

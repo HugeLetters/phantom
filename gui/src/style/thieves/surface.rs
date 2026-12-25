@@ -408,7 +408,7 @@ fn head(key: &str, frame: &Frame, whole: &str, close: Option<El>) -> El {
     let (w, h) = (frame.bar_w, frame.bar_h());
     let (bar, y) = frame.bar();
     let title = &frame.title;
-    let lines = title.lines.iter().map(|line| lettering::line(line, black(), paper(), title.line));
+    let lines = title.lines.iter().map(|line| lettering::line(line, black(), paper(), title.line, crate::ui::Cut::Never));
     let text = col().key(format!("{key}-title")).w(w - 28.0).h(title.h).children(lines.collect::<Vec<_>>()).label(whole.to_owned());
     let text = if title.text == whole { text } else { text.help(whole.to_owned()) };
     let bar = el()

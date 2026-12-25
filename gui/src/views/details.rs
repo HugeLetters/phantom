@@ -197,21 +197,33 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             let tabs_room = if collapsed { 0.0 } else { label("Files") + label("Info") + 3.0 * ui.spacing().tabs_gap };
             let room = room - tabs_room;
             let name_room = (room * 0.45).max(120.0);
-            let size = ui.text(Role::Value, &size_label(t)).quiet().build().key("details-side");
+            let size = size_label(t);
+            let size = ui.text(Role::Value, &size).quiet();
+            let dot = ui.text(Role::Detail, "·");
             // The rename field's box reaches the field's text inset past the name, and its
             // frame the style's margin past that: the size starts no nearer.
             let further = ui.spacing().field_text + ui.spacing().field_margin.right - ui.spacing().s4;
+            // What the name (cut to its room), the size, the dot and the gaps leave the path. Phantom's own path
+            // takes all the name's cap leaves, and Rune cuts it again where that's too much.
+            let path_room = if reach.lead > 0.0 {
+                let name = ui.text(Role::Name, name).large().cut(Cut::Middle).room(name_room).width();
+                let beside = name + further.max(0.0) + size.width() + dot.width() + 3.0 * ui.spacing().s4;
+                (room - beside).min(room - name_room)
+            } else {
+                room - name_room
+            };
+            let (size, dot) = (size.build().key("details-side"), dot.build());
             let name = heading(name_room, true);
             let name = if further > 0.0 { name.mr(further) } else { name };
-            let line = row().grow(1.0).min_w(0.0).h_full().gap(ui.spacing().s4).center_y().child(name).child(size).child(
-                row()
-                    .gap(ui.spacing().s4)
-                    .min_w(0.0)
-                    .shrink()
-                    .grow(1.0)
-                    .child(ui.text(Role::Detail, "·").build())
-                    .child(where_(room - name_room)),
-            );
+            let line = row()
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .gap(ui.spacing().s4)
+                .center_y()
+                .child(name)
+                .child(size)
+                .child(row().gap(ui.spacing().s4).min_w(0.0).shrink().grow(1.0).child(dot).child(where_(path_room)));
             let line = if reach.lead > 0.0 { line.ml(reach.lead) } else { line };
             let line = match reason {
                 Some((line_, _)) if !collapsed => line.help(line_),
@@ -434,7 +446,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                     // file's original path under it (#358, Q8).
                     let path = cui.path_of("file-path", &f.path).in_cell().whole(on_disk_at(s, f));
                     let path = match s.pane.files.laid_out_width("path") {
-                        Some(column) => path.room(column - 2.0 * cui.spacing().cell_pad),
+                        Some(column) => path.room(cui.cell_room(column)),
                         None => path,
                     };
                     let path = match &f.original {
@@ -558,7 +570,7 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
     let folder = (!r.folder.is_empty()).then(|| {
         // Off: it isn't what's typed over.
         // The most it gets is its cell: a style that can't be cut in its box is cut to that.
-        let room = s.pane.files.laid_out_width("path").map(|column| column - 2.0 * ui.spacing().cell_pad);
+        let room = s.pane.files.laid_out_width("path").map(|column| ui.cell_room(column));
         let folder = ui.text(Role::Text, &r.folder).plain().quiet().cut(Cut::End).room(room).whole_on_hover().build();
         row().key("folder").shrink().pl(inset).child(folder)
     });
