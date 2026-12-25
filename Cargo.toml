@@ -80,9 +80,6 @@ opt-level = 2
 [profile.test.package.rune-kit]
 opt-level = 2
 
-[profile.test.package.rune-taffy]
-opt-level = 2
-
 [profile.test.package.rune-staging]
 opt-level = 2
 
@@ -96,9 +93,6 @@ opt-level = 2
 opt-level = 2
 
 [profile.test.package.rune-image]
-opt-level = 2
-
-[profile.test.package.rune-media]
 opt-level = 2
 
 [profile.test.package.rune-text]
