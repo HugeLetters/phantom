@@ -312,6 +312,26 @@ pub(super) fn not_it(e: &io::Error) -> bool {
 #[cfg(test)]
 pub static OPENS: AtomicU64 = AtomicU64::new(0);
 
+/// For a test: a file under one of these folders is opened again only once the folder's gate is open, as on a
+/// drive that doesn't answer.
+#[cfg(test)]
+static HELD_AGAIN: Mutex<Vec<(PathBuf, Arc<super::files::Gate>)>> = Mutex::new(Vec::new());
+
+/// Holds every file under `folder` (as named, and as its links resolve) as it's opened again, until the gate is
+/// opened.
+#[cfg(test)]
+pub fn hold_again(folder: &Path) -> Arc<super::files::Gate> {
+    let gate = Arc::new(super::files::Gate::default());
+    gate.hold(true);
+    let mut held = HELD_AGAIN.lock().unwrap();
+    held.push((folder.to_owned(), gate.clone()));
+    // Its parent is there, the folder not yet.
+    if let (Some(parent), Some(name)) = (folder.parent().and_then(|p| p.canonicalize().ok()), folder.file_name()) {
+        held.push((parent.join(name), gate.clone()));
+    }
+    gate
+}
+
 /// A clock for which file was used last.
 fn tick() -> u64 {
     static TICKS: AtomicU64 = AtomicU64::new(0);
@@ -348,6 +368,13 @@ impl File {
     fn again(&self, key: Option<FileKey>) -> io::Result<std::fs::File> {
         #[cfg(test)]
         OPENS.fetch_add(1, Ordering::Relaxed);
+        #[cfg(test)]
+        {
+            let gate = HELD_AGAIN.lock().unwrap().iter().find(|(folder, _)| self.path.starts_with(folder)).map(|(_, gate)| gate.clone());
+            if let Some(gate) = gate {
+                gate.wait();
+            }
+        }
         let handle = fs::open_again(&self.path, self.writes)?;
         let meta = fs::opened(&handle)?;
         if !meta.is_file() || key != Some(self.drive.keys.key(&meta)) {
