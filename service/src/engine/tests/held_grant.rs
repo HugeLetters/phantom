@@ -2,6 +2,7 @@
 //! thread, as it starts or as its priorities change while it runs, so a slow or hung drive holds up no
 //! torrent on another.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::SeqCst;
 
