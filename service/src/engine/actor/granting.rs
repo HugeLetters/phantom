@@ -157,7 +157,7 @@ impl Actor {
             };
             // A test's drive whose every answer comes late, as a message.
             #[cfg(test)]
-            let late = self.hooks.late_grants;
+            let late = true || self.hooks.late_grants;
             #[cfg(not(test))]
             let late = false;
             // Files are left: others' messages first.
