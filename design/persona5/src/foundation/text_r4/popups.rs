@@ -6,6 +6,8 @@
 //! `P5_PLAY=keys` opens the palette at [`OPENS`], moves its band by [`MOVES`], as ↓ and ↑ would, and
 //! closes it at [`CLOSES`]: headless frames have no keyboard.
 
+mod seg2;
+
 use super::*;
 use crate::destructive::Amounts as Press;
 use crate::foundation::titled::{Edge, one_pose, posed_slabs};
@@ -18,10 +20,25 @@ pub struct Pop {
     /// When it last opened or closed.
     pub since: f32,
     pub chosen: usize,
+    /// The segmented choice's part chosen, in round 2 ([`seg2`]).
+    pub seg: usize,
 }
 
 pub fn draws(scene: &str) -> bool {
-    ["palette", "popup", "popup-motion", "segments", "rename-file", "rename-name", "popup-states", "segment-states"].contains(&scene)
+    [
+        "palette",
+        "popup",
+        "popup-motion",
+        "segments",
+        "rename-file",
+        "rename-name",
+        "popup-states",
+        "segment-states",
+        "seg2",
+        "seg2-states",
+        "seg2-compare",
+    ]
+    .contains(&scene)
 }
 
 /// Whether one of these scenes is drawn, and its ink on the red band.
@@ -535,7 +552,7 @@ fn segments(labels: &[&str], st: Segs, seed: u32) -> (El, f32) {
 
 /// The app icon's editor over Settings, its Tile's colour picker open: the one place this style shows
 /// segments today, on a wide-colour screen.
-fn icon_editor(s: &S) -> El {
+fn icon_editor(s: &S, (seg, sw): (El, f32)) -> El {
     let (win_w, win_h) = crate::win();
     let w = 560.0;
     let slab = hex(SLAB);
@@ -596,8 +613,6 @@ fn icon_editor(s: &S) -> El {
     let square = picture(304, 168, &|x, y| hue(x, 1.0 - y, 0.54));
     let bar = picture(16, 168, &|_, y| hue(0.64, 0.37, 1.0 - y));
     let mark = |w: f32, h: f32, r: f32| el().size(w, h).radius(r).border(2.0, white());
-    let st = Segs { chosen: 0, hovered: env("P5_HOVER").map(|_| 1), focused: env("P5_FOCUS").is_some() };
-    let (seg, sw) = segments(&["sRGB", "P3"], st, 3);
     let fw = pw - 24.0 - sw - 22.0;
     let slab = cut(fw, 26.0, 7.0, 41);
     let field = Shape::new().fill(moved(&slab, 5.0, 4.0), hex("#3a3a3a")).fill(slab, paper());
@@ -762,7 +777,13 @@ pub fn view(s: &S, scene: &str) -> El {
         "palette" => over(main_window(&base, Data::Usual), palette(s)),
         "popup" => cursor(s, over(settings(&base), theme_sheet(s, false))),
         "popup-motion" => cursor(s, over(settings(&base), theme_sheet(s, true))),
-        "segments" => over(settings(&base), icon_editor(s)),
+        "segments" => {
+            let st = Segs { chosen: 0, hovered: env("P5_HOVER").map(|_| 1), focused: env("P5_FOCUS").is_some() };
+            over(settings(&base), icon_editor(s, segments(&["sRGB", "P3"], st, 3)))
+        }
+        "seg2" => cursor(s, over(settings(&base), icon_editor(s, seg2::live(s)))),
+        "seg2-states" => seg2::states(),
+        "seg2-compare" => seg2::compare(),
         "popup-states" => popup_states(s),
         "segment-states" => segment_states(),
         _ => main_window(&base, Data::Usual),
