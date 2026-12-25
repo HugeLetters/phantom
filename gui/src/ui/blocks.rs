@@ -32,6 +32,9 @@
 //! The Text, a kit part too ([`TextSlot`]), takes no input: the slot gets what the text is, its size, cut
 //! and tone, and both draws it and measures it.
 //!
+//! The Backdrop ([`Backdrop`]) is the background of a window, a panel, a card or a settings row: the slot gets
+//! the element with its content and draws behind and around it.
+//!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
@@ -42,6 +45,7 @@ use std::rc::Rc;
 use machine::Every;
 use rune::El;
 
+use super::backdrop::Backdrop;
 use super::text_field::{Editor, FieldData};
 use super::{
     BandSide, ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData, TabsWiring,
@@ -100,6 +104,7 @@ pub struct BlockOverrides {
     pub field_focus: Option<FieldFocus>,
     pub surface: Option<Surface>,
     pub text: Option<TextSlot>,
+    pub backdrop: Option<Backdrop>,
 }
 
 /// Every block, as a look draws it.
@@ -117,6 +122,7 @@ pub struct Blocks {
     pub field_focus: FieldFocus,
     pub surface: Surface,
     pub text: TextSlot,
+    pub backdrop: Backdrop,
 }
 
 impl Blocks {
@@ -136,6 +142,7 @@ impl Blocks {
             field_focus: Rc::new(super::text_field::phantom_focus),
             surface: Surface::phantom(),
             text: TextSlot::phantom(),
+            backdrop: Rc::new(super::backdrop::phantom),
         }
     }
 
@@ -159,6 +166,7 @@ impl Blocks {
             field_focus: style.field_focus.clone().unwrap_or(self.field_focus),
             surface: style.surface.clone().unwrap_or(self.surface),
             text: style.text.clone().unwrap_or(self.text),
+            backdrop: style.backdrop.clone().unwrap_or(self.backdrop),
         }
     }
 

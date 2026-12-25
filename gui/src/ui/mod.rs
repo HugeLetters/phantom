@@ -8,6 +8,7 @@
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
 
+pub mod backdrop;
 pub mod blocks;
 mod button;
 mod color_picker;
@@ -45,6 +46,9 @@ use rune_kit::Kit;
 
 use crate::style::{Colors, Motion, Spacing};
 
+#[cfg(test)]
+pub use backdrop::BackdropData;
+pub use backdrop::{Backing, WindowPlace};
 pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use blocks::{ProgressBar, StatusDot};
@@ -169,10 +173,11 @@ impl Ui {
         crate::style::phantom::look(dark).ui
     }
 
-    /// The window's background, holding everything else, edge to edge: the content runs under a
-    /// transparent titlebar, whose band the screen fills itself (the toolbar, #33).
-    pub fn page(&self) -> El {
-        col().w_full().h_full().fill(self.k.c.page)
+    /// The main window's page, keyed `key`, holding everything else, edge to edge: the content runs under
+    /// a transparent titlebar, whose band the screen fills itself (the toolbar, #33).
+    pub fn page(&self, key: &str, content: impl IntoIterator<Item = El>) -> El {
+        let page = col().key(key).w_full().h_full().children(content);
+        self.backdrop(key, Backing::Window(WindowPlace::Main), false, page)
     }
 
     /// The divider between two parts of a page that a drag moves (the list and the details pane):
@@ -184,9 +189,9 @@ impl Ui {
     /// A panel on the window for its main content, keyed `key`, as wide as its parent: `content` is built
     /// for [`Ground::Panel`]. It clips what's in it, unless that `bleeds`, drawing past the panel's edges.
     pub fn panel(&self, key: &str, bleeds: bool, content: impl FnOnce(&Ui) -> El) -> El {
-        let panel = col().key(key).w_full().radius(self.k.radius.md).fill(self.k.c.bg_base).child(content(&self.on(Ground::Panel)));
-        let panel = ground::marked(panel, Ground::Panel);
-        if bleeds { panel } else { panel.clip_rounded(self.k.radius.md) }
+        let ui = self.on(Ground::Panel);
+        let panel = col().key(key).w_full().child(content(&ui));
+        ground::marked(ui.backdrop(key, Backing::Panel, bleeds, panel), Ground::Panel)
     }
 
     /// `list`, a column of rows that clips them (a scroll viewport) and is as wide as its parent,

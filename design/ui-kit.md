@@ -122,8 +122,8 @@ reads the variant.
 
 | # | Kit part | Variants (parameters) | States (flags) | Where it's used | Slot today |
 |---|---|---|---|---|---|
-| 1 | **Ground** | window: main, settings | — | both windows' backgrounds; under the band | — (`page`, `window_page`) |
-| 2 | **Surface** | level: panel, card, float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | panel: details pane · card: settings cards · float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)) |
+| 1 | **Ground** | window: main, settings · panel · card · row | — | both windows' backgrounds, under the band too · panel: the list, the details pane · card, row: Settings' | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)) |
+| 2 | **Surface** | level: float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)) |
 | 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` (all but menus and pop-up lists: [mapping](#highlight-mapped-1320)) |
 | 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture · size: regular, small, in-row, inline (text in a line) · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
 | 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | `field_focus`; #1321 `field` |
@@ -158,7 +158,7 @@ reads the variant.
   `ui.ground()`, never what color is under it.
 
 `tests::grounds` holds every text and icon in the headless scenes to it, so a new surface needs a scene.
-The Ground part of the table above is the window's own background, which makes `Main`. So a style can tell
+The Ground part of the table above draws the backgrounds of the first two, in a style's `backdrop` slot. So a style can tell
 a text straight on the window (a Settings heading) from the same text on a panel ("No torrents").
 
 ### Text: what it is, not how it looks
@@ -239,8 +239,7 @@ screen reader with `accessible`; its emphasis says how strong it rests. A sign a
 
 - **Buttons:** primary, secondary, text (`ghost`, `borderless`, `muted`), small, icon (☰, ×, ‹, ›),
   the row toggle, the notice line and the chips are one Button: emphasis, content, size.
-- **Surfaces:** panel, card, menu, notices popover, pop-up list, dialog, sheet, palette and
-  tooltip are one Surface: level, tail, size. The scrim under modal
+- **Surfaces:** menu, notices popover, pop-up list, dialog, sheet, palette and tooltip are one Surface: level, tail, size. The scrim under modal
   surfaces is the window's, one for all of them ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-layer-of-modals)).
 - **Highlights:** list row, file row, folder row, App icon row, menu item, palette row, pop-up
   item, tab and segment are one Highlight: its shape.
@@ -263,7 +262,8 @@ screen reader with `accessible`; its emphasis says how strong it rests. A sign a
   label, a control and notes.
 - **Progress bar and Mark:** the bar has a value and changes with it; a mark is a fixed sign.
 - **Ground and Surface:** the ground is where a style puts its art (Phantom Thieves' halftone, Jose's
-  sky with its moons) and is drawn once a window; surfaces sit on it.
+  sky with its moons), and the kit lays it out in the page: a window, a panel, a card, a row. A
+  surface is over the page, and its style places its pieces.
 - **The color popup's sliders** have no other use. They stay Phantom's and every style falls back
   to them.
 
@@ -383,7 +383,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 
 | Kit part | Code (PRs, `blocks.rs`) | Design (desk) |
 |---|---|---|
-| Ground | — | SPEC: ground and window (both styles) |
+| Ground | `backdrop` slot | SPEC: ground and window (both styles) |
 | Surface | — | dialog `7608d4f8` (round 2 `1abb1d5e`), menu panel `abdb5816`, popover `866a207c`, tooltip `e91c773f` |
 | Highlight | #1320 `highlight`: every Phantom use but rune-kit's menus, pop-up list and settings tabs ([mapping](#highlight-mapped-1320)) | row `774a1711`, menu hover row `abdb5816`, tabs `b77e16b5` |
 | Button | #1304 `button`; #1319 rune-kit hand-out | `2287c94d`, `762e3d0a` (focus 1a–1f, text buttons 3a–3f), `5b287655` |

@@ -32,7 +32,7 @@ use std::rc::Rc;
 
 use super::ground::{Ground, marked};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
-use super::{Cut, Icon, Role, ToggleKind, Tone, Ui};
+use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
 
 /// How big a chip is, square.
 const CHIP: f32 = 22.0;
@@ -83,9 +83,10 @@ impl Ui {
     /// isn't drawn. The page is modal, keyed `<key>-sheet`: once its body is new or nothing in it
     /// has the focus, the first control in its Tab order takes it, and Escape calls `on_close`.
     pub fn window_page<S: 'static>(&self, key: &str, title: &str, top: El, body: Option<El>, on_close: impl Fn(&mut S) + 'static) -> El {
-        let k = &self.k;
-        let page = col().w_full().h_full().fill(k.c.layer_01);
-        let Some(body) = body else { return page };
+        let key = format!("{key}-sheet");
+        let window = |page: El| self.backdrop(&key, Backing::Window(WindowPlace::Settings), false, page);
+        let page = col().w_full().h_full();
+        let Some(body) = body else { return window(page) };
         // The tabs centred in the band, level with the traffic lights ([`titlebar`]).
         let header = col().key("header").w_full().h(HEADER).center().window_drag().child(top);
         let body = col()
@@ -97,7 +98,7 @@ impl Ui {
             .pb(self.spacing.s7)
             .scroll(ScrollSpec { stick_bottom: false })
             .child(body);
-        page.key(format!("{key}-sheet")).role("dialog").label(title.to_owned()).child(header).child(body).modal(false, on_close)
+        window(page.key(key.clone()).role("dialog").label(title.to_owned()).child(header).child(body).modal(false, on_close))
     }
 
     /// One of a few values, side by side, `selected` showing; picking one calls `on_pick` with its
@@ -529,13 +530,12 @@ impl Ui {
         let (first, last) = (lines.first().is_some_and(|l| l.1), lines.last().is_some_and(|l| l.1));
         // A header sits on a band of the window's color across the whole card, as in the one-style
         // layout ([`Ui::halves_card`]); rows keep the card's padding.
-        let mut card =
-            col().key(key).w_full().radius(k.radius.md).clip_rounded(k.radius.md).fill(k.c.bg_base).border(1.0, self.colors.border_on_page);
+        let mut card = col().key(key).w_full();
         if !first {
             card = card.child(el().w_full().h(self.spacing.s2).a11y_hidden());
         }
         let mut header_before = true;
-        for (line, header) in lines {
+        for (i, (line, header)) in lines.into_iter().enumerate() {
             if header {
                 card = card.child(col().w_full().px(self.spacing.s2).fill(k.c.page).child(line));
             } else {
@@ -544,14 +544,15 @@ impl Ui {
                         col().w_full().px(self.spacing.s2).child(el().h(1.0).mx(self.spacing.s4).fill(k.c.border_weak).a11y_hidden()),
                     );
                 }
-                card = card.child(col().w_full().px(self.spacing.s2).child(line));
+                let row = col().w_full().px(self.spacing.s2).child(line);
+                card = card.child(self.backdrop(&format!("{key}-{i}"), Backing::Row, false, row));
             }
             header_before = header;
         }
         if !last {
             card = card.child(el().w_full().h(self.spacing.s2).a11y_hidden());
         }
-        marked(card, Ground::Panel)
+        marked(self.backdrop(key, Backing::Card, false, card), Ground::Panel)
     }
 
     /// A row of a theme's editor, the sheet's body split down the middle: the left half is
