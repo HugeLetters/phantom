@@ -29,7 +29,7 @@ use crate::model::moving::{
 };
 use crate::ui::{Asks, DialogButtons, FileLine, Icon, Role, Ui};
 
-/// What a line's Reveal in Finder button and the gaps before it take (the Replace dialog's too).
+/// What a line's Reveal in Finder button and the gap before it take (the Replace dialog's too).
 pub(super) const REVEAL: f32 = 36.0;
 
 /// The open clash dialog, in `layer`. `window` is the window's size, when known.
@@ -184,7 +184,7 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
                 explaining.explained(part, display::app::reveal(), move |s: &mut Phantom, resting| explain(s, &tip, resting))
             })
             .build();
-        row().w_full().gap(ui.spacing().s4).center_y().child(path).child(el().grow(1.0)).child(button)
+        reveal_line(ui, path, button)
     });
     // The list clips; it reaches past its place by what a look draws past a Reveal button, and pads
     // its lines back to where they were.
@@ -202,6 +202,13 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
             .scroll(ScrollSpec { stick_bottom: false }),
     )
     .children(lines.collect::<Vec<_>>())
+}
+
+/// A path with its Reveal button at the far end. The space between them takes back its own gap, so one
+/// gap is all that [`REVEAL`] holds, and a look's wider button still leaves the path its room.
+pub(super) fn reveal_line(ui: &Ui, path: El, button: El) -> El {
+    let gap = ui.spacing().s4;
+    row().w_full().gap(gap).center_y().child(path).child(el().grow(1.0).ml(-gap)).child(button)
 }
 
 /// The room in the list of paths past a Reveal button, at its sides and ends.
