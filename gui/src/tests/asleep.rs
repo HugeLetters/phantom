@@ -188,6 +188,32 @@ fn a_chosen_rows_sliver_moves_without_building_the_view() {
     assert_eq!(window.pass(1.0), 0, "nothing chosen, the window sleeps");
 }
 
+/// A row steps in under the pointer frame by frame, and the view is built once for each row the
+/// pointer reaches or leaves, not for each frame.
+#[test]
+fn a_hovered_row_moves_without_building_the_view() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]).paused());
+    in_style(&mut rt, &THIEVES);
+    let mut window = Asleep::new(rt, 3.0, |s| &s.screen.locals);
+    let left =
+        |w: &Asleep<Phantom>| w.rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with("/0/name")).expect("its name").rect[0];
+    let (from, built) = (left(&window), window.rt.state.screen.locals.views());
+    let (x, y) = window.middle("viewport/rows/0");
+    window.rt.pointer_move(x, y);
+    window.handle();
+    let (mut at, mut steps) = (from, 0);
+    for _ in 0..12 {
+        window.pass(FRAME);
+        steps += usize::from(left(&window) != at);
+        at = left(&window);
+    }
+    assert!(steps >= 8, "its cells move frame by frame: {steps} of 12");
+    window.pass(1.0);
+    assert_eq!(left(&window) - from, 8.0, "and land 8 points in");
+    let views = window.rt.state.screen.locals.views() - built;
+    assert!(views <= 2, "the view is built for the hover, not for its frames: {views} times");
+}
+
 #[test]
 fn a_chosen_rows_sliver_out_of_sight_draws_no_frames() {
     let mut window = chosen(long_list(200));

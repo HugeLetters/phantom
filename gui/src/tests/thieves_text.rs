@@ -119,7 +119,7 @@ fn a_status_too_wide_for_the_window_hides_its_column() {
         let mut rt = in_style_with(style, long_status());
         rt.set_viewport((width, 320.0), 2.0);
         settle(&mut rt);
-        rt.find("rows/1/status")
+        rt.find("1/status")
             .is_some()
             .then(|| rt.elements().iter().find(|e| !e.exiting && e.label.as_deref() == Some(word)).expect("the word").rect[2])
     };

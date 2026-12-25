@@ -498,7 +498,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 .selected(s.pane.files.is_selected(&key))
                 .cursor(s.screen.files_focus.marks(s.pane.files.cursor(), &key, i, files(s).iter().map(|f| f.index.to_string())))
                 .on_menu(menu)
-                .build(|_| cells)
+                .build(|_| cells.position_in_set(i + 1, files(s).len()))
         })
         .on_sort(|s: &mut Phantom, column, dir, _| {
             if let Some(details) = &mut s.pane.details {

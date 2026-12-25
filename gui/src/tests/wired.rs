@@ -1094,9 +1094,36 @@ fn row_rect<S: 'static>(rt: &Runtime<S>, id: u64) -> [f32; 4] {
     let key = id.to_string();
     rt.elements()
         .into_iter()
-        .find(|e| !e.exiting && e.role == "row" && e.key.as_deref() == Some(key.as_str()))
+        .find(|e| !e.exiting && e.path.contains("/rows/") && e.key.as_deref() == Some(key.as_str()))
         .unwrap_or_else(|| panic!("row {id} is drawn"))
         .rect
+}
+
+/// A screen reader hears where a row is in its list ("2 of 3") in every style, though a style may put an
+/// element of its own round the row, which the list then counts instead.
+#[test]
+fn in_every_style_a_row_says_its_place_in_the_list_and_its_own_box() {
+    fn row(v: &serde_json::Value) -> Option<&serde_json::Value> {
+        if v["role"] == "row" && v["key"] == "1" {
+            return Some(v);
+        }
+        v["children"].as_array()?.iter().find_map(row)
+    }
+    for style in every_style() {
+        let mut rt = rows_in(style);
+        let [x, y, w, h] = row_rect(&rt, 1);
+        // Its box is the row's own at rest, on its way as it's hovered, and there.
+        for frames in [0, 4, 60] {
+            for _ in 0..frames {
+                rt.pointer_move(x + w / 2.0, y + h / 2.0);
+                rt.frame(FRAME);
+            }
+            let tree = rt.accessibility_json();
+            let row = row(&tree).expect("the row is told");
+            assert_eq!(row["position"], 2, "{}", style.id());
+            assert_eq!(row["bounds"], serde_json::json!([x, y, w, h]), "{}: hovered for {frames} frames", style.id());
+        }
+    }
 }
 
 /// The flags each build of row `id` handed its slot over `frames` frames, the pointer resting at

@@ -67,7 +67,7 @@ pub use ground::{Ground, Grounds, Tokens};
 pub use highlight::{HighlightAttach, HighlightFlags};
 pub use highlight::{HighlightData, HighlightWiring, Place, Shape};
 pub use icon::Icon;
-pub use local::{Locals, Spring};
+pub use local::{Glide, Locals, Moves, Spring};
 #[cfg(test)]
 pub use menu::off_key;
 pub use menu::{At, Entry};

@@ -493,7 +493,7 @@ fn click_priority(rt: &mut Runtime<Phantom>, row: usize) {
 
 /// Right-clicks torrent `id`'s row.
 fn right_click_row(rt: &mut Runtime<Phantom>, id: TorrentId) {
-    let (x, y) = rt.find(&format!("rows/{id}/name")).unwrap_or_else(|| panic!("no row {id}"));
+    let (x, y) = rt.find(&format!("{id}/name")).unwrap_or_else(|| panic!("no row {id}"));
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     settle(rt);
