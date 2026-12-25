@@ -69,14 +69,14 @@ pub(super) struct Slots {
     pub(super) hook: Option<super::storage::Hook>,
 }
 
-/// Whether the actor still waits for a slice of a grant (#1407). One it gave up on, its drive silent, can end
-/// much later, its torrent gone by then: from then on it records nothing, makes no other file, and neither
-/// writes into a file nor lengthens it.
+/// Whether a grant is still wanted (#1407). A slice of one that was dropped (its torrent paused, taken out or
+/// removed while its drive didn't answer) can end much later: from then on it records no other file, makes none,
+/// and neither writes into a file nor lengthens it.
 #[derive(Default)]
 pub(super) struct Asked(Mutex<bool>);
 
 impl Asked {
-    /// Nobody waits for it any more. Waits for no disk.
+    /// It isn't wanted any more. Waits for no disk.
     pub fn give_up(&self) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = true;
     }
@@ -164,6 +164,20 @@ impl Slots {
         });
     }
 
+    /// Lets go of every file it has now ([`File::rest`]) on the drive `destination` is on, once what that drive's
+    /// thread has to do by now is done, a slice of a grant still at it too; waited for by nobody. A grant ended,
+    /// and its torrent isn't to run (#1407).
+    pub fn rest_in_turn(&self, destination: &Path) {
+        let Some(opening) = self.lock().clone() else { return };
+        drives::tell(destination, move || {
+            for file in &opening.files {
+                if let Opened::Open(f) | Opened::Closed(Some(f)) = &*file.read().unwrap_or_else(PoisonError::into_inner) {
+                    f.rest();
+                }
+            }
+        });
+    }
+
     /// Keeps its files open again once they're used: it runs. A let-go of a hand-on before now that's still
     /// to run on its drive's thread lets go of none.
     pub fn wake(&self) {
@@ -213,21 +227,11 @@ impl Slots {
     fn nothing_at(&self, index: usize) -> bool {
         let Some(opening) = self.lock().clone() else { return false };
         opening.paths.get(index).and_then(Option::as_ref).is_some_and(|path| {
+            #[cfg(test)]
+            self.at(super::storage::At::Looking);
             drives::wait_if_silenced(path);
             std::fs::symlink_metadata(path).is_err()
         })
-    }
-
-    /// Why file `index`, granted by a slice before, isn't any more: it's not at its path.
-    fn went(&self, index: usize) -> Option<Refused> {
-        let opening = self.lock().clone()?;
-        let (path, slot) = (opening.paths.get(index)?.as_ref()?, opening.files.get(index)?);
-        drives::wait_if_silenced(path);
-        let here = match &*slot.try_read().ok()? {
-            Opened::Open(file) | Opened::Closed(Some(file)) => file.is_at_its_path(),
-            Opened::Closed(None) | Opened::HandedOn => true,
-        };
-        (!here).then(|| if std::fs::symlink_metadata(path).is_err() { Refused::Gone } else { there(path) })
     }
 
     /// Opens file `index` for writing, as `want` says it may be ([`Opened::Closed`] to
@@ -331,6 +335,10 @@ impl Slots {
             .asked
             .keep(|| ())
             .and_then(|()| self.parts.write_into(index, &file, &want.asked))
+            .inspect(|_| {
+                #[cfg(test)]
+                self.at(super::storage::At::WrittenIn);
+            })
             .and_then(|_| want.asked.keep(|| ()))
             .and_then(|()| super::storage::grow(&file, want.size));
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
@@ -342,15 +350,16 @@ impl Slots {
     /// File `index`, just made for a grant, or found empty and taken by it: to be noted Made. Not if the grant was
     /// given up: it then stays empty, and is the torrent's to take only at a later grant (rule 2).
     fn granted_made(&self, index: usize, file: &std::fs::File, want: &Want) -> std::io::Result<()> {
-        let record = || {
-            let made = Identity::of_file(file);
-            want.asked.keep(|| made.map(|made| self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(index, made)))
-        };
-        // Before its first byte, as from then on it isn't empty, and after it, which can change its inode
-        // (`storage::lasting`).
-        record()?;
+        let record = |made: Identity| drop(self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(index, made));
+        // Before its first byte, as from then on it isn't empty: the one step a grant given up is refused at.
+        let empty = Identity::of_file(file);
+        want.asked.keep(|| empty.map(record))?;
+        #[cfg(test)]
+        self.at(super::storage::At::Lasting);
         let _ = super::storage::lasting(file, want.size);
-        record()?;
+        // And after it, which can change its inode (`storage::lasting`): given up meanwhile or not, as the file
+        // is recorded by now, and as another than it is it would be taken for a person's.
+        Identity::of_file(file).map(record);
         Ok(())
     }
 
@@ -485,34 +494,46 @@ pub(super) struct Granting {
     pub asked: Arc<Asked>,
 }
 
-/// What the slices of a grant have granted so far, by index.
+/// How far the slices of a grant have come.
 #[derive(Default)]
 pub(super) struct Granted {
+    /// The files looked at for one a note names that's gone (#864): those up to this index.
+    looked: Option<usize>,
+    /// Whether one was: nothing is made or written from then on (`gate::File::gone`).
+    gone: bool,
+    /// The files, and stubs, opened to write, made or refused, by index.
     done: BTreeSet<usize>,
-    /// Why each of those that wasn't.
+    /// Why each file that wasn't granted: any ends the grant with its slice.
     pub refused: Vec<(usize, Refused)>,
+    /// The same of its stubs, which stops nothing.
+    pub stubs_refused: Vec<(usize, Refused)>,
 }
 
 impl Granted {
-    /// Whether what's refused already ends it, whatever the files left come to.
-    pub fn ends(&self) -> bool {
-        self.refused.iter().any(|(_, why)| matches!(why, Refused::Failed(_) | Refused::Changed))
-    }
-
     pub fn has(&self, index: usize) -> bool {
         self.done.contains(&index)
     }
+
+    /// Whether file `index` was looked at, or granted, by a slice before.
+    fn seen(&self, index: usize) -> bool {
+        self.done.contains(&index) || self.looked.is_some_and(|looked| index <= looked)
+    }
 }
 
-/// How long a slice still grants files: one at least.
+/// How long a slice still looks at files and grants them: one at least.
 pub(super) struct Left {
-    left: Duration,
+    /// None: without end.
+    until: Option<Instant>,
     begun: bool,
 }
 
 impl Left {
     pub fn of(slice: Duration) -> Self {
-        Self { left: slice, begun: false }
+        Self { until: Instant::now().checked_add(slice), begun: false }
+    }
+
+    fn over(&self) -> bool {
+        self.begun && self.until.is_some_and(|until| Instant::now() >= until)
     }
 }
 
@@ -545,30 +566,88 @@ impl Granting {
         })
     }
 
-    /// Grants the files of `files` not granted yet on `slots`, one after another, while there's time `left`: whether
-    /// that's all of them. Every slice looks first, before it makes any, whether a file of them a note names is
-    /// gone from its path (#864), those the slices before made too: another folder can be at the destination by
-    /// now. The last looks whether each granted before is still the file at its path. On the drive's thread.
-    pub fn grant(&self, slots: &Slots, files: &BTreeSet<usize>, so_far: &mut Granted, left: &mut Left) -> bool {
-        let (before, rest): (Vec<usize>, Vec<usize>) = files.iter().partition(|i| so_far.has(**i));
-        let gone = files.iter().any(|i| self.noted.contains_key(i) && slots.nothing_at(*i));
-        for i in rest {
-            if (left.begun && left.left.is_zero()) || self.asked.keep(|| ()).is_err() {
+    /// Goes on granting `files` on `slots` from where `so_far` has it, while there's time `left`: whether every one
+    /// is granted or refused by now. First it looks, at each file a note names once, whether one is gone from its
+    /// path (#864): nothing is made or written from then on. Those looks take the slice's time as a grant does,
+    /// and the next slice goes on after the last. Each later slice looks at one such file again before it makes
+    /// any: another folder at the destination by then has none of them. `fresh`: the files it handled. On the
+    /// drive's thread.
+    pub fn grant(
+        &self,
+        slots: &Slots,
+        files: &BTreeSet<usize>,
+        so_far: &mut Granted,
+        left: &mut Left,
+        fresh: &mut BTreeSet<usize>,
+    ) -> bool {
+        let noted = |i: usize| self.noted.contains_key(&i);
+        let again = files.iter().rev().copied().find(|i| noted(*i) && so_far.seen(*i));
+        if !so_far.gone
+            && let Some(again) = again
+            && slots.nothing_at(again)
+        {
+            so_far.gone = true;
+            // Granted before, it isn't asked for again: this says so.
+            if so_far.has(again) {
+                so_far.refused.push((again, Refused::Gone));
+            }
+        }
+        for &i in files.range(so_far.looked.map_or(0, |looked| looked + 1)..) {
+            if so_far.gone {
+                break;
+            }
+            if left.over() || self.asked.keep(|| ()).is_err() {
                 return false;
             }
-            let begun = Instant::now();
-            if let Some(Err(why)) = self.want(i, gone).map(|want| slots.grant(i, &want)) {
+            if noted(i) {
+                so_far.gone = slots.nothing_at(i);
+                left.begun = true;
+            }
+            so_far.looked = Some(i);
+        }
+        for &i in files {
+            if so_far.has(i) {
+                continue;
+            }
+            if left.over() || self.asked.keep(|| ()).is_err() {
+                return false;
+            }
+            if let Some(Err(why)) = self.want(i, so_far.gone).map(|want| slots.grant(i, &want)) {
                 so_far.refused.push((i, why));
             }
             so_far.done.insert(i);
-            *left = Left { left: left.left.saturating_sub(begun.elapsed()), begun: true };
+            fresh.insert(i);
+            left.begun = true;
         }
-        for i in before {
-            if !so_far.refused.iter().any(|(refused, _)| *refused == i)
-                && let Some(why) = slots.went(i)
-            {
-                so_far.refused.push((i, why));
+        true
+    }
+
+    /// Goes on granting the torrent's `stubs` (each at its path) that are there, as [`Granting::grant`] its files,
+    /// once those are all granted: whether every one is granted or refused by now. A look at one takes the
+    /// slice's time too.
+    pub fn grant_stubs(
+        &self,
+        slots: &Slots,
+        stubs: &BTreeMap<usize, PathBuf>,
+        so_far: &mut Granted,
+        left: &mut Left,
+        fresh: &mut BTreeSet<usize>,
+    ) -> bool {
+        for (&i, path) in stubs {
+            if so_far.has(i) {
+                continue;
             }
+            if left.over() || self.asked.keep(|| ()).is_err() {
+                return false;
+            }
+            if super::files::stamp(path).is_some()
+                && let Some(Err(why)) = self.want(i, false).map(|want| slots.grant(i, &want))
+            {
+                so_far.stubs_refused.push((i, why));
+            }
+            so_far.done.insert(i);
+            fresh.insert(i);
+            left.begun = true;
         }
         true
     }

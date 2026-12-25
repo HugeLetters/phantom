@@ -56,6 +56,11 @@ pub enum At {
     Making,
     Made,
     Growing,
+    /// A grant about to look whether a file is at its path, about to give one it made its first byte, and with
+    /// what was kept aside of one written into it.
+    Looking,
+    Lasting,
+    WrittenIn,
 }
 
 /// A test's hold on librqbit's storage: it returns once what's at `At` may go on.
@@ -330,8 +335,10 @@ impl Storage {
     }
 
     /// Opens the files `files` (by index) of torrent `info_hash` for writing, each as `granting` says it
-    /// may be ([`Slots::grant`]), then those of `stubs` (each at its path) that are there: as the actor lets the
-    /// torrent run. For one `slice`, going on from `so_far`: whether that's all of them. On the drive's thread.
+    /// may be ([`Slots::grant`]), then those of `stubs` (each at its path) that are there: before the actor lets the
+    /// torrent run. For one `slice`, going on from `so_far`: whether that's all of them. Every one granted and
+    /// none refused, this slice's stay open for the torrent to run with ([`Storage::wake`], the actor's to say,
+    /// or [`Storage::rest`]); any other slice's are let go of. On the drive's thread.
     pub(super) fn grant(
         &self,
         info_hash: &str,
@@ -342,21 +349,24 @@ impl Storage {
         slice: std::time::Duration,
     ) -> bool {
         let torrent = self.torrent(info_hash);
-        let (slots, mut left) = (&torrent.slots, Left::of(slice));
-        let before: BTreeSet<usize> = files.iter().chain(stubs.keys()).copied().filter(|i| so_far.has(*i)).collect();
-        let all = if granting.grant(slots, files, so_far, &mut left) {
-            let there = stubs.iter().filter(|(_, path)| super::files::stamp(path).is_some()).map(|(i, _)| *i).collect();
-            granting.grant(slots, &there, so_far, &mut left)
-        } else {
-            so_far.ends()
-        };
-        match all && so_far.refused.iter().all(|(i, _)| stubs.contains_key(i)) {
-            // It runs: its files are kept open once they're used.
-            true => slots.wake(),
-            // None is held open till then.
-            false => slots.rest(|i| so_far.has(i) && !before.contains(&i)),
+        let (slots, mut left, mut fresh) = (&torrent.slots, Left::of(slice), BTreeSet::new());
+        let all = granting.grant(slots, files, so_far, &mut left, &mut fresh)
+            && granting.grant_stubs(slots, stubs, so_far, &mut left, &mut fresh);
+        if !all || !so_far.refused.is_empty() {
+            slots.rest(|i| fresh.contains(&i));
         }
         all
+    }
+
+    /// Torrent `info_hash` runs: its files are kept open once they're used ([`Slots::wake`]). Asks no drive.
+    pub(super) fn wake(&self, info_hash: &str) {
+        self.torrent(info_hash).slots.wake();
+    }
+
+    /// Torrent `info_hash`'s grant ended and it isn't to run: every file it has is let go of, on the drive
+    /// `destination` is on, in turn ([`Slots::rest_in_turn`]).
+    pub(super) fn rest(&self, info_hash: &str, destination: &Path) {
+        self.torrent(info_hash).slots.rest_in_turn(destination);
     }
 
     /// Lets go of every file of torrent `info_hash` (`in_use::File::rest`), then waits for the reads and
