@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rune::{El, ScrollSpec, col, el, row};
 
-use super::{Asks, Place, Shape, Ui};
+use super::{Asks, Place, Role, Shape, Ui};
 
 /// A file of the list.
 pub struct FileLine<'a> {
@@ -34,11 +34,11 @@ impl Ui {
         let lines = lines.enumerate().map(|(i, l)| {
             let line = |ui: &Ui| {
                 let answer = l.answer.map(|answer| {
-                    let shown = super::shorten_middle(answer, |t| ui.caption_fits(t, room * ANSWER));
-                    let line = ui.dialog_small(&shown, true).key(format!("{key}-{i}-answer")).max_lines(1);
+                    let shown = super::shorten_middle(answer, |t| ui.text(Role::Detail, t).width() <= room * ANSWER);
+                    let line = ui.text(Role::Detail, &shown).quiet().build().key(format!("{key}-{i}-answer")).max_lines(1);
                     if shown == answer { line } else { line.help(answer.to_owned()) }
                 });
-                let taken = l.answer.map_or(0.0, |a| ui.caption_width(a).min(room * ANSWER) + ui.spacing.s4);
+                let taken = l.answer.map_or(0.0, |a| ui.text(Role::Detail, a).width().min(room * ANSWER) + ui.spacing.s4);
                 let path = ui.path_of(&format!("{key}-{i}-path"), l.below).whole(l.path.to_path_buf()).room(room - taken);
                 let line = row().key(format!("{key}-{i}")).w_full().h(LINE).px(pad).gap(ui.spacing.s4).center_y().radius(ui.k.radius.sm);
                 line.child(path.build().shrink().min_w(0.0)).child(el().grow(1.0)).children(answer)

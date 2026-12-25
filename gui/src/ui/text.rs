@@ -15,25 +15,41 @@ use rune::{Color, El, TextStyle, text};
 use super::ground::Ground;
 use super::{Tone, Ui};
 
-/// What a text is.
+/// What a text is. A text a kit part draws as part of itself (a button's, a tab's, a menu's, a field's)
+/// is that part's, not one of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     /// A dialog's or a sheet's.
     Title,
-    /// Over a section, or for all an area has to say.
+    /// Over a section or a column, or for all an area has to say.
     Heading,
-    /// A torrent's, an App icon's.
+    /// A torrent's, an App icon's, the folder shown in the folder browser, the app's state.
     Name,
-    /// One of many: a file, a folder.
-    Item,
-    /// Where something is.
-    Path,
+    /// The plain text of a list or a form: a file, a folder, a setting's name, a tooltip's words.
+    Text,
+    /// What goes with something else: a path, an explanation, a note, a caption.
+    Detail,
+    /// A figure: a size, a speed, a count, a total, a priority, the zoom.
+    Value,
+    /// What a torrent or a file is doing, or what's wrong with it.
+    Status,
+}
+
+/// How a [`Role::Value`]'s figures are set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Figures {
+    /// As any other letters.
+    Free,
+    /// Of equal width, so a number that changes (a speed) doesn't make its text grow and shrink.
+    Equal,
+    /// In a table's column, one under another.
+    Column,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextSize {
     Regular,
-    /// The one its area is about: the details pane's name.
+    /// Set bigger than its kind usually is: the details pane's name, a setting's name.
     Large,
 }
 
@@ -56,8 +72,12 @@ pub enum Cut {
 pub struct TextData<'a> {
     pub role: Role,
     pub size: TextSize,
-    /// [`Tone::Muted`] is a text that's off: a role that's quieter than others is so by its role.
+    /// [`Tone::Muted`] is a text that's off, and only that.
     pub tone: Tone,
+    /// It's beside what matters, though not off (the zoom, an ETA). A kind that's always so (`Detail`)
+    /// is so by its role, without this.
+    pub quiet: bool,
+    pub figures: Figures,
     pub cut: Cut,
     /// The text as the screen gave it, which is what a screen reader hears, whatever is drawn.
     pub text: &'a str,
@@ -83,7 +103,7 @@ pub type PlainText = Rc<dyn Fn(&Ui, &TextData) -> Plain>;
 /// width.
 pub type MeasureText = Rc<dyn Fn(&Ui, &TextData, &str, Option<f32>) -> (f32, f32)>;
 /// Draws a text. `shown` is what of it there's room for, or all of it where the room isn't known: the slot
-/// then lets Rune cut it in its box, as Phantom's does. A screen reader hears the text as the screen gave
+/// then lets Rune cut or wrap it in its box, as Phantom's does. A screen reader hears the text as the screen gave
 /// it, which Phantom puts on what's returned; a style that sets letters in elements of their own hides
 /// them (`a11y_hidden`).
 pub type DrawText = Rc<dyn Fn(&Ui, &TextData, &str) -> El>;
@@ -113,8 +133,18 @@ pub struct Text<'a> {
 impl Ui {
     /// `text`, which is a `role`: one line, whole, of the usual size, until told otherwise.
     pub fn text<'a>(&'a self, role: Role, text: &'a str) -> Text<'a> {
-        let data =
-            TextData { role, size: TextSize::Regular, tone: Tone::Normal, cut: Cut::Never, text, room: None, line: None, plain: false };
+        let data = TextData {
+            role,
+            size: TextSize::Regular,
+            tone: Tone::Normal,
+            quiet: false,
+            figures: Figures::Free,
+            cut: Cut::Never,
+            text,
+            room: None,
+            line: None,
+            plain: false,
+        };
         Text { ui: self, data, hover: false }
     }
 }
@@ -128,6 +158,24 @@ impl<'a> Text<'a> {
     /// An error, a warning, or off ([`Tone::Muted`]).
     pub fn tone(mut self, tone: Tone) -> Self {
         self.data.tone = tone;
+        self
+    }
+
+    /// Beside what matters ([`TextData::quiet`]).
+    pub fn quiet(mut self) -> Self {
+        self.data.quiet = true;
+        self
+    }
+
+    /// Figures of equal width ([`Figures::Equal`]).
+    pub fn figures(mut self) -> Self {
+        self.data.figures = Figures::Equal;
+        self
+    }
+
+    /// A figure in a table's column ([`Figures::Column`]).
+    pub fn column(mut self) -> Self {
+        self.data.figures = Figures::Column;
         self
     }
 
@@ -242,11 +290,18 @@ fn phantom_plain(ui: &Ui, d: &TextData) -> Plain {
     let font = match (d.role, d.size) {
         (Role::Heading, TextSize::Large) => ty.body_medium,
         (Role::Title | Role::Heading, _) | (Role::Name, TextSize::Large) => ty.ui_medium,
-        (Role::Name | Role::Item | Role::Path, _) => ty.text_small,
+        (Role::Text, TextSize::Large) => ty.ui,
+        (Role::Value, _) => match d.figures {
+            Figures::Free => ty.text_small,
+            Figures::Equal => ty.text_small.features("'tnum' 1"),
+            Figures::Column => ui.table_style().mono,
+        },
+        (Role::Name | Role::Text | Role::Detail | Role::Status, _) => ty.text_small,
     };
     let ink = match d.tone {
-        // Quiet beside what it's the place of; the one a list is asking about isn't.
-        Tone::Normal if d.role == Role::Path && ui.ground() != Ground::Chosen => ui.k.c.text_muted,
+        // Phantom's grey for quiet too. A `Detail` is quiet beside what it's the place of; the one a list is
+        // asking about isn't.
+        Tone::Normal if d.quiet || (d.role == Role::Detail && ui.ground() != Ground::Chosen) => ui.k.c.text_muted,
         tone => ui.tone_color(tone),
     };
     Plain { font: d.line.map_or(font, |line| font.lh(line)), ink }

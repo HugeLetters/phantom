@@ -243,7 +243,7 @@ impl Ui {
 
     /// How wide `label` is in the editor's rows, on one line.
     pub fn row_label_width(&self, label: &str) -> f32 {
-        widest(&[label], self.k.ty.ui)
+        self.text(Role::Text, label).large().width().ceil()
     }
 
     /// How wide a control has room for on a stacked line of its own: a half `half` wide, or a
@@ -419,8 +419,7 @@ impl Ui {
     /// last is as wide as a "Save as…" button, the widest it holds.
     #[allow(clippy::too_many_arguments)]
     pub fn theme_row(&self, key: &str, name: &str, both: Option<El>, light: El, dark: El, edit: El, last: El) -> El {
-        let k = &self.k;
-        let name = text(name.to_owned()).font(k.ty.ui).color(k.c.text_base).grow(1.0).min_w(96.0).wrap();
+        let name = self.text(Role::Text, name).large().cut(Cut::Wrap).build().grow(1.0).min_w(96.0);
         let both = both.unwrap_or_else(|| el().key("no-both").size(CHIP, CHIP).a11y_hidden());
         // An unseen "Save as…" in the same cell sets its width; the real button fills it.
         let last = self.theme_last_column(last);
@@ -583,14 +582,14 @@ impl Ui {
             Halves::Joined(control) => (cell(Some(control), format!("{key}-both-cell")), cell(None, format!("{key}-dark-cell"))),
             Halves::Split(a, b) => (cell(a, format!("{key}-light-cell")), cell(b, format!("{key}-dark-cell"))),
         };
-        let name = text(label.to_owned()).font(light.tokens().ty.ui).color(light.tokens().c.text_base);
+        let name = |cut: Cut| light.text(Role::Text, label).large().cut(cut).build();
         let line = match fit {
-            Fit::Stacked => col().w_full().child(row().w_full().min_h(STACK_HEAD).center_y().child(name.wrap())).child(left_cell),
+            Fit::Stacked => col().w_full().child(row().w_full().min_h(STACK_HEAD).center_y().child(name(Cut::Wrap))).child(left_cell),
             Fit::Compact => {
-                let name = name.w(light.row_label_width(label));
+                let name = name(Cut::Never).w(light.row_label_width(label));
                 row().w_full().gap(self.spacing.s6).center_y().child(name).child(left_cell)
             }
-            Fit::Aligned => row().w_full().gap(self.spacing.s6).center_y().child(name.w(HALF_LABEL).wrap()).child(left_cell),
+            Fit::Aligned => row().w_full().gap(self.spacing.s6).center_y().child(name(Cut::Wrap).w(HALF_LABEL)).child(left_cell),
         };
         let mut left = col().w_full().gap(self.spacing.s1).child(line);
         for (note, tone) in notes {
@@ -725,7 +724,7 @@ impl Ui {
             .center_y()
             .fill(k.c.bg_base)
             .child(icon(self.icon(glyph), 12.0).color(k.c.text_muted).a11y_hidden())
-            .child(text(name.to_owned()).font(k.ty.text_small).color(k.c.text_muted))
+            .child(self.text(Role::Detail, name).build())
     }
 
     /// Over a theme's editor's shared rows, always: the two headings
@@ -778,22 +777,21 @@ impl Ui {
     /// [`Ui::setting_row_in`] with its lines under the label already built: a note
     /// ([`Ui::setting_note`]) or a path ([`Ui::path`]).
     pub fn setting_row_under(&self, key: &str, label: &str, control: El, notes: Vec<El>, fit: Fit) -> El {
-        let k = &self.k;
-        let name = text(label.to_owned()).font(k.ty.ui).color(k.c.text_base);
+        let name = |cut: Cut| self.text(Role::Text, label).large().cut(cut).build();
         // Beside its control, a row's notes sit tight under its label and the control is centred
         // against both; a row of one line is as tall as before.
         if matches!(fit, Fit::Aligned) && !notes.is_empty() {
-            let left = col().grow(1.0).min_w(0.0).gap(self.spacing.s1).child(name.wrap()).children(notes);
+            let left = col().grow(1.0).min_w(0.0).gap(self.spacing.s1).child(name(Cut::Wrap)).children(notes);
             let line = row().w_full().min_h(self.spacing.setting_row).gap(self.spacing.s6).center_y().child(left).child(control);
             return col().key(key.to_owned()).w_full().px(self.spacing.s4).py(self.spacing.s3).child(line);
         }
         let line = match fit {
             Fit::Stacked => col()
                 .w_full()
-                .child(row().w_full().min_h(STACK_HEAD).center_y().child(name.wrap()))
+                .child(row().w_full().min_h(STACK_HEAD).center_y().child(name(Cut::Wrap)))
                 .child(row().w_full().min_h(self.spacing.setting_row).center_y().child(control)),
             Fit::Compact => {
-                let name = name.grow(1.0).min_w(self.row_label_width(label));
+                let name = name(Cut::Never).grow(1.0).min_w(self.row_label_width(label));
                 row().w_full().min_h(self.spacing.setting_row).gap(self.spacing.s6).center_y().child(name).child(control)
             }
             Fit::Aligned => row()
@@ -801,7 +799,7 @@ impl Ui {
                 .min_h(self.spacing.setting_row)
                 .gap(self.spacing.s6)
                 .center_y()
-                .child(name.grow(1.0).min_w(0.0))
+                .child(name(Cut::Never).grow(1.0).min_w(0.0))
                 .child(control),
         };
         col().key(key.to_owned()).w_full().px(self.spacing.s4).py(self.spacing.s2).gap(self.spacing.s1).child(line).children(notes)
@@ -820,7 +818,7 @@ impl Ui {
         match tone {
             Tone::Error => self.refusal_line(format!("{note_key}-icon"), Some(note_key), &note, None),
             Tone::Warning | Tone::Normal | Tone::Muted | Tone::Good => {
-                text(note).key(note_key).font(self.k.ty.text_small).color(self.tone_color(tone)).wrap()
+                self.text(Role::Detail, &note).tone(tone).cut(Cut::Wrap).build().key(note_key)
             }
         }
     }
@@ -830,7 +828,7 @@ impl Ui {
     /// window, a large zoom), it wraps to a second line.
     pub fn setting_note_short(&self, key: &str, short: String, tone: Tone, whole: String) -> El {
         let which = if tone == Tone::Warning { "problem" } else { "note" };
-        text(short).key(format!("{key}-{which}")).font(self.k.ty.text_small).color(self.tone_color(tone)).max_lines(2).help(whole)
+        self.text(Role::Detail, &short).tone(tone).build().key(format!("{key}-{which}")).max_lines(2).help(whole)
     }
 
     /// A switch ([`Ui::toggle`]): on or off; a press calls `on_toggle`, which flips it in the app's
@@ -998,7 +996,7 @@ impl Ui {
                     .center()
                     .child(text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden()),
             )
-            .child(text("Add image…".to_owned()).font(k.ty.text_small).color(k.c.text_muted).a11y_hidden());
+            .child(self.text(Role::Detail, "Add image…").build().a11y_hidden());
         self.highlight(key.to_owned(), super::Shape::Row, super::Place::IconsAdd).takes_focus().build(|_| tile)
     }
 
@@ -1015,7 +1013,7 @@ impl Ui {
             .min_h(self.spacing.setting_row)
             .px(self.spacing.s4)
             .center_y()
-            .child(self.caption(text.to_owned()))
+            .child(self.text(Role::Detail, text).build())
     }
 
     /// The App icon as it is now, small: one icon (`None` its half), or the Light one's and the

@@ -73,7 +73,7 @@ impl Ui {
                     .live_region(rune::LiveRegion::Polite),
             )
             .children(pill.map(|(count, tone)| self.notice_pill(count, tone)))
-            .child(text(open.to_owned()).key(format!("{key}-open")).font(k.ty.text_small).color(k.c.text_muted));
+            .child(self.text(Role::Detail, open).build().key(format!("{key}-open")));
         super::tab_stop(k.interactive(button))
     }
 
@@ -160,8 +160,7 @@ impl Ui {
         let texts = listing.into_iter().flat_map(Listing::lines).map(|l| {
             mark + match l {
                 Line::Name(t) | Line::Muted(t) => self.sentence_width(t, k.ty.text_small, f32::INFINITY),
-                Line::Path(t) if std::path::Path::new(t).is_absolute() => self.text(Role::Path, t).width(),
-                Line::Path(t) => advance(t, k.ty.text_small),
+                Line::Path(t) => self.text(Role::Detail, t).width(),
             }
         });
         let row: f32 = buttons

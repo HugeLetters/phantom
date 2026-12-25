@@ -62,7 +62,7 @@ fn plain(_: &Ui, d: &TextData) -> Plain {
 /// `shown`, a letter after another, on lines `wrap` wide if it wraps, and how much room they take.
 fn lay(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (Vec<Letter>, (f32, f32)) {
     let Plain { font, .. } = plain(ui, d);
-    let caps = d.role == Role::Heading;
+    let caps = matches!(d.role, Role::Heading | Role::Status);
     let (mut letters, mut at, mut wide): (Vec<Letter>, _, f32) = (Vec::new(), (0.0, 0.0), 0.0);
     let mut n = 0;
     for word in shown.split_inclusive(' ') {
@@ -93,8 +93,12 @@ fn lay(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (Vec<Letter>, (
 }
 
 fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
+    let Plain { font, ink } = plain(ui, d);
+    // Where the screen doesn't know the room, it wraps in its box, as Rune lays it.
+    if d.cut == Cut::Wrap && d.room.is_none() {
+        return el().trace_name(DRAWN).child(text(shown.to_owned()).font(font).color(ink).wrap().a11y_hidden());
+    }
     let (letters, (w, h)) = lay(ui, d, shown, d.room.filter(|_| d.cut == Cut::Wrap));
-    let Plain { ink, .. } = plain(ui, d);
     let letters = letters.into_iter().map(|l| {
         let letter = text(l.shown).font(l.font).color(if l.boxed { Color::WHITE } else { ink }).a11y_hidden();
         // The box leans, the letter in it doesn't.
@@ -159,8 +163,15 @@ fn check<S: 'static>(scene: &str, rt: &Runtime<S>, wrong: &mut BTreeSet<String>)
     }
 }
 
-/// Each role asked for, and the ground it was on.
-type Asked = Mutex<BTreeSet<(String, String)>>;
+/// What the block was asked for.
+struct Asks {
+    /// Each role, and the ground it was on.
+    grounds: BTreeSet<(String, String)>,
+    /// Each text, and what was said of it: `"off"`, `"quiet"`, both or neither.
+    said: BTreeSet<(String, &'static str)>,
+}
+
+type Asked = Mutex<Asks>;
 
 /// [`CUT_OUT`], noting what it's asked for.
 struct Noting(&'static Asked);
@@ -183,7 +194,16 @@ impl Style for Noting {
         let slot = built.blocks.text.as_mut().expect("it draws its texts");
         let (draws, asked) = (slot.draw.clone(), self.0);
         slot.draw = Rc::new(move |ui, d, shown| {
-            asked.lock().unwrap().insert((format!("{:?}", d.role), format!("{:?}", ui.ground())));
+            let said = match (d.tone == Tone::Muted, d.quiet) {
+                (true, true) => "off and quiet",
+                (true, false) => "off",
+                (false, true) => "quiet",
+                (false, false) => "",
+            };
+            let mut asked = asked.lock().unwrap();
+            asked.grounds.insert((format!("{:?}", d.role), format!("{:?}", ui.ground())));
+            asked.said.insert((d.text.to_owned(), said));
+            drop(asked);
             draws(ui, d, shown)
         });
         built
@@ -194,46 +214,68 @@ impl Style for Noting {
 fn holds(wrong: BTreeSet<String>, asked: &Asked, expected: &[(&str, &str)]) {
     assert!(wrong.is_empty(), "{} texts:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
     let asked = asked.lock().unwrap();
-    let asked: Vec<(&str, &str)> = asked.iter().map(|(role, ground)| (role.as_str(), ground.as_str())).collect();
+    let asked: Vec<(&str, &str)> = asked.grounds.iter().map(|(role, ground)| (role.as_str(), ground.as_str())).collect();
     assert_eq!(asked, expected);
 }
 
-/// The main window's texts of the five roles go through the block, and have room for the letters they
+/// The main window's texts go through the block, and have room for the letters they
 /// were measured in, in every scene.
 #[test]
 fn a_styles_own_lettering_fits_the_main_window() {
-    static ASKED: Asked = Mutex::new(BTreeSet::new());
+    static ASKED: Asked = Mutex::new(Asks { grounds: BTreeSet::new(), said: BTreeSet::new() });
     static NOTING: Noting = Noting(&ASKED);
     let expected = [
+        ("Detail", "Chosen"),
+        ("Detail", "Main"),
+        ("Detail", "Raised"),
+        ("Detail", "Secondary"),
         ("Heading", "Main"),
-        ("Item", "Chosen"),
-        ("Item", "Main"),
-        ("Item", "Secondary"),
         ("Name", "Chosen"),
         ("Name", "Main"),
         ("Name", "Secondary"),
-        ("Path", "Main"),
-        ("Path", "Raised"),
-        ("Path", "Secondary"),
+        ("Status", "Chosen"),
+        ("Status", "Main"),
+        ("Text", "Chosen"),
+        ("Text", "Main"),
+        ("Text", "Raised"),
+        ("Text", "Secondary"),
         ("Title", "Secondary"),
+        ("Value", "Chosen"),
+        ("Value", "Main"),
+        ("Value", "Raised"),
+        ("Value", "Secondary"),
     ];
     holds(wrong_in(MAIN, main_window, &NOTING, check), &ASKED, &expected);
+    // A file that's Off is told apart from what's only quiet: an item count, a status.
+    let asked = ASKED.lock().unwrap();
+    let said = |text: &str| asked.said.iter().filter(|(t, _)| t == text).map(|(_, said)| *said).collect::<Vec<_>>();
+    assert_eq!(said("Off"), ["off"]);
+    assert_eq!(said("Paused"), ["quiet"]);
+    let counts: Vec<_> = asked.said.iter().filter(|(t, _)| t.ends_with(" items")).collect();
+    assert!(!counts.is_empty() && counts.iter().all(|(_, said)| *said == "quiet"), "{counts:?}");
 }
 
 /// Settings' too.
 #[test]
 fn a_styles_own_lettering_fits_settings() {
-    static ASKED: Asked = Mutex::new(BTreeSet::new());
+    static ASKED: Asked = Mutex::new(Asks { grounds: BTreeSet::new(), said: BTreeSet::new() });
     static NOTING: Noting = Noting(&ASKED);
     let expected = [
+        ("Detail", "Main"),
+        ("Detail", "Secondary"),
         ("Heading", "Main"),
         ("Heading", "Secondary"),
         ("Name", "Chosen"),
         ("Name", "Secondary"),
-        ("Path", "Main"),
+        ("Text", "Main"),
+        ("Text", "Raised"),
         ("Title", "Secondary"),
+        ("Value", "Main"),
     ];
     holds(wrong_in(SETTINGS, settings_window, &NOTING, check), &ASKED, &expected);
+    // The zoom is quiet, not off.
+    let asked = ASKED.lock().unwrap();
+    assert!(asked.said.contains(&("100%".into(), "quiet")) && asked.said.iter().all(|(_, said)| *said != "off"), "{:?}", asked.said);
 }
 
 struct Sample {
@@ -271,8 +313,13 @@ fn samples(ui: &Ui) -> Vec<Text<'_>> {
         ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM).large(),
         ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM).large().plain(),
         ui.text(Role::Name, "Sintel").line(24.0),
-        ui.text(Role::Item, LONG).cut(Cut::End).room(ROOM),
-        ui.text(Role::Path, PATH).cut(Cut::Path).room(ROOM),
+        ui.text(Role::Text, LONG).cut(Cut::End).room(ROOM),
+        ui.text(Role::Detail, PATH).cut(Cut::Path).room(ROOM),
+        ui.text(Role::Text, "UPnP").large(),
+        ui.text(Role::Value, "3.3 GiB"),
+        ui.text(Role::Value, "1.1 MB/s").figures(),
+        ui.text(Role::Value, "1.1 MB/s").column(),
+        ui.text(Role::Status, "Seeding"),
     ]
 }
 
@@ -352,7 +399,7 @@ fn a_name_typed_over_is_plain() {
 #[test]
 fn a_path_on_a_chosen_row_isnt_quiet() {
     let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&PHANTOM)).ui;
-    let (quiet, chosen) = (ui.text(Role::Path, PATH).ink(), ui.on(Ground::Chosen).text(Role::Path, PATH).ink());
+    let (quiet, chosen) = (ui.text(Role::Detail, PATH).ink(), ui.on(Ground::Chosen).text(Role::Detail, PATH).ink());
     assert_eq!((quiet, chosen), (ui.tone_color(Tone::Muted), ui.tone_color(Tone::Normal)));
 }
 

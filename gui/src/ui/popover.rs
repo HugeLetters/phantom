@@ -4,10 +4,10 @@
 //! dialog.
 
 use client::display::Sentence;
-use rune::{El, col, icon, row, text};
+use rune::{El, col, icon, row};
 use rune_kit::{Placement, popover, scrim};
 
-use super::{Ground, Icon, Ui, note_words};
+use super::{Ground, Icon, Role, Ui, note_words};
 
 /// How long the pointer rests on an [`explained`](Ui::explained) control before its tooltip shows.
 const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
@@ -123,7 +123,7 @@ impl Ui {
     pub(super) fn refusal_line(&self, icon_key: String, text_key: Option<String>, message: &str, lines: Option<usize>) -> El {
         let k = &self.k;
         let mark = icon(self.icon(Icon::Error), ICON).color(k.c.danger.icon).key(icon_key);
-        let message = text(message.to_owned()).font(k.ty.text_small).color(k.c.text_base).shrink().min_w(0.0);
+        let message = self.text(Role::Text, message).build().shrink().min_w(0.0);
         let message = match lines {
             Some(lines) => message.max_lines(lines),
             None => message.wrap(),
@@ -139,7 +139,7 @@ impl Ui {
     /// [`MAX_WIDTH`]. No tint and no error color: it says what's so, it isn't an alarm.
     fn tooltip(&self, key: &str, message: &str) -> El {
         let k = &self.k;
-        let message = text(message.to_owned()).font(k.ty.text_small).color(k.c.text_base).max_lines(3);
+        let message = self.text(Role::Text, message).build().max_lines(3);
         let body =
             col().key(format!("{key}-content")).role("tooltip").max_w(MAX_WIDTH).px(self.spacing.s5).py(self.spacing.s3).child(message);
         popover::raised(k, body, k.radius.md).border(1.0, self.colors.border_on_page)

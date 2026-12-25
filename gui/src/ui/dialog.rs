@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use rune::{El, KeyEvent, Tx, col, el, row, text};
+use rune::{El, KeyEvent, Tx, col, el, row};
 
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Cut, Role, Ui};
@@ -138,24 +138,12 @@ impl Ui {
         self.surface_room(&Asks { key: "", title: "", name: None, window }.surface()).width
     }
 
-    /// Small text in a dialog, `muted` or not, one line that never shrinks.
-    pub fn dialog_small(&self, s: &str, muted: bool) -> El {
-        let k = &self.k;
-        text(s.to_owned()).font(k.ty.text_small).color(if muted { k.c.text_muted } else { k.c.text_base })
-    }
-
     /// `names`, each a `role`, one to a line, each cut in the middle where it's too long for the dialog (whole on
     /// hover), then `more` under them when there is any.
     pub fn dialog_names(&self, key: &str, role: Role, names: &[String], more: Option<String>, window: Option<(f32, f32)>) -> El {
         let room = self.dialog_room(window);
         let lines = names.iter().map(|name| self.text(role, name).cut(Cut::Middle).room(room).whole_on_hover().build());
-        let more = more.map(|m| self.dialog_line(&m).key(format!("{key}-more")));
+        let more = more.map(|m| self.text(Role::Detail, &m).build().max_lines(1).key(format!("{key}-more")));
         col().key(key.to_owned()).w_full().gap(self.spacing.s2).children(lines).children(more)
-    }
-
-    /// A line of a dialog's text, muted.
-    pub fn dialog_line(&self, line: &str) -> El {
-        let k = &self.k;
-        text(line.to_owned()).font(k.ty.text_small).color(k.c.text_muted).max_lines(1)
     }
 }

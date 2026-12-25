@@ -75,7 +75,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
 /// added into, a Reveal in Finder icon at its end. The torrent's name when none is named.
 fn path(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
     let Some(yours) = ask.yours() else {
-        return ui.text(Role::Path, ask.name()).cut(Cut::Middle).room(ui.dialog_room(window)).whole_on_hover().build();
+        return ui.text(Role::Detail, ask.name()).cut(Cut::Middle).room(ui.dialog_room(window)).whole_on_hover().build();
     };
     let name = yours.file_name().map_or_else(|| yours.display().to_string(), |n| n.to_string_lossy().into_owned());
     let button = ui.glyph_button(Icon::Reveal, &display::app::reveal_file(&name)).on_press(reveal);

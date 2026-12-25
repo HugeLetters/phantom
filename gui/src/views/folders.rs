@@ -180,21 +180,21 @@ fn path_bar(f: &Folders, ui: &Ui, room: f32) -> El {
     let whole = names.join(SEPARATOR);
     // The bar's own padding, and the arrows' margins, which a plain space doesn't measure.
     let room = room - 8.0;
-    let fits = |t: &str| ui.caption_width(t) + 6.0 * t.matches('›').count() as f32 <= room;
+    let fits = |t: &str| ui.text(Role::Name, t).width() + 6.0 * t.matches('›').count() as f32 <= room;
     let parts = path_parts(&names, fits);
     let mut bar = row().key("folders-path").w_full().h(28.0).center_y().pl(4.0).pr(4.0);
     for (k, part) in parts.iter().enumerate() {
         if k > 0 {
-            bar = bar.child(ui.dialog_small("›", true).key(format!("folders-sep-{k}")).mx(6.0));
+            bar = bar.child(ui.text(Role::Detail, "›").build().key(format!("folders-sep-{k}")).mx(6.0));
         }
         bar = bar.child(match part {
-            Part::Cut => ui.dialog_small("…", true).key("folders-cut").help(whole.clone()),
+            Part::Cut => ui.text(Role::Detail, "…").build().key("folders-cut").help(whole.clone()),
             Part::Folder { at, name } => {
                 let j = chain[*at];
                 let last = j == f.chosen;
                 let key = format!("folders-crumb-{j}");
                 let crumb = match last {
-                    true => ui.dialog_small(name, false).key(key),
+                    true => ui.text(Role::Name, name).build().key(key),
                     false => {
                         let button = ui.button(key, name).muted().inline().on_press(move |s: &mut Phantom| placing::choose(s, j));
                         button.build().cursor(rune::Cursor::Pointer)
@@ -245,7 +245,8 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
             n => format!("{n} items"),
         };
         // What the padding, the gaps, the count and the arrow leave the name.
-        let room = room - 2.0 * pad - 3.0 * GAP - ui.caption_width(&items) - ui.caption_width("›");
+        let count = ui.text(Role::Value, &items).width();
+        let room = room - 2.0 * pad - 3.0 * GAP - count - ui.text(Role::Detail, "›").width();
         let line = |ui: &Ui| {
             row()
                 .key(format!("folders-row-{i}"))
@@ -256,10 +257,11 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
                 .pl(pad)
                 .pr(pad)
                 .cursor(rune::Cursor::Pointer)
-                .child(ui.text(Role::Item, &f.folders[i].name).cut(Cut::End).room(room).whole_on_hover().build())
+                .child(ui.text(Role::Text, &f.folders[i].name).cut(Cut::End).room(room).whole_on_hover().build())
                 .child(el().grow(1.0))
-                .child(ui.dialog_small(&items, true))
-                .child(ui.dialog_small("›", true))
+                .child(ui.text(Role::Value, &items).quiet().build())
+                // Quiet on the chosen row too, where Phantom doesn't quiet a detail by itself.
+                .child(ui.text(Role::Detail, "›").quiet().build())
         };
         // A row of a list on a dialog, chosen while the cursor is on it.
         rows.push(
@@ -272,7 +274,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
         );
     }
     if kids.is_empty() && f.naming.is_none() {
-        rows.push(row().key("folders-none").w_full().h(height * 2.0).center().child(ui.dialog_small("No folders inside", true)));
+        rows.push(row().key("folders-none").w_full().h(height * 2.0).center().child(ui.text(Role::Detail, "No folders inside").build()));
     }
     rows
 }

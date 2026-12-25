@@ -27,7 +27,7 @@ use crate::model::Phantom;
 use crate::model::moving::{
     Clash, apply_to_rest, cancel, choose, close_name, explain, rename, reveal, show_all, show_in_list, submit_name,
 };
-use crate::ui::{Asks, DialogButtons, FileLine, Icon, Ui};
+use crate::ui::{Asks, DialogButtons, FileLine, Icon, Role, Ui};
 
 /// What a line's Reveal in Finder button and the gaps before it take (the Replace dialog's too).
 pub(super) const REVEAL: f32 = 36.0;
@@ -98,7 +98,8 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         let (body, foot) = match &clash.other {
             Some(_) => {
                 let show = ui.button("clash-show-in-list", display::moving::clash_show_in_list()).on_press_tx(show_in_list).build();
-                (body.child(ui.dialog_line(display::moving::clash_another_keeps())), foot.other(presses(show, show_in_list)))
+                let keeps = ui.text(Role::Detail, display::moving::clash_another_keeps()).build().max_lines(1);
+                (body.child(keeps), foot.other(presses(show, show_in_list)))
             }
             None => {
                 let replace_it: fn(&mut Phantom, &mut Tx) = |s, tx| choose(s, proto::Clash::Replace, tx);

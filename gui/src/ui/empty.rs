@@ -1,7 +1,7 @@
 //! Empty state: what an area says when it has nothing to show, and how to fill it.
 
 use client::display::Sentence;
-use rune::{El, col, el, text};
+use rune::{El, col, el};
 
 use super::{Role, Ui};
 
@@ -17,7 +17,7 @@ impl Ui {
             .center()
             .gap(self.spacing.s3)
             .child(self.text(Role::Heading, title).large().build())
-            .children((!hint.is_empty()).then(|| text(hint.to_owned()).font(self.k.ty.text_small).color(self.k.c.text_muted)))
+            .children((!hint.is_empty()).then(|| self.text(Role::Detail, hint).build()))
     }
 
     /// An area that has nothing to show because something is wrong: `title` centred, `hint` under it

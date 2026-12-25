@@ -1,6 +1,6 @@
-//! Small status pieces: a colored dot and secondary text.
+//! What a status is colored by, and its dot.
 
-use rune::{Color, El, el, text};
+use rune::{Color, El, el};
 
 use super::Ui;
 
@@ -33,42 +33,6 @@ impl Ui {
     /// A dot in the color of `tone`, as the look draws it.
     pub fn status_dot(&self, tone: Tone) -> El {
         (self.blocks.status_dot)(self, tone)
-    }
-
-    /// Small secondary text, e.g. a status line.
-    pub fn caption(&self, s: impl Into<String>) -> El {
-        text(s.into()).font(self.k.ty.text_small).color(self.k.c.text_muted)
-    }
-
-    /// Whether `s` set as a [`caption`](Self::caption) fits in `width` points.
-    pub fn caption_fits(&self, s: &str, width: f32) -> bool {
-        self.caption_width(s) <= width
-    }
-
-    /// How wide `s` is set as a [`caption`](Self::caption).
-    pub fn caption_width(&self, s: &str) -> f32 {
-        rune::text::measure(s, &[], self.k.ty.text_small, None).0
-    }
-
-    /// The status bar's text: one step above [`caption`](Self::caption), the text's own color.
-    pub fn bar_caption(&self, s: impl Into<String>) -> El {
-        text(s.into()).font(self.k.ty.text_small).color(self.k.c.text_base)
-    }
-
-    /// [`bar_caption`](Self::bar_caption) with figures of equal width, for the totals.
-    pub fn bar_figures(&self, s: impl Into<String>) -> El {
-        text(s.into()).font(self.k.ty.text_small.features("'tnum' 1")).color(self.k.c.text_base)
-    }
-
-    /// [`caption`](Self::caption) in the error color: something the user must see to.
-    pub fn error_caption(&self, s: impl Into<String>) -> El {
-        text(s.into()).font(self.k.ty.text_small).color(self.tone_color(Tone::Error))
-    }
-
-    /// [`caption`](Self::caption) with figures of equal width, so a number that changes (a speed)
-    /// doesn't make its text grow and shrink.
-    pub fn figures(&self, s: impl Into<String>) -> El {
-        text(s.into()).font(self.k.ty.text_small.features("'tnum' 1")).color(self.k.c.text_muted)
     }
 }
 

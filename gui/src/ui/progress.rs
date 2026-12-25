@@ -6,7 +6,7 @@ use proto::{Halted, Status};
 use rune::{Align, El, el, row, text};
 use rune_kit::Progress;
 
-use super::{Tone, Ui};
+use super::{Role, Tone, Ui};
 
 /// What a progress bar shows: how far, or that the torrent is halted with no number (ADR 0015,
 /// rule 3), and why. Each style draws a halted one its own way.
@@ -55,7 +55,7 @@ pub(super) fn phantom(ui: &Ui, d: &ProgressData) -> El {
     let mut look = k.clone();
     look.c.border_weak = rune::Color::TRANSPARENT;
     let (fill, label) = match d.bar {
-        Bar::NoInfo => return ui.cell_text("–", Tone::Muted, true),
+        Bar::NoInfo => return ui.text(Role::Value, "–").column().quiet().in_cell(),
         Bar::Fraction(fraction) => (fraction, percent(fraction)),
         Bar::Halted(Halted::Unchecked | Halted::WaitingForDrive) => (0.0, "—".into()),
         Bar::Halted(Halted::MissingFiles | Halted::FilesDontMatch | Halted::DestinationUnavailable | Halted::Error) => {

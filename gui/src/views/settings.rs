@@ -171,8 +171,8 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
         }
         (tab, Some(settings)) => ui.card(service_rows(tab, settings, s, sheet, ui, folder_room)),
         (_, None) => match sheet.refused(Row::All) {
-            Some(why) => ui.error_caption(why).key("settings-unread"),
-            None => ui.caption("Reading the settings…").key("settings-reading"),
+            Some(why) => ui.text(Role::Detail, why).tone(Tone::Error).build().key("settings-unread"),
+            None => ui.text(Role::Detail, "Reading the settings…").build().key("settings-reading"),
         },
     };
     // A tab lands at once: its rows and their dividers don't spring from where the last tab's
@@ -228,7 +228,7 @@ fn zoom_row(s: &SettingsWindow, ui: &Ui) -> El {
         .gap(ui.spacing().s3)
         .center_y()
         .child(ui.button("zoom-out", "−").disabled(zoom.zoomed_out().is_none()).on_press(press(Step::Out)).build())
-        .child(ui.caption(format!("{}%", zoom.percent())).key("zoom-value"))
+        .child(ui.text(Role::Value, &format!("{}%", zoom.percent())).quiet().build().key("zoom-value"))
         .child(ui.button("zoom-in", "+").disabled(zoom.zoomed_in().is_none()).on_press(press(Step::In)).build())
         .child(
             ui.button("zoom-actual", display::app::actual_size())
@@ -255,7 +255,7 @@ fn service_rows(tab: Tab, settings: &Settings, s: &SettingsWindow, sheet: &Setti
 fn notes(sheet: &SettingsSheet, row: Row, meaning: Option<String>) -> Vec<(String, Tone)> {
     match sheet.refused(row) {
         Some(why) => vec![(why.to_owned(), Tone::Error)],
-        None => meaning.map(|m| (m, Tone::Muted)).into_iter().collect(),
+        None => meaning.map(|m| (m, Tone::Normal)).into_iter().collect(),
     }
 }
 
@@ -664,7 +664,7 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
     let line =
         row().key("save-as").w_full().min_h(ui.spacing().setting_row).gap(ui.spacing().s3).center_y().justify_end().px(ui.spacing().s4);
     if let Some(name) = &save_as.replace {
-        let ask = ui.caption(display::settings::replace_theme(name.as_str())).key("save-as-replace-ask");
+        let ask = ui.text(Role::Detail, &display::settings::replace_theme(name.as_str())).build().key("save-as-replace-ask");
         let replace =
             ui.button(themes::REPLACE, "Replace").fill().first_focus(first(sheet, themes::REPLACE)).on_press(themes::replace).build();
         let cancel = ui.button("save-as-cancel", "Cancel").fill().on_press(themes::cancel_replace).build();
@@ -697,7 +697,7 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         .items_end()
         .child(line.child(field).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(save)));
     if let Some(why) = sheet.refused(Row::ThemeName) {
-        open = open.child(ui.error_caption(why).key("save-as-refused"));
+        open = open.child(ui.text(Role::Detail, why).tone(Tone::Error).build().key("save-as-refused"));
     }
     Some(open)
 }
@@ -1054,7 +1054,8 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
         })
         .build();
     // One line: the caption (whole on hover), the previews, Edit… and Choose….
-    let caption = ui.caption(icon_name(icon, icon.choice.as_ref())).key("app_icon-note").help(icon_full_name(icon, icon.choice.as_ref()));
+    let name = icon_name(icon, icon.choice.as_ref());
+    let caption = ui.text(Role::Detail, &name).build().key("app_icon-note").help(icon_full_name(icon, icon.choice.as_ref()));
     let controls = row().gap(ui.spacing().s4).center_y().child(caption).child(preview).children(customize).child(edit);
     ui.setting_row("app_icon", label, controls, Vec::new())
 }
@@ -1202,7 +1203,7 @@ fn icon_sheet(
             .on_drop_files(|s: &mut SettingsWindow, files, _| files.iter().for_each(|f| add_image(s, f)))
             .accepts_extensions(&crate::ui::IMAGES);
         if let Some(why) = sheet.refused(Row::Image) {
-            body = body.child(ui.error_caption(why).key("image-refused"));
+            body = body.child(ui.text(Role::Detail, why).tone(Tone::Error).build().key("image-refused"));
         }
         (body, None)
     };

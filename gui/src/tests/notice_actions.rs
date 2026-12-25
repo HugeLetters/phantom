@@ -743,7 +743,8 @@ fn every_notice_line_fits_whole(service: MemoryService) {
     // Whatever fits for the widest fits for the rest, so only the widest are drawn.
     let ui = crate::ui::Ui::phantom(true);
     let mut lines = every_notice_line();
-    lines.sort_by(|a, b| ui.caption_width(b).total_cmp(&ui.caption_width(a)));
+    let width = |line: &str| ui.text(crate::ui::Role::Detail, line).width();
+    lines.sort_by(|a, b| width(b).total_cmp(&width(a)));
     lines.dedup();
     lines.truncate(6);
     assert!(lines.iter().any(|l| l.contains("undone") || l.contains(" back")), "the longest are receipts: {lines:?}");
@@ -759,7 +760,7 @@ fn every_notice_line_fits_whole(service: MemoryService) {
         assert!(bar.iter().all(|t| !t.contains('…')), "{line:?}: no ellipsis: {bar:?}");
         let (text, totals) = (super::generated::rect_of(&rt, "notice-text").unwrap(), super::generated::rect_of(&rt, "totals").unwrap());
         assert!(text[0] + text[2] <= totals[0], "{line:?}: {text:?} runs into the totals {totals:?}");
-        let need = ui.caption_width(&line);
+        let need = width(&line);
         assert!(text[2] + 0.5 >= need, "{line:?} needs {need} pt, the bar gives it {}", text[2]);
         let notice = super::generated::rect_of(&rt, "notice").unwrap();
         assert!(notice[0] + notice[2] <= totals[0] && totals[0] + totals[2] <= 640.0, "{line:?}: {notice:?} {totals:?}");

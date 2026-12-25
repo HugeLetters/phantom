@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use rune::{Align, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row, text};
 use rune_kit::{Placement, popover};
 
-use super::{Ground, Tone, Ui};
+use super::{Cut, Ground, Role, Tone, Ui};
 use crate::style::oklab::{Gamut, Okhsl, encode_extended};
 use crate::style::setting::{Rgb, Space};
 
@@ -283,7 +283,7 @@ impl Ui {
             })
             .child(mark(el().absolute(2.0, (1.0 - at.s) * h - 3.0).size(BAR - 4.0, 6.0).radius(3.0)));
         let PopupParts { field, switch, button, button_below, lines, most } = parts;
-        let line = |line: String| text(line).font(k.ty.text_small).wrap();
+        let line = |line: String| self.text(Role::Text, &line).cut(Cut::Wrap).build();
         // The field takes the row's room after the buttons, which keep their size.
         let field = field.grow(1.0).min_w(0.0);
         let mut body = col()

@@ -29,7 +29,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     };
     let names: Vec<String> = ask.items.iter().take(NAMES).map(name).collect();
     let rest = ask.items.len().saturating_sub(NAMES);
-    let role = if ask.what == What::Torrents { Role::Name } else { Role::Item };
+    let role = if ask.what == What::Torrents { Role::Name } else { Role::Text };
     let content = |ui: &Ui| {
         let cancel = presses(ui.button("open-many-cancel", &cancel).on_press(|s: &mut Phantom| answer_open_many(s, false)).build(), false);
         let open = presses(
