@@ -241,6 +241,36 @@ async fn a_torrents_own_commands_between_slices_are_done() {
     .await;
 }
 
+/// What a slice made comes back from the watcher, and polls go on: none of it looks at every file of the torrent
+/// again before the next slice, which looks itself. Of 20,000 files, that took ten times what granting them did.
+#[tokio::test(flavor = "multi_thread")]
+async fn between_slices_the_torrents_files_are_looked_at_by_no_poll_or_change() {
+    let dir = temp();
+    let engine = engine_size_checking_every(dir.path(), Duration::from_secs(3600)).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, torrent_of(3), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    let gate = engine
+        .inspect(|a| {
+            a.hooks.slice = Some(Duration::ZERO);
+            a.hooks.between_slices.clone()
+        })
+        .await;
+    gate.hold(true);
+    let gate = Opens(gate);
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    assert!(eventually(10, || gate.0.waiting()).await, "its files are granted in one go");
+    let looked = async || engine.inspect(|a| a.looked.load(std::sync::atomic::Ordering::SeqCst)).await;
+    let before = looked().await;
+    let made = downloads.join("pack/f0");
+    engine.send_later(move |_: tokio::sync::oneshot::Sender<()>| Message::FilesChanged(vec![made])).await.unwrap_err();
+    polls(&engine, 2).await;
+    assert_eq!(looked().await, before);
+    gate.0.hold(false);
+    starts(&engine, id).await;
+    engine.stop().await;
+}
+
 /// A drive silent as a file is about to be made: the torrent's own commands are answered, those that touch files
 /// refused, and nothing is made once it answers but for the torrent as it then is.
 #[tokio::test(flavor = "multi_thread")]

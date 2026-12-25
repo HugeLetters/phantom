@@ -2048,6 +2048,8 @@ impl Actor {
         let ids: Vec<TorrentId> = self
             .torrents
             .iter()
+            // Not between two slices of its grant, whose own files come back here: the next one looks (#1407).
+            .filter(|(_, t)| !t.granting.waits())
             .filter(|(_, t)| t.record.location().is_some_and(|l| changed.iter().any(|c| files::touches(c, &l))))
             .map(|(id, _)| *id)
             .collect();
@@ -2240,6 +2242,9 @@ impl Actor {
     /// Whether the gate lets torrent `id` (`torrent`) start ([`gate::may_all`]), decided once before its
     /// files are granted.
     fn may_start(&self, id: TorrentId, torrent: &Torrent) -> gate::May {
+        if torrent.granting.waits() {
+            return gate::May::Deny(gate::Status::Waits);
+        }
         let facts = gate::Torrent {
             away: self.away(id),
             off_gone: !self.off_gone(id).is_empty() || self.off_takes_out(id),
@@ -2268,6 +2273,9 @@ impl Actor {
     /// Whether the gate lets a file of running torrent `id` be handed to it: only what's at its paths
     /// counts ([`gate::may_all`]).
     fn may_run(&self, id: TorrentId) -> gate::May {
+        if self.torrents.get(&id).is_some_and(|t| t.granting.waits()) {
+            return gate::May::Deny(gate::Status::Waits);
+        }
         gate::may_all(gate::All::Start, &gate::Torrent { away: self.away(id), dont_match: self.any_doesnt_match(id), ..Default::default() })
     }
 
