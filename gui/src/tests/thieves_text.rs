@@ -90,7 +90,8 @@ fn each_kind_is_set_as_its_look_says() {
 fn the_widest_figures_fit_their_columns() {
     let mut rt = in_style_with(&THIEVES, long_status());
     settle(&mut rt);
-    let ui = rt.state.looks.borrow().shown().ui.clone();
+    // Measured once a window has handed Rune the style's faces.
+    let ui = ui();
     for (value, column) in [("1023.9 MiB", 84.0), ("1023.9 MiB/s", 92.0)] {
         let width = ui.text(Role::Value, value).column().width();
         let room = column - 2.0 * ui.spacing().cell_pad;
