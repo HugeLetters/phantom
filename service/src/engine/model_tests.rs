@@ -9599,6 +9599,20 @@ fn an_undone_remove_of_a_torrent_missing_its_files_makes_nothing() {
     ]);
 }
 
+/// #1407: with one file a slice, a grant that finds files gone isn't begun again before the size check it asks for,
+/// which would then find it under way and look at nothing, over and over: it's Missing files.
+#[test]
+fn a_grant_of_many_slices_that_finds_files_gone_ends_at_missing_files() {
+    use Step::*;
+    let steps = [
+        Add { pack: Some(1), paused: false },
+        Burst(vec![DeleteFile { pack: 1, file: 0 }, DeleteFile { pack: 1, file: 1 }, DeleteFile { pack: 1, file: 2 }]),
+        Remove(0),
+        Put { pack: 1, file: 0, what: OnDisk::Empty },
+        Undo,
+    ];
+    replay_with(&steps, |_, sut| sut.rt.block_on(sut.engine().inspect(|a| a.hooks.slice = Some(Duration::ZERO))));
+}
 /// #864, #862's Long run (cc 4b456f46…): a Move leaves the person's put-back file at the old place
 /// with another file missing; after a Delete and ⌘Z, the add-back makes nothing at the new place.
 #[test]
