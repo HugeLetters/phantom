@@ -467,7 +467,7 @@ impl Actor {
     /// that belong in librqbit to it: those in `unavailable` (by info hash, with why their destination
     /// can't be reached) are Destination unavailable; those missing files, as a size check finds them
     /// now, are Missing files; neither is added. Those in `unreadable` (with why their .torrent can't
-    /// be read) are an error, until a check reads it.
+    /// be used) are an error, until a check reads it.
     pub(super) async fn new(
         setup: Setup,
         store: Store,
@@ -519,11 +519,10 @@ impl Actor {
                 (phase @ (RecordPhase::Whole { .. } | RecordPhase::Deleting { .. }), None) if phase.unchecked() => Phase::Unchecked,
                 (RecordPhase::Whole { .. } | RecordPhase::Deleting { .. }, None) => Phase::Ready,
             };
-            // Its .torrent can't be read: an error, for Check (or Resume) to read it again, or Remove.
+            // Its .torrent can't be used (it can't be read, or gives the torrent no place in its destination): an
+            // error, for Check (or Resume) to read it again, or Remove. Without info, no path is its.
             let phase = match unreadable.get(&record.info_hash) {
-                Some(why) if phase != Phase::Deleted => {
-                    Phase::Error { failure: Broke::AddAgainFailed { detail: format!("its .torrent can't be read: {why}") } }
-                }
+                Some(why) if phase != Phase::Deleted => Phase::Error { failure: Broke::AddAgainFailed { detail: why.clone() } },
                 Some(_) | None => phase,
             };
             let phase = match &record.phase {
@@ -1565,12 +1564,11 @@ impl Actor {
         // One whose .torrent couldn't be read at the start: read again.
         let record = &self.torrents.get(&id).context("not in the list")?.record;
         if record.info.is_none() {
-            let read = self.store.read_info(record).map_err(|why| anyhow!("its .torrent can't be read: {why}"));
+            let read = self.store.read_info(record);
             let torrent = self.torrents.get_mut(&id).expect("just found");
             match read {
                 Ok(info) => torrent.record.info = Some(info),
-                Err(e) => {
-                    let detail = format!("{e:#}");
+                Err(detail) => {
                     torrent.observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
                     return Err(proto::ServiceError::AddAgainFailed { id, detail }.into());
                 }
@@ -3425,7 +3423,7 @@ impl Librqbit for Held {
 }
 
 /// Adds a new torrent to librqbit with its files in `destination`: a torrent that is a folder in
-/// its own there ([`Info::own_folder`]), which its info says, so it first fetches the info without
+/// its own there ([`Info::place`]), which its info says, so it first fetches the info without
 /// adding, then adds it with the peers it found meanwhile. `overwrite` lets a torrent resume into files that already exist. Stopped:
 /// the actor starts it if it's wanted running. Under Phantom's id `id`: librqbit numbers a torrent
 /// from the ones it has saved, so two adds at once would otherwise get the same number, and the
@@ -3459,27 +3457,14 @@ pub(super) async fn add_from(
     let listed = session.add_torrent(add, Some(list)).await?;
     let AddTorrentResponse::ListOnly(listed) = listed else { bail!("unexpected response to a list-only add") };
     let info = Info::parse(&listed.torrent_bytes)?;
-    let own_folder = info.own_folder(magnet_name.as_deref()).unwrap_or_default();
-    if !own_folder.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
-        bail!("its folder's name, {}, leads out of its destination", own_folder.display());
-    }
-    // A magnet's info is only in now: one taking a name of Phantom's own is refused before any of
-    // its files is made, as a .torrent file is at its add.
-    if let Some(path) = info.phantoms(magnet_name.as_deref()) {
-        bail!("{} takes the name of a folder of Phantom's own", path.display());
-    }
-    let mut output_folder = destination.join(&own_folder);
-    // Never into a place an undo is putting files back to (#371): it waits till that's over.
-    let mut paths: Vec<PathBuf> = listed.info.iter_file_details().map(|f| output_folder.join(f.filename.to_pathbuf())).collect();
-    let name = own_folder.to_str().map(str::to_owned);
-    let mut record = Record::new(listed.info_hash.as_string(), id, name, destination.clone(), Vec::new(), Wants::Stop);
+    // A magnet's info is only in now: it's refused before any of its files is made, as a .torrent file is at its add.
+    info.addable(magnet_name.as_deref()).map_err(|why| anyhow!(why))?;
+    let mut record = Record::new(listed.info_hash.as_string(), id, magnet_name, destination.clone(), Vec::new(), Wants::Stop);
     record.info = Some(info);
     let renamed = names::fit_to_its_drive(&mut record, BTreeSet::new());
     let placed = (!renamed.is_empty()).then(|| (record.on_disk.clone(), record.layout.clone(), renamed));
-    if placed.is_some() {
-        output_folder = record.output_folder().context("it has its info")?;
-        paths = record.paths();
-    }
+    let (output_folder, paths) = (record.output_folder().context("it has its place")?, record.paths());
+    // Never into a place an undo is putting files back to (#371): it waits till that's over.
     factory.claim(id, paths.clone()).await?;
     // Before librqbit's add, which holds up its whole session, and starts its check: `before` is what the notes
     // of the files it ends up noting keep (rule 10).

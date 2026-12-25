@@ -30,6 +30,7 @@ mod found;
 mod held;
 mod hold;
 mod in_use;
+mod inside;
 mod job;
 mod machine;
 #[cfg(test)]
@@ -37,6 +38,8 @@ mod model_tests;
 mod moving;
 mod names;
 mod notes;
+#[cfg(test)]
+mod odd;
 mod parts;
 mod places;
 mod probes;
@@ -713,9 +716,8 @@ fn prepare(source: Fetched, destination: AbsolutePath) -> Result<Prepared, Servi
                     ServiceError::InvalidTorrentFile { detail: format!("{e:#}") }
                 }
             })?;
-            if let Some(path) = store::Info::parse(&bytes).ok().and_then(|i| i.phantoms(None)) {
-                let detail = format!("{} takes the name of a folder of Phantom's own", path.display());
-                return Err(ServiceError::InvalidTorrentFile { detail });
+            if let Ok(info) = store::Info::parse(&bytes) {
+                info.addable(None).map_err(|detail| ServiceError::InvalidTorrentFile { detail })?;
             }
             let info_hash = torrent.info_hash.as_string();
             let name = torrent.info.data.name.map(|n| String::from_utf8_lossy(n.as_ref()).into_owned());

@@ -9,6 +9,9 @@
 //!
 //! Its files are being streamed all along ([`World::play`]).
 //!
+//! The person has an empty folder in the destination too ([`World::mine`]): no torrent beside it takes it, whatever
+//! its .torrent calls it ([`Step::AddOdd`], #1426).
+//!
 //! What's known to fail is [`KNOWN_OPEN`], each with a named, ignored case below. A gate PR that closes
 //! one deletes its entry and moves its cases out of `open!`, to pass: those whose failure ends with
 //! `open: [its why]` (run them with `--ignored`). A class holds from what led to it until the torrent
@@ -24,6 +27,7 @@ use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
 
 use super::super::drives;
+use super::super::odd;
 use super::*;
 
 /// Videos: each step, a player streams them (#126).
@@ -439,6 +443,12 @@ enum Step {
     During(Do, By),
     /// Another torrent, one file of it at b.mkv's path.
     AddOther,
+    /// A folder oddly named, or not at all: the `which`th of [`odd::REFUSED`], then of [`odd::KEPT`]. Added where the
+    /// torrent is, then moved or renamed, if `Some`, and deleted.
+    AddOdd {
+        which: usize,
+        moved: Option<bool>,
+    },
     Restart,
     Crash,
     /// `0`, while the service isn't running.
@@ -817,6 +827,7 @@ impl World {
         };
         let _opens = (Opens(world.gate.clone()), Opens(world.making.clone()), OpensTrash(world.trash.clone()));
         world.start().await;
+        std::fs::create_dir_all(world.mine()).unwrap();
         let there = match case.start {
             Start::Nothing => 0,
             Start::Half => 1,
@@ -986,6 +997,11 @@ impl World {
             Ok(rest) if self.away => self.dir().canonicalize().unwrap().join("away").join(rest),
             _ => path.to_owned(),
         }
+    }
+
+    /// The person's own folder where the torrent was added, an empty one in it.
+    fn mine(&self) -> PathBuf {
+        self.now(&self.dir().canonicalize().unwrap().join("downloads/Mine/Empty"))
     }
 
     fn at(&self, file: usize) -> PathBuf {
@@ -1630,6 +1646,7 @@ impl World {
                 // The first Undo would bring that one back.
                 let _ = by(|| async { self.engine().listing().await.iter().all(|t| t.id != added.id) }).await;
             }
+            Step::AddOdd { which, moved } => self.add_odd(which, moved).await,
             Step::Restart | Step::Crash => {
                 let crash = matches!(step, Step::Crash);
                 self.stop(crash).await;
@@ -1671,8 +1688,52 @@ impl World {
         assert!(eventually(PATIENCE.as_secs(), || drives::ask(&folder, || ()).is_ok()).await, "the drive answers");
     }
 
+
+    /// [`Step::AddOdd`]: it's refused, or has a folder of its own, which its Delete takes.
+    async fn add_odd(&mut self, which: usize, moved: Option<bool>) {
+        if self.away {
+            return;
+        }
+        // One an Undo brought back may have the same folder.
+        for other in self.engine().listing().await.into_iter().filter(|t| Some(t.id) != self.id) {
+            let _ = self.engine().command(other.id, TorrentCommand::Remove).await;
+        }
+        let (name, files, folder) = match odd::REFUSED.get(which) {
+            Some(&(name, files)) => (name, files, None),
+            None => {
+                let (name, files, folder) = odd::KEPT[which - odd::REFUSED.len()];
+                (name, files, Some(folder))
+            }
+        };
+        let to = self.folder.parent().unwrap().to_owned();
+        let own = folder.map(|folder| to.join(folder)).filter(|own| !own.exists());
+        let source = super::super::Fetched::local(AddSource::TorrentFile(odd::torrent(name, files)));
+        let added = self.engine().add(source, false, parsed(&to)).await;
+        self.power.reached.insert(if added.is_ok() { "an odd name, kept" } else { "an odd name, refused" });
+        let Ok(Added { id, .. }) = added else {
+            assert_eq!(folder, None, "{name:?} {files:?} is refused");
+            return;
+        };
+        let busy = |s: &Status| matches!(s, Status::FetchingInfo | Status::Checking | Status::Moving { .. } | Status::WaitingToMove { .. });
+        let over = async |engine: &Engine| by(|| async { !busy(&find(engine, id).await.status) }).await.expect("it's over");
+        over(self.engine()).await;
+        if let Some(renamed) = moved {
+            let command = match renamed {
+                true => super::renaming::rename("Oddly renamed"),
+                false => super::moving::move_to(&self.target()),
+            };
+            // Refused where one before it left its files.
+            let _ = self.engine().command(id, command).await;
+            over(self.engine()).await;
+        }
+        let deleted = self.engine().command(id, TorrentCommand::Delete).await;
+        assert!(deleted.is_ok(), "{name:?} {files:?} isn't deleted: {deleted:?}");
+        assert!(own.is_none_or(|own| !own.exists()), "{name:?} {files:?}: its folder stays");
+    }
+
     /// Whether each of the person's files is as it was put.
     fn judge(&mut self, after: &str) {
+        assert!(self.mine().is_dir(), "after {after}: the person's empty folder is gone");
         let home = self.dir().canonicalize().unwrap();
         let mut broken = Vec::new();
         for (i, t) in self.theirs.iter().enumerate().filter(|(_, t)| t.allow == Allow::No) {
@@ -1889,6 +1950,8 @@ fn step() -> impl Strategy<Value = Step> {
         8 => action().prop_map(Step::Do),
         3 => (action(), person()).prop_map(|(what, by)| Step::During(what, by)),
         1 => Just(Step::AddOther),
+        1 => (0..odd::REFUSED.len() + odd::KEPT.len(), prop::option::of(any::<bool>()))
+            .prop_map(|(which, moved)| Step::AddOdd { which, moved }),
         1 => Just(Step::Restart),
         1 => Just(Step::Crash),
         2 => (person(), any::<bool>()).prop_map(|(by, crash)| Step::Between { by, crash }),

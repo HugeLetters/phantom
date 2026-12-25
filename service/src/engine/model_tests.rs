@@ -8,7 +8,9 @@
 //! promises.
 //!
 //! The torrents are two packs, folders of three files or, in half the cases, the second of one (#1426: nothing may
-//! treat it another way for that), each already complete in its own destination, and a
+//! treat it another way for that) or with an odd name (`./pack1/.`, which is `pack1`), each already complete in
+//! its own destination, folders that have no place of their own in one (nameless, or named out of it: their adds are
+//! refused and touch nothing), and a
 //! magnet whose info never arrives. A step writes a file of the user's, `mine.txt`, or Finder's
 //! `.DS_Store` into a pack's folder: nothing may move the user's, and a folder of only the
 //! torrent's files and litter goes whole. Delete moves files to a trash of the case's own, which a
@@ -83,6 +85,7 @@ use tempfile::TempDir;
 
 use super::actor::landing::Landed;
 use super::machine::librqbit::Lib;
+use super::odd;
 use super::store::Rank;
 use super::{Config as EngineConfig, Destination, Engine, Failure};
 
@@ -202,6 +205,11 @@ enum Step {
     Add {
         pack: Option<usize>,
         paused: bool,
+    },
+    /// Of the `which`th of [`odd::REFUSED`], a folder with no place of its own, into the pack's destination.
+    AddRefused {
+        pack: usize,
+        which: usize,
     },
     Pause(TorrentId),
     Resume(TorrentId),
@@ -455,6 +463,8 @@ impl Step {
 struct Model {
     /// How many files each pack has.
     count: [usize; PACKS],
+    /// The second pack's .torrent calls it `./pack1/.`: the same folder.
+    dotted: bool,
     disk: [[OnDisk; FILES]; PACKS],
     /// Each pack's destination is unavailable.
     unavailable: [bool; PACKS],
@@ -1418,6 +1428,11 @@ impl Model {
         })
     }
 
+    /// What the torrent added is called: none of the magnet, which has no name.
+    fn name(&self, pack: Option<usize>) -> Option<String> {
+        pack.map(|k| named(k, self.dotted))
+    }
+
     fn add(&mut self, pack: Option<usize>, paused: bool) -> Answer {
         // Refused before it's looked up.
         if pack.is_some_and(|k| self.unavailable[k]) {
@@ -1429,7 +1444,7 @@ impl Model {
             _ => false,
         });
         if let Some((&id, _)) = existing {
-            return Answer::Added(Added { id, name: name(pack), already_existed: true });
+            return Answer::Added(Added { id, name: self.name(pack), already_existed: true });
         }
         let id = self.next_id;
         self.next_id += 1;
@@ -1475,7 +1490,7 @@ impl Model {
             }
         };
         self.torrents.insert(id, torrent);
-        Answer::Added(Added { id, name: name(pack), already_existed: false })
+        Answer::Added(Added { id, name: self.name(pack), already_existed: false })
     }
 
     /// A command to torrent `id`: what it answers, and what it does.
@@ -3122,7 +3137,7 @@ impl Model {
                 (false, None) => proto::UndoAction::Remove,
             };
             let name = match &u.back {
-                Torrent::Pack(p) => format!("pack{}", p.pack),
+                Torrent::Pack(p) => named(p.pack, self.dotted),
                 Torrent::Magnet => MAGNET_HASH.to_owned(),
             };
             (u.press, proto::Undoable { seq: 0, action, torrents: vec![proto::Named { id, name }] })
@@ -3185,8 +3200,14 @@ fn folder_missing(pack: usize) -> Unavailable {
     Unavailable::FolderMissing { path: AbsolutePath::new(destination(Path::new("/"), pack)).unwrap() }
 }
 
-fn name(pack: Option<usize>) -> Option<String> {
-    pack.map(|k| format!("pack{k}"))
+/// What the pack's .torrent calls it.
+fn named(pack: usize, dotted: bool) -> String {
+    if dotted && pack == 1 { "./pack1/.".into() } else { format!("pack{pack}") }
+}
+
+/// The pack whose .torrent calls it `name`.
+fn pack_named(name: &str) -> Option<usize> {
+    name.trim_start_matches("./").trim_end_matches("/.").strip_prefix("pack")?.parse().ok()
 }
 
 /// What's compared after every step.
@@ -3239,7 +3260,8 @@ impl ReferenceStateMachine for EngineModel {
     type Transition = Step;
 
     fn init_state() -> BoxedStrategy<Model> {
-        prop_oneof![Just([FILES; PACKS]), Just([FILES, 1])].prop_map(Model::start).boxed()
+        let count = prop_oneof![Just([FILES; PACKS]), Just([FILES, 1])];
+        (count, proptest::bool::weighted(0.3)).prop_map(|(count, dotted)| Model { dotted, ..Model::start(count) }).boxed()
     }
 
     fn transitions(model: &Model) -> BoxedStrategy<Step> {
@@ -3258,6 +3280,7 @@ impl ReferenceStateMachine for EngineModel {
                     .prop_map(|(pack, paused)| Step::Add { pack, paused })
                     .boxed(),
             ),
+            (1, (pack.clone(), 0..odd::REFUSED.len()).prop_map(|(pack, which)| Step::AddRefused { pack, which }).boxed()),
             (2, id.clone().prop_map(Step::Pause).boxed()),
             (2, id.clone().prop_map(Step::Resume).boxed()),
             (2, id.clone().prop_map(Step::Check).boxed()),
@@ -4116,6 +4139,7 @@ impl ReferenceStateMachine for EngineModel {
                     answer
                 }
                 Step::Add { pack, paused } => model.add(*pack, *paused),
+                Step::AddRefused { .. } => Answer::Err,
                 Step::Pause(id) | Step::Resume(id) | Step::Check(id) | Step::CancelCheck(id) | Step::Remove(id) | Step::Delete(id) => {
                     model.command(*id, step)
                 }
@@ -4498,6 +4522,7 @@ impl Model {
         let disk = std::array::from_fn(|k| std::array::from_fn(|f| if f < count[k] { OnDisk::Valid } else { OnDisk::Absent }));
         Model {
             count,
+            dotted: false,
             disk,
             unavailable: [false; PACKS],
             torrents: BTreeMap::new(),
@@ -4572,6 +4597,7 @@ impl Model {
             Step::Ticked { at, step } => Step::Ticked { at, step: Box::new(self.within(*step)) },
             Step::LastFirst(step) => Step::LastFirst(Box::new(self.within(*step))),
             Step::Add { .. }
+            | Step::AddRefused { .. }
             | Step::Pause(_)
             | Step::Resume(_)
             | Step::Check(_)
@@ -5651,8 +5677,9 @@ impl StateMachineTest for EngineModel {
                 for name in &NAMES[..model.count[k]] {
                     std::fs::write(folder.join(name), content(k, name)).unwrap();
                 }
+                let called = named(k, model.dotted);
                 let options = librqbit::CreateTorrentOptions {
-                    name: None,
+                    name: Some(&called),
                     trackers: vec!["http://127.0.0.1:1/announce".into()],
                     piece_length: Some(PIECE as u32),
                 };
@@ -5778,6 +5805,15 @@ impl StateMachineTest for EngineModel {
                     Err(_) => Answer::Err,
                 }
             }
+            Step::AddRefused { pack, which } => {
+                let (name, files) = odd::REFUSED[*which];
+                let source = super::Fetched::local(AddSource::TorrentFile(odd::torrent(name, files)));
+                // Paused or not, it's never listed: what comes next would find it.
+                match Destination::parse(AbsolutePath::new(sut.here(*pack)).unwrap()) {
+                    Ok(destination) => ok(sut.call(engine.add(source, false, destination)).map(drop)),
+                    Err(_) => Answer::Err,
+                }
+            }
             Step::Pause(id) => ok(sut.call(engine.command(*id, TorrentCommand::Pause))),
             Step::Resume(id) => ok(sut.call(engine.command(*id, TorrentCommand::Resume))),
             Step::Check(id) => ok(sut.call(engine.command(*id, TorrentCommand::Check))),
@@ -5860,7 +5896,7 @@ impl StateMachineTest for EngineModel {
             }
             Step::Move(id) => {
                 let pack = sut.rt.block_on(engine.listing()).iter().find(|t| t.id == *id).and_then(|t| t.name.clone());
-                let pack = pack.and_then(|n| n.trim_start_matches("pack").parse::<usize>().ok());
+                let pack = pack.and_then(|n| pack_named(&n));
                 let to = match pack {
                     Some(k) => sut.other(k),
                     None => elsewhere(sut.dir.path(), 0),
@@ -5872,7 +5908,7 @@ impl StateMachineTest for EngineModel {
             }
             Step::MoveAnswered { id, choice } => {
                 let pack = sut.rt.block_on(engine.listing()).iter().find(|t| t.id == *id).and_then(|t| t.name.clone());
-                let pack = pack.and_then(|n| n.trim_start_matches("pack").parse::<usize>().ok());
+                let pack = pack.and_then(|n| pack_named(&n));
                 let to = AbsolutePath::new(match pack {
                     Some(k) => sut.other(k),
                     None => elsewhere(sut.dir.path(), 0),

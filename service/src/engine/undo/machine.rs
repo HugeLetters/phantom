@@ -30,9 +30,7 @@ impl ::undo::Holds for Entry {
                 };
                 saved.id == t && absolute(saved.phase.trashed()) && deleting.iter().all(|p| p.is_absolute())
             }
-            Back::Renamed { name, .. } => {
-                !name.is_empty() && std::path::Path::new(name).components().all(|c| matches!(c, std::path::Component::Normal(_)))
-            }
+            Back::Renamed { name, .. } => crate::engine::inside::Inside::new(name).is_ok(),
             Back::InList { .. } | Back::Files { .. } | Back::Placed { .. } | Back::Priorities { .. } => true,
         };
         self.id == t && absolute(&self.put_back) && back
