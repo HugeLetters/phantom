@@ -313,8 +313,9 @@ fn the_name_fields_focus_ring_is_inside_the_visible_list() {
 /// How far the list's top and bottom edges fade, in points, as drawn.
 fn fades(rt: &Runtime<Phantom>) -> [f32; 2] {
     let mut edges = [0.0f32; 2];
-    for i in &rt.instances {
-        let (w, _) = unpack_fade(i.fade);
+    // Rune keeps a scroll viewport's fade once, for all that's in it, or on each thing drawn.
+    for fade in rt.instances.iter().map(|i| i.fade).chain(rt.spatial_nodes().iter().map(|n| n.fade)) {
+        let (w, _) = unpack_fade(fade);
         edges = [edges[0].max(w[1]), edges[1].max(w[3])];
     }
     edges
