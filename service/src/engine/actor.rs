@@ -1487,6 +1487,7 @@ impl Actor {
         // What it made is noted before librqbit is let write, and before anything else is done to the torrent.
         self.note_made(id);
         let Ok((all, so_far)) = granted else { return Ok(false) };
+        eprintln!("REPRO slice {id}: all {all}, refused {:?}", so_far.refused);
         if !all {
             self.grant_later(id, so_far);
             return Ok(false);
@@ -2049,7 +2050,12 @@ impl Actor {
             .torrents
             .iter()
             // Not between two slices of its grant, whose own files come back here: the next one looks (#1407).
-            .filter(|(_, t)| !t.granting.waits())
+            .filter(|(id, t)| {
+                if t.granting.waits() {
+                    eprintln!("REPRO changes dropped {id}");
+                }
+                !t.granting.waits()
+            })
             .filter(|(_, t)| t.record.location().is_some_and(|l| changed.iter().any(|c| files::touches(c, &l))))
             .map(|(id, _)| *id)
             .collect();
@@ -2212,7 +2218,10 @@ impl Actor {
                     (false, false) => landing::Skipped::Replacing,
                 };
                 #[cfg(test)]
-                self.skipped(id, why);
+                {
+                    eprintln!("REPRO size check skipped {id} {why:?}");
+                    self.skipped(id, why);
+                }
                 None
             }
             Ok(Some((mut disk, as_kept))) => {
@@ -2222,6 +2231,10 @@ impl Actor {
                 for (i, found) in &mut disk.files {
                     found.changed = torrent.last_read.get(i).is_some_and(|read| *read != found.at);
                 }
+                eprintln!(
+                    "REPRO size check {id}: missing {:?}",
+                    disk.files.iter().filter(|(_, f)| f.is_missing()).map(|(i, _)| *i).collect::<Vec<_>>()
+                );
                 Some(Observation::Files(disk))
             }
         }

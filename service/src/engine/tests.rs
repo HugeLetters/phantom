@@ -6928,3 +6928,31 @@ async fn a_message_handed_over_as_the_engine_ends_is_answered() {
     let answer = tokio::time::timeout(Duration::from_secs(10), answer).await.expect("answered");
     assert!(answer.is_err(), "nobody took it");
 }
+
+/// Emptied from the Trash, one file a slice: does it end at Missing files?
+#[tokio::test(flavor = "multi_thread")]
+async fn repro_emptied() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    std::fs::write(file(dir.path(), "mine.txt"), b"mine").unwrap();
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    for item in std::fs::read_dir(dir.path().join("trash")).unwrap().flatten() {
+        if item.file_name().to_string_lossy().ends_with("a.bin") {
+            std::fs::remove_file(item.path()).unwrap();
+        }
+    }
+    let _ = engine.undo().await;
+    let begun = std::time::Instant::now();
+    let mut last = None;
+    while begun.elapsed() < Duration::from_secs(12) {
+        let now = find(&engine, id).await.status;
+        if last.as_ref() != Some(&now) {
+            eprintln!("REPRO {:?} {now:?}, a.bin there: {}", begun.elapsed(), file(dir.path(), "a.bin").exists());
+            last = Some(now);
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    engine.stop().await;
+}
