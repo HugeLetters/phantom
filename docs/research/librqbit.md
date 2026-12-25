@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus twenty commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+librqbit **9.1.0** plus twenty-one commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
 branch `bitv-on-pause` (on `drive-limits`, on `queue-cursor`, on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `df44fc34a7c5c1c10b23c869bb1020b263c3ab0c`. The root `Cargo.toml`
+`session-stop-waits`), rev `0d61940b2d8fa0d2138ed201ee4effd14d68ab1e`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and twenty commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and twenty-one commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -109,9 +109,17 @@ files, orders, selections and peers. Not offered upstream; that needs the user's
 checks, for all torrents together, and one that a drive never answers keeps its place. Eight on one
 drive stopped every torrent's transfers. The fork's `AddTorrentOptions::drive` names a torrent's
 drive, which has 8 and 3 of its own (`Drives` in `spawn_utils.rs`), up to 8 drives, so at most 72
-threads: any more drives share the ones of the torrents that name none. *Phantom:* names
+threads: any more drives share the ones of the torrents that name none. A check takes one of its drive's 3 and, to
+read, one of its 8. *Phantom:* names
 `drives::name`, the drive a destination is on (`platform::drive_at`), else the destination. Not offered upstream; that
 needs the user's OK. **Drop it** when upstream has the like.
+
+**An add takes no place** (#1407, `0d61940b`): upstream's `add_torrent` waits for one of the 8 before it makes the
+storage and holds it until it returns. Eight reads stuck on a drive that still answers a `stat` kept them all, so no
+torrent could be added there, and Phantom's actor, which awaits an add-back, hung with every torrent. The fork's add
+waits for none. A storage whose `init` reads the disk is then limited by nothing as it's added; Phantom's reads none,
+as it opens the files before the add (`service/src/engine/found.rs`). Not offered upstream; that needs the user's
+OK. **Drop it** with #1135's.
 
 **A pause and a stop save the pieces** (#90, four commits: tests `664d5633` and `fd264a77`, fixes `e96dd294` and `df44fc34`): upstream saves the
 `.bitv` every 16 MiB, on completion and when it drops a torrent, not on a pause, and `Session::stop` only pauses
@@ -354,6 +362,7 @@ Each is described above; this is the list to scan, with what removes it.
 | choosing a piece walks every piece of every file | the fork skips those not queued | upstream does |
 | a stream's waiting read never ends, and reads files set Off | `actor/streams.rs` ends it; `lifecycle::streaming` | not expected |
 | reads, writes and checks stuck on one drive use up those of every drive | the fork's `AddTorrentOptions::drive` (#1135) | upstream limits each drive |
+| an add waits for one of the places that stuck reads keep | the fork's add takes none (#1407) | upstream's add takes none |
 | errors arrive as text | `broke` matches the message | typed errors upstream |
 | `session.json` restores torrents on its own | delete it at each start | not expected |
 | UPnP warns every minute while it fails | `log::Repeats` | the fork's forwarder logs only changes |
@@ -361,7 +370,7 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933), the walk for a piece (#935) and the limits for all drives together (#1135) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933), the walk for a piece (#935), the limits for all drives together (#1135) and the add that waits for one (#1407) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.
 - **Names are decoded by a guessed encoding.** librqbit guesses one for the whole torrent (chardetng) and decodes the folder and file names with it (`validate().name()`, `filename.to_pathbuf()`); a name read as UTF-8 by Phantom named another folder (#1157, item 6). Ask the validated info, never decode the bytes ourselves. A record made before that kept its files in the folder librqbit named at the first add, and in the lossy one after a restart.

@@ -6618,6 +6618,7 @@ mod oracle;
 mod padded;
 mod pausing;
 mod placed;
+mod places;
 mod renaming;
 #[cfg(target_os = "macos")]
 mod replugged;
