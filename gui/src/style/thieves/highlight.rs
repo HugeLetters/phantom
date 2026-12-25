@@ -102,7 +102,8 @@ struct Amounts {
     /// The room past the box's left and right edges that its list gives it ([`HighlightData::bleed`]
     /// and [`HighlightData::room`]).
     room: f32,
-    /// The window's clock as it's painted, for the sliver whose corners never rest; `None` while it doesn't show.
+    /// The window's clock as it's painted, for the sliver whose corners never rest; `None` while it
+    /// doesn't show or stands still.
     t: Option<f32>,
 }
 
@@ -288,8 +289,8 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -
     // On a tab, from a little under the bar's top: the tab is as tall as the bar.
     let top = if h.shape == Shape::Tab { 4.0 } else { 0.0 };
     // The sliver moves for as long as the row is chosen, so it's drawn from the clock as it's painted:
-    // the view isn't built again for it.
-    let drawing = if sliver_moves {
+    // the view isn't built again for it. It stands still while the window reduces motion.
+    let drawing = if sliver_moves && !ui.reduced_motion() {
         ui.canvas_on_clock(|_| 0.0, move |[w, h], t, _| draw(Amounts { t: Some(t as f32), ..a }, w, h))
     } else {
         canvas_with(move |[w, h], _| draw(a, w, h))
