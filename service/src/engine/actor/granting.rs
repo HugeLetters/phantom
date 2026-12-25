@@ -107,7 +107,6 @@ impl Actor {
             return Ok(false);
         }
         let Some(torrent) = self.torrents.get_mut(&id) else { return Ok(false) };
-        eprintln!("REPRO grant {id} files={files:?} granting={:?}", torrent.granting.as_ref().map(|g| g.waits()));
         let Some(info) = &torrent.record.info else { return Ok(true) };
         let mut grant = match torrent.granting.take() {
             None => Grant::default(),
@@ -205,7 +204,6 @@ impl Actor {
     pub(super) fn drop_grant(&mut self, id: TorrentId) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Some(grant) = torrent.granting.take() else { return };
-        eprintln!("REPRO drop_grant {id}");
         drop(grant);
         self.note_made(id);
         self.rest_granted(id);
@@ -225,7 +223,6 @@ impl Actor {
     /// #903) makes its files not match (#374), one that can't be opened is an Error, one busy is granted at a
     /// later event; one gone is a size check's to find Missing files, and no grant begins before it has looked.
     async fn grant_ended(&mut self, id: TorrentId, granted: Granted, turns: bool, destination: PathBuf) -> Result<bool, Failure> {
-        eprintln!("REPRO grant_ended {id} turns={turns} looked={:?} gone={:?} done={:?} refused={:?}", granted.looked, granted.gone, granted.done, granted.refused);
         let Granted { refused, stubs_refused, .. } = granted;
         if !stubs_refused.is_empty() {
             warn!(id, ?stubs_refused, "stubs not its own to write: what's written into them is kept aside");

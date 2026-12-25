@@ -2012,7 +2012,6 @@ impl Actor {
         }
         self.note_made(id);
         let seen = self.size_checked(id);
-        eprintln!("REPRO size_check {id} granting={} owed={} phase={:?} seen={}", self.torrents.get(&id).is_some_and(|t| t.granting.is_some()), self.torrents.get(&id).is_some_and(|t| t.look_owed), self.torrents.get(&id).map(|t| t.lifecycle.phase.clone()), format!("{seen:?}").chars().take(600).collect::<String>());
         if seen.is_some()
             && let Some(torrent) = self.torrents.get_mut(&id)
         {
