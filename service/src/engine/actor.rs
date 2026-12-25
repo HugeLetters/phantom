@@ -71,7 +71,8 @@ use super::machine::librqbit::{self as lib, Librqbit};
 use super::names;
 use super::notes;
 use super::places;
-use super::slots::{Granting, Refused};
+#[cfg(test)]
+use super::slots::{Granted, Granting};
 use super::snapshot::{Published, Snapshot};
 use super::space;
 use super::store::{Gets, Info, Record, RecordPhase, Store};
@@ -84,6 +85,7 @@ use lifecycle::{counting, gate};
 
 mod claiming;
 mod filetrash;
+mod granting;
 #[cfg(test)]
 mod hooks;
 #[cfg(test)]
@@ -201,6 +203,13 @@ pub(super) enum Message {
         id: TorrentId,
         ticket: super::job::Ticket,
         opening: Box<opening::Opening>,
+    },
+    /// A slice of torrent `id`'s grant answered, `ticket` saying which, and came to `slice`: the grant goes on
+    /// from it (`granting.rs`).
+    GrantOn {
+        id: TorrentId,
+        ticket: super::job::Ticket,
+        slice: Box<granting::Slice>,
     },
     /// librqbit is done reading torrent `id` as it was added (the pieces it saved, or a check): what
     /// was held for it goes on at once, not at the next poll, and the files a check read are noted.
@@ -395,6 +404,11 @@ pub(super) struct Torrent {
     pub(super) lifecycle: State,
     /// Its librqbit side.
     pub(super) lib: Lib,
+    /// Its grant under way, a slice of its files asked of their drive (`granting.rs`). Memory only.
+    granting: Option<granting::Grant>,
+    /// A grant ended at files that a size check is to decide on, and none has looked since: no grant begins
+    /// till one has. Memory only.
+    look_owed: bool,
     /// What librqbit said of it at the last poll, which clients see until the next.
     polled: Polled,
     /// Its files at their paths (by index), as the last size check found them.
@@ -1018,6 +1032,7 @@ impl Actor {
             | Message::OffRead { .. }
             | Message::Rechecked { .. }
             | Message::GoOn { .. }
+            | Message::GrantOn { .. }
             | Message::Initialized(_)
             | Message::Space(_)
             | Message::DefaultFolder(..)
@@ -1057,6 +1072,10 @@ impl Actor {
             }
             Message::GoOn { id, ticket, opening } => {
                 self.go_on(id, &ticket, *opening).await;
+                self.run_steps().await;
+            }
+            Message::GrantOn { id, ticket, slice } => {
+                self.grant_on(id, &ticket, *slice).await;
                 self.run_steps().await;
             }
             Message::Initialized(id) => {
@@ -1164,6 +1183,10 @@ impl Actor {
                 }
             }
         }
+        // No grant goes on: what each made is noted, and saved with the rest.
+        for id in self.torrents.keys().copied().collect::<Vec<_>>() {
+            self.drop_grant(id);
+        }
         let mut running = Vec::new();
         // The files librqbit may have written since their notes were kept: kept again once it's stopped.
         let wrote: Vec<(TorrentId, BTreeSet<usize>)> =
@@ -1193,6 +1216,11 @@ impl Actor {
             }
         }
         self.session.stop().await;
+        // A slice given up on above can have recorded the file it had just made again since, once it has its first
+        // byte (`slots.rs`): noted as it is now, or the next start takes it for a person's on exFAT and FAT.
+        for id in self.torrents.keys().copied().collect::<Vec<_>>() {
+            self.note_made(id);
+        }
         // Its writes done, the notes of what it wrote keep each file as it is: the next start starts
         // each torrent nothing changed at once (rule 10).
         let mut refreshed = false;
@@ -1389,12 +1417,33 @@ impl Actor {
         // Out, then in, its files' order set on the way: no more steps than that make it match.
         for _ in 0..4 {
             let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
-            let Some(todo) = self.reconcile(id, torrent) else { return Ok(()) };
+            let todo = self.reconcile(id, torrent);
+            // Its grant under way is for a start, or for files it's to get as it runs: anything else ends it.
+            let waits = |why: lib::Why| matches!(why, lib::Why::Start(gate::Status::Waits) | lib::Why::Priorities(gate::Status::Waits));
+            let grants = match todo {
+                Some(lib::Do::Start | lib::Do::Priorities | lib::Do::Order) => true,
+                Some(lib::Do::Hold(why)) => waits(why),
+                Some(lib::Do::Resume | lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop) | None => false,
+            };
+            if !grants || torrent.granting.as_ref().is_some_and(|grant| grant.outdated(&torrent.gets_here())) {
+                self.drop_grant(id);
+            }
+            let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
+            let Some(todo) = todo else { return Ok(()) };
             let handle = torrent.lib.torrent().cloned();
             match (todo, handle) {
                 (lib::Do::Resume, _) => self.add_to_librqbit(id, false).await?,
                 (lib::Do::Check, _) => self.add_to_librqbit(id, true).await?,
                 (lib::Do::TakeOut, _) => self.take_out(id).await?,
+                // Files to get as it runs wait, for its grant or for a size check: meanwhile librqbit gets none
+                // of those set Off since, which needs no file granted.
+                (lib::Do::Hold(lib::Why::Priorities(gate::Status::Waits)), Some(handle)) => {
+                    let (gets, normal) = (handle.gets(), torrent.gets_here());
+                    if !gets.is_subset(&normal) {
+                        self.session.update_only_files(&handle, &gets.intersection(&normal).copied().collect()).await?;
+                    }
+                    return Ok(());
+                }
                 (lib::Do::Hold(_), _) => return Ok(()),
                 (lib::Do::Start, Some(handle)) => {
                     let normal = self.torrents[&id].gets_here();
@@ -1422,9 +1471,12 @@ impl Actor {
                 }
                 (lib::Do::Priorities, Some(handle)) => {
                     // A file it's to get as it runs is let write first.
-                    if handle.live().is_some() && !self.grant(id, &handle, &self.torrents[&id].gets_here()).await? {
+                    let gets = torrent.gets_here();
+                    if handle.live().is_some() && !self.grant(id, &handle, &gets).await? {
                         return Ok(());
                     }
+                    // Not running, it's handed them as they are: a grant for when it ran is over.
+                    self.drop_grant(id);
                     let normal = self.torrents[&id].gets_here().into_iter().collect();
                     #[cfg(test)]
                     if handle.live().is_some() {
@@ -1439,90 +1491,6 @@ impl Actor {
             }
         }
         Ok(())
-    }
-
-    /// Lets librqbit write the files `files` of torrent `id` (those it's to get), each if it's still the
-    /// file its check read ([`Storage::grant`](super::storage::Storage::grant)), off the actor. Whether
-    /// every one may be: if not, another file at a path makes the check due again (it's added again),
-    /// one that isn't the torrent's own (or is longer than its file, #903) makes its files not match (#374),
-    /// one gone is size-checked, which finds it Missing files; one that can't be opened is an Error.
-    async fn grant(&mut self, id: TorrentId, handle: &Held, files: &BTreeSet<usize>) -> Result<bool, Failure> {
-        let Some(torrent) = self.torrents.get(&id) else { return Ok(false) };
-        let Some(info) = &torrent.record.info else { return Ok(true) };
-        let destination = torrent.record.destination.to_path_buf();
-        let granting = Granting::of(info, handle.stats().file_progress, destination.clone(), &torrent.record.notes);
-        let (storage, hash, files) = (self.factory.storage().clone(), torrent.record.info_hash.clone(), files.clone());
-        // Its stubs there are its own too (rule 6): written as it runs. One not there is made as librqbit
-        // writes into it; one that isn't its own to write keeps what's written aside, and stops nothing.
-        let stub_paths = torrent.record.stub_paths();
-        let there = move || stub_paths.into_iter().filter(|(_, p)| files::stamp(p).is_some()).map(|(i, _)| i).collect::<BTreeSet<usize>>();
-        // Its drive doesn't answer: granted at a later event, once it does, as one busy is.
-        let Ok(stubs) = drives::ask(&destination, there) else { return Ok(false) };
-        // Refused as busy, without a look, as a file held past `slots::BUSY_FOR` is (#468).
-        #[cfg(test)]
-        if self.hooks.busy_grants > 0 {
-            self.hooks.busy_grants -= 1;
-            return Ok(false);
-        }
-        let (refused, stubs_refused) = tokio::task::spawn_blocking(move || {
-            let refused = storage.grant(&hash, &granting, &files);
-            (refused, storage.grant(&hash, &granting, &stubs))
-        })
-        .await
-        .map_err(|e| anyhow!("granting its files: {e}"))?;
-        if !stubs_refused.is_empty() {
-            warn!(id, ?stubs_refused, "stubs not its own to write: what's written into them is kept aside");
-        }
-        // What it made is noted before librqbit is let write.
-        self.note_made(id);
-        if !refused.is_empty() {
-            warn!(id, ?refused, "its files aren't the ones its check read, or not its own to write");
-        }
-        // Its destination gone as they were granted, the gate's row for it answers, as before the grant
-        // (`may_start`): what's refused is the size check's, which finds it Destination unavailable, not a
-        // file changed, so nothing of it is checked while it can't be read (#890).
-        let reached = gate::may_all(gate::All::Start, &gate::Torrent { away: self.away(id), ..Default::default() });
-        if !refused.is_empty() && reached != gate::May::Allow {
-            if let Some(inbox) = self.inbox.upgrade() {
-                let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
-            }
-            return Ok(false);
-        }
-        if let Some(detail) = refused.iter().find_map(|(_, r)| match r {
-            Refused::Failed(detail) => Some(detail.clone()),
-            Refused::Changed | Refused::NotItsOwn | Refused::Theirs | Refused::Busy | Refused::Gone => None,
-        }) {
-            let broke = broke(&detail);
-            // What it was writing found no room: the disk's free space is read afresh.
-            if broke == Broke::DiskFull {
-                self.probe_space_now();
-            }
-            self.decide(id, &Event::Observed(Observation::Failed(broke))).expect("never refused");
-            return Ok(false);
-        }
-        let any = |why: Refused| refused.iter().any(|(_, r)| *r == why);
-        if any(Refused::Changed) {
-            self.take_out(id).await?;
-            self.add_to_librqbit(id, true).await?;
-            return Ok(false);
-        }
-        // Not its own: its files don't match, and nothing writes into them (#374).
-        let theirs: BTreeSet<usize> = refused.iter().filter(|(_, r)| *r == Refused::Theirs).map(|(i, _)| *i).collect();
-        if !theirs.is_empty() {
-            self.decide(id, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
-            let torrent = self.torrents.get_mut(&id).expect("just decided");
-            torrent.keep_had();
-            self.save();
-            return Ok(false);
-        }
-        // One gone too: the size check finds it Missing files (#757).
-        if (any(Refused::NotItsOwn) || any(Refused::Gone))
-            && let Some(inbox) = self.inbox.upgrade()
-        {
-            let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
-        }
-        // One busy is granted at the next event: the size checks' come every few seconds.
-        Ok(refused.is_empty())
     }
 
     /// Whether torrent `id` is to start but librqbit hasn't started it yet: added back to run, while
@@ -1568,9 +1536,11 @@ impl Actor {
         let Some(torrent) = self.torrents.get(&id) else { return false };
         let (Some(info), Some(handle)) = (&torrent.record.info, torrent.lib.torrent()) else { return false };
         let granting = Granting::of(info, handle.stats().file_progress, torrent.record.destination.to_path_buf(), &torrent.record.notes);
-        let granted = self.factory.storage().grant(&torrent.record.info_hash, &granting, &torrent.record.normal()).is_empty();
+        let (files, mut so_far) = (torrent.record.normal(), Granted::default());
+        self.factory.storage().wake(&torrent.record.info_hash);
+        self.factory.storage().grant(&torrent.record.info_hash, &granting, &files, &BTreeMap::new(), &mut so_far, Duration::MAX);
         self.note_made(id);
-        granted
+        so_far.refused.is_empty()
     }
 
     /// Has librqbit, stopped, ask its peers for every piece it doesn't have of the files it gets.
@@ -1829,6 +1799,12 @@ impl Actor {
     /// Takes torrent `id` out of librqbit, keeping its files; what librqbit saved of its pieces goes
     /// with it.
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
+        // Its grant under way goes with librqbit's storage of its files, and so does a look one left owed: added
+        // back, its files are read anew.
+        self.drop_grant(id);
+        if let Some(torrent) = self.torrents.get_mut(&id) {
+            torrent.look_owed = false;
+        }
         // Not in it yet: what its files are read again or opened for isn't wanted any more, and what's saved stays.
         if let Some(torrent) = self.torrents.get_mut(&id).filter(|t| matches!(t.lib, lib::Lib::Rechecking(_) | lib::Lib::Opening(_))) {
             torrent.lib = lib::Lib::Out;
@@ -2022,6 +1998,8 @@ impl Actor {
         let ids: Vec<TorrentId> = self
             .torrents
             .iter()
+            // Not while its files are granted, those just made coming back here: the grant's end looks (#1407).
+            .filter(|(_, t)| t.granting.is_none())
             .filter(|(_, t)| t.record.location().is_some_and(|l| changed.iter().any(|c| files::touches(c, &l))))
             .map(|(id, _)| *id)
             .collect();
@@ -2039,6 +2017,11 @@ impl Actor {
         }
         self.note_made(id);
         let seen = self.size_checked(id);
+        if seen.is_some()
+            && let Some(torrent) = self.torrents.get_mut(&id)
+        {
+            torrent.look_owed = false;
+        }
         #[cfg(test)]
         self.hooks.size_check();
         self.size_check_files(id, seen.as_ref());
@@ -2137,7 +2120,10 @@ impl Actor {
         // trashes them and makes them again (`over.rs`): only whether its destination can be reached.
         let initializing = matches!(torrent.lib, lib::Lib::Rechecking(_) | lib::Lib::Opening(_))
             || torrent.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. }));
-        let files = !initializing && !self.downloading_over(id);
+        // Nor while they're granted: one still to be made isn't missing, though some of it was had (a piece it
+        // shares with another file). The grant looks for one that's gone itself, and at them all as it ends (#1407).
+        let granting = torrent.granting.is_some();
+        let files = !initializing && !granting && !self.downloading_over(id);
         let record = &torrent.record;
         let destination = record.destination.clone();
         let (expected, notes, shared) = (expected(torrent), record.notes.clone(), info.shared_bytes());
@@ -2175,7 +2161,13 @@ impl Actor {
             Err(reason) => Some(Observation::DestinationGone { reason }),
             Ok(None) => {
                 #[cfg(test)]
-                self.skipped(id, if initializing { landing::Skipped::Initializing } else { landing::Skipped::Replacing });
+                let why = match (initializing, granting) {
+                    (true, _) => landing::Skipped::Initializing,
+                    (false, true) => landing::Skipped::Granting,
+                    (false, false) => landing::Skipped::Replacing,
+                };
+                #[cfg(test)]
+                self.skipped(id, why);
                 None
             }
             Ok(Some((mut disk, as_kept))) => {
@@ -2214,6 +2206,9 @@ impl Actor {
     /// Whether the gate lets torrent `id` (`torrent`) start ([`gate::may_all`]), decided once before its
     /// files are granted.
     fn may_start(&self, id: TorrentId, torrent: &Torrent) -> gate::May {
+        if let Some(may) = self.may_grant(id, torrent) {
+            return may;
+        }
         let facts = gate::Torrent {
             away: self.away(id),
             off_gone: !self.off_gone(id).is_empty() || self.off_takes_out(id),
@@ -2222,6 +2217,19 @@ impl Actor {
             ..Default::default()
         };
         gate::may_all(gate::All::Start, &facts)
+    }
+
+    /// What torrent `id`'s (`torrent`) grant says to a start, or to a file handed to it as it runs, if it says
+    /// anything (`granting.rs`): not while a slice of it is asked, nor, one having ended at files gone, before a
+    /// size check has looked; a slice that has just answered goes on, the gate's facts read as its grant began.
+    fn may_grant(&self, id: TorrentId, torrent: &Torrent) -> Option<gate::May> {
+        match &torrent.granting {
+            Some(grant) if grant.waits() => Some(gate::May::Deny(gate::Status::Waits)),
+            Some(_) => Some(gate::May::Allow),
+            // Out of reach, that's why, as with no look owed.
+            None if torrent.look_owed && !self.away(id) => Some(gate::May::Deny(gate::Status::Waits)),
+            None => None,
+        }
     }
 
     /// What makes librqbit match torrent `id` (`t`), given every fact: its lifecycle, its place in
@@ -2242,6 +2250,9 @@ impl Actor {
     /// Whether the gate lets a file of running torrent `id` be handed to it: only what's at its paths
     /// counts ([`gate::may_all`]).
     fn may_run(&self, id: TorrentId) -> gate::May {
+        if let Some(may) = self.torrents.get(&id).and_then(|t| self.may_grant(id, t)) {
+            return may;
+        }
         gate::may_all(gate::All::Start, &gate::Torrent { away: self.away(id), dont_match: self.any_doesnt_match(id), ..Default::default() })
     }
 
@@ -2772,6 +2783,8 @@ impl Actor {
             crashed.store(true, std::sync::atomic::Ordering::SeqCst);
             bail!("killed");
         }
+        // What its grant under way made is noted before its record goes.
+        self.drop_grant(id);
         let torrent = self.torrents.remove(&id).expect("decided on it");
         // The pieces kept while its destination was away go with it.
         if let Some(aside) = &torrent.aside {
@@ -3026,6 +3039,8 @@ impl Torrent {
             meter: seeding::Meter::new(record.round),
             polled: Polled::default(),
             lib: lib::Lib::Out,
+            granting: None,
+            look_owed: false,
             there: BTreeSet::new(),
             names: Names::default(),
             replaced: BTreeSet::new(),

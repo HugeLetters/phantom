@@ -307,6 +307,12 @@ impl Factory {
         }))
     }
 
+    /// With every torrent's files in use in `pool`.
+    #[cfg(test)]
+    pub fn with_files_in_use(self, pool: super::in_use::InUse) -> Self {
+        Self { storage: self.storage.with_files_in_use(pool), ..self }
+    }
+
     #[cfg(test)]
     pub fn with_gate(self, at: At, gate: Arc<Gate>) -> Self {
         let before = self.storage.hook();
