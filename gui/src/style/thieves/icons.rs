@@ -208,7 +208,7 @@ mod tests {
             let drawing = drawn(i).unwrap_or_else(|| panic!("{i:?} has no drawing"));
             assert!(!std::ptr::eq(drawing, phantom::icon(i)), "{i:?} is Phantom's");
             let at = numbers(drawing);
-            assert!(!at.is_empty() && at.len() % 2 == 0, "{i:?}");
+            assert!(!at.is_empty() && at.len().is_multiple_of(2), "{i:?}");
             assert!(at.iter().all(|v| (0.0..=drawing.view).contains(v)), "{i:?} leaves its box: {at:?}");
         }
     }
