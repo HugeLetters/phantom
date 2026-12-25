@@ -282,8 +282,9 @@ in its choice use) but not this slot: a style that wants their pick to move its 
 choice use's slot, a change of its own.
 
 **Drawings that keep moving.** A highlight's look may change with time, not only with its state
-(Phantom Thieves' sliver whose corners never rest). `ui.clock()` gives the window's clock and
-keeps frames coming while it's read, so a style pays for such motion only while it shows it.
+(Phantom Thieves' sliver whose corners never rest). A drawing that never rests is drawn as it's
+painted, through `ui.canvas_on_clock`, so the view isn't built for it: the sliver is. Reading
+`ui.clock()` in a block builds the view on every frame, so it's for motion that ends.
 
 ## The Surface
 
