@@ -39,15 +39,14 @@ gap() {
   P5_GRIP=$g P5_GAP=drag P5_PANE=94 snap gap-$g-least
   done
 }
-# tools VERSION SEED: the toolbar in every state, before and after, at the three sizes.
+# tools SEED: the toolbar in every state, today and in each version, at the three sizes.
 tools() {
-  local st size
-  export P5_PANES=$1 P5_SEED=$2
-  for st in rest hover press focus; do for size in 960x600 720x600 640x320; do
-    P5_TOOL=$st snap tool-$st-$size $size
-  done
-  SCENE=main P5_FIXES=1 P5_TOOL=$st snap before-$st
-  done
+  local v st size
+  export P5_SEED=$1
+  for v in today A B C; do for st in rest hover press focus; do for size in 960x600 720x600 640x320; do
+    [ $v = B ] || [ $v = today ] || [ $size = 960x600 ] || continue
+    P5_PANES=$v P5_TOOL=$st snap tool-$v-$st-$size $size
+  done; done; done
 }
 reach() { P5_REACH=1 "$BIN"; }
 # frames DIR FPS
@@ -77,11 +76,9 @@ film() {
   done
   rm -rf film
 }
-films() {
-  film B plate; film B lips; film A plate; film C plate
-  P5_PANES=C snap C-main; P5_PANES=C snap C-main-640 640x320; P5_PANES=C snap C-main-720 720x600
-  P5_PANES=C P5_DATA=long snap C-long; P5_PANES=C P5_DATA=empty snap C-empty; P5_PANES=C P5_DATA=empty snap C-empty-640 640x320
-  P5_PANES=C P5_DATA=drag P5_PANE=183 snap C-between; P5_PANES=A P5_DATA=drag P5_PANE=183 snap A-between
-  P5_PANES=A snap A-main; P5_PANES=A snap A-main-720 720x600
-  SCENE=panes-compare snap compare 960x600 1980x878
+# all: everything round 1 shows. A clip that fails doesn't lose the rest.
+all() {
+  reach; stills; gap B; tools 3120
+  unset P5_PANES P5_DATA P5_SEED
+  local c; for c in "B plate" "B lips" "A plate" "C plate"; do film $c || echo "FAILED $c"; done
 }

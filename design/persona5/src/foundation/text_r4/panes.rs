@@ -1,12 +1,14 @@
 //! The main window's two panes (#1012, panes round 1): the black sheets under the list and under the
 //! details, in three shapes, laid out as the app lays them out (`gui/src/model/layout.rs`), at any height and
 //! while the gap between them is dragged. `P5_SCENE=panes`, with:
-//! - `P5_PANES`: `A` stepped slab, `B` one sheet cut in two, `C` crooked paper; `strips` was dropped;
+//! - `P5_PANES`: `A` stepped slab, `B` one sheet cut in two, `C` crooked paper; `today` the app's before the round; `strips` was dropped;
 //! - `P5_DATA`: `usual`, `long` (fourteen torrents, no details), `empty`, `drag` (fourteen torrents and twelve files);
 //! - `P5_PANE`: the height the gap was dragged to; without it the pane is as tall as the app makes it;
 //! - `P5_GRIP`: `plate`, `lips` or `none`, and `P5_GAP`: `rest`, `hover` or `drag`;
 //! - `P5_DRAG=1`: [`drag_at`]'s drag, played from 1.6 s, with its pointer;
 //! - `P5_TOOL`: `rest`, `hover`, `press` or `focus` for the toolbar's buttons and field, `P5_SEED` the hover's own tilt.
+//!
+//! The columns, the band and the toolbar are where the app has them; what's new in the shapes is measured from there.
 //!
 //! `P5_SCENE=panes-compare` puts the three side by side. `P5_REACH=1` prints how far a button reaches.
 //!
@@ -20,6 +22,8 @@ enum Ver {
     Stepped,
     OneSheet,
     Paper,
+    /// The app's, before this round.
+    Today,
     /// Tried and dropped: too close to the stepped slab.
     Strips,
 }
@@ -34,8 +38,9 @@ fn ver() -> Ver {
         Some("A") => Ver::Stepped,
         Some("B") => Ver::OneSheet,
         Some("C") => Ver::Paper,
+        Some("today") => Ver::Today,
         Some("strips") => Ver::Strips,
-        v => panic!("P5_PANES: A, B, C or strips, not {v:?}"),
+        v => panic!("P5_PANES: A, B, C, today or strips, not {v:?}"),
     })
 }
 
@@ -72,6 +77,9 @@ const WHOLE: f32 = 84.0;
 const ONE: f32 = 36.0;
 /// The middle of the toolbar's controls: 2 higher than in the app, whose band is 54 with this one 50.
 const TOOL_MID: f32 = 25.0;
+const TOOL_MID_TODAY: f32 = 27.0;
+/// How far past the box's right the black reaches at least, at any row: the band ends 2 inside it.
+const BLACK: f32 = 5.0;
 const LEAST: f32 = ONE + HEAD + ROW;
 
 /// The most the pane may take of `room`.
@@ -190,13 +198,20 @@ fn sheet(v: Ver, p: Place) -> Sheet {
     let (w, h) = (p.w, p.h);
     let (top, foot) = ends(p);
     match v {
+        // As the app draws it before this round: every edge with the same rim, the steps at a share of the height.
+        Ver::Today => {
+            let y = h * if p.details { 0.75 } else { 0.25 };
+            let (rim, edge) = ([[3.0, 3.0]; 4], [2.8; 4]);
+            s.piece(vec![[-4.5, 1.5], [w - 1.0, -1.5], [w + 0.5, y + 9.0], [-2.5, y + 9.0]], &rim, &edge);
+            s.piece(vec![[1.0, y - 9.0], [w + 6.0, y], [w + 4.0, h + 1.0], [-0.5, h - 1.0]], &rim, &edge);
+        }
         // Two slabs past each other. The step is so many points below the pane's own top.
         Ver::Stepped => {
             let rim = [[3.0, 3.0]; 4];
-            let edge = [1.2, 2.4, 1.2, 2.4];
-            let last = [1.2, 2.4, 1.6, 2.4];
+            let edge = [1.2, 1.4, 1.2, 2.4];
+            let last = [1.2, 1.4, 1.6, 2.4];
             // Out at the left first, where the details' name plate lies, and then at the right.
-            let ([al, ar], [bl, br]) = ([-5.5, w + 0.0], [0.5, w + 6.0]);
+            let ([al, ar], [bl, br]) = ([-6.5, w + BLACK], [0.0, w + BLACK + 3.7]);
             let at = if p.details { 52.0 } else { 100.0 };
             // A pane that's only its header is one slab.
             if h < at + 24.0 {
@@ -222,15 +237,15 @@ fn sheet(v: Ver, p: Place) -> Sheet {
         Ver::OneSheet => {
             let u = |y: f32| (p.y + y - TOP) / (p.end - TOP);
             let left = |y: f32| -0.5 - 4.5 * u(y);
-            let right = |y: f32| w + 4.5 - 4.5 * u(y);
-            let wide = |y: f32| (2.2 + 3.0 * u(y), 5.0 - 2.4 * u(y));
+            let right = |y: f32| w + BLACK + 3.5 * (1.0 - u(y));
+            let wide = |y: f32| (5.0 - 2.4 * u(y), 2.4 + 2.4 * u(y));
             let (first, last) = (!p.details, p.details || !p.gap);
             let (c, d) = (15.0, 22.0);
             let (lt, rt) = (wide(0.0), wide(h));
             // From the top left, clockwise: top, right side, (cut corner,) foot, left side(, cut corner).
             let mut q: Pts = vec![if first { [left(0.0) + c, top[0]] } else { [left(0.0), top[0]] }, [right(0.0), top[1]]];
             let mut rim = vec![[3.0, 3.0], [lt.1, rt.1]];
-            let mut edge = vec![1.2, 2.4];
+            let mut edge = vec![1.2, 1.6];
             if last {
                 q.extend([[right(h - d), foot[1] - d], [right(h) - d, foot[1]]]);
                 rim.extend([[3.6, 3.6], [3.0, 3.0]]);
@@ -256,18 +271,18 @@ fn sheet(v: Ver, p: Place) -> Sheet {
         // A black sheet lying crooked on an off-white one, whose sides show as wedges. The two panes lie crosswise.
         Ver::Paper => {
             let u = move |y: f32| (p.y + y - TOP) / (p.end - TOP);
-            let (bl, br) = if p.details { (-4.0, w + 1.0) } else { (-1.0, w + 1.0) };
+            let (bl, br) = if p.details { (-4.0, w + BLACK) } else { (-1.0, w + BLACK) };
             let q: Pts = vec![[bl, top[0]], [br, top[1]], [br, foot[1]], [bl, foot[0]]];
             // The list's sheet leans as the buttons do, the details' the other way.
             let (l, r): (Box<dyn Fn(f32) -> f32>, Box<dyn Fn(f32) -> f32>) = if p.details {
-                (Box::new(move |y| -11.4 + 5.6 * u(y)), Box::new(move |y| w + 1.8 + 7.7 * u(y)))
+                (Box::new(move |y| -11.4 + 5.6 * u(y)), Box::new(move |y| w + BLACK + 1.2 + 5.6 * u(y)))
             } else {
-                (Box::new(move |y| -2.6 - 8.2 * u(y)), Box::new(move |y| w + 9.5 - 7.1 * u(y)))
+                (Box::new(move |y| -2.6 - 8.2 * u(y)), Box::new(move |y| w + BLACK + 6.8 - 5.4 * u(y)))
             };
             let (t, f) = (if p.details { [2.4, 4.2] } else { [4.6, 2.4] }, if p.gap && !p.details { [2.4, 4.4] } else { [3.6, 2.4] });
             let y = [top[0] - t[0], top[1] - t[1], foot[1] + f[1], foot[0] + f[0]];
             let sheet: Pts = vec![[l(y[0]), y[0]], [r(y[1]), y[1]], [r(y[2]), y[2]], [l(y[3]), y[3]]];
-            s.edges.push(grown_by(&sheet, &[[1.2; 2], [2.0; 2], [1.2; 2], [1.2; 2]]));
+            s.edges.push(grown_by(&sheet, &[[1.2; 2]; 4]));
             s.lip = if p.details { vec![q[0], sheet[0], sheet[1], q[1]] } else { vec![q[2], sheet[2], sheet[3], q[3]] };
             if !p.gap {
                 s.lip.clear();
@@ -405,24 +420,29 @@ fn pointer(at_: [f32; 2], row: bool) -> El {
 
 // ------------------------------------------------------------------ what's on the panes
 
-/// `rows` cut at their box's foot. In the stepped slab the cut is hard, as the app's is; in the others, where
-/// there's `more` below, the last 16 points fade, as the app's other scrolling lists do (`ui::scroll_fade`).
-fn cut_off(v: Ver, rows: El, more: bool) -> El {
-    if more && v != Ver::Stepped { rows.clip_fade_linear(0.0, 0.0, 0.0, 16.0) } else { rows.clip_rounded(0.0) }
+/// The usual torrents, the selected one downloading, so that its last column has a text.
+fn listed() -> [Torrent; 6] {
+    let mut all = torrents(Data::Usual);
+    let t = &mut all[2];
+    (t.progress, t.kind, t.status, t.down, t.peers, t.eta) = (0.48, Kind::Downloading, "Downloading", "20.0 MiB/s", "12", "45s");
+    all
 }
 
 /// The list's headings and rows, level, in a `w` × `h` box that cuts them at its foot.
 fn list(s: &S, v: Ver, w: f32, h: f32, count: usize) -> El {
-    let shown: Vec<Torrent> = torrents(Data::Usual).into_iter().cycle().take(count).collect();
-    let (x0, cw) = (10.0, w - 30.0);
+    let shown: Vec<Torrent> = listed().into_iter().cycle().take(count).collect();
+    // The last column's text ends 10 inside the box, as in the app.
+    let (x0, cw) = (10.0, w - 20.0);
     let columns = columns(&shown, cw);
     let name_w = cw - columns.iter().map(|c| c.1).sum::<f32>();
     let mut rows = el().size(w, h - HEAD);
-    // Three or more: the third is selected.
+    // Three or more: the third is selected. The band's right end leans as much as the app's ever does; the pane's
+    // black lets it end 5 points further right than today, so the last column's text is all on it.
     if count > 2 {
         let by = 2.0 * ROW;
-        let band = vec![[3.0, by + ROW / 2.0 + 2.0], [11.0, by + 1.0], [w - 4.0, by - 1.0], [w - 10.0, by + ROW - 2.0], [9.0, by + ROW]];
-        let sliver = moved(&living(w * 0.36, ROW - 8.0, 3.0, 1.3, 7), w * 0.6 - 8.0, by + 5.5);
+        let right = if v == Ver::Today { w - 2.0 } else { w + 2.8 };
+        let band = vec![[4.0, by + ROW / 2.0 + 2.0], [20.0, by + 2.0], [right, by], [right - 11.0, by + ROW - 3.0], [16.0, by + ROW - 1.0]];
+        let sliver = moved(&living(w * 0.36, ROW - 8.0, 3.0, 1.3, 7), w * 0.6 - 8.0, by + 4.0);
         rows = rows.child(layer(Shape::new().fill(sliver, cyan()).fill(band, red()), w, h));
     }
     for (i, t) in shown.iter().enumerate().take(((h - HEAD) / ROW).ceil() as usize) {
@@ -446,7 +466,7 @@ fn list(s: &S, v: Ver, w: f32, h: f32, count: usize) -> El {
             let cell = match *c {
                 "Progress" => (PARTS.progress)(s, t, w - 14.0),
                 "Status" => status(t.status, if t.kind == Kind::Error { error_red() } else { ink }),
-                "Down" if t.down != "–" => speed(t.down, true),
+                "Down" if t.down != "–" && !on => speed(t.down, true),
                 "Up" if t.up != "–" => speed(t.up, false),
                 "Size" => value(t.size),
                 "Down" => value(t.down),
@@ -461,7 +481,7 @@ fn list(s: &S, v: Ver, w: f32, h: f32, count: usize) -> El {
         }
         rows = rows.child(at(r, x0, i as f32 * ROW));
     }
-    let mut e = el().size(w, h).child(at(cut_off(v, rows, count as f32 * ROW > h - HEAD), 0.0, HEAD));
+    let mut e = el().size(w, h).child(at(rows.clip_rounded(0.0), 0.0, HEAD));
     let mut heads = vec![("Name", x0 + 34.0, 200.0, false)];
     let mut x = x0 + name_w;
     for (t, c) in &columns {
@@ -474,7 +494,7 @@ fn list(s: &S, v: Ver, w: f32, h: f32, count: usize) -> El {
 
 /// The approved strip with its headings, `y` down in a `w`-wide pane.
 fn headings(e: El, w: f32, y: f32, seed: u32, heads: &[(&str, f32, f32, bool)]) -> El {
-    let strip = moved(&cut(w - 12.0, 24.0, 12.0, seed), 6.0, y);
+    let strip = moved(&cut(w - 7.0, 24.0, 12.0, seed), 6.0, y);
     let mut e = e.child(layer(Shape::new().fill(strip, paper()), w, 34.0));
     for (t, x, cw, right) in heads {
         let r = row().w(*cw).h(24.0).items_center();
@@ -495,7 +515,7 @@ const MORE_FILES: [(&str, f32, Kind, &str, &str, &str); 7] = [
 ];
 
 /// The details in a `w` × `h` box, `files` of them.
-fn details(s: &S, v: Ver, w: f32, h: f32, header: Header, files: usize) -> El {
+fn details(s: &S, w: f32, h: f32, header: Header, files: usize) -> El {
     let ink = paper();
     let mut e = el().size(w, h);
     let tabs = |e: El, x: f32, y: f32| {
@@ -562,7 +582,7 @@ fn details(s: &S, v: Ver, w: f32, h: f32, header: Header, files: usize) -> El {
             .child(at(row().h(rh).items_center().child(value(prio, "", ink)), name_w + cp + cs + 22.0, 0.0));
         rows = rows.child(at(r, 10.0, k as f32 * rh));
     }
-    e = e.child(at(cut_off(v, rows, files as f32 * rh > view), 0.0, hy + HEAD));
+    e = e.child(at(rows.clip_rounded(0.0), 0.0, hy + HEAD));
     let heads = [
         ("File", 14.0, 120.0, false),
         ("Progress", 14.0 + name_w, 120.0, false),
@@ -587,13 +607,14 @@ fn nothing(w: f32, h: f32) -> El {
 // ------------------------------------------------------------------ the toolbar
 
 /// The toolbar's controls as `P5_TOOL` has them, their middle `mid` down the window.
-fn toolbar(s: &S, inner: f32, mid: f32) -> El {
+fn toolbar(s: &S, win_w: f32, mid: f32) -> El {
     let state = env("P5_TOOL").unwrap_or_else(|| "rest".into());
     let burger = (0..3).fold(Shape::new(), |sh, k| {
         let y = 9.0 + k as f32 * 6.0;
         sh.fill(vec![[2.0, y + 0.6], [19.0, y - 0.6], [18.0, y + 2.2], [1.0, y + 2.8]], paper())
     });
-    let used = [button_box("ADD"), button_box("ADD FILE…")].iter().sum::<f32>() + 16.0 + 40.0;
+    let used = button_box("ADD") + button_box("ADD FILE…") + 16.0;
+    let field = (win_w - 292.0).min(466.0);
     let on = |hov, prs, foc| crate::destructive::Amounts { hov, prs, dis: 0.0, foc };
     let a = match &*state {
         "hover" => on(1.0, 0.0, 0.0),
@@ -603,17 +624,18 @@ fn toolbar(s: &S, inner: f32, mid: f32) -> El {
     };
     let off = crate::destructive::Amounts { hov: 0.0, prs: 0.0, dis: 1.0, foc: 0.0 };
     let bar = row()
-        .w(inner)
         .h(BAR_H)
         .items_center()
         .gap(8.0)
-        .child(el().size(24.0, 30.0).child(layer(burger, 24.0, 30.0)))
-        .child((PARTS.field)(s, inner - used, "Paste a magnet link, .torrent URL or info hash"))
+        .child((PARTS.field)(s, field, "Paste a magnet link, .torrent URL or info hash"))
         .child(slab_button(s, "add", "add", "ADD", true, if state == "rest" { off } else { a }))
         .child(slab_button(s, "open", "open", "ADD FILE…", false, a));
-    at(bar, MARGIN, mid - BAR_H / 2.0)
+    // As in the app: the field and its buttons are in the window's middle, free room to drag the window by at both sides.
+    let x = ((win_w - field - used) / 2.0).max(57.0);
+    el().size(win_w, 2.0 * mid)
+        .child(at(el().size(24.0, 30.0).child(layer(burger, 24.0, 30.0)), 16.0, mid - 15.0))
+        .child(at(bar, x, mid - BAR_H / 2.0))
 }
-
 // ------------------------------------------------------------------ the window
 
 pub fn window(s: &S) -> El {
@@ -674,16 +696,16 @@ pub fn window(s: &S) -> El {
     if let Some((h, header)) = pane {
         let y = end - h;
         let place = Place { w, h, y, end, details: true, gap: true };
-        let e = el().size(w, h).child(sheet(v, place).draw(w, h, lips)).child(details(s, v, w, h, header, files));
+        let e = el().size(w, h).child(sheet(v, place).draw(w, h, lips)).child(details(s, w, h, header, files));
         root = root.child(at(e, MARGIN, y));
         // Nothing to grab with where the room is too small for a pane.
-        if grip_kind() == "plate" {
+        if grip_kind() == "plate" && v != Ver::Today {
             root = root.child(at(plate(grip), win_w / 2.0 - 26.0, y - GAP / 2.0 - 5.6));
         }
     }
     root = root.child(at(status_bar(w, "Connected", count > 0, false), MARGIN, win_h - 29.0));
     // Over the panes: a hovered button is never behind one.
-    root = root.child(toolbar(s, w, TOOL_MID));
+    root = root.child(toolbar(s, win_w, if v == Ver::Today { TOOL_MID_TODAY } else { TOOL_MID }));
     let root = root.children(drawn_pointer);
     if env("P5_DRAG").is_some() { root.instant_changes() } else { root }
 }
