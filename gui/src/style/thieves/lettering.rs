@@ -3,7 +3,7 @@
 //! a box. The letters stand upright, and are picked from the whole text, so a name looks the same at
 //! every width, cut or not, on every frame and after a restart.
 
-use rune::{Color, El, Family, Span, SpanBox, TextStyle, el, row, text};
+use rune::{Color, El, Family, Span, TextStyle, el, row, text};
 
 use super::fonts;
 use super::shapes::{key_seed, noise};
@@ -252,37 +252,40 @@ fn words(glyph: Glyph) -> Vec<Glyph> {
 }
 
 /// One line of `glyphs`, `height` high, in `ink` on `ground`, which the boxed letter's are swapped for.
-/// One rich text, not an element a letter: a list of names scrolls as fast as one in a single face.
-/// A screen reader hears none of it: whoever places it says the text.
+/// A rich text on either side of the boxed letter, not an element a letter: a list of names scrolls
+/// about as fast as one in a single face. A screen reader hears none of it: whoever places it says the
+/// text.
 pub(super) fn line(glyphs: &[Glyph], ink: Color, ground: Color, height: f32) -> El {
-    let Some(first) = glyphs.first() else { return el().h(height).a11y_hidden() };
+    let boxed = glyphs.iter().position(|g| g.boxed);
+    let (before, rest) = glyphs.split_at(boxed.unwrap_or(glyphs.len()));
+    let mut parts = vec![run(before, ink)];
+    if let Some((g, after)) = rest.split_first() {
+        let letter = text(g.text.clone()).font(g.font).color(ground).a11y_hidden();
+        parts.push(Some(row().w(g.width).justify_center().items_baseline().fill(ink).child(letter)));
+        parts.push(run(after, ink));
+    }
+    el().w(width(glyphs))
+        .h(height)
+        .center()
+        .child(row().items_baseline().children(parts.into_iter().flatten().collect::<Vec<_>>()))
+        .a11y_hidden()
+}
+
+/// `glyphs`, none of them boxed, as one rich text.
+fn run(glyphs: &[Glyph], ink: Color) -> Option<El> {
+    let first = glyphs.first()?;
     let content: String = glyphs.iter().map(|g| g.text.as_str()).collect();
-    let (mut spans, mut families, mut boxes) = (Vec::new(), Vec::new(), Vec::new());
-    // The boxed letter is set once more, in its box, over the room the text leaves it: on the text's
-    // baseline and as high as the line, where a span's background is as high as the font's ascent and
-    // descent.
-    let mut over = None;
-    let total = width(glyphs);
-    let (mut start, mut x) = (0, 0.0);
+    let (mut spans, mut families) = (Vec::new(), Vec::new());
+    let mut start = 0;
     for g in glyphs {
         let range = start..start + g.text.len();
         start = range.end;
-        let color = if g.boxed { ground } else { ink };
-        spans.push(Span::new(range.start, range.end).size(g.font.size).weight(g.font.weight).color(color));
+        spans.push(Span::new(range.start, range.end).size(g.font.size).weight(g.font.weight));
         if let Family::Named(family) = g.font.family {
-            families.push((range.clone(), family));
+            families.push((range, family));
         }
-        if g.boxed {
-            let pad = (g.width - rune::text::advance(&g.text, g.font)) / 2.0;
-            boxes.push((range, SpanBox::new().pad(pad)));
-            let letter = text(g.text.clone()).font(g.font).color(ground).a11y_hidden();
-            over = Some(row().w(g.width).ml(x - total).justify_center().items_baseline().fill(ink).child(letter));
-        }
-        x += g.width;
     }
-    let letters = text(content).font(first.font).spans(spans).span_families(families).span_boxes(boxes);
-    let letters = letters.w(total).a11y_hidden();
-    el().w(total).h(height).center().child(row().items_baseline().child(letters).children(over)).a11y_hidden()
+    Some(text(content).font(first.font).color(ink).spans(spans).span_families(families).w(width(glyphs)).a11y_hidden())
 }
 #[cfg(test)]
 mod tests {
