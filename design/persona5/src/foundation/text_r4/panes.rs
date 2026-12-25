@@ -1,8 +1,9 @@
 //! The main window's two panes (#1012, panes round 1): the black sheets under the list and under the
 //! details, in three shapes, laid out as the app lays them out (`gui/src/model/layout.rs`), at any height and
 //! while the gap between them is dragged. `P5_SCENE=panes`, with:
-//! - `P5_PANES`: `A` stepped slab, `B` one sheet cut in two, `C` crooked paper; `today` the app's before the round; `strips` was dropped;
+//! - `P5_PANES`: `1`, `2` or `3` (round 2: the palette's and the notice's paper, subtle, medium and strong); round 1's `A` stepped slab, `B` one sheet cut in two, `C` crooked paper; `today` the app's before the round; `strips` was dropped;
 //! - `P5_DATA`: `usual`, `long` (twenty torrents, no details), `empty`, `drag` (fourteen torrents and twelve files);
+//! - `P5_SCROLL`: how far the list is scrolled; `P5_OVER`: `palette` or `notice` over the window;
 //! - `P5_ON`: the selected row, counted from 0; the third without it;
 //! - `P5_PANE`: the height the gap was dragged to; without it the pane is as tall as the app makes it;
 //! - `P5_GRIP`: `plate`, `lips` or `none`, and `P5_GAP`: `rest`, `hover` or `drag`;
@@ -11,12 +12,16 @@
 //!
 //! The columns, the band and the toolbar are where the app has them; what's new in the shapes is measured from there.
 //!
-//! `P5_SCENE=panes-compare` puts the three side by side. `P5_REACH=1` prints how far a button reaches.
+//! `P5_SCENE=panes-compare` puts the three side by side. `panes-resize` resizes the
+//! window. `P5_REACH=1` prints how far a button reaches and what each strength costs.
 //!
 //! **What keeps an outline still while it's resized:** its sides are lines fixed in the window, and its steps so
 //! many points below its own top: never a share of its height. Only the gap's two edges move.
 
+mod family;
+
 use super::*;
+use crate::paper::RIM;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Ver {
@@ -27,7 +32,14 @@ enum Ver {
     Today,
     /// Tried and dropped: too close to the stepped slab.
     Strips,
+    /// Round 2: the palette's and the notice's paper, this ragged.
+    Torn(f32),
 }
+
+/// The notice's own edge, the palette's, and about half of the one the user found too strong for the palette.
+const SUBTLE: f32 = 1.0;
+const MEDIUM: f32 = 1.6;
+const STRONG: f32 = 2.6;
 
 thread_local! {
     static FORCED: std::cell::Cell<Option<Ver>> = const { std::cell::Cell::new(None) };
@@ -36,12 +48,15 @@ thread_local! {
 
 fn ver() -> Ver {
     FORCED.get().unwrap_or_else(|| match env("P5_PANES").as_deref() {
+        Some("1") => Ver::Torn(SUBTLE),
+        Some("2") => Ver::Torn(MEDIUM),
+        Some("3") => Ver::Torn(STRONG),
         Some("A") => Ver::Stepped,
         Some("B") => Ver::OneSheet,
         Some("C") => Ver::Paper,
         Some("today") => Ver::Today,
         Some("strips") => Ver::Strips,
-        v => panic!("P5_PANES: A, B, C, today or strips, not {v:?}"),
+        v => panic!("P5_PANES: 1, 2, 3, A, B, C, today or strips, not {v:?}"),
     })
 }
 
@@ -147,6 +162,8 @@ struct Sheet {
     rims: Vec<Pts>,
     edges: Vec<Pts>,
     lip: Pts,
+    /// Drawn over the rows, in this order.
+    over: Vec<(Vec<Pts>, Color)>,
 }
 
 impl Sheet {
@@ -162,6 +179,11 @@ impl Sheet {
         let (q, r) = (self.pieces.last().unwrap(), self.rims.last().unwrap());
         let j = (k + 1) % q.len();
         self.lip = vec![q[k], r[k], r[j], q[j]];
+    }
+    /// What cuts the rows at the foot, over them.
+    fn draw_over(&self, w: f32, h: f32) -> El {
+        let all = self.over.iter().flat_map(|(q, c)| q.iter().map(move |q| (q, *c)));
+        layer(all.fold(Shape::new(), |sh, (q, c)| sh.fill(q.clone(), c)), w, h)
     }
     /// `glow`: how red the gap's rim is.
     fn draw(&self, w: f32, h: f32, glow: f32) -> El {
@@ -196,6 +218,43 @@ fn ends(p: Place) -> ([f32; 2], [f32; 2]) {
     (top, [p.h + foot[0], p.h + foot[1]])
 }
 
+/// The black line round a pane's rim.
+const EDGE: f32 = 1.2;
+
+/// A pane's paper. Its lines are where the content needs black: the band's end at the right and as far out at the
+/// left; the headings' strip, which slants, at the top.
+fn torn(v: Ver, p: Place) -> crate::paper::Paper {
+    use crate::paper::{DEPTH, Edge, FOOT, LEFT, Paper, RIGHT, TOP};
+    let Ver::Torn(ragged) = v else { unreachable!() };
+    let d = DEPTH * ragged;
+    let (list, seed) = (556, if p.details { 91 } else { 556 });
+    let tear = Edge { seed: list, side: FOOT, against: p.details };
+    Paper {
+        ragged,
+        left: -4.8,
+        right: p.w + 4.8,
+        top: if p.details { [1.0; 2] } else { [-0.5, 3.5] },
+        // Over the status bar the edge wanders up, not down.
+        foot: if p.details || !p.gap { p.h + 1.0 - d } else { p.h },
+        edges: [
+            Edge::of(seed, LEFT),
+            if p.details { Edge::of(seed, FOOT) } else { tear },
+            Edge::of(seed, RIGHT),
+            if p.details { tear } else { Edge::of(seed, TOP) },
+        ],
+        up_from: p.details.then_some(p.h),
+    }
+}
+
+/// How far under its box's foot a pane's rows run: to where the edge is furthest out. The rim over them cuts them
+/// along the edge.
+fn below(v: Ver, p: Place) -> f32 {
+    match v {
+        Ver::Torn(r) if p.gap && !p.details => crate::paper::DEPTH * r,
+        Ver::Torn(_) => 1.0,
+        _ => 0.0,
+    }
+}
 fn sheet(v: Ver, p: Place) -> Sheet {
     let mut s = Sheet::default();
     let (w, h) = (p.w, p.h);
@@ -278,7 +337,15 @@ fn sheet(v: Ver, p: Place) -> Sheet {
                 s.lip(if p.details { 0 } else { 2 });
             }
         }
-        // A black sheet lying crooked on an off-white one, whose sides show as wedges. The two panes lie crosswise.
+        // The palette's and the notice's edge ([`crate::paper`]), the two panes torn from one sheet: the details' top
+        // is the other side of the list's foot, so the gap is as wide all along.
+        Ver::Torn(_) => {
+            let o = torn(v, p).outline();
+            s.over = vec![(o.under_foot(RIM + EDGE), black()), (o.under_foot(RIM), paper())];
+            s.edges.push(inflate(&o.face, RIM + EDGE));
+            s.rims.push(inflate(&o.face, RIM));
+            s.pieces.push(o.face);
+        } // A black sheet lying crooked on an off-white one, whose sides show as wedges. The two panes lie crosswise.
         Ver::Paper => {
             let u = move |y: f32| (p.y + y - TOP) / (p.end - TOP);
             let (bl, br) = if p.details { (-4.0, w + BLACK) } else { (-1.0, w + BLACK) };
@@ -443,9 +510,9 @@ fn listed() -> [Torrent; 6] {
 /// The list's headings and rows, level, in a `w` × `h` box that cuts them at its foot.
 /// `rows` cut at their box's foot, level, and at the sides only where the pane's black ends, so that the band's end
 /// is whole. Over a cut corner the clip is rounded just inside the cut: nothing scrolled there lies on the rim.
-fn cut_rows(rows: El, w: f32, h: f32, corner: bool) -> El {
+fn cut_rows(rows: El, w: f32, h: f32, corner: bool, scroll: f32) -> El {
     let out = 8.0;
-    let level = el().size(w + out + BLACK, h).clip_rounded(0.0).child(at(rows, out, 0.0));
+    let level = el().size(w + out + BLACK, h).clip_rounded(0.0).child(at(rows, out, -scroll));
     if !corner {
         return el().size(w, h).child(at(level, -out, 0.0));
     }
@@ -455,7 +522,9 @@ fn cut_rows(rows: El, w: f32, h: f32, corner: bool) -> El {
     el().size(w, h).child(at(round, -out, -r))
 }
 
-fn list(s: &S, v: Ver, w: f32, h: f32, count: usize, corner: bool) -> El {
+fn list(s: &S, v: Ver, w: f32, h: f32, count: usize, corner: bool, below: f32) -> El {
+    let scroll = env("P5_SCROLL").map_or(0.0, |v| v.parse::<f32>().expect("points"));
+    let view = h - HEAD + below;
     let shown: Vec<Torrent> = listed().into_iter().cycle().take(count).collect();
     // The last column's text ends 10 inside the box, as in the app.
     let (x0, cw) = (10.0, w - 20.0);
@@ -472,7 +541,7 @@ fn list(s: &S, v: Ver, w: f32, h: f32, count: usize, corner: bool) -> El {
         let sliver = moved(&living(w * 0.36, ROW - 8.0, 3.0, 1.3, 7), w * 0.6 - 8.0, by + 4.0);
         rows = rows.child(layer(Shape::new().fill(sliver, cyan()).fill(band, red()), w, h));
     }
-    for (i, t) in shown.iter().enumerate().take(((h - HEAD) / ROW).ceil() as usize) {
+    for (i, t) in shown.iter().enumerate().take(((view + scroll) / ROW).ceil() as usize) {
         let on = i == chosen;
         let (ink, ground) = if on { (white(), red()) } else { (paper(), black()) };
         let step = step_offset(i);
@@ -508,7 +577,7 @@ fn list(s: &S, v: Ver, w: f32, h: f32, count: usize, corner: bool) -> El {
         }
         rows = rows.child(at(r, x0, i as f32 * ROW));
     }
-    let rows = cut_rows(rows, w, h - HEAD, corner);
+    let rows = cut_rows(rows, w, view, corner, scroll);
     let mut e = el().size(w, h).child(at(rows, 0.0, HEAD));
     let mut heads = vec![("Name", x0 + 34.0, 200.0, false)];
     let mut x = x0 + name_w;
@@ -543,7 +612,7 @@ const MORE_FILES: [(&str, f32, Kind, &str, &str, &str); 7] = [
 ];
 
 /// The details in a `w` × `h` box, `files` of them.
-fn details(s: &S, w: f32, h: f32, header: Header, files: usize, corner: bool) -> El {
+fn details(s: &S, w: f32, h: f32, header: Header, files: usize, corner: bool, below: f32) -> El {
     let ink = paper();
     let mut e = el().size(w, h);
     let tabs = |e: El, x: f32, y: f32| {
@@ -589,7 +658,7 @@ fn details(s: &S, w: f32, h: f32, header: Header, files: usize, corner: bool) ->
     let rh = ROW;
     let mut plain = s.clone();
     plain.selected = None;
-    let view = h - hy - HEAD;
+    let view = h - hy - HEAD + below;
     let mut rows = el().size(w, view);
     for (k, (t, progress, kind, v, unit, prio)) in FILES.into_iter().chain(MORE_FILES).take(files).enumerate() {
         if k as f32 * rh >= view {
@@ -610,7 +679,7 @@ fn details(s: &S, w: f32, h: f32, header: Header, files: usize, corner: bool) ->
             .child(at(row().h(rh).items_center().child(value(prio, "", ink)), name_w + cp + cs + 22.0, 0.0));
         rows = rows.child(at(r, 10.0, k as f32 * rh));
     }
-    e = e.child(at(cut_rows(rows, w, view, corner), 0.0, hy + HEAD));
+    e = e.child(at(cut_rows(rows, w, view, corner, 0.0), 0.0, hy + HEAD));
     let heads = [
         ("File", 14.0, 120.0, false),
         ("Progress", 14.0 + name_w, 120.0, false),
@@ -722,25 +791,124 @@ pub fn window(s: &S) -> El {
 
     let list_h = pane.map_or(room, |(h, _)| room - GAP - h);
     let at_list = Place { w, h: list_h, y: TOP, end, details: false, gap: pane.is_some() };
-    let content = if count == 0 { nothing(w, list_h) } else { list(s, v, w, list_h, count, v == Ver::OneSheet && pane.is_none()) };
-    root = root.child(at(el().size(w, list_h).child(sheet(v, at_list).draw(w, list_h, lips)).child(content), MARGIN, TOP));
+    let content =
+        if count == 0 { nothing(w, list_h) } else { list(s, v, w, list_h, count, v == Ver::OneSheet && pane.is_none(), below(v, at_list)) };
+    let paper = sheet(v, at_list);
+    let e = el().size(w, list_h).child(paper.draw(w, list_h, lips)).child(content).child(paper.draw_over(w, list_h));
+    root = root.child(at(e, MARGIN, TOP));
     if let Some((h, header)) = pane {
         let y = end - h;
         let place = Place { w, h, y, end, details: true, gap: true };
-        let e = el().size(w, h).child(sheet(v, place).draw(w, h, lips)).child(details(s, w, h, header, files, v == Ver::OneSheet));
+        let paper = sheet(v, place);
+        let content = details(s, w, h, header, files, v == Ver::OneSheet, below(v, place));
+        let e = el().size(w, h).child(paper.draw(w, h, lips)).child(content).child(paper.draw_over(w, h));
         root = root.child(at(e, MARGIN, y));
         // Nothing to grab with where the room is too small for a pane.
-        if grip_kind() == "plate" && v != Ver::Today {
-            root = root.child(at(plate(grip), win_w / 2.0 - 26.0, y - GAP / 2.0 - 5.6));
+        // At rest the gap is empty (the user, round 1).
+        let shown = grip.hover.max(grip.held).clamp(0.0, 1.0);
+        if grip_kind() == "plate" && v != Ver::Today && shown > 0.01 {
+            root = root.child(at(plate(grip), win_w / 2.0 - 26.0, y - GAP / 2.0 - 5.6).opacity(shown).instant_changes());
         }
     }
     root = root.child(at(status_bar(w, "Connected", count > 0, false), MARGIN, win_h - 29.0));
     // Over the panes: a hovered button is never behind one.
     root = root.child(toolbar(s, win_w, if v == Ver::Today { TOOL_MID_TODAY } else { TOOL_MID }));
+    root = match env("P5_OVER").as_deref() {
+        Some("palette") => root.child(at(family::palette(), 0.0, 0.0)),
+        Some("notice") => root.child(at(family::notice(s), 0.0, 0.0)),
+        _ => root,
+    };
     let root = root.children(drawn_pointer);
     if env("P5_DRAG").is_some() { root.instant_changes() } else { root }
 }
 
+/// The window dragged by its corner, `t` seconds in: wider and taller, then narrower, then back; whole points.
+/// Never under 800 wide, where the list has fewer columns, or so low that the details' header changes.
+fn resized_at(t: f32) -> (f32, f32) {
+    let ease = |from: f32, to: f32| {
+        let k = ((t - from) / (to - from)).clamp(0.0, 1.0);
+        k * k * k * (10.0 - 15.0 * k + 6.0 * k * k)
+    };
+    let w = 820.0 + 260.0 * ease(0.5, 1.9) - 180.0 * ease(2.2, 3.3) - 80.0 * ease(3.6, 4.6);
+    let h = 510.0 + 170.0 * ease(0.5, 1.9) - 170.0 * ease(3.6, 4.6);
+    (w.round(), h.round())
+}
+
+/// `P5_SCENE=panes-resize`: the window on a plain desktop, resized by its corner from 1.6 s on, for 5 s.
+pub fn resizing(s: &S) -> El {
+    let (w, h) = resized_at(s.t - 1.6);
+    crate::WIN_NOW.set(Some((w, h)));
+    let win = el().size(w, h).clip_rounded(10.0).child(window(s));
+    crate::WIN_NOW.set(None);
+    let desk = el().size(1120.0, 720.0).fill(hex("#5a5a5a"));
+    let head = [[0.0, 0.0], [6.5, 0.8], [0.8, 6.5]];
+    let arrow = |d: f32| {
+        let q = inflate(&head, d);
+        (q.clone(), q.iter().map(|p| [18.0 - p[0], 18.0 - p[1]]).collect::<Pts>())
+    };
+    let mut sh = Shape::new();
+    for (d, c) in [(1.3, white()), (0.0, black())] {
+        let (a, b) = arrow(d);
+        sh = sh.fill(a, c).fill(b, c).line([3.0, 3.0], [15.0, 15.0], 2.0 + 2.0 * d, LineCap::Butt, c);
+    }
+    let pointer = el().size(18.0, 18.0).child(layer(sh, 18.0, 18.0)).inert();
+    desk.child(at(win, 20.0, 20.0)).child(at(pointer, 20.0 + w - 9.0, 20.0 + h - 9.0)).instant_changes()
+}
+
+/// What each strength costs, measured on the outlines, in windows from 640 to 1600 wide: `P5_REACH=1`.
+fn costs() {
+    // A button's lowest point below its middle: at rest, hovered, and the most as it swings in.
+    let low = [18.7, 23.2, 24.2];
+    // Where a pane's black and its rim are at one height, and at one x.
+    let cut_at = |all: &[Pts], axis: usize, at: f32| {
+        let mut r = [f32::MAX, f32::MIN];
+        for q in all {
+            for i in 0..q.len() {
+                let (a, b) = (q[i], q[(i + 1) % q.len()]);
+                if (a[axis] <= at) != (b[axis] <= at) {
+                    let v = a[1 - axis] + (b[1 - axis] - a[1 - axis]) * (at - a[axis]) / (b[axis] - a[axis]);
+                    r = [r[0].min(v), r[1].max(v)];
+                }
+            }
+        }
+        r
+    };
+    for v in [Ver::OneSheet, Ver::Torn(SUBTLE), Ver::Torn(MEDIUM), Ver::Torn(STRONG)] {
+        let (mut add, mut left, mut right) = (f32::MAX, [f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
+        let (mut gap, mut foot, mut thin) = ([f32::MAX, f32::MIN], f32::MIN, f32::MAX);
+        for win_w in (640..=1600).step_by(8).map(|w| w as f32) {
+            let (w, end, h) = (win_w - 2.0 * MARGIN, 600.0 - FOOT, 200.0);
+            let list = Place { w, h: end - TOP - GAP - h, y: TOP, end, details: false, gap: true };
+            let pane = Place { w, h, y: end - h, end, details: true, gap: true };
+            let (a, b) = (sheet(v, list), sheet(v, pane));
+            let used = button_box("ADD") + button_box("ADD FILE…") + 16.0;
+            let field = (win_w - 292.0).min(466.0);
+            let to = ((win_w - field - used) / 2.0).max(57.0) + field + used - MARGIN;
+            for x in (0..=(w as i32)).step_by(3).map(|x| x as f32) {
+                if (to - button_box("ADD FILE…")..=to).contains(&x) {
+                    add = add.min(TOP + cut_at(&a.rims, 0, x)[0] - TOOL_MID);
+                }
+                let strip = GAP - (cut_at(&a.edges, 0, x)[1] - list.h) + cut_at(&b.edges, 0, x)[0];
+                gap = [gap[0].min(strip), gap[1].max(strip)];
+                foot = foot.max(h + below(v, pane) - cut_at(&b.pieces, 0, x)[1]);
+                let head = moved(&cut(w - 7.0, 24.0, 12.0, 5), 6.0, 4.0);
+                let strip_top = head[0][1] + (head[1][1] - head[0][1]) * (x - head[0][0]) / (head[1][0] - head[0][0]);
+                thin = thin.min(strip_top - cut_at(&a.pieces, 0, x)[0]);
+            }
+            for (s, p) in [(&a, list), (&b, pane)] {
+                for y in (24..p.h as i32 - 24).step_by(3).map(|y| y as f32) {
+                    let [l, r] = cut_at(&s.edges, 1, y);
+                    left = [left[0].min(MARGIN + l), left[1].max(MARGIN + l)];
+                    right = [right[0].min(w + MARGIN - r), right[1].max(w + MARGIN - r)];
+                }
+            }
+        }
+        let [rest, hover, swing] = low.map(|l| add - l);
+        println!(
+            "COSTS {v:?}: Add file… to the white, at least: rest {rest:.1}, hovered {hover:.1}, swinging {swing:.1}; poster left {left:.1?}, right {right:.1?}; poster in the gap {gap:.1?}; of the last row under the rim at most {foot:.1}; black over the headings at least {thin:.1}"
+        );
+    }
+}
 /// The three versions side by side: the main window above, a full list below. 1980 × 878.
 pub fn compare(s: &S) -> El {
     let mut e = el().size(1980.0, 878.0).fill(hex("#5a5a5a"));
@@ -768,6 +936,7 @@ pub fn compare(s: &S) -> El {
 /// How far below and above its middle a hovered button's drawing gets, over many hovers of 3 s, with the app's
 /// numbers (`gui/src/style/thieves/button.rs`): `peak` while it swings in, `settled` after 1 s.
 pub fn reach() {
+    costs();
     for (label, name) in [("ADD FILE…", "open"), ("ADD", "add")] {
         let (w, h) = (crate::button_w(label), 26.0);
         let slab = cut(w, h, h * 0.5, key_seed(name));

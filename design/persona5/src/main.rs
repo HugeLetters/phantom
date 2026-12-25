@@ -14,6 +14,7 @@ mod motion;
 mod nebula;
 mod noise;
 mod paint;
+mod paper;
 mod phantom_thieves;
 mod shapes;
 mod slabs;
@@ -26,8 +27,15 @@ use motion::ProgressDemo;
 
 pub const W: f32 = 960.0;
 pub const H: f32 = 600.0;
+thread_local! {
+    /// The window while a scene draws one of another size.
+    pub static WIN_NOW: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
+}
 /// The window the sketch draws: [`W`] × [`H`], or `P5_WIN` (`640x320`).
 pub fn win() -> (f32, f32) {
+    if let Some(now) = WIN_NOW.get() {
+        return now;
+    }
     static WIN: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
     *WIN.get_or_init(|| match std::env::var("P5_WIN") {
         Ok(v) => {

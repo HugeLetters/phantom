@@ -1430,6 +1430,7 @@ pub fn view(s: &S, reduced: bool) -> El {
         Some("compare") => grounds::compare(|| main_window(s, Data::Usual), || settings(s)),
         Some("panes") => panes::window(s),
         Some("panes-compare") => panes::compare(s),
+        Some("panes-resize") => panes::resizing(s),
         Some("statuses") => main_window(s, Data::Statuses),
         Some("roles") => roles(),
         Some("titles") => titles(),
