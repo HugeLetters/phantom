@@ -92,7 +92,7 @@ fn in_every_style_the_divider_is_hovered_exactly_where_a_press_drags_it() {
                 check(&mut rt, (fx, at), true);
                 // Cancelled, the drag leaves the gap where it was.
                 rt.cancel_pointer();
-                rt.frame(FRAME);
+                settle(&mut rt);
                 assert_eq!(rect(&rt, "divider"), [x, y, w, h], "{}: put back", style.id());
             }
         }
