@@ -107,14 +107,14 @@ fn slot(place: Place) -> crate::ui::blocks::Button {
                     // The press on the slab, as the wiring would, and on the decoration too.
                     Place::Own => wiring
                         .attach_with(slab, Attach { key: false, press: false, ..Attach::ALL })
-                        .on_press_handler(wiring.press().expect("the button has a press")),
+                        .on_press(wiring.press().expect("the button has a press")),
                     _ => wiring.attach(slab),
                 };
                 let decoration = el().absolute(0.0, 0.0).size(DECOR, SLAB.1).fill(Color::BLACK);
                 let whole = el()
                     .size(DECOR + SLAB.0, SLAB.1)
                     .child(match place {
-                        Place::Own => decoration.on_press_handler(wiring.press().expect("the button has a press")),
+                        Place::Own => decoration.on_press(wiring.press().expect("the button has a press")),
                         _ => decoration,
                     })
                     .child(part.absolute(DECOR, 0.0));

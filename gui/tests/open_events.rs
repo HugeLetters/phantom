@@ -146,7 +146,8 @@ mod macos {
             eprintln!("open events never all arrived: files {:?}, links {:?}", log.0, log.1);
             std::process::exit(1);
         });
-        let options = WindowOptions { visible: false, ..WindowOptions::default() };
+        let mut options = WindowOptions::default();
+        options.visible = false;
         let app = App::new(AppSpec { poll: Some(poll), ..AppSpec::new("open-events", (320.0, 200.0), init, view) })
             .window_options(options)
             .accessory()

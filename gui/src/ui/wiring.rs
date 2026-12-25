@@ -505,7 +505,7 @@ impl<P: Part> Wiring<P> {
         let el = self.focused_by_press(el);
         let on = self.press_attached.clone();
         // As the part does: with the press turned off, the style puts it.
-        el.on_press_handler(TxHandler::from_erased(move |state, tx| {
+        el.on_press(TxHandler::from_erased(move |state, tx| {
             if on.get() {
                 press.call(state, tx);
             }
@@ -542,7 +542,7 @@ impl<P: Part> Wiring<P> {
             part = part.press_on_return();
         }
         if let (true, true, Some(press)) = (attach.press, enabled, self.press()) {
-            part = part.on_press_handler(press);
+            part = part.on_press(press);
         }
         if self.tab_stop {
             part = super::tab_stop(part);
@@ -570,11 +570,11 @@ impl<P: Part> Wiring<P> {
             (true, why) => {
                 let keyed = el().key(self.key.clone()).child(part);
                 match why {
-                    Some(why) => keyed.on_press_handler(why),
+                    Some(why) => keyed.on_press(why),
                     None => keyed,
                 }
             }
-            (false, Some(why)) => el().child(part).on_press_handler(why),
+            (false, Some(why)) => el().child(part).on_press(why),
             (false, None) => part,
         }
     }

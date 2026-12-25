@@ -179,10 +179,10 @@ impl Highlight {
     fn wire(&self, part: El, attach: HighlightAttach) -> El {
         let mut part = part;
         if let (true, Some(select)) = (attach.select, self.select()) {
-            part = part.on_press_handler(select);
+            part = part.on_press(select);
         }
         if let (true, Some(open)) = (attach.open, &self.on_open) {
-            part = part.on_double_press_handler(open.clone());
+            part = part.on_double_press(open.clone());
         }
         if let (true, Some(menu)) = (attach.menu, &self.on_menu) {
             part = part.on_secondary_press_local_handler(menu.clone());
