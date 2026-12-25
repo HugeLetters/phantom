@@ -281,8 +281,9 @@ Highlight's segment, the pick an indicator sliding between them. They fit the sa
 in its choice use) but not this slot. A choice of exactly two has one of its own ([below](#a-choice-of-two)).
 
 **Drawings that keep moving.** A highlight's look may change with time, not only with its state
-(Phantom Thieves' sliver whose corners never rest). `ui.clock()` gives the window's clock and
-keeps frames coming while it's read, so a style pays for such motion only while it shows it.
+(Phantom Thieves' sliver whose corners never rest). A drawing that never rests is drawn as it's
+painted, through `ui.canvas_on_clock`, so the view isn't built for it: the sliver is. Reading
+`ui.clock()` in a block builds the view on every frame, so it's for motion that ends.
 
 ### A choice of two
 

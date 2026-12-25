@@ -198,7 +198,7 @@ fn a_change_of_status_runs_to_its_end_in_a_window_asleep() {
 }
 
 /// 200 torrents, the first `still` of them paused and the rest seeding: more rows than the window shows.
-fn long_list(still: u64) -> Runtime<Phantom> {
+pub(super) fn long_list(still: u64) -> Runtime<Phantom> {
     let paused = |i| proto::TorrentInfo {
         content: half(),
         status: Status::Paused,

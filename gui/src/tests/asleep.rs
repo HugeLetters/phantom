@@ -8,11 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rune::{Runtime, Waker};
 
-use super::{FRAME, desk, settle, torrent};
+use super::progress::{in_style, long_list};
+use super::{FRAME, app, desk, settle, torrent, wait};
 use crate::model::Phantom;
 use crate::model::settings::{SettingsWindow, Tab};
 use crate::service::MemoryService;
 use crate::style::theme::Appearance;
+use crate::style::thieves::THIEVES;
 use crate::style::{Style, ThemeHalf, begun, styles};
 use crate::ui::Locals;
 
@@ -144,4 +146,62 @@ fn a_window_sleeps_again_once_its_springs_have_landed() {
         let frames = main.pass(1.0);
         assert!(frames < 5, "{}: {frames} frames in a second at rest", style.id());
     }
+}
+
+/// `rt`'s window with its first row chosen, the band landed.
+fn chosen(mut rt: Runtime<Phantom>) -> Asleep<Phantom> {
+    rt.update(|s, _| s.table.select("0"));
+    wait(&mut rt, 2.0);
+    Asleep::new(rt, 0.5, |s| &s.screen.locals)
+}
+
+/// A chosen row's cyan sliver never rests: it's painted again, and the view isn't built for it.
+#[test]
+fn a_chosen_rows_sliver_moves_without_building_the_view() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]).paused());
+    in_style(&mut rt, &THIEVES);
+    let mut window = chosen(rt);
+    let built = window.rt.state.screen.locals.views();
+    let mut last = window.pixels();
+    for i in 0..20 {
+        let frames = window.pass(0.1);
+        assert!(frames >= 5, "the sliver moves: {frames} frames in 0.1 s");
+        let now = window.pixels();
+        assert!(now != last, "and is drawn otherwise at {i}");
+        last = now;
+    }
+    assert_eq!(window.rt.state.screen.locals.views(), built, "the view isn't built again");
+
+    window.rt.set_system_reduced_motion(true);
+    window.handle();
+    window.pass(1.0);
+    assert_eq!(window.pass(1.0), 0, "it stands still under Reduce Motion");
+    window.rt.set_system_reduced_motion(false);
+    window.handle();
+    window.rt.window_focus(false);
+    window.handle();
+    let frames = window.pass(1.0);
+    assert!(frames > 50, "it moves in a window that's not in front: {frames} frames");
+    window.rt.update(|s, _| s.table.clear_selection());
+    window.handle();
+    window.pass(2.0);
+    assert_eq!(window.pass(1.0), 0, "nothing chosen, the window sleeps");
+}
+
+#[test]
+fn a_chosen_rows_sliver_out_of_sight_draws_no_frames() {
+    let mut window = chosen(long_list(200));
+    assert!(window.pass(1.0) > 50, "in sight it moves");
+    window.rt.wheel(400.0, 300.0, -1600.0);
+    window.handle();
+    window.pass(1.0);
+    assert_eq!(window.pass(1.0), 0, "scrolled out of sight");
+    window.rt.wheel(400.0, 300.0, 1600.0);
+    window.handle();
+    window.pass(1.0);
+    assert!(window.pass(1.0) > 50, "back in sight it moves again");
+    window.rt.set_live_visible(false);
+    window.handle();
+    window.handle();
+    assert_eq!(window.pass(1.0), 0, "in a hidden window it doesn't");
 }
