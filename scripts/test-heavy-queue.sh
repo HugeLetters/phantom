@@ -8,7 +8,8 @@
 # needed: a stand-in for ssh holds the worker's slot, a stand-in for cargo the Mac's (with temp lock
 # paths, never the real /tmp/phantom-heavy.N), and the repo is a throwaway one, whose remote.local gives
 # the Mac one slot. Also: without it the Mac has two; which runs wait for no slot, and which run from
-# the slot's tree.
+# the slot's tree; small runs go before big ones, but a big one that has waited two hours isn't passed; and
+# copies of heavy.sh from before that rule share the queue and the slot with this one.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/phantom-queue-test.XXXXXX") && tmp=$(cd "$tmp" && pwd -P) || exit 1
@@ -64,6 +65,146 @@ got=$(tr '\n' ' ' <"$tmp/order")
 waiting 1 || { echo "BAD  a run that ended keeps its place"; exit 1; }
 echo "ok   order: $got"
 
+# Big and small runs, and copies of heavy.sh from before the difference (cb2adadf), which still wait when
+# this one lands or run from a checkout that isn't up to date. The clock is a file.
+rm -f "$tmp/go" "$tmp/order"
+find "$tmp/queue" -type f -delete
+mkdir old && cp scripts/*.sh old/ && git -C "$here" show cb2adadf:scripts/heavy.sh >old/heavy.sh || exit 1
+printf '#!/bin/bash\n[[ $* == +%%s ]] && exec cat "$T/clock"\nexec /bin/date "$@"\n' >"$tmp/bin/date"
+chmod +x "$tmp/bin/date"
+at_clock() { echo "$1" >"$tmp/clock.new" && mv "$tmp/clock.new" "$tmp/clock"; }
+n=0
+queued() { # COPY NAME CLOCK command...: starts a run then, and waits for its place in the queue
+    at_clock "$3"
+    n=$((n + 1))
+    PHANTOM_HEAVY_REEXEC=1 PHANTOM_HEAVY_WHERE=${where:-remote} RUN=$2 "$1/heavy.sh" 60 "${@:4}" >>"$tmp/log" 2>&1 &
+    until_ok waiting "$n"
+}
+small=(cargo nextest run --workspace -E 'package(gui) and test(/settings/)')
+large=(cargo nextest run --workspace --no-fail-fast)
+in_order() { # FILE NAMES: all of them ran, one after the other, in that order
+    local file=$1 want=$2 got
+    done_all() { [[ $(wc -w <"$file") -eq $(wc -w <<<"$want") ]]; }
+    until_ok done_all
+    for p in $(jobs -p); do wait "$p"; done
+    got=$(tr '\n' ' ' <"$file")
+    [[ $got == "$want " ]] || { echo "BAD  order: $got, wanted $want"; cat "$tmp/log"; exit 1; }
+    waiting 0 || { echo "BAD  tickets left"; ls "$tmp"/queue/*; exit 1; }
+}
+at_clock 1000
+PHANTOM_HEAVY_REEXEC=1 RUN=holder old/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok test -e "$tmp/order"
+until_ok waiting 0
+queued scripts big-1 1001 "${large[@]}"
+queued old old-small 1002 "${small[@]}"
+queued scripts small-1 1003 "${small[@]}"
+queued old old-big 1004 "${large[@]}"
+queued scripts big-2 1005 "${large[@]}"
+queued scripts small-2 1006 "${small[@]}"
+sleep 3 # every run has polled: none of them may have moved up
+[[ $(ls "$tmp/queue/remote" | cut -c1-6 | tr '\n' ' ') == "1-1002 1-1003 1-1004 1-1006 2-1001 2-1005 " ]] ||
+    { echo "BAD  places:"; ls "$tmp/queue/remote"; exit 1; }
+touch "$tmp/go"
+in_order "$tmp/order" "holder old-small small-1 old-big small-2 big-1 big-2"
+echo "ok   small runs before big ones, beside old copies: $(tr '\n' ' ' <"$tmp/order")"
+
+# Two hours of waiting: a big run is passed by small ones until then, and by none that came after it since.
+rm -f "$tmp/go" "$tmp/order"
+n=0
+at_clock 1000
+RUN=holder scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok test -e "$tmp/order"
+until_ok waiting 0
+queued scripts small-before 1000 "${small[@]}"
+queued scripts big 1001 "${large[@]}"
+queued old old-after 1002 "${small[@]}"
+queued scripts small-after 1003 "${small[@]}"
+at_clock 8200 # a second short of two hours
+sleep 3
+[[ -n $(find "$tmp/queue/remote" -name '2-1001-*') ]] || { echo "BAD  a big run moved up too soon"; exit 1; }
+at_clock 8201
+up() { [[ -n $(find "$tmp/queue/remote" -name '1-1001-*') ]]; }
+until_ok up
+queued old old-late 8202 "${small[@]}"
+queued scripts small-late 8203 "${small[@]}"
+touch "$tmp/go"
+in_order "$tmp/order" "holder small-before big old-after small-after old-late small-late"
+echo "ok   after two hours a big run keeps its place: $(tr '\n' ' ' <"$tmp/order")"
+
+# The Mac's slot, with its real lock: old and new copies never hold it together, and all get it.
+# Its queue doesn't tell big from small.
+cat >"$tmp/bin/cargo" <<'EOF'
+#!/bin/bash
+mkdir "$T/in" || echo "$RUN" >>"$T/together"
+echo "$RUN" >>"$T/morder"
+while [[ ! -e $T/go ]]; do sleep 0.1; done
+sleep 0.3
+rmdir "$T/in"
+EOF
+chmod +x "$tmp/bin/cargo"
+rm -f "$tmp/go"
+n=0
+where=mac
+at_clock 1000
+PHANTOM_HEAVY_WHERE=mac RUN=holder scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok test -e "$tmp/morder"
+until_ok waiting 0
+queued scripts big 1001 "${large[@]}"
+queued old old-1 1002 "${small[@]}"
+queued scripts small 1003 "${small[@]}"
+queued old old-2 1004 "${large[@]}"
+touch "$tmp/go"
+in_order "$tmp/morder" "holder big old-1 small old-2"
+[[ ! -e $tmp/together ]] || { echo "BAD  two runs in the slot: $(cat "$tmp/together")"; exit 1; }
+echo "ok   old and new copies share the Mac's slot, one at a time"
+rm -rf old "$tmp/bin/date" "$tmp/go" "$tmp/morder" "$tmp/clock"
+touch "$tmp/go"
+unset where
+
+# Which runs are big.
+eval "$(sed -n '/^is_big() {/,/^}/p' scripts/heavy.sh)"
+size() { # big|small command...
+    local want=$1 got=small
+    is_big "${@:2}" && got=big
+    [[ $got == "$want" ]] || { echo "BAD  $got, not $want: ${*:2}"; exit 1; }
+}
+size big cargo nextest run --workspace
+size big cargo nextest run --workspace --retries 0 --no-fail-fast --success-output final
+size big cargo test --workspace -- --nocapture
+size big cargo build --release
+size big cargo test --profile perf --bin phantom-gui zz -- --nocapture
+size big cargo nextest run --workspace --cargo-profile perf -E 'test(zz)'
+size big cargo nextest run --workspace --profile long -E 'package(service)'
+size big env PROPTEST_CASES=500 cargo nextest run --workspace -E 'test(/generated/)'
+size big cargo nextest run --workspace -E 'package(service) and test(/model_tests|race_tests/)'
+size big cargo test --test render -- --ignored
+PROPTEST_CASES=500 size big cargo nextest run --workspace -E 'test(/generated/)'
+size small cargo nextest run --workspace -E 'package(service)'
+size small cargo nextest run --workspace --bin phantom-gui
+size small cargo nextest run --workspace a_name --retries 0
+size small cargo test --workspace --lib -- --test-threads 1
+size small cargo clippy --workspace --all-targets -- -D warnings
+size small cargo build --workspace
+size small scripts/windows-check.sh
+echo "ok   big runs are told by their command"
+
+# The hint that --bin builds one program: only for a filter on tests of one of the two packages, and the
+# command stays as it was written.
+hint() { # yes|no command...
+    local want=$1 out got=no
+    out=$(PHANTOM_HEAVY_DRYRUN=1 scripts/heavy.sh 60 "${@:2}" 2>"$tmp/hint")
+    grep -q 'hint:' "$tmp/hint" && got=yes
+    [[ $got == "$want" && $out == "${*:2}" ]] || { echo "BAD  hint $got, not $want: ${*:2} -> $out"; exit 1; }
+}
+hint yes "${small[@]}"
+hint yes cargo nextest run --workspace --filterset='package(service) and test(/places/)'
+hint no cargo nextest run --workspace --bin phantom-gui -E 'package(gui) and test(/settings/)'
+hint no cargo nextest run --workspace -E 'package(gui)'
+hint no cargo nextest run --workspace -E 'test(/settings/)'
+hint no cargo nextest run --workspace -E 'package(gui) and test(a) or package(service)'
+hint no cargo nextest run --workspace -E 'package(service) and binary(undo) and test(a)'
+hint no "${large[@]}"
+echo "ok   a filtered run gets the hint, and runs as written"
 # The Mac's slot: the same queue, with PHANTOM_HEAVY_WHERE=mac. The stand-in cargo holds the slot
 # until $tmp/go2.
 cat >"$tmp/bin/cargo" <<'EOF'

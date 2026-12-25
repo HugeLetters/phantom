@@ -68,12 +68,16 @@
 
       | Changed | Run |
       | --- | --- |
-      | a style (`gui/src/style/`) | `cargo nextest run --workspace -E 'package(gui) and test(/thieves\|wired\|highlight\|style/)'` |
-      | a view | `cargo nextest run --workspace -E 'package(gui) and test(/<screen>/)'`, e.g. `settings`, `files` |
+      | a style (`gui/src/style/`) | `cargo nextest run --workspace --bin phantom-gui -E 'test(/thieves\|wired\|highlight\|style/)'` |
+      | a view | `cargo nextest run --workspace --bin phantom-gui -E 'test(/<screen>/)'`, e.g. `space`, `moving`; for `settings` and `files`, which `gui/tests/` tests too, `--workspace -E 'package(gui) and test(/<screen>/)'` |
       | the GUI's model (`gui/src/model*`) | `cargo nextest run -p gui` |
       | the service | `cargo nextest run -p service` |
       | a shared crate (`lifecycle`, `proto`, …) | `cargo nextest run --workspace -E 'rdeps(<crate>)'` |
       | scripts only | the script's own `scripts/test-*.sh`, if it has one; no cargo |
+
+      `--bin phantom-gui` or `--bin phantom-service` builds that one test program instead of all of them,
+      and so leaves out the tests in the crate's `tests/` folder: when the filter could name one of those,
+      or you aren't sure, leave `--bin` out.
 
       The whole workspace, clippy and the Windows check run locally only for engine work or with CI
       down. Also local, because CI can't do them: stills and GIFs (step 5), measurements, Linux
@@ -146,7 +150,9 @@
    dependency's features over the packages a command selects: `-p gui`, `-p service` and
    `--workspace` in one target dir rebuilt tokio, objc2, windows and more each (120–374 s). Write
    `--workspace` yourself; `cargo test -p X` and commands with `--test`/`--bin`/`--features`/`-E` are
-   left as written. **Slots, on the laptop and the Mac:** a run takes the free slot that last built its commit,
+   left as written. **Turns:** landings first, then small runs before big ones, on the laptop. Big is a release or `perf`
+   build, a render, a benchmark, the long profile or a set `PROPTEST_CASES`, the model, race and oracle tests, and a
+   whole suite with no filter. Once a big run has waited two hours, no later run but a landing passes it. **Slots, on the laptop and the Mac:** a run takes the free slot that last built its commit,
    else its branch, else the least recently used. Each slot
    has one worktree and one target dir for all branches, so a run on another branch is an incremental
    build of what differs (`scripts/remote.sh`'s header says why; `scripts/test-slot-tree.sh` checks
