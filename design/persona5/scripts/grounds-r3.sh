@@ -75,11 +75,11 @@ beside() {
   frames true 240 1.2 stars 320x720 1.5
   tar -cf "$OUT/beside.tar" near true
 }
-# bench: the CPU's time per frame, both ways.
+# bench: the CPU's time per frame, each way.
 bench() {
   grep -m1 'model name' /proc/cpuinfo
   local size by scene
-  for scene in ground main; do for size in 960x600 1920x1200; do for by in paths shader; do
+  for scene in ground main; do for size in 960x600 1920x1200; do for by in paths shader slot; do
     P5_BENCH=1 P5_GROUND=V1 P5_STARS=game P5_STARS_BY=$by P5_SCENE=$scene P5_WIN=$size "$BIN" 2>>err.log || { cat err.log; return 1; }
   done; done; done
 }

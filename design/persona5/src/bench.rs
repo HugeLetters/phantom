@@ -9,6 +9,9 @@ use rune::{Cx, El, Env, Live, Runtime, el};
 use crate::common::{S, Theme, set_theme};
 use crate::foundation::{grounds, star_field, text_r4};
 
+/// Frames timed, after 60 to warm up. The kernel counts a thread's time in steps, so only the mean tells.
+const FRAMES: u32 = 600;
+
 /// CPU time this thread has had, in milliseconds (Linux).
 fn spent() -> f64 {
     let s = std::fs::read_to_string("/proc/thread-self/schedstat").expect("Linux");
@@ -37,51 +40,59 @@ pub fn run() {
     }
     let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
     let target = Offscreen::new(&gpu.device, size.0, size.1);
-    // By paths each frame needs the view again; by the shader only a number changes.
-    let by_paths = std::env::var("P5_STARS_BY").as_deref() == Ok("paths");
+    // By paths each frame needs the view again; by the shader only a number changes; an effect slot, which a
+    // compositor of the app's paints, changes nothing in Rune (its own one draw isn't in the time).
+    let by = std::env::var("P5_STARS_BY").unwrap_or_else(|_| "shader".into());
     let live = Live::new(0.0f32);
-    if !by_paths {
+    if by == "shader" {
         star_field::drive(&live);
     }
-    let (mut frames, mut encodes) = (vec![], vec![]);
+    let (mut frames, mut encodes) = (0.0, 0.0);
     let mut commits = 0;
-    for k in 0..360u32 {
+    let mut wants_more = false;
+    for k in 0..60 + FRAMES {
         let t = f64::from(k) / 60.0;
         star_field::set_clock(t);
         let a = spent();
-        if by_paths {
-            rt.invalidate();
-        } else {
-            live.set((t / star_field::GAME_CYCLE).fract() as f32);
+        match &*by {
+            "paths" => rt.invalidate(),
+            "shader" => {
+                live.set((t / star_field::GAME_CYCLE).fract() as f32);
+            }
+            _ => {}
         }
-        rt.frame(1.0 / 60.0);
+        wants_more = rt.frame(1.0 / 60.0);
         let b = spent();
-        renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
+        if by == "slot" {
+            let (device, queue) = (&gpu.device, &gpu.queue);
+            renderer.upload_images(device, queue, &mut rt.images);
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.prepare(device, queue, &mut rt.text.atlas, &rt.instances, size);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let mut met = 0;
+            renderer.draw_with(&mut encoder, &target.view, rt.clear_color(), &mut |_, _| met += 1);
+            assert_eq!(met, 1, "the slot is on screen");
+            queue.submit([encoder.finish()]);
+        } else {
+            renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
+        }
         let c = spent();
         gpu.device.poll(rune::wgpu::PollType::wait_indefinitely()).unwrap();
-        if k == 59 {
+        if k < 60 {
             commits = rt.stats.commits;
-        }
-        if k >= 60 {
-            frames.push(b - a);
-            encodes.push(c - b);
+        } else {
+            frames += b - a;
+            encodes += c - b;
         }
     }
-    let views = rt.stats.commits - commits;
-    let mut both: Vec<f64> = frames.iter().zip(&encodes).map(|(a, b)| a + b).collect();
-    let mid = |v: &mut Vec<f64>| {
-        v.sort_by(f64::total_cmp);
-        (v[v.len() / 2], v[v.len() * 95 / 100])
-    };
-    let (f, e, a) = (mid(&mut frames), mid(&mut encodes), mid(&mut both));
+    let n = f64::from(FRAMES);
     println!(
-        "BENCH {} {w}x{h} {}: frame {:.3} + encode {:.3} = {:.3} ms (95%: {:.3}), {} shapes, views run in 300 frames: {views}",
+        "BENCH {:6} {w}x{h} {by:6} frame {:6.2} + encode {:5.2} = {:6.2} ms a frame; {:6} shapes, the view ran {} times; more to come: {wants_more}",
         std::env::var("P5_SCENE").unwrap_or_default(),
-        if by_paths { "paths" } else { "shader" },
-        f.0,
-        e.0,
-        a.0,
-        a.1,
+        frames / n,
+        encodes / n,
+        (frames + encodes) / n,
         rt.instances.len(),
+        rt.stats.commits - commits,
     );
 }

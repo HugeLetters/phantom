@@ -338,6 +338,10 @@ impl Stars {
             all = all.vec4([b[0] - w, b[1], b[2] - w, b[3]]);
         }
         let wide = (w - edge[0].min(edge[1])).ceil();
+        if env("P5_STARS_BY").as_deref() == Some("slot") {
+            // Only the benchmark asks: nothing here paints it.
+            return Some(rune::effect(1).size(wide, h).pin(Some(w - wide), Some(0.0), None, None).inert());
+        }
         let e = el().size(wide, h).fill(black()).shader(ElementShader::new(&*SPEC).uniforms(all));
         Some(e.pin(Some(w - wide), Some(0.0), None, None).inert())
     }
