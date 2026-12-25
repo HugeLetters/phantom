@@ -109,28 +109,32 @@ async fn a_folder_of_one_file_is_a_folder_to_every_command() {
         assert_eq!(free.as_str(), "Movie.2024 (2)", "{what}: a folder's name has no extension");
         let first = bytes_in(&downloads);
 
+        // Each is checked after, which refuses the next command: waited for.
         // A Move ends what came before on the undo stack: first, then.
         engine.command(id, move_to(&elsewhere)).await.unwrap();
         moved(&engine, id).await;
+        wait_for(&engine, id, Status::Seeding).await;
         assert_eq!((paths_in(&downloads), paths_in(&elsewhere)), (vec![], vec![format!("Movie.2024/{path}")]), "{what}: moved");
         engine.command(id, move_to(&downloads)).await.unwrap();
         moved(&engine, id).await;
+        wait_for(&engine, id, Status::Seeding).await;
         let to = [(0, FilePath::new("Extras/film.mkv").unwrap())].into();
         engine.command(id, TorrentCommand::PlaceFiles { to, clash: None }).await.unwrap();
         moved(&engine, id).await;
+        wait_for(&engine, id, Status::Seeding).await;
         assert_eq!(paths_in(&downloads), ["Movie.2024/Extras/film.mkv"], "{what}: its file placed");
         engine.command(id, rename("Film")).await.unwrap();
         moved(&engine, id).await;
-        assert_eq!(paths_in(&downloads), ["Film/Extras/film.mkv"], "{what}: the folder renamed");
         wait_for(&engine, id, Status::Seeding).await;
+        assert_eq!(paths_in(&downloads), ["Film/Extras/film.mkv"], "{what}: the folder renamed");
         engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
         assert!(paths_in(&downloads).is_empty() && downloads.join("Film").is_dir(), "{what}: its file alone went to the Trash");
 
         for undone in [UndoAction::TrashFiles { count: 1 }, UndoAction::Rename, UndoAction::PlaceFiles { count: 1 }] {
             assert_eq!(engine.undo().await.unwrap().undo.action, undone, "{what}");
             moved(&engine, id).await;
+            wait_for(&engine, id, Status::Seeding).await;
         }
-        wait_for(&engine, id, Status::Seeding).await;
         assert_eq!(bytes_in(&downloads), first, "{what}: as it was added");
 
         engine.command(id, TorrentCommand::Delete).await.unwrap();
