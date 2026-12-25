@@ -1,6 +1,6 @@
-//! The Backdrop: what a style draws a window's, a panel's, a card's and a settings row's background as
-//! ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 1). The kit lays the element out and hands it
-//! to the look's slot, which draws behind and around it.
+//! The Backdrop: what a style draws as the background of a window, a panel, the status bar, a card and a
+//! settings row ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 1). The kit lays the element out and
+//! hands it to the look's slot, which draws behind and around it.
 
 use std::rc::Rc;
 
@@ -18,6 +18,8 @@ pub enum Backing {
     Card,
     /// One of a card's rows, inside its card.
     Row,
+    /// The main window's status bar ([`Ui::status_panel`]), out to the window's sides and foot.
+    StatusBar,
 }
 
 /// Which window it is, for Phantom's own slot alone, whose windows differ in color. Every other style
@@ -32,7 +34,6 @@ pub enum WindowPlace {
 pub struct BackdropData<'a> {
     /// The element's key, a row's its card's and its place there: the key of its local state
     /// ([`Ui::local`]) too.
-    #[allow(dead_code, reason = "Phantom's slot draws the same whatever the key")]
     pub key: &'a str,
     pub backing: Backing,
     /// What's in it draws past its edges ([`Ui::panel`]), so the slot must not clip it.
@@ -51,7 +52,7 @@ impl Ui {
     }
 }
 
-/// Phantom's: plain fills, a panel's and a card's rounded, and nothing for a row.
+/// Phantom's: plain fills, a panel's and a card's rounded, and nothing for a row or the status bar.
 pub(super) fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
     let c = &ui.k.c;
     match d.backing {
@@ -62,6 +63,6 @@ pub(super) fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             let el = if d.bleeds { el } else { el.clip_rounded(ui.k.radius.md) };
             if d.backing == Backing::Card { el.border(1.0, ui.colors.border_on_page) } else { el }
         }
-        Backing::Row => el,
+        Backing::Row | Backing::StatusBar => el,
     }
 }

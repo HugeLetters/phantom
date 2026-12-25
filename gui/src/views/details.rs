@@ -524,8 +524,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         .on_focus_within_change(|s: &mut Phantom, within, _: &mut Tx| s.screen.files_focused = within);
     if bleed > 0.0 {
         // The table reaches the room past the pane each side; its own viewport, as wide, clips the
-        // rows as they scroll. The header's rule and dividers stop at the pane.
-        let table = table.child(ui.header_room(bleed, true)).child(ui.header_room(bleed, false));
+        // rows as they scroll.
         list.child(col().pin(Some(-bleed), Some(0.0), Some(-bleed), Some(0.0)).child(table.grow(1.0).min_h(0.0)))
     } else {
         list.child(table.grow(1.0).min_h(0.0))

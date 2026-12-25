@@ -105,10 +105,12 @@ geometry.
 **The room around a block is the style's sizes.** A block that draws past its box (a slab swelling
 and tilting on hover) needs room around it, and the screens keep the sizes they lay out with in the
 style's `Spacing` ([ADR 0004](0004-themes-override-building-blocks.md)'s tokens). A style that
-needs a taller band sets its `toolbar` height there, as Phantom Thieves does (54 points, Phantom's
-40): no new seam. The window buttons stay centred in whatever height it sets. So is the room past a
-list's edges, where a highlight may draw (`list_bleed`: Phantom 0, Phantom Thieves the window's
-margin): where it's 0, every list lays out and clips as before it existed.
+needs a taller band sets its `toolbar` height there, as Phantom Thieves does (50 points, Phantom's
+40): no new seam. The window buttons stay centred in whatever height it sets. The room between the toolbar and
+the list is one more (`under_toolbar`: Phantom 0, Phantom Thieves 4), so a style moves its controls away from the
+list's panel and the list stays. So is the room past a
+list's edges, where a highlight may draw (`list_bleed`: Phantom 0, Phantom Thieves 5, for the right end of a
+selected row's band): where it's 0, every list lays out and clips as before it existed.
 
 **A text field: the style frames Rune's editing, and never takes it over.** A boxed single-line
 field's slot gets the field's data (its key, placeholder, the height the screen gave it) and flags
@@ -350,7 +352,7 @@ popovers and tooltips are still their own.
 ## The Backdrop
 
 The Backdrop is the slot of the Ground part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1): the
-background of a window, of a panel on it (the list, the details pane), of Settings' cards and of each of their
+background of a window, of a panel on it (the list, the details pane), of the status bar, of Settings' cards and of each of their
 rows. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
@@ -359,14 +361,33 @@ and draws behind and around it. It takes no wiring.
 - A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
 - What's in a panel or a card is built for `Ground::Panel`, and what's straight on the window for
   `Ground::Main`, so a style can treat the two apart without knowing the screen.
-- Settings' tabs and the status bar are straight on the window and have no backdrop. A style draws its tabs
-  in the `tab_bar` slot. A strip of their own was rejected (the user, 2026-12-25): Phantom's window isn't split
+- The status bar's backdrop reaches the window's sides and foot, its content's margins in it, and what's in it
+  is built for `Ground::Panel`.
+- Settings' tabs are straight on the window and have no backdrop. A style draws its tabs in the `tab_bar` slot:
+  one that gives them plates there does it by the ground, `Main`, not by the screen. A strip of their own was rejected (the user, 2026-12-25): Phantom's window isn't split
   into a header and a body.
 
 The room between backgrounds is the style's `Spacing`: the window's `margin`, the `divider` (which the model
-lays the pane out with) and `card_gap` between a card's rows. With a gap, the kit draws no hairline between them.
+lays the pane out with), `foot` over the status bar, `page_top` over Settings' first heading or row, and `card_gap`
+between a card's rows. With a gap, the kit draws no hairline between them.
 
-Phantom's own slot fills them as before; a row has nothing of its own there.
+Phantom's own slot fills them as before; a row and the status bar have nothing of
+their own there.
+
+## The Divider
+
+The Divider is a slot of the Rule part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 10): the gap
+between the list and the details pane, which a drag moves. `Fn(&Ui, &DividerData, El) -> El`: the slot gets the
+gap with its height, cursor, drag and hover on it, and draws in it. It takes no wiring.
+
+- **`hovered` is exactly where a press starts the drag,** since both are the gap's own. What the slot adds takes
+  no pointer.
+- **`dragging` lasts from the press until it's let go or cancelled,** wherever the pointer is, out of the
+  window too.
+- **`up` and `down`** say whether it can go further that way, from the pane's own limits, so a style can show one.
+
+Phantom's slot is its grey bar, the same whatever the flags. Phantom Thieves shows
+nothing but under the pointer and in a drag (the user, 2026-12-25).
 
 ## The layer of modals
 

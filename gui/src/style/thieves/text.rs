@@ -7,9 +7,9 @@ use std::rc::Rc;
 
 use rune::{Color as Paint, El, Family, TextStyle, row, text};
 
-use super::fonts;
 use super::lettering::{self, Base};
 use super::palette::{black, error, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, surface, white};
+use super::{backdrop, fonts};
 use crate::ui::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
 
 /// The block, whole.
@@ -144,7 +144,13 @@ fn value(s: &Set, shown: &str) -> Vec<(String, TextStyle)> {
     spaced(parts(shown)).into_iter().map(|(text, is_unit)| (text, font(is_unit))).collect()
 }
 
-fn measure(_: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
+fn measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
+    let pad = plate(ui, d).map_or([0.0; 2], |(pad, _)| pad);
+    let (w, h) = measure_words(d, shown, wrap.map(|w| w - 2.0 * pad[0]));
+    (w + 2.0 * pad[0], h + 2.0 * pad[1])
+}
+
+fn measure_words(d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
     let s = set(d);
     match s.kind {
         Kind::Plain => rune::text::measure(shown, &[], face(&s), wrap),
@@ -164,9 +170,39 @@ fn measure(_: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
     }
 }
 
+/// A drawing for a box this large.
+type Plate = fn(f32, f32) -> rune::Shape;
+
+/// What a text that lies straight on the window gets under it, since the poster runs from off-white to
+/// black, and the room round its words there: a heading an off-white plate, a line a black one. No other
+/// kind of text lies there.
+fn plate(ui: &Ui, d: &TextData) -> Option<([f32; 2], Plate)> {
+    match d.role {
+        _ if ui.ground() != Ground::Main => None,
+        Role::Heading => Some(([14.0, 0.0], backdrop::tag)),
+        Role::Detail => Some(([12.0, 6.0], backdrop::slip)),
+        Role::Title | Role::Name | Role::Text | Role::Value | Role::Status => None,
+    }
+}
+
 fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
+    let (ink, behind) = (ink(ui, d), behind(ui));
+    match plate(ui, d) {
+        None => words(ui, d, shown, ink, behind),
+        Some(([x, y], draws)) => {
+            // By its words, as a text has no key.
+            let kept = backdrop::kept(ui, &format!("{}\u{0}{:?}", d.text, d.role), draws);
+            let (ink, behind) = if d.role == Role::Heading { (black(), paper()) } else { (ink, behind) };
+            let plate = row().self_start().min_w(0.0).shrink().px(x).py(y).child(kept).child(words(ui, d, shown, ink, behind).min_w(0.0));
+            // A text that wraps fills its room, up to its words in one line: its plate has to as well.
+            if d.cut == Cut::Wrap { plate.w_full().max_w((measure_words(d, shown, None).0 + 2.0 * x + 0.5).ceil()) } else { plate }
+        }
+    }
+}
+
+/// The words themselves, in `ink` on `ground`.
+fn words(ui: &Ui, d: &TextData, shown: &str, ink: Paint, ground: Paint) -> El {
     let s = set(d);
-    let ink = ink(ui, d);
     match s.kind {
         Kind::Plain => one_face(d, shown, d.text, face(&s), ink),
         Kind::Capitals => one_face(d, &shown.to_uppercase(), &d.text.to_uppercase(), face(&s), ink),
@@ -186,7 +222,7 @@ fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
             // In a column, the heavy figures may reach into the padding before them ("1023.9 MiB/s").
             if d.figures == Figures::Column { row.ml(-ui.spacing().cell_pad) } else { row }
         }
-        Kind::Ransom(base) => ransom(ui, d, shown, &s, base, ink),
+        Kind::Ransom(base) => ransom(d, shown, &s, base, ink, ground),
     }
 }
 
@@ -203,8 +239,7 @@ fn one_face(d: &TextData, shown: &str, whole: &str, font: TextStyle, ink: Paint)
 
 /// A text in ransom letters: a line of them is cut where its box is narrower, and wrapped by its words
 /// where the screen doesn't know its room.
-fn ransom(ui: &Ui, d: &TextData, shown: &str, s: &Set, base: Base, ink: Paint) -> El {
-    let ground = behind(ui);
+fn ransom(d: &TextData, shown: &str, s: &Set, base: Base, ink: Paint, ground: Paint) -> El {
     let glyphs = lettering::glyphs(d.text, shown, base, s.size, s.line);
     let line = |glyphs: &[lettering::Glyph], cut: Cut| lettering::line(glyphs, ink, ground, s.line, cut);
     let lines = |lines: Vec<Vec<lettering::Glyph>>| lines.iter().map(|glyphs| line(glyphs, Cut::Never)).collect::<Vec<_>>();

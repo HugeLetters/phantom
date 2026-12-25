@@ -45,7 +45,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Progress bar | slot `Blocks::progress_bar` (`ui/progress.rs`) | fraction or halted |
 | Row toggle (▶ / ❚❚) | `ui/table.rs` `row_toggle`: the Button, `in_row` | Phantom: own hover and press colors |
 | Row menu, file menu, columns menu | `ui/menu.rs` `context_menu(_subs)` (rune-kit `Menu`) | greyed items' notes: `off_notes` |
-| Divider (list / details) | `ui/mod.rs` `divider` | a grip |
+| Divider (list / details) | slot `Blocks::divider` (`ui/divider.rs`) | a grip |
 | Details pane | `ui/mod.rs` `panel`; `views/details.rs` | |
 | Name, renamed in place | `ui/text.rs` `Ui::text` (Name, large); slot `Blocks::field_focus` (`ui/text_field.rs`) | accent line under the text |
 | Files · Info tabs | slots `Blocks::tab`, `Blocks::tab_bar` (`ui/tabs.rs`) | underline in the accent |
@@ -122,7 +122,7 @@ reads the variant.
 
 | # | Kit part | Variants (parameters) | States (flags) | Where it's used | Slot today |
 |---|---|---|---|---|---|
-| 1 | **Ground** | window: main, settings · panel · card · row | — | both windows' backgrounds, under the band too · panel: the list, the details pane · card, row: Settings' | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)) |
+| 1 | **Ground** | window: main, settings · panel · status bar · card · row | — | both windows' backgrounds, under the band too · panel: the list, the details pane · status bar · card, row: Settings' | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)) |
 | 2 | **Surface** | level: float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)) |
 | 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` (all but menus and pop-up lists: [mapping](#highlight-mapped-1320)) |
 | 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture · size: regular, small, in-row, inline (text in a line) · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
@@ -131,7 +131,7 @@ reads the variant.
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
 | 8 | **Progress bar** | value: fraction, halted (why), done, moving, waiting | changing status | torrent list, files list, details | `progress_bar` |
 | 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot` |
-| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, the divider, column grips | — |
+| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)) |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
 | 13 | **Text** | kind: title, heading, name, text, detail, value, status · size: regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
@@ -144,8 +144,8 @@ reads the variant.
 
 | `Ground` | What makes it |
 |---|---|
-| `Main` | the window itself: under the toolbar, the status bar, Settings' headings |
-| `Panel` | `ui.panel`: the list and the details pane, empty or not · `ui.card`: Settings' rows · a half of a theme's editor |
+| `Main` | the window itself: under the toolbar, Settings' tabs and headings |
+| `Panel` | `ui.panel`: the list and the details pane, empty or not · `ui.status_panel`: the status bar · `ui.card`: Settings' rows · a half of a theme's editor |
 | `Secondary` | a dialog, a sheet |
 | `Raised` | a popover, a menu, a tooltip, the command palette |
 | `Chosen` | a selected row, a list's chosen item |
@@ -434,8 +434,9 @@ A highlight shows **no press** in any style: the `pressed` flag is gone (`b78475
 chosen highlight takes the style's ink there ([`Chosen`](#grounds-what-a-part-sits-on)): Phantom
 sets none, Phantom Thieves paper on its red band.
 
-A highlight may draw past its list's edges (the user, `61155e8c`). Where a look leaves room there
-(`Spacing::list_bleed`: Phantom 0, Phantom Thieves the window's margin), every list reaches that
+A highlight may draw past its list's edges, where a look leaves room there (`Spacing::list_bleed`). Phantom Thieves
+leaves 5 points, over its panel's black, for the right end of a table's red band alone: the last column's text lies
+whole on it, and the band keeps inside its panel (the user, `f0072e7c`). With room, every list reaches that
 far past its edges, and Phantom's lists are laid out and clipped as before:
 - the torrent list and the Files list (tables) reach past their panel, an empty column each side, and
   the panel no longer clips; the room is part of each row, which tells its slot how much it has

@@ -14,11 +14,11 @@ use crate::style::Colors;
 /// What a part sits on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Ground {
-    /// The window itself: its toolbar, its status bar, a heading over Settings' cards.
+    /// The window itself: its toolbar, a heading over Settings' cards.
     #[default]
     Main,
-    /// A panel on the window ([`Ui::panel`]) or a card's rows ([`Ui::card`]): the list, the details pane,
-    /// Settings' rows, a half of a theme's editor.
+    /// A panel on the window ([`Ui::panel`]), its status bar ([`Ui::status_panel`]) or a card's rows
+    /// ([`Ui::card`]): the list, the details pane, Settings' rows, a half of a theme's editor.
     Panel,
     /// A dialog or a sheet.
     Secondary,

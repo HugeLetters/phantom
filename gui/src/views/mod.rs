@@ -133,7 +133,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         list_panel(ui, true, |ui| table::torrent_table(s, ui, &fitted, width))
     };
     let list = list.children((connected && !s.torrents.is_empty()).then(|| ui.focus_goes_nowhere()));
-    let mut body = col().key("body").w_full().grow(1.0).min_h(0.0).px(sp.margin).child(list);
+    let mut body = col().key("body").w_full().grow(1.0).min_h(0.0).mt(sp.under_toolbar).px(sp.margin).child(list);
     if let Some(torrent) = shown_torrent(&s.table, &s.torrents, &s.pane).filter(|_| connected) {
         let files = torrent.content.map(|_| s.pane.details.as_ref().filter(|d| d.id == torrent.id).map_or(1, |d| d.files.len()));
         let header = details::header_room(ui);
@@ -141,15 +141,20 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
             s.screen.pane_opened.set(false);
         }
         let opened = s.screen.pane_opened.get();
-        let pane =
-            layout::pane_with(room, details::content(torrent, files), s.prefs.dragged(), s.torrents.len(), opened, header, sp.divider);
+        let content = details::content(torrent, files);
+        let pane_at = |dragged, opened| layout::pane_with(room, content, dragged, s.torrents.len(), opened, header, sp.divider);
+        let pane = pane_at(s.prefs.dragged(), opened);
+        // How tall the divider can make it: a pane whose content is short stops at that.
+        let limits = [layout::pane_least(header), layout::pane_most(room, sp.divider).max(layout::pane_least(header))];
+        let [least, most] = limits.map(|to| pane_at(Some(to), true).height);
+        let further = [pane.height < most - 0.01, pane.height > least + 0.01];
         let shape = PaneShape { header: pane.header, width };
         // Keyed by the torrent: another one's pane takes this marker away, and the focus that was
         // in the pane (its files, its Rename field, Copy on Info) goes to the list's selected row
         // instead of nowhere (#364). Focus elsewhere, and a pane that stays, are left alone.
         let marker = el().key(format!("pane-of-{}", torrent.id)).w(0.0).h(0.0).focus_return("table");
         body = body
-            .child(divider(ui, room, pane.height, layout::pane_least(header)))
+            .child(divider(ui, pane.height, limits, further))
             .child((look.screens.details)(s, ui, torrent, shape).h(pane.height).child(marker));
         // Under the rename field, while what was typed in it isn't a name, until the next keystroke.
         if let Some(why) = s.rename.note().filter(|_| s.rename.editing(torrent.id)) {
@@ -181,8 +186,12 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let under = |key: &str| cx.layout(key).map(|at| at[1] + at[3]);
     let top = under("toolbar").into_iter().chain(under("add-note-content")).fold(inset, f32::max) + sp.s4;
     let room = cx.layout("totals").map_or(400.0, |totals| totals[1] - top - sp.s2);
-    let status = row().w_full().px(sp.margin).pt(sp.s4).pb(sp.s5).child(status_bar::status_bar(s, ui, width, room, &mut overlays));
-    let page = ui.page("app", [toolbar, body, status]);
+    let status = ui.status_panel(|ui| {
+        let bar = status_bar::status_bar(s, ui, width, room, &mut overlays);
+        row().w_full().px(sp.margin).pt(sp.foot + sp.s4).pb(sp.s5).child(bar)
+    });
+    // What a style draws past their boxes: a button's over a panel's, a panel's over the status bar's.
+    let page = ui.page("app", [toolbar.paint_order(2), body.paint_order(1), status]);
     // Last: a menu is modal, and takes what's drawn after it into its own focus.
     let window = cx.layout("app").map(|at| (at[2], at[3]));
     row_menu::overlay(s, ui, window, |key| cx.layout(key), &mut overlays);
@@ -218,21 +227,23 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     )
 }
 
-/// The divider between the list and the pane, `height` tall now in `room`: a drag moves it, the
+/// The divider between the list and the pane, `height` tall now: a drag moves it between the `limits`, the
 /// pane never under a one-line header over one file nor into the list's header and five rows (a drag
 /// from a collapsed pane opens it at its least, over them); let
-/// go, its height is kept (`gui.json`).
-fn divider(ui: &Ui, room: f32, height: f32, least: f32) -> El {
-    let tall = ui.spacing().divider;
-    let clamp = move |h: f32| h.clamp(least, layout::pane_most(room, tall).max(least));
-    ui.divider(tall).key("divider").on_drag(move |s: &mut Phantom, d: &mut Drag, _: &mut Tx| match d.phase {
+/// go, its height is kept (`gui.json`). `further` is whether the pane can still grow, and shrink.
+///
+/// A dragged height is whole pixels: between two, the pane's top and its height would round apart, and its
+/// foot, which stays, would tremble.
+fn divider(ui: &Ui, height: f32, [least, most]: [f32; 2], further: [bool; 2]) -> El {
+    let to = move |d: &Drag, tx: &Tx| (((d.data - d.dy) * tx.scale()).round() / tx.scale()).clamp(least, most);
+    ui.divider("divider", ui.spacing().divider, further, move |s: &mut Phantom, d: &mut Drag, tx: &mut Tx| match d.phase {
         Phase::Down => {
             d.data = height;
             s.screen.pane_opened.set(true);
         }
-        Phase::Move => s.prefs.dragging = Some(clamp(d.data - d.dy)),
+        Phase::Move => s.prefs.dragging = Some(to(d, tx)),
         Phase::Up if d.cancelled() => s.prefs.dragging = None,
-        Phase::Up => s.prefs.set_pane_height(clamp(d.data - d.dy)),
+        Phase::Up => s.prefs.set_pane_height(to(d, tx)),
     })
 }
 

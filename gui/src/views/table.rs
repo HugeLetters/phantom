@@ -194,8 +194,6 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
             }
         })
         .child(grips(s, ui, fitted, width - layout::TOGGLE))
-        .children((bleed > 0.0).then(|| ui.header_room(bleed, true)))
-        .children((bleed > 0.0).then(|| ui.header_room(bleed, false)))
 }
 
 /// What ❚❚ stops on a torrent whose destination can't be reached.

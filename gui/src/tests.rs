@@ -5,6 +5,7 @@ mod backdrop;
 mod band;
 mod copying;
 mod dialogs;
+mod divider;
 mod fields;
 mod files;
 mod folders;

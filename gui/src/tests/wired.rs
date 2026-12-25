@@ -1261,8 +1261,8 @@ fn in_phantom_the_margin_beside_a_row_is_no_part_of_it() {
     }
 }
 
-/// Whatever room a style leaves past the list's edges, the list's columns sit where Phantom puts
-/// them: the room is past the panel, never in it (a column is at least its cells' padding wide).
+/// Whatever room a style leaves past the list's edges, the list's columns start as far into the list as
+/// Phantom's, so by the window's margin alone further in: the room is past the panel, never in it (a column is at least its cells' padding wide).
 #[test]
 fn in_every_style_the_lists_columns_sit_where_phantoms_do() {
     let name_header = |rt: &Runtime<crate::model::Phantom>| {
@@ -1275,7 +1275,8 @@ fn in_every_style_the_lists_columns_sit_where_phantoms_do() {
     let phantom = name_header(&rows_in(&crate::style::phantom::PHANTOM));
     for style in every_style() {
         let rect = name_header(&rows_in(style));
-        assert!((rect[0] - phantom[0]).abs() < 0.5, "{}: Name's header at {rect:?}, Phantom's at {phantom:?}", style.id());
+        let margin = crate::style::Look::build(&ThemeHalf::defaults(style)).ui.spacing().margin - Spacing::phantom().margin;
+        assert!((rect[0] - margin - phantom[0]).abs() < 0.5, "{}: Name's header at {rect:?}, Phantom's at {phantom:?}", style.id());
     }
 }
 

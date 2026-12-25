@@ -13,6 +13,7 @@ pub mod blocks;
 mod button;
 mod color_picker;
 mod dialog;
+pub mod divider;
 pub mod either;
 mod empty;
 mod exit;
@@ -42,14 +43,12 @@ pub mod wiring;
 
 use std::rc::Rc;
 
-use rune::{El, col, el, row};
+use rune::{El, col, el};
 use rune_kit::Kit;
 
 use crate::style::{Colors, Motion, Spacing};
 
-#[cfg(test)]
-pub use backdrop::BackdropData;
-pub use backdrop::{Backing, WindowPlace};
+pub use backdrop::{BackdropData, Backing, WindowPlace};
 pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use blocks::{ProgressBar, StatusDot};
@@ -58,6 +57,7 @@ pub use button::phantom as button_phantom;
 pub use button::{Button, ButtonData, Emphasis, Size};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::{Asks, DialogButtons};
+pub use divider::DividerData;
 pub use either::{EitherData, EitherSlot, Which};
 pub use file_lines::FileLine;
 #[cfg(test)]
@@ -181,18 +181,19 @@ impl Ui {
         self.backdrop(key, Backing::Window(WindowPlace::Main), false, page)
     }
 
-    /// The divider between two parts of a page that a drag moves (the list and the details pane):
-    /// a grip in its middle.
-    pub fn divider(&self, height: f32) -> El {
-        row().w_full().h(height).center().cursor(rune::Cursor::ResizeRow).child(el().w(36.0).h(4.0).radius(2.0).fill(self.k.c.border_weak))
-    }
-
     /// A panel on the window for its main content, keyed `key`, as wide as its parent: `content` is built
     /// for [`Ground::Panel`]. It clips what's in it, unless that `bleeds`, drawing past the panel's edges.
     pub fn panel(&self, key: &str, bleeds: bool, content: impl FnOnce(&Ui) -> El) -> El {
         let ui = self.on(Ground::Panel);
         let panel = col().key(key).w_full().child(content(&ui));
         ground::marked(ui.backdrop(key, Backing::Panel, bleeds, panel), Ground::Panel)
+    }
+
+    /// The main window's status bar, `bar` built for [`Ground::Panel`] with its room to the window's sides
+    /// and foot in it.
+    pub fn status_panel(&self, bar: impl FnOnce(&Ui) -> El) -> El {
+        let ui = self.on(Ground::Panel);
+        ground::marked(ui.backdrop("status-bar", Backing::StatusBar, false, bar(&ui)), Ground::Panel)
     }
 
     /// `list`, a column of rows that clips them (a scroll viewport) and is as wide as its parent,
