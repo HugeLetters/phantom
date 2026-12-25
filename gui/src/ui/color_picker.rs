@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use rune::{Align, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row, text};
 use rune_kit::{Placement, popover};
 
+use super::either::{EitherOf, EitherOption};
 use super::{Cut, Ground, Role, Tone, Ui};
 use crate::style::oklab::{Gamut, Okhsl, encode_extended};
 use crate::style::setting::{Rgb, Space};
@@ -112,10 +113,24 @@ impl Ui {
     /// `space` shown, a press on the other calling `on_pick`. Small, as tall as the field; each
     /// segment is keyed `<key>-srgb` and `<key>-p3`.
     pub fn space_switch<S: 'static>(&self, key: &str, space: Space, on_pick: impl Fn(&mut S, Space) + Clone + 'static) -> El {
+        /// What it chooses, for a screen reader.
+        const LABEL: &str = "Hex is in";
         let k = &self.k;
         let c = &k.c;
         let font = rune::TextStyle { line_height: 13.0, ..k.ty.ui };
         let spaces = [("sRGB", Space::Srgb), ("P3", Space::P3)];
+        let either = EitherOf {
+            key: key.to_owned(),
+            label: LABEL,
+            options: spaces.map(|(word, value)| EitherOption { key: format!("{key}-{}", word.to_lowercase()), word, value }),
+            chosen: space,
+            first_focus: false,
+            disabled: false,
+        };
+        if let Some(drawn) = self.either(either, on_pick.clone()) {
+            // Its big word breaks out of its end, toward the field's focus mark.
+            return row().h(FIELD_HEIGHT).pl(self.spacing.s2).center_y().child(drawn);
+        }
         // The selection: an indicator sliding between the segments, as the segmented choice's. The
         // popup lands every change at once (rune-kit's `popover::anchored`), so the indicator moves
         // on its own motion again; it comes with the popup, no fade of its own.
@@ -132,7 +147,7 @@ impl Ui {
             .key(key.to_owned())
             .role("radiogroup")
             .focus_group()
-            .label("Hex is in".to_owned())
+            .label(LABEL.to_owned())
             .h(FIELD_HEIGHT)
             .center_y()
             .radius(k.radius.md)

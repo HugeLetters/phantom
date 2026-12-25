@@ -278,12 +278,29 @@ stills don't change; the pane's tabs gain the keys.
 **Who uses it:** Settings' pages and the details pane's Files and Info. The Tone choice and the Hex
 switch are segmented choices, not tabs: a radio group whose pick is a value, each segment a
 Highlight's segment, the pick an indicator sliding between them. They fit the same part (Segments,
-in its choice use) but not this slot: a style that wants their pick to move its own way needs the
-choice use's slot, a change of its own.
+in its choice use) but not this slot. A choice of exactly two has one of its own ([below](#a-choice-of-two)).
 
 **Drawings that keep moving.** A highlight's look may change with time, not only with its state
 (Phantom Thieves' sliver whose corners never rest). `ui.clock()` gives the window's clock and
 keeps frames coming while it's read, so a style pays for such motion only while it shows it.
+
+### A choice of two
+
+`Fn(&Ui, &EitherData, &EitherWiring) -> El`, and how wide it is with given words
+([`EitherSlot`](../../gui/src/ui/either.rs)). It's for a style that draws both values as one control:
+Phantom Thieves draws them as its switch, by the user's decision (desk `a8162383`), the two
+being one part with their own words ([`two_words.rs`](../../gui/src/style/thieves/two_words.rs)).
+
+- **The slot is optional.** With none along the chain, the choice is the segments above. Phantom fills
+  none, so its own look has one path for two values and for five.
+- **It stays a choice.** The wiring puts two radios in a named group, unseen under what the slot draws:
+  a screen reader hears two named options, Tab reaches the one chosen and the arrows pick the other,
+  as in every segmented choice.
+- **The pointer and Space take it as one control,** as they do a switch: a press anywhere on it, or of
+  Space, picks the other value, and the focus goes there with it. The flags are the whole control's,
+  so the focus moving between its options changes nothing the slot draws.
+- **The width is the slot's,** so a theme's editor still knows when a choice no longer fits its row and
+  is a dropdown instead.
 
 ## The Surface
 

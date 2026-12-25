@@ -389,7 +389,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 | Button | #1304 `button`; #1319 rune-kit hand-out | `2287c94d`, `762e3d0a` (focus 1a–1f, text buttons 3a–3f), `5b287655` |
 | Field | #1321 `field`; `field_focus` slot | `e02e41f2`; off: `36ef2689`, `45bca106` |
 | Toggle | #1322 `toggle` | `d24f21ad` |
-| Segments | `tab_bar` slot | tabs `b77e16b5` |
+| Segments | `tab_bar` slot; `either` slot, for a choice of two | tabs `b77e16b5`; a choice of two in Phantom Thieves is its switch: `a8162383` |
 | Progress bar | `progress_bar` slot | `03bc628c`, `3af0ae86`, `746a62a8`; SPEC |
 | Mark | `status_dot` slot | ⚠ `2f682739`; SPEC (status bar, footer) |
 | Rule, Bar | `band` slot | SPEC (toolbar, status bar) |
@@ -465,7 +465,8 @@ Phantom Thieves draws each tab as a Highlight's tab: the tab picked wipes its re
 left as the one left wipes its own out, its label in paper (the user chose the wipe over one sliding
 slab, `fc196a2b`). The Tone choice and the Hex switch are the
 part's choice use: radio groups, each segment a Highlight's, the pick an indicator; they don't go
-through this slot.
+through this slot. A choice of exactly two goes through the `either` slot where a style fills it
+(ADR 0016, *A choice of two*): Phantom Thieves draws it as its switch.
 
 ### Where the designs disagree on one part
 

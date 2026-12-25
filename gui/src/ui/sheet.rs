@@ -30,6 +30,7 @@ pub fn titlebar(band: f32, zoom: f32) -> rune::Titlebar {
 
 use std::rc::Rc;
 
+use super::either::{EitherOf, EitherOption};
 use super::ground::{Ground, marked};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
@@ -117,6 +118,14 @@ impl Ui {
         first_focus: bool,
         on_pick: impl Fn(&mut S, usize) + Clone + 'static,
     ) -> El {
+        if let &[first, second] = labels {
+            let option = |word, value| EitherOption { key: format!("{key}-{value}"), word, value };
+            let options = [option(first, 0), option(second, 1)];
+            let either = EitherOf { key: key.clone(), label, options, chosen: selected, first_focus, disabled: false };
+            if let Some(drawn) = self.either(either, on_pick.clone()) {
+                return row().h(self.spacing.row).center_y().child(drawn);
+            }
+        }
         let k = &self.k;
         let c = &k.c;
         let n = labels.len().max(1);
@@ -180,6 +189,11 @@ impl Ui {
     /// How wide [`Ui::choice`]'s segments of `labels` are with every label whole: equal columns,
     /// each the widest label and its padding.
     pub fn choice_width(&self, labels: &[&str]) -> f32 {
+        if let &[first, second] = labels
+            && let Some(width) = self.either_width([first, second])
+        {
+            return width;
+        }
         let font = rune::TextStyle { line_height: 13.0, ..self.k.ty.ui };
         labels.len() as f32 * (widest(labels, font) + 2.0 * self.spacing.s4)
     }

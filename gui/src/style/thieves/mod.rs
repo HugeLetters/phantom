@@ -21,6 +21,7 @@ mod slabs;
 mod surface;
 mod tabs;
 mod toggle;
+mod two_words;
 
 #[cfg(test)]
 pub use button::idle;
@@ -65,6 +66,7 @@ impl Style for Thieves {
                 button: Some(Rc::new(button::slab)),
                 field: Some(Rc::new(field::slab)),
                 toggle: Some(Rc::new(toggle::toggle)),
+                either: Some(two_words::either()),
                 highlight: Some(Rc::new(highlight::highlight)),
                 progress_bar: Some(Rc::new(progress::bar)),
                 tab_bar: Some(Rc::new(tabs::tab_bar)),

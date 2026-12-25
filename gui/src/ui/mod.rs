@@ -13,6 +13,7 @@ pub mod blocks;
 mod button;
 mod color_picker;
 mod dialog;
+pub mod either;
 mod empty;
 mod exit;
 mod file_lines;
@@ -57,6 +58,7 @@ pub use button::phantom as button_phantom;
 pub use button::{Button, ButtonData, Emphasis, Size};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::{Asks, DialogButtons};
+pub use either::{EitherData, EitherSlot, Which};
 pub use file_lines::FileLine;
 #[cfg(test)]
 pub use ground::inked;
@@ -97,7 +99,7 @@ pub use text::{Plain, TextData, TextSize};
 pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags};
 pub use text_field::{Editor, FieldData};
 pub use toggle::{ToggleData, ToggleKind};
-pub use wiring::{ButtonWiring, FieldWiring, ToggleWiring};
+pub use wiring::{ButtonWiring, EitherWiring, FieldWiring, ToggleWiring};
 
 #[derive(Clone)]
 pub struct Ui {

@@ -165,8 +165,8 @@ impl Part for Highlight {
 
     /// The content keeps the screen's key, role and focus; the core's `Attach` maps onto the
     /// highlight's: its press is the pick, and the menu and Open stay on. It has no pressed flag.
-    fn attach(&self, part: El, a: Attach) -> Result<El, El> {
-        Ok(self.wire(part, HighlightAttach { select: a.press, hover: a.hover, ..HighlightAttach::ALL }))
+    fn attach(wiring: &HighlightWiring, part: El, a: Attach) -> Result<El, El> {
+        Ok(wiring.part().wire(part, HighlightAttach { select: a.press, hover: a.hover, ..HighlightAttach::ALL }))
     }
 }
 
