@@ -29,6 +29,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::slots::Asked;
 use crate::platform::fs::FileExt;
 
+#[cfg(test)]
+pub static WRITTEN_IN: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) =
+    (std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0));
+
 const MAGIC: &[u8; 8] = b"PHPARTS1";
 /// A record's head: its offset and length.
 const HEAD: u64 = 12;
@@ -181,6 +185,12 @@ impl Parts {
             file.sync_all()?;
             #[cfg(test)]
             at(Step::Synced);
+            #[cfg(test)]
+            {
+                use std::sync::atomic::Ordering::SeqCst;
+                WRITTEN_IN.0.fetch_add(1, SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(WRITTEN_IN.1.load(SeqCst)));
+            }
             wrote = true;
             let mut logs = self.lock();
             // Forgotten or added to meanwhile: only what was written goes.
