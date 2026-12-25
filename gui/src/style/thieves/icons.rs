@@ -135,6 +135,12 @@ cut_out!(
     "thieves-close",
     "M11.85 8.76L5.61 2.82L2.67 5.73L8.42 11.85L1.32 18.23L4.76 21.89L11.54 15.17L18.23 22.29L22.06 18.51L14.99 11.76L21.81 5.01L19.16 2.19Z"
 );
+cut_out!(MINUS, "thieves-minus", "M2.3 14.55L21.53 14.45L21.72 8.85L2.45 10.15Z");
+cut_out!(
+    PLUS,
+    "thieves-plus",
+    "M9.16 14.53L8.24 21.51L13.82 21.69L14.33 14.47L21.55 14.4L21.71 8.8L14.69 9.31L15.17 2.47L10.78 2.33L9.81 9.67L2.43 10.2L2.31 14.6Z"
+);
 cut_out!(PREVIOUS, "thieves-previous", "M16.13 1.6L18.89 5L12.6 12L18.71 19L15.26 22.6L5.42 11.7Z");
 cut_out!(NEXT, "thieves-next", "M9.33 1.6L6.09 5L11.4 12L4.31 19L7.26 22.6L18.62 11.7Z");
 cut_out!(RESUME_SOLID, "thieves-resume-solid", "M5.33 1.6L3.26 22.6L21.63 11.6Z");
@@ -177,6 +183,8 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::Info => &INFO,
         Icon::Error => &ERROR,
         Icon::Close => &CLOSE,
+        Icon::Minus => &MINUS,
+        Icon::Plus => &PLUS,
         Icon::Previous => &PREVIOUS,
         Icon::Next => &NEXT,
         Icon::ResumeSolid => &RESUME_SOLID,
