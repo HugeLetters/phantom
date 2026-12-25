@@ -62,7 +62,7 @@ pub type Button = Rc<dyn Fn(&Ui, &ButtonData, &ButtonWiring) -> El>;
 pub type Toggle = Rc<dyn Fn(&Ui, &ToggleData, &ToggleWiring) -> El>;
 /// Draws a highlight, the kit's part 3: a row, an item, a tab or a segment, from its variants and
 /// what it's doing now ([`HighlightData`]), round its content as the screen laid it out: the part
-/// that takes the pointer, which the slot draws in and around but doesn't move. Phantom's
+/// that takes the pointer, which the slot draws in and around and moves only inside its place. Phantom's
 /// behaviour comes with it in the [`HighlightWiring`].
 pub type Highlight = Rc<dyn Fn(&Ui, &HighlightData, El, &HighlightWiring) -> El>;
 /// Draws a boxed single-line text field around its [`Editor`], which it places once, from the
