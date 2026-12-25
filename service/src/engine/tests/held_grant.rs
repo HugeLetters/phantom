@@ -549,8 +549,9 @@ async fn kept_bytes_slow_to_write_into_their_file_are_written_once() {
     engine.stop().await;
 }
 
-/// Looks at 600 files a note names that take 4 ms each: more in all than the actor waits for a drive. They're
-/// made a slice at a time, each going on where the last stopped, so the torrent starts.
+/// Looks at 150 files a note names that take 5 ms each: more in all than the actor waits for their drive, half a
+/// second here. They're made a slice at a time, a tenth of a second here, each going on where the last stopped,
+/// so the torrent starts.
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_looks_at_many_noted_files_are_made_a_slice_at_a_time() {
     let dir = temp();
@@ -558,12 +559,15 @@ async fn slow_looks_at_many_noted_files_are_made_a_slice_at_a_time() {
     let is_slow = slow.clone();
     let looks = move |now| {
         if now == At::Looking && is_slow.load(SeqCst) {
-            std::thread::sleep(Duration::from_millis(4));
+            std::thread::sleep(Duration::from_millis(5));
         }
     };
     let engine = engine_hooked(dir.path(), looks).await;
-    let id = add(&engine, &dir.path().join("downloads"), torrent_of(600), true).await.unwrap().id;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, torrent_of(150), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
+    let _patience = impatient(&downloads);
+    engine.inspect(|a| a.hooks.slice = Some(Duration::from_millis(100))).await;
     // Made, each is noted.
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     starts(&engine, id).await;
