@@ -91,7 +91,7 @@ pub const SERIF: &str = "Besley, Besley Black, Superclarendon, DejaVu Serif";
 /// The rounded sans most text is set in: Nunito Bold.
 pub const ROUNDED: &str = "Nunito, Arial Rounded MT Bold, DejaVu Sans";
 /// The geometric sans for figures and a few letters: Jost* Heavy.
-pub const GEOMETRIC: &str = "Jost*, Jost, Futura, DejaVu Sans";
+pub const GEOMETRIC: &str = "'Jost*', Jost, Futura, DejaVu Sans";
 
 /// The face to ask for where the sketch names a macOS one. With `P5_FACES=bundled` it's one of the
 /// three Phantom bundles for this theme (Besley Black, Nunito Bold, Jost* Heavy, their files in
