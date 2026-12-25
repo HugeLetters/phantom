@@ -9,9 +9,9 @@
 //!
 //! Its files are being streamed all along ([`World::play`]).
 //!
-//! The person has an empty folder in the destination too ([`World::mine`]), and a file in a folder ([`World::notes`]):
-//! no torrent beside them takes either, whatever its .torrent calls it ([`Step::AddOdd`], #1426), nor one called as the
-//! file's folder ([`MEETS`]) the file.
+//! The person has an empty folder in the destination too ([`World::mine`]): no torrent beside it takes it, nor the
+//! destination, whatever its .torrent calls it ([`Step::AddOdd`], #1426). Nor does one called as a folder of theirs
+//! ([`MEETS`]) take their file in it.
 //!
 //! What's known to fail is [`KNOWN_OPEN`], each with a named, ignored case below. A gate PR that closes
 //! one deletes its entry and moves its cases out of `open!`, to pass: those whose failure ends with
@@ -40,13 +40,14 @@ const WIDTH: usize = 12;
 /// How long what must happen may take, on a loaded machine too.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-/// Folders called as the person's own that holds [`World::notes`]: a torrent's files go in beside it.
+/// Folders called as one of the person's, which holds a file ([`NOTES`]): a torrent's files go in beside it.
 const MEETS: [(Option<&str>, &[odd::File]); 3] = [
     (Some("Theirs"), &[("ep.mkv", PIECE, false)]),
     (Some("./Theirs/."), &[("ep.mkv", PIECE, false), ("in/b.mkv", PIECE, false)]),
     (Some("Theirs"), &[(".pad/16384", PIECE, true)]),
 ];
-/// What's in [`World::notes`].
+/// What's in the person's `Theirs/notes.txt`, there only while a torrent of [`MEETS`] is: a destination with a file of the
+/// person's in it is never trashed whole, so it would hide a torrent taken to be all of it.
 const NOTES: &[u8] = b"the person's";
 
 /// The torrent's own `file`: no zero in it.
@@ -838,8 +839,6 @@ impl World {
         let _opens = (Opens(world.gate.clone()), Opens(world.making.clone()), OpensTrash(world.trash.clone()));
         world.start().await;
         std::fs::create_dir_all(world.mine()).unwrap();
-        std::fs::create_dir_all(world.notes().parent().unwrap()).unwrap();
-        std::fs::write(world.notes(), NOTES).unwrap();
         let there = match case.start {
             Start::Nothing => 0,
             Start::Half => 1,
@@ -1014,11 +1013,6 @@ impl World {
     /// The person's own folder where the torrent was added, an empty one in it.
     fn mine(&self) -> PathBuf {
         self.now(&self.dir().canonicalize().unwrap().join("downloads/Mine/Empty"))
-    }
-
-    /// The person's file in a folder of theirs, which a torrent may be called as ([`MEETS`]).
-    fn notes(&self) -> PathBuf {
-        self.now(&self.dir().canonicalize().unwrap().join("downloads/Theirs/notes.txt"))
     }
 
     fn at(&self, file: usize) -> PathBuf {
@@ -1727,6 +1721,12 @@ impl World {
         };
         let to = self.folder.parent().unwrap().to_owned();
         let own = folder.map(|folder| to.join(folder)).filter(|own| !own.exists());
+        let notes = (folder == Some("Theirs")).then(|| to.join("Theirs/notes.txt"));
+        if let Some(notes) = &notes {
+            std::fs::create_dir_all(notes.parent().unwrap()).unwrap();
+            std::fs::write(notes, NOTES).unwrap();
+        }
+        let destinations: Vec<PathBuf> = [to.clone(), self.target()].into_iter().filter(|at| at.is_dir()).collect();
         let source = super::super::Fetched::local(AddSource::TorrentFile(odd::torrent(name, files)));
         let added = self.engine().add(source, false, parsed(&to)).await;
         self.power.reached.insert(if added.is_ok() { "an odd name, kept" } else { "an odd name, refused" });
@@ -1749,12 +1749,21 @@ impl World {
         let deleted = self.engine().command(id, TorrentCommand::Delete).await;
         assert!(deleted.is_ok(), "{name:?} {files:?} isn't deleted: {deleted:?}");
         assert!(own.is_none_or(|own| !own.exists()), "{name:?} {files:?}: its folder stays");
+        for at in destinations {
+            assert!(at.is_dir(), "{name:?} {files:?}: its Delete took the destination {}", at.display());
+        }
+        if let Some(notes) = notes {
+            assert!(
+                std::fs::read(&notes).is_ok_and(|b| b == NOTES),
+                "{name:?} {files:?}: the person's file in their folder isn't as it was"
+            );
+            std::fs::remove_dir_all(notes.parent().unwrap()).unwrap();
+        }
     }
 
     /// Whether each of the person's files is as it was put.
     fn judge(&mut self, after: &str) {
         assert!(self.mine().is_dir(), "after {after}: the person's empty folder is gone");
-        assert!(std::fs::read(self.notes()).is_ok_and(|b| b == NOTES), "after {after}: the person's file in their folder isn't as it was");
         let home = self.dir().canonicalize().unwrap();
         let mut broken = Vec::new();
         for (i, t) in self.theirs.iter().enumerate().filter(|(_, t)| t.allow == Allow::No) {
