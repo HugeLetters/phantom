@@ -6,8 +6,8 @@
 //! **No status has a bar of its own** ([`drawing`]): each takes one of the six, moving or standing
 //! still. What moves is drawn from the window's clock as it's painted ([`Ui::canvas_on_clock`]), so
 //! a running bar repaints itself alone and the list isn't built again for it; an error's bar draws
-//! only while it twitches, and one standing still never. While the window reduces motion they all
-//! stand still.
+//! only while it twitches, and one standing still never. While the window reduces motion or saves power
+//! ([`Ui::still`]) they all stand still, each at its number.
 //!
 //! **A change of status is a shutter on the bar** ([`SHUTTER`]): the old bar closes to a line, the
 //! new one opens from it. At the line the number changes. The row's status word, the app's to draw,
@@ -200,7 +200,7 @@ fn block(ui: &Ui, d: Drawing) -> El {
         let pulse = 3.0 + 3.0 * (0.5 + 0.5 * wave(t, 5.0));
         s.fill(vec![[w - 3.0, -1.0], [w + pulse, BLOCK * 0.3], [w - 3.0 + pulse * 0.4, BLOCK + 1.0], [w - 8.0, BLOCK]], cyan())
     };
-    let ground = if selected && !ui.reduced_motion() {
+    let ground = if selected && !ui.still() {
         ui.canvas_on_clock(|_| 0.0, move |_, t, s| ground(t, s))
     } else {
         canvas_with(move |_, _| ground(STILL, Shape::new()))
@@ -227,7 +227,7 @@ const TWITCHING: f64 = 0.08;
 fn filled(ui: &Ui, key: &str, d: Drawing) -> El {
     let selected = ui.ground() == Ground::Chosen;
     let value = d.value.unwrap_or(0.0);
-    if !d.moves || ui.reduced_motion() {
+    if !d.moves || ui.still() {
         return canvas_with(move |[w, _], _| draw(d, value, STILL, selected, w, Shape::new())).inert();
     }
     if d.design == Design::Error {

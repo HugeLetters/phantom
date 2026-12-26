@@ -65,6 +65,7 @@ impl Style for StandIn {
             screens: Default::default(),
             app_icon: "dark-hour",
             motion: Default::default(),
+            power_saving: Default::default(),
             resolved,
         }
     }

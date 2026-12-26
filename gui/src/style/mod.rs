@@ -33,6 +33,7 @@ use rune::El;
 use rune_kit::Kit;
 
 use crate::model::Phantom;
+use crate::platform::power::State;
 use crate::ui::{BlockOverrides, Blocks, Grounds, Tokens, Ui};
 pub use colors::Colors;
 use setting::{Resolved, Setting, Values};
@@ -76,6 +77,8 @@ pub struct Built {
     pub app_icon: &'static str,
     /// Whether the style moves, or follows the Mac's Reduce Motion.
     pub motion: Motion,
+    /// When its endless motion stands still to save power.
+    pub power_saving: PowerSaving,
     /// What its color settings come to, and its warnings about its settings, for Settings.
     pub resolved: Resolved,
 }
@@ -99,6 +102,28 @@ impl Motion {
             Motion::Follow => system,
             Motion::On => false,
             Motion::Off => true,
+        }
+    }
+}
+
+/// When what never stops in a style stands still to save power (its background, a bar's stripes, a button's drift).
+/// Short reactions keep moving.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PowerSaving {
+    /// While the charger isn't connected, or while the system's own power saving is on.
+    #[default]
+    OnBattery,
+    Always,
+    /// Not even while the system saves power itself.
+    Never,
+}
+
+impl PowerSaving {
+    pub fn saves(self, power: State) -> bool {
+        match self {
+            PowerSaving::OnBattery => power.on_battery || power.saving,
+            PowerSaving::Always => true,
+            PowerSaving::Never => false,
         }
     }
 }
@@ -197,7 +222,13 @@ impl Look {
         }
         let base = (Blocks::phantom(phantom::icon), Screens::phantom());
         let (blocks, screens) = chain.iter().rev().fold(base, |(blocks, screens), (b, s)| (blocks.over(b), screens.over(s)));
-        let ui = Ui::new(Tokens { kit: built.tokens, colors: built.colors }, built.grounds, built.spacing, blocks, built.motion);
+        let ui = Ui::new(
+            Tokens { kit: built.tokens, colors: built.colors },
+            built.grounds,
+            built.spacing,
+            blocks,
+            (built.motion, built.power_saving),
+        );
         Look { style: look.style.id(), ui, screens, app_icon: built.app_icon, resolved: built.resolved }
     }
 }

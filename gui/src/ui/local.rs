@@ -18,7 +18,8 @@ use rune::{El, Live, LiveRev, Shape, Tx, Waker, canvas_with_live};
 use super::Ui;
 use super::exit::Exits;
 use super::layer::Modals;
-use crate::platform::power::Power;
+use crate::platform::power::{Power, State};
+use crate::style::PowerSaving;
 
 /// A window's local state, every element's; cheap to clone (one store). Each window keeps its
 /// own, so the same key in two windows is two elements.
@@ -40,7 +41,9 @@ struct Store {
     front: Cell<bool>,
     /// What the system says of its power, for both windows, and as this one's poll last read it.
     power: RefCell<Power>,
-    saving: Cell<bool>,
+    powered: Cell<State>,
+    /// When its look saves power, as its view last said ([`Ui::motion`]).
+    saving: Cell<PowerSaving>,
     /// A test counts the frames of something else ([`Locals::hold_turning`]).
     #[cfg(test)]
     held: Cell<bool>,
@@ -125,14 +128,18 @@ impl Turning {
 }
 
 impl Store {
-    /// Whether what never stops moves in this window: it's in front, and neither Reduce Motion nor the system's own
-    /// power saving is on.
+    /// Whether what never stops stands still: motion is reduced, or the look saves power now.
+    fn still(&self) -> bool {
+        self.reduced.get() || self.saving.get().saves(self.powered.get())
+    }
+
+    /// Whether a background moves in this window: it's in front, and nothing stands still.
     fn turns(&self) -> bool {
         #[cfg(test)]
         if self.held.get() {
             return false;
         }
-        self.front.get() && !self.reduced.get() && !self.saving.get()
+        self.front.get() && !self.still()
     }
 
     /// Moves on what turns, in a window that's `shown`; how long until the next picture is due, if one is.
@@ -252,9 +259,10 @@ impl Locals {
         let on_the_way = self.0.go_on(now);
         // A window no one sees paints nothing; Rune polls it once when it shows again.
         let painted = tx.window_visible().then(|| self.0.painted.poll(now)).flatten();
-        // The system's power changed: the view is built again, once, with it.
-        let saving = self.0.power.borrow().saving();
-        let switched = self.0.saving.replace(saving) != saving;
+        // The system's power changed what stands still: the view is built again, once.
+        let still = self.0.still();
+        self.0.powered.set(self.0.power.borrow().state());
+        let switched = self.0.still() != still;
         if let Some(wait) = self.0.turn(now, tx.window_visible()) {
             tx.wake_after(Duration::from_secs_f64(wait.max(0.0)));
         }
@@ -299,10 +307,15 @@ impl Locals {
         self.0.front.set(front);
     }
 
+    /// When the window's look saves power, as its view last said.
+    pub(super) fn set_saving(&self, saving: PowerSaving) {
+        self.0.saving.set(saving);
+    }
+
     /// The system's power, which both windows share: given once, as the window is set up. The window is woken when
     /// it changes.
     pub fn follow_power(&self, power: Power) {
-        self.0.saving.set(power.saving());
+        self.0.powered.set(power.state());
         *self.0.power.borrow_mut() = power;
     }
 
@@ -448,6 +461,13 @@ impl Ui {
         self.locals.0.reduced.get()
     }
 
+    /// Whether what never stops stands still (a pattern racing through a bar, a shape whose corners drift): under
+    /// Reduce Motion, and while the look saves power ([`PowerSaving`]). What answers the person and ends goes by
+    /// [`Ui::reduced_motion`] alone.
+    pub fn still(&self) -> bool {
+        self.locals.0.still()
+    }
+
     /// A canvas painted from the window's clock, for motion that goes on for as long as it's shown (a
     /// pattern racing through a bar). `draw` gets its size, the time and an empty shape to draw in, and
     /// is run again as it's painted: the view isn't built or laid out for it, as it is for
@@ -474,7 +494,7 @@ impl Ui {
     /// How far round, 0 to 1, a loop with no end is (a background's pattern), a turn every `round` seconds, for the
     /// element keyed `key` to bind to: the window's poll moves it on every `picture` seconds, and only what's bound
     /// to it is painted again. It stands still, and asks for no frame, in a window that isn't in front, is hidden or
-    /// covered, and under Reduce Motion or the system's own power saving; then it goes on from where it stopped.
+    /// covered, and wherever what never stops does ([`Ui::still`]); then it goes on from where it stopped.
     ///
     /// Motion that answers the person or tells of a torrent is a [`Ui::canvas_on_clock`]: it goes on in a window
     /// that isn't in front.
