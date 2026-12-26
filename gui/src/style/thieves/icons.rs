@@ -151,6 +151,13 @@ cut_out!(
     "M23.15 6L23.2 1.6L2.11 3.2L2.07 6.8ZM21.68 9.8L2.43 10.2L2.31 14.6L21.58 13.4ZM21.57 17L0.7 18.2L0.58 21.8L21.43 21.4Z"
 );
 
+// In a line of text, drawn at the text's size: the arrows as heavy as its figures, the wedge as tall as a
+// small letter.
+cut_out!(DOWN, "thieves-down", "M9.3 2.6L15 2L14.5 11.2L21 10.4L12.5 22L3.2 12.7L9.7 11.9Z");
+cut_out!(UP, "thieves-up", "M12.2 2L20.9 12L14.4 12.5L15.1 21.4L9.2 22L9.6 13L3.1 13.7Z");
+cut_out!(BECOMES, "thieves-becomes", "M1.2 10L13 10.7L12.4 4.8L23 12.2L13.4 19.2L13.9 13.8L1.5 13.6Z");
+cut_out!(INTO, "thieves-into", "M9.9 4.6L7.4 7L10.9 12.2L6.8 17.2L8.9 19.9L17.2 11.9Z");
+
 /// Phantom Thieves draws every icon.
 pub fn icon(icon: Icon) -> &'static Drawing {
     match icon {
@@ -190,6 +197,10 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::ResumeSolid => &RESUME_SOLID,
         Icon::PauseSolid => &PAUSE_SOLID,
         Icon::Menu => &MENU,
+        Icon::Down => &DOWN,
+        Icon::Up => &UP,
+        Icon::Becomes => &BECOMES,
+        Icon::Into => &INTO,
     }
 }
 

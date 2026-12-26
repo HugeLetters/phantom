@@ -13,7 +13,7 @@ use crate::model::settings::{Switch, Tab};
 use crate::service::MemoryService;
 use crate::style::setting::{Setting, Values};
 use crate::style::theme::Appearance;
-use crate::style::{Built, Colors, Motion, Spacing, Style, ThemeHalf, begun, styles};
+use crate::style::{Built, Colors, Spacing, Style, ThemeHalf, begun, styles};
 use crate::ui::highlight::HIGHLIGHTS;
 use crate::ui::wiring::{Attach, BUILT, Flags, PRESSED, TAP, WIRED};
 use crate::ui::{
@@ -196,6 +196,7 @@ impl Style for KitStyle {
             screens: Default::default(),
             app_icon: "phantom",
             motion: Default::default(),
+            power_saving: Default::default(),
             resolved: Default::default(),
         }
     }
@@ -226,7 +227,7 @@ fn poll(s: &mut Window, now: f64, tx: &mut Tx) -> bool {
 fn window(place: Place) -> Runtime<Window> {
     let k = rune_kit::Kit::neutral(true);
     let blocks = Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { button: Some(slot(place)), ..Default::default() });
-    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, Motion::default());
+    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, Default::default());
     let state = Window {
         ui,
         locals: Locals::default(),
@@ -969,7 +970,7 @@ fn a_kit_switch_takes_the_wirings_toggle_from_the_mouse_and_space_once_each() {
     let k = rune_kit::Kit::neutral(true);
     let blocks =
         Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { toggle: Some(Rc::new(kit_switch)), ..Default::default() });
-    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, Motion::default());
+    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, Default::default());
     let mut rt = Runtime::new(
         Switched { ui, locals: Locals::default(), on: false },
         switched_view,

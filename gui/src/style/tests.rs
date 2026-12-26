@@ -65,6 +65,7 @@ impl Style for Sample {
             screens: Default::default(),
             app_icon: if settings.get("shape") == Some(Value::Choice("round")) { "full-moon" } else { "dark-hour" },
             motion: Default::default(),
+            power_saving: Default::default(),
             resolved,
         }
     }
@@ -107,6 +108,7 @@ impl Style for Link {
             screens: self.screens.clone(),
             app_icon: "phantom",
             motion: Default::default(),
+            power_saving: Default::default(),
             resolved: Default::default(),
         }
     }
@@ -168,6 +170,7 @@ impl Draws {
                 .backdrop
                 .then(|| crate::ui::Backdrop { draw: Rc::new(|_: &Ui, _: &crate::ui::BackdropData, el: rune::El| el), exit: None }),
             divider: None,
+            page_cut: None,
         };
         let screens = ScreenOverrides {
             details: self.details.then(|| Rc::new(|_: &Phantom, _: &Ui, _: &TorrentInfo, _| rune::el()) as DetailsScreen),

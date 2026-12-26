@@ -227,7 +227,7 @@ pub(super) fn living_face(ui: &Ui, slab: &[[f32; 2]], [w, h]: [f32; 2], k: f32, 
     if e <= 0.001 {
         return slab.to_vec();
     }
-    let t = if a.at_once { 0.0 } else { ui.clock() as f32 };
+    let t = if ui.still() { 0.0 } else { ui.clock() as f32 };
     let tight = moved(&living(w - 8.0 * k, h - 6.0 * k, 2.0 * k, t, seed), 4.0 * k, 3.0 * k);
     let m = e.min(1.0);
     slab.iter().zip(tight).map(|(a, b)| [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m]).collect()
@@ -240,7 +240,7 @@ pub(super) fn copies(ui: &Ui, pts: &[[f32; 2]], k: f32, a: Amounts, (far, near):
     if e <= 0.001 {
         return Shape::new();
     }
-    let t = if a.at_once { 0.0 } else { ui.clock() as f32 };
+    let t = if ui.still() { 0.0 } else { ui.clock() as f32 };
     let d = |n: u32| e * k * (3.0 + 3.0 * (0.5 + 0.5 * (t * (2.0 + n as f32) + n as f32).sin()));
     Shape::new().fill(moved(pts, -d(1), -d(2) * 0.7), far).fill(moved(pts, d(3), d(4) * 0.7), near)
 }

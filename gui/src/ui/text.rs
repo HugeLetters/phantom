@@ -270,7 +270,11 @@ impl<'a> Text<'a> {
 /// Phantom's text: one face, one ink.
 fn phantom(ui: &Ui, d: &TextData, shown: &str) -> El {
     let Plain { font, ink } = phantom_plain(ui, d);
-    let set = |t: &str| text(t.to_owned()).font(font).color(ink);
+    let set = |t: &str| match d.role {
+        // A figure's words are Phantom's own, its signs drawn; a name's are the person's.
+        Role::Value => ui.signed(t, font, ink),
+        _ => text(t.to_owned()).font(font).color(ink),
+    };
     match d.cut {
         Cut::Never => set(shown),
         Cut::Wrap => set(shown).wrap(),
@@ -282,7 +286,11 @@ fn phantom(ui: &Ui, d: &TextData, shown: &str) -> El {
 }
 
 fn phantom_measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
-    rune::text::measure(shown, &[], phantom_plain(ui, d).font, wrap)
+    let font = phantom_plain(ui, d).font;
+    match d.role {
+        Role::Value => super::signed_size(shown, font, wrap),
+        _ => rune::text::measure(shown, &[], font, wrap),
+    }
 }
 
 fn phantom_plain(ui: &Ui, d: &TextData) -> Plain {

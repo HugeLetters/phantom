@@ -68,12 +68,12 @@ impl<S: 'static> Asleep<S> {
         }
     }
 
-    fn pixels(&mut self) -> Vec<u8> {
+    pub fn pixels(&mut self) -> Vec<u8> {
         self.rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU").rgba().to_vec()
     }
 
     /// The middle of the element whose path ends with `key`.
-    fn middle(&self, key: &str) -> (f32, f32) {
+    pub fn middle(&self, key: &str) -> (f32, f32) {
         let suffix = format!("/{key}");
         let e = self.rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(&suffix));
         let [x, y, w, h] = e.unwrap_or_else(|| panic!("no {key:?}")).rect;

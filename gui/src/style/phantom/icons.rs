@@ -217,6 +217,28 @@ static MENU: Drawing = Drawing {
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/>"#,
 };
 
+/// A sign in a line of text (`ui::signs`), drawn at the text's size: Lucide's shape, a little longer, and
+/// stroked as heavy as a letter's stem there (Lucide's 2 in 24 is about 1 point at 13).
+macro_rules! sign {
+    ($static:ident, $name:literal, $d:literal) => {
+        static $static: Drawing = Drawing {
+            name: $name,
+            view: 24.0,
+            body: concat!(
+                r#"<path fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" d=""#,
+                $d,
+                r#""/>"#
+            ),
+        };
+    };
+}
+
+// arrow-down, arrow-up, arrow-right, chevron-right.
+sign!(DOWN, "phantom-down", "M12 4v16M19 13l-7 7-7-7");
+sign!(UP, "phantom-up", "M5 11l7-7 7 7M12 20V4");
+sign!(BECOMES, "phantom-becomes", "M4 12h16M13 5l7 7-7 7");
+sign!(INTO, "phantom-into", "M9 18l6-6-6-6");
+
 /// Phantom draws every icon.
 pub fn icon(icon: Icon) -> &'static Drawing {
     match icon {
@@ -257,5 +279,9 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::ResumeSolid => &RESUME_SOLID,
         Icon::PauseSolid => &PAUSE_SOLID,
         Icon::Menu => &MENU,
+        Icon::Down => &DOWN,
+        Icon::Up => &UP,
+        Icon::Becomes => &BECOMES,
+        Icon::Into => &INTO,
     }
 }
