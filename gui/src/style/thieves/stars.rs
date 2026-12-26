@@ -134,11 +134,12 @@ pub(super) fn stars(ui: &Ui, edge: [f32; 2]) -> El {
     let still = ui.reduced_motion();
     let Some((w, h)) = ui.window_size() else { return el() };
     let covers = std::mem::take(&mut ui.local::<Covers>(COVERS).borrow_mut().0);
-    // In a window resized or zoomed, everything is about to move.
-    let resized = Cell::new(ui.local::<(f32, f32)>(STARS).replace((w, h)) != (w, h));
+    // In a window resized or zoomed, or one a pane opens or closes in, everything is about to move.
+    let now = (w, h, covers.len());
+    let changed = Cell::new(ui.local::<(f32, f32, usize)>(STARS).replace(now) != now);
     let host = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     behind(ui.turning(STARS, host, [CYCLE, PICTURE], move |at, now| {
-        if resized.take() {
+        if changed.take() {
             covers.iter().for_each(|c| c.borrow_mut().moved(now));
         }
         let hidden = covers.iter().filter_map(|c| c.borrow().hides(now)).collect();
