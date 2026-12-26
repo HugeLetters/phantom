@@ -174,21 +174,18 @@ impl Folders {
     /// Removes each left with nothing in it, deepest first; one with only `litter` in it too, which is erased.
     pub fn tidy(&self, litter: bool) {
         for folder in self.folders.iter().rev().filter(|folder| self.has(folder)) {
-            if litter {
-                erase_litter(folder);
-            }
-            // Only an empty one goes.
-            let _ = std::fs::remove_dir(folder);
+            remove_empty(folder, litter);
         }
     }
 }
 
-/// Erases Finder's litter in `dir` if nothing else is in it.
-fn erase_litter(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let entries: Vec<_> = entries.flatten().collect();
-    if entries.iter().all(|e| is_litter(&e.file_name()) && e.file_type().is_ok_and(|t| t.is_file())) {
+/// Removes `dir` if nothing is in it, or only `litter`, which is erased. Looked at first: macOS's `rmdir` erases the
+/// `._*` files of a folder with nothing else in it, and those are the person's (rule 8).
+fn remove_empty(dir: &Path, litter: bool) {
+    let Ok(Ok(entries)) = std::fs::read_dir(dir).map(|entries| entries.collect::<Result<Vec<_>, _>>()) else { return };
+    if entries.iter().all(|e| litter && is_litter(&e.file_name()) && e.file_type().is_ok_and(|t| t.is_file())) {
         entries.iter().for_each(|e| drop(std::fs::remove_file(e.path())));
+        let _ = std::fs::remove_dir(dir);
     }
 }
 
