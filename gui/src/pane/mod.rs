@@ -11,6 +11,8 @@ pub struct DetailsPane {
     pub state: machine::State,
     /// The shown torrent's details, from the latest snapshot, sorted as the files' table is.
     pub details: Option<Details>,
+    /// SKETCH: those it showed last, for its way out.
+    pub left: Option<Details>,
     /// What the service was last told to send the details of, for the pane.
     pub watching: Vec<TorrentId>,
     /// The torrents another part of the app needs the details of meanwhile: those Resume's dialog asks about.
@@ -20,10 +22,16 @@ pub struct DetailsPane {
 }
 
 impl DetailsPane {
+    /// SKETCH: the details drawn: the shown torrent's, or on its way out the last ones.
+    pub fn drawn(&self) -> Option<&Details> {
+        self.details.as_ref().or(self.left.as_ref())
+    }
+
     pub fn new() -> Self {
         Self {
             state: machine::State::Empty,
             details: None,
+            left: None,
             watching: Vec::new(),
             also: Vec::new(),
             files: TableState::new().key("files").multi_select(true),

@@ -25,6 +25,12 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service());
         s.table.select("0");
     }),
+    // SKETCH: the details pane coming and going, over a list with more rows than fit.
+    ("pane-motion", |s| {
+        pane_motion(s);
+        in_thieves(&s.looks);
+    }),
+    ("pane-motion-phantom", pane_motion),
     // The demo in Phantom Thieves, a link in the field so Add can
     // take it (#1012: only its button and its faces are its own so far).
     ("thieves", |s| {
@@ -1952,6 +1958,16 @@ fn short_of_space() -> MemoryService {
     demo_service().with_torrents(vec![tears]).with_free_space(5 << 30)
 }
 
+/// SKETCH: a long list with nothing selected; `PANE_DETAILS` is how late a torrent's files come, in seconds.
+fn pane_motion(s: &mut Phantom) {
+    let late = std::env::var("PANE_DETAILS").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let more = (10..20).map(|i| {
+        let names = ["Tears of Steel (2012)", "Cosmos Laundromat (2015)", "Elephants Dream (2006)", "Spring (2019)", "Agent 327 (2017)"];
+        let name = format!("{}{}", names[i as usize % 5], if i < 15 { "" } else { " 4K" });
+        t(i, &name, if i % 3 == 0 { Status::Paused } else { Status::Seeding }, 900 * MIB, 900 * MIB, 0, 0, 3)
+    });
+    s.service = Box::new(demo_service().with_torrents(more.collect()).details_after(late));
+}
 fn demo_service() -> MemoryService {
     demo_service_renamed(None)
 }

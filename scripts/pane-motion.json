@@ -1,0 +1,7 @@
+[
+  {"t": 0.1, "type": "move", "x": 560, "y": 210},
+  {"t": 0.6, "type": "tap", "x": 560, "y": 210, "hold": 0.08},
+  {"t": 2.0, "type": "key", "name": "Escape"},
+  {"t": 3.2, "type": "tap", "x": 560, "y": 210, "hold": 0.08},
+  {"t": 4.6, "type": "key", "name": "Escape"}
+]

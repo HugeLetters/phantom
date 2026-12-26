@@ -820,7 +820,9 @@ pub fn follow_selection(service: &mut dyn Service, table: &TableState, torrents:
     let select = pane::machine::Event::Command(pane::machine::Command::Select(selected));
     pane.state = pane::machine::decide(&pane.state, &select);
     if pane.state.shown().is_none() {
-        pane.details = None;
+        if let Some(gone) = pane.details.take() {
+            pane.left = Some(gone);
+        }
         if pane.state == pane::machine::State::Empty {
             pane.files = DetailsPane::new().files;
         }

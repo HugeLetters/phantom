@@ -11,6 +11,7 @@ pub(crate) mod folders;
 pub(crate) mod main_menu;
 mod open_many;
 pub(crate) mod palette;
+mod pane_motion;
 mod replace;
 pub(crate) mod row_menu;
 pub mod settings;
@@ -134,6 +135,8 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     };
     let list = list.children((connected && !s.torrents.is_empty()).then(|| ui.focus_goes_nowhere()));
     let mut body = col().key("body").w_full().grow(1.0).min_h(0.0).mt(sp.under_toolbar).px(sp.margin).child(list);
+    let motion = pane_motion::mode();
+    let mut piece = None;
     if let Some(torrent) = shown_torrent(&s.table, &s.torrents, &s.pane).filter(|_| connected) {
         let files = torrent.content.map(|_| s.pane.details.as_ref().filter(|d| d.id == torrent.id).map_or(1, |d| d.files.len()));
         let header = details::header_room(ui);
@@ -153,9 +156,13 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         // in the pane (its files, its Rename field, Copy on Info) goes to the list's selected row
         // instead of nowhere (#364). Focus elsewhere, and a pane that stays, are left alone.
         let marker = el().key(format!("pane-of-{}", torrent.id)).w(0.0).h(0.0).focus_return("table");
-        body = body
-            .child(divider(ui, pane.height, limits, further))
-            .child((look.screens.details)(s, ui, torrent, shape).h(pane.height).child(marker));
+        let gap = divider(ui, pane.height, limits, further);
+        let details = (look.screens.details)(s, ui, torrent, shape).h(pane.height).child(marker);
+        if matches!(motion, pane_motion::Mode::Slide | pane_motion::Mode::Slap) {
+            piece = Some((col().key("pane-piece").w_full().child(gap).child(details), sp.divider + pane.height));
+        } else {
+            body = body.child(gap).child(details);
+        }
         // Under the rename field, while what was typed in it isn't a name, until the next keystroke.
         if let Some(why) = s.rename.note().filter(|_| s.rename.editing(torrent.id)) {
             ui.tooltip_under("rename-note", details::RENAME_FIELD, client::display::name_problem(why), &mut overlays);
@@ -164,6 +171,15 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         if let Some(why) = s.placing.rename.as_ref().filter(|r| r.id == torrent.id).and_then(|r| r.note()) {
             ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, why, &mut overlays);
         }
+    }
+    let mut moving = false;
+    if matches!(motion, pane_motion::Mode::Slide | pane_motion::Mode::Slap) {
+        let (slot, on_its_way) = pane_motion::slot(ui, piece, if sp.foot > 0.0 { sp.foot + 16.0 } else { 0.0 });
+        moving = on_its_way;
+        body = body.children(slot);
+    }
+    if motion != pane_motion::Mode::Today {
+        body = body.instant_changes();
     }
     // The band is as tall as the look's toolbar, where the OS's frame follows the view (Linux).
     cx.set_titlebar(crate::ui::titlebar(sp.toolbar, zoom));
@@ -191,7 +207,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         row().w_full().px(sp.margin).pt(sp.foot + sp.s4).pb(sp.s5).child(bar)
     });
     // What a style draws past their boxes: a button's over a panel's, a panel's over the status bar's.
-    let page = ui.page("app", [toolbar.paint_order(2), body.paint_order(1), status]);
+    let page = ui.page("app", [toolbar.paint_order(2), body.paint_order(1), status.paint_order(if moving { 2 } else { 0 })]);
     // Last: a menu is modal, and takes what's drawn after it into its own focus.
     let window = cx.layout("app").map(|at| (at[2], at[3]));
     row_menu::overlay(s, ui, window, |key| cx.layout(key), &mut overlays);
@@ -269,6 +285,9 @@ fn keep_selection_in_view(s: &mut Phantom, at: [f32; 4], tx: &mut Tx) {
         return;
     }
     s.screen.list_height = height;
+    if pane_motion::mode() != pane_motion::Mode::Today {
+        tx.instant();
+    }
     if let Some(id) = s.table.cursor().filter(|id| s.table.is_selected(id)) {
         tx.scroll_into_view_in("table", id.to_owned());
     }
