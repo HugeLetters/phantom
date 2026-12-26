@@ -80,7 +80,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 
 | Element | Drawn by | Notes |
 |---|---|---|
-| Window page | `ui/sheet.rs` `window_page` | `layer_01` |
+| Window page | `ui/sheet.rs` `window_page`; its end under the tabs: slot `Blocks::page_cut` (`ui/page_cut.rs`) | `layer_01`; ends in a straight line |
 | Tabs (General, Appearance…) | `ui/sheet.rs` `tabs`: rune-kit `SegmentedControl` | not the details pane's tabs |
 | Cards of rows | `ui/sheet.rs` `card`, `card_with_headers` | hairlines between rows |
 | Setting row and its notes | `ui/sheet.rs` `setting_row(_in, _under)`, `setting_note` | refused note in `danger.fg` |
@@ -122,7 +122,7 @@ reads the variant.
 
 | # | Kit part | Variants (parameters) | States (flags) | Where it's used | Slot today |
 |---|---|---|---|---|---|
-| 1 | **Ground** | window: main, settings · panel: list, details · status bar · card · row | — | both windows' backgrounds, under the band too · panel: the list, the details pane · status bar · card, row: Settings' | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)) |
+| 1 | **Ground** | window: main, settings · panel: list, details · status bar · card · row | — | both windows' backgrounds, under the band too · panel: the list, the details pane · status bar · card, row: Settings' | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)); where Settings' page ends under its tabs: `page_cut` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-page-cut)) |
 | 2 | **Surface** | level: float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)) |
 | 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` (all but menus and pop-up lists: [mapping](#highlight-mapped-1320)) |
 | 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture · size: regular, small, in-row, inline (text in a line) · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |

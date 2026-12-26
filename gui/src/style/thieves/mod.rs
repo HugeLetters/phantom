@@ -18,6 +18,7 @@ mod highlight;
 mod icon_button;
 mod icons;
 mod lettering;
+pub(crate) mod page_cut;
 pub(crate) mod palette;
 mod paper;
 mod progress;
@@ -80,6 +81,7 @@ impl Style for Thieves {
                 text: Some(text::block()),
                 backdrop: Some(Rc::new(backdrop::backdrop)),
                 divider: Some(Rc::new(divider::divider)),
+                page_cut: Some(page_cut::block()),
                 ..Default::default()
             },
             grounds: Grounds {

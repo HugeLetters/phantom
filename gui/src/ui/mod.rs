@@ -25,6 +25,7 @@ pub mod layer;
 mod local;
 mod menu;
 mod notice;
+mod page_cut;
 mod palette;
 mod path;
 mod popover;
@@ -73,6 +74,7 @@ pub use menu::off_key;
 pub use menu::{At, Entry};
 pub use notice::NOTICES_REST;
 pub use notice::NoticeParts;
+pub use page_cut::{PageCut, PageCutData, PageRoom};
 pub use palette::PaletteRow;
 #[cfg(test)]
 pub(crate) use path::shown;

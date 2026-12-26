@@ -1,6 +1,6 @@
 //! A window's page of settings, and what goes on one: tabs, a card of rows, a row with its label, a
 //! switch, and an icon to pick.
-//! `ui.window_page("settings", "Settings", tabs, Some(body), close)`.
+//! `ui.window_page("settings", "Settings", tabs, Some(body), room, close)`.
 
 use super::menu::{At, Entry};
 use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row, text};
@@ -32,6 +32,7 @@ use std::rc::Rc;
 
 use super::either::{EitherOf, EitherOption};
 use super::ground::{Ground, marked};
+use super::page_cut::{BODY, PageRoom};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
 
@@ -83,25 +84,46 @@ impl Ui {
     /// `body` is `None` (the window is closed). `title` names the page for a screen reader; it
     /// isn't drawn. The page is modal, keyed `<key>-sheet`: once its body is new or nothing in it
     /// has the focus, the first control in its Tab order takes it, and Escape calls `on_close`.
-    pub fn window_page<S: 'static>(&self, key: &str, title: &str, top: El, body: Option<El>, on_close: impl Fn(&mut S) + 'static) -> El {
+    ///
+    /// In a look that ends the page in a shape of its own ([`super::PageCut`]), `body` scrolls up to the window's
+    /// top, behind the tabs, and only what that shape covers drags the window. `room` is where they are.
+    pub fn window_page<S: 'static>(
+        &self,
+        key: &str,
+        title: &str,
+        top: El,
+        body: Option<El>,
+        room: PageRoom,
+        on_close: impl Fn(&mut S) + 'static,
+    ) -> El {
         let key = format!("{key}-sheet");
         let window = |page: El| self.backdrop(&key, Backing::Window(WindowPlace::Settings), false, page);
         let page = col().w_full().h_full();
         let Some(body) = body else { return window(page) };
         // The tabs centred in the band, level with the traffic lights ([`titlebar`]).
         // Over the body, whose rows scroll up to it.
-        let header = col().key("header").w_full().h(HEADER).center().window_drag().child(top).paint_order(1);
+        let header = col().key("header").w_full().h(HEADER).center().child(top);
         let body = col()
-            .key("sheet-body")
+            .key(BODY)
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
             .px(self.spacing.s7.max(self.spacing.margin))
-            .pt(self.spacing.page_top)
             .pb(self.spacing.s7)
             .scroll(ScrollSpec { stick_bottom: false })
             .child(body);
-        window(page.key(key.clone()).role("dialog").label(title.to_owned()).child(header).child(body).modal(false, on_close))
+        let page = page.key(key.clone()).role("dialog").label(title.to_owned());
+        let page = match &self.blocks.page_cut {
+            None => {
+                let body = body.grow(1.0).min_h(0.0).pt(self.spacing.page_top);
+                page.child(header.window_drag().paint_order(1)).child(body)
+            }
+            Some(cut) => {
+                // The first row rests at the margin, so scrolled into view it's where it was.
+                let top = HEADER + self.spacing.page_top;
+                let body = body.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pt(top).scroll_margin(top + self.spacing.s2);
+                page.child(header.wheel_scrolls(BODY).paint_order(2)).children(self.cut_page(cut, &key, room, body))
+            }
+        };
+        window(page.modal(false, on_close))
     }
 
     /// One of a few values, side by side, `selected` showing; picking one calls `on_pick` with its
@@ -533,7 +555,12 @@ impl Ui {
     /// [`Ground::Panel`].
     pub fn card<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R) -> El {
         let ui = self.on(Ground::Panel);
-        ui.card_with_headers(key, rows(&ui).into_iter().map(|r| (r, false)))
+        // On a page whose rows are cut off in the look's shape, the keyboard brings the whole row into view, not
+        // only its control.
+        let whole = self.cuts_page() && self.ground() == Ground::Main;
+        let rows =
+            rows(&ui).into_iter().enumerate().map(|(i, r)| (if whole { whole_in_view(format!("{key}-row-{i}"), r) } else { r }, false));
+        ui.card_with_headers(key, rows)
     }
 
     /// [`Ui::card`] whose lines may be headers (`(line, true)`): a section's or a group's, with no
@@ -1109,6 +1136,16 @@ pub enum Fit {
 
 /// How tall a stacked row's line of its label (and its Join or Split) is.
 const STACK_HEAD: f32 = 28.0;
+
+/// `row`, keyed `key`, scrolled wholly into view when the keyboard's focus comes into it.
+fn whole_in_view(key: String, row: El) -> El {
+    let to = key.clone();
+    col().key(key).w_full().child(row).on_focus_within_change_any(move |inside, tx| {
+        if inside && tx.focus_visible() {
+            tx.scroll_into_view(to.clone());
+        }
+    })
+}
 
 /// How wide the widest of `texts` is in `font`, on one line.
 fn widest(texts: &[&str], font: rune::TextStyle) -> f32 {

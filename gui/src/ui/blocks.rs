@@ -38,6 +38,9 @@
 //! The Divider ([`Divider`]) is the gap a drag moves: the slot gets it with its cursor, drag and hover on it, and
 //! draws in it.
 //!
+//! The page cut ([`PageCut`]) is how a window's page of settings ends under its tabs: the slot covers the rows past
+//! an edge of its own and draws along it.
+//!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
@@ -50,6 +53,7 @@ use rune::El;
 
 use super::backdrop::Backdrop;
 use super::divider::Divider;
+use super::page_cut::PageCut;
 use super::text_field::{Editor, FieldData};
 use super::{
     BandSide, ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData,
@@ -111,6 +115,7 @@ pub struct BlockOverrides {
     pub text: Option<TextSlot>,
     pub backdrop: Option<Backdrop>,
     pub divider: Option<Divider>,
+    pub page_cut: Option<PageCut>,
 }
 
 /// Every block, as a look draws it.
@@ -133,6 +138,8 @@ pub struct Blocks {
     pub text: TextSlot,
     pub backdrop: Backdrop,
     pub divider: Divider,
+    /// `None`: a window's page ends in a straight line under its tabs' band.
+    pub page_cut: Option<PageCut>,
 }
 
 impl Blocks {
@@ -155,6 +162,7 @@ impl Blocks {
             text: TextSlot::phantom(),
             backdrop: Rc::new(super::backdrop::phantom),
             divider: Rc::new(super::divider::phantom),
+            page_cut: None,
         }
     }
 
@@ -181,6 +189,7 @@ impl Blocks {
             text: style.text.clone().unwrap_or(self.text),
             backdrop: style.backdrop.clone().unwrap_or(self.backdrop),
             divider: style.divider.clone().unwrap_or(self.divider),
+            page_cut: style.page_cut.clone().or(self.page_cut),
         }
     }
 

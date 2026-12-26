@@ -128,6 +128,13 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
 - **Settings' rows:** a black plate each in the same rim, cut on the slant, a little different for each.
 - **Settings' tabs:** a black plate each, stepping up and down in one off-white edge, with no line between two.
   The one shown is red. On a panel (Files and Info) tabs have no plate.
+- **Settings scrolled:** rows go under the tabs and are cut along a slanted edge that comes out of the tabs to both sides
+  of the window (`gui/src/style/thieves/page_cut.rs`). It falls away on the left (0.022, 8 points at most) and
+  climbs on the right (0.072, 25 at most). The poster covers the rows above it, at every scroll position: at rest
+  nothing reaches it, so it isn't seen.
+- **The line along it:** off-white, 3.2 thick, with a hard black shadow 2 to the right and 3.4 below. At the top of the page
+  there's none. Once the page is scrolled 7 points the whole line is there, and under 5 it's gone, both at once: no movement
+  (the user, 2026-12-26: "lets try line appearing immediately").
 
 ### Paper
 
