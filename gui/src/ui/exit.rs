@@ -100,10 +100,9 @@ impl Ui {
         if !gone.is_empty() {
             self.locals.keep_drawing();
         }
-        let drawn = |(over, draw, gone): (Option<String>, Rc<dyn Fn(f32) -> Vec<El>>, f32)| {
-            draw(gone).into_iter().map(move |el| (over.clone(), el.inert().a11y_hidden()))
-        };
-        gone.into_iter().flat_map(drawn).collect()
+        gone.into_iter()
+            .flat_map(|(over, draw, gone)| draw(gone).into_iter().map(move |el| (over.clone(), el.inert().a11y_hidden())))
+            .collect()
     }
 }
 
