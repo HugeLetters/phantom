@@ -172,6 +172,20 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.rename.field.focused = true;
         model::renaming::submit(s);
     }),
+    // What floats in Phantom Thieves (#1012): the notices' popover, and Add's refusal.
+    ("thieves-notices", |s| {
+        s.service = Box::new(demo_service());
+        named_move_failed(s, LONG_NAME, "/Volumes/Backup/Films");
+        named_move_failed(s, LONG_NAME_2, "/Volumes/Archive/Cartoons");
+        s.bar.press();
+        in_thieves(&s.looks);
+    }),
+    ("thieves-add-note", |s| {
+        s.service = Box::new(demo_service());
+        s.magnet = rune::TextEdit::new("hello");
+        s.add_note = Some(model::AddNote::about(&s.magnet, display::torrents::link_problem(client::LinkProblem::NotALink)));
+        in_thieves(&s.looks);
+    }),
     ("thieves-lost-empty", |s| {
         in_thieves(&s.looks);
         connection(s, Connection::Lost { why: Lost::DidNotStart, retry_at: Instant::now() });

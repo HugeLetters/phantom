@@ -18,6 +18,7 @@ pub mod either;
 mod empty;
 mod exit;
 mod file_lines;
+mod float;
 mod ground;
 pub mod highlight;
 mod icon;
@@ -51,7 +52,7 @@ use rune_kit::Kit;
 
 use crate::style::{Colors, Motion, PowerSaving, Spacing};
 
-pub use backdrop::{BackdropData, Backing, PanelPlace, WindowPlace};
+pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use blocks::{ProgressBar, StatusDot};
@@ -63,6 +64,7 @@ pub use dialog::{Asks, DialogButtons};
 pub use divider::DividerData;
 pub use either::{EitherData, EitherSlot, Which};
 pub use file_lines::FileLine;
+pub use float::Float;
 #[cfg(test)]
 pub use ground::inked;
 pub use ground::{Ground, Grounds, Tokens};

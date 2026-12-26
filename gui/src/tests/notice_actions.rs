@@ -843,6 +843,10 @@ fn phantom_thieves_slab_under_a_pointer_stays_off_the_words_beside_it() {
     told(&mut rt, Notice::new("two"));
     let last = newest(&rt);
     show_notice(&mut rt, last);
+    // The popover pops out of its tail first.
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
     let (x, y) = rt.find("notice-older").expect("›");
     rt.pointer_move(x, y);
     settle(&mut rt);

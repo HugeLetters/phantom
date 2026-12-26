@@ -361,8 +361,8 @@ sends the person's file to the Trash. Phantom draws it as a secondary one.
 **Closing is the style's**, through the exit below: a style's surface says how many seconds its exit
 takes, and `SurfaceData::gone` how far along it is. Phantom's says none, and leaves as it did.
 
-**Who uses it:** the main window's four dialogs, and Settings' three sheets. The palette, menus,
-popovers and tooltips are still their own.
+**Who uses it:** the main window's four dialogs, and Settings' three sheets. What floats beside something
+is the [Backdrop](#the-backdrop)'s; the palette and menus are still their own.
 
 ## The Backdrop
 
@@ -371,8 +371,8 @@ background of a window, of a panel on it (the list, the details pane), of the st
 rows, and of the line of a list's column titles. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
-- It never moves or resizes the element. What it draws past the edges (a rim, a shadow) takes no layout room
-  and no pointer.
+- It never moves or resizes the element, unless it's a float (below). What it draws past the edges (a rim, a
+  shadow) takes no layout room and no pointer.
 - A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
 - A panel says which of the two it is, the list or the details (`PanelPlace`), since a style may cut their facing
   edges to match (Phantom Thieves' are one tear) or keep still the end that stays put in a resize.
@@ -397,6 +397,19 @@ The line of a list's column titles is a background of its own (`Header`, as wide
 titles are a kind of text ([`Column`](../../design/ui-kit.md#text-what-it-is-not-how-it-looks)), so a style knows
 what to set on it from that alone. The headers' presses, their sort mark and what a screen reader hears stay the
 table's.
+
+**What floats** is a background too: the notices popover, the color picker and the notes under a control
+(`Backing::Float`), drawn through `ui.floats` (`gui/src/ui/float.rs`). Phantom keeps the content, the place, what
+closes it and the focus; the style draws only what's behind it.
+
+- For a float the slot may turn, scale, shift and fade the element with its content. Its place, and where Rune
+  flips it, stay those of the box as laid out.
+- **Its closing is the style's**, through the [exit](#exits): `Backdrop::exit` says how many seconds it takes, and
+  `BackdropData::gone` how far along it is. Phantom's says none, and keeps Rune's fade.
+- What leaves is the content as last built, where it last was, even if its anchor has gone. It has no scrim, no
+  modal and nothing to press, and a place of its own in the tree, so Rune gives the focus back at once.
+- A float is its key and its anchor: one control's tooltip leaves as its neighbour's comes. One over a dialog
+  leaves over that dialog, or with it if the dialog goes too.
 
 ## The Divider
 

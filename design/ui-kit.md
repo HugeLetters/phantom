@@ -123,7 +123,7 @@ reads the variant.
 | # | Kit part | Variants (parameters) | States (flags) | Where it's used | Slot today |
 |---|---|---|---|---|---|
 | 1 | **Ground** | window: main, settings · panel: list, details · status bar · card · row · list header | — | both windows' backgrounds, under the band too · panel: the list, the details pane · status bar · card, row: Settings' · list header: under both lists' column titles | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)); where Settings' page ends under its tabs: `page_cut` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-page-cut)) |
-| 2 | **Surface** | level: float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)) |
+| 2 | **Surface** | level: float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)); what floats is a `backdrop` (`Backing::Float`): the notices, the color picker, Phantom's own tooltips and refusals |
 | 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` (all but menus and pop-up lists: [mapping](#highlight-mapped-1320)) |
 | 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture · size: regular, small, in-row, inline (text in a line) · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
 | 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | #1321 `field` |
@@ -148,7 +148,8 @@ reads the variant.
 | `Main` | the window itself: under the toolbar, Settings' tabs and headings |
 | `Panel` | `ui.panel`: the list and the details pane, empty or not · `ui.status_panel`: the status bar · `ui.card`: Settings' rows · a half of a theme's editor |
 | `Secondary` | a dialog, a sheet |
-| `Raised` | a popover, a menu, a tooltip, the command palette |
+| `Raised` | a popover, a menu, the command palette |
+| `Slip` | a tooltip, a refusal |
 | `Chosen` | a selected row, a list's chosen item |
 
 - Whatever makes a ground hands its content its own `ui`: `ui.dialog(asks, |ui| …)`. Build the content

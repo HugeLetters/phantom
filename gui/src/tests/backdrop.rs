@@ -12,7 +12,7 @@ use super::wired::every_style;
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::setting::{Setting, Values};
 use crate::style::{Built, Look, Style, ThemeHalf, phantom::PHANTOM};
-use crate::ui::{BackdropData, Backing, Ground, PanelPlace, Ui, WindowPlace};
+use crate::ui::{Backdrop, BackdropData, Backing, Ground, PanelPlace, Ui, WindowPlace};
 
 thread_local! {
     /// Each background [`Rimmed`] drew: its key, what for, and its ground.
@@ -48,7 +48,7 @@ impl Style for Rimmed {
     }
     fn build(&self, settings: &Values) -> Built {
         let mut built = PHANTOM.build(settings);
-        built.blocks.backdrop = Some(std::rc::Rc::new(rim));
+        built.blocks.backdrop = Some(Backdrop { draw: std::rc::Rc::new(rim), exit: None });
         built
     }
 }

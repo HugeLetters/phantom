@@ -1,12 +1,14 @@
-//! The Backdrop: what a style draws as the background of a window, a panel, the status bar, a card and a
-//! settings row ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 1). The kit lays the element out and
+//! The Backdrop: what a style draws as the background of a window, a panel, the status bar, a card, a
+//! settings row and what floats over a window ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 1). The kit lays the element out and
 //! hands it to the look's slot, which draws behind and around it.
 
 use std::rc::Rc;
 
 use rune::El;
+use rune_kit::popover;
 
 use super::Ui;
+use super::float::Float;
 
 /// What a background is drawn for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +24,8 @@ pub enum Backing {
     StatusBar,
     /// The line of a list's column titles ([`Ui::table`]), as wide as its panel.
     Header,
+    /// Something over the window's page ([`Ui::floats`]).
+    Float(Float),
 }
 
 /// Which window it is, for Phantom's own slot alone, whose windows differ in color. Every other style
@@ -47,22 +51,48 @@ pub struct BackdropData<'a> {
     pub backing: Backing,
     /// What's in it draws past its edges ([`Ui::panel`]), so the slot must not clip it.
     pub bleeds: bool,
+    /// How far gone a [`Backing::Float`] is, where its style has an exit ([`Backdrop::exit`]): 0 while it's
+    /// open, up to 1. Any other background never leaves.
+    pub gone: f32,
 }
 
 /// Draws a background behind and around an element, which holds its content already: it never moves or
-/// resizes it, and what it draws past the element's edges takes no pointer. It may draw over the content
+/// resizes it, but for a [`Backing::Float`], which it may turn, scale, shift and fade with its content; and what it
+/// draws past the element's edges takes no pointer. It may draw over the content
 /// at an edge that cuts it (a panel's foot, over its rows), taking no pointer there either. The `Ui` is
 /// that of the ground the element makes.
-pub type Backdrop = Rc<dyn Fn(&Ui, &BackdropData, El) -> El>;
+pub type DrawBackdrop = Rc<dyn Fn(&Ui, &BackdropData, El) -> El>;
+
+/// A style's backdrop block.
+#[derive(Clone)]
+pub struct Backdrop {
+    pub draw: DrawBackdrop,
+    /// How many seconds a [`Backing::Float`] is drawn for as it leaves ([`Ui::with_exit`]); `None` leaves by
+    /// Rune's fade.
+    pub exit: Option<f32>,
+}
+
+impl Backdrop {
+    /// Phantom's.
+    pub(super) fn phantom() -> Backdrop {
+        Backdrop { draw: Rc::new(phantom), exit: None }
+    }
+}
 
 impl Ui {
     /// `el`, keyed `key`, on the background the look draws for it.
     pub(super) fn backdrop(&self, key: &str, backing: Backing, bleeds: bool, el: El) -> El {
-        (self.blocks.backdrop)(self, &BackdropData { key, backing, bleeds }, el)
+        (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds, gone: 0.0 }, el)
+    }
+
+    /// [`Self::backdrop`] of what's `gone` this far.
+    pub(super) fn backdrop_leaving(&self, key: &str, backing: Backing, el: El, gone: f32) -> El {
+        (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds: false, gone }, el)
     }
 }
 
-/// Phantom's: plain fills, a panel's and a card's rounded, and nothing for a row, the status bar or a list's header.
+/// Phantom's: plain fills, a panel's and a card's rounded, nothing for a row, the status bar or a list's header,
+/// and a raised surface for what floats.
 pub(super) fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
     let c = &ui.k.c;
     match d.backing {
@@ -74,5 +104,32 @@ pub(super) fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             if d.backing == Backing::Card { el.border(1.0, ui.colors.border_on_page) } else { el }
         }
         Backing::Row | Backing::StatusBar | Backing::Header => el,
+        Backing::Float(Float::Popover { tail: true }) => {
+            let (fill, edge) = (ui.colors.raised_fill, ui.colors.raised_edge);
+            let el = el.child(tail(ui.spacing.tail, fill, edge));
+            ui.k.elevate(el.radius(ui.k.radius.lg).fill(fill).border(1.0, edge), &ui.k.elevation.overlay)
+        }
+        Backing::Float(_) => popover::raised(&ui.k, el, ui.k.radius.md).border(1.0, ui.colors.border_on_page),
     }
+}
+
+/// How far in from its left edge a popover's tail starts.
+const TAIL_IN: f32 = 18.0;
+
+/// The tail under a popover, `depth` long: a turned square in its fill and border, clipped to its lower half,
+/// which covers the panel's own border where they meet.
+fn tail(depth: f32, fill: rune::Color, border: rune::Color) -> El {
+    let side = depth * std::f32::consts::SQRT_2;
+    let square = rune::el()
+        .size(side, side)
+        .fill(fill)
+        .border(1.0, border)
+        .rotate(std::f32::consts::FRAC_PI_4)
+        .absolute(depth - side / 2.0, -side / 2.0);
+    rune::el()
+        .key("notice-tail")
+        .size(2.0 * depth, depth + 1.0)
+        .pin(Some(TAIL_IN), None, None, Some(-depth - 1.0))
+        .clip_rounded(0.0)
+        .child(square)
 }

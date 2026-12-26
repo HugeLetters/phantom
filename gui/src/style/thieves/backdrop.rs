@@ -3,7 +3,8 @@
 //! details pane black sheets of one paper ([`super::paper`]), torn from each other along the gap; Settings' rows
 //! a plate each.
 //!
-//! Only the poster's stars move ([`super::stars`]). The rest asks for no frame: each is one element kept by its key ([`kept`]), its shape cut
+//! Only the poster's stars move ([`super::stars`]), and what floats as it comes and goes ([`super::float`]). The
+//! rest asks for no frame: each is one element kept by its key ([`kept`]), its shape cut
 //! only when its size changes.
 
 use rune::{Color, El, Shape, canvas, canvas_with};
@@ -47,6 +48,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         Backing::Header => el.child(kept(ui, d.key, header)),
         // Its rows have plates of their own.
         Backing::Card => el,
+        Backing::Float(kind) => super::float::float(ui, d, kind, el),
         Backing::Row => {
             let seed = key_seed(d.key);
             el.child(kept(ui, d.key, move |w, h| plated(Shape::new(), &row(w, h, seed), black())))

@@ -115,7 +115,7 @@ fn a_tooltip_is_as_wide_as_its_text_up_to_the_window() {
         let (text, narrow, _, left, right) = on(&mut rt, 480.0, "details-location");
         assert!(text.contains(PATH), "whole, not cut: {text:?}");
         assert!(narrow[3] > short_box[3] * 1.5, "wrapped at 480: {narrow:?}");
-        // Wrapped where the window ends, not where a note would (`MAX_WIDTH`, 320): its widest line
+        // Wrapped where the window ends, not where a note would (`Spacing::note`, 320): its widest line
         // takes most of what the window leaves, a word at most short of it.
         assert!(narrow[2] > 0.8 * 480.0, "as wide as the window leaves: {narrow:?}");
         assert!(right - left < 0.2 * 480.0, "its widest line, {left} before it, {right} after it: {narrow:?}");

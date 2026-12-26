@@ -175,6 +175,21 @@ they're [slabs](#dialog).
 - **Resized,** it uncovers bends and moves none: they're counted from the end that stays put, the list's from its top
   left, the details' up from the foot.
 
+### Floating
+
+What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the approved sketch). The palette and the
+menus are still a straight black box in an off-white line, and a hover tooltip a straight off-white slip.
+
+- **Popover** (`866a207c` option 1): the [paper](#paper) at raggedness 1, over a hard black shadow 8 right and 7 down.
+  The notices' has a tail to the bar, 32 points wide and 18 long, in the same rim, its tip over the mark of the bar's notice, and grows up from it; the color
+  picker's has none.
+- **Slip** (`a8304e36`, with no pointer), under a control for a tooltip or a refusal: off-white, torn every 9 points
+  by up to 1.4, tilted 0.03 rad up to the right, over a hard black shadow 3 off. Black text; a refusal's error sign is
+  the only thing red on it. Its words wrap at 340 points.
+- **Coming:** the popover pops out of its tail from 0.6 of its size in 0.28 s, past it and back; the slip drops 6
+  points and turns from 0.09 rad in 0.26 s. Both fade in over 0.06 s.
+- **Going:** both fade in 0.12 s, the popover shrinking by 6 %. With Reduce Motion they come and go at once.
+
 ### Divider
 
 The gap between the list and the details pane (the user's pick, 2026-12-25; `gui/src/style/thieves/divider.rs`):
@@ -271,7 +286,8 @@ The gap between the list and the details pane (the user's pick, 2026-12-25; `gui
 ### Icons
 
 Solid shapes cut from paper (the user, desk 075e3cdc, 2026-12-25): straight cuts, no two edges
-parallel, strokes thicker at one end, one sign an icon, cut through so the ground shows in it.
+parallel, strokes thicker at one end, one sign an icon, cut through so the ground shows in it. The
+error's alone is painted: the style's red, its "!" white, the same wherever it is.
 Warning and Error are the notices' star, and the sun, moon and half disc are the approved chips'.
 An icon takes the colour the screen gives it: off, muted and toned ones too. The app draws them in
 `gui/src/style/thieves/icons.rs`.

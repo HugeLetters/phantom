@@ -159,7 +159,7 @@ impl Blocks {
             band: Rc::new(super::tabs::phantom_band),
             surface: Surface::phantom(),
             text: TextSlot::phantom(),
-            backdrop: Rc::new(super::backdrop::phantom),
+            backdrop: Backdrop::phantom(),
             divider: Rc::new(super::divider::phantom),
             page_cut: None,
         }

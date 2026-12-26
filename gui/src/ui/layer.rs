@@ -103,16 +103,20 @@ impl Ui {
 
     /// `overlays` in their order, with what's leaving.
     pub(super) fn floating(&self, mut overlays: Vec<El>) -> Vec<El> {
-        let leaving = self.leaving();
+        let (over, leaving): (Vec<_>, Vec<_>) = self.leaving().into_iter().partition(|(over, _)| over.is_some());
         let modals = self.locals.modals().0.borrow();
         // With no modal open, what's leaving is under whatever is.
         let shown = modals.view == Some(self.locals.view());
         if let Some(hung) = modals.hung.as_ref().filter(|_| shown) {
-            hung.els.replace(overlays.split_off(modals.to));
+            // What leaves over a modal that isn't the topmost any more is that one's to draw, as it leaves.
+            let over = over.into_iter().filter(|(over, _)| over.as_ref() == Some(&hung.key)).map(|(_, el)| el);
+            let open = overlays.split_off(modals.to);
+            self.locals.exits().hang(&open, &hung.key);
+            hung.els.replace(over.chain(open).collect());
             overlays.push(hung.draw());
         }
         let under = if shown { modals.from } else { 0 };
-        overlays.splice(under..under, leaving);
+        overlays.splice(under..under, leaving.into_iter().map(|(_, el)| el));
         overlays
     }
 }
