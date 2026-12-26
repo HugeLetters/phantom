@@ -47,6 +47,7 @@ test(=engine::moving::tests::a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_blo
 | test(=engine::tests::a_preallocated_file_is_counted_once_on_hfs_and_exfat)
 | test(=engine::tests::a_torrent_bigger_than_its_disk_is_warned_of_then_fails_when_the_disk_is_full)
 | test(=engine::tests::checks::a_torrent_on_a_read_only_drive_is_checked_and_seeded)
+| test(=engine::tests::held_grant::a_disk_full_between_slices_is_an_error)
 | test(=engine::tests::names::a_file_too_big_for_the_drive_isnt_downloaded_and_the_rest_is)
 | test(=engine::tests::names::two_names_that_are_one_on_the_drive_are_told_apart_as_added_and_as_moved)
 | test(=engine::tests::placed::a_drive_that_tells_cases_apart_takes_a_name_in_another_case)

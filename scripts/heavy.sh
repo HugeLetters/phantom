@@ -18,8 +18,9 @@
 # Mac's slot (the Mac stays light: ten agents' overflow once drove it to load 118). The Mac runs
 # only Mac-only commands, and everything when the worker is unreachable (a 3 s probe, remembered
 # for a minute), taken out of use (coordination/remote.off), or can't take the tree (detached HEAD).
-# Whatever runs on the Mac runs at low priority: `taskpolicy -b` (background QoS, efficiency cores)
-# with cargo capped at CARGO_BUILD_JOBS=4 unless set. The worker runs the branch's pushed commit (scripts/remote.sh); a
+# Whatever runs on the Mac runs at low priority: `nice -n 10`, so the person's own apps go first, and
+# on battery `taskpolicy -b` too (background QoS, only the efficiency cores, where one build took over
+# 90 minutes; a slot's run changes over when the charger goes in or out), with cargo capped at CARGO_BUILD_JOBS=4 unless set. The worker runs the branch's pushed commit (scripts/remote.sh); a
 # tree that isn't pushed as it is (uncommitted changes, unpushed commits) goes as a snapshot pushed over
 # ssh to the worker's own clone, never to origin (the repo is public), as a throwaway ref
 # refs/heavy/<branch>-<pid> there, deleted when the run ends (a killed -9 run leaves it: delete it with
@@ -62,12 +63,14 @@
 # `--workspace` each build tokio, objc2, windows... with other features, and a target dir that saw
 # one shape rebuilt them all for the next (120-374 s). Left alone: `cargo test` (it has no filter),
 # commands with target, feature or filter flags (--test, --bin, --features, -E...), and any `--workspace`
-# already there. PHANTOM_HEAVY_DRYRUN=1 prints the command that would run and exits.
+# already there. A run filtered to some of the GUI's or the service's tests gets a hint (hint_bin) that
+# `--bin` builds one test program instead of all. PHANTOM_HEAVY_DRYRUN=1 prints the command that would run and exits.
 # Runs wait in a queue PER TARGET (<queue>/remote/ for the worker, <queue>/mac/ for the Mac's slots), so
 # a run for the worker never waits behind runs waiting for the Mac, or the other way round. In each:
-# landings (scripts/land.sh: run from its worktree, land-<PR>) first, then the longest waiting. A run
-# starts only when no live ticket of its own target is ahead of it, so a free slot goes to the oldest
-# waiter, not to whoever polls at the right moment. A run that leaves the worker for the Mac (it
+# landings (scripts/land.sh: run from its worktree, land-<PR>) first, then the longest waiting; in the
+# worker's, small runs go before big ones (is_big), except one that has waited two hours. A run
+# starts only when no live ticket of its own target is ahead of it, so a free slot goes to the first
+# in turn, not to whoever polls at the right moment. A run that leaves the worker for the Mac (it
 # doesn't answer, or can't take the tree) moves its ticket to the Mac's queue, keeping its time and so
 # its turn. scripts/test-heavy-queue.sh checks it.
 # PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.# The marker with-timeout.sh wants before it runs cargo: its commands come through here.
@@ -195,6 +198,59 @@ normalise() {
     out+=(--workspace)
     [[ -n $run ]] && out+=(-E "$filter")
     norm=("${out[@]}" ${pre[@]+"${pre[@]}"} ${post[@]+"${post[@]}"})
+}
+
+# Whether a run is big, read from its command, as docs/research/build-and-test-speed.md does (change 3):
+# release or `perf`, a render, a benchmark, the long profile or a set case count, the model, race or
+# oracle tests, or a whole suite with no filter. A wrong guess only changes the run's turn.
+is_big() {
+    local a prev= sub= filtered=
+    [[ -z ${PROPTEST_CASES:-} ]] || return 0
+    [[ $* =~ PROPTEST_CASES=|render|stills|films|bench|model_tests|race_tests|oracle ]] && return 0
+    for a; do
+        case $prev in --profile | --cargo-profile | -P) [[ $a =~ ^(release|perf|long)$ ]] && return 0 ;; esac
+        case $a in
+        --release | -r | --profile=release | --profile=perf | --profile=long | --cargo-profile=release | --cargo-profile=perf) return 0 ;;
+        -E* | --filterset* | --filter-expr* | -p* | --package* | --test | --test=* | --bin | --bin=* | --lib | --doc | --example | --example=*)
+            filtered=yes ;;
+        -*) ;;
+        nextest | test) if [[ -z $sub ]]; then sub=$a; else filtered=yes; fi ;;
+        run) [[ $prev == nextest ]] || filtered=yes ;;
+        *)
+            # A test's name, unless it's the value of the flag before it.
+            case $prev in
+            --profile | --cargo-profile | -P | -j | --jobs | --build-jobs | --test-threads | --retries | --max-fail | --stress-count | --partition | \
+                --run-ignored | --status-level | --final-status-level | --success-output | --failure-output | --message-format | \
+                --color | --config | --target | --exclude | --features | -F) ;;
+            *) [[ -z $sub ]] || filtered=yes ;;
+            esac
+            ;;
+        esac
+        prev=$a
+    done
+    [[ -n $sub && -z $filtered ]]
+}
+
+# A test run filtered to some of the GUI's or the service's tests builds every test program first. Only
+# the person knows whether those in <package>/tests/ are wanted, so this says how to build one program,
+# and changes nothing.
+hint_bin() {
+    local a prev= filter= p
+    [[ " $* " == *" nextest run "* ]] || return 0
+    for a; do
+        case $a in --bin | --bin=* | --bins | --test | --test=* | --tests | --lib | --all-targets) return 0 ;; esac
+        case $prev in -E | --filterset | --filter-expr) filter+=" $a" ;; esac
+        case $a in -E?* | --filterset=* | --filter-expr=*) filter+=" $a" ;; esac
+        prev=$a
+    done
+    [[ $filter == *"test("* && $filter != *"binary("* && $filter != *"kind("* && $filter != *"deps("* ]] || return 0
+    case $filter in
+    *"package("*"package("*) return 0 ;;
+    *"package(gui)"*) p=gui ;;
+    *"package(service)"*) p=service ;;
+    *) return 0 ;;
+    esac
+    echo "heavy: hint: this builds every test program. If all the tests you want are in $p/src/, --workspace --bin phantom-$p with the same -E builds only theirs, and leaves out those in $p/tests/" >&2
 }
 
 # Whether Linux can run the command as it would here. Anything but cargo stays on the Mac (stills,
@@ -402,10 +458,12 @@ on_mac() {
         from_slot=
         touch "$ticket"
     fi
+    local low_priority=(nice -n 10)
+    [[ $(pmset -g batt 2>/dev/null) == *"'Battery Power'"* ]] && low_priority=(taskpolicy -b nice -n 10)
     for ((s = 1; s <= slots; s++)); do
         # -t 0: don't wait for this slot; 75 (EX_TEMPFAIL) means it's taken. -k: a lock file that's
         # removed keeps nobody out.
-        lockf -k -s -t 0 "$lock.$s" bash -c 'rm -f "$0"; exec "$@"' "$ticket" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" taskpolicy -b "$here/with-timeout.sh" "$@"
+        lockf -k -s -t 0 "$lock.$s" bash -c 'rm -f "$0"; exec "$@"' "$ticket" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" "${low_priority[@]}" "$here/with-timeout.sh" "$@"
         rc=$?
         [ $rc -ne 75 ] && exit $rc
     done
@@ -417,6 +475,7 @@ if ((${#norm[@]} > 0)); then
     echo "heavy: one command shape: ${norm[*]}" >&2
     set -- "$secs" "${norm[@]}"
 fi
+hint_bin "${@:2}"
 if [[ -n ${PHANTOM_HEAVY_DRYRUN:-} ]]; then
     echo "${*:2}"
     exit 0
@@ -467,22 +526,31 @@ fi
 # Linux can't, or everything when the worker doesn't answer. A failed probe is remembered for a minute across runs (down_file), so an
 # offline worker costs one 3 s probe a minute, not one per run.
 
-# The queues: a folder per target (remote, mac), a file per waiting run, named by its turn (0 for a
-# landing, else 1; when it came; its pid, which breaks a tie
-# between runs queued in the same second). Each run touches its own every second, so a file untouched
-# for 20 s is a run that was killed, and is passed over. Only the first in turn tries its target.
+# The queues: a folder per target (remote, mac), a file per waiting run, named by its turn, when it came
+# and its pid, which breaks a tie between runs queued in the same second. The turn is 0 for a landing,
+# else 1, or 2 for a big run in the worker's queue, which small runs so pass, until it has waited two
+# hours: it then takes the turn it would have had without that rule, before all that came after it.
+# Each run touches its own every second, so a file untouched for 20 s is a run that was killed, and is
+# passed over. Only the first in turn tries its target.
+# The names' order is all that runs agree on: a copy of this script from before the turn 2, still
+# waiting when this one arrives, names itself 1 and sorts the same names the same way.
 queue=${PHANTOM_HEAVY_QUEUE:-/tmp/phantom-heavy.queues}
 turn=1
 [[ $PWD =~ /land-[0-9]+$ ]] && turn=0
-tname=$turn-$(date +%s)-$(printf %07d $$)
+big=
+((turn == 1)) && is_big "${@:2}" && big=yes
+came=$(date +%s)
 target=
 ticket=
-goto() { # join the queue of a target, moving the ticket (same name, so same turn) if it's in another
-    [[ $1 == "$target" ]] && return 0
+goto() { # join the queue of a target, or move there (or to a new turn) keeping when it came
+    local t=$turn to
+    [[ $1 == remote && -n $big ]] && (($(date +%s) - came < 7200)) && t=2
+    to=$queue/$1/$t-$came-$(printf %07d $$)
+    [[ $to == "$ticket" ]] && return 0
     mkdir -p "$queue/$1"
-    [[ -n $ticket && -e $ticket ]] && mv -f "$ticket" "$queue/$1/$tname"
+    [[ -n $ticket && -e $ticket ]] && mv -f "$ticket" "$to"
     target=$1
-    ticket=$queue/$1/$tname
+    ticket=$to
 }
 ahead() { # how many wait ahead of this run, in its target's queue
     local f n=0

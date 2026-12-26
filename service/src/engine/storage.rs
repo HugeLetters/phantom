@@ -20,7 +20,7 @@ use tracing::warn;
 use super::in_use::{self, InUse};
 use super::notes::Identity;
 use super::parts::Parts;
-use super::slots::{Granting, Handle, Opened, Refused, Slots};
+use super::slots::{Granted, Granting, Handle, Left, Opened, Slots};
 use super::undo::{Entry, Running};
 use crate::platform::fs::{self, FileExt, OpenOptionsExt, Why};
 
@@ -52,6 +52,16 @@ pub enum At {
     Reading,
     /// A write with its file locked, as one a disk doesn't answer holds it.
     Writing,
+    /// A grant about to make a file, just after it's made, and before a granted one is written or lengthened.
+    Making,
+    Made,
+    Growing,
+    /// A grant about to look whether a file is at its path, about to open or make one, about to give one it
+    /// made its first byte, and with one written and lengthened.
+    Looking,
+    Granting,
+    Lasting,
+    Grown,
 }
 
 /// A test's hold on librqbit's storage: it returns once what's at `At` may go on.
@@ -326,13 +336,30 @@ impl Storage {
     }
 
     /// Opens the files `files` (by index) of torrent `info_hash` for writing, each as `granting` says it
-    /// may be ([`Slots::grant`]): as the actor lets the torrent run. Why each that wasn't, by index. On a
-    /// blocking task, never the actor's.
-    pub(super) fn grant(&self, info_hash: &str, granting: &Granting, files: &BTreeSet<usize>) -> Vec<(usize, Refused)> {
-        let torrent = self.torrent(info_hash);
-        // It runs: its files are kept open once they're used.
-        torrent.slots.wake();
-        granting.grant(&torrent.slots, files)
+    /// may be ([`Slots::grant`]), then those of `stubs` (each at its path) that are there: before the actor lets the
+    /// torrent run. For one `slice`, going on from `so_far`: whether that's all of them. They stay open: the torrent
+    /// runs with them ([`Storage::wake`]), or the actor lets go of them ([`Storage::rest`]). On the drive's thread.
+    pub(super) fn grant(
+        &self,
+        info_hash: &str,
+        granting: &Granting,
+        files: &BTreeSet<usize>,
+        stubs: &BTreeMap<usize, PathBuf>,
+        so_far: &mut Granted,
+        slice: std::time::Duration,
+    ) -> bool {
+        granting.grant(&self.torrent(info_hash).slots, files, stubs, so_far, &mut Left::of(slice))
+    }
+
+    /// Torrent `info_hash` runs: its files are kept open once they're used ([`Slots::wake`]). Asks no drive.
+    pub(super) fn wake(&self, info_hash: &str) {
+        self.torrent(info_hash).slots.wake();
+    }
+
+    /// Torrent `info_hash`'s grant ended and it isn't to run: every file it has is let go of, on the drive
+    /// `destination` is on, in turn ([`Slots::rest_in_turn`]).
+    pub(super) fn rest(&self, info_hash: &str, destination: &Path) {
+        self.torrent(info_hash).slots.rest_in_turn(destination);
     }
 
     /// Lets go of every file of torrent `info_hash` (`in_use::File::rest`), then waits for the reads and
@@ -449,7 +476,13 @@ impl Storage {
         if let Some(torrent) = torrents.get(info_hash) {
             return torrent.clone();
         }
-        let slots = Arc::new(Slots::new(Parts::new(self.parts_of(info_hash)), self.in_use.clone()));
+        #[cfg_attr(not(test), expect(unused_mut, reason = "a test's hook"))]
+        let mut slots = Slots::new(Parts::new(self.parts_of(info_hash)), self.in_use.clone());
+        #[cfg(test)]
+        {
+            slots.hook = self.hook.clone();
+        }
+        let slots = Arc::new(slots);
         let torrent = Arc::new(Torrent { slots, ..Torrent::default() });
         torrents.insert(info_hash.to_owned(), torrent.clone());
         torrent
@@ -720,6 +753,31 @@ pub(super) fn grow(file: &std::fs::File, len: u64) -> std::io::Result<()> {
         file.set_len(len)?;
     }
     Ok(())
+}
+
+/// The most of a file a grant writes, or lengthens by writing zeros, in one step: a drive slow at it answers in
+/// between (#1407).
+pub(super) const STEP: u64 = if cfg!(test) { 64 << 10 } else { 16 << 20 };
+
+/// For a test: how long a drive that writes zeros into a file as it's lengthened takes for [`STEP`] of them, in
+/// milliseconds. None: no drive does.
+#[cfg(test)]
+pub static ZEROS_TAKE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// [`grow`]s `file`, at `path`, by one [`STEP`] at most where that writes zeros into it: FAT does, and exFAT on
+/// some systems. Whether it's `len` long now.
+pub(super) fn grow_some(file: &std::fs::File, path: &Path, len: u64) -> std::io::Result<bool> {
+    let now = file.metadata()?.len();
+    let zeros = || matches!(crate::platform::fs_kind(path).as_deref(), Some("msdos" | "exfat"));
+    #[cfg(test)]
+    let zeros = || ZEROS_TAKE.load(std::sync::atomic::Ordering::SeqCst) > 0 || zeros();
+    let to = if now + STEP < len && zeros() { now + STEP } else { len };
+    #[cfg(test)]
+    std::thread::sleep(std::time::Duration::from_millis(
+        ZEROS_TAKE.load(std::sync::atomic::Ordering::SeqCst) * to.saturating_sub(now).div_ceil(STEP),
+    ));
+    grow(file, to)?;
+    Ok(to == len)
 }
 
 /// Makes `file`, empty and to hold `len` bytes, one byte long (a zero): exFAT and FAT give a file another

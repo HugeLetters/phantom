@@ -37,11 +37,14 @@ pub(super) fn window(size: (f32, f32), zoom: u16) -> Runtime<Phantom> {
     rt.update(move |s, _| {
         *s.zoom.borrow_mut() = Zooms::new(Zoom::try_from(zoom).ok(), |_| {});
         s.table.select("20");
-        s.pane.files.select("15");
     });
     for _ in 0..4 {
         settle(&mut rt);
     }
+    // The pane's files are there only now.
+    rt.update(|s, _| s.pane.files.select("15"));
+    settle(&mut rt);
+    settle(&mut rt);
     rt
 }
 
@@ -111,7 +114,7 @@ fn a_row_at_a_panes_foot_is_cut_along_the_rim() {
             let (foot, at) = (y + h, format!("{size:?}, {zoom}%, {pane}"));
             let p = Picture::of(&mut rt);
             let px = |v: f32| (v * p.scale).round() as usize;
-            let (mut seen, mut missed, mut bent) = (0, 0, std::collections::BTreeSet::new());
+            let (mut seen, mut missed, mut inside, mut bent) = (0, 0, 0, std::collections::BTreeSet::new());
             for cx in px(x + 40.0)..px(x + w - 12.0) {
                 // Where the row has something of its own over the foot, a letter or its bar, there's nothing to see.
                 let from = px(foot - 5.0);
@@ -124,6 +127,7 @@ fn a_row_at_a_panes_foot_is_cut_along_the_rim() {
                 let rim = up(end, false);
                 assert!(end + 1 >= px(foot), "{at}: no rim under the foot at {cx}");
                 bent.insert(rim);
+                inside += usize::from(rim < px(foot));
                 seen += usize::from((rim - 4..rim).all(|cy| p.at(cx, cy)[0] > 180));
                 missed += usize::from((rim - 4..rim).any(|cy| p.at(cx, cy)[0] <= 180));
                 for cy in end..px(foot + 6.0) {
@@ -132,6 +136,8 @@ fn a_row_at_a_panes_foot_is_cut_along_the_rim() {
             }
             // A few columns end in the row's own dark: the foot of its bar.
             assert!(seen > 400 && missed * 20 < seen, "{at}: the red meets the rim in {seen} columns, and doesn't in {missed}");
+            // The kit cuts the row straight, at the box's foot: the bent edge over it is inside.
+            assert!(inside * 2 > seen, "{at}: the rim cuts the row inside the box in {inside} columns of {seen}");
             assert!(bent.len() >= 3, "{at}: the foot is bent: {bent:?}");
         }
     }
@@ -146,7 +152,7 @@ fn add_file_stays_clear_of_the_list_in_every_state() {
         let small = size.0 == 640.0;
         let mut rt = window(size, 100);
         let ([x, y, w, h], list) = (rect(&rt, "add-file"), rect(&rt, "/list")[1]);
-        let mut check = |rt: &mut Runtime<Phantom>, state: &str| {
+        let check = |rt: &mut Runtime<Phantom>, state: &str| {
             let p = Picture::of(rt);
             let button = |c: [u8; 3]| is_paper(c) || is_red(c) || is_cyan(c);
             for cx in ((x - 8.0) * PX) as usize..((x + w + 8.0) * PX) as usize {
@@ -209,11 +215,21 @@ fn no_bend_moves_as_the_window_is_resized() {
             let up = p.pixels.height as f32 - (y + h) * p.scale;
             // The rim down the left side, and the foot's first bends, under the rows.
             let (left, foot) = (((x - 12.0) * p.scale) as usize, p.pixels.height as usize - up.round() as usize);
-            let rims = (foot - 200..foot + 8)
-                .flat_map(|cy| (left..left + 260).map(move |cx| (cx, cy)))
-                .filter(|&(cx, cy)| cx < left + 26 || cy >= foot)
-                .map(|(cx, cy)| p.at(cx, cy)[1])
-                .collect::<Vec<_>>();
+            // Each line of pixels goes out over the rim and ends in the black line round it: past that is the poster,
+            // which does stretch with the window.
+            let out = |line: &mut dyn Iterator<Item = (usize, usize)>| {
+                let (mut on, mut past) = (false, false);
+                let green = line.map(|(cx, cy)| {
+                    let green = p.at(cx, cy)[1];
+                    past |= on && green < 30;
+                    on |= green > 100;
+                    if past { 0 } else { green }
+                });
+                green.collect::<Vec<_>>()
+            };
+            let side = (foot - 200..foot).flat_map(|cy| out(&mut (left..left + 26).rev().map(|cx| (cx, cy))));
+            let under = (left + 26..left + 260).flat_map(|cx| out(&mut (foot..foot + 8).map(|cy| (cx, cy))));
+            let rims: Vec<_> = side.chain(under).collect();
             assert!(rims.iter().filter(|green| **green > 200).count() > 500, "{zoom}%: the rim is in the picture");
             let (was, seen) = first.get_or_insert_with(|| (up, rims.clone()));
             assert!((up - *was).abs() < 0.1, "{zoom}%, {size:?}: the pane's foot is {up} over the window's, was {was}");
