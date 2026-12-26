@@ -2261,6 +2261,17 @@ async fn a_persons_bytes_stay_and_a_torrents_own_files_work() {
     panic!("{why}\nminimal: {least:?}");
 }
 
+/// Every one of [`MEETS`] added and deleted, as it is, renamed and moved before: the person's folders and file stay
+/// (rule 8, #1448). The generated cases draw one now and then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_called_as_a_folder_of_the_persons_leaves_it() {
+    let first = odd::REFUSED.len() + odd::KEPT.len();
+    let ways = [None, Some(true), Some(false)];
+    let steps = (first..first + MEETS.len()).flat_map(|which| ways.map(|moved| Step::AddOdd { which, moved })).collect();
+    let case = Case { alone: false, start: Start::Nothing, peer: false, paused: false, before: None, steps };
+    World::run(&Peers::start().await, &case, true).await;
+}
+
 /// Removed before anything was downloaded, its files kept, then added again: Phantom made them at their
 /// length, all zeros, and their notes went with its record, so the add's Check reads a blank image of the
 /// person's and stops at Files don't match (rule 2's exception, ADR 0015). A cost the user accepted (#1246).
