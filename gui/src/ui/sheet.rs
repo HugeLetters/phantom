@@ -120,7 +120,7 @@ impl Ui {
                 // The first row rests at the margin, so scrolled into view it's where it was.
                 let top = HEADER + self.spacing.page_top;
                 let body = body.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pt(top).scroll_margin(top + self.spacing.s2);
-                page.child(header.wheel_scrolls(BODY).paint_order(2)).children(self.cut_page(cut, &key, room, body))
+                page.child(header.wheel_scrolls(BODY).paint_order(2)).child(self.cut_page(cut, &key, room, body))
             }
         };
         window(page.modal(false, on_close))

@@ -38,7 +38,7 @@
 //! The Divider ([`Divider`]) is the gap a drag moves: the slot gets it with its cursor, drag and hover on it, and
 //! draws in it.
 //!
-//! The page cut ([`PageCut`]) is how a window's page of settings ends under its tabs: the slot covers the rows past
+//! The page cut ([`PageCut`]) is how a window's page of settings ends under its tabs: the slot erases the rows past
 //! an edge of its own and draws along it.
 //!
 //! Still to come with Persona 5's other blocks: the cells themselves.

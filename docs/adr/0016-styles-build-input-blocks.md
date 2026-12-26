@@ -397,13 +397,16 @@ nothing but under the pointer and in a drag (the user, 2026-12-25).
 
 A style may end Settings' page under the tabs in a shape of its own. The page cut is a slot of the Ground part
 ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1), `Fn(&Ui, &PageCutData) -> Vec<El>`, with the two numbers of
-its threshold. With one, the page scrolls up to the window's top, behind the tabs, and the slot draws over the
-rows and under the tabs. Phantom has none: its page ends in a straight line under the tabs' band, as before.
+its threshold. With one, the page scrolls up to the window's top, behind the tabs, and the slot erases the rows past
+its edge and draws over them, under the tabs. Phantom has none: its page ends in a straight line under the tabs' band, as before.
 
 - **The cut never moves** (the user, 2026-12-25: "the cutoff is basically always there, just invisible"). It
   depends on the window's size and the tabs' ends, never on the scroll. Only what's drawn along it comes and goes.
 - **The slot is told `past`, not the offset:** whether the page is scrolled past the threshold, which has some slack. The
   view is built once as that changes, so scrolling still builds nothing.
+- **The background is drawn once** (the stars on Phantom Thieves' poster move). The slot doesn't paint it again
+  over the rows; it erases them (`PageCutData::erases`), in a layer the kit puts the page in, so the background shows
+  as it is, whatever moves on it. A second drawing of the poster would need the same clock and another run of its shader.
 - **What's cut away is the window's.** The slot covers it with boxes it hands to `PageCutData::above`: a press there
   drags the window, nothing under them is hovered or pressed, and the wheel scrolls the page. Everything below takes its own
   clicks, in what is the tabs' band too.

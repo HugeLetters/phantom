@@ -1,13 +1,13 @@
 //! The page cut: how a style ends a window's page of settings under its tabs
 //! ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 1). With one, the page scrolls up to the window's top, behind
-//! the tabs, and the slot covers what goes past an edge of its own shape. The edge never moves; what the
+//! the tabs, and the slot erases what goes past an edge of its own shape: the window's background shows there. The edge never moves; what the
 //! style draws along it may come and go as the page is scrolled past a threshold. Without one, as in
 //! Phantom, the page ends in a straight line under the tabs' band.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use rune::{El, ScrollPos, el};
+use rune::{BlendMode, El, ScrollPos, el};
 
 use super::Ui;
 
@@ -24,6 +24,11 @@ pub struct PageCutData {
 }
 
 impl PageCutData {
+    /// Has `el`, drawn over the page, erase it where `el` is opaque, so the window's background shows there as it is.
+    pub fn erases(&self, el: El) -> El {
+        el.blend_mode(BlendMode::DstOut)
+    }
+
     /// Makes `el`, a box over what's cut away, the window's: a press there drags the window, nothing under
     /// it is hovered or pressed, and the wheel scrolls the page. The slot covers all of it with these.
     pub fn above(&self, el: El) -> El {
@@ -31,7 +36,8 @@ impl PageCutData {
     }
 }
 
-/// Draws over the rows and under the tabs, from the window's top left.
+/// Draws over the rows and under the tabs, from the window's top left, in one layer with the page
+/// ([`PageCutData::erases`]).
 pub type DrawPageCut = Rc<dyn Fn(&Ui, &PageCutData) -> Vec<El>>;
 
 /// How a style ends the page.
@@ -59,7 +65,7 @@ impl Ui {
 
     /// The scroll box `body` with the look's cut over it, to go under the tabs. The view is built once each
     /// time the page passes the threshold, and not otherwise as it scrolls.
-    pub(super) fn cut_page(&self, cut: &PageCut, key: &str, room: PageRoom, body: El) -> [El; 2] {
+    pub(super) fn cut_page(&self, cut: &PageCut, key: &str, room: PageRoom, body: El) -> El {
         let past = self.local::<Cell<bool>>(&format!("{key}\u{0}cut"));
         let (seen, locals, [out, back]) = (past.clone(), self.locals.clone(), cut.past);
         let body = body.on_scroll_offset(move |at: ScrollPos| {
@@ -76,6 +82,9 @@ impl Ui {
         // No height of its own, so only what's drawn in it lies over the rows; and Rune fades in or out
         // nothing that comes or goes in it.
         let over = el().key("page-cut").pin(Some(0.0), Some(0.0), Some(0.0), None).h(0.0).instant_changes().paint_order(1);
-        [body, over.children(drawn.into_iter().flatten())]
+        // A layer of its own, or what erases the page would erase the window's background too. On what's opaque,
+        // as that is, this mode draws as the normal one does, which makes no layer.
+        let page = el().key("page").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).blend_mode(BlendMode::SrcAtop);
+        page.child(body).child(over.children(drawn.into_iter().flatten()))
     }
 }

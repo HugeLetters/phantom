@@ -74,8 +74,8 @@ fn picture(rt: &mut Runtime<SettingsWindow>) -> Pixels {
 }
 
 /// The first point, across and down in pixels, where the two differ by more than a rounding, of those `within`
-/// says count by how far below the edge they are.
-fn differ(rt: &Runtime<SettingsWindow>, a: &Pixels, b: &Pixels, within: impl Fn(f32) -> bool) -> Option<[usize; 2]> {
+/// says count by where they are across and how far below the edge.
+fn differ(rt: &Runtime<SettingsWindow>, a: &Pixels, b: &Pixels, within: impl Fn(f32, f32) -> bool) -> Option<[usize; 2]> {
     let (edge, wide) = (edge(rt), a.size().0 as usize);
     let scale = a.size().0 as f32 / rect(rt, "kit-root")[2];
     let differs = |(p, q): (&[u8], &[u8])| p.iter().zip(q).any(|(p, q)| p.abs_diff(*q) > 3);
@@ -83,8 +83,9 @@ fn differ(rt: &Runtime<SettingsWindow>, a: &Pixels, b: &Pixels, within: impl Fn(
     let points = a.chunks(4).zip(b.chunks(4)).enumerate().filter(|(_, pair)| differs(*pair));
     points.map(|(i, _)| [i % wide, i / wide]).find(|[x, y]| {
         // Both of the pixel's edges.
-        let at = edge.at((*x as f32 + 0.5) / scale);
-        within(*y as f32 / scale - at) && within((*y + 1) as f32 / scale - at)
+        let x = (*x as f32 + 0.5) / scale;
+        let at = edge.at(x);
+        within(x, *y as f32 / scale - at) && within(x, (*y + 1) as f32 / scale - at)
     })
 }
 
@@ -106,16 +107,41 @@ fn the_cut_is_the_same_whatever_the_line_does() {
                 }
                 for (at, seen) in fast {
                     let shown = |what: &str| format!("{page} at {size:?}, zoom {zoom}, {at} down: {what}");
-                    let above = differ(&rt, &rest, &seen, |below| below < -0.2);
+                    let above = differ(&rt, &rest, &seen, |_, below| below < -0.2);
                     assert_eq!(above, None, "{}", shown("a row above the edge"));
                     rest_at(&mut rt, at);
                     let still = picture(&mut rt);
-                    assert_eq!(differ(&rt, &rest, &still, |below| below < -0.2), None, "{}", shown("a row above the edge, at rest"));
-                    assert_eq!(differ(&rt, &still, &seen, |below| below > LINE), None, "{}", shown("rows cut by the line's place"));
+                    assert_eq!(differ(&rt, &rest, &still, |_, below| below < -0.2), None, "{}", shown("a row above the edge, at rest"));
+                    assert_eq!(differ(&rt, &still, &seen, |_, below| below > LINE), None, "{}", shown("rows cut by the line's place"));
                 }
             });
         }
     });
+}
+
+/// Above the edge is the window's own poster, its stars with it: what a window with no page shows. The stars are drawn
+/// once, so they can't part along the edge. (A test runs no shader and sees them as one grey, not the shard's black.)
+#[test]
+fn above_the_edge_is_the_windows_own_poster() {
+    for size in SIZES {
+        let mut bare = window(PAGES[2], size, 0);
+        bare.update(|s, _| s.sheet = None);
+        settle(&mut bare);
+        let poster = picture(&mut bare);
+        let mut rt = window(PAGES[2], size, 0);
+        let [left, _, wide, _] = rect(&rt, "settings-tabs");
+        // The tabs' plates reach a little past their box.
+        let tabs = left - 12.0..left + wide + 12.0;
+        for at in [0.0, 9.0, 60.0, 130.0] {
+            rest_at(&mut rt, at);
+            let seen = picture(&mut rt);
+            let first = differ(&rt, &poster, &seen, |x, below| !tabs.contains(&x) && below < -0.2);
+            assert_eq!(first, None, "{size:?}, {at} down");
+            let stars = rt.element_shaders();
+            assert_eq!(stars.len(), 1, "{size:?}, {at} down: one drawing of the stars");
+            assert_eq!(stars[0].logical_size[1], size.1, "{size:?}, {at} down: from the window's top to its foot");
+        }
+    }
 }
 
 /// Scrolled slowly, the line shows before the edge cuts anything, on every page.
@@ -135,7 +161,7 @@ fn nothing_is_cut_before_the_line_shows() {
         assert!((scrolled(&rt) - (out - 0.1)).abs() < 0.05, "{tab:?} at {size:?} scrolls: {}", scrolled(&rt));
         let seen = picture(&mut rt);
         // The points right under the edge still show the poster, so no row has come to it.
-        let row = differ(&rt, &rest, &seen, |below| (0.0..3.0).contains(&below));
+        let row = differ(&rt, &rest, &seen, |_, below| (0.0..3.0).contains(&below));
         assert_eq!(row, None, "{tab:?} at {size:?}: cut with no line yet");
         rest_at(&mut rt, out + 0.1);
         assert!(rt.find("cut-line").is_some(), "{tab:?} at {size:?}: the line is there");

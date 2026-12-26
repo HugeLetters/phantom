@@ -1,16 +1,14 @@
 //! How the Phantom Thieves' Settings end under the tabs ([SPEC: Ground and
 //! window](../../../../design/persona5/SPEC.md#ground-and-window)): along a slanted edge that comes out of the tabs to
-//! both sides of the window. The poster covers the rows above it, always and wherever the page is scrolled, so
-//! at rest there's nothing to see. Once the page is scrolled an off-white line lies along the edge, whole at once,
+//! both sides of the window. The rows are erased above it, always and wherever the page is scrolled, so the window's
+//! own poster shows there, its stars with it, and at rest there's nothing to see. Once the page is scrolled an off-white line lies along the edge, whole at once,
 //! and at the top it's gone at once.
 
 use std::rc::Rc;
 
 use rune::{El, Shape, canvas, el};
 
-use super::backdrop::poster_sheets;
 use super::palette::{black, paper};
-use super::shapes::clip_convex;
 use crate::ui::{PageCut, PageCutData, Ui};
 
 /// Where the edge meets the tabs, down the window: at their left end and at their right.
@@ -23,7 +21,7 @@ const FURTHEST: [f32; 2] = [8.0, 25.0];
 const TUCKED: [f32; 2] = [4.0, 6.0];
 const PAST: f32 = 4.0;
 
-/// The line's thickness, straight down, and how far the poster over the rows reaches into it.
+/// The line's thickness, straight down, and how far into it the rows are erased.
 const THICK: f32 = 3.2;
 const COVER: f32 = 1.0;
 /// Its hard shadow: to the right, and below its foot.
@@ -109,15 +107,11 @@ fn strip([start, end]: [[f32; 2]; 2], right: f32, [top, foot]: [f32; 2]) -> Vec<
 
 /// The slot ([`crate::ui::PageCut`]).
 fn draw(_: &Ui, d: &PageCutData) -> Vec<El> {
-    let ([w, h], edge) = (d.window, Edge::new(d.window[0], d.tabs));
-    // The poster's own picture again, cut along the edge. Whatever comes to move on the poster has to be
-    // drawn here too, from the same clock.
-    let sheets = poster_sheets(w, h);
-    let cover = edge.above().iter().fold(Shape::new(), |shape, above| {
-        sheets.iter().fold(shape, |shape, (sheet, color)| shape.fill(clip_convex(sheet, above), *color))
-    });
+    let ([w, _], edge) = (d.window, Edge::new(d.window[0], d.tabs));
+    // Any color erases, being opaque.
+    let away = edge.above().into_iter().fold(Shape::new(), |shape, above| shape.fill(above, black()));
     let drawn = |drawing: El| drawing.size(w, BAND).absolute(0.0, 0.0).instant_changes().inert().a11y_hidden();
-    let mut all = vec![drawn(canvas(cover)).key("cut-cover")];
+    let mut all = vec![d.erases(drawn(canvas(away)).key("cut-away"))];
     if d.past {
         all.push(drawn(canvas(edge.line(Shape::new()))).key("cut-line"));
     }
