@@ -10,8 +10,10 @@ use super::grounds::{main_window, settings_window};
 use super::wired::in_style_with;
 use super::*;
 use crate::model::Phantom;
-use crate::style::oklab::contrast;
+use crate::scenes::Scene;
+use crate::style::oklab::{contrast, encode};
 use crate::style::phantom::PHANTOM;
+use crate::style::setting::Rgb;
 use crate::style::theme::Appearance;
 use crate::style::thieves::{THIEVES, palette};
 use crate::style::{Look, ThemeHalf};
@@ -24,9 +26,10 @@ fn ui() -> Ui {
 const ROLES: [Role; 7] = [Role::Title, Role::Heading, Role::Name, Role::Text, Role::Detail, Role::Value, Role::Status];
 
 /// Each ground a text lies on, with what's behind it there. A raised panel is black, as the window.
-fn grounds() -> [(Ground, Color); 4] {
+fn grounds() -> [(Ground, Color); 5] {
     [
         (Ground::Main, palette::black()),
+        (Ground::Panel, palette::black()),
         (Ground::Raised, palette::black()),
         (Ground::Secondary, palette::surface()),
         (Ground::Chosen, palette::red()),
@@ -56,17 +59,6 @@ fn off_is_grey_and_nothing_else_is() {
                 assert!(ratio >= 4.5, "{tone:?} {role:?} on {ground:?}: {ratio}");
             }
         }
-    }
-}
-
-/// The settings cards are Phantom's, a little lighter than the window.
-#[test]
-fn texts_read_on_the_settings_cards() {
-    let ui = ui();
-    let card = ui.tokens().c.layer_01;
-    for tone in [Tone::Normal, Tone::Error, Tone::Muted] {
-        let ratio = contrast(ui.text(Role::Text, "Zoom").tone(tone).ink(), card);
-        assert!(ratio >= 4.5, "{tone:?} on {card:?}: {ratio}");
     }
 }
 
@@ -338,4 +330,134 @@ fn the_info_tabs_values_start_in_one_line() {
     let elements = rt.elements();
     let left = |key: &str| elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("a line").rect[0];
     assert_eq!(["info-uploaded", "info-ratio", "info-hash"].map(left), [left("info-hash"); 3]);
+}
+
+/// Each text `rt` shows too faint on what's really behind it, and each with the bare poster in its box. Not
+/// judged: a text in a grey of what's off, meant to be faint; one with something open over it, which dims or
+/// covers it; one whose ink isn't in the picture.
+fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
+    let picture = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+    let width = picture.size().0 as usize;
+    let near = |a: [u8; 3], b: [u8; 3], by: u8| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= by);
+    let bytes = |c: Color| [c.r, c.g, c.b].map(|v| (encode(v.clamp(0.0, 1.0)) * 255.0).round() as u8);
+    let poster = [palette::poster_red(), palette::poster_shade(), palette::shard()].map(bytes);
+    let greys = [palette::paper(), palette::black(), palette::red(), palette::deep_red(), palette::white()];
+    let off = [palette::off_text(), palette::off_text_on_surface(), palette::off_on_red(), palette::unknown_number()];
+    let hint = palette::grey(palette::red()).mix(palette::grey(palette::paper()), 0.25);
+    let off = greys.map(palette::grey).into_iter().chain(off).chain([hint]).chain(palette::off_words()).map(bytes).collect::<Vec<_>>();
+    // The style's red on its off-white, and the other way round: 4.3, as approved.
+    let pair = [palette::red(), palette::paper()].map(bytes);
+    let elements = rt.elements();
+    let on_page = |path: &str| path.starts_with("kit-root/app/") || path.starts_with("kit-root/settings-sheet/");
+    let over: Vec<_> =
+        elements.iter().filter(|e| !e.exiting && e.path.starts_with("kit-root/") && !on_page(&format!("{}/", e.path))).collect();
+    let mut wrong = Vec::new();
+    for e in &elements {
+        let Some(ink) = e.text_color.filter(|c| !e.exiting && c.a > 0.99) else { continue };
+        let Some(text) = e.text.as_deref().filter(|t| !t.trim().is_empty()) else { continue };
+        let ink = bytes(ink);
+        let [x, y, w, h] = e.visible;
+        let holds =
+            |[left, top, wide, high]: [f32; 4]| (left..left + wide).contains(&(x + w / 2.0)) && (top..top + high).contains(&(y + h / 2.0));
+        // A field that's open over the name it changes covers it.
+        let renamed = |o: &rune::ElementInfo| o.path.contains("rename") && !e.path.contains("rename") && holds(o.rect);
+        if off.contains(&ink) || on_page(&e.path) && over.iter().any(|o| holds(o.rect)) || elements.iter().any(renamed) {
+            continue;
+        }
+        let (left, right) = (x.ceil() as usize, ((x + w) as usize).min(width));
+        let (top, foot) = (y.ceil() as usize, ((y + h) as usize).min(picture.size().1 as usize));
+        if left >= right {
+            continue;
+        }
+        // Each color in the box, with how many points have it in runs too long for a letter's soft edge, and
+        // the bare poster in runs too long for a letter's edge that happens to have its color.
+        let mut counts = std::collections::HashMap::<[u8; 3], usize>::new();
+        let (mut written, mut bare) = (0, 0);
+        for y in top..foot {
+            let row = &picture.rgba()[(y * width + left) * 4..(y * width + right) * 4];
+            for run in row.as_chunks::<4>().0.chunk_by(|a, b| a == b) {
+                let color = [run[0][0], run[0][1], run[0][2]];
+                if near(color, ink, 24) {
+                    written += run.len();
+                } else if run.len() >= 3 {
+                    *counts.entry(color).or_default() += run.len();
+                    if run.len() >= 8 && poster.iter().any(|c| near(color, *c, 2)) {
+                        bare += run.len();
+                    }
+                }
+            }
+        }
+        let Some((behind, _)) = counts.into_iter().max_by_key(|(_, n)| *n).filter(|_| written >= 3) else { continue };
+        let ratio = contrast(Rgb::Srgb(ink).color(), Rgb::Srgb(behind).color());
+        let approved = pair.iter().any(|c| near(*c, ink, 2)) && pair.iter().any(|c| near(*c, behind, 2));
+        if ratio < 4.5 && !approved {
+            wrong.push(format!("{text:?} is {ratio:.1}, {ink:?} on {behind:?}: {}", tail(&e.path)));
+        }
+        if bare > 0 {
+            wrong.push(format!("{text:?} has {bare} points of bare poster in its box: {}", tail(&e.path)));
+        }
+    }
+    wrong
+}
+
+/// The scenes [`every_text_reads_on_what_is_behind_it`] looks at besides the style's own ("thieves"): a few of
+/// each surface, as drawing every scene takes over a minute.
+const LOOKED_AT: &[&str] = &[
+    "states",
+    "few-rows",
+    "unavailable",
+    "error",
+    "pane-error",
+    "info-limit",
+    "files-long-path",
+    "too-big",
+    "columns-menu",
+    "main-menu-torrent",
+    "row-menu-why",
+    "rename-file",
+    "place-menu",
+    "folders-a",
+    "clash-many",
+    "add-note",
+    "add-refused",
+    "add-failed-two",
+    "palette-empty",
+    "copy-status",
+    "notices",
+    "notice-sentence-paths",
+    "records-unreadable",
+    "connecting",
+    "outdated",
+    "reach-notice",
+    "settings-folder-gone",
+    "settings-long-path",
+    "settings-network-reach-local-network",
+    "settings-refused",
+    "settings-no-default",
+    "settings-presets",
+    "settings-replace",
+    "settings-palette",
+    "settings-theme-menu",
+    "settings-icons",
+    "settings-icon-row-mixed",
+    "settings-customize-picker",
+];
+
+/// Every text reads on what's drawn behind it, and none lies on the poster's red or off-white.
+#[test]
+fn every_text_reads_on_what_is_behind_it() {
+    fn looked_at<W>(scenes: &'static [Scene<W>]) -> &'static [Scene<W>] {
+        let some = scenes.iter().filter(|(name, _)| name.contains("thieves") || LOOKED_AT.contains(name));
+        some.map(|(name, set)| (*name, *set)).collect::<Vec<_>>().leak()
+    }
+    let (main, settings) = (looked_at(crate::scenes::MAIN), looked_at(crate::scenes::SETTINGS));
+    let names: BTreeSet<_> = main.iter().map(|s| s.0).chain(settings.iter().map(|s| s.0)).collect();
+    assert!(LOOKED_AT.iter().all(|name| names.contains(name)), "every scene named is there");
+    let mut wrong = super::grounds::wrong_in(main, main_window, &THIEVES, |scene, rt, wrong| {
+        wrong.extend(unread(rt).into_iter().map(|what| format!("{scene}: {what}")));
+    });
+    wrong.extend(super::grounds::wrong_in(settings, settings_window, &THIEVES, |scene, rt, wrong| {
+        wrong.extend(unread(rt).into_iter().map(|what| format!("{scene}: {what}")));
+    }));
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
 }
