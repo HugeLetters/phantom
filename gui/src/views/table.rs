@@ -15,7 +15,7 @@ use rune::{Align, BoolHandler, Cursor, Drag, El, Phase, PointerHandler, Tx, el, 
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Bar, Cut, Ground, Place, ProgressData, Role, Shape, Table, TableColumn, Text, Tone, Ui};
+use crate::ui::{Bar, Cut, Ground, Place, ProgressData, Role, Shape, Table, TableColumn, Text, Tone, Ui, Way};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -137,8 +137,8 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 // Nothing to show until the torrent's info arrives.
                 (_, None) => cui.text(Role::Value, "–").column().quiet().in_cell(),
                 ("size", Some(c)) => cui.text(Role::Value, &display::bytes(c.size_bytes)).column().in_cell(),
-                ("down", _) => cui.text(Role::Value, &speed(t.download_bytes_per_sec)).column().in_cell(),
-                ("up", _) => cui.text(Role::Value, &speed(t.upload_bytes_per_sec)).column().in_cell(),
+                ("down", _) => cui.speed(Way::Down, speed(t.download_bytes_per_sec).as_deref()),
+                ("up", _) => cui.speed(Way::Up, speed(t.upload_bytes_per_sec).as_deref()),
                 ("peers", _) => cui.text(Role::Value, &t.live_peers.to_string()).column().in_cell(),
                 _ => {
                     let eta = t.eta().map(display::duration).unwrap_or_else(|| "–".into());

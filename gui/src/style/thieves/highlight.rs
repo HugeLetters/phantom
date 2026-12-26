@@ -470,14 +470,16 @@ mod tests {
         }
     }
 
-    /// On a panel the band covers its row to where the last column's text ends, at any height of the row.
+    /// On a panel the band covers its row to where the last column's text ends, down to the foot of its letters.
     #[test]
     fn a_band_on_a_panel_covers_the_last_columns_text() {
         let (w, h) = (600.0, 28.0);
-        let text = w - crate::style::Spacing::phantom().cell_pad;
+        // Its letters end at least 6 points over the row's foot.
+        let (text, foot) = (w - crate::style::thieves::CELL_PAD, h - 6.0);
         for seed in 0..64 {
             let b = band(w, h, seed, BLACK);
-            assert!(b[2][0].min(b[3][0]) >= text + 1.0, "seed {seed}: a text ending at {text} runs off {b:?}");
+            let end = b[2][0] + (b[3][0] - b[2][0]) * (foot - b[2][1]) / (b[3][1] - b[2][1]);
+            assert!(b[2][0].min(end) >= text + 1.0, "seed {seed}: a text ending at {text} runs off {b:?}");
         }
     }
 

@@ -34,6 +34,7 @@ mod scroll_fade;
 mod sentence;
 mod sheet;
 mod signs;
+pub mod speed;
 mod status;
 pub mod surface;
 mod table;
@@ -90,6 +91,7 @@ pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 #[cfg(test)]
 pub(crate) use signs::has_sign;
 pub(crate) use signs::signed_size;
+pub use speed::{SpeedData, Way};
 pub use status::Tone;
 #[cfg(test)]
 pub use surface::Level;

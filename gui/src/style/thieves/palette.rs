@@ -48,6 +48,13 @@ pub fn bare_shard() -> Color {
 pub fn cyan() -> Color {
     hex("#3fe0f0")
 }
+/// The slab under a speed.
+pub fn speed_down() -> Color {
+    hex("#4fe3e3")
+}
+pub fn speed_up() -> Color {
+    hex("#ff5ec4")
+}
 /// A shortcut hint's letters on their red chips.
 pub fn white() -> Color {
     hex("#ffffff")

@@ -1,17 +1,52 @@
 //! The two lists' parts a style draws itself: a file that's off, the speeds, the column titles. Phantom's look
 //! is what it was before they were parts, to the pixel; Phantom Thieves' is grey, on plates, on a band.
 
-use rune::Runtime;
+use rune::{El, Env, Runtime, el, row};
 
 use super::wired::in_style_with;
 use super::*;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
 use crate::style::{Look, Style, ThemeHalf};
-use crate::ui::{Ground, Role, Tone, Ui};
+use crate::ui::{Ground, Role, Tone, Ui, Way};
 
 fn ui(style: &'static dyn Style) -> Ui {
     Look::build(&ThemeHalf::defaults(style)).ui
+}
+
+struct Drawn {
+    ui: Ui,
+    draw: fn(&Drawn) -> El,
+}
+
+fn drawn(style: &'static dyn Style, scale: f32, draw: fn(&Drawn) -> El) -> Runtime<Drawn> {
+    let view = |s: &Drawn, _: &mut rune::Cx<Drawn>| el().key("root").w_full().h_full().child((s.draw)(s));
+    let mut rt = Runtime::new(Drawn { ui: ui(style), draw }, view, (420.0, 90.0), Env { system_dark: true, scale });
+    settle(&mut rt);
+    rt
+}
+
+/// Whether two ways to draw a thing come to the same pixels, some of them not blank.
+fn alike(ours: fn(&Drawn) -> El, before: fn(&Drawn) -> El) {
+    for scale in [1.0, 2.0] {
+        let [ours, before] = [ours, before].map(|draw| {
+            let mut rt = drawn(&PHANTOM, scale, draw);
+            rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec()
+        });
+        assert!(before.chunks(4).any(|p| p != &before[..4]), "something is drawn");
+        assert!(ours == before, "at {scale}");
+    }
+}
+
+#[test]
+fn phantoms_speeds_are_its_figures() {
+    alike(
+        |s| row().gap(8.0).child(s.ui.speed(Way::Down, Some("68.0 MiB/s"))).child(s.ui.speed(Way::Up, None)),
+        |s| {
+            let figure = |t: &str| s.ui.text(Role::Value, t).column().in_cell();
+            row().gap(8.0).child(figure("68.0 MiB/s")).child(figure("–"))
+        },
+    );
 }
 
 /// Grey is what's off, in either list's row: every kind of text, but an error's red stays.
@@ -103,4 +138,53 @@ fn an_off_files_bar_is_grey() {
     let at = cell(&rt, "files", 1, "progress");
     assert!(share(&mut rt, at, palette::off_text()) > 0.05, "as grey on the red band");
     assert_eq!(share(&mut rt, at, palette::deep_red()), 0.0);
+}
+
+/// Down and up at once, one of them the chosen row.
+fn busy(down: u64) -> Runtime<Phantom> {
+    let t = |id, name| TorrentInfo { download_bytes_per_sec: down, upload_bytes_per_sec: 3 << 19, ..torrent(id, name) };
+    let idle = TorrentInfo { status: Status::Paused, download_bytes_per_sec: 0, ..torrent(3, "Idle") };
+    let mut rt = in_style_with(&THIEVES, MemoryService::new().with_torrents(vec![t(1, "One"), t(2, "Two"), idle]));
+    rt.update(|s, _| s.table.select("2"));
+    settle(&mut rt);
+    settle(&mut rt);
+    rt
+}
+
+#[test]
+fn a_speed_lies_on_its_plate_but_on_the_red_band() {
+    let mut rt = busy(68 << 20);
+    for (id, plates) in [(1, [true, false, false, true]), (2, [false; 4]), (3, [false; 4])] {
+        for (i, (column, color)) in
+            [("down", palette::speed_down()), ("down", palette::speed_up()), ("up", palette::speed_down()), ("up", palette::speed_up())]
+                .into_iter()
+                .enumerate()
+        {
+            let at = cell(&rt, "table", id, column);
+            assert_eq!(share(&mut rt, at, color) > 0.1, plates[i], "torrent {id}, {column}, {color:?}");
+        }
+    }
+    let totals = rect(&rt, "/totals");
+    assert_eq!(share(&mut rt, totals, palette::speed_down()), 0.0, "none in the status bar");
+}
+
+/// The widest speed is whole on its plate, which stays off the size before it.
+#[test]
+fn the_widest_speed_fits_on_its_plate() {
+    for (down, words) in [((1 << 30) - (100 << 10), "1023.9 MiB/s"), (100 << 20, "100.0 MiB/s")] {
+        let rt = busy(down);
+        let elements = rt.elements();
+        let speed = elements
+            .iter()
+            .find(|e| e.path.contains("rows/1/") && e.path.contains("/down/") && e.text.as_deref() == Some(words))
+            .expect(words);
+        let plate = elements[speed.parent.expect("a plate")].rect;
+        assert!(!speed.text_cut, "{words} is cut: {:?} on {plate:?}", speed.rect);
+        let size = elements
+            .iter()
+            .filter(|e| e.path.contains("rows/1/") && e.path.contains("/size/") && e.text.is_some())
+            .map(|e| e.rect[0] + e.rect[2])
+            .fold(0.0, f32::max);
+        assert!(plate[0] - size > 2.5, "{words}: the plate starts at {}, the size ends at {size}", plate[0]);
+    }
 }
