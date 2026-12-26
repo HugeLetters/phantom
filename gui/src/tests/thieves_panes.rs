@@ -292,3 +292,16 @@ fn a_line_parts_two_rows() {
         assert!(seen >= 3, "{list}: {seen} rows");
     }
 }
+
+/// Files and Info are plain words in the style's rounded face, in full strength both: grey means Off.
+#[test]
+fn the_panes_tabs_are_off_white() {
+    let rt = window((960.0, 640.0), 100);
+    let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&THIEVES)).ui;
+    let ink = |ground| ui.on(ground).text(crate::ui::Role::Text, "Info").ink();
+    for (label, ink) in [("Files", ink(crate::ui::Ground::Chosen)), ("Info", ink(crate::ui::Ground::Panel))] {
+        let tab = rt.elements().into_iter().find(|e| !e.exiting && e.path.contains("tab-") && e.text.as_deref() == Some(label));
+        let tab = tab.unwrap_or_else(|| panic!("no {label}"));
+        assert_eq!(tab.text_color, Some(ink), "{label}");
+    }
+}

@@ -127,7 +127,7 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
 - **Status bar:** a black band out to the window's sides and foot, its rim stepping up a third of the way along.
 - **Settings' rows:** a black plate each in the same rim, cut on the slant, a little different for each.
 - **Settings' tabs:** a black plate each, stepping up and down in one off-white edge, with no line between two.
-  The one shown is red. On a panel (Files and Info) tabs have no plate.
+  The one shown is red. On a panel (Files and Info) tabs have no plate and no line under them.
 - **The details pane's name:** black ransom letters on a slanted off-white plate, which reaches past them and
   takes no room.
 
