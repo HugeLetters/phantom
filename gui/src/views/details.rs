@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, Cut, Ground, PanelPlace, Place, ProgressData, Role, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
+use crate::ui::{Bar, Cut, Ground, PanelPlace, Place, ProgressData, Role, TABLE_ROOM, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -424,10 +424,6 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     s.mounted.offer(crate::commands::OnFiles::ALL);
     let cui = ui.clone();
     let rui = ui.clone();
-    // The room past the list's edges, where the look's style draws past them: an empty column
-    // each side, outside the pane, as the torrent list has.
-    let bleed = ui.table_room();
-    let room = |id: &str| TableColumn::new(id, "").width(bleed).min(bleed).max(bleed).resizable(false);
     let table = Table::new(
         |s: &Phantom| &s.pane.files,
         |s: &mut Phantom| &mut s.pane.files,
@@ -439,16 +435,12 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         let width = ui.column_width(&column, own);
         column.width(width).sortable()
     };
-    let mut columns = vec![
+    let columns = [
         TableColumn::new("path", "File").flex(3.0).min(160.0).sortable(),
         column(TableColumn::new("progress", "Progress"), 150.0).min(110.0).max(260.0),
         column(TableColumn::new("size", "Size").align(Align::End), 84.0).min(70.0),
         column(TableColumn::new("priority", "Priority"), 72.0).min(60.0),
     ];
-    if bleed > 0.0 {
-        columns.insert(0, room(ROOM_LEFT));
-        columns.push(room(ROOM_RIGHT));
-    }
     let table = table
         .cell(move |s: &Phantom, i, column| {
             let f = &files(s)[i];
@@ -458,7 +450,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
             let on = plain.on(if s.pane.files.is_selected(&index.to_string()) { Ground::Chosen } else { plain.ground() });
             let cui = on.off(f.priority == Priority::Off);
             match column {
-                ROOM_LEFT | ROOM_RIGHT => plain.cell(el(), Align::Start),
+                room if TABLE_ROOM.contains(&room) => plain.cell(el(), Align::Start),
                 "path" if s.placing.rename.as_ref().is_some_and(|r| r.index == index && Some(r.id) == pane_id(s)) => {
                     cui.cell(file_rename_field(s, &cui), Align::Start)
                 }
@@ -544,6 +536,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         .min_h(0.0)
         .on_key(|s: &mut Phantom, ev: &rune::KeyEvent, tx: &mut Tx| shortcuts::on_file_key(s, ev, tx))
         .on_focus_within_change(|s: &mut Phantom, within, _: &mut Tx| s.screen.files_focused = within);
+    let bleed = ui.table_room();
     if bleed > 0.0 {
         // The table reaches the room past the pane each side; its own viewport, as wide, clips the
         // rows as they scroll.
@@ -552,11 +545,6 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         list.child(table.grow(1.0).min_h(0.0))
     }
 }
-
-/// The empty columns past the Files list's edges, where the look leaves room there
-/// ([`crate::style::Spacing::list_bleed`]).
-const ROOM_LEFT: &str = "room-left";
-const ROOM_RIGHT: &str = "room-right";
 
 /// The torrent whose files the pane shows.
 fn pane_id(s: &Phantom) -> Option<proto::TorrentId> {

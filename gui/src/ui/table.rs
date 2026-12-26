@@ -16,6 +16,9 @@ pub(crate) const TOGGLE_BUTTON: (f32, f32) = (24.0, 20.0);
 /// How much of the toggle shows while it is disabled, as the kit's neutral button does.
 pub(super) const DISABLED: f32 = 0.5;
 
+/// The ids of the empty columns at a table's left and right ends ([`Ui::table`]): a screen's cell there is empty.
+pub const TABLE_ROOM: [&str; 2] = ["room-left", "room-right"];
+
 impl Text<'_> {
     /// As a table's cell shows it: one line, its end cut where the column is narrower, whole on hover.
     pub fn in_cell(self) -> El {
@@ -32,8 +35,14 @@ impl Ui {
     /// It has `columns`, their titles the look's texts ([`Role::Column`]) over the look's background for them
     /// ([`Backing::Header`]), as `state`, the table's, says it's sorted. The rest of a header is the table's:
     /// the sort mark, in the titles' ink, its press, and what a screen reader hears.
+    ///
+    /// Where the look leaves room past the list's edges or steps its rows, an empty column at each end
+    /// ([`TABLE_ROOM`]) is that room, in the header and in every row, so both divide the same width.
     pub fn table<S: 'static>(&self, s: &S, state: &TableState, mut table: Table<S>, columns: impl IntoIterator<Item = TableColumn>) -> El {
-        for column in columns {
+        let [left, right] = self.table_ends();
+        let end =
+            |id: &str, width: f32| (width > 0.0).then(|| TableColumn::new(id, "").width(width).min(width).max(width).resizable(false));
+        for column in end(TABLE_ROOM[0], left).into_iter().chain(columns).chain(end(TABLE_ROOM[1], right)) {
             if !column.title().is_empty() {
                 let title = self.text(Role::Column, column.title());
                 let sorted = state.sort().is_some_and(|(by, _)| by == column.id());
@@ -67,10 +76,15 @@ impl Ui {
         if bleed > 0.0 { bleed.max(2.0 * self.spacing.cell_pad) } else { 0.0 }
     }
 
-    /// The room for the content of a row's cell in the column that takes what the others leave (Name, File),
-    /// `column` wide as laid out last: less the cell's padding, and what the style's rows step by.
+    /// How wide the empty column at each end of a table is ([`Ui::table`]): the room past the list's edge, and at the
+    /// right the room its rows step into ([`crate::style::Spacing::row_step`]). None where it's 0.
+    pub fn table_ends(&self) -> [f32; 2] {
+        [self.table_room(), self.table_room() + self.spacing.row_step]
+    }
+
+    /// The room for a cell's content in a column `column` wide as laid out last: less the cell's padding.
     pub fn cell_room(&self, column: f32) -> f32 {
-        column - 2.0 * self.spacing.cell_pad - self.spacing.row_step
+        column - 2.0 * self.spacing.cell_pad
     }
 
     /// The kit's table style, with the look's row and header heights and cell padding.

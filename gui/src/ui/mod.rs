@@ -97,7 +97,7 @@ pub use status::Tone;
 pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfacePlace, SurfaceWiring};
 pub(crate) use table::TOGGLE_BUTTON;
-pub use table::{Table, TableColumn};
+pub use table::{TABLE_ROOM, Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle};

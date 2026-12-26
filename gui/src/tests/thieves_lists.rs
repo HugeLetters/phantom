@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use rune::{Align, El, Env, Runtime, el, row};
 use rune_kit::{SortDir, TableState, TableStyle};
 
-use super::wired::in_style_with;
+use super::wired::{every_style, in_style_with};
 use super::*;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
@@ -280,6 +280,66 @@ fn the_column_titles_are_whole() {
                     }
                 }
                 assert!(drawn >= columns.len().min(shown), "{list} at {width}: {drawn}");
+            }
+        }
+    }
+}
+
+/// In both lists, in every style, at any width and sorted by any column, a title lies on the edge its column's
+/// content does, and the column is as wide in a row as in the header: a row has only stepped to the right.
+#[test]
+fn each_column_title_lies_on_its_columns_edge() {
+    // The furthest a row stands from the list's edge at rest.
+    const STEP: f32 = 7.0;
+    let lists = [
+        ("table", 1..2, &["name", "progress", "status", "size", "down", "up", "peers", "eta"][..]),
+        ("files", 0..3, &["path", "progress", "size", "priority"]),
+    ];
+    for style in every_style() {
+        let mut rt = album(style);
+        let ui = ui(style);
+        let (pad, step) = (ui.spacing().cell_pad, ui.spacing().row_step.min(STEP));
+        for width in [640.0, 960.0] {
+            rt.set_viewport((width, 600.0), 2.0);
+            for (list, rows, columns) in &lists {
+                for sorted in std::iter::once(None).chain(columns.iter().map(Some)) {
+                    rt.update(|s, _| {
+                        let shown = if *list == "table" { &mut s.table } else { &mut s.pane.files };
+                        match sorted {
+                            Some(column) => shown.set_sort(*column, SortDir::Descending),
+                            None => shown.clear_sort(),
+                        }
+                    });
+                    settle(&mut rt);
+                    settle(&mut rt);
+                    let elements = rt.elements();
+                    let shown =
+                        |column: &&&str| elements.iter().any(|e| !e.exiting && e.path.ends_with(&format!("{list}/header/{column}")));
+                    let shown: Vec<_> = columns.iter().filter(shown).collect();
+                    assert!(shown.len() > 3, "{list} at {width}: {shown:?}");
+                    for column in shown {
+                        let what = format!("{list}/{column}, by {sorted:?}, {width} wide, in {}", style.id());
+                        let header = format!("{list}/header/{column}");
+                        let [x, _, w, _] = rect(&rt, &header);
+                        if *list == "table" {
+                            let [grip, _, wide, _] = rect(&rt, &format!("grips/{column}"));
+                            assert!((grip - x).abs() < 0.1 && (wide - w).abs() < 0.1, "{what}: its grip is at {grip}, {wide} wide");
+                        }
+                        let title = elements.iter().filter(|e| !e.exiting && e.path.contains(&format!("{header}/inner")));
+                        let title = title.filter(|e| e.text.is_some() || e.path.ends_with("/sort")).map(|e| e.rect);
+                        let (from, to) = title.fold((f32::MAX, f32::MIN), |(from, to), r| (from.min(r[0]), to.max(r[0] + r[2])));
+                        let at_end = matches!(*column, "size" | "down" | "up" | "peers" | "eta");
+                        let off = if at_end { to - (x + w - pad) } else { from - (x + pad) };
+                        // A boxed letter stands a little inside its box.
+                        assert!(off.abs() < 2.0, "{what}: the title is {off} off the header's edge");
+                        for row in rows.clone() {
+                            let [cell, _, wide, _] = cell(&rt, list, row, column);
+                            assert!((wide - w).abs() < 0.1, "{what}: {w} wide in the header, {wide} in row {row}");
+                            let stepped = cell - x;
+                            assert!((-0.1..=step + 0.1).contains(&stepped), "{what}: row {row} is {stepped} off its title");
+                        }
+                    }
+                }
             }
         }
     }

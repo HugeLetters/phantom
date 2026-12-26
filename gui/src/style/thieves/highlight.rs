@@ -18,7 +18,7 @@
 //! - **off**: no hover.
 //!
 //! The rows of a list that selects several also step right at random (0–7 points), as the game's
-//! lists do: the whole row, its figures too, so its right end gives up the room it steps.
+//! lists do: the whole row, its figures too, into the room its table keeps empty at its right end.
 //!
 //! What a row or an item draws stays inside its box, or its list's edges would cut it flat (the user,
 //! `131fadb7`: it mustn't look clipped), but for the slam's overshoot. On a panel the band's right end goes on
@@ -54,7 +54,7 @@ const KICK: Spring = Spring { omega: std::f32::consts::TAU / 0.28, zeta: 0.55 };
 const NUDGE: f32 = 8.0;
 /// How far the steps go: five levels from 0 to this.
 const STEP: f32 = 7.0;
-/// What a row that steps takes from its cells: its step and the hover's, each side of them together.
+/// The room a table keeps for a row to step into: its step and the hover's.
 pub(super) const ROW_STEP: f32 = STEP + NUDGE;
 /// How far past its place's ends a row that steps reaches: further than it ever steps, overshoot and all.
 const REACH: f32 = ROW_STEP + 5.0;
@@ -412,16 +412,16 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
     // The keyboard focus is the shard (a segment's and a tab's, the sliver), never Rune's ring.
     let content = if h.indicator { content } else { content.no_focus_ring() };
     match h.shape {
-        // The whole row steps, its right end giving the room back (SPEC: "Rows: step right at random
-        // per row"), so its figures step with its name. The room at each end is an element of its own,
-        // whose width Rune lays out again without the view, as it can't a padding. The content reaches
+        // The whole row steps, over the empty room at its table's right end (SPEC: "Rows: step right at random
+        // per row"), so its figures step with its name, and its cells stay as wide as the header's. The room at
+        // each end is an element of its own, whose width Rune lays out again without the view, as it can't a padding. The content reaches
         // past both ends of its place, so it takes the pointer all over it however far it has stepped.
         Shape::Row if steps => {
             let end = |room: &Live<f32>| {
                 let end = el().instant_changes();
                 if on_its_way { end.live_width(room) } else { end.w(room.get()) }
             };
-            let content = content.mx(-REACH).px(REACH).grow(1.0).instant_changes();
+            let content = content.ml(-REACH).pl(REACH).mr(-ROW_STEP).grow(1.0).instant_changes();
             let place = rune::row().w_full().instant_changes().a11y_clip();
             let place = match content.key_ref() {
                 Some(key) => place.key(key.to_owned()),
