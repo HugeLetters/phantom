@@ -109,6 +109,7 @@ impl Style for Thieves {
                 row_step: highlight::ROW_STEP,
                 join_cell: button::JOIN,
                 tail: float::TAIL,
+                note: float::NOTE,
                 field_text: field::TEXT,
                 field_margin: field::MARGIN,
                 ..parent.spacing

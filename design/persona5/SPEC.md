@@ -158,11 +158,11 @@ What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the ap
 menus are still a straight black box in an off-white line, and a hover tooltip a straight off-white slip.
 
 - **Popover** (`866a207c` option 1): the [paper](#paper) at raggedness 1, over a hard black shadow 8 right and 7 down.
-  The notices' has a tail to the bar, 32 points wide and 18 long, in the same rim, and grows up from it; the color
+  The notices' has a tail to the bar, 32 points wide and 18 long, in the same rim, its tip over the mark of the bar's notice, and grows up from it; the color
   picker's has none.
 - **Slip** (`a8304e36`, with no pointer), under a control for a tooltip or a refusal: off-white, torn every 9 points
   by up to 1.4, tilted 0.03 rad up to the right, over a hard black shadow 3 off. Black text; a refusal's error icon is
-  red, and nothing else is.
+  red, and nothing else is. Its words wrap at 340 points.
 - **Coming:** the popover pops out of its tail from 0.6 of its size in 0.28 s, past it and back; the slip drops 6
   points and turns from 0.09 rad in 0.26 s. Both fade in over 0.06 s.
 - **Going:** both fade in 0.12 s, the popover shrinking by 6 %. With Reduce Motion they come and go at once.

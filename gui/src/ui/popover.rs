@@ -14,9 +14,6 @@ use super::{Float, Ground, Icon, Role, Ui, note_words};
 
 /// How long the pointer rests on an [`explained`](Ui::explained) control before its tooltip shows.
 const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
-/// The widest a note gets before its text wraps; its space either side of the text is the look's
-/// `s5`.
-const MAX_WIDTH: f32 = 320.0;
 /// The error icon of a [refusal](Ui::refusal), in points.
 const ICON: f32 = 14.0;
 
@@ -99,7 +96,7 @@ impl Ui {
     fn refusal(&self, key: &str, message: &str) -> El {
         // The text keeps the room it had before the icon came.
         let line = self.refusal_line(format!("{key}-icon"), None, message, Some(3));
-        self.tip_body(key, line, MAX_WIDTH + ICON + self.spacing.s3)
+        self.tip_body(key, line, self.spacing.note + ICON + self.spacing.s3)
     }
 
     /// A [refusal](Self::refusal)'s line without a surface: the error icon (keyed `icon_key`) before
@@ -121,10 +118,10 @@ impl Ui {
         row().gap(self.spacing.s3).center_y().child(mark).child(message)
     }
 
-    /// A tooltip's words, in the text's own color, as wide as they are up to [`MAX_WIDTH`].
+    /// A tooltip's words, in the text's own color, as wide as they are up to the style's `note`.
     /// No tint and no error color: it says what's so, it isn't an alarm.
     fn tooltip(&self, key: &str, message: &str) -> El {
-        self.tip_body(key, self.text(Role::Text, message).build().max_lines(3), MAX_WIDTH)
+        self.tip_body(key, self.text(Role::Text, message).build().max_lines(3), self.spacing.note)
     }
 
     fn tip_body(&self, key: &str, line: El, widest: f32) -> El {

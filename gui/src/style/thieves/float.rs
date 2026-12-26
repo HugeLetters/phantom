@@ -5,7 +5,7 @@
 use rune::{Color, El, Shadow, Shape};
 
 use super::backdrop::kept;
-use super::palette::{black, error_on_paper, paper, raised_muted, slip_muted};
+use super::palette::{black, error_on_paper, paper, raised_muted, red, slip_muted};
 use super::paper::{Edge, Paper, RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved};
 use super::surface;
@@ -16,6 +16,10 @@ use crate::ui::{BackdropData, Float, Ui};
 pub const CLOSES: f32 = 0.12;
 /// How far the popover's tail reaches below it, its rim included.
 pub const TAIL: f32 = 20.0;
+/// How wide a slip's words get: as many letters to a line as Phantom's, which are narrower.
+pub const NOTE: f32 = 340.0;
+/// Where the tail's tip is, from the popover's left end: over the mark of the bar's notice.
+const TIP: f32 = 18.0;
 /// How far apart a slip's bends are.
 const TORN: f32 = 9.0;
 /// How a slip lies.
@@ -27,6 +31,7 @@ pub fn raised(tokens: Tokens) -> Tokens {
     let mut t = boxed(surface::tokens(tokens), black(), paper(), 8.0);
     let c = &mut t.kit.c;
     (c.text_weak, c.text_muted, c.text_faint) = (raised_muted(), raised_muted(), raised_muted());
+    c.danger.icon = red();
     t
 }
 
@@ -90,7 +95,7 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
     let el = match kind {
         // It grows from its tail's tip, near its left end, or from its middle.
         Float::Popover { tail } => {
-            let (x, y) = if tail { (0.06, 1.0) } else { (0.5, 0.5) };
+            let (x, y) = if tail { (0.045, 1.0) } else { (0.5, 0.5) };
             el.origin(x, y).scale((0.6 + 0.4 * snap(u / COMES)) * (1.0 - 0.06 * gone))
         }
         Float::Tip => {
@@ -121,7 +126,7 @@ fn cut(w: f32, h: f32, every: f32, seed: u32, up_from: Option<f32>) -> Paper {
 fn sheet(w: f32, h: f32, seed: u32, tail: bool) -> Shape {
     // One with a tail grows up from it.
     let outline = cut(w, h, Edge::EVERY, seed, tail.then_some(h)).outline();
-    let point = [[8.0, h - 4.0], [40.0, h - 4.0], [24.0, h + 18.0]];
+    let point = [[TIP - 16.0, h - 4.0], [TIP + 16.0, h - 4.0], [TIP, h + 18.0]];
     let shape = Shape::new().fill(moved(&outline.face, 8.0, 7.0), black());
     let shape = if tail { shape.fill(inflate(&point, RIM), paper()) } else { shape };
     let shape = shape.fill(inflate(&outline.face, RIM / 2.0), black());
