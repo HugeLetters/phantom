@@ -167,6 +167,7 @@ impl Draws {
             backdrop: self
                 .backdrop
                 .then(|| Rc::new(|_: &Ui, _: &crate::ui::BackdropData, el: rune::El| el) as crate::ui::backdrop::Backdrop),
+            divider: None,
         };
         let screens = ScreenOverrides {
             details: self.details.then(|| Rc::new(|_: &Phantom, _: &Ui, _: &TorrentInfo, _| rune::el()) as DetailsScreen),

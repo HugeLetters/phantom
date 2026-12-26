@@ -12,7 +12,7 @@ use super::wired::every_style;
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::setting::{Setting, Values};
 use crate::style::{Built, Look, Style, ThemeHalf, phantom::PHANTOM};
-use crate::ui::{BackdropData, Backing, Ground, Ui, WindowPlace};
+use crate::ui::{BackdropData, Backing, Ground, PanelPlace, Ui, WindowPlace};
 
 thread_local! {
     /// Each background [`Rimmed`] drew: its key, what for, and its ground.
@@ -77,8 +77,8 @@ fn both_windows_draw_their_backgrounds_through_the_slot() {
     let of = |all: &BTreeMap<String, (Backing, Ground)>, key: &str| *all.get(key).unwrap_or_else(|| panic!("{key} in {all:?}"));
     let main = drawn(&mut main_window(scene(MAIN, "thieves-details"), &RIMMED));
     assert_eq!(of(&main, "app"), (Backing::Window(WindowPlace::Main), Ground::Main));
-    assert_eq!(of(&main, "list"), (Backing::Panel, Ground::Panel));
-    assert_eq!(of(&main, "details"), (Backing::Panel, Ground::Panel));
+    assert_eq!(of(&main, "list"), (Backing::Panel(PanelPlace::List), Ground::Panel));
+    assert_eq!(of(&main, "details"), (Backing::Panel(PanelPlace::Details), Ground::Panel));
     let settings = drawn(&mut settings_window(scene(SETTINGS, "thieves-settings-appearance"), &RIMMED));
     assert_eq!(of(&settings, "settings-sheet"), (Backing::Window(WindowPlace::Settings), Ground::Main));
     for card in ["themes-card", "app-icon-card", "zoom-card"] {
@@ -103,6 +103,7 @@ fn a_style_drawing_around_its_backgrounds_moves_nothing() {
 /// A panel on a window that counts its presses.
 struct Window {
     ui: Ui,
+    place: PanelPlace,
     bleeds: bool,
     presses: Cell<u32>,
 }
@@ -111,7 +112,7 @@ const AT: (f32, f32) = (40.0, 40.0);
 const SIZE: (f32, f32) = (200.0, 120.0);
 
 fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
-    let panel = s.ui.panel("panel", s.bleeds, |_| el().size(SIZE.0, SIZE.1));
+    let panel = s.ui.panel("panel", s.place, s.bleeds, |_| el().size(SIZE.0, SIZE.1));
     let panel = el().absolute(AT.0, AT.1).w(SIZE.0).child(panel);
     el().key("root").w_full().h_full().on_press(|s: &mut Window| s.presses.set(s.presses.get() + 1)).child(panel)
 }
@@ -119,11 +120,11 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
 #[test]
 fn in_every_style_a_panel_covers_its_box_and_takes_no_pointer() {
     for style in every_style().chain([&RIMMED as &'static dyn Style]) {
-        for bleeds in [false, true] {
-            let at = format!("{}, bleeds {bleeds}", style.id());
+        for (place, bleeds) in [PanelPlace::List, PanelPlace::Details].into_iter().flat_map(|place| [(place, false), (place, true)]) {
+            let at = format!("{}, {place:?}, bleeds {bleeds}", style.id());
             let ui = Look::build(&ThemeHalf::defaults(style)).ui;
             let round = ui.tokens().radius.md.ceil();
-            let window = Window { ui, bleeds, presses: Cell::new(0) };
+            let window = Window { ui, place, bleeds, presses: Cell::new(0) };
             let mut rt = Runtime::new(window, view, (280.0, 200.0), Env { system_dark: true, scale: 1.0 });
             rt.frame(0.0);
             settle(&mut rt);
@@ -155,13 +156,14 @@ fn in_every_style_a_panel_covers_its_box_and_takes_no_pointer() {
     }
 }
 
-/// Phantom with a room between a card's rows and a taller divider.
+/// Phantom with a room between a card's rows and under the toolbar, and a taller divider.
 struct Roomy;
 
 static ROOMY: Roomy = Roomy;
 
 const CARD_GAP: f32 = 9.0;
 const DIVIDER: f32 = 20.0;
+const UNDER_TOOLBAR: f32 = 4.0;
 
 impl Style for Roomy {
     fn id(&self) -> &'static str {
@@ -180,6 +182,7 @@ impl Style for Roomy {
         let mut built = PHANTOM.build(settings);
         built.spacing.card_gap = CARD_GAP;
         built.spacing.divider = DIVIDER;
+        built.spacing.under_toolbar = UNDER_TOOLBAR;
         built
     }
 }
@@ -209,7 +212,8 @@ fn a_styles_card_gap_sets_its_rows_apart() {
     }
 }
 
-/// The pane is laid out with the style's divider: the list, the divider and the pane fill the body.
+/// The pane is laid out with the style's divider: the list, the divider and the pane fill the body, which starts
+/// the style's room under the toolbar.
 #[test]
 fn a_styles_divider_is_the_one_the_pane_leaves_room_for() {
     let mut rt = main_window(scene(MAIN, "thieves-details"), &ROOMY);
@@ -222,5 +226,7 @@ fn a_styles_divider_is_the_one_the_pane_leaves_room_for() {
     let (body, list, divider, pane) = (rect("body"), rect("list"), rect("divider"), rect("details"));
     assert_eq!(divider[3], DIVIDER);
     assert!((list[3] + divider[3] + pane[3] - body[3]).abs() < 0.5, "{list:?} {divider:?} {pane:?} in {body:?}");
+    let toolbar = rect("toolbar");
+    assert_eq!((toolbar[1] + toolbar[3] + UNDER_TOOLBAR, body[1]), (list[1], list[1]), "the room under the toolbar");
     assert!(list[3] >= crate::model::layout::LIST_MIN - 0.01, "the list keeps its least: {list:?}");
 }

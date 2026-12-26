@@ -24,6 +24,17 @@ pub fn black() -> Color {
 pub fn paper() -> Color {
     hex("#f4f2ec")
 }
+/// The poster behind a window: its wall, the wall's shadows and its off-white shard, a step darker than
+/// [`paper`], which lies on it.
+pub fn poster_red() -> Color {
+    hex("#8a0009")
+}
+pub fn poster_shade() -> Color {
+    hex("#720007")
+}
+pub fn shard() -> Color {
+    hex("#e4e1da")
+}
 pub fn cyan() -> Color {
     hex("#3fe0f0")
 }

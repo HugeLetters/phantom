@@ -89,13 +89,15 @@ impl Ui {
         let page = col().w_full().h_full();
         let Some(body) = body else { return window(page) };
         // The tabs centred in the band, level with the traffic lights ([`titlebar`]).
-        let header = col().key("header").w_full().h(HEADER).center().window_drag().child(top);
+        // Over the body, whose rows scroll up to it.
+        let header = col().key("header").w_full().h(HEADER).center().window_drag().child(top).paint_order(1);
         let body = col()
             .key("sheet-body")
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .px(self.spacing.s7)
+            .px(self.spacing.s7.max(self.spacing.margin))
+            .pt(self.spacing.page_top)
             .pb(self.spacing.s7)
             .scroll(ScrollSpec { stick_bottom: false })
             .child(body);

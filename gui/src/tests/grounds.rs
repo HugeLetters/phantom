@@ -121,7 +121,7 @@ pub(super) fn wrong_in<W: 'static>(
     scenes: &'static [Scene<W>],
     open: Open<W>,
     style: &'static dyn Style,
-    check: impl Fn(&str, &Runtime<W>, &mut BTreeSet<String>) + Sync,
+    check: impl Fn(&str, &mut Runtime<W>, &mut BTreeSet<String>) + Sync,
 ) -> BTreeSet<String> {
     let next = AtomicUsize::new(0);
     std::thread::scope(|threads| {
@@ -131,7 +131,7 @@ pub(super) fn wrong_in<W: 'static>(
                 let mut rt = open(*set, style);
                 rt.frame(0.0);
                 settle(&mut rt);
-                check(name, &rt, &mut wrong);
+                check(name, &mut rt, &mut wrong);
             }
             wrong
         };

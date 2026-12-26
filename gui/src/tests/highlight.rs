@@ -198,6 +198,8 @@ fn tabs_view(s: &Tabs, _: &mut rune::Cx<Tabs>) -> El {
     s.locals.begin();
     let ui = s.ui.in_window(&s.locals);
     let tabs = ["Files", "Info", "Peers"].map(|l| Tab { key: format!("tab-{}", l.to_lowercase()), label: l.to_owned() }).into();
+    // As in the app: Settings' on the window, the details pane's on a panel.
+    let ui = ui.on(if s.place == TabsPlace::Pane { Ground::Panel } else { Ground::Main });
     let bar = ui.tab_bar("bar", "Details", s.place, tabs, s.selected, None, |s: &mut Tabs, i| s.selected = i);
     el().key("root").w_full().h_full().child(bar.absolute(20.0, 20.0).w(400.0).h(30.0))
 }
