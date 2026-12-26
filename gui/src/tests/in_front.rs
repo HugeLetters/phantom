@@ -81,7 +81,13 @@ fn a_bar_shows_its_reports_behind_another_app() {
     let (mut window, _) = window("never", &ALL);
     front(&mut window, false);
     window.pass(1.5);
-    let mut before = window.pixels();
+    // The first row's bar, without its number.
+    let bar = |w: &mut Asleep<Phantom>| {
+        let path = w.rt.elements().into_iter().find(|e| !e.exiting && e.path.contains("/rows/0/") && e.path.ends_with("/progress-bar"));
+        let path = path.unwrap_or_else(|| panic!("no bar: {:?}", w.rt.elements().iter().map(|e| &e.path).collect::<Vec<_>>())).path;
+        w.rt.capture_subtree_pixels(&path).expect("the window draws on the CPU").rgba().to_vec()
+    };
+    let mut before = bar(&mut window);
     for percent in [60, 70, 80] {
         window.rt.update(|s, _| {
             let t = &mut s.torrents[0];
@@ -93,7 +99,7 @@ fn a_bar_shows_its_reports_behind_another_app() {
         window.pass(1.0);
         let label = format!("{percent}%");
         assert!(window.rt.elements().iter().any(|e| e.text.as_deref() == Some(&*label)), "{label}");
-        let now = window.pixels();
+        let now = bar(&mut window);
         assert!(now != before, "{label}: the bar moved");
         before = now;
         assert_eq!(window.pass(10.0), 0, "{label}: asleep till the next");
