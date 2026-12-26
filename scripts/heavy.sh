@@ -18,8 +18,9 @@
 # Mac's slot (the Mac stays light: ten agents' overflow once drove it to load 118). The Mac runs
 # only Mac-only commands, and everything when the worker is unreachable (a 3 s probe, remembered
 # for a minute), taken out of use (coordination/remote.off), or can't take the tree (detached HEAD).
-# Whatever runs on the Mac runs at low priority: `taskpolicy -b` (background QoS, efficiency cores)
-# with cargo capped at CARGO_BUILD_JOBS=4 unless set. The worker runs the branch's pushed commit (scripts/remote.sh); a
+# Whatever runs on the Mac runs at low priority: `nice -n 10`, so the person's own apps go first, and
+# on battery `taskpolicy -b` too (background QoS, only the efficiency cores, where one build took over
+# 90 minutes; a slot's run changes over when the charger goes in or out), with cargo capped at CARGO_BUILD_JOBS=4 unless set. The worker runs the branch's pushed commit (scripts/remote.sh); a
 # tree that isn't pushed as it is (uncommitted changes, unpushed commits) goes as a snapshot pushed over
 # ssh to the worker's own clone, never to origin (the repo is public), as a throwaway ref
 # refs/heavy/<branch>-<pid> there, deleted when the run ends (a killed -9 run leaves it: delete it with
@@ -457,10 +458,12 @@ on_mac() {
         from_slot=
         touch "$ticket"
     fi
+    local low_priority=(nice -n 10)
+    [[ $(pmset -g batt 2>/dev/null) == *"'Battery Power'"* ]] && low_priority=(taskpolicy -b nice -n 10)
     for ((s = 1; s <= slots; s++)); do
         # -t 0: don't wait for this slot; 75 (EX_TEMPFAIL) means it's taken. -k: a lock file that's
         # removed keeps nobody out.
-        lockf -k -s -t 0 "$lock.$s" bash -c 'rm -f "$0"; exec "$@"' "$ticket" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" taskpolicy -b "$here/with-timeout.sh" "$@"
+        lockf -k -s -t 0 "$lock.$s" bash -c 'rm -f "$0"; exec "$@"' "$ticket" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" "${low_priority[@]}" "$here/with-timeout.sh" "$@"
         rc=$?
         [ $rc -ne 75 ] && exit $rc
     done
