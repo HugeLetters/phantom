@@ -742,8 +742,8 @@ impl Depth {
 }
 
 /// The folders to watch for torrents, each `(destination, own folder)`: each destination one level
-/// deep and each own folder recursively, nothing else under a destination (#614). A torrent of
-/// one file has no own folder: its destination's level holds its file. A folder already under one
+/// deep and each own folder recursively, nothing else under a destination (#614). A torrent that
+/// is a file has no own folder: its destination's level holds it. A folder already under one
 /// watched recursively isn't watched again (with inotify, the two would share one watch).
 pub fn to_watch<'a>(torrents: impl IntoIterator<Item = (&'a Path, Option<PathBuf>)>) -> BTreeMap<PathBuf, Depth> {
     let mut folders = BTreeMap::new();

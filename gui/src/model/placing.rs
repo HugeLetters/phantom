@@ -3,8 +3,8 @@
 //!
 //! Rename… (one file) turns the file's name in its row into a field, its folder before it, the
 //! part before the extension selected, as the header's does for a torrent (`renaming`): Return or
-//! a click away renames it in its folder, Escape doesn't. The file of a torrent of one file is the
-//! torrent, so its Rename… is the torrent's (Q5). Move to Folder… (files of a torrent of several)
+//! a click away renames it in its folder, Escape doesn't. The file of a torrent that is a file is the
+//! torrent, so its Rename… is the torrent's (Q5). Move to Folder… (files of a torrent that is a folder)
 //! opens Phantom's own list of the torrent's folders (Q7): its own folder first, then those in it,
 //! by their paths, joined by the real folders on disk inside it once the service says which (#1331:
 //! no symlinks, nothing on another volume); New Folder… names one inside the chosen folder, made as
@@ -61,8 +61,8 @@ pub struct FileRename {
     pub field: TextEdit,
     /// Why the text sent with Return isn't taken, with that text: shown until the text changes.
     pub refused: Option<(String, Refused)>,
-    /// The torrent has this file alone: the name is the torrent's (Q5).
-    pub one_file: bool,
+    /// The torrent is this file: the name is the torrent's (Q5).
+    pub is_file: bool,
     /// The field had the focus at the last frame: losing it renames.
     had_focus: bool,
 }
@@ -162,8 +162,8 @@ pub fn open_rename(s: &mut Phantom) {
     field.anchor = 0;
     field.focus = super::renaming::stem(&name);
     field.focused = true;
-    let one_file = files.len() == 1;
-    s.placing.rename = Some(FileRename { id, index: *index, folder, field, refused: None, one_file, had_focus: false });
+    let is_file = s.pane.details.as_ref().is_some_and(|d| d.is_file);
+    s.placing.rename = Some(FileRename { id, index: *index, folder, field, refused: None, is_file, had_focus: false });
 }
 
 /// Return in the field, or a click away: the file takes the name typed in its folder, and the
@@ -181,7 +181,7 @@ pub fn submit_rename(s: &mut Phantom) {
         Ok(name) => name,
         Err(problem) => return refuse(s, Refused::Name(problem)),
     };
-    if r.one_file {
+    if r.is_file {
         let same = s.torrents.iter().find(|t| t.id == id).is_some_and(|t| t.display_name() == name.as_str());
         close_rename(s);
         if !same {

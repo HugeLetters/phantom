@@ -50,27 +50,29 @@ fn name() -> impl Strategy<Value = String> {
     ]
 }
 
-fn record(name: &str, files: Vec<PathBuf>) -> Record {
+/// A torrent called `name`: the file itself, or the folder its files are in.
+fn record(name: &str, is_file: bool, files: Vec<PathBuf>) -> Record {
     let files = files.into_iter().map(|path| FileOf { path, len: 1, padding: false, pieces: 0..1 }).collect();
     let mut record = Record::new("00".repeat(20), 1, None, AbsolutePath::new("/d").unwrap(), Vec::new(), Wants::Stop);
-    record.info = Some(Info { bytes: [].into(), files, piece_length: 1, name: Some(name.to_owned()) });
+    record.info = Some(Info { bytes: [].into(), is_file, files, piece_length: 1, name: Some(name.to_owned()) });
     record
 }
 
 /// A torrent as one is: no two of its files at one path, nor one on another's way.
 fn torrent() -> impl Strategy<Value = Record> {
     let path = proptest::collection::vec(name(), 1..4).prop_map(|parts| parts.iter().collect::<PathBuf>());
-    (name(), proptest::collection::vec(path, 1..8)).prop_map(|(name, paths)| {
+    (name(), any::<bool>(), proptest::collection::vec(path, 1..8)).prop_map(|(name, is_file, paths)| {
         let mut files: Vec<PathBuf> = Vec::new();
         for path in paths {
             if !files.iter().any(|f| f.starts_with(&path) || path.starts_with(f)) {
                 files.push(path);
             }
         }
-        if files.len() == 1 {
+        let is_file = is_file && files.len() == 1;
+        if is_file {
             files = vec![name.clone().into()];
         }
-        record(&name, files)
+        record(&name, is_file, files)
     })
 }
 
@@ -138,13 +140,13 @@ fn a_file_goes_to_the_nearest_name_that_fits() {
         (vec!["what?.txt", "what..", "b"], vec!["what_.txt", "what", "b"]),
         (vec!["0123456789/0123456789/0123456789/0123456789/0123456789/a", "a"], vec!["a (2)", "a"]),
     ] {
-        let mut fitted = record("t", files.iter().map(PathBuf::from).collect());
+        let mut fitted = record("t", false, files.iter().map(PathBuf::from).collect());
         fit(&mut fitted, &BTreeSet::new(), &drive);
         assert_eq!(paths(&fitted), want.iter().map(PathBuf::from).collect::<Vec<_>>());
     }
-    // The torrent's own name, its folder's or its one file's.
-    for files in [vec!["a", "b"], vec!["a long long long name.txt"]] {
-        let mut fitted = record("a long long long name.txt", files.iter().map(PathBuf::from).collect());
+    // The torrent's own name: its folder's, of one file too, or the file's it is.
+    for (is_file, files) in [(false, vec!["a", "b"]), (false, vec!["a"]), (true, vec!["a long long long name.txt"])] {
+        let mut fitted = record("a long long long name.txt", is_file, files.iter().map(PathBuf::from).collect());
         fit(&mut fitted, &BTreeSet::new(), &drive);
         assert_eq!(fitted.on_disk.as_deref(), Some("a long long.txt"), "{files:?}");
     }

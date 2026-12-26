@@ -304,9 +304,8 @@ mod tests {
                 0
             });
             let probes = Probes { landing: Some(held), ..Probes::real() };
-            let add_into: AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
-                Box::pin(super::super::add_into(session, id, add, destination, download_dir, factory))
-            });
+            let add_into: AddInto =
+                Arc::new(|session, id, add, destination, factory| Box::pin(super::super::add_into(session, id, add, destination, factory)));
             let engine = Engine::start_with(config, add_into, files::Factory::new(Arc::new(files::init_in)), probes).await.unwrap();
             inbox.set(engine.actor.clone()).ok().unwrap();
             let landed = engine.land(false).await.unwrap();

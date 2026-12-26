@@ -55,7 +55,7 @@ pub enum TorrentCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<FileName>,
     },
-    /// Give it a new name on disk (#331): a torrent of one file's file, a torrent of several's own
+    /// Give it a new name on disk (#331): the file, of a torrent that is one, else its own
     /// folder (the files in it keep theirs), renamed where it is, as a Move on the same drive.
     /// Answered once it's renamed. On the undo stack: an `Undo` renames it back. What's at the new
     /// name is decided as for a Move: a folder there is merged into, the torrent's own files at its
@@ -69,7 +69,7 @@ pub enum TorrentCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clash: Option<Answered>,
     },
-    /// Place files of a torrent of several files elsewhere inside its own folder (#358): Move to Folder…
+    /// Place files of a torrent that is a folder elsewhere inside it (#358): Move to Folder…
     /// and Rename… of files. Each file in `to`, by its index as listed (padding takes none, as in
     /// `SetPriority`), goes to its path there, relative to the torrent's own folder. Done as a Rename
     /// is: the torrent leaves librqbit, each of its own files is renamed (never copied), and it's added
@@ -77,7 +77,7 @@ pub enum TorrentCommand {
     /// missing at its new path, and the person's is left where it is. Its own already at a new path
     /// (moved there in Finder) is used as it is. Anything else at a new path is a
     /// [`TorrentRefusal::Clash`] unless `clash` answers it. Refused with [`TorrentRefusal::NotPlaced`]
-    /// for a torrent of one file, or when two of its files would share a path or one would be on
+    /// for a torrent that is a file, or when two of its files would share a path or one would be on
     /// another's way, now or after; with [`TorrentRefusal::OnlyCase`] or
     /// [`TorrentRefusal::OnlyNormalization`] for a file's own path in another spelling, on a drive that
     /// takes both for the same name. A file sent to
@@ -221,7 +221,7 @@ pub struct MoveOf {
     pub id: TorrentId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clash: Option<Answered>,
-    /// The name it takes there, its own folder's or its one file's (a clash's Rename…, #270): as a
+    /// The name it takes there, its own folder's or the file's it is (a clash's Rename…, #270): as a
     /// Rename's, decided at its turn: a folder there is merged into, a file at one of its paths is a clash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<FileName>,

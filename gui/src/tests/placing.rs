@@ -241,6 +241,31 @@ fn renaming_the_file_of_a_torrent_of_one_file_renames_the_torrent() {
     assert_eq!(find_torrent(&rt, 2).display_name(), "Film.mkv");
 }
 
+/// A torrent that is a folder of one file (#1426) is a folder: its file has Rename… and Move to Folder…, as any
+/// file in a folder, and is shown at its path in it; its Rename… leaves the torrent's name; the torrent's own
+/// Rename… selects the whole name, a folder's, which has no extension.
+#[test]
+fn the_file_of_a_folder_of_one_is_renamed_in_its_folder() {
+    let file = album_and_movie().files_of(2).remove(0);
+    let service = album_and_movie().with_folder_of_one(2, proto::File { path: "ep.mkv".into(), ..file });
+    let probe = service.probe();
+    let mut rt = app(service);
+    tap(&mut rt, "rows/2");
+    settle(&mut rt);
+    tap(&mut rt, "files/viewport/rows/0");
+    let menu = file_menu(&mut rt, 0);
+    assert!(menu.iter().any(|l| l == RENAME) && menu.iter().any(|l| l == MOVE_TO_FOLDER), "{menu:?}");
+    let shown = crate::model::file_targets(&rt.state.table, &rt.state.torrents, &rt.state.pane);
+    assert!(shown[0].path.ends_with("Movie.mkv/ep.mkv"), "{:?}", shown[0].path);
+    file_pick(&mut rt, 0, RENAME);
+    rt.paste("Film");
+    key(&mut rt, Key::Enter);
+    assert_eq!(places_sent(&probe).len(), 1, "{:?}", probe.commands());
+    assert_eq!(find_torrent(&rt, 2).display_name(), "Movie.mkv");
+    crate::model::renaming::open(&mut rt.state, 2);
+    assert_eq!(rt.state.rename.field.focus, "Movie.mkv".len());
+}
+
 /// Move to Folder… opens in the torrent's own folder, listing those in it; a click goes into one, and
 /// Move places every selected file there under its name.
 #[test]

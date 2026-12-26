@@ -740,6 +740,11 @@ pub(super) fn open_closed(slots: &Slots, path: &Path) -> Result<Opened> {
         }
         // A link there isn't it (#267): as if nothing were.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound || is_link(&e) => Ok(Opened::Closed(None)),
+        // As an older build left the one file of a folder called the same, or a torrent that is a file does (#1426).
+        Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => {
+            let file = path.ancestors().skip(1).find(|at| fs::symlink_metadata(at).is_ok_and(|m| !m.is_dir()));
+            bail!("a file is at {}, where its folder goes", file.unwrap_or(path).display())
+        }
         Err(e) => Err(e).with_context(|| format!("opening {path:?}")),
     }
 }
