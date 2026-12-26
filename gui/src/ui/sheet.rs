@@ -4,7 +4,6 @@
 
 use super::menu::{At, Entry};
 use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row, text};
-use rune_kit::Select;
 
 /// How tall the tabs are.
 const TABS: f32 = 28.0;
@@ -76,6 +75,25 @@ pub struct HalfChip {
     /// What it's named, for a screen reader and the hover: what a press does, or, in use, why it
     /// does nothing.
     pub help: String,
+}
+
+/// What a [`Ui::halves_row`] is laid out on.
+#[derive(Clone, Copy)]
+pub struct HalvesOn {
+    /// Both halves' looks draw the same background, so no seam shows between them.
+    one_page: bool,
+    /// One control for both halves.
+    joined: bool,
+}
+
+impl HalvesOn {
+    pub fn new(looks: [&Ui; 2], joined: bool) -> HalvesOn {
+        HalvesOn { one_page: HalvesOn::one_page(looks), joined }
+    }
+
+    fn one_page([light, dark]: [&Ui; 2]) -> bool {
+        light.tokens().c.bg_base == dark.tokens().c.bg_base
+    }
 }
 
 impl Ui {
@@ -222,10 +240,14 @@ impl Ui {
         labels.len() as f32 * (widest(labels, font) + 2.0 * self.spacing.s4)
     }
 
-    /// How wide [`Ui::popup_button`]'s button is showing the longest of
-    /// `options` whole: 8 before the value, then 4, the 16 pt chevron and 4.
+    /// How wide [`Ui::popup_button`]'s button is showing the longest of `options` whole: the
+    /// button the look's style draws for each, measured.
     pub fn dropdown_width(&self, options: &[&str]) -> f32 {
-        widest(options, rune::TextStyle { line_height: 16.0, ..self.k.ty.ui_medium }) + 32.0
+        let width = |value: &&str| {
+            let button = self.button("dropdown-width", value).opens(false).build();
+            rune::el::layout::intrinsic_width_with(&button, &mut |t, spans, font| rune::text::measure(t, spans, font, None).0)
+        };
+        options.iter().map(width).fold(0.0, f32::max).ceil()
     }
 
     /// How wide [`Ui::sheet_switch`] is.
@@ -247,13 +269,16 @@ impl Ui {
     /// one, last on its line, may reach into its half's padding, short of the seam by `s1`, as
     /// Motion's does at 640 pt. A control that `shrinks` (a dropdown, which cuts its value with
     /// "…", see [`Ui::halves_room`]) never stacks: it's compact where the column leaves it less
-    /// room than the label's text does. Unknown (`None`, before the first layout), the row is aligned.
-    pub fn halves_fit(&self, half: Option<f32>, label: &str, needs: [f32; 2], join: f32, shrinks: bool) -> Fit {
+    /// room than the label's text does. On one page ([`HalvesOn`]) it's aligned even there: both
+    /// halves' controls start at their column's left edge. Unknown (`None`, before the first
+    /// layout), the row is aligned.
+    pub fn halves_fit(&self, half: Option<f32>, label: &str, needs: [f32; 2], join: f32, shrinks: bool, on: HalvesOn) -> Fit {
         let Some(half) = half else { return Fit::Aligned };
         let (s, inner) = (&self.spacing, half - 2.0 * self.spacing.s4);
-        let left = inner + s.s4 - s.s1;
-        let beside = |label: f32| label + s.s6 + needs[0] <= left && needs[1] + s.s6 + join <= inner;
-        if beside(HALF_LABEL) {
+        let left = self.left_line(half, join, on);
+        let right = if on.joined { 0.0 } else { needs[1] };
+        let beside = |label: f32| label + s.s6 + needs[0] <= left && right + s.s6 + join <= inner;
+        if beside(HALF_LABEL) || (shrinks && on.one_page) {
             Fit::Aligned
         } else if beside(self.row_label_width(label)) || shrinks {
             Fit::Compact
@@ -263,15 +288,27 @@ impl Ui {
     }
 
     /// How wide a dropdown has in a [`Ui::halves_row`] `half` wide laid out as `fit`: on the left
-    /// (the joined one's too) after the label, on the `right` beside the Join or Split. `None`
-    /// before the first layout.
-    pub fn halves_room(&self, half: Option<f32>, label: &str, fit: Fit, join: f32, right: bool) -> Option<f32> {
-        let (s, inner) = (&self.spacing, half? - 2.0 * self.spacing.s4);
+    /// (the joined one's too) after the label, on the `right` beside
+    /// the Join or Split. `None` before the first layout.
+    pub fn halves_room(&self, half: Option<f32>, label: &str, fit: Fit, join: f32, right: bool, on: HalvesOn) -> Option<f32> {
+        let (s, half) = (&self.spacing, half?);
         let label = match fit {
             Fit::Aligned => HALF_LABEL,
             _ => self.row_label_width(label),
         };
-        Some(if right { inner - s.s6 - join } else { inner + s.s4 - s.s1 - label - s.s6 })
+        Some(if right { half - 2.0 * s.s4 - s.s6 - join } else { self.left_line(half, join, on) - label - s.s6 })
+    }
+
+    /// How wide the label and the left control of a [`Ui::halves_row`] have together. On two pages, up
+    /// to `s1` short of the seam; on one, a joined row's reach over both halves, up to the gap before
+    /// the Join or Split, and a split one's stay in their column, clear of the other half's.
+    fn left_line(&self, half: f32, join: f32, on: HalvesOn) -> f32 {
+        let s = &self.spacing;
+        match (on.one_page, on.joined) {
+            (false, _) => half - s.s4 - s.s1,
+            (true, false) => half - 2.0 * s.s4,
+            (true, true) => 2.0 * (half - s.s4) - s.s6 - join,
+        }
     }
 
     /// How wide a dropdown has in a [`Ui::setting_row`] `row` wide ([`Fit::Compact`]): beside its
@@ -329,12 +366,13 @@ impl Ui {
         opens_on_return: bool,
         layer: &mut Vec<El>,
     ) -> El {
-        let button = Select::new(key.clone(), options)
-            .label(label)
-            .current(options.get(current).copied())
-            .open(open)
-            .on_toggle(on_toggle.clone())
-            .trigger(&self.k)
+        let button = self
+            .button(format!("{key}-trigger"), options.get(current).copied().unwrap_or_default())
+            .accessible(label)
+            .opens(open)
+            .first_focus(first_focus)
+            .on_press(on_toggle.clone())
+            .build()
             .on_key(move |s: &mut S, ev: &rune::KeyEvent, _: &mut rune::Tx| {
                 let enter = opens_on_return && ev.key == rune::Key::Enter && ev.mods == rune::Mods::default();
                 if enter {
@@ -343,7 +381,6 @@ impl Ui {
                 enter
             });
         let button = button.max_w(max_w.unwrap_or(f32::MAX)).help(options.get(current).copied().unwrap_or_default());
-        let button = if first_focus { button.tab_index(1) } else { button };
         let entries = options
             .iter()
             .enumerate()
@@ -651,14 +688,16 @@ impl Ui {
             true => col().w_full().child(row().w_full().min_h(STACK_HEAD).center_y().justify_end().child(toggle)).child(right_cell),
             false => row().w_full().gap(self.spacing.s6).center_y().child(right_cell).child(toggle),
         };
-        self.halves_line(key, left, right, [light.tokens().c.bg_base, dark.tokens().c.bg_base])
+        // On one page the left half draws over the right one, whose page would cut off what of the
+        // left control reaches past the seam: a joined one's end, a hovered one's swell.
+        self.halves_line(key, left, right, [light.tokens().c.bg_base, dark.tokens().c.bg_base], HalvesOn::one_page(looks))
     }
 
     /// A line of the editor in two halves, `left` on `pages[0]` and `right` on `pages[1]`: each its look's
     /// own window or card, a [`Ground::Panel`] wherever the sheet is. Each is
     /// grown to the line's height so the seam runs through unbroken; keyed `key`, its halves
-    /// `<key>-left` and `<key>-right`.
-    fn halves_line(&self, key: &str, left: El, right: El, pages: [rune::Color; 2]) -> El {
+    /// `<key>-left` and `<key>-right`. `left_over`: the left half draws over the right one.
+    fn halves_line(&self, key: &str, left: El, right: El, pages: [rune::Color; 2], left_over: bool) -> El {
         let half = |content: El, page: rune::Color, which: &str, cell: usize| {
             col()
                 .key(format!("{key}-{which}"))
@@ -670,7 +709,9 @@ impl Ui {
                 .grid_cell(cell)
                 .child(marked(content, Ground::Panel))
         };
-        row().key(key.to_owned()).w_full().equal_columns(2).child(half(left, pages[0], "left", 0)).child(half(right, pages[1], "right", 1))
+        let left = half(left, pages[0], "left", 0);
+        let left = if left_over { left.paint_order(1) } else { left };
+        row().key(key.to_owned()).w_full().equal_columns(2).child(left).child(half(right, pages[1], "right", 1))
     }
 
     /// The editor's rows in one card, split down the middle ([`Ui::halves_row`]): between each, one
@@ -717,7 +758,7 @@ impl Ui {
     ) -> El {
         let [light, dark] = looks;
         let left = light.section_title(key, title, open, on_press);
-        self.halves_line(&format!("{key}-header"), left, col().w_full(), [light.k.c.page, dark.k.c.page])
+        self.halves_line(&format!("{key}-header"), left, col().w_full(), [light.k.c.page, dark.k.c.page], false)
     }
 
     /// A section's title, keyed `<key>-title`; one that folds (`open` is `Some`) has a chevron and
@@ -756,7 +797,7 @@ impl Ui {
         let [light, dark] = looks;
         let k = &light.k;
         let left = text(name.to_owned()).font(k.ty.text_small_medium).color(k.c.text_muted).wrap().pt(self.spacing.s4).pb(self.spacing.s2);
-        self.halves_line(key, left, col().w_full(), [light.k.c.page, dark.k.c.page])
+        self.halves_line(key, left, col().w_full(), [light.k.c.page, dark.k.c.page], false)
     }
 
     /// The heading of a theme's editor's half, drawn in that half's look (`self`): ☀ Light
@@ -782,7 +823,7 @@ impl Ui {
     pub fn halves_header(&self, light: El, dark: El, looks: [&Ui; 2]) -> El {
         let left = row().w_full().gap(self.spacing.s6).child(el().w(HALF_LABEL)).child(light.grow(1.0).min_w(0.0));
         let right = row().w_full().gap(self.spacing.s6).child(dark.grow(1.0).min_w(0.0)).child(el().w(looks[1].spacing.join_cell));
-        self.halves_line("halves-header", left, right, looks.map(|l| l.tokens().c.bg_base))
+        self.halves_line("halves-header", left, right, looks.map(|l| l.tokens().c.bg_base), false)
     }
 
     /// A row's Join or Split: a small button that joins or splits it. Tab reaches it with Full

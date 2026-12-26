@@ -244,7 +244,18 @@ pub fn styles() -> &'static [&'static dyn Style] {
     // A second style, so tests meet a look that isn't Phantom's.
     #[cfg(test)]
     static STYLES: [&dyn Style; 2] = [&phantom::PHANTOM, &tests::SAMPLE];
+    #[cfg(test)]
+    if BEGUN_LISTED.get() {
+        static ALL: [&dyn Style; 3] = [&phantom::PHANTOM, &tests::SAMPLE, &thieves::THIEVES];
+        return &ALL;
+    }
     &STYLES
+}
+
+#[cfg(test)]
+thread_local! {
+    /// [`styles`] lists [`begun`]'s too, on this thread, as the builds people run do.
+    pub static BEGUN_LISTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The styles begun but not whole (#1012): every build lists them in [`styles`], tests don't,

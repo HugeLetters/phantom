@@ -163,6 +163,12 @@ pub trait Part {
         None
     }
 
+    /// For a control that opens a list (a pop-up button): whether it's open, and the value shown,
+    /// which assistive technology reads with its name.
+    fn popup(&self) -> Option<(bool, &str)> {
+        None
+    }
+
     /// Return presses it too while it has the focus (a switch).
     fn returns(&self) -> bool {
         false
@@ -192,17 +198,23 @@ pub struct Press {
     kit: Option<Handler>,
     /// It was handed out.
     out: Cell<bool>,
+    /// For a button that opens a list ([`Part::popup`]).
+    popup: Option<(bool, String)>,
 }
 
 impl Press {
-    pub(super) fn new(kit: Option<Handler>) -> Press {
-        Press { kit, out: Cell::new(false) }
+    pub(super) fn new(kit: Option<Handler>, popup: Option<(bool, String)>) -> Press {
+        Press { kit, out: Cell::new(false), popup }
     }
 }
 
 impl Part for Press {
     fn role(&self) -> &'static str {
-        "button"
+        if self.popup.is_some() { "combobox" } else { "button" }
+    }
+
+    fn popup(&self) -> Option<(bool, &str)> {
+        self.popup.as_ref().map(|(open, value)| (*open, value.as_str()))
     }
 }
 
@@ -405,7 +417,7 @@ impl<P: Part> Wiring<P> {
     pub fn hand_over(&self, built: El) -> El {
         self.claim(Claim::Kit);
         assert!(!self.placed.replace(true), "control {}: a kit component is put in place once", self.key);
-        let mut part = built.key(self.key.clone());
+        let mut part = self.says_popup(built.key(self.key.clone()));
         if self.tab_stop {
             part = super::tab_stop(part);
         }
@@ -418,6 +430,14 @@ impl<P: Part> Wiring<P> {
         #[cfg(test)]
         let part = part.test_id(WIRED);
         part
+    }
+
+    /// `el`, naming a control that opens a list, with its value and whether the list is open.
+    fn says_popup(&self, el: El) -> El {
+        match self.part.popup() {
+            Some((open, value)) => el.label(self.label.clone()).a11y_value(value.to_owned()).expanded(open),
+            None => el,
+        }
     }
 
     /// Whether a kit component took the control but wasn't put in place ([`Self::hand_over`]).
@@ -537,6 +557,7 @@ impl<P: Part> Wiring<P> {
         if let Some(checked) = self.part.checked() {
             part = part.checked(checked);
         }
+        part = self.says_popup(part);
         part = if enabled { part.focusable(attach.focus).disabled(false) } else { part.focusable(false).disabled(true) };
         if enabled && self.part.returns() {
             part = part.press_on_return();

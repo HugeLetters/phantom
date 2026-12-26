@@ -22,6 +22,7 @@ mod lettering;
 pub(crate) mod page_cut;
 pub(crate) mod palette;
 mod paper;
+mod popup_button;
 mod progress;
 mod shapes;
 mod slabs;

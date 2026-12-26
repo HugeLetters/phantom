@@ -3562,6 +3562,55 @@ fn a_controls_hover_shows_on_the_theme_sheet() {
     assert!(shot(&mut d) != rest, "hovered draws as at rest");
 }
 
+/// The theme's editor, its Light column drawn by Phantom Thieves.
+fn thieves_in_the_light_column(width: f32) -> Desk {
+    let mut d = desk(MemoryService::new());
+    d.settings.set_viewport((width, 900.0), 2.0);
+    open_with_shortcut(&mut d);
+    press(&mut d, &format!("settings-tabs/#0/segment{}", Tab::ALL.iter().position(|t| *t == Tab::Appearance).unwrap()));
+    press(&mut d, "active-edit");
+    let thieves = crate::style::begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
+    d.main.state.looks.borrow_mut().set(Appearance::Light, crate::style::ThemeHalf::defaults(thieves));
+    d.settle();
+    d
+}
+
+/// Phantom Thieves' own pop-up button: still a combobox named for its setting with its value in it,
+/// red only while its list is open, which Space opens and Return doesn't where it's the default
+/// button's.
+#[test]
+fn phantom_thieves_pop_up_is_a_combobox_red_while_its_list_is_open() {
+    let mut d = thieves_in_the_light_column(960.0);
+    let control = "edit-theme-light-trigger";
+    let trigger = d.settings.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(control)).expect("the pop-up");
+    assert_eq!((trigger.role, trigger.label.as_deref()), ("combobox", Some("Style")));
+    let value = d.settings.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(&format!("{control}/#0/value")));
+    let value = value.or_else(|| {
+        d.settings.elements().into_iter().find(|e| !e.exiting && e.path.contains(control) && e.key.as_deref() == Some("value"))
+    });
+    assert_eq!(value.and_then(|e| e.text).as_deref(), Some("Phantom"));
+    let reds = |d: &mut Desk| {
+        let shot = d.settings.capture_subtree_pixels(control).expect("drawn on the CPU");
+        shot.rgba().chunks(4).filter(|p| p[0].abs_diff(0xe6) <= 10 && p[1] < 20 && p[2] < 30 && p[3] > 240).count()
+    };
+    let open = |d: &Desk| d.settings.elements().iter().any(|e| e.path.contains("edit-theme-light-menu-menu") && !e.exiting);
+    assert_eq!(reds(&mut d), 0, "black at rest");
+    d.front(Which::Settings);
+    d.settings.update(|_, tx| tx.focus(control, true));
+    d.settle();
+    d.settings.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+    d.wait(1.0);
+    assert!(open(&d), "Space opens the list");
+    assert!(reds(&mut d) > 500, "red while open: {}", reds(&mut d));
+    d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    d.wait(1.0);
+    assert!(!open(&d), "Escape closes it");
+    // Last, as it presses the default button, which closes the sheet.
+    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.wait(1.0);
+    assert!(!open(&d), "Return is the default button's here");
+}
+
 /// The themes are columns: ☀, ☾, Edit… and the last button sit at the same x in the Active
 /// look's row and in each theme's, and Delete is as wide as Save as…, wide or at 480 pt, a long
 /// name wrapping the buttons under it or not. Measured, whatever the font.
