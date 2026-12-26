@@ -24,8 +24,8 @@
 #                SLOT_BUILD the programs built too (hand_back)
 #   SLOT_LIMIT, SLOT_FREE  GB: the most a slot's target keeps after a run (trim), and the free disk
 #                space under which it may not grow
-#   SLOT_SLOW    a slot always on the Mac's efficiency cores: taken only when no other is free, and its
-#                runs get three times SECONDS
+#   SLOT_SLOW    a slot always on the Mac's efficiency cores: taken only when no other is free. There,
+#                as on battery, runs get three times SECONDS
 #
 # One worktree per slot, not per branch, so switching branches is fast and right
 # (scripts/test-slot-tree.sh):
@@ -369,12 +369,13 @@ follow_power() {
 }
 trap 'stop; exit 129' HUP INT TERM PIPE
 
-[[ $slot != "$slow" ]] || secs=$((secs * 3))
+# On the efficiency cores only a third of the time counts.
 end=$((SECONDS + secs))
 timed_out=
 power_at=0
 while kill -0 "$pid" 2>/dev/null; do
     if [[ -n $mac ]] && ((SECONDS >= power_at)); then
+        [[ -z $background ]] || end=$((end + 20))
         follow_power
         power_at=$((SECONDS + 30))
     fi

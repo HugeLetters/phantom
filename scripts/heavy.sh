@@ -460,12 +460,14 @@ on_mac() {
     fi
     local low_priority battery=
     [[ $(pmset -g batt 2>/dev/null) == *"'Battery Power'"* ]] && battery=yes
-    # The slow slot last, and three times as long, as remote.sh has it.
+    # The slow slot last. On the efficiency cores a run gets three times as long, as remote.sh has it.
     for s in $(seq "$slots" | grep -vx "$slow") $(seq "$slots" | grep -x "$slow"); do
         low_priority=(nice -n 10)
         set -- "$secs" "${@:2}"
-        [[ -z $battery && $s != "$slow" ]] || low_priority=(taskpolicy -b nice -n 10)
-        [[ $s != "$slow" ]] || set -- $((secs * 3)) "${@:2}"
+        if [[ -n $battery || $s == "$slow" ]]; then
+            low_priority=(taskpolicy -b nice -n 10)
+            set -- $((secs * 3)) "${@:2}"
+        fi
         # -t 0: don't wait for this slot; 75 (EX_TEMPFAIL) means it's taken. -k: a lock file that's
         # removed keeps nobody out.
         lockf -k -s -t 0 "$lock.$s" bash -c 'rm -f "$0"; exec "$@"' "$ticket" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" "${low_priority[@]}" "$here/with-timeout.sh" "$@"
