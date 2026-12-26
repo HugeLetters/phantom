@@ -4016,6 +4016,52 @@ fn saving_a_theme_moves_nothing_under_the_list() {
     }
 }
 
+/// In every style, Save as…'s line, open or asking Replace?, is as tall as a theme's row, so saving
+/// moves nothing under the list in any frame, and Replace, which adds no row, goes straight to the
+/// closed layout (#1290, #1477).
+#[test]
+fn in_every_style_the_save_as_line_is_as_tall_as_a_themes_row() {
+    for style in crate::style::styles().iter().chain(crate::style::begun()).copied() {
+        for saved in [&["Night"][..], &[][..]] {
+            let id = style.id();
+            let mut d = appearance_tab_saving(saved);
+            for half in Appearance::BOTH {
+                d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(style));
+            }
+            d.wait(1.0);
+            d.settle();
+            let rect = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{id}: {key}"));
+            let row = rect(&d, "look_preset")[3];
+            if saved.is_empty() {
+                assert_eq!(rect(&d, "none-saved")[3], row, "{id}: None saved is as tall as a theme's row");
+            }
+            press(&mut d, "save-as-open");
+            type_into(&mut d, "save-as-field", "Day");
+            d.settle();
+            assert_eq!(rect(&d, "save-as")[3], row, "{id}: the open line is as tall as a theme's row");
+            let open = rect(&d, "zoom");
+            press_now(&mut d, "save-as-save");
+            for i in 0..60 {
+                d.frame(FRAME);
+                assert_eq!(rect(&d, "zoom"), open, "{id}, {saved:?}: frame {i} after Save");
+            }
+            // The same name again asks, and Replace adds no row: the list is the one before the line opened.
+            let closed = rect(&d, "zoom");
+            press(&mut d, "save-as-open");
+            type_into(&mut d, "save-as-field", "Day");
+            press(&mut d, "save-as-save");
+            d.wait(1.0);
+            d.settle();
+            assert_eq!(rect(&d, "save-as")[3], row, "{id}: asking Replace?, as tall");
+            press_now(&mut d, "save-as-replace");
+            for i in 0..60 {
+                d.frame(FRAME);
+                assert_eq!(rect(&d, "zoom"), closed, "{id}, {saved:?}: frame {i} after Replace");
+            }
+        }
+    }
+}
+
 /// A chip's in-use outline reaches [`crate::ui::CHIP_REACH`] beyond it: neighbouring chips' outlines
 /// never touch, even on a theme whose three chips are all in use, in the themes' rows and in the
 /// App icon's tiles, at any zoom.
