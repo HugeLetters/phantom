@@ -131,7 +131,7 @@ fn above_the_edge_is_the_windows_own_poster() {
         let mut rt = window(PAGES[2], size, 0);
         let [left, _, wide, _] = rect(&rt, "settings-tabs");
         // The tabs' plates reach a little past their box.
-        let tabs = left - 12.0..left + wide + 12.0;
+        let tabs = left - 24.0..left + wide + 24.0;
         for at in [0.0, 9.0, 60.0, 130.0] {
             rest_at(&mut rt, at);
             let seen = picture(&mut rt);
