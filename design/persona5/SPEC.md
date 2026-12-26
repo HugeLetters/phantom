@@ -120,13 +120,26 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
   aren't drawn yet.
 - **No text straight on it.** A heading there (Settings') lies on a slanted off-white plate over a black shadow,
   a line ("Reading the settings…") on a black plate.
-- **Panels** (the list, the details pane): black, in an off-white rim over a black edge, 5 to 9 points of the
-  poster left at the window's sides. The top edge falls to the right, away from the toolbar's buttons.
-  Their shape is a stand-in, two slabs that step past each other: the final one is still being chosen.
+- **Panels** (the list, the details pane): black [paper](#paper) at raggedness 1.6, in an off-white rim over a thin
+  black line, 6.5 to 9 points of the poster left at the window's sides. The list's top edge falls to the right, away
+  from the toolbar's buttons. The two are torn from one sheet: the details' top is the other side of the list's foot,
+  so the gap is as wide all along. Rows are cut along the bent foot, whose rim lies over them.
 - **Status bar:** a black band out to the window's sides and foot, its rim stepping up a third of the way along.
 - **Settings' rows:** a black plate each in the same rim, cut on the slant, a little different for each.
 - **Settings' tabs:** a black plate each, stepping up and down in one off-white edge, with no line between two.
   The one shown is red. On a panel (Files and Info) tabs have no plate.
+
+### Paper
+
+One sheet for the panes, the command palette and the notices (the user's pick, 2026-12-25;
+`gui/src/style/thieves/paper.rs`). The app cuts the panes from it so far. Dialogs and Settings' sheets aren't paper:
+they're [slabs](#dialog).
+
+- **Edge:** straight sides that wander, a bend about every 36 points, in an even off-white rim of 3 points.
+- **Raggedness,** its one number, is how deep the bends are: at 1 an edge wanders over 1.4 points, whatever the
+  sheet's size. Notices 1, the palette and the panes 1.6.
+- **Resized,** it uncovers bends and moves none: they're counted from the end that stays put, the list's from its top
+  left, the details' up from the foot.
 
 ### Divider
 

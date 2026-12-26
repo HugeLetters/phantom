@@ -30,7 +30,7 @@ use crate::model::layout::{self, Column};
 use crate::model::{AddFailure, Phantom, add, add_files, shown_torrent};
 use crate::service::AddRequest;
 use crate::style::theme::Appearance;
-use crate::ui::Ui;
+use crate::ui::{PanelPlace, Ui};
 
 /// Whether a list has the focus, and whether the keyboard put it there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -253,7 +253,7 @@ fn divider(ui: &Ui, height: f32, [least, most]: [f32; 2], further: [bool; 2]) ->
 /// table's own viewport, as wide as the table, clips the rows as they scroll.
 fn list_panel(ui: &Ui, table: bool, content: impl FnOnce(&Ui) -> El) -> El {
     let bleed = if table { ui.table_room() } else { 0.0 };
-    let panel = ui.panel("list", bleed > 0.0, |ui| {
+    let panel = ui.panel("list", PanelPlace::List, bleed > 0.0, |ui| {
         let content = content(ui);
         if bleed > 0.0 { col().pin(Some(-bleed), Some(0.0), Some(-bleed), Some(0.0)).child(content) } else { content }
     });

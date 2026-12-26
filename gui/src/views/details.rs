@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, Cut, Ground, Place, ProgressData, Role, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
+use crate::ui::{Bar, Cut, Ground, PanelPlace, Place, ProgressData, Role, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,7 +80,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     // Where the look leaves room past a list's edges, the Files list reaches into it past the
     // pane's (`file_table`), and the pane clips nothing.
     let files = shape.header != Header::Collapsed && s.prefs.tab() == PaneTab::Files && s.pane.details.is_some() && t.content.is_some();
-    ui.panel("details", files && ui.spacing().list_bleed > 0.0, |ui| pane(s, ui, t, shape))
+    ui.panel("details", PanelPlace::Details, files && ui.spacing().list_bleed > 0.0, |ui| pane(s, ui, t, shape))
 }
 
 /// What the pane holds.

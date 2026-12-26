@@ -40,6 +40,7 @@ mod streaming;
 mod surfaces;
 mod tab;
 mod text;
+mod thieves_panes;
 mod thieves_text;
 mod tooltips;
 mod undo;

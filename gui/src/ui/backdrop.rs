@@ -13,7 +13,7 @@ use super::Ui;
 pub enum Backing {
     Window(WindowPlace),
     /// The list or the details pane ([`Ui::panel`]).
-    Panel,
+    Panel(PanelPlace),
     /// A card of rows ([`Ui::card`]).
     Card,
     /// One of a card's rows, inside its card.
@@ -30,6 +30,13 @@ pub enum WindowPlace {
     Settings,
 }
 
+/// Which of the main window's two panes a panel is. The details lie under the list, the divider between them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelPlace {
+    List,
+    Details,
+}
+
 /// What a style draws a background from.
 pub struct BackdropData<'a> {
     /// The element's key, a row's its card's and its place there: the key of its local state
@@ -41,8 +48,9 @@ pub struct BackdropData<'a> {
 }
 
 /// Draws a background behind and around an element, which holds its content already: it never moves or
-/// resizes it, and what it draws past the element's edges takes no pointer. The `Ui` is that of the
-/// ground the element makes.
+/// resizes it, and what it draws past the element's edges takes no pointer. It may draw over the content
+/// at an edge that cuts it (a panel's foot, over its rows), taking no pointer there either. The `Ui` is
+/// that of the ground the element makes.
 pub type Backdrop = Rc<dyn Fn(&Ui, &BackdropData, El) -> El>;
 
 impl Ui {
@@ -58,7 +66,7 @@ pub(super) fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
         Backing::Window(WindowPlace::Main) => el.fill(c.page),
         Backing::Window(WindowPlace::Settings) => el.fill(c.layer_01),
-        Backing::Panel | Backing::Card => {
+        Backing::Panel(_) | Backing::Card => {
             let el = el.radius(ui.k.radius.md).fill(c.bg_base);
             let el = if d.bleeds { el } else { el.clip_rounded(ui.k.radius.md) };
             if d.backing == Backing::Card { el.border(1.0, ui.colors.border_on_page) } else { el }

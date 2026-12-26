@@ -359,6 +359,10 @@ and draws behind and around it. It takes no wiring.
 - It never moves or resizes the element. What it draws past the edges (a rim, a shadow) takes no layout room
   and no pointer.
 - A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
+- A panel says which of the two it is, the list or the details (`PanelPlace`), since a style may cut their facing
+  edges to match (Phantom Thieves' are one tear) or keep still the end that stays put in a resize.
+- The slot may draw over the content at an edge that cuts it: Phantom Thieves' panes have a bent foot, whose rim lies over the
+  rows. The kit cuts the rows straight at the box, so such an edge wanders into the box and never out of it.
 - What's in a panel or a card is built for `Ground::Panel`, and what's straight on the window for
   `Ground::Main`, so a style can treat the two apart without knowing the screen.
 - The status bar's backdrop reaches the window's sides and foot, its content's margins in it, and what's in it

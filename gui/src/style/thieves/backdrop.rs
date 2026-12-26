@@ -1,7 +1,7 @@
 //! The Phantom Thieves' backgrounds ([SPEC: Ground and window](../../../../design/persona5/SPEC.md#ground-and-window)): a torn
 //! poster behind each window, a dark red wall under one off-white shard and one black; the list and the
-//! details pane two black slabs that step past each other, as a dialog's do, in an off-white rim over a
-//! black edge; Settings' rows a plate each.
+//! details pane black sheets of one paper ([`super::paper`]), torn from each other along the gap; Settings' rows
+//! a plate each.
 //!
 //! None of it moves or asks for a frame. Each is one element kept by its key ([`kept`]), its shape cut
 //! only when its size changes.
@@ -9,26 +9,32 @@
 use rune::{Color, El, Shape, canvas, canvas_with};
 
 use super::palette::{black, paper, poster_red, poster_shade, shard};
+use super::paper::{Edge, Outline, Paper, RIM as PAPER_RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved, noise};
-use crate::ui::{BackdropData, Backing, Ui};
+use crate::ui::{BackdropData, Backing, PanelPlace, Ui};
 
 /// A plate's rim: how far its off-white, and the black edge round that, reach past it.
 const RIM: [f32; 2] = [2.2, 4.6];
-/// The same for a panel's, and for the status bar's.
-const PANEL_RIM: [f32; 2] = [3.0, 4.2];
+/// The same for a pane's, and for the status bar's.
+const PANE_RIM: [f32; 2] = [PAPER_RIM, PAPER_RIM + 1.2];
 const FOOT_RIM: [f32; 2] = [3.0, 5.8];
 /// How far a panel's black reaches past its box's right side at least, at every height: the end of a chosen
 /// row's band lies on it ([`super::highlight`]).
 pub(super) const BLACK: f32 = 5.0;
+/// How ragged the panes' paper is: as the palette (the user, 2026-12-25).
+const RAGGED: f32 = 1.6;
 
 /// The Backdrop's slot ([`crate::ui::blocks::BlockOverrides::backdrop`]).
 pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
         // The black under all of it is the black shard, and where its stars will go.
         Backing::Window(_) => el.fill(black()).child(kept(ui, d.key, poster)),
-        Backing::Panel => {
-            let seed = key_seed(d.key);
-            el.child(kept(ui, d.key, move |w, h| panel(w, h, seed)))
+        // Where the pane lands between two pixels, as in a resize, it's drawn there: rounded, its top and its
+        // height would go apart, and its bends tremble.
+        Backing::Panel(place) => {
+            let sheet = kept(ui, d.key, move |w, h| sheet(&pane(place, w, h).outline()));
+            let foot = kept(ui, &format!("{}\u{0}foot", d.key), move |w, h| over_rows(&pane(place, w, h).outline()));
+            el.child(sheet.pixel_snap(false)).child(foot.pixel_snap(false).paint_order(1))
         }
         Backing::StatusBar => el.child(kept(ui, d.key, foot)),
         // Its rows have plates of their own.
@@ -91,24 +97,44 @@ fn foot(w: f32, h: f32) -> Shape {
     })
 }
 
-/// A panel's two slabs: the upper one out at the left, the lower one at the right, so nothing on them
-/// meets an edge. The top falls to the right, away from the toolbar's buttons. With the rim they leave 5 to 9
-/// points of the poster at the window's sides.
-fn slabs(w: f32, h: f32, seed: u32) -> [[[f32; 2]; 4]; 2] {
-    // Two panels, one over the other, step in different places.
-    let y = h * if noise(seed) < 0.5 { 0.25 } else { 0.75 };
-    [
-        [[-4.5, -1.5], [w + BLACK, 1.5], [w + BLACK, y + 9.0], [-2.5, y + 9.0]],
-        [[1.0, y - 9.0], [w + BLACK + 3.5, y], [w + BLACK + 1.5, h + 1.0], [-0.5, h - 1.0]],
-    ]
+/// A pane's paper over its `w` × `h` box. The black reaches past both sides by [`BLACK`] at least; the list's top
+/// falls to the right, under the toolbar's buttons. The foot wanders up from the box's own, never below it, so rows
+/// cut at the box's foot always run in under the rim. The details' top is the other side of the list's foot, so the
+/// gap is as wide all along.
+fn pane(place: PanelPlace, w: f32, h: f32) -> Paper {
+    const LIST: u32 = 556;
+    const DETAILS: u32 = 91;
+    let tear = Edge::of(LIST, Side::Foot);
+    let (seed, foot, top_edge, top, up_from) = match place {
+        PanelPlace::List => (LIST, tear, Edge::of(LIST, Side::Top), [-0.5, 3.5], None),
+        // Its foot stays where it is while the gap is dragged.
+        PanelPlace::Details => (DETAILS, Edge::of(DETAILS, Side::Foot), Edge { against: true, ..tear }, [1.0; 2], Some(h)),
+    };
+    Paper {
+        ragged: RAGGED,
+        left: -BLACK,
+        right: w + BLACK,
+        top,
+        foot: h - depth(RAGGED),
+        edges: [Edge::of(seed, Side::Left), foot, Edge::of(seed, Side::Right), top_edge],
+        up_from,
+    }
 }
 
-fn panel(w: f32, h: f32, seed: u32) -> Shape {
-    let slabs = slabs(w, h, seed);
-    let [rim, edge] = PANEL_RIM;
-    [(edge, black()), (rim, paper()), (0.0, black())]
-        .into_iter()
-        .fold(Shape::new(), |shape, (out, color)| slabs.iter().fold(shape, |shape, q| shape.fill(inflate(q, out), color)))
+fn sheet(outline: &Outline) -> Shape {
+    let [rim, edge] = PANE_RIM;
+    // The black under the rim's middle, then a band down each side: the black line, a little of it under the rim.
+    let sheet = Shape::new().fill(inflate(&outline.face, rim / 2.0), black());
+    let sheet = Side::ALL.into_iter().fold(sheet, |sheet, side| outline.band(sheet, side, [rim - 1.0, edge], black()));
+    Side::ALL.into_iter().fold(sheet, |sheet, side| outline.band(sheet, side, [0.0, rim], paper()))
+}
+
+/// The foot's rim once more, over the rows, which it cuts along the bent edge. A little narrower than the rim under it,
+/// whose own outer edge stays the one that shows.
+const OVER: f32 = PAPER_RIM - 0.5;
+
+fn over_rows(outline: &Outline) -> Shape {
+    outline.band(Shape::new(), Side::Foot, [0.0, OVER], paper())
 }
 
 /// A row's plate, cut on the slant, a little different for each.
@@ -138,14 +164,101 @@ mod tests {
     use crate::style::{Look, ThemeHalf};
     use crate::ui::Locals;
 
-    /// The end of a chosen row's band, past the panel's right side, lies on the panel's black at any height.
+    const PLACES: [PanelPlace; 2] = [PanelPlace::List, PanelPlace::Details];
+
+    /// Where the outline crosses `at` on `axis` (0 a vertical line, 1 a level one), least and most.
+    fn crossings(pts: &[[f32; 2]], axis: usize, at: f32) -> [f32; 2] {
+        let mut r = [f32::MAX, f32::MIN];
+        for (a, b) in pts.iter().zip(pts.iter().cycle().skip(1)) {
+            if (a[axis] <= at) != (b[axis] <= at) {
+                let v = a[1 - axis] + (b[1 - axis] - a[1 - axis]) * (at - a[axis]) / (b[axis] - a[axis]);
+                r = [r[0].min(v), r[1].max(v)];
+            }
+        }
+        r
+    }
+
+    /// The end of a chosen row's band, past the pane's right side, lies on the pane's black at any height, and the
+    /// poster still shows between its edge and the window's sides.
     #[test]
     fn a_panels_black_reaches_past_its_right_side_all_the_way_down() {
-        for (h, seed) in [94.0, 200.0, 800.0].into_iter().flat_map(|h| (0..8).map(move |seed| (h, seed))) {
-            let (w, slabs) = (600.0, slabs(600.0, h, seed));
-            for y in 2..h as u32 - 2 {
-                let on = slabs.iter().any(|q| super::super::shapes::inside(q, [w + BLACK - 0.1, y as f32]));
-                assert!(on, "{h} tall, seed {seed}: the poster or the rim at {y}");
+        for place in PLACES {
+            for (w, h) in [94.0, 200.0, 800.0].into_iter().flat_map(|h| [604.0, 924.0, 1564.0].map(|w| (w, h))) {
+                let face = pane(place, w, h).outline().face;
+                let out = inflate(&face, PANE_RIM[1]);
+                for y in 4..h as u32 - 3 {
+                    let [left, right] = crossings(&face, 1, y as f32);
+                    assert!(
+                        left <= 1e-3 - BLACK && right >= w + BLACK - 1e-3,
+                        "{place:?}, {w} by {h}: black from {left} to {right} at {y}"
+                    );
+                    let [left, right] = crossings(&out, 1, y as f32);
+                    assert!(left > -12.0 && right < w + 12.0, "{place:?}, {w} by {h}: drawn from {left} to {right} at {y}");
+                }
+            }
+        }
+    }
+
+    /// Rows are cut at the box's foot: the edge is never below it, so nothing black shows between a row and the rim,
+    /// and the rim reaches past it, so no row shows under the rim.
+    #[test]
+    fn a_panes_foot_covers_where_its_rows_are_cut() {
+        for place in PLACES {
+            for w in (604..1564).step_by(7).map(|w| w as f32) {
+                let (h, o) = (300.0, pane(place, w, 300.0).outline());
+                let [edge, end] = [0.0, OVER].map(|d| o.side(Side::Foot, d));
+                let at = |line: &[[f32; 2]], x: f32| {
+                    let [b, a] = line.array_windows().find(|[b, a]| a[0] <= x && x <= b[0]).expect("under all of the pane");
+                    a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+                };
+                for x in (-4..=w as i32 + 4).map(|x| x as f32) {
+                    let (edge, end) = (at(&edge, x), at(&end, x));
+                    assert!((h - 2.3..=h + 1e-3).contains(&edge) && end > h + 0.2, "{place:?}, {w} wide: {edge} to {end} at {x}");
+                }
+            }
+        }
+    }
+
+    /// The gap is a tear: as wide at every point across.
+    #[test]
+    fn the_panes_are_torn_from_one_sheet() {
+        let (w, h) = (924.0, 200.0);
+        let [list, details] = PLACES.map(|place| pane(place, w, h).outline().face);
+        let gap = |x: f32| h + 20.0 + crossings(&details, 0, x)[0] - crossings(&list, 0, x)[1];
+        for x in (0..=924).step_by(3).map(|x| x as f32) {
+            assert!((gap(x) - gap(0.0)).abs() < 0.02, "{} at {x}, {} at 0", gap(x), gap(0.0));
+        }
+    }
+
+    /// In a resize or a drag of the gap no bend moves: each stays where it is from the end that stays put, the list's
+    /// top left, the details' foot and left. A new one comes only at the other end.
+    #[test]
+    fn growing_a_pane_uncovers_bends_and_moves_none() {
+        // The outline as seen from the point that stays put, without what's next to the other end.
+        let kept = |place: PanelPlace, w: f32, h: f32, least: [f32; 2]| -> Vec<[f32; 2]> {
+            let face = pane(place, w, h).outline().face;
+            let y = |y: f32| if place == PanelPlace::Details { h - y } else { y };
+            let seen = face.iter().map(|p| [p[0], y(p[1])]);
+            // The side at the left, and the edge along it.
+            seen.filter(|p| (p[0] < 0.0 && p[1] < least[1] - 9.0) || (p[1] < 9.0 && p[0] < least[0] - 9.0)).collect()
+        };
+        for place in PLACES {
+            let least = [604.0, 94.0];
+            let first = kept(place, least[0], least[1], least);
+            assert!(first.len() > 16, "{place:?}: {first:?}");
+            for step in 1..400 {
+                let (w, h) = (least[0] + step as f32, least[1] + step as f32 * 0.6);
+                let now = kept(place, w, h, least);
+                assert_eq!(now.len(), first.len(), "{place:?}, {w} by {h}");
+                for (a, b) in first.iter().zip(&now) {
+                    // The list's top slants by 4 points over its width, so a wider one's bends rise a little.
+                    let rise = if place == PanelPlace::List && a[1] < 9.0 {
+                        4.0 * a[0] * (1.0 / (least[0] + BLACK) - 1.0 / (w + BLACK))
+                    } else {
+                        0.0
+                    };
+                    assert!((a[0] - b[0]).abs() < 0.05 && (a[1] - rise - b[1]).abs() < 0.05, "{place:?}, {w} by {h}: {a:?} went to {b:?}");
+                }
             }
         }
     }
@@ -165,7 +278,7 @@ mod tests {
             let cuts = s.cuts.clone();
             let draw = move |w: f32, h: f32| {
                 cuts.set(cuts.get() + 1);
-                panel(w, h, 0)
+                sheet(&pane(PanelPlace::List, w, h).outline())
             };
             el().key("root").w_full().h_full().child(kept(&ui, "panel", draw))
         };

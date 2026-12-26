@@ -19,6 +19,7 @@ mod icon_button;
 mod icons;
 mod lettering;
 pub(crate) mod palette;
+mod paper;
 mod progress;
 mod shapes;
 mod slabs;

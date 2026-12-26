@@ -48,7 +48,7 @@ use rune_kit::Kit;
 
 use crate::style::{Colors, Motion, Spacing};
 
-pub use backdrop::{BackdropData, Backing, WindowPlace};
+pub use backdrop::{BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use blocks::{ProgressBar, StatusDot};
@@ -183,10 +183,10 @@ impl Ui {
 
     /// A panel on the window for its main content, keyed `key`, as wide as its parent: `content` is built
     /// for [`Ground::Panel`]. It clips what's in it, unless that `bleeds`, drawing past the panel's edges.
-    pub fn panel(&self, key: &str, bleeds: bool, content: impl FnOnce(&Ui) -> El) -> El {
+    pub fn panel(&self, key: &str, place: PanelPlace, bleeds: bool, content: impl FnOnce(&Ui) -> El) -> El {
         let ui = self.on(Ground::Panel);
         let panel = col().key(key).w_full().child(content(&ui));
-        ground::marked(ui.backdrop(key, Backing::Panel, bleeds, panel), Ground::Panel)
+        ground::marked(ui.backdrop(key, Backing::Panel(place), bleeds, panel), Ground::Panel)
     }
 
     /// The main window's status bar, `bar` built for [`Ground::Panel`] with its room to the window's sides
