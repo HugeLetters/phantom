@@ -1848,6 +1848,15 @@ cases::proptest! {
     }
 }
 
+/// Set Off while the grant that starts its torrent is still to go on, a file is no more librqbit's to get: with all of
+/// the others, the torrent reaches its limit without waiting for the grant (#1472).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_whose_held_grant_loses_the_file_it_was_for_reaches_its_limit() {
+    use LimitStep::*;
+    let c = |normal| Set { file: 2, normal };
+    limited(&[Hold(true), Limit(true), c(false), c(true), Resume, c(false)]).await;
+}
+
 async fn limited(steps: &[LimitStep]) {
     let dir = temp();
     let engine = engine_polling(
