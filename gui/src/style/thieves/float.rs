@@ -5,6 +5,7 @@
 use rune::{El, Shadow, Shape, Transition};
 
 use super::backdrop::kept;
+use super::cut::Cut;
 use super::palette::{black, error_on_paper, paper, raised_muted, slip_muted};
 use super::paper::{Edge, Paper, RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved};
@@ -121,16 +122,16 @@ fn sheet(w: f32, h: f32, seed: u32, tail: bool) -> Shape {
     // One with a tail grows up from it.
     let outline = cut(w, h, Edge::EVERY, seed, tail.then_some(h)).outline();
     let point = [[TIP - 16.0, h - 4.0], [TIP + 16.0, h - 4.0], [TIP, h + 18.0]];
-    let shape = Shape::new().fill(moved(&outline.face, 8.0, 7.0), black());
+    let shape = Shape::new().cut(moved(&outline.face, 8.0, 7.0), black());
     let shape = if tail { shape.fill(inflate(&point, RIM), paper()) } else { shape };
-    let shape = shape.fill(inflate(&outline.face, RIM / 2.0), black());
+    let shape = shape.cut(inflate(&outline.face, RIM / 2.0), black());
     let shape = Side::ALL.into_iter().fold(shape, |shape, side| outline.band(shape, side, [0.0, RIM], paper()));
     if tail { shape.fill(point.to_vec(), black()) } else { shape }
 }
 
 fn torn(w: f32, h: f32, seed: u32) -> Shape {
     let face = cut(w, h, TORN, seed, None).outline().face;
-    Shape::new().fill(moved(&face, 3.0, 3.0), black()).fill(face, paper())
+    Shape::new().cut(moved(&face, 3.0, 3.0), black()).cut(face, paper())
 }
 
 #[cfg(test)]

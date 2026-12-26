@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use rune::{El, Family, LineCap, Shape, TextStyle, Transition, canvas, canvas_with, col, el};
 
+use super::cut::{Cut, part, stretch, strips};
 use super::lettering::{self, Base, Glyph};
 use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_muted};
 use super::shapes::{cover, inflate, moved, noise, turned};
@@ -383,8 +384,8 @@ fn slabs_drawn(frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32, leaves: &Lea
             let turned = turned(q, [-0.2, 0.15][i] * fan, mid(0), mid(1));
             std::array::from_fn(|p| turned[p])
         });
-        let shape = posed.iter().enumerate().fold(Shape::new(), |shape, (i, q)| shape.fill(rim(seed, i, q, k), paper()));
-        let shape = posed.iter().fold(shape, |shape, q| shape.fill(q.to_vec(), surface()));
+        let shape = posed.iter().enumerate().fold(Shape::new(), |shape, (i, q)| shape.cut(rim(seed, i, q, k), paper()));
+        let shape = posed.iter().fold(shape, |shape, q| shape.cut(q.to_vec(), surface()));
         match &mark {
             Some(mark) => mark.draw(shape, &Corner::of(&posed[0])),
             None => shape,
@@ -417,7 +418,7 @@ fn head(key: &str, frame: &Frame, whole: &str, close: Option<El>) -> El {
     let text = if title.text == whole { text } else { text.help(whole.to_owned()) };
     let bar = el()
         .size(w, h)
-        .child(canvas(Shape::new().fill(bar, paper())).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert())
+        .child(canvas(Shape::new().cut(bar, paper())).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert())
         .child(text.pin(Some(14.0), Some((h - title.h) / 2.0), None, None))
         .rotate(-TILT);
     el().size(frame.w, frame.head_h()).child(bar.pin(Some(0.0), Some(y), None, None)).children(close)
@@ -529,26 +530,38 @@ fn scrim(ui: &Ui, data: &ScrimData) -> El {
     };
     let k = t.map_or(1.0, |t| ease_out(t / OPENS)) * (1.0 - ease_out(data.gone));
     let x = (w + LEAN) * k - LEAN;
-    let mut shape = Shape::new();
+    let mut drawn = Vec::new();
     if k > 0.001 {
-        shape = shape.fill(vec![[-1.0, 0.0], [x + LEAN, 0.0], [x, h], [-1.0, h]], black().alpha(0.62));
-        let lines = scrim_lines().alpha(0.6 * k);
+        let dark = [[-1.0, 0.0], [x + LEAN, 0.0], [x, h], [-1.0, h]];
+        let mut lines = Vec::new();
         let mut at = -h - PITCH + (t.unwrap_or(0.0) * 9.0).rem_euclid(PITCH);
         while at < w {
             // The line runs through (at + u, h - u), as far as the window and the sweep's edge.
             let (from, to) = ((-at).max(0.0), h.min(w - at).min((x - at) / (1.0 - LEAN / h)));
             if to > from {
-                shape = shape.line([at + from, h - from], [at + to, h - to], 2.0, LineCap::Butt, lines);
+                lines.push([[at + from, h - from], [at + to, h - to]]);
             }
             at += PITCH;
         }
+        let color = scrim_lines().alpha(0.6 * k);
+        drawn = strips([w, h], 32.0, |shape, between| {
+            // Once it's all the way in, a box: a box is shaded once, and two triangles twice.
+            let shape = match x >= w {
+                true => shape.rect([0.0, between[0], w, between[1] - between[0]], black().alpha(0.62)),
+                false => shape.fill(part(&dark, between), black().alpha(0.62)),
+            };
+            let lines = lines.iter().filter_map(|line| stretch(*line, between));
+            lines.fold(shape, |shape, [a, b]| shape.segment(a, b, 2.0, LineCap::Butt, color))
+        });
     }
     el().key(SCRIM)
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
         .a11y_hidden()
-        .child(canvas(shape).size(w, h).inert())
+        .children(drawn)
+        // The strips come with the first line in them: whole, not fading in.
+        .instant_changes()
         .transition(Transition::none())
 }
 
