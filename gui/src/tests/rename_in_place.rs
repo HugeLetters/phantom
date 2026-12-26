@@ -21,6 +21,11 @@ const SHORT: (f32, f32) = (960.0, 400.0);
 /// The file renamed: far enough down that the list has scrolled to it.
 const FILE: usize = 20;
 const NAME: &str = "Take 20.flac";
+/// Its cell, in an element's path: the row's place and its key.
+const FILES_CELL: &str = "files/viewport/rows/20/20/path/";
+/// How far a thing may move and nobody see it: the status bar's notice of a rename done takes a fortieth of a
+/// point from the pane.
+const UNSEEN: f32 = 0.05;
 
 /// A torrent of thirty files in `folder`, the one at [`FILE`] selected, in a window `size` large.
 fn window(style: &'static dyn Style, size: (f32, f32), folder: &str) -> Runtime<Phantom> {
@@ -85,7 +90,7 @@ impl Of {
     /// Whether the element at `path` is the name's own, or the same name (or its path) said elsewhere.
     fn is_name(self, path: &str) -> bool {
         let own: &[&str] = match self {
-            Of::File => &["files/viewport/rows/20/path/"],
+            Of::File => &[FILES_CELL],
             Of::Torrent => &["/details-name", "/rename", "/details-location", "/rows/1/name/"],
         };
         own.iter().any(|name| path.contains(name))
@@ -117,7 +122,7 @@ fn only_the_names_place_changes_in_any_frame() {
                     let now = places(rt, of);
                     for (path, was) in &before {
                         let is = now.get(path);
-                        let same = is.is_some_and(|is| is.iter().zip(was).all(|(a, b)| (a - b).abs() < 0.01));
+                        let same = is.is_some_and(|is| is.iter().zip(was).all(|(a, b)| (a - b).abs() < UNSEEN));
                         assert!(same, "{}, {size:?}, {of:?}, {doing}, frame {frame}: {path} was at {was:?}, is at {is:?}", style.id());
                     }
                 }
@@ -148,7 +153,7 @@ fn only_the_names_place_changes_in_any_frame() {
 
 /// The element of the file's cell that shows `text`.
 fn shown(rt: &Runtime<Phantom>, text: &str) -> Option<[f32; 4]> {
-    let cell = rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains("files/viewport/rows/20/path"));
+    let cell = rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains(FILES_CELL));
     cell.into_iter().find(|e| e.text.as_deref() == Some(text)).map(|e| e.rect)
 }
 
@@ -206,6 +211,7 @@ fn a_screen_reader_hears_the_name_without_its_folder() {
         });
         settle(&mut rt);
         press(&mut rt, Key::Text("B".into()));
+        settle(&mut rt);
         assert_eq!(rt.state.placing.rename.as_ref().map(|r| (r.folder.as_str(), r.field.text.as_str())), Some(("Disc 1/", "B")));
     }
 }

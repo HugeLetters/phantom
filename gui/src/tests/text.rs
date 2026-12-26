@@ -387,7 +387,7 @@ fn a_name_typed_over_is_plain() {
         let room = if name == "rename" { "details-name-room" } else { "prefix" };
         let letters: Vec<f32> = elements
             .iter()
-            .filter(|e| !e.exiting && e.path.contains(room) && !e.path.contains(key) && e.text.is_some())
+            .filter(|e| !e.exiting && e.path.contains(room) && !e.path.ends_with("/input") && e.text.is_some())
             .filter_map(|e| e.text_style.as_ref().map(|t| t.size))
             .collect();
         assert!(!letters.is_empty() && letters.iter().all(|&s| s == size), "{name}: {letters:?}");
