@@ -212,7 +212,7 @@ impl Locals {
     }
 
     /// Whether the window reduces motion, as its view last told Rune.
-    pub(super) fn set_reduced(&self, reduced: bool) {
+    pub fn set_reduced(&self, reduced: bool) {
         self.0.reduced.set(reduced);
     }
 

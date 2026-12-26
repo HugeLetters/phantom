@@ -5,7 +5,7 @@
 //! - **The number** is how many times as deep as the notices' the bends are: at 1 an edge wanders over [`DEPTH`]
 //!   points, at 1.6 (the palette and the panes) over 2.2. It's points, not a share of the size: a larger sheet has
 //!   more of the same edge.
-//! - **Nothing jumps in a resize:** an edge is an endless line of bends [`EVERY`] points apart, counted from the end
+//! - **Nothing jumps in a resize:** an edge is an endless line of bends [`Edge::every`] points apart, counted from the end
 //!   that stays where it is. The sheet's size only cuts that line, so growing uncovers bends and moves none.
 
 use rune::{Color, LineCap, Shape};
@@ -14,8 +14,6 @@ use super::shapes::{inflate, noise};
 
 /// How far an edge wanders at raggedness 1.
 const DEPTH: f32 = 1.4;
-/// How far apart its bends are.
-const EVERY: f32 = 36.0;
 /// How wide the off-white rim is.
 pub const RIM: f32 = 3.0;
 
@@ -36,26 +34,31 @@ impl Side {
 pub struct Edge {
     pub seed: u32,
     pub side: Side,
+    /// How far apart its bends are.
+    pub every: f32,
     /// It's the other side of a tear: out where the first one, of the same seed and side, is in.
     pub against: bool,
 }
 
 impl Edge {
+    /// How far apart a sheet's bends are.
+    pub const EVERY: f32 = 36.0;
+
     pub fn of(seed: u32, side: Side) -> Edge {
-        Edge { seed, side, against: false }
+        Edge { seed, side, every: Self::EVERY, against: false }
     }
 
     /// Bend `i`: how far along the edge, and how far out, 0 to 1.
     fn bend(self, i: u32) -> (f32, f32) {
         let r = |k: u32| noise(self.seed.wrapping_mul(97).wrapping_add(self.side as u32 * 64 + 2 * i + k)) * 2.0 - 1.0;
         let out = r(2).abs();
-        (i as f32 * EVERY + r(1) * DEPTH * 0.5, if self.against { 1.0 - out } else { out })
+        (i as f32 * self.every + r(1) * DEPTH * 0.5, if self.against { 1.0 - out } else { out })
     }
 
     /// How far out the edge is `u` along it, 0 to 1.
     fn at(self, u: f32) -> f32 {
         // The last bend that's surely before `u`; before the first one the edge is level.
-        let from = ((u / EVERY) as u32).saturating_sub(1);
+        let from = ((u / self.every) as u32).saturating_sub(1);
         let mut a = self.bend(from);
         for i in from + 1.. {
             let b = self.bend(i);

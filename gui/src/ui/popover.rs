@@ -5,9 +5,12 @@
 
 use client::display::Sentence;
 use rune::{El, col, icon, row};
-use rune_kit::{Placement, popover, scrim};
+use rune_kit::Placement;
 
-use super::{Ground, Icon, Role, Ui, note_words};
+use std::rc::Rc;
+
+use super::float::{At, Beside, Close, Floating};
+use super::{Float, Ground, Icon, Role, Ui, note_words};
 
 /// How long the pointer rests on an [`explained`](Ui::explained) control before its tooltip shows.
 const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
@@ -22,12 +25,12 @@ impl Ui {
     /// in Light and about half as strong in Dark, and the corners and type of this file's notes, whose own edge is fainter. Told to Rune once a view
     /// (`cx.help_look(ui.help_look())`); on macOS it replaces AppKit's own tooltip.
     pub fn help_look(&self) -> rune::HelpLook {
-        let ui = &*self.on(Ground::Raised);
+        let ui = &*self.on(Ground::Slip);
         let k = &ui.k;
         rune::HelpLook::system(false)
-            .fill(ui.raised_fill())
+            .fill(ui.colors.raised_fill)
             .ink(k.c.text_base)
-            .ring(1.0, ui.tooltip_edge())
+            .ring(1.0, ui.colors.tooltip_edge)
             .radius(k.radius.md)
             .padding(self.spacing.s5, self.spacing.s3)
             .font(k.ty.text_small)
@@ -49,7 +52,7 @@ impl Ui {
         trigger: El,
         message: &str,
         open: bool,
-        on_close: impl Fn(&mut S) + Clone + 'static,
+        on_close: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) -> El {
         let anchor = format!("{key}-trigger");
@@ -57,10 +60,7 @@ impl Ui {
         if !open {
             return trigger;
         }
-        self.float(Ground::Raised, layer, |ui, layer| {
-            layer.push(scrim(format!("{key}-scrim"), on_close));
-            layer.push(popover::anchored(&ui.k, ui.refusal(key, message), &anchor, Placement::Bottom, 4.0));
-        });
+        self.tip(key, &anchor, Placement::Bottom, Close::Press(Rc::new(on_close)), |ui| ui.refusal(key, message), layer);
         trigger
     }
 
@@ -70,10 +70,8 @@ impl Ui {
     pub fn tooltip_under(&self, key: &str, anchor: &str, message: impl Into<Sentence>, layer: &mut Vec<El>) {
         let message = message.into();
         let shown = note_words(&message);
-        self.float(Ground::Raised, layer, |ui, layer| {
-            let tip = ui.heard(ui.refusal(key, &shown), &shown, &message).inert();
-            layer.push(popover::anchored(&ui.k, tip, anchor, Placement::BottomStart, 4.0));
-        });
+        let body = |ui: &Ui| ui.heard(ui.refusal(key, &shown), &shown, &message).inert();
+        self.tip::<()>(key, anchor, Placement::BottomStart, Close::Itself, body, layer);
     }
 
     /// `trigger`, which says what it does in a tooltip under it ([`tooltip_below`](Self::tooltip_below))
@@ -92,30 +90,17 @@ impl Ui {
     pub fn tooltip_below(&self, key: &str, anchor: &str, message: impl Into<Sentence>, layer: &mut Vec<El>) {
         let message = message.into();
         let shown = note_words(&message);
-        self.float(Ground::Raised, layer, |ui, layer| {
-            let tip = ui.heard(ui.tooltip(key, &shown), &shown, &message).inert();
-            layer.push(popover::anchored(&ui.k, tip, anchor, Placement::Bottom, 4.0));
-        });
+        let body = |ui: &Ui| ui.heard(ui.tooltip(key, &shown), &shown, &message).inert();
+        self.tip::<()>(key, anchor, Placement::Bottom, Close::Itself, body, layer);
     }
 
-    /// The one look of every "this text isn't allowed" note (Add's, a refused name in Rename,
-    /// Move/Place, New Folder, a file's Rename…): the tooltip's surface with the error icon before
-    /// its text. The text stays the text color, it says what's so; only the icon is the error's.
+    /// What a [refusal](Self::refusal_line) says in a note under what it's about: Add's, a refused name in
+    /// Rename, Move/Place, New Folder, a file's Rename…
     fn refusal(&self, key: &str, message: &str) -> El {
-        let k = &self.k;
         // The text keeps the room it had before the icon came.
-        let gap = self.spacing.s3;
         let line = self.refusal_line(format!("{key}-icon"), None, message, Some(3));
-        let body = col()
-            .key(format!("{key}-content"))
-            .role("tooltip")
-            .max_w(MAX_WIDTH + ICON + gap)
-            .px(self.spacing.s5)
-            .py(self.spacing.s3)
-            .child(line);
-        popover::raised(k, body, k.radius.md).border(1.0, self.colors.border_on_page)
+        self.tip_body(key, line, MAX_WIDTH + ICON + self.spacing.s3)
     }
-
     /// A [refusal](Self::refusal)'s line without a surface: the error icon (keyed `icon_key`) before
     /// the text (keyed `text_key`, if any), in at most `lines` lines (all it needs, if none). A setting's note under its label
     /// (`setting_row`) is this line, so a note about text that isn't allowed looks the same in a
@@ -135,13 +120,26 @@ impl Ui {
         row().gap(self.spacing.s3).center_y().child(mark).child(message)
     }
 
-    /// The tooltip's surface: raised, in the text's own color, as wide as its text up to
-    /// [`MAX_WIDTH`]. No tint and no error color: it says what's so, it isn't an alarm.
+    /// A tooltip's words, in the text's own color, as wide as they are up to [`MAX_WIDTH`].
+    /// No tint and no error color: it says what's so, it isn't an alarm.
     fn tooltip(&self, key: &str, message: &str) -> El {
-        let k = &self.k;
-        let message = self.text(Role::Text, message).build().max_lines(3);
-        let body =
-            col().key(format!("{key}-content")).role("tooltip").max_w(MAX_WIDTH).px(self.spacing.s5).py(self.spacing.s3).child(message);
-        popover::raised(k, body, k.radius.md).border(1.0, self.colors.border_on_page)
+        self.tip_body(key, self.text(Role::Text, message).build().max_lines(3), MAX_WIDTH)
+    }
+
+    fn tip_body(&self, key: &str, line: El, widest: f32) -> El {
+        col().key(format!("{key}-content")).role("tooltip").max_w(widest).px(self.spacing.s5).py(self.spacing.s3).child(line)
+    }
+
+    /// Floats a note's `body` beside the element keyed `anchor`: 4 points under it.
+    fn tip<S: 'static>(
+        &self,
+        key: &str,
+        anchor: &str,
+        placement: Placement,
+        close: Close<S>,
+        body: impl FnOnce(&Ui) -> El,
+        layer: &mut Vec<El>,
+    ) {
+        self.floats(Floating { key, kind: Float::Tip, at: At::Beside(Beside::new(anchor, placement, 4.0)) }, close, body, layer);
     }
 }

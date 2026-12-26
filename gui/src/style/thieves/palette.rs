@@ -94,6 +94,18 @@ pub fn surface() -> Color {
 pub fn surface_muted() -> Color {
     hex("#dedede")
 }
+/// The quieter text on the black of a popover.
+pub fn raised_muted() -> Color {
+    hex("#c2c2c2")
+}
+/// The quieter text on a tooltip's off-white slip.
+pub fn slip_muted() -> Color {
+    hex("#555555")
+}
+/// What's wrong, on it: [`error`] is too light there.
+pub fn error_on_paper() -> Color {
+    red()
+}
 /// The lines over the window behind a dialog.
 pub fn scrim_lines() -> Color {
     hex("#3c3c3c")

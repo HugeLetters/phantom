@@ -8,7 +8,9 @@ use std::rc::Rc;
 use rune::{Color as Paint, El, Family, TextStyle, row, text};
 
 use super::lettering::{self, Base};
-use super::palette::{black, error, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, surface, white};
+use super::palette::{
+    black, error, error_on_paper, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, slip_muted, surface, white,
+};
 use super::{backdrop, fonts};
 use crate::ui::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
 
@@ -79,11 +81,14 @@ fn ink(ui: &Ui, d: &TextData) -> Paint {
         Tone::Muted => match ground {
             Ground::Chosen => off_on_red(),
             Ground::Secondary => off_text_on_surface(),
+            Ground::Slip => slip_muted(),
             _ => off_text(),
         },
         _ if ground == Ground::Chosen => white(),
+        Tone::Normal if ground == Ground::Slip => black(),
         Tone::Normal => paper(),
         Tone::Error if ground == Ground::Secondary => error_on_surface(),
+        Tone::Error if ground == Ground::Slip => error_on_paper(),
         Tone::Error => error(),
         tone => ui.tone_color(tone),
     }
@@ -94,6 +99,7 @@ fn behind(ui: &Ui) -> Paint {
     match ui.ground() {
         Ground::Chosen => red(),
         Ground::Secondary => surface(),
+        Ground::Slip => paper(),
         _ => black(),
     }
 }

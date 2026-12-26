@@ -8,6 +8,7 @@ mod dialogs;
 mod divider;
 mod fields;
 mod files;
+mod floats;
 mod folders;
 mod generated;
 mod grounds;

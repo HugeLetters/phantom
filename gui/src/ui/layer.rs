@@ -89,6 +89,13 @@ impl Ui {
         (built.to, built.hung) = (layer.len(), hung);
     }
 
+    /// The topmost modal so far, for what's pushed after it ([`Ui::with_exit_over`]), in a look whose modals
+    /// have an exit.
+    pub(super) fn modal_open(&self) -> Option<String> {
+        let modals = self.locals.modals().0.borrow();
+        modals.hung.as_ref().filter(|_| modals.view == Some(self.locals.view())).map(|hung| hung.key.clone())
+    }
+
     /// The scrim, which stays as it is from the first modal to the last.
     fn scrim(&self, data: &SurfaceData) -> Vec<El> {
         let surface = &self.blocks.surface;
@@ -103,16 +110,18 @@ impl Ui {
 
     /// `overlays` in their order, with what's leaving.
     pub(super) fn floating(&self, mut overlays: Vec<El>) -> Vec<El> {
-        let leaving = self.leaving();
+        let (over, leaving): (Vec<_>, Vec<_>) = self.leaving().into_iter().partition(|(over, _)| over.is_some());
         let modals = self.locals.modals().0.borrow();
         // With no modal open, what's leaving is under whatever is.
         let shown = modals.view == Some(self.locals.view());
         if let Some(hung) = modals.hung.as_ref().filter(|_| shown) {
-            hung.els.replace(overlays.split_off(modals.to));
+            // What leaves over a modal that isn't the topmost any more is that one's to draw, as it leaves.
+            let over = over.into_iter().filter(|(over, _)| over.as_ref() == Some(&hung.key)).map(|(_, el)| el);
+            hung.els.replace(over.chain(overlays.split_off(modals.to)).collect());
             overlays.push(hung.draw());
         }
         let under = if shown { modals.from } else { 0 };
-        overlays.splice(under..under, leaving);
+        overlays.splice(under..under, leaving.into_iter().map(|(_, el)| el));
         overlays
     }
 }

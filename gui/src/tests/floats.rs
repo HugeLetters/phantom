@@ -1,0 +1,298 @@
+//! What floats over a window ([`Ui::floats`](crate::ui::Ui)), in Phantom, which leaves it to Rune's fade, and in
+//! Phantom Thieves, whose floats have an exit of their own: what closes each kind, where the focus goes, and
+//! what's left to see and to press as it leaves.
+
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el, row};
+
+use crate::style::phantom::PHANTOM;
+use crate::style::thieves::THIEVES;
+use crate::style::{Look, Style, ThemeHalf};
+use crate::ui::{Asks, DialogButtons, Locals, NoticeParts, Ui};
+
+const FRAME: f64 = 1.0 / 60.0;
+
+struct Window {
+    ui: Ui,
+    locals: Locals,
+    popover: bool,
+    refusal: bool,
+    /// Which of two controls says something under it.
+    tip: Option<&'static str>,
+    dialog: bool,
+    /// The two controls are there.
+    controls: bool,
+    under: usize,
+    acted: usize,
+    /// How tall what the popover says is.
+    tall: f32,
+}
+
+fn view(s: &Window, cx: &mut Cx<Window>) -> El {
+    s.locals.begin();
+    s.locals.set_reduced(cx.is_reduced_motion());
+    let ui = s.ui.in_window(&s.locals);
+    let mut layer = Vec::new();
+    if s.dialog {
+        let asks = Asks { key: "ask", title: "Ask", name: None, window: Some((600.0, 400.0)) };
+        let content = |ui: &Ui| {
+            let verb = ui.button("verb", "OK").first_focus(true).on_press(|_: &mut Window| {}).build();
+            (el().key("in-dialog").size(200.0, 20.0), DialogButtons::new(verb))
+        };
+        ui.dialog(asks, content, |s: &mut Window| s.dialog = false, |_, _, _| false, &mut layer);
+    }
+    let button = |key: &'static str| el().key(key).label(key).size(80.0, 24.0).focusable(true).on_press(|_: &mut Window| {});
+    let trigger = button("bell").on_press(|s: &mut Window| s.popover = true);
+    let parts = |ui: &Ui| {
+        let act = ui.button("act", "Act").tab_stop().on_press(|s: &mut Window| (s.popover, s.acted) = (false, s.acted + 1));
+        NoticeParts { width: 320.0, head: None, content: el().h(s.tall).child(el().key("words").size(50.0, 20.0)).child(act.build()) }
+    };
+    let bell =
+        ui.notice_panel("notices", trigger, parts, 200.0, s.popover, |s: &mut Window| s.popover = false, |_, _, _| false, &mut layer);
+    let add = ui.note("add-note", button("add"), "Not a link", s.refusal, |s: &mut Window| s.refusal = false, &mut layer);
+    if let Some(at) = s.tip {
+        ui.tooltip_below("tip", at, "Why", &mut layer);
+    }
+    let controls = s.controls.then(|| row().gap(60.0).child(button("one")).child(button("two")));
+    let page = col().w_full().h_full().on_press(|s: &mut Window| s.under += 1);
+    ui.root(page.child(add).child(el().h(40.0)).children(controls).child(el().h(160.0)).child(bell), layer)
+}
+
+struct Desk(Runtime<Window>);
+
+impl Desk {
+    fn new(style: &'static dyn Style) -> Desk {
+        let ui = Look::build(&ThemeHalf::defaults(style)).ui;
+        let state = Window {
+            ui,
+            locals: Locals::default(),
+            popover: false,
+            refusal: false,
+            tip: None,
+            dialog: false,
+            controls: true,
+            under: 0,
+            acted: 0,
+            tall: 60.0,
+        };
+        let mut rt = Runtime::new(state, view, (600.0, 400.0), Env { system_dark: true, scale: 1.0 });
+        rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+        rt.frame(0.0);
+        let mut desk = Desk(rt);
+        desk.frames(2);
+        desk
+    }
+
+    fn frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.0.frame(FRAME);
+        }
+    }
+
+    /// Past everything that comes or goes.
+    fn rest(&mut self) {
+        self.frames(40);
+        self.0.settle_all();
+        self.frames(2);
+    }
+
+    fn set(&mut self, set: impl FnOnce(&mut Window)) {
+        self.0.update(|s, _| set(s));
+        self.frames(1);
+    }
+
+    fn press(&mut self, x: f32, y: f32) {
+        self.0.pointer_move(x, y);
+        self.frames(1);
+        self.0.pointer_down(x, y);
+        self.frames(1);
+        self.0.pointer_up(x, y);
+        self.frames(1);
+    }
+
+    fn escape(&mut self) {
+        self.0.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        self.frames(1);
+    }
+
+    /// Each element keyed so, still there or leaving: its rect, and whether it's inert.
+    fn all(&self, key: &str) -> Vec<([f32; 4], bool)> {
+        self.0.elements().into_iter().filter(|e| e.key.as_deref() == Some(key)).map(|e| (e.rect, e.inert || e.exiting)).collect()
+    }
+
+    fn focused(&self) -> String {
+        self.0.elements().into_iter().find(|e| e.focused && !e.exiting).map(|e| e.path).unwrap_or_default()
+    }
+
+    fn at(&self, key: &str) -> usize {
+        self.0.elements().iter().position(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} is drawn"))
+    }
+}
+
+fn styles() -> [&'static dyn Style; 2] {
+    [&PHANTOM, &THIEVES]
+}
+
+/// The popover takes the focus and gives it back, whether Escape or a press outside closes it, and the window
+/// has its keys and presses back at once, with the popover still to be seen.
+#[test]
+fn a_closed_popover_gives_the_window_back_at_once() {
+    for style in styles() {
+        for by_key in [true, false] {
+            let mut d = Desk::new(style);
+            d.0.update(|_, tx| tx.focus("bell", true));
+            d.set(|s| s.popover = true);
+            d.rest();
+            assert!(d.focused().contains("notices-panel"), "{}: {}", style.id(), d.focused());
+            if by_key {
+                d.escape()
+            } else {
+                d.press(590.0, 60.0)
+            }
+            assert!(!d.0.state.popover, "{}: closed", style.id());
+            d.frames(1);
+            assert!(d.all("notices-panel").iter().all(|(_, gone)| *gone) && !d.all("notices-panel").is_empty(), "{}: leaving", style.id());
+            assert!(d.focused().ends_with("bell"), "{}: {}", style.id(), d.focused());
+            let under = d.0.state.under;
+            d.press(590.0, 60.0);
+            assert_eq!(d.0.state.under, under + 1, "{}: a press is the window's", style.id());
+            d.rest();
+            assert!(d.all("notices-panel").is_empty(), "{}: gone", style.id());
+        }
+    }
+}
+
+/// What's pressed in a popover runs at once and once: the picture that leaves can't be pressed.
+#[test]
+fn a_press_in_a_popover_acts_as_it_leaves() {
+    for style in styles() {
+        let mut d = Desk::new(style);
+        d.set(|s| s.popover = true);
+        d.rest();
+        let [x, y, w, h] = d.all("act")[0].0;
+        d.press(x + w / 2.0, y + h / 2.0);
+        assert_eq!((d.0.state.acted, d.0.state.popover), (1, false), "{}", style.id());
+        d.press(x + w / 2.0, y + h / 2.0);
+        assert_eq!(d.0.state.acted, 1, "{}", style.id());
+    }
+}
+
+/// What's scrolled in a popover stays where it was scrolled to as it leaves.
+#[test]
+fn a_popover_leaves_as_it_was_scrolled() {
+    let mut d = Desk::new(&THIEVES);
+    d.set(|s| (s.popover, s.tall) = (true, 900.0));
+    d.rest();
+    let [x, y, w, h] = d.all("notices-panel")[0].0;
+    d.0.pointer_move(x + w / 2.0, y + h / 2.0);
+    d.0.wheel(x + w / 2.0, y + h / 2.0, -120.0);
+    d.rest();
+    let was = d.all("words")[0].0;
+    assert!(was[1] < y, "scrolled: {was:?} in {y}");
+    d.escape();
+    d.frames(1);
+    let [(now, true)] = d.all("words")[..] else { panic!("{:?}", d.all("words")) };
+    assert!((now[1] - was[1]).abs() < 3.0, "{was:?} to {now:?}");
+}
+
+/// A refusal goes at a press outside, and leaves the focus where it was all along.
+#[test]
+fn a_refusal_goes_at_a_press_and_takes_no_focus() {
+    for style in styles() {
+        let mut d = Desk::new(style);
+        d.0.update(|_, tx| tx.focus("add", true));
+        d.set(|s| s.refusal = true);
+        d.rest();
+        assert!(d.focused().ends_with("add"), "{}: {}", style.id(), d.focused());
+        d.press(590.0, 200.0);
+        assert!(!d.0.state.refusal, "{}", style.id());
+        assert!(d.all("add-note-scrim").iter().all(|(_, gone)| *gone), "{}: no scrim is left", style.id());
+        d.rest();
+        assert!(d.all("add-note-content").is_empty(), "{}", style.id());
+    }
+}
+
+/// One control's tip leaves where it was as its neighbour's comes, each once.
+#[test]
+fn a_tip_leaves_its_own_control_as_the_next_ones_comes() {
+    let mut d = Desk::new(&THIEVES);
+    d.set(|s| s.tip = Some("one"));
+    d.rest();
+    let [(first, _)] = d.all("tip-content")[..] else { panic!("one tip") };
+    d.set(|s| s.tip = Some("two"));
+    d.frames(2);
+    let mut tips = d.all("tip-content");
+    tips.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+    let [(was, true), (now, false)] = tips[..] else { panic!("one leaves, one is shown: {tips:?}") };
+    assert!((was[0] - first[0]).abs() < 0.5 && now[0] > first[0] + 100.0, "{first:?}: {tips:?}");
+    d.rest();
+    assert_eq!(d.all("tip-content").len(), 1);
+}
+
+/// A tip whose control goes with it leaves from where it was, in every frame of its leaving.
+#[test]
+fn a_tip_outlives_its_control() {
+    let mut d = Desk::new(&THIEVES);
+    d.set(|s| s.tip = Some("two"));
+    d.rest();
+    let [(was, _)] = d.all("tip-content")[..] else { panic!("one tip") };
+    d.set(|s| (s.tip, s.controls) = (None, false));
+    for frame in 0..5 {
+        let [(now, true)] = d.all("tip-content")[..] else { panic!("frame {frame}: {:?}", d.all("tip-content")) };
+        assert!((0..4).all(|i| (was[i] - now[i]).abs() < 0.5), "frame {frame}: {was:?} to {now:?}");
+        d.frames(1);
+    }
+    d.rest();
+    assert!(d.all("tip-content").is_empty());
+}
+
+/// A tip in a dialog leaves over it; one still there as the dialog closes goes with it, drawn once.
+#[test]
+fn a_tip_over_a_dialog_leaves_over_it() {
+    let mut d = Desk::new(&THIEVES);
+    d.set(|s| (s.dialog, s.tip) = (true, Some("in-dialog")));
+    d.rest();
+    d.set(|s| s.tip = None);
+    d.frames(2);
+    assert!(d.at("tip-content") > d.at("ask-dialog"), "over the dialog");
+    d.rest();
+    d.set(|s| s.tip = Some("in-dialog"));
+    d.rest();
+    d.set(|s| (s.dialog, s.tip) = (false, None));
+    d.frames(2);
+    assert_eq!(d.all("tip-content").len(), 1, "with the dialog");
+    d.rest();
+    assert!(d.all("tip-content").is_empty() && d.all("ask-dialog").is_empty());
+}
+
+/// Opened again on its way out it's live at once, and doesn't come in afresh from its tail.
+#[test]
+fn a_popover_opened_again_as_it_leaves_comes_back_from_where_it_is() {
+    let mut d = Desk::new(&THIEVES);
+    d.set(|s| s.popover = true);
+    d.rest();
+    let full = d.all("notices-panel")[0].0;
+    d.set(|s| s.popover = false);
+    d.frames(3);
+    d.set(|s| s.popover = true);
+    for _ in 0..12 {
+        let [(now, false)] = d.all("notices-panel")[..] else { panic!("{:?}", d.all("notices-panel")) };
+        assert!(now[2] > full[2] * 0.93, "no smaller than it leaves at: {now:?} of {full:?}");
+        d.frames(1);
+    }
+    d.escape();
+    assert!(!d.0.state.popover);
+}
+
+/// With Reduce Motion each is there, whole, in its first frame, and gone in the first after it closes.
+#[test]
+fn with_reduce_motion_a_float_comes_and_goes_at_once() {
+    let mut d = Desk::new(&THIEVES);
+    d.0.set_system_reduced_motion(true);
+    d.set(|s| (s.popover, s.tip) = (true, Some("one")));
+    let first = (d.all("notices-panel"), d.all("tip-content"));
+    d.rest();
+    assert_eq!(first, (d.all("notices-panel"), d.all("tip-content")), "whole at once");
+    d.set(|s| (s.popover, s.tip) = (false, None));
+    d.frames(1);
+    assert!(d.all("notices-panel").is_empty() && d.all("tip-content").is_empty());
+}

@@ -74,6 +74,8 @@ pub struct Spacing {
     pub count_h: f32,
     pub count_min_w: f32,
     pub count_pad: f32,
+    /// How far the tail of the notices' popover reaches below it, to the bar.
+    pub tail: f32,
     /// A toggle button's inset from its table cell, all round.
     pub toggle_inset: f32,
     /// A dialog's dismiss button: the side of its square.
@@ -148,6 +150,7 @@ impl Spacing {
             count_h: 16.0,
             count_min_w: 26.0,
             count_pad: 9.0,
+            tail: 6.0,
             toggle_inset: 1.0,
             dismiss: 20.0,
             card_gap: 0.0,

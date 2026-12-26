@@ -346,8 +346,8 @@ sends the person's file to the Trash. Phantom draws it as a secondary one.
 **Closing is the style's**, through the exit below: a style's surface says how many seconds its exit
 takes, and `SurfaceData::gone` how far along it is. Phantom's says none, and leaves as it did.
 
-**Who uses it:** the main window's four dialogs, and Settings' three sheets. The palette, menus,
-popovers and tooltips are still their own.
+**Who uses it:** the main window's four dialogs, and Settings' three sheets. What floats beside something
+is the [Backdrop](#the-backdrop)'s; the palette and menus are still their own.
 
 ## The Backdrop
 
@@ -356,7 +356,7 @@ background of a window, of a panel on it (the list, the details pane), of the st
 rows. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
-- It never moves or resizes the element. What it draws past the edges (a rim, a shadow) takes no layout room
+- It never moves or resizes the element, but for a float ([below](#the-backdrop)). What it draws past the edges (a rim, a shadow) takes no layout room
   and no pointer.
 - A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
 - A panel says which of the two it is, the list or the details (`PanelPlace`), since a style may cut their facing
@@ -378,6 +378,18 @@ between a card's rows. With a gap, the kit draws no hairline between them.
 Phantom's own slot fills them as before; a row and the status bar have nothing of
 their own there.
 
+**What floats** is a background too: the notices popover, the color picker and the notes under a control
+(`Backing::Float`), drawn through `ui.floats` (`gui/src/ui/float.rs`). Phantom keeps the content, the place, what
+closes it and the focus; the style draws only what's behind it.
+
+- For a float the slot may turn, scale, shift and fade the element with its content. Its place, and where Rune
+  flips it, stay those of the box as laid out.
+- **Its closing is the style's**, through the [exit](#exits): `Backdrop::exit` says how many seconds it takes, and
+  `BackdropData::gone` how far along it is. Phantom's says none, and keeps Rune's fade.
+- What leaves is the content as last built, where it last was, even if its anchor has gone. It has no scrim, no
+  modal and nothing to press, and a place of its own in the tree, so Rune gives the focus back at once.
+- A float is its key and its anchor: one control's tooltip leaves as its neighbour's comes. One over a dialog
+  leaves over that dialog, or with it if the dialog goes too.
 ## The Divider
 
 The Divider is a slot of the Rule part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 10): the gap

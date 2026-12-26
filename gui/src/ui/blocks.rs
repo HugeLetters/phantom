@@ -153,7 +153,7 @@ impl Blocks {
             field_focus: Rc::new(super::text_field::phantom_focus),
             surface: Surface::phantom(),
             text: TextSlot::phantom(),
-            backdrop: Rc::new(super::backdrop::phantom),
+            backdrop: Backdrop::phantom(),
             divider: Rc::new(super::divider::phantom),
         }
     }

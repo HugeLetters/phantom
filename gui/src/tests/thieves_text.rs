@@ -26,11 +26,12 @@ fn ui() -> Ui {
 const ROLES: [Role; 7] = [Role::Title, Role::Heading, Role::Name, Role::Text, Role::Detail, Role::Value, Role::Status];
 
 /// Each ground a text lies on, with what's behind it there. A raised panel is black, as the window.
-fn grounds() -> [(Ground, Color); 5] {
+fn grounds() -> [(Ground, Color); 6] {
     [
         (Ground::Main, palette::black()),
         (Ground::Panel, palette::black()),
         (Ground::Raised, palette::black()),
+        (Ground::Slip, palette::paper()),
         (Ground::Secondary, palette::surface()),
         (Ground::Chosen, palette::red()),
     ]
@@ -46,7 +47,11 @@ fn off_is_grey_and_nothing_else_is() {
                 let text = ui.text(role, "Off").tone(tone);
                 if quiet { text.quiet().ink() } else { text.ink() }
             };
-            let full = if ground == Ground::Chosen { palette::white() } else { palette::paper() };
+            let full = match ground {
+                Ground::Chosen => palette::white(),
+                Ground::Slip => palette::black(),
+                _ => palette::paper(),
+            };
             assert_eq!(ink(Tone::Normal, false), full, "{role:?} on {ground:?}");
             assert_eq!(ink(Tone::Normal, true), full, "quiet {role:?} on {ground:?}");
             let off = ink(Tone::Muted, false);

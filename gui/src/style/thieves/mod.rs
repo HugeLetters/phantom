@@ -1,7 +1,7 @@
 //! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
 //! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its texts, the poster behind its
-//! windows with their panels and plates, and a band tall enough for the
+//! windows with their panels and plates, what floats over them, and a band tall enough for the
 //! button to swell and tilt in. Everything else is still Phantom's, its parent, drawn dark in Light and in Dark:
 //! the style has no settings. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
@@ -13,6 +13,7 @@ mod backdrop;
 mod button;
 mod divider;
 pub(crate) mod field;
+mod float;
 pub mod fonts;
 mod highlight;
 mod icon_button;
@@ -40,7 +41,7 @@ use std::rc::Rc;
 
 use super::setting::{Resolved, Setting, Values};
 use super::{Built, Spacing, Style, phantom};
-use crate::ui::{BlockOverrides, Ground, Grounds, Tokens};
+use crate::ui::{Backdrop, BlockOverrides, Ground, Grounds, Tokens};
 
 pub struct Thieves;
 
@@ -66,6 +67,7 @@ impl Style for Thieves {
     fn build(&self, _: &Values) -> Built {
         let half = phantom::theme_half(true);
         let parent = phantom::PHANTOM.build(&half.settings);
+        let on = || Tokens { kit: parent.tokens.clone(), colors: parent.colors.clone() };
         Built {
             blocks: BlockOverrides {
                 icons: Some(Rc::new(|icon| Some(icons::icon(icon)))),
@@ -78,12 +80,14 @@ impl Style for Thieves {
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
                 surface: Some(surface::block()),
                 text: Some(text::block()),
-                backdrop: Some(Rc::new(backdrop::backdrop)),
+                backdrop: Some(Backdrop { draw: Rc::new(backdrop::backdrop), exit: Some(float::CLOSES) }),
                 divider: Some(Rc::new(divider::divider)),
                 ..Default::default()
             },
             grounds: Grounds {
-                secondary: Some(surface::tokens(Tokens { kit: parent.tokens.clone(), colors: parent.colors.clone() })),
+                secondary: Some(surface::tokens(on())),
+                raised: Some(float::raised(on())),
+                slip: Some(float::slip(on())),
                 // What sits on the red band reads in paper, as the design's selected rows and tabs do; in a
                 // dialog's list, whose own text is paper, in white.
                 chosen: |list| Some(if list == Ground::Secondary { palette::white() } else { palette::paper() }),
@@ -103,6 +107,7 @@ impl Style for Thieves {
                 card_gap: 9.0,
                 row_step: highlight::ROW_STEP,
                 join_cell: button::JOIN,
+                tail: float::TAIL,
                 field_text: field::TEXT,
                 field_margin: field::MARGIN,
                 ..parent.spacing

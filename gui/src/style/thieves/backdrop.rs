@@ -3,7 +3,7 @@
 //! details pane black sheets of one paper ([`super::paper`]), torn from each other along the gap; Settings' rows
 //! a plate each.
 //!
-//! None of it moves or asks for a frame. Each is one element kept by its key ([`kept`]), its shape cut
+//! None of it moves or asks for a frame, but for what floats ([`super::float`]). Each is one element kept by its key ([`kept`]), its shape cut
 //! only when its size changes.
 
 use rune::{Color, El, Shape, canvas, canvas_with};
@@ -39,6 +39,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         Backing::StatusBar => el.child(kept(ui, d.key, foot)),
         // Its rows have plates of their own.
         Backing::Card => el,
+        Backing::Float(kind) => super::float::float(ui, d, kind, el),
         Backing::Row => {
             let seed = key_seed(d.key);
             el.child(kept(ui, d.key, move |w, h| plated(Shape::new(), &row(w, h, seed), black())))
