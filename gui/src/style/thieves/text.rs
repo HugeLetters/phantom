@@ -64,7 +64,7 @@ fn face(s: &Set) -> TextStyle {
 }
 
 /// Heavy and on the slant, as the game sets its counts.
-fn figures(size: f32) -> TextStyle {
+pub(super) fn figures(size: f32) -> TextStyle {
     TextStyle::new(size, 800.0).family(Family::Named(fonts::GEOMETRIC)).italic().features("'tnum' 1")
 }
 

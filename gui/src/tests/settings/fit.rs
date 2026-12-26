@@ -246,3 +246,150 @@ fn segments_too_long_for_their_line_are_a_dropdown() {
         assert!(control_width(&SHORT, &ui, true) <= room.unwrap(), "dark {dark}: their labels whole there");
     }
 }
+
+/// The current theme's sheet in Phantom Thieves at `width`, its Power saving `saving`, the styles
+/// begun listed as in the builds people run.
+fn thieves_sheet(width: f32, saving: &'static str) -> Desk {
+    crate::style::BEGUN_LISTED.set(true);
+    let mut d = theme_sheet(width, false, false);
+    let mut look = crate::style::ThemeHalf::defaults(crate::style::find("phantom-thieves").expect("listed"));
+    assert!(look.settings.set(crate::style::thieves::POWER_SAVING, Value::Choice(saving)));
+    for half in Appearance::BOTH {
+        d.main.state.looks.borrow_mut().set(half, look.clone());
+    }
+    d.settle();
+    d
+}
+
+/// How far right of its left end the control at `rect` is drawn, in points: the last column of the
+/// window that isn't the page's color, sampled 16 points past its box.
+fn drawn_to(d: &mut Desk, [x, y, w, h]: [f32; 4]) -> f32 {
+    let root = d.settings.elements()[0].path.clone();
+    let pixels = d.settings.capture_subtree_pixels(&root).expect("the window draws on the CPU");
+    let (width, data) = (pixels.size().0 as usize, pixels.rgba());
+    let at = |v: f32| (v * 2.0).round() as usize;
+    let pixel = |x: usize, y: usize| &data[(y * width + x) * 4..][..4];
+    let row = at(y + h / 2.0);
+    let page = pixel(at(x + w + 16.0), row).to_vec();
+    let drawn = |x: &usize| pixel(*x, row).iter().zip(&page).any(|(a, b)| a.abs_diff(*b) > 24);
+    let last = (at(x)..at(x + w + 16.0)).rev().find(drawn).expect("it's drawn");
+    last as f32 / 2.0 - x
+}
+
+/// At 640, the narrowest window, each value of a joined pop-up in Phantom Thieves is whole, and
+/// nothing covers its slab's right end, at rest, under the pointer and with its list open.
+#[test]
+fn phantom_thieves_joined_pop_ups_are_whole_at_640() {
+    let Kind::Choice { choices, .. } = crate::style::begun()[0].settings()[0].kind else { panic!("Power saving is a choice") };
+    let cases = choices.iter().map(|c| ("edit-power-saving-both-trigger", c.id, c.label));
+    for (key, saving, shows) in cases.chain([("edit-theme-both-trigger", "never", "Persona 5: Phantom Thieves")]) {
+        let mut d = thieves_sheet(640.0, saving);
+        d.wait(1.0);
+        for pose in ["at rest", "hovered", "open"] {
+            let at = format!("{shows:?} {pose}");
+            let (x, y) = d.settings.find(key).unwrap_or_else(|| panic!("{at}: {key}"));
+            match pose {
+                "at rest" => {}
+                "hovered" => d.settings.pointer_move(x, y),
+                _ => press(&mut d, key),
+            }
+            d.wait(1.0);
+            let elements = d.settings.elements();
+            let of = |ends: &str| elements.iter().find(|e| !e.exiting && e.path.ends_with(ends)).unwrap_or_else(|| panic!("{at}: {ends}"));
+            let trigger = of(key);
+            let value = elements.iter().find(|e| e.path.starts_with(&trigger.path) && e.key.as_deref() == Some("value"));
+            let value = value.expect("its value");
+            assert_eq!(value.text.as_deref(), Some(shows));
+            assert!(!value.text_cut, "{at}: cut to {:?}", value.rect);
+            let [x, _, w, _] = trigger.rect;
+            assert!(x + w < of(&key.replace("both-trigger", "split")).rect[0], "{at}: clear of Split");
+            let to = drawn_to(&mut d, trigger.rect);
+            assert!((w - 6.0..w + 14.0).contains(&to), "{at}: drawn to {to} of {w}");
+        }
+    }
+}
+
+/// Split at 640, each half's pop-up in Phantom Thieves starts at its column's left edge, under its
+/// heading, and stays in its column, cut if need be; hovered, so swollen, it doesn't reach the
+/// other half's value or the Join.
+#[test]
+fn phantom_thieves_split_pop_ups_keep_to_their_columns_at_640() {
+    let mut d = thieves_sheet(640.0, "on-battery");
+    let rows = ["edit-theme", "edit-power-saving"];
+    d.wait(1.0);
+    for row in rows {
+        press(&mut d, &format!("{row}-split"));
+        d.wait(1.0);
+    }
+    d.settings.pointer_move(1.0, 1.0);
+    d.wait(1.0);
+    let elements = d.settings.elements();
+    let of = |ends: &str| elements.iter().find(|e| !e.exiting && e.path.ends_with(ends)).unwrap_or_else(|| panic!("{ends}"));
+    let value = |row: &str, side: &str| {
+        let trigger = of(&format!("{row}-{side}-trigger"));
+        elements.iter().find(|e| e.path.starts_with(&trigger.path) && e.key.as_deref() == Some("value")).expect("its value").rect
+    };
+    for row in rows {
+        for side in ["light", "dark"] {
+            let [x, _, w, _] = of(&format!("{row}-{side}-trigger")).rect;
+            let [column, _, wide, _] = of(&format!("{row}-{side}-cell")).rect;
+            assert_eq!(x, of(&format!("halves-header-{side}")).rect[0], "{row} {side}: starts under its heading");
+            assert!(x >= column && x + w <= column + wide + 0.5, "{row} {side}: {x} + {w} in {column} + {wide}");
+        }
+    }
+    // What the hover draws anew across the middle of the button, from and to, on the card: the
+    // window behind it moves by itself.
+    let [left, _, wide, _] = of("halves-card").rect;
+    let card = (left * 2.0) as usize..((left + wide) * 2.0) as usize;
+    let root = elements[0].path.clone();
+    let line = |d: &mut Desk, y: f32| {
+        let pixels = d.settings.capture_subtree_pixels(&root).expect("the window draws on the CPU");
+        let width = pixels.size().0 as usize * 4;
+        pixels.rgba()[(y * 2.0) as usize * width..][..width].to_vec()
+    };
+    for row in rows {
+        for side in ["light", "dark"] {
+            let key = format!("{row}-{side}-trigger");
+            let [_, y, _, h] = of(&key).rect;
+            let rest = line(&mut d, y + h / 2.0);
+            let (px, py) = d.settings.find(&key).expect("the pop-up");
+            d.settings.pointer_move(px, py);
+            d.wait(1.0);
+            let hovered = line(&mut d, y + h / 2.0);
+            d.settings.pointer_move(1.0, 1.0);
+            d.wait(1.0);
+            let differ = |i: &usize| rest[i * 4..][..4].iter().zip(&hovered[i * 4..][..4]).any(|(a, b)| a.abs_diff(*b) > 24);
+            let from = card.clone().find(differ).expect("the hover shows") as f32 / 2.0;
+            let to = card.clone().rev().find(differ).expect("the hover shows") as f32 / 2.0;
+            if side == "light" {
+                assert!(to < value(row, "dark")[0], "{row}: Light's hover is drawn to {to}, Dark's value from {:?}", value(row, "dark"));
+            } else {
+                let [x, _, w, _] = value(row, "light");
+                assert!(from > x + w, "{row}: Dark's hover is drawn from {from}, Light's value to {}", x + w);
+                assert!(to < of(&format!("{row}-join")).rect[0], "{row}: Dark's hover is drawn to {to}, over Join");
+            }
+        }
+    }
+}
+
+/// The width the editor's rows lay out by is the one the button takes, in every style.
+#[test]
+fn a_dropdowns_width_is_its_buttons_in_every_style() {
+    struct One(crate::ui::Ui, crate::ui::Locals, &'static str);
+    for style in crate::style::styles().iter().chain(crate::style::begun()).copied() {
+        let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui;
+        for value in ["Persona 5: Phantom Thieves", "Phantom", "Follow Reduce Motion", "On battery", "Off"] {
+            let view = |s: &One, _: &mut rune::Cx<One>| {
+                s.1.begin();
+                let button = s.0.in_window(&s.1).button("p", s.2).opens(false).build();
+                rune::row().w_full().h_full().items_start().child(button)
+            };
+            let env = rune::Env { system_dark: false, scale: 1.0 };
+            let mut rt = Runtime::new(One(ui.clone(), Default::default(), value), view, (600.0, 100.0), env);
+            rt.frame(0.0);
+            let drawn = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("p")).expect("the button").rect[2];
+            let said = ui.dropdown_width(&[value]);
+            assert!((0.0..1.0).contains(&(said - drawn)), "{}: {value:?} takes {drawn}, laid out by {said}", style.id());
+        }
+    }
+}
