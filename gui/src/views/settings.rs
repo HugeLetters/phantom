@@ -413,8 +413,9 @@ fn editor(
         StyleRows::Same { rows, .. } => {
             let needs = looks.map(|l| l.dropdown_width(&names));
             let join = looks[1].spacing().join_cell;
-            let fit = ui.halves_fit(room.half, "Style", if style_joined { [needs[0], 0.0] } else { needs }, join, true);
-            let max = |right| ui.halves_room(room.half, "Style", fit, join, right);
+            let across = style_joined && Ui::one_page(looks);
+            let fit = ui.halves_fit(room.half, "Style", if style_joined { [needs[0], 0.0] } else { needs }, join, true, across);
+            let max = |right| ui.halves_room(room.half, "Style", fit, join, right, across);
             let style = match style_joined {
                 true => Halves::Joined(pop_up(Side::Both, looks[0], max(false), layer)),
                 false => Halves::Split(
@@ -589,8 +590,10 @@ fn same_row(
     let segments = looks.iter().all(|l| segments_fit(setting, l, ui.stacked_room(half)));
     let needs = looks.map(|l| control_width(setting, l, segments));
     let join = looks[1].spacing().join_cell;
-    let fit = ui.halves_fit(half, setting.label, if row.joined { [needs[0], 0.0] } else { needs }, join, shrinks(setting, segments));
-    let max = |right| ui.halves_room(half, setting.label, fit, join, right);
+    let across = row.joined && Ui::one_page(looks);
+    let needs = if row.joined { [needs[0], 0.0] } else { needs };
+    let fit = ui.halves_fit(half, setting.label, needs, join, shrinks(setting, segments), across);
+    let max = |right| ui.halves_room(half, setting.label, fit, join, right, across);
     let (cells, sides) = match row.joined {
         true => {
             let both = style_control(setting, Side::Both, row.light, editor, halves[0], of, segments, max(false), focus(Side::Both), layer);
