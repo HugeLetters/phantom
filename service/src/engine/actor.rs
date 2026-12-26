@@ -1968,6 +1968,12 @@ impl Actor {
     async fn size_check_all(&mut self) {
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
+            // While its files are granted (#1407), only whether its destination can be reached: none of them is
+            // looked at, which gives nothing here.
+            let granting = self.torrents.get(&id).is_some_and(|t| t.granting.is_some());
+            if granting && self.size_checked(id).is_none() {
+                continue;
+            }
             self.size_check(id).await;
         }
         self.size_checks += 1;

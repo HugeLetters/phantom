@@ -1484,6 +1484,7 @@ mod stop_tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert!(gate.waiting(), "the engine's actor is held");
+        assert!(service.awake.stopped(), "the computer may sleep however long the engine takes to stop");
         let answered = service.refused(true, Refusal::Stopping);
         assert!(
             matches!(answered, Response::Stopping { progress: p } if p == progress.so_far()),
