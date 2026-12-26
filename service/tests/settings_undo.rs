@@ -6,6 +6,7 @@
 //! id. An example rather than generated: it's the real service and its socket, with real restarts;
 //! the app's machine and the fake's generated tests check the order.
 #![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
+#![allow(clippy::disallowed_methods, reason = "the test stands for the person, who removes folders as they like")]
 
 mod fake;
 

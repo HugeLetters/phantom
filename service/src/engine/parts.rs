@@ -246,7 +246,7 @@ impl Parts {
         if let Ok(dir) = File::open(dir) {
             let _ = dir.sync_all();
         }
-        let _ = std::fs::remove_dir(dir);
+        let _ = super::trash::remove_empty(dir, false);
     }
 }
 
@@ -370,7 +370,7 @@ pub fn damaged(root: &Path) -> Vec<(String, usize)> {
                 damaged.extend(index.map(|i| (hash.clone(), i)));
             }
         }
-        let _ = std::fs::remove_dir(torrent.path());
+        let _ = super::trash::remove_empty(&torrent.path(), false);
     }
     damaged
 }
