@@ -1050,17 +1050,6 @@ impl Ui {
         el().w_full().auto_fill_columns(ROW_MIN_W).gap(self.spacing.s3).children(rows)
     }
 
-    /// A card's row holding only `text`, muted: what a list without entries says in their place.
-    pub fn muted_row(&self, key: &str, text: &str) -> El {
-        row()
-            .key(key.to_owned())
-            .w_full()
-            .min_h(self.spacing.setting_row)
-            .px(self.spacing.s4)
-            .center_y()
-            .child(self.text(Role::Detail, text).build())
-    }
-
     /// The App icon as it is now, small: one icon (`None` its half), or the Light one's and the
     /// Dark one's (`Some(false)`, `Some(true)`), each with a small ☀ or ☾ under it (keyed `mark`,
     /// its glyph `glyph`), drawn as the chips are: ☀ on `faces`' Light page and ☾ on its Dark one
