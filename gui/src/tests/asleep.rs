@@ -32,7 +32,7 @@ pub(super) struct Asleep<S: 'static> {
 
 impl<S: 'static> Asleep<S> {
     /// `rt`'s window, woken as `main` wires it, `secs` after it was last handed something. Its background stands
-    /// still ([`super::stars`] has it move).
+    /// still ([`super::stars`] has it move). It's in front, as a window starts.
     pub fn new(rt: Runtime<S>, secs: f64, locals: impl Fn(&S) -> &Locals) -> Self {
         let woken = Arc::new(AtomicBool::new(false));
         let wakes = woken.clone();
@@ -40,6 +40,7 @@ impl<S: 'static> Asleep<S> {
         locals(&rt.state).wake_with(wake);
         locals(&rt.state).hold_turning(true);
         let mut window = Self { rt, woken, animating: false };
+        window.rt.window_focus(true);
         window.handle();
         window.pass(secs);
         window
@@ -180,10 +181,7 @@ fn a_chosen_rows_sliver_moves_without_building_the_view() {
     assert_eq!(window.pass(1.0), 0, "it stands still under Reduce Motion");
     window.rt.set_system_reduced_motion(false);
     window.handle();
-    window.rt.window_focus(false);
-    window.handle();
-    let frames = window.pass(1.0);
-    assert!(frames > 50, "it moves in a window that's not in front: {frames} frames");
+    assert!(window.pass(1.0) > 50, "it moves again");
     window.rt.update(|s, _| s.table.clear_selection());
     window.handle();
     window.pass(2.0);

@@ -223,7 +223,7 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
 
 /// The face's corners: `slab`'s, or, as the hover `e` comes in, the living slab's, 4 points in from
 /// the `w` × `h` box at the sides and 3 at the top and bottom, its corners drifting at most 2 points
-/// so its edges stay clear of what's on it. They move with the window's clock, read only while the
+/// so its edges stay clear of what's on it. They move with [`Ui::endless_clock`], read only while the
 /// hover shows, so a button at rest draws no frames.
 pub(super) fn living_face(ui: &Ui, slab: &[[f32; 2]], size: [f32; 2], k: f32, a: Amounts, seed: u32) -> Vec<[f32; 2]> {
     living_at(slab, size, k, a, drift(ui, a), seed)
@@ -231,7 +231,7 @@ pub(super) fn living_face(ui: &Ui, slab: &[[f32; 2]], size: [f32; 2], k: f32, a:
 
 /// The time the hover's corners and copies drift by, read only while the hover shows.
 pub(super) fn drift(ui: &Ui, a: Amounts) -> f32 {
-    if a.at_once || ui.still() || a.hov <= 0.001 { 0.0 } else { ui.clock() as f32 }
+    if a.at_once || ui.still() || a.hov <= 0.001 { 0.0 } else { ui.endless_clock() as f32 }
 }
 
 /// [`living_face`] at `t`.

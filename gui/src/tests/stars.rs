@@ -1,5 +1,5 @@
-//! The stars on Phantom Thieves' poster: they move without the view, a few pictures a second, only in the window
-//! that's in front, and Phantom's own look has none.
+//! The stars on Phantom Thieves' poster: they move without the view, a few pictures a second, only while Phantom is
+//! in front, and Phantom's own look has none.
 
 use rune::Runtime;
 
@@ -8,11 +8,13 @@ use super::progress::in_style;
 use super::{FRAME, desk, settle, torrent};
 use crate::model::Phantom;
 use crate::model::settings::{SettingsWindow, Tab};
+use crate::platform::front::Front;
 use crate::platform::power::Power;
 use crate::service::MemoryService;
 use crate::style::Style;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::THIEVES;
+use crate::windows::Which;
 
 /// Both windows in `style`, at rest and in front: paused torrents, and Settings on Network.
 fn windows(style: &'static dyn Style) -> (Asleep<Phantom>, Asleep<SettingsWindow>) {
@@ -72,7 +74,7 @@ fn the_stars_stand_still_and_the_window_sleeps() {
     };
     type Set<'a> = Box<dyn Fn(&mut Asleep<Phantom>, bool) + 'a>;
     let reasons: [(&str, Set<'_>); 3] = [
-        ("another window is in front", Box::new(|w, on| front(w, !on))),
+        ("another app is in front", Box::new(|w, on| front(w, !on))),
         (
             "it's hidden or covered",
             Box::new(|w, on| {
@@ -106,6 +108,22 @@ fn under_reduce_motion_the_stars_are_the_still_picture() {
     main.pass(1.0);
     assert!(turn(&main.rt) < 0.0);
     assert_eq!(main.pass(60.0), 0, "no frame in a minute");
+}
+
+/// The app in front counts, not which window has the keys: they go on in the one behind the other.
+#[test]
+fn the_stars_move_in_both_windows_while_either_has_the_keys() {
+    let (mut main, mut settings) = windows(&THIEVES);
+    let shared = Front::default();
+    main.rt.state.screen.locals.follow_front(shared.clone(), Which::Main);
+    settings.rt.state.locals.follow_front(shared, Which::Settings);
+    front(&mut settings, true);
+    front(&mut main, false);
+    assert!(main.pass(1.0) >= 14 && settings.pass(1.0) >= 14, "Settings has the keys");
+    front(&mut settings, false);
+    main.handle();
+    main.pass(0.5);
+    assert_eq!((main.pass(30.0), settings.pass(30.0)), (0, 0), "another app is in front");
 }
 
 /// Phantom's own look has no stars, and at rest draws nothing.

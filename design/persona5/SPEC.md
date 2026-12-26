@@ -161,6 +161,9 @@ Motion: what either says stands still, stands still.
 - **Never** goes on moving in Low Power Mode too.
 - **While it saves,** what never stops stands still: the stars, a bar's stripes and arrows, the slivers on a selected
   row, a button's drift under the pointer, the hatch behind a dialog. A bar is at its last number, with no glide.
+- **Behind another app** (the user, 2026-12-26), whatever the setting says, the same stands where it is, and goes on
+  from there once Phantom is in front. It's the app that counts, not which of its windows has the keys. Numbers and
+  bars still follow the torrent, with no glide.
 - **Short reactions** keep moving: a hover, a press, a dialog opening, a bar changing status.
 
 ### Paper

@@ -252,6 +252,12 @@ fn filled(ui: &Ui, key: &str, d: Drawing) -> El {
     if d.design == Design::Error {
         return ui.canvas_on_clock(next, move |[w, _], t, s| draw(d, value, t, selected, w, s)).inert();
     }
+    // Behind another app the pattern stands and the bar is where the last report says; what followed the reports is
+    // dropped, so it starts from there once back.
+    if !ui.runs() {
+        let t = ui.endless_clock();
+        return canvas_with(move |[w, _], _| draw(d, value, t, selected, w, Shape::new())).inert();
+    }
     // The fill follows the reports smoothly, as it's painted; a bar of another design starts anew.
     let follow = ui.local::<Follow>(&format!("{key}\u{0}{:?}", d.design));
     ui.canvas_on_clock(

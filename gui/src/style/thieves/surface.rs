@@ -220,8 +220,8 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         let open = ui.local::<Open>(&format!("{key}\u{0}surface"));
         let mut open = open.borrow_mut();
         // Read each frame: the hatch drifts while the surface is open. With nothing moving, once, for
-        // the shape; saving power, until it has opened.
-        let landed = still || ui.still() && open.open;
+        // the shape; where what never stops doesn't run, until it has opened.
+        let landed = still || !ui.runs() && open.open;
         let now = if landed && open.seed != 0 { 0.0 } else { ui.clock() };
         let since = *open.since.get_or_insert(now);
         if open.seed == 0 {
@@ -496,7 +496,7 @@ impl Mark {
 #[derive(Default)]
 struct Hatch {
     since: Option<f64>,
-    /// Where it stopped, saving power: it goes on from there.
+    /// Where it stopped, not running: it goes on from there.
     held: Option<f32>,
 }
 
@@ -526,7 +526,7 @@ fn scrim(ui: &Ui, data: &ScrimData) -> El {
         None
     } else {
         let hatch = ui.local::<Hatch>(SCRIM);
-        Some(hatch.borrow_mut().at(ui.still(), || ui.clock()))
+        Some(hatch.borrow_mut().at(!ui.runs(), || ui.clock()))
     };
     let k = t.map_or(1.0, |t| ease_out(t / OPENS)) * (1.0 - ease_out(data.gone));
     let x = (w + LEAN) * k - LEAN;

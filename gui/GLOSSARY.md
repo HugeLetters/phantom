@@ -78,7 +78,8 @@ _Avoid_: theme setting, option, variant
 
 **Power saving**:
 A setting of Phantom Thieves: when its motion that never stops (the stars, a bar's stripes, a button's drift)
-stands still. On battery, Always or Never. The system's own is named as the system names it: Low Power Mode,
+stands still. On battery, Always or Never. Whatever it says, that motion also stands
+while Phantom isn't the app in front. The system's own is named as the system names it: Low Power Mode,
 Power Saver.
 _Avoid_: battery mode, eco mode
 

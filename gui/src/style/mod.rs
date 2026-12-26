@@ -107,7 +107,7 @@ impl Motion {
 }
 
 /// When what never stops in a style stands still to save power (its background, a bar's stripes, a button's drift).
-/// Short reactions keep moving.
+/// Short reactions keep moving. In every style it also stands while Phantom isn't the app in front ([`Ui::runs`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PowerSaving {
     /// While the charger isn't connected, or while the system's own power saving is on.
