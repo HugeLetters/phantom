@@ -17,3 +17,6 @@ slots=2
 nice=10
 # How many runs the Mac takes at once (2 if it's left out). A file with only this line is fine too.
 #mac_slots=2
+# Which of the Mac's slots stays on the efficiency cores, so it never slows down what the person does. It's
+# taken only when the others are busy, and its runs get three times their seconds. None if left out.
+#mac_slow_slot=2
