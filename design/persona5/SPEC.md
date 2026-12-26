@@ -282,6 +282,9 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Disabled:** a pale, plain slab in the off grey with no hatch, its thin rim and its shadow the
   off grey of black, as a button's that's off; the text and placeholder grey; one thin red strike
   over them on a slight slant, a little past the slab's ends.
+- **Over a name** (Rename): the same field, its letters where the name's were. In a file's row it's
+  smaller and level, inside the red band, and the file's folder stands in it before the name, in the
+  placeholder's grey.
 
 ### List
 

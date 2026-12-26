@@ -541,15 +541,17 @@ fn pane_id(s: &Phantom) -> Option<proto::TorrentId> {
     s.pane.details.as_ref().map(|d| d.id)
 }
 
-/// A file's Rename… field (#358), in place of its path in its row: its folder before it, muted, the
-/// field as wide as the rest, its text where the name was, in the row's own font, drawn as the
-/// header's field is (`Ui::in_place`), over the selected row. Its tooltip, while the name typed isn't taken, is drawn by the window
+/// A file's Rename… field (#358), in place of its path in its row: as wide as the cell, its folder in it before
+/// the text, both where they were, in the row's own font. Its tooltip, while the name typed isn't taken, is drawn by the window
 /// under the element keyed [`FILE_RENAME_FIELD`].
 fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
     let Some(r) = s.placing.rename.as_ref() else { return el() };
+    // The row being renamed is drawn as the chosen one, which it is but after a refused name and a click on another.
+    let ui = &*ui.on(Ground::Chosen);
     let field = ui
         .text_field("file-rename-field", &r.field, "Name")
-        .plain()
+        .prefix(&r.folder)
+        .refused(r.note().is_some())
         .text_style(ui.text(Role::Text, "").plain().font())
         .height(ui.spacing().row - 4.0)
         .on_edit(|s: &mut Phantom| &mut s.placing.rename.as_mut().expect("the field is open").field)
@@ -563,19 +565,8 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
         })
         .build()
         .grow(1.0)
-        .min_w(0.0);
-    // The folder inside the field's face, so the name follows it where it was.
-    let inset = ui.spacing().field_text;
-    let folder = (!r.folder.is_empty()).then(|| {
-        // Off: it isn't what's typed over.
-        // The most it gets is its cell: a style that can't be cut in its box is cut to that.
-        let room = s.pane.files.laid_out_width("path").map(|column| ui.cell_room(column));
-        let folder = ui.text(Role::Text, &r.folder).plain().quiet().cut(Cut::End).room(room).whole_on_hover().build();
-        row().key("folder").shrink().pl(inset).child(folder)
-    });
-    let field = if folder.is_some() { field.ml(-inset) } else { field };
-    let inside = row().w_full().min_w(0.0).center_y().children(folder).child(field);
-    let field = ui.in_place(inside, ui.selected_fill()).grow(1.0).min_w(0.0).ml(-inset);
+        .min_w(0.0)
+        .ml(-ui.spacing().field_text);
     row().key(FILE_RENAME_FIELD).w_full().min_w(0.0).center_y().child(field)
 }
 

@@ -384,7 +384,7 @@ fn a_name_typed_over_is_plain() {
         let typed = elements.iter().filter(|e| e.path.contains(key)).find_map(|e| e.text_style.as_ref()).expect("the field's text");
         assert_eq!((typed.size, typed.weight), (size, 700.0), "{name}");
         // Beside it, or under it: the pane's name, or the file's folder.
-        let room = if name == "rename" { "details-name-room" } else { "folder" };
+        let room = if name == "rename" { "details-name-room" } else { "prefix" };
         let letters: Vec<f32> = elements
             .iter()
             .filter(|e| !e.exiting && e.path.contains(room) && !e.path.contains(key) && e.text.is_some())

@@ -69,8 +69,8 @@ pub type Toggle = Rc<dyn Fn(&Ui, &ToggleData, &ToggleWiring) -> El>;
 /// that takes the pointer, which the slot draws in and around and moves only inside its place. Phantom's
 /// behaviour comes with it in the [`HighlightWiring`].
 pub type Highlight = Rc<dyn Fn(&Ui, &HighlightData, El, &HighlightWiring) -> El>;
-/// Draws a boxed single-line text field around its [`Editor`], which it places once, from the
-/// field's data and what it's doing now ([`FieldData`]): its frame, its focus and how it shows a
+/// Draws a single-line text field around its [`Editor`], which it places once, from the
+/// field's data and what it's doing now ([`FieldData`]): its frame, what stands before its text, its focus and how it shows a
 /// refused value, and while it's off. Phantom keys what it returns. Its [`FieldWiring`] is for a style that builds the
 /// field from a kit component of its own: the text, and what changes and submits it.
 pub type Field = Rc<dyn Fn(&Ui, &FieldData, Editor, &FieldWiring) -> El>;
@@ -86,10 +86,6 @@ pub type TabBar = Rc<dyn Fn(&Ui, &TabsData, Option<El>, &TabsWiring) -> El>;
 /// Draws what goes in the band's free room on one side (a logo), which stays a place to
 /// drag the window by.
 pub type Band = Rc<dyn Fn(&Ui, BandSide) -> El>;
-/// Draws how a field edited in place shows its focus, around the `field` (plain, no box of its
-/// own), over `behind`, the color of the row it's in. It's opaque: the field covers the cell's
-/// own text.
-pub type FieldFocus = Rc<dyn Fn(&Ui, El, rune::Color) -> El>;
 /// The icons a style draws: `None` for one it leaves to its parent.
 pub type Icons = Rc<dyn Fn(Icon) -> Option<&'static rune::Icon>>;
 
@@ -106,7 +102,6 @@ pub struct BlockOverrides {
     pub status_dot: Option<StatusDot>,
     pub tab_bar: Option<TabBar>,
     pub band: Option<Band>,
-    pub field_focus: Option<FieldFocus>,
     pub surface: Option<Surface>,
     pub text: Option<TextSlot>,
     pub backdrop: Option<Backdrop>,
@@ -128,7 +123,6 @@ pub struct Blocks {
     pub status_dot: StatusDot,
     pub tab_bar: TabBar,
     pub band: Band,
-    pub field_focus: FieldFocus,
     pub surface: Surface,
     pub text: TextSlot,
     pub backdrop: Backdrop,
@@ -150,7 +144,6 @@ impl Blocks {
             status_dot: Rc::new(super::status::phantom_dot),
             tab_bar: Rc::new(super::tabs::phantom_tab_bar),
             band: Rc::new(super::tabs::phantom_band),
-            field_focus: Rc::new(super::text_field::phantom_focus),
             surface: Surface::phantom(),
             text: TextSlot::phantom(),
             backdrop: Rc::new(super::backdrop::phantom),
@@ -176,7 +169,6 @@ impl Blocks {
             status_dot: style.status_dot.clone().unwrap_or(self.status_dot),
             tab_bar: style.tab_bar.clone().unwrap_or(self.tab_bar),
             band: style.band.clone().unwrap_or(self.band),
-            field_focus: style.field_focus.clone().unwrap_or(self.field_focus),
             surface: style.surface.clone().unwrap_or(self.surface),
             text: style.text.clone().unwrap_or(self.text),
             backdrop: style.backdrop.clone().unwrap_or(self.backdrop),

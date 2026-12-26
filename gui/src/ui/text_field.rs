@@ -7,8 +7,8 @@
 //! handlers on it. The slot draws the frame, the focus, the refused and the off states around the editor and
 //! may set the text's font and colors; the editing (typing, the caret, selection, IME, what the
 //! value is) stays Rune's and Phantom's. [`phantom`] is Phantom's own: rune-kit's box with a sheen
-//! and, focused, a ring. A field [`plain`](TextField::plain) sits in something else, which shows
-//! its focus ([`Ui::in_place`]), and goes through no slot. Either way its text starts where the
+//! and, focused, a ring; in a list's row (a file being renamed), the row's own fill and an accent line under the text.
+//! A field [`plain`](TextField::plain) sits in something else, which shows its focus, and goes through no slot. Either way its text starts where the
 //! style says ([`Spacing::field_text`](crate::style::Spacing)).
 //!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
@@ -18,8 +18,8 @@ use std::rc::Rc;
 use rune::{Color, El, TextEdit, TextStyle, Tx, el, row, text};
 use rune_kit::{FieldMetrics, Kit, TextInput};
 
-use super::Ui;
 use super::wiring::{Edit, FieldWiring, Handler, Parts, Text, Tracked, handler};
+use super::{Ground, Ui};
 
 pub struct TextField<'a> {
     ui: &'a Ui,
@@ -30,8 +30,9 @@ pub struct TextField<'a> {
     height: Option<f32>,
     inner: TextInput,
     plain: bool,
-    /// The screen set the text's font: it matches a text the field stands in for.
-    font: bool,
+    /// The text's font, where the screen set it: it matches a text the field stands in for.
+    font: Option<TextStyle>,
+    prefix: String,
     refused: bool,
     disabled: bool,
     /// The label, for the wiring.
@@ -52,6 +53,9 @@ pub struct FieldData<'a> {
     /// Shown while the field is empty, which the slot draws itself, inert, cut to one line
     /// ([`FieldFlags::empty`]).
     pub placeholder: &'a str,
+    /// What stands before the text, inside the field, and isn't edited: a renamed file's folder (`Making of/`),
+    /// or empty. The slot draws it in a grey of its own ([`Editor::plain_after`]).
+    pub prefix: &'a str,
     /// The height the screen gave it, which the slot keeps: a field over a heading (Rename) is
     /// the heading's height. `None`: the slot's own.
     pub height: Option<f32>,
@@ -85,7 +89,9 @@ pub struct Editor {
     inner: TextInput,
     /// Where the text starts: the style's `field_text`.
     inset: f32,
-    font: bool,
+    /// The font set so far, and whether the screen set it.
+    font: Option<TextStyle>,
+    screens_font: bool,
     ink: Option<Color>,
     selection: Option<Color>,
 }
@@ -94,8 +100,9 @@ impl Editor {
     /// The text's font (the caret and selection follow it), unless the screen set one to match
     /// a text the field stands in for (Rename's heading), which stays.
     pub fn font(mut self, style: TextStyle) -> Self {
-        if !self.font {
+        if !self.screens_font {
             self.inner = self.inner.text_style(style);
+            self.font = Some(style);
         }
         self
     }
@@ -125,6 +132,22 @@ impl Editor {
         self.build(ui, true)
     }
 
+    /// [`plain`](Self::plain) with the field's `prefix` before the text, in `ink` and the text's font. It isn't
+    /// part of the value or the selection. Too long, its end is cut, with all of it on hover, and the text
+    /// keeps [`TYPING`] points.
+    pub fn plain_after(self, ui: &Ui, prefix: &str, ink: Color) -> El {
+        let (inset, font) = (self.inset, self.font.unwrap_or(ui.k.ty.ui_compact));
+        let strip = self.plain(ui);
+        if prefix.is_empty() {
+            return strip;
+        }
+        let before = text(prefix.to_owned()).font(font).color(ink).truncate().help_when_truncated(prefix);
+        let before = row().key("prefix").min_w(0.0).shrink().pl(inset).child(before);
+        // The strip starts its own inset before its text, over the prefix's end.
+        let strip = el().child(strip).grow(1.0).min_w(TYPING + 2.0 * inset).ml(-inset);
+        row().w_full().min_w(0.0).center_y().child(before).child(strip)
+    }
+
     fn build(self, ui: &Ui, plain: bool) -> El {
         let inner = if plain { self.inner.plain() } else { self.inner };
         let inset = inset_kit(&ui.k, self.inset);
@@ -141,6 +164,9 @@ impl Editor {
         inner.build(&k)
     }
 }
+
+/// The least a text keeps of its field's width beside a prefix: some fourteen letters.
+pub const TYPING: f32 = 96.0;
 
 /// `k` with its field's text starting `inset` in, and ending as far from the right: `None` when it
 /// already does (Phantom's 8 points, the kit's own), so the field is built as it always was.
@@ -170,7 +196,8 @@ impl Ui {
             height: None,
             inner: TextInput::new(edit).label(label).width(None),
             plain: false,
-            font: false,
+            font: None,
+            prefix: String::new(),
             refused: false,
             disabled: false,
             label: label.to_owned(),
@@ -198,12 +225,18 @@ impl TextField<'_> {
     /// the style's: for a field that stands in for a text in that style.
     pub fn text_style(mut self, style: rune::TextStyle) -> Self {
         self.inner = self.inner.text_style(style);
-        self.font = true;
+        self.font = Some(style);
+        self
+    }
+
+    /// What stands before the text, inside the field ([`FieldData::prefix`]).
+    pub fn prefix(mut self, prefix: &str) -> Self {
+        self.prefix = prefix.to_owned();
         self
     }
 
     /// No box of its own: no fill, border or focus ring, the caret and selection only. For a field
-    /// that sits in something else, which draws how it shows the focus ([`Ui::in_place`]).
+    /// that sits in something else, which draws how it shows the focus.
     pub fn plain(mut self) -> Self {
         self.inner = self.inner.plain();
         self.plain = true;
@@ -281,6 +314,7 @@ impl TextField<'_> {
         let data = FieldData {
             key: &self.key,
             placeholder: &self.placeholder,
+            prefix: &self.prefix,
             height: self.height,
             flags: FieldFlags {
                 focused: self.edit.focused,
@@ -304,7 +338,14 @@ impl TextField<'_> {
         };
         let text = Text::new(self.edit.text.clone(), self.kit_edit, self.kit_change, self.kit_submit);
         let wiring = FieldWiring::new(text, parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
-        let editor = Editor { inner: self.inner, inset: ui.spacing.field_text, font: self.font, ink: None, selection: None };
+        let editor = Editor {
+            inner: self.inner,
+            inset: ui.spacing.field_text,
+            font: self.font,
+            screens_font: self.font.is_some(),
+            ink: None,
+            selection: None,
+        };
         let drawn = (ui.blocks.field)(ui, &data, editor, &wiring);
         assert!(
             !wiring.left_in_hand(),
@@ -325,10 +366,11 @@ thread_local! {
 }
 
 /// Phantom's field ([`super::blocks::Field`]): rune-kit's box with a sheen and, focused, a ring
-/// around it, and its placeholder. Refused, it draws as it does otherwise: the screen's note says
+/// around it, and its placeholder; in a chosen row ([`in_row`]), no box. Refused, it draws as it does otherwise: the screen's note says
 /// why. Off, it's all at half its opacity.
 pub fn phantom(ui: &Ui, d: &FieldData, editor: Editor, w: &FieldWiring) -> El {
-    let field = phantom_on(ui, d, editor, w);
+    // A prefix comes only with a name in a row, and the box has no place for one.
+    let field = if ui.ground() == Ground::Chosen || !d.prefix.is_empty() { in_row(ui, d, editor) } else { phantom_on(ui, d, editor, w) };
     if d.flags.disabled { field.opacity(0.5) } else { field }
 }
 
@@ -354,27 +396,17 @@ fn phantom_on(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
 /// Where the placeholder starts and ends in Phantom's field, where its text starts.
 const PLACEHOLDER_INSET: f32 = 8.0;
 
-/// How a field edited in place (the details pane's name) shows that it has the focus, drawn over
-/// `behind`, the color of what it sits on: Phantom's [`Blocks::field_focus`](super::Blocks) slot,
-/// an accent line under the text and nothing around it. Opaque: it covers the cell's own text, in
-/// the color of the row it's in.
-pub fn phantom_focus(ui: &Ui, field: El, behind: rune::Color) -> El {
+/// Phantom's field in a list's chosen row: the row's own fill, so the name's letters stay where they were on it,
+/// and an accent line under the text. Opaque: the row's fill is see-through in some themes.
+fn in_row(ui: &Ui, d: &FieldData, editor: Editor) -> El {
     let k = &ui.k;
     let c = &k.c;
     let radius = k.radius.sm;
-    let base = row().radius(radius).fill(c.bg_base);
-    let face = row().w_full().h_full().radius(radius).fill(behind);
+    let text = editor.plain_after(ui, d.prefix, c.text_muted).grow(1.0).min_w(0.0);
     // Under the text, not the whole box: from the text's start to the field's end, less the same
     // inset there.
     let inset = ui.spacing.field_text;
     let line = el().pin(Some(inset), None, Some(inset), Some(3.0)).h(1.5).fill(c.text_accent).inert();
-    base.key("focus-look").child(face.child(field).child(line))
-}
-
-impl Ui {
-    /// `field`, built [`plain`](TextField::plain), as the look draws a field edited in place, over
-    /// `behind`: the style's [`Blocks::field_focus`](super::Blocks).
-    pub fn in_place(&self, field: El, behind: rune::Color) -> El {
-        (self.blocks.field_focus)(self, field, behind)
-    }
+    let face = row().w_full().h_full().radius(radius).fill(ui.selected_fill());
+    row().radius(radius).fill(c.bg_base).child(face.child(text).child(line))
 }
