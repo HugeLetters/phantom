@@ -40,7 +40,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use client::display;
-use rune::{App, AppSpec, ImageCache, Key, KeyEvent, Tx, Waker, WindowOptions, WindowSpec};
+use rune::{App, AppSpec, ImageCache, Key, KeyEvent, Tx, Waker};
 
 use model::Phantom;
 use model::settings::{AppIcon, IconChange, SettingsWindow};
@@ -318,7 +318,7 @@ fn spec() -> AppSpec<Phantom> {
     }
 }
 
-/// The Settings window: hidden until it opens, its own size; scenes show it open on a tab, as
+/// The Settings window: closed until it opens, its own size; scenes show it open on a tab, as
 /// already answered (`--window settings --scene settings-network`).
 fn settings_spec() -> AppSpec<SettingsWindow> {
     AppSpec {
@@ -443,8 +443,6 @@ fn main() {
             platform::remember_frame(window, "Settings");
             *native.borrow_mut() = Some(window.clone());
         });
-    // Where the system doesn't keep Settings' frame, its window is made the first time it opens, not hidden at launch (`KEEPS_SETTINGS_FRAME`).
-    let settings_app = if platform::KEEPS_SETTINGS_FRAME { settings_app } else { settings_app.windowless() };
     let settings_handle = settings_app.handle();
     let main_wake = handle.clone();
     let (to_main, main_inbox) = windows::link(move || main_wake.wake());
@@ -483,10 +481,7 @@ fn main() {
         settings.locals.follow_front(settings_in_front, Which::Settings);
         settings
     });
-    let mut options = WindowOptions::default();
-    options.visible = false;
-    options.min_size = Some(SETTINGS_MIN);
-    app.window(WindowSpec::from_app("settings", settings_app).options(options));
+    app.window(windows::closed::window("settings", settings_app, SETTINGS_MIN));
     app.init(move || {
         let raise = handle.clone();
         let window = Window::new(move || raise.open(), || {});

@@ -3,6 +3,7 @@
 //! after launch. Real Apple Events (`'aevt'`/`'odoc'` for files, `'GURL'` for a `magnet:` link)
 //! go through the real `NSAppleEventManager` of a real Rune event loop, with a hidden window of an
 //! accessory app: no Dock icon, nothing shown. `harness = false`: AppKit wants the main thread.
+//! Its second window is made as `main` makes Settings (`windows::closed`): closed, so there's no window at all.
 //! That the app's own hooks are `platform::open_files` and `platform::open_url` is `main`'s
 //! wiring, tried by `open_files.rs`.
 
@@ -10,6 +11,10 @@
 #[allow(dead_code)]
 #[path = "../src/platform/menu_bar/appkit.rs"]
 mod menu_bar;
+
+#[cfg(target_os = "macos")]
+#[path = "../src/windows/closed.rs"]
+mod closed;
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -24,6 +29,7 @@ mod macos {
     use std::ffi::c_void;
     use std::path::PathBuf;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, NSObject};
@@ -39,6 +45,8 @@ mod macos {
 
     /// Where the hooks (plain `fn`s) put what they got, for `main` to judge after the loop.
     static LOG: Mutex<(Vec<Vec<PathBuf>>, Vec<String>)> = Mutex::new((Vec::new(), Vec::new()));
+    /// The closed window was made.
+    static CLOSED_MADE: AtomicBool = AtomicBool::new(false);
     const MAGNET_LAUNCH: &str = "magnet:?xt=urn:btih:0000000000000000000000000000000000000001";
     const MAGNET_LATER: &str = "magnet:?xt=urn:btih:0000000000000000000000000000000000000002";
 
@@ -132,7 +140,9 @@ mod macos {
             assert_eq!(log.1, [MAGNET_LAUNCH, MAGNET_LATER], "magnet links, the launch one first");
             // The window is up, so its view's class exists: under the name the menu bar looks for.
             assert!(objc2::runtime::AnyClass::get(crate::menu_bar::VIEW).is_some(), "Rune's view is called something else");
-            println!("test result: ok. open events reach Rune's hooks at launch and after it");
+            // A hidden one spins once its fonts change (#1491).
+            assert!(!CLOSED_MADE.load(Ordering::Relaxed), "a window that's closed at launch was made, hidden");
+            println!("test result: ok. open events reach Rune's hooks at launch and after it, and a closed window isn't there");
             std::process::exit(0);
         }
         false
@@ -148,11 +158,14 @@ mod macos {
         });
         let mut options = WindowOptions::default();
         options.visible = false;
-        let app = App::new(AppSpec { poll: Some(poll), ..AppSpec::new("open-events", (320.0, 200.0), init, view) })
+        let mut app = App::new(AppSpec { poll: Some(poll), ..AppSpec::new("open-events", (320.0, 200.0), init, view) })
             .window_options(options)
             .accessory()
             .on_open_files(|_: &mut Seen, paths, _| LOG.lock().unwrap().0.push(paths.to_vec()))
             .on_open_url(|_: &mut Seen, url, _| LOG.lock().unwrap().1.push(url.to_owned()));
+        let second =
+            App::new(AppSpec::new("closed", (320.0, 200.0), || (), |_, _| el())).on_window(|_| CLOSED_MADE.store(true, Ordering::Relaxed));
+        app.window(crate::closed::window("closed", second, (100.0, 100.0)));
         // The loop ends the process when it quits: `poll` judges before that.
         app.try_run().expect("the loop ran");
         unreachable!("the loop returned without exiting");

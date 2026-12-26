@@ -141,10 +141,8 @@ pub fn show_app_icon(_: crate::model::settings::IconChange<'_>) {}
 #[cfg(not(target_os = "macos"))]
 pub fn remember_frame(_: &rune::WindowHandle, _: &str) {}
 
-/// Whether the system keeps Settings' frame itself (AppKit does, on the Mac) and so also has its
-/// window made hidden at launch; where it doesn't, the size is kept in `gui.json` and the window
-/// is made the first time it opens (Wayland has no hidden toplevel: Rune's is a toplevel without a
-/// buffer, which GNOME counts as an open window, a second dot under the dock icon).
+/// Whether the system keeps Settings' frame itself (AppKit does, on the Mac, [`remember_frame`]);
+/// where it doesn't, the size is kept in `gui.json`.
 pub const KEEPS_SETTINGS_FRAME: bool = cfg!(target_os = "macos");
 
 /// A frame as AppKit has it, in points: x and y of its bottom-left corner, width, height.
