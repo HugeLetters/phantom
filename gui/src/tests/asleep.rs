@@ -31,12 +31,14 @@ pub(super) struct Asleep<S: 'static> {
 }
 
 impl<S: 'static> Asleep<S> {
-    /// `rt`'s window, woken as `main` wires it, `secs` after it was last handed something.
+    /// `rt`'s window, woken as `main` wires it, `secs` after it was last handed something. Its background stands
+    /// still ([`super::stars`] has it move).
     pub fn new(rt: Runtime<S>, secs: f64, locals: impl Fn(&S) -> &Locals) -> Self {
         let woken = Arc::new(AtomicBool::new(false));
         let wakes = woken.clone();
         let wake: Waker = Arc::new(move || wakes.store(true, Ordering::Relaxed));
         locals(&rt.state).wake_with(wake);
+        locals(&rt.state).hold_turning(true);
         let mut window = Self { rt, woken, animating: false };
         window.handle();
         window.pass(secs);

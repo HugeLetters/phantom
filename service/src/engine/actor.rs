@@ -1968,6 +1968,12 @@ impl Actor {
     async fn size_check_all(&mut self) {
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
+            // While its files are granted (#1407), only whether its destination can be reached: none of them is
+            // looked at, which gives nothing here.
+            let granting = self.torrents.get(&id).is_some_and(|t| t.granting.is_some());
+            if granting && self.size_checked(id).is_none() {
+                continue;
+            }
             self.size_check(id).await;
         }
         self.size_checks += 1;
@@ -2689,11 +2695,11 @@ impl Actor {
                 // Of those noted only, never the folder, nor the file of a torrent of one.
                 let plan = match noted {
                     true => trash::plan_files(&goes.location, &goes.files, goes.single),
-                    false => trash::plan(&goes.location, &goes.files, goes.single),
+                    false => trash::plan(&goes.location, &goes.files, goes.single, &goes.folders),
                 };
                 // Its stubs are in Phantom's folder, not in its own: each goes too, then the folder.
                 let plan = trash::with_stubs(plan, &goes.phantoms, &goes.files);
-                let carried = trash::carry_out_until(&plan, &trash, |moved| drop(went.send((id, moved.clone()))), &stop);
+                let carried = trash::carry_out_until(&plan, &goes.folders, &trash, |moved| drop(went.send((id, moved.clone()))), &stop);
                 if !stop.load(std::sync::atomic::Ordering::SeqCst) {
                     tidy_stubs(&goes.phantoms);
                 }
@@ -3684,6 +3690,8 @@ pub(super) struct ToTrash {
     pub(super) location: PathBuf,
     pub(super) files: Vec<PathBuf>,
     pub(super) single: bool,
+    /// Those of its folders that go with them.
+    pub(super) folders: trash::Folders,
     /// The torrent's Phantom's folder, where its stubs are (not in `location`).
     pub(super) phantoms: PathBuf,
 }
@@ -3724,6 +3732,7 @@ pub(super) fn to_trash(record: &Record) -> Option<ToTrash> {
         location: record.location()?,
         files: record.paths(),
         single: record.info.as_ref()?.is_file,
+        folders: record.folders(),
         phantoms: record.phantom_folder()?,
     })
 }

@@ -925,9 +925,10 @@ impl Actor {
                 stages::Do::Finish if landed => {
                     mover.task = Some(Task::Finish);
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
+                    let left = torrent.record.folders_left();
                     self.work.tasks.spawn_blocking(move || {
                         let copied = moving::copied_by_landing(&plan);
-                        let finished = moving::remove_old(&plan, &trash, &progress);
+                        let finished = moving::remove_old(&plan, &left, &trash, &progress);
                         TaskEnd::Move(id, finished.map_or(Moved::Waits, |warnings| Moved::Finished(warnings, copied)))
                     });
                 }

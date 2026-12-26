@@ -435,6 +435,13 @@ fn finish(plan: &Plan, trash: &Trash, between: &dyn Fn(&Path) -> bool) -> Result
     Ok(remove_old(plan, trash, &Progress::default()).expect("its drives there"))
 }
 
+/// [`super::remove_old`], the folders its files were in being those the move leaves.
+fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Option<Vec<String>> {
+    let paths: Vec<PathBuf> = plan.items.iter().map(|item| plan.old(item)).collect();
+    let own = plan.from.join(plan.items[0].path.components().next().unwrap());
+    super::remove_old(plan, &trash::Folders::new(&plan.from, &own, &paths), trash, progress)
+}
+
 fn staged(plan: &mut Plan) {
     let staged = stage(plan, |_, _| {}, &AtomicBool::new(false), &|| true).unwrap();
     plan.staged_as(&staged);

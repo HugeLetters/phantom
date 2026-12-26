@@ -242,7 +242,7 @@ jobs:
           PROPTEST_CASES: 256
         run: >
           cargo nextest run --profile long -p service -p lifecycle -p undo -p settings_changes
-          -E 'package(lifecycle) or package(undo) or package(settings_changes) or test(/model_tests|race_tests|oracle/)'
+          -E 'package(lifecycle) or package(undo) or package(settings_changes) or test(/model_tests|race_tests|oracle|a_torrent_granted_in_slices_stops/)'
       - name: GUI generated tests at 500 cases
         if: steps.scope.outputs.run == 'true' && matrix.part == 'GUI'
         env:
