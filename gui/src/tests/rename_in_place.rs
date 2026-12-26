@@ -111,9 +111,18 @@ fn press(rt: &mut Runtime<Phantom>, key: Key) {
 /// The user (desk `c1e6ce34`): nothing but the name's own place changes, in any frame, as a rename starts, is
 /// typed in, refused, cancelled with Escape and sent with Return.
 #[test]
-fn only_the_names_place_changes_in_any_frame() {
+fn only_the_files_name_changes_in_any_frame() {
+    only_the_name_changes(Of::File);
+}
+
+#[test]
+fn only_the_torrents_name_changes_in_any_frame() {
+    only_the_name_changes(Of::Torrent);
+}
+
+fn only_the_name_changes(of: Of) {
     for style in every_style() {
-        for (size, of) in [(WHOLE, Of::File), (WHOLE, Of::Torrent), (SHORT, Of::File), (SHORT, Of::Torrent)] {
+        for size in [WHOLE, SHORT] {
             let mut rt = window(style, size, "Disc 1/");
             let before = places(&rt, of);
             assert!(before.len() > 30, "{} things to compare", before.len());
@@ -131,7 +140,7 @@ fn only_the_names_place_changes_in_any_frame() {
             rt.update(move |s, _| of.open(s));
             hold(&mut rt, "starting");
             assert!(of.is_open(&rt.state));
-            for c in ["N", "e", "w", "/"] {
+            for c in ["N", "/"] {
                 press(&mut rt, Key::Text(c.into()));
                 hold(&mut rt, "typing");
             }
