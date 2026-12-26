@@ -37,7 +37,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
             let port = s.service_settings.as_ref().map(|settings| settings.listening_on);
             let words = ui.text(Role::Name, line);
             let width = words.width();
-            (words.build().key("reach").help(display::hover(cause, port)), width)
+            (reach(s, ui, words.build().key("reach"), &display::hover(cause, port), layer), width)
         }
         None => {
             let words = ui.text(Role::Name, said).tone(if tone == Tone::Error { Tone::Error } else { Tone::Normal });
@@ -67,6 +67,15 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     bar.child(el().grow(1.0)).child(ui.text(Role::Value, &totals).figures().build().key("totals"))
 }
 
+/// `word`, "Peers can't connect", with `why` in a tooltip under it while the pointer rests on it: Phantom's own
+/// tooltip, as Rune's has no icons in its words.
+fn reach(s: &Phantom, ui: &Ui, word: El, why: &str, layer: &mut Vec<El>) -> El {
+    if s.reach_explained {
+        ui.tooltip_below("reach-tip", "reach", why, layer);
+    }
+    ui.explained(word, why, |s: &mut Phantom, resting| s.reach_explained = resting)
+}
+
 /// What the bar keeps for the dot, the gaps and the notice's padding, its pill and ›, besides the
 /// words themselves; a little more than they take.
 const CONNECTION_ROOM: f32 = 100.0;
@@ -92,9 +101,7 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     let pill = s.bar.pill().map(|(count, worst)| (client::display::app::notices_count(count), tone_of(worst)));
     // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
     let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
-    let line = ui
-        .notice_button("notice", &newest.short, line_room, mark, pill, client::display::app::notices_open_glyph())
-        .on_press(crate::overlay::press_notices);
+    let line = ui.notice_button("notice", &newest.short, line_room, mark, pill).on_press(crate::overlay::press_notices);
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Notices);

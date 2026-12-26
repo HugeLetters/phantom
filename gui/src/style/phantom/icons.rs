@@ -217,6 +217,11 @@ static MENU: Drawing = Drawing {
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/>"#,
 };
 
+// In a line of text: arrow-down, arrow-up, arrow-right; its › is `NEXT`, chevron-right.
+lucide!(DOWN, "phantom-down", ["M12 5v14", "m19 12-7 7-7-7"]);
+lucide!(UP, "phantom-up", ["m5 12 7-7 7 7", "M12 19V5"]);
+lucide!(BECOMES, "phantom-becomes", ["M5 12h14", "m12 5 7 7-7 7"]);
+
 /// Phantom draws every icon.
 pub fn icon(icon: Icon) -> &'static Drawing {
     match icon {
@@ -257,5 +262,9 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::ResumeSolid => &RESUME_SOLID,
         Icon::PauseSolid => &PAUSE_SOLID,
         Icon::Menu => &MENU,
+        Icon::Down => &DOWN,
+        Icon::Up => &UP,
+        Icon::Becomes => &BECOMES,
+        Icon::Into => &NEXT,
     }
 }

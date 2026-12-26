@@ -144,6 +144,11 @@ fn value(s: &Set, shown: &str) -> Vec<(String, TextStyle)> {
     spaced(parts(shown)).into_iter().map(|(text, is_unit)| (text, font(is_unit))).collect()
 }
 
+/// How wide a part of a value is, its signs drawn.
+fn figure_width(part: &str, font: TextStyle) -> f32 {
+    crate::ui::signed_size(part, font, None).0
+}
+
 fn measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
     let pad = plate(ui, d).map_or([0.0; 2], |(pad, _)| pad);
     let (w, h) = measure_words(d, shown, wrap.map(|w| w - 2.0 * pad[0]));
@@ -155,7 +160,7 @@ fn measure_words(d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
     match s.kind {
         Kind::Plain => rune::text::measure(shown, &[], face(&s), wrap),
         Kind::Capitals => rune::text::measure(&shown.to_uppercase(), &[], face(&s), wrap),
-        Kind::Figures => (value(&s, shown).iter().map(|(t, font)| rune::text::advance(t, *font)).sum(), s.line),
+        Kind::Figures => (value(&s, shown).iter().map(|(t, font)| figure_width(t, *font)).sum(), s.line),
         Kind::Ransom(base) => {
             let glyphs = lettering::glyphs(d.text, shown, base, s.size, s.line);
             match wrap {
@@ -211,10 +216,10 @@ fn words(ui: &Ui, d: &TextData, shown: &str, ink: Paint, ground: Paint) -> El {
             if let [(_, font)] = parts[..] {
                 return one_face(d, shown, d.text, font, ink);
             }
-            let widths: Vec<f32> = parts.iter().map(|(t, font)| rune::text::advance(t, *font)).collect();
+            let widths: Vec<f32> = parts.iter().map(|(t, font)| figure_width(t, *font)).collect();
             let cut = d.cut != Cut::Never;
             let parts = parts.into_iter().zip(widths).map(|((t, font), w)| {
-                let t = text(t).font(font).color(ink).a11y_hidden();
+                let t = ui.signed(&t, font, ink).a11y_hidden();
                 // A column dragged narrow cuts each part in its box.
                 if cut { t.truncate().max_w(w.ceil()).min_w(0.0) } else { t.w(w) }
             });

@@ -19,8 +19,8 @@ use crate::model::settings::themes;
 use crate::model::settings::{
     AppIcon, Chip, Control, Editor, Row, SettingsSheet, SettingsWindow, Side, Switch, Tab, add_image, chip_in_use, choose_chip,
     choose_folder, choose_icons, choose_image, choose_pair, choose_style, clear_folder, close, close_icons, close_menu, escape,
-    focus_icon_in_use, icon_full_name, icon_name, icon_tiles, pair_in_use, remove_image, reset as reset_setting, set_style, show_tab,
-    submit, submit_color, tile_beside, toggle, toggle_menu,
+    explain_pair, focus_icon_in_use, icon_full_name, icon_name, icon_tiles, pair_in_use, remove_image, reset as reset_setting, set_style,
+    show_tab, submit, submit_color, tile_beside, toggle, toggle_menu,
 };
 use crate::model::settings::{Field, SERVICE, ServiceSetting};
 use crate::model::settings::{Held, STYLE, StyleRow, StyleRows, focused_side, join_row, split_row, style_rows};
@@ -1101,6 +1101,7 @@ fn icon_sheet(
     }
     let Some(manifest) = &icon.manifest else { return };
     let name = |id: &str| icon.name(id);
+    let pair_help = |pair: &crate::platform::app_icon::Pair| display::settings::use_icon_pair(&name(&pair.light), &name(&pair.dark));
     let tiles = icon_tiles(icon);
     // A tile's keys: the arrows move the focus to the tile beside it, picking nothing; Return picks
     // it, over the sheet's Done, while the keyboard's focus shows on the tile itself.
@@ -1125,14 +1126,14 @@ fn icon_sheet(
     };
     let content = |ui: &Ui| {
         let pairs = manifest.pairs().iter().enumerate().map(|(i, pair)| {
-            let help = display::settings::use_icon_pair(&name(&pair.light), &name(&pair.dark));
+            let help = pair_help(pair);
             let in_use = pair_in_use(icon, i);
             let key = format!("icon-pair-{i}");
             let tile = ui.list_row(
                 key.clone(),
                 &pair.name,
                 &pair.name,
-                &help,
+                "",
                 in_use,
                 in_use,
                 |ui| {
@@ -1141,6 +1142,7 @@ fn icon_sheet(
                 },
                 move |s: &mut SettingsWindow| choose_pair(s, i),
             );
+            let tile = ui.explained(tile, &help, move |s: &mut SettingsWindow, resting| explain_pair(s, i, resting));
             keys(tile, key, Box::new(move |s, _| choose_pair(s, i)))
         });
         let row = |key: String, id: Option<&str>, image: Option<&rune::Image>, label: &str, help: &str, remove: Option<usize>| {
@@ -1230,6 +1232,10 @@ fn icon_sheet(
         close_icons,
         overlays,
     );
+    // Phantom's own tooltip, as Rune's has no icons in its words.
+    if let Some((i, pair)) = sheet.icons().and_then(|icons| icons.explained).and_then(|i| Some((i, manifest.pairs().get(i)?))) {
+        ui.tooltip_below("icon-pair-tip", &format!("icon-pair-{i}"), pair_help(pair), overlays);
+    }
 }
 
 /// What Return on an App icon tile does.

@@ -53,11 +53,6 @@ pub fn notices_count(total: usize) -> String {
     total.to_string()
 }
 
-/// What follows the bar's notice: › for "the list opens".
-pub fn notices_open_glyph() -> &'static str {
-    "›"
-}
-
 /// The popover's place among the notices, newest first: "2 of 3" (`at` counts from 0).
 pub fn notice_place(at: usize, total: usize) -> String {
     format!("{} of {total}", at + 1)

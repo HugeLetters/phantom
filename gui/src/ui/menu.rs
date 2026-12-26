@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 
 use client::display::Sentence;
-use rune::{El, HasPopup, Tx, el};
+use rune::{El, HasPopup, Tx, el, row};
 use rune_kit::{MenuEntry, MenuItem, Placement};
 
 use super::{Ground, Icon, Ui, note_words, shorten_middle};
@@ -251,11 +251,25 @@ impl Ui {
         let space = room - pad - rest;
         let shown = shorten_middle(&label, |t| self.label_width(t) <= space);
         let cut = shown != label;
-        let mut item = MenuItem::new(shown).on_select_tx(move |s: &mut S, tx: &mut Tx| pick(s, &id, tx));
+        // The kit writes a label in letters alone. One with signs goes in the place before it, its icon with it.
+        let signed = super::signs::has_sign(&shown);
+        let mut item = MenuItem::new(if signed { "" } else { &*shown }).on_select_tx(move |s: &mut S, tx: &mut Tx| pick(s, &id, tx));
+        if cut || signed {
+            item = item.a11y_label(label.clone());
+        }
         if cut {
-            item = item.a11y_label(label.clone()).help(label);
+            item = item.help(label);
         }
         item = match icon {
+            _ if signed => {
+                let slot = match icon {
+                    Some(icon) => Some(rune::icon(self.icon(icon), ICON).color(self.k.c.icon_base)),
+                    None => with_gutter.then(|| el().w(ICON).h(ICON)),
+                };
+                let words = self.signed(&shown, self.k.ty.ui_compact, self.k.c.text_base);
+                // The kit's gap before the label that isn't there.
+                item.lead(row().gap(GAP).center_y().children(slot).child(words).mr(-GAP))
+            }
             Some(icon) => item.icon(self.icon(icon)),
             // An empty slot the icon's size, so every label starts at the same x.
             None if with_gutter => item.lead(el().w(ICON).h(ICON)),
@@ -340,7 +354,7 @@ impl Ui {
 
     /// How wide an item's `label` is, set as the kit sets it, whole.
     pub fn label_width(&self, label: &str) -> f32 {
-        rune::text::measure(label, &[], self.k.ty.ui_compact, None).0
+        super::signed_size(label, self.k.ty.ui_compact, None).0
     }
 
     /// A context menu has no trigger on the page: its anchor is a point in the layer. It opens

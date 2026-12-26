@@ -82,6 +82,15 @@ pub enum Icon {
     PauseSolid,
     /// Three lines (☰): the band's main menu, off the Mac.
     Menu,
+    // In a line of text (`ui::signs`), as `Light`, `Dark` and `Both` are there too.
+    /// ↓: what comes in, the download speed.
+    Down,
+    /// ↑: what goes out, the upload speed.
+    Up,
+    /// →: from an old value to a new one.
+    Becomes,
+    /// › and ▸: a place inside another, or that opens.
+    Into,
 }
 
 every!(Icon {
@@ -121,6 +130,10 @@ every!(Icon {
     Icon::ResumeSolid => [Icon::ResumeSolid],
     Icon::PauseSolid => [Icon::PauseSolid],
     Icon::Menu => [Icon::Menu],
+    Icon::Down => [Icon::Down],
+    Icon::Up => [Icon::Up],
+    Icon::Becomes => [Icon::Becomes],
+    Icon::Into => [Icon::Into],
 });
 
 impl Ui {

@@ -35,6 +35,7 @@ mod rows;
 mod sentences;
 mod settings;
 mod shaped;
+mod signs;
 mod skipping;
 mod space;
 mod streaming;
