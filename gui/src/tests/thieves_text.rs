@@ -340,7 +340,7 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
     let width = picture.size().0 as usize;
     let near = |a: [u8; 3], b: [u8; 3], by: u8| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= by);
     let bytes = |c: Color| [c.r, c.g, c.b].map(|v| (encode(v.clamp(0.0, 1.0)) * 255.0).round() as u8);
-    let poster = [palette::poster_red(), palette::poster_shade(), palette::shard()].map(bytes);
+    let poster = [palette::poster_red(), palette::poster_shade(), palette::shard(), palette::bare_shard()].map(bytes);
     let greys = [palette::paper(), palette::black(), palette::red(), palette::deep_red(), palette::white()];
     let off = [palette::off_text(), palette::off_text_on_surface(), palette::off_on_red(), palette::unknown_number()];
     let hint = palette::grey(palette::red()).mix(palette::grey(palette::paper()), 0.25);
@@ -370,9 +370,10 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
             continue;
         }
         // Each color in the box, with how many points have it in runs too long for a letter's soft edge, and
-        // the bare poster in runs too long for a letter's edge that happens to have its color.
+        // the bare poster in runs too long for a letter's edge that happens to have its color, and in more than
+        // one row, as a level shape's soft edge may have it too.
         let mut counts = std::collections::HashMap::<[u8; 3], usize>::new();
-        let (mut written, mut bare) = (0, 0);
+        let (mut written, mut bare, mut bare_rows) = (0, 0, std::collections::BTreeSet::new());
         for y in top..foot {
             let row = &picture.rgba()[(y * width + left) * 4..(y * width + right) * 4];
             for run in row.as_chunks::<4>().0.chunk_by(|a, b| a == b) {
@@ -383,6 +384,7 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
                     *counts.entry(color).or_default() += run.len();
                     if run.len() >= 8 && poster.iter().any(|c| near(color, *c, 2)) {
                         bare += run.len();
+                        bare_rows.insert(y);
                     }
                 }
             }
@@ -393,7 +395,7 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
         if ratio < 4.5 && !approved {
             wrong.push(format!("{text:?} is {ratio:.1}, {ink:?} on {behind:?}: {}", tail(&e.path)));
         }
-        if bare > 0 {
+        if bare_rows.len() > 1 {
             wrong.push(format!("{text:?} has {bare} points of bare poster in its box: {}", tail(&e.path)));
         }
     }
@@ -443,7 +445,7 @@ const LOOKED_AT: &[&str] = &[
     "settings-customize-picker",
 ];
 
-/// Every text reads on what's drawn behind it, and none lies on the poster's red or off-white.
+/// Every text reads on what's drawn behind it, and none lies on the poster's red, its off-white or its stars.
 #[test]
 fn every_text_reads_on_what_is_behind_it() {
     fn looked_at<W>(scenes: &'static [Scene<W>]) -> &'static [Scene<W>] {

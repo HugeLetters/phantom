@@ -37,6 +37,7 @@ mod settings;
 mod shaped;
 mod skipping;
 mod space;
+mod stars;
 mod streaming;
 mod surfaces;
 mod tab;
