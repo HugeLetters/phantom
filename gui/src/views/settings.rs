@@ -704,9 +704,7 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         .items_end()
         .child(line.child(field).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(save)));
     if let Some(why) = sheet.refused(Row::ThemeName) {
-        // Inside the line's frame: its sides' padding, and its room under.
-        let note = ui.text(Role::Detail, why).tone(Tone::Error).build().key("save-as-refused");
-        open = open.child(row().w_full().justify_end().px(ui.spacing().s4).pb(ui.spacing().s2).child(note));
+        open = open.child(ui.text(Role::Detail, why).tone(Tone::Error).build().key("save-as-refused"));
     }
     Some(open)
 }
