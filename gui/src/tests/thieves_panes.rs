@@ -239,3 +239,22 @@ fn no_bend_moves_as_the_window_is_resized() {
         assert!(heights.len() > 4, "{zoom}%: the pane grew with the window: {heights:?}");
     }
 }
+
+/// The pane's name lies on an off-white plate which reaches past it and takes no room, in either header.
+#[test]
+fn the_panes_name_lies_on_a_plate() {
+    for size in [(960.0, 640.0), (640.0, 320.0)] {
+        let mut rt = window(size, 100);
+        let [x, y, w, h] = rect(&rt, "details-name");
+        let shot = Picture::of(&mut rt);
+        let middle = y + h / 2.0;
+        for at in [x - 6.0, x + w + 5.0] {
+            assert!(is_paper(shot.at((at * shot.scale) as usize, (middle * shot.scale) as usize)), "{size:?}: no plate at {at}");
+        }
+        // Rename's field takes the plate's place, and the name's own.
+        rt.update(|s, _| crate::model::renaming::open(s, 20));
+        settle(&mut rt);
+        let [over, ..] = rect(&rt, crate::views::details::RENAME_ROOM);
+        assert!((over - x).abs() < 0.5, "{size:?}: the name moved from {x} to {over}");
+    }
+}

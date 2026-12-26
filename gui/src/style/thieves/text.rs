@@ -185,7 +185,22 @@ fn plate(ui: &Ui, d: &TextData) -> Option<([f32; 2], Plate)> {
     }
 }
 
+/// Whether it's the name of what its panel is about, which lies on an off-white plate. A name typed over
+/// lies on its field instead.
+fn titles_a_panel(ui: &Ui, d: &TextData) -> bool {
+    d.role == Role::Name && d.size == TextSize::Large && ui.ground() == Ground::Panel && !d.plain
+}
+
+/// How far that plate reaches past the name each side, and over and under its line. It's drawn there and
+/// takes no room: the name stays where Rename's field, whose frame reaches as far, puts it.
+const NAME_PLATE: [f32; 2] = [12.0, 3.0];
+
 fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
+    if titles_a_panel(ui, d) {
+        let [x, y] = NAME_PLATE;
+        let tag = backdrop::kept(ui, &format!("{}\u{0}plate", d.text), backdrop::tag).pin(Some(-x), Some(-y), Some(-x), Some(-y));
+        return row().min_w(0.0).shrink().child(tag).child(words(ui, d, shown, black(), paper()).min_w(0.0));
+    }
     let (ink, behind) = (ink(ui, d), behind(ui));
     match plate(ui, d) {
         None => words(ui, d, shown, ink, behind),
