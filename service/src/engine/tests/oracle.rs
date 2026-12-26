@@ -1705,7 +1705,6 @@ impl World {
         assert!(eventually(PATIENCE.as_secs(), || drives::ask(&folder, || ()).is_ok()).await, "the drive answers");
     }
 
-
     /// [`Step::AddOdd`]: it's refused, or has a folder of its own, which its Delete takes.
     async fn add_odd(&mut self, which: usize, moved: Option<bool>) {
         if self.away {
@@ -2127,7 +2126,12 @@ async fn a_file_a_later_slice_makes_isnt_missing() {
         Step::Settle,
         Step::By(By::Put { file: 1, kind: Filled }),
     ];
-    World::run(&Peers::start().await, &Case { alone: false, start: Start::Nothing, peer: false, paused: false, before: None, steps }, false).await;
+    World::run(
+        &Peers::start().await,
+        &Case { alone: false, start: Start::Nothing, peer: false, paused: false, before: None, steps },
+        false,
+    )
+    .await;
 }
 
 /// What [`late`] is for is reached: a grant is given up on as it makes a file, and ends after the Remove.
