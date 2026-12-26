@@ -240,6 +240,12 @@ fn no_bend_moves_as_the_window_is_resized() {
     }
 }
 
+/// Whether some pixel in the points `x`, `y`, `w`, `h` of `shot` is as `like` says.
+fn some(shot: &Picture, [x, y, w, h]: [f32; 4], like: fn([u8; 3]) -> bool) -> bool {
+    let at = |v: f32| (v * shot.scale) as usize;
+    (at(y)..at(y + h)).any(|py| (at(x)..at(x + w)).any(|px| like(shot.at(px, py))))
+}
+
 /// The pane's name lies on an off-white plate which reaches past it and takes no room, in either header.
 #[test]
 fn the_panes_name_lies_on_a_plate() {
@@ -256,5 +262,33 @@ fn the_panes_name_lies_on_a_plate() {
         settle(&mut rt);
         let [over, ..] = rect(&rt, crate::views::details::RENAME_ROOM);
         assert!((over - x).abs() < 0.5, "{size:?}: the name moved from {x} to {over}");
+    }
+}
+
+/// A thin grey line between two rows, in the torrent list and the Files list; none over the first.
+#[test]
+fn a_line_parts_two_rows() {
+    let mut rt = window((960.0, 640.0), 100);
+    let shot = Picture::of(&mut rt);
+    let grey = |[r, g, b]: [u8; 3]| r == g && g == b && (40..64).contains(&r);
+    // Each list's chosen row, whose band covers the lines beside it.
+    for (list, chosen) in [("/list", 20u32), ("/details", 15)] {
+        let elements = rt.elements();
+        let pane = &elements.iter().find(|e| !e.exiting && e.path.ends_with(list)).expect("the pane").path;
+        let mut seen = 0;
+        for e in elements.iter().filter(|e| !e.exiting && e.path.starts_with(pane) && e.visible[3] == e.rect[3]) {
+            let Some(id) = e.path.rsplit_once("rows/").and_then(|(_, id)| id.parse::<u32>().ok()) else { continue };
+            if id.abs_diff(chosen) <= 1 {
+                continue;
+            }
+            seen += 1;
+            let first = list == "/details" && id == 0;
+            // Near the row's end, clear of every letter and bar.
+            let [x, y, w, _] = e.rect;
+            let end = x + w - 40.0;
+            assert_eq!(some(&shot, [end, y - 0.5, 10.0, 2.0], grey), !first, "{list}, row {id}");
+            assert!(!some(&shot, [end, y + 3.0, 10.0, 2.0], grey), "{list}, row {id}: more than a line");
+        }
+        assert!(seen >= 3, "{list}: {seen} rows");
     }
 }
