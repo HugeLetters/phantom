@@ -61,6 +61,13 @@ pub fn bare_shard() -> Color {
 pub fn cyan() -> Color {
     hex("#3fe0f0")
 }
+/// The slab under a speed.
+pub fn speed_down() -> Color {
+    hex("#4fe3e3")
+}
+pub fn speed_up() -> Color {
+    hex("#ff5ec4")
+}
 /// A shortcut hint's letters on their red chips, and the error sign's "!".
 pub fn white() -> Color {
     hex(white_hex!())
@@ -107,6 +114,10 @@ pub fn row_line() -> Color {
 /// A paused progress bar's blocks.
 pub fn frozen() -> Color {
     hex("#9a9a9a")
+}
+/// The same in a row that's off, whose track and number's block are [`off_text`].
+pub fn off_frozen() -> Color {
+    hex("#646464")
 }
 /// A progress bar's "??", where the number is unknown.
 pub fn unknown_number() -> Color {

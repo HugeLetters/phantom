@@ -43,8 +43,8 @@ pub struct Spacing {
     pub table_header: f32,
     /// The room either side of a table cell's content.
     pub cell_pad: f32,
-    /// How much narrower than its table a row's cells are together: the room a style's Highlight takes
-    /// inside the row to step it. The column that gives way (Name, File) loses it ([`crate::ui::Ui::cell_room`]).
+    /// The room a style's Highlight steps a table's row into: empty, at the right end of its header and rows
+    /// alike ([`crate::ui::Ui::table_ends`]). The column that gives way (Name, File) is that much narrower.
     pub row_step: f32,
     /// The status bar's notice line, a button.
     pub status_line: f32,

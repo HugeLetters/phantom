@@ -22,6 +22,8 @@ pub enum Backing {
     Row,
     /// The main window's status bar ([`Ui::status_panel`]), out to the window's sides and foot.
     StatusBar,
+    /// The line of a list's column titles ([`Ui::table`]), as wide as its panel.
+    Header,
     /// Something over the window's page ([`Ui::floats`]).
     Float(Float),
 }
@@ -89,9 +91,9 @@ impl Ui {
     }
 }
 
-/// Phantom's: plain fills, a panel's and a card's rounded, nothing for a row or the status bar, and a
-/// raised surface for what floats.
-fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
+/// Phantom's: plain fills, a panel's and a card's rounded, nothing for a row, the status bar or a list's header,
+/// and a raised surface for what floats.
+pub(super) fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
     let c = &ui.k.c;
     match d.backing {
         Backing::Window(WindowPlace::Main) => el.fill(c.page),
@@ -101,7 +103,7 @@ fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             let el = if d.bleeds { el } else { el.clip_rounded(ui.k.radius.md) };
             if d.backing == Backing::Card { el.border(1.0, ui.colors.border_on_page) } else { el }
         }
-        Backing::Row | Backing::StatusBar => el,
+        Backing::Row | Backing::StatusBar | Backing::Header => el,
         Backing::Float(Float::Popover { tail: true }) => {
             let (fill, edge) = (ui.colors.raised_fill, ui.colors.raised_edge);
             let el = el.child(tail(ui.spacing.tail, fill, edge));

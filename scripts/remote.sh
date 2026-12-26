@@ -24,6 +24,8 @@
 #                SLOT_BUILD the programs built too (hand_back)
 #   SLOT_LIMIT, SLOT_FREE  GB: the most a slot's target keeps after a run (trim), and the free disk
 #                space under which it may not grow
+#   SLOT_SLOW    a slot always on the Mac's efficiency cores: taken only when no other is free, and its
+#                runs get three times SECONDS
 #
 # One worktree per slot, not per branch, so switching branches is fast and right
 # (scripts/test-slot-tree.sh):
@@ -55,8 +57,8 @@ done
 shift
 [[ $dir == "~/"* ]] && dir=$HOME/${dir#"~/"}
 main=${SLOT_REPO:-$dir/phantom} lock=${SLOT_LOCK:-/tmp/phantom-heavy} ticket=${SLOT_TICKET:-} parent=${SLOT_PARENT:-}
-back=${SLOT_BACK:-} built=${SLOT_BUILD:-} limit=${SLOT_LIMIT:-} keep_free=${SLOT_FREE:-0}
-unset SLOT_REPO SLOT_LOCK SLOT_TICKET SLOT_PARENT SLOT_BACK SLOT_BUILD SLOT_LIMIT SLOT_FREE
+back=${SLOT_BACK:-} built=${SLOT_BUILD:-} limit=${SLOT_LIMIT:-} keep_free=${SLOT_FREE:-0} slow=${SLOT_SLOW:-}
+unset SLOT_REPO SLOT_LOCK SLOT_TICKET SLOT_PARENT SLOT_BACK SLOT_BUILD SLOT_LIMIT SLOT_FREE SLOT_SLOW
 mac=
 [[ $(uname) == Darwin ]] && mac=yes
 [[ -n $mac ]] || export PATH=$HOME/.cargo/bin:$PATH # rustup's
@@ -79,7 +81,7 @@ mkdir -p "$dir/wt" || fail "can't make $dir/wt"
 # Slot affinity: a slot is warm for what it built last (DIR/slot.N/last: commit and
 # branch), so the free slot that last built this commit comes first, then one that last built this
 # branch, then the least recently used (the lock file's mtime, touched whenever a run takes the slot);
-# one that never built comes last, since everything is compiled there.
+# one that never built comes last, since everything is compiled there. The slow slot comes after them all.
 # Lock order only; the stamp is read without the lock, and a stale read just picks a worse slot.
 slot_order() {
     local s c b score m
@@ -87,6 +89,7 @@ slot_order() {
         c= b=
         [[ -f $dir/slot.$s/last ]] && read -r c b <"$dir/slot.$s/last"
         if [[ -n $c && $c == "$commit" ]]; then score=0; elif [[ -n $b && $b == "$branch" ]]; then score=1; elif [[ -d $dir/slot.$s/target ]]; then score=2; else score=3; fi
+        [[ $s != "${slow:-}" ]] || score=4
         m=$(stat -c %Y "$lock.$s" 2>/dev/null || stat -f %m "$lock.$s" 2>/dev/null || echo 0)
         echo "$score $m $s"
     done | sort -n -k1,1 -k2,2 -k3,3 | cut -d' ' -f3
@@ -354,18 +357,19 @@ caller_gone() { # waits up to a second
         ((rc > 0 && rc <= 128)) # EOF, not the 1 s timeout
     fi
 }
-# The Mac on battery: the run goes to the efficiency cores (background QoS), and back on the charger. What
-# it starts later inherits that.
+# The Mac on battery: the run goes to the efficiency cores (background QoS), and back on the charger. In
+# the slow slot it stays there. What it starts later inherits that.
 background=
 follow_power() {
     local p now= flag=-B
-    [[ $(pmset -g batt 2>/dev/null) == *"'Battery Power'"* ]] && now=yes flag=-b
+    [[ $slot == "$slow" || $(pmset -g batt 2>/dev/null) == *"'Battery Power'"* ]] && now=yes flag=-b
     [[ $now != "$background" ]] || return 0
     background=$now
     for p in $(members); do taskpolicy "$flag" -p "$p" 2>/dev/null; done
 }
 trap 'stop; exit 129' HUP INT TERM PIPE
 
+[[ $slot != "$slow" ]] || secs=$((secs * 3))
 end=$((SECONDS + secs))
 timed_out=
 power_at=0

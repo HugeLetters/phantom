@@ -368,7 +368,7 @@ is the [Backdrop](#the-backdrop)'s; the palette and menus are still their own.
 
 The Backdrop is the slot of the Ground part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1): the
 background of a window, of a panel on it (the list, the details pane), of the status bar, of Settings' cards and of each of their
-rows. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
+rows, and of the line of a list's column titles. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
 - It never moves or resizes the element, unless it's a float (below). What it draws past the edges (a rim, a
@@ -390,8 +390,13 @@ The room between backgrounds is the style's `Spacing`: the window's `margin`, th
 lays the pane out with), `foot` over the status bar, `page_top` over Settings' first heading or row, and `card_gap`
 between a card's rows. With a gap, the kit draws no hairline between them.
 
-Phantom's own slot fills them as before; a row and the status bar have nothing of
+Phantom's own slot fills them as before; a row, the status bar and a list's header have nothing of
 their own there.
+
+The line of a list's column titles is a background of its own (`Header`, as wide as its panel) and not a ground: the
+titles are a kind of text ([`Column`](../../design/ui-kit.md#text-what-it-is-not-how-it-looks)), so a style knows
+what to set on it from that alone. The headers' presses, their sort mark and what a screen reader hears stay the
+table's.
 
 **What floats** is a background too: the notices popover, the color picker and the notes under a control
 (`Backing::Float`), drawn through `ui.floats` (`gui/src/ui/float.rs`). Phantom keeps the content, the place, what

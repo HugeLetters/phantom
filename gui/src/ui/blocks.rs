@@ -41,6 +41,8 @@
 //! The page cut ([`PageCut`]) is how a window's page of settings ends under its tabs: the slot erases the rows past
 //! an edge of its own and draws along it.
 //!
+//! The Speed ([`DrawSpeed`]), a torrent's down or up, takes no input: the slot gets which way and the figure.
+//!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
@@ -54,6 +56,7 @@ use rune::El;
 use super::backdrop::Backdrop;
 use super::divider::Divider;
 use super::page_cut::PageCut;
+use super::speed::DrawSpeed;
 use super::text_field::{Editor, FieldData};
 use super::{
     BandSide, ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData,
@@ -103,6 +106,7 @@ pub struct BlockOverrides {
     pub highlight: Option<Highlight>,
     pub field: Option<Field>,
     pub progress_bar: Option<ProgressBar>,
+    pub speed: Option<DrawSpeed>,
     pub status_dot: Option<StatusDot>,
     pub tab_bar: Option<TabBar>,
     pub band: Option<Band>,
@@ -125,6 +129,7 @@ pub struct Blocks {
     pub highlight: Highlight,
     pub field: Field,
     pub progress_bar: ProgressBar,
+    pub speed: DrawSpeed,
     pub status_dot: StatusDot,
     pub tab_bar: TabBar,
     pub band: Band,
@@ -148,6 +153,7 @@ impl Blocks {
             highlight: Rc::new(super::highlight::phantom),
             field: Rc::new(super::text_field::phantom),
             progress_bar: Rc::new(super::progress::phantom),
+            speed: Rc::new(super::speed::phantom),
             status_dot: Rc::new(super::status::phantom_dot),
             tab_bar: Rc::new(super::tabs::phantom_tab_bar),
             band: Rc::new(super::tabs::phantom_band),
@@ -174,6 +180,7 @@ impl Blocks {
             highlight: style.highlight.clone().unwrap_or(self.highlight),
             field: style.field.clone().unwrap_or(self.field),
             progress_bar: style.progress_bar.clone().unwrap_or(self.progress_bar),
+            speed: style.speed.clone().unwrap_or(self.speed),
             status_dot: style.status_dot.clone().unwrap_or(self.status_dot),
             tab_bar: style.tab_bar.clone().unwrap_or(self.tab_bar),
             band: style.band.clone().unwrap_or(self.band),

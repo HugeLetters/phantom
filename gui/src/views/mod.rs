@@ -280,6 +280,6 @@ fn status_reason(t: &TorrentInfo) -> Option<display::Sentence> {
     client::display::status_reason(t.display_name(), &t.status)
 }
 
-fn speed(bytes_per_sec: u64) -> String {
-    if bytes_per_sec == 0 { "–".into() } else { format!("{}/s", display::bytes(bytes_per_sec)) }
+fn speed(bytes_per_sec: u64) -> Option<String> {
+    (bytes_per_sec > 0).then(|| format!("{}/s", display::bytes(bytes_per_sec)))
 }

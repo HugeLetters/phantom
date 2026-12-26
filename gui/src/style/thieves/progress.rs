@@ -4,7 +4,8 @@
 //! (deep red with a cyan sliver on a selected row).
 //!
 //! **No status has a bar of its own** ([`drawing`]): each takes one of the six, moving or standing
-//! still. A file that's all there while its torrent downloads takes Seeding's. What moves is drawn from the window's clock as it's painted ([`Ui::canvas_on_clock`]), so
+//! still. A file that's all there while its torrent downloads takes Seeding's, and one that's off Paused's
+//! in grey, its number's block too, whatever its torrent does, unless something is wrong with it. What moves is drawn from the window's clock as it's painted ([`Ui::canvas_on_clock`]), so
 //! a running bar repaints itself alone and the list isn't built again for it; an error's bar draws
 //! only while it twitches, and one standing still never. While the window reduces motion or saves power
 //! ([`Ui::still`]) they all stand still, each at its number.
@@ -17,10 +18,10 @@ use std::cell::RefCell;
 use std::mem::{Discriminant, discriminant};
 
 use proto::{Halted, Status};
-use rune::{Color, El, Family, LineCap, Shape, Spring, TextStyle, canvas_with, el, row, text};
+use rune::{Color as Paint, El, Family, LineCap, Shape, Spring, TextStyle, canvas_with, el, row, text};
 
 use super::fonts;
-use super::palette::{black, cyan, deep_red, frozen, paper, red, unknown_number};
+use super::palette::{black, cyan, deep_red, frozen, off_frozen, off_text, paper, red, unknown_number};
 use super::shapes::{circle, clip_convex, clip_segment, inside, moved, noise};
 use crate::ui::{Bar, Ground, ProgressData, Ui, percent};
 
@@ -57,17 +58,25 @@ enum Design {
     Error,
 }
 
-/// What a bar is drawn from: its design, whether it moves, and how far it is, if that's known.
+/// What a bar is drawn from: its design, whether it moves, how far it is, if that's known, and whether it's grey.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Drawing {
     design: Design,
     moves: bool,
     value: Option<f32>,
+    off: bool,
 }
 
-/// The bar `status` takes, with `bar`'s value. A halted torrent's says why it is; a file's can say
+impl Drawing {
+    /// Its paper, grey where it's off.
+    fn paper(&self) -> Paint {
+        if self.off { off_text() } else { paper() }
+    }
+}
+
+/// The bar `status` takes, with `bar`'s value, in a row that's `off` or not. A halted torrent's says why it is; a file's can say
 /// otherwise than its torrent's status (beside the files at fault, the others are only unchecked).
-fn drawing(status: &Status, bar: Bar) -> Drawing {
+fn drawing(status: &Status, bar: Bar, off: bool) -> Drawing {
     let halted = match bar {
         Bar::Halted(halted) => Some(halted),
         Bar::Fraction(_) | Bar::NoInfo => status.halted(),
@@ -99,13 +108,20 @@ fn drawing(status: &Status, bar: Bar) -> Drawing {
         Bar::Fraction(f) => Some(f.clamp(0.0, 1.0)),
         Bar::Halted(_) | Bar::NoInfo => None,
     };
-    Drawing { design, moves, value }
+    // What's wrong with a file is red, off or not.
+    let off = off && design != Design::Error;
+    match value {
+        Some(_) if off => Drawing { design: Design::Paused, moves: false, value, off },
+        _ => Drawing { design, moves: moves && !off, value, off },
+    }
 }
 
 /// The number, "??" where there's none, and its color: off-white on a selected row; else red for an
 /// error, grey where it's unknown, and black.
-fn number(d: Drawing, selected: bool) -> (String, Color) {
-    let ink = if selected {
+fn number(d: Drawing, selected: bool) -> (String, Paint) {
+    let ink = if d.off {
+        black()
+    } else if selected {
         paper()
     } else if d.design == Design::Error {
         red()
@@ -155,7 +171,7 @@ impl Shutter {
 
 /// The progress bar's slot ([`crate::ui::blocks::ProgressBar`]).
 pub fn bar(ui: &Ui, d: &ProgressData) -> El {
-    let new = drawing(d.status, d.bar);
+    let new = drawing(d.status, d.bar, ui.is_off());
     let shutter = ui.local::<Shutter>(d.key);
     let changing = if ui.reduced_motion() {
         *shutter.borrow_mut() = Shutter { now: Some((discriminant(d.status), new)), was: None };
@@ -190,11 +206,12 @@ fn face() -> TextStyle {
 
 /// The number on its block, one width for every row: "100%" as its face sets it, and even room.
 fn block(ui: &Ui, d: Drawing) -> El {
-    let selected = ui.ground() == Ground::Chosen;
+    // An off file's is as grey on the red band.
+    let selected = ui.ground() == Ground::Chosen && !d.off;
     let (label, ink) = number(d, selected);
     let w = (rune::text::measure("100%", &[], face(), None).0 + 2.0 * PAD + SLANT).ceil();
     let ground = move |t: f64, s: Shape| {
-        let s = s.fill(vec![[SLANT, 0.0], [w, 0.0], [w - SLANT, BLOCK], [0.0, BLOCK]], if selected { deep_red() } else { paper() });
+        let s = s.fill(vec![[SLANT, 0.0], [w, 0.0], [w - SLANT, BLOCK], [0.0, BLOCK]], if selected { deep_red() } else { d.paper() });
         if !selected {
             return s;
         }
@@ -342,14 +359,14 @@ fn draw(d: Drawing, value: f32, t: f64, selected: bool, w: f32, sh: Shape) -> Sh
         Design::Seeding => sh,
         // Its shadow is red, but off-white on the red band.
         Design::Error if !selected => sh.fill(moved(&track, 2.5, 2.5), red()),
-        _ => sh.fill(moved(&track, 2.5, 2.5), paper()),
+        _ => sh.fill(moved(&track, 2.5, 2.5), d.paper()),
     };
-    patterned(d.design, value, t, sh.fill(track.clone(), black()), &track, w, fill)
+    patterned(d, value, t, sh.fill(track.clone(), black()), &track, w, fill)
 }
 
 /// The fill in the track `quad`, `w` points long, its patterns straight and cut by the track's
 /// leaning ends, not stretched: the sketch's `straight_fill`.
-fn patterned(design: Design, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f32, fw: f32) -> Shape {
+fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f32, fw: f32) -> Shape {
     let h = BAR;
     // Where the track's left and right edges are at height y, and how a point moves onto the bar.
     let left = |y: f32| quad[0][0] + (quad[3][0] - quad[0][0]) * (y / h);
@@ -360,7 +377,7 @@ fn patterned(design: Design, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w
     // A slanted front edge reaches 5 points further at 100, so its foot meets the track's end too.
     let reach = fw + 5.0 * p;
     let slanted = |to: f32| in_track(vec![[0.0, 0.0], [to.max(0.0), 0.0], [(to - 5.0).max(0.0), h], [0.0, h]]);
-    match design {
+    match d.design {
         Design::Downloading => {
             // Never smaller than at 15%, so the arrowhead always carries a stripe; at 100 it runs
             // past the end and the track cuts it, filling the bar.
@@ -423,7 +440,7 @@ fn patterned(design: Design, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w
             while x < fw + 10.0 {
                 let block = vec![[x + 2.0, 1.5], [x + 7.0, 1.5], [x + 5.0, h - 1.5], [x, h - 1.5]];
                 if block.iter().all(|&p| inside(&area, p)) {
-                    sh = sh.fill(block, frozen());
+                    sh = sh.fill(block, if d.off { off_frozen() } else { frozen() });
                 }
                 x += 10.0;
             }
@@ -432,14 +449,14 @@ fn patterned(design: Design, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w
             if p > 0.0 {
                 let fill = slanted(reach);
                 if fill.len() >= 3 {
-                    sh = sh.fill(fill, paper().alpha(0.55));
+                    sh = sh.fill(fill, d.paper().alpha(0.55));
                 }
             }
             // The shard floats over the whole bar, fill or not.
             let long = 22.0;
             let x = wave(t, 2.4) * 0.5 + 0.5;
             let sx = place([x * (w - long) + long / 2.0, h / 2.0])[0] - long / 2.0;
-            sh = sh.fill(vec![[sx + 5.0, 1.0], [sx + long, 1.0], [sx + long - 5.0, h - 1.0], [sx, h - 1.0]], paper());
+            sh = sh.fill(vec![[sx + 5.0, 1.0], [sx + long, 1.0], [sx + long - 5.0, h - 1.0], [sx, h - 1.0]], d.paper());
         }
         Design::Error => {
             // The torn edge and its bolt stop short of the end; past that the bolt stretches right,
@@ -501,7 +518,7 @@ mod tests {
     /// A row that changes from Downloading to Paused at 1 s, then to Error at `again`: the bar it comes
     /// from and how far along, at `at`.
     fn changed(again: Option<f64>, at: f64) -> Option<(Design, f32)> {
-        let draw = |status: &Status| drawing(status, Bar::Fraction(0.5));
+        let draw = |status: &Status| drawing(status, Bar::Fraction(0.5), false);
         let mut s = Shutter::default();
         let mut follow = |status: Status, now: f64| s.follow(&status, draw(&status), || now).map(|(old, k)| (old.design, k));
         assert_eq!(follow(Status::Downloading, 0.0), None, "the first status is no change");
@@ -553,7 +570,7 @@ mod tests {
             (away, Error, true),
         ] {
             let bar = if status == Status::FetchingInfo { Bar::NoInfo } else { Bar::of(status.halted().is_none().then_some(0.4), &status) };
-            let d = drawing(&status, bar);
+            let d = drawing(&status, bar, false);
             assert_eq!((d.design, d.moves), (design, moves), "{status:?}");
             // Unknown: "??", grey, or red for an error; off-white on a selected row, whatever it is.
             let unknown = matches!(design, Fetching | Error);
@@ -576,7 +593,7 @@ mod tests {
         let design = |status: Status, missing: u64| {
             let size = 1 << 40;
             let content = proto::Content { size_bytes: size, full_size_bytes: size, progress_bytes: Some(size - missing) };
-            let d = drawing(&status, Bar::of(content.progress(), &status));
+            let d = drawing(&status, Bar::of(content.progress(), &status), false);
             (d.design, number(d, false).0)
         };
         assert_eq!(design(Status::Downloading, 0), (Design::Seeding, "100%".into()));
@@ -590,7 +607,7 @@ mod tests {
             assert_eq!(design(status.clone(), 0).0, own, "{status:?}");
         }
         let error = Status::Error { failure: proto::TorrentFailure::DiskFull };
-        assert_eq!(drawing(&error, Bar::Fraction(1.0)).design, Design::Error);
+        assert_eq!(drawing(&error, Bar::Fraction(1.0), false).design, Design::Error);
     }
 
     /// A torrent that moves or is deleted from Unchecked, and a file beside those at fault, are
@@ -598,8 +615,8 @@ mod tests {
     #[test]
     fn a_halted_bar_says_why_before_the_status_does() {
         for status in [Status::Moving { done: 0, total: 0, reached: None }, Status::MissingFiles] {
-            let d = drawing(&status, Bar::Halted(Halted::Unchecked));
-            assert_eq!(d, Drawing { design: Design::Fetching, moves: false, value: None }, "{status:?}");
+            let d = drawing(&status, Bar::Halted(Halted::Unchecked), false);
+            assert_eq!(d, Drawing { design: Design::Fetching, moves: false, value: None, off: false }, "{status:?}");
         }
     }
 

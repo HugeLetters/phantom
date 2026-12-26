@@ -225,6 +225,7 @@ fn a_styles_own_lettering_fits_the_main_window() {
     static ASKED: Asked = Mutex::new(Asks { grounds: BTreeSet::new(), said: BTreeSet::new() });
     static NOTING: Noting = Noting(&ASKED);
     let expected = [
+        ("Column", "Panel"),
         ("Detail", "Panel"),
         ("Detail", "Raised"),
         ("Detail", "Secondary"),

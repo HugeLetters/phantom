@@ -57,6 +57,7 @@ commit=cZ branch=b2 check_order "same branch next" "2 1 3"
 commit=cZ branch=b1 check_order "same branch next" "1 3 2"
 commit=cZ branch=bZ check_order "else least recently used" "1 3 2"
 commit=c1 branch=b2 check_order "commit beats branch" "1 2 3"
+slow=1 commit=c1 branch=b1 check_order "the slow slot last, even warm" "3 2 1"
 
 # remote.sh's own functions, as they are there, with the variables they read.
 for f in ours checkout_tree check_clock; do sed -n "/^$f() {/,/^}/p" "$here/remote.sh"; done >"$tmp/functions.sh"

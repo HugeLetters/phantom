@@ -89,6 +89,17 @@ impl Ui {
         Cow::Owned(ui)
     }
 
+    /// This `Ui` for what's in a row that's `off` (a file that isn't downloaded). It's beside the ground, as
+    /// a row can be both chosen and off. Phantom's own parts don't read it: only the row's word is grey there.
+    pub fn off(&self, off: bool) -> Cow<'_, Ui> {
+        if off == self.off { Cow::Borrowed(self) } else { Cow::Owned(Ui { off, ..self.clone() }) }
+    }
+
+    /// Whether what this `Ui` draws is off.
+    pub fn is_off(&self) -> bool {
+        self.off
+    }
+
     /// Floats what `draw` pushes to `layer`, the window's overlays: everything over a window's page goes
     /// there through here, and is drawn with the `Ui` of the ground it makes.
     pub(super) fn float<R>(&self, ground: Ground, layer: &mut Vec<El>, draw: impl FnOnce(&Ui, &mut Vec<El>) -> R) -> R {
