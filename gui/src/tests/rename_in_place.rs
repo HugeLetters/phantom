@@ -21,8 +21,6 @@ const SHORT: (f32, f32) = (960.0, 400.0);
 /// The file renamed: far enough down that the list has scrolled to it.
 const FILE: usize = 20;
 const NAME: &str = "Take 20.flac";
-/// Its cell, in an element's path: the row's place and its key.
-const FILES_CELL: &str = "files/viewport/rows/20/20/path/";
 /// How far a thing may move and nobody see it: the status bar's notice of a rename done takes a fortieth of a
 /// point from the pane.
 const UNSEEN: f32 = 0.05;
@@ -90,11 +88,17 @@ impl Of {
     /// Whether the element at `path` is the name's own, or the same name (or its path) said elsewhere.
     fn is_name(self, path: &str) -> bool {
         let own: &[&str] = match self {
-            Of::File => &[FILES_CELL],
+            Of::File => return in_files_cell(path),
             Of::Torrent => &["/details-name", "/rename", "/details-location", "/rows/1/name/"],
         };
         own.iter().any(|name| path.contains(name))
     }
+}
+
+/// Whether the element at `path` is in the cell of the file's name. A style's row may put a part of its own round
+/// the cells.
+fn in_files_cell(path: &str) -> bool {
+    path.split_once("files/viewport/rows/20/").is_some_and(|(_, inside)| inside.contains("path/"))
 }
 
 /// Where everything keyed in the list and the pane is, but the name.
@@ -153,7 +157,7 @@ fn only_the_names_place_changes_in_any_frame() {
 
 /// The element of the file's cell that shows `text`.
 fn shown(rt: &Runtime<Phantom>, text: &str) -> Option<[f32; 4]> {
-    let cell = rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains(FILES_CELL));
+    let cell = rt.elements().into_iter().filter(|e| !e.exiting && in_files_cell(&e.path));
     cell.into_iter().find(|e| e.text.as_deref() == Some(text)).map(|e| e.rect)
 }
 
