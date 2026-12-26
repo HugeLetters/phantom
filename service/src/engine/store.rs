@@ -37,7 +37,7 @@ use lifecycle::{Phase, Wants};
 
 use super::inside::{Inside, Outside};
 use super::notes::Note;
-use super::trash::Trashed;
+use super::trash::{self, Trashed};
 use super::undo::Stash;
 
 const FILE: &str = "records.db";
@@ -850,7 +850,7 @@ impl Record {
     /// to its files, where they're placed and where its info has them (a Place leaves one with Finder's litter in it).
     /// Padding is never on disk: a torrent of nothing else has none.
     pub fn folders(&self) -> trash::Folders {
-        let Some(own) = self.own_folder() else { return self.folders_of(&[]) };
+        let own = self.own_folder().unwrap_or_default();
         let info = self.info.iter().flat_map(|info| &info.files).filter(|f| !f.padding);
         let paths: Vec<PathBuf> = info.map(|f| own.join(self.info_path(f))).chain(self.placed_paths()).collect();
         self.folders_of(&paths)
@@ -859,11 +859,11 @@ impl Record {
     /// Those of its folders its move under way leaves, once its files are where the record says: the ones it had in
     /// the old destination, under its old name; of a Place, those on the way to none of its files any more.
     pub fn folders_left(&self) -> trash::Folders {
-        let Some(moving) = self.phase.moving() else { return self.folders_of(&[]) };
+        let Some(moving) = self.phase.moving() else { return trash::Folders::default() };
+        // Never those where it is now.
+        let Ok(from) = AbsolutePath::new(&moving.plan.from) else { return trash::Folders::default() };
         let mut was = self.clone();
-        if let Ok(from) = AbsolutePath::new(&moving.plan.from) {
-            was.destination = from;
-        }
+        was.destination = from;
         if let Some(names) = &moving.names {
             was.on_disk = names.was.clone();
         }
@@ -882,11 +882,11 @@ impl Record {
         self.own_paths().into_iter().zip(files).filter(|(_, f)| !f.padding).map(|(path, _)| path).collect()
     }
 
-    /// Its own folder and those in it on the way to `paths`.
+    /// Its own folder and those in it on the way to `paths`. None for a torrent that is a file.
     fn folders_of(&self, paths: &[PathBuf]) -> trash::Folders {
-        let own = self.own_folder();
-        trash::Folders::new(&self.destination, own.as_deref().unwrap_or(&self.destination), own.iter().flat_map(|_| paths))
+        self.own_folder().map_or_else(trash::Folders::default, |own| trash::Folders::new(&self.destination, &own, paths))
     }
+
     /// Phantom's folder for this torrent: `<destination>/.phantom/<info hash>` (hidden, on the drive its
     /// files are on), whatever the number of its files, under its info hash as other torrents' stubs share
     /// `.phantom`. Never inside the torrent's own folder, which holds only what the torrent names (#1002).

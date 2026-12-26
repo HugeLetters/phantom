@@ -143,7 +143,7 @@ pub fn is_litter(name: &std::ffi::OsStr) -> bool {
 /// its own, and those in it on the way to its files. The one rule for a Delete, a Move, a Rename and a Place (#1448,
 /// #1453). It's told from the torrent's record, not from who made a folder, which nothing keeps: any other folder in
 /// its own is the person's, empty or not, and so is one reached through a symbolic link on the way from its destination.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Folders {
     destination: PathBuf,
     /// Parents before what's in them.
@@ -191,6 +191,7 @@ fn erase_litter(dir: &Path) {
         entries.iter().for_each(|e| drop(std::fs::remove_file(e.path())));
     }
 }
+
 /// What Delete trashes of a torrent at `location` (its own folder, or its one file).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
