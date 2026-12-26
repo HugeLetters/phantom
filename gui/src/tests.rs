@@ -22,6 +22,7 @@ mod menu_keys;
 mod moving;
 mod notice_actions;
 mod notices;
+mod page_cut;
 mod palette;
 mod palette_in_settings;
 mod palette_settings;
