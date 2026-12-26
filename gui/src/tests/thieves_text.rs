@@ -26,11 +26,12 @@ fn ui() -> Ui {
 const ROLES: [Role; 7] = [Role::Title, Role::Heading, Role::Name, Role::Text, Role::Detail, Role::Value, Role::Status];
 
 /// Each ground a text lies on, with what's behind it there. A raised panel is black, as the window.
-fn grounds() -> [(Ground, Color); 5] {
+fn grounds() -> [(Ground, Color); 6] {
     [
         (Ground::Main, palette::black()),
         (Ground::Panel, palette::black()),
         (Ground::Raised, palette::black()),
+        (Ground::Slip, palette::paper()),
         (Ground::Secondary, palette::surface()),
         (Ground::Chosen, palette::red()),
     ]
@@ -46,7 +47,11 @@ fn off_is_grey_and_nothing_else_is() {
                 let text = ui.text(role, "Off").tone(tone);
                 if quiet { text.quiet().ink() } else { text.ink() }
             };
-            let full = if ground == Ground::Chosen { palette::white() } else { palette::paper() };
+            let full = match ground {
+                Ground::Chosen => palette::white(),
+                Ground::Slip => palette::black(),
+                _ => palette::paper(),
+            };
             assert_eq!(ink(Tone::Normal, false), full, "{role:?} on {ground:?}");
             assert_eq!(ink(Tone::Normal, true), full, "quiet {role:?} on {ground:?}");
             let off = ink(Tone::Muted, false);
@@ -167,7 +172,9 @@ fn miscut<S: 'static>(rt: &Runtime<S>) -> Vec<String> {
     let mut wrong = Vec::new();
     for e in texts {
         let text = e.text.as_deref().unwrap_or_default();
-        if e.text_cut && (text.contains('/') || text.contains('…')) {
+        // A field's prefix, a folder, is cut by its box alone, once, at its end.
+        let prefix = e.path.contains("/prefix/") && !text.contains('…');
+        if e.text_cut && !prefix && (text.contains('/') || text.contains('…')) {
             wrong.push(format!("{text:?} is cut again: {}", tail(&e.path)));
         }
         let above = || std::iter::successors(e.parent, |&at| elements[at].parent).map(|at| &elements[at]);
@@ -395,7 +402,15 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
         if ratio < 4.5 && !approved {
             wrong.push(format!("{text:?} is {ratio:.1}, {ink:?} on {behind:?}: {}", tail(&e.path)));
         }
-        if bare_rows.len() > 1 {
+        // A slip lies tilted: the upright box round its words reaches past its corners.
+        let mut above = Some(e);
+        let tilted = std::iter::from_fn(|| {
+            let at = above?;
+            above = at.parent.map(|i| &elements[i]);
+            Some(at)
+        })
+        .any(|at| at.trace_name == Some(Ground::Slip.mark()));
+        if bare_rows.len() > 1 && !tilted {
             wrong.push(format!("{text:?} has {bare} points of bare poster in its box: {}", tail(&e.path)));
         }
     }

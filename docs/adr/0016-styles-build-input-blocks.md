@@ -113,7 +113,7 @@ list's edges, where a highlight may draw (`list_bleed`: Phantom 0, Phantom Thiev
 selected row's band): where it's 0, every list lays out and clips as before it existed.
 
 **A text field: the style frames Rune's editing, and never takes it over.** A boxed single-line
-field's slot gets the field's data (its key, placeholder, the height the screen gave it) and flags
+field's slot gets the field's data (its key, placeholder, prefix, the height the screen gave it) and flags
 (focused, refused, empty, off), its wiring (`FieldWiring`) and an `Editor`: Rune's text editing with
 Phantom's handlers on it (`on_edit`, submit, keys, change), which it places once, boxed in
 rune-kit's box or plain inside a frame of its own. Phantom keys what the slot returns. A field has
@@ -125,6 +125,13 @@ the field's text sits in from either end (Phantom 8 points, Phantom Thieves 12, 
 the whole box takes a press. A screen that opens a field over a text (Rename, over the pane's name
 or a file's) lays out with the same length: the field reaches `field_text` left of the text, so
 the text stays where it was in every style.
+
+**What stands before the text is the field's prefix.** A file renamed in its row keeps its folder
+(`Making of/`) in front of its name, inside the field: `FieldData::prefix`, empty for every other
+field. The slot draws it in a grey of its own (`Editor::plain_after`); it's no part of the value or
+the selection. Where it's too long it's cut, and the text keeps room to type in. A field in a row is
+on `Ground::Chosen`, which a style may draw otherwise: Phantom's has no box there, only the row's
+fill and an accent line, and Phantom Thieves' slab is smaller, inside the red band.
 
 **The room around the field is the style's too.** A style sets `field_margin` in its `Spacing`:
 how far its frame draws past the field's box on each side (its rim, its shadow, a refused copy,
@@ -354,18 +361,18 @@ sends the person's file to the Trash. Phantom draws it as a secondary one.
 **Closing is the style's**, through the exit below: a style's surface says how many seconds its exit
 takes, and `SurfaceData::gone` how far along it is. Phantom's says none, and leaves as it did.
 
-**Who uses it:** the main window's four dialogs, and Settings' three sheets. The palette, menus,
-popovers and tooltips are still their own.
+**Who uses it:** the main window's four dialogs, and Settings' three sheets. What floats beside something
+is the [Backdrop](#the-backdrop)'s; the palette and menus are still their own.
 
 ## The Backdrop
 
 The Backdrop is the slot of the Ground part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1): the
 background of a window, of a panel on it (the list, the details pane), of the status bar, of Settings' cards and of each of their
-rows. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
+rows, and of the line of a list's column titles. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
-- It never moves or resizes the element. What it draws past the edges (a rim, a shadow) takes no layout room
-  and no pointer.
+- It never moves or resizes the element, unless it's a float (below). What it draws past the edges (a rim, a
+  shadow) takes no layout room and no pointer.
 - A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
 - A panel says which of the two it is, the list or the details (`PanelPlace`), since a style may cut their facing
   edges to match (Phantom Thieves' are one tear) or keep still the end that stays put in a resize.
@@ -383,8 +390,26 @@ The room between backgrounds is the style's `Spacing`: the window's `margin`, th
 lays the pane out with), `foot` over the status bar, `page_top` over Settings' first heading or row, and `card_gap`
 between a card's rows. With a gap, the kit draws no hairline between them.
 
-Phantom's own slot fills them as before; a row and the status bar have nothing of
+Phantom's own slot fills them as before; a row, the status bar and a list's header have nothing of
 their own there.
+
+The line of a list's column titles is a background of its own (`Header`, as wide as its panel) and not a ground: the
+titles are a kind of text ([`Column`](../../design/ui-kit.md#text-what-it-is-not-how-it-looks)), so a style knows
+what to set on it from that alone. The headers' presses, their sort mark and what a screen reader hears stay the
+table's.
+
+**What floats** is a background too: the notices popover, the color picker and the notes under a control
+(`Backing::Float`), drawn through `ui.floats` (`gui/src/ui/float.rs`). Phantom keeps the content, the place, what
+closes it and the focus; the style draws only what's behind it.
+
+- For a float the slot may turn, scale, shift and fade the element with its content. Its place, and where Rune
+  flips it, stay those of the box as laid out.
+- **Its closing is the style's**, through the [exit](#exits): `Backdrop::exit` says how many seconds it takes, and
+  `BackdropData::gone` how far along it is. Phantom's says none, and keeps Rune's fade.
+- What leaves is the content as last built, where it last was, even if its anchor has gone. It has no scrim, no
+  modal and nothing to press, and a place of its own in the tree, so Rune gives the focus back at once.
+- A float is its key and its anchor: one control's tooltip leaves as its neighbour's comes. One over a dialog
+  leaves over that dialog, or with it if the dialog goes too.
 
 ## The Divider
 

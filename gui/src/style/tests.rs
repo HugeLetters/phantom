@@ -158,6 +158,7 @@ impl Draws {
                 .toggle
                 .then(|| Rc::new(|_: &Ui, _: &crate::ui::ToggleData, _: &crate::ui::ToggleWiring| rune::el()) as crate::ui::blocks::Toggle),
             progress_bar: self.bar.then(|| Rc::new(|_: &Ui, _: &crate::ui::ProgressData| rune::el()) as ProgressBar),
+            speed: self.bar.then(|| Rc::new(|_: &Ui, _: &crate::ui::SpeedData| rune::el()) as crate::ui::speed::DrawSpeed),
             status_dot: self.dot.then(|| Rc::new(|_: &Ui, _| rune::el()) as StatusDot),
             highlight: self.tabs.0.then(|| {
                 Rc::new(|_: &Ui, _: &crate::ui::HighlightData, content: rune::El, _: &crate::ui::HighlightWiring| content) as Highlight
@@ -165,10 +166,9 @@ impl Draws {
             tab_bar: self.tabs.1.then(|| Rc::new(|_: &Ui, _: &crate::ui::TabsData, _, _: &crate::ui::TabsWiring| rune::el()) as TabBar),
             band: self.tabs.2.then(|| Rc::new(|_: &Ui, _| rune::el()) as Band),
             field: None,
-            field_focus: None,
             backdrop: self
                 .backdrop
-                .then(|| Rc::new(|_: &Ui, _: &crate::ui::BackdropData, el: rune::El| el) as crate::ui::backdrop::Backdrop),
+                .then(|| crate::ui::Backdrop { draw: Rc::new(|_: &Ui, _: &crate::ui::BackdropData, el: rune::El| el), exit: None }),
             divider: None,
             page_cut: None,
         };
@@ -209,11 +209,12 @@ proptest! {
         prop_assert!(nearest(&blocks.button, drawn.iter().map(|(b, _)| b.button.as_ref()).collect()), "the button");
         prop_assert!(nearest(&blocks.toggle, drawn.iter().map(|(b, _)| b.toggle.as_ref()).collect()), "the toggle");
         prop_assert!(nearest(&blocks.progress_bar, drawn.iter().map(|(b, _)| b.progress_bar.as_ref()).collect()), "the progress bar");
+        prop_assert!(nearest(&blocks.speed, drawn.iter().map(|(b, _)| b.speed.as_ref()).collect()), "a speed");
         prop_assert!(nearest(&blocks.status_dot, drawn.iter().map(|(b, _)| b.status_dot.as_ref()).collect()), "the status dot");
         prop_assert!(nearest(&blocks.highlight, drawn.iter().map(|(b, _)| b.highlight.as_ref()).collect()), "the Highlight");
         prop_assert!(nearest(&blocks.tab_bar, drawn.iter().map(|(b, _)| b.tab_bar.as_ref()).collect()), "the tab bar");
         prop_assert!(nearest(&blocks.band, drawn.iter().map(|(b, _)| b.band.as_ref()).collect()), "the band's free room");
-        prop_assert!(nearest(&blocks.backdrop, drawn.iter().map(|(b, _)| b.backdrop.as_ref()).collect()), "the Backdrop");
+        prop_assert!(nearest(&blocks.backdrop.draw, drawn.iter().map(|(b, _)| b.backdrop.as_ref().map(|b| &b.draw)).collect()), "the Backdrop");
         prop_assert!(nearest(&look.screens.details, drawn.iter().map(|(_, s)| s.details.as_ref()).collect()), "the details pane");
         for icon in <Icon as machine::Every>::every() {
             let expected = drawn.iter().find_map(|(b, _)| b.icons.as_ref().and_then(|f| f(icon))).unwrap_or(phantom::icon(icon));

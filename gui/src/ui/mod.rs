@@ -18,6 +18,7 @@ pub mod either;
 mod empty;
 mod exit;
 mod file_lines;
+mod float;
 mod ground;
 pub mod highlight;
 mod icon;
@@ -34,6 +35,7 @@ mod scroll_fade;
 mod sentence;
 mod sheet;
 mod signs;
+pub mod speed;
 mod status;
 pub mod surface;
 mod table;
@@ -50,7 +52,7 @@ use rune_kit::Kit;
 
 use crate::style::{Colors, Motion, PowerSaving, Spacing};
 
-pub use backdrop::{BackdropData, Backing, PanelPlace, WindowPlace};
+pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use blocks::{ProgressBar, StatusDot};
@@ -62,6 +64,7 @@ pub use dialog::{Asks, DialogButtons};
 pub use divider::DividerData;
 pub use either::{EitherData, EitherSlot, Which};
 pub use file_lines::FileLine;
+pub use float::Float;
 #[cfg(test)]
 pub use ground::inked;
 pub use ground::{Ground, Grounds, Tokens};
@@ -90,18 +93,19 @@ pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 #[cfg(test)]
 pub(crate) use signs::has_sign;
 pub(crate) use signs::signed_size;
+pub use speed::{SpeedData, Way};
 pub use status::Tone;
 #[cfg(test)]
 pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfacePlace, SurfaceWiring};
 pub(crate) use table::TOGGLE_BUTTON;
-pub use table::{Table, TableColumn};
+pub use table::{TABLE_ROOM, Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle};
 pub use text::{Figures, Plain, TextData, TextSize};
 #[cfg(test)]
-pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags};
+pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags, TYPING};
 pub use text_field::{Editor, FieldData};
 pub use toggle::{ToggleData, ToggleKind};
 pub use wiring::{ButtonWiring, EitherWiring, FieldWiring, ToggleWiring};
@@ -114,6 +118,8 @@ pub struct Ui {
     colors: Colors,
     /// What it draws on ([`Ui::on`]); `k` and `colors` are the look's there.
     ground: Ground,
+    /// What it draws in is off ([`Ui::off`]).
+    off: bool,
     /// The look's tokens on the window, and on the other grounds.
     grounds: Rc<(Tokens, Grounds)>,
     /// The room between and around things, and the fixed heights, as the look sets them.
@@ -143,6 +149,7 @@ impl Ui {
             k,
             colors,
             ground: Ground::Main,
+            off: false,
             grounds: Rc::new((main, grounds)),
             spacing,
             blocks,

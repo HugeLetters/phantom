@@ -52,7 +52,8 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     // The speeds, while there are torrents to have any; with none, or with no service to ask, nothing:
     // the list says why. A notice's line is never cut: the totals give way to it.
     let speeds = if matches!(s.connection, Connection::Connected { .. }) && !s.torrents.is_empty() {
-        format!("↓ {} · ↑ {}", speed(down), speed(up))
+        let total = |bytes_per_sec: u64| speed(bytes_per_sec).unwrap_or_else(|| "–".into());
+        format!("↓ {} · ↑ {}", total(down), total(up))
     } else {
         String::new()
     };
@@ -62,7 +63,10 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
 
     let mut bar = row().key("status").w_full().gap(ui.spacing().s4).center_y().child(ui.status_dot(tone)).child(words);
     if let Some(newest) = s.bar.newest() {
-        bar = bar.child(notices(s, newest, ui, width, line_room, room, layer));
+        // Its button is taller than the bar's words: past them, it takes no room, so a notice that comes (a
+        // rename done) doesn't move what's over the bar.
+        let past = (ui.spacing().status_line - ui.text(Role::Name, said).height()).max(0.0) / 2.0;
+        bar = bar.child(notices(s, newest, ui, width, line_room, room, layer).mt(-past).mb(-past));
     }
     bar.child(el().grow(1.0)).child(ui.text(Role::Value, &totals).figures().build().key("totals"))
 }

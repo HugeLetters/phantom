@@ -47,7 +47,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Row menu, file menu, columns menu | `ui/menu.rs` `context_menu(_subs)` (rune-kit `Menu`) | greyed items' notes: `off_notes` |
 | Divider (list / details) | slot `Blocks::divider` (`ui/divider.rs`) | a grip |
 | Details pane | `ui/mod.rs` `panel`; `views/details.rs` | |
-| Name, renamed in place | `ui/text.rs` `Ui::text` (Name, large); slot `Blocks::field_focus` (`ui/text_field.rs`) | accent line under the text |
+| Name, renamed in place | `ui/text.rs` `Ui::text` (Name, large); slot `Blocks::field` (`ui/text_field.rs`) | a file's folder is the field's `prefix`; Phantom's in a row: accent line under the text |
 | Files · Info tabs | slots `Blocks::tab`, `Blocks::tab_bar` (`ui/tabs.rs`) | underline in the accent |
 | Files list | `ui/table.rs` `table` | as the torrent list |
 | Info lines, paths | `ui/text.rs` (Detail, Value); `ui/path.rs` `path` | |
@@ -122,11 +122,11 @@ reads the variant.
 
 | # | Kit part | Variants (parameters) | States (flags) | Where it's used | Slot today |
 |---|---|---|---|---|---|
-| 1 | **Ground** | window: main, settings · panel: list, details · status bar · card · row | — | both windows' backgrounds, under the band too · panel: the list, the details pane · status bar · card, row: Settings' | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)); where Settings' page ends under its tabs: `page_cut` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-page-cut)) |
-| 2 | **Surface** | level: float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)) |
+| 1 | **Ground** | window: main, settings · panel: list, details · status bar · card · row · list header | — | both windows' backgrounds, under the band too · panel: the list, the details pane · status bar · card, row: Settings' · list header: under both lists' column titles | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)); where Settings' page ends under its tabs: `page_cut` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-page-cut)) |
+| 2 | **Surface** | level: float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)); what floats is a `backdrop` (`Backing::Float`): the notices, the color picker, Phantom's own tooltips and refusals |
 | 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` (all but menus and pop-up lists: [mapping](#highlight-mapped-1320)) |
 | 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture · size: regular, small, in-row, inline (text in a line) · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
-| 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | `field_focus`; #1321 `field` |
+| 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | #1321 `field` |
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
 | 8 | **Progress bar** | value: fraction, halted (why), done, moving, waiting | changing status | torrent list, files list, details | `progress_bar` |
@@ -134,8 +134,9 @@ reads the variant.
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)) |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
-| 13 | **Text** | kind: title, heading, name, text, detail, value, status · size: regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
+| 13 | **Text** | kind: title, heading, column, name, text, detail, value, status · size: regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
+| 15 | **Speed** | way: down, up · value: a figure, none | — | the torrent list's Down and Up columns | `speed` |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
 ### Grounds: what a part sits on
@@ -147,7 +148,8 @@ reads the variant.
 | `Main` | the window itself: under the toolbar, Settings' tabs and headings |
 | `Panel` | `ui.panel`: the list and the details pane, empty or not · `ui.status_panel`: the status bar · `ui.card`: Settings' rows · a half of a theme's editor |
 | `Secondary` | a dialog, a sheet |
-| `Raised` | a popover, a menu, a tooltip, the command palette |
+| `Raised` | a popover, a menu, the command palette |
+| `Slip` | a tooltip, a refusal |
 | `Chosen` | a selected row, a list's chosen item |
 
 - Whatever makes a ground hands its content its own `ui`: `ui.dialog(asks, |ui| …)`. Build the content
@@ -173,11 +175,12 @@ ui.text(Role::Name, name).large().cut(Cut::Middle).room(room).build()
 | `Role` | What it is | Where |
 |---|---|---|
 | `Title` | a dialog's or a sheet's | every Surface in Phantom's frame |
-| `Heading` | over a section or a column; large: all an area has to say | Settings' sections, the App icon's Pairs and Icons, the theme editor's sections; the empty and the unavailable list |
+| `Heading` | over a section; large: all an area has to say | Settings' sections, the App icon's Pairs and Icons, the theme editor's sections; the empty and the unavailable list |
+| `Column` | a list's column's title; quiet but for the one the list is sorted by | the torrent list, the Files list (`Ui::table`) |
 | `Name` | a torrent's, an App icon's, the folder shown, the app's state; large: the one its area is about | the torrent list, the App icon list, torrents to open, the folder browser's path bar, the status bar's "Connected"; the details pane |
 | `Text` | the plain text of a list or a form; large: a setting's name | the Files list, the folder browser's rows, files to open, settings' rows, tooltips, a color picker's warnings |
 | `Detail` | what goes with something else | paths (`Ui::path`), notes under settings, explanations in dialogs, captions, the Info tab, errors |
-| `Value` | a figure | sizes, speeds, peers, ETA, priority, zoom, item counts, the totals, a notice's place |
+| `Value` | a figure | sizes, peers, ETA, priority, zoom, item counts, the totals, a notice's place |
 | `Status` | what a torrent or a file is doing | the Status column; a file's "Too big", "Missing", "Doesn't match" |
 
 A kit part's own texts (buttons, tabs, segments, checkbox lines, menus and their keys, text fields and
@@ -202,6 +205,9 @@ A `Value`'s figures are `Free` (as any letters), `Equal` (`.figures()`: a number
 - **Off and quiet are said apart.** The tone `Muted` is a text that's off (a file's priority `Off`, a renamed
   file's folder, which can't be typed over). `.quiet()` is one beside what matters (the zoom, an item count, an
   ETA, an ordinary status); a `Detail` is so by its kind. Phantom draws both in Muted text.
+- **A row that's off says so once.** What's in it is built with `ui.off(true)`, a flag beside the ground, since a
+  row can be both chosen and off. Phantom's parts don't read it: only the word `Off` is grey there. Phantom
+  Thieves greys the name, the size, the bar and its number.
 - **A text that wraps with no room given** (a note under a setting, a warning) is wrapped by Rune in its
   box. A style that sets letters in different faces (Phantom Thieves' ransom letters) wraps those itself.
 
@@ -214,7 +220,7 @@ These are built from kit parts and need no slot of their own:
 | Composition | Built from |
 |---|---|
 | Torrent list, files list | Highlight (row) + Text + Progress bar + Mark + Button (in-row toggle) + list header |
-| List header | Text (heading) + Icons (sort) + Rule (grip) |
+| List header | Ground (list header) + Text (column) + Icons (sort) + Rule (grip) |
 | Menu (row, file, columns, main) | Surface (float) + Highlight (item) + Text (label, key) + Icons + Rule |
 | Pop-up and dropdown | Button (secondary, chevron) + the menu above |
 | Command palette | Surface (modal) + Field (bare) + Highlight (item) + Text (group, key) |
@@ -296,7 +302,7 @@ swatch (`ui/color_picker.rs:105`).
 | 2 pt, 2 out | the notice line (`ui/notice.rs:47`), + Add image… |
 | 2 pt, 1 out | segments, chips, swatches, sliders, section titles, App icon rows |
 | 1 pt inside the edge | text fields (`ui/text_field.rs:114`) |
-| an accent line under the text | a field in place (`Blocks::field_focus`) |
+| an accent line under the text | a field in a row (`ui/text_field.rs` `in_row`) |
 | none, the cursor's outline | lists (`no_focus_ring`; #1320 draws a 1 pt outline when several are selected) |
 | rune-kit's own | switch, checkbox, pop-up, menu items |
 
@@ -347,11 +353,10 @@ tooltips (Rune's help and Phantom's note) differ in edge and shadow.
 
 ### Text
 
-The [Text part](#text-what-it-is-not-how-it-looks)'s seven kinds cover what screens set. Not on it:
+The [Text part](#text-what-it-is-not-how-it-looks)'s eight kinds cover what screens set. Not on it:
 
 | Text | Why |
 |---|---|
-| Column headers | rune-kit's table draws each from `TableStyle::header_font`, with no way to hand it an element |
 | The theme editor's group headers ("Text", "Surfaces") | medium and muted: no kind looks so |
 | A refusal under a theme editor's row | the danger foreground ink; the part's error tone is the danger icon's |
 | The palette's headings, rows, places, values, hints | faces no kind has |
@@ -393,7 +398,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 | Surface | — | dialog `7608d4f8` (round 2 `1abb1d5e`), menu panel `abdb5816`, popover `866a207c`, tooltip `e91c773f` |
 | Highlight | #1320 `highlight`: every Phantom use but rune-kit's menus, pop-up list and settings tabs ([mapping](#highlight-mapped-1320)) | row `774a1711`, menu hover row `abdb5816`, tabs `b77e16b5` |
 | Button | #1304 `button`; #1319 rune-kit hand-out | `2287c94d`, `762e3d0a` (focus 1a–1f, text buttons 3a–3f), `5b287655` |
-| Field | #1321 `field`; `field_focus` slot | `e02e41f2`; off: `36ef2689`, `45bca106` |
+| Field | #1321 `field` | `e02e41f2`; off: `36ef2689`, `45bca106` |
 | Toggle | #1322 `toggle` | `d24f21ad` |
 | Segments | `tab_bar` slot; `either` slot, for a choice of two | tabs `b77e16b5`; a choice of two in Phantom Thieves is its switch: `a8162383` |
 | Progress bar | `progress_bar` slot | `03bc628c`, `3af0ae86`, `746a62a8`; SPEC |
@@ -407,7 +412,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 What ADR 0016 brings becomes the kit's shared machinery, not a part: slots, flags, wiring, local
 state, `reach`, the rune-kit hand-out (#1319). Of `blocks.rs`: `progress_bar` and `status_dot` are
 parts 8 and 9; `tab` became Highlight's `tab` shape (#1320); `tab_bar` becomes Segments; `band` becomes
-Bar; `field_focus` folds into Field's `in place` frame; `icons` stays.
+Bar; `field_focus` folded into Field (#1413), which draws a row's frame on `Ground::Chosen`; `icons` stays.
 
 ### Highlight, mapped (#1320)
 
@@ -447,7 +452,9 @@ far past its edges, and Phantom's lists are laid out and clipped as before:
   the panel no longer clips; the room is part of each row, which tells its slot how much it has
   (`HighlightData::bleed`). A table's column is at least its cells' padding wide (20 points), so
   the room column is that wide (`Ui::table_room`), past the window's edge where the room is
-  narrower, and the drawing reaches no further than the room (`HighlightData::room`);
+  narrower, and the drawing reaches no further than the room (`HighlightData::room`). A look whose rows
+  step (`Spacing::row_step`) has that much more in the right one, for them to step into. `Ui::table` adds
+  both columns, to the header and the rows alike, so a title lies over its column;
 - the palette and the folder browser (`Ui::list_room`) widen their scrolling list past its parent,
   their rows padded in as far so they stay put; the room is outside the rows, which tell their slot
   (`HighlightData::room`), so the pointer there is on none.

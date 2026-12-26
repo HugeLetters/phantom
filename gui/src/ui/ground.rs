@@ -22,8 +22,11 @@ pub enum Ground {
     Panel,
     /// A dialog or a sheet.
     Secondary,
-    /// A popover, a menu, a tooltip, the command palette.
+    /// A popover, a menu, the command palette.
     Raised,
+    /// A tooltip, or a note that says why something isn't allowed: a look may cut it from another paper
+    /// than what's `Raised`.
+    Slip,
     /// A chosen row, or a list's chosen item, on any of the others.
     Chosen,
 }
@@ -38,10 +41,11 @@ pub struct Tokens {
 /// What a look draws with on each ground but [`Ground::Main`], whose tokens are the look's own.
 #[derive(Clone)]
 pub struct Grounds {
-    /// `None`: as on the window. So are `secondary` and `raised`.
+    /// `None`: as on the window. So are `secondary`, `raised` and `slip`.
     pub panel: Option<Tokens>,
     pub secondary: Option<Tokens>,
     pub raised: Option<Tokens>,
+    pub slip: Option<Tokens>,
     /// The ink of every text and icon on a chosen row, by the ground its list is on, for a look whose
     /// highlight its own inks don't read on. `None` keeps each its own.
     pub chosen: fn(Ground) -> Option<Color>,
@@ -49,7 +53,7 @@ pub struct Grounds {
 
 impl Default for Grounds {
     fn default() -> Self {
-        Self { panel: None, secondary: None, raised: None, chosen: |_| None }
+        Self { panel: None, secondary: None, raised: None, slip: None, chosen: |_| None }
     }
 }
 
@@ -73,6 +77,7 @@ impl Ui {
             Ground::Panel => looks.panel.as_ref().unwrap_or(main),
             Ground::Secondary => looks.secondary.as_ref().unwrap_or(main),
             Ground::Raised => looks.raised.as_ref().unwrap_or(main),
+            Ground::Slip => looks.slip.as_ref().unwrap_or(main),
             Ground::Chosen => {
                 if let Some(ink) = (looks.chosen)(self.ground) {
                     inked(&mut ui.k, ink);
@@ -82,6 +87,17 @@ impl Ui {
         };
         (ui.k, ui.colors) = (tokens.kit.clone(), tokens.colors.clone());
         Cow::Owned(ui)
+    }
+
+    /// This `Ui` for what's in a row that's `off` (a file that isn't downloaded). It's beside the ground, as
+    /// a row can be both chosen and off. Phantom's own parts don't read it: only the row's word is grey there.
+    pub fn off(&self, off: bool) -> Cow<'_, Ui> {
+        if off == self.off { Cow::Borrowed(self) } else { Cow::Owned(Ui { off, ..self.clone() }) }
+    }
+
+    /// Whether what this `Ui` draws is off.
+    pub fn is_off(&self) -> bool {
+        self.off
     }
 
     /// Floats what `draw` pushes to `layer`, the window's overlays: everything over a window's page goes
@@ -116,6 +132,7 @@ impl Ground {
             Ground::Panel => "on Panel",
             Ground::Secondary => "on Secondary",
             Ground::Raised => "on Raised",
+            Ground::Slip => "on Slip",
             Ground::Chosen => "on Chosen",
         }
     }

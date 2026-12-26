@@ -4,11 +4,13 @@
 
 use client::display::Sentence;
 use rune::{El, ScrollSpec, col, el, icon, row, text};
-use rune_kit::{Placement, popover, scrim};
+use rune_kit::Placement;
 
 use std::ops::Add;
+use std::rc::Rc;
 
-use super::{Ground, Icon, Role, Tone, Ui};
+use super::float::{At, Beside, Close, Floating};
+use super::{Float, Icon, Role, Tone, Ui};
 use crate::notice::{Line, Listing};
 
 /// Of the popover's padding (the look's `s5`), what's inside the scrolling body, so a focused
@@ -25,10 +27,6 @@ const MAX_WIDTH: f32 = 480.0;
 const WINDOW_SHARE: f32 = 0.7;
 /// Where the focus rests in the popover while on none of its controls.
 pub const NOTICES_REST: &str = "notices-rest";
-/// The tail under the popover, pointing at the bar's line: how far in from its left edge, and how
-/// far it reaches below it.
-const TAIL_IN: f32 = 18.0;
-const TAIL_DEPTH: f32 = 6.0;
 
 /// What the notices' popover holds ([`Ui::notice_panel`]).
 pub struct NoticeParts {
@@ -172,9 +170,8 @@ impl Ui {
     }
 
     /// `trigger` (the bar's notice), with a panel above it while `open`, holding what `parts` builds with
-    /// the panel's own `Ui`: a raised panel attached to it by a tail, the style's radius and a soft
-    /// shadow, at most `room` tall, its content scrolling past that. The panel goes into `layer`. It's
-    /// modal: focus
+    /// the panel's own `Ui`: a [`Float::Popover`] attached to it by a tail, at most `room` tall, its content
+    /// scrolling past that. The panel goes into `layer`. It's modal: focus
     /// goes into it as it opens and stays there for Tab, and back to `trigger` once it closes.
     /// Escape and pressing outside it call `on_close`.
     #[allow(clippy::too_many_arguments)]
@@ -185,7 +182,7 @@ impl Ui {
         parts: impl FnOnce(&Ui) -> NoticeParts,
         room: f32,
         open: bool,
-        on_close: impl Fn(&mut S) + Clone + 'static,
+        on_close: impl Fn(&mut S) + 'static,
         on_key: impl Fn(&mut S, &rune::KeyEvent, &mut rune::Tx) -> bool + 'static,
         layer: &mut Vec<El>,
     ) -> El {
@@ -194,24 +191,25 @@ impl Ui {
         if !open {
             return trigger;
         }
-        self.float(Ground::Raised, layer, |ui, layer| {
-            layer.push(scrim(format!("{key}-scrim"), on_close.clone()));
-            let surface = ui.notice_surface(key, parts(ui), room, on_close, on_key);
-            layer.push(popover::anchored(&ui.k, surface, &anchor, Placement::TopStart, TAIL_DEPTH + 4.0));
-        });
+        let on_close: Rc<dyn Fn(&mut S)> = Rc::new(on_close);
+        let at = At::Beside(Beside::new(&anchor, Placement::TopStart, self.spacing.tail + 4.0));
+        self.floats(
+            Floating { key, kind: Float::Popover { tail: true }, at },
+            Close::Modal { press: on_close.clone(), escape: on_close },
+            |ui| ui.notice_content(key, parts(ui), room, on_key),
+            layer,
+        );
         trigger
     }
 
     /// [`Ui::notice_panel`]'s panel, on the ground it makes.
-    fn notice_surface<S: 'static>(
+    fn notice_content<S: 'static>(
         &self,
         key: &str,
         NoticeParts { width, head, content }: NoticeParts,
         room: f32,
-        on_close: impl Fn(&mut S) + 'static,
         on_key: impl Fn(&mut S, &rune::KeyEvent, &mut rune::Tx) -> bool + 'static,
     ) -> El {
-        let k = &self.k;
         let tallest = room.max(80.0);
         let head_room = if head.is_some() { HEAD_ROOM } else { 0.0 };
         // The body itself is bounded: a cap on the panel alone doesn't reach the scroll viewport.
@@ -226,8 +224,6 @@ impl Ui {
         .px(SIDE_ROOM)
         .py(RING_ROOM)
         .child(content);
-        let fill = self.raised_fill();
-        let border = self.raised_edge();
         // Takes the focus of a button that left with its notice: in the panel, so its keys still work,
         // and pressing nothing.
         let rest = el()
@@ -238,7 +234,7 @@ impl Ui {
             .tab_index(-1)
             .focus_ring(0.0, 0.0, rune::Color::TRANSPARENT)
             .a11y_hidden();
-        let panel = col()
+        col()
             .key(format!("{key}-panel"))
             .role("dialog")
             .w(width)
@@ -248,46 +244,8 @@ impl Ui {
             .gap(self.spacing.s1)
             .children(head.map(|head| head.px(SIDE_ROOM)))
             .child(body)
-            .child(self.tail(fill, border))
             .child(rest)
             // Keys while the focus is anywhere in it, on its head, its body or itself.
-            .on_key(on_key);
-        let panel = panel.modal(true, on_close);
-        k.elevate(panel.radius(k.radius.lg).fill(fill).border(1.0, border), &k.elevation.overlay)
-    }
-
-    /// The edge of the notices popover's panel: `std_border` over the page, a surface raised over
-    /// it that is to show. (A note's own is fainter: `k.c.border_weak`.)
-    pub(super) fn raised_edge(&self) -> rune::Color {
-        self.colors.raised_edge
-    }
-
-    /// A tooltip's edge: the panel's in Light, about half as strong in Dark, where the card is the
-    /// page's own color and a strong edge would outweigh the small text in it.
-    pub(super) fn tooltip_edge(&self) -> rune::Color {
-        self.colors.tooltip_edge
-    }
-
-    /// The fill of a surface raised over the page: the card's in Light; in Dark the window's own
-    /// surface, set apart from the list by its border and shadow.
-    pub(super) fn raised_fill(&self) -> rune::Color {
-        self.colors.raised_fill
-    }
-
-    /// The tail under a panel: a turned square in its fill and border, clipped to its lower half,
-    /// which covers the panel's own border where they meet.
-    fn tail(&self, fill: rune::Color, border: rune::Color) -> El {
-        let side = TAIL_DEPTH * std::f32::consts::SQRT_2;
-        let square = el()
-            .size(side, side)
-            .fill(fill)
-            .border(1.0, border)
-            .rotate(std::f32::consts::FRAC_PI_4)
-            .absolute(TAIL_DEPTH - side / 2.0, -side / 2.0);
-        el().key("notice-tail")
-            .size(2.0 * TAIL_DEPTH, TAIL_DEPTH + 1.0)
-            .pin(Some(TAIL_IN), None, None, Some(-TAIL_DEPTH - 1.0))
-            .clip_rounded(0.0)
-            .child(square)
+            .on_key(on_key)
     }
 }

@@ -184,8 +184,8 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     // The room above the status bar for its popover, from where it was last drawn: under the
     // toolbar, and under the message by Add while it's shown, which the popover never covers.
     let under = |key: &str| cx.layout(key).map(|at| at[1] + at[3]);
-    let top = under("toolbar").into_iter().chain(under("add-note-content")).fold(inset, f32::max) + sp.s4;
-    let room = cx.layout("totals").map_or(400.0, |totals| totals[1] - top - sp.s2);
+    let top = under("toolbar").into_iter().chain(under("add-note-content")).fold(inset, f32::max);
+    let room = cx.layout("totals").map_or(400.0, |totals| totals[1] - (sp.tail + 4.0) - top - sp.s1);
     let status = ui.status_panel(|ui| {
         let bar = status_bar::status_bar(s, ui, width, room, &mut overlays);
         row().w_full().px(sp.margin).pt(sp.foot + sp.s4).pb(sp.s5).child(bar)
@@ -280,6 +280,6 @@ fn status_reason(t: &TorrentInfo) -> Option<display::Sentence> {
     client::display::status_reason(t.display_name(), &t.status)
 }
 
-fn speed(bytes_per_sec: u64) -> String {
-    if bytes_per_sec == 0 { "–".into() } else { format!("{}/s", display::bytes(bytes_per_sec)) }
+fn speed(bytes_per_sec: u64) -> Option<String> {
+    (bytes_per_sec > 0).then(|| format!("{}/s", display::bytes(bytes_per_sec)))
 }

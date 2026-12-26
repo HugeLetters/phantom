@@ -175,6 +175,21 @@ they're [slabs](#dialog).
 - **Resized,** it uncovers bends and moves none: they're counted from the end that stays put, the list's from its top
   left, the details' up from the foot.
 
+### Floating
+
+What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the approved sketch). The palette and the
+menus are still a straight black box in an off-white line, and a hover tooltip a straight off-white slip.
+
+- **Popover** (`866a207c` option 1): the [paper](#paper) at raggedness 1, over a hard black shadow 8 right and 7 down.
+  The notices' has a tail to the bar, 32 points wide and 18 long, in the same rim, its tip over the mark of the bar's notice, and grows up from it; the color
+  picker's has none.
+- **Slip** (`a8304e36`, with no pointer), under a control for a tooltip or a refusal: off-white, torn every 9 points
+  by up to 1.4, tilted 0.03 rad up to the right, over a hard black shadow 3 off. Black text; a refusal's error sign is
+  the only thing red on it. Its words wrap at 340 points.
+- **Coming:** the popover pops out of its tail from 0.6 of its size in 0.28 s, past it and back; the slip drops 6
+  points and turns from 0.09 rad in 0.26 s. Both fade in over 0.06 s.
+- **Going:** both fade in 0.12 s, the popover shrinking by 6 %. With Reduce Motion they come and go at once.
+
 ### Divider
 
 The gap between the list and the details pane (the user's pick, 2026-12-25; `gui/src/style/thieves/divider.rs`):
@@ -271,7 +286,8 @@ The gap between the list and the details pane (the user's pick, 2026-12-25; `gui
 ### Icons
 
 Solid shapes cut from paper (the user, desk 075e3cdc, 2026-12-25): straight cuts, no two edges
-parallel, strokes thicker at one end, one sign an icon, cut through so the ground shows in it.
+parallel, strokes thicker at one end, one sign an icon, cut through so the ground shows in it. The
+error's alone is painted: the style's red, its "!" white, the same wherever it is.
 Warning and Error are the notices' star, and the sun, moon and half disc are the approved chips'.
 An icon takes the colour the screen gives it: off, muted and toned ones too. The app draws them in
 `gui/src/style/thieves/icons.rs`.
@@ -289,6 +305,9 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Disabled:** a pale, plain slab in the off grey with no hatch, its thin rim and its shadow the
   off grey of black, as a button's that's off; the text and placeholder grey; one thin red strike
   over them on a slight slant, a little past the slab's ends.
+- **Over a name** (Rename): the same field, its letters where the name's were. In a file's row it's
+  smaller and level, inside the red band, and the file's folder stands in it before the name, in the
+  placeholder's grey.
 
 ### List
 
@@ -310,7 +329,16 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   the sliver stands still.
 - **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver and
   off-white text. The text colours are in [Progress](#progress).
-- **Speeds:** black figures on a living slab, cyan for down, magenta for up.
+- **Column titles:** black ransom letters on one off-white band across the list, cut on the slant, which falls a
+  little to the right. The sort mark is black too. A column is as wide as its title
+  and that mark at least. A title at its column's end moves over the padding before it for the mark,
+  so there the mark takes nearly no room. What wider titles add comes out of Name. A cell has 8 points either side.
+- **Speeds:** black figures, unit and all, on a slanted plate 18 points tall, cyan (`#4fe3e3`) for down, magenta
+  (`#ff5ec4`) for up, each cut one way for good. A dash has none, nor a speed on the red band or in the status bar's
+  totals.
+- **Off:** a file that isn't downloaded is grey all along its row: the name, the size, the word, the bar as Paused
+  draws it (its shadow `#9a9792`, its blocks `#646464`) and the number's pill, on the red band too. What's wrong
+  with it stays red. So is "38.0 MiB Off" beside the torrent's size.
 - **Rows added:** slam in from the right with an overshoot (0.38 s).
 
 ### Progress bars

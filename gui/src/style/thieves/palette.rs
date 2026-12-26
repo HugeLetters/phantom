@@ -9,9 +9,22 @@ fn hex(s: &str) -> Color {
     rune::color::hex(s).expect("a hex color")
 }
 
-/// The style's red: the band behind the toolbar and what's chosen, the primary button's letters.
+/// [`red`] and [`white`] as an icon's body writes them, for one that keeps its own colors.
+macro_rules! red_hex {
+    () => {
+        "#e60012"
+    };
+}
+macro_rules! white_hex {
+    () => {
+        "#ffffff"
+    };
+}
+pub(super) use {red_hex, white_hex};
+
+/// The style's red: the band behind the toolbar and what's chosen, the primary button's letters, the error sign.
 pub fn red() -> Color {
-    hex("#e60012")
+    hex(red_hex!())
 }
 /// The red's darker shade: a strike, and what stands out on the red itself.
 pub fn deep_red() -> Color {
@@ -48,9 +61,16 @@ pub fn bare_shard() -> Color {
 pub fn cyan() -> Color {
     hex("#3fe0f0")
 }
-/// A shortcut hint's letters on their red chips.
+/// The slab under a speed.
+pub fn speed_down() -> Color {
+    hex("#4fe3e3")
+}
+pub fn speed_up() -> Color {
+    hex("#ff5ec4")
+}
+/// A shortcut hint's letters on their red chips, and the error sign's "!".
 pub fn white() -> Color {
-    hex("#ffffff")
+    hex(white_hex!())
 }
 
 /// The strike through every part that's off.
@@ -95,6 +115,10 @@ pub fn row_line() -> Color {
 pub fn frozen() -> Color {
     hex("#9a9a9a")
 }
+/// The same in a row that's off, whose track and number's block are [`off_text`].
+pub fn off_frozen() -> Color {
+    hex("#646464")
+}
 /// A progress bar's "??", where the number is unknown.
 pub fn unknown_number() -> Color {
     hex("#777777")
@@ -107,6 +131,18 @@ pub fn surface() -> Color {
 /// The quieter text on them; the rest is [`paper`].
 pub fn surface_muted() -> Color {
     hex("#dedede")
+}
+/// The quieter text on the black of a popover.
+pub fn raised_muted() -> Color {
+    hex("#c2c2c2")
+}
+/// The quieter text on a tooltip's off-white slip.
+pub fn slip_muted() -> Color {
+    hex("#555555")
+}
+/// What's wrong, on it: [`error`] is too light there, and letters in [`red`] are just short of readable.
+pub fn error_on_paper() -> Color {
+    hex("#dc0011")
 }
 /// The lines over the window behind a dialog.
 pub fn scrim_lines() -> Color {

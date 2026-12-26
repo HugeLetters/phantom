@@ -172,6 +172,20 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.rename.field.focused = true;
         model::renaming::submit(s);
     }),
+    // What floats in Phantom Thieves (#1012): the notices' popover, and Add's refusal.
+    ("thieves-notices", |s| {
+        s.service = Box::new(demo_service());
+        named_move_failed(s, LONG_NAME, "/Volumes/Backup/Films");
+        named_move_failed(s, LONG_NAME_2, "/Volumes/Archive/Cartoons");
+        s.bar.press();
+        in_thieves(&s.looks);
+    }),
+    ("thieves-add-note", |s| {
+        s.service = Box::new(demo_service());
+        s.magnet = rune::TextEdit::new("hello");
+        s.add_note = Some(model::AddNote::about(&s.magnet, display::torrents::link_problem(client::LinkProblem::NotALink)));
+        in_thieves(&s.looks);
+    }),
     ("thieves-lost-empty", |s| {
         in_thieves(&s.looks);
         connection(s, Connection::Lost { why: Lost::DidNotStart, retry_at: Instant::now() });
@@ -767,6 +781,32 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("place-rename", |s| {
         bunny(s, demo_service(), 7);
         model::placing::open_rename(s);
+    }),
+    // A file in a folder: before Rename… (for a script), its field open, and open with another row chosen, as after
+    // a refused name and a click there; `file-rename-long` one in a folder with a very long name.
+    ("file-renames", |s| bunny(s, demo_service(), 2)),
+    ("thieves-file-renames", |s| {
+        bunny(s, demo_service(), 2);
+        in_thieves(&s.looks);
+    }),
+    ("file-in-folder-rename", |s| {
+        bunny(s, demo_service(), 2);
+        model::placing::open_rename(s);
+    }),
+    ("thieves-file-in-folder-rename", |s| {
+        bunny(s, demo_service(), 2);
+        in_thieves(&s.looks);
+        model::placing::open_rename(s);
+    }),
+    ("file-rename-unchosen", unchosen_rename),
+    ("thieves-file-rename-unchosen", |s| {
+        unchosen_rename(s);
+        in_thieves(&s.looks);
+    }),
+    ("file-rename-long", long_folder_rename),
+    ("thieves-file-rename-long", |s| {
+        long_folder_rename(s);
+        in_thieves(&s.looks);
     }),
     ("place-refused", |s| {
         bunny(s, demo_service(), 5);
@@ -2321,6 +2361,21 @@ fn bunny(s: &mut Phantom, service: MemoryService, file: usize) {
         }
     }
     s.pane.files.select(file.to_string());
+}
+
+/// A file's name being edited in its row, another row chosen.
+fn unchosen_rename(s: &mut Phantom) {
+    bunny(s, demo_service(), 2);
+    model::placing::open_rename(s);
+    s.pane.files.select("3");
+}
+
+/// A file's name being edited, its folder's far longer than the column.
+fn long_folder_rename(s: &mut Phantom) {
+    let mut files = bunny_files();
+    files[2].path = "Making of the film, with every interview the crew gave in the spring of 2008/Interview.mp4".into();
+    bunny(s, demo_service().with_files(4, files), 2);
+    model::placing::open_rename(s);
 }
 
 fn listed(s: &mut Phantom, service: MemoryService) {

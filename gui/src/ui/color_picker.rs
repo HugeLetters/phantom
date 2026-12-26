@@ -8,12 +8,14 @@
 //! picks as it goes; arrows nudge a focused one; a press outside or Escape closes it.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use rune::{Align, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row, text};
-use rune_kit::{Placement, popover};
+use rune_kit::Placement;
 
 use super::either::{EitherOf, EitherOption};
-use super::{Cut, Ground, Role, Tone, Ui};
+use super::float::{At, Beside, Close, Floating, Placing};
+use super::{Cut, Float, Ground, Role, Tone, Ui};
 use crate::style::oklab::{Gamut, Okhsl, encode_extended};
 use crate::style::setting::{Rgb, Space};
 
@@ -206,12 +208,19 @@ impl Ui {
         on_escape: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) {
-        self.float(Ground::Raised, layer, |ui, layer| {
-            layer.push(ui.popup(key, anchor, at, gamut, parts(ui), on_pick, on_close, on_escape));
-        });
+        // The kit's tokens for it are the same on every `Ui` of its ground, so it's measured by its own.
+        let raised = self.on(Ground::Raised);
+        let parts = parts(&raised);
+        let (body, place) = raised.popup(key, anchor, at, gamut, parts, on_pick);
+        self.floats(
+            Floating { key, kind: Float::Popover { tail: false }, at: At::Own(place) },
+            Close::Modal { press: Rc::new(on_close), escape: Rc::new(on_escape) },
+            |_| body,
+            layer,
+        );
     }
 
-    /// [`Ui::color_popup`]'s popup, with its own scrim, on the ground it makes.
+    /// [`Ui::color_popup`]'s popup, on the ground it makes, and what places it.
     #[allow(clippy::too_many_arguments)]
     fn popup<S: 'static>(
         &self,
@@ -221,9 +230,7 @@ impl Ui {
         gamut: Gamut,
         parts: PopupParts,
         on_pick: impl Fn(&mut S, Pick) + Clone + 'static,
-        on_close: impl Fn(&mut S) + 'static,
-        on_escape: impl Fn(&mut S) + 'static,
-    ) -> El {
+    ) -> (El, Placing) {
         let k = &self.k;
         let (w, h) = SQUARE;
         let square_px = image("square", gamut, (w as u32, h as u32), (quantized(at.s), 0, 0), square_at(at.s));
@@ -327,11 +334,7 @@ impl Ui {
             }
             body = body.child(list.scroll(ScrollSpec { stick_bottom: false }));
         }
-        let surface = popover::raised(k, body, k.radius.md)
-            .border(1.0, self.colors.border_on_page)
-            .key(format!("{key}-popup"))
-            .role("dialog")
-            .label("Color".to_owned());
+        let body = body.key(format!("{key}-popup")).role("dialog").label("Color".to_owned());
         // The popup as tall as it could get, unseen: beside the swatch, top edges level if it
         // fits below, else bottom edges level. The popup takes the same place and keeps that
         // edge, so warnings coming and going grow and shrink it away from it, never moving it.
@@ -377,21 +380,18 @@ impl Ui {
             _ => Placement::RightStart,
         };
         let room = tallest.key(room_key).anchored(anchor, first.0, first.1, GAP).a11y_hidden().inert();
-        // Modal over the sheet, with its own scrim inside it: a press outside closes it as
-        // `on_close` says, Escape as `on_escape` does.
-        el().key(format!("{key}-layer"))
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .child(rune_kit::scrim(format!("{key}-scrim"), on_close))
-            .child(room)
-            .child(match (middle, w) {
-                (true, Some(w)) => {
-                    surface.absolute(((w[2] - POPUP_WIDTH) / 2.0).max(WINDOW_MARGIN), ((w[3] - tall) / 2.0).max(WINDOW_MARGIN))
-                }
-                _ => popover::anchored(k, surface, anchor, placement, GAP),
+        // Over the sheet, its scrim inside what's modal: a press outside closes it as `on_close` says,
+        // Escape as `on_escape` does.
+        let middle = w.filter(|_| middle).map(|w| ((w[2] - POPUP_WIDTH) / 2.0, (w[3] - tall) / 2.0));
+        let beside = Beside::new(anchor, placement, GAP);
+        let place = move |ui: &Ui, popup: El, scrim: Option<El>| {
+            let leaving = scrim.is_none();
+            el().key(layer_key.clone()).absolute(0.0, 0.0).w_full().h_full().children(scrim).child(room.clone()).child(match middle {
+                Some((x, y)) => popup.absolute(x.max(WINDOW_MARGIN), y.max(WINDOW_MARGIN)),
+                None => beside.place(ui, popup, leaving),
             })
-            .modal(false, on_escape)
+        };
+        (body, Rc::new(place))
     }
 }
 

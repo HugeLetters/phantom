@@ -156,9 +156,9 @@ fn add_file_stays_clear_of_the_list_in_every_state() {
             let p = Picture::of(rt);
             let button = |c: [u8; 3]| is_paper(c) || is_red(c) || is_cyan(c);
             for cx in ((x - 8.0) * PX) as usize..((x + w + 8.0) * PX) as usize {
-                // Up from inside the pane's black: the rim, then the button.
+                // Up from the pane's black, over the band of its titles: the rim, then the button.
                 let up = |from: usize, is: &dyn Fn([u8; 3]) -> bool| (0..=from).rev().find(|&cy| is(p.at(cx, cy)));
-                let rim = up(((list + 5.0) * PX) as usize, &is_paper).expect("the rim");
+                let rim = up(((list + 3.0) * PX) as usize, &is_paper).expect("the rim");
                 let top = up(rim, &|c| !is_paper(c)).expect("over the rim");
                 if let Some(low) = up(top - 1, &button) {
                     let clear = (top - low) as f32 / PX;

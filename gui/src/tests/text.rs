@@ -225,6 +225,7 @@ fn a_styles_own_lettering_fits_the_main_window() {
     static ASKED: Asked = Mutex::new(Asks { grounds: BTreeSet::new(), said: BTreeSet::new() });
     static NOTING: Noting = Noting(&ASKED);
     let expected = [
+        ("Column", "Panel"),
         ("Detail", "Panel"),
         ("Detail", "Raised"),
         ("Detail", "Secondary"),
@@ -236,8 +237,8 @@ fn a_styles_own_lettering_fits_the_main_window() {
         ("Status", "Panel"),
         ("Text", "Chosen"),
         ("Text", "Panel"),
-        ("Text", "Raised"),
         ("Text", "Secondary"),
+        ("Text", "Slip"),
         ("Title", "Secondary"),
         ("Value", "Chosen"),
         ("Value", "Panel"),
@@ -384,10 +385,10 @@ fn a_name_typed_over_is_plain() {
         let typed = elements.iter().filter(|e| e.path.contains(key)).find_map(|e| e.text_style.as_ref()).expect("the field's text");
         assert_eq!((typed.size, typed.weight), (size, 700.0), "{name}");
         // Beside it, or under it: the pane's name, or the file's folder.
-        let room = if name == "rename" { "details-name-room" } else { "folder" };
+        let room = if name == "rename" { "details-name-room" } else { "prefix" };
         let letters: Vec<f32> = elements
             .iter()
-            .filter(|e| !e.exiting && e.path.contains(room) && !e.path.contains(key) && e.text.is_some())
+            .filter(|e| !e.exiting && e.path.contains(room) && !e.path.ends_with("/input") && e.text.is_some())
             .filter_map(|e| e.text_style.as_ref().map(|t| t.size))
             .collect();
         assert!(!letters.is_empty() && letters.iter().all(|&s| s == size), "{name}: {letters:?}");

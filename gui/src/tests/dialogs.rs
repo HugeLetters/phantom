@@ -484,8 +484,8 @@ fn a_popup_goes_with_its_sheet_as_it_opens_and_as_it_closes() {
     use crate::model::settings::{Side, customize};
     const SWATCH: &str = "customize-tile-both-swatch";
     const POPUP: &str = "customize-tile-both-popup";
-    /// The frames it's watched for while open: the sheet has settled by then.
-    const OPEN: usize = 16;
+    /// The frames it's watched for while open: the sheet and the popup have settled by then.
+    const OPEN: usize = 20;
     let mut rest = None;
     for opened_after in [3, 30] {
         let mut d = settings_in(&THIEVES);
@@ -519,11 +519,13 @@ fn a_popup_goes_with_its_sheet_as_it_opens_and_as_it_closes() {
         for (n, [s, p]) in seen.iter().enumerate().skip(2) {
             let k = s[2] / swatch[2];
             scaled += usize::from((k - 1.0).abs() > 0.01);
+            // The popup pops out of its middle, on top of the sheet's scale.
             for axis in [0, 1] {
-                let (off, rest) = (p[axis] - s[axis], popup[axis] - swatch[axis]);
+                let middle = |of: [f32; 4]| of[axis] + of[axis + 2] / 2.0;
+                let (off, rest) = (middle(*p) - s[axis], middle(popup) - swatch[axis]);
                 assert!((off - rest * k).abs() < 0.6, "opened after {opened_after}, frame {n}: {off} off its swatch, not {}", rest * k);
             }
-            assert!((p[2] - popup[2] * k).abs() < 0.6, "frame {n}: as big as the sheet's scale {k} makes it");
+            assert!(n < OPEN - 1 || (p[2] - popup[2] * k).abs() < 0.6, "frame {n}: as big as the sheet's scale {k} makes it");
         }
         assert!(scaled >= 6, "the sheet moved with it up: {scaled}");
     }

@@ -8,7 +8,9 @@ use std::rc::Rc;
 use rune::{Color as Paint, El, Family, TextStyle, row, text};
 
 use super::lettering::{self, Base};
-use super::palette::{black, error, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, surface, white};
+use super::palette::{
+    black, error, error_on_paper, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, slip_muted, surface, white,
+};
 use super::{backdrop, fonts};
 use crate::ui::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
 
@@ -37,7 +39,7 @@ fn set(d: &TextData) -> Set {
     let (size, line, kind) = match d.role {
         Role::Title => (21.0, 26.0, Kind::Ransom(Base::Geometric)),
         Role::Heading if large => (17.0, 22.0, Kind::Ransom(Base::Geometric)),
-        Role::Heading => (13.5, 18.0, Kind::Ransom(Base::Geometric)),
+        Role::Heading | Role::Column => (13.5, 18.0, Kind::Ransom(Base::Geometric)),
         Role::Name if large => (17.0, 22.0, Kind::Ransom(Base::Rounded)),
         Role::Name => (14.0, 18.0, Kind::Ransom(Base::Rounded)),
         Role::Text if large => (14.5, 19.0, Kind::Plain),
@@ -71,29 +73,37 @@ fn unit(size: f32) -> TextStyle {
     TextStyle::new(size * 0.82, 700.0).family(Family::Named(fonts::ROUNDED))
 }
 
-/// What a text is drawn in: off is grey, and nothing else is. On the chosen row, the style's red, every
+/// What a text is drawn in: off is grey, by its own tone or its row's, and nothing else is; what's wrong with
+/// an off file is still red. A column's title is black, on its list's band. On the chosen row, the style's red, every
 /// other text is white: the error's red sinks into it.
 fn ink(ui: &Ui, d: &TextData) -> Paint {
     let ground = ui.ground();
-    match d.tone {
+    let tone = if ui.is_off() && d.tone == Tone::Normal { Tone::Muted } else { d.tone };
+    match tone {
         Tone::Muted => match ground {
             Ground::Chosen => off_on_red(),
             Ground::Secondary => off_text_on_surface(),
+            Ground::Slip => slip_muted(),
             _ => off_text(),
         },
+        _ if d.role == Role::Column => black(),
         _ if ground == Ground::Chosen => white(),
+        Tone::Normal if ground == Ground::Slip => black(),
         Tone::Normal => paper(),
         Tone::Error if ground == Ground::Secondary => error_on_surface(),
+        Tone::Error if ground == Ground::Slip => error_on_paper(),
         Tone::Error => error(),
         tone => ui.tone_color(tone),
     }
 }
 
-/// What's behind a text on this ground, which the boxed letter is set in.
-fn behind(ui: &Ui) -> Paint {
+/// What's behind a text, which the boxed letter is set in.
+fn behind(ui: &Ui, d: &TextData) -> Paint {
     match ui.ground() {
+        _ if d.role == Role::Column => paper(),
         Ground::Chosen => red(),
         Ground::Secondary => surface(),
+        Ground::Slip => paper(),
         _ => black(),
     }
 }
@@ -113,8 +123,8 @@ fn parts(value: &str) -> Vec<(String, bool)> {
     for word in value.split_inclusive(' ') {
         let body = word.trim_end();
         let number = body.starts_with(|c: char| c.is_ascii_digit());
-        // A word after a figure is its unit, as is the dot between two; a sign (an arrow, a dash) isn't.
-        let is_unit = !number && counted && (body == "·" || body.starts_with(char::is_alphabetic));
+        // A word after a figure is its unit, and so is set the dot between two; a sign (an arrow, a dash) isn't.
+        let is_unit = body == "·" || (!number && counted && body.starts_with(char::is_alphabetic));
         counted |= number;
         match body.strip_suffix('%').filter(|_| number) {
             Some(figure) => {
@@ -186,7 +196,7 @@ fn plate(ui: &Ui, d: &TextData) -> Option<([f32; 2], Plate)> {
         _ if ui.ground() != Ground::Main => None,
         Role::Heading => Some(([14.0, 0.0], backdrop::tag)),
         Role::Detail => Some(([12.0, 6.0], backdrop::slip)),
-        Role::Title | Role::Name | Role::Text | Role::Value | Role::Status => None,
+        Role::Title | Role::Column | Role::Name | Role::Text | Role::Value | Role::Status => None,
     }
 }
 
@@ -206,7 +216,7 @@ fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
         let tag = backdrop::kept(ui, &format!("{}\u{0}plate", d.text), backdrop::tag).pin(Some(-x), Some(-y), Some(-x), Some(-y));
         return row().min_w(0.0).shrink().child(tag).child(words(ui, d, shown, black(), paper()).min_w(0.0));
     }
-    let (ink, behind) = (ink(ui, d), behind(ui));
+    let (ink, behind) = (ink(ui, d), behind(ui, d));
     match plate(ui, d) {
         None => words(ui, d, shown, ink, behind),
         Some(([x, y], draws)) => {
@@ -291,6 +301,7 @@ mod tests {
         assert_eq!(split("1h 5m"), [figure("1h 5m")]);
         assert_eq!(split("–"), [figure("–")]);
         assert_eq!(split("1.7 GiB · 38.0 MiB Off"), [figure("1.7"), unit(" GiB · "), figure("38.0"), unit(" MiB Off")]);
+        assert_eq!(split("· 38.0 MiB Off"), [unit("· "), figure("38.0"), unit(" MiB Off")]);
         assert_eq!(split("↓ 68.0 MiB/s · ↑ 1.5 MiB/s"), [figure("↓ 68.0"), unit(" MiB/s · "), figure("↑ 1.5"), unit(" MiB/s")]);
     }
 }

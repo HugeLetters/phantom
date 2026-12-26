@@ -18,7 +18,7 @@ use crate::style::theme::{Appearance, Looks};
 use crate::style::{Built, Style, ThemeHalf, phantom::PHANTOM};
 use crate::ui::{Ground, Grounds, Tokens, inked};
 
-const GROUNDS: [Ground; 5] = [Ground::Main, Ground::Panel, Ground::Secondary, Ground::Raised, Ground::Chosen];
+const GROUNDS: [Ground; 6] = [Ground::Main, Ground::Panel, Ground::Secondary, Ground::Raised, Ground::Slip, Ground::Chosen];
 
 /// The ink of everything on `ground`, a color Phantom has nowhere.
 fn ink(ground: Ground) -> Color {
@@ -27,6 +27,7 @@ fn ink(ground: Ground) -> Color {
         Ground::Panel => [0.71, 0.09, 0.83],
         Ground::Secondary => [0.11, 0.83, 0.19],
         Ground::Raised => [0.23, 0.29, 0.97],
+        Ground::Slip => [0.97, 0.61, 0.13],
         Ground::Chosen => [0.87, 0.79, 0.07],
     };
     Color { r, g, b, a: 1.0 }
@@ -62,6 +63,7 @@ impl Style for Inked {
             panel: on(Ground::Panel),
             secondary: on(Ground::Secondary),
             raised: on(Ground::Raised),
+            slip: on(Ground::Slip),
             chosen: |_| Some(ink(Ground::Chosen)),
         };
         Built { tokens: kit(Ground::Main), grounds, ..parent }
@@ -79,7 +81,7 @@ fn told(color: Color) -> Option<Ground> {
 
 /// Checks what a window draws: each text and icon that isn't in the ink of what it sits on, in `wrong`;
 /// how many are, by ground, in `right`.
-fn check<S: 'static>(scene: &str, rt: &Runtime<S>, right: &[AtomicUsize; 5], wrong: &mut BTreeSet<String>) {
+fn check<S: 'static>(scene: &str, rt: &Runtime<S>, right: &[AtomicUsize; 6], wrong: &mut BTreeSet<String>) {
     let elements = rt.elements();
     for e in elements.iter().filter(|e| !e.exiting) {
         if let Some(text) = e.text.as_deref().filter(|t| crate::ui::has_sign(t)) {
@@ -145,7 +147,7 @@ pub(super) fn wrong_in<W: 'static>(
 
 /// Holds every one of `scenes` to it, in the window `open` makes of a scene.
 fn hold<W: 'static>(scenes: &'static [Scene<W>], open: Open<W>, shown: &[Ground]) {
-    let right = [const { AtomicUsize::new(0) }; 5];
+    let right = [const { AtomicUsize::new(0) }; 6];
     let wrong = wrong_in(scenes, open, &INKED, |name, rt, wrong| check(name, rt, &right, wrong));
     assert!(wrong.is_empty(), "{} parts are built with the `ui` of another ground:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
     for ground in shown {
@@ -185,5 +187,7 @@ fn every_part_of_the_main_window_is_built_for_what_it_sits_on() {
 
 #[test]
 fn every_part_of_settings_is_built_for_what_it_sits_on() {
-    hold(SETTINGS, settings_window, &GROUNDS);
+    // Settings says nothing under a control.
+    let shown = GROUNDS.into_iter().filter(|g| *g != Ground::Slip).collect::<Vec<_>>();
+    hold(SETTINGS, settings_window, &shown);
 }

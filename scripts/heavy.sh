@@ -76,7 +76,7 @@
 # PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.# The marker with-timeout.sh wants before it runs cargo: its commands come through here.
 export PHANTOM_HEAVY=1
 here=$(cd "$(dirname "$0")" && pwd)
-host= dir= slots= nice= mac_slots=
+host= dir= slots= nice= mac_slots= mac_slow_slot=
 main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
 # Routing is master's, whatever branch the worktree started from: a copy that differs from the main
 # checkout's hands over to it. The tree it works on is still the caller's (the cwd).
@@ -96,7 +96,7 @@ remote=${PHANTOM_REMOTE_HOST:-$host}
 remote_dir=${PHANTOM_REMOTE_DIR:-$dir}
 remote_slots=${PHANTOM_REMOTE_SLOTS:-${slots:-2}}
 remote_nice=${PHANTOM_REMOTE_NICE:-${nice:-10}}
-slots=${mac_slots:-2}
+slots=${mac_slots:-2} slow=$mac_slow_slot
 # The Mac's slot folders, and the most each may hold (GB), and the free disk space (GB) under which
 # they don't grow. ~/Library/Caches isn't backed up, and Spotlight skips a *.noindex folder.
 lock=${PHANTOM_HEAVY_LOCK:-/tmp/phantom-heavy}
@@ -434,7 +434,7 @@ in_slot() {
     for name in PHANTOM_DATA_DIR PHANTOM_DOWNLOAD_DIR; do
         [[ -n ${!name:-} && ${!name} != /* ]] && vars+=("$name=$PWD/${!name}")
     done
-    SLOT_REPO=$main SLOT_LOCK=$lock SLOT_TICKET=$ticket SLOT_PARENT=$$ SLOT_LIMIT=$mac_limit SLOT_FREE=$mac_free \
+    SLOT_REPO=$main SLOT_LOCK=$lock SLOT_TICKET=$ticket SLOT_PARENT=$$ SLOT_LIMIT=$mac_limit SLOT_FREE=$mac_free SLOT_SLOW=$slow \
         SLOT_BACK=$(git rev-parse --show-toplevel) SLOT_BUILD=$([[ $sub == build ]] && echo yes) \
         /bin/bash "$here/remote.sh" "$slots" 0 "$mac_dir" "$1" "$branch" "$commit" "${subdir:-.}" - "${vars[@]}" -- "${@:2}" &
     wait $!
@@ -458,9 +458,14 @@ on_mac() {
         from_slot=
         touch "$ticket"
     fi
-    local low_priority=(nice -n 10)
-    [[ $(pmset -g batt 2>/dev/null) == *"'Battery Power'"* ]] && low_priority=(taskpolicy -b nice -n 10)
-    for ((s = 1; s <= slots; s++)); do
+    local low_priority battery=
+    [[ $(pmset -g batt 2>/dev/null) == *"'Battery Power'"* ]] && battery=yes
+    # The slow slot last, and three times as long, as remote.sh has it.
+    for s in $(seq "$slots" | grep -vx "$slow") $(seq "$slots" | grep -x "$slow"); do
+        low_priority=(nice -n 10)
+        set -- "$secs" "${@:2}"
+        [[ -z $battery && $s != "$slow" ]] || low_priority=(taskpolicy -b nice -n 10)
+        [[ $s != "$slow" ]] || set -- $((secs * 3)) "${@:2}"
         # -t 0: don't wait for this slot; 75 (EX_TEMPFAIL) means it's taken. -k: a lock file that's
         # removed keeps nobody out.
         lockf -k -s -t 0 "$lock.$s" bash -c 'rm -f "$0"; exec "$@"' "$ticket" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" "${low_priority[@]}" "$here/with-timeout.sh" "$@"
