@@ -285,6 +285,11 @@ fn frames_drawn(rt: &mut Runtime<Phantom>, seconds: f64) -> usize {
 #[test]
 fn the_window_draws_on_only_while_the_dialog_is_open_and_seen() {
     let mut rt = asked(&THIEVES);
+    rt.window_focus(true);
+    rt.state.screen.locals.hold_turning(true);
+    // The frame that hears it, and the one it asks for.
+    rt.frame(FRAME);
+    rt.frame(FRAME);
     assert!(frames_drawn(&mut rt, 1.0) >= 55, "it drifts");
     // Hidden, Rune draws no frame and builds no view; it only polls, as long as a poll asks for another.
     rt.set_live_visible(false);

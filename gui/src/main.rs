@@ -161,6 +161,7 @@ fn settings_drawn(rt: &rune::Runtime<SettingsWindow>) {
 /// The window in front is the one keys go to: Edit ▸ Undo follows it. Queued behind what Settings
 /// posted, which says when it came to the front, so the newest focus change wins.
 fn on_focus(s: &mut Phantom, focused: bool, _: &mut Tx) {
+    s.screen.locals.set_focused(focused);
     if focused {
         s.inbox.push(|s, _| s.front = Which::Main);
     }
@@ -232,6 +233,7 @@ fn settings_on_key(s: &mut SettingsWindow, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// another app, leaves the field being edited, which applies it (#254): a ⌘Z in the main window
 /// then takes it as the newest change.
 fn settings_on_focus(s: &mut SettingsWindow, focused: bool, tx: &mut Tx) {
+    s.locals.set_focused(focused);
     if focused {
         s.main.post(|s, _| s.front = Which::Settings);
     } else {
@@ -461,7 +463,14 @@ fn main() {
             settings_power.wake();
         })
     };
-    let for_settings = power.clone();
+    // And when Phantom stops being the app in front, or is again.
+    let (main_front, settings_front) = (handle.clone(), settings_handle.clone());
+    let wake_both = move || {
+        main_front.wake();
+        settings_front.wake();
+    };
+    let front = if headless { platform::front::Front::new(wake_both) } else { platform::front::follow(wake_both) };
+    let (for_settings, settings_in_front) = (power.clone(), front.clone());
     let looks = Rc::new(RefCell::new(looks));
     let zoom = Rc::new(RefCell::new(zoom));
     let (shared, shared_zoom) = (looks.clone(), zoom.clone());
@@ -471,6 +480,7 @@ fn main() {
             .with_size(settings_size)
             .with_zoom(shared_zoom);
         settings.locals.follow_power(for_settings);
+        settings.locals.follow_front(settings_in_front, Which::Settings);
         settings
     });
     let mut options = WindowOptions::default();
@@ -494,6 +504,7 @@ fn main() {
         };
         let mut app = Phantom { window, looks, zoom, settings: to_settings, inbox: main_inbox, prefs, ..Phantom::new(service) };
         app.screen.locals.follow_power(power);
+        app.screen.locals.follow_front(front, Which::Main);
         // Headless runs keep the fake finder (nothing opens) and keep no recent folders.
         if rune::tooling::headless_run().is_none() {
             app.desktop = Box::new(platform::SystemDesktop::new(move || wake_for_disk.wake()));

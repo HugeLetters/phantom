@@ -21,7 +21,7 @@ const SYSTEM: State = State { on_battery: false, saving: true };
 
 /// What never stops, each by itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Endless {
+pub(super) enum Endless {
     Stars,
     /// The bars of seeding torrents.
     Bars,
@@ -30,10 +30,10 @@ enum Endless {
     /// A button under the pointer.
     Hovered,
 }
-const ALL: [Endless; 4] = [Endless::Stars, Endless::Bars, Endless::Selected, Endless::Hovered];
+pub(super) const ALL: [Endless; 4] = [Endless::Stars, Endless::Bars, Endless::Selected, Endless::Hovered];
 
 /// The main window with `shown` in it, and nothing else that never stops.
-fn window(setting: &'static str, shown: &[Endless]) -> (Asleep<Phantom>, Power) {
+pub(super) fn window(setting: &'static str, shown: &[Endless]) -> (Asleep<Phantom>, Power) {
     let mut rt = long_list(200);
     choose(&mut rt, setting);
     if shown.contains(&Endless::Selected) {
@@ -47,7 +47,6 @@ fn window(setting: &'static str, shown: &[Endless]) -> (Asleep<Phantom>, Power) 
     window.rt.state.screen.locals.hold_turning(!shown.contains(&Endless::Stars));
     let power = Power::default();
     window.rt.state.screen.locals.follow_power(power.clone());
-    window.rt.window_focus(true);
     if shown.contains(&Endless::Hovered) {
         let (x, y) = window.middle("add-file");
         window.rt.pointer_move(x, y);
@@ -57,7 +56,7 @@ fn window(setting: &'static str, shown: &[Endless]) -> (Asleep<Phantom>, Power) 
     (window, power)
 }
 
-fn choose(rt: &mut rune::Runtime<Phantom>, setting: &'static str) {
+pub(super) fn choose(rt: &mut rune::Runtime<Phantom>, setting: &'static str) {
     rt.update(|s, _| {
         for half in [Appearance::Light, Appearance::Dark] {
             let mut settings = Values::defaults(THIEVES.settings());
