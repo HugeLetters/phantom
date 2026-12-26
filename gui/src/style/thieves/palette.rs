@@ -68,9 +68,14 @@ pub fn speed_down() -> Color {
 pub fn speed_up() -> Color {
     hex("#ff5ec4")
 }
-/// A shortcut hint's letters on their red chips, and the error sign's "!".
+/// A shortcut hint's letters on their red chips, the error sign's "!", and the status bar's ghost.
 pub fn white() -> Color {
     hex(white_hex!())
+}
+
+/// The star the status bar's ghost holds up while peers can't connect.
+pub fn sign_yellow() -> Color {
+    hex("#ffd400")
 }
 
 /// The strike through every part that's off.

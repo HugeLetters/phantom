@@ -11,6 +11,7 @@ mod files;
 mod floats;
 mod folders;
 mod generated;
+mod ghost;
 mod grounds;
 mod highlight;
 mod hover_tips;
