@@ -564,7 +564,8 @@ fn drop_stub(read: &OffRead) {
     }
     // Up to Phantom's folder, those left empty.
     for dir in path.ancestors().skip(1) {
-        if std::fs::remove_dir(dir).is_err() || dir.file_name().is_some_and(|n| n == super::super::store::PHANTOM) {
+        let removed = super::super::trash::remove_empty(dir, false).unwrap_or(false);
+        if !removed || dir.file_name().is_some_and(|n| n == super::super::store::PHANTOM) {
             break;
         }
     }

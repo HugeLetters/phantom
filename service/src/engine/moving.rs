@@ -864,7 +864,7 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
         }
     }
     for dir in landed.made.iter().rev() {
-        let _ = std::fs::remove_dir(dir);
+        let _ = trash::remove_empty(dir, false);
     }
 }
 
@@ -1195,7 +1195,7 @@ fn remove_empty(dir: &Path) {
             remove_empty(&e.path());
         }
     }
-    let _ = std::fs::remove_dir(dir);
+    let _ = trash::remove_empty(dir, false);
 }
 
 #[cfg(test)]

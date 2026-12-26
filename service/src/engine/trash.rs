@@ -174,19 +174,23 @@ impl Folders {
     /// Removes each left with nothing in it, deepest first; one with only `litter` in it too, which is erased.
     pub fn tidy(&self, litter: bool) {
         for folder in self.folders.iter().rev().filter(|folder| self.has(folder)) {
-            remove_empty(folder, litter);
+            let _ = remove_empty(folder, litter);
         }
     }
 }
 
-/// Removes `dir` if nothing is in it, or only `litter`, which is erased. Looked at first: macOS's `rmdir` erases the
-/// `._*` files of a folder with nothing else in it, and those are the person's (rule 8).
-fn remove_empty(dir: &Path, litter: bool) {
-    let Ok(Ok(entries)) = std::fs::read_dir(dir).map(|entries| entries.collect::<Result<Vec<_>, _>>()) else { return };
-    if entries.iter().all(|e| litter && is_litter(&e.file_name()) && e.file_type().is_ok_and(|t| t.is_file())) {
-        entries.iter().for_each(|e| drop(std::fs::remove_file(e.path())));
-        let _ = std::fs::remove_dir(dir);
+/// Removes `dir` if nothing is in it, or only `litter`, which is erased: whether it did. Looked at first: macOS's
+/// `rmdir` erases the `._*` files of a folder with nothing else in it, and those are the person's (rule 8). Every
+/// folder is removed through this (clippy.toml).
+#[allow(clippy::disallowed_methods, reason = "the one that looks first")]
+pub fn remove_empty(dir: &Path, litter: bool) -> std::io::Result<bool> {
+    let entries = std::fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
+    if !entries.iter().all(|e| litter && is_litter(&e.file_name()) && e.file_type().is_ok_and(|t| t.is_file())) {
+        return Ok(false);
     }
+    entries.iter().for_each(|e| drop(std::fs::remove_file(e.path())));
+    std::fs::remove_dir(dir)?;
+    Ok(true)
 }
 
 /// What Delete trashes of a torrent at `location` (its own folder, or its one file).
@@ -340,22 +344,12 @@ pub fn carry_out_holding(
 /// ([`Folders::tidy`]). Never goes through a symbolic link.
 pub fn tidy(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut litter = Vec::new();
-    let mut other = false;
     for e in entries.flatten() {
-        match e.file_type() {
-            Ok(t) if t.is_dir() => {
-                tidy(&e.path());
-                other |= e.path().exists();
-            }
-            Ok(t) if t.is_file() && is_litter(&e.file_name()) => litter.push(e.path()),
-            _ => other = true,
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            tidy(&e.path());
         }
     }
-    if !other {
-        litter.iter().for_each(|l| drop(std::fs::remove_file(l)));
-        let _ = std::fs::remove_dir(dir);
-    }
+    let _ = remove_empty(dir, true);
 }
 
 /// What's where `item` went in the Trash, and at the path it had inside `destination`: what

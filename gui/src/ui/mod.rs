@@ -103,7 +103,7 @@ pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle};
 pub use text::{Figures, Plain, TextData, TextSize};
 #[cfg(test)]
-pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags};
+pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags, TYPING};
 pub use text_field::{Editor, FieldData};
 pub use toggle::{ToggleData, ToggleKind};
 pub use wiring::{ButtonWiring, EitherWiring, FieldWiring, ToggleWiring};

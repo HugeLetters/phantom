@@ -1416,9 +1416,9 @@ impl Actor {
                 (lib::Do::Resume, _) => self.add_to_librqbit(id, false).await?,
                 (lib::Do::Check, _) => self.add_to_librqbit(id, true).await?,
                 (lib::Do::TakeOut, _) => self.take_out(id).await?,
-                // Files to get as it runs wait, for its grant or for a size check: meanwhile librqbit gets none
-                // of those set Off since, which needs no file granted.
-                (lib::Do::Hold(lib::Why::Priorities(gate::Status::Waits)), Some(handle)) => {
+                // Its start, or files to get as it runs, wait, for its grant or for a size check: meanwhile librqbit
+                // gets none of those set Off since, which needs no file granted.
+                (lib::Do::Hold(why), Some(handle)) if waits(why) => {
                     let (gets, normal) = (handle.gets(), torrent.gets_here());
                     if !gets.is_subset(&normal) {
                         self.session.update_only_files(&handle, &gets.intersection(&normal).copied().collect()).await?;
@@ -4065,7 +4065,7 @@ pub(super) fn tidy_phantom_folder(record: &Record) {
 fn tidy_stubs(folder: &Path) {
     super::trash::tidy(folder);
     if let Some(parent) = folder.parent() {
-        let _ = std::fs::remove_dir(parent);
+        let _ = super::trash::remove_empty(parent, false);
     }
 }
 

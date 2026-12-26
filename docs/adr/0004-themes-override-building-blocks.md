@@ -10,8 +10,7 @@ The **App icon** is independent of the look ([GUI glossary](../../gui/GLOSSARY.m
 
 What macOS draws itself stays outside "everything themeable": the menu bar, and the folder picker
 (Move to ▸'s Other…, Add's when there's no default folder), which only takes a title and a starting
-folder. A field edited in place shows its focus through a block (`Blocks::field_focus`), so a theme
-draws that too.
+folder. A field edited in place is the field block (`Blocks::field`), so a theme draws that too.
 
 Themes are built into the app (Rust code with their assets in their own folder). User-made themes loaded at runtime, as herdr-app does with layout files and scripted mods, are out of scope.
 

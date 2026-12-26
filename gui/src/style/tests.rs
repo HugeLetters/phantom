@@ -165,7 +165,6 @@ impl Draws {
             tab_bar: self.tabs.1.then(|| Rc::new(|_: &Ui, _: &crate::ui::TabsData, _, _: &crate::ui::TabsWiring| rune::el()) as TabBar),
             band: self.tabs.2.then(|| Rc::new(|_: &Ui, _| rune::el()) as Band),
             field: None,
-            field_focus: None,
             backdrop: self
                 .backdrop
                 .then(|| crate::ui::Backdrop { draw: Rc::new(|_: &Ui, _: &crate::ui::BackdropData, el: rune::El| el), exit: None }),

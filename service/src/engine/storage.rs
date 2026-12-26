@@ -978,9 +978,7 @@ impl TorrentStorage for Files {
         if !path.is_dir() {
             bail!("cannot remove dir: {path:?} is not a directory")
         }
-        if std::fs::read_dir(&path)?.next().is_none() {
-            std::fs::remove_dir(&path).with_context(|| format!("error removing {path:?}"))?;
-        }
+        super::trash::remove_empty(&path, false).with_context(|| format!("error removing {path:?}"))?;
         Ok(())
     }
 

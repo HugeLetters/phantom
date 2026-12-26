@@ -113,7 +113,7 @@ list's edges, where a highlight may draw (`list_bleed`: Phantom 0, Phantom Thiev
 selected row's band): where it's 0, every list lays out and clips as before it existed.
 
 **A text field: the style frames Rune's editing, and never takes it over.** A boxed single-line
-field's slot gets the field's data (its key, placeholder, the height the screen gave it) and flags
+field's slot gets the field's data (its key, placeholder, prefix, the height the screen gave it) and flags
 (focused, refused, empty, off), its wiring (`FieldWiring`) and an `Editor`: Rune's text editing with
 Phantom's handlers on it (`on_edit`, submit, keys, change), which it places once, boxed in
 rune-kit's box or plain inside a frame of its own. Phantom keys what the slot returns. A field has
@@ -125,6 +125,13 @@ the field's text sits in from either end (Phantom 8 points, Phantom Thieves 12, 
 the whole box takes a press. A screen that opens a field over a text (Rename, over the pane's name
 or a file's) lays out with the same length: the field reaches `field_text` left of the text, so
 the text stays where it was in every style.
+
+**What stands before the text is the field's prefix.** A file renamed in its row keeps its folder
+(`Making of/`) in front of its name, inside the field: `FieldData::prefix`, empty for every other
+field. The slot draws it in a grey of its own (`Editor::plain_after`); it's no part of the value or
+the selection. Where it's too long it's cut, and the text keeps room to type in. A field in a row is
+on `Ground::Chosen`, which a style may draw otherwise: Phantom's has no box there, only the row's
+fill and an accent line, and Phantom Thieves' slab is smaller, inside the red band.
 
 **The room around the field is the style's too.** A style sets `field_margin` in its `Spacing`:
 how far its frame draws past the field's box on each side (its rim, its shadow, a refused copy,
