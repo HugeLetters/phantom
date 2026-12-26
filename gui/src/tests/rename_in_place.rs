@@ -126,7 +126,7 @@ fn only_the_name_changes(of: Of) {
             let mut rt = window(style, size, "Disc 1/");
             let before = places(&rt, of);
             assert!(before.len() > 30, "{} things to compare", before.len());
-            let mut hold = |rt: &mut Runtime<Phantom>, doing: &str| {
+            let hold = |rt: &mut Runtime<Phantom>, doing: &str| {
                 for frame in 0..24 {
                     rt.frame(FRAME);
                     let now = places(rt, of);

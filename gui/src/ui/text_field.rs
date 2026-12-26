@@ -2,14 +2,13 @@
 //! .on_submit(…).build()`. It's as wide as its text unless it grows in its row (`.grow(1.0)` on
 //! what's built) or is given a [`width`](TextField::width), which it fills whatever its text.
 //!
-//! A boxed field is a block a style draws itself ([ADR 0016]): `build` hands the style's field
+//! A field is a block a style draws itself ([ADR 0016]): `build` hands the style's field
 //! slot the field's data ([`FieldData`]) and its [`Editor`], Rune's text editing with Phantom's
 //! handlers on it. The slot draws the frame, the focus, the refused and the off states around the editor and
 //! may set the text's font and colors; the editing (typing, the caret, selection, IME, what the
 //! value is) stays Rune's and Phantom's. [`phantom`] is Phantom's own: rune-kit's box with a sheen
 //! and, focused, a ring; in a list's row (a file being renamed), the row's own fill and an accent line under the text.
-//! A field [`plain`](TextField::plain) sits in something else, which shows its focus, and goes through no slot. Either way its text starts where the
-//! style says ([`Spacing::field_text`](crate::style::Spacing)).
+//! Its text starts where the style says ([`Spacing::field_text`](crate::style::Spacing)).
 //!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
@@ -18,6 +17,7 @@ use std::rc::Rc;
 use rune::{Color, El, TextEdit, TextStyle, Tx, el, row, text};
 use rune_kit::{FieldMetrics, Kit, TextInput};
 
+use super::ground::marked;
 use super::wiring::{Edit, FieldWiring, Handler, Parts, Text, Tracked, handler};
 use super::{Ground, Ui};
 
@@ -29,7 +29,6 @@ pub struct TextField<'a> {
     width: Option<f32>,
     height: Option<f32>,
     inner: TextInput,
-    plain: bool,
     /// The text's font, where the screen set it: it matches a text the field stands in for.
     font: Option<TextStyle>,
     prefix: String,
@@ -195,7 +194,6 @@ impl Ui {
             width: None,
             height: None,
             inner: TextInput::new(edit).label(label).width(None),
-            plain: false,
             font: None,
             prefix: String::new(),
             refused: false,
@@ -232,14 +230,6 @@ impl TextField<'_> {
     /// What stands before the text, inside the field ([`FieldData::prefix`]).
     pub fn prefix(mut self, prefix: &str) -> Self {
         self.prefix = prefix.to_owned();
-        self
-    }
-
-    /// No box of its own: no fill, border or focus ring, the caret and selection only. For a field
-    /// that sits in something else, which draws how it shows the focus.
-    pub fn plain(mut self) -> Self {
-        self.inner = self.inner.plain();
-        self.plain = true;
         self
     }
 
@@ -307,10 +297,6 @@ impl TextField<'_> {
 
     fn field(self) -> El {
         let ui = self.ui;
-        if self.plain {
-            let k = inset_kit(&ui.k, ui.spacing.field_text);
-            return el().key(self.key).child(self.inner.build(k.as_ref().unwrap_or(&ui.k)));
-        }
         let data = FieldData {
             key: &self.key,
             placeholder: &self.placeholder,
@@ -355,7 +341,9 @@ impl TextField<'_> {
         // Phantom attaches nothing to a field: its editor takes the focus and the keys. Off, it
         // takes nothing at all, whatever the slot drew.
         let drawn = if wiring.claimed() { drawn } else { drawn.key(self.key.clone()) };
-        if self.disabled { drawn.inert() } else { drawn }
+        let drawn = if self.disabled { drawn.inert() } else { drawn };
+        // In a row the field is a chosen place of its own, whether the row round it is chosen or not.
+        if ui.ground() == Ground::Chosen { marked(drawn, Ground::Chosen) } else { drawn }
     }
 }
 

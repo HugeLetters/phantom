@@ -167,7 +167,9 @@ fn miscut<S: 'static>(rt: &Runtime<S>) -> Vec<String> {
     let mut wrong = Vec::new();
     for e in texts {
         let text = e.text.as_deref().unwrap_or_default();
-        if e.text_cut && (text.contains('/') || text.contains('…')) {
+        // A field's prefix, a folder, is cut by its box alone, once, at its end.
+        let prefix = e.path.contains("/prefix/") && !text.contains('…');
+        if e.text_cut && !prefix && (text.contains('/') || text.contains('…')) {
             wrong.push(format!("{text:?} is cut again: {}", tail(&e.path)));
         }
         let above = || std::iter::successors(e.parent, |&at| elements[at].parent).map(|at| &elements[at]);
