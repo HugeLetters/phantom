@@ -6,7 +6,7 @@
 //!
 //! Where nothing can run a shader (a machine without a graphics chip), the shard is plain black.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -41,8 +41,9 @@ const SPREAD: [&[u8; 12]; 12] = [
 
 static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(include_str!("stars.wgsl")));
 
-/// How long what covers the stars must have stood where it is before they aren't drawn under it, in seconds: it fades
-/// in, and follows a drag or a resize a frame late.
+/// How long what covers the stars must have stood where it is before they aren't drawn under it, in seconds. It fades
+/// in, and Rune says where it is only once it's drawn: clipped to that, a drag or a resize would show black where the
+/// stars belong.
 const SETTLES: f64 = 0.5;
 
 /// Something opaque over the poster, as last laid out: a pane, or the status bar.
@@ -57,6 +58,13 @@ struct Cover {
 }
 
 impl Cover {
+    /// It's on its way since `now`.
+    fn moved(&mut self, now: f64) {
+        if let Some((_, since)) = &mut self.rect {
+            *since = now;
+        }
+    }
+
     /// What it hides all of, `[left, top, right, foot]`, once it has settled.
     fn hides(&self, now: f64) -> Option<[f32; 4]> {
         let ([x, y, w, h], since) = self.rect?;
@@ -123,11 +131,16 @@ fn strips([w, h]: [f32; 2], edge: [f32; 2], mut hidden: Vec<[f32; 4]>) -> Vec<[f
 /// and at its foot, in its widths from the left. They're drawn only where nothing opaque is over them, and kept as a
 /// picture until the next, so a frame drawn for something else draws none.
 pub(super) fn stars(ui: &Ui, edge: [f32; 2]) -> El {
-    let covers = std::mem::take(&mut ui.local::<Covers>(COVERS).borrow_mut().0);
     let still = ui.reduced_motion();
     let Some((w, h)) = ui.window_size() else { return el() };
+    let covers = std::mem::take(&mut ui.local::<Covers>(COVERS).borrow_mut().0);
+    // In a window resized or zoomed, everything is about to move.
+    let resized = Cell::new(ui.local::<(f32, f32)>(STARS).replace((w, h)) != (w, h));
     let host = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     behind(ui.turning(STARS, host, [CYCLE, PICTURE], move |at, now| {
+        if resized.take() {
+            covers.iter().for_each(|c| c.borrow_mut().moved(now));
+        }
         let hidden = covers.iter().filter_map(|c| c.borrow().hides(now)).collect();
         let strip = |strip| field(strip, [w, h], edge, if still { -1.0 } else { at });
         el().w_full().h_full().children(strips([w, h], edge, hidden).into_iter().map(strip))
@@ -154,6 +167,27 @@ mod tests {
     use super::*;
 
     const SHARD: [f32; 2] = [0.655, 0.335];
+
+    /// A shader that never ends hangs the machine's graphics, so each loop counts from 0 to a number.
+    #[test]
+    fn every_loop_in_the_shader_ends() {
+        let shader = include_str!("stars.wgsl");
+        let code: Vec<&str> = shader.lines().map(|l| l.split("//").next().unwrap_or_default().trim()).collect();
+        assert!(!code.iter().any(|l| l.contains("while") || l.starts_with("loop")));
+        let loops: Vec<&str> = code.into_iter().filter(|l| l.contains("for (")).collect();
+        assert_eq!(loops.len(), 5);
+        for l in loops {
+            let [from, to, step]: [&str; 3] = l.split(';').collect::<Vec<_>>().try_into().expect("three parts");
+            let name = from.strip_prefix("for (var ").and_then(|f| f.strip_suffix(" = 0")).expect("from 0");
+            let end = to.trim().strip_prefix(&format!("{name} < ")).expect("up to an end");
+            let count = end.parse().ok().or_else(|| {
+                let line = shader.lines().find(|l| l.starts_with(&format!("const {end}: i32 = ")))?;
+                line.trim_end_matches(';').rsplit(' ').next()?.parse::<u32>().ok()
+            });
+            assert!(count.is_some_and(|n| n <= 6), "{l}");
+            assert_eq!(step.trim(), format!("{name}++) {{"));
+        }
+    }
 
     /// Every point of the black shard is in one strip, unless it's covered: then in none.
     #[test]

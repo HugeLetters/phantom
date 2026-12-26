@@ -17,6 +17,11 @@ const LINE: f32 = 13.0 / 34.0;
 const RIM: f32 = 0.25;
 const OPEN: f32 = 0.45;
 const N: i32 = 12;
+// The most rows, and stars in a row, that reach a pixel: the small ones, 113 points either way, and the biggest, 119.
+// Every loop here ends at a number, whatever the pixel's place comes to: a shader that never ends hangs the machine's
+// graphics.
+const NEAR: i32 = 6;
+const NEAR_BIG: i32 = 3;
 const BLACK: vec3<f32> = vec3<f32>(11.0 / 255.0);
 // The gauge of a star of radius 1: 1 on its outline, along the normal (1, SIDE) of the edge from a point.
 const SIDE: f32 = 1.66174;
@@ -94,7 +99,8 @@ fn shade(s: Star) -> vec3<f32> {
     let far = s.rings + 2.0 - LINE + CORE - 1.0 - RIM;
     let n = ceil(s.out - CORE - at);
     var ink = 0.0;
-    for (var q = n - 1.0; q <= n; q += 1.0) {
+    for (var line = 0; line < 2; line++) {
+        let q = n - f32(line);
         if (q < -1.0) { continue; }
         let hi = min(CORE + q + at, far);
         var lo = CORE + q + at - LINE;
@@ -115,8 +121,9 @@ fn shade(s: Star) -> vec3<f32> {
 fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     // The pixel's middle, in points from the window's right top corner: worked out in whole pixels, so it's the same
     // whichever strip the pixel is in.
-    let corner = floor(vec2<f32>(p(33), p(34)) * u_rune.scale + 0.5);
-    let at = (floor(in.uv * u_rune.size * u_rune.scale) + 0.5 + corner) / u_rune.scale;
+    let scale = max(u_rune.scale, 0.01);
+    let corner = floor(vec2<f32>(p(33), p(34)) * scale + 0.5);
+    let at = (floor(in.uv * u_rune.size * scale) + 0.5 + corner) / scale;
     let black = rune_from_srgb(vec4<f32>(BLACK, 1.0));
     // The black along the off-white shard, which no line runs into.
     if (at.x < 5.0 - mix(p(1), p(2), at.y / p(35))) { return black; }
@@ -125,35 +132,45 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     let c = cos(TILT);
     let s = sin(TILT);
     let l = vec2<f32>(at.x * c + at.y * s, at.y * c - at.x * s);
-    // The small stars, two outlines, then three, then five: fewer lie over more, so once one covers the pixel whole
-    // the rest needn't be looked for. A star is within 43, 64 or 113 points of its cell.
-    for (var size_of = 0; size_of < 3 && top.cover < 1.0; size_of++) {
-        let rings = array<f32, 3>(2.0, 3.0, 5.0)[size_of];
-        let far = array<f32, 3>(43.0, 64.0, 113.0)[size_of];
-        for (var j = i32(ceil((l.y - far) / 38.0)); f32(j) * 38.0 <= l.y + far; j++) {
-            let y = f32(j) * 38.0;
-            let half = f32(j & 1) * 0.5;
-            let wide = sqrt(max(far * far - (l.y - y) * (l.y - y), 0.0));
-            for (var i = i32(ceil((l.x - wide) / 44.0 - half)); (f32(i) + half) * 44.0 <= l.x + wide; i++) {
-                let kind = dice(i, j, 0u);
-                if (select(select(2, 1, kind < 0.82), 0, kind < 0.50) != size_of) { continue; }
-                let x = (f32(i) + half) * 44.0;
-                let size = dice(i, j, 1u);
-                var pitch = 14.0 + 2.0 * size;
-                if (size_of == 0) { pitch = 8.0 + 1.5 * size; } else if (size_of == 1) { pitch = 10.0 + 2.0 * size; }
-                let o = vec2<f32>(x * c - y * s + (dice(i, j, 2u) - 0.5) * 14.0, x * s + y * c + (dice(i, j, 3u) - 0.5) * 12.0);
-                meet(at - o, pitch, rings, dice(i, j, 4u) * TAU / 5.0, dice(i, j, 6u) - rings, i, j, false);
-            }
+    // The small stars, each within 113 points of its cell.
+    let first = i32(ceil((l.y - 113.0) / 38.0));
+    for (var row = 0; row < NEAR; row++) {
+        let j = first + row;
+        let y = f32(j) * 38.0;
+        if (y > l.y + 113.0) { break; }
+        let half = f32(j & 1) * 0.5;
+        let wide = sqrt(max(113.0 * 113.0 - (l.y - y) * (l.y - y), 0.0));
+        let left = i32(ceil((l.x - wide) / 44.0 - half));
+        for (var along = 0; along < NEAR; along++) {
+            let i = left + along;
+            let x = (f32(i) + half) * 44.0;
+            if (x > l.x + wide) { break; }
+            let away = distance(l, vec2<f32>(x, y));
+            let kind = dice(i, j, 0u);
+            var rings = 5.0;
+            if (kind < 0.50) { rings = 2.0; } else if (kind < 0.82) { rings = 3.0; }
+            if ((rings == 2.0 && away > 43.0) || (rings == 3.0 && away > 64.0)) { continue; }
+            let size = dice(i, j, 1u);
+            var pitch = 14.0 + 2.0 * size;
+            if (rings == 2.0) { pitch = 8.0 + 1.5 * size; } else if (rings == 3.0) { pitch = 10.0 + 2.0 * size; }
+            let o = vec2<f32>(x * c - y * s + (dice(i, j, 2u) - 0.5) * 14.0, x * s + y * c + (dice(i, j, 3u) - 0.5) * 12.0);
+            meet(at - o, pitch, rings, dice(i, j, 4u) * TAU / 5.0, dice(i, j, 6u) - rings, i, j, false);
         }
     }
     // The biggest, under them all, where they still show.
     if (under.over < -90.0 && top.cover < 1.0) {
-        for (var j = i32(ceil((l.y - 119.0) / 90.0)); f32(j) * 90.0 <= l.y + 119.0; j++) {
+        let first_big = i32(ceil((l.y - 119.0) / 90.0));
+        for (var row = 0; row < NEAR_BIG; row++) {
+            let j = first_big + row;
             let y = f32(j) * 90.0;
+            if (y > l.y + 119.0) { break; }
             let half = f32(j & 1) * 0.5;
             let wide = sqrt(max(119.0 * 119.0 - (l.y - y) * (l.y - y), 0.0));
-            for (var i = i32(ceil((l.x - wide) / 105.0 - half)); (f32(i) + half) * 105.0 <= l.x + wide; i++) {
+            let left = i32(ceil((l.x - wide) / 105.0 - half));
+            for (var along = 0; along < NEAR_BIG; along++) {
+                let i = left + along;
                 let x = (f32(i) + half) * 105.0;
+                if (x > l.x + wide) { break; }
                 let o = vec2<f32>(x * c - y * s, x * s + y * c);
                 meet(at - o, 14.0 + 2.0 * dice(i, j, 21u), 6.0, dice(i, j, 24u) * TAU / 5.0, dice(i, j, 26u) - 20.0, i, j, true);
             }

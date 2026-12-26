@@ -111,8 +111,8 @@ struct Turning {
 }
 
 impl Turning {
-    /// Goes on to the next picture if it's due at `now`; how long until the one after, and whether it went on. Pictures keep to their own
-    /// beat, however late a frame comes.
+    /// Goes on to the next picture if it's due at `now`; how long until the one after, and whether it went on.
+    /// Pictures keep to their own beat, however late a frame comes.
     fn go_on(&mut self, now: f64) -> (f64, bool) {
         /// A frame this much early is the one meant.
         const EARLY: f64 = 1e-3;

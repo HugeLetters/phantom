@@ -121,7 +121,7 @@ fn phantoms_own_window_sleeps_in_front() {
 #[test]
 fn nothing_is_drawn_under_the_panes() {
     fn area(rt: &Runtime<Phantom>) -> f32 {
-        rt.element_shaders().iter().map(|s| s.size[0] * s.size[1]).sum()
+        rt.element_shaders().iter().map(|s| s.logical_size[0] * s.logical_size[1]).sum()
     }
     let (mut main, _) = windows(&THIEVES);
     let (w, h) = (960.0, 600.0);
@@ -133,10 +133,12 @@ fn nothing_is_drawn_under_the_panes() {
     main.pass(1.0);
     let open = area(&main.rt);
     assert!(open < 0.25 * whole, "{open} of {whole}");
+    // From the first frame at another size on: the panes' old places say nothing of the new window.
     main.rt.set_viewport((w, h + 40.0), 1.0);
-    main.handle();
-    main.pass(0.1);
+    main.rt.frame(FRAME);
     assert!(area(&main.rt) > whole, "in a resize");
+    main.pass(1.0);
+    assert!(area(&main.rt) < 0.25 * whole, "after it");
 }
 
 /// They're under everything: what's drawn before them is the window's own black, and nothing else.

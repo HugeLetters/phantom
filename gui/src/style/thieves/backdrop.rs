@@ -209,6 +209,20 @@ mod tests {
         }
     }
 
+    /// No stars are drawn under a pane but [`TORN`] in from its top and foot, so its black is whole there.
+    #[test]
+    fn a_panes_black_is_whole_where_the_stars_arent_drawn() {
+        for place in PLACES {
+            for (w, h) in [94.0, 200.0, 800.0].into_iter().flat_map(|h| [604.0, 924.0, 1564.0].map(|w| (w, h))) {
+                let face = pane(place, w, h).outline().face;
+                for x in (0..=w as u32).map(|x| x as f32) {
+                    let [top, foot] = crossings(&face, 0, x);
+                    assert!(top <= TORN[0] && foot >= h - TORN[1], "{place:?}, {w} by {h}: black from {top} to {foot} at {x}");
+                }
+            }
+        }
+    }
+
     /// Rows are cut at the box's foot: the edge is never below it, so nothing black shows between a row and the rim,
     /// and the rim reaches past it, so no row shows under the rim.
     #[test]

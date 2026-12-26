@@ -370,9 +370,10 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
             continue;
         }
         // Each color in the box, with how many points have it in runs too long for a letter's soft edge, and
-        // the bare poster in runs too long for a letter's edge that happens to have its color.
+        // the bare poster in runs too long for a letter's edge that happens to have its color, and in more than
+        // one row, as a level shape's soft edge may have it too.
         let mut counts = std::collections::HashMap::<[u8; 3], usize>::new();
-        let (mut written, mut bare) = (0, 0);
+        let (mut written, mut bare, mut bare_rows) = (0, 0, std::collections::BTreeSet::new());
         for y in top..foot {
             let row = &picture.rgba()[(y * width + left) * 4..(y * width + right) * 4];
             for run in row.as_chunks::<4>().0.chunk_by(|a, b| a == b) {
@@ -383,6 +384,7 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
                     *counts.entry(color).or_default() += run.len();
                     if run.len() >= 8 && poster.iter().any(|c| near(color, *c, 2)) {
                         bare += run.len();
+                        bare_rows.insert(y);
                     }
                 }
             }
@@ -393,7 +395,7 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
         if ratio < 4.5 && !approved {
             wrong.push(format!("{text:?} is {ratio:.1}, {ink:?} on {behind:?}: {}", tail(&e.path)));
         }
-        if bare > 0 {
+        if bare_rows.len() > 1 {
             wrong.push(format!("{text:?} has {bare} points of bare poster in its box: {}", tail(&e.path)));
         }
     }
