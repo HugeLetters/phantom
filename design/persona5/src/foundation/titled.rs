@@ -34,7 +34,7 @@ const BAR_TILT: f32 = 1.6;
 fn face(name: &str, size: f32) -> TextStyle {
     let (family, weight) = match name {
         "besley" => ("Besley", 900.0),
-        "jost" => ("Jost*", 800.0),
+        "jost" => ("'Jost*'", 800.0),
         _ => ("Nunito", 700.0),
     };
     TextStyle::new(size, weight).family(Family::Named(family))

@@ -35,6 +35,7 @@ use tracing::warn;
 
 use lifecycle::{Phase, Wants};
 
+use super::inside::{Inside, Outside};
 use super::notes::Note;
 use super::trash::Trashed;
 use super::undo::Stash;
@@ -111,11 +112,11 @@ pub struct Saved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// The name it has on disk, once a Rename gave it one other than its info's (#331): a torrent
-    /// of one file's file, a torrent of several's own folder. None: as its info names it.
+    /// that is a file's file, one that is a folder's own folder. None: as its info names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_disk: Option<String>,
-    /// The folder the torrent's files go into; a torrent of several files has its own folder
-    /// inside it. Given by the add.
+    /// The folder the torrent's files go into; a torrent that is a folder has its own inside it.
+    /// Given by the add.
     pub destination: AbsolutePath,
     /// The trackers it names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -151,7 +152,7 @@ pub struct Saved {
     /// Its files placed away from their info's paths by Move to Folder… or Rename… (#358), by
     /// librqbit's index: each one's path inside the torrent's own folder, which a Move or Rename of the
     /// torrent carries along. Sparse: a file not in it is where its info puts it. Never set for a
-    /// torrent of one file, which has no folder ([`Record::file_path`]).
+    /// torrent that is a file ([`Info::is_file`]), which has no folder ([`Record::file_path`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layout: BTreeMap<usize, FilePath>,
 }
@@ -500,6 +501,9 @@ pub enum Gets {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Info {
     pub bytes: Arc<[u8]>,
+    /// The torrent is a file, straight in its destination: its info has BEP 3's `length`. Otherwise it's a
+    /// folder, however many files it holds, one too: its info has a list of `files` (#1426).
+    pub is_file: bool,
     pub files: Vec<FileOf>,
     pub piece_length: u32,
     /// Its own name, if it has one.
@@ -509,7 +513,7 @@ pub struct Info {
 /// A file of a torrent, as its info has it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileOf {
-    /// Inside the torrent's own folder (or the destination, for a torrent of one file).
+    /// Inside the torrent's own folder (or the destination, for a torrent that is a file).
     pub path: PathBuf,
     pub len: u64,
     /// BEP 47 padding, which only aligns the others and is never written.
@@ -556,7 +560,9 @@ impl Info {
                 pieces: f.pieces.clone(),
             })
             .collect();
-        Ok(Self { bytes: bytes.into(), files, piece_length: info.lengths().default_piece_length(), name })
+        // librqbit takes no info with both, or neither.
+        let is_file = info.info().files.is_none();
+        Ok(Self { bytes: bytes.into(), is_file, files, piece_length: info.lengths().default_piece_length(), name })
     }
 
     /// librqbit's index of the file clients number `shown`: they count the files without padding.
@@ -564,31 +570,46 @@ impl Info {
         self.files.iter().enumerate().filter(|(_, f)| !f.padding).map(|(i, _)| i).nth(shown)
     }
 
-    pub fn single(&self) -> bool {
-        self.files.len() == 1
-    }
-
     /// Every file, by index: what a torrent gets until a priority changes.
     pub fn all(&self) -> BTreeSet<usize> {
         (0..self.files.len()).collect()
     }
 
-    /// A path of it, inside its destination, that takes a name of Phantom's own there
-    /// ([`super::storage::phantoms`]): a move's staging. Such a torrent is never added, so it never
-    /// shares one.
-    pub fn phantoms(&self, magnet_name: Option<&str>) -> Option<PathBuf> {
-        let own = self.own_folder(magnet_name).unwrap_or_default();
-        self.files.iter().map(|f| own.join(&f.path)).find(|p| p.components().any(|c| super::storage::phantoms(c.as_os_str())))
+    /// Whether it can be added, its magnet's name `magnet_name`; why not, if it can't: it has no place of its
+    /// own in a destination ([`Info::place`]), or a path of it takes a name of Phantom's own there
+    /// ([`super::storage::phantoms`]), a move's staging, which it would share.
+    pub fn addable(&self, magnet_name: Option<&str>) -> Result<(), String> {
+        self.usable(self.place(magnet_name))
     }
 
-    /// The torrent's own folder in its destination, as librqbit names it: none for one file; its
-    /// name, else the magnet's `magnet_name`, else the stem of its longest file.
-    fn own_folder(&self, magnet_name: Option<&str>) -> Option<PathBuf> {
-        if self.single() {
-            return None;
+    /// Whether it can be at `place`, one of its own in a destination ([`Info::addable`]); why not, if it can't.
+    pub fn usable(&self, place: Result<Inside, Outside>) -> Result<(), String> {
+        let place = place.map_err(|why| why.to_string())?;
+        let mut paths = self.files.iter().map(|f| if self.is_file { place.as_path().to_owned() } else { place.as_path().join(&f.path) });
+        match paths.find(|p| p.components().any(|c| super::storage::phantoms(c.as_os_str()))) {
+            Some(path) => Err(format!("{} takes the name of a folder of Phantom's own", path.display())),
+            None => Ok(()),
         }
-        let longest = || self.files.iter().max_by_key(|f| f.len).and_then(|f| f.path.file_stem()).map(PathBuf::from);
-        self.name.as_deref().or(magnet_name).map(PathBuf::from).or_else(longest)
+    }
+
+    /// Where its info puts it in its destination: the file it is, or its own folder. A folder is called its
+    /// name, else the magnet's `magnet_name`, else the stem of its longest file; padding, which is never
+    /// written, names none. As librqbit names one, but for a folder of one file, which librqbit gives none
+    /// (#1426).
+    pub fn place(&self, magnet_name: Option<&str>) -> Result<Inside, Outside> {
+        if self.is_file {
+            return Inside::new(self.files.first().map(|f| f.path.as_path()).unwrap_or(Path::new("")));
+        }
+        if let Some(name) = self.name.as_deref().or(magnet_name).filter(|name| !name.is_empty()) {
+            return Inside::new(name);
+        }
+        let stems = self.files.iter().filter(|f| !f.padding).filter_map(|f| Some((f.len, Inside::new(f.path.file_stem()?).ok()?)));
+        stems.max_by_key(|(len, _)| *len).map(|(_, stem)| stem).ok_or(Outside::Nameless)
+    }
+
+    /// [`Info::place`], or under `on_disk`, the name a Rename gave it, if one did.
+    fn placed(&self, on_disk: Option<&str>, name: Option<&str>) -> Result<Inside, Outside> {
+        on_disk.map_or_else(|| self.place(name), Inside::new)
     }
 }
 
@@ -765,15 +786,18 @@ impl Record {
         (self.priority(index), path, index)
     }
 
-    /// The folder librqbit puts its files in: its destination, or its own folder there, under the
-    /// name it has on disk.
+    /// Where it is in its destination by `info`, its own: under the name a Rename gave it, else as its info
+    /// says. Every path of it on disk comes from here, whatever its record says: one with no place inside
+    /// its destination has none at all, neither the destination nor one beside it (#1426).
+    pub fn place_by(&self, info: &Info) -> Result<Inside, Outside> {
+        info.placed(self.on_disk.as_deref(), self.name.as_deref())
+    }
+
+    /// The folder librqbit puts its files in: for a torrent that is a file its destination, else its own
+    /// folder there. None without info, or a place ([`Record::place_by`]).
     pub fn output_folder(&self) -> Option<PathBuf> {
-        let info = self.info.as_ref()?;
-        Some(match (info.own_folder(self.name.as_deref()), &self.on_disk) {
-            (Some(_), Some(renamed)) => self.destination.join(renamed),
-            (Some(own), None) => self.destination.join(own),
-            (None, _) => self.destination.to_path_buf(),
-        })
+        let location = self.location()?;
+        Some(if self.info.as_ref()?.is_file { self.destination.to_path_buf() } else { location })
     }
 
     /// File `index`, `f`, at its path in its folder ([`Record::output_folder`]): where Move to Folder… or
@@ -782,28 +806,25 @@ impl Record {
         self.layout.get(&index).map_or_else(|| self.info_path(f), FilePath::to_path_buf)
     }
 
-    /// File `f`'s path in its folder as its info names it, wherever it's placed: but the file of a
-    /// torrent of one file, which is the torrent, under the name it has on disk.
+    /// File `f`'s path in its folder as its info names it, wherever it's placed: but of a torrent that is
+    /// a file, under the name it has on disk.
     pub fn info_path(&self, f: &FileOf) -> PathBuf {
-        match (&self.on_disk, self.info.as_ref().is_some_and(Info::single)) {
+        match (&self.on_disk, self.info.as_ref().is_some_and(|i| i.is_file)) {
             (Some(renamed), true) => PathBuf::from(renamed),
             (Some(_) | None, _) => f.path.clone(),
         }
     }
 
-    /// Where it is on disk: the file itself for a torrent of one file, its own folder otherwise.
+    /// Where it is on disk: the file itself for a torrent that is a file, its own folder otherwise.
+    /// None without info, or a place ([`Record::place_by`]).
     pub fn location(&self) -> Option<PathBuf> {
-        let info = self.info.as_ref()?;
-        let folder = self.output_folder()?;
-        Some(match &info.files[..] {
-            [only] => folder.join(self.file_path(0, only)),
-            _ => folder,
-        })
+        let place = self.place_by(self.info.as_ref()?).ok()?;
+        Some(self.destination.join(place.as_path()))
     }
 
-    /// Its own folder on disk, for a torrent of several files; a torrent of one file has none.
+    /// Its own folder on disk; a torrent that is a file has none.
     pub fn own_folder(&self) -> Option<PathBuf> {
-        if self.info.as_ref()?.single() { None } else { self.location() }
+        if self.info.as_ref()?.is_file { None } else { self.location() }
     }
 
     /// Each of the torrent's files, by index: where librqbit reads and writes it, which notes, size
@@ -858,14 +879,10 @@ impl Record {
     }
 
     /// The name its info gives it on disk, which a Rename back to gives it again: its own folder's,
-    /// or its one file's.
+    /// or the file's it is.
     pub fn info_name(&self) -> Option<String> {
-        let info = self.info.as_ref()?;
-        let name = match (&info.files[..], info.own_folder(self.name.as_deref())) {
-            ([only], _) => only.path.clone(),
-            (_, own) => own?,
-        };
-        Some(name.to_string_lossy().into_owned())
+        let place = self.info.as_ref()?.place(self.name.as_deref()).ok()?;
+        Some(place.as_path().to_string_lossy().into_owned())
     }
 }
 
@@ -1007,15 +1024,14 @@ impl Store {
             };
             written.rows.insert(hash.clone(), Row { record: json, torrent: torrent.is_some() });
             let info = match torrent.map(Ok).or_else(|| librqbits(session, &hash)) {
-                Some(Ok(bytes)) => Info::parse(&bytes).map_err(|e| format!("its .torrent isn't one: {e:#}")),
-                Some(Err(why)) => Err(why),
+                Some(torrent) => info_of(torrent, |info| info.placed(saved.on_disk.as_deref(), saved.name.as_deref())),
                 // Fetching info when the service stopped: librqbit never had it.
                 None => continue,
             };
             let info = match info {
                 Ok(info) => Some(info),
                 Err(why) => {
-                    warn!(hash, why, "can't read the torrent's .torrent: listed as an error, until a check reads it");
+                    warn!(hash, why, "the torrent's .torrent can't be used: listed as an error, until a check reads it");
                     unreadable.insert(hash.clone(), why);
                     None
                 }
@@ -1046,8 +1062,8 @@ impl Store {
             })
         });
         match bytes.map_err(|e| format!("{e:#}"))?.map(Ok).or_else(|| librqbits(&self.session, &record.info_hash)) {
-            Some(bytes) => Info::parse(&bytes?).map_err(|e| format!("its .torrent isn't one: {e:#}")),
-            None => Err("its .torrent is gone".into()),
+            Some(torrent) => info_of(torrent, |info| record.place_by(info)),
+            None => Err("its .torrent can't be read: its .torrent is gone".into()),
         }
     }
 
@@ -1144,6 +1160,16 @@ impl Store {
         self.next_id += 1;
         id
     }
+}
+
+/// The info in `torrent`, a record's .torrent as it was read; why it can't be used, if it can't: it can't be read,
+/// or gives the record no place in its destination, by `place`, or one of Phantom's own ([`Info::usable`]). An older
+/// build could list one such.
+fn info_of(torrent: Result<Vec<u8>, String>, place: impl Fn(&Info) -> Result<Inside, Outside>) -> Result<Info, String> {
+    let info = torrent.and_then(|bytes| Info::parse(&bytes).map_err(|e| format!("its .torrent isn't one: {e:#}")));
+    let info = info.map_err(|why| format!("its .torrent can't be read: {why}"))?;
+    info.usable(place(&info))?;
+    Ok(info)
 }
 
 /// librqbit's copy of torrent `hash`'s .torrent in its `session` folder, which it writes as it
@@ -1436,7 +1462,62 @@ mod tests {
         let theirs = torrent.info.data.validate().unwrap().name().unwrap().into_owned();
         assert_eq!(theirs, "Русская папка с музыкой");
         let info = Info::parse(&bytes).unwrap();
-        assert_eq!(info.own_folder(None), Some(PathBuf::from(theirs)));
+        assert_eq!(info.place(None).unwrap().as_path(), Path::new(&theirs));
+    }
+
+    /// A file or a folder as the info says (BEP 3), never by how many files there are, with padding or not (#1426).
+    #[test]
+    fn a_torrent_is_a_file_only_where_its_info_has_a_length() {
+        let piece = |files: &str| [format!("d4:infod{files}12:piece lengthi16384e6:pieces20:").as_bytes(), &[7; 20], b"ee"].concat();
+        let file = Info::parse(&piece("6:lengthi9e4:name5:a.mkv")).unwrap();
+        assert!(file.is_file);
+        assert_eq!(file.place(Some("magnet")).unwrap().as_path(), Path::new("a.mkv"));
+        let pad = "d4:attr1:p6:lengthi7e4:pathl4:.pad1:7ee";
+        for (files, name) in [("", "4:name1:M"), (pad, "4:name1:M"), ("", ""), (pad, ""), ("", "4:name0:")] {
+            let info = Info::parse(&piece(&format!("5:filesld6:lengthi9e4:pathl5:a.mkvee{files}e{name}"))).unwrap();
+            assert!(!info.is_file, "{files} {name}");
+            let named = name == "4:name1:M";
+            assert_eq!(info.place(Some("magnet")).unwrap().as_path(), Path::new(if named { "M" } else { "magnet" }));
+            assert_eq!(info.place(Some("")).unwrap().as_path(), Path::new(if named { "M" } else { "a" }), "its longest file's stem");
+        }
+    }
+
+    /// Whatever its info and its record call it, a torrent has a place strictly inside its destination, or no path at
+    /// all: never the destination, which a Delete would take whole (#1426).
+    #[test]
+    fn a_record_never_gives_a_path_outside_its_own_place() {
+        use crate::engine::odd;
+        let destination = Path::new("/d/downloads");
+        let record = |name: Option<&str>, on_disk: Option<&str>, files: &[odd::File]| {
+            let info = Info::parse(&odd::torrent(name, files)).unwrap();
+            let mut record =
+                Record::new("00".repeat(20), 0, info.name.clone(), AbsolutePath::new(destination).unwrap(), Vec::new(), Wants::Stop);
+            (record.info, record.on_disk) = (Some(info), on_disk.map(str::to_owned));
+            record
+        };
+        let nowhere = |record: Record, what: &str| {
+            assert_eq!((record.location(), record.output_folder(), record.own_folder()), (None, None, None), "{what}");
+            assert_eq!(
+                (record.own_paths(), record.paths(), record.info_name().is_some()),
+                (vec![], vec![], record.on_disk.is_some()),
+                "{what}"
+            );
+        };
+        for (name, files) in odd::REFUSED {
+            nowhere(record(name, None, files), &format!("{name:?} {files:?}"));
+        }
+        for on_disk in ["", ".", "..", "../out", "/out"] {
+            nowhere(record(Some("Movie"), Some(on_disk), &[("a.mkv", 1, false)]), on_disk);
+        }
+        for (name, files, folder) in odd::KEPT {
+            let (record, what) = (record(name, None, files), format!("{name:?} {files:?}"));
+            let own = destination.join(folder);
+            // As a string: a path compares `odd/.` as `odd`.
+            assert_eq!(record.location().unwrap().to_str(), own.to_str(), "{what}");
+            assert_eq!((record.output_folder(), record.own_folder()), (Some(own.clone()), Some(own.clone())), "{what}");
+            assert_eq!(record.info_name().as_deref(), Some(folder), "{what}");
+            assert!(record.own_paths().iter().all(|p| p.starts_with(&own)) && record.own_paths().len() == files.len(), "{what}");
+        }
     }
 
     fn hash_of(bytes: &[u8]) -> String {

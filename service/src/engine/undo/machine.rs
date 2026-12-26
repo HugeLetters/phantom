@@ -15,7 +15,8 @@ impl ::undo::Holds for Entry {
     }
 
     /// Its own torrent's, the record it adds back too; and what's in the Trash at paths from the root,
-    /// a Rename's old name a single name (the disk's own, which needn't be a [`proto::FileName`]).
+    /// a Rename's old name a path inside the destination (its info's own, which needn't be a
+    /// [`proto::FileName`]: a folder called `AC/DC` is one in another, #1426).
     fn fits(&self, t: proto::TorrentId) -> bool {
         use super::Back;
         use crate::engine::store::RecordPhase;
@@ -29,10 +30,7 @@ impl ::undo::Holds for Entry {
                 };
                 saved.id == t && absolute(saved.phase.trashed()) && deleting.iter().all(|p| p.is_absolute())
             }
-            Back::Renamed { name, .. } => {
-                let mut parts = std::path::Path::new(name).components();
-                matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None))
-            }
+            Back::Renamed { name, .. } => crate::engine::inside::Inside::new(name).is_ok(),
             Back::InList { .. } | Back::Files { .. } | Back::Placed { .. } | Back::Priorities { .. } => true,
         };
         self.id == t && absolute(&self.put_back) && back

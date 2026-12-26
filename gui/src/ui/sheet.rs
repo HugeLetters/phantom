@@ -680,7 +680,7 @@ impl Ui {
     /// header or a group's (`(line, true)`) has no hairline above or below it.
     pub fn halves_card(&self, lines: Vec<(El, bool)>, looks: [&Ui; 2]) -> El {
         let k = &self.k;
-        let mut card = col().key("halves-card").w_full().radius(k.radius.md).clip_rounded(k.radius.md).border(1.0, k.c.border_weak);
+        let mut card = col().key("halves-card").w_full().radius(k.radius.md).clip_rounded(k.radius.md);
         let [light, dark] = looks.map(|l| l.tokens().c);
         let ink = light.border_base.mix(dark.border_base, 0.5);
         let page = |c: rune::Color, cell: usize| el().grow(1.0).h(1.0).fill(c).grid_cell(cell).a11y_hidden();
@@ -1036,7 +1036,7 @@ impl Ui {
             .gap(ROW_PAD * 2.0 + 2.0)
             .center_y()
             .focusable(true)
-            .on_press_tx(on_press)
+            .on_press(on_press)
             .child(
                 el().key("picture")
                     .size(ROW_PIC, ROW_PIC)

@@ -87,7 +87,7 @@ pub enum TorrentRefusal {
     /// with the torrent's? Yours go to the Trash." Only Replace answers yes. Not refused once a file
     /// changed since it was read: it's checked. `yours`: the files of the person's that go to the
     /// Trash, as it says (those that don't match, not the missing), each below the folder the torrent
-    /// was added into, so it starts with the torrent's own folder; a single-file torrent's is its
+    /// was added into, so it starts with the torrent's own folder; that of a torrent that is a file is its
     /// file name. The service fills it as it refuses; the lifecycle's own refusal has none.
     AsksFirst {
         yours: Vec<PathBuf>,
@@ -208,7 +208,7 @@ pub enum TorrentRefusal {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NotPlaced {
-    /// A torrent of one file has no folder: its file's name is the torrent's, which Rename gives.
+    /// A torrent that is a file has no folder: its file's name is the torrent's, which Rename gives.
     OneFile,
     /// Two of its files would be at `path` (as the drive compares names), now or once placed: a
     /// swap or a chain of places isn't done in one go.

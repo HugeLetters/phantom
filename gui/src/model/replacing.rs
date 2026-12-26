@@ -82,11 +82,10 @@ impl Asked {
     }
 
     /// Which file of the torrent each of `yours` is, from its details (as the service names them:
-    /// a single-file torrent's by its name, else below the torrent's folder).
+    /// that of a torrent that is a file by its name, else below the torrent's folder).
     fn resolve(&mut self, details: &proto::Details) {
         let Some(name) = details.location.file_name().filter(|_| !details.files.is_empty()) else { return };
-        let single = details.files.len() == 1;
-        let below = |f: &proto::File| if single { PathBuf::from(name) } else { Path::new(name).join(&f.path) };
+        let below = |f: &proto::File| if details.is_file { PathBuf::from(name) } else { Path::new(name).join(&f.path) };
         let index = |yours: &PathBuf| details.files.iter().find(|f| below(f) == *yours).map(|f| f.index);
         self.index = Some(self.yours.iter().map(index).collect());
     }

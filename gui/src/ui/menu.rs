@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 
 use client::display::Sentence;
-use rune::{El, Tx, el};
+use rune::{El, HasPopup, Tx, el};
 use rune_kit::{MenuEntry, MenuItem, Placement};
 
 use super::{Ground, Icon, Ui, note_words, shorten_middle};
@@ -197,7 +197,7 @@ impl Ui {
         let width = self.menu_width(&entries).max(least).min(room);
         let (with_gutter, pad) = (gutter(&entries), around(&entries));
         let key = key.into();
-        let mut menu = rune_kit::Menu::new(key.clone()).trigger(trigger).open(open.is_some()).min_width(width);
+        let mut menu = rune_kit::Menu::new(key.clone()).open(open.is_some()).min_width(width);
         menu = match open {
             Some(At::Point(x, y)) => menu.at(x, y),
             Some(At::Below) | None => menu.placement(Placement::BottomStart).gutter(4.0),
@@ -212,7 +212,14 @@ impl Ui {
         // (the style's `Icon::Check`), so the kit's is blanked (its state stays, for screen readers).
         let mut kit = self.k.clone();
         kit.glyph.check_small = &BLANK;
-        menu.on_close(on_close).build(&kit, layer)
+        // The trigger goes into the kit's anchor here, not through `Menu::trigger`: the kit would also
+        // have Return open the menu (`press_on_return`), and in a dialog Return is the default button's.
+        let trigger = match open {
+            Some(At::Point(..)) => trigger,
+            Some(At::Below) => trigger.expanded(true).has_popup(HasPopup::Menu).controls(format!("{key}-menu")),
+            None => trigger.expanded(false).has_popup(HasPopup::Menu),
+        };
+        menu.on_close(on_close).build(&kit, layer).child(trigger)
     }
 
     /// A choice, or a submenu with its own, as the kit draws it, in a menu with a `gutter` or not.

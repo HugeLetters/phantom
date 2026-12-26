@@ -719,7 +719,7 @@ pub fn destination(location: &Path) -> Option<&Path> {
 /// A selected file of the pane's torrent, and where it is (or would be) on disk.
 pub struct FileTarget {
     pub index: usize,
-    /// The torrent's location for a single-file torrent, else the file's path in its folder.
+    /// The torrent's location for one that is a file, else the file's path in its folder.
     pub path: PathBuf,
     /// What the service says: it's at its path (#276).
     pub on_disk: bool,
@@ -730,7 +730,7 @@ pub struct FileTarget {
 /// Each selected file of the pane's torrent, in the list's order, with where it is.
 pub fn file_targets(table: &TableState, torrents: &[TorrentInfo], pane: &DetailsPane) -> Vec<FileTarget> {
     let (Some(details), Some((_, files))) = (pane.details.as_ref(), selected_in_pane(table, torrents, pane)) else { return Vec::new() };
-    let path = |f: &File| if details.files.len() == 1 { details.location.to_path_buf() } else { details.location.join(&f.path) };
+    let path = |f: &File| if details.is_file { details.location.to_path_buf() } else { details.location.join(&f.path) };
     let whole = |f: &File| f.progress_bytes.is_some_and(|had| had >= f.size_bytes);
     files.into_iter().map(|f| FileTarget { index: f.index, path: path(f), on_disk: on_disk(f), whole: whole(f) }).collect()
 }
@@ -832,7 +832,7 @@ pub fn follow_selection(service: &mut dyn Service, table: &TableState, torrents:
 }
 
 /// What Open and Reveal in Finder show: where the torrent is on disk, the file itself for a
-/// single-file torrent and its folder otherwise. Nothing until its info arrives.
+/// torrent that is a file and its folder otherwise. Nothing until its info arrives.
 pub fn reveal_target(torrent: &TorrentInfo) -> Option<&Path> {
     torrent.location.as_deref()
 }

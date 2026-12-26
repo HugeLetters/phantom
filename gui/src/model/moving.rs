@@ -819,10 +819,10 @@ pub fn rename(s: &mut Phantom) {
                 let Some(clash) = s.moving.dialog_mut().filter(|c| c.id == id && c.other.is_some()) else { return };
                 // With no free name to suggest it opens with the torrent's own, to change by hand.
                 let name = found.map_or_else(|_| clash.name.clone(), |name| name.to_string());
-                // The service numbers a name before its extension only for a torrent of one file.
+                // The service numbers a name before its extension only for a torrent that is a file.
                 let extension = &clash.name[super::renaming::stem(&clash.name)..];
-                let one_file = !extension.is_empty() && name.strip_suffix(extension).is_some_and(|n| n.ends_with(')'));
-                clash.renaming = Some(Naming::new(&name, super::renaming::selected_end(&name, one_file)));
+                let is_file = !extension.is_empty() && name.strip_suffix(extension).is_some_and(|n| n.ends_with(')'));
+                clash.renaming = Some(Naming::new(&name, super::renaming::selected_end(&name, is_file)));
             }),
         );
     }

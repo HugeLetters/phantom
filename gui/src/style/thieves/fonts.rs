@@ -7,8 +7,9 @@
 pub const SERIF: &str = "Besley, Besley Black, Superclarendon, DejaVu Serif";
 /// The rounded sans most letters are set in: Nunito Bold, then macOS's Arial Rounded, then DejaVu.
 pub const ROUNDED: &str = "Nunito, Arial Rounded MT Bold, DejaVu Sans";
-/// The geometric sans a few letters take: Jost* Heavy, then Futura, then DejaVu.
-pub const GEOMETRIC: &str = "Jost*, Jost, Futura, DejaVu Sans";
+/// The geometric sans a few letters take: Jost* Heavy, then Futura, then DejaVu. In quotes: Rune reads
+/// a list of names as CSS does, where a bare name can't hold an asterisk and is passed over.
+pub const GEOMETRIC: &str = "'Jost*', Jost, Futura, DejaVu Sans";
 
 /// The font files.
 const FILES: [&[u8]; 3] =
@@ -38,9 +39,14 @@ mod tests {
         }
         let mut rt = rune::Runtime::new((), view, (100.0, 100.0), rune::Env { system_dark: true, scale: 1.0 });
         for (file, names) in FILES.iter().zip([SERIF, GEOMETRIC, ROUNDED]) {
-            let first = names.split(',').next().expect("a name").trim();
+            let first = names.split(',').next().expect("a name").trim().trim_matches('\'');
             let families = rt.add_font(*file);
             assert!(families.iter().any(|f| f == first), "{first}: Rune names the file {families:?}");
+            // The list sets letters in that face, not in one after it.
+            let width = |names: &'static str| {
+                rune::text::advance("Phantom 1023.9", rune::TextStyle::new(14.0, 800.0).family(rune::Family::Named(names)))
+            };
+            assert_eq!(width(names), width(first), "{names}: set in {first}");
         }
     }
 }

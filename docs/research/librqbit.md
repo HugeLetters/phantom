@@ -145,10 +145,17 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   `AlreadyManaged` (`session.rs:1363-1371`). *Phantom:* decides duplicates itself, by info hash, before
   librqbit sees an add (`engine/machine/add.rs`).
 - **With no `output_folder`, files go into the session's folder plus a subfolder named after the
-  torrent; with one, straight into it** (`session.rs:1321-1331`). To put a multi-file torrent in its
+  torrent; with one, straight into it** (`session.rs:1321-1331`). To put a torrent that is a folder in its
   own folder inside a chosen destination, Phantom first fetches the info without adding (`list_only`),
   then adds with the peers found meanwhile. *Phantom:* `add_into` in `engine/actor.rs`. The session's
   own folder (`download_dir()` in `service/src/run.rs`) never holds a file.
+- **A folder of one file gets no subfolder**, nor is its name checked for `..`
+  (`get_default_subfolder_for_torrent` counts the files, not whether the info has a list of them).
+  Of several files it refuses any name with a `..`, a root or a leading `./`, even as it only lists the info, unless it's
+  given an `output_folder`.
+  *Phantom:* lists with one, names every torrent's own folder itself, and refuses one with no name, or a name leading out of the
+  destination (`Info::place`, #1426). librqbit lets through no name at all in two places: an empty magnet name, and
+  a folder's file called `.`.
 - **Initialising a torrent's storage creates every file.** With `allow_overwrite` it opens each file
   read/write without truncating, making it if absent; without it, an existing file is an error
   (`storage/filesystem/fs.rs:125-165`). So an add makes a missing file again, empty, and a torrent

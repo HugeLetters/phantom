@@ -1619,13 +1619,13 @@ impl StateMachineTest for Screen {
                     assert_eq!(open, there > 0 && torrent.actions.does(Do::Open), "Open while a selected file is on disk");
                     let (rename, move_to) =
                         (drawn.iter().flatten().any(|l| l == "Rename…"), drawn.iter().flatten().any(|l| l == "Move to Folder…"));
-                    let renames = if details.files.len() == 1 { Do::Rename } else { Do::PlaceFiles };
+                    let renames = if details.is_file { Do::Rename } else { Do::PlaceFiles };
                     assert_eq!(rename, selected.len() == 1 && torrent.actions.does(renames), "Rename… for one file (#358)");
-                    let several = details.files.len() > 1;
+                    let folder = !details.is_file;
                     assert_eq!(
                         move_to,
-                        several && torrent.actions.does(Do::PlaceFiles),
-                        "Move to Folder… for files of a torrent of several"
+                        folder && torrent.actions.does(Do::PlaceFiles),
+                        "Move to Folder… for files of a torrent that is a folder"
                     );
                     let reveal = drawn.iter().flatten().any(|l| l == REVEAL);
                     assert_eq!(
@@ -2264,9 +2264,9 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
             let names = [
                 (only_on_disk && t.actions.does(Do::Open), "Open"),
                 ((s.looked.reveals_files() || only_on_disk) && t.actions.does(Do::Reveal), REVEAL),
-                // A torrent of one file's file is the torrent: its Rename… is the torrent's (#358).
-                (files.len() == 1 && t.actions.does(if details.files.len() == 1 { Do::Rename } else { Do::PlaceFiles }), "Rename…"),
-                (details.files.len() > 1 && t.actions.does(Do::PlaceFiles), "Move to Folder…"),
+                // The file of a torrent that is a file is the torrent: its Rename… is the torrent's (#358).
+                (files.len() == 1 && t.actions.does(if details.is_file { Do::Rename } else { Do::PlaceFiles }), "Rename…"),
+                (!details.is_file && t.actions.does(Do::PlaceFiles), "Move to Folder…"),
                 (t.actions.does(Do::SetPriority), "Priority: High"),
                 (t.actions.does(Do::SetPriority), "Priority: Normal"),
                 (t.actions.does(Do::SetPriority), "Priority: Low"),

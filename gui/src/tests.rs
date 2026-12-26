@@ -32,6 +32,7 @@ mod reach;
 mod renaming;
 mod resuming;
 mod reveal_destination;
+mod rows;
 mod sentences;
 mod settings;
 mod shaped;
@@ -2471,11 +2472,11 @@ fn a_row_offers_show_context_menu() {
         }
         v["children"].as_array()?.iter().find_map(|c| node(c, role, key))
     }
-    let tree = rt.accessibility_json();
+    let tree = serde_json::from_str(&rt.accessibility_json().to_string()).expect("JSON");
     let row = node(&tree, "row", "1").expect("row 1 in the accessibility tree");
     let actions = row["actions"].as_array().expect("its actions");
     assert!(actions.iter().any(|a| a == "context-menu"), "Show Context Menu: {actions:?}");
-    assert!(rt.accessibility_action("1", rune::accesskit::Action::ShowContextMenu, None));
+    assert!(rt.accessibility_action("1", rune::rune_a11y::Action::ShowContextMenu, None));
     settle(&mut rt);
     assert!(drawn_menu(&rt, "row-menu").is_some(), "the row's menu");
     assert_eq!(selected_torrents(&rt.state.table), [1]);

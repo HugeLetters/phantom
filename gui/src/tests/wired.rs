@@ -107,14 +107,14 @@ fn slot(place: Place) -> crate::ui::blocks::Button {
                     // The press on the slab, as the wiring would, and on the decoration too.
                     Place::Own => wiring
                         .attach_with(slab, Attach { key: false, press: false, ..Attach::ALL })
-                        .on_press_handler(wiring.press().expect("the button has a press")),
+                        .on_press(wiring.press().expect("the button has a press")),
                     _ => wiring.attach(slab),
                 };
                 let decoration = el().absolute(0.0, 0.0).size(DECOR, SLAB.1).fill(Color::BLACK);
                 let whole = el()
                     .size(DECOR + SLAB.0, SLAB.1)
                     .child(match place {
-                        Place::Own => decoration.on_press_handler(wiring.press().expect("the button has a press")),
+                        Place::Own => decoration.on_press(wiring.press().expect("the button has a press")),
                         _ => decoration,
                     })
                     .child(part.absolute(DECOR, 0.0));
@@ -134,7 +134,7 @@ fn kit_button<S: 'static>(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
     if b.icon.is_some() && b.label.is_empty() {
         return crate::ui::button_phantom(ui, b, wiring);
     }
-    let button = rune_kit::Button::new(b.label).disabled(b.flags.disabled).on_press_tx(wiring.on_press::<S>());
+    let button = rune_kit::Button::new(b.label).disabled(b.flags.disabled).on_press(wiring.on_press::<S>());
     wiring.hand_over(button.build(ui.tokens()))
 }
 
@@ -1118,10 +1118,11 @@ fn in_every_style_a_row_says_its_place_in_the_list_and_its_own_box() {
                 rt.pointer_move(x + w / 2.0, y + h / 2.0);
                 rt.frame(FRAME);
             }
-            let tree = rt.accessibility_json();
+            let tree = serde_json::from_str(&rt.accessibility_json().to_string()).expect("JSON");
             let row = row(&tree).expect("the row is told");
             assert_eq!(row["position"], 2, "{}", style.id());
-            assert_eq!(row["bounds"], serde_json::json!([x, y, w, h]), "{}: hovered for {frames} frames", style.id());
+            let bounds: Vec<f32> = row["bounds"].as_array().expect("a box").iter().map(|n| n.as_f64().unwrap() as f32).collect();
+            assert_eq!(bounds, [x, y, w, h], "{}: hovered for {frames} frames", style.id());
         }
     }
 }
@@ -1711,7 +1712,7 @@ fn phantom_thieves_choice_of_two_is_two_named_options_to_the_keys_and_a_screen_r
     fn node<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
         if v["key"] == key { Some(v) } else { v["children"].as_array()?.iter().find_map(|c| node(c, key)) }
     }
-    let tree = rt.accessibility_json();
+    let tree = serde_json::from_str(&rt.accessibility_json().to_string()).expect("JSON");
     let group = node(&tree, "two").unwrap_or_else(|| panic!("the group is read out: {tree}"));
     let heard: Vec<_> = group["children"]
         .as_array()
@@ -1720,10 +1721,10 @@ fn phantom_thieves_choice_of_two_is_two_named_options_to_the_keys_and_a_screen_r
         .map(|c| (c["key"].as_str(), c["children"].as_array().map_or(0, Vec::len)))
         .collect();
     assert_eq!(heard, [(Some("two-sRGB"), 0), (Some("two-P3"), 0)], "{group}");
-    assert!(rt.accessibility_action("two-P3", rune::accesskit::Action::Click, None), "a screen reader picks P3");
+    assert!(rt.accessibility_action("two-P3", rune::rune_a11y::Action::Click, None), "a screen reader picks P3");
     rt.frame(FRAME);
     assert!(!rt.state.first);
-    assert!(rt.accessibility_action("two-sRGB", rune::accesskit::Action::Click, None), "and sRGB");
+    assert!(rt.accessibility_action("two-sRGB", rune::rune_a11y::Action::Click, None), "and sRGB");
     rt.frame(FRAME);
     assert!(rt.state.first);
     rt.state.picks = 0;
@@ -1745,7 +1746,7 @@ fn phantom_thieves_choice_of_two_is_two_named_options_to_the_keys_and_a_screen_r
     assert_eq!(rt.state.picks, 6);
     tap(&mut rt, Key::Home);
     assert_eq!((rt.state.first, rt.state.picks), (true, 6), "the first option, chosen, stays so");
-    assert!(rt.accessibility_action("two-sRGB", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("two-sRGB", rune::rune_a11y::Action::Click, None));
     rt.frame(FRAME);
     assert_eq!((rt.state.first, rt.state.picks), (true, 6), "a screen reader picking the one chosen changes nothing");
     // Either end of it, as the switch.

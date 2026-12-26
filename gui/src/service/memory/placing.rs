@@ -1,6 +1,6 @@
 //! The fake's Place (#358), as the engine's: Move to Folder… and Rename… of files inside a torrent's
 //! own folder. An action on the undo stack, decided as it starts and refused as the engine refuses
-//! it: by its lifecycle, for a torrent of one file (its Rename is the torrent's), for a file's own
+//! it: by its lifecycle, for a torrent that is a file (its Rename is the torrent's), for a file's own
 //! path in another case, for two files at one path or one on another's way, now or once placed
 //! (`proto::layout::place`: a swap or a chain), and by the move ladder (`lifecycle::moving::ladder`)
 //! for what's at a new path on the pretend disk ([`taken_on_disk`](MemoryService::taken_on_disk)):
@@ -42,7 +42,7 @@ impl MemoryService {
         let names: Vec<String> =
             files.iter().filter(|f| to.contains_key(&f.index)).map(|f| f.path.to_string_lossy().into_owned()).collect();
         let not_placed = |why| TorrentRefusal::NotPlaced { files: names.clone(), why };
-        if files.len() < 2 {
+        if self.is_file(id) {
             return Err(not_placed(NotPlaced::OneFile));
         }
         let now: Moves = files.iter().map(|f| (f.index, f.path.clone())).collect();
@@ -128,7 +128,7 @@ impl MemoryService {
     /// many things are directly in it. The pretend disk has no symlinks or other volumes.
     pub(super) fn folders_for(&self, id: TorrentId) -> Result<Vec<proto::FolderOnDisk>, TorrentRefusal> {
         let files = self.files.get(&id).ok_or(TorrentRefusal::NotInList)?;
-        if files.len() < 2 {
+        if self.is_file(id) {
             return Err(TorrentRefusal::NotPlaced { files: Vec::new(), why: NotPlaced::OneFile });
         }
         let folder = self.place(id);
@@ -225,7 +225,7 @@ mod tests {
     }
 
     /// As the engine refuses it: onto another file's path or a swap (SamePath), under a file
-    /// (OnTheWay), its own path in another case, and a torrent of one file. Nothing moves.
+    /// (OnTheWay), its own path in another case, and a torrent that is a file. Nothing moves.
     #[test]
     fn refused_as_the_engine_refuses_it() {
         let mut fake = show();

@@ -49,7 +49,7 @@ async fn a_stop_waits_for_the_add_it_aborts() {
     };
     let add_into: super::super::actor::AddInto = {
         let held = held.clone();
-        Arc::new(move |_session, _id, _add, _destination, _download_dir, _guard| {
+        Arc::new(move |_session, _id, _add, _destination, _guard| {
             let held = held.clone();
             Box::pin(async move {
                 let _slow = SlowDrop(held.clone());
