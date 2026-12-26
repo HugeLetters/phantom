@@ -86,7 +86,8 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
     // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
     let shown = (ease_out(u / 0.06) * (1.0 - gone)).max(0.001);
     let el = el.child(sheet).opacity(shown).instant_changes().pixel_snap(false);
-    match kind {
+    // In a box of its own, whose scale is what it hangs on's: a dialog that opens carries its popups along.
+    let el = match kind {
         // It grows from its tail's tip, near its left end, or from its middle.
         Float::Popover { tail } => {
             let (x, y) = if tail { (0.06, 1.0) } else { (0.5, 0.5) };
@@ -96,7 +97,8 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
             let to_go = 1.0 - snap(u / 0.26);
             el.origin(0.1, 0.0).offset(0.0, -6.0 * to_go).rotate(TILT - 0.06 * to_go)
         }
-    }
+    };
+    rune::el().child(el)
 }
 
 fn ease_out(x: f32) -> f32 {

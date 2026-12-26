@@ -21,7 +21,7 @@ pub(super) struct Exits(RefCell<Vec<Exit>>);
 
 struct Exit {
     key: String,
-    /// The modal it's over, by its [`Hung`](super::layer::Hung)'s key: it leaves over that one, not under it.
+    /// The modal it hangs on ([`Exits::hang`]): it leaves over that one, not under it.
     over: Option<String>,
     draw: Rc<dyn Fn(f32) -> Vec<El>>,
     takes: f32,
@@ -34,6 +34,17 @@ struct Exit {
     at: f64,
 }
 
+impl Exits {
+    /// Says that `els`, keyed as their exits are, hang on `modal` in this view.
+    pub(super) fn hang(&self, els: &[El], modal: &str) {
+        for e in self.0.borrow_mut().iter_mut() {
+            if els.iter().any(|el| el.key_ref() == Some(&*e.key)) {
+                e.over = Some(modal.to_owned());
+            }
+        }
+    }
+}
+
 impl Ui {
     /// What `draw` returns, over the page (a dialog, a menu), with an exit of `takes` seconds: once the
     /// view no longer calls this for `key`, the window's [`Ui::root`] draws it from `draw` as it was
@@ -42,12 +53,6 @@ impl Ui {
     ///
     /// The first call of `draw` is the one that's shown; any later one is its leaving.
     pub fn with_exit(&self, key: &str, takes: f32, draw: impl Fn(f32) -> Vec<El> + 'static) -> Vec<El> {
-        self.with_exit_over(key, takes, None, draw)
-    }
-
-    /// [`Self::with_exit`] of what's over the modal `over` ([`Ui::modal_open`]), if one is open: it leaves over
-    /// it too. If that modal goes first, it goes with it, as what hangs on it does ([`super::layer`]).
-    pub(super) fn with_exit_over(&self, key: &str, takes: f32, over: Option<String>, draw: impl Fn(f32) -> Vec<El> + 'static) -> Vec<El> {
         let exits = self.locals.exits();
         if self.reduced_motion() {
             exits.0.borrow_mut().retain(|e| e.key != key);
@@ -59,11 +64,11 @@ impl Ui {
         let gone = match kept.iter_mut().find(|e| e.key == key) {
             Some(e) => {
                 let gone = (e.gone - (at - e.at) as f32 / e.takes).max(0.0);
-                *e = Exit { key: std::mem::take(&mut e.key), over, draw: draw.clone(), takes, gone, shown, leaving: false, at };
+                *e = Exit { key: std::mem::take(&mut e.key), over: None, draw: draw.clone(), takes, gone, shown, leaving: false, at };
                 gone
             }
             None => {
-                kept.push(Exit { key: key.to_owned(), over, draw: draw.clone(), takes, gone: 0.0, shown, leaving: false, at });
+                kept.push(Exit { key: key.to_owned(), over: None, draw: draw.clone(), takes, gone: 0.0, shown, leaving: false, at });
                 0.0
             }
         };
@@ -75,7 +80,7 @@ impl Ui {
     }
 
     /// What this view no longer shows and is still on its way out, for the window's root: each drawing, and
-    /// the modal it's over.
+    /// the modal it hung on.
     pub(super) fn leaving(&self) -> Vec<(Option<String>, El)> {
         let exits = self.locals.exits();
         let (now, view, reduced) = (self.locals.now(), self.locals.view(), self.reduced_motion());

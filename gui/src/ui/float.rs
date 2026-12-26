@@ -136,9 +136,9 @@ impl Ui {
             // focus back at once, and it may leave beside another of its name.
             Some(takes) => {
                 let (open, name) = (Cell::new(true), id.clone());
-                self.with_exit_over(&id, takes, self.modal_open(), move |gone| {
-                    let place = if open.take() { "open" } else { "leaving" };
-                    let whole = el().key(format!("{name}\u{0}{place}")).absolute(0.0, 0.0).w_full().h_full();
+                self.with_exit(&id, takes, move |gone| {
+                    let key = if open.take() { name.clone() } else { format!("{name}\u{0}leaving") };
+                    let whole = el().key(key).absolute(0.0, 0.0).w_full().h_full();
                     vec![whole.children(draw(gone)).transition(Transition::none())]
                 })
             }

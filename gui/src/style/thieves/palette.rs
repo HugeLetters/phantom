@@ -112,9 +112,9 @@ pub fn raised_muted() -> Color {
 pub fn slip_muted() -> Color {
     hex("#555555")
 }
-/// What's wrong, on it: [`error`] is too light there.
+/// What's wrong, on it: [`error`] is too light there, and letters in [`red`] are just short of readable.
 pub fn error_on_paper() -> Color {
-    red()
+    hex("#dc0011")
 }
 /// The lines over the window behind a dialog.
 pub fn scrim_lines() -> Color {

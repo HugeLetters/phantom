@@ -400,7 +400,15 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
         if ratio < 4.5 && !approved {
             wrong.push(format!("{text:?} is {ratio:.1}, {ink:?} on {behind:?}: {}", tail(&e.path)));
         }
-        if bare_rows.len() > 1 {
+        // A slip lies tilted: the upright box round its words reaches past its corners.
+        let mut above = Some(e);
+        let tilted = std::iter::from_fn(|| {
+            let at = above?;
+            above = at.parent.map(|i| &elements[i]);
+            Some(at)
+        })
+        .any(|at| at.trace_name == Some(Ground::Slip.mark()));
+        if bare_rows.len() > 1 && !tilted {
             wrong.push(format!("{text:?} has {bare} points of bare poster in its box: {}", tail(&e.path)));
         }
     }

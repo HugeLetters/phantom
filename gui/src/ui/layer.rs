@@ -89,13 +89,6 @@ impl Ui {
         (built.to, built.hung) = (layer.len(), hung);
     }
 
-    /// The topmost modal so far, for what's pushed after it ([`Ui::with_exit_over`]), in a look whose modals
-    /// have an exit.
-    pub(super) fn modal_open(&self) -> Option<String> {
-        let modals = self.locals.modals().0.borrow();
-        modals.hung.as_ref().filter(|_| modals.view == Some(self.locals.view())).map(|hung| hung.key.clone())
-    }
-
     /// The scrim, which stays as it is from the first modal to the last.
     fn scrim(&self, data: &SurfaceData) -> Vec<El> {
         let surface = &self.blocks.surface;
@@ -117,7 +110,9 @@ impl Ui {
         if let Some(hung) = modals.hung.as_ref().filter(|_| shown) {
             // What leaves over a modal that isn't the topmost any more is that one's to draw, as it leaves.
             let over = over.into_iter().filter(|(over, _)| over.as_ref() == Some(&hung.key)).map(|(_, el)| el);
-            hung.els.replace(over.chain(overlays.split_off(modals.to)).collect());
+            let open = overlays.split_off(modals.to);
+            self.locals.exits().hang(&open, &hung.key);
+            hung.els.replace(over.chain(open).collect());
             overlays.push(hung.draw());
         }
         let under = if shown { modals.from } else { 0 };

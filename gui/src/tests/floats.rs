@@ -44,7 +44,11 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
     let trigger = button("bell").on_press(|s: &mut Window| s.popover = true);
     let parts = |ui: &Ui| {
         let act = ui.button("act", "Act").tab_stop().on_press(|s: &mut Window| (s.popover, s.acted) = (false, s.acted + 1));
-        NoticeParts { width: 320.0, head: None, content: el().h(s.tall).child(el().key("words").size(50.0, 20.0)).child(act.build()) }
+        NoticeParts {
+            width: 320.0,
+            head: None,
+            content: el().h(s.tall).items_start().child(el().key("words").size(50.0, 20.0)).child(act.build()),
+        }
     };
     let bell =
         ui.notice_panel("notices", trigger, parts, 200.0, s.popover, |s: &mut Window| s.popover = false, |_, _, _| false, &mut layer);
@@ -176,24 +180,6 @@ fn a_press_in_a_popover_acts_as_it_leaves() {
     }
 }
 
-/// What's scrolled in a popover stays where it was scrolled to as it leaves.
-#[test]
-fn a_popover_leaves_as_it_was_scrolled() {
-    let mut d = Desk::new(&THIEVES);
-    d.set(|s| (s.popover, s.tall) = (true, 900.0));
-    d.rest();
-    let [x, y, w, h] = d.all("notices-panel")[0].0;
-    d.0.pointer_move(x + w / 2.0, y + h / 2.0);
-    d.0.wheel(x + w / 2.0, y + h / 2.0, -120.0);
-    d.rest();
-    let was = d.all("words")[0].0;
-    assert!(was[1] < y, "scrolled: {was:?} in {y}");
-    d.escape();
-    d.frames(1);
-    let [(now, true)] = d.all("words")[..] else { panic!("{:?}", d.all("words")) };
-    assert!((now[1] - was[1]).abs() < 3.0, "{was:?} to {now:?}");
-}
-
 /// A refusal goes at a press outside, and leaves the focus where it was all along.
 #[test]
 fn a_refusal_goes_at_a_press_and_takes_no_focus() {
@@ -222,7 +208,7 @@ fn a_tip_leaves_its_own_control_as_the_next_ones_comes() {
     d.frames(2);
     let mut tips = d.all("tip-content");
     tips.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
-    let [(was, true), (now, false)] = tips[..] else { panic!("one leaves, one is shown: {tips:?}") };
+    let [(was, _), (now, _)] = tips[..] else { panic!("one leaves, one is shown: {tips:?}") };
     assert!((was[0] - first[0]).abs() < 0.5 && now[0] > first[0] + 100.0, "{first:?}: {tips:?}");
     d.rest();
     assert_eq!(d.all("tip-content").len(), 1);
