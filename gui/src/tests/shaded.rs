@@ -1,0 +1,127 @@
+//! How much Rune shades for a frame of Phantom Thieves (#1433): every pixel of the box around each thing it draws. The
+//! graphics chip's time follows it, about 1.3 ms for each time over a window of 960 by 1067 points on an M3, and a frame has
+//! 16.7. A long diagonal drawn as one line, or a large torn shape filled as one, shades the window over again:
+//! `style/thieves/cut.rs` draws them in pieces.
+
+use rune::render::{Instance, KIND_LAYER_END};
+use rune::{Env, Runtime};
+
+use super::progress::in_style;
+use super::{FRAME, wait};
+use crate::model::Phantom;
+use crate::model::opening::{Item, OpenMany, What};
+use crate::model::settings::SettingsWindow;
+use crate::platform::Show;
+use crate::style::ThemeHalf;
+use crate::style::theme::Appearance;
+use crate::style::thieves::THIEVES;
+use crate::{poll, scenes, views};
+
+const SIZE: (f32, f32) = (960.0, 1067.0);
+
+/// How much of the window one thing shades.
+fn area(i: &Instance, (w, h): (f32, f32)) -> Option<f32> {
+    let (w, h) = (w * 2.0, h * 2.0);
+    let [x0, y0, x1, y1] = i.quad_bounds().filter(|_| i.params[1] != KIND_LAYER_END)?;
+    let across = x1.min(i.clip[2]).min(w) - x0.max(i.clip[0]).max(0.0);
+    let down = y1.min(i.clip[3]).min(h) - y0.max(i.clip[1]).max(0.0);
+    Some(across.max(0.0) * down.max(0.0) / (w * h))
+}
+
+/// How many times over the frame's things shade the window, and how many things there are.
+pub(super) fn shaded<S: 'static>(rt: &Runtime<S>, size: (f32, f32)) -> (f32, usize) {
+    (rt.instances.iter().filter_map(|i| area(i, size)).sum(), rt.instances.len())
+}
+
+fn main_window(scene: &str) -> Runtime<Phantom> {
+    let mut s = Phantom::new(crate::headless_service());
+    (scenes::MAIN.iter().find(|(name, _)| *name == scene).expect("a scene").1)(&mut s);
+    let mut rt = Runtime::new(s, views::view, SIZE, Env { system_dark: true, scale: 2.0 });
+    rt.poll = Some(poll);
+    in_style(&mut rt, &THIEVES);
+    rt.window_focus(true);
+    wait(&mut rt, 1.0);
+    rt
+}
+
+fn settings_window(make: fn(&mut SettingsWindow)) -> Runtime<SettingsWindow> {
+    let mut s = SettingsWindow::detached();
+    make(&mut s);
+    // A test finds no style that's only begun by its name, as the scenes do.
+    for half in Appearance::BOTH {
+        s.looks.borrow_mut().set(half, ThemeHalf::defaults(&THIEVES));
+    }
+    let mut rt = Runtime::new(s, views::settings::view, crate::SETTINGS_SIZE, Env { system_dark: true, scale: 2.0 });
+    rt.poll = Some(crate::settings_poll);
+    wait(&mut rt, 1.0);
+    rt
+}
+
+fn open_dialog(rt: &mut Runtime<Phantom>) {
+    let item = |n| Item { path: format!("/srv/Season/Episode {n}.mkv").into(), of: Some(n), unfinished: None, how: Show::Open };
+    rt.update(|s, _| s.open_many = Some(OpenMany { what: What::Torrents, items: (1..=12).map(item).collect() }));
+}
+
+#[test]
+fn a_page_shades_the_window_a_few_times_over() {
+    let rt = main_window("thieves");
+    let (times, things) = shaded(&rt, SIZE);
+    println!("page: {times:.1} windows, {things} things");
+    assert!(times < 6.0, "the page shades {times:.1} windows");
+}
+
+/// Every frame of a dialog's opening, and of it open.
+#[test]
+fn a_dialog_opens_without_shading_the_window_over_and_over() {
+    let mut rt = main_window("thieves");
+    open_dialog(&mut rt);
+    for frame in 0..30 {
+        rt.frame(FRAME);
+        let (times, things) = shaded(&rt, SIZE);
+        println!("dialog, frame {frame}: {times:.1} windows, {things} things");
+        assert!(times < 12.0, "frame {frame} shades {times:.1} windows");
+    }
+}
+
+#[test]
+fn settings_shade_the_window_a_few_times_over() {
+    for (scene, make) in scenes::SETTINGS.iter().filter(|(name, _)| name.contains("thieves")) {
+        let rt = settings_window(*make);
+        let (times, things) = shaded(&rt, crate::SETTINGS_SIZE);
+        println!("{scene}: {times:.1} windows, {things} things");
+        assert!(times < 18.0, "{scene} shades {times:.1} windows");
+    }
+}
+
+/// What a frame is made of, the largest first: run it to see where a window's shading goes.
+#[test]
+#[ignore = "prints, checks nothing"]
+fn what_is_shaded() {
+    for scene in ["thieves", "thieves-notices", "thieves-details"] {
+        parts(scene, &main_window(scene), SIZE);
+    }
+    let mut rt = main_window("thieves");
+    open_dialog(&mut rt);
+    for _ in 0..12 {
+        rt.frame(FRAME);
+    }
+    parts("a dialog opening", &rt, SIZE);
+    for (scene, make) in scenes::SETTINGS.iter().filter(|(name, _)| ["settings-thieves", "thieves-settings-theme"].contains(name)) {
+        parts(scene, &settings_window(*make), crate::SETTINGS_SIZE);
+    }
+}
+
+fn parts<S: 'static>(name: &str, rt: &Runtime<S>, size: (f32, f32)) {
+    let mut by = std::collections::BTreeMap::<(String, [u32; 4]), (usize, f32)>::new();
+    for i in &rt.instances {
+        let Some(area) = area(i, size) else { continue };
+        let sum = by.entry((format!("{:?}", i.kind()), i.fill.map(|c| (c * 100.0) as u32))).or_default();
+        *sum = (sum.0 + 1, sum.1 + area);
+    }
+    let mut by: Vec<_> = by.into_iter().collect();
+    by.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
+    println!("{name}: {:.1} windows", shaded(rt, size).0);
+    for ((kind, color), (n, area)) in by.into_iter().take(14) {
+        println!("  {area:.2}  {n} × {kind} {color:?}");
+    }
+}

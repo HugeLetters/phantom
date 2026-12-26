@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use rune::{El, Shape, canvas, el};
 
+use super::cut::Cut;
 use super::palette::{black, paper};
 use crate::ui::{PageCut, PageCutData, Ui};
 
@@ -94,9 +95,9 @@ impl Edge {
         let sides = [[b, a], [c, d]];
         let shape = sides.iter().fold(shape, |shape, side| {
             let [right, below] = SHADOW;
-            shape.fill(strip(*side, right, [THICK / 2.0, THICK + below]), black())
+            shape.cut(strip(*side, right, [THICK / 2.0, THICK + below]), black())
         });
-        sides.iter().fold(shape, |shape, side| shape.fill(strip(*side, 0.0, [0.0, THICK]), paper()))
+        sides.iter().fold(shape, |shape, side| shape.cut(strip(*side, 0.0, [0.0, THICK]), paper()))
     }
 }
 
@@ -109,7 +110,7 @@ fn strip([start, end]: [[f32; 2]; 2], right: f32, [top, foot]: [f32; 2]) -> Vec<
 fn draw(_: &Ui, d: &PageCutData) -> Vec<El> {
     let ([w, _], edge) = (d.window, Edge::new(d.window[0], d.tabs));
     // Any color erases, being opaque.
-    let away = edge.above().into_iter().fold(Shape::new(), |shape, above| shape.fill(above, black()));
+    let away = edge.above().into_iter().fold(Shape::new(), |shape, above| shape.cut(above, black()));
     let drawn = |drawing: El| drawing.size(w, BAND).absolute(0.0, 0.0).instant_changes().inert().a11y_hidden();
     let mut all = vec![d.erases(drawn(canvas(away)).key("cut-away"))];
     if d.past {

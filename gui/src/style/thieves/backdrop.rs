@@ -9,6 +9,7 @@
 
 use rune::{Color, El, Shape, canvas, canvas_with};
 
+use super::cut::{Cut, part, strips};
 use super::palette::{black, paper, poster_red, poster_shade, shard};
 use super::paper::{Edge, Outline, Paper, RIM as PAPER_RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved, noise};
@@ -35,7 +36,7 @@ const FOOT: f32 = 31.0;
 pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
         // The black under all of it is the black shard; the rest of the poster covers the stars that reach past it.
-        Backing::Window(_) => el.fill(black()).child(stars(ui, SHARD)).child(kept(ui, d.key, poster)),
+        Backing::Window(_) => el.fill(black()).child(stars(ui, SHARD)).child(poster(ui, d.key)),
         // Where the pane lands between two pixels, as in a resize, it's drawn there: rounded, its top and its
         // height would go apart, and its bends tremble.
         Backing::Panel(place) => {
@@ -79,7 +80,7 @@ pub(super) fn under(shape: Shape, w: f32, h: f32) -> El {
 /// The plate `q` in its rim.
 pub(super) fn plated(shape: Shape, q: &[[f32; 2]], fill: Color) -> Shape {
     let [rim, edge] = RIM;
-    shape.fill(inflate(q, edge), black()).fill(inflate(q, rim), paper()).fill(q.to_vec(), fill)
+    shape.cut(inflate(q, edge), black()).cut(inflate(q, rim), paper()).cut(q.to_vec(), fill)
 }
 
 /// Where the off-white shard ends and the black one begins, at the window's top and at its foot, in its widths.
@@ -87,14 +88,25 @@ const SHARD: [f32; 2] = [0.655, 0.335];
 
 /// The poster, but for the black shard: the wall with two broad cuts a shade deeper, the off-white shard
 /// down the middle, and a thin strip of it to its left.
-fn poster(w: f32, h: f32) -> Shape {
-    let at = |points: [[f32; 2]; 4]| points.map(|[x, y]| [x * w, y * h]).to_vec();
-    Shape::new()
-        .fill(at([[0.0, 0.0], [0.60, 0.0], [0.26, 1.0], [0.0, 1.0]]), poster_red())
-        .fill(at([[0.0, 0.10], [0.20, 0.0], [0.27, 0.0], [0.0, 0.42]]), poster_shade())
-        .fill(at([[0.0, 0.72], [0.17, 0.55], [0.13, 1.0], [0.0, 1.0]]), poster_shade())
-        .fill(at([[0.50, 0.0], [SHARD[0], 0.0], [SHARD[1], 1.0], [0.115, 1.0]]), shard())
-        .fill(at([[0.485, 0.0], [0.492, 0.0], [0.098, 1.0], [0.082, 1.0]]), shard())
+fn poster(ui: &Ui, key: &str) -> El {
+    let (w, h) = ui.window_size().unwrap_or((960.0, 600.0));
+    let kept = ui.local::<Option<(f32, f32, El)>>(&format!("{key}\u{0}poster"));
+    let mut kept = kept.borrow_mut();
+    if let Some((_, _, poster)) = kept.as_ref().filter(|(was_w, was_h, _)| (*was_w, *was_h) == (w, h)) {
+        return poster.clone();
+    }
+    let shards = [
+        ([[0.0, 0.0], [0.60, 0.0], [0.26, 1.0], [0.0, 1.0]], poster_red()),
+        ([[0.0, 0.10], [0.20, 0.0], [0.27, 0.0], [0.0, 0.42]], poster_shade()),
+        ([[0.0, 0.72], [0.17, 0.55], [0.13, 1.0], [0.0, 1.0]], poster_shade()),
+        ([[0.50, 0.0], [SHARD[0], 0.0], [SHARD[1], 1.0], [0.115, 1.0]], shard()),
+        ([[0.485, 0.0], [0.492, 0.0], [0.098, 1.0], [0.082, 1.0]], shard()),
+    ];
+    let shards = shards.map(|(points, color)| (points.map(|[x, y]| [x * w, y * h]), color));
+    let draw = |shape, between| shards.iter().fold(shape, |shape: Shape, (points, color)| shape.fill(part(points, between), *color));
+    let poster = behind(rune::el().size(w, h).pin(Some(0.0), Some(0.0), None, None).children(strips([w, h], 64.0, draw)));
+    *kept = Some((w, h, poster.clone()));
+    poster
 }
 
 /// The status bar's black in its box, which ends at the window's sides and foot: a slab whose top steps up
@@ -105,8 +117,8 @@ fn foot(w: f32, h: f32) -> Shape {
     // Two pieces: a step in one outline isn't convex.
     [(edge, black()), (rim, paper()), (0.0, black())].into_iter().fold(Shape::new(), |shape, (up, color)| {
         shape
-            .fill(vec![[0.0, h - 32.0 - up], [w * 0.31, h - 34.0 - up], [w * 0.31, h], [0.0, h]], color)
-            .fill(vec![[w * 0.305, h - 37.0 - up], [w, h - 34.0 - up], [w, h], [w * 0.30, h]], color)
+            .cut(vec![[0.0, h - 32.0 - up], [w * 0.31, h - 34.0 - up], [w * 0.31, h], [0.0, h]], color)
+            .cut(vec![[w * 0.305, h - 37.0 - up], [w, h - 34.0 - up], [w, h], [w * 0.30, h]], color)
     })
 }
 
@@ -137,7 +149,7 @@ fn pane(place: PanelPlace, w: f32, h: f32) -> Paper {
 fn sheet(outline: &Outline) -> Shape {
     let [rim, edge] = PANE_RIM;
     // The black under the rim's middle, then a band down each side: the black line, a little of it under the rim.
-    let sheet = Shape::new().fill(inflate(&outline.face, rim / 2.0), black());
+    let sheet = Shape::new().cut(inflate(&outline.face, rim / 2.0), black());
     let sheet = Side::ALL.into_iter().fold(sheet, |sheet, side| outline.band(sheet, side, [rim - 1.0, edge], black()));
     Side::ALL.into_iter().fold(sheet, |sheet, side| outline.band(sheet, side, [0.0, rim], paper()))
 }
@@ -158,7 +170,7 @@ fn row(w: f32, h: f32, seed: u32) -> [[f32; 2]; 4] {
 /// The off-white band under a list's column titles, `w` × `h` its whole line, cut as in the picture that was
 /// approved. Its ends lean so little that the first title and the last lie whole on it.
 fn header(w: f32, h: f32) -> Shape {
-    Shape::new().fill(header_band(w, h).to_vec(), paper())
+    Shape::new().cut(header_band(w, h).to_vec(), paper())
 }
 
 fn header_band(w: f32, h: f32) -> [[f32; 2]; 4] {
@@ -168,7 +180,7 @@ fn header_band(w: f32, h: f32) -> [[f32; 2]; 4] {
 /// The off-white plate of a heading that lies on the window, and its shadow.
 pub(super) fn tag(w: f32, h: f32) -> Shape {
     let q = [[0.0, -0.5], [w + 4.0, -4.5], [w - 3.0, h + 1.5], [5.0, h + 3.5]];
-    Shape::new().fill(moved(&q, 3.5, 3.5), black()).fill(q.to_vec(), paper())
+    Shape::new().cut(moved(&q, 3.5, 3.5), black()).cut(q.to_vec(), paper())
 }
 
 /// The black plate of a line that lies on the window.

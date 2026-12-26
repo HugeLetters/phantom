@@ -39,6 +39,7 @@ mod reveal_destination;
 mod rows;
 mod sentences;
 mod settings;
+mod shaded;
 mod shaped;
 mod signs;
 mod skipping;
