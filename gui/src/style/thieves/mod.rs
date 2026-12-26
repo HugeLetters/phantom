@@ -1,7 +1,7 @@
 //! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
-//! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its texts, the poster behind its
-//! windows with their panels and plates, what floats over them, and a band tall enough for the
+//! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, the ghost in its status bar, its
+//! texts, the poster behind its windows with their panels and plates, what floats over them, and a band tall enough for the
 //! button to swell and tilt in. Everything else is still Phantom's, its parent, drawn dark in Light and in Dark:
 //! its one setting is [`POWER_SAVING`]. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
@@ -16,6 +16,7 @@ mod divider;
 pub(crate) mod field;
 mod float;
 pub mod fonts;
+mod ghost;
 mod highlight;
 mod icon_button;
 mod icons;
@@ -120,6 +121,7 @@ impl Style for Thieves {
                 backdrop: Some(Backdrop { draw: Rc::new(backdrop::backdrop), exit: Some(float::CLOSES) }),
                 divider: Some(Rc::new(divider::divider)),
                 page_cut: Some(page_cut::block()),
+                status_dot: Some(Rc::new(ghost::ghost)),
                 ..Default::default()
             },
             grounds: Grounds {
@@ -150,6 +152,7 @@ impl Style for Thieves {
                 note: float::NOTE,
                 field_text: field::TEXT,
                 field_margin: field::MARGIN,
+                status_mark_over: ghost::OVER,
                 ..parent.spacing
             },
             screens: Default::default(),
