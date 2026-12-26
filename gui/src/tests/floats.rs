@@ -2,7 +2,7 @@
 //! Phantom Thieves, whose floats have an exit of their own: what closes each kind, where the focus goes, and
 //! what's left to see and to press as it leaves.
 
-use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el, row};
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Transition, col, el, row};
 
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::THIEVES;
@@ -56,7 +56,9 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
     if let Some(at) = s.tip {
         ui.tooltip_below("tip", at, "Why", &mut layer);
     }
-    let controls = s.controls.then(|| row().gap(60.0).child(button("one")).child(button("two")));
+    // They go at once, with no fade that keeps them a while.
+    let control = |key| button(key).transition(Transition::none());
+    let controls = s.controls.then(|| row().gap(60.0).child(control("one")).child(control("two")).transition(Transition::none()));
     let page = col().w_full().h_full().on_press(|s: &mut Window| s.under += 1);
     ui.root(page.child(add).child(el().h(40.0)).children(controls).child(el().h(160.0)).child(bell), layer)
 }
@@ -121,6 +123,13 @@ impl Desk {
     /// Each element keyed so, still there or leaving: its rect, and whether it's inert.
     fn all(&self, key: &str) -> Vec<([f32; 4], bool)> {
         self.0.elements().into_iter().filter(|e| e.key.as_deref() == Some(key)).map(|e| (e.rect, e.inert || e.exiting)).collect()
+    }
+
+    /// What's painted near the left end of `rect`, clear of its words.
+    fn drawn(&mut self, [x, y, _, h]: [f32; 4]) -> [u8; 4] {
+        let picture = self.0.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+        let at = ((y + h / 2.0) as usize * picture.size().0 as usize + x as usize + 5) * 4;
+        picture.rgba()[at..at + 4].try_into().expect("a point")
     }
 
     fn focused(&self) -> String {
@@ -221,10 +230,12 @@ fn a_tip_outlives_its_control() {
     d.set(|s| s.tip = Some("two"));
     d.rest();
     let [(was, _)] = d.all("tip-content")[..] else { panic!("one tip") };
+    let nothing = Desk::new(&THIEVES).drawn(was);
     d.set(|s| (s.tip, s.controls) = (None, false));
     for frame in 0..5 {
         let [(now, true)] = d.all("tip-content")[..] else { panic!("frame {frame}: {:?}", d.all("tip-content")) };
         assert!((0..4).all(|i| (was[i] - now[i]).abs() < 0.5), "frame {frame}: {was:?} to {now:?}");
+        assert_ne!(d.drawn(was), nothing, "frame {frame}: it's there to see");
         d.frames(1);
     }
     d.rest();
