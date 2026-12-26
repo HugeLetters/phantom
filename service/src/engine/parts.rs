@@ -15,8 +15,9 @@
 //! - In memory each log is only an index of its records (a later one wins), never the bytes.
 //! - A log is loaded at its first use: a torn last record is cut off (it was never acknowledged); one
 //!   that can't be read is [damaged](damaged), and dealt with at a start, before any torrent is added.
-//! - [Written in](Parts::write_into): every range into the file, the file synced, then the log
-//!   deleted and its folder synced. A crash in between writes the same bytes again next time.
+//! - [Written in](Parts::write_some) some at a time: ranges into the file, the file synced, then those out of the
+//!   index; with none left, the log deleted and its folder synced. A crash in between writes the same bytes again
+//!   next time.
 //!
 //! A leaf lock: taken under a file's slot, nothing is taken under it.
 
@@ -24,9 +25,16 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use super::storage::STEP;
 use crate::platform::fs::FileExt;
+
+/// For a test: how many times some kept bytes were written into a file, and how long each such write takes more,
+/// in milliseconds, as on a slow drive.
+#[cfg(test)]
+pub static WRITTEN_IN: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) =
+    (std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0));
 
 const MAGIC: &[u8; 8] = b"PHPARTS1";
 /// A record's head: its offset and length.
@@ -44,9 +52,9 @@ pub(super) struct Parts {
     /// `parts/<info_hash>`; `None` keeps nothing (a write aside fails).
     dir: Option<PathBuf>,
     logs: Mutex<Logs>,
-    /// Where a test stops [`Parts::write_into`], as a crash would.
+    /// Where a test stops [`Parts::write_some`], as a crash would.
     #[cfg(test)]
-    pub stop: Option<fn(Step)>,
+    pub stop: Option<Box<dyn Fn(Step) + Send + Sync>>,
 }
 
 #[derive(Default)]
@@ -56,7 +64,7 @@ struct Logs {
 }
 
 struct Log {
-    file: File,
+    file: Arc<File>,
     /// Where the next record goes: the end of the last whole one.
     end: u64,
     /// The bytes it holds of the torrent's file: each range's start, its end and where in the log
@@ -153,21 +161,34 @@ impl Parts {
         self.lock().by_file.contains_key(&index)
     }
 
-    /// Writes what's kept of file `index` into `file`, synced, then deletes its log: whether anything
-    /// went in. A failure leaves the log, to be written in again.
-    pub fn write_into(&self, index: usize, file: &File) -> std::io::Result<bool> {
+    /// How many bytes of file `index` are kept.
+    pub fn bytes(&self, index: usize) -> u64 {
+        self.lock().by_file.get(&index).map_or(0, |log| log.index.iter().map(|(from, (to, _))| to - from).sum())
+    }
+
+    /// Writes everything kept of file `index` into `file` ([`Parts::write_some`]).
+    pub fn write_into(&self, index: usize, file: &File) -> std::io::Result<()> {
+        while !self.write_some(index, file, || true)? {}
+        Ok(())
+    }
+
+    /// Writes some of what's kept of file `index` into `file`, synced, about [`STEP`] bytes: from then on that's
+    /// kept no more, and with nothing left its log is deleted. Whether nothing is left. Once synced, `its` says
+    /// whether `file` still is the torrent's: if not, or on a failure, it stays kept.
+    pub fn write_some(&self, index: usize, file: &File, its: impl FnOnce() -> bool) -> std::io::Result<bool> {
         #[cfg(test)]
         let at = |step: Step| {
-            if let Some(stop) = self.stop {
+            if let Some(stop) = &self.stop {
                 stop(step);
             }
         };
-        let mut logs = self.lock();
-        let Some(log) = logs.by_file.get(&index) else { return Ok(false) };
+        // Not locked while it's written: `file`'s drive may not answer, and the actor takes the lock too
+        // ([`Parts::forget_all`], #1407).
+        let Some((log, ranges)) = self.lock().by_file.get(&index).map(|l| (l.file.clone(), l.some())) else { return Ok(true) };
         let mut bytes = Vec::new();
-        for (&from, &(to, at)) in &log.index {
+        for &(from, (to, at)) in &ranges {
             bytes.resize((to - from) as usize, 0);
-            log.file.read_exact_at(&mut bytes, at)?;
+            log.read_exact_at(&mut bytes, at)?;
             file.write_all_at(&bytes, from)?;
         }
         #[cfg(test)]
@@ -175,6 +196,30 @@ impl Parts {
         file.sync_all()?;
         #[cfg(test)]
         at(Step::Synced);
+        #[cfg(test)]
+        {
+            use std::sync::atomic::Ordering::SeqCst;
+            WRITTEN_IN.0.fetch_add(1, SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(WRITTEN_IN.1.load(SeqCst)));
+        }
+        if !its() {
+            return Err(std::io::Error::other("another file is at its path"));
+        }
+        let mut logs = self.lock();
+        let kept = match logs.by_file.get_mut(&index) {
+            Some(kept) if Arc::ptr_eq(&kept.file, &log) => kept,
+            // Forgotten meanwhile, and maybe kept anew.
+            other => return Ok(other.is_none()),
+        };
+        // What was kept over it meanwhile stays.
+        for (from, range) in &ranges {
+            if kept.index.get(from) == Some(range) {
+                kept.index.remove(from);
+            }
+        }
+        if !kept.index.is_empty() {
+            return Ok(false);
+        }
         logs.by_file.remove(&index);
         self.delete(index);
         Ok(true)
@@ -205,7 +250,7 @@ impl Parts {
     }
 }
 
-/// A step of [`Parts::write_into`], where a test stops it, as a crash would.
+/// A step of [`Parts::write_some`], where a test stops it, as a crash would.
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -227,7 +272,7 @@ impl Log {
         file.write_all(MAGIC)?;
         file.sync_all()?;
         File::open(dir)?.sync_all()?;
-        Ok(Self { file, end: MAGIC.len() as u64, index: BTreeMap::new() })
+        Ok(Self { file: Arc::new(file), end: MAGIC.len() as u64, index: BTreeMap::new() })
     }
 
     /// Records that `[from, to)` of the torrent's file is at `at` in the log, over what was before.
@@ -246,6 +291,18 @@ impl Log {
             }
         }
         self.index.insert(from, (to, at));
+    }
+
+    /// The first ranges it holds, of about [`STEP`] bytes: one at least, if it holds any.
+    fn some(&self) -> Vec<(u64, (u64, u64))> {
+        let mut bytes = 0;
+        let ranges = self.index.iter().map(|(&from, &range)| (from, range));
+        let within = |&(from, (to, _)): &(u64, (u64, u64))| {
+            let before = bytes;
+            bytes += to - from;
+            before < STEP
+        };
+        ranges.take_while(within).collect()
     }
 
     /// The ranges it holds within `[from, to)`: each one's start, end and place in the log.
@@ -278,7 +335,7 @@ fn read(path: &Path) -> std::io::Result<Option<Log>> {
     if bytes.len() < MAGIC.len() || &bytes[..MAGIC.len()] != MAGIC {
         return Ok(None);
     }
-    let mut log = Log { file, end: MAGIC.len() as u64, index: BTreeMap::new() };
+    let mut log = Log { file: Arc::new(file), end: MAGIC.len() as u64, index: BTreeMap::new() };
     loop {
         let at = log.end as usize;
         let Some(head) = bytes.get(at..at + HEAD as usize) else { break };
@@ -397,14 +454,96 @@ mod tests {
         p.keep(0, 2, &[&[1; 4]], 100).unwrap();
         p.keep(0, 4, &[&[2; 4]], 100).unwrap();
         drop(p);
-        let crashing = Parts { stop: Some(|s| assert_ne!(s, Step::Written, "crashed")), ..parts(dir.path()) };
+        let crashing = Parts { stop: Some(Box::new(|s| assert_ne!(s, Step::Written, "crashed"))), ..parts(dir.path()) };
         let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crashing.write_into(0, &file)));
         assert!(crash.is_err());
         let again = parts(dir.path());
         assert!(again.has(0), "still kept");
-        assert!(again.write_into(0, &file).unwrap());
+        again.write_into(0, &file).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), [0, 0, 1, 1, 2, 2, 2, 2, 0, 0]);
         assert!(!again.has(0) && !dir.path().join("parts/t").exists(), "kept no more");
-        assert!(!again.write_into(0, &file).unwrap(), "nothing to write");
+        again.write_into(0, &file).unwrap();
+    }
+
+    /// Written in some at a time, each is kept no more once it's in the file, and stays kept if the file isn't the
+    /// torrent's any more; what's kept over it meanwhile stays too. The log goes with the last of it.
+    #[test]
+    fn written_in_some_at_a_time_each_is_kept_until_it_is_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = File::options().read(true).write(true).create(true).truncate(true).open(dir.path().join("f")).unwrap();
+        let p = parts(dir.path());
+        let some = vec![1; STEP as usize];
+        for n in 0..3 {
+            p.keep(0, n * STEP, &[&some], 4 * STEP).unwrap();
+        }
+        assert!(p.write_some(0, &file, || false).is_err());
+        assert_eq!(p.kept(0, 0, 3 * STEP).unwrap().len(), 3, "another file's at its path: all of it stays kept");
+        assert!(!p.write_some(0, &file, || true).unwrap());
+        assert_eq!(p.kept(0, 0, 3 * STEP).unwrap().len(), 2);
+        let newer = || {
+            p.keep(0, STEP, &[&[2; 4]], 4 * STEP).unwrap();
+            true
+        };
+        assert!(!p.write_some(0, &file, newer).unwrap());
+        assert_eq!(p.kept(0, STEP, 4).unwrap(), [(STEP, vec![2; 4])], "kept meanwhile");
+        p.write_into(0, &file).unwrap();
+        let mut whole = vec![1; 3 * STEP as usize];
+        whole[STEP as usize..STEP as usize + 4].fill(2);
+        assert!(std::fs::read(dir.path().join("f")).unwrap() == whole);
+        assert!(!p.has(0) && !dir.path().join("parts/t").exists(), "kept no more");
+    }
+
+    /// What was written into the file, then kept anew, is the newer after a crash, though that finds the whole log.
+    #[test]
+    fn a_crash_midway_gives_the_newer_bytes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        let file = File::options().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+        let p = parts(dir.path());
+        for n in 0..2 {
+            p.keep(0, n * STEP, &[&vec![1; STEP as usize]], 9 * STEP).unwrap();
+        }
+        assert_eq!(p.bytes(0), 2 * STEP);
+        assert!(!p.write_some(0, &file, || true).unwrap());
+        assert_eq!(p.bytes(0), STEP);
+        p.keep(0, 0, &[&[2; 8]], 9 * STEP).unwrap();
+        drop(p);
+        parts(dir.path()).write_into(0, &file).unwrap();
+        let now = std::fs::read(&path).unwrap();
+        assert!(now[..8] == [2; 8] && now[8..].iter().all(|b| *b == 1) && now.len() as u64 == 2 * STEP);
+    }
+
+    /// The actor forgets a torrent's parts while they're written into a file whose drive doesn't answer (#1407):
+    /// it waits for none of that.
+    #[test]
+    fn forgetting_all_waits_for_no_write() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static WRITTEN: AtomicBool = AtomicBool::new(false);
+        static FORGOTTEN: AtomicBool = AtomicBool::new(false);
+        fn until(done: &AtomicBool) {
+            let begun = std::time::Instant::now();
+            while !done.load(Ordering::SeqCst) {
+                assert!(begun.elapsed() < std::time::Duration::from_secs(10), "it waits for the write");
+                std::thread::yield_now();
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let held = |step| {
+            if step == Step::Written {
+                WRITTEN.store(true, Ordering::SeqCst);
+                until(&FORGOTTEN);
+            }
+        };
+        let p = Parts { stop: Some(Box::new(held)), ..parts(dir.path()) };
+        p.keep(0, 0, &[&[1; 4]], 100).unwrap();
+        let file = File::options().read(true).write(true).create(true).truncate(true).open(dir.path().join("f")).unwrap();
+        std::thread::scope(|s| {
+            let written = s.spawn(|| p.write_into(0, &file));
+            until(&WRITTEN);
+            p.forget_all();
+            FORGOTTEN.store(true, Ordering::SeqCst);
+            written.join().unwrap().unwrap();
+        });
+        assert!(!p.has(0) && !dir.path().join("parts/t/0").exists());
     }
 }

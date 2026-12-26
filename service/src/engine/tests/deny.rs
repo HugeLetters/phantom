@@ -344,7 +344,7 @@ async fn the_gate_makes_a_file_where_none_is() {
 }
 
 /// The gate's third case: an empty file at its path, with no note, is no one's yet (ADR 0015, rule 2): the
-/// check takes it for the torrent's, noted Matched, and it's downloaded into.
+/// check takes it for the torrent's, and it's downloaded into: noted Made, as Phantom lengthened it (#1407).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_gate_downloads_into_an_empty_file_with_no_note() {
     let dir = temp();
@@ -359,7 +359,7 @@ async fn the_gate_downloads_into_an_empty_file_with_no_note() {
     let ia = index_of(&engine, id, "a.bin").await;
     assert_eq!(as_it_is(&file(dir.path(), "a.bin")).unwrap().0, ino, "the same file, written");
     assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a);
-    assert_eq!(notes(&engine, id).await[&ia].why, Why::Matched);
+    assert_eq!(notes(&engine, id).await[&ia].why, Why::Made);
     engine.stop().await;
 }
 
