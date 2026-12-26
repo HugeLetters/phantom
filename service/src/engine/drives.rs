@@ -63,6 +63,8 @@ type Job = Box<dyn FnOnce() + Send>;
 struct Drive {
     jobs: mpsc::Sender<Job>,
     stuck: Option<Stuck>,
+    /// The question of [`answers`] it hasn't answered yet.
+    felt: Option<Stuck>,
 }
 
 #[derive(Clone, Copy)]
@@ -116,6 +118,50 @@ pub fn tell(destination: &Path, f: impl FnOnce() + Send + 'static) {
     send(&mut drives, &drive, Box::new(f));
 }
 
+/// Whether the drive `destination` is on answers, without waiting for it: [`Silent`] once it's stuck on a question,
+/// or didn't answer the one asked here before in [`Patience::wait`]. Asks it another, whose answer the next call knows.
+pub fn answers(destination: &Path) -> Result<(), Silent> {
+    let drive = drive_of(destination);
+    let patience = patience(&drive);
+    let mut drives = DRIVES.lock().unwrap();
+    if let Some(d) = drives.get_mut(&drive) {
+        d.stuck = d.stuck.or(d.felt.filter(|felt| felt.since.elapsed() >= patience.wait));
+        if let Some(stuck) = d.stuck {
+            return Err(Silent { since: stuck.since, patience });
+        }
+        if d.felt.is_some() {
+            return Ok(());
+        }
+    }
+    let felt = Stuck { since: Instant::now(), asked: ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) };
+    let (at, folder) = (drive.clone(), destination.to_owned());
+    let feels = move || {
+        wait_if_silenced(&folder);
+        let _ = std::fs::metadata(&folder);
+        if let Some(d) = DRIVES.lock().unwrap().get_mut(&at) {
+            d.felt = None;
+            d.stuck = d.stuck.filter(|stuck| stuck.asked != felt.asked);
+        }
+    };
+    send(&mut drives, &drive, Box::new(feels));
+    drives.get_mut(&drive).expect("just sent to").felt = Some(felt);
+    Ok(())
+}
+
+/// [`tell`], but `next` is run again and again while it says there's more, each time behind what else was asked of the
+/// drive meanwhile: many small things hold up no question.
+pub fn tell_each(destination: &Path, next: impl FnMut() -> bool + Send + 'static) {
+    fn again(drive: PathBuf, mut next: impl FnMut() -> bool + Send + 'static) {
+        if next() {
+            let at = drive.clone();
+            send(&mut DRIVES.lock().unwrap(), &drive, Box::new(move || again(at, next)));
+        }
+    }
+    let drive = drive_of(destination);
+    let at = drive.clone();
+    send(&mut DRIVES.lock().unwrap(), &drive, Box::new(move || again(at, next)));
+}
+
 /// Sends `job` to `drive`'s thread, started again if it ended.
 fn send(drives: &mut HashMap<PathBuf, Drive>, drive: &Path, job: Job) {
     let job = match drives.get(drive) {
@@ -125,7 +171,7 @@ fn send(drives: &mut HashMap<PathBuf, Drive>, drive: &Path, job: Job) {
     if let Some(job) = job {
         let jobs = start(drive.to_owned());
         jobs.send(job).expect("its thread is waiting");
-        drives.insert(drive.to_owned(), Drive { jobs, stuck: None });
+        drives.insert(drive.to_owned(), Drive { jobs, stuck: None, felt: None });
     }
 }
 
@@ -191,65 +237,128 @@ fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'st
     }
 }
 
-/// Runs `f` on this thread as on a drive's own: what it asks is asked here.
-pub fn beside<T>(f: impl FnOnce() -> T) -> T {
-    let was = INSIDE.replace(true);
-    let found = f();
-    INSIDE.set(was);
-    found
-}
-
-/// How many looks at torrents' files go on at a time on a drive, in each lane ([`look`]).
+/// How many looks at torrents' files go on at a time on a drive, in each lane ([`look`]): those that hang aren't counted.
 pub const LOOKS: usize = 4;
 
-/// The looks that wait their turn, by drive and lane, and how many go on. Gone once none does.
-static LOOKING: LazyLock<Mutex<HashMap<(PathBuf, bool), Looks>>> = LazyLock::new(Mutex::default);
+/// How many threads a lane has at most, the hung ones too: each ends only as its drive answers.
+const LOOK_THREADS: usize = 4 * LOOKS;
+
+/// The looks of one drive and lane, by both. Gone once none goes on.
+static LOOKING: LazyLock<Mutex<HashMap<Lane, Looks>>> = LazyLock::new(Mutex::default);
+
+type Lane = (PathBuf, bool);
 
 #[derive(Default)]
 struct Looks {
-    waiting: VecDeque<Job>,
-    going: usize,
+    waiting: VecDeque<(Arc<Beat>, Job)>,
+    going: Vec<Arc<Beat>>,
+}
+
+/// When a look last had an answer; none till its turn.
+#[derive(Default)]
+struct Beat(Mutex<Option<Instant>>);
+
+impl Beat {
+    fn beats(&self) {
+        *self.0.lock().unwrap() = Some(Instant::now());
+    }
+
+    /// Whether it began, and its drive hasn't answered it for so long that it's unavailable.
+    fn hangs(&self, patience: Patience) -> bool {
+        self.0.lock().unwrap().is_some_and(|at| at.elapsed() >= patience.unavailable_after)
+    }
+}
+
+/// A look asked for ([`look`]).
+pub struct Turn {
+    lane: Lane,
+    beat: Arc<Beat>,
+}
+
+impl Turn {
+    /// Whether its drive hasn't answered it for [`Patience::unavailable_after`], or has no thread left to begin it on.
+    pub fn hangs(&self) -> bool {
+        let patience = patience(&self.lane.0);
+        let mut looking = LOOKING.lock().unwrap();
+        let full = looking.get_mut(&self.lane).is_some_and(|looks| {
+            let _ = looks.fill(&self.lane, patience);
+            looks.full(patience)
+        });
+        let begun = self.beat.0.lock().unwrap().is_some();
+        if begun { self.beat.hangs(patience) } else { full }
+    }
+}
+
+impl Looks {
+    /// Every thread it may have hangs.
+    fn full(&self, patience: Patience) -> bool {
+        self.going.len() >= LOOK_THREADS && self.going.iter().all(|beat| beat.hangs(patience))
+    }
+
+    /// Begins those that wait, as many as may go on.
+    fn fill(&mut self, lane: &Lane, patience: Patience) -> std::io::Result<()> {
+        while self.going.len() < LOOK_THREADS && self.going.iter().filter(|beat| !beat.hangs(patience)).count() < LOOKS {
+            let Some((beat, first)) = self.waiting.pop_front() else { break };
+            beat.beats();
+            let (at, first) = (lane.clone(), Arc::new(Mutex::new(Some((beat.clone(), first)))));
+            let runs = first.clone();
+            let thread = std::thread::Builder::new().name("look".into());
+            if let Err(e) = thread.spawn(move || look_in_turn(&at, runs.lock().unwrap().take().expect("its first"))) {
+                *beat.0.lock().unwrap() = None;
+                self.waiting.push_front(first.lock().unwrap().take().expect("never begun"));
+                return Err(e);
+            }
+            self.going.push(beat);
+        }
+        Ok(())
+    }
 }
 
 /// Has `f`, a look that takes as long as it takes, run on a thread beside the drive's own, in turn: at most
 /// [`LOOKS`] go on at a time on the drive `destination` is on, and as many of those a command waits for (`awaited`),
-/// which so wait behind no others. What `f` asks is asked where it runs. The drive's own thread goes on answering,
-/// so it's silent only if a question of its own isn't answered. `f` mustn't panic.
-pub fn look(destination: &Path, awaited: bool, f: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+/// which so wait behind no others. `f` says with what it's given that the drive answers. One it doesn't answer for
+/// [`Patience::unavailable_after`] hangs, and gives its turn to the next: another drive may be there by now. What `f` asks is
+/// asked where it runs. The drive's own thread goes on answering, so it's silent only if a question of its own isn't
+/// answered. None once as many hang as may. `f` mustn't panic.
+pub fn look(destination: &Path, awaited: bool, f: impl FnOnce(&dyn Fn()) + Send + 'static) -> std::io::Result<Option<Turn>> {
     let lane = (drive_of(destination), awaited);
+    let patience = patience(&lane.0);
     let mut looking = LOOKING.lock().unwrap();
     let looks = looking.entry(lane.clone()).or_default();
-    if looks.going < LOOKS {
-        let at = lane.clone();
-        match std::thread::Builder::new().name("look".into()).spawn(move || look_in_turn(&at)) {
-            Ok(_) => looks.going += 1,
-            // Those that go on take it in turn.
-            Err(_) if looks.going > 0 => {}
-            Err(e) => {
-                looking.remove(&lane);
-                return Err(e);
-            }
-        }
+    if looks.full(patience) {
+        return Ok(None);
     }
-    looks.waiting.push_back(Box::new(f));
-    Ok(())
+    let beat = Arc::new(Beat::default());
+    let beats = beat.clone();
+    looks.waiting.push_back((beat.clone(), Box::new(move || f(&|| beats.beats()))));
+    if let Err(e) = looks.fill(&lane, patience)
+        && looks.going.is_empty()
+    {
+        looking.remove(&lane);
+        return Err(e);
+    }
+    Ok(Some(Turn { lane, beat }))
 }
 
-/// A look's thread: runs those that wait in `lane` until none does.
-fn look_in_turn(lane: &(PathBuf, bool)) {
+/// A look's thread: runs `first`, then those that wait in `lane` until none does, or enough others go on since it hung.
+fn look_in_turn(lane: &Lane, first: (Arc<Beat>, Job)) {
     INSIDE.set(true);
-    loop {
+    let mut next = Some(first);
+    while let Some((beat, look)) = next.take() {
+        look();
         let mut looking = LOOKING.lock().unwrap();
         let looks = looking.get_mut(lane).expect("there while one goes on");
-        let Some(next) = looks.waiting.pop_front() else {
-            looks.going -= 1;
-            if looks.going == 0 {
-                looking.remove(lane);
-            }
-            return;
-        };
-        drop(looking);
-        next();
+        looks.going.retain(|going| !Arc::ptr_eq(going, &beat));
+        if looks.going.len() < LOOKS {
+            next = looks.waiting.pop_front();
+        }
+        if let Some((beat, _)) = &next {
+            beat.beats();
+            looks.going.push(beat.clone());
+        }
+        if looks.going.is_empty() {
+            looking.remove(lane);
+        }
     }
 }
 
@@ -356,6 +465,11 @@ impl Silence {
     /// Has the folder itself answer, as a server's remembered one does: only what's in it waits.
     pub fn folder_answers(&self) {
         self.silenced.folder_answers.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Another drive is mounted there, which answers; what hung on this one still does.
+    pub fn swapped(&self) {
+        SILENCED.lock().unwrap().retain(|(at, _)| !self.at.contains(at));
     }
 
     /// How many wait on it now.

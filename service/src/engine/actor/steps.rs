@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ::undo::{Arrival, Command, Do, Holds, Observed, Part, StepPhase, Tally, What, view};
-use proto::{Named, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
+use proto::{Named, Priority, TorrentCommand, TorrentId, TorrentInfo, Unavailable, UndoAction, Undoable, Undone};
 use tokio::sync::oneshot;
 use tracing::warn;
 
@@ -680,11 +680,16 @@ impl Actor {
             let ended = self.end(seq, id, Over::Command);
             return self.answer_step(ended, Outcome::Done(Ok(())));
         }
+        if self.work.went_by(seq, id) {
+            return self.trashing_over(id).await;
+        }
         // A Delete a crash cut short goes on as it was decided.
         let deleting = self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, lifecycle::Phase::Deleting { .. }));
         let looks = !deleting && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id));
         if looks && held != Held::Looked && self.ending() {
-            self.look_as_it_stops(id).await;
+            if !self.look_as_it_stops(id).await && self.refused(seq, id, Unavailable::WaitingForDrive) {
+                return;
+            }
         } else if looks && held != Held::Looked && !self.holds(id) && self.silent(id).is_none() {
             self.poll_torrent(id).await;
             // Held first: its look goes before those no command waits for.
@@ -751,12 +756,19 @@ impl Actor {
         self.all_noted().await;
         for ((seq, id), held) in self.work.release_all() {
             self.progress.made();
-            if held == Held::Done {
+            if held == Held::Done || self.work.went_by(seq, id) {
+                if held == Held::Looking {
+                    self.look_as_it_stops(id).await;
+                }
                 self.start(seq, id, held).await;
                 continue;
             }
-            if held != Held::Looked && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id)) {
-                self.look_as_it_stops(id).await;
+            if held != Held::Looked
+                && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id))
+                && !self.look_as_it_stops(id).await
+                && self.refused(seq, id, Unavailable::WaitingForDrive)
+            {
+                continue;
             }
             self.start_now(seq, id).await;
         }
@@ -766,12 +778,11 @@ impl Actor {
         let Some(step) = self.steps.machine().step(seq).cloned() else { return };
         // What reads or writes its files waits for no drive that doesn't answer (#835): refused, as for
         // a destination out of reach, and nothing is written to it. Pause and the rest go on.
-        let (touches, part) = touches(&step.what, id);
-        if let Some(action) = touches
+        if touches(&step.what, id).0.is_some()
             && let Some(reason) = self.silent(id)
         {
-            let over = if part { Over::Action(None) } else { Over::Command };
-            return self.step_ended(seq, id, over, Err(Failure::torrent(id, Refusal::DestinationUnavailable { action, reason })));
+            self.refused(seq, id, reason);
+            return;
         }
         match step.what {
             What::Action(parts) => match parts.get(&id) {
@@ -806,17 +817,21 @@ impl Actor {
         }
     }
 
+    /// Whether step `seq`'s part on torrent `id` reads or writes its files, and so is over, refused for `reason`.
+    fn refused(&mut self, seq: u64, id: TorrentId, reason: Unavailable) -> bool {
+        let Some((Some(action), part)) = self.steps.machine().step(seq).map(|step| touches(&step.what, id)) else { return false };
+        let over = if part { Over::Action(None) } else { Over::Command };
+        self.step_ended(seq, id, over, Err(Failure::torrent(id, Refusal::DestinationUnavailable { action, reason })));
+        true
+    }
+
     /// Why torrent `id`'s files can't be reached, if its drive doesn't answer now ([`files::sight`]).
     #[track_caller]
-    pub(super) fn silent(&self, id: TorrentId) -> Option<proto::Unavailable> {
+    pub(super) fn silent(&self, id: TorrentId) -> Option<Unavailable> {
         let destination = &self.torrents.get(&id)?.record.destination;
         // In its first seconds of silence it's still waited for, as at the start; past rule 3's limit it's out of reach.
         super::files::sight(destination).err().map(|silent| {
-            if silent.unavailable() {
-                proto::Unavailable::CantOpen { path: destination.clone() }
-            } else {
-                proto::Unavailable::WaitingForDrive
-            }
+            if silent.unavailable() { Unavailable::CantOpen { path: destination.clone() } } else { Unavailable::WaitingForDrive }
         })
     }
 
@@ -1042,8 +1057,8 @@ fn doing_of(command: &TorrentCommand) -> Option<Doing> {
     }
 }
 
-/// Whether `what`'s part on torrent `id` is decided on its files as they are: all but a Pause, a Remove and files set
-/// Off.
+/// Whether `what`'s part on torrent `id` is decided on its files as they are: all but a Pause, a Cancel check (they're
+/// being read), a Remove and files set Off.
 fn needs_look<E>(what: &What<Running, E>, id: TorrentId) -> bool {
     match what {
         What::Action(parts) => match parts.get(&id) {
@@ -1055,7 +1070,7 @@ fn needs_look<E>(what: &What<Running, E>, id: TorrentId) -> bool {
             Some(Part::Over(_)) | None => false,
         },
         What::Undo { .. } => true,
-        What::Command(command) => !matches!(command, TorrentCommand::Pause),
+        What::Command(command) => !matches!(command, TorrentCommand::Pause | TorrentCommand::CancelCheck),
     }
 }
 

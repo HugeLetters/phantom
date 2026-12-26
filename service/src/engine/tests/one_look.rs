@@ -5,8 +5,8 @@ use super::super::drives::{self, Patience, Silence};
 use super::*;
 
 /// At [`SLOW`] each, more than the drive is waited for (`drives::PATIENCE`) in one look.
-const FILES: usize = 1500;
-const SLOW: Duration = Duration::from_millis(2);
+const FILES: usize = 300;
+const SLOW: Duration = Duration::from_millis(10);
 
 /// A torrent of [`FILES`] files that runs, all of them made, on a drive slow from now on, and one elsewhere.
 struct Slow {
@@ -66,9 +66,13 @@ async fn a_file_deleted_among_many_on_a_slow_drive_is_noticed_and_holds_up_no_ot
     let slow = slow(dir.path(), drives::PATIENCE).await;
     std::fs::remove_file(slow.path(7).await).unwrap();
     slow.looks(1).await;
-    let looks = slow.drive.looks();
+    // Its look goes no further for now.
+    slow.drive.folder_answers();
+    slow.drive.answers(false);
+    assert!(eventually(20, || slow.drive.held() > 0).await, "no look is under way");
     slow.engine.command(slow.elsewhere, TorrentCommand::Pause).await.unwrap();
-    assert!(slow.drive.looks() - looks < FILES / 2, "the Pause waited for the look");
+    assert!(slow.drive.held() > 0, "the Pause waited for the look");
+    slow.drive.answers(true);
     wait_for(&slow.engine, slow.id, Status::MissingFiles).await;
     assert_eq!(slow.drive.who_waited(), Vec::<String>::new(), "the engine waited for the drive");
     slow.engine.stop().await;
@@ -110,8 +114,15 @@ async fn a_command_waits_for_no_look_past_the_first_begun_after_it() {
         })
     };
     slow.looks(FILES).await;
-    let looks = slow.looks_until_gone(TorrentCommand::TrashFiles { files: vec![0] }, &slow.path(0).await).await;
+    let (id, path) = (slow.id, slow.path(0).await);
+    let trashing = tokio::spawn(slow.engine.command_later(id, TorrentCommand::TrashFiles { files: vec![0] }));
+    // From when it waits for its look: before, it waits its turn behind the news.
+    until_actor(&slow.engine, "it waits for a look", move |a| a.awaits_look(id)).await;
+    let from = slow.drive.looks();
+    assert!(eventually(20, || !path.exists()).await, "never moved");
+    let looks = slow.drive.looks() - from;
     news.abort();
+    trashing.await.unwrap().unwrap();
     assert!(looks < 2 * FILES, "{looks} files looked at before it began");
     slow.engine.stop().await;
 }
@@ -200,4 +211,114 @@ async fn a_thousand_torrents_on_a_hung_drive_have_few_looks_at_a_time_and_hold_u
     assert_eq!(drive.who_waited(), Vec::<String>::new(), "the engine waited for the drive");
     engine.stop().await;
     let _ = deleted.await.unwrap();
+}
+
+/// A torrent that seeds, on a drive whose folder answers and nothing in it does, from now on.
+async fn hung(engine: &Engine, dir: &Path) -> (u64, Silence) {
+    let downloads = dir.join("downloads");
+    let id = add(engine, &downloads, complete_torrent_in(dir, "downloads", 7).await, false).await.unwrap().id;
+    wait_for(engine, id, Status::Seeding).await;
+    settled(engine).await;
+    (id, hangs(&downloads))
+}
+
+/// Silent for a second is unavailable.
+fn hangs(downloads: &Path) -> Silence {
+    let drive = drives::silence(downloads, Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(1) });
+    drive.folder_answers();
+    drive
+}
+
+/// A command whose look its drive never answers is refused, and what's behind it goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_whose_look_hangs_is_refused_and_those_behind_it_go_on() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let (id, _drive) = hung(&engine, dir.path()).await;
+    let commands = [TorrentCommand::Check, TorrentCommand::Pause, TorrentCommand::Remove];
+    let answers = commands.map(|command| tokio::spawn(engine.command_later(id, command)));
+    let [check, pause, remove] = answers.map(|answer| tokio::time::timeout(Duration::from_secs(15), answer));
+    let check = check.await.expect("the Check waits for good").unwrap();
+    assert!(format!("{check:?}").contains("DestinationUnavailable"), "{check:?}");
+    pause.await.expect("the Pause waits for good").unwrap().unwrap();
+    remove.await.expect("the Remove waits for good").unwrap().unwrap();
+    engine.stop().await;
+}
+
+/// Looks that hang don't keep their turns: once another drive is there, it's looked at.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_healthy_drive_in_place_of_a_hung_one_is_looked_at() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let mut ids = Vec::new();
+    for n in 0..=drives::LOOKS {
+        ids.push(add(&engine, &downloads, torrent_file(&format!("t{n}")), true).await.unwrap().id);
+    }
+    settled(&engine).await;
+    let drive = hangs(&downloads);
+    let last = ids.pop().unwrap();
+    let hung: Vec<_> = ids.iter().map(|id| tokio::spawn(engine.command_later(*id, TorrentCommand::Check))).collect();
+    assert!(eventually(20, || drive.held() >= drives::LOOKS).await);
+    drive.swapped();
+    let check = tokio::time::timeout(Duration::from_secs(15), engine.command(last, TorrentCommand::Check)).await;
+    check.expect("the hung looks have every turn").unwrap();
+    drop((drive, hung));
+    engine.stop().await;
+}
+
+/// The drive hangs as a Move to Trash has moved its file: that's over, and so are a Pause behind it and a stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_to_trash_whose_drive_hangs_once_its_file_went_ends_and_holds_up_no_stop() {
+    side_by_side(2, [false, true], |stops| async move {
+        let dir = temp();
+        let gate = super::super::trash::Gate::default();
+        let _opens = OpensTrash(gate.clone());
+        let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), gate.clone()).await;
+        let downloads = dir.path().join("downloads");
+        let id = add(&engine, &downloads, complete_torrent_in(dir.path(), "downloads", 7).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        settled(&engine).await;
+        super::super::trash::hold(&gate, true);
+        let trashing = tokio::spawn(engine.command_later(id, TorrentCommand::TrashFiles { files: vec![0] }));
+        held_at_the_gate(&gate).await;
+        let drive = drives::silence(&downloads, Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(1) });
+        let pause = tokio::spawn(engine.command_later(id, TorrentCommand::Pause));
+        super::super::trash::hold(&gate, false);
+        if stops {
+            assert!(eventually(20, || drive.waiting()).await);
+            tokio::time::timeout(Duration::from_secs(15), engine.stop()).await.expect("the stop waits for good");
+        }
+        let answers = tokio::time::timeout(Duration::from_secs(15), async { (trashing.await.unwrap(), pause.await.unwrap()) }).await;
+        let (trashed, _) = answers.expect("they wait for good");
+        trashed.unwrap();
+        drop(drive);
+        if !stops {
+            engine.stop().await;
+        }
+    })
+    .await;
+}
+
+/// A Cancel check decides nothing on the files: it waits for no look at them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_check_waits_for_no_look() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let engine = engine_gated(dir.path(), &gate).await;
+    let _opens = Opens(gate.clone());
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, complete_torrent_in(dir.path(), "downloads", 7).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    gate.hold(true);
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    let drive = drives::silence(&downloads, Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(120) });
+    drive.folder_answers();
+    let cancel = tokio::time::timeout(Duration::from_secs(15), engine.command(id, TorrentCommand::CancelCheck)).await;
+    cancel.expect("it waits for a look").unwrap();
+    drop(drive);
+    gate.hold(false);
+    engine.stop().await;
 }

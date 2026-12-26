@@ -259,6 +259,19 @@ impl Work {
         self.begin(id, Doing::TrashingFiles(pending));
     }
 
+    /// What torrent `id`'s Move to Trash moved, as its files have gone: its step, if it was under way. It's over once
+    /// they were looked at.
+    pub(super) fn files_went(&mut self, id: TorrentId, carried: trash::Carried) -> Option<u64> {
+        let Some(Doing::TrashingFiles(pending)) = self.doing.get_mut(&id) else { return None };
+        pending.went = Some(carried);
+        Some(pending.seq)
+    }
+
+    /// Whether step `seq` is torrent `id`'s Move to Trash whose files have gone.
+    pub(super) fn went_by(&self, seq: u64, id: TorrentId) -> bool {
+        matches!(self.doing.get(&id), Some(Doing::TrashingFiles(pending)) if pending.seq == seq && pending.went.is_some())
+    }
+
     /// Torrent `id`'s Move to Trash is over: what it was, if it was under way.
     pub(super) fn files_trashed(&mut self, id: TorrentId) -> Option<filetrash::Pending> {
         self.end(id, |doing| if let Doing::TrashingFiles(pending) = doing { Ok(pending) } else { Err(doing) })
@@ -403,7 +416,7 @@ impl Work {
                 Doing::Deleting { .. } | Doing::TrashingFiles(_) | Doing::Replacing { .. } | Doing::Moving(_) | Doing::Starting { .. } => {}
             }
         }
-        let held: Vec<TorrentId> = self.held.keys().filter(|(s, _)| *s == seq).map(|(_, id)| *id).collect();
+        let held: Vec<TorrentId> = self.held.keys().filter(|(s, id)| *s == seq && !self.went_by(seq, *id)).map(|(_, id)| *id).collect();
         for id in &held {
             self.held.remove(&(seq, *id));
         }

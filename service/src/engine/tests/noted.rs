@@ -47,8 +47,16 @@ impl Half {
     async fn an_edit_is_checked(self, dir: &Path, drive: Option<Silence>) {
         let Self { engine, id, folder, gate, _opens } = self;
         write(&folder, &[0xee; PIECE], 0);
+        let hung = drive.is_some();
         drop(drive);
         settled(&engine).await;
+        // One whose time wasn't settled as the Pause was answered would be by now, edited.
+        if !hung {
+            until_actor(&engine, "each note is settled", move |a| {
+                super::super::notes::unsettled(&a.torrents[&id].record.notes).next().is_none()
+            })
+            .await;
+        }
         let differs = engine
             .inspect(move |a| {
                 let record = &a.torrents[&id].record;
@@ -102,4 +110,25 @@ async fn a_quit_right_behind_a_pause_notes_what_was_written() {
     let engine = engine_at(dir.path(), &half.gate, Ticks::Usual).await;
     assert_eq!(find(&engine, half.id).await.status, Status::Paused, "nothing changed: no check");
     engine.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_shows_at_once_and_only_its_own_torrent_waits_for_its_drive() {
+    let dir = temp();
+    let half = half(dir.path()).await;
+    let began = std::time::Instant::now();
+    let elsewhere = add(&half.engine, &dir.path().join("other"), torrent_file("other"), true).await.unwrap().id;
+    settled(&half.engine).await;
+    // Longer than the test takes.
+    let drive = half.hangs(Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(120) }, true);
+    let mut pause = tokio::spawn(half.engine.command_later(half.id, TorrentCommand::Pause));
+    wait_for(&half.engine, half.id, Status::Paused).await;
+    let mut resume = tokio::spawn(half.engine.command_later(half.id, TorrentCommand::Resume));
+    half.engine.command(elsewhere, TorrentCommand::Resume).await.unwrap();
+    assert!(unanswered(&mut pause).await, "its files aren't noted yet: {:?}, {:?}", began.elapsed(), drive.who_waited());
+    assert!(unanswered(&mut resume).await, "nor may anything write into them");
+    drop(drive);
+    pause.await.unwrap().unwrap();
+    resume.await.unwrap().unwrap();
+    half.engine.stop().await;
 }

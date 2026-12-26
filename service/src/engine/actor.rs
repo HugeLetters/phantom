@@ -341,7 +341,7 @@ pub(super) struct Actor {
     /// them (`steps.rs`, `undoing.rs`).
     pub(super) steps: steps::Steps,
     /// A stop has begun: an undo's part ends as its files are back, whatever its start, and no look is waited for long.
-    ending: Arc<std::sync::atomic::AtomicBool>,
+    ending: bool,
     /// The places undos are putting files back to, and where the adds under way have theirs
     /// ([`places`], `claiming.rs`).
     pub(super) places: places::Rules,
@@ -642,7 +642,7 @@ impl Actor {
             saved_as: Vec::new(),
             seeding,
             steps: steps::Steps::new(undo),
-            ending: Arc::default(),
+            ending: false,
             places: places::Rules::default(),
             claims: BTreeMap::new(),
             work,
@@ -1140,7 +1140,7 @@ impl Actor {
         // What was held for librqbit's sampling runs now, and what's under way ends first, so how
         // it went is saved, and so do the undos after it. One whose files are back is over, started
         // or not.
-        self.ending.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.ending = true;
         self.end_started();
         self.start_held().await;
         #[cfg(test)]
@@ -1258,7 +1258,7 @@ impl Actor {
 
     /// Whether a stop has begun.
     fn ending(&self) -> bool {
-        self.ending.load(std::sync::atomic::Ordering::SeqCst)
+        self.ending
     }
 
     /// Handles the end of a task ([`Work::tasks`]), then starts what it lets start: whether it came to
@@ -1994,7 +1994,7 @@ impl Actor {
     async fn size_check_all(&mut self) {
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
-            self.size_check_regularly(id).await;
+            self.size_check_regularly(id, false).await;
         }
         self.size_checks += 1;
     }
@@ -2010,7 +2010,7 @@ impl Actor {
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
-            self.size_check(id).await;
+            self.size_check_regularly(id, true).await;
         }
     }
 

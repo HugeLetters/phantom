@@ -15,21 +15,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::sync::atomic::AtomicBool;
 
 use anyhow::Context;
 use proto::{KeptWhy, Priority, TorrentId, UndoAction};
 
-use super::super::drives;
-use super::super::held::Written;
-use super::super::look::{self, Looked};
 use super::super::notes::Note;
 use super::super::undo::{self, Back, Doing, Entry};
 use super::super::{Failure, trash};
+use super::looking::Asking;
 use super::steps::{Fact, Over};
 use super::undoing::name_of;
-use super::work::TaskEnd;
+use super::work::{Held, TaskEnd};
 use super::{Actor, Event, Kept, Refusal, ToTrash, to_trash};
 
 /// A Move to Trash under way for one torrent: its step, the priorities as they were, and what
@@ -40,6 +37,8 @@ pub(super) struct Pending {
     /// Their notes as they went, for the undo to note each again that comes back as it went (#374).
     notes: BTreeMap<usize, Note>,
     pub stop: Arc<AtomicBool>,
+    /// What went, once it did: it's over as the torrent's files were looked at since.
+    pub went: Option<trash::Carried>,
 }
 
 impl Pending {
@@ -53,8 +52,6 @@ impl Pending {
 pub(super) struct Ended {
     pub id: TorrentId,
     pub carried: trash::Carried,
-    /// The torrent's files as they were after it.
-    looked: Option<Looked>,
 }
 
 impl Actor {
@@ -104,15 +101,13 @@ impl Actor {
         // Off first: a file that goes while it's Normal would make the torrent Missing files.
         let chosen_indices: Vec<usize> = previous.iter().map(|(i, _, _)| *i).collect();
         let stop = Arc::new(AtomicBool::new(false));
-        self.work.trash_files(id, Pending { seq: step, previous: previous.clone(), notes, stop: stop.clone() });
+        self.work.trash_files(id, Pending { seq: step, previous: previous.clone(), notes, stop: stop.clone(), went: None });
         self.set_priority(id, &chosen_indices, Priority::Off).await?;
         let (trash, progress) = (self.trash.clone(), self.progress.clone());
         // librqbit may be checking it, or still writing: each file moves with none of that under way,
         // and is closed as it goes (`Storage::take`), so nothing reaches it in the Trash.
         let storage = self.factory.storage().clone();
         let files: Vec<(usize, PathBuf)> = previous.iter().map(|(i, _, path)| (*i, path.clone())).collect();
-        let asked = self.torrents.get(&id).map(|t| (t.asked(), t.record.destination.clone()));
-        let ending = self.ending.clone();
         self.work.tasks.spawn_blocking(move || {
             let carried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let plan = trash::plan_files(&location, &chosen, single);
@@ -120,12 +115,7 @@ impl Actor {
             }));
             let failed = |path: &PathBuf| (path.clone(), KeptWhy::Failed { detail: "trashing stopped".into() });
             let carried = carried.unwrap_or_else(|_| trash::Carried { moved: Vec::new(), kept: chosen.iter().map(failed).collect() });
-            // As they are once it's done: what its pieces are let go of by. A stop waits no longer for it than for any
-            // question to a drive: the next start finds what went (rule 10).
-            let (slots, since) = (storage.torrent(&hash).slots.clone(), Instant::now());
-            let go_on = || !ending.load(Ordering::SeqCst) || since.elapsed() < drives::PATIENCE.wait;
-            let looked = asked.and_then(|(asked, at)| drives::beside(|| look::look(&at, asked, |i| slots.parts().bytes(i), go_on)));
-            TaskEnd::FilesTrashed(Ended { id, carried, looked })
+            TaskEnd::FilesTrashed(Ended { id, carried })
         });
         Ok(())
     }
@@ -137,21 +127,32 @@ impl Actor {
         self.report(Fact::Moved(seq, id, running));
     }
 
+    /// A Move to Trash's files have gone: it's over once the torrent's files were looked at, what its pieces are let go
+    /// of by, or their drive didn't answer. In a stop at once ([`Actor::look_as_it_stops`]).
+    pub(super) async fn files_trashed(&mut self, Ended { id, carried }: Ended) {
+        let Some(seq) = self.work.files_went(id, carried) else { return };
+        self.work.hold(seq, id, Held::Looking);
+        if matches!(self.begin_anew(id), Asking::Looks) {
+            return;
+        }
+        self.work.release(seq, id);
+        if self.ending() {
+            self.look_as_it_stops(id).await;
+        }
+        self.trashing_over(id).await;
+    }
+
     /// How a Move to Trash ended: what moved is its step's entry (nothing moved, it's gone from the
     /// stack), and the client hears of what couldn't move (those files are Off all the same). One a ⌘Z
     /// took while it ran (it waited for its end) is put back instead, its priorities too, even with
     /// nothing moved. Then its
     /// torrent's lane goes on.
-    pub(super) async fn files_trashed(&mut self, ended: Ended) {
-        let Ended { id, carried: trash::Carried { moved, kept }, looked } = ended;
-        let Some(Pending { seq, previous, notes, .. }) = self.work.files_trashed(id) else { return };
+    pub(super) async fn trashing_over(&mut self, id: TorrentId) {
+        let Some(Pending { seq, previous, notes, went: Some(trash::Carried { moved, kept }), .. }) = self.work.files_trashed(id) else {
+            return;
+        };
         let running = self.action_part(seq, id).cloned();
         // Closed as they went: their pieces are let go of before the step ends, the lane its own.
-        match looked {
-            Some(Looked::Files(look)) => self.took_look(id, look, &Written::default()).await,
-            Some(Looked::Away(reason)) => self.out_of_reach(id, reason).await,
-            None => {}
-        }
         self.let_go_of(id, Some(seq)).await;
         // Killed as a crash: nothing more is carried out, as nothing would be.
         #[cfg(test)]

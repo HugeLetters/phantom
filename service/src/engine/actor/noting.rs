@@ -117,7 +117,7 @@ async fn ask(
 ) -> Option<(BTreeMap<usize, Note>, Duration)> {
     let (answer, answered) = oneshot::channel();
     let destination = at.clone();
-    let asks = move || {
+    let asks = move |_: &dyn Fn()| {
         let kept = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             files::reachable(&destination).is_none().then(|| {
                 keep_notes_of(&mut notes, &paths, &destination, coarse, which, &Default::default());
@@ -126,6 +126,6 @@ async fn ask(
         }));
         let _ = answer.send(kept.ok().flatten());
     };
-    drives::look(at, true, asks).ok()?;
+    drives::look(at, true, asks).ok()??;
     tokio::time::timeout(drives::patience(at).wait, answered).await.ok()?.ok()?
 }

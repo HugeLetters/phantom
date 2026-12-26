@@ -51,6 +51,8 @@ pub(super) enum Seen {
 /// A look under way.
 pub(super) struct Looking {
     job: Job,
+    /// Its turn on its drive; none where a test lands it by hand.
+    turn: Option<drives::Turn>,
     /// It's for the list alone: nothing was to be decided on them as it began.
     shown: bool,
     /// Something changed since it began: another follows it.
@@ -131,6 +133,12 @@ impl Torrent {
 }
 
 impl Actor {
+    /// Whether a step waits for a look at torrent `id`'s files.
+    #[cfg(test)]
+    pub(in crate::engine) fn awaits_look(&self, id: TorrentId) -> bool {
+        self.work.awaits_look(id)
+    }
+
     /// Has torrent `id` looked at for the first time since the start: librqbit isn't given it before.
     pub(super) async fn first_look(&mut self, id: TorrentId) {
         if let Some(torrent) = self.torrents.get_mut(&id).filter(|t| t.record.info.is_some() && t.lifecycle.phase == Phase::Ready) {
@@ -167,14 +175,15 @@ impl Actor {
         self.look_again(id, true).await;
     }
 
-    /// The regular tick's, for torrent `id`: a look under way will do.
-    pub(super) async fn size_check_regularly(&mut self, id: TorrentId) {
+    /// The regular tick's, for torrent `id`: a look under way will do, unless its files `changed` just now. What was last
+    /// seen of them was decided on already.
+    pub(super) async fn size_check_regularly(&mut self, id: TorrentId, changed: bool) {
         if self.move_goes_on(id).await {
             #[cfg(test)]
             self.skipped(id, landing::Skipped::MoveGoesOn);
             return;
         }
-        self.look_again(id, false).await;
+        self.look_again(id, changed).await;
     }
 
     /// [`Actor::ask_look`], a destination out of reach decided on at once: whether a look is under way.
@@ -199,15 +208,20 @@ impl Actor {
     }
 
     /// Decides on torrent `id`'s files as they are now, for a step that starts as the engine stops: it can't wait for a
-    /// look, and what was last seen may be the person's file since. A drive that doesn't answer in time is silent, and
-    /// the step refused.
-    pub(super) async fn look_as_it_stops(&mut self, id: TorrentId) {
-        if self.silent(id).is_none()
-            && let Some(seen) = self.take_look_now(id)
-            && let Err(e) = self.event(id, Event::Observed(seen)).await
-        {
+    /// look, and what was last seen may be the person's file since. Whether they were seen: not if its drive doesn't
+    /// answer in time.
+    pub(super) async fn look_as_it_stops(&mut self, id: TorrentId) -> bool {
+        if self.silent(id).is_some() {
+            return false;
+        }
+        let Some(seen) = self.take_look_now(id) else {
+            // None are to be seen now.
+            return self.busy(id).is_some() || self.torrents.get(&id).is_none_or(|t| t.record.info.is_none());
+        };
+        if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow the torrent's files");
         }
+        true
     }
 
     /// Tells torrent `id`'s lifecycle what was last seen of its files, if that still says anything.
@@ -261,10 +275,9 @@ impl Actor {
         self.note_made(id);
         let Some(torrent) = self.torrents.get_mut(&id).filter(|t| t.record.info.is_some()) else { return Asking::None };
         let destination = torrent.record.destination.clone();
-        // The one question its drive has to answer soon: a look takes as long as it takes.
-        match files::sight(&destination) {
-            Ok(None) => {}
-            Ok(Some(reason)) => return Asking::Away(reason),
+        // Nothing here waits for its drive: whether the folder is there, the look says.
+        match drives::answers(&destination) {
+            Ok(()) => {}
             Err(silent) if silent.unavailable() => return Asking::Away(Unavailable::CantOpen { path: destination }),
             Err(_) => {
                 #[cfg(test)]
@@ -273,6 +286,10 @@ impl Actor {
             }
         }
         if let Some(looking) = &mut torrent.looking {
+            // As a drive whose folder doesn't answer.
+            if looking.turn.as_ref().is_some_and(drives::Turn::hangs) {
+                return Asking::Away(Unavailable::CantOpen { path: destination });
+            }
             looking.again |= changed;
             return Asking::Looks;
         }
@@ -282,17 +299,17 @@ impl Actor {
         if let Some(busy) = busy {
             self.skipped(id, busy.skipped());
         }
-        match (changed || busy != Some(Busy::Granting)) && self.begin_look(id, busy.is_some()) {
-            true => Asking::Looks,
-            false => Asking::None,
+        if !changed && busy == Some(Busy::Granting) {
+            return Asking::None;
         }
+        self.begin_look(id, busy.is_some())
     }
 
-    /// Whether the look at torrent `id`'s files began, for the list alone if `shown`.
-    fn begin_look(&mut self, id: TorrentId, shown: bool) -> bool {
-        let Some(torrent) = self.torrents.get_mut(&id) else { return false };
+    /// Begins a look at torrent `id`'s files, for the list alone if `shown`.
+    fn begin_look(&mut self, id: TorrentId, shown: bool) -> Asking {
+        let Some(torrent) = self.torrents.get_mut(&id) else { return Asking::None };
         let (job, ticket) = Job::new();
-        torrent.looking = Some(Looking { job, shown, again: false, wrote: torrent.written() });
+        torrent.looking = Some(Looking { job, turn: None, shown, again: false, wrote: torrent.written() });
         let (asked, destination) = (torrent.asked(), torrent.record.destination.clone());
         let slots = self.factory.storage().torrent(&torrent.record.info_hash).slots.clone();
         #[cfg(test)]
@@ -303,19 +320,35 @@ impl Actor {
         if self.hooks.landing.is_some() {
             let looked = self.hooks.look(look);
             let _ = landed.send(Landed { id, ticket, looked });
-            return true;
+            return Asking::Looks;
         }
-        let begun = drives::look(&torrent.record.destination, self.work.awaits_look(id), move || {
+        let begun = drives::look(&torrent.record.destination, self.work.awaits_look(id), move |answers| {
             // A panic still answers: the torrent waits for it.
-            let looked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| look(&|| ticket.went(1)))).unwrap_or(None);
+            let looked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                look(&|| {
+                    answers();
+                    ticket.went(1)
+                })
+            }))
+            .unwrap_or(None);
             let _ = landed.send(Landed { id, ticket, looked });
         });
-        if let Err(e) = begun {
-            warn!(id, error = %e, "couldn't look at the torrent's files: tried again at the next size check");
-            self.torrents.get_mut(&id).expect("just found").looking = None;
-            return false;
+        let torrent = self.torrents.get_mut(&id).expect("just found");
+        match begun {
+            Ok(Some(turn)) => {
+                torrent.looking.as_mut().expect("just begun").turn = Some(turn);
+                Asking::Looks
+            }
+            Ok(None) => {
+                torrent.looking = None;
+                Asking::Away(Unavailable::CantOpen { path: torrent.record.destination.clone() })
+            }
+            Err(e) => {
+                warn!(id, error = %e, "couldn't look at the torrent's files: tried again at the next size check");
+                torrent.looking = None;
+                Asking::None
+            }
         }
-        true
     }
 
     /// A look at torrent `id`'s files is over: decided on, and its files set Off that aren't as they were are read or
@@ -397,6 +430,8 @@ impl Actor {
     pub(super) async fn out_of_reach(&mut self, id: TorrentId, reason: Unavailable) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         (torrent.looking, torrent.look_owed) = (None, false);
+        // A step that waited for a look goes on, to be refused.
+        self.work.looked(id);
         torrent.seen = match std::mem::replace(&mut torrent.seen, Seen::Nothing) {
             Seen::Last(look) | Seen::Shown(look) | Seen::Away(look) => Seen::Away(look),
             Seen::NotSinceStart | Seen::Nothing => Seen::Nothing,
