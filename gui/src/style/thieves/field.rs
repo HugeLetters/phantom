@@ -77,7 +77,7 @@ struct Frame {
 }
 const OPEN: Frame = Frame { inset: (0.0, 0.0), slant: 7.0, rim: 2.5, tilt: TILT, shadow: (6.0, 5.0), refused: (-5.0, -4.0), shake: 3.5 };
 /// In a row: the slab starts 6 points before the text, clear of the band's point.
-const IN_ROW: Frame = Frame { inset: (6.0, 2.0), slant: 6.0, rim: 1.8, tilt: 0.0, shadow: (4.0, 3.0), refused: (-1.8, -2.0), shake: 1.4 };
+const IN_ROW: Frame = Frame { inset: (6.0, 2.0), slant: 6.0, rim: 1.8, tilt: 0.0, shadow: (4.0, 3.0), refused: (-1.6, -2.0), shake: 1.4 };
 /// How long the shake lasts, and one swing's period, in seconds.
 const SHAKE_FOR: f64 = 0.36;
 const SHAKE_PERIOD: f64 = 0.09;

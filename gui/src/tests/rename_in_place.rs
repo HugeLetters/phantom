@@ -21,9 +21,6 @@ const SHORT: (f32, f32) = (960.0, 400.0);
 /// The file renamed: far enough down that the list has scrolled to it.
 const FILE: usize = 20;
 const NAME: &str = "Take 20.flac";
-/// How far a thing may move and nobody see it: the status bar's notice of a rename done takes a fortieth of a
-/// point from the pane.
-const UNSEEN: f32 = 0.05;
 
 /// A torrent of thirty files in `folder`, the one at [`FILE`] selected, in a window `size` large.
 fn window(style: &'static dyn Style, size: (f32, f32), folder: &str) -> Runtime<Phantom> {
@@ -126,7 +123,7 @@ fn only_the_names_place_changes_in_any_frame() {
                     let now = places(rt, of);
                     for (path, was) in &before {
                         let is = now.get(path);
-                        let same = is.is_some_and(|is| is.iter().zip(was).all(|(a, b)| (a - b).abs() < UNSEEN));
+                        let same = is.is_some_and(|is| is.iter().zip(was).all(|(a, b)| (a - b).abs() < 0.01));
                         assert!(same, "{}, {size:?}, {of:?}, {doing}, frame {frame}: {path} was at {was:?}, is at {is:?}", style.id());
                     }
                 }
