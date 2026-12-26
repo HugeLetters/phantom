@@ -304,6 +304,7 @@ enum Step {
     /// A burst whose steps come at once: what each leads to lands only with the last (#1097). Before a Kill
     /// as the last, one regular tick: what that starts is over, and the engine never heard. A command that
     /// waits for the read of a changed file comes while the check it leads to runs (`Model::holds_checks_for`).
+    /// One after a file deleted by hand that Phantom makes again comes once it's made.
     AtOnce(Vec<Step>),
     /// Set the files Off, then move those on disk to the Trash (#151).
     TrashFiles {
@@ -5746,7 +5747,11 @@ impl StateMachineTest for EngineModel {
                 sut.checks.hold(true);
             }
             for (n, (step, model)) in steps.into_iter().zip(&model.trail).enumerate() {
-                sut.unheard = n < last || matches!(step, Step::Kill);
+                // A file deleted by hand that Phantom makes again: whether it's made before the command is decided is
+                // a race (the watcher's look against the command), and either is right. The look comes first here,
+                // and settles; the model has it so (#773 `0b3d99e3`).
+                let made_again = matches!(step, Step::DeleteFile { pack, file } if model.disk[pack][file] != OnDisk::Absent);
+                sut.unheard = (n < last && !made_again) || matches!(step, Step::Kill);
                 sut = <Self as StateMachineTest>::apply(sut, model, step);
             }
             if let Some(released) = released {
@@ -6615,6 +6620,55 @@ fn a_folder_made_again_by_a_grant_isnt_the_one_in_the_trash() {
 fn a_check_just_after_a_file_is_deleted_needs_no_more_than_the_file() {
     use Step::*;
     replay(&[Add { pack: Some(0), paused: false }, AtOnce(vec![DeleteFile { pack: 0, file: 1 }, Check(0)])]);
+}
+
+/// A file no note names, deleted by hand, and a command at once (#773): Phantom makes the file again, before or
+/// after the command is decided, a race whose either end is right. The harness has it made first.
+mod a_command_at_once_after_a_file_made_again {
+    use super::Step::*;
+    use super::*;
+
+    /// `0b3d99e3`: a Check, the only file that didn't match gone.
+    #[test]
+    fn checks_it() {
+        replay(&[
+            Put { pack: 1, file: 0, what: OnDisk::Junk },
+            Add { pack: None, paused: false },
+            Add { pack: Some(1), paused: false },
+            AtOnce(vec![DeleteFile { pack: 1, file: 0 }, Check(1)]),
+        ]);
+    }
+
+    /// `61cea3bd`: a Move to Trash. Decided before it's made, it would move nothing (#276).
+    #[test]
+    fn moves_it_to_the_trash() {
+        replay(&[
+            Add { pack: Some(1), paused: false },
+            AtOnce(vec![Edit { pack: 1, file: 0 }, Kill]),
+            AtOnce(vec![DeleteFile { pack: 1, file: 0 }, TrashFiles { id: 0, files: vec![0] }]),
+        ]);
+    }
+
+    /// `2bb0c777`: the same, a tick within the step.
+    #[test]
+    fn moves_it_to_the_trash_with_a_tick_within() {
+        let at_once = AtOnce(vec![DeleteFile { pack: 1, file: 0 }, TrashFiles { id: 0, files: vec![0] }]);
+        replay(&[
+            Add { pack: Some(1), paused: false },
+            AtOnce(vec![Edit { pack: 1, file: 0 }, Kill]),
+            LastFirst(Box::new(Ticked { at: 0, step: Box::new(at_once) })),
+        ]);
+    }
+
+    /// `8a93848d`: a Delete. Decided before it's made, it would take the two others.
+    #[test]
+    fn deletes_it_with_the_others() {
+        replay(&[
+            Add { pack: Some(1), paused: false },
+            Burst(vec![Edit { pack: 1, file: 0 }, Check(0)]),
+            AtOnce(vec![DeleteFile { pack: 1, file: 0 }, Delete(0)]),
+        ]);
+    }
 }
 
 /// #973 (`cc 770a5be3…`): a torrent at Files don't match for file 0, edited in place while its
