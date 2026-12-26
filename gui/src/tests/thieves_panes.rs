@@ -114,7 +114,7 @@ fn a_row_at_a_panes_foot_is_cut_along_the_rim() {
             let (foot, at) = (y + h, format!("{size:?}, {zoom}%, {pane}"));
             let p = Picture::of(&mut rt);
             let px = |v: f32| (v * p.scale).round() as usize;
-            let (mut seen, mut missed, mut bent) = (0, 0, std::collections::BTreeSet::new());
+            let (mut seen, mut missed, mut inside, mut bent) = (0, 0, 0, std::collections::BTreeSet::new());
             for cx in px(x + 40.0)..px(x + w - 12.0) {
                 // Where the row has something of its own over the foot, a letter or its bar, there's nothing to see.
                 let from = px(foot - 5.0);
@@ -127,6 +127,7 @@ fn a_row_at_a_panes_foot_is_cut_along_the_rim() {
                 let rim = up(end, false);
                 assert!(end + 1 >= px(foot), "{at}: no rim under the foot at {cx}");
                 bent.insert(rim);
+                inside += usize::from(rim < px(foot));
                 seen += usize::from((rim - 4..rim).all(|cy| p.at(cx, cy)[0] > 180));
                 missed += usize::from((rim - 4..rim).any(|cy| p.at(cx, cy)[0] <= 180));
                 for cy in end..px(foot + 6.0) {
@@ -135,6 +136,8 @@ fn a_row_at_a_panes_foot_is_cut_along_the_rim() {
             }
             // A few columns end in the row's own dark: the foot of its bar.
             assert!(seen > 400 && missed * 20 < seen, "{at}: the red meets the rim in {seen} columns, and doesn't in {missed}");
+            // The kit cuts the row straight, at the box's foot: the bent edge over it is inside.
+            assert!(inside * 2 > seen, "{at}: the rim cuts the row inside the box in {inside} columns of {seen}");
             assert!(bent.len() >= 3, "{at}: the foot is bent: {bent:?}");
         }
     }
