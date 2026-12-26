@@ -47,7 +47,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Row menu, file menu, columns menu | `ui/menu.rs` `context_menu(_subs)` (rune-kit `Menu`) | greyed items' notes: `off_notes` |
 | Divider (list / details) | slot `Blocks::divider` (`ui/divider.rs`) | a grip |
 | Details pane | `ui/mod.rs` `panel`; `views/details.rs` | |
-| Name, renamed in place | `ui/text.rs` `Ui::text` (Name, large); slot `Blocks::field_focus` (`ui/text_field.rs`) | accent line under the text |
+| Name, renamed in place | `ui/text.rs` `Ui::text` (Name, large); slot `Blocks::field` (`ui/text_field.rs`) | a file's folder is the field's `prefix`; Phantom's in a row: accent line under the text |
 | Files · Info tabs | slots `Blocks::tab`, `Blocks::tab_bar` (`ui/tabs.rs`) | underline in the accent |
 | Files list | `ui/table.rs` `table` | as the torrent list |
 | Info lines, paths | `ui/text.rs` (Detail, Value); `ui/path.rs` `path` | |
@@ -126,7 +126,7 @@ reads the variant.
 | 2 | **Surface** | level: float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)) |
 | 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` (all but menus and pop-up lists: [mapping](#highlight-mapped-1320)) |
 | 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture · size: regular, small, in-row, inline (text in a line) · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
-| 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | `field_focus`; #1321 `field` |
+| 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | #1321 `field` |
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
 | 8 | **Progress bar** | value: fraction, halted (why), done, moving, waiting | changing status | torrent list, files list, details | `progress_bar` |
@@ -296,7 +296,7 @@ swatch (`ui/color_picker.rs:105`).
 | 2 pt, 2 out | the notice line (`ui/notice.rs:47`), + Add image… |
 | 2 pt, 1 out | segments, chips, swatches, sliders, section titles, App icon rows |
 | 1 pt inside the edge | text fields (`ui/text_field.rs:114`) |
-| an accent line under the text | a field in place (`Blocks::field_focus`) |
+| an accent line under the text | a field in a row (`ui/text_field.rs` `in_row`) |
 | none, the cursor's outline | lists (`no_focus_ring`; #1320 draws a 1 pt outline when several are selected) |
 | rune-kit's own | switch, checkbox, pop-up, menu items |
 
@@ -393,7 +393,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 | Surface | — | dialog `7608d4f8` (round 2 `1abb1d5e`), menu panel `abdb5816`, popover `866a207c`, tooltip `e91c773f` |
 | Highlight | #1320 `highlight`: every Phantom use but rune-kit's menus, pop-up list and settings tabs ([mapping](#highlight-mapped-1320)) | row `774a1711`, menu hover row `abdb5816`, tabs `b77e16b5` |
 | Button | #1304 `button`; #1319 rune-kit hand-out | `2287c94d`, `762e3d0a` (focus 1a–1f, text buttons 3a–3f), `5b287655` |
-| Field | #1321 `field`; `field_focus` slot | `e02e41f2`; off: `36ef2689`, `45bca106` |
+| Field | #1321 `field` | `e02e41f2`; off: `36ef2689`, `45bca106` |
 | Toggle | #1322 `toggle` | `d24f21ad` |
 | Segments | `tab_bar` slot; `either` slot, for a choice of two | tabs `b77e16b5`; a choice of two in Phantom Thieves is its switch: `a8162383` |
 | Progress bar | `progress_bar` slot | `03bc628c`, `3af0ae86`, `746a62a8`; SPEC |
@@ -407,7 +407,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 What ADR 0016 brings becomes the kit's shared machinery, not a part: slots, flags, wiring, local
 state, `reach`, the rune-kit hand-out (#1319). Of `blocks.rs`: `progress_bar` and `status_dot` are
 parts 8 and 9; `tab` became Highlight's `tab` shape (#1320); `tab_bar` becomes Segments; `band` becomes
-Bar; `field_focus` folds into Field's `in place` frame; `icons` stays.
+Bar; `field_focus` folded into Field (#1413), which draws a row's frame on `Ground::Chosen`; `icons` stays.
 
 ### Highlight, mapped (#1320)
 

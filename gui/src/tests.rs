@@ -30,6 +30,7 @@ mod placing;
 mod power_saving;
 mod progress;
 mod reach;
+mod rename_in_place;
 mod renaming;
 mod resuming;
 mod reveal_destination;
