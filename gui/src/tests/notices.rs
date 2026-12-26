@@ -303,7 +303,7 @@ fn in_popover(rt: &Runtime<Phantom>, path: &str) -> bool {
 }
 
 pub(super) fn drawn_text(rt: &Runtime<Phantom>, key: &str) -> Option<String> {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).and_then(|e| e.text)
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).and_then(super::said)
 }
 
 fn drawn_color(rt: &Runtime<Phantom>, key: &str) -> Option<rune::Color> {
@@ -339,7 +339,7 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
     if let Some((_, worst)) = pill {
         assert_eq!(drawn_color(rt, "notice-count-text"), Some(color(worst)), "tinted by the worst of them");
     }
-    assert_eq!(drawn_text(rt, "notice-open").is_some(), newest.is_some(), "› whenever there's a notice: a click opens it");
+    assert_eq!(rt.find("notice-open").is_some(), newest.is_some(), "› whenever there's a notice: a click opens it");
     assert_eq!(rt.find("notices-panel").is_some(), m.open.is_some(), "the popover is drawn exactly while open");
     assert_eq!(rt.find("notices-scrim").is_some(), m.open.is_some(), "with a scrim over the page");
     if m.open.is_some() {

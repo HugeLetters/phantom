@@ -372,6 +372,11 @@ boxed one are one rich text, which gives way in its box.
 Five glyphs bypass the style's icons: the dialog's ×, the section title's chevrons, rune-kit's
 submenu chevron, the sort mark and the pop-up's chevron. A style can't redraw them.
 
+A sign among words (↓ ↑ → › ▸ ☀ ☾ ◐) is an icon, never a letter (`ui/signs.rs`, #1434): `ui.signed` draws a
+line with its signs as the look's icons, `signed_size` measures it, and `ui.sign` is one alone. The words
+keep the letter for screen readers, the CLI and Copy. A `Value`, a `Sentence`, the palette's rows, and a menu
+item go through it. Tooltips and the system's menus take letters only.
+
 ### Motion
 
 Only modal surfaces share a timing (`motion.overlay`). Menus, popovers, pop-up lists, the switch and

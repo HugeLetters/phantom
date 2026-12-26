@@ -46,15 +46,7 @@ impl Ui {
     /// severity; and › (`notice-open`). It fills on hover. A control: Tab reaches it, with the
     /// look's focus ring, and the popover gives focus back to it. The line is a polite live
     /// region: VoiceOver reads a new one out once it's done speaking, and the focus stays put.
-    pub fn notice_button(
-        &self,
-        key: &str,
-        line: &Sentence,
-        line_room: f32,
-        mark: Option<El>,
-        pill: Option<(String, Tone)>,
-        open: &str,
-    ) -> El {
+    pub fn notice_button(&self, key: &str, line: &Sentence, line_room: f32, mark: Option<El>, pill: Option<(String, Tone)>) -> El {
         let k = &self.k;
         let button = row()
             .key(key.to_owned())
@@ -75,7 +67,7 @@ impl Ui {
                     .live_region(rune::LiveRegion::Polite),
             )
             .children(pill.map(|(count, tone)| self.notice_pill(count, tone)))
-            .child(self.text(Role::Detail, open).build().key(format!("{key}-open")));
+            .child(self.sign(Icon::Into, &self.text(Role::Detail, "")).key(format!("{key}-open")));
         super::tab_stop(k.interactive(button))
     }
 
