@@ -3598,16 +3598,17 @@ fn phantom_thieves_pop_up_is_a_combobox_red_while_its_list_is_open() {
     d.front(Which::Settings);
     d.settings.update(|_, tx| tx.focus(control, true));
     d.settle();
-    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
-    d.settle();
-    assert!(!open(&d), "Return is the default button's here");
     d.settings.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
     d.wait(1.0);
     assert!(open(&d), "Space opens the list");
     assert!(reds(&mut d) > 500, "red while open: {}", reds(&mut d));
     d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     d.wait(1.0);
-    assert!(!open(&d));
+    assert!(!open(&d), "Escape closes it");
+    // Last, as it presses the default button, which closes the sheet.
+    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.wait(1.0);
+    assert!(!open(&d), "Return is the default button's here");
 }
 
 /// Where its column hasn't the room, its value is cut with "…", inside the slab.
@@ -3616,11 +3617,10 @@ fn phantom_thieves_pop_up_cuts_a_long_value() {
     let mut d = thieves_in_the_light_column(640.0);
     let control = "edit-theme-light-trigger";
     press(&mut d, control);
-    let option =
-        d.settings.elements().into_iter().find(|e| {
-            !e.exiting && e.path.contains("edit-theme-light-menu-menu") && e.label.as_deref() == Some("Persona 5: Phantom Thieves")
-        });
-    press(&mut d, &option.expect("its option").key.expect("keyed"));
+    for key in [Key::Down, Key::Enter] {
+        d.settings.key(KeyEvent { key, mods: Mods::default() });
+        d.settle();
+    }
     d.wait(1.0);
     let elements = d.settings.elements();
     let find =
