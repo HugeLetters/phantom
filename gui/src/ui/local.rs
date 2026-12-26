@@ -17,6 +17,7 @@ use rune::{Cx, El, LiveRev, RegionToken, RetainedRegion, Shape, Tx, Waker, canva
 
 use super::Ui;
 use super::exit::Exits;
+use super::hover_tip::Hovered;
 use super::layer::Modals;
 use crate::platform::power::{Power, State};
 use crate::style::PowerSaving;
@@ -62,6 +63,7 @@ struct Store {
     apart: RefCell<Option<Apart>>,
     exits: Exits,
     modals: Modals,
+    hovered: Hovered,
 }
 
 /// Has an element hold what's drawn, drawn again by itself when its region says so, with no view built. Rune types
@@ -277,12 +279,13 @@ impl Locals {
         if let Some(wait) = painted {
             tx.wake_after(Duration::from_secs_f64(wait.max(0.0)));
         }
+        let tooltip = self.0.hovered.news();
         let moving = self.0.moving.replace(false);
         self.0.asked.set(moving || on_the_way || painted == Some(0.0));
         if moving || on_the_way {
             tx.wake_after(Duration::ZERO);
         }
-        moving || switched
+        moving || switched || tooltip
     }
 
     /// The window's clock as its poll last read it, in seconds.
@@ -303,6 +306,16 @@ impl Locals {
     /// The modals of the view being built ([`Ui::floating`]).
     pub(super) fn modals(&self) -> &Modals {
         &self.0.modals
+    }
+
+    /// The tooltip that's open ([`Ui::hover_tip`]).
+    pub(super) fn hover(&self) -> &Hovered {
+        &self.0.hovered
+    }
+
+    /// Wakes the window for a frame, unless its poll already asked for one.
+    pub(super) fn wake(&self) {
+        self.0.wake();
     }
 
     /// Whether the window reduces motion, as its view last told Rune.

@@ -410,6 +410,12 @@ closes it and the focus; the style draws only what's behind it.
   modal and nothing to press, and a place of its own in the tree, so Rune gives the focus back at once.
 - A float is its key and its anchor: one control's tooltip leaves as its neighbour's comes. One over a dialog
   leaves over that dialog, or with it if the dialog goes too.
+- **A `.help` tooltip is Rune's to time and place** in every look: when it comes and goes, what covers it, its box in
+  the window. Phantom leaves the drawing to Rune too. A look with an exit has Rune draw it in nothing
+  (`ui.help_look`), and after each frame the window hands Rune's open tooltip to its root (`ui/hover_tip.rs`), which
+  floats the same words in the same box: no screen does anything for it. Rune says only the words, so a key in one
+  is a word too, not a keycap. Rune's headless runs (`--snap`, `--script`) have no such moment after a frame, so
+  they show none in such a look; `HeadlessStepper` and the tests call `drawn` themselves.
 
 ## The Divider
 

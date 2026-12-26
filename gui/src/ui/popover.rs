@@ -10,6 +10,7 @@ use rune_kit::Placement;
 use std::rc::Rc;
 
 use super::float::{At, Beside, Close, Floating};
+use super::hover_tip::ROOM;
 use super::{Float, Ground, Icon, Role, Ui, note_words};
 
 /// How long the pointer rests on an [`explained`](Ui::explained) control before its tooltip shows.
@@ -18,24 +19,40 @@ const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500)
 const ICON: f32 = 14.0;
 
 impl Ui {
-    /// How Rune draws every `.help` tooltip: the notices popover's fill, an edge that is the popover's
+    /// How Rune draws every `.help` tooltip: in nothing, where the look draws its own in the box Rune gives it
+    /// ([`hover_tip`](super::hover_tip)); else the notices popover's fill, an edge that is the popover's
     /// in Light and about half as strong in Dark, and the corners and type of this file's notes, whose own edge is fainter. Told to Rune once a view
     /// (`cx.help_look(ui.help_look())`); on macOS it replaces AppKit's own tooltip.
     pub fn help_look(&self) -> rune::HelpLook {
         let ui = &*self.on(Ground::Slip);
         let k = &ui.k;
-        rune::HelpLook::system(false)
-            .fill(ui.colors.raised_fill)
-            .ink(k.c.text_base)
-            .ring(1.0, ui.colors.tooltip_edge)
-            .radius(k.radius.md)
+        let look = rune::HelpLook::system(false)
             .padding(self.spacing.s5, self.spacing.s3)
-            .font(k.ty.text_small)
             // None: as wide as the window leaves (its width less the margins and padding), never cut; the
             // box is as wide as the text needs.
             .max_width(None)
             .gap(self.spacing.s2)
-            .delay(EXPLAIN_AFTER.as_secs_f64())
+            .delay(EXPLAIN_AFTER.as_secs_f64());
+        if self.draws_tooltips() {
+            let nothing = rune::Color::TRANSPARENT;
+            // The words that are drawn, whose box this is. Keys are words there too, a space apart.
+            let font = ui.text(Role::Text, "").font();
+            let (space, line) = rune::text::measure("\u{a0}", &[], font, None);
+            return look
+                .fill(nothing)
+                .ink(nothing)
+                .ring(0.0, nothing)
+                .font(font)
+                .margin(ROOM)
+                .keycaps(nothing, nothing, font, false)
+                .keycap_shape(line, 0.0, 0.0, space, space)
+                .row_gap(0.0);
+        }
+        look.fill(ui.colors.raised_fill)
+            .ink(k.c.text_base)
+            .ring(1.0, ui.colors.tooltip_edge)
+            .radius(k.radius.md)
+            .font(k.ty.text_small)
             .shadows(k.elevation.md.iter().copied())
     }
 
@@ -124,7 +141,7 @@ impl Ui {
         self.tip_body(key, self.text(Role::Text, message).build().max_lines(3), self.spacing.note)
     }
 
-    fn tip_body(&self, key: &str, line: El, widest: f32) -> El {
+    pub(super) fn tip_body(&self, key: &str, line: El, widest: f32) -> El {
         col().key(format!("{key}-content")).role("tooltip").max_w(widest).px(self.spacing.s5).py(self.spacing.s3).child(line)
     }
 

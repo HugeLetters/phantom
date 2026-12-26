@@ -44,6 +44,12 @@ pub(super) struct Floating<'a> {
 /// Where a float is.
 pub(super) enum At {
     Beside(Beside),
+    /// In the window's points, `w` wide at most.
+    Box {
+        x: f32,
+        y: f32,
+        w: f32,
+    },
     /// The caller places it, with the scrim it's given while it's open, in one element.
     Own(Placing),
 }
@@ -99,12 +105,13 @@ impl Ui {
         // One for each control it's beside: the tip of one leaves as its neighbour's comes.
         let id = match &at {
             At::Beside(beside) => format!("{key}\u{0}{}", beside.anchor),
-            At::Own(_) => key.to_owned(),
+            At::Box { .. } | At::Own(_) => key.to_owned(),
         };
+        let width = if let At::Box { w, .. } = at { Some(w) } else { None };
         let (key, name) = (key.to_owned(), id.clone());
         let close = Cell::new(Some(close));
         let draw = move |gone: f32| -> Vec<El> {
-            let el = ui.backdrop_leaving(&name, Backing::Float(kind), content.clone(), gone);
+            let el = ui.backdrop_leaving(&name, Backing::Float(kind), content.clone(), (gone, width));
             let (press, escape, leaving) = match close.take() {
                 None => (None, None, true),
                 Some(Close::Itself) => (None, None, false),
@@ -119,6 +126,10 @@ impl Ui {
                         None => el,
                     };
                     scrim.into_iter().chain([beside.place(&ui, el, leaving)]).collect()
+                }
+                At::Box { x, y, .. } => {
+                    let el = el.absolute(*x, *y).transition(Transition::none());
+                    scrim.into_iter().chain([el.inert().a11y_hidden()]).collect()
                 }
                 At::Own(place) => {
                     let el = place(&ui, el, scrim);

@@ -54,6 +54,8 @@ pub struct BackdropData<'a> {
     /// How far gone a [`Backing::Float`] is, where its style has an exit ([`Backdrop::exit`]): 0 while it's
     /// open, up to 1. Any other background never leaves.
     pub gone: f32,
+    /// How wide a [`Backing::Float`] is at most, where that's known before it's laid out.
+    pub width: Option<f32>,
 }
 
 /// Draws a background behind and around an element, which holds its content already: it never moves or
@@ -82,12 +84,12 @@ impl Backdrop {
 impl Ui {
     /// `el`, keyed `key`, on the background the look draws for it.
     pub(super) fn backdrop(&self, key: &str, backing: Backing, bleeds: bool, el: El) -> El {
-        (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds, gone: 0.0 }, el)
+        (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds, gone: 0.0, width: None }, el)
     }
 
-    /// [`Self::backdrop`] of what's `gone` this far.
-    pub(super) fn backdrop_leaving(&self, key: &str, backing: Backing, el: El, gone: f32) -> El {
-        (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds: false, gone }, el)
+    /// [`Self::backdrop`] of what's `gone` this far, and at most this `width`.
+    pub(super) fn backdrop_leaving(&self, key: &str, backing: Backing, el: El, (gone, width): (f32, Option<f32>)) -> El {
+        (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds: false, gone, width }, el)
     }
 }
 

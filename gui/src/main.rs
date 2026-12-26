@@ -148,6 +148,16 @@ fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// After each frame the main window drew: its open tooltip, for a look that draws its own ([`ui::Locals::hovered`]).
+fn drawn(rt: &rune::Runtime<Phantom>) {
+    rt.state.screen.locals.hovered(rt.help_tooltip());
+}
+
+/// [`drawn`], of Settings.
+fn settings_drawn(rt: &rune::Runtime<SettingsWindow>) {
+    rt.state.locals.hovered(rt.help_tooltip());
+}
+
 /// The window in front is the one keys go to: Edit ▸ Undo follows it. Queued behind what Settings
 /// posted, which says when it came to the front, so the newest focus change wins.
 fn on_focus(s: &mut Phantom, focused: bool, _: &mut Tx) {
@@ -406,6 +416,7 @@ fn main() {
         .on_open_url(platform::open_url)
         .on_open_files(platform::open_files)
         .on_focus(on_focus)
+        .on_frame_drawn(drawn)
         .on_reopen(on_reopen);
     let handle = app.handle();
     // Each value of `gui.json` read and kept by its own type, repaired above; the tests open it the same way.
@@ -424,6 +435,7 @@ fn main() {
         .titlebar(ui::titlebar(ui::HEADER, 1.0))
         .on_close(settings_on_close)
         .on_focus(settings_on_focus)
+        .on_frame_drawn(settings_drawn)
         .on_placement(settings_placed)
         .on_window(move |window| {
             platform::remember_frame(window, "Settings");
