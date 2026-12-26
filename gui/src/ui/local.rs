@@ -46,7 +46,7 @@ struct Store {
     left: Cell<Option<f64>>,
     /// How long it has stood so before that, in all.
     stood: Cell<f64>,
-    /// Whether it ran ([`Store::runs`]) as the poll last saw.
+    /// Whether it ran ([`Store::runs`]) as the view was last built.
     ran: Cell<bool>,
     /// What the system says of its power, for both windows, and as this one's poll last read it.
     power: RefCell<Power>,
@@ -358,6 +358,12 @@ impl Locals {
     /// Whether the window reduces motion, as its view last told Rune.
     pub fn set_reduced(&self, reduced: bool) {
         self.0.reduced.set(reduced);
+    }
+
+    /// The view has said all that decides whether endless motion runs, and is built by it: the poll builds it again
+    /// once that changes.
+    pub(super) fn built_as_it_runs(&self) {
+        self.0.ran.set(self.0.runs());
     }
 
     /// Whether the window has the keys, as its view last read it or as it was told.

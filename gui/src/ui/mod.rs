@@ -175,6 +175,7 @@ impl Ui {
         self.locals.set_reduced(cx.is_reduced_motion());
         self.locals.set_focused(cx.window_focused());
         self.locals.set_saving(self.power_saving);
+        self.locals.built_as_it_runs();
         self.locals.set_apart::<S>();
     }
 
