@@ -53,10 +53,13 @@ fn shown(set: fn(&mut Phantom), style: &'static dyn Style) -> Runtime<Phantom> {
     rt
 }
 
+/// A place with a sign: its name, what sets it up, and what of its sign is heard ("": not named).
+type Place = (&'static str, fn(&mut Phantom), &'static str);
+
 #[test]
 fn a_sign_is_an_icon_and_is_heard_as_it_was() {
     for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
-        let places: [(&str, fn(&mut Phantom), &str); 5] = [
+        let places: [Place; 5] = [
             ("the totals", scene("demo"), "↓ "),
             ("the folder browser", scene("place-folders"), ""),
             ("a rename's notice", renamed, " → "),
