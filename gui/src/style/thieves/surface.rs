@@ -195,6 +195,8 @@ fn middle_cut(name: &str, keep: usize) -> String {
 #[derive(Default)]
 struct Open {
     since: Option<f64>,
+    /// It has opened: only the hatch behind it still moves.
+    open: bool,
     seed: u32,
     height: Rc<Cell<f32>>,
 }
@@ -217,13 +219,15 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         let open = ui.local::<Open>(&format!("{key}\u{0}surface"));
         let mut open = open.borrow_mut();
         // Read each frame: the hatch drifts while the surface is open. With nothing moving, once, for
-        // the shape.
-        let now = if still && open.seed != 0 { 0.0 } else { ui.clock() };
+        // the shape; saving power, until it has opened.
+        let landed = still || ui.still() && open.open;
+        let now = if landed && open.seed != 0 { 0.0 } else { ui.clock() };
         let since = *open.since.get_or_insert(now);
         if open.seed == 0 {
             open.seed = (now.to_bits() as u32 ^ (now.to_bits() >> 32) as u32) | 1;
         }
-        let u = if still { f32::MAX } else { (now - since) as f32 };
+        let u = if landed { f32::MAX } else { (now - since) as f32 };
+        open.open = u >= OPENS;
         (u, open.seed, open.height.clone())
     };
     let sheet = data.place == crate::ui::SurfacePlace::Sheet;
@@ -487,6 +491,30 @@ impl Mark {
 
 /// The window behind: black, under charcoal lines on the slant that drift right, 9 points a second,
 /// swept in from the left.
+/// The hatch's seconds: it drifts for as long as something is open.
+#[derive(Default)]
+struct Hatch {
+    since: Option<f64>,
+    /// Where it stopped, saving power: it goes on from there.
+    held: Option<f32>,
+}
+
+impl Hatch {
+    /// Its seconds by `clock`, which has the next frame drawn; `still`, it stops once it has covered the window.
+    fn at(&mut self, still: bool, clock: impl FnOnce() -> f64) -> f32 {
+        if let Some(held) = self.held.filter(|_| still) {
+            return held;
+        }
+        let now = clock();
+        if let Some(held) = self.held.take() {
+            self.since = Some(now - f64::from(held));
+        }
+        let t = (now - *self.since.get_or_insert(now)) as f32;
+        self.held = (still && t >= OPENS).then_some(t);
+        t
+    }
+}
+
 fn scrim(ui: &Ui, data: &ScrimData) -> El {
     const PITCH: f32 = 14.0;
     /// How far the sweep's edge leans.
@@ -496,9 +524,8 @@ fn scrim(ui: &Ui, data: &ScrimData) -> El {
     let t = if ui.reduced_motion() {
         None
     } else {
-        let now = ui.clock();
-        let since = ui.local::<Option<f64>>(SCRIM);
-        Some((now - *since.borrow_mut().get_or_insert(now)) as f32)
+        let hatch = ui.local::<Hatch>(SCRIM);
+        Some(hatch.borrow_mut().at(ui.still(), || ui.clock()))
     };
     let k = t.map_or(1.0, |t| ease_out(t / OPENS)) * (1.0 - ease_out(data.gone));
     let x = (w + LEAN) * k - LEAN;

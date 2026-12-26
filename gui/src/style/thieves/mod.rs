@@ -3,7 +3,7 @@
 //! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its texts, the poster behind its
 //! windows with their panels and plates, and a band tall enough for the
 //! button to swell and tilt in. Everything else is still Phantom's, its parent, drawn dark in Light and in Dark:
-//! the style has no settings. In every build,
+//! its one setting is [`POWER_SAVING`]. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through [`super::begun`]).
 //!
@@ -39,9 +39,36 @@ pub use shapes::{Leaned, inflate};
 
 use std::rc::Rc;
 
-use super::setting::{Resolved, Setting, Values};
-use super::{Built, Spacing, Style, phantom};
+use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
+use super::{Built, PowerSaving, Spacing, Style, phantom};
 use crate::ui::{BlockOverrides, Ground, Grounds, Tokens};
+
+/// When the stars, the bars' stripes and arrows and a button's drift stand still (#1439).
+pub const POWER_SAVING: &str = "power-saving";
+
+static SETTINGS: [Setting; 1] = [Setting::new(
+    POWER_SAVING,
+    "Power saving",
+    Kind::Choice {
+        choices: &[
+            Choice { id: "on-battery", label: "On battery" },
+            Choice { id: "always", label: "Always" },
+            Choice { id: "never", label: "Never" },
+        ],
+        default: "on-battery",
+        show: Show::Dropdown,
+    },
+)
+.with_keywords(&["battery", "low power", "motion", "animation"])];
+
+/// What [`POWER_SAVING`] says; On battery, the default, is what an unset or unknown value means.
+fn power_saving(value: Option<Value>) -> PowerSaving {
+    match value {
+        Some(Value::Choice("always")) => PowerSaving::Always,
+        Some(Value::Choice("never")) => PowerSaving::Never,
+        _ => PowerSaving::OnBattery,
+    }
+}
 
 pub struct Thieves;
 
@@ -61,10 +88,10 @@ impl Style for Thieves {
     }
 
     fn settings(&self) -> &'static [Setting] {
-        &[]
+        &SETTINGS
     }
 
-    fn build(&self, _: &Values) -> Built {
+    fn build(&self, settings: &Values) -> Built {
         let half = phantom::theme_half(true);
         let parent = phantom::PHANTOM.build(&half.settings);
         Built {
@@ -109,6 +136,7 @@ impl Style for Thieves {
                 ..parent.spacing
             },
             screens: Default::default(),
+            power_saving: power_saving(settings.get(POWER_SAVING)),
             resolved: Resolved::default(),
             ..parent
         }
