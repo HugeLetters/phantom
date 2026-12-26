@@ -322,7 +322,7 @@ ready=$(now)
 echo "heavy: on $(hostname) (slot $slot), $branch at ${commit:0:10}: $*" >&2
 
 # setsid execs in place (a background job isn't a group leader): pid is the session's id.
-if [[ -n $mac ]]; then low_priority=(taskpolicy -b); else low_priority=(setsid nice -n "$niceness"); fi
+if [[ -n $mac ]]; then low_priority=(nice -n 10); else low_priority=(setsid nice -n "$niceness"); fi
 "${low_priority[@]}" env ${vars[@]+"${vars[@]}"} "$@" </dev/null 8>"$held" &
 pid=$!
 
@@ -354,11 +354,26 @@ caller_gone() { # waits up to a second
         ((rc > 0 && rc <= 128)) # EOF, not the 1 s timeout
     fi
 }
+# The Mac on battery: the run goes to the efficiency cores (background QoS), and back on the charger. What
+# it starts later inherits that.
+background=
+follow_power() {
+    local p now= flag=-B
+    [[ $(pmset -g batt 2>/dev/null) == *"'Battery Power'"* ]] && now=yes flag=-b
+    [[ $now != "$background" ]] || return 0
+    background=$now
+    for p in $(members); do taskpolicy "$flag" -p "$p" 2>/dev/null; done
+}
 trap 'stop; exit 129' HUP INT TERM PIPE
 
 end=$((SECONDS + secs))
 timed_out=
+power_at=0
 while kill -0 "$pid" 2>/dev/null; do
+    if [[ -n $mac ]] && ((SECONDS >= power_at)); then
+        follow_power
+        power_at=$((SECONDS + 30))
+    fi
     if ((SECONDS >= end)); then
         echo "heavy (slot): killed after ${secs}s: $*" >&2
         timed_out=yes
