@@ -101,6 +101,7 @@ impl Ui {
         let line = self.refusal_line(format!("{key}-icon"), None, message, Some(3));
         self.tip_body(key, line, MAX_WIDTH + ICON + self.spacing.s3)
     }
+
     /// A [refusal](Self::refusal)'s line without a surface: the error icon (keyed `icon_key`) before
     /// the text (keyed `text_key`, if any), in at most `lines` lines (all it needs, if none). A setting's note under its label
     /// (`setting_row`) is this line, so a note about text that isn't allowed looks the same in a

@@ -193,7 +193,7 @@ impl Ui {
         // As wide as its widest item, so no label is cut ("Delete 3 torrents (files to the
         // Trash)"), and never narrower than a short menu has always been. Only where the window
         // hasn't the room is it narrower, its long names cut in the middle.
-        let room = self.window_width().map_or(f32::MAX, |w| w - 2.0 * EDGE);
+        let room = self.window_size().map_or(f32::MAX, |(w, _)| w - 2.0 * EDGE);
         let width = self.menu_width(&entries).max(least).min(room);
         let (with_gutter, pad) = (gutter(&entries), around(&entries));
         let key = key.into();

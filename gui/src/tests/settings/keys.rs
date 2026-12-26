@@ -97,7 +97,7 @@ struct PopUp(crate::ui::Ui, crate::ui::Locals);
 /// The Style pop-up, open, its list holding a long name.
 fn pop_up(s: &PopUp, cx: &mut rune::Cx<PopUp>) -> rune::El {
     let ui = s.0.in_window(&s.1);
-    ui.in_room(cx.window_size().0);
+    ui.in_room(cx.window_size());
     let mut layer = Vec::new();
     let button = ui.popup_button(
         "style".into(),
