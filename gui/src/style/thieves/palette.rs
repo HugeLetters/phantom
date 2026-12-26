@@ -77,6 +77,10 @@ pub fn off_text_on_surface() -> Color {
     hex("#b6b3ae")
 }
 
+/// The line between two rows of a list.
+pub fn row_line() -> Color {
+    hex("#333333")
+}
 /// A paused progress bar's blocks.
 pub fn frozen() -> Color {
     hex("#9a9a9a")

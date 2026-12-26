@@ -1,7 +1,7 @@
 //! The Phantom Thieves' tab bar (the tabs' design on the desk): each tab a Highlight's tab shape
 //! ([`super::highlight`]): the tab picked wipes its red slab in from the left as the one left wipes
 //! its own out (the user, `fc196a2b`: the wipe over round 3's one sliding slab), the label on it in
-//! paper; a zigzag under a tab not picked on hover; the keyboard focus a thin cyan sliver along the
+//! white; a zigzag under a tab not picked on hover; the keyboard focus a thin cyan sliver along the
 //! tab's foot (the user, desk `4db16bef`).
 //!
 //! What it lies on says the rest. On a panel (Files and Info) the tabs have nothing under them. On the
@@ -9,7 +9,7 @@
 //! no line between them, in one off-white edge round them all (the user, desk `18ee82a3`), and the red, the
 //! zigzag and the sliver keep inside a tab's own plate.
 
-use rune::{El, Shape as Drawing, el, row, text};
+use rune::{El, Shape as Drawing, row};
 
 use super::backdrop::under;
 use super::palette::{black, paper};
@@ -29,13 +29,11 @@ pub fn tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> 
     if ui.ground() == Ground::Main {
         return plates(ui, t, lead, wiring);
     }
-    let k = ui.tokens();
     let tabs = (0..t.tabs.len()).map(|i| {
-        let ink = if i == t.selected { paper() } else { k.c.text_muted };
-        tab(ui, t, wiring, i, text(t.tabs[i].label.clone()).font(k.ty.text_small_medium).color(ink))
+        let label = ui.on(if i == t.selected { Ground::Chosen } else { Ground::Panel }).text(Role::Text, &t.tabs[i].label).build();
+        tab(ui, t, wiring, i, label)
     });
-    let rule = el().key("rule").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(1.0).fill(k.c.border_weak);
-    let bar = row().px(ui.spacing().s5).gap(ui.spacing().tabs_gap - 2.0 * super::highlight::TAB_REACH).child(rule);
+    let bar = row().px(ui.spacing().s5).gap(ui.spacing().tabs_gap - 2.0 * super::highlight::TAB_REACH);
     wiring.bar(bar.children(lead).children(tabs))
 }
 

@@ -4,7 +4,7 @@
 //! (deep red with a cyan sliver on a selected row).
 //!
 //! **No status has a bar of its own** ([`drawing`]): each takes one of the six, moving or standing
-//! still. What moves is drawn from the window's clock as it's painted ([`Ui::canvas_on_clock`]), so
+//! still. A file that's all there while its torrent downloads takes Seeding's. What moves is drawn from the window's clock as it's painted ([`Ui::canvas_on_clock`]), so
 //! a running bar repaints itself alone and the list isn't built again for it; an error's bar draws
 //! only while it twitches, and one standing still never. While the window reduces motion they all
 //! stand still.
@@ -80,6 +80,8 @@ fn drawing(status: &Status, bar: Bar) -> Drawing {
         (None, Status::Checking) => (Design::Checking, true),
         (None, Status::Seeding) => (Design::Seeding, true),
         (None, Status::Paused) => (Design::Paused, false),
+        // All there while others still come (a file of it): it's done, as a seeding one is.
+        (None, Status::Downloading) if bar == Bar::Fraction(1.0) => (Design::Seeding, true),
         (None, Status::Downloading | Status::Moving { .. }) => (Design::Downloading, true),
         (None, Status::Done { .. } | Status::WaitingToMove { .. }) => (Design::Downloading, false),
         // Each of these is halted, so it's one of the first three.
@@ -565,6 +567,30 @@ mod tests {
             assert_eq!(number(d, false), (label.into(), ink), "{status:?}");
             assert_eq!(number(d, true), (label.into(), paper()), "{status:?}, selected");
         }
+    }
+
+    /// While its torrent downloads, what's all there marches as a seeding one does, and only then: a hair short of
+    /// it is still coming. Every other status keeps its own fill, full or not.
+    #[test]
+    fn a_full_bar_of_a_downloading_torrent_is_seedings() {
+        let design = |status: Status, missing: u64| {
+            let size = 1 << 40;
+            let content = proto::Content { size_bytes: size, full_size_bytes: size, progress_bytes: Some(size - missing) };
+            let d = drawing(&status, Bar::of(content.progress(), &status));
+            (d.design, number(d, false).0)
+        };
+        assert_eq!(design(Status::Downloading, 0), (Design::Seeding, "100%".into()));
+        assert_eq!(design(Status::Downloading, 1), (Design::Downloading, "99%".into()));
+        for (status, own) in [
+            (Status::Paused, Design::Paused),
+            (Status::Checking, Design::Checking),
+            (Status::Done { reached: None }, Design::Downloading),
+            (Status::Moving { done: 1, total: 1, reached: None }, Design::Downloading),
+        ] {
+            assert_eq!(design(status.clone(), 0).0, own, "{status:?}");
+        }
+        let error = Status::Error { failure: proto::TorrentFailure::DiskFull };
+        assert_eq!(drawing(&error, Bar::Fraction(1.0)).design, Design::Error);
     }
 
     /// A torrent that moves or is deleted from Unchecked, and a file beside those at fault, are

@@ -75,6 +75,8 @@ animation stopped.
 | Fetching | Fetching info, Waiting for drive | Unchecked |
 | Error | Error, Missing files, Files don't match, Destination unavailable | |
 
+In Phantom Thieves a file that's all there while its torrent still downloads takes the Seeding bar.
+
 The four errors have no number, and each theme draws their bar where its design looks best: Phantom
 Thieves at 0 (the smallest stub), Jose's shop full, its stripes cut by the round end. On a selected
 row every bar and number block is drawn as the theme draws any selected one; no status is an
@@ -127,7 +129,9 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
 - **Status bar:** a black band out to the window's sides and foot, its rim stepping up a third of the way along.
 - **Settings' rows:** a black plate each in the same rim, cut on the slant, a little different for each.
 - **Settings' tabs:** a black plate each, stepping up and down in one off-white edge, with no line between two.
-  The one shown is red. On a panel (Files and Info) tabs have no plate.
+  The one shown is red. On a panel (Files and Info) tabs have no plate and no line under them.
+- **The details pane's name:** black ransom letters on a slanted off-white plate, which reaches past them and
+  takes no room.
 
 ### Paper
 
@@ -258,6 +262,8 @@ and the kit's disclosure and submenu arrows and sort mark.
 ### List
 
 - **Rows:** step right at random per row (7 points, never close to the row above).
+- **Lines:** one thin grey line (`#333333`) between two rows of the torrent list and the Files list, which
+  stays put as rows step; a red band covers it.
 - **Hover:** a red shard points at the row, a red zigzag runs under it, and the row steps in 8
   points. All fade with the hover.
 - **Selection:**
