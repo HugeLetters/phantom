@@ -49,6 +49,7 @@ use super::fonts;
 use super::lettering::MIXED;
 use super::palette::{black, cyan, destructive, destructive_hatch, grey, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
+use crate::style::oklab::contrast;
 use crate::ui::wiring::Attach;
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ground, Size, Spring, Ui};
 
@@ -67,8 +68,9 @@ pub(super) const PAD: f32 = 6.0;
 pub const HEIGHT: f32 = 26.0 + 2.0 * PAD;
 
 /// The band's height: a hovered button, swollen to 106.4% and tilted, with its copies, stays
-/// clear of the window's top edge. Phantom's is 40.
-pub const BAND: f32 = 54.0;
+/// clear of the window's top edge. Below it, the style leaves some room more before the list, whose panel
+/// draws past its box ([`crate::style::Spacing::under_toolbar`]). Phantom's is 40.
+pub const BAND: f32 = 50.0;
 
 /// The cell of a small Split: its slab (60.8 points). Hovered, its copies reach 7 points past the cell,
 /// inside the card's padding. Phantom's is 46.
@@ -482,9 +484,8 @@ impl QuietColors {
     fn of(ui: &Ui, muted: bool, e: f32, dis: f32) -> QuietColors {
         let c = &ui.tokens().c;
         let base = if muted { c.text_muted } else { c.text_base };
-        let light = |c: Color| c.r + c.g + c.b > 1.5;
-        // The boxed letter: the window's ground in the ink's box.
-        let ground = if light(base) { black() } else { paper() };
+        // The boxed letter: the window's ground in the ink's box, so whichever of the two reads there.
+        let ground = if contrast(base, black()) > contrast(base, paper()) { black() } else { paper() };
         if ui.ground() == Ground::Chosen {
             return QuietColors {
                 ink: base.mix(black(), e).mix(off_on_red(), dis),
@@ -616,7 +617,6 @@ mod tests {
 
     #[test]
     fn a_quiet_button_reads_on_the_styles_red() {
-        use crate::style::oklab::contrast;
         use crate::style::{Look, ThemeHalf, thieves::THIEVES};
         let ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
         for muted in [false, true] {

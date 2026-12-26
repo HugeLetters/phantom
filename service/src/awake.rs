@@ -53,6 +53,12 @@ impl KeepAwake {
         let _ = self.events.send(Event::Observed(Observed::Downloading(downloading)));
     }
 
+    /// Whether a [`stop`](Self::stop) has released the assertion: its task has ended.
+    #[cfg(test)]
+    pub fn stopped(&self) -> bool {
+        self.events.is_closed()
+    }
+
     /// Releases the assertion for good; returns once it's released.
     pub async fn stop(&self) {
         let _ = self.events.send(Event::Command(Command::Stop));

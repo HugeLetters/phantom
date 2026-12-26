@@ -35,11 +35,11 @@ impl MemoryService {
         self
     }
 
-    /// The name torrent `id` has on disk: its one file's, or its own folder's.
+    /// The name torrent `id` has on disk: the file's it is, or its own folder's.
     fn disk_name(&self, id: TorrentId) -> Option<String> {
-        match self.files.get(&id).map(Vec::as_slice) {
-            Some([only]) => Some(only.path.to_string_lossy().into_owned()),
-            _ => self.torrents.iter().find(|t| t.id == id)?.name.clone(),
+        match self.files.get(&id).filter(|_| self.is_file(id)).and_then(|files| files.first()) {
+            Some(file) => Some(file.path.to_string_lossy().into_owned()),
+            None => self.torrents.iter().find(|t| t.id == id)?.name.clone(),
         }
     }
 
@@ -88,9 +88,9 @@ impl MemoryService {
             // The file its answer renames goes beside what's there (#1332), which stays.
             let listed: Vec<(usize, PathBuf)> = self.files.get(&id).into_iter().flatten().map(|f| (f.index, f.path.clone())).collect();
             let indices: Vec<usize> = listed.iter().map(|(i, _)| *i).collect();
-            let (base, news): (PathBuf, Vec<FilePath>) = match &listed[..] {
-                [_] => (destination.clone(), vec![FilePath::new(name.clone()).expect("a name")]),
-                _ => (destination.join(&name), listed.iter().map(|(_, p)| super::moving::written_path(p)).collect()),
+            let (base, news): (PathBuf, Vec<FilePath>) = match self.is_file(id) {
+                true => (destination.clone(), vec![FilePath::new(name.clone()).expect("a name")]),
+                false => (destination.join(&name), listed.iter().map(|(_, p)| super::moving::written_path(p)).collect()),
             };
             let renamed = self.renames(id, at, &indices, &news, answer, &base)?;
             if renamed.is_empty() {
@@ -100,9 +100,9 @@ impl MemoryService {
             if at.iter().zip(&indices).any(uses) {
                 self.event(id, Event::Command(Action::Check));
             }
-            match &listed[..] {
-                [_] => name = renamed.into_values().next().map_or(name, |p| p.to_string()),
-                _ => {
+            match self.is_file(id) {
+                true => name = renamed.into_values().next().map_or(name, |p| p.to_string()),
+                false => {
                     placed =
                         listed.iter().filter(|(i, _)| renamed.contains_key(i)).map(|(i, p)| (*i, super::moving::written_path(p))).collect();
                     self.set_paths(id, &renamed);
@@ -130,8 +130,10 @@ impl MemoryService {
     }
     /// Torrent `id` is called `name` on disk from now: its row shows it, its info's as the original.
     pub(super) fn take_name(&mut self, id: TorrentId, name: &str) {
-        if let Some([only]) = self.files.get_mut(&id).map(Vec::as_mut_slice) {
-            only.path = PathBuf::from(name);
+        if self.is_file(id)
+            && let Some(file) = self.files.get_mut(&id).and_then(|files| files.first_mut())
+        {
+            file.path = PathBuf::from(name);
         }
         if let Some(t) = self.torrent_mut(id) {
             let original = t.original_name.take().or_else(|| t.name.clone());

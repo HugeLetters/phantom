@@ -615,4 +615,61 @@ mod tests {
         let t = Title::fit(&d, 418.0);
         assert!(t.h <= 2.0 * t.line + 1.0 && t.text.contains('…') && t.text.ends_with(" is already in Downloads"), "{}", t.text);
     }
+
+    /// At every width where the whole title takes two lines, nothing of the name is cut: the space a
+    /// line is broken after takes no room from the name.
+    #[test]
+    fn a_name_is_cut_only_when_the_whole_title_takes_more_than_two_lines() {
+        let title = "debian-13.7.0-amd64-netinst.iso is already in Clash";
+        let mut d = data(title, (960.0, 600.0), SurfacePlace::Dialog);
+        d.name_in_title = Some(0..title.find(" is already").unwrap());
+        let line = (SIZES[0] * 1.1).round();
+        let mut whole = 0;
+        for w in 300..700 {
+            let w = w as f32;
+            let lines = lettering::wrap(lettering::glyphs(title, title, Base::Geometric, SIZES[0], line), w);
+            let widest = lines.iter().map(|l| lettering::width(l)).fold(0.0, f32::max);
+            if lines.len() <= 2 && widest <= w {
+                whole += 1;
+                assert_eq!(Title::fit(&d, w).text, title, "{w} wide");
+            }
+        }
+        assert!(whole > 100, "{whole} widths have room for it");
+    }
+
+    /// Every kind of question, whatever the name in it: two lines at most, none past the bar nor with a
+    /// space at an end, and the question's own words whole.
+    #[test]
+    fn a_title_stays_in_its_bar_whatever_its_name() {
+        let names = [
+            "a",
+            "debian-13.7.0-amd64-netinst.iso",
+            "Sousou.no.Frieren.S01E01.Complete.2160p.BluRay.Remux.HEVC.DTS-HD.MA.5.1-Group.mkv",
+            "The Long Way Home (2011) Complete Series [1080p BluRay x265]",
+            "Музейные записи, том второй, полное собрание",
+            "シーズン6 - 長い道のり",
+        ];
+        let kinds = [
+            ("", " is already in Downloads"),
+            ("", " can't go into Films\u{a0}·\u{a0}2\u{a0}of\u{a0}12"),
+            ("A new name for ", " in Downloads"),
+            ("Move ", " to"),
+            ("Replace your ", " with the torrent's? Yours goes to the Trash."),
+        ];
+        for name in names {
+            for (before, after) in kinds {
+                let title = format!("{before}{name}{after}");
+                let mut d = data(&title, (960.0, 600.0), SurfacePlace::Dialog);
+                d.name_in_title = Some(before.len()..before.len() + name.len());
+                for w in (400..720).step_by(20) {
+                    let w = w as f32;
+                    let t = Title::fit(&d, w);
+                    let lines: Vec<String> = t.lines.iter().map(|l| l.iter().map(|g| g.text.as_str()).collect()).collect();
+                    assert!(lines.len() <= 2 && t.lines.iter().all(|l| lettering::width(l) <= w + 1.0), "{w} wide: {lines:?}");
+                    assert!(lines.iter().all(|l| l.trim() == l && !l.is_empty()), "{w} wide: {lines:?}");
+                    assert!(t.text.starts_with(before) && t.text.ends_with(after), "{w} wide: {lines:?}");
+                }
+            }
+        }
+    }
 }

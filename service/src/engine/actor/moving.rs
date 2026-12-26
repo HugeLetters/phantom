@@ -322,7 +322,7 @@ impl Actor {
         let (record, names) = (&torrent.record, torrent.names);
         let info = record.info.as_ref().context("a torrent with info")?;
         let not_placed = |why| refused(TorrentRefusal::NotPlaced { files: listed(record, to.keys()), why });
-        let (Some(own), false) = (record.own_folder(), info.single()) else { return Err(not_placed(NotPlaced::OneFile)) };
+        let Some(own) = record.own_folder() else { return Err(not_placed(NotPlaced::OneFile)) };
         // Each file's path in its own folder, padding too, and where each is to go: at its info's
         // path, it's not placed.
         let files: Moves = info.files.iter().enumerate().map(|(i, f)| (i, record.file_path(i, f))).collect();
@@ -645,7 +645,7 @@ impl Actor {
         }
         let info = moved.info.clone().context("a torrent with info")?;
         let names = super::super::drives::names(to);
-        let single = info.single();
+        let single = info.is_file;
         let disk_name = moved.disk_name().context("a torrent with info has a name")?;
         let own = if single { PathBuf::new() } else { PathBuf::from(&disk_name) };
         let renaming = renaming
@@ -670,7 +670,7 @@ impl Actor {
         let others: Vec<(TorrentId, PathBuf)> = self.others_files(id).collect();
         let held = |i: usize, inside: &std::path::Path| {
             crate::platform::fs::symlink_metadata(to.join(inside)).is_ok()
-                // A torrent of one file's name is a place in the folder: not another torrent's,
+                // The name of a torrent that is a file is a place in the folder: not another torrent's,
                 // though nothing is there now.
                 || single && matches!(self.at_name(id, to, &inside.to_string_lossy()), Ok(AtName::Anothers { .. }))
                 || moving::anothers(to, &[(i, inside.to_owned())], others.iter().cloned()).is_some()
@@ -762,14 +762,14 @@ impl Actor {
     }
 
     /// A name torrent `id` could take in the folder `to`: its own with ` (2)`, ` (3)`… added (before
-    /// the extension, for a torrent of one file), the first that `at_name` finds free and no other torrent has a file at
+    /// the extension, for a torrent that is a file), the first that `at_name` finds free and no other torrent has a file at
     /// now, as a Move under that name would be: nothing at it, no other torrent's path.
     pub(super) fn free_name(&self, id: TorrentId, to: &AbsolutePath) -> Result<proto::FileName, Failure> {
         let record = &self.torrents.get(&id).ok_or(Failure::torrent(id, TorrentRefusal::NotInList))?.record;
         let name = record.disk_name().context("a torrent with info has a name")?;
-        let one_file = matches!(&inside(record)[..], [(_, path)] if path.components().count() == 1);
+        let is_file = record.info.as_ref().is_some_and(|i| i.is_file);
         let (stem, extension) = match name.rfind('.') {
-            Some(dot) if one_file && dot > 0 && dot + 1 < name.len() => name.split_at(dot),
+            Some(dot) if is_file && dot > 0 && dot + 1 < name.len() => name.split_at(dot),
             _ => (name.as_str(), ""),
         };
         for n in 2..=proto::FileName::MAX_NUMBER {
@@ -788,15 +788,12 @@ impl Actor {
     }
 
     /// Torrent `id`'s own folder, for the folders on disk in it (#1331, `Request::Folders`): refused
-    /// as a Place is for a torrent of one file, one without info, or one not in the list.
+    /// as a Place is for a torrent that is a file, one without info, or one not in the list.
     pub(super) fn own_folder(&self, id: TorrentId) -> Result<PathBuf, Failure> {
         let refused = |why| Failure::torrent(id, why);
         let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
-        let info = record.info.as_ref().ok_or(refused(TorrentRefusal::NoInfoYet))?;
-        match (record.own_folder(), info.single()) {
-            (Some(own), false) => Ok(own),
-            _ => Err(refused(TorrentRefusal::NotPlaced { files: Vec::new(), why: NotPlaced::OneFile })),
-        }
+        record.info.as_ref().ok_or(refused(TorrentRefusal::NoInfoYet))?;
+        record.own_folder().ok_or(refused(TorrentRefusal::NotPlaced { files: Vec::new(), why: NotPlaced::OneFile }))
     }
 
     /// Starts moving torrent `id` into `to`, decided on it as it is now ([`Actor::plan_move`]).

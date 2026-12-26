@@ -226,13 +226,11 @@ fn a_styles_own_lettering_fits_the_main_window() {
     static NOTING: Noting = Noting(&ASKED);
     let expected = [
         ("Detail", "Chosen"),
-        ("Detail", "Main"),
         ("Detail", "Panel"),
         ("Detail", "Raised"),
         ("Detail", "Secondary"),
         ("Heading", "Panel"),
         ("Name", "Chosen"),
-        ("Name", "Main"),
         ("Name", "Panel"),
         ("Name", "Secondary"),
         ("Status", "Chosen"),
@@ -243,12 +241,11 @@ fn a_styles_own_lettering_fits_the_main_window() {
         ("Text", "Secondary"),
         ("Title", "Secondary"),
         ("Value", "Chosen"),
-        ("Value", "Main"),
         ("Value", "Panel"),
         ("Value", "Raised"),
         ("Value", "Secondary"),
     ];
-    holds(wrong_in(MAIN, main_window, &NOTING, check), &ASKED, &expected);
+    holds(wrong_in(MAIN, main_window, &NOTING, |scene, rt, wrong| check(scene, rt, wrong)), &ASKED, &expected);
     // A file that's Off is told apart from what's only quiet: an item count, a status.
     let asked = ASKED.lock().unwrap();
     let said = |text: &str| asked.said.iter().filter(|(t, _)| t == text).map(|(_, said)| *said).collect::<Vec<_>>();
@@ -276,7 +273,7 @@ fn a_styles_own_lettering_fits_settings() {
         ("Title", "Secondary"),
         ("Value", "Panel"),
     ];
-    holds(wrong_in(SETTINGS, settings_window, &NOTING, check), &ASKED, &expected);
+    holds(wrong_in(SETTINGS, settings_window, &NOTING, |scene, rt, wrong| check(scene, rt, wrong)), &ASKED, &expected);
     // The zoom is quiet, not off.
     let asked = ASKED.lock().unwrap();
     assert!(asked.said.contains(&("100%".into(), "quiet")) && asked.said.iter().all(|(_, said)| *said != "off"), "{:?}", asked.said);

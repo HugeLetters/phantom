@@ -30,6 +30,7 @@ mod found;
 mod held;
 mod hold;
 mod in_use;
+mod inside;
 mod job;
 mod machine;
 #[cfg(test)]
@@ -37,6 +38,8 @@ mod model_tests;
 mod moving;
 mod names;
 mod notes;
+#[cfg(test)]
+mod odd;
 mod parts;
 mod places;
 mod probes;
@@ -98,8 +101,7 @@ fn space_every(poll_every: Duration) -> Duration {
 pub struct Config {
     /// The data dir: the session's state, DHT state and the engine's own state go here.
     pub data_dir: PathBuf,
-    /// librqbit's own folder. Every add names its destination, so nothing goes here: librqbit
-    /// only uses it to name a torrent's own folder.
+    /// librqbit's own folder. Every add names its destination, so nothing goes here.
     pub download_dir: PathBuf,
     pub listen_port: u16,
     pub upnp: bool,
@@ -208,7 +210,7 @@ struct Prepared {
     name: Option<String>,
     /// The trackers it names.
     trackers: Vec<String>,
-    /// The folder its files go into: a torrent of several files gets its own folder inside it.
+    /// The folder its files go into: a torrent that is a folder gets its own inside it.
     destination: AbsolutePath,
 }
 
@@ -252,9 +254,7 @@ impl Engine {
     pub async fn start(config: Config) -> Result<Self> {
         Self::start_with(
             config,
-            Arc::new(|session, id, add, destination, download_dir, factory| {
-                Box::pin(actor::add_into(session, id, add, destination, download_dir, factory))
-            }),
+            Arc::new(|session, id, add, destination, factory| Box::pin(actor::add_into(session, id, add, destination, factory))),
             files::Factory::default(),
             Probes::real(),
         )
@@ -293,7 +293,7 @@ impl Engine {
         actor::checks_at_start(&mut records, &session_folder, &unavailable);
         let (signals, told) = mpsc::unbounded_channel();
         let session = Session::new_with_opts(
-            download_dir.clone(),
+            download_dir,
             SessionOptions {
                 default_storage_factory: Some(factory.clone().boxed()),
                 fastresume: true,
@@ -328,7 +328,6 @@ impl Engine {
             actor::Setup {
                 session: session.clone(),
                 data_dir,
-                download_dir,
                 factory,
                 size_check_every,
                 poll_every,
@@ -717,9 +716,8 @@ fn prepare(source: Fetched, destination: AbsolutePath) -> Result<Prepared, Servi
                     ServiceError::InvalidTorrentFile { detail: format!("{e:#}") }
                 }
             })?;
-            if let Some(path) = store::Info::parse(&bytes).ok().and_then(|i| i.phantoms(None)) {
-                let detail = format!("{} takes the name of a folder of Phantom's own", path.display());
-                return Err(ServiceError::InvalidTorrentFile { detail });
+            if let Ok(info) = store::Info::parse(&bytes) {
+                info.addable(None).map_err(|detail| ServiceError::InvalidTorrentFile { detail })?;
             }
             let info_hash = torrent.info_hash.as_string();
             let name = torrent.info.data.name.map(|n| String::from_utf8_lossy(n.as_ref()).into_owned());

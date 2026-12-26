@@ -62,7 +62,7 @@ pub enum Request {
         names: BTreeMap<TorrentId, FileName>,
     },
     /// A name torrent `id` could take in the folder `to`, as its Move's Rename… (#270) offers: its
-    /// own with ` (2)`, ` (3)`… added (before the extension, for a torrent of one file), the first
+    /// own with ` (2)`, ` (3)`… added (before the extension, for a torrent that is a file), the first
     /// that nothing is at in `to` and no other torrent has a path at; answered with `FreeName`.
     /// Decided on the disk as it is when asked. Nothing is started or changed.
     FreeName {

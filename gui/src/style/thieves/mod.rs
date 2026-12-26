@@ -1,6 +1,7 @@
 //! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
-//! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its texts, and a band tall enough for the
+//! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its texts, the poster behind its
+//! windows with their panels and plates, and a band tall enough for the
 //! button to swell and tilt in. Everything else is still Phantom's, its parent, drawn dark in Light and in Dark:
 //! the style has no settings. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
@@ -8,7 +9,9 @@
 //!
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
+mod backdrop;
 mod button;
+mod divider;
 pub(crate) mod field;
 pub mod fonts;
 mod highlight;
@@ -16,6 +19,7 @@ mod icon_button;
 mod icons;
 mod lettering;
 pub(crate) mod palette;
+mod paper;
 mod progress;
 mod shapes;
 mod slabs;
@@ -74,6 +78,8 @@ impl Style for Thieves {
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
                 surface: Some(surface::block()),
                 text: Some(text::block()),
+                backdrop: Some(Rc::new(backdrop::backdrop)),
+                divider: Some(Rc::new(divider::divider)),
                 ..Default::default()
             },
             grounds: Grounds {
@@ -83,13 +89,18 @@ impl Style for Thieves {
                 chosen: |list| Some(if list == Ground::Secondary { palette::white() } else { palette::paper() }),
                 ..Default::default()
             },
-            // Room in the band for a hovered button, swollen and tilted, below the window's top, and at the
-            // end of a theme's lines for Split; its field's text 12 points into its slab; and room past
-            // each list's edges, the window's margin, for the band's wedge and the shards that reach past
-            // them (SPEC: List).
+            // Room for a hovered button, swollen and tilted, below the window's top and over the list's
+            // panel, and at the end of a theme's lines for Split; its field's text 12 points into its slab; and the poster
+            // showing round every panel and plate, with room for their rims.
             spacing: Spacing {
                 toolbar: button::BAND,
-                list_bleed: parent.spacing.margin,
+                under_toolbar: 4.0,
+                margin: 18.0,
+                list_bleed: backdrop::BLACK,
+                divider: 20.0,
+                foot: 10.0,
+                page_top: 12.0,
+                card_gap: 9.0,
                 row_step: highlight::ROW_STEP,
                 join_cell: button::JOIN,
                 field_text: field::TEXT,

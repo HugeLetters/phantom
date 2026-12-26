@@ -344,6 +344,12 @@ impl Actor {
                 if let Some(why) = self.another_has(entry) {
                     return Err(why);
                 }
+                // Before anything goes back: an older build took one with no place in its destination (#1426).
+                if let Some(record) = self.coming(entry)
+                    && let Some(Err(detail)) = record.info.as_ref().map(|info| info.usable(record.place_by(info)))
+                {
+                    return Err(CantUndo::Failed { detail });
+                }
                 Some(saved.destination.clone())
             }
             // Its torrent is in the list, the same one (added again since is another), and one trashing

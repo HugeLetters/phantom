@@ -468,7 +468,7 @@ pub(crate) fn files_not_trashed(name: &str, kept: &[Kept]) -> Sentence {
 /// Why files weren't placed in their torrent's folder (#358), as a sentence naming no torrent.
 fn not_placed(why: &NotPlaced) -> Sentence {
     match why {
-        NotPlaced::OneFile => "A torrent of one file has no folder: rename the torrent instead".into(),
+        NotPlaced::OneFile => "This torrent is a file, not a folder: rename the torrent instead".into(),
         NotPlaced::SamePath { path } => format!("Another of its files is at {}", path).into(),
         NotPlaced::OnTheWay { path } => format!("Another of its files is in the way at {}", path).into(),
         NotPlaced::Failed { why } => said!["Not moved: ", not_moved(why).lower()],

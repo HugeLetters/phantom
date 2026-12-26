@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, Cut, Ground, Place, ProgressData, Role, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
+use crate::ui::{Bar, Cut, Ground, PanelPlace, Place, ProgressData, Role, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,7 +80,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     // Where the look leaves room past a list's edges, the Files list reaches into it past the
     // pane's (`file_table`), and the pane clips nothing.
     let files = shape.header != Header::Collapsed && s.prefs.tab() == PaneTab::Files && s.pane.details.is_some() && t.content.is_some();
-    ui.panel("details", files && ui.spacing().list_bleed > 0.0, |ui| pane(s, ui, t, shape))
+    ui.panel("details", PanelPlace::Details, files && ui.spacing().list_bleed > 0.0, |ui| pane(s, ui, t, shape))
 }
 
 /// What the pane holds.
@@ -524,8 +524,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         .on_focus_within_change(|s: &mut Phantom, within, _: &mut Tx| s.screen.files_focused = within);
     if bleed > 0.0 {
         // The table reaches the room past the pane each side; its own viewport, as wide, clips the
-        // rows as they scroll. The header's rule and dividers stop at the pane.
-        let table = table.child(ui.header_room(bleed, true)).child(ui.header_room(bleed, false));
+        // rows as they scroll.
         list.child(col().pin(Some(-bleed), Some(0.0), Some(-bleed), Some(0.0)).child(table.grow(1.0).min_h(0.0)))
     } else {
         list.child(table.grow(1.0).min_h(0.0))
@@ -583,10 +582,10 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
 /// The key of a file's Rename… field's place in its row, which its tooltip hangs under.
 pub const FILE_RENAME_FIELD: &str = "file-rename-over";
 
-/// Where file `f` of the pane's torrent is on disk: the torrent's location for a torrent of one file.
+/// Where file `f` of the pane's torrent is on disk: the torrent's location for one that is a file.
 fn on_disk_at(s: &Phantom, f: &File) -> PathBuf {
     match &s.pane.details {
-        Some(d) if d.files.len() == 1 => d.location.to_path_buf(),
+        Some(d) if d.is_file => d.location.to_path_buf(),
         Some(d) => d.location.join(&f.path),
         None => f.path.clone(),
     }

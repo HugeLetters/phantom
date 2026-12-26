@@ -152,8 +152,8 @@ fn real_dir(m: &Metadata) -> bool {
     m.file_type().is_dir()
 }
 
-/// What to trash of a torrent at `location` whose files are at `files`: the one file if it's a
-/// real file; else its folder if it holds nothing but them and litter (and real folders on their
+/// What to trash of a torrent at `location` whose files are at `files`: a torrent that is a file
+/// (`single`), if it's a real one; else its folder if it holds nothing but them and litter (and real folders on their
 /// way), else each of them that's a real file reached through real folders only.
 pub fn plan(location: &Path, files: &[PathBuf], single: bool) -> Plan {
     let meta = |p: &Path| std::fs::symlink_metadata(p).ok();
@@ -183,7 +183,7 @@ pub fn with_stubs(plan: Plan, phantoms: &Path, files: &[PathBuf]) -> Plan {
 }
 
 /// What to trash of the files `chosen` (a subset of a torrent's `files`) at `location`: each that's
-/// a real file reached through real folders only, and, for a torrent of one file (`single`), the
+/// a real file reached through real folders only, and, for a torrent that is a file (`single`), the
 /// file at `location` itself. Never the folder, which holds the torrent's other files, and never
 /// anything through a symbolic link. Its folder is only tidied ([`carry_out`]) of what's left empty.
 pub fn plan_files(location: &Path, chosen: &[PathBuf], single: bool) -> Plan {

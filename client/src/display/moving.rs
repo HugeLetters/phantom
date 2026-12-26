@@ -63,7 +63,7 @@ pub fn clash_question(name: &str, files: &[AbsolutePath], to: &AbsolutePath) -> 
     let folder = folder_name(to);
     match files {
         [one] => match one.file_name().map(|n| n.to_string_lossy().into_owned()) {
-            // A torrent of one file is named after it.
+            // A torrent that is a file is named after it.
             Some(file) if file == name => format!("{name} is already in {folder}"),
             Some(file) => format!("{file} of {name} is already in {folder}"),
             None => format!("{} of {name} is already in {folder}", one.display()),

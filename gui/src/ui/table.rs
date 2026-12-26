@@ -3,7 +3,7 @@
 //! from here too.
 
 use client::display::Sentence;
-use rune::{Align, El, el, icon, row};
+use rune::{Align, El, icon, row};
 
 use rune_kit::TableStyle;
 pub use rune_kit::{Cell, Table, TableColumn};
@@ -30,6 +30,8 @@ impl Ui {
     pub fn table<S: 'static>(&self, s: &S, table: Table<S>) -> El {
         let clear = rune::Color::TRANSPARENT;
         let style = TableStyle { selected: clear, stripe: clear, ..self.table_style() };
+        // Where the table reaches past its panel, the header's lines would too: it has none.
+        let style = if self.table_room() > 0.0 { TableStyle { rule: clear, ..style } } else { style };
         table.style(style).cursor_outline(false).build(s, &self.k).no_focus_ring()
     }
 
@@ -42,23 +44,6 @@ impl Ui {
     pub fn table_room(&self) -> f32 {
         let bleed = self.spacing.list_bleed;
         if bleed > 0.0 { bleed.max(2.0 * self.spacing.cell_pad) } else { 0.0 }
-    }
-
-    /// What covers a table's header over its room past the list's left edge, or its right
-    /// (`left`), `bleed` points wide ([`Self::table_room`]): the window's own
-    /// color, as the room is outside the list's panel. The kit's header draws its rule all along
-    /// and a divider after each column but the last, so the room's columns would carry them out of
-    /// the panel. On the right it also covers the divider after the last real column, at the
-    /// panel's edge, in the panel's color.
-    pub fn header_room(&self, bleed: f32, left: bool) -> El {
-        let h = self.spacing.table_header;
-        let room = el().w(bleed).h(h).fill(self.k.c.page);
-        let cover = if left {
-            row().pin(Some(0.0), Some(0.0), None, None).child(room)
-        } else {
-            row().pin(None, Some(0.0), Some(0.0), None).child(el().w(1.0).h(h).fill(self.k.c.bg_base)).child(room)
-        };
-        cover.paint_order(1).inert()
     }
 
     /// The room for the content of a row's cell in the column that takes what the others leave (Name, File),

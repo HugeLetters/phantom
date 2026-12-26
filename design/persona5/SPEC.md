@@ -111,11 +111,46 @@ switches when the new bar shows. Neither has an effect of its own.
 
 ### Ground and window
 
-- **Ground:** red (`#e60012`) with a slowly turning starburst of deeper red rays, and black
-  halftone dots in the corners.
-- **Window:** a rectangle with two cut corners (top-left and bottom-right); a fully slanted window
-  was dropped because clicks on its clear corners don't pass through.
-- **List sheet:** black (`#0b0b0b`) on a torn white paper panel with a fat black outline.
+Settled on the desk (2026-12-25) and drawn by the app (`gui/src/style/thieves/backdrop.rs`); the sketch's
+starburst, its cut window corners and the torn sheet round the list are gone. Colours are in
+[Colors](#colors).
+
+- **Poster:** behind each window, still: a dark red wall with two broad cuts a shade deeper, an off-white shard
+  down the middle with a thin strip of it to its left, and a black shard at the right. The black shard's stars
+  aren't drawn yet.
+- **No text straight on it.** A heading there (Settings') lies on a slanted off-white plate over a black shadow,
+  a line ("Reading the settings…") on a black plate.
+- **Panels** (the list, the details pane): black [paper](#paper) at raggedness 1.6, in an off-white rim over a thin
+  black line, 6.5 to 9 points of the poster left at the window's sides. The list's top edge falls to the right, away
+  from the toolbar's buttons. The two are torn from one sheet: the details' top is the other side of the list's foot,
+  so the gap is as wide all along. Rows are cut along the bent foot, whose rim lies over them.
+- **Status bar:** a black band out to the window's sides and foot, its rim stepping up a third of the way along.
+- **Settings' rows:** a black plate each in the same rim, cut on the slant, a little different for each.
+- **Settings' tabs:** a black plate each, stepping up and down in one off-white edge, with no line between two.
+  The one shown is red. On a panel (Files and Info) tabs have no plate.
+
+### Paper
+
+One sheet for the panes, the command palette and the notices (the user's pick, 2026-12-25;
+`gui/src/style/thieves/paper.rs`). The app cuts the panes from it so far. Dialogs and Settings' sheets aren't paper:
+they're [slabs](#dialog).
+
+- **Edge:** straight sides that wander, a bend about every 36 points, in an even off-white rim of 3 points.
+- **Raggedness,** its one number, is how deep the bends are: at 1 an edge wanders over 1.4 points, whatever the
+  sheet's size. Notices 1, the palette and the panes 1.6.
+- **Resized,** it uncovers bends and moves none: they're counted from the end that stays put, the list's from its top
+  left, the details' up from the foot.
+
+### Divider
+
+The gap between the list and the details pane (the user's pick, 2026-12-25; `gui/src/style/thieves/divider.rs`):
+
+- **At rest** it shows the poster, nothing else.
+- **Under the pointer,** anywhere a press would start the drag: a slanted black plate in the gap's middle, in an
+  off-white rim, with an arrow up and one down, and the button's cyan and red copies behind it. It fades in and
+  out on a spring of 24 rad/s without overshoot, and turns round from where it is.
+- **Dragged,** the plate is red, and stays wherever the pointer goes. The arrow of a way it can't go further is dim.
+- **Reduce Motion:** it's there or not, at once.
 
 ### Colors
 
@@ -125,6 +160,8 @@ switches when the new bar shows. Neither has an effect of its own.
 | deep red | `#a8000c` |
 | black | `#0b0b0b` |
 | paper | `#f4f2ec` |
+| poster red, its shade | `#8a0009`, `#720007` |
+| poster off-white | `#e4e1da` |
 | cyan | `#3fe0f0` |
 | magenta | `#ff2bd6` |
 
@@ -224,7 +261,8 @@ and the kit's disclosure and submenu arrows and sort mark.
 - **Hover:** a red shard points at the row, a red zigzag runs under it, and the row steps in 8
   points. All fade with the hover.
 - **Selection:**
-  - **Band:** a red band with a wedge past the list's left edge, cut fresh for each selection: its sides lean
+  - **Band:** a red band with a wedge inside the row's left edge and its right end 3 points past the row's, on the
+    panel's black, so the last column's text lies whole on it. It's cut fresh for each selection: its sides lean
     3.2 to 8 points, it turns 0.2 to 0.55 degrees, and the wedge's point sits up to 2 points in and
     up to 2.5 above or below the middle. A tab's or a segment's slab leans 2.4 to 5.6 points.
     It slams in from the left with an overshoot and, deselected, draws back to the left.

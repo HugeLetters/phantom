@@ -37,9 +37,8 @@ pub(super) async fn engine_at(dir: &Path, gate: &Arc<super::super::files::Gate>,
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, factory| {
-        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, factory))
-    });
+    let add_into: super::super::actor::AddInto =
+        Arc::new(|session, id, add, destination, factory| Box::pin(super::super::actor::add_into(session, id, add, destination, factory)));
     let factory = super::super::files::Factory::default().holding_full_checks(gate.clone(), dir.join("data/session"));
     Engine::start_with(config, add_into, factory, super::super::Probes::real()).await.unwrap()
 }

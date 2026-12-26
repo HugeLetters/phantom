@@ -228,8 +228,8 @@ pub struct Context<'a> {
     pub selected: Selected<'a>,
     /// The selected files of the torrent the details pane shows.
     pub files: Option<(&'a TorrentInfo, Vec<&'a proto::File>)>,
-    /// How many files that torrent has: one, and its file is the torrent (#358, Q5).
-    pub pane_files: usize,
+    /// That torrent is a file: its file is the torrent (#358, Q5).
+    pub pane_is_file: bool,
     /// What the last look at the disk found: what Open and Reveal show.
     pub looked: Looked,
     /// The commands the screen shown offers; none: every one.
@@ -287,7 +287,7 @@ impl<'a> Context<'a> {
             focus,
             selected: Selected { torrents: Vec::new() },
             files: None,
-            pane_files: 0,
+            pane_is_file: false,
             looked: Looked::default(),
             mounted: None,
             undo: false,
@@ -307,7 +307,7 @@ impl<'a> Context<'a> {
             put_back: selected.torrents.iter().filter(|t| put_back(t)).map(|t| t.id).collect(),
             selected,
             files: selected_in_pane(&s.table, &s.torrents, &s.pane),
-            pane_files: s.pane.details.as_ref().map_or(0, |d| d.files.len()),
+            pane_is_file: s.pane.details.as_ref().is_some_and(|d| d.is_file),
             looked: s.looked.clone(),
             mounted: Some(&s.mounted),
             undo: crate::changes::can_undo(s),
@@ -397,11 +397,11 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// One file selected, and the pane's torrent renames it (#358): of a torrent of one file, its
-    /// file is the torrent, which Rename… renames (Q5); of several, a Place.
+    /// One file selected, and the pane's torrent renames it (#358): of a torrent that is a file, its
+    /// file is the torrent, which Rename… renames (Q5); of a folder, a Place.
     pub fn one_file_renames(&self, c: OnFiles) -> bool {
         let one = self.files.as_ref().is_some_and(|(_, files)| files.len() == 1);
-        let action = if self.pane_files == 1 { Some(Action::Rename) } else { c.action() };
+        let action = if self.pane_is_file { Some(Action::Rename) } else { c.action() };
         one && self.live() && self.offers(c) && self.files.as_ref().is_some_and(|(t, _)| action.is_none_or(|a| self.acts(t, a)))
     }
 
@@ -920,8 +920,8 @@ impl OnFiles {
     /// disk: it moves only those), Open for the selected files that are on disk, as the service says
     /// and as the disk looked at when the menu opened says (#307); Reveal for those, or, while the
     /// torrent's destination is on disk, for files that aren't (it shows its folder, else the torrent's).
-    /// Rename… for exactly one file, where the torrent's Place (or, of a torrent of one file, its
-    /// Rename) does something; Move to Folder… for files of a torrent of several, where its Place
+    /// Rename… for exactly one file, where the torrent's Place (or, of a torrent that is a file, its
+    /// Rename) does something; Move to Folder… for files of a torrent that is a folder, where its Place
     /// does: on a missing file too, as Reveal is (#358).
     pub fn decl(self) -> Decl<OnFiles, Phantom> {
         use crate::model::opening::show_file;
@@ -1015,7 +1015,7 @@ impl OnFiles {
                 keywords: &["organize", "subfolder", "directory", "relocate"],
                 keys: Keys::NONE,
                 scope,
-                when: Some(|ctx, c| ctx.pane_files > 1 && ctx.pane(c)),
+                when: Some(|ctx, c| !ctx.pane_is_file && ctx.pane(c)),
                 run: |s, _, _| crate::model::placing::open_folders(s),
             },
             OnFiles::CopyName => copy_file_decl("copy-file-name", Copied::Name, Keys::NONE, &["title", "clipboard"], |ctx, c| ctx.pane(c)),

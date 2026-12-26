@@ -54,7 +54,7 @@ pub fn fit(record: &mut Record, stay: &BTreeSet<usize>, drive: &impl Drive) -> V
         renamed.push((name.into(), own.clone().into()));
         record.on_disk = Some(own.clone());
     }
-    if info.single() {
+    if info.is_file {
         return renamed;
     }
     let mut taken = Taken::default();

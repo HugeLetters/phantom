@@ -35,6 +35,9 @@
 //! The Backdrop ([`Backdrop`]) is the background of a window, a panel, a card or a settings row: the slot gets
 //! the element with its content and draws behind and around it.
 //!
+//! The Divider ([`Divider`]) is the gap a drag moves: the slot gets it with its cursor, drag and hover on it, and
+//! draws in it.
+//!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
@@ -46,6 +49,7 @@ use machine::Every;
 use rune::El;
 
 use super::backdrop::Backdrop;
+use super::divider::Divider;
 use super::text_field::{Editor, FieldData};
 use super::{
     BandSide, ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData,
@@ -106,6 +110,7 @@ pub struct BlockOverrides {
     pub surface: Option<Surface>,
     pub text: Option<TextSlot>,
     pub backdrop: Option<Backdrop>,
+    pub divider: Option<Divider>,
 }
 
 /// Every block, as a look draws it.
@@ -127,6 +132,7 @@ pub struct Blocks {
     pub surface: Surface,
     pub text: TextSlot,
     pub backdrop: Backdrop,
+    pub divider: Divider,
 }
 
 impl Blocks {
@@ -148,6 +154,7 @@ impl Blocks {
             surface: Surface::phantom(),
             text: TextSlot::phantom(),
             backdrop: Rc::new(super::backdrop::phantom),
+            divider: Rc::new(super::divider::phantom),
         }
     }
 
@@ -173,6 +180,7 @@ impl Blocks {
             surface: style.surface.clone().unwrap_or(self.surface),
             text: style.text.clone().unwrap_or(self.text),
             backdrop: style.backdrop.clone().unwrap_or(self.backdrop),
+            divider: style.divider.clone().unwrap_or(self.divider),
         }
     }
 

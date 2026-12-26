@@ -29,7 +29,7 @@ pub struct TorrentInfo {
     pub original_name: Option<String>,
     /// The trackers it names (a magnet's `tr=`, a .torrent's announce list), for its magnet link.
     pub trackers: Vec<String>,
-    /// Where it is on disk: the file itself for a single-file torrent, the torrent's folder
+    /// Where it is on disk: the file itself for a torrent that is a file, the torrent's folder
     /// otherwise. It may not exist yet. `None` until its info arrives.
     pub location: Option<AbsolutePath>,
     /// What each action would do to it now, as the service decides: clients offer those that
@@ -235,8 +235,12 @@ impl Action {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Details {
     pub id: TorrentId,
+    /// The torrent is a file, straight in its destination, as its info says; otherwise a folder, however
+    /// many files it holds: one too (#1426).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_file: bool,
     pub files: Vec<File>,
-    /// Where the torrent is on disk: the file itself for a single-file torrent, the torrent's
+    /// Where the torrent is on disk: the file itself for a torrent that is a file, the torrent's
     /// folder otherwise. It may not exist yet.
     pub location: AbsolutePath,
     /// The drive it's on tells `a.txt` from `A.txt`, so they're two names (#1157): not while the

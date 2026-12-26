@@ -27,7 +27,7 @@ pub struct Spacing {
     /// The window's margin, either side of the list, the pane and the status bar.
     pub margin: f32,
     /// The room a list leaves past its left and right edges for what a style's Highlight draws
-    /// there (Phantom Thieves' band and shards), out to the window's margin at most: the torrent
+    /// there, out to the window's margin at most (Phantom Thieves' band, at the right): the torrent
     /// list and the Files list draw their rows that much wider each side, the palette and the
     /// folder browser their scrolling list ([`crate::ui::Ui::list_room`]), and the clip is that
     /// much further out. 0: the lists lay out and clip as before it. Only a style that draws its
@@ -35,6 +35,9 @@ pub struct Spacing {
     pub list_bleed: f32,
     /// The band's height, which the toolbar fills.
     pub toolbar: f32,
+    /// The room between the toolbar and the list, for a style whose controls and panels draw past their boxes
+    /// there. The window buttons are centred in the band, without it. Phantom's have none.
+    pub under_toolbar: f32,
     /// A table's row, and its header.
     pub row: f32,
     pub table_header: f32,
@@ -78,6 +81,10 @@ pub struct Spacing {
     /// The room between a card's rows (Settings), for a style that draws each on a background of its own: with
     /// any, no hairline is drawn between them. Phantom's rows touch.
     pub card_gap: f32,
+    /// The room over the main window's status bar, and over Settings' first heading or row, for a style whose
+    /// panels and plates draw past their boxes there. Phantom's have none.
+    pub foot: f32,
+    pub page_top: f32,
     /// A settings line, and a cell of a line with a control for each half.
     pub setting_row: f32,
     pub halves_cell: f32,
@@ -119,6 +126,7 @@ impl Spacing {
             margin: 12.0,
             list_bleed: 0.0,
             toolbar: 40.0,
+            under_toolbar: 0.0,
             row: 28.0,
             table_header: 30.0,
             cell_pad: 10.0,
@@ -143,6 +151,8 @@ impl Spacing {
             toggle_inset: 1.0,
             dismiss: 20.0,
             card_gap: 0.0,
+            foot: 0.0,
+            page_top: 0.0,
             setting_row: 36.0,
             halves_cell: 44.0,
             join_cell: 46.0,
@@ -174,7 +184,7 @@ mod tests {
         assert_eq!((t.palette_row, t.palette_section), (28.0, 24.0));
         assert_eq!((t.palette_icon, t.count_h, t.count_min_w, t.count_pad, t.toggle_inset), (14.0, 16.0, 26.0, 9.0, 1.0));
         assert_eq!((t.dismiss, t.setting_row, t.halves_cell, t.join_cell, t.field_text), (20.0, 36.0, 44.0, 46.0, 8.0));
-        assert_eq!((t.card_gap, t.field_margin), (0.0, Sides::default()));
+        assert_eq!((t.under_toolbar, t.card_gap, t.foot, t.page_top, t.field_margin), (0.0, 0.0, 0.0, 0.0, Sides::default()));
         let kit = rune_kit::TableStyle::from_kit(&rune_kit::Kit::neutral(false));
         assert_eq!((t.row, t.table_header, t.cell_pad), (kit.row_height, kit.header_height, kit.cell_pad), "the kit's table");
     }

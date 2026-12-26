@@ -107,7 +107,7 @@ use work::{TaskEnd, Work};
 use hooks::Hooks;
 
 /// How an add reaches librqbit: [`add_into`], or in tests one whose waits the test controls.
-pub(super) type AddInto = Arc<dyn Fn(Arc<Session>, TorrentId, AddTorrent<'static>, AbsolutePath, PathBuf, Factory) -> Adding + Send + Sync>;
+pub(super) type AddInto = Arc<dyn Fn(Arc<Session>, TorrentId, AddTorrent<'static>, AbsolutePath, Factory) -> Adding + Send + Sync>;
 pub(super) type Adding = Pin<Box<dyn Future<Output = Result<Fetched>> + Send>>;
 /// What an add came to: librqbit's answer, and the torrent's files as they were before librqbit read any.
 /// And where its files went, if not at the paths its info has.
@@ -251,8 +251,6 @@ pub(super) enum Message {
 pub(super) struct Setup {
     pub session: Arc<Session>,
     pub data_dir: PathBuf,
-    /// librqbit's own folder, from which it names a torrent's own folder.
-    pub download_dir: PathBuf,
     pub factory: Factory,
     pub size_check_every: Duration,
     /// How often librqbit is polled; the destinations' disks are probed every [`super::space_every`] of it.
@@ -281,7 +279,6 @@ pub(super) type Waiting = (Prepared, bool, oneshot::Sender<Result<Added, Failure
 pub(super) struct Actor {
     pub(super) session: Arc<Session>,
     data_dir: PathBuf,
-    pub(super) download_dir: PathBuf,
     /// Which torrents librqbit may create files for: not those whose destination is unavailable.
     pub(super) factory: Factory,
     /// The ids given so far, and where the records are kept.
@@ -470,7 +467,7 @@ impl Actor {
     /// that belong in librqbit to it: those in `unavailable` (by info hash, with why their destination
     /// can't be reached) are Destination unavailable; those missing files, as a size check finds them
     /// now, are Missing files; neither is added. Those in `unreadable` (with why their .torrent can't
-    /// be read) are an error, until a check reads it.
+    /// be used) are an error, until a check reads it.
     pub(super) async fn new(
         setup: Setup,
         store: Store,
@@ -478,21 +475,8 @@ impl Actor {
         mut unavailable: BTreeMap<String, Unavailable>,
         unreadable: BTreeMap<String, String>,
     ) -> Self {
-        let Setup {
-            session,
-            data_dir,
-            download_dir,
-            factory,
-            size_check_every,
-            poll_every,
-            trash,
-            progress,
-            inbox,
-            add_into,
-            probes,
-            seeding,
-            undo,
-        } = setup;
+        let Setup { session, data_dir, factory, size_check_every, poll_every, trash, progress, inbox, add_into, probes, seeding, undo } =
+            setup;
         let mut torrents = BTreeMap::new();
         for mut record in records {
             let id = record.id;
@@ -535,11 +519,10 @@ impl Actor {
                 (phase @ (RecordPhase::Whole { .. } | RecordPhase::Deleting { .. }), None) if phase.unchecked() => Phase::Unchecked,
                 (RecordPhase::Whole { .. } | RecordPhase::Deleting { .. }, None) => Phase::Ready,
             };
-            // Its .torrent can't be read: an error, for Check (or Resume) to read it again, or Remove.
+            // Its .torrent can't be used (it can't be read, or gives the torrent no place in its destination): an
+            // error, for Check (or Resume) to read it again, or Remove. Without info, no path is its.
             let phase = match unreadable.get(&record.info_hash) {
-                Some(why) if phase != Phase::Deleted => {
-                    Phase::Error { failure: Broke::AddAgainFailed { detail: format!("its .torrent can't be read: {why}") } }
-                }
+                Some(why) if phase != Phase::Deleted => Phase::Error { failure: Broke::AddAgainFailed { detail: why.clone() } },
                 Some(_) | None => phase,
             };
             let phase = match &record.phase {
@@ -622,7 +605,6 @@ impl Actor {
         let actor = Self {
             session,
             data_dir,
-            download_dir,
             factory,
             store,
             torrents,
@@ -1278,8 +1260,7 @@ impl Actor {
     pub(super) fn yours(&self, id: TorrentId) -> Vec<PathBuf> {
         let Ok(details) = self.details(id) else { return Vec::new() };
         let Some(name) = details.location.file_name() else { return Vec::new() };
-        let single = details.files.len() == 1;
-        let below = |f: &proto::File| if single { PathBuf::from(name) } else { Path::new(name).join(&f.path) };
+        let below = |f: &proto::File| if details.is_file { PathBuf::from(name) } else { Path::new(name).join(&f.path) };
         details.files.iter().filter(|f| f.mismatched).map(below).collect()
     }
 
@@ -1583,12 +1564,11 @@ impl Actor {
         // One whose .torrent couldn't be read at the start: read again.
         let record = &self.torrents.get(&id).context("not in the list")?.record;
         if record.info.is_none() {
-            let read = self.store.read_info(record).map_err(|why| anyhow!("its .torrent can't be read: {why}"));
+            let read = self.store.read_info(record);
             let torrent = self.torrents.get_mut(&id).expect("just found");
             match read {
                 Ok(info) => torrent.record.info = Some(info),
-                Err(e) => {
-                    let detail = format!("{e:#}");
+                Err(detail) => {
                     torrent.observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
                     return Err(proto::ServiceError::AddAgainFailed { id, detail }.into());
                 }
@@ -1988,6 +1968,12 @@ impl Actor {
     async fn size_check_all(&mut self) {
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
+            // While its files are granted (#1407), only whether its destination can be reached: none of them is
+            // looked at, which gives nothing here.
+            let granting = self.torrents.get(&id).is_some_and(|t| t.granting.is_some());
+            if granting && self.size_checked(id).is_none() {
+                continue;
+            }
             self.size_check(id).await;
         }
         self.size_checks += 1;
@@ -2496,7 +2482,7 @@ impl Actor {
         let id = record.id;
         // Its own task: fetching info takes as long as it takes, and Remove can stop it.
         let factory = self.factory.clone().claiming(places::Claims::new(self.inbox.clone()));
-        let adding = (self.add_into)(self.session.clone(), id, add, record.destination.clone(), self.download_dir.clone(), factory);
+        let adding = (self.add_into)(self.session.clone(), id, add, record.destination.clone(), factory);
         let inbox = self.inbox.clone();
         #[cfg(test)]
         let job = self.hooks.jobs.clone();
@@ -2853,7 +2839,8 @@ impl Actor {
         for (shown, f) in files.iter_mut().enumerate() {
             f.index = shown;
         }
-        Ok(Details { id, files, location, tells_cases: torrent.names.tells_cases() })
+        let is_file = record.info.as_ref().is_some_and(|i| i.is_file);
+        Ok(Details { id, is_file, files, location, tells_cases: torrent.names.tells_cases() })
     }
 
     /// Files set Off aren't downloaded and drop out of the torrent's Size, down to none at all:
@@ -3441,10 +3428,9 @@ impl Librqbit for Held {
     }
 }
 
-/// Adds a new torrent to librqbit with its files in `destination`: a torrent of several files in
-/// its own folder there, named as librqbit names it. librqbit only names that folder inside its
-/// own (`download_dir`), so it first fetches the info without adding, then adds it with the peers
-/// it found meanwhile. `overwrite` lets a torrent resume into files that already exist. Stopped:
+/// Adds a new torrent to librqbit with its files in `destination`: a torrent that is a folder in
+/// its own there ([`Info::place`]), which its info says, so it first fetches the info without
+/// adding, then adds it with the peers it found meanwhile. `overwrite` lets a torrent resume into files that already exist. Stopped:
 /// the actor starts it if it's wanted running. Under Phantom's id `id`: librqbit numbers a torrent
 /// from the ones it has saved, so two adds at once would otherwise get the same number, and the
 /// second the first's torrent. Every later add is the actor's, from the torrent's record.
@@ -3453,10 +3439,9 @@ pub(super) async fn add_into(
     id: TorrentId,
     add: AddTorrent<'static>,
     destination: AbsolutePath,
-    download_dir: PathBuf,
     factory: Factory,
 ) -> Result<Fetched> {
-    add_from(session, id, add, destination, download_dir, factory, Vec::new()).await
+    add_from(session, id, add, destination, factory, Vec::new()).await
 }
 
 /// [`add_into`], fetching the info from `peers` too, as a test's local seeder.
@@ -3465,35 +3450,33 @@ pub(super) async fn add_from(
     id: TorrentId,
     add: AddTorrent<'static>,
     destination: AbsolutePath,
-    download_dir: PathBuf,
     factory: Factory,
     peers: Vec<std::net::SocketAddr>,
 ) -> Result<Fetched> {
-    let list =
-        AddTorrentOptions { list_only: true, paused: true, initial_peers: Some(peers).filter(|p| !p.is_empty()), ..Default::default() };
+    let list = AddTorrentOptions {
+        list_only: true,
+        paused: true,
+        initial_peers: Some(peers).filter(|p| !p.is_empty()),
+        // Listing puts nothing there. Without one librqbit names the folder itself, and refuses `./a` of several files (#1426).
+        output_folder: Some(String::new()),
+        ..Default::default()
+    };
+    // It names the folder of an info with no name.
+    let magnet_name = match &add {
+        AddTorrent::Url(url) => librqbit::Magnet::parse(url).ok().and_then(|m| m.name),
+        AddTorrent::TorrentFileBytes(_) => None,
+    };
     let listed = session.add_torrent(add, Some(list)).await?;
     let AddTorrentResponse::ListOnly(listed) = listed else { bail!("unexpected response to a list-only add") };
-    let own_folder = listed.output_folder.strip_prefix(&download_dir).context("librqbit put the torrent elsewhere")?;
-    // A magnet's info is only in now: one taking a name of Phantom's own is refused before any of
-    // its files is made, as a .torrent file is at its add.
-    for file in listed.info.iter_file_details() {
-        let path = own_folder.join(file.filename.to_pathbuf());
-        if path.components().any(|c| super::storage::phantoms(c.as_os_str())) {
-            bail!("{} takes the name of a folder of Phantom's own", path.display());
-        }
-    }
-    let mut output_folder = destination.join(own_folder);
-    // Never into a place an undo is putting files back to (#371): it waits till that's over.
-    let mut paths: Vec<PathBuf> = listed.info.iter_file_details().map(|f| output_folder.join(f.filename.to_pathbuf())).collect();
-    let name = own_folder.to_str().map(str::to_owned);
-    let mut record = Record::new(listed.info_hash.as_string(), id, name, destination.clone(), Vec::new(), Wants::Stop);
-    record.info = Some(Info::parse(&listed.torrent_bytes)?);
+    let info = Info::parse(&listed.torrent_bytes)?;
+    // A magnet's info is only in now: it's refused before any of its files is made, as a .torrent file is at its add.
+    info.addable(magnet_name.as_deref()).map_err(|why| anyhow!(why))?;
+    let mut record = Record::new(listed.info_hash.as_string(), id, magnet_name, destination.clone(), Vec::new(), Wants::Stop);
+    record.info = Some(info);
     let renamed = names::fit_to_its_drive(&mut record, BTreeSet::new());
     let placed = (!renamed.is_empty()).then(|| (record.on_disk.clone(), record.layout.clone(), renamed));
-    if placed.is_some() {
-        output_folder = record.output_folder().context("it has its info")?;
-        paths = record.paths();
-    }
+    let (output_folder, paths) = (record.output_folder().context("it has its place")?, record.paths());
+    // Never into a place an undo is putting files back to (#371): it waits till that's over.
     factory.claim(id, paths.clone()).await?;
     // Before librqbit's add, which holds up its whole session, and starts its check: `before` is what the notes
     // of the files it ends up noting keep (rule 10).
@@ -3746,7 +3729,7 @@ pub(super) fn to_trash(record: &Record) -> Option<ToTrash> {
     Some(ToTrash {
         location: record.location()?,
         files: record.paths(),
-        single: record.info.as_ref()?.single(),
+        single: record.info.as_ref()?.is_file,
         phantoms: record.phantom_folder()?,
     })
 }
