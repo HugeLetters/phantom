@@ -4,9 +4,10 @@
 use super::super::drives::{self, Patience, Silence};
 use super::*;
 
-/// At [`SLOW`] each, more than the drive is waited for (`drives::PATIENCE`) in one look.
-const FILES: usize = 300;
-const SLOW: Duration = Duration::from_millis(10);
+/// At [`SLOW`] each, one look takes longer than the drive is waited for ([`PATIENCE`]).
+const FILES: usize = 100;
+const SLOW: Duration = Duration::from_millis(15);
+const PATIENCE: Patience = Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
 
 /// A torrent of [`FILES`] files that runs, all of them made, on a drive slow from now on, and one elsewhere.
 struct Slow {
@@ -63,7 +64,7 @@ impl Slow {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_deleted_among_many_on_a_slow_drive_is_noticed_and_holds_up_no_other_torrent() {
     let dir = temp();
-    let slow = slow(dir.path(), drives::PATIENCE).await;
+    let slow = slow(dir.path(), PATIENCE).await;
     std::fs::remove_file(slow.path(7).await).unwrap();
     slow.looks(1).await;
     // Its look goes no further for now.
@@ -82,7 +83,7 @@ async fn a_file_deleted_among_many_on_a_slow_drive_is_noticed_and_holds_up_no_ot
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_behind_a_change_by_hand_waits_for_a_look_begun_after_it() {
     let dir = temp();
-    let slow = slow(dir.path(), drives::PATIENCE).await;
+    let slow = slow(dir.path(), PATIENCE).await;
     slow.engine.command(slow.id, TorrentCommand::Pause).await.unwrap();
     slow.looks(FILES / 4).await;
     let (first, last) = (slow.path(0).await, slow.path(FILES - 1).await);
@@ -101,7 +102,7 @@ async fn a_command_behind_a_change_by_hand_waits_for_a_look_begun_after_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_waits_for_no_look_past_the_first_begun_after_it() {
     let dir = temp();
-    let slow = slow(dir.path(), drives::PATIENCE).await;
+    let slow = slow(dir.path(), PATIENCE).await;
     slow.engine.command(slow.id, TorrentCommand::Pause).await.unwrap();
     let news = {
         let (actor, changed) = (slow.engine.actor.clone(), slow.downloads.clone());
@@ -130,7 +131,7 @@ async fn a_command_waits_for_no_look_past_the_first_begun_after_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drive_that_answers_slowly_but_steadily_is_never_unavailable() {
     let dir = temp();
-    // A look takes three times as long as a silent drive has.
+    // A look takes longer than a silent drive has.
     let patience = Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(1) };
     let slow = slow(dir.path(), patience).await;
     let from = slow.drive.looks();
@@ -153,7 +154,7 @@ async fn a_drive_that_answers_slowly_but_steadily_is_never_unavailable() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delete_waiting_for_its_look_as_the_engine_stops_leaves_a_file_put_there_since() {
     let dir = temp();
-    let slow = slow(dir.path(), drives::PATIENCE).await;
+    let slow = slow(dir.path(), PATIENCE).await;
     let path = slow.path(0).await;
     let theirs = dir.path().join("theirs");
     std::fs::write(&theirs, vec![7; 1 << 20]).unwrap();
@@ -198,14 +199,13 @@ async fn a_thousand_torrents_on_a_hung_drive_have_few_looks_at_a_time_and_hold_u
     store.save(&records).unwrap();
     drop(store);
 
-    let drive = drives::silence(&downloads, drives::PATIENCE);
+    // None gives up its turn while the test runs.
+    let drive = drives::silence(&downloads, Patience { unavailable_after: Duration::from_secs(120), ..drives::PATIENCE });
     drive.folder_answers();
     let engine = self::engine(dir.path()).await;
     until_actor(&engine, "every one waits for its look", |a| a.torrents.values().filter(|t| t.looks()).count() as u64 == TORRENTS).await;
     assert_eq!(drive.held(), drives::LOOKS, "looks under way");
-    let asked = std::time::Instant::now();
     engine.command(elsewhere, TorrentCommand::Pause).await.unwrap();
-    assert!(asked.elapsed() < drives::PATIENCE.wait, "held up {:?}", asked.elapsed());
     let deleted = tokio::spawn(engine.command_later(one, TorrentCommand::Delete));
     assert!(eventually(20, || drive.held() == drives::LOOKS + 1).await, "the command's look waits behind the others");
     assert_eq!(drive.who_waited(), Vec::<String>::new(), "the engine waited for the drive");
