@@ -304,6 +304,7 @@ enum Step {
     /// A burst whose steps come at once: what each leads to lands only with the last (#1097). Before a Kill
     /// as the last, one regular tick: what that starts is over, and the engine never heard. A command that
     /// waits for the read of a changed file comes while the check it leads to runs (`Model::holds_checks_for`).
+    /// One after a file deleted by hand that Phantom makes again comes once it's made.
     AtOnce(Vec<Step>),
     /// Set the files Off, then move those on disk to the Trash (#151).
     TrashFiles {
@@ -3833,6 +3834,12 @@ impl ReferenceStateMachine for EngineModel {
             model.last_first = true;
             return <Self as ReferenceStateMachine>::preconditions(&model, step);
         }
+        // Of one file changed twice at once the engine sees only the last, unless its tick comes between.
+        if let Step::AtOnce(steps) = step
+            && steps.windows(2).any(|two| two[0].file().is_some() && two[0].file() == two[1].file())
+        {
+            return false;
+        }
         if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut model = model.clone();
             model.checks_held |= model.holds_checks_for(step);
@@ -5193,6 +5200,17 @@ impl Sut {
         TorrentCommand::PlaceFiles { to, clash: None }
     }
 
+    /// The person removes each pack's `S` left empty. Rule 8 keeps one on the way to none of its torrent's files (#1448),
+    /// such as one an earlier torrent of it placed files in, and the pack's folder with it. The model has no folder in
+    /// a pack's, so it's gone before what takes the pack's folder.
+    fn clear_other_folders(&self) {
+        for folder in (0..PACKS).map(|pack| self.folder(pack).join("S")) {
+            if std::fs::read_dir(&folder).is_ok_and(|mut entries| entries.next().is_none()) {
+                let _ = std::fs::remove_dir(folder);
+            }
+        }
+    }
+
     /// The file's other path in its pack's folder (#358): where a Place takes it.
     fn aside(&self, pack: usize, file: usize) -> PathBuf {
         self.folder(pack).join(self.rel(pack, file, !self.placed[pack][file]))
@@ -5746,7 +5764,11 @@ impl StateMachineTest for EngineModel {
                 sut.checks.hold(true);
             }
             for (n, (step, model)) in steps.into_iter().zip(&model.trail).enumerate() {
-                sut.unheard = n < last || matches!(step, Step::Kill);
+                // A file deleted by hand that Phantom makes again: whether it's made before the command is decided is
+                // a race (the watcher's look against the command), and either is right. The look comes first here,
+                // and settles; the model has it so (#773 `0b3d99e3`).
+                let made_again = matches!(step, Step::DeleteFile { pack, file } if model.disk[pack][file] != OnDisk::Absent);
+                sut.unheard = (n < last && !made_again) || matches!(step, Step::Kill);
                 sut = <Self as StateMachineTest>::apply(sut, model, step);
             }
             if let Some(released) = released {
@@ -5790,6 +5812,9 @@ impl StateMachineTest for EngineModel {
             by_hand
         });
         let ticking = ticking.map(|at| sut.hold_tick(at));
+        if matches!(step, Step::Delete(_) | Step::Selection { delete: true, .. } | Step::Move(_)) {
+            sut.clear_other_folders();
+        }
         let answer = match &step {
             Step::Add { pack, paused } => {
                 let (source, destination) = match pack {
@@ -6279,6 +6304,15 @@ fn replay(steps: &[Step]) {
     replay_with(steps, |_, _| ());
 }
 
+/// `cc 4158836f…`: the generator's two other files were one in a one-file pack, so with a tick between
+/// them the engine saw both changes, where the model sees only the last.
+#[test]
+fn one_file_isnt_changed_twice_at_once() {
+    let delete = Step::DeleteFile { pack: 1, file: 0 };
+    let twice = Step::AtOnce(vec![delete.clone(), delete]);
+    assert!(!EngineModel::preconditions(&Model::start([FILES, 1]), &twice));
+}
+
 /// Any priority, Off and Normal most often: High and Low only order what's downloaded.
 fn any_priority() -> impl Strategy<Value = Priority> + Clone {
     prop_oneof![3 => Just(Priority::Normal), 3 => Just(Priority::Off), 1 => Just(Priority::High), 1 => Just(Priority::Low)]
@@ -6615,6 +6649,55 @@ fn a_folder_made_again_by_a_grant_isnt_the_one_in_the_trash() {
 fn a_check_just_after_a_file_is_deleted_needs_no_more_than_the_file() {
     use Step::*;
     replay(&[Add { pack: Some(0), paused: false }, AtOnce(vec![DeleteFile { pack: 0, file: 1 }, Check(0)])]);
+}
+
+/// A file no note names, deleted by hand, and a command at once (#773): Phantom makes the file again, before or
+/// after the command is decided, a race whose either end is right. The harness has it made first.
+mod a_command_at_once_after_a_file_made_again {
+    use super::Step::*;
+    use super::*;
+
+    /// `0b3d99e3`: a Check, the only file that didn't match gone.
+    #[test]
+    fn checks_it() {
+        replay(&[
+            Put { pack: 1, file: 0, what: OnDisk::Junk },
+            Add { pack: None, paused: false },
+            Add { pack: Some(1), paused: false },
+            AtOnce(vec![DeleteFile { pack: 1, file: 0 }, Check(1)]),
+        ]);
+    }
+
+    /// `61cea3bd`: a Move to Trash. Decided before it's made, it would move nothing (#276).
+    #[test]
+    fn moves_it_to_the_trash() {
+        replay(&[
+            Add { pack: Some(1), paused: false },
+            AtOnce(vec![Edit { pack: 1, file: 0 }, Kill]),
+            AtOnce(vec![DeleteFile { pack: 1, file: 0 }, TrashFiles { id: 0, files: vec![0] }]),
+        ]);
+    }
+
+    /// `2bb0c777`: the same, a tick within the step.
+    #[test]
+    fn moves_it_to_the_trash_with_a_tick_within() {
+        let at_once = AtOnce(vec![DeleteFile { pack: 1, file: 0 }, TrashFiles { id: 0, files: vec![0] }]);
+        replay(&[
+            Add { pack: Some(1), paused: false },
+            AtOnce(vec![Edit { pack: 1, file: 0 }, Kill]),
+            LastFirst(Box::new(Ticked { at: 0, step: Box::new(at_once) })),
+        ]);
+    }
+
+    /// `8a93848d`: a Delete. Decided before it's made, it would take the two others.
+    #[test]
+    fn deletes_it_with_the_others() {
+        replay(&[
+            Add { pack: Some(1), paused: false },
+            Burst(vec![Edit { pack: 1, file: 0 }, Check(0)]),
+            AtOnce(vec![DeleteFile { pack: 1, file: 0 }, Delete(0)]),
+        ]);
+    }
 }
 
 /// #973 (`cc 770a5be3…`): a torrent at Files don't match for file 0, edited in place while its
@@ -10790,4 +10873,32 @@ fn a_delete_held_at_the_trash_and_killed_leaves_its_folder_to_the_start() {
         Delete(0),
         Kill,
     ]);
+}
+
+/// A folder a Place made, its file deleted by hand, stays as the torrent is removed; added afresh, the torrent has no
+/// file on the way through it, so it's the person's (rule 8, #1448): the person removes it, and a Delete takes the pack
+/// whole (`cc 91675945…`).
+#[test]
+fn a_folder_an_earlier_torrent_placed_a_file_in_is_the_persons() {
+    use Step::*;
+    replay(&[
+        Add { pack: None, paused: false },
+        Add { pack: Some(1), paused: false },
+        PlaceCrashed { id: 1, files: vec![0], once_moved: true },
+        AtOnce(vec![DeleteFile { pack: 1, file: 0 }, Kill]),
+        Remove(1),
+        Add { pack: Some(1), paused: false },
+        Burst(vec![HoldTrash, Delete(2)]),
+    ]);
+}
+
+/// #1453 (`cc 7721128c…`): every file Off and deleted by hand, then a Move: the torrent's empty folder stayed in the
+/// old destination, as its files' paths were only their stubs'. Rule 8: it goes. Seen once it's moved back.
+#[test]
+fn a_move_of_a_torrent_whose_every_file_is_off_and_gone_leaves_no_folder() {
+    use Step::*;
+    let off = (0..FILES).map(|file| SetPriority { id: 0, file, priority: Priority::Off });
+    let gone = (0..FILES).map(|file| DeleteFile { pack: 1, file });
+    let steps = std::iter::once(Add { pack: Some(1), paused: false }).chain(off).chain(gone).chain([Move(0), Move(0)]);
+    replay(&steps.collect::<Vec<_>>());
 }
