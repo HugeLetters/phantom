@@ -116,8 +116,8 @@ fn phantoms_own_window_sleeps_in_front() {
     assert_eq!((main.pass(10.0), settings.pass(10.0)), (0, 0));
 }
 
-/// They're drawn only where the panes and the status bar leave them open, a pane once it stands still: resized, the
-/// window has them everywhere until then.
+/// They're drawn only where the panes and the status bar leave them open, a pane once it stands still: resized, or
+/// with a pane opening, the window has them everywhere until then.
 #[test]
 fn nothing_is_drawn_under_the_panes() {
     fn area(rt: &Runtime<Phantom>) -> f32 {
@@ -139,6 +139,15 @@ fn nothing_is_drawn_under_the_panes() {
     assert!(area(&main.rt) > whole, "in a resize");
     main.pass(1.0);
     assert!(area(&main.rt) < 0.25 * whole, "after it");
+    // From the first frame a pane opens in on: it takes its place from the list, which hid the stars there.
+    main.rt.update(|s, _| s.table.select("1"));
+    let opened = (0..60).any(|_| {
+        main.rt.frame(FRAME);
+        main.rt.find("details").is_some()
+    });
+    assert!(opened && area(&main.rt) > whole, "as the details open");
+    main.pass(1.0);
+    assert!(area(&main.rt) < 0.25 * whole, "once they're open");
 }
 
 /// They're under everything: what's drawn before them is the window's own black, and nothing else.
