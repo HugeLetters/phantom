@@ -26,6 +26,7 @@ mod palette;
 mod palette_in_settings;
 mod palette_settings;
 mod placing;
+mod power_saving;
 mod progress;
 mod reach;
 mod renaming;

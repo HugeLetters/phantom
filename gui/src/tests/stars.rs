@@ -67,7 +67,7 @@ fn the_stars_stand_still_and_the_window_sleeps() {
     let power = Power::default();
     main.rt.state.screen.locals.follow_power(power.clone());
     let set_power = |w: &mut Asleep<Phantom>, saving| {
-        power.set_saving(saving);
+        power.set(|p| p.saving = saving);
         w.handle();
     };
     type Set<'a> = Box<dyn Fn(&mut Asleep<Phantom>, bool) + 'a>;

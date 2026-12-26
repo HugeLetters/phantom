@@ -76,6 +76,12 @@ off. Any style setting can be set differently for the Light and the Dark Appeara
 are in the sheet's sections **Details** (Corners, Motion) and Colors.
 _Avoid_: theme setting, option, variant
 
+**Power saving**:
+A setting of Phantom Thieves: when its motion that never stops (the stars, a bar's stripes, a button's drift)
+stands still. On battery, Always or Never. The system's own is named as the system names it: Low Power Mode,
+Power Saver.
+_Avoid_: battery mode, eco mode
+
 **Base color**:
 One of the eight colors of Phantom's Colors setting (Background, Surface, Text, Accent, Border,
 Danger, Warning, Success). Every other color follows one of them.

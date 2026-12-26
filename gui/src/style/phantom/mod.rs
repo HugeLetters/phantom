@@ -130,6 +130,8 @@ impl Style for Phantom {
             screens: Default::default(),
             app_icon: "phantom",
             motion: motion(settings.get(MOTION)),
+            // It has nothing that never stops.
+            power_saving: Default::default(),
             resolved,
         }
     }

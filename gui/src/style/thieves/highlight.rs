@@ -384,9 +384,9 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
     let top = if h.shape == Shape::Tab && cut.plate.is_none() { 4.0 } else { 0.0 };
     // While it's on its way, it's drawn from its springs as it's painted, and the view isn't built again
     // for it; nor for the band's sliver, which moves for as long as the band shows, but stands still while
-    // the window reduces motion. At rest it's a plain drawing, which costs nothing to keep.
+    // the window reduces motion or saves power. At rest it's a plain drawing, which costs nothing to keep.
     let on_its_way = springs.borrow().on_its_way();
-    let sliver_moves = in_list && !ui.reduced_motion();
+    let sliver_moves = in_list && !ui.still();
     let drawing = if on_its_way || (sliver_moves && springs.borrow().at.band > 0.001) {
         let (now, then) = (springs.clone(), springs.clone());
         let next = move |_| if sliver_moves && then.borrow().at.band > 0.001 { 0.0 } else { f64::INFINITY };

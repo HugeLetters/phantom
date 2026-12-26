@@ -123,8 +123,8 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
   - **Brightness:** four greys hard to tell apart; next to no neighbours share one.
   - **Motion:** the outlines travel out from the star's middle, in half of the stars in to it, for ever. One takes
     5.93 s to reach the next one's place, half the game's speed, and they're drawn 15 times a second.
-  - **Still:** in a window that isn't the active one, is hidden or covered whole, and with the system's own power
-    saving on, they stop where they are and go on from there. Under Reduce Motion they're the still picture, each
+  - **Still:** in a window that isn't the active one, is hidden or covered whole, and while the theme
+    [saves power](#power-saving), they stop where they are and go on from there. Under Reduce Motion they're the still picture, each
     star solid in its middle.
   - **Resized,** the window uncovers stars and moves none: they're counted from its top right corner.
   - **Drawn only where they show:** in the gaps between the panes, the status bar and the window's sides. For half a
@@ -139,6 +139,18 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
 - **Settings' rows:** a black plate each in the same rim, cut on the slant, a little different for each.
 - **Settings' tabs:** a black plate each, stepping up and down in one off-white edge, with no line between two.
   The one shown is red. On a panel (Files and Info) tabs have no plate.
+
+### Power saving
+
+The theme's one setting (the user, #1439): **On battery** (the default), **Always** or **Never**. It's separate from
+Motion: what either says stands still, stands still.
+
+- **On battery** saves while the charger isn't connected, or while the system's own power saving is on (Low Power Mode,
+  the Power Saver profile). It switches over as soon as that changes. A system that says neither never saves.
+- **Never** goes on moving in Low Power Mode too.
+- **While it saves,** what never stops stands still: the stars, a bar's stripes and arrows, the slivers on a selected
+  row, a button's drift under the pointer, the hatch behind a dialog. A bar is at its last number, with no glide.
+- **Short reactions** keep moving: a hover, a press, a dialog opening, a bar changing status.
 
 ### Paper
 
