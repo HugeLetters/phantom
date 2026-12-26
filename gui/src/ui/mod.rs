@@ -250,5 +250,5 @@ fn tab_stop(control: El) -> El {
 
 /// Gives a kit component a key, for tests, scripts and anchoring menus.
 fn keyed(key: impl Into<String>, e: El) -> El {
-    el().key(key).child(e)
+    el().key(key.into()).child(e)
 }

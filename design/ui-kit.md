@@ -426,7 +426,7 @@ each `place` as before the kit, with the unifications the user chose (`742bb9fb`
 | Segmented choice | `ui/sheet.rs` `choice`, its indicator too | segment · Panel, slides | `Choice` |
 | Hex's sRGB / P3 | `ui/color_picker.rs` `space_switch`, its indicator too | segment · Raised, slides | `Space` |
 
-Still rune-kit's, with no hook for an app's highlight at rune 343b304: menus (`Menu`) and the
+Still rune-kit's, with no hook for an app's highlight at rune 591bc51: menus (`Menu`) and the
 pop-up list's options (`Select`). A Rune issue asks for an item builder in each; until then a style
 can only recolor them through a cloned `Kit`. Settings' tabs are the tab bar's (below).
 

@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{CString, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObjectProtocol, Sel};
@@ -20,6 +20,8 @@ thread_local! {
     /// The keys a menu shows while it's open ([`arrange`]).
     static SHOWN: RefCell<Vec<ShownKey>> = const { RefCell::new(Vec::new()) };
     static HOOKED: Cell<bool> = const { Cell::new(false) };
+    /// [`VIEW`] wasn't found, and that was said: once.
+    static MISSED: Cell<bool> = const { Cell::new(false) };
 }
 
 define_class!(
@@ -223,12 +225,21 @@ pub fn standard(action: &str, title: &str, enabled: bool, shown: bool) {
     }
 }
 
+/// Rune's view, by its class's name: another one after an update of Rune would leave every standard
+/// item offered (`tests/open_events.rs` finds it on a real window).
+pub const VIEW: &CStr = c"RuneView";
+
 /// Rune's view answers the standard actions, so AppKit asks it whether each is offered.
 fn hook() {
     if HOOKED.get() {
         return;
     }
-    let Some(class) = AnyClass::get(c"WinitView") else { return };
+    let Some(class) = AnyClass::get(VIEW) else {
+        if !MISSED.replace(true) {
+            eprintln!("phantom: no class {VIEW:?}: the menu bar's standard items don't grey");
+        }
+        return;
+    };
     // SAFETY: main thread; the function has the ABI of `-(BOOL)validateMenuItem:(NSMenuItem *)item`.
     // Adding never replaces a method the class has.
     unsafe { class_addMethod(class, sel!(validateMenuItem:), validate as *const c_void, c"B@:@".as_ptr()) };

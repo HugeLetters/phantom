@@ -162,7 +162,7 @@ nothing to a field: the editor takes the focus and the keys. Every rule in this 
 A style may build a control out of a UI-kit component that has handlers of its own: rune-kit's
 `Switch::new(checked).on_toggle_tx(..)`, its button, checkbox, text input. Besides `attach`, the
 wiring hands its parts out for it (the user's decision B), each part's handlers from its own wiring:
-- a button's `wiring.on_press::<S>()` is the press as a closure for the kit's `on_press_tx`; a
+- a button's `wiring.on_press::<S>()` is the press as a closure for the kit's `on_press`; a
   toggle's and a field's wirings hand out theirs, carrying the new value. `S` is the window's state;
   a mismatch panics at build, as a handler of the wrong state does in Rune.
 - `wiring.flags()` is readable for the kit's builder: `disabled`, and the block's data carries

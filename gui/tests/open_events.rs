@@ -6,6 +6,11 @@
 //! That the app's own hooks are `platform::open_files` and `platform::open_url` is `main`'s
 //! wiring, tried by `open_files.rs`.
 
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../src/platform/menu_bar/appkit.rs"]
+mod menu_bar;
+
 #[cfg(not(target_os = "macos"))]
 fn main() {}
 
@@ -125,6 +130,8 @@ mod macos {
                 "files, the launch batch first"
             );
             assert_eq!(log.1, [MAGNET_LAUNCH, MAGNET_LATER], "magnet links, the launch one first");
+            // The window is up, so its view's class exists: under the name the menu bar looks for.
+            assert!(objc2::runtime::AnyClass::get(crate::menu_bar::VIEW).is_some(), "Rune's view is called something else");
             println!("test result: ok. open events reach Rune's hooks at launch and after it");
             std::process::exit(0);
         }
@@ -139,7 +146,8 @@ mod macos {
             eprintln!("open events never all arrived: files {:?}, links {:?}", log.0, log.1);
             std::process::exit(1);
         });
-        let options = WindowOptions { visible: false, ..WindowOptions::default() };
+        let mut options = WindowOptions::default();
+        options.visible = false;
         let app = App::new(AppSpec { poll: Some(poll), ..AppSpec::new("open-events", (320.0, 200.0), init, view) })
             .window_options(options)
             .accessory()

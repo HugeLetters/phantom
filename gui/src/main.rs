@@ -447,7 +447,9 @@ fn main() {
             .with_size(settings_size)
             .with_zoom(shared_zoom)
     });
-    let options = WindowOptions { visible: false, min_size: Some(SETTINGS_MIN), ..Default::default() };
+    let mut options = WindowOptions::default();
+    options.visible = false;
+    options.min_size = Some(SETTINGS_MIN);
     app.window(WindowSpec::from_app("settings", settings_app).options(options));
     app.init(move || {
         let raise = handle.clone();

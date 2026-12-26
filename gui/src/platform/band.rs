@@ -192,8 +192,8 @@ impl Still {
     /// button's second mention is skipped; a layout splitting them across both sides (for
     /// example `close:minimize,maximize`) draws that one side's only.
     ///
-    /// **A copy of Rune's `ButtonLayout::parse`** (`crates/rune/src/window/titlebar/linux.rs`,
-    /// `ButtonLayout::from_sides`, rev `343b304`), which Rune keeps `pub(crate)`. Recheck it when Rune is
+    /// **A copy of Rune's `ButtonLayout::parse`** (`crates/rune-el/src/runtime_pods/titlebar/linux.rs`,
+    /// `ButtonLayout::from_sides`, rev `591bc51`), which Rune keeps `pub(crate)`. Recheck it when Rune is
     /// updated.
     pub fn gnome(layout: &str) -> Still {
         let (left, right) = layout.split_once(':').unwrap_or((layout, ""));
@@ -243,8 +243,8 @@ impl WindowFrame for Still {
 #[cfg(feature = "headless")]
 /// The room `n` of Rune's round buttons take from the window's edge: its padding, a 34 pt cell
 /// each and 3 pt between. **A copy of Rune's `caption::round_width`**
-/// (`crates/rune/src/window/titlebar/caption.rs`, lines 49–53 and the `ROUND_PAD`, `ROUND_CELL`
-/// and `ROUND_GAP` constants at 30–34, rev `343b304`), which is `pub(super)`, at a whole-pixel
+/// (`crates/rune-el/src/runtime_pods/titlebar/caption.rs`, and the `ROUND_PAD`, `ROUND_CELL`
+/// and `ROUND_GAP` constants there, rev `591bc51`), which is `pub(super)`, at a whole-pixel
 /// scale (a still's is 2); recheck it when Rune is updated. Only a still uses this: a real
 /// window has Rune's own figure (`Cx::chrome_insets`).
 fn round_buttons(n: usize) -> f32 {

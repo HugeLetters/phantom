@@ -213,7 +213,7 @@ fn ransom(ui: &Ui, d: &TextData, shown: &str, s: &Set, base: Base, ink: Paint) -
         (Cut::Wrap, None) => {
             // A hair over, so the words' widths don't add up to more than all of them.
             let whole = lettering::width(&glyphs) + 0.5;
-            let words = lines(lettering::wrap(glyphs, 0.0));
+            let words = lines(lettering::words(glyphs));
             row().flex_wrap().w_full().max_w(whole).min_w(0.0).shrink().children(words)
         }
         (cut, _) => line(&glyphs, cut),

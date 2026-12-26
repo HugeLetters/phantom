@@ -39,9 +39,9 @@ client.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# Rune is pre-release: pin a `dev` rev and bump it deliberately, with the root Cargo.toml's patches.
-rune = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60", features = ["native-file-dialog"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
+# Rune is pre-release: pin a `dev` rev and bump it deliberately.
+rune = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", features = ["native-file-dialog"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec" }
 
 # Not used here: this holds `zbus`'s thread pool below `blocking` 1.7.0, whose idle threads never
 # exit and wake twice a second each (#938, smol-rs/blocking#83). Drop it once a release has
@@ -54,10 +54,14 @@ blocking = "~1.6.2"
 # The key the app keeps the Dock tile's picture under, and how it reads it back (#71).
 docktile.workspace = true
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSKeyValueObserving", "NSNotification", "NSString", "NSURL", "NSUserDefaults"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSDistributedNotificationCenter", "NSEnumerator", "NSError", "NSKeyValueObserving", "NSNotification", "NSString", "NSURL", "NSUserDefaults"] }
 # AppKit for the App icon, the menu bar's standard items and the Settings window's frame, typed; the version
 # Rune already builds (through rfd).
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "NSWorkspace"] }
+
+# What `tests/appkit.rs` alone calls: a key event, a picture's color space.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphics", "NSGraphicsContext"] }
 
 [dev-dependencies]
 lifecycle = { workspace = true, features = ["harness"] }
