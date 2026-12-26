@@ -37,7 +37,7 @@ use lifecycle::{Phase, Wants};
 
 use super::inside::{Inside, Outside};
 use super::notes::Note;
-use super::trash::Trashed;
+use super::trash::{self, Trashed};
 use super::undo::Stash;
 
 const FILE: &str = "records.db";
@@ -844,6 +844,47 @@ impl Record {
     pub fn own_paths(&self) -> Vec<PathBuf> {
         let (Some(info), Some(folder)) = (&self.info, self.output_folder()) else { return Vec::new() };
         info.files.iter().enumerate().map(|(i, f)| folder.join(self.file_path(i, f))).collect()
+    }
+
+    /// The folders of its own that are Phantom's to remove once they're empty ([`trash::Folders`]): those on the way
+    /// to its files, where they're placed and where its info has them (a Place leaves one with Finder's litter in it).
+    /// Padding is never on disk: a torrent of nothing else has none.
+    pub fn folders(&self) -> trash::Folders {
+        let own = self.own_folder().unwrap_or_default();
+        let info = self.info.iter().flat_map(|info| &info.files).filter(|f| !f.padding);
+        let paths: Vec<PathBuf> = info.map(|f| own.join(self.info_path(f))).chain(self.placed_paths()).collect();
+        self.folders_of(&paths)
+    }
+
+    /// Those of its folders its move under way leaves, once its files are where the record says: the ones it had in
+    /// the old destination, under its old name; of a Place, those on the way to none of its files any more.
+    pub fn folders_left(&self) -> trash::Folders {
+        let Some(moving) = self.phase.moving() else { return trash::Folders::default() };
+        // Never those where it is now.
+        let Ok(from) = AbsolutePath::new(&moving.plan.from) else { return trash::Folders::default() };
+        let mut was = self.clone();
+        was.destination = from;
+        if let Some(names) = &moving.names {
+            was.on_disk = names.was.clone();
+        }
+        if let Some(layouts) = &moving.layouts {
+            was.layout = layouts.was.clone();
+        }
+        match moving.plan.within {
+            true => was.folders_of(&was.placed_paths()).without(&self.folders_of(&self.placed_paths())),
+            false => was.folders(),
+        }
+    }
+
+    /// The own path of each of its files that's ever on disk.
+    fn placed_paths(&self) -> Vec<PathBuf> {
+        let files = self.info.iter().flat_map(|info| &info.files);
+        self.own_paths().into_iter().zip(files).filter(|(_, f)| !f.padding).map(|(path, _)| path).collect()
+    }
+
+    /// Its own folder and those in it on the way to `paths`. None for a torrent that is a file.
+    fn folders_of(&self, paths: &[PathBuf]) -> trash::Folders {
+        self.own_folder().map_or_else(trash::Folders::default, |own| trash::Folders::new(&self.destination, &own, paths))
     }
 
     /// Phantom's folder for this torrent: `<destination>/.phantom/<info hash>` (hidden, on the drive its

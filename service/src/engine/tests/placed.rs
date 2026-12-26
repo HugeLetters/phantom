@@ -358,7 +358,8 @@ async fn a_crash_mid_place_is_put_back_or_finished_at_the_start() {
     }
 }
 
-/// Q3 and rule 9: a folder the Place empties keeps anything else in it (Finder's `.DS_Store`); and,
+/// Q3 and rule 9: a folder the Place empties keeps anything else in it (Finder's `.DS_Store`, a `._*` file of the
+/// person's, which macOS's `rmdir` erases from a folder with nothing else in it); and,
 /// the newer Place's undo refused, the older one's places the file back from where it is now
 /// (#1032).
 #[tokio::test(flavor = "multi_thread")]
@@ -373,6 +374,12 @@ async fn an_emptied_folder_with_litter_stays_and_an_older_places_undo_places_bac
     engine.command(id, place(&[(b, "S2/b.bin")])).await.unwrap();
     moved(&engine, id).await;
     assert!(pack.join("S1/.DS_Store").exists(), "kept, with its folder");
+    std::fs::write(pack.join("S2/._mine"), b"mine").unwrap();
+    engine.command(id, place(&[(b, "S3/b.bin")])).await.unwrap();
+    moved(&engine, id).await;
+    assert_eq!(std::fs::read(pack.join("S2/._mine")).unwrap(), b"mine", "the person's, kept with its folder");
+    engine.undo().await.unwrap();
+    moved(&engine, id).await;
     assert!(pack.join("S2/b.bin").exists());
     // The newer one's undo is refused for the person's file at its old path: it leaves the stack.
     std::fs::write(pack.join("S1/b.bin"), b"mine").unwrap();

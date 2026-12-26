@@ -870,12 +870,12 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
 
 /// Once every file has landed ([`land`]), and that's written ahead: what's left of the torrent's
 /// files in the old destination goes (a copy's original, and the torrent's own copy of one kept,
-/// Use existing, which goes to the Trash), then the folders that leaves empty there, and the
-/// staging folder. Run again after a crash, it goes on from where it was, whatever is at the new
+/// Use existing, which goes to the Trash), then those of its folders it `left` there that are
+/// empty, whether or not a file came out of them (#1453), and the staging folder. Run again after a crash, it goes on from where it was, whatever is at the new
 /// paths by then: it never goes back. None: a destination of it went, so it's to run again once both
 /// are there. What can't be done is told, as warnings. Use existing whose
 /// file at the path is gone by then: the torrent's own copy takes the free path.
-pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Option<Vec<String>> {
+pub fn remove_old(plan: &Plan, left: &trash::Folders, trash: &Trash, progress: &Progress) -> Option<Vec<String>> {
     let mut warnings = Vec::new();
     for item in &plan.items {
         finish_landing(plan, item);
@@ -920,9 +920,11 @@ pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Option<Vec
             warnings.push(format!("{}: {e}", old.display()));
         }
     }
-    match plan.within {
-        true => tidy_within(plan),
-        false => tidy_old(plan),
+    // A Place leaves a folder with Finder's litter in it (#358).
+    left.tidy(!plan.within);
+    // Its stubs' folders: only Phantom's own are in there.
+    if !plan.within && plan.items.iter().any(|i| i.path.starts_with(super::store::PHANTOM)) {
+        trash::tidy(&plan.from.join(super::store::PHANTOM));
     }
     remove_empty(&plan.staging);
     Some(warnings)
@@ -1181,29 +1183,6 @@ pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Option<Restor
     }
     remove_empty(&plan.staging);
     (!plan.away(false)).then_some(restored)
-}
-
-/// The folders of the torrent's own folder in the old destination left with nothing but litter go.
-fn tidy_old(plan: &Plan) {
-    let own: BTreeSet<PathBuf> = plan.items.iter().filter_map(|i| i.path.components().next()).map(|c| plan.from.join(c)).collect();
-    for folder in own.into_iter().filter(|f| meta(f).is_some_and(|m| m.file_type().is_dir())) {
-        trash::tidy(&folder);
-    }
-}
-
-/// The folders a Place (#358) emptied go, with `rmdir` (only an empty one goes: a `.DS_Store` or a file of
-/// the person's keeps it), from each moved file's old folder up to, and never, the torrent's own folder.
-fn tidy_within(plan: &Plan) {
-    let moved = plan.items.iter().filter(|i| i.staged.is_some() && i.renamed.is_some());
-    let folders: BTreeSet<PathBuf> =
-        moved.flat_map(|i| i.path.ancestors().skip(1).filter(|a| a.components().count() > 1).map(Path::to_owned)).collect();
-    // Deepest first.
-    for folder in folders.iter().rev() {
-        let at = plan.from.join(folder);
-        if meta(&at).is_some_and(|m| m.file_type().is_dir()) {
-            let _ = std::fs::remove_dir(at);
-        }
-    }
 }
 
 /// Removes `dir` and the folders in it, deepest first, while they're empty; never through a link.

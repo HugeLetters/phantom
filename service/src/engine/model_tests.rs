@@ -5193,6 +5193,17 @@ impl Sut {
         TorrentCommand::PlaceFiles { to, clash: None }
     }
 
+    /// The person removes each pack's `S` left empty. Rule 8 keeps one on the way to none of its torrent's files (#1448),
+    /// such as one an earlier torrent of it placed files in, and the pack's folder with it. The model has no folder in
+    /// a pack's, so it's gone before what takes the pack's folder.
+    fn clear_other_folders(&self) {
+        for folder in (0..PACKS).map(|pack| self.folder(pack).join("S")) {
+            if std::fs::read_dir(&folder).is_ok_and(|mut entries| entries.next().is_none()) {
+                let _ = std::fs::remove_dir(folder);
+            }
+        }
+    }
+
     /// The file's other path in its pack's folder (#358): where a Place takes it.
     fn aside(&self, pack: usize, file: usize) -> PathBuf {
         self.folder(pack).join(self.rel(pack, file, !self.placed[pack][file]))
@@ -5790,6 +5801,9 @@ impl StateMachineTest for EngineModel {
             by_hand
         });
         let ticking = ticking.map(|at| sut.hold_tick(at));
+        if matches!(step, Step::Delete(_) | Step::Selection { delete: true, .. } | Step::Move(_)) {
+            sut.clear_other_folders();
+        }
         let answer = match &step {
             Step::Add { pack, paused } => {
                 let (source, destination) = match pack {
@@ -10790,4 +10804,32 @@ fn a_delete_held_at_the_trash_and_killed_leaves_its_folder_to_the_start() {
         Delete(0),
         Kill,
     ]);
+}
+
+/// A folder a Place made, its file deleted by hand, stays as the torrent is removed; added afresh, the torrent has no
+/// file on the way through it, so it's the person's (rule 8, #1448): the person removes it, and a Delete takes the pack
+/// whole (`cc 91675945…`).
+#[test]
+fn a_folder_an_earlier_torrent_placed_a_file_in_is_the_persons() {
+    use Step::*;
+    replay(&[
+        Add { pack: None, paused: false },
+        Add { pack: Some(1), paused: false },
+        PlaceCrashed { id: 1, files: vec![0], once_moved: true },
+        AtOnce(vec![DeleteFile { pack: 1, file: 0 }, Kill]),
+        Remove(1),
+        Add { pack: Some(1), paused: false },
+        Burst(vec![HoldTrash, Delete(2)]),
+    ]);
+}
+
+/// #1453 (`cc 7721128c…`): every file Off and deleted by hand, then a Move: the torrent's empty folder stayed in the
+/// old destination, as its files' paths were only their stubs'. Rule 8: it goes. Seen once it's moved back.
+#[test]
+fn a_move_of_a_torrent_whose_every_file_is_off_and_gone_leaves_no_folder() {
+    use Step::*;
+    let off = (0..FILES).map(|file| SetPriority { id: 0, file, priority: Priority::Off });
+    let gone = (0..FILES).map(|file| DeleteFile { pack: 1, file });
+    let steps = std::iter::once(Add { pack: Some(1), paused: false }).chain(off).chain(gone).chain([Move(0), Move(0)]);
+    replay(&steps.collect::<Vec<_>>());
 }
