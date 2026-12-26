@@ -1,14 +1,17 @@
 //! The two lists' parts a style draws itself: a file that's off, the speeds, the column titles. Phantom's look
 //! is what it was before they were parts, to the pixel; Phantom Thieves' is grey, on plates, on a band.
 
-use rune::{El, Env, Runtime, el, row};
+use std::borrow::Cow;
+
+use rune::{Align, El, Env, Runtime, el, row};
+use rune_kit::{SortDir, TableState, TableStyle};
 
 use super::wired::in_style_with;
 use super::*;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
 use crate::style::{Look, Style, ThemeHalf};
-use crate::ui::{Ground, Role, Tone, Ui, Way};
+use crate::ui::{Ground, Role, Table, TableColumn, Tone, Ui, Way};
 
 fn ui(style: &'static dyn Style) -> Ui {
     Look::build(&ThemeHalf::defaults(style)).ui
@@ -16,21 +19,22 @@ fn ui(style: &'static dyn Style) -> Ui {
 
 struct Drawn {
     ui: Ui,
+    table: TableState,
     draw: fn(&Drawn) -> El,
 }
 
-fn drawn(style: &'static dyn Style, scale: f32, draw: fn(&Drawn) -> El) -> Runtime<Drawn> {
+fn drawn(style: &'static dyn Style, table: TableState, scale: f32, draw: fn(&Drawn) -> El) -> Runtime<Drawn> {
     let view = |s: &Drawn, _: &mut rune::Cx<Drawn>| el().key("root").w_full().h_full().child((s.draw)(s));
-    let mut rt = Runtime::new(Drawn { ui: ui(style), draw }, view, (420.0, 90.0), Env { system_dark: true, scale });
+    let mut rt = Runtime::new(Drawn { ui: ui(style), table, draw }, view, (420.0, 90.0), Env { system_dark: true, scale });
     settle(&mut rt);
     rt
 }
 
 /// Whether two ways to draw a thing come to the same pixels, some of them not blank.
-fn alike(ours: fn(&Drawn) -> El, before: fn(&Drawn) -> El) {
+fn alike(table: impl Fn() -> TableState, ours: fn(&Drawn) -> El, before: fn(&Drawn) -> El) {
     for scale in [1.0, 2.0] {
         let [ours, before] = [ours, before].map(|draw| {
-            let mut rt = drawn(&PHANTOM, scale, draw);
+            let mut rt = drawn(&PHANTOM, table(), scale, draw);
             rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec()
         });
         assert!(before.chunks(4).any(|p| p != &before[..4]), "something is drawn");
@@ -38,9 +42,48 @@ fn alike(ours: fn(&Drawn) -> El, before: fn(&Drawn) -> El) {
     }
 }
 
+/// Titles that fit, one that's cut, at either end.
+fn columns() -> Vec<TableColumn> {
+    vec![
+        TableColumn::new("name", "Name").flex(1.0).sortable().resizable(false),
+        TableColumn::new("progress", "Progress").width(60.0).sortable().resizable(false),
+        TableColumn::new("size", "Size").width(84.0).align(Align::End).sortable().resizable(false),
+        TableColumn::new("peers", "Peers").width(60.0).align(Align::End).sortable().resizable(false),
+    ]
+}
+
+fn empty() -> Table<Drawn> {
+    Table::new(|s: &Drawn| &s.table, |s: &mut Drawn| &mut s.table, |_: &Drawn| 0, |_: &Drawn, _| Cow::Borrowed(""))
+}
+
+/// Rune-kit draws a header by itself as it did before the titles were texts of the look.
+#[test]
+fn phantoms_column_titles_are_the_tables_own() {
+    for sorted in [None, Some(("size", SortDir::Ascending)), Some(("peers", SortDir::Descending)), Some(("progress", SortDir::Ascending))] {
+        let table = || {
+            let mut table = TableState::new();
+            if let Some((column, dir)) = sorted {
+                table.set_sort(column, dir);
+            }
+            table
+        };
+        alike(
+            table,
+            |s| s.ui.table(s, &s.table, empty(), columns()),
+            |s| {
+                let clear = rune::Color::TRANSPARENT;
+                let style = TableStyle { selected: clear, stripe: clear, ..TableStyle::from_kit(s.ui.tokens()) };
+                let table = columns().into_iter().fold(empty(), Table::column);
+                table.style(style).cursor_outline(false).build(s, s.ui.tokens()).no_focus_ring()
+            },
+        );
+    }
+}
+
 #[test]
 fn phantoms_speeds_are_its_figures() {
     alike(
+        TableState::new,
         |s| row().gap(8.0).child(s.ui.speed(Way::Down, Some("68.0 MiB/s"))).child(s.ui.speed(Way::Up, None)),
         |s| {
             let figure = |t: &str| s.ui.text(Role::Value, t).column().in_cell();
@@ -186,5 +229,95 @@ fn the_widest_speed_fits_on_its_plate() {
             .map(|e| e.rect[0] + e.rect[2])
             .fold(0.0, f32::max);
         assert!(plate[0] - size > 2.5, "{words}: the plate starts at {}, the size ends at {size}", plate[0]);
+    }
+}
+
+/// Wider titles leave Name the room for a common name, with every column there.
+#[test]
+fn a_common_name_is_whole_beside_every_column() {
+    let t = TorrentInfo { download_bytes_per_sec: 20 << 20, ..torrent(1, "Big Buck Bunny (2008)") };
+    let mut rt = in_style_with(&THIEVES, MemoryService::new().with_torrents(vec![t]));
+    rt.set_viewport((960.0, 600.0), 2.0);
+    settle(&mut rt);
+    settle(&mut rt);
+    rect(&rt, "table/header/eta");
+    let elements = rt.elements();
+    let name = elements.iter().filter(|e| !e.exiting && e.path.contains("table/viewport/rows/1/") && e.path.contains("/name"));
+    let words: Vec<_> = name.filter_map(|e| e.text.as_deref()).collect();
+    assert!(!words.is_empty() && !words.iter().any(|w| w.contains('…')), "{words:?}");
+}
+
+/// In both lists, at any width, each title is whole, sorted by or not.
+#[test]
+fn the_column_titles_are_whole() {
+    let mut rt = album(&THIEVES);
+    let lists = [
+        ("table", &["name", "progress", "status", "size", "down", "up", "peers", "eta"][..]),
+        ("files", &["path", "progress", "size", "priority"]),
+    ];
+    for (width, shown) in [(640.0, 3), (960.0, 8)] {
+        rt.set_viewport((width, 600.0), 2.0);
+        for (list, columns) in lists {
+            for sorted in columns {
+                rt.update(|s, _| if list == "table" { &mut s.table } else { &mut s.pane.files }.set_sort(*sorted, SortDir::Descending));
+                settle(&mut rt);
+                settle(&mut rt);
+                let elements = rt.elements();
+                let (mut drawn, mut end) = (0, f32::MIN);
+                for column in columns {
+                    let header = format!("{list}/header/{column}");
+                    let Some(cell) = elements.iter().find(|e| !e.exiting && e.path.ends_with(&header)) else { continue };
+                    drawn += 1;
+                    let letters: Vec<_> = elements.iter().filter(|e| e.path.contains(&header) && e.text.is_some()).collect();
+                    assert!(letters.len() > 1, "{header}: in letters of its own");
+                    // Sorted, it may start in the padding of the column before, clear of its title.
+                    let before = end;
+                    for letter in letters {
+                        let [x, _, w, _] = letter.rect;
+                        end = end.max(x + w);
+                        let inside = x > before + 2.0 && x + w <= cell.rect[0] + cell.rect[2];
+                        assert!(!letter.text_cut && inside, "{header}, by {sorted}, {width} wide: {:?}", letter.text);
+                    }
+                }
+                assert!(drawn >= columns.len().min(shown), "{list} at {width}: {drawn}");
+            }
+        }
+    }
+}
+
+/// The band runs under all of a list's titles, and the sort mark is as black as they are.
+#[test]
+fn the_column_titles_lie_on_a_band() {
+    let mut rt = album(&THIEVES);
+    // The mark's strokes are thinner than a pixel of a plain screen.
+    rt.set_viewport((960.0, 600.0), 2.0);
+    settle(&mut rt);
+    let header = |list: &str| format!("{list}/header");
+    let marked = |rt: &mut Runtime<Phantom>| {
+        let at = rect(rt, "table/header/size/inner/sort");
+        share(rt, at, palette::black())
+    };
+    for list in ["table", "files"] {
+        let at = rect(&rt, &header(list));
+        let on_band = share(&mut rt, at, palette::paper());
+        assert!(on_band > 0.6, "{list}: {on_band}");
+    }
+    rt.update(|s, _| s.table.set_sort("size", SortDir::Ascending));
+    settle(&mut rt);
+    settle(&mut rt);
+    assert!(marked(&mut rt) > 0.0, "the mark shows");
+}
+
+/// The header is heard as the table says it, once, and never its letters.
+#[test]
+fn a_column_is_heard_by_its_title() {
+    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+        let mut rt = album(style);
+        rt.update(|s, _| s.table.set_sort("status", SortDir::Ascending));
+        settle(&mut rt);
+        let heard = rt.accessibility_json().to_string();
+        for title in ["Status", "Priority"] {
+            assert_eq!(heard.matches(&format!("\"{title}\"")).count(), 1, "{title} in {}: {heard}", style.id());
+        }
     }
 }

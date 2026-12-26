@@ -36,12 +36,21 @@ fn longest_status(s: &Phantom, ui: &Ui) -> f32 {
 }
 
 /// A column's width: the one its edge was dragged to (within its bounds), else its own (Status's
-/// longest word, whatever). Name's, unsized, is the least it takes before columns hide.
+/// longest word, whatever). Name's, unsized, is the least it takes before columns hide: what a look's wider
+/// titles add to the others comes out of it, so as many columns show.
 fn dragged(s: &Phantom, ui: &Ui, c: Column) -> f32 {
     if c == Column::Status {
         return longest_status(s, ui);
     }
-    s.prefs.width(c).map_or(c.width(), |w| declared(c).clamp(w))
+    let own = |c: Column| ui.column_width(&declared(c), c.width());
+    match s.prefs.width(c) {
+        Some(w) => declared(c).clamp(w),
+        None if c == Column::Name => {
+            let others = Column::ALL.into_iter().filter(|c| !matches!(c, Column::Name | Column::Status));
+            c.width() - others.map(|c| own(c) - c.width()).sum::<f32>()
+        }
+        None => own(c),
+    }
 }
 
 /// The narrowest a dragged Name gets.
@@ -71,7 +80,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
     s.mounted.offer(crate::commands::OnTorrents::ALL.into_iter().filter(|c| *c != crate::commands::OnTorrents::Rename));
     let cui = ui.clone();
     let rui = ui.clone();
-    let mut table = Table::new(
+    let table = Table::new(
         |s: &Phantom| &s.table,
         |s: &mut Phantom| &mut s.table,
         |s: &Phantom| s.torrents.len(),
@@ -82,19 +91,18 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
     // each side, outside the list's panel ([`super::list_panel`]).
     let bleed = ui.table_room();
     let room = |id: &str| TableColumn::new(id, "").width(bleed).min(bleed).max(bleed).resizable(false);
+    let mut columns = Vec::new();
     if bleed > 0.0 {
-        table = table.column(room(ROOM_LEFT));
+        columns.push(room(ROOM_LEFT));
     }
     // The toggle first, whatever the order: no column the person can move or hide.
-    table = table.column(TableColumn::new(TOGGLE_ID, "").width(layout::TOGGLE).min(layout::TOGGLE).max(layout::TOGGLE).resizable(false));
-    for (c, width) in fitted {
-        table = table.column(match width {
-            None => declared(*c).flex(1.0).min(dragged(s, ui, *c)),
-            Some(w) => declared(*c).width(*w),
-        });
-    }
+    columns.push(TableColumn::new(TOGGLE_ID, "").width(layout::TOGGLE).min(layout::TOGGLE).max(layout::TOGGLE).resizable(false));
+    columns.extend(fitted.iter().map(|(c, width)| match width {
+        None => declared(*c).flex(1.0).min(dragged(s, ui, *c)),
+        Some(w) => declared(*c).width(*w),
+    }));
     if bleed > 0.0 {
-        table = table.column(room(ROOM_RIGHT));
+        columns.push(room(ROOM_RIGHT));
     }
     let table = table
         .cell(move |s: &Phantom, i, column| {
@@ -180,7 +188,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .on_open(|s: &mut Phantom, _, _| crate::shortcuts::open_by_return(s))
         .on_select(|s: &mut Phantom, _, _| follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane));
     // A right-click on the header (the rows have their own menu) lists the columns.
-    ui.table(s, table)
+    ui.table(s, &s.table, table, columns)
         .grow(1.0)
         .min_h(0.0)
         .on_secondary_press_local(columns_menu::open)

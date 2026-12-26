@@ -428,23 +428,26 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     // each side, outside the pane, as the torrent list has.
     let bleed = ui.table_room();
     let room = |id: &str| TableColumn::new(id, "").width(bleed).min(bleed).max(bleed).resizable(false);
-    let mut table = Table::new(
+    let table = Table::new(
         |s: &Phantom| &s.pane.files,
         |s: &mut Phantom| &mut s.pane.files,
         |s: &Phantom| s.pane.details.as_ref().map_or(0, |d| d.files.len()),
         |s: &Phantom, i| Cow::Owned(files(s)[i].index.to_string()),
     )
     .name("Files");
+    let column = |column: TableColumn, own: f32| {
+        let width = ui.column_width(&column, own);
+        column.width(width).sortable()
+    };
+    let mut columns = vec![
+        TableColumn::new("path", "File").flex(3.0).min(160.0).sortable(),
+        column(TableColumn::new("progress", "Progress"), 150.0).min(110.0).max(260.0),
+        column(TableColumn::new("size", "Size").align(Align::End), 84.0).min(70.0),
+        column(TableColumn::new("priority", "Priority"), 72.0).min(60.0),
+    ];
     if bleed > 0.0 {
-        table = table.column(room(ROOM_LEFT));
-    }
-    table = table
-        .column(TableColumn::new("path", "File").flex(3.0).min(160.0).sortable())
-        .column(TableColumn::new("progress", "Progress").width(150.0).min(110.0).max(260.0).sortable())
-        .column(TableColumn::new("size", "Size").width(84.0).min(70.0).align(Align::End).sortable())
-        .column(TableColumn::new("priority", "Priority").width(72.0).min(60.0).sortable());
-    if bleed > 0.0 {
-        table = table.column(room(ROOM_RIGHT));
+        columns.insert(0, room(ROOM_LEFT));
+        columns.push(room(ROOM_RIGHT));
     }
     let table = table
         .cell(move |s: &Phantom, i, column| {
@@ -526,7 +529,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         })
         // Double-click, or Return: Open, as in the torrent list.
         .on_open(|s: &mut Phantom, _, _| crate::model::opening::open_file(s));
-    let table = ui.table(s, table).chain_on_focus_change(|s: &mut Phantom, on, tx: &mut Tx| {
+    let table = ui.table(s, &s.pane.files, table, columns).chain_on_focus_change(|s: &mut Phantom, on, tx: &mut Tx| {
         s.screen.files_focus = ListFocus::new(on, tx.focus_visible());
         let row = s.pane.files.cursor().map(str::to_owned).or_else(|| files(s).first().map(|f| f.index.to_string()));
         if let Some(row) = row.filter(|_| s.screen.files_focus == ListFocus::Keyboard) {

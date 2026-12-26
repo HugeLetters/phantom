@@ -37,7 +37,7 @@ fn set(d: &TextData) -> Set {
     let (size, line, kind) = match d.role {
         Role::Title => (21.0, 26.0, Kind::Ransom(Base::Geometric)),
         Role::Heading if large => (17.0, 22.0, Kind::Ransom(Base::Geometric)),
-        Role::Heading => (13.5, 18.0, Kind::Ransom(Base::Geometric)),
+        Role::Heading | Role::Column => (13.5, 18.0, Kind::Ransom(Base::Geometric)),
         Role::Name if large => (17.0, 22.0, Kind::Ransom(Base::Rounded)),
         Role::Name => (14.0, 18.0, Kind::Ransom(Base::Rounded)),
         Role::Text if large => (14.5, 19.0, Kind::Plain),
@@ -72,7 +72,7 @@ fn unit(size: f32) -> TextStyle {
 }
 
 /// What a text is drawn in: off is grey, by its own tone or its row's, and nothing else is; what's wrong with
-/// an off file is still red. On the chosen row, the style's red, every
+/// an off file is still red. A column's title is black, on its list's band. On the chosen row, the style's red, every
 /// other text is white: the error's red sinks into it.
 fn ink(ui: &Ui, d: &TextData) -> Paint {
     let ground = ui.ground();
@@ -83,6 +83,7 @@ fn ink(ui: &Ui, d: &TextData) -> Paint {
             Ground::Secondary => off_text_on_surface(),
             _ => off_text(),
         },
+        _ if d.role == Role::Column => black(),
         _ if ground == Ground::Chosen => white(),
         Tone::Normal => paper(),
         Tone::Error if ground == Ground::Secondary => error_on_surface(),
@@ -91,9 +92,10 @@ fn ink(ui: &Ui, d: &TextData) -> Paint {
     }
 }
 
-/// What's behind a text on this ground, which the boxed letter is set in.
-fn behind(ui: &Ui) -> Paint {
+/// What's behind a text, which the boxed letter is set in.
+fn behind(ui: &Ui, d: &TextData) -> Paint {
     match ui.ground() {
+        _ if d.role == Role::Column => paper(),
         Ground::Chosen => red(),
         Ground::Secondary => surface(),
         _ => black(),
@@ -188,7 +190,7 @@ fn plate(ui: &Ui, d: &TextData) -> Option<([f32; 2], Plate)> {
         _ if ui.ground() != Ground::Main => None,
         Role::Heading => Some(([14.0, 0.0], backdrop::tag)),
         Role::Detail => Some(([12.0, 6.0], backdrop::slip)),
-        Role::Title | Role::Name | Role::Text | Role::Value | Role::Status => None,
+        Role::Title | Role::Column | Role::Name | Role::Text | Role::Value | Role::Status => None,
     }
 }
 
@@ -208,7 +210,7 @@ fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
         let tag = backdrop::kept(ui, &format!("{}\u{0}plate", d.text), backdrop::tag).pin(Some(-x), Some(-y), Some(-x), Some(-y));
         return row().min_w(0.0).shrink().child(tag).child(words(ui, d, shown, black(), paper()).min_w(0.0));
     }
-    let (ink, behind) = (ink(ui, d), behind(ui));
+    let (ink, behind) = (ink(ui, d), behind(ui, d));
     match plate(ui, d) {
         None => words(ui, d, shown, ink, behind),
         Some(([x, y], draws)) => {
