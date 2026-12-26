@@ -95,6 +95,10 @@ pub fn row_line() -> Color {
 pub fn frozen() -> Color {
     hex("#9a9a9a")
 }
+/// The same in a row that's off, whose track and number's block are [`off_text`].
+pub fn off_frozen() -> Color {
+    hex("#646464")
+}
 /// A progress bar's "??", where the number is unknown.
 pub fn unknown_number() -> Color {
     hex("#777777")

@@ -150,10 +150,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     let header = match shape.header {
         Header::Whole => {
             // The name's line: the size (and Off) whole, the name in what it leaves.
-            let side = display::app::size_and_off(t.content.as_ref());
-            let side = ui.text(Role::Value, &side).quiet();
-            let side_width = side.width();
-            let side = side.build().key("details-side");
+            let (side, side_width) = size_and_off(ui, t);
             let gap = || el().grow(1.0).min_w(ui.spacing().s7);
             let first = row()
                 .w_full()
@@ -197,8 +194,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             let tabs_room = if collapsed { 0.0 } else { label("Files") + label("Info") + 3.0 * ui.spacing().tabs_gap };
             let room = room - tabs_room;
             let name_room = (room * 0.45).max(120.0);
-            let size = size_label(t);
-            let size = ui.text(Role::Value, &size).quiet();
+            let (size, size_width) = size_and_off(ui, t);
             let dot = ui.text(Role::Detail, "·");
             // The rename field's box reaches the field's text inset past the name, and its
             // frame the style's margin past that: the size starts no nearer.
@@ -207,12 +203,12 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             // takes all the name's cap leaves, and Rune cuts it again where that's too much.
             let path_room = if reach.lead > 0.0 {
                 let name = ui.text(Role::Name, name).large().cut(Cut::Middle).room(name_room).width();
-                let beside = name + further.max(0.0) + size.width() + dot.width() + 3.0 * ui.spacing().s4;
+                let beside = name + further.max(0.0) + size_width + dot.width() + 3.0 * ui.spacing().s4;
                 (room - beside).min(room - name_room)
             } else {
                 room - name_room
             };
-            let (size, dot) = (size.build().key("details-side"), dot.build());
+            let dot = dot.build();
             let name = heading(name_room, true);
             let name = if further > 0.0 { name.mr(further) } else { name };
             let line = row()
@@ -259,6 +255,28 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         PaneTab::Info => info(ui, t),
     };
     col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0))
+}
+
+/// How large the torrent is, and how much of it is off where some is, that half as what's off ([`Ui::off`]);
+/// and how wide that is.
+fn size_and_off(ui: &Ui, t: &TorrentInfo) -> (El, f32) {
+    let all = size_label(t);
+    let whole = ui.text(Role::Value, &all).quiet();
+    let width = whole.width();
+    let greyed = ui.off(true);
+    let side = match all.split_once(" · ") {
+        // Apart only in a look that draws what's off its own way.
+        Some((size, off)) if greyed.text(Role::Value, off).quiet().ink() != whole.ink() => {
+            let off = format!("· {off}");
+            let (size, off) = (ui.text(Role::Value, size).quiet(), greyed.text(Role::Value, &off).quiet());
+            // The space between them in one text.
+            let space = width - size.width() - off.width();
+            let halves = [size, off].map(|half| half.build().a11y_hidden());
+            row().w(width).items_baseline().gap(space).children(halves).label(all.clone())
+        }
+        _ => whole.build(),
+    };
+    (side.key("details-side"), width)
 }
 
 /// The rename field (#331), in place of the header's name, with a box of its own. The name's place
@@ -434,7 +452,8 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
             let index = f.index;
             // What the row sits on.
             let plain = &cui;
-            let cui = plain.on(if s.pane.files.is_selected(&index.to_string()) { Ground::Chosen } else { plain.ground() });
+            let on = plain.on(if s.pane.files.is_selected(&index.to_string()) { Ground::Chosen } else { plain.ground() });
+            let cui = on.off(f.priority == Priority::Off);
             match column {
                 ROOM_LEFT | ROOM_RIGHT => plain.cell(el(), Align::Start),
                 "path" if s.placing.rename.as_ref().is_some_and(|r| r.index == index && Some(r.id) == pane_id(s)) => {
@@ -606,8 +625,32 @@ enum Location {
 #[cfg(test)]
 mod tests {
     use proto::Halted::*;
+    use rune::{Env, Runtime, el};
 
-    use super::{Bar, file_bar};
+    use super::{Bar, Role, Ui, file_bar, size_and_off, size_label};
+
+    /// What's off is a text of its own beside the size, and in Phantom they look as the one text they were.
+    #[test]
+    fn phantoms_size_and_off_reads_as_one_text() {
+        let content =
+            |off: u64| proto::Content { size_bytes: 1_825_361_101, full_size_bytes: 1_825_361_101 + off, progress_bytes: Some(0) };
+        for (off, scale) in [(0, 1.0), (39_845_888, 1.0), (4_402_341_478, 2.0), (123, 2.0)] {
+            let t = proto::TorrentInfo { content: Some(content(off)), ..crate::tests::torrent(1, "Sintel") };
+            let [split, one] = [true, false].map(|split| {
+                let view = |(ui, t, split): &(Ui, proto::TorrentInfo, bool), _: &mut rune::Cx<_>| {
+                    let one = || ui.text(Role::Value, &size_label(t)).quiet().build();
+                    el().key("root").w_full().h_full().child(rune::row().child(if *split { size_and_off(ui, t).0 } else { one() }))
+                };
+                let state = (Ui::phantom(true), t.clone(), split);
+                let mut rt = Runtime::new(state, view, (300.0, 40.0), Env { system_dark: true, scale });
+                rt.frame(0.0);
+                rt.frame(1.0);
+                rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec()
+            });
+            assert!(split.chunks(4).any(|p| p != &split[..4]), "something is drawn");
+            assert!(split == one, "{off} off at {scale}");
+        }
+    }
 
     /// Under Files don't match and Missing files the files not at fault show an empty bar; every other
     /// bar is drawn as it is (Destination unavailable: the whole folder is at fault).

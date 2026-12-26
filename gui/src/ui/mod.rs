@@ -114,6 +114,8 @@ pub struct Ui {
     colors: Colors,
     /// What it draws on ([`Ui::on`]); `k` and `colors` are the look's there.
     ground: Ground,
+    /// What it draws in is off ([`Ui::off`]).
+    off: bool,
     /// The look's tokens on the window, and on the other grounds.
     grounds: Rc<(Tokens, Grounds)>,
     /// The room between and around things, and the fixed heights, as the look sets them.
@@ -143,6 +145,7 @@ impl Ui {
             k,
             colors,
             ground: Ground::Main,
+            off: false,
             grounds: Rc::new((main, grounds)),
             spacing,
             blocks,

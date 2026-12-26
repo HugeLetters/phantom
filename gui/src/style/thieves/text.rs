@@ -71,11 +71,13 @@ fn unit(size: f32) -> TextStyle {
     TextStyle::new(size * 0.82, 700.0).family(Family::Named(fonts::ROUNDED))
 }
 
-/// What a text is drawn in: off is grey, and nothing else is. On the chosen row, the style's red, every
+/// What a text is drawn in: off is grey, by its own tone or its row's, and nothing else is; what's wrong with
+/// an off file is still red. On the chosen row, the style's red, every
 /// other text is white: the error's red sinks into it.
 fn ink(ui: &Ui, d: &TextData) -> Paint {
     let ground = ui.ground();
-    match d.tone {
+    let tone = if ui.is_off() && d.tone == Tone::Normal { Tone::Muted } else { d.tone };
+    match tone {
         Tone::Muted => match ground {
             Ground::Chosen => off_on_red(),
             Ground::Secondary => off_text_on_surface(),
@@ -113,8 +115,8 @@ fn parts(value: &str) -> Vec<(String, bool)> {
     for word in value.split_inclusive(' ') {
         let body = word.trim_end();
         let number = body.starts_with(|c: char| c.is_ascii_digit());
-        // A word after a figure is its unit, as is the dot between two; a sign (an arrow, a dash) isn't.
-        let is_unit = !number && counted && (body == "·" || body.starts_with(char::is_alphabetic));
+        // A word after a figure is its unit, and so is set the dot between two; a sign (an arrow, a dash) isn't.
+        let is_unit = body == "·" || (!number && counted && body.starts_with(char::is_alphabetic));
         counted |= number;
         match body.strip_suffix('%').filter(|_| number) {
             Some(figure) => {
@@ -291,6 +293,7 @@ mod tests {
         assert_eq!(split("1h 5m"), [figure("1h 5m")]);
         assert_eq!(split("–"), [figure("–")]);
         assert_eq!(split("1.7 GiB · 38.0 MiB Off"), [figure("1.7"), unit(" GiB · "), figure("38.0"), unit(" MiB Off")]);
+        assert_eq!(split("· 38.0 MiB Off"), [unit("· "), figure("38.0"), unit(" MiB Off")]);
         assert_eq!(split("↓ 68.0 MiB/s · ↑ 1.5 MiB/s"), [figure("↓ 68.0"), unit(" MiB/s · "), figure("↑ 1.5"), unit(" MiB/s")]);
     }
 }
