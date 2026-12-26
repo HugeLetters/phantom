@@ -340,7 +340,7 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
     let width = picture.size().0 as usize;
     let near = |a: [u8; 3], b: [u8; 3], by: u8| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= by);
     let bytes = |c: Color| [c.r, c.g, c.b].map(|v| (encode(v.clamp(0.0, 1.0)) * 255.0).round() as u8);
-    let poster = [palette::poster_red(), palette::poster_shade(), palette::shard()].map(bytes);
+    let poster = [palette::poster_red(), palette::poster_shade(), palette::shard(), palette::bare_shard()].map(bytes);
     let greys = [palette::paper(), palette::black(), palette::red(), palette::deep_red(), palette::white()];
     let off = [palette::off_text(), palette::off_text_on_surface(), palette::off_on_red(), palette::unknown_number()];
     let hint = palette::grey(palette::red()).mix(palette::grey(palette::paper()), 0.25);
@@ -443,7 +443,7 @@ const LOOKED_AT: &[&str] = &[
     "settings-customize-picker",
 ];
 
-/// Every text reads on what's drawn behind it, and none lies on the poster's red or off-white.
+/// Every text reads on what's drawn behind it, and none lies on the poster's red, its off-white or its stars.
 #[test]
 fn every_text_reads_on_what_is_behind_it() {
     fn looked_at<W>(scenes: &'static [Scene<W>]) -> &'static [Scene<W>] {

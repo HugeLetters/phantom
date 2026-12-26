@@ -115,9 +115,18 @@ Settled on the desk (2026-12-25) and drawn by the app (`gui/src/style/thieves/ba
 starburst, its cut window corners and the torn sheet round the list are gone. Colours are in
 [Colors](#colors).
 
-- **Poster:** behind each window, still: a dark red wall with two broad cuts a shade deeper, an off-white shard
-  down the middle with a thin strip of it to its left, and a black shard at the right. The black shard's stars
-  aren't drawn yet.
+- **Poster:** behind each window: a dark red wall with two broad cuts a shade deeper, an off-white shard
+  down the middle with a thin strip of it to its left, and a black shard at the right, covered in
+  dark stars, the only part that moves.
+- **Stars** (`gui/src/style/thieves/stars.rs`): many, overlapping, each a small solid star inside nested outlines
+  that end at its neighbours' edges.
+  - **Brightness:** four greys hard to tell apart; next to no neighbours share one.
+  - **Motion:** the outlines travel out from the star's middle, in half of the stars in to it, for ever. One takes
+    5.93 s to reach the next one's place, half the game's speed, and they're drawn 15 times a second.
+  - **Still:** in a window that isn't the active one, is hidden or covered whole, and with the system's own power
+    saving on, they stop where they are and go on from there. Under Reduce Motion they're the still picture, each
+    star solid in its middle.
+  - **Resized,** the window uncovers stars and moves none: they're counted from its top right corner.
 - **No text straight on it.** A heading there (Settings') lies on a slanted off-white plate over a black shadow,
   a line ("Reading the settings…") on a black plate.
 - **Panels** (the list, the details pane): black [paper](#paper) at raggedness 1.6, in an off-white rim over a thin
@@ -162,6 +171,7 @@ The gap between the list and the details pane (the user's pick, 2026-12-25; `gui
 | paper | `#f4f2ec` |
 | poster red, its shade | `#8a0009`, `#720007` |
 | poster off-white | `#e4e1da` |
+| star lines, four | `#33302f`, `#383534`, `#3e3b39`, `#44403f` |
 | cyan | `#3fe0f0` |
 | magenta | `#ff2bd6` |
 

@@ -148,6 +148,7 @@ impl Ui {
             cx.reduced_motion(self.motion.reduced(cx.system_reduced_motion()));
         }
         self.locals.set_reduced(cx.is_reduced_motion());
+        self.locals.set_front(cx.window_focused());
     }
 
     #[cfg(test)]

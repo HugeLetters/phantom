@@ -436,16 +436,30 @@ fn main() {
     let (to_main, main_inbox) = windows::link(move || main_wake.wake());
     let (settings_wake, settings_open) = (settings_handle.clone(), settings_handle.clone());
     let (to_settings, settings_inbox) = windows::link(move || settings_wake.wake());
-    let settings_window = Window::new(move || settings_open.open(), move || settings_handle.close())
+    let settings_closes = settings_handle.clone();
+    let settings_window = Window::new(move || settings_open.open(), move || settings_closes.close())
         .with_screen(move || Some(settings_native.borrow().as_ref()?.display()?.wide_color()));
+    // Both windows look again when the system's power changes; a headless run has none to follow.
+    let (main_power, settings_power) = (handle.clone(), settings_handle.clone());
+    let power = if headless {
+        platform::power::Power::default()
+    } else {
+        platform::power::follow(move || {
+            main_power.wake();
+            settings_power.wake();
+        })
+    };
+    let for_settings = power.clone();
     let looks = Rc::new(RefCell::new(looks));
     let zoom = Rc::new(RefCell::new(zoom));
     let (shared, shared_zoom) = (looks.clone(), zoom.clone());
     let settings_app = settings_app.init(move || {
         let icons = shared.borrow().app_icons();
-        SettingsWindow::new(shared, saved, app_icon(icons), to_main, settings_inbox, settings_window)
+        let settings = SettingsWindow::new(shared, saved, app_icon(icons), to_main, settings_inbox, settings_window)
             .with_size(settings_size)
-            .with_zoom(shared_zoom)
+            .with_zoom(shared_zoom);
+        settings.locals.follow_power(for_settings);
+        settings
     });
     let mut options = WindowOptions::default();
     options.visible = false;
@@ -467,6 +481,7 @@ fn main() {
             headless_service()
         };
         let mut app = Phantom { window, looks, zoom, settings: to_settings, inbox: main_inbox, prefs, ..Phantom::new(service) };
+        app.screen.locals.follow_power(power);
         // Headless runs keep the fake finder (nothing opens) and keep no recent folders.
         if rune::tooling::headless_run().is_none() {
             app.desktop = Box::new(platform::SystemDesktop::new(move || wake_for_disk.wake()));

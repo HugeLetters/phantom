@@ -23,6 +23,7 @@ mod paper;
 mod progress;
 mod shapes;
 mod slabs;
+mod stars;
 mod surface;
 mod tabs;
 mod text;

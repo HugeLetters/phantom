@@ -3,7 +3,7 @@
 //! details pane black sheets of one paper ([`super::paper`]), torn from each other along the gap; Settings' rows
 //! a plate each.
 //!
-//! None of it moves or asks for a frame. Each is one element kept by its key ([`kept`]), its shape cut
+//! Only the poster's stars move ([`super::stars`]). The rest asks for no frame: each is one element kept by its key ([`kept`]), its shape cut
 //! only when its size changes.
 
 use rune::{Color, El, Shape, canvas, canvas_with};
@@ -11,6 +11,7 @@ use rune::{Color, El, Shape, canvas, canvas_with};
 use super::palette::{black, paper, poster_red, poster_shade, shard};
 use super::paper::{Edge, Outline, Paper, RIM as PAPER_RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved, noise};
+use super::stars::stars;
 use crate::ui::{BackdropData, Backing, PanelPlace, Ui};
 
 /// A plate's rim: how far its off-white, and the black edge round that, reach past it.
@@ -27,8 +28,8 @@ const RAGGED: f32 = 1.6;
 /// The Backdrop's slot ([`crate::ui::blocks::BlockOverrides::backdrop`]).
 pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
-        // The black under all of it is the black shard, and where its stars will go.
-        Backing::Window(_) => el.fill(black()).child(kept(ui, d.key, poster)),
+        // The black under all of it is the black shard; the rest of the poster covers the stars that reach past it.
+        Backing::Window(_) => el.fill(black()).child(stars(ui, d.key, SHARD)).child(kept(ui, d.key, poster)),
         // Where the pane lands between two pixels, as in a resize, it's drawn there: rounded, its top and its
         // height would go apart, and its bends tremble.
         Backing::Panel(place) => {
@@ -72,6 +73,9 @@ pub(super) fn plated(shape: Shape, q: &[[f32; 2]], fill: Color) -> Shape {
     shape.fill(inflate(q, edge), black()).fill(inflate(q, rim), paper()).fill(q.to_vec(), fill)
 }
 
+/// Where the off-white shard ends and the black one begins, at the window's top and at its foot, in its widths.
+const SHARD: [f32; 2] = [0.655, 0.335];
+
 /// The poster, but for the black shard: the wall with two broad cuts a shade deeper, the off-white shard
 /// down the middle, and a thin strip of it to its left.
 fn poster(w: f32, h: f32) -> Shape {
@@ -80,7 +84,7 @@ fn poster(w: f32, h: f32) -> Shape {
         .fill(at([[0.0, 0.0], [0.60, 0.0], [0.26, 1.0], [0.0, 1.0]]), poster_red())
         .fill(at([[0.0, 0.10], [0.20, 0.0], [0.27, 0.0], [0.0, 0.42]]), poster_shade())
         .fill(at([[0.0, 0.72], [0.17, 0.55], [0.13, 1.0], [0.0, 1.0]]), poster_shade())
-        .fill(at([[0.50, 0.0], [0.655, 0.0], [0.335, 1.0], [0.115, 1.0]]), shard())
+        .fill(at([[0.50, 0.0], [SHARD[0], 0.0], [SHARD[1], 1.0], [0.115, 1.0]]), shard())
         .fill(at([[0.485, 0.0], [0.492, 0.0], [0.098, 1.0], [0.082, 1.0]]), shard())
 }
 
