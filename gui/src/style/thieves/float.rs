@@ -2,7 +2,7 @@
 //! the notices' popover and the color picker a sheet of the black paper ([`super::paper`]) in its off-white
 //! rim, which pops out of its tail; a tooltip a tilted off-white slip, torn all round, that drops into place.
 
-use rune::{Color, El, Shadow, Shape};
+use rune::{El, Shadow, Shape, Transition};
 
 use super::backdrop::kept;
 use super::palette::{black, error_on_paper, paper, raised_muted, slip_muted};
@@ -22,37 +22,31 @@ pub const NOTE: f32 = 340.0;
 const TIP: f32 = 18.0;
 /// How far apart a slip's bends are.
 const TORN: f32 = 9.0;
-/// How a slip lies.
+/// How a slip lies, up to this wide. A wider one lies flatter: its end rises no further, clear of its control.
 const TILT: f32 = -0.03;
+const TILTED: f32 = 400.0;
 
 /// What's on the black paper: off-white, as on a dialog. The rest is for what Rune still draws there itself, the
 /// menus, and for the palette: a straight black box in an off-white line.
 pub fn raised(tokens: Tokens) -> Tokens {
-    let mut t = boxed(surface::tokens(tokens), black(), paper(), 8.0);
-    let c = &mut t.kit.c;
-    (c.text_weak, c.text_muted, c.text_faint) = (raised_muted(), raised_muted(), raised_muted());
+    let mut t = surface::tokens(tokens);
+    let k = &mut t.kit;
+    (k.c.surface_raised, k.c.std_border) = (black(), paper());
+    (k.c.text_weak, k.c.text_muted, k.c.text_faint) = (raised_muted(), raised_muted(), raised_muted());
+    (k.radius.sm, k.radius.md, k.radius.lg) = (0.0, 0.0, 0.0);
+    let shadow = vec![Shadow { x: 8.0, y: 8.0, color: black(), ..Default::default() }];
+    (k.elevation.md, k.elevation.overlay) = (shadow.clone(), shadow);
+    (t.colors.raised_fill, t.colors.raised_edge, t.colors.border_on_page) = (black(), paper(), paper());
     t
 }
 
-/// What's on a slip: black. The rest is for the tooltips Rune draws, a straight slip.
+/// What's on a slip: black.
 pub fn slip(tokens: Tokens) -> Tokens {
-    let mut t = boxed(surface::tokens(tokens), paper(), paper(), 3.0);
+    let mut t = surface::tokens(tokens);
     let c = &mut t.kit.c;
     (c.text_strong, c.text_base, c.icon_base) = (black(), black(), black());
     (c.text_weak, c.text_muted, c.text_faint) = (slip_muted(), slip_muted(), slip_muted());
     (c.danger.icon, c.danger.fg) = (error_on_paper(), error_on_paper());
-    t
-}
-
-/// The tokens of a square box of `fill` in a line of `edge`, over a hard shadow `off` away.
-fn boxed(mut t: Tokens, fill: Color, edge: Color, off: f32) -> Tokens {
-    let k = &mut t.kit;
-    (k.c.surface_raised, k.c.std_border) = (fill, edge);
-    (k.radius.sm, k.radius.md, k.radius.lg) = (0.0, 0.0, 0.0);
-    let shadow = vec![Shadow { x: off, y: off, color: black(), ..Default::default() }];
-    (k.elevation.md, k.elevation.overlay) = (shadow.clone(), shadow);
-    let c = &mut t.colors;
-    (c.raised_fill, c.raised_edge, c.tooltip_edge, c.border_on_page) = (fill, edge, edge, edge);
     t
 }
 
@@ -89,7 +83,7 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
     let gone = ease_out(d.gone);
     // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
     let shown = (ease_out(u / 0.06) * (1.0 - gone)).max(0.001);
-    let el = el.child(sheet).opacity(shown).instant_changes().pixel_snap(false);
+    let el = el.child(sheet).opacity(shown).instant_changes().transition(Transition::none()).pixel_snap(false);
     // In a box of its own, whose scale is what it hangs on's: a dialog that opens carries its popups along.
     let el = match kind {
         // It grows from its tail's tip, near its left end, or from its middle.
@@ -99,7 +93,8 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
         }
         Float::Tip => {
             let to_go = 1.0 - snap(u / 0.26);
-            el.origin(0.1, 0.0).offset(0.0, -6.0 * to_go).rotate(TILT - 0.06 * to_go)
+            let flat = d.width.map_or(1.0, |w| (TILTED / w).min(1.0));
+            el.origin(0.1, 0.0).offset(0.0, -6.0 * to_go).rotate((TILT - 0.06 * to_go) * flat)
         }
     };
     rune::el().child(el)

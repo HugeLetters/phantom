@@ -21,6 +21,7 @@ mod file_lines;
 mod float;
 mod ground;
 pub mod highlight;
+mod hover_tip;
 mod icon;
 pub mod layer;
 mod local;
@@ -236,7 +237,8 @@ impl Ui {
 
     /// The window's root, around the page: where Rune routes window-level pastes and drops,
     /// and where `overlays` (see [`Ui::note`]) and tooltips draw, in the order [`layer`] puts them in.
-    pub fn root(&self, page: El, overlays: Vec<El>) -> El {
+    pub fn root(&self, page: El, mut overlays: Vec<El>) -> El {
+        self.hover_tip(&mut overlays);
         let nowhere = el()
             .key(NOWHERE)
             .absolute(0.0, 0.0)
