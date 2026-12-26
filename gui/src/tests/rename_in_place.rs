@@ -143,7 +143,9 @@ fn only_the_names_place_changes_in_any_frame() {
             assert!(!of.is_open(&rt.state));
             rt.update(move |s, _| of.open(s));
             hold(&mut rt, "starting again");
-            press(&mut rt, Key::Text("Alb".into()));
+            // In the one-line header the size follows the name, so a shorter one would rightly move it.
+            let to = if (size, of) == (SHORT, Of::Torrent) { "Album" } else { "Alb" };
+            press(&mut rt, Key::Text(to.into()));
             hold(&mut rt, "typing again");
             press(&mut rt, Key::Enter);
             hold(&mut rt, "Return");
