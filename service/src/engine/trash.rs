@@ -4,13 +4,15 @@
 //! that's on disk, so a file of the user's beside them stays. Nothing is reached through a
 //! symbolic link: one the user made, inside the torrent's folder or in place of a file, is theirs.
 //! [`carry_out`] trashes the plan, all of it, keeping what couldn't go and telling where each item
-//! went ([`Trashed`]), and then removes the folders left with nothing of the user's ([`tidy`]).
+//! went ([`Trashed`]), and then removes the torrent's folders left empty ([`Folders`], which says which
+//! those are for a Move too): an empty folder of the user's stays, and keeps those it's in.
 //! [`put_back`] is Undo's way back: each item from where it went in the Trash to the path it had,
 //! never over anything there, item by item as [`::undo::item`] says, so running it again is safe
 //! (ADR 0015). [`Trash`] is macOS's Trash ([`system`]), or in
 //! tests a folder of their own, so a test never fills the user's Trash. Nothing is ever erased
 //! instead.
 
+use std::collections::BTreeSet;
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -137,6 +139,56 @@ pub fn is_litter(name: &std::ffi::OsStr) -> bool {
     name == ".DS_Store"
 }
 
+/// The folders of a torrent's that are Phantom's to remove, once nothing is left in them but Finder's litter (rule 8):
+/// its own, and those in it on the way to its files. The one rule for a Delete, a Move, a Rename and a Place (#1448,
+/// #1453). It's told from the torrent's record, not from who made a folder, which nothing keeps: any other folder in
+/// its own is the person's, empty or not, and so is one reached through a symbolic link on the way from its destination.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Folders {
+    destination: PathBuf,
+    /// Parents before what's in them.
+    folders: BTreeSet<PathBuf>,
+}
+
+impl Folders {
+    /// Those of the torrent whose own folder is `own`, inside `destination`, its files at `files`: none if it has none.
+    pub fn new<'a>(destination: &Path, own: &Path, files: impl IntoIterator<Item = &'a PathBuf>) -> Self {
+        let on_the_way = |file: &'a PathBuf| file.ancestors().skip(1).take_while(|folder| folder.starts_with(own));
+        let folders = files.into_iter().flat_map(on_the_way).map(Path::to_owned).collect();
+        Self { destination: destination.to_owned(), folders }
+    }
+
+    /// These, but those of `others`.
+    pub fn without(mut self, others: &Self) -> Self {
+        self.folders.retain(|folder| !others.folders.contains(folder));
+        self
+    }
+
+    /// Whether `folder` is one, a real folder reached through real ones only.
+    fn has(&self, folder: &Path) -> bool {
+        self.folders.contains(folder)
+            && std::fs::symlink_metadata(folder).is_ok_and(|m| real_dir(&m))
+            && on_the_way(&self.destination, folder)
+    }
+
+    /// Removes each left with nothing in it, deepest first; one with only `litter` in it too, which is erased.
+    pub fn tidy(&self, litter: bool) {
+        for folder in self.folders.iter().rev().filter(|folder| self.has(folder)) {
+            remove_empty(folder, litter);
+        }
+    }
+}
+
+/// Removes `dir` if nothing is in it, or only `litter`, which is erased. Looked at first: macOS's `rmdir` erases the
+/// `._*` files of a folder with nothing else in it, and those are the person's (rule 8).
+fn remove_empty(dir: &Path, litter: bool) {
+    let Ok(Ok(entries)) = std::fs::read_dir(dir).map(|entries| entries.collect::<Result<Vec<_>, _>>()) else { return };
+    if entries.iter().all(|e| litter && is_litter(&e.file_name()) && e.file_type().is_ok_and(|t| t.is_file())) {
+        entries.iter().for_each(|e| drop(std::fs::remove_file(e.path())));
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
 /// What Delete trashes of a torrent at `location` (its own folder, or its one file).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
@@ -153,15 +205,15 @@ fn real_dir(m: &Metadata) -> bool {
 }
 
 /// What to trash of a torrent at `location` whose files are at `files`: a torrent that is a file
-/// (`single`), if it's a real one; else its folder if it holds nothing but them and litter (and real folders on their
-/// way), else each of them that's a real file reached through real folders only.
-pub fn plan(location: &Path, files: &[PathBuf], single: bool) -> Plan {
+/// (`single`), if it's a real one; else its folder if it's one of `folders` and holds nothing but them, litter and
+/// those of `folders`, else each of them that's a real file reached through real folders only.
+pub fn plan(location: &Path, files: &[PathBuf], single: bool, folders: &Folders) -> Plan {
     let meta = |p: &Path| std::fs::symlink_metadata(p).ok();
     let mut items = Vec::new();
     if single {
         items.extend(meta(location).is_some_and(|m| real_file(&m)).then(|| location.to_owned()));
     } else if meta(location).is_some_and(|m| real_dir(&m)) {
-        if only(location, files) {
+        if folders.has(location) && only(location, files, folders) {
             items.push(location.to_owned());
         } else {
             items.extend(files.iter().filter(|f| reached(location, f)).cloned());
@@ -205,13 +257,13 @@ fn reached(location: &Path, file: &Path) -> bool {
     folders.into_iter().all(|a| meta(&location.join(a)).is_some_and(|m| real_dir(&m))) && meta(file).is_some_and(|m| real_file(&m))
 }
 
-/// Whether everything under `dir` is one of `files`, litter, or a real folder of only those.
-fn only(dir: &Path, files: &[PathBuf]) -> bool {
+/// Whether everything under `dir` is one of `files`, litter, or one of `folders` with only those in it.
+fn only(dir: &Path, files: &[PathBuf], folders: &Folders) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else { return false };
     entries.flatten().all(|e| {
         let path = e.path();
         match e.file_type() {
-            Ok(t) if t.is_dir() => only(&path, files),
+            Ok(t) if t.is_dir() => folders.has(&path) && only(&path, files, folders),
             Ok(t) if t.is_file() => files.contains(&path) || is_litter(&e.file_name()),
             _ => false,
         }
@@ -226,21 +278,27 @@ pub struct Carried {
 }
 
 /// Trashes every item of `plan`, carrying on past failures, telling `went` of each that goes as it
-/// goes, then tidies the folder (a Delete's end; a Move to Trash's leaves it, #993).
+/// goes, then tidies the torrent's `folders` (a Delete's end; a Move to Trash's leaves it, #993).
 #[cfg(test)]
-pub fn carry_out(plan: &Plan, trash: &Trash, went: impl FnMut(&Trashed)) -> Carried {
-    carry_out_until(plan, trash, went, &std::sync::atomic::AtomicBool::new(false))
+pub fn carry_out(plan: &Plan, folders: &Folders, trash: &Trash, went: impl FnMut(&Trashed)) -> Carried {
+    carry_out_until(plan, folders, trash, went, &std::sync::atomic::AtomicBool::new(false))
 }
 
 /// [`carry_out`], but once `stop` is set (an Undo aborting it, #190) the item in flight ends and
 /// nothing more is tried, nor tidied: the rest are kept, interrupted, and the undo that follows
 /// puts back what went.
-pub fn carry_out_until(plan: &Plan, trash: &Trash, went: impl FnMut(&Trashed), stop: &std::sync::atomic::AtomicBool) -> Carried {
+pub fn carry_out_until(
+    plan: &Plan,
+    folders: &Folders,
+    trash: &Trash,
+    went: impl FnMut(&Trashed),
+    stop: &std::sync::atomic::AtomicBool,
+) -> Carried {
     let carried = carry_out_holding(plan, trash, went, stop, |take| take());
     // A Delete takes the torrent off the list, so the folder it leaves empty goes with it. A Move to
     // Trash ([`carry_out_holding`] alone) leaves the torrent listed, its files Off: its folder stays (#993).
-    if !stop.load(std::sync::atomic::Ordering::SeqCst) && std::fs::symlink_metadata(&plan.location).is_ok_and(|m| real_dir(&m)) {
-        tidy(&plan.location);
+    if !stop.load(std::sync::atomic::Ordering::SeqCst) {
+        folders.tidy(true);
     }
     carried
 }
@@ -278,8 +336,8 @@ pub fn carry_out_holding(
 }
 
 /// Removes the folders under `dir` left with only litter in them, deepest first, and `dir` if it's
-/// left so too: what's left of a torrent's folder once its files went one by one. Never goes
-/// through a symbolic link.
+/// left so too, whoever made them: for Phantom's own folder (`.phantom`) alone, never a torrent's
+/// ([`Folders::tidy`]). Never goes through a symbolic link.
 pub fn tidy(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let mut litter = Vec::new();
@@ -686,6 +744,17 @@ mod tests {
         (pack, files)
     }
 
+    /// The folders of the torrent at `location` whose files are at `files`.
+    fn folders(location: &Path, files: &[PathBuf]) -> Folders {
+        Folders::new(location.parent().unwrap(), location, files)
+    }
+
+    /// A Delete of it: its plan, carried out.
+    fn delete(location: &Path, files: &[PathBuf], single: bool, trash: &Trash, went: impl FnMut(&Trashed)) -> Carried {
+        let folders = folders(location, files);
+        carry_out(&plan(location, files, single, &folders), &folders, trash, went)
+    }
+
     proptest! {
         /// After a Delete: every file of the torrent that was a real file reached through real
         /// folders is in the trash, and gone from where it was; everything of the user's (their
@@ -697,7 +766,7 @@ mod tests {
             let (location, files) = build(root.path(), &t);
             let outside_before = tree(&root.path().join("outside"));
             let mine_before: Vec<PathBuf> =
-                tree(root.path()).into_iter().filter(|p| is_mine(p) || t.sub_is_link && p.ends_with("pack/sub")).collect();
+                tree(root.path()).into_iter().filter(|p| is_mine(p) || p.ends_with("empty") || t.sub_is_link && p.ends_with("pack/sub")).collect();
             let torrents: Vec<PathBuf> = files
                 .iter()
                 .filter(|f| std::fs::symlink_metadata(f).is_ok_and(|m| m.is_file()))
@@ -706,7 +775,7 @@ mod tests {
                 .collect();
 
             let trash_dir = root.path().join("trash");
-            let carried = carry_out(&plan(&location, &files, t.single), &into(trash_dir.clone(), Arc::default(), Arc::default()), |_| {});
+            let carried = delete(&location, &files, t.single, &into(trash_dir.clone(), Arc::default(), Arc::default()), |_| {});
             prop_assert!(carried.kept.is_empty());
 
             for f in &torrents {
@@ -724,7 +793,7 @@ mod tests {
             if !t.single {
                 // Left: only folders on the way to something of the user's, and litter in those.
                 let left = tree(&location);
-                let users = |p: &PathBuf| is_mine(p) || p == Path::new("sub") && t.sub_is_link;
+                let users = |p: &PathBuf| is_mine(p) || p.ends_with("empty") || p == Path::new("sub") && t.sub_is_link;
                 for p in &left {
                     let holds = left.iter().any(|q| users(q) && q.starts_with(p));
                     // Litter stays where its folder stays, for something of the user's in it.
@@ -759,12 +828,13 @@ mod tests {
         fn a_trashing_stopped_moves_what_came_before_and_keeps_the_rest(t in trees(), k in 0usize..6) {
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
-            let plan = plan(&location, &files, t.single);
+            let folders = folders(&location, &files);
+            let plan = plan(&location, &files, t.single, &folders);
             let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
             let stop = std::sync::atomic::AtomicBool::new(k == 0);
             let there: Vec<bool> = plan.items.iter().map(|i| std::fs::symlink_metadata(i).is_ok()).collect();
             let mut went = 0;
-            let carried = carry_out_until(&plan, &trash, |_| {
+            let carried = carry_out_until(&plan, &folders, &trash, |_| {
                 went += 1;
                 if went == k {
                     stop.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -799,7 +869,7 @@ mod tests {
             let trash_dir = root.path().join("trash");
             let trash = into(trash_dir.clone(), Arc::default(), Arc::default());
             let mut told = Vec::new();
-            let carried = carry_out(&plan(&location, &files, t.single), &trash, |m| told.push(m.clone()));
+            let carried = delete(&location, &files, t.single, &trash, |m| told.push(m.clone()));
             prop_assert_eq!(&told, &carried.moved, "told of each item as it went");
             let done = put_back(&carried.moved, root.path(), &trash, &|_| false);
             prop_assert!(done.iter().all(|(_, i)| *i == Item::PutBack), "{:?}", done);
@@ -819,7 +889,7 @@ mod tests {
             let before = contents(root.path());
             let trash_dir = root.path().join("trash");
             let trash = into(trash_dir.clone(), Arc::default(), Arc::default());
-            let moved = carry_out(&plan(&location, &files, t.single), &trash, |_| {}).moved;
+            let moved = delete(&location, &files, t.single, &trash, |_| {}).moved;
             prop_assume!(!moved.is_empty());
             // Newest first: the last k went back before the crash.
             let k = cut.index(moved.len() + 1);
@@ -841,7 +911,7 @@ mod tests {
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
             let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-            let moved = carry_out(&plan(&location, &files, t.single), &trash, |_| {}).moved;
+            let moved = delete(&location, &files, t.single, &trash, |_| {}).moved;
             prop_assume!(!moved.is_empty());
             let taken = &moved[pick.index(moved.len())];
             write(&taken.from);
@@ -862,7 +932,7 @@ mod tests {
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
             let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-            let moved = carry_out(&plan(&location, &files, t.single), &trash, |_| {}).moved;
+            let moved = delete(&location, &files, t.single, &trash, |_| {}).moved;
             prop_assume!(!moved.is_empty());
             let swapped = &moved[swap.index(moved.len())];
             let to = swapped.to.clone().unwrap();
@@ -885,7 +955,7 @@ mod tests {
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
             let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-            let moved = carry_out(&plan(&location, &files, t.single), &trash, |_| {}).moved;
+            let moved = delete(&location, &files, t.single, &trash, |_| {}).moved;
             // Files went one by one, so their folder stayed: it becomes a link.
             prop_assume!(!t.single && location.is_dir() && !moved.is_empty());
             let elsewhere = root.path().join("elsewhere");
@@ -909,7 +979,7 @@ mod tests {
         files.iter().for_each(|f| write(f));
         let trash_dir = root.path().join("trash");
         let trash = into(trash_dir.clone(), Arc::default(), Arc::default());
-        let moved = carry_out(&plan(&pack, &files, false), &trash, |_| {}).moved;
+        let moved = delete(&pack, &files, false, &trash, |_| {}).moved;
         assert_eq!(moved.len(), 1, "the folder went whole");
         write(&pack.join("a"));
         std::fs::write(pack.join("a"), b"mine").unwrap();
@@ -944,7 +1014,7 @@ mod tests {
         let file = root.path().join("pack.iso");
         write(&file);
         let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-        let moved = carry_out(&plan(&file, std::slice::from_ref(&file), true), &trash, |_| {}).moved;
+        let moved = delete(&file, std::slice::from_ref(&file), true, &trash, |_| {}).moved;
         let racing: Trash = Arc::new(Races(trash));
         let done = put_back(&moved, root.path(), &racing, &|_| false);
         assert!(matches!(&done[..], [(_, Item::Stays(Stayed::Failed { .. }))]), "{done:?}");
@@ -961,7 +1031,7 @@ mod tests {
         files.iter().for_each(|f| write(f));
         write(&destination.join("pack/mine.txt"));
         let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-        let moved = carry_out(&plan(&destination.join("pack"), &files, false), &trash, |_| {}).moved;
+        let moved = delete(&destination.join("pack"), &files, false, &trash, |_| {}).moved;
         std::fs::remove_dir_all(&destination).unwrap();
         let done = put_back(&moved, &destination, &trash, &|_| false);
         assert!(done.iter().all(|(_, i)| matches!(i, Item::Stays(Stayed::Failed { .. }))), "{done:?}");
@@ -976,7 +1046,7 @@ mod tests {
         files.iter().for_each(|f| write(f));
         write(&pack.join("mine.txt"));
         let refusing = Arc::new(std::sync::Mutex::new(vec![files[0].clone()]));
-        let kept = carry_out(&plan(&pack, &files, false), &into(root.path().join("trash"), refusing, Arc::default()), |_| {}).kept;
+        let kept = delete(&pack, &files, false, &into(root.path().join("trash"), refusing, Arc::default()), |_| {}).kept;
         assert_eq!(kept, [(files[0].clone(), KeptWhy::Failed { detail: "locked".into() })]);
         assert!(files[0].exists() && !files[1].exists() && !pack.join("sub").exists(), "the rest went, and their folder");
     }
@@ -986,7 +1056,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("a.iso");
         std::fs::create_dir_all(&path).unwrap();
-        assert!(plan(&path, std::slice::from_ref(&path), true).items.is_empty());
+        assert!(plan(&path, std::slice::from_ref(&path), true, &folders(&path, &[])).items.is_empty());
     }
 
     /// An example, not generated: the real Trash. It touches the user's Trash, so it runs on request: `cargo test -p service -- --ignored system_trash`.

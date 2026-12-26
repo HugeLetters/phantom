@@ -469,3 +469,124 @@ async fn a_magnet_of_a_folder_with_no_place_of_its_own_is_refused() {
     })
     .await;
 }
+
+/// What a Delete, a Move and a Rename do to the person's empty folders in and on the way to a torrent's own (#1448):
+/// each stays, with every folder it's in. None is on the way to a file of the torrent's, or it's reached through a link.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_persons_empty_folders_stay() {
+    let one: &[odd::File] = &[("ep.mkv", PIECE, false)];
+    let deep: &[odd::File] = &[("in/ep.mkv", PIECE, false), ("b.mkv", PIECE, false)];
+    let padding: &[odd::File] = &[(".pad/16384", PIECE, true)];
+    // The torrent's name, its files, and the person's empty folder, by path in the test's folder.
+    let cases = [
+        ("link/Empty", padding, "outside/Empty"),
+        ("link/Empty", one, "outside/Empty"),
+        ("link/Empty", deep, "outside/Empty"),
+        ("Mine", padding, "downloads/Mine/Empty"),
+        ("Mine/Empty", padding, "downloads/Mine/Empty"),
+        ("Mine", one, "downloads/Mine/Empty"),
+        ("Mine", deep, "downloads/Mine/Empty"),
+        ("Album", deep, "downloads/Album/in/Empty"),
+        ("Album", deep, "downloads/Album/Empty/Deeper"),
+    ];
+    let ways = ["delete", "delete, a file of theirs there", "delete of a paused one", "move", "rename"];
+    let cases = cases.into_iter().flat_map(|case| ways.map(|way| (case, way)));
+    side_by_side(6, cases, |((name, files, empty), way)| async move {
+        let what = format!("{name} {files:?}, {empty}: {way}");
+        let dir = temp();
+        let (downloads, elsewhere, empty) = (dir.path().join("downloads"), dir.path().join("elsewhere"), dir.path().join(empty));
+        for folder in [&downloads, &elsewhere, &empty, &dir.path().join("outside")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::os::unix::fs::symlink(dir.path().join("outside"), downloads.join("link")).unwrap();
+        let paused = way == "delete of a paused one";
+        if !paused {
+            for (n, (path, len, _)) in files.iter().enumerate().filter(|(_, (.., padding))| !padding) {
+                let at = downloads.join(name).join(path);
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(at, &odd::bytes(n)[..*len]).unwrap();
+            }
+        }
+        let theirs = downloads.join(name).join("theirs.txt");
+        if way == "delete, a file of theirs there" {
+            std::fs::write(&theirs, b"theirs").unwrap();
+        }
+        let engine = engine(dir.path()).await;
+        let source = AddSource::TorrentFile(odd::torrent(Some(name), files));
+        let id = add(&engine, &downloads, source, paused).await.unwrap().id;
+        until(&engine, id, |s| !matches!(s, Status::FetchingInfo | Status::Checking)).await;
+        settled(&engine).await;
+        let command = match way {
+            "move" => move_to(&elsewhere),
+            "rename" => rename("Film"),
+            _ => TorrentCommand::Delete,
+        };
+        let done = engine.command(id, command).await;
+        assert!(done.is_ok(), "{what}: {done:?}");
+        settled(&engine).await;
+        if !way.starts_with("delete") {
+            moved(&engine, id).await;
+        }
+        assert!(empty.is_dir(), "{what}: gone");
+        assert_eq!(theirs.exists(), way == "delete, a file of theirs there", "{what}");
+        engine.stop().await;
+    })
+    .await;
+}
+
+/// #1453: a torrent whose every file is Off and deleted by hand leaves no folder of its own behind as it's moved,
+/// renamed or deleted (rule 8): the folders on the way to its files go, whether or not one of them is carried.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrents_folder_goes_with_it_when_every_file_is_gone() {
+    let cases =
+        [&["ep.mkv"][..], &["in/ep.mkv", "b.mkv"]].into_iter().flat_map(|paths| ["move", "rename", "delete"].map(|way| (paths, way)));
+    side_by_side(6, cases, |(paths, way)| async move {
+        let what = format!("{paths:?}: {way}");
+        let dir = temp();
+        let (downloads, elsewhere) = (dir.path().join("downloads"), dir.path().join("elsewhere"));
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let engine = engine(dir.path()).await;
+        let id = seeding(&engine, &downloads, "Album", paths, false).await;
+        let files: Vec<usize> = (0..paths.len()).collect();
+        engine.command(id, TorrentCommand::SetPriority { files: files.clone(), priority: Priority::Off }).await.unwrap();
+        for path in paths {
+            std::fs::remove_file(downloads.join("Album").join(path)).unwrap();
+        }
+        for file in files {
+            super::letgo::until_let_go(&engine, id, file).await;
+        }
+        std::fs::write(downloads.join("Album/.DS_Store"), b"finder").unwrap();
+        let command = match way {
+            "move" => move_to(&elsewhere),
+            "rename" => rename("Film"),
+            _ => TorrentCommand::Delete,
+        };
+        engine.command(id, command).await.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        if way != "delete" {
+            moved(&engine, id).await;
+        }
+        settled(&engine).await;
+        assert!(!downloads.join("Album").exists(), "{what}: left {:?}", tree(&downloads));
+        engine.stop().await;
+    })
+    .await;
+}
+
+/// A Place of a file that's Off and gone leaves no empty folder where it was either, and never takes the person's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_a_gone_file_is_placed_out_of_goes() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let engine = engine(dir.path()).await;
+    let id = seeding(&engine, &downloads, "Album", &["in/ep.mkv", "b.mkv"], false).await;
+    std::fs::create_dir_all(downloads.join("Album/Empty")).unwrap();
+    engine.command(id, TorrentCommand::SetPriority { files: vec![0], priority: Priority::Off }).await.unwrap();
+    std::fs::remove_file(downloads.join("Album/in/ep.mkv")).unwrap();
+    super::letgo::until_let_go(&engine, id, 0).await;
+    let to = [(0, FilePath::new("Extras/ep.mkv").unwrap())].into();
+    engine.command(id, TorrentCommand::PlaceFiles { to, clash: None }).await.unwrap();
+    moved(&engine, id).await;
+    assert!(!downloads.join("Album/in").exists(), "its old folder is left");
+    assert!(downloads.join("Album/Empty").is_dir() && downloads.join("Album/b.mkv").exists());
+    engine.stop().await;
+}
