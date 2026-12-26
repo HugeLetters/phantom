@@ -75,6 +75,8 @@ animation stopped.
 | Fetching | Fetching info, Waiting for drive | Unchecked |
 | Error | Error, Missing files, Files don't match, Destination unavailable | |
 
+In Phantom Thieves a file that's all there while its torrent still downloads takes the Seeding bar.
+
 The four errors have no number, and each theme draws their bar where its design looks best: Phantom
 Thieves at 0 (the smallest stub), Jose's shop full, its stripes cut by the round end. On a selected
 row every bar and number block is drawn as the theme draws any selected one; no status is an

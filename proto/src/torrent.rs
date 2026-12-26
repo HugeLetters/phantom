@@ -287,9 +287,9 @@ impl File {
     }
 }
 
-/// `had` of `size`, 0.0 to 1.0: 1.0 of nothing.
+/// `had` of `size`, 0.0 to 1.0: 1.0 of nothing, and of all of it alone, however little is missing.
 fn fraction(had: u64, size: u64) -> f32 {
-    if size == 0 { 1.0 } else { (had as f64 / size as f64) as f32 }
+    if had >= size { 1.0 } else { ((had as f64 / size as f64) as f32).min(1.0 - f32::EPSILON) }
 }
 
 /// Why a torrent is halted where it shows no progress number (ADR 0015, rule 3): a theme draws
