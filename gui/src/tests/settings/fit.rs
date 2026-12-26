@@ -342,7 +342,7 @@ fn phantom_thieves_split_pop_ups_keep_to_their_columns_at_640() {
     let [left, _, wide, _] = of("halves-card").rect;
     let card = (left * 2.0) as usize..((left + wide) * 2.0) as usize;
     let root = elements[0].path.clone();
-    let mut line = |d: &mut Desk, y: f32| {
+    let line = |d: &mut Desk, y: f32| {
         let pixels = d.settings.capture_subtree_pixels(&root).expect("the window draws on the CPU");
         let width = pixels.size().0 as usize * 4;
         pixels.rgba()[(y * 2.0) as usize * width..][..width].to_vec()
