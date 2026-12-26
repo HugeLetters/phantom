@@ -197,15 +197,22 @@ fn packs(root: &Path) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// What the service logs once the system has taken back what kept the computer awake.
+const LET_GO: &str = "letting the computer sleep";
+
+/// The log of the data dir's services.
+fn service_log() -> String {
+    std::fs::read_to_string(proto::files::data_dir().join("service.log")).unwrap_or_default()
+}
+
 /// How many times the services of this data dir restarted their engine, from their log.
 fn engine_restarts() -> usize {
-    let log = std::fs::read_to_string(proto::files::data_dir().join("service.log")).unwrap_or_default();
-    log.matches("restarting the engine").count()
+    service_log().matches("restarting the engine").count()
 }
 
 /// The limits the data dir's services last ran their sessions with, from their log.
 fn limits_applied() -> Option<SpeedLimits> {
-    let log = std::fs::read_to_string(proto::files::data_dir().join("service.log")).unwrap_or_default();
+    let log = service_log();
     let line = log.lines().rev().find(|l| l.contains("speed limits"))?;
     let bps = |name: &str| -> Option<SpeedLimit> {
         let value = line.split(&format!("{name}=")).nth(1)?.split_whitespace().next()?;
@@ -306,22 +313,32 @@ impl Case {
         Ok(())
     }
 
-    /// Stops the service. While it stops (its socket is still there, which it removes last), the
-    /// Mac is no longer kept awake: the last look before the socket goes finds no assertion.
+    /// Stops the service. A Mac it kept awake is let go by the stop, not by macOS once the process has
+    /// gone: the service logs it before it exits, and from then on the system lists nothing. (That it
+    /// comes before the engine's stop, which can be long, is `run::stop_tests`'.)
+    /// It goes by the log because a stop can be over in 15 ms, sooner than `pmset` can look twice: a
+    /// look before the service has read the request finds it held, and the next finds the service gone.
     fn stop(&mut self) -> Result<(), TestCaseError> {
         let pid = self.pid.clone();
+        let kept_awake = keeps_awake(&pid) == Some(true);
+        let logged_before = service_log().len();
+        let since = || service_log().split_off(logged_before);
         self.client.shutdown().unwrap();
-        let mut last = None;
-        loop {
-            let held = keeps_awake(&pid) == Some(true);
-            if !proto::files::socket_path().exists() {
-                break;
+        // The socket goes last.
+        while proto::files::socket_path().exists() {
+            if since().contains(LET_GO) {
+                prop_assert_ne!(keeps_awake(&pid), Some(true), "let go, but still kept awake");
             }
-            last = Some(held);
             // Each look starts `pmset`: poll, don't spin.
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(20));
         }
-        prop_assert_ne!(last, Some(true), "still kept awake while the service stops");
+        if kept_awake {
+            let log = since();
+            let (let_go, stopped) = (log.find(LET_GO), log.find("Exiting: EngineStopped"));
+            prop_assert!(stopped.is_some(), "its engine stopped");
+            prop_assert!(let_go.is_some_and(|let_go| Some(let_go) < stopped), "still kept awake while the service stops");
+            prop_assert!(!log.contains("can't release the power assertion"), "the system refused to let go");
+        }
         self.client.wait_closed().unwrap();
         Ok(())
     }
