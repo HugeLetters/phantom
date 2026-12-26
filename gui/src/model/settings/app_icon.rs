@@ -19,19 +19,6 @@ use super::*;
 /// The App icon's sheet: what the icon was when it opened, for the one undo step its Done keeps.
 pub struct IconSheet {
     pub opened: Option<Icons>,
-    /// The designed pair the pointer rests on: its tooltip shows.
-    pub explained: Option<usize>,
-}
-
-/// The pointer came to rest on the designed pair `pair`, or left it.
-pub fn explain_pair(s: &mut SettingsWindow, pair: usize, resting: bool) {
-    if let Some(Over::Icons(sheet)) = s.sheet.as_mut().and_then(|sheet| sheet.over.as_mut()) {
-        match resting {
-            true => sheet.explained = Some(pair),
-            false if sheet.explained == Some(pair) => sheet.explained = None,
-            false => {}
-        }
-    }
 }
 
 /// The App icon: what's chosen, what following the style shows, and what can be chosen. Choosing
@@ -636,7 +623,7 @@ fn named(icon: &AppIcon, choice: Option<&Icons>, chars: usize) -> String {
 pub fn choose_icons(s: &mut SettingsWindow) {
     follow_focus(s);
     if s.sheet.as_ref().is_some_and(|sheet| sheet.icons().is_none()) {
-        open_over(s, |s| Over::Icons(IconSheet { opened: s.app_icon.choice.clone(), explained: None }));
+        open_over(s, |s| Over::Icons(IconSheet { opened: s.app_icon.choice.clone() }));
     }
 }
 
@@ -645,7 +632,7 @@ pub fn choose_icons(s: &mut SettingsWindow) {
 pub fn close_icons(s: &mut SettingsWindow) {
     let Some(sheet) = &mut s.sheet else { return };
     sheet.refused.retain(|r| r.row != Row::Image);
-    let Some(Over::Icons(IconSheet { opened, .. })) = sheet.take_over(|over| matches!(over, Over::Icons(_))) else { return };
+    let Some(Over::Icons(IconSheet { opened })) = sheet.take_over(|over| matches!(over, Over::Icons(_))) else { return };
     // What the visit changed is one step of Undo, as the editor's Done is, said at once: what the
     // sheet showed as it ended, so a ⌘Z that hasn't taken its step by now takes none
     // ([`crate::changes::session`]). The icon the sheet opened on is what it is now

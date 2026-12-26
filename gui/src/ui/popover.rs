@@ -139,8 +139,7 @@ impl Ui {
     /// [`MAX_WIDTH`]. No tint and no error color: it says what's so, it isn't an alarm.
     fn tooltip(&self, key: &str, message: &str) -> El {
         let k = &self.k;
-        let look = self.text(Role::Text, message);
-        let message = self.signed(message, look.font(), look.ink()).max_lines(3);
+        let message = self.text(Role::Text, message).build().max_lines(3);
         let body =
             col().key(format!("{key}-content")).role("tooltip").max_w(MAX_WIDTH).px(self.spacing.s5).py(self.spacing.s3).child(message);
         popover::raised(k, body, k.radius.md).border(1.0, self.colors.border_on_page)

@@ -37,7 +37,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
             let port = s.service_settings.as_ref().map(|settings| settings.listening_on);
             let words = ui.text(Role::Name, line);
             let width = words.width();
-            (reach(s, ui, words.build().key("reach"), &display::hover(cause, port), layer), width)
+            (words.build().key("reach").help(display::hover(cause, port)), width)
         }
         None => {
             let words = ui.text(Role::Name, said).tone(if tone == Tone::Error { Tone::Error } else { Tone::Normal });
@@ -65,15 +65,6 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
         bar = bar.child(notices(s, newest, ui, width, line_room, room, layer));
     }
     bar.child(el().grow(1.0)).child(ui.text(Role::Value, &totals).figures().build().key("totals"))
-}
-
-/// `word`, "Peers can't connect", with `why` in a tooltip under it while the pointer rests on it: Phantom's own
-/// tooltip, as Rune's has no icons in its words.
-fn reach(s: &Phantom, ui: &Ui, word: El, why: &str, layer: &mut Vec<El>) -> El {
-    if s.reach_explained {
-        ui.tooltip_below("reach-tip", "reach", why, layer);
-    }
-    ui.explained(word, why, |s: &mut Phantom, resting| s.reach_explained = resting)
 }
 
 /// What the bar keeps for the dot, the gaps and the notice's padding, its pill and ›, besides the

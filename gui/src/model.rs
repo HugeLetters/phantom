@@ -115,8 +115,6 @@ pub struct Phantom {
     /// Move to…: the folder picker, the clash check and the clash dialog of the Move asked about,
     /// and the Moves waiting their turn (#24, #270, #788).
     pub moving: moving::Moving,
-    /// The pointer rests on "Peers can't connect": its tooltip shows.
-    pub reach_explained: bool,
     /// The dialog Resume asks in at Files don't match (rule 4).
     pub replacing: replacing::Replacing,
     /// The dialog that asks before many items are opened at once, while it's up.
@@ -385,7 +383,6 @@ impl Phantom {
             restoring: Default::default(),
             changes: crate::changes::Changes::default(),
             moving: Default::default(),
-            reach_explained: false,
             replacing: Default::default(),
             open_many: None,
             rename: Default::default(),

@@ -241,9 +241,9 @@ Warning and Error are the notices' star, and the sun, moon and half disc are the
 An icon takes the colour the screen gives it: off, muted and toned ones too. The app draws them in
 `gui/src/style/thieves/icons.rs`.
 
-Text characters and the kit's own marks are not icons and stay as Phantom draws them: the folder
-path's and the notice's ›, the status bar's ↓ and ↑, ☀ and ☾ after a theme's name in the palette,
-and the kit's disclosure and submenu arrows and sort mark.
+A sign among words is an icon too (#1434), at the text's size and in its ink: ↓ ↑ → as heavy as the
+figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuation (· … –) and the letters of a key
+(⌘ ⇧) are text. The kit's disclosure and submenu arrows and sort mark stay as Phantom draws them.
 
 ### Text field
 
