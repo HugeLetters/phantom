@@ -128,6 +128,9 @@ pub(super) const RIM: f32 = 2.0;
 
 /// The button's slot ([`crate::ui::blocks::Button`]): the slab, or for a quiet button its letters.
 pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
+    if let Some(open) = b.opens {
+        return super::popup_button::draw(ui, b, wiring, open);
+    }
     if let Some(glyph) = b.icon {
         return super::icon_button::draw(ui, b, wiring, glyph);
     }
@@ -222,12 +225,21 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
 /// the `w` × `h` box at the sides and 3 at the top and bottom, its corners drifting at most 2 points
 /// so its edges stay clear of what's on it. They move with the window's clock, read only while the
 /// hover shows, so a button at rest draws no frames.
-pub(super) fn living_face(ui: &Ui, slab: &[[f32; 2]], [w, h]: [f32; 2], k: f32, a: Amounts, seed: u32) -> Vec<[f32; 2]> {
+pub(super) fn living_face(ui: &Ui, slab: &[[f32; 2]], size: [f32; 2], k: f32, a: Amounts, seed: u32) -> Vec<[f32; 2]> {
+    living_at(slab, size, k, a, drift(ui, a), seed)
+}
+
+/// The time the hover's corners and copies drift by, read only while the hover shows.
+pub(super) fn drift(ui: &Ui, a: Amounts) -> f32 {
+    if a.at_once || ui.still() || a.hov <= 0.001 { 0.0 } else { ui.clock() as f32 }
+}
+
+/// [`living_face`] at `t`.
+pub(super) fn living_at(slab: &[[f32; 2]], [w, h]: [f32; 2], k: f32, a: Amounts, t: f32, seed: u32) -> Vec<[f32; 2]> {
     let e = a.hov.max(0.0);
     if e <= 0.001 {
         return slab.to_vec();
     }
-    let t = if ui.still() { 0.0 } else { ui.clock() as f32 };
     let tight = moved(&living(w - 8.0 * k, h - 6.0 * k, 2.0 * k, t, seed), 4.0 * k, 3.0 * k);
     let m = e.min(1.0);
     slab.iter().zip(tight).map(|(a, b)| [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m]).collect()
@@ -235,12 +247,16 @@ pub(super) fn living_face(ui: &Ui, slab: &[[f32; 2]], [w, h]: [f32; 2], k: f32, 
 
 /// The two copies that drift out from behind the face `pts` as the hover `e` comes in, each on its
 /// own wave.
-pub(super) fn copies(ui: &Ui, pts: &[[f32; 2]], k: f32, a: Amounts, (far, near): (Color, Color)) -> Shape {
+pub(super) fn copies(ui: &Ui, pts: &[[f32; 2]], k: f32, a: Amounts, colors: (Color, Color)) -> Shape {
+    copies_at(pts, k, a, drift(ui, a), colors)
+}
+
+/// [`copies`] at `t`.
+pub(super) fn copies_at(pts: &[[f32; 2]], k: f32, a: Amounts, t: f32, (far, near): (Color, Color)) -> Shape {
     let e = a.hov.max(0.0);
     if e <= 0.001 {
         return Shape::new();
     }
-    let t = if ui.still() { 0.0 } else { ui.clock() as f32 };
     let d = |n: u32| e * k * (3.0 + 3.0 * (0.5 + 0.5 * (t * (2.0 + n as f32) + n as f32).sin()));
     Shape::new().fill(moved(pts, -d(1), -d(2) * 0.7), far).fill(moved(pts, d(3), d(4) * 0.7), near)
 }
@@ -330,12 +346,10 @@ pub(super) fn wired(
     // Phantom moves it every frame, and a snap landing as a spring settles shows as the same hop
     // (Rune: `El::pixel_snap`). At rest the matrix is the identity, and Rune draws it as it is.
     if !at_once {
-        scale = 1.0 + ui.spring(b.key, "pose scale", (scale - 1.0) * FINE, kick()) / FINE;
-        turn = ui.spring(b.key, "pose turn", turn * FINE, kick()) / FINE;
+        (scale, turn) = kicked(ui, b.key, scale, turn);
     }
-    let (sin, cos) = turn.sin_cos();
     let drawn = frame()
-        .transform_matrix([scale * cos, scale * sin, -scale * sin, scale * cos, 0.0, 0.0])
+        .transform_matrix(pose(scale, turn))
         .pixel_snap(false)
         .child(el().size(w, h).pin(Some(PAD), Some(PAD), None, None).child(picture))
         .inert();
@@ -349,11 +363,25 @@ pub(super) fn wired(
     wiring.attach_with(el().size(hit.w, hit.h).slant(hit.angle).child(upright), attach)
 }
 
+/// `scale` and `turn` eased on the sketch's kick.
+pub(super) fn kicked(ui: &Ui, key: &str, scale: f32, turn: f32) -> (f32, f32) {
+    let scale = 1.0 + ui.spring(key, "pose scale", (scale - 1.0) * FINE, kick()) / FINE;
+    (scale, ui.spring(key, "pose turn", turn * FINE, kick()) / FINE)
+}
+
+/// The matrix of a slab swollen by `scale` and turned by `turn`.
+pub(super) fn pose(scale: f32, turn: f32) -> [f32; 6] {
+    let (sin, cos) = turn.sin_cos();
+    [scale * cos, scale * sin, -scale * sin, scale * cos, 0.0, 0.0]
+}
+
 /// The springs of a button's amounts, and the seed of this activation. `at_once` (Reduce Motion):
 /// each amount is where it's going, with no spring.
 pub(super) fn amounts(ui: &Ui, b: &ButtonData, at_once: bool) -> (Amounts, u32) {
     let f = b.flags;
-    let active = f.hovered || f.pressed;
+    // A pop-up button whose list is open stays pressed: the pointer is on the list, not on it.
+    let open = b.opens == Some(true);
+    let active = f.hovered || f.pressed || open;
     let memory = ui.local::<Activations>(b.key);
     let seed = {
         let mut m = memory.borrow_mut();
@@ -371,7 +399,7 @@ pub(super) fn amounts(ui: &Ui, b: &ButtonData, at_once: bool) -> (Amounts, u32) 
     };
     let hov = amount("hovered", hovering, if hovering { HOVER_IN } else { HOVER_OUT });
     // A press shows even as it turns the button off: the wipe comes in, then goes as it dims.
-    let prs = amount("pressed", f.pressed, PRESS).clamp(0.0, 1.0);
+    let prs = amount("pressed", f.pressed || open, PRESS).clamp(0.0, 1.0);
     let dis = amount("disabled", f.disabled, DISABLED).clamp(0.0, 1.0);
     let foc = amount("focused", f.focused, FOCUS);
     (Amounts { hov, prs, dis, foc, at_once }, seed)

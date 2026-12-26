@@ -11,7 +11,7 @@
 use std::rc::Rc;
 
 use rune::{El, Tx, TxHandler, el, icon, row, text};
-use rune_kit::{ButtonVariant, IconButton, IconButtonVariant};
+use rune_kit::{ButtonVariant, IconButton, IconButtonVariant, Select, State};
 
 use super::ground::marked;
 use super::table::{DISABLED, TOGGLE_BUTTON};
@@ -47,6 +47,7 @@ pub struct Button<'a> {
     icon: Option<Icon>,
     in_row: bool,
     on_part: Option<OnPart>,
+    opens: Option<bool>,
 }
 
 /// How much a button stands out before it's primary: Phantom's builder's word, which
@@ -107,6 +108,8 @@ pub struct ButtonData<'a> {
     /// Its shortcut ("⌘Z"), shown after the label.
     pub hint: Option<&'a str>,
     pub flags: Flags,
+    /// It opens a list (a pop-up button, its `label` the value shown), and whether that's open.
+    pub opens: Option<bool>,
 }
 
 impl Ui {
@@ -133,11 +136,19 @@ impl Ui {
             icon: None,
             in_row: false,
             on_part: None,
+            opens: None,
         }
     }
 }
 
 impl Button<'_> {
+    /// A pop-up button: it opens a list, `open` now ([`ButtonData::opens`]). Its label is the
+    /// value shown; [`Button::accessible`] names what the value is of.
+    pub fn opens(mut self, open: bool) -> Self {
+        self.opens = Some(open);
+        self
+    }
+
     /// Its content is `icon` ([`ButtonData::icon`]). A button with no label says what it does with
     /// [`Button::accessible`].
     pub fn icon(mut self, icon: Icon) -> Self {
@@ -281,7 +292,8 @@ impl Button<'_> {
             default: self.default,
             on_part: self.on_part,
         };
-        let wiring = ButtonWiring::new(Press::new(self.kit_press), parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
+        let press = Press::new(self.kit_press, self.opens.map(|open| (open, self.label.clone())));
+        let wiring = ButtonWiring::new(press, parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
         let data = ButtonData {
             key: &self.key,
             label: &self.label,
@@ -303,6 +315,7 @@ impl Button<'_> {
             fill: self.fill,
             hint: self.hint.as_deref(),
             flags: wiring.flags(),
+            opens: self.opens,
         };
         #[cfg(test)]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
@@ -318,9 +331,12 @@ impl Button<'_> {
 }
 
 /// Phantom's button: rune-kit's, its focus ring 2.5 points out ([`super::ringed`]). It leaves the
-/// wiring to be attached to all of it.
-pub fn phantom(ui: &Ui, b: &ButtonData, _: &ButtonWiring) -> El {
+/// wiring to be attached to all of it. A pop-up button is rune-kit's `Select` trigger.
+pub fn phantom(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let k = &ui.k;
+    if let Some(open) = b.opens {
+        return popup(ui, b, wiring, open);
+    }
     if b.size == Size::Inline {
         // Muted, it takes the text's full colour under the pointer; held, a fill behind it, as
         // every text button has.
@@ -363,6 +379,21 @@ pub fn phantom(ui: &Ui, b: &ButtonData, _: &ButtonWiring) -> El {
     }
     let built = super::ringed(inner.build(k), k);
     if b.fill { built.w_full() } else { built }
+}
+
+/// Phantom's pop-up button: rune-kit's `Select` trigger, which draws its own hover, press and
+/// focus, so it's handed the press and put in place rather than wired over.
+fn popup(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {
+    let disabled = b.flags.disabled;
+    let mut select = Select::new(b.key, &[b.label]).label(b.label).current(Some(b.label)).open(open);
+    if disabled {
+        select = select.state(State::Disabled);
+    }
+    let mut trigger = select.trigger(&ui.k);
+    if let Some(press) = wiring.press().filter(|_| !disabled) {
+        trigger = trigger.on_press(press);
+    }
+    wiring.hand_over(trigger)
 }
 
 /// Phantom's button whose content is an icon: rune-kit's icon button, muted, or for a table row's

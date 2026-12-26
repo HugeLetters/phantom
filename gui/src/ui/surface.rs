@@ -233,7 +233,7 @@ impl Ui {
                 default: false,
                 on_part: None,
             };
-            let kit = Press::new(Some(handler(move |s: &mut S, _: &mut Tx| kit(s))));
+            let kit = Press::new(Some(handler(move |s: &mut S, _: &mut Tx| kit(s))), None);
             let button = ButtonWiring::new(kit, parts, self.local::<Tracked>("close"), self.locals.clone());
             // With the focus, Return presses it, rather than the dialog's own default.
             let returns: Wire = Rc::new(move |el| {

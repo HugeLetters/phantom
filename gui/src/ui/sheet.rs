@@ -4,7 +4,6 @@
 
 use super::menu::{At, Entry};
 use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row, text};
-use rune_kit::Select;
 
 /// How tall the tabs are.
 const TABS: f32 = 28.0;
@@ -329,12 +328,13 @@ impl Ui {
         opens_on_return: bool,
         layer: &mut Vec<El>,
     ) -> El {
-        let button = Select::new(key.clone(), options)
-            .label(label)
-            .current(options.get(current).copied())
-            .open(open)
-            .on_toggle(on_toggle.clone())
-            .trigger(&self.k)
+        let button = self
+            .button(format!("{key}-trigger"), options.get(current).copied().unwrap_or_default())
+            .accessible(label)
+            .opens(open)
+            .first_focus(first_focus)
+            .on_press(on_toggle.clone())
+            .build()
             .on_key(move |s: &mut S, ev: &rune::KeyEvent, _: &mut rune::Tx| {
                 let enter = opens_on_return && ev.key == rune::Key::Enter && ev.mods == rune::Mods::default();
                 if enter {
@@ -343,7 +343,6 @@ impl Ui {
                 enter
             });
         let button = button.max_w(max_w.unwrap_or(f32::MAX)).help(options.get(current).copied().unwrap_or_default());
-        let button = if first_focus { button.tab_index(1) } else { button };
         let entries = options
             .iter()
             .enumerate()
