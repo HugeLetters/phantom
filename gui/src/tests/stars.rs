@@ -37,10 +37,11 @@ fn front<S: 'static>(window: &mut Asleep<S>, front: bool) {
     window.pass(0.5);
 }
 
-/// What the stars' shader is handed.
+/// How far the stars are through their cycle: every strip of them the same.
 fn turn<S: 'static>(rt: &Runtime<S>) -> f32 {
-    let [stars] = rt.element_shaders() else { panic!("{} shaders", rt.element_shaders().len()) };
-    stars.params[0][0]
+    let at: Vec<f32> = rt.element_shaders().iter().map(|s| s.params[0][0]).collect();
+    assert!(!at.is_empty() && at.iter().all(|a| *a == at[0]), "{at:?}");
+    at[0]
 }
 
 /// Fifteen pictures a second and no view built for one; a cycle takes as long as decided.
@@ -113,6 +114,31 @@ fn phantoms_own_window_sleeps_in_front() {
     let (mut main, mut settings) = windows(&PHANTOM);
     assert!(main.rt.element_shaders().is_empty() && settings.rt.element_shaders().is_empty());
     assert_eq!((main.pass(10.0), settings.pass(10.0)), (0, 0));
+}
+
+/// They're drawn only where the panes and the status bar leave them open, a pane once it stands still: resized, the
+/// window has them everywhere until then.
+#[test]
+fn nothing_is_drawn_under_the_panes() {
+    fn area(rt: &Runtime<Phantom>) -> f32 {
+        rt.element_shaders().iter().map(|s| s.logical_size[0] * s.logical_size[1]).sum()
+    }
+    let (mut main, _) = windows(&THIEVES);
+    let (w, h) = (960.0, 600.0);
+    main.rt.set_viewport((w, h), 1.0);
+    main.handle();
+    main.pass(0.1);
+    let whole = area(&main.rt);
+    assert!(whole > 0.5 * w * h, "{whole}: from the shard's edge to the window's side");
+    main.pass(1.0);
+    let open = area(&main.rt);
+    assert!(open < 0.25 * whole, "{open} of {whole}");
+    // From the first frame at another size on: the panes' old places say nothing of the new window.
+    main.rt.set_viewport((w, h + 40.0), 1.0);
+    main.rt.frame(FRAME);
+    assert!(area(&main.rt) > whole, "in a resize");
+    main.pass(1.0);
+    assert!(area(&main.rt) < 0.25 * whole, "after it");
 }
 
 /// They're under everything: what's drawn before them is the window's own black, and nothing else.

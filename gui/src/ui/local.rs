@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use rune::{El, Live, LiveRev, Shape, Tx, Waker, canvas_with_live};
+use rune::{Cx, El, LiveRev, RegionToken, RetainedRegion, Shape, Tx, Waker, canvas_with_live};
 
 use super::Ui;
 use super::exit::Exits;
@@ -51,16 +51,22 @@ struct Store {
     asked: Cell<bool>,
     /// What wakes the window for a frame ([`Locals::wake_with`]).
     wake: RefCell<Option<Waker>>,
-    /// The window's width in the view's points ([`Ui::in_room`]); 0 until told.
-    width: Cell<f32>,
+    /// How large the window is in the view's points ([`Ui::in_room`]); 0 until told.
+    room: Cell<(f32, f32)>,
     painted: Painted,
     /// What's on its way as it's painted ([`Ui::moves`]).
     movers: RefCell<Vec<Weak<dyn Mover>>>,
     /// What turns for as long as it's shown ([`Ui::turning`]).
     turning: RefCell<Vec<Weak<RefCell<Turning>>>>,
+    /// Puts a drawing of its own in an element of this window ([`Apart`]), once its first view has said how.
+    apart: RefCell<Option<Apart>>,
     exits: Exits,
     modals: Modals,
 }
+
+/// Has an element hold what's drawn, drawn again by itself when its region says so, with no view built. Rune types
+/// this by the window's state, which a block doesn't know.
+type Apart = Rc<dyn Fn(El, &RetainedRegion, Rc<dyn Fn() -> El>) -> El>;
 
 /// What the window paints from its clock ([`Ui::canvas_on_clock`]). A drawing says when it next
 /// changes as it's painted, so one out of sight (a row scrolled away, still built) asks for nothing.
@@ -95,8 +101,9 @@ impl Painted {
 /// A loop with no end, drawn a few times a second ([`Ui::turning`]).
 #[derive(Default)]
 struct Turning {
-    /// How far round it is, 0 to 1: what's drawn from it.
-    live: Option<Live<f32>>,
+    /// What's drawn from it, drawn again for each picture.
+    region: RetainedRegion,
+    /// How far round it is, 0 to 1.
     at: f64,
     /// Seconds once round, and from one picture to the next.
     round: f64,
@@ -107,23 +114,20 @@ struct Turning {
 }
 
 impl Turning {
-    /// Draws the next picture if it's due at `now`; how long until the one after. Pictures keep to their own
-    /// beat, however late a frame comes.
-    fn go_on(&mut self, now: f64) -> f64 {
+    /// Goes on to the next picture if it's due at `now`; how long until the one after, and whether it went on.
+    /// Pictures keep to their own beat, however late a frame comes.
+    fn go_on(&mut self, now: f64) -> (f64, bool) {
         /// A frame this much early is the one meant.
         const EARLY: f64 = 1e-3;
         let (last, due) = *self.going.get_or_insert((now, now + self.picture));
         if now + EARLY < due {
-            return due - now;
+            return (due - now, false);
         }
         // What stood still without a poll (a Mac asleep) doesn't leap.
         self.at = (self.at + (now - last).min(2.0 * self.picture) / self.round).fract();
-        if let Some(live) = &self.live {
-            live.set(self.at as f32);
-        }
         let next = if now - due < self.picture { due + self.picture } else { now + self.picture };
         self.going = Some((now, next));
-        next - now
+        (next - now, true)
     }
 }
 
@@ -142,18 +146,22 @@ impl Store {
         self.front.get() && !self.still()
     }
 
-    /// Moves on what turns, in a window that's `shown`; how long until the next picture is due, if one is.
-    fn turn(&self, now: f64, shown: bool) -> Option<f64> {
+    /// Moves on what turns, in the window `tx` is of; how long until the next picture is due, if one is.
+    fn turn(&self, now: f64, tx: &mut Tx) -> Option<f64> {
         let mut turning = self.turning.borrow_mut();
         turning.retain(|t| t.strong_count() > 0);
-        let turns = shown && self.turns();
+        let turns = tx.window_visible() && self.turns();
         let waits = turning.iter().filter_map(Weak::upgrade).filter_map(|t| {
             let mut t = t.borrow_mut();
             if !turns {
                 t.going = None;
                 return None;
             }
-            Some(t.go_on(now))
+            let (wait, fresh) = t.go_on(now);
+            if fresh {
+                tx.invalidate_region(t.region.token());
+            }
+            Some(wait)
         });
         waits.reduce(f64::min)
     }
@@ -263,7 +271,7 @@ impl Locals {
         let still = self.0.still();
         self.0.powered.set(self.0.power.borrow().state());
         let switched = self.0.still() != still;
-        if let Some(wait) = self.0.turn(now, tx.window_visible()) {
+        if let Some(wait) = self.0.turn(now, tx) {
             tx.wake_after(Duration::from_secs_f64(wait.max(0.0)));
         }
         if let Some(wait) = painted {
@@ -310,6 +318,14 @@ impl Locals {
     /// When the window's look saves power, as its view last said.
     pub(super) fn set_saving(&self, saving: PowerSaving) {
         self.0.saving.set(saving);
+    }
+
+    /// The window's state is an `S`: how what's drawn apart from its view is held in it.
+    pub(super) fn set_apart<S: 'static>(&self) {
+        let mut apart = self.0.apart.borrow_mut();
+        if apart.is_none() {
+            *apart = Some(Rc::new(|el, region, draw| el.retained(region, move |_: &S, _: &mut Cx<S>| draw())));
+        }
     }
 
     /// The system's power, which both windows share: given once, as the window is set up. The window is woken when
@@ -431,14 +447,14 @@ impl Ui {
         Ui { locals: locals.clone(), ..self.clone() }
     }
 
-    /// How wide the window is, in the view's points, as its view last laid it out.
-    pub fn in_room(&self, width: f32) {
-        self.locals.0.width.set(width);
+    /// How large the window is, in the view's points, as its view last laid it out.
+    pub fn in_room(&self, size: (f32, f32)) {
+        self.locals.0.room.set(size);
     }
 
-    /// The window's width, if its view has told it.
-    pub(super) fn window_width(&self) -> Option<f32> {
-        Some(self.locals.0.width.get()).filter(|w| *w > 0.0)
+    /// The window's width and height, if its view has told them.
+    pub fn window_size(&self) -> Option<(f32, f32)> {
+        Some(self.locals.0.room.get()).filter(|(w, h)| *w > 0.0 && *h > 0.0)
     }
 
     /// The local state of type `T` of the element keyed `key`, made with `T::default()` on first
@@ -491,19 +507,17 @@ impl Ui {
         })
     }
 
-    /// How far round, 0 to 1, a loop with no end is (a background's pattern), a turn every `round` seconds, for the
-    /// element keyed `key` to bind to: the window's poll moves it on every `picture` seconds, and only what's bound
-    /// to it is painted again. It stands still, and asks for no frame, in a window that isn't in front, is hidden or
-    /// covered, and wherever what never stops does ([`Ui::still`]); then it goes on from where it stopped.
-    ///
-    /// Motion that answers the person or tells of a torrent is a [`Ui::canvas_on_clock`]: it goes on in a window
-    /// that isn't in front.
-    pub fn turning(&self, key: &str, round: f64, picture: f64) -> Live<f32> {
+    /// `host`, holding what `draw` makes of how far round a loop with no end is, 0 to 1: `round` seconds once
+    /// round, a picture every `picture` seconds. A picture is drawn alone, with no view built for it, and in
+    /// between the last one can be kept ([`El::cache`]). It stands still in a window that isn't in front, is hidden
+    /// or covered, and wherever what never stops does ([`Ui::still`]); then it goes on from where it stopped,
+    /// so the window sleeps. `draw` is also handed the window's clock, in seconds. `host` keeps its size whatever
+    /// `draw` makes, and holds nothing else.
+    pub fn turning(&self, key: &str, host: El, [round, picture]: [f64; 2], draw: impl Fn(f32, f64) -> El + 'static) -> El {
         let store = &self.locals.0;
         let turning = self.locals.get::<Turning>(key);
         let mut t = turning.borrow_mut();
         (t.round, t.picture) = (round, picture);
-        let live = t.live.get_or_insert_with(|| Live::new(0.0)).clone();
         let known = store.turning.borrow().iter().any(|k| std::ptr::eq(k.as_ptr(), Rc::as_ptr(&turning)));
         if !known {
             store.turning.borrow_mut().push(Rc::downgrade(&turning));
@@ -512,7 +526,21 @@ impl Ui {
         if t.going.is_none() && store.turns() {
             store.wake();
         }
-        live
+        let (at, window) = (Rc::downgrade(&turning), Rc::downgrade(store));
+        let draw = move || {
+            let at = at.upgrade().map_or(0.0, |t| t.borrow().at);
+            draw(at as f32, window.upgrade().map_or(0.0, |w| w.now.get()))
+        };
+        match &*store.apart.borrow() {
+            Some(apart) => apart(host, &t.region, Rc::new(draw)),
+            // A block drawn alone, in no window.
+            None => host,
+        }
+    }
+
+    /// What has the drawing of [`Ui::turning`] keyed `key` made again at once.
+    pub fn turning_again(&self, key: &str) -> RegionToken {
+        self.locals.get::<Turning>(key).borrow().region.token()
     }
 
     /// What the element keyed `key` moves on springs as it's painted, as its local state: `change`

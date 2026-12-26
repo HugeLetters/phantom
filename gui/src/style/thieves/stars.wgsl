@@ -6,8 +6,9 @@
 //
 // params, as floats: 0 how far through their cycle the outlines are, below 0 for the still
 // picture, every star at its start; 1, 2 how far from the window's right side
-// the shard's edge is at the top and at the foot, in the element's widths; 3..14 the four line colours, from the
-// darkest; 15..32 SPREAD, eight cells to a float.
+// the shard's edge is at the top and at the foot, in points; 3..14 the four line colours, from the
+// darkest; 15..32 SPREAD, eight cells to a float; 33, 34 where the element's top left is from the window's top
+// right corner, and 35 the window's height, in points.
 
 const TAU: f32 = 6.28318530718;
 const TILT: f32 = -0.16;
@@ -16,6 +17,11 @@ const LINE: f32 = 13.0 / 34.0;
 const RIM: f32 = 0.25;
 const OPEN: f32 = 0.45;
 const N: i32 = 12;
+// The most rows, and stars in a row, that reach a pixel: the small ones, 113 points either way, and the biggest, 119.
+// Every loop here ends at a number, whatever the pixel's place comes to: a shader that never ends hangs the machine's
+// graphics.
+const NEAR: i32 = 6;
+const NEAR_BIG: i32 = 3;
 const BLACK: vec3<f32> = vec3<f32>(11.0 / 255.0);
 // The gauge of a star of radius 1: 1 on its outline, along the normal (1, SIDE) of the edge from a point.
 const SIDE: f32 = 1.66174;
@@ -93,7 +99,8 @@ fn shade(s: Star) -> vec3<f32> {
     let far = s.rings + 2.0 - LINE + CORE - 1.0 - RIM;
     let n = ceil(s.out - CORE - at);
     var ink = 0.0;
-    for (var q = n - 1.0; q <= n; q += 1.0) {
+    for (var line = 0; line < 2; line++) {
+        let q = n - f32(line);
         if (q < -1.0) { continue; }
         let hi = min(CORE + q + at, far);
         var lo = CORE + q + at - LINE;
@@ -112,23 +119,32 @@ fn shade(s: Star) -> vec3<f32> {
 
 @fragment
 fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
-    // From the window's right top corner, in points.
-    let at = in.uv * u_rune.size - vec2<f32>(u_rune.size.x, 0.0);
+    // The pixel's middle, in points from the window's right top corner: worked out in whole pixels, so it's the same
+    // whichever strip the pixel is in.
+    let scale = max(u_rune.scale, 0.01);
+    let corner = floor(vec2<f32>(p(33), p(34)) * scale + 0.5);
+    let at = (floor(in.uv * u_rune.size * scale) + 0.5 + corner) / scale;
     let black = rune_from_srgb(vec4<f32>(BLACK, 1.0));
     // The black along the off-white shard, which no line runs into.
-    if (at.x < 5.0 - mix(p(1), p(2), in.uv.y) * u_rune.size.x) { return black; }
+    if (at.x < 5.0 - mix(p(1), p(2), at.y / p(35))) { return black; }
     top.over = -99.0;
     under.over = -99.0;
     let c = cos(TILT);
     let s = sin(TILT);
     let l = vec2<f32>(at.x * c + at.y * s, at.y * c - at.x * s);
     // The small stars, each within 113 points of its cell.
-    for (var j = i32(ceil((l.y - 113.0) / 38.0)); f32(j) * 38.0 <= l.y + 113.0; j++) {
+    let first = i32(ceil((l.y - 113.0) / 38.0));
+    for (var row = 0; row < NEAR; row++) {
+        let j = first + row;
         let y = f32(j) * 38.0;
+        if (y > l.y + 113.0) { break; }
         let half = f32(j & 1) * 0.5;
         let wide = sqrt(max(113.0 * 113.0 - (l.y - y) * (l.y - y), 0.0));
-        for (var i = i32(ceil((l.x - wide) / 44.0 - half)); (f32(i) + half) * 44.0 <= l.x + wide; i++) {
+        let left = i32(ceil((l.x - wide) / 44.0 - half));
+        for (var along = 0; along < NEAR; along++) {
+            let i = left + along;
             let x = (f32(i) + half) * 44.0;
+            if (x > l.x + wide) { break; }
             let away = distance(l, vec2<f32>(x, y));
             let kind = dice(i, j, 0u);
             var rings = 5.0;
@@ -143,12 +159,18 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     }
     // The biggest, under them all, where they still show.
     if (under.over < -90.0 && top.cover < 1.0) {
-        for (var j = i32(ceil((l.y - 119.0) / 90.0)); f32(j) * 90.0 <= l.y + 119.0; j++) {
+        let first_big = i32(ceil((l.y - 119.0) / 90.0));
+        for (var row = 0; row < NEAR_BIG; row++) {
+            let j = first_big + row;
             let y = f32(j) * 90.0;
+            if (y > l.y + 119.0) { break; }
             let half = f32(j & 1) * 0.5;
             let wide = sqrt(max(119.0 * 119.0 - (l.y - y) * (l.y - y), 0.0));
-            for (var i = i32(ceil((l.x - wide) / 105.0 - half)); (f32(i) + half) * 105.0 <= l.x + wide; i++) {
+            let left = i32(ceil((l.x - wide) / 105.0 - half));
+            for (var along = 0; along < NEAR_BIG; along++) {
+                let i = left + along;
                 let x = (f32(i) + half) * 105.0;
+                if (x > l.x + wide) { break; }
                 let o = vec2<f32>(x * c - y * s, x * s + y * c);
                 meet(at - o, 14.0 + 2.0 * dice(i, j, 21u), 6.0, dice(i, j, 24u) * TAU / 5.0, dice(i, j, 26u) - 20.0, i, j, true);
             }

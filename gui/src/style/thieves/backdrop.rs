@@ -11,7 +11,7 @@ use rune::{Color, El, Shape, canvas, canvas_with};
 use super::palette::{black, paper, poster_red, poster_shade, shard};
 use super::paper::{Edge, Outline, Paper, RIM as PAPER_RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved, noise};
-use super::stars::stars;
+use super::stars::{covers, stars};
 use crate::ui::{BackdropData, Backing, PanelPlace, Ui};
 
 /// A plate's rim: how far its off-white, and the black edge round that, reach past it.
@@ -25,19 +25,25 @@ pub(super) const BLACK: f32 = 5.0;
 /// How ragged the panes' paper is: as the palette (the user, 2026-12-25).
 const RAGGED: f32 = 1.6;
 
+/// How far in from a pane's top and foot its black is whole, wherever its edges wander.
+const TORN: [f32; 2] = [8.0, 4.0];
+/// How tall the status bar's black is at least.
+const FOOT: f32 = 31.0;
+
 /// The Backdrop's slot ([`crate::ui::blocks::BlockOverrides::backdrop`]).
 pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
         // The black under all of it is the black shard; the rest of the poster covers the stars that reach past it.
-        Backing::Window(_) => el.fill(black()).child(stars(ui, d.key, SHARD)).child(kept(ui, d.key, poster)),
+        Backing::Window(_) => el.fill(black()).child(stars(ui, SHARD)).child(kept(ui, d.key, poster)),
         // Where the pane lands between two pixels, as in a resize, it's drawn there: rounded, its top and its
         // height would go apart, and its bends tremble.
         Backing::Panel(place) => {
             let sheet = kept(ui, d.key, move |w, h| sheet(&pane(place, w, h).outline()));
             let foot = kept(ui, &format!("{}\u{0}foot", d.key), move |w, h| over_rows(&pane(place, w, h).outline()));
-            el.child(sheet.pixel_snap(false)).child(foot.pixel_snap(false).paint_order(1))
+            let covers = covers(ui, d.key, TORN, f32::MAX);
+            el.child(covers).child(sheet.pixel_snap(false)).child(foot.pixel_snap(false).paint_order(1))
         }
-        Backing::StatusBar => el.child(kept(ui, d.key, foot)),
+        Backing::StatusBar => el.child(covers(ui, d.key, [0.0; 2], FOOT)).child(kept(ui, d.key, foot)),
         // Its rows have plates of their own.
         Backing::Card => el,
         Backing::Row => {
@@ -198,6 +204,20 @@ mod tests {
                     );
                     let [left, right] = crossings(&out, 1, y as f32);
                     assert!(left > -12.0 && right < w + 12.0, "{place:?}, {w} by {h}: drawn from {left} to {right} at {y}");
+                }
+            }
+        }
+    }
+
+    /// No stars are drawn under a pane but [`TORN`] in from its top and foot, so its black is whole there.
+    #[test]
+    fn a_panes_black_is_whole_where_the_stars_arent_drawn() {
+        for place in PLACES {
+            for (w, h) in [94.0, 200.0, 800.0].into_iter().flat_map(|h| [604.0, 924.0, 1564.0].map(|w| (w, h))) {
+                let face = pane(place, w, h).outline().face;
+                for x in (0..=w as u32).map(|x| x as f32) {
+                    let [top, foot] = crossings(&face, 0, x);
+                    assert!(top <= TORN[0] && foot >= h - TORN[1], "{place:?}, {w} by {h}: black from {top} to {foot} at {x}");
                 }
             }
         }

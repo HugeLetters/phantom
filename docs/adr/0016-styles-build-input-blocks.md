@@ -287,8 +287,9 @@ in its choice use) but not this slot. A choice of exactly two has one of its own
 (Phantom Thieves' sliver whose corners never rest). A drawing that never rests is drawn as it's
 painted, through `ui.canvas_on_clock`, so the view isn't built for it: the sliver is. Reading
 `ui.clock()` in a block builds the view on every frame, so it's for motion that ends. A background's loop, which
-answers nobody and tells of no torrent, is bound to `ui.turning`: a few pictures a second, only in the window
-that's in front (Phantom Thieves' stars).
+answers nobody and tells of no torrent, is drawn by `ui.turning`: a few pictures a second, only in the window
+that's in front, and none while the style saves power (Phantom Thieves' stars). Each picture is drawn alone, with no
+view built, and is kept until the next, so a frame drawn for something else only copies it.
 
 **Saving power** (#1439). `ui.still()` says when what never stops stands still: under Reduce Motion, and while the
 style saves power (`Built::power_saving`, against what `gui/src/platform/power.rs` hears from the system). A drawing

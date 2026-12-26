@@ -127,6 +127,8 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
     [saves power](#power-saving), they stop where they are and go on from there. Under Reduce Motion they're the still picture, each
     star solid in its middle.
   - **Resized,** the window uncovers stars and moves none: they're counted from its top right corner.
+  - **Drawn only where they show:** in the gaps between the panes, the status bar and the window's sides. For half a
+    second after one of those moves, they're drawn under it too, so no gap opens black.
 - **No text straight on it.** A heading there (Settings') lies on a slanted off-white plate over a black shadow,
   a line ("Reading the settings…") on a black plate.
 - **Panels** (the list, the details pane): black [paper](#paper) at raggedness 1.6, in an off-white rim over a thin

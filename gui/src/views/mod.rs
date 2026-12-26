@@ -115,7 +115,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     ui.motion(cx);
     let zoom = s.screen.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::MAIN_MIN);
     cx.zoom(zoom);
-    ui.in_room(cx.window_size().0);
+    ui.in_room(cx.window_size());
     let mut overlays = Vec::new();
     // The room the list and the pane share, as last laid out; the window's default size before
     // the first layout.
