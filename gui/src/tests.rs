@@ -30,6 +30,7 @@ mod reach;
 mod renaming;
 mod resuming;
 mod reveal_destination;
+mod rows;
 mod sentences;
 mod settings;
 mod shaped;
