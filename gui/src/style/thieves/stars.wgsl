@@ -6,8 +6,9 @@
 //
 // params, as floats: 0 how far through their cycle the outlines are, below 0 for the still
 // picture, every star at its start; 1, 2 how far from the window's right side
-// the shard's edge is at the top and at the foot, in the element's widths; 3..14 the four line colours, from the
-// darkest; 15..32 SPREAD, eight cells to a float.
+// the shard's edge is at the top and at the foot, in points; 3..14 the four line colours, from the
+// darkest; 15..32 SPREAD, eight cells to a float; 33, 34 where the element's top left is from the window's top
+// right corner, and 35 the window's height, in points.
 
 const TAU: f32 = 6.28318530718;
 const TILT: f32 = -0.16;
@@ -112,33 +113,37 @@ fn shade(s: Star) -> vec3<f32> {
 
 @fragment
 fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
-    // From the window's right top corner, in points.
-    let at = in.uv * u_rune.size - vec2<f32>(u_rune.size.x, 0.0);
+    // The pixel's middle, in points from the window's right top corner: worked out in whole pixels, so it's the same
+    // whichever strip the pixel is in.
+    let corner = floor(vec2<f32>(p(33), p(34)) * u_rune.scale + 0.5);
+    let at = (floor(in.uv * u_rune.size * u_rune.scale) + 0.5 + corner) / u_rune.scale;
     let black = rune_from_srgb(vec4<f32>(BLACK, 1.0));
     // The black along the off-white shard, which no line runs into.
-    if (at.x < 5.0 - mix(p(1), p(2), in.uv.y) * u_rune.size.x) { return black; }
+    if (at.x < 5.0 - mix(p(1), p(2), at.y / p(35))) { return black; }
     top.over = -99.0;
     under.over = -99.0;
     let c = cos(TILT);
     let s = sin(TILT);
     let l = vec2<f32>(at.x * c + at.y * s, at.y * c - at.x * s);
-    // The small stars, each within 113 points of its cell.
-    for (var j = i32(ceil((l.y - 113.0) / 38.0)); f32(j) * 38.0 <= l.y + 113.0; j++) {
-        let y = f32(j) * 38.0;
-        let half = f32(j & 1) * 0.5;
-        let wide = sqrt(max(113.0 * 113.0 - (l.y - y) * (l.y - y), 0.0));
-        for (var i = i32(ceil((l.x - wide) / 44.0 - half)); (f32(i) + half) * 44.0 <= l.x + wide; i++) {
-            let x = (f32(i) + half) * 44.0;
-            let away = distance(l, vec2<f32>(x, y));
-            let kind = dice(i, j, 0u);
-            var rings = 5.0;
-            if (kind < 0.50) { rings = 2.0; } else if (kind < 0.82) { rings = 3.0; }
-            if ((rings == 2.0 && away > 43.0) || (rings == 3.0 && away > 64.0)) { continue; }
-            let size = dice(i, j, 1u);
-            var pitch = 14.0 + 2.0 * size;
-            if (rings == 2.0) { pitch = 8.0 + 1.5 * size; } else if (rings == 3.0) { pitch = 10.0 + 2.0 * size; }
-            let o = vec2<f32>(x * c - y * s + (dice(i, j, 2u) - 0.5) * 14.0, x * s + y * c + (dice(i, j, 3u) - 0.5) * 12.0);
-            meet(at - o, pitch, rings, dice(i, j, 4u) * TAU / 5.0, dice(i, j, 6u) - rings, i, j, false);
+    // The small stars, two outlines, then three, then five: fewer lie over more, so once one covers the pixel whole
+    // the rest needn't be looked for. A star is within 43, 64 or 113 points of its cell.
+    for (var size_of = 0; size_of < 3 && top.cover < 1.0; size_of++) {
+        let rings = array<f32, 3>(2.0, 3.0, 5.0)[size_of];
+        let far = array<f32, 3>(43.0, 64.0, 113.0)[size_of];
+        for (var j = i32(ceil((l.y - far) / 38.0)); f32(j) * 38.0 <= l.y + far; j++) {
+            let y = f32(j) * 38.0;
+            let half = f32(j & 1) * 0.5;
+            let wide = sqrt(max(far * far - (l.y - y) * (l.y - y), 0.0));
+            for (var i = i32(ceil((l.x - wide) / 44.0 - half)); (f32(i) + half) * 44.0 <= l.x + wide; i++) {
+                let kind = dice(i, j, 0u);
+                if (select(select(2, 1, kind < 0.82), 0, kind < 0.50) != size_of) { continue; }
+                let x = (f32(i) + half) * 44.0;
+                let size = dice(i, j, 1u);
+                var pitch = 14.0 + 2.0 * size;
+                if (size_of == 0) { pitch = 8.0 + 1.5 * size; } else if (size_of == 1) { pitch = 10.0 + 2.0 * size; }
+                let o = vec2<f32>(x * c - y * s + (dice(i, j, 2u) - 0.5) * 14.0, x * s + y * c + (dice(i, j, 3u) - 0.5) * 12.0);
+                meet(at - o, pitch, rings, dice(i, j, 4u) * TAU / 5.0, dice(i, j, 6u) - rings, i, j, false);
+            }
         }
     }
     // The biggest, under them all, where they still show.

@@ -11,7 +11,7 @@ use rune::{Color, El, Shape, canvas, canvas_with};
 use super::palette::{black, paper, poster_red, poster_shade, shard};
 use super::paper::{Edge, Outline, Paper, RIM as PAPER_RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved, noise};
-use super::stars::stars;
+use super::stars::{covers, stars};
 use crate::ui::{BackdropData, Backing, PanelPlace, Ui};
 
 /// A plate's rim: how far its off-white, and the black edge round that, reach past it.
@@ -25,19 +25,25 @@ pub(super) const BLACK: f32 = 5.0;
 /// How ragged the panes' paper is: as the palette (the user, 2026-12-25).
 const RAGGED: f32 = 1.6;
 
+/// How far in from a pane's top and foot its black is whole, wherever its edges wander.
+const TORN: [f32; 2] = [8.0, 4.0];
+/// How tall the status bar's black is at least.
+const FOOT: f32 = 31.0;
+
 /// The Backdrop's slot ([`crate::ui::blocks::BlockOverrides::backdrop`]).
 pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
         // The black under all of it is the black shard; the rest of the poster covers the stars that reach past it.
-        Backing::Window(_) => el.fill(black()).child(stars(ui, d.key, SHARD)).child(kept(ui, d.key, poster)),
+        Backing::Window(_) => el.fill(black()).child(stars(ui, SHARD)).child(kept(ui, d.key, poster)),
         // Where the pane lands between two pixels, as in a resize, it's drawn there: rounded, its top and its
         // height would go apart, and its bends tremble.
         Backing::Panel(place) => {
             let sheet = kept(ui, d.key, move |w, h| sheet(&pane(place, w, h).outline()));
             let foot = kept(ui, &format!("{}\u{0}foot", d.key), move |w, h| over_rows(&pane(place, w, h).outline()));
-            el.child(sheet.pixel_snap(false)).child(foot.pixel_snap(false).paint_order(1))
+            let covers = covers(ui, d.key, TORN, f32::MAX);
+            el.child(covers).child(sheet.pixel_snap(false)).child(foot.pixel_snap(false).paint_order(1))
         }
-        Backing::StatusBar => el.child(kept(ui, d.key, foot)),
+        Backing::StatusBar => el.child(covers(ui, d.key, [0.0; 2], FOOT)).child(kept(ui, d.key, foot)),
         // Its rows have plates of their own.
         Backing::Card => el,
         Backing::Row => {

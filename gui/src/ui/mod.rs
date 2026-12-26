@@ -143,12 +143,13 @@ impl Ui {
     /// Tells Rune, once a view, whether this look's window reduces motion
     /// (`ui.motion(cx)`): Follow leaves Rune's reading of the Mac's Reduce Motion alone. Blocks
     /// read it back ([`Ui::reduced_motion`]).
-    pub fn motion<S>(&self, cx: &mut rune::Cx<S>) {
+    pub fn motion<S: 'static>(&self, cx: &mut rune::Cx<S>) {
         if self.motion != Motion::Follow {
             cx.reduced_motion(self.motion.reduced(cx.system_reduced_motion()));
         }
         self.locals.set_reduced(cx.is_reduced_motion());
         self.locals.set_front(cx.window_focused());
+        self.locals.set_apart::<S>();
     }
 
     #[cfg(test)]
