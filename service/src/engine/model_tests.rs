@@ -10791,3 +10791,14 @@ fn a_delete_held_at_the_trash_and_killed_leaves_its_folder_to_the_start() {
         Kill,
     ]);
 }
+
+/// #1453 (`cc 7721128c…`): every file Off and deleted by hand, then a Move: the torrent's empty folder stayed in the
+/// old destination, as its files' paths were only their stubs'. Rule 8: it goes. Seen once it's moved back.
+#[test]
+fn a_move_of_a_torrent_whose_every_file_is_off_and_gone_leaves_no_folder() {
+    use Step::*;
+    let off = (0..FILES).map(|file| SetPriority { id: 0, file, priority: Priority::Off });
+    let gone = (0..FILES).map(|file| DeleteFile { pack: 1, file });
+    let steps = std::iter::once(Add { pack: Some(1), paused: false }).chain(off).chain(gone).chain([Move(0), Move(0)]);
+    replay(&steps.collect::<Vec<_>>());
+}

@@ -144,7 +144,10 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      setting a file Normal again or ⌘Z of its Move to Trash deletes its stub.
    - A torrent's folder (or a folder in it) left with nothing but Finder's `.DS_Store`, as a
      Delete or a Move leaves it, is removed, and that file is erased, not moved to the Trash
-     (`trash::tidy`). A folder with anything else in it stays, a `._*` file too.
+     (`trash::Folders`). A folder with anything else in it stays, a `._*` file too. A folder in it is the
+     torrent's only on the way to one of its files: an empty folder of yours in there stays, and so
+     does every folder it's in (#1448). So does one that a symbolic link leads to. The cost: Phantom doesn't
+     keep which folders it made, so an empty folder of yours exactly where the torrent's goes counts as the torrent's.
 
 9. **⌘Z undoes your last Remove, Delete, Move to Trash, Rename, priority change or setting, also after a restart.**
    The stack keeps the last 20. Running an undo is safe to repeat, file by file:

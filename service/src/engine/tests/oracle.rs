@@ -40,11 +40,18 @@ const WIDTH: usize = 12;
 /// How long what must happen may take, on a loaded machine too.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-/// Folders called as the person's own that holds [`World::notes`]: a torrent's files go in beside it.
-const MEETS: [(Option<&str>, &[odd::File]); 3] = [
+/// Folders called as one of the person's: the one that holds [`World::notes`], where a torrent's files go in beside
+/// it, the one [`World::mine`] is in, that one, or [`World::linked`], through a link. One called as an empty folder of
+/// theirs with a file of its own isn't here but through the link: Phantom can't tell that folder from one it made.
+const MEETS: [(Option<&str>, &[odd::File]); 8] = [
     (Some("Theirs"), &[("ep.mkv", PIECE, false)]),
     (Some("./Theirs/."), &[("ep.mkv", PIECE, false), ("in/b.mkv", PIECE, false)]),
     (Some("Theirs"), &[(".pad/16384", PIECE, true)]),
+    (Some("Mine"), &[("ep.mkv", PIECE, false), ("in/b.mkv", PIECE, false)]),
+    (Some("Mine"), &[(".pad/16384", PIECE, true)]),
+    (Some("Mine/Empty"), &[(".pad/16384", PIECE, true)]),
+    (Some("link/Empty"), &[(".pad/16384", PIECE, true)]),
+    (Some("link/Empty"), &[("ep.mkv", PIECE, false)]),
 ];
 /// What's in [`World::notes`].
 const NOTES: &[u8] = b"the person's";
@@ -840,6 +847,8 @@ impl World {
         std::fs::create_dir_all(world.mine()).unwrap();
         std::fs::create_dir_all(world.notes().parent().unwrap()).unwrap();
         std::fs::write(world.notes(), NOTES).unwrap();
+        std::fs::create_dir_all(world.linked()).unwrap();
+        std::os::unix::fs::symlink(world.linked().parent().unwrap(), world.notes().parent().unwrap().with_file_name("link")).unwrap();
         let there = match case.start {
             Start::Nothing => 0,
             Start::Half => 1,
@@ -1014,6 +1023,11 @@ impl World {
     /// The person's own folder where the torrent was added, an empty one in it.
     fn mine(&self) -> PathBuf {
         self.now(&self.dir().canonicalize().unwrap().join("downloads/Mine/Empty"))
+    }
+
+    /// The person's empty folder outside every destination, which a link of theirs beside the torrent leads to.
+    fn linked(&self) -> PathBuf {
+        self.dir().canonicalize().unwrap().join("outside/Empty")
     }
 
     /// The person's file in a folder of theirs, which a torrent may be called as ([`MEETS`]).
@@ -1720,6 +1734,7 @@ impl World {
                 Some(&(name, files, folder)) => (name, files, Some(folder)),
                 None => {
                     let (name, files) = MEETS[which - odd::REFUSED.len() - odd::KEPT.len()];
+                    // There before it, whichever it is: it stays.
                     (name, files, Some("Theirs"))
                 }
             },
@@ -1758,6 +1773,7 @@ impl World {
     /// Whether each of the person's files is as it was put.
     fn judge(&mut self, after: &str) {
         assert!(self.mine().is_dir(), "after {after}: the person's empty folder is gone");
+        assert!(self.linked().is_dir(), "after {after}: the person's empty folder outside, through a link, is gone");
         assert!(std::fs::read(self.notes()).is_ok_and(|b| b == NOTES), "after {after}: the person's file in their folder isn't as it was");
         let home = self.dir().canonicalize().unwrap();
         let mut broken = Vec::new();
