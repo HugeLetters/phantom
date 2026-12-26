@@ -77,6 +77,25 @@ pub struct HalfChip {
     pub help: String,
 }
 
+/// What a [`Ui::halves_row`] is laid out on.
+#[derive(Clone, Copy)]
+pub struct HalvesOn {
+    /// Both halves' looks draw the same background, so no seam shows between them.
+    one_page: bool,
+    /// One control for both halves.
+    joined: bool,
+}
+
+impl HalvesOn {
+    pub fn new(looks: [&Ui; 2], joined: bool) -> HalvesOn {
+        HalvesOn { one_page: HalvesOn::one_page(looks), joined }
+    }
+
+    fn one_page([light, dark]: [&Ui; 2]) -> bool {
+        light.tokens().c.bg_base == dark.tokens().c.bg_base
+    }
+}
+
 impl Ui {
     /// A window's whole page (Settings, #257): `top` (its tabs) in the band, level with
     /// the traffic lights, over `body`, which scrolls when the window is short; nothing while
@@ -250,14 +269,16 @@ impl Ui {
     /// one, last on its line, may reach into its half's padding, short of the seam by `s1`, as
     /// Motion's does at 640 pt. A control that `shrinks` (a dropdown, which cuts its value with
     /// "…", see [`Ui::halves_room`]) never stacks: it's compact where the column leaves it less
-    /// room than the label's text does. `across`: its left control has both halves' room
-    /// ([`Ui::one_page`]). Unknown (`None`, before the first layout), the row is aligned.
-    pub fn halves_fit(&self, half: Option<f32>, label: &str, needs: [f32; 2], join: f32, shrinks: bool, across: bool) -> Fit {
+    /// room than the label's text does. On one page ([`HalvesOn`]) it's aligned even there: both
+    /// halves' controls start at their column's left edge. Unknown (`None`, before the first
+    /// layout), the row is aligned.
+    pub fn halves_fit(&self, half: Option<f32>, label: &str, needs: [f32; 2], join: f32, shrinks: bool, on: HalvesOn) -> Fit {
         let Some(half) = half else { return Fit::Aligned };
         let (s, inner) = (&self.spacing, half - 2.0 * self.spacing.s4);
-        let left = self.left_line(half, join, across);
-        let beside = |label: f32| label + s.s6 + needs[0] <= left && needs[1] + s.s6 + join <= inner;
-        if beside(HALF_LABEL) {
+        let left = self.left_line(half, join, on);
+        let right = if on.joined { 0.0 } else { needs[1] };
+        let beside = |label: f32| label + s.s6 + needs[0] <= left && right + s.s6 + join <= inner;
+        if beside(HALF_LABEL) || (shrinks && on.one_page) {
             Fit::Aligned
         } else if beside(self.row_label_width(label)) || shrinks {
             Fit::Compact
@@ -267,28 +288,27 @@ impl Ui {
     }
 
     /// How wide a dropdown has in a [`Ui::halves_row`] `half` wide laid out as `fit`: on the left
-    /// (the joined one's too, `across` both halves or not) after the label, on the `right` beside
+    /// (the joined one's too) after the label, on the `right` beside
     /// the Join or Split. `None` before the first layout.
-    pub fn halves_room(&self, half: Option<f32>, label: &str, fit: Fit, join: f32, right: bool, across: bool) -> Option<f32> {
+    pub fn halves_room(&self, half: Option<f32>, label: &str, fit: Fit, join: f32, right: bool, on: HalvesOn) -> Option<f32> {
         let (s, half) = (&self.spacing, half?);
         let label = match fit {
             Fit::Aligned => HALF_LABEL,
             _ => self.row_label_width(label),
         };
-        Some(if right { half - 2.0 * s.s4 - s.s6 - join } else { self.left_line(half, join, across) - label - s.s6 })
+        Some(if right { half - 2.0 * s.s4 - s.s6 - join } else { self.left_line(half, join, on) - label - s.s6 })
     }
 
-    /// How wide the label and the left control of a [`Ui::halves_row`] have together: up to `s1`
-    /// short of the seam, or, `across` both halves, up to the gap before the Join or Split.
-    fn left_line(&self, half: f32, join: f32, across: bool) -> f32 {
+    /// How wide the label and the left control of a [`Ui::halves_row`] have together. On two pages, up
+    /// to `s1` short of the seam; on one, a joined row's reach over both halves, up to the gap before
+    /// the Join or Split, and a split one's stay in their column, clear of the other half's.
+    fn left_line(&self, half: f32, join: f32, on: HalvesOn) -> f32 {
         let s = &self.spacing;
-        if across { 2.0 * (half - s.s4) - s.s6 - join } else { half - s.s4 - s.s1 }
-    }
-
-    /// Whether the two halves of a [`Ui::halves_row`] are on one page: `looks` draw them on the same
-    /// background, so no seam shows, and a joined row's control has the room of both.
-    pub fn one_page([light, dark]: [&Ui; 2]) -> bool {
-        light.tokens().c.bg_base == dark.tokens().c.bg_base
+        match (on.one_page, on.joined) {
+            (false, _) => half - s.s4 - s.s1,
+            (true, false) => half - 2.0 * s.s4,
+            (true, true) => 2.0 * (half - s.s4) - s.s6 - join,
+        }
     }
 
     /// How wide a dropdown has in a [`Ui::setting_row`] `row` wide ([`Fit::Compact`]): beside its
@@ -670,7 +690,7 @@ impl Ui {
         };
         // On one page the left half draws over the right one, whose page would cut off what of the
         // left control reaches past the seam: a joined one's end, a hovered one's swell.
-        self.halves_line(key, left, right, [light.tokens().c.bg_base, dark.tokens().c.bg_base], Ui::one_page(looks))
+        self.halves_line(key, left, right, [light.tokens().c.bg_base, dark.tokens().c.bg_base], HalvesOn::one_page(looks))
     }
 
     /// A line of the editor in two halves, `left` on `pages[0]` and `right` on `pages[1]`: each its look's

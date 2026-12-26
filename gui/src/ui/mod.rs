@@ -87,7 +87,7 @@ pub use scroll_fade::fading;
 pub use sentence::note_words;
 #[cfg(test)]
 pub use sheet::CHIP_REACH;
-pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, ListRowParts, titlebar};
+pub use sheet::{Fit, HEADER, HalfChip, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
 #[cfg(test)]
 pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 #[cfg(test)]
