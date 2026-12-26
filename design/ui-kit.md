@@ -397,7 +397,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 | Focus mark | each slot draws its own (ADR 0016) | button 1a–1f, field, toggle, tabs, row's cyan shard |
 | Text | `text` slot: seven kinds | SPEC: type, per style |
 | Icons | `icons` slot | the folder icon, noted on #1012 |
-| Motion | `ui.local`, `ui.spring`, `ui.clock` (#1304); ADR 0010 | each entry's own open, close and hover motion |
+| Motion | `ui.local`, `ui.spring`, `ui.clock` (#1304), `ui.turning` (a background's loop); ADR 0010 | each entry's own open, close and hover motion |
 
 What ADR 0016 brings becomes the kit's shared machinery, not a part: slots, flags, wiring, local
 state, `reach`, the rune-kit hand-out (#1319). Of `blocks.rs`: `progress_bar` and `status_dot` are

@@ -286,7 +286,10 @@ in its choice use) but not this slot. A choice of exactly two has one of its own
 **Drawings that keep moving.** A highlight's look may change with time, not only with its state
 (Phantom Thieves' sliver whose corners never rest). A drawing that never rests is drawn as it's
 painted, through `ui.canvas_on_clock`, so the view isn't built for it: the sliver is. Reading
-`ui.clock()` in a block builds the view on every frame, so it's for motion that ends.
+`ui.clock()` in a block builds the view on every frame, so it's for motion that ends. A background's loop, which
+answers nobody and tells of no torrent, is drawn by `ui.turning`: a few pictures a second, only in the window
+that's in front, and none while the system saves power (Phantom Thieves' stars). Each picture is drawn alone, with no
+view built, and is kept until the next, so a frame drawn for something else only copies it.
 
 **Springs without the view.** A highlight's springs are stepped by the window's poll (`Ui::moves`), and
 what they move is drawn at paint or laid out again by Rune, so a hover builds the view once and not for

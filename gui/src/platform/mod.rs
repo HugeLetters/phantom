@@ -17,6 +17,7 @@ pub mod launch_args;
 pub mod looks;
 pub mod menu_bar;
 pub mod player;
+pub mod power;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

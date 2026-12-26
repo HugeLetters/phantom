@@ -35,6 +35,16 @@ pub fn poster_shade() -> Color {
 pub fn shard() -> Color {
     hex("#e4e1da")
 }
+/// The lines of the stars on the poster's black shard, in sRGB bytes: four brightnesses hard to tell apart (the
+/// user, 2026-12-25), so the field doesn't look printed.
+pub fn star_lines() -> [[u8; 3]; 4] {
+    [[0x33, 0x30, 0x2f], [0x38, 0x35, 0x34], [0x3e, 0x3b, 0x39], [0x44, 0x40, 0x3f]]
+}
+/// The black shard where nothing runs the stars' shader. The tests run none, and see it as the stars' brightest
+/// line: what reads on that reads on the stars.
+pub fn bare_shard() -> Color {
+    if cfg!(test) { hex("#44403f") } else { black() }
+}
 pub fn cyan() -> Color {
     hex("#3fe0f0")
 }
