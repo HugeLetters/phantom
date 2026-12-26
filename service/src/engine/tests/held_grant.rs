@@ -689,9 +689,9 @@ async fn a_quit_notes_a_file_as_it_is_after_its_first_byte() {
     assert!(storage.take_made(&hash).is_empty(), "noted");
 }
 
-/// Looks at 150 files a note names that take 5 ms each: more in all than the actor waits for their drive, half a
-/// second here. They're made a slice at a time, a tenth of a second here, each going on where the last stopped,
-/// so the torrent starts.
+/// Looks at 24 files a note names that take 50 ms each: more in all than the actor waits for their drive, a second
+/// here. They're made a slice at a time, one look or file here, each going on where the last stopped, so no
+/// question is waited out and the torrent starts.
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_looks_at_many_noted_files_are_made_a_slice_at_a_time() {
     let dir = temp();
@@ -699,23 +699,27 @@ async fn slow_looks_at_many_noted_files_are_made_a_slice_at_a_time() {
     let is_slow = slow.clone();
     let looks = move |now| {
         if now == At::Looking && is_slow.load(SeqCst) {
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(50));
         }
     };
     let engine = engine_hooked(dir.path(), looks).await;
     let downloads = dir.path().join("downloads");
-    let id = add(&engine, &downloads, torrent_of(150), true).await.unwrap().id;
+    let id = add(&engine, &downloads, torrent_of(24), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
-    let _patience = impatient(&downloads);
-    engine.inspect(|a| a.hooks.slice = Some(Duration::from_millis(100))).await;
+    // Far more than a slice takes, however late a sleep wakes: up to three looks.
+    let patience = drives::silence(&downloads, drives::Patience { wait: Duration::from_secs(1), unavailable_after: LATER });
+    patience.answers(true);
+    one_file_a_slice(&engine).await;
     // Made, each is noted.
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     starts(&engine, id).await;
     engine.command(id, TorrentCommand::Pause).await.unwrap();
     wait_for(&engine, id, Status::Paused).await;
     slow.store(true, SeqCst);
+    let waited_out = patience.waited_out();
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     until_actor(&engine, "it starts again", move |a| a.torrents[&id].started == 2).await;
+    assert_eq!(patience.waited_out(), waited_out, "a slice took longer than the drive is waited for");
     engine.stop().await;
 }
 
