@@ -538,11 +538,11 @@ pub(super) struct Granting {
 #[derive(Default)]
 pub(super) struct Granted {
     /// The files looked at for one a note names that's gone (#864): those up to this index.
-    looked: Option<usize>,
+    pub looked: Option<usize>,
     /// Whether one was: nothing is made or written from then on (`gate::File::gone`).
     gone: bool,
     /// The files, and stubs, opened to write, made or refused, by index.
-    done: BTreeSet<usize>,
+    pub done: BTreeSet<usize>,
     /// Why each file that wasn't granted: any ends the grant with its slice.
     pub refused: Vec<(usize, Refused)>,
     /// The same of its stubs, which stops nothing.

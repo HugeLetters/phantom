@@ -84,18 +84,21 @@ thread_local! {
 
 /// Runs `f`, a question to the drive `destination` is on, on that drive's thread: what it found, or
 /// [`Silent`] if the drive is stuck on an earlier one or doesn't answer this one within [`Patience::wait`].
+#[track_caller]
 pub fn ask<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
     put(destination, f, false, false)
 }
 
 /// [`ask`], waited for only [`Patience::glance`]: a question that takes longer leaves its drive [`Silent`], as
 /// one that takes [`Patience::wait`] does, from now.
+#[track_caller]
 pub fn glance<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
     put(destination, f, false, true)
 }
 
 /// [`ask`], but run though the drive is stuck, as soon as it isn't: no later question is answered before `f`
 /// returns.
+#[track_caller]
 pub fn ask_in_turn<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
     put(destination, f, true, false)
 }
@@ -126,6 +129,7 @@ fn send(drives: &mut HashMap<PathBuf, Drive>, drive: &Path, job: Job) {
     }
 }
 
+#[track_caller]
 fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static, in_turn: bool, glance: bool) -> Result<T, Silent> {
     if INSIDE.get() {
         return Ok(f());
@@ -180,6 +184,8 @@ fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'st
             if let Some(silenced) = silenced(&drive) {
                 silenced.waited_out.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
+            #[cfg(test)]
+            eprintln!("GL TIMED OUT {:?} at {}", since.elapsed(), std::panic::Location::caller());
             let d = drives.get_mut(&drive).expect("its thread runs the question");
             let stuck = *d.stuck.get_or_insert(Stuck { since, asked });
             Err(Silent { since: stuck.since, patience })
@@ -258,6 +264,8 @@ struct Silenced {
     outside: std::sync::atomic::AtomicUsize,
     /// Questions to it whose caller waited out its [`Patience::wait`].
     waited_out: std::sync::atomic::AtomicUsize,
+    /// How long, in ms, each stat or read of it takes on its drive's thread once it answers.
+    takes: std::sync::atomic::AtomicU64,
 }
 
 /// A drive silenced under a path, for a test: answers again as it's dropped.
@@ -277,6 +285,11 @@ impl Silence {
     /// Lets it answer, or wait_if_silenced it again.
     pub fn answers(&self, answers: bool) {
         self.silenced.gate.hold(!answers);
+    }
+
+    /// Has each stat and read of it take `ms` from now, as on a slow drive that answers.
+    pub fn each_takes(&self, ms: u64) {
+        self.silenced.takes.store(ms, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// How many questions held up their caller for the whole of [`Patience::wait`]: those found silent
@@ -303,7 +316,7 @@ impl Drop for Silence {
 /// its questions waited for and its destination unavailable as `patience` says.
 #[cfg(test)]
 pub fn silence(folder: &Path, patience: Patience) -> Silence {
-    let silenced = Arc::new(Silenced { gate: Default::default(), patience, outside: Default::default(), waited_out: Default::default() });
+    let silenced = Arc::new(Silenced { gate: Default::default(), patience, outside: Default::default(), waited_out: Default::default(), takes: Default::default() });
     silenced.gate.hold(true);
     let mut at = vec![folder.to_owned()];
     at.extend(folder.canonicalize().ok().filter(|c| c != folder));
@@ -327,6 +340,7 @@ fn patience(drive: &Path) -> Patience {
 #[cfg(test)]
 pub fn wait_if_silenced(path: &Path) {
     let Some(silenced) = silenced(path) else { return };
+    std::thread::sleep(Duration::from_millis(silenced.takes.load(std::sync::atomic::Ordering::SeqCst)));
     if !INSIDE.get() {
         if silenced.gate.is_held() {
             silenced.outside.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

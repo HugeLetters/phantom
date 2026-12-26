@@ -110,7 +110,7 @@ impl Actor {
         let Some(torrent) = self.torrents.get_mut(&id) else { return Ok(false) };
         let Some(info) = &torrent.record.info else { return Ok(true) };
         let mut grant = match torrent.granting.take() {
-            None => Grant::default(),
+            None => { eprintln!("GL {:?} FRESH", std::time::SystemTime::now()); Grant::default() }
             Some(grant) if !grant.waits() => grant,
             waits => {
                 torrent.granting = waits;
@@ -129,10 +129,14 @@ impl Actor {
             let (answer, mut answered) = oneshot::channel();
             let files = files.clone();
             let mut so_far = slice.so_far;
-            let _ = drives::ask(&destination, move || {
+            let t0 = std::time::Instant::now();
+            let asked_ok = drives::ask(&destination, move || {
+                let t1 = std::time::Instant::now();
                 let all = storage.grant(&hash, &granting, &files, &stubs, &mut so_far, slice_for);
+                eprintln!("GL slice ran {:?} looked {:?} done {} all {all} refused {:?}", t1.elapsed(), so_far.looked, so_far.done.len(), so_far.refused);
                 let _ = answer.send(Slice { all, so_far });
             });
+            eprintln!("GL asked: {:?} after {:?}", asked_ok.as_ref().map(|_| ()).map_err(|s| s.since.elapsed()), t0.elapsed());
             // What it made is noted before librqbit is let write, and before anything else is done to the torrent.
             self.note_made(id);
             // A test's drive whose every answer comes late.
@@ -144,6 +148,7 @@ impl Actor {
                 Ok(slice) if slice.ends() && !late => slice,
                 // Its drive was silent already, so it wasn't asked: begun again once the drive answers.
                 Err(oneshot::error::TryRecvError::Closed) => {
+                    eprintln!("GL LOST: silent already");
                     self.rest_granted(id);
                     return Ok(false);
                 }
@@ -193,6 +198,7 @@ impl Actor {
     pub(super) fn drop_grant(&mut self, id: TorrentId) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Some(grant) = torrent.granting.take() else { return };
+        eprintln!("GL DROPPED");
         drop(grant);
         self.note_made(id);
         self.rest_granted(id);
@@ -218,7 +224,9 @@ impl Actor {
         }
         // No size check looked at its files while others' messages were handled: this one does, before
         // librqbit may write. As it was, it runs; if not, the size check that follows decides.
+        let t0 = std::time::Instant::now();
         let changed = refused.is_empty() && turns && !self.looks_as_it_was(id);
+        eprintln!("GL END turns {turns} changed {changed} look took {:?}", t0.elapsed());
         if refused.is_empty() && !changed {
             // It runs: its files are kept open.
             if let Some(torrent) = self.torrents.get(&id) {

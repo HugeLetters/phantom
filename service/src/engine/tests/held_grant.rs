@@ -715,8 +715,12 @@ async fn slow_looks_at_many_noted_files_are_made_a_slice_at_a_time() {
     wait_for(&engine, id, Status::Paused).await;
     slow.store(true, SeqCst);
     engine.command(id, TorrentCommand::Resume).await.unwrap();
+    eprintln!("GL ===== slow from here");
+    let began = std::time::Instant::now();
     until_actor(&engine, "it starts again", move |a| a.torrents[&id].started == 2).await;
+    eprintln!("GL RESULT started again after {:?}", began.elapsed());
     engine.stop().await;
+    panic!("trace");
 }
 
 /// A torrent paused while its only file is still being lengthened, on a drive slower than the actor waits: the
