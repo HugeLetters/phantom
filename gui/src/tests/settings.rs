@@ -3967,6 +3967,67 @@ fn saving_a_theme_moves_nothing_under_the_list() {
     }
 }
 
+/// In every style, Save as…'s line, open or asking Replace?, is as tall as a theme's row, so saving
+/// moves nothing under the list in any frame, and Replace, which adds no row, goes straight to the
+/// closed layout (#1290, #1477).
+#[test]
+fn in_every_style_the_save_as_line_is_as_tall_as_a_themes_row() {
+    for style in crate::style::styles().iter().chain(crate::style::begun()).copied() {
+        for saved in [&["Night"][..], &[][..]] {
+            let id = style.id();
+            let mut d = appearance_tab_saving(saved);
+            for half in Appearance::BOTH {
+                d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(style));
+            }
+            d.wait(1.0);
+            d.settle();
+            let rect = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{id}: {key}"));
+            let row = rect(&d, "look_preset")[3];
+            if saved.is_empty() {
+                assert_eq!(rect(&d, "none-saved")[3], row, "{id}: None saved is as tall as a theme's row");
+            }
+            press(&mut d, "save-as-open");
+            type_into(&mut d, "save-as-field", "Day");
+            d.settle();
+            assert_eq!(rect(&d, "save-as")[3], row, "{id}: the open line is as tall as a theme's row");
+            let open = rect(&d, "zoom");
+            // A refused name's note is inside the row's sides, with room under it before the next row.
+            type_into(&mut d, "save-as-field", " ");
+            press(&mut d, "save-as-save");
+            let (line, note) = (rect(&d, "save-as"), rect(&d, "save-as-refused"));
+            assert!(note[0] > line[0] && note[0] + note[2] < line[0] + line[2], "{id}: {note:?} inside {line:?}");
+            if !saved.is_empty() {
+                let under = rect(&d, "preset-0")[1] - (note[1] + note[3]);
+                assert!(under >= 4.0, "{id}: {under} pt under the note");
+            }
+            // In Phantom Thieves the first press after a refusal doesn't focus the field, on master too.
+            press(&mut d, "save-as-field");
+            type_into(&mut d, "save-as-field", "Day");
+            d.settle();
+            let text = d.settings.state.sheet.as_ref().unwrap().save_as.as_ref().unwrap().name.text.clone();
+            assert_eq!((text.as_str(), d.settings.find("save-as-refused"), rect(&d, "zoom")), ("Day", None, open), "{id}: typed over");
+            press_now(&mut d, "save-as-save");
+            for i in 0..60 {
+                d.frame(FRAME);
+                assert_eq!(rect(&d, "zoom"), open, "{id}, {saved:?}: frame {i} after Save");
+            }
+            // The same name again asks, and Replace adds no row: the list is the one before the line opened.
+            let closed = rect(&d, "zoom");
+            press(&mut d, "save-as-open");
+            type_into(&mut d, "save-as-field", "Day");
+            press(&mut d, "save-as-save");
+            d.wait(1.0);
+            d.settle();
+            assert_eq!(rect(&d, "save-as")[3], row, "{id}: asking Replace?, as tall");
+            press_now(&mut d, "save-as-replace");
+            for i in 0..60 {
+                d.frame(FRAME);
+                assert_eq!(rect(&d, "zoom"), closed, "{id}, {saved:?}: frame {i} after Replace");
+            }
+        }
+    }
+}
+
 /// A chip's in-use outline reaches [`crate::ui::CHIP_REACH`] beyond it: neighbouring chips' outlines
 /// never touch, even on a theme whose three chips are all in use, in the themes' rows and in the
 /// App icon's tiles, at any zoom.

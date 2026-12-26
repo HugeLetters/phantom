@@ -465,18 +465,14 @@ impl Ui {
         let edit = self.theme_edit_column(edit);
         let chips = row().gap(CHIPS_APART).center_y().child(both).child(light).child(dark);
         let controls = row().gap(self.spacing.s3).center_y().child(chips).child(edit).child(last);
-        row()
-            .key(key.to_owned())
-            .w_full()
-            .min_h(self.spacing.setting_row)
-            .px(self.spacing.s4)
-            .py(self.spacing.s2)
-            .gap(self.spacing.s6)
-            .center_y()
-            .flex_wrap()
-            .justify_end()
-            .child(name)
-            .child(controls)
+        self.theme_line(key).gap(self.spacing.s6).flex_wrap().justify_end().child(name).child(controls)
+    }
+
+    /// The frame of a line of the themes' card, keyed `key`: a theme's row, Save as…'s line and
+    /// "None saved". The three take each other's place, so in every style a one-line one is as tall
+    /// as the next.
+    pub fn theme_line(&self, key: &str) -> El {
+        row().key(key.to_owned()).w_full().min_h(self.spacing.setting_row).px(self.spacing.s4).py(self.spacing.s2).center_y()
     }
 
     /// A sheet over the window (a theme's editor, the App icon's tiles): `title` over the body

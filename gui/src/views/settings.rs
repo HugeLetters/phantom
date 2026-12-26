@@ -667,10 +667,9 @@ const EDIT: &str = "edit";
 /// name's refusal under them; for a name a saved theme has, the question whether to replace it.
 fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
     let save_as = sheet.save_as.as_ref()?;
-    // As tall as a preset's row, with its field or asking Replace?, so nothing under it moves as
+    // As tall as a theme's row, with its field or asking Replace?, so nothing under it moves as
     // it asks (#343) or as the row it saves takes its room (#1290).
-    let line =
-        row().key("save-as").w_full().min_h(ui.spacing().setting_row).gap(ui.spacing().s3).center_y().justify_end().px(ui.spacing().s4);
+    let line = ui.theme_line("save-as").gap(ui.spacing().s3).justify_end();
     if let Some(name) = &save_as.replace {
         let ask = ui.text(Role::Detail, &display::settings::replace_theme(name.as_str())).build().key("save-as-replace-ask");
         let replace =
@@ -705,7 +704,9 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         .items_end()
         .child(line.child(field).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(save)));
     if let Some(why) = sheet.refused(Row::ThemeName) {
-        open = open.child(ui.text(Role::Detail, why).tone(Tone::Error).build().key("save-as-refused"));
+        // Inside the line's frame: its sides' padding, and its room under.
+        let note = ui.text(Role::Detail, why).tone(Tone::Error).build().key("save-as-refused");
+        open = open.child(row().w_full().justify_end().px(ui.spacing().s4).pb(ui.spacing().s2).child(note));
     }
     Some(open)
 }
@@ -899,7 +900,9 @@ fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Ap
     rows.extend(saved);
     // Save as…'s line takes "None saved"'s room while it's open, as the row it saves will.
     if s.saved.list().is_empty() && sheet.save_as.is_none() {
-        rows.push(ui.muted_row("none-saved", "None saved"));
+        // With an unseen button's column, so it's as tall as the row or the line that takes its room.
+        let text = ui.text(Role::Detail, "None saved").build();
+        rows.push(ui.theme_line("none-saved").child(text).child(ui.theme_last_column(el())));
     }
     rows
 }
