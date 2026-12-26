@@ -34,6 +34,7 @@ mod scroll_fade;
 mod sentence;
 mod sheet;
 mod signs;
+pub mod speed;
 mod status;
 pub mod surface;
 mod table;
@@ -90,12 +91,13 @@ pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 #[cfg(test)]
 pub(crate) use signs::has_sign;
 pub(crate) use signs::signed_size;
+pub use speed::{SpeedData, Way};
 pub use status::Tone;
 #[cfg(test)]
 pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfacePlace, SurfaceWiring};
 pub(crate) use table::TOGGLE_BUTTON;
-pub use table::{Table, TableColumn};
+pub use table::{TABLE_ROOM, Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle};
@@ -114,6 +116,8 @@ pub struct Ui {
     colors: Colors,
     /// What it draws on ([`Ui::on`]); `k` and `colors` are the look's there.
     ground: Ground,
+    /// What it draws in is off ([`Ui::off`]).
+    off: bool,
     /// The look's tokens on the window, and on the other grounds.
     grounds: Rc<(Tokens, Grounds)>,
     /// The room between and around things, and the fixed heights, as the look sets them.
@@ -143,6 +147,7 @@ impl Ui {
             k,
             colors,
             ground: Ground::Main,
+            off: false,
             grounds: Rc::new((main, grounds)),
             spacing,
             blocks,

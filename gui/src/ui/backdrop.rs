@@ -20,6 +20,8 @@ pub enum Backing {
     Row,
     /// The main window's status bar ([`Ui::status_panel`]), out to the window's sides and foot.
     StatusBar,
+    /// The line of a list's column titles ([`Ui::table`]), as wide as its panel.
+    Header,
 }
 
 /// Which window it is, for Phantom's own slot alone, whose windows differ in color. Every other style
@@ -60,7 +62,7 @@ impl Ui {
     }
 }
 
-/// Phantom's: plain fills, a panel's and a card's rounded, and nothing for a row or the status bar.
+/// Phantom's: plain fills, a panel's and a card's rounded, and nothing for a row, the status bar or a list's header.
 pub(super) fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
     let c = &ui.k.c;
     match d.backing {
@@ -71,6 +73,6 @@ pub(super) fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             let el = if d.bleeds { el } else { el.clip_rounded(ui.k.radius.md) };
             if d.backing == Backing::Card { el.border(1.0, ui.colors.border_on_page) } else { el }
         }
-        Backing::Row | Backing::StatusBar => el,
+        Backing::Row | Backing::StatusBar | Backing::Header => el,
     }
 }

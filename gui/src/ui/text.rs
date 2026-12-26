@@ -21,8 +21,10 @@ use super::{Tone, Ui};
 pub enum Role {
     /// A dialog's or a sheet's.
     Title,
-    /// Over a section or a column, or for all an area has to say.
+    /// Over a section, or for all an area has to say.
     Heading,
+    /// A list's column's ([`Ui::table`]); quiet but for the one it's sorted by.
+    Column,
     /// A torrent's, an App icon's, the folder shown in the folder browser, the app's state.
     Name,
     /// The plain text of a list or a form: a file, a folder, a setting's name, a tooltip's words.
@@ -299,6 +301,7 @@ fn phantom_plain(ui: &Ui, d: &TextData) -> Plain {
         (Role::Heading, TextSize::Large) => ty.body_medium,
         (Role::Title | Role::Heading, _) | (Role::Name, TextSize::Large) => ty.ui_medium,
         (Role::Text, TextSize::Large) => ty.ui,
+        (Role::Column, _) => ui.table_style().header_font,
         (Role::Value, _) => match d.figures {
             Figures::Free => ty.text_small,
             Figures::Equal => ty.text_small.features("'tnum' 1"),

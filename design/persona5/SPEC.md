@@ -313,7 +313,16 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   the sliver stands still.
 - **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver and
   off-white text. The text colours are in [Progress](#progress).
-- **Speeds:** black figures on a living slab, cyan for down, magenta for up.
+- **Column titles:** black ransom letters on one off-white band across the list, cut on the slant, which falls a
+  little to the right. The sort mark is black too. A column is as wide as its title
+  and that mark at least. A title at its column's end moves over the padding before it for the mark,
+  so there the mark takes nearly no room. What wider titles add comes out of Name. A cell has 8 points either side.
+- **Speeds:** black figures, unit and all, on a slanted plate 18 points tall, cyan (`#4fe3e3`) for down, magenta
+  (`#ff5ec4`) for up, each cut one way for good. A dash has none, nor a speed on the red band or in the status bar's
+  totals.
+- **Off:** a file that isn't downloaded is grey all along its row: the name, the size, the word, the bar as Paused
+  draws it (its shadow `#9a9792`, its blocks `#646464`) and the number's pill, on the red band too. What's wrong
+  with it stays red. So is "38.0 MiB Off" beside the torrent's size.
 - **Rows added:** slam in from the right with an overshoot (0.38 s).
 
 ### Progress bars

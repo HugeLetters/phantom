@@ -44,6 +44,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
             el.child(covers).child(sheet.pixel_snap(false)).child(foot.pixel_snap(false).paint_order(1))
         }
         Backing::StatusBar => el.child(covers(ui, d.key, [0.0; 2], FOOT)).child(kept(ui, d.key, foot)),
+        Backing::Header => el.child(kept(ui, d.key, header)),
         // Its rows have plates of their own.
         Backing::Card => el,
         Backing::Row => {
@@ -152,6 +153,16 @@ fn row(w: f32, h: f32, seed: u32) -> [[f32; 2]; 4] {
     [[6.0, 1.0], [w - 2.0, 1.0 + 1.5 * noise(seed)], [w - 8.0, h - 2.0], [-1.0, h - 1.0 - 1.5 * noise(seed.wrapping_add(1))]]
 }
 
+/// The off-white band under a list's column titles, `w` × `h` its whole line, cut as in the picture that was
+/// approved. Its ends lean so little that the first title and the last lie whole on it.
+fn header(w: f32, h: f32) -> Shape {
+    Shape::new().fill(header_band(w, h).to_vec(), paper())
+}
+
+fn header_band(w: f32, h: f32) -> [[f32; 2]; 4] {
+    [[7.5, 1.5], [w + 0.5, 6.0], [w - 6.5, h], [1.8, h - 4.5]]
+}
+
 /// The off-white plate of a heading that lies on the window, and its shadow.
 pub(super) fn tag(w: f32, h: f32) -> Shape {
     let q = [[0.0, -0.5], [w + 4.0, -4.5], [w - 3.0, h + 1.5], [5.0, h + 3.5]];
@@ -175,6 +186,18 @@ mod tests {
     use crate::ui::Locals;
 
     const PLACES: [PanelPlace; 2] = [PanelPlace::List, PanelPlace::Details];
+
+    /// A list's first title starts, and its last ends, a cell's padding from the band's box, their letters
+    /// from 8 to 22 points down it: at both the band's slanted ends are clear of them.
+    #[test]
+    fn a_lists_first_and_last_title_lie_whole_on_the_band() {
+        let (w, h) = (600.0, 30.0);
+        let [top_left, top_right, foot_right, foot_left] = header_band(w, h);
+        let end = |[a, b]: [[f32; 2]; 2], y: f32| a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]);
+        let pad = crate::style::thieves::CELL_PAD;
+        assert!(end([top_left, foot_left], 8.0) + 2.0 <= pad);
+        assert!(end([top_right, foot_right], 22.0) - 2.0 >= w - pad);
+    }
 
     /// Where the outline crosses `at` on `axis` (0 a vertical line, 1 a level one), least and most.
     fn crossings(pts: &[[f32; 2]], axis: usize, at: f32) -> [f32; 2] {

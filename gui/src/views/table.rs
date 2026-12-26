@@ -15,7 +15,7 @@ use rune::{Align, BoolHandler, Cursor, Drag, El, Phase, PointerHandler, Tx, el, 
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Bar, Cut, Ground, Place, ProgressData, Role, Shape, Table, TableColumn, Text, Tone, Ui};
+use crate::ui::{Bar, Cut, Ground, Place, ProgressData, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui, Way};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -36,12 +36,21 @@ fn longest_status(s: &Phantom, ui: &Ui) -> f32 {
 }
 
 /// A column's width: the one its edge was dragged to (within its bounds), else its own (Status's
-/// longest word, whatever). Name's, unsized, is the least it takes before columns hide.
+/// longest word, whatever). Name's, unsized, is the least it takes before columns hide: what a look's wider
+/// titles add to the others comes out of it, so as many columns show.
 fn dragged(s: &Phantom, ui: &Ui, c: Column) -> f32 {
     if c == Column::Status {
         return longest_status(s, ui);
     }
-    s.prefs.width(c).map_or(c.width(), |w| declared(c).clamp(w))
+    let own = |c: Column| ui.column_width(&declared(c), c.width());
+    match s.prefs.width(c) {
+        Some(w) => declared(c).clamp(w),
+        None if c == Column::Name => {
+            let others = Column::ALL.into_iter().filter(|c| !matches!(c, Column::Name | Column::Status));
+            c.width() - others.map(|c| own(c) - c.width()).sum::<f32>()
+        }
+        None => own(c),
+    }
 }
 
 /// The narrowest a dragged Name gets.
@@ -71,31 +80,19 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
     s.mounted.offer(crate::commands::OnTorrents::ALL.into_iter().filter(|c| *c != crate::commands::OnTorrents::Rename));
     let cui = ui.clone();
     let rui = ui.clone();
-    let mut table = Table::new(
+    let table = Table::new(
         |s: &Phantom| &s.table,
         |s: &mut Phantom| &mut s.table,
         |s: &Phantom| s.torrents.len(),
         |s: &Phantom, i| Cow::Owned(s.torrents[i].id.to_string()),
     )
     .name("Torrents");
-    // The room past the list's edges, where the look's style draws past them: an empty column
-    // each side, outside the list's panel ([`super::list_panel`]).
-    let bleed = ui.table_room();
-    let room = |id: &str| TableColumn::new(id, "").width(bleed).min(bleed).max(bleed).resizable(false);
-    if bleed > 0.0 {
-        table = table.column(room(ROOM_LEFT));
-    }
     // The toggle first, whatever the order: no column the person can move or hide.
-    table = table.column(TableColumn::new(TOGGLE_ID, "").width(layout::TOGGLE).min(layout::TOGGLE).max(layout::TOGGLE).resizable(false));
-    for (c, width) in fitted {
-        table = table.column(match width {
-            None => declared(*c).flex(1.0).min(dragged(s, ui, *c)),
-            Some(w) => declared(*c).width(*w),
-        });
-    }
-    if bleed > 0.0 {
-        table = table.column(room(ROOM_RIGHT));
-    }
+    let mut columns = vec![TableColumn::new(TOGGLE_ID, "").width(layout::TOGGLE).min(layout::TOGGLE).max(layout::TOGGLE).resizable(false)];
+    columns.extend(fitted.iter().map(|(c, width)| match width {
+        None => declared(*c).flex(1.0).min(dragged(s, ui, *c)),
+        Some(w) => declared(*c).width(*w),
+    }));
     let table = table
         .cell(move |s: &Phantom, i, column| {
             let t = &s.torrents[i];
@@ -104,7 +101,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
             let plain = &cui;
             let cui = plain.on(if s.table.is_selected(&id.to_string()) { Ground::Chosen } else { plain.ground() });
             let content = match (column, t.content) {
-                (ROOM_LEFT | ROOM_RIGHT, _) => return plain.cell(el(), Align::Start),
+                (room, _) if TABLE_ROOM.contains(&room) => return plain.cell(el(), Align::Start),
                 (TOGGLE_ID, _) => {
                     return plain.cell(layout_toggle(s, &cui, t), Align::Center);
                 }
@@ -137,8 +134,8 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 // Nothing to show until the torrent's info arrives.
                 (_, None) => cui.text(Role::Value, "–").column().quiet().in_cell(),
                 ("size", Some(c)) => cui.text(Role::Value, &display::bytes(c.size_bytes)).column().in_cell(),
-                ("down", _) => cui.text(Role::Value, &speed(t.download_bytes_per_sec)).column().in_cell(),
-                ("up", _) => cui.text(Role::Value, &speed(t.upload_bytes_per_sec)).column().in_cell(),
+                ("down", _) => cui.speed(Way::Down, speed(t.download_bytes_per_sec).as_deref()),
+                ("up", _) => cui.speed(Way::Up, speed(t.upload_bytes_per_sec).as_deref()),
                 ("peers", _) => cui.text(Role::Value, &t.live_peers.to_string()).column().in_cell(),
                 _ => {
                     let eta = t.eta().map(display::duration).unwrap_or_else(|| "–".into());
@@ -180,7 +177,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .on_open(|s: &mut Phantom, _, _| crate::shortcuts::open_by_return(s))
         .on_select(|s: &mut Phantom, _, _| follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane));
     // A right-click on the header (the rows have their own menu) lists the columns.
-    ui.table(s, table)
+    ui.table(s, &s.table, table, columns)
         .grow(1.0)
         .min_h(0.0)
         .on_secondary_press_local(columns_menu::open)
@@ -201,10 +198,6 @@ pub(crate) const PAUSE_UNAVAILABLE_TIP: &str = "Pause: it won't start by itself 
 
 /// The toggle's column id.
 const TOGGLE_ID: &str = "toggle";
-/// The empty columns past the list's left and right edges, where the look leaves room there
-/// ([`crate::style::Spacing::list_bleed`]).
-const ROOM_LEFT: &str = "room-left";
-const ROOM_RIGHT: &str = "room-right";
 
 /// Tells the model which row the pointer is on, for its toggle's strength; whether that changed.
 fn hover(id: proto::TorrentId) -> impl Fn(&mut Phantom, bool) -> bool + 'static {
@@ -271,7 +264,8 @@ const DRAG_SLOP: f32 = 4.0;
 /// (Name: to taking the rest).
 fn grips(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
     let fixed: f32 = fitted.iter().filter_map(|(_, w)| *w).sum();
-    let spans: Vec<(Column, f32)> = fitted.iter().map(|(c, w)| (*c, w.unwrap_or((width - fixed).max(dragged(s, ui, *c))))).collect();
+    let rest = width - ui.spacing().row_step - fixed;
+    let spans: Vec<(Column, f32)> = fitted.iter().map(|(c, w)| (*c, w.unwrap_or(rest.max(dragged(s, ui, *c))))).collect();
     // Name's drawn width while it takes the rest: another column's drag fixes it there.
     let name = fitted
         .iter()
@@ -279,9 +273,9 @@ fn grips(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .and_then(|_| spans.iter().find(|(c, _)| *c == Column::Name))
         .map(|(_, w)| *w);
     let shown: Vec<Column> = spans.iter().map(|(c, _)| *c).collect();
-    let bleed = ui.table_room();
+    let [left, right] = ui.table_ends();
     let mut grips =
-        row().key("grips").pin(Some(bleed), Some(0.0), Some(bleed), None).h(ui.spacing().table_header).child(el().w(layout::TOGGLE));
+        row().key("grips").pin(Some(left), Some(0.0), Some(right), None).h(ui.spacing().table_header).child(el().w(layout::TOGGLE));
     let mut start = layout::TOGGLE;
     for (c, w) in fitted.iter().copied() {
         let cell = match w {

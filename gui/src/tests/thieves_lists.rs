@@ -1,0 +1,383 @@
+//! The two lists' parts a style draws itself: a file that's off, the speeds, the column titles. Phantom's look
+//! is what it was before they were parts, to the pixel; Phantom Thieves' is grey, on plates, on a band.
+
+use std::borrow::Cow;
+
+use rune::{Align, El, Env, Runtime, el, row};
+use rune_kit::{SortDir, TableState, TableStyle};
+
+use super::wired::{every_style, in_style_with};
+use super::*;
+use crate::style::phantom::PHANTOM;
+use crate::style::thieves::{THIEVES, palette};
+use crate::style::{Look, Style, ThemeHalf};
+use crate::ui::{Ground, Role, Table, TableColumn, Tone, Ui, Way};
+
+fn ui(style: &'static dyn Style) -> Ui {
+    Look::build(&ThemeHalf::defaults(style)).ui
+}
+
+struct Drawn {
+    ui: Ui,
+    table: TableState,
+    draw: fn(&Drawn) -> El,
+}
+
+fn drawn(style: &'static dyn Style, table: TableState, scale: f32, draw: fn(&Drawn) -> El) -> Runtime<Drawn> {
+    let view = |s: &Drawn, _: &mut rune::Cx<Drawn>| el().key("root").w_full().h_full().child((s.draw)(s));
+    let mut rt = Runtime::new(Drawn { ui: ui(style), table, draw }, view, (420.0, 90.0), Env { system_dark: true, scale });
+    settle(&mut rt);
+    rt
+}
+
+/// Whether two ways to draw a thing come to the same pixels, some of them not blank.
+fn alike(table: impl Fn() -> TableState, ours: fn(&Drawn) -> El, before: fn(&Drawn) -> El) {
+    for scale in [1.0, 2.0] {
+        let [ours, before] = [ours, before].map(|draw| {
+            let mut rt = drawn(&PHANTOM, table(), scale, draw);
+            rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec()
+        });
+        assert!(before.chunks(4).any(|p| p != &before[..4]), "something is drawn");
+        assert!(ours == before, "at {scale}");
+    }
+}
+
+/// Titles that fit, one that's cut, at either end.
+fn columns() -> Vec<TableColumn> {
+    vec![
+        TableColumn::new("name", "Name").flex(1.0).sortable().resizable(false),
+        TableColumn::new("progress", "Progress").width(60.0).sortable().resizable(false),
+        TableColumn::new("size", "Size").width(84.0).align(Align::End).sortable().resizable(false),
+        TableColumn::new("peers", "Peers").width(60.0).align(Align::End).sortable().resizable(false),
+    ]
+}
+
+fn empty() -> Table<Drawn> {
+    Table::new(|s: &Drawn| &s.table, |s: &mut Drawn| &mut s.table, |_: &Drawn| 0, |_: &Drawn, _| Cow::Borrowed(""))
+}
+
+/// Rune-kit draws a header by itself as it did before the titles were texts of the look.
+#[test]
+fn phantoms_column_titles_are_the_tables_own() {
+    for sorted in [None, Some(("size", SortDir::Ascending)), Some(("peers", SortDir::Descending)), Some(("progress", SortDir::Ascending))] {
+        let table = || {
+            let mut table = TableState::new();
+            if let Some((column, dir)) = sorted {
+                table.set_sort(column, dir);
+            }
+            table
+        };
+        alike(
+            table,
+            |s| s.ui.table(s, &s.table, empty(), columns()),
+            |s| {
+                let clear = rune::Color::TRANSPARENT;
+                let style = TableStyle { selected: clear, stripe: clear, ..TableStyle::from_kit(s.ui.tokens()) };
+                let table = columns().into_iter().fold(empty(), Table::column);
+                table.style(style).cursor_outline(false).build(s, s.ui.tokens()).no_focus_ring()
+            },
+        );
+    }
+}
+
+#[test]
+fn phantoms_speeds_are_its_figures() {
+    alike(
+        TableState::new,
+        |s| row().gap(8.0).child(s.ui.speed(Way::Down, Some("68.0 MiB/s"))).child(s.ui.speed(Way::Up, None)),
+        |s| {
+            let figure = |t: &str| s.ui.text(Role::Value, t).column().in_cell();
+            row().gap(8.0).child(figure("68.0 MiB/s")).child(figure("–"))
+        },
+    );
+}
+
+/// Grey is what's off, in either list's row: every kind of text, but an error's red stays.
+#[test]
+fn a_row_thats_off_is_grey() {
+    let base = ui(&THIEVES);
+    for (ground, grey) in [(Ground::Panel, palette::off_text()), (Ground::Chosen, palette::off_on_red())] {
+        let on = base.on(ground);
+        let off = on.off(true);
+        for role in [Role::Text, Role::Value, Role::Status] {
+            assert_ne!(on.text(role, "Off").ink(), grey);
+            assert_eq!(off.text(role, "Off").ink(), grey, "{role:?} on {ground:?}");
+            assert_eq!(off.text(role, "Off").tone(Tone::Error).ink(), on.text(role, "Off").tone(Tone::Error).ink());
+        }
+        assert!(off.on(Ground::Raised).is_off(), "whatever is drawn on");
+    }
+    let phantom = ui(&PHANTOM);
+    let ink = |ui: &Ui| ui.text(Role::Text, "Off").ink();
+    assert_eq!(ink(&phantom.off(true)), ink(&phantom), "Phantom's name stays as it is");
+}
+
+/// Where the element whose path ends with `path` is.
+fn rect(rt: &Runtime<Phantom>, path: &str) -> [f32; 4] {
+    let found = rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(path));
+    found.unwrap_or_else(|| panic!("no {path}")).rect
+}
+
+/// Where a row's cell is. The row's place is keyed as its content is, so its key is there twice.
+fn cell(rt: &Runtime<Phantom>, list: &str, row: u32, column: &str) -> [f32; 4] {
+    let row = format!("{list}/viewport/rows/{row}/");
+    let found = rt.elements().into_iter().find(|e| !e.exiting && e.path.contains(&row) && e.path.ends_with(&format!("/{column}")));
+    found.unwrap_or_else(|| panic!("no {column} in {row}")).rect
+}
+
+/// How much of the window there is in `color`, of all of it, from 0 to 1.
+fn share(rt: &mut Runtime<Phantom>, [x, y, w, h]: [f32; 4], color: rune::Color) -> f32 {
+    let shot = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+    let pixels = shot.rgba();
+    let (width, scale) = (shot.size().0 as usize, shot.size().0 as f32 / rect(rt, "kit-root")[2]);
+    let px = |v: f32| (v * scale).round() as usize;
+    let hex = u32::from_str_radix(&color.hex()[1..7], 16).expect("a color").to_be_bytes();
+    let near = |p: &[u8]| hex[1..].iter().zip(p).all(|(a, b)| a.abs_diff(*b) < 12);
+    let at = (px(y)..px(y + h)).flat_map(|y| (px(x)..px(x + w)).map(move |x| (y * width + x) * 4));
+    let (mut all, mut found) = (0, 0);
+    for at in at {
+        all += 1;
+        found += usize::from(near(&pixels[at..at + 3]));
+    }
+    found as f32 / all as f32
+}
+
+/// An album, its second file off, both half there.
+fn album(style: &'static dyn Style) -> Runtime<Phantom> {
+    let files = (0..3).map(|index| proto::File {
+        original: None,
+        index,
+        path: format!("{index:02} Track.flac").into(),
+        size_bytes: 4 << 20,
+        progress_bytes: Some(2 << 20),
+        priority: if index == 1 { proto::Priority::Off } else { proto::Priority::Normal },
+        missing: false,
+        mismatched: false,
+        on_disk: true,
+        too_big: None,
+    });
+    let content = Content { size_bytes: 8 << 20, full_size_bytes: 12 << 20, progress_bytes: Some(4 << 20) };
+    let t = TorrentInfo { content: Some(content), ..torrent(1, "Album") };
+    let mut rt = in_style_with(style, MemoryService::new().with_torrents(vec![t]).with_files(1, files.collect()));
+    rt.update(|s, _| s.table.select("1"));
+    for _ in 0..3 {
+        settle(&mut rt);
+    }
+    rt
+}
+
+#[test]
+fn an_off_files_bar_is_grey() {
+    let mut rt = album(&THIEVES);
+    for (file, off) in [(0, false), (1, true)] {
+        let at = cell(&rt, "files", file, "progress");
+        for color in [palette::red(), palette::paper()] {
+            assert_eq!(share(&mut rt, at, color) < 0.001, off, "file {file}, {color:?}");
+        }
+        assert_eq!(share(&mut rt, at, palette::off_text()) > 0.05, off, "file {file}");
+    }
+    rt.update(|s, _| s.pane.files.select("1"));
+    settle(&mut rt);
+    settle(&mut rt);
+    let at = cell(&rt, "files", 1, "progress");
+    assert!(share(&mut rt, at, palette::off_text()) > 0.05, "as grey on the red band");
+    assert_eq!(share(&mut rt, at, palette::deep_red()), 0.0);
+}
+
+/// Down and up at once, one of them the chosen row.
+fn busy(down: u64) -> Runtime<Phantom> {
+    let t = |id, name| TorrentInfo { download_bytes_per_sec: down, upload_bytes_per_sec: 3 << 19, ..torrent(id, name) };
+    let idle = TorrentInfo { status: Status::Paused, download_bytes_per_sec: 0, ..torrent(3, "Idle") };
+    let mut rt = in_style_with(&THIEVES, MemoryService::new().with_torrents(vec![t(1, "One"), t(2, "Two"), idle]));
+    rt.update(|s, _| s.table.select("2"));
+    settle(&mut rt);
+    settle(&mut rt);
+    rt
+}
+
+#[test]
+fn a_speed_lies_on_its_plate_but_on_the_red_band() {
+    let mut rt = busy(68 << 20);
+    for (id, plates) in [(1, [true, false, false, true]), (2, [false; 4]), (3, [false; 4])] {
+        for (i, (column, color)) in
+            [("down", palette::speed_down()), ("down", palette::speed_up()), ("up", palette::speed_down()), ("up", palette::speed_up())]
+                .into_iter()
+                .enumerate()
+        {
+            let at = cell(&rt, "table", id, column);
+            assert_eq!(share(&mut rt, at, color) > 0.1, plates[i], "torrent {id}, {column}, {color:?}");
+        }
+    }
+    let totals = rect(&rt, "/totals");
+    assert_eq!(share(&mut rt, totals, palette::speed_down()), 0.0, "none in the status bar");
+}
+
+/// The widest speed is whole on its plate, which stays off the size before it.
+#[test]
+fn the_widest_speed_fits_on_its_plate() {
+    for (down, words) in [((1 << 30) - (100 << 10), "1023.9 MiB/s"), (100 << 20, "100.0 MiB/s")] {
+        let rt = busy(down);
+        let elements = rt.elements();
+        let speed = elements
+            .iter()
+            .find(|e| e.path.contains("rows/1/") && e.path.contains("/down/") && e.text.as_deref() == Some(words))
+            .expect(words);
+        let plate = elements[speed.parent.expect("a plate")].rect;
+        assert!(!speed.text_cut, "{words} is cut: {:?} on {plate:?}", speed.rect);
+        let size = elements
+            .iter()
+            .filter(|e| e.path.contains("rows/1/") && e.path.contains("/size/") && e.text.is_some())
+            .map(|e| e.rect[0] + e.rect[2])
+            .fold(0.0, f32::max);
+        assert!(plate[0] - size > 2.5, "{words}: the plate starts at {}, the size ends at {size}", plate[0]);
+    }
+}
+
+/// Wider titles leave Name the room for a common name, with every column there.
+#[test]
+fn a_common_name_is_whole_beside_every_column() {
+    let t = TorrentInfo { download_bytes_per_sec: 20 << 20, ..torrent(1, "Big Buck Bunny (2008)") };
+    let mut rt = in_style_with(&THIEVES, MemoryService::new().with_torrents(vec![t]));
+    rt.set_viewport((960.0, 600.0), 2.0);
+    settle(&mut rt);
+    settle(&mut rt);
+    rect(&rt, "table/header/eta");
+    let elements = rt.elements();
+    let name = elements.iter().filter(|e| !e.exiting && e.path.contains("table/viewport/rows/1/") && e.path.contains("/name"));
+    let words: Vec<_> = name.filter_map(|e| e.text.as_deref()).collect();
+    assert!(!words.is_empty() && !words.iter().any(|w| w.contains('…')), "{words:?}");
+}
+
+/// In both lists, at any width, each title is whole, sorted by or not.
+#[test]
+fn the_column_titles_are_whole() {
+    let mut rt = album(&THIEVES);
+    let lists = [
+        ("table", &["name", "progress", "status", "size", "down", "up", "peers", "eta"][..]),
+        ("files", &["path", "progress", "size", "priority"]),
+    ];
+    for (width, shown) in [(640.0, 3), (960.0, 8)] {
+        rt.set_viewport((width, 600.0), 2.0);
+        for (list, columns) in lists {
+            for sorted in columns {
+                rt.update(|s, _| if list == "table" { &mut s.table } else { &mut s.pane.files }.set_sort(*sorted, SortDir::Descending));
+                settle(&mut rt);
+                settle(&mut rt);
+                let elements = rt.elements();
+                let (mut drawn, mut end) = (0, f32::MIN);
+                for column in columns {
+                    let header = format!("{list}/header/{column}");
+                    let Some(cell) = elements.iter().find(|e| !e.exiting && e.path.ends_with(&header)) else { continue };
+                    drawn += 1;
+                    let letters: Vec<_> = elements.iter().filter(|e| e.path.contains(&header) && e.text.is_some()).collect();
+                    assert!(letters.len() > 1, "{header}: in letters of its own");
+                    // Sorted, it may start in the padding of the column before, clear of its title.
+                    let before = end;
+                    for letter in letters {
+                        let [x, _, w, _] = letter.rect;
+                        end = end.max(x + w);
+                        let inside = x > before + 2.0 && x + w <= cell.rect[0] + cell.rect[2];
+                        assert!(!letter.text_cut && inside, "{header}, by {sorted}, {width} wide: {:?}", letter.text);
+                    }
+                }
+                assert!(drawn >= columns.len().min(shown), "{list} at {width}: {drawn}");
+            }
+        }
+    }
+}
+
+/// In both lists, in every style, at any width and sorted by any column, a title lies on the edge its column's
+/// content does, and the column is as wide in a row as in the header: a row has only stepped to the right.
+#[test]
+fn each_column_title_lies_on_its_columns_edge() {
+    // The furthest a row stands from the list's edge at rest.
+    const STEP: f32 = 7.0;
+    let lists = [
+        ("table", 1..2, &["name", "progress", "status", "size", "down", "up", "peers", "eta"][..]),
+        ("files", 0..3, &["path", "progress", "size", "priority"]),
+    ];
+    for style in every_style() {
+        let mut rt = album(style);
+        let ui = ui(style);
+        let (pad, step) = (ui.spacing().cell_pad, ui.spacing().row_step.min(STEP));
+        for width in [640.0, 960.0] {
+            rt.set_viewport((width, 600.0), 2.0);
+            for (list, rows, columns) in &lists {
+                for sorted in std::iter::once(None).chain(columns.iter().map(Some)) {
+                    rt.update(|s, _| {
+                        let shown = if *list == "table" { &mut s.table } else { &mut s.pane.files };
+                        match sorted {
+                            Some(column) => shown.set_sort(*column, SortDir::Descending),
+                            None => shown.clear_sort(),
+                        }
+                    });
+                    settle(&mut rt);
+                    settle(&mut rt);
+                    let elements = rt.elements();
+                    let shown =
+                        |column: &&&str| elements.iter().any(|e| !e.exiting && e.path.ends_with(&format!("{list}/header/{column}")));
+                    let shown: Vec<_> = columns.iter().filter(shown).collect();
+                    assert!(shown.len() > 3, "{list} at {width}: {shown:?}");
+                    for column in shown {
+                        let what = format!("{list}/{column}, by {sorted:?}, {width} wide, in {}", style.id());
+                        let header = format!("{list}/header/{column}");
+                        let [x, _, w, _] = rect(&rt, &header);
+                        if *list == "table" {
+                            let [grip, _, wide, _] = rect(&rt, &format!("grips/{column}"));
+                            assert!((grip - x).abs() < 0.1 && (wide - w).abs() < 0.1, "{what}: its grip is at {grip}, {wide} wide");
+                        }
+                        let title = elements.iter().filter(|e| !e.exiting && e.path.contains(&format!("{header}/inner")));
+                        let title = title.filter(|e| e.text.is_some() || e.path.ends_with("/sort")).map(|e| e.rect);
+                        let (from, to) = title.fold((f32::MAX, f32::MIN), |(from, to), r| (from.min(r[0]), to.max(r[0] + r[2])));
+                        let at_end = matches!(*column, "size" | "down" | "up" | "peers" | "eta");
+                        let off = if at_end { to - (x + w - pad) } else { from - (x + pad) };
+                        // A boxed letter stands a little inside its box.
+                        assert!(off.abs() < 2.0, "{what}: the title is {off} off the header's edge");
+                        for row in rows.clone() {
+                            let [cell, _, wide, _] = cell(&rt, list, row, column);
+                            assert!((wide - w).abs() < 0.1, "{what}: {w} wide in the header, {wide} in row {row}");
+                            let stepped = cell - x;
+                            assert!((-0.1..=step + 0.1).contains(&stepped), "{what}: row {row} is {stepped} off its title");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The band runs under all of a list's titles, and the sort mark is as black as they are.
+#[test]
+fn the_column_titles_lie_on_a_band() {
+    let mut rt = album(&THIEVES);
+    // The mark's strokes are thinner than a pixel of a plain screen.
+    rt.set_viewport((960.0, 600.0), 2.0);
+    settle(&mut rt);
+    let header = |list: &str| format!("{list}/header");
+    let marked = |rt: &mut Runtime<Phantom>| {
+        let at = rect(rt, "table/header/size/inner/sort");
+        share(rt, at, palette::black())
+    };
+    for list in ["table", "files"] {
+        let at = rect(&rt, &header(list));
+        let on_band = share(&mut rt, at, palette::paper());
+        assert!(on_band > 0.6, "{list}: {on_band}");
+    }
+    rt.update(|s, _| s.table.set_sort("size", SortDir::Ascending));
+    settle(&mut rt);
+    settle(&mut rt);
+    assert!(marked(&mut rt) > 0.0, "the mark shows");
+}
+
+/// The header is heard as the table says it, once, and never its letters.
+#[test]
+fn a_column_is_heard_by_its_title() {
+    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+        let mut rt = album(style);
+        rt.update(|s, _| s.table.set_sort("status", SortDir::Ascending));
+        settle(&mut rt);
+        let heard = rt.accessibility_json().to_string();
+        for title in ["Status", "Priority"] {
+            assert_eq!(heard.matches(&format!("\"{title}\"")).count(), 1, "{title} in {}: {heard}", style.id());
+        }
+    }
+}

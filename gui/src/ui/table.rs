@@ -3,17 +3,21 @@
 //! from here too.
 
 use client::display::Sentence;
-use rune::{Align, El, icon, row};
+use rune::{Align, El, el, icon, row};
 
-use rune_kit::TableStyle;
 pub use rune_kit::{Cell, Table, TableColumn};
+use rune_kit::{TableState, TableStyle};
 
+use super::backdrop::Backing;
 use super::{Button, Cut, Icon, Role, Text, Tone, Ui, note_words};
 
 /// The toggle button's size: compact, so a row keeps its height.
 pub(crate) const TOGGLE_BUTTON: (f32, f32) = (24.0, 20.0);
 /// How much of the toggle shows while it is disabled, as the kit's neutral button does.
 pub(super) const DISABLED: f32 = 0.5;
+
+/// The ids of the empty columns at a table's left and right ends ([`Ui::table`]): a screen's cell there is empty.
+pub const TABLE_ROOM: [&str; 2] = ["room-left", "room-right"];
 
 impl Text<'_> {
     /// As a table's cell shows it: one line, its end cut where the column is narrower, whole on hover.
@@ -27,12 +31,38 @@ impl Ui {
     /// style draws ([`Ui::highlight`], from the table's [`Table::row`]): the table draws no fill,
     /// tint or outline of its own on them. The selected row shows where the focus is, so the table
     /// has no ring of its own: its panel's edge would clip it to a line along the top.
-    pub fn table<S: 'static>(&self, s: &S, table: Table<S>) -> El {
+    ///
+    /// It has `columns`, their titles the look's texts ([`Role::Column`]) over the look's background for them
+    /// ([`Backing::Header`]), as `state`, the table's, says it's sorted. The rest of a header is the table's:
+    /// the sort mark, in the titles' ink, its press, and what a screen reader hears.
+    ///
+    /// Where the look leaves room past the list's edges or steps its rows, an empty column at each end
+    /// ([`TABLE_ROOM`]) is that room, in the header and in every row, so both divide the same width.
+    pub fn table<S: 'static>(&self, s: &S, state: &TableState, mut table: Table<S>, columns: impl IntoIterator<Item = TableColumn>) -> El {
+        let [left, right] = self.table_ends();
+        let end =
+            |id: &str, width: f32| (width > 0.0).then(|| TableColumn::new(id, "").width(width).min(width).max(width).resizable(false));
+        for column in end(TABLE_ROOM[0], left).into_iter().chain(columns).chain(end(TABLE_ROOM[1], right)) {
+            if !column.title().is_empty() {
+                let title = self.text(Role::Column, column.title());
+                let sorted = state.sort().is_some_and(|(by, _)| by == column.id());
+                let title = if sorted { title } else { title.quiet() };
+                let title = title.in_cell().a11y_hidden();
+                // The mark goes after the title, which moves over the padding before it.
+                let over = sorted && column.alignment() == Align::End && self.sets_wider(column.title());
+                table = table.header_el(column.id(), if over { title.ml(-Self::SORT_MARK) } else { title });
+            }
+            table = table.column(column);
+        }
         let clear = rune::Color::TRANSPARENT;
-        let style = TableStyle { selected: clear, stripe: clear, ..self.table_style() };
+        let style = TableStyle { selected: clear, stripe: clear, text: self.text(Role::Column, "").ink(), ..self.table_style() };
         // Where the table reaches past its panel, the header's lines would too: it has none.
         let style = if self.table_room() > 0.0 { TableStyle { rule: clear, ..style } } else { style };
-        table.style(style).cursor_outline(false).build(s, &self.k).no_focus_ring()
+        let room = self.table_room();
+        let header = el().pin(Some(room), Some(0.0), Some(room), None).h(self.spacing.table_header);
+        let header = self.backdrop("table-header", Backing::Header, true, header);
+        let table = table.style(style).cursor_outline(false).build(s, &self.k).no_focus_ring();
+        table.child(header.paint_order(-1).inert().a11y_hidden())
     }
 
     /// How wide a table's room column is past each of its list's edges, where the look leaves room
@@ -46,10 +76,15 @@ impl Ui {
         if bleed > 0.0 { bleed.max(2.0 * self.spacing.cell_pad) } else { 0.0 }
     }
 
-    /// The room for the content of a row's cell in the column that takes what the others leave (Name, File),
-    /// `column` wide as laid out last: less the cell's padding, and what the style's rows step by.
+    /// How wide the empty column at each end of a table is ([`Ui::table`]): the room past the list's edge, and at the
+    /// right the room its rows step into ([`crate::style::Spacing::row_step`]). None where it's 0.
+    pub fn table_ends(&self) -> [f32; 2] {
+        [self.table_room(), self.table_room() + self.spacing.row_step]
+    }
+
+    /// The room for a cell's content in a column `column` wide as laid out last: less the cell's padding.
     pub fn cell_room(&self, column: f32) -> f32 {
-        column - 2.0 * self.spacing.cell_pad - self.spacing.row_step
+        column - 2.0 * self.spacing.cell_pad
     }
 
     /// The kit's table style, with the look's row and header heights and cell padding.
@@ -70,11 +105,30 @@ impl Ui {
 
     /// The room a header's sort mark takes beside its title.
     const SORT_MARK: f32 = 16.0;
+    /// The least between a title that makes room for its sort mark and the title before it.
+    const TITLE_GAP: f32 = 3.0;
 
     /// How wide a column's header is with its sort mark, padding included.
     pub fn header_width(&self, title: &str) -> f32 {
-        let style = self.table_style();
-        rune::text::measure(title, &[], style.header_font, None).0 + 2.0 * style.cell_pad + Self::SORT_MARK
+        self.text(Role::Column, title).width() + 2.0 * self.spacing.cell_pad + Self::SORT_MARK
+    }
+
+    /// Whether the look sets a column's `title` wider than Phantom's letters, which columns' own widths are for.
+    fn sets_wider(&self, title: &str) -> bool {
+        let phantom = rune::text::measure(title, &[], self.table_style().header_font, None).0;
+        self.text(Role::Column, title).width() > phantom
+    }
+
+    /// How wide `column` is until it's dragged: `own`, or what its title takes in a look that sets it wider.
+    /// At the end of its column a title moves over the padding before it for the sort mark, its own and that of
+    /// the column before ([`Ui::table`]), so there the mark takes only what the two don't have.
+    pub fn column_width(&self, column: &TableColumn, own: f32) -> f32 {
+        if !self.sets_wider(column.title()) {
+            return own;
+        }
+        let over =
+            if column.alignment() == Align::End { (2.0 * self.spacing.cell_pad - Self::TITLE_GAP).min(Self::SORT_MARK) } else { 0.0 };
+        own.max((self.header_width(column.title()) - over).ceil())
     }
 
     /// What a drag moves a column by, over its header cell: clear, tinted on hover and while its

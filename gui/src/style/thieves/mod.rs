@@ -24,6 +24,7 @@ mod paper;
 mod progress;
 mod shapes;
 mod slabs;
+mod speed;
 mod stars;
 mod surface;
 mod tabs;
@@ -43,6 +44,10 @@ use std::rc::Rc;
 use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
 use super::{Built, PowerSaving, Spacing, Style, phantom};
 use crate::ui::{BlockOverrides, Ground, Grounds, Tokens};
+
+/// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
+/// and need the rest.
+const CELL_PAD: f32 = 8.0;
 
 /// When the stars, the bars' stripes and arrows and a button's drift stand still (#1439).
 pub const POWER_SAVING: &str = "power-saving";
@@ -104,6 +109,7 @@ impl Style for Thieves {
                 either: Some(two_words::either()),
                 highlight: Some(Rc::new(highlight::highlight)),
                 progress_bar: Some(Rc::new(progress::bar)),
+                speed: Some(Rc::new(speed::speed)),
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
                 surface: Some(surface::block()),
                 text: Some(text::block()),
@@ -131,6 +137,7 @@ impl Style for Thieves {
                 foot: 10.0,
                 page_top: 12.0,
                 card_gap: 9.0,
+                cell_pad: CELL_PAD,
                 row_step: highlight::ROW_STEP,
                 join_cell: button::JOIN,
                 field_text: field::TEXT,

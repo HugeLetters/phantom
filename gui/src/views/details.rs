@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, Cut, Ground, PanelPlace, Place, ProgressData, Role, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
+use crate::ui::{Bar, Cut, Ground, PanelPlace, Place, ProgressData, Role, TABLE_ROOM, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,10 +150,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     let header = match shape.header {
         Header::Whole => {
             // The name's line: the size (and Off) whole, the name in what it leaves.
-            let side = display::app::size_and_off(t.content.as_ref());
-            let side = ui.text(Role::Value, &side).quiet();
-            let side_width = side.width();
-            let side = side.build().key("details-side");
+            let (side, side_width) = size_and_off(ui, t);
             let gap = || el().grow(1.0).min_w(ui.spacing().s7);
             let first = row()
                 .w_full()
@@ -197,8 +194,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             let tabs_room = if collapsed { 0.0 } else { label("Files") + label("Info") + 3.0 * ui.spacing().tabs_gap };
             let room = room - tabs_room;
             let name_room = (room * 0.45).max(120.0);
-            let size = size_label(t);
-            let size = ui.text(Role::Value, &size).quiet();
+            let (size, size_width) = size_and_off(ui, t);
             let dot = ui.text(Role::Detail, "·");
             // The rename field's box reaches the field's text inset past the name, and its
             // frame the style's margin past that: the size starts no nearer.
@@ -207,12 +203,12 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             // takes all the name's cap leaves, and Rune cuts it again where that's too much.
             let path_room = if reach.lead > 0.0 {
                 let name = ui.text(Role::Name, name).large().cut(Cut::Middle).room(name_room).width();
-                let beside = name + further.max(0.0) + size.width() + dot.width() + 3.0 * ui.spacing().s4;
+                let beside = name + further.max(0.0) + size_width + dot.width() + 3.0 * ui.spacing().s4;
                 (room - beside).min(room - name_room)
             } else {
                 room - name_room
             };
-            let (size, dot) = (size.build().key("details-side"), dot.build());
+            let dot = dot.build();
             let name = heading(name_room, true);
             let name = if further > 0.0 { name.mr(further) } else { name };
             let line = row()
@@ -259,6 +255,28 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         PaneTab::Info => info(ui, t),
     };
     col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0))
+}
+
+/// How large the torrent is, and how much of it is off where some is, that half as what's off ([`Ui::off`]);
+/// and how wide that is.
+fn size_and_off(ui: &Ui, t: &TorrentInfo) -> (El, f32) {
+    let all = size_label(t);
+    let whole = ui.text(Role::Value, &all).quiet();
+    let width = whole.width();
+    let greyed = ui.off(true);
+    let side = match all.split_once(" · ") {
+        // Apart only in a look that draws what's off its own way.
+        Some((size, off)) if greyed.text(Role::Value, off).quiet().ink() != whole.ink() => {
+            let off = format!("· {off}");
+            let (size, off) = (ui.text(Role::Value, size).quiet(), greyed.text(Role::Value, &off).quiet());
+            // The space between them in one text.
+            let space = width - size.width() - off.width();
+            let halves = [size, off].map(|half| half.build().a11y_hidden());
+            row().w(width).items_baseline().gap(space).children(halves).label(all.clone())
+        }
+        _ => whole.build(),
+    };
+    (side.key("details-side"), width)
 }
 
 /// The rename field (#331), in place of the header's name, with a box of its own. The name's place
@@ -406,37 +424,33 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     s.mounted.offer(crate::commands::OnFiles::ALL);
     let cui = ui.clone();
     let rui = ui.clone();
-    // The room past the list's edges, where the look's style draws past them: an empty column
-    // each side, outside the pane, as the torrent list has.
-    let bleed = ui.table_room();
-    let room = |id: &str| TableColumn::new(id, "").width(bleed).min(bleed).max(bleed).resizable(false);
-    let mut table = Table::new(
+    let table = Table::new(
         |s: &Phantom| &s.pane.files,
         |s: &mut Phantom| &mut s.pane.files,
         |s: &Phantom| s.pane.details.as_ref().map_or(0, |d| d.files.len()),
         |s: &Phantom, i| Cow::Owned(files(s)[i].index.to_string()),
     )
     .name("Files");
-    if bleed > 0.0 {
-        table = table.column(room(ROOM_LEFT));
-    }
-    table = table
-        .column(TableColumn::new("path", "File").flex(3.0).min(160.0).sortable())
-        .column(TableColumn::new("progress", "Progress").width(150.0).min(110.0).max(260.0).sortable())
-        .column(TableColumn::new("size", "Size").width(84.0).min(70.0).align(Align::End).sortable())
-        .column(TableColumn::new("priority", "Priority").width(72.0).min(60.0).sortable());
-    if bleed > 0.0 {
-        table = table.column(room(ROOM_RIGHT));
-    }
+    let column = |column: TableColumn, own: f32| {
+        let width = ui.column_width(&column, own);
+        column.width(width).sortable()
+    };
+    let columns = [
+        TableColumn::new("path", "File").flex(3.0).min(160.0).sortable(),
+        column(TableColumn::new("progress", "Progress"), 150.0).min(110.0).max(260.0),
+        column(TableColumn::new("size", "Size").align(Align::End), 84.0).min(70.0),
+        column(TableColumn::new("priority", "Priority"), 72.0).min(60.0),
+    ];
     let table = table
         .cell(move |s: &Phantom, i, column| {
             let f = &files(s)[i];
             let index = f.index;
             // What the row sits on.
             let plain = &cui;
-            let cui = plain.on(if s.pane.files.is_selected(&index.to_string()) { Ground::Chosen } else { plain.ground() });
+            let on = plain.on(if s.pane.files.is_selected(&index.to_string()) { Ground::Chosen } else { plain.ground() });
+            let cui = on.off(f.priority == Priority::Off);
             match column {
-                ROOM_LEFT | ROOM_RIGHT => plain.cell(el(), Align::Start),
+                room if TABLE_ROOM.contains(&room) => plain.cell(el(), Align::Start),
                 "path" if s.placing.rename.as_ref().is_some_and(|r| r.index == index && Some(r.id) == pane_id(s)) => {
                     cui.cell(file_rename_field(s, &cui), Align::Start)
                 }
@@ -507,7 +521,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         })
         // Double-click, or Return: Open, as in the torrent list.
         .on_open(|s: &mut Phantom, _, _| crate::model::opening::open_file(s));
-    let table = ui.table(s, table).chain_on_focus_change(|s: &mut Phantom, on, tx: &mut Tx| {
+    let table = ui.table(s, &s.pane.files, table, columns).chain_on_focus_change(|s: &mut Phantom, on, tx: &mut Tx| {
         s.screen.files_focus = ListFocus::new(on, tx.focus_visible());
         let row = s.pane.files.cursor().map(str::to_owned).or_else(|| files(s).first().map(|f| f.index.to_string()));
         if let Some(row) = row.filter(|_| s.screen.files_focus == ListFocus::Keyboard) {
@@ -522,6 +536,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         .min_h(0.0)
         .on_key(|s: &mut Phantom, ev: &rune::KeyEvent, tx: &mut Tx| shortcuts::on_file_key(s, ev, tx))
         .on_focus_within_change(|s: &mut Phantom, within, _: &mut Tx| s.screen.files_focused = within);
+    let bleed = ui.table_room();
     if bleed > 0.0 {
         // The table reaches the room past the pane each side; its own viewport, as wide, clips the
         // rows as they scroll.
@@ -530,11 +545,6 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         list.child(table.grow(1.0).min_h(0.0))
     }
 }
-
-/// The empty columns past the Files list's edges, where the look leaves room there
-/// ([`crate::style::Spacing::list_bleed`]).
-const ROOM_LEFT: &str = "room-left";
-const ROOM_RIGHT: &str = "room-right";
 
 /// The torrent whose files the pane shows.
 fn pane_id(s: &Phantom) -> Option<proto::TorrentId> {
@@ -597,8 +607,32 @@ enum Location {
 #[cfg(test)]
 mod tests {
     use proto::Halted::*;
+    use rune::{Env, Runtime, el};
 
-    use super::{Bar, file_bar};
+    use super::{Bar, Role, Ui, file_bar, size_and_off, size_label};
+
+    /// What's off is a text of its own beside the size, and in Phantom they look as the one text they were.
+    #[test]
+    fn phantoms_size_and_off_reads_as_one_text() {
+        let content =
+            |off: u64| proto::Content { size_bytes: 1_825_361_101, full_size_bytes: 1_825_361_101 + off, progress_bytes: Some(0) };
+        for (off, scale) in [(0, 1.0), (39_845_888, 1.0), (4_402_341_478, 2.0), (123, 2.0)] {
+            let t = proto::TorrentInfo { content: Some(content(off)), ..crate::tests::torrent(1, "Sintel") };
+            let [split, one] = [true, false].map(|split| {
+                let view = |(ui, t, split): &(Ui, proto::TorrentInfo, bool), _: &mut rune::Cx<_>| {
+                    let one = || ui.text(Role::Value, &size_label(t)).quiet().build();
+                    el().key("root").w_full().h_full().child(rune::row().child(if *split { size_and_off(ui, t).0 } else { one() }))
+                };
+                let state = (Ui::phantom(true), t.clone(), split);
+                let mut rt = Runtime::new(state, view, (300.0, 40.0), Env { system_dark: true, scale });
+                rt.frame(0.0);
+                rt.frame(1.0);
+                rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec()
+            });
+            assert!(split.chunks(4).any(|p| p != &split[..4]), "something is drawn");
+            assert!(split == one, "{off} off at {scale}");
+        }
+    }
 
     /// Under Files don't match and Missing files the files not at fault show an empty bar; every other
     /// bar is drawn as it is (Destination unavailable: the whole folder is at fault).
