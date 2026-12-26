@@ -3834,6 +3834,12 @@ impl ReferenceStateMachine for EngineModel {
             model.last_first = true;
             return <Self as ReferenceStateMachine>::preconditions(&model, step);
         }
+        // Of one file changed twice at once the engine sees only the last, unless its tick comes between.
+        if let Step::AtOnce(steps) = step
+            && steps.windows(2).any(|two| two[0].file().is_some() && two[0].file() == two[1].file())
+        {
+            return false;
+        }
         if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut model = model.clone();
             model.checks_held |= model.holds_checks_for(step);
@@ -6282,6 +6288,15 @@ cases::prop_state_machine! {
 /// its preconditions.
 fn replay(steps: &[Step]) {
     replay_with(steps, |_, _| ());
+}
+
+/// `cc 4158836f…`: the generator's two other files were one in a one-file pack, so with a tick between
+/// them the engine saw both changes, where the model sees only the last.
+#[test]
+fn one_file_isnt_changed_twice_at_once() {
+    let delete = Step::DeleteFile { pack: 1, file: 0 };
+    let twice = Step::AtOnce(vec![delete.clone(), delete]);
+    assert!(!EngineModel::preconditions(&Model::start([FILES, 1]), &twice));
 }
 
 /// Any priority, Off and Normal most often: High and Low only order what's downloaded.
