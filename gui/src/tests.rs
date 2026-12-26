@@ -1132,7 +1132,14 @@ fn the_status_bar_speeds_stay_put_when_an_action_runs() {
 fn texts(rt: &Runtime<Phantom>, key: &str) -> Vec<String> {
     // In a path Rune writes a key's own slash as %2F.
     let escaped = key.replace('/', "%2F");
-    rt.elements().into_iter().filter(|e| e.path.contains(key) || e.path.contains(&escaped)).filter_map(|e| e.text).collect()
+    rt.elements().into_iter().filter(|e| e.path.contains(key) || e.path.contains(&escaped)).filter_map(said).collect()
+}
+
+/// The words of an element that draws text, as a screen reader hears them: a sign is drawn as an icon, so the
+/// drawn text lacks its letter (#1434).
+fn said(e: rune::ElementInfo) -> Option<String> {
+    let text = e.text?;
+    Some(e.label.filter(|l| crate::ui::has_sign(l)).unwrap_or(text))
 }
 
 /// The album with its second file gone from disk, selected.

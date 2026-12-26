@@ -89,7 +89,7 @@ fn drawn<S: 'static>(rt: &Runtime<S>) -> Vec<(String, Vec<String>)> {
         } else {
             let below = format!("{}/", e.path);
             let label = elements.iter().find(|c| c.path.starts_with(&below) && c.key.as_deref() == Some("label"));
-            groups.last_mut().expect("a row under a heading").1.push(label.and_then(|c| c.text.clone()).expect("a label"));
+            groups.last_mut().expect("a row under a heading").1.push(label.and_then(|c| super::said(c.clone())).expect("a label"));
         }
     }
     groups

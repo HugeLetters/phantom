@@ -60,7 +60,7 @@ fn names(d: &Desk) -> Vec<String> {
         .map(|row| {
             let below = format!("{}/", row.path);
             let label = elements.iter().find(|c| c.path.starts_with(&below) && c.key.as_deref() == Some("label"));
-            label.and_then(|c| c.text.clone()).expect("a row has its name")
+            label.and_then(|c| super::said(c.clone())).expect("a row has its name")
         })
         .collect()
 }

@@ -118,9 +118,9 @@ mod tests {
             let (_, tall) = signed_size(said, font, Some(room as f32));
             assert_eq!(tall % 18.0, 0.0, "every line as tall as its words at {room}");
         }
-        let glued = signed_size("Mori → Phantom", font, None).0;
-        let (_, tall) = signed_size("Mori → Phantom", font, Some(glued - 1.0));
-        assert_eq!(signed_size("Mori → Phantom", font, Some(glued + 1.0)).1, 18.0);
-        assert!(tall >= 18.0);
+        // A room that holds "Mori →" after "Album" and not the word after the arrow.
+        let after = signed_size("Mori → Phantasmagoria", font, None).0;
+        let (widest, tall) = signed_size("Album Mori → Phantasmagoria", font, Some(after + 1.0));
+        assert_eq!((widest, tall), (after, 36.0), "the arrow keeps the words on both its sides");
     }
 }
