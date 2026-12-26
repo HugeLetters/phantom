@@ -148,6 +148,8 @@ pub(super) enum Held {
     Looking,
     /// It had it, or needs none.
     Looked,
+    /// It's done, and answered once what librqbit wrote is noted (`noting.rs`).
+    Done,
 }
 
 /// What the actor has under way off its own turn. The actor's loop reads the tasks' ends and what

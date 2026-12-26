@@ -55,7 +55,7 @@ pub(super) struct Looking {
     shown: bool,
     /// Something changed since it began: another follows it.
     again: bool,
-    /// What librqbit had written as it began: their notes are kept by it.
+    /// What librqbit had written as it began, if it ran: their notes are kept by it.
     wrote: Written,
 }
 
@@ -189,7 +189,7 @@ impl Actor {
         }
     }
 
-    /// Has torrent `id` looked at from now, for a step that starts or for what librqbit wrote before it stopped: one
+    /// Has torrent `id` looked at from now, for a step that starts, or as librqbit stopped: one
     /// under way is dropped. As [`Actor::ask_look`] else.
     pub(super) fn begin_anew(&mut self, id: TorrentId) -> Asking {
         if let Some(torrent) = self.torrents.get_mut(&id) {
@@ -376,8 +376,15 @@ impl Actor {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let (Seen::Last(look) | Seen::Shown(look)) = &torrent.seen else { return };
         let notes = &mut torrent.record.notes;
-        let same: BTreeSet<usize> =
-            wrote.files.iter().copied().chain(notes::unsettled(notes)).filter(|i| look.note(*i) == notes.get(i)).collect();
+        // The person may have changed them since it stopped.
+        let unnoted = torrent.lib.torrent().map(|handle| handle.unnoted()).unwrap_or_default();
+        let same: BTreeSet<usize> = wrote
+            .files
+            .iter()
+            .copied()
+            .chain(notes::unsettled(notes).filter(|i| !unnoted.contains(i)))
+            .filter(|i| look.note(*i) == notes.get(i))
+            .collect();
         if let Some(handle) = torrent.lib.torrent() {
             handle.kept(wrote, &same);
         }

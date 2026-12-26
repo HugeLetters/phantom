@@ -93,6 +93,7 @@ pub(super) mod landing;
 pub(super) mod letgo;
 mod looking;
 pub(super) mod moving;
+mod noting;
 mod opening;
 mod over;
 mod recheck;
@@ -348,6 +349,8 @@ pub(super) struct Actor {
     claims: BTreeMap<TorrentId, oneshot::Sender<()>>,
     /// The work under way off the actor's own turn, and what waits on it ([`Work`]).
     work: Work,
+    /// What librqbit wrote before it was stopped, being noted (`noting.rs`).
+    noting: tokio::task::JoinSet<noting::Noted>,
     /// The files being streamed (`streams.rs`).
     streams: Vec<streams::Open>,
     /// What tests hold and read in the actor ([`Hooks`]).
@@ -417,6 +420,8 @@ pub(super) struct Torrent {
     seen: Seen,
     /// The look at them under way.
     looking: Option<looking::Looking>,
+    /// What librqbit wrote before it was stopped is being noted (`noting.rs`).
+    noting: Option<super::job::Job>,
     /// How its drive takes names, as last asked.
     pub(super) names: Names,
     /// Its seeding round, counted at each poll.
@@ -641,6 +646,7 @@ impl Actor {
             places: places::Rules::default(),
             claims: BTreeMap::new(),
             work,
+            noting: Default::default(),
             streams: Vec::new(),
             #[cfg(test)]
             hooks: Hooks { landing: landing.map(|(held, skips)| landing::Landing::new(held, skips)), ..Hooks::default() },
@@ -816,6 +822,12 @@ impl Actor {
                 }
                 _ = self.looks.recv_many(&mut came, looking::LAND_AT_ONCE), if lands => {
                     self.looks_landed(std::mem::take(&mut came)).await;
+                    self.run_steps().await;
+                }
+                Some(noted) = self.noting.join_next(), if !self.noting.is_empty() => {
+                    if let Ok(noted) = noted {
+                        self.noted(noted);
+                    }
                     self.run_steps().await;
                 }
                 _ = poll.tick(), if lands && self.polling() => self.poll_tick().await,
@@ -1152,6 +1164,12 @@ impl Actor {
                 // Each item a trashing moves is saved as it goes, as before the stop: a stop cut
                 // short (past its deadline, a power cut) still knows where it went.
                 Some((id, moved)) = self.work.went.recv(), if self.work.deleting() => self.went(id, moved),
+                Some(noted) = self.noting.join_next(), if !self.noting.is_empty() => {
+                    if let Ok(noted) = noted {
+                        self.noted(noted);
+                    }
+                    self.run_steps().await;
+                }
                 // A restart waits for a move's copy: what it copied still shows.
                 Some(copied) = self.work.copied.recv(), if !self.work.tasks.is_empty() => {
                     self.move_copied(copied).await;
@@ -1466,10 +1484,10 @@ impl Actor {
                     }
                 }
                 (lib::Do::Stop, Some(handle)) => {
-                    handle.stops(torrent.written());
+                    let wrote = torrent.written();
                     self.session.pause(&handle).await?;
-                    // What it wrote is done: their notes keep those files as a look finds them now (rule 10), which no
-                    // one waits for. Out of reach, the next size check says so.
+                    self.note_stopped(id, wrote);
+                    // For the list, as what it wrote is done. Out of reach, the next size check says so.
                     self.begin_anew(id);
                 }
                 (lib::Do::Priorities, Some(handle)) => {
@@ -2000,16 +2018,22 @@ impl Actor {
     /// them: as it's granted its files, and before each size check, which a write into a file set
     /// Off that isn't there may have made one for.
     fn note_made(&mut self, id: TorrentId) {
-        // With no info yet it has no file: what's recorded is of one of its hash removed before (`add_finished`).
-        let Some(torrent) = self.torrents.get_mut(&id).filter(|t| t.record.info.is_some()) else { return };
-        let made = self.factory.storage().take_made(&torrent.record.info_hash);
-        if made.is_empty() {
-            return;
+        let made = self.takes_made(id);
+        if !made.is_empty() {
+            self.refresh_notes(id, Notes::Of(made));
+            self.save();
         }
+    }
+
+    /// Notes Made the files Phantom made of torrent `id` since it last asked: which. What each keeps is the caller's to
+    /// ask the drive.
+    fn takes_made(&mut self, id: TorrentId) -> BTreeSet<usize> {
+        // With no info yet it has no file: what's recorded is of one of its hash removed before (`add_finished`).
+        let Some(torrent) = self.torrents.get_mut(&id).filter(|t| t.record.info.is_some()) else { return BTreeSet::new() };
+        let made = self.factory.storage().take_made(&torrent.record.info_hash);
         let files = made.keys().copied().collect();
         notes::made(&mut torrent.record.notes, made);
-        self.refresh_notes(id, Notes::Of(files));
-        self.save();
+        files
     }
 
     /// Rule 10's facts for torrent `torrent` added back where its files are now (its destination back, a
@@ -2879,6 +2903,7 @@ impl Torrent {
             look_owed: false,
             seen: Seen::Nothing,
             looking: None,
+            noting: None,
             names: Names::default(),
             unnoted: None,
             last_read: BTreeMap::new(),

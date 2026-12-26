@@ -676,6 +676,10 @@ impl Actor {
     /// `held` says how far it is with that. In a stop nothing waits: its files are looked at as it starts, for as long as
     /// anything is asked of a drive ([`Actor::look_as_it_stops`]).
     async fn start(&mut self, seq: u64, id: TorrentId, held: Held) {
+        if held == Held::Done {
+            let ended = self.end(seq, id, Over::Command);
+            return self.answer_step(ended, Outcome::Done(Ok(())));
+        }
         // A Delete a crash cut short goes on as it was decided.
         let deleting = self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, lifecycle::Phase::Deleting { .. }));
         let looks = !deleting && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id));
@@ -726,12 +730,13 @@ impl Actor {
     }
 
     /// Whether what runs on torrent `id`'s lane is held: librqbit samples its pieces, or its files are read or
-    /// opened before librqbit is given it, or a move a
+    /// opened before librqbit is given it, what librqbit wrote is being noted, or a move a
     /// start finishes moves it (one asked for is a step of the lane itself).
     fn holds(&self, id: TorrentId) -> bool {
         self.torrents.get(&id).is_some_and(|t| {
             matches!(t.lib, lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Opening(_))
                 || matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. })
+                || t.noting.is_some()
         })
     }
 
@@ -743,8 +748,13 @@ impl Actor {
 
     /// Starts what [`Actor::start`] held, whatever librqbit is doing: the service stops.
     pub(super) async fn start_held(&mut self) {
+        self.all_noted().await;
         for ((seq, id), held) in self.work.release_all() {
             self.progress.made();
+            if held == Held::Done {
+                self.start(seq, id, held).await;
+                continue;
+            }
             if held != Held::Looked && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id)) {
                 self.look_as_it_stops(id).await;
             }
@@ -787,6 +797,9 @@ impl Actor {
             What::Command(TorrentCommand::Replace { keep, asked }) => self.replace(id, seq, keep, asked).await,
             What::Command(command) => {
                 let answer = self.command(id, command).await;
+                if answer.is_ok() && self.torrents.get(&id).is_some_and(|t| t.noting.is_some()) {
+                    return self.work.hold(seq, id, Held::Done);
+                }
                 let ended = self.end(seq, id, Over::Command);
                 self.answer_step(ended, Outcome::Done(answer));
             }
@@ -794,6 +807,7 @@ impl Actor {
     }
 
     /// Why torrent `id`'s files can't be reached, if its drive doesn't answer now ([`files::sight`]).
+    #[track_caller]
     pub(super) fn silent(&self, id: TorrentId) -> Option<proto::Unavailable> {
         let destination = &self.torrents.get(&id)?.record.destination;
         // In its first seconds of silence it's still waited for, as at the start; past rule 3's limit it's out of reach.

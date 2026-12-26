@@ -26,8 +26,8 @@ pub struct Held {
 struct Seen {
     /// What it had of each file as its note was kept.
     had: Option<Vec<u64>>,
-    /// What it wrote before it was stopped, their notes not kept since.
-    unkept: Written,
+    /// The files not noted since it was stopped ([`Held::stopped`]).
+    unnoted: BTreeSet<usize>,
 }
 
 /// The files librqbit may have written into ([`Held::written`]), by index.
@@ -55,13 +55,12 @@ impl Held {
 
     /// The files librqbit may have written into since their notes were last kept ([`Held::kept`], rule 10): while it
     /// runs the torrent, each of `normal` (those it gets) it hasn't whole, or has more of than then, and each of `off`
-    /// (set Off) it has more of, a piece under way as it was set Off, finished since (rule 6); and those it wrote before
-    /// it stopped ([`Held::stops`]). What else it writes of a piece one set Off shares goes aside, or into a file it
+    /// (set Off) it has more of, a piece under way as it was set Off, finished since (rule 6). What else it writes of a piece one set Off shares goes aside, or into a file it
     /// makes, noted Made then.
     pub fn written(&self, normal: &BTreeSet<usize>, off: &BTreeSet<usize>) -> Written {
         self.baseline();
         let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut written = seen.unkept.clone();
+        let mut written = Written::default();
         let running = self.torrent.live().and_then(|_| self.reported());
         let (Some(now), Some(was)) = (running, seen.had.as_ref()) else { return written };
         let Ok(lens) = self.torrent.with_metadata(|m| m.file_infos.iter().map(|f| f.len).collect::<Vec<_>>()) else { return written };
@@ -78,7 +77,7 @@ impl Held {
     /// what [`Held::written`] compares with from now.
     pub fn kept(&self, written: &Written, files: &BTreeSet<usize>) {
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        seen.unkept.files.retain(|i| !files.contains(i));
+        seen.unnoted.retain(|i| !files.contains(i));
         for &i in files {
             if let (Some(was), Some(had)) = (seen.had.as_mut().and_then(|had| had.get_mut(i)), written.had.get(i)) {
                 *was = *had;
@@ -86,9 +85,14 @@ impl Held {
         }
     }
 
-    /// It's about to be stopped, having `written` these: said till their notes are kept, though it runs no more.
-    pub fn stops(&self, written: Written) {
-        self.seen.lock().unwrap_or_else(PoisonError::into_inner).unkept = written;
+    /// It was stopped, and `files` are to be noted as it left them.
+    pub fn stopped(&self, files: BTreeSet<usize>) {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner).unnoted.extend(files);
+    }
+
+    /// Those of [`Held::stopped`] whose notes weren't kept since: what's at their paths may be as a person left it.
+    pub fn unnoted(&self) -> BTreeSet<usize> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner).unnoted.clone()
     }
 
     /// What it has of each file, once librqbit says: not while it reads what it has (a check, or

@@ -105,6 +105,7 @@ impl Destination {
 /// anything, so a drive that isn't connected never gets a folder of its name on the internal disk.
 /// One whose drive doesn't answer ([`drives`](super::drives)) can't be opened: nothing is written to it or
 /// started on it.
+#[track_caller]
 pub fn unavailable(destination: &AbsolutePath) -> Option<Unavailable> {
     sight(destination).unwrap_or_else(|_| Some(Unavailable::CantOpen { path: destination.to_owned() }))
 }
@@ -119,6 +120,7 @@ pub fn feel(destination: &AbsolutePath) {
 
 /// [`unavailable`], or that its drive is [`Silent`](super::drives::Silent): asked on the drive's own
 /// thread, waited for only so long.
+#[track_caller]
 pub fn sight(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::drives::Silent> {
     let at = destination.to_owned();
     super::drives::ask(destination, move || reachable(&at))
@@ -126,6 +128,7 @@ pub fn sight(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::d
 
 /// [`sight`], waited for only [`Patience::glance`](super::drives::Patience::glance): what the start asks, which never waits
 /// for a drive.
+#[track_caller]
 pub fn glance(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::drives::Silent> {
     let at = destination.to_owned();
     super::drives::glance(destination, move || reachable(&at))

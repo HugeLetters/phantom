@@ -84,18 +84,21 @@ thread_local! {
 
 /// Runs `f`, a question to the drive `destination` is on, on that drive's thread: what it found, or
 /// [`Silent`] if the drive is stuck on an earlier one or doesn't answer this one within [`Patience::wait`].
+#[track_caller]
 pub fn ask<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
     put(destination, f, false, false)
 }
 
 /// [`ask`], waited for only [`Patience::glance`]: a question that takes longer leaves its drive [`Silent`], as
 /// one that takes [`Patience::wait`] does, from now.
+#[track_caller]
 pub fn glance<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
     put(destination, f, false, true)
 }
 
 /// [`ask`], but run though the drive is stuck, as soon as it isn't: no later question is answered before `f`
 /// returns.
+#[track_caller]
 pub fn ask_in_turn<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
     put(destination, f, true, false)
 }
@@ -126,6 +129,7 @@ fn send(drives: &mut HashMap<PathBuf, Drive>, drive: &Path, job: Job) {
     }
 }
 
+#[track_caller]
 fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static, in_turn: bool, glance: bool) -> Result<T, Silent> {
     if INSIDE.get() {
         return Ok(f());
@@ -178,7 +182,7 @@ fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'st
             }
             #[cfg(test)]
             if let Some(silenced) = silenced(&drive) {
-                silenced.waited_out.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                silenced.waited_out.lock().unwrap().push(std::panic::Location::caller().to_string());
             }
             let d = drives.get_mut(&drive).expect("its thread runs the question");
             let stuck = *d.stuck.get_or_insert(Stuck { since, asked });
@@ -287,6 +291,7 @@ pub fn name(destination: &Path) -> String {
 }
 
 /// How the drive of `folder` takes names, asked of it; as one that tells the least apart while it doesn't answer.
+#[track_caller]
 pub fn names(folder: &Path) -> Names {
     let at = folder.to_owned();
     ask(folder, move || {
@@ -302,7 +307,7 @@ fn drive_of(destination: &Path) -> PathBuf {
 }
 
 #[cfg(not(test))]
-fn patience(_: &Path) -> Patience {
+pub fn patience(_: &Path) -> Patience {
     PATIENCE
 }
 
@@ -319,7 +324,8 @@ struct Silenced {
     /// Stats and reads made off a drive's thread while it was silenced.
     outside: std::sync::atomic::AtomicUsize,
     /// Questions to it whose caller waited out its [`Patience::wait`].
-    waited_out: std::sync::atomic::AtomicUsize,
+    /// Where each was asked.
+    waited_out: Mutex<Vec<String>>,
     /// Stats and reads made of what's in the folder, while it answers too.
     looks: std::sync::atomic::AtomicUsize,
     /// The folder itself answers all the same ([`Silence::folder_answers`]).
@@ -365,7 +371,12 @@ impl Silence {
     /// How many questions held up their caller for the whole of [`Patience::wait`]: those found silent
     /// at once aren't counted.
     pub fn waited_out(&self) -> usize {
-        self.silenced.waited_out.load(std::sync::atomic::Ordering::SeqCst)
+        self.who_waited().len()
+    }
+
+    /// Where each of those was asked, for a test's message.
+    pub fn who_waited(&self) -> Vec<String> {
+        self.silenced.waited_out.lock().unwrap().clone()
     }
 
     /// How many stats and reads were made of what's in its folder, so none that only asks whether it can be reached.
@@ -413,7 +424,7 @@ fn silenced(path: &Path) -> Option<Arc<Silenced>> {
 }
 
 #[cfg(test)]
-fn patience(drive: &Path) -> Patience {
+pub fn patience(drive: &Path) -> Patience {
     silenced(drive).map_or(PATIENCE, |s| s.patience)
 }
 

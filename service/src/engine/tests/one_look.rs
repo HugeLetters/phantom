@@ -70,7 +70,7 @@ async fn a_file_deleted_among_many_on_a_slow_drive_is_noticed_and_holds_up_no_ot
     slow.engine.command(slow.elsewhere, TorrentCommand::Pause).await.unwrap();
     assert!(slow.drive.looks() - looks < FILES / 2, "the Pause waited for the look");
     wait_for(&slow.engine, slow.id, Status::MissingFiles).await;
-    assert_eq!(slow.drive.waited_out(), 0, "the engine waited for the drive");
+    assert_eq!(slow.drive.who_waited(), Vec::<String>::new(), "the engine waited for the drive");
     slow.engine.stop().await;
 }
 
@@ -197,7 +197,7 @@ async fn a_thousand_torrents_on_a_hung_drive_have_few_looks_at_a_time_and_hold_u
     assert!(asked.elapsed() < drives::PATIENCE.wait, "held up {:?}", asked.elapsed());
     let deleted = tokio::spawn(engine.command_later(one, TorrentCommand::Delete));
     assert!(eventually(20, || drive.held() == drives::LOOKS + 1).await, "the command's look waits behind the others");
-    assert_eq!(drive.waited_out(), 0, "the engine waited for the drive");
+    assert_eq!(drive.who_waited(), Vec::<String>::new(), "the engine waited for the drive");
     engine.stop().await;
     let _ = deleted.await.unwrap();
 }
