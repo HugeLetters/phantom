@@ -12,8 +12,8 @@
 //!                  --not any more--> dropped
 //! ```
 //!
-//! While a slice is asked, nothing starts the torrent or hands it a file (the gate says `Waits`), and no size
-//! check looks at its files: one still to be made isn't missing. Whatever else is to be done to it meanwhile
+//! While a slice is asked, nothing starts the torrent or hands it a file (the gate says `Waits`), and nothing is
+//! decided on its files: one still to be made isn't missing. Whatever else is to be done to it meanwhile
 //! (a Pause, a take-out, a Remove, the stop, or a file set Off that a slice still at it was asked for) drops the
 //! grant ([`Actor::drop_grant`]), which gives up its slice: from then on that makes no other file, and records only
 //! how it leaves the one it's at (`slots::Asked`). The actor not waiting any longer gives up nothing: a slice that
@@ -108,6 +108,10 @@ impl Actor {
             return Ok(false);
         }
         let Some(torrent) = self.torrents.get_mut(&id) else { return Ok(false) };
+        // It looks itself: what a look would find of files still to be made isn't what they are.
+        if torrent.granting.is_none() {
+            torrent.look_over();
+        }
         let Some(info) = &torrent.record.info else { return Ok(true) };
         let mut grant = match torrent.granting.take() {
             None => Grant::default(),
@@ -290,9 +294,9 @@ impl Actor {
     }
 
     /// Whether a size check of torrent `id` now would leave it as it is: its files are there, and its own.
-    fn looks_as_it_was(&self, id: TorrentId) -> bool {
+    fn looks_as_it_was(&mut self, id: TorrentId) -> bool {
+        let Some(seen) = self.take_look_now(id) else { return false };
         let Some(torrent) = self.torrents.get(&id) else { return false };
-        let Some(seen) = self.size_checked(id) else { return false };
         lifecycle::decide(&torrent.lifecycle, &Event::Observed(seen)).is_ok_and(|next| next == torrent.lifecycle)
     }
 }

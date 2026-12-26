@@ -32,6 +32,7 @@ mod hold;
 mod in_use;
 mod inside;
 mod job;
+mod look;
 mod machine;
 #[cfg(test)]
 mod model_tests;

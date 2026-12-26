@@ -328,7 +328,8 @@ async fn wait_for(engine: &Engine, id: u64, status: Status) {
 async fn size_checks(engine: &Engine, n: u64) {
     let done = engine.inspect(|a| a.size_checks).await;
     for _ in 0..2000 {
-        if engine.inspect(move |a| a.size_checks >= done + n).await {
+        // Its looks over too.
+        if engine.inspect(move |a| a.size_checks >= done + n && !a.torrents.values().any(|t| t.looks())).await {
             return;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -6609,6 +6610,7 @@ mod names;
 mod never_cut;
 mod notes;
 mod off_gone;
+mod one_look;
 mod open_files;
 mod oracle;
 mod padded;
@@ -6840,11 +6842,12 @@ async fn a_missing_file_set_off_and_put_back_before_a_check_keeps_its_pieces() {
     let bytes = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
-    // Right after a size check, so the next probe comes only after the check below starts.
-    size_checks(&engine, 1).await;
+    // As if the look that follows the Off were slower than the person.
+    engine.inspect(|a| a.hooks.letting_go_held = true).await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
     std::fs::write(&path, &bytes).unwrap();
     engine.command(id, TorrentCommand::Check).await.unwrap();
+    engine.inspect(|a| a.hooks.letting_go_held = false).await;
     until(&engine, id, |s| *s != Status::Checking).await;
     let added = librqbit_torrent(&engine, id).await;
     size_checks(&engine, 3).await;

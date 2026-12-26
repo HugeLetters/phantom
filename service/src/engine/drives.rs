@@ -7,7 +7,7 @@
 //! for none of it. Past that the drive is [`Silent`], and every
 //! later question to it is answered so at once, without running, until the stuck one returns: the
 //! drive holds up its caller once per silence, for at most that long. A question asked inside one runs
-//! where it is.
+//! where it is. [`look`] runs what may take long, beside that thread and a few at a time.
 //!
 //! A drive is what's mounted where a destination is ([`crate::platform::drive_at`]), or on the disk the
 //! system is on the destination itself. What a silent drive means is the
@@ -16,7 +16,7 @@
 //! [`Patience::unavailable_after`], and then finds the destination unavailable (rule 3).
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -187,6 +187,68 @@ fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'st
     }
 }
 
+/// Runs `f` on this thread as on a drive's own: what it asks is asked here.
+pub fn beside<T>(f: impl FnOnce() -> T) -> T {
+    let was = INSIDE.replace(true);
+    let found = f();
+    INSIDE.set(was);
+    found
+}
+
+/// How many looks at torrents' files go on at a time on a drive, in each lane ([`look`]).
+pub const LOOKS: usize = 4;
+
+/// The looks that wait their turn, by drive and lane, and how many go on. Gone once none does.
+static LOOKING: LazyLock<Mutex<HashMap<(PathBuf, bool), Looks>>> = LazyLock::new(Mutex::default);
+
+#[derive(Default)]
+struct Looks {
+    waiting: VecDeque<Job>,
+    going: usize,
+}
+
+/// Has `f`, a look that takes as long as it takes, run on a thread beside the drive's own, in turn: at most
+/// [`LOOKS`] go on at a time on the drive `destination` is on, and as many of those a command waits for (`awaited`),
+/// which so wait behind no others. What `f` asks is asked where it runs. The drive's own thread goes on answering,
+/// so it's silent only if a question of its own isn't answered. `f` mustn't panic.
+pub fn look(destination: &Path, awaited: bool, f: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    let lane = (drive_of(destination), awaited);
+    let mut looking = LOOKING.lock().unwrap();
+    let looks = looking.entry(lane.clone()).or_default();
+    if looks.going < LOOKS {
+        let at = lane.clone();
+        match std::thread::Builder::new().name("look".into()).spawn(move || look_in_turn(&at)) {
+            Ok(_) => looks.going += 1,
+            // Those that go on take it in turn.
+            Err(_) if looks.going > 0 => {}
+            Err(e) => {
+                looking.remove(&lane);
+                return Err(e);
+            }
+        }
+    }
+    looks.waiting.push_back(Box::new(f));
+    Ok(())
+}
+
+/// A look's thread: runs those that wait in `lane` until none does.
+fn look_in_turn(lane: &(PathBuf, bool)) {
+    INSIDE.set(true);
+    loop {
+        let mut looking = LOOKING.lock().unwrap();
+        let looks = looking.get_mut(lane).expect("there while one goes on");
+        let Some(next) = looks.waiting.pop_front() else {
+            looks.going -= 1;
+            if looks.going == 0 {
+                looking.remove(lane);
+            }
+            return;
+        };
+        drop(looking);
+        next();
+    }
+}
+
 /// A drive's thread: runs its questions one by one, and ends once none came for [`IDLE`].
 fn start(drive: PathBuf) -> mpsc::Sender<Job> {
     let (jobs, next) = mpsc::channel::<Job>();
@@ -260,6 +322,10 @@ struct Silenced {
     waited_out: std::sync::atomic::AtomicUsize,
     /// Stats and reads made of what's in the folder, while it answers too.
     looks: std::sync::atomic::AtomicUsize,
+    /// The folder itself answers all the same ([`Silence::folder_answers`]).
+    folder_answers: std::sync::atomic::AtomicBool,
+    /// How long each takes, however well it answers ([`Silence::slow`]).
+    slow: Mutex<Duration>,
 }
 
 /// A drive silenced under a path, for a test: answers again as it's dropped.
@@ -279,6 +345,21 @@ impl Silence {
     /// Lets it answer, or wait_if_silenced it again.
     pub fn answers(&self, answers: bool) {
         self.silenced.gate.hold(!answers);
+    }
+
+    /// Has the folder itself answer, as a server's remembered one does: only what's in it waits.
+    pub fn folder_answers(&self) {
+        self.silenced.folder_answers.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// How many wait on it now.
+    pub fn held(&self) -> usize {
+        self.silenced.gate.held()
+    }
+
+    /// Has every stat and read of it take `each`.
+    pub fn slow(&self, each: Duration) {
+        *self.silenced.slow.lock().unwrap() = each;
     }
 
     /// How many questions held up their caller for the whole of [`Patience::wait`]: those found silent
@@ -316,6 +397,8 @@ pub fn silence(folder: &Path, patience: Patience) -> Silence {
         outside: Default::default(),
         waited_out: Default::default(),
         looks: Default::default(),
+        folder_answers: Default::default(),
+        slow: Default::default(),
     });
     silenced.gate.hold(true);
     let mut at = vec![folder.to_owned()];
@@ -340,8 +423,16 @@ fn patience(drive: &Path) -> Patience {
 #[cfg(test)]
 pub fn wait_if_silenced(path: &Path) {
     let Some(silenced) = silenced(path) else { return };
-    if !SILENCED.lock().unwrap().iter().any(|(at, _)| at == path) {
+    let folder = SILENCED.lock().unwrap().iter().any(|(at, _)| at == path);
+    if !folder {
         silenced.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    let slow = *silenced.slow.lock().unwrap();
+    if !slow.is_zero() {
+        std::thread::sleep(slow);
+    }
+    if folder && silenced.folder_answers.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
     }
     if !INSIDE.get() {
         if silenced.gate.is_held() {

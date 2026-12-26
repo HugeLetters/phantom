@@ -146,10 +146,12 @@ _Avoid_: play (the player's), download
 
 **Size check**:
 Phantom's cheap, automatic look at a torrent's files: does each file it's getting still exist,
-with a plausible size? Reads no data; the file watcher and a regular sweep run it, and it's how
+with a plausible size? Reads no data; the file watcher, a regular sweep and a command about to act on
+them run it. It takes as long as the drive needs and holds up only that torrent's commands. It's how
 Missing files is noticed, and a file put at each missing one's path: that one is checked, and the
 gate judges whose it is, as at a start. A Check (a hash check, reading every piece) is the expensive one.
-_Avoid_: look, scan, quick check
+In the code, one pass over the files is a look.
+_Avoid_: scan, quick check
 
 ## The service itself
 

@@ -1695,7 +1695,8 @@ async fn an_edit_of_a_short_file_is_found_though_a_grant_lengthened_it_since() {
             old.command(id, TorrentCommand::Pause).await.unwrap();
             between.0.hold(false);
             settled(&old).await;
-            until_actor(&old, "its note's time is settled", move |a| !notes::unsettled(&a.torrents[&id].record.notes)).await;
+            until_actor(&old, "its note's time is settled", move |a| notes::unsettled(&a.torrents[&id].record.notes).next().is_none())
+                .await;
             len(&path).unwrap()
         };
         let short = paused_at(3 << 16).await;

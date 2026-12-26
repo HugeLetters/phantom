@@ -138,14 +138,30 @@ impl Actor {
         }
     }
 
-    /// Both ticks, the size checks' held at one of its looks.
+    /// Both ticks, the size checks' held at one of the files it looks at. Not held, what its looks find lands with it.
     async fn tick(&mut self, at_size_check: Option<(usize, Arc<files::Gate>)>) {
+        let lands = at_size_check.is_none();
         if self.polling() {
             self.poll_tick().await;
         }
         self.hooks.at_size_check = at_size_check;
         self.size_check_tick().await;
         self.hooks.at_size_check = None;
+        if lands {
+            self.land_looks().await;
+        }
+    }
+
+    /// Lands every look: whether there was any. They land before the rest, or after it, and are never counted, as when
+    /// librqbit is heard of decides how many there are.
+    async fn land_looks(&mut self) -> bool {
+        let mut landed = false;
+        while let Ok(looked) = self.looks.try_recv() {
+            self.looks_landed(vec![looked]).await;
+            self.run_steps().await;
+            landed = true;
+        }
+        landed
     }
 
     /// [`Message::Tick`]: what it starts is over once it's answered, and hasn't landed.
@@ -165,24 +181,33 @@ impl Actor {
 
     /// [`Message::Land`].
     pub(super) async fn land(&mut self, last: bool, inbox: &mut mpsc::Receiver<Message>) -> Landed {
-        self.jobs_over(inbox).await;
-        // The last first: what parked before what ran, each the last of its own.
-        if last && let Some(what) = self.land_parked(last).await {
-            return Landed::One(what);
-        }
-        if let Some(done) = self.work.tasks.first(last) {
-            let what = work::order(&done);
-            if let Some(end) = came_to(done) {
-                self.task_ended(Ok(end)).await;
+        loop {
+            self.jobs_over(inbox).await;
+            // The last first: a look late, past whatever else can land.
+            if !last && self.land_looks().await {
+                continue;
             }
-            return Landed::One(what);
-        }
-        if let Ok(copied) = self.work.copied.try_recv() {
-            self.move_copied(copied).await;
-            self.run_steps().await;
-        }
-        if let Some(what) = self.land_parked(last).await {
-            return Landed::One(what);
+            // What parked before what ran, each the last of its own.
+            if last && let Some(what) = self.land_parked(last).await {
+                return Landed::One(what);
+            }
+            if let Some(done) = self.work.tasks.first(last) {
+                let what = work::order(&done);
+                if let Some(end) = came_to(done) {
+                    self.task_ended(Ok(end)).await;
+                }
+                return Landed::One(what);
+            }
+            if let Ok(copied) = self.work.copied.try_recv() {
+                self.move_copied(copied).await;
+                self.run_steps().await;
+            }
+            if let Some(what) = self.land_parked(last).await {
+                return Landed::One(what);
+            }
+            if !self.land_looks().await {
+                break;
+            }
         }
         self.tick(None).await;
         self.work.tasks.park();

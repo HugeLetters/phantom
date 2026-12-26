@@ -31,6 +31,17 @@ pub(super) enum TaskEnd {
     Move(TorrentId, moving::Moved),
 }
 
+impl TaskEnd {
+    /// The torrent it was of.
+    pub(super) fn torrent(&self) -> TorrentId {
+        match self {
+            Self::Trashed(id, ..) | Self::PutBack(_, id, _) | Self::Move(id, _) => *id,
+            Self::FilesTrashed(ended) => ended.id,
+            Self::Replaced(ended) => ended.id,
+        }
+    }
+}
+
 /// The blocking tasks under way. Each ends as it ends, but where a test lands them by hand
 /// (`landing.rs`): then in a fixed order, once every one is over.
 pub(super) struct Tasks {
@@ -128,6 +139,17 @@ enum Doing {
     Starting { seq: u64, back: (proto::Undoable, Vec<proto::InTrash>) },
 }
 
+/// How far a step held is with the look at its torrent's files that it starts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Held {
+    /// None is asked for yet: its torrent isn't ready.
+    Before,
+    /// It waits for the one under way.
+    Looking,
+    /// It had it, or needs none.
+    Looked,
+}
+
 /// What the actor has under way off its own turn. The actor's loop reads the tasks' ends and what
 /// they report as they go (`tasks`, `went`, `copied`) directly, each its own field so one `select!`
 /// waits on all three; the rest is asked through the methods below.
@@ -144,9 +166,9 @@ pub(super) struct Work {
     doing: BTreeMap<TorrentId, Doing>,
     /// The steps held, by step and torrent, while librqbit reads the pieces it saved of their torrent
     /// ([`lib::Lib::Resuming`](super::lib::Lib::Resuming)), a move a start finishes moves it, or its files
-    /// set Off are read: started once that's over (`steps.rs`). Beside what the torrent is [`Doing`]:
-    /// that move is.
-    held: BTreeSet<(u64, TorrentId)>,
+    /// are looked at (`looking.rs`), or those set Off read: started once that's over (`steps.rs`). Beside what the
+    /// torrent is [`Doing`]: that move is.
+    held: BTreeMap<(u64, TorrentId), Held>,
     /// The files set Off being read now (rule 6, `letgo.rs`), by info hash and index: a read outlives its
     /// torrent, and makes the stub of whichever comes back (#1121).
     reading_off: BTreeSet<(String, usize)>,
@@ -174,7 +196,7 @@ impl Work {
             copied,
             copied_tx,
             doing: BTreeMap::new(),
-            held: BTreeSet::new(),
+            held: BTreeMap::new(),
             reading_off: BTreeSet::new(),
         }
     }
@@ -321,13 +343,25 @@ impl Work {
     }
 
     /// Step `seq`'s part on torrent `id` is held until its torrent is ready.
-    pub(super) fn hold(&mut self, seq: u64, id: TorrentId) {
-        self.held.insert((seq, id));
+    pub(super) fn hold(&mut self, seq: u64, id: TorrentId, held: Held) {
+        self.held.insert((seq, id), held);
+    }
+
+    /// Whether a step waits for a look at torrent `id`'s files.
+    pub(super) fn awaits_look(&self, id: TorrentId) -> bool {
+        self.held.iter().any(|((_, of), held)| *of == id && *held == Held::Looking)
+    }
+
+    /// The look at torrent `id`'s files is over: the step that waits for it has it.
+    pub(super) fn looked(&mut self, id: TorrentId) {
+        for (_, held) in self.held.iter_mut().filter(|((_, of), held)| *of == id && **held == Held::Looking) {
+            *held = Held::Looked;
+        }
     }
 
     /// The parts held, by step and torrent.
-    pub(super) fn held(&self) -> impl Iterator<Item = (u64, TorrentId)> + '_ {
-        self.held.iter().copied()
+    pub(super) fn held(&self) -> impl Iterator<Item = (u64, TorrentId, Held)> + '_ {
+        self.held.iter().map(|(&(seq, id), &held)| (seq, id, held))
     }
 
     /// Step `seq`'s part on torrent `id` is held no more.
@@ -336,7 +370,7 @@ impl Work {
     }
 
     /// Every part held, held no more.
-    pub(super) fn release_all(&mut self) -> BTreeSet<(u64, TorrentId)> {
+    pub(super) fn release_all(&mut self) -> BTreeMap<(u64, TorrentId), Held> {
         std::mem::take(&mut self.held)
     }
 
@@ -367,7 +401,7 @@ impl Work {
                 Doing::Deleting { .. } | Doing::TrashingFiles(_) | Doing::Replacing { .. } | Doing::Moving(_) | Doing::Starting { .. } => {}
             }
         }
-        let held: Vec<TorrentId> = self.held.iter().filter(|(s, _)| *s == seq).map(|(_, id)| *id).collect();
+        let held: Vec<TorrentId> = self.held.keys().filter(|(s, _)| *s == seq).map(|(_, id)| *id).collect();
         for id in &held {
             self.held.remove(&(seq, *id));
         }

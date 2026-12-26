@@ -23,7 +23,8 @@ use tracing::warn;
 use super::super::Failure;
 use super::super::undo::{self, Back, Doing, Running, Seen};
 use super::undoing::name_of;
-use super::{Actor, Event, Refusal, State, lib};
+use super::work::Held;
+use super::{Actor, Asking, Event, Refusal, State, lib};
 
 /// A command's client: it hears, once each torrent's step did as asked or failed, those that failed.
 pub(super) type Reply = oneshot::Sender<Vec<(TorrentId, Failure)>>;
@@ -590,12 +591,19 @@ impl Actor {
         self.go_on_moving();
         // What was held while librqbit sampled its torrent's pieces, or while a move a start
         // finishes moved it, goes on once that's over.
-        // What was held while its files set Off were read goes on once they're read.
-        let over: Vec<(u64, TorrentId)> =
-            self.work.held().filter(|(seq, id)| !self.holds(*id) && !(self.reading_off(*id) && self.reads_off(*seq, *id))).collect();
-        for (seq, id) in over {
+        // What was held while its files were looked at, or those set Off read, goes on once they are; one whose look
+        // was dropped begins another.
+        let looking = |id: &TorrentId| self.torrents.get(id).is_some_and(|t| t.looking.is_some());
+        let over: Vec<(u64, TorrentId, Held)> = self
+            .work
+            .held()
+            .filter(|(seq, id, held)| {
+                !self.holds(*id) && !(*held == Held::Looking && looking(id)) && !(self.reading_off(*id) && self.reads_off(*seq, *id))
+            })
+            .collect();
+        for (seq, id, held) in over {
             self.work.release(seq, id);
-            self.start(seq, id).await;
+            self.start(seq, id, held).await;
         }
         while let Some(todo) = self.steps.next() {
             // Killed as a crash: nothing more is carried out, as nothing would be.
@@ -604,7 +612,7 @@ impl Actor {
                 return;
             }
             match todo {
-                Do::Start(seq, id) => self.start(seq, id).await,
+                Do::Start(seq, id) => self.start(seq, id, Held::Before).await,
                 Do::Abort(seq) => {
                     self.abort(seq);
                     self.abort_renames(seq).await;
@@ -661,7 +669,31 @@ impl Actor {
     /// the reads of its files set Off (rule 6): its look at them starts any due, and what they found is let
     /// go of before it starts, as if they had ended before it came (#773 `6923947b`). Not on a drive that
     /// doesn't answer: [`Actor::start_now`] refuses it at once (#835).
-    async fn start(&mut self, seq: u64, id: TorrentId) {
+    ///
+    /// But for a Pause, a Remove and files set Off, each waits first for a look at its torrent's files begun now
+    /// (`looking.rs`), so it's decided on them as they are. One that can't be looked at now is decided on what's known.
+    ///
+    /// `held` says how far it is with that. In a stop nothing waits: its files are looked at as it starts, for as long as
+    /// anything is asked of a drive ([`Actor::look_as_it_stops`]).
+    async fn start(&mut self, seq: u64, id: TorrentId, held: Held) {
+        // A Delete a crash cut short goes on as it was decided.
+        let deleting = self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, lifecycle::Phase::Deleting { .. }));
+        let looks = !deleting && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id));
+        if looks && held != Held::Looked && self.ending() {
+            self.look_as_it_stops(id).await;
+        } else if looks && held != Held::Looked && !self.holds(id) && self.silent(id).is_none() {
+            self.poll_torrent(id).await;
+            // Held first: its look goes before those no command waits for.
+            self.work.hold(seq, id, Held::Looking);
+            let asked = self.begin_anew(id);
+            if matches!(asked, Asking::Looks) {
+                return;
+            }
+            self.work.release(seq, id);
+            if let Asking::Away(reason) = asked {
+                self.out_of_reach(id, reason).await;
+            }
+        }
         let reads = self.reads_off(seq, id);
         if reads {
             self.read_off_files(id);
@@ -670,10 +702,16 @@ impl Actor {
             self.let_go_of(id, Some(seq)).await;
         }
         if self.holds(id) || (reads && self.reading_off(id)) {
-            self.work.hold(seq, id);
+            self.work.hold(seq, id, held);
             return;
         }
+        // One under way was asked for by news since the step's own, and may see its files half done: another begins
+        // once it has started.
+        let looking = looks && self.torrents.get_mut(&id).is_some_and(|t| t.looking.take().is_some());
         self.start_now(seq, id).await;
+        if looking {
+            self.look_again(id, true).await;
+        }
     }
 
     /// Whether step `seq`'s part on torrent `id` waits for the reads of its files set Off ([`Actor::start`]).
@@ -700,13 +738,16 @@ impl Actor {
     /// Whether a step is held while librqbit samples its torrent's pieces.
     #[cfg(test)]
     pub(in crate::engine) fn behind_sampling(&self) -> bool {
-        self.work.held().any(|(_, id)| self.torrents.get(&id).is_some_and(|t| matches!(t.lib, lib::Lib::Resuming(_))))
+        self.work.held().any(|(_, id, _)| self.torrents.get(&id).is_some_and(|t| matches!(t.lib, lib::Lib::Resuming(_))))
     }
 
     /// Starts what [`Actor::start`] held, whatever librqbit is doing: the service stops.
     pub(super) async fn start_held(&mut self) {
-        for (seq, id) in self.work.release_all() {
+        for ((seq, id), held) in self.work.release_all() {
             self.progress.made();
+            if held != Held::Looked && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id)) {
+                self.look_as_it_stops(id).await;
+            }
             self.start_now(seq, id).await;
         }
     }
@@ -770,7 +811,6 @@ impl Actor {
     /// the command came can be of a check that's over, with none of what it found.
     async fn start_leaving(&mut self, id: TorrentId, seq: u64) {
         self.poll_torrent(id).await;
-        self.size_check(id).await;
         let now = self.listing_of(id, &BTreeMap::new(), None).map(|l| self.at_rest(id, l));
         self.log(seq, id, |running| running.listed = now.or(running.listed.take()));
     }
@@ -985,6 +1025,23 @@ fn doing_of(command: &TorrentCommand) -> Option<Doing> {
         | TorrentCommand::Move { .. }
         | TorrentCommand::CancelMove
         | TorrentCommand::Replace { .. } => None,
+    }
+}
+
+/// Whether `what`'s part on torrent `id` is decided on its files as they are: all but a Pause, a Remove and files set
+/// Off.
+fn needs_look<E>(what: &What<Running, E>, id: TorrentId) -> bool {
+    match what {
+        What::Action(parts) => match parts.get(&id) {
+            Some(Part::Doing(running)) => match running.doing {
+                Doing::Remove => false,
+                Doing::SetPriority { priority, .. } => priority.gets(),
+                Doing::Delete | Doing::TrashFiles { .. } | Doing::Rename(_) | Doing::PlaceFiles(_) => true,
+            },
+            Some(Part::Over(_)) | None => false,
+        },
+        What::Undo { .. } => true,
+        What::Command(command) => !matches!(command, TorrentCommand::Pause),
     }
 }
 
