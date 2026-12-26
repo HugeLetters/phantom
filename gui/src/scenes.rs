@@ -33,6 +33,22 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.magnet = rune::TextEdit::new(NOBODY);
         in_thieves(&s.looks);
     }),
+    // Long names that differ near their ends, in the middle, or not at all, to judge how the list
+    // cuts them; with the pane, and in Phantom Thieves.
+    ("cut-names", cut_names),
+    ("cut-names-pane", |s| {
+        cut_names(s);
+        s.table.select("0");
+    }),
+    ("cut-names-thieves", |s| {
+        cut_names(s);
+        in_thieves(&s.looks);
+    }),
+    ("cut-names-thieves-pane", |s| {
+        cut_names(s);
+        s.table.select("0");
+        in_thieves(&s.looks);
+    }),
     // Phantom Thieves' texts (#1012): long names, two scripts the ransom faces lack or half have, an
     // error, a file that's off.
     ("thieves-long-names", |s| {
@@ -1949,6 +1965,29 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
 ];
 
 const MIB: u64 = 1024 * 1024;
+
+/// What the `cut-names` scenes list.
+fn cut_names(s: &mut Phantom) {
+    let show = "The.Marvelous.Adventures.of.Professor.Quillfeather.S01E0";
+    let names = [
+        format!("{show}1.mkv"),
+        format!("{show}2.mkv"),
+        format!("{show}3.mkv"),
+        "Severance.S02E04.1080p.WEB.h264-ETHEL.mkv".into(),
+        "Severance.S02E05.1080p.WEB.h264-ETHEL.mkv".into(),
+        "debian-13.7.0-amd64-netinst.iso".into(),
+        "debian-13.7.0-arm64-netinst.iso".into(),
+        format!("{show}4.mkv"),
+        format!("{show}5.mkv"),
+        "Big Buck Bunny (2008) 4K 60 fps, the Blender Open Movie Complete Edition, Director's Cut with Commentary.mkv".into(),
+        "Free Software Foundation annual meeting recordings and slides".into(),
+        "Сезон 5 - Дорога домой, серии 01–12 (полная версия) 1080p".into(),
+        "シーズン6 - 長い道のり 完全版 第01話〜第12話 [1080p].mkv".into(),
+        "Cosmos Laundromat (2015) 1080p.mkv".into(),
+    ];
+    let torrents = names.iter().zip(0..).map(|(name, id)| t(id, name, Status::Seeding, 700 * MIB, 700 * MIB, 0, MIB, 4)).collect();
+    listed(s, MemoryService::new().with_torrents(torrents).with_files(0, long_files()));
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn t(id: u64, name: &str, status: Status, progress: u64, size: u64, down: u64, up: u64, peers: u32) -> TorrentInfo {

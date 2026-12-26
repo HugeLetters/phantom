@@ -107,7 +107,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 }
                 ("name", _) => {
                     let room = s.table.laid_out_width("name").map(|column| cui.cell_room(column));
-                    cui.text(Role::Name, t.display_name()).cut(Cut::End).room(room).whole_on_hover().build()
+                    cui.text(Role::Name, t.display_name()).cut(Cut::Middle).room(room).whole_on_hover().build()
                 }
                 // The free-space warning, while its disk is short for the torrents that need it (#127,
                 // #209): its status as ever, in the warning color with a warning icon, and the

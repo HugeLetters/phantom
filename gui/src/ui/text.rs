@@ -335,19 +335,27 @@ pub fn shorten_middle(text: &str, fits: impl Fn(&str) -> bool) -> String {
     if fits(text) {
         return text.to_owned();
     }
-    let chars: Vec<char> = text.chars().collect();
+    // Where each letter starts, and the end.
+    let at: Vec<usize> = letters(text).chain([text.len()]).collect();
+    let count = at.len() - 1;
     // The last part, from its separator, kept whole while there's room for it.
-    let tail_from = text.rfind(['/', '\\']).map_or(0, |i| text[..i].chars().count());
-    let joined = |head: usize, tail: usize| -> String {
-        chars[..head].iter().chain(['…'].iter()).chain(chars[chars.len() - tail..].iter()).collect()
-    };
-    let tail = chars.len() - tail_from;
+    let tail_from = text.rfind(['/', '\\']).map_or(0, |i| at.partition_point(|&a| a < i));
+    // `head` letters of the start and `tail` of the end, no space beside the "…".
+    let joined = |head: usize, tail: usize| format!("{}…{}", text[..at[head]].trim_end(), text[at[count - tail]..].trim_start());
+    let tail = count - tail_from;
     // As much of the start as fits before the whole end.
     if let Some(head) = (0..tail_from).rev().find(|&head| fits(&joined(head, tail))) {
         return joined(head, tail);
     }
-    // Then the end too: its middle goes, as much of each side as fits.
-    (0..chars.len()).rev().map(|n| joined(n / 2, n - n / 2)).find(|t| fits(t)).unwrap_or_else(|| "…".into())
+    // Then the end too: its middle goes, as many letters as fit, half from each side. A list measures
+    // this every frame, so they're found by halving, as an end cut's are.
+    let half = |kept: usize| joined(kept / 2, kept - kept / 2);
+    let (mut most, mut over) = (0, count);
+    while most + 1 < over {
+        let kept = usize::midpoint(most, over);
+        if fits(&half(kept)) { most = kept } else { over = kept }
+    }
+    half(most)
 }
 
 /// The fewest letters worth showing of a name that's cut.
@@ -473,7 +481,7 @@ fn cuts<'a>(path: &'a str, segment: &'a Segment, keep: Keep) -> impl Iterator<It
 }
 /// Where each letter of `text` starts. An accent of its own (macOS writes "й" as two) is part of its letter.
 fn letters(text: &str) -> impl Iterator<Item = usize> + '_ {
-    text.char_indices().filter(|(_, c)| !('\u{300}'..='\u{36f}').contains(c)).map(|(i, _)| i)
+    text.char_indices().filter(|(_, c)| !matches!(c, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}')).map(|(i, _)| i)
 }
 #[cfg(test)]
 mod tests {
