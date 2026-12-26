@@ -109,12 +109,12 @@ The ransom letters swap between the three bundled faces. Fonts that may look nic
 The game footage, screenshots and pattern crops behind these designs are copyrighted, and must
 never be published: not in this repo, an issue, or the PR. They live in their own git repo,
 `~/projects/personal/phantom/design-reference`. It has no remote, and its `pre-push` hook refuses
-every push. Its `NOTES.md` says what each file shows and which element of ours it informed.
+every push. It has a folder per game; `persona5/NOTES.md` says what each file shows and which element of ours it informed.
 
 The repo sits outside every worktree, so removing a worktree can't delete it. Link it in with two
 gitignored symlinks:
 
 ```sh
-ln -s ~/projects/personal/phantom/design-reference out/reference
-ln -s ~/projects/personal/phantom/design-reference/footage references
+ln -s ~/projects/personal/phantom/design-reference/persona5 out/reference
+ln -s ~/projects/personal/phantom/design-reference/persona5/footage references
 ```
