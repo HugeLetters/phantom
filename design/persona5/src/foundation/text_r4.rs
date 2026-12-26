@@ -5,6 +5,7 @@
 //! statuses), `app-states`, `pairs` (a pair's row in every state), `roles`, and `titles` (as
 //! round 3's comparison laid them out).
 
+mod ghost;
 mod panes;
 
 pub use panes::reach;
@@ -1428,6 +1429,9 @@ pub fn view(s: &S, reduced: bool) -> El {
         Some("empty") => main_window(s, Data::Empty),
         Some("stars") => grounds::stars_alone(reduced),
         Some("compare") => grounds::compare(|| main_window(s, Data::Usual), || settings(s)),
+        Some("ghost-sheet") => ghost::sheet(s),
+        Some("ghost-compare") => ghost::compare(s),
+        Some("ghost-film") => ghost::film(s),
         Some("panes") => panes::window(s),
         Some("panes-compare") => panes::compare(s),
         Some("panes-resize") => panes::resizing(s),

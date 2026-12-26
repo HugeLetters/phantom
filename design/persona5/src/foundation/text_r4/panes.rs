@@ -810,7 +810,7 @@ pub fn window(s: &S) -> El {
             root = root.child(at(plate(grip), win_w / 2.0 - 26.0, y - GAP / 2.0 - 5.6).opacity(shown).instant_changes());
         }
     }
-    root = root.child(at(status_bar(w, "Connected", count > 0, false), MARGIN, win_h - 29.0));
+    root = root.child(at(super::ghost::of_window(s, w, count > 0), MARGIN, win_h - 29.0));
     // Over the panes: a hovered button is never behind one.
     root = root.child(toolbar(s, win_w, if v == Ver::Today { TOOL_MID_TODAY } else { TOOL_MID }));
     root = match env("P5_OVER").as_deref() {
