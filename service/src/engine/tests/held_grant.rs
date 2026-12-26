@@ -270,12 +270,14 @@ async fn a_torrents_own_commands_between_slices_are_done() {
     .await;
 }
 
-/// What a slice made comes back from the watcher, and polls go on: none of it looks at every file of the torrent
-/// again before the next slice, which looks itself. Of 20,000 files, that took ten times what granting them did.
+/// What a slice made comes back from the watcher, and polls and size checks go on: none of it looks at the torrent's
+/// files before the next slice, which looks itself. Of 20,000 files, that took ten times what granting them did; of
+/// 700 on a slow drive, it took longer than a drive is waited for, so the next slice found it silent and the grant
+/// began again, for good.
 #[tokio::test(flavor = "multi_thread")]
-async fn between_slices_the_torrents_files_are_looked_at_by_no_poll_or_change() {
+async fn between_slices_the_torrents_files_are_looked_at_by_no_poll_change_or_size_check() {
     let dir = temp();
-    let engine = engine_size_checking_every(dir.path(), Duration::from_secs(3600)).await;
+    let engine = engine(dir.path()).await;
     let downloads = dir.path().join("downloads");
     let id = add(&engine, &downloads, torrent_of(3), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
@@ -289,12 +291,15 @@ async fn between_slices_the_torrents_files_are_looked_at_by_no_poll_or_change() 
     let gate = Opens(gate);
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     assert!(eventually(10, || gate.0.waiting()).await, "its files are granted in one go");
-    let looked = async || engine.inspect(|a| a.looked.load(std::sync::atomic::Ordering::SeqCst)).await;
-    let before = looked().await;
+    // Any tick under way as the slice ended is over.
+    size_checks(&engine, 1).await;
+    let drive = drives::silence(&downloads, drives::PATIENCE);
+    drive.answers(true);
     let made = downloads.join("pack/f0");
     engine.send_later(move |_: tokio::sync::oneshot::Sender<()>| Message::FilesChanged(vec![made])).await.unwrap_err();
     polls(&engine, 2).await;
-    assert_eq!(looked().await, before);
+    size_checks(&engine, 2).await;
+    assert_eq!(drive.looks(), 0);
     gate.0.hold(false);
     starts(&engine, id).await;
     engine.stop().await;

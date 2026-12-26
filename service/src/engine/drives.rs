@@ -258,6 +258,8 @@ struct Silenced {
     outside: std::sync::atomic::AtomicUsize,
     /// Questions to it whose caller waited out its [`Patience::wait`].
     waited_out: std::sync::atomic::AtomicUsize,
+    /// Stats and reads made of what's in the folder, while it answers too.
+    looks: std::sync::atomic::AtomicUsize,
 }
 
 /// A drive silenced under a path, for a test: answers again as it's dropped.
@@ -285,6 +287,11 @@ impl Silence {
         self.silenced.waited_out.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// How many stats and reads were made of what's in its folder, so none that only asks whether it can be reached.
+    pub fn looks(&self) -> usize {
+        self.silenced.looks.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// How many stats and reads of it were made off its drive's thread: each would have held up its caller.
     pub fn outside(&self) -> usize {
         self.silenced.outside.load(std::sync::atomic::Ordering::SeqCst)
@@ -303,7 +310,13 @@ impl Drop for Silence {
 /// its questions waited for and its destination unavailable as `patience` says.
 #[cfg(test)]
 pub fn silence(folder: &Path, patience: Patience) -> Silence {
-    let silenced = Arc::new(Silenced { gate: Default::default(), patience, outside: Default::default(), waited_out: Default::default() });
+    let silenced = Arc::new(Silenced {
+        gate: Default::default(),
+        patience,
+        outside: Default::default(),
+        waited_out: Default::default(),
+        looks: Default::default(),
+    });
     silenced.gate.hold(true);
     let mut at = vec![folder.to_owned()];
     at.extend(folder.canonicalize().ok().filter(|c| c != folder));
@@ -327,6 +340,9 @@ fn patience(drive: &Path) -> Patience {
 #[cfg(test)]
 pub fn wait_if_silenced(path: &Path) {
     let Some(silenced) = silenced(path) else { return };
+    if !SILENCED.lock().unwrap().iter().any(|(at, _)| at == path) {
+        silenced.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
     if !INSIDE.get() {
         if silenced.gate.is_held() {
             silenced.outside.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
