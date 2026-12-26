@@ -4065,7 +4065,7 @@ pub(super) fn tidy_phantom_folder(record: &Record) {
 fn tidy_stubs(folder: &Path) {
     super::trash::tidy(folder);
     if let Some(parent) = folder.parent() {
-        let _ = std::fs::remove_dir(parent);
+        let _ = super::trash::remove_empty(parent, false);
     }
 }
 

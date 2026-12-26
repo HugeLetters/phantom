@@ -5,6 +5,8 @@
 //! which start an engine, aren't compiled.
 
 #![cfg(not(all(test, windows)))]
+// Tests stand for the person, who removes folders as they like (clippy.toml).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 mod args;
 mod awake;

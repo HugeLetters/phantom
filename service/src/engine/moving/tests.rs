@@ -569,6 +569,26 @@ fn a_landing_taken_back_leaves_every_original_and_what_replace_was_chosen_for() 
     }
 }
 
+/// #1461: macOS's `rmdir` erases the `._*` files of a folder with nothing else in it. One the person put in a folder
+/// the move made stays as it goes back.
+#[test]
+fn a_move_going_back_keeps_a_persons_appledouble_file_in_a_folder_it_made() {
+    for renames in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, trash, _) = set_up(dir.path(), None, None, renames);
+        staged(&mut plan);
+        let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
+        let theirs = plan.to.join("t/sub/._theirs");
+        std::fs::write(&theirs, b"mine").unwrap();
+        unland(&plan, &trash, &Progress::default(), &landed);
+        assert_eq!(restore(&plan, &trash, &Progress::default()), Some(Restored::default()), "renames {renames}");
+        assert_eq!(std::fs::read(&theirs).ok().as_deref(), Some(&b"mine"[..]), "renames {renames}: the person's, kept");
+        for (n, path) in files() {
+            assert!(holds(&plan.from.join(&path), &bytes(n)), "renames {renames}: {path:?} back where it was");
+        }
+    }
+}
+
 /// A nit of #264's seventh review: a file the person put in place of an original before its turn
 /// to stage (another file at its path, not the one the plan found) isn't staged, and fails the move
 /// (ADR 0014: a surprise takes it back). Renamed into staging, a move going back would send the
