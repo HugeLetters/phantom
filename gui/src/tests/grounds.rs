@@ -82,6 +82,9 @@ fn told(color: Color) -> Option<Ground> {
 fn check<S: 'static>(scene: &str, rt: &Runtime<S>, right: &[AtomicUsize; 5], wrong: &mut BTreeSet<String>) {
     let elements = rt.elements();
     for e in elements.iter().filter(|e| !e.exiting) {
+        if let Some(text) = e.text.as_deref().filter(|t| crate::ui::has_sign(t)) {
+            wrong.insert(format!("{scene}: {text:?} at {} has a sign written as a letter", e.path));
+        }
         let Some(built) = e.text_color.and_then(told) else { continue };
         let mut above = Some(e);
         let sits = loop {

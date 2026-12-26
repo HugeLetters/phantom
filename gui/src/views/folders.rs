@@ -16,7 +16,7 @@ use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
-use crate::ui::{Asks, Cut, DialogButtons, Place, Role, Shape, Ui};
+use crate::ui::{Asks, Cut, DialogButtons, Icon, Place, Role, Shape, Ui};
 
 /// The tallest the list grows before it scrolls, and at least, however short the window.
 const LIST_MAX: f32 = 340.0;
@@ -27,8 +27,10 @@ const BESIDE: f32 = 45.0;
 const RING_ROOM: f32 = 4.0;
 /// Between what a folder's row says.
 const GAP: f32 = 8.0;
-/// Between the parts of the path, as the path bar sets them.
+/// Between the parts of the path where it's words, on the hover of what's cut.
 const SEPARATOR: &str = "  ›  ";
+/// Beside a › of the path bar, on either side.
+const APART: f32 = 6.0;
 
 /// The open browser, in `layer`, while it's up.
 /// `window` is the window's size, when known: the list scrolls in what it leaves.
@@ -178,14 +180,19 @@ fn path_bar(f: &Folders, ui: &Ui, room: f32) -> El {
     chain.reverse();
     let names: Vec<&str> = chain.iter().map(|&j| f.folders[j].name.as_str()).collect();
     let whole = names.join(SEPARATOR);
-    // The bar's own padding, and the arrows' margins, which a plain space doesn't measure.
+    // The bar's own padding.
     let room = room - 8.0;
-    let fits = |t: &str| ui.text(Role::Name, t).width() + 6.0 * t.matches('›').count() as f32 <= room;
+    let arrow = ui.sign_width(Icon::Into, &ui.text(Role::Detail, "")) + 2.0 * APART;
+    // Room for the words between the arrows, and for the arrows.
+    let fits = |t: &str| {
+        let words = t.split(SEPARATOR).map(|part| ui.text(Role::Name, part).width());
+        words.sum::<f32>() + arrow * t.matches(SEPARATOR).count() as f32 <= room
+    };
     let parts = path_parts(&names, fits);
     let mut bar = row().key("folders-path").w_full().h(28.0).center_y().pl(4.0).pr(4.0);
     for (k, part) in parts.iter().enumerate() {
         if k > 0 {
-            bar = bar.child(ui.text(Role::Detail, "›").build().key(format!("folders-sep-{k}")).mx(6.0));
+            bar = bar.child(ui.sign(Icon::Into, &ui.text(Role::Detail, "")).key(format!("folders-sep-{k}")).mx(APART));
         }
         bar = bar.child(match part {
             Part::Cut => ui.text(Role::Detail, "…").build().key("folders-cut").help(whole.clone()),
@@ -246,7 +253,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
         };
         // What the padding, the gaps, the count and the arrow leave the name.
         let count = ui.text(Role::Value, &items).width();
-        let room = room - 2.0 * pad - 3.0 * GAP - count - ui.text(Role::Detail, "›").width();
+        let room = room - 2.0 * pad - 3.0 * GAP - count - ui.sign_width(Icon::Into, &ui.text(Role::Detail, ""));
         let line = |ui: &Ui| {
             row()
                 .key(format!("folders-row-{i}"))
@@ -261,7 +268,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
                 .child(el().grow(1.0))
                 .child(ui.text(Role::Value, &items).quiet().build())
                 // Quiet on the chosen row too, where Phantom doesn't quiet a detail by itself.
-                .child(ui.text(Role::Detail, "›").quiet().build())
+                .child(ui.sign(Icon::Into, &ui.text(Role::Detail, "").quiet()))
         };
         // A row of a list on a dialog, chosen while the cursor is on it.
         rows.push(

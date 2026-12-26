@@ -35,7 +35,7 @@
 
 use rune::{El, Live, Shape as Drawing, canvas_with, el};
 
-use super::palette::{cyan, red};
+use super::palette::{cyan, red, row_line};
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
 use super::tabs::plate;
 use crate::ui::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
@@ -335,6 +335,13 @@ fn slab(w: f32, h: f32, lean: f32, k: f32) -> Vec<[f32; 2]> {
     clip_convex(&cut, &[[-8.0, -4.0], [edge, -4.0], [edge, h + 4.0], [-8.0, h + 4.0]])
 }
 
+/// The thin line between a row and the one above it, `side` points of the row being room past its list. It
+/// stays put as the row steps, and lies under any band.
+fn line(side: f32) -> El {
+    const IN: f32 = 10.0;
+    super::backdrop::behind(el().h(1.0).fill(row_line()).pin(Some(side + IN), Some(0.0), Some(side + IN), None))
+}
+
 /// The Highlight's slot ([`crate::ui::blocks::Highlight`]).
 pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
     let f = h.flags;
@@ -384,9 +391,9 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
     let top = if h.shape == Shape::Tab && cut.plate.is_none() { 4.0 } else { 0.0 };
     // While it's on its way, it's drawn from its springs as it's painted, and the view isn't built again
     // for it; nor for the band's sliver, which moves for as long as the band shows, but stands still while
-    // the window reduces motion. At rest it's a plain drawing, which costs nothing to keep.
+    // the window reduces motion or saves power. At rest it's a plain drawing, which costs nothing to keep.
     let on_its_way = springs.borrow().on_its_way();
-    let sliver_moves = in_list && !ui.reduced_motion();
+    let sliver_moves = in_list && !ui.still();
     let drawing = if on_its_way || (sliver_moves && springs.borrow().at.band > 0.001) {
         let (now, then) = (springs.clone(), springs.clone());
         let next = move |_| if sliver_moves && then.borrow().at.band > 0.001 { 0.0 } else { f64::INFINITY };
@@ -420,7 +427,10 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
                 Some(key) => place.key(key.to_owned()),
                 None => place,
             };
+            let place = if ui.ground() == Ground::Panel && h.index > 0 { place.child(line(side)) } else { place };
             let s = springs.borrow();
+            // Its band's foot dips under the row: over the line of the next one.
+            let place = if chosen || s.at.band > 0.001 { place.paint_order(1) } else { place };
             // Phantom's behaviour goes on the content, which is the row to accessibility, told as big as its
             // place (`a11y_clip`), so VoiceOver's outline stays put.
             place.child(behind).child(end(&s.left)).child(wiring.attach(content)).child(end(&s.right))

@@ -92,9 +92,7 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     let pill = s.bar.pill().map(|(count, worst)| (client::display::app::notices_count(count), tone_of(worst)));
     // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
     let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
-    let line = ui
-        .notice_button("notice", &newest.short, line_room, mark, pill, client::display::app::notices_open_glyph())
-        .on_press(crate::overlay::press_notices);
+    let line = ui.notice_button("notice", &newest.short, line_room, mark, pill).on_press(crate::overlay::press_notices);
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Notices);

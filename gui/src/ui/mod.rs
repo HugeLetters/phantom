@@ -33,6 +33,7 @@ mod progress;
 mod scroll_fade;
 mod sentence;
 mod sheet;
+mod signs;
 mod status;
 pub mod surface;
 mod table;
@@ -47,7 +48,7 @@ use std::rc::Rc;
 use rune::{El, col, el};
 use rune_kit::Kit;
 
-use crate::style::{Colors, Motion, Spacing};
+use crate::style::{Colors, Motion, PowerSaving, Spacing};
 
 pub use backdrop::{BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::{BlockOverrides, Blocks};
@@ -86,6 +87,9 @@ pub use sheet::CHIP_REACH;
 pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, ListRowParts, titlebar};
 #[cfg(test)]
 pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
+#[cfg(test)]
+pub(crate) use signs::has_sign;
+pub(crate) use signs::signed_size;
 pub use status::Tone;
 #[cfg(test)]
 pub use surface::Level;
@@ -116,6 +120,7 @@ pub struct Ui {
     spacing: Spacing,
     blocks: Blocks,
     motion: Motion,
+    power_saving: PowerSaving,
     /// The local state of the window it draws in ([`Ui::in_window`]); the look's own until then.
     locals: Locals,
 }
@@ -131,10 +136,20 @@ pub fn icon_radius(side: f32) -> f32 {
 
 impl Ui {
     /// The look of `main`, its tokens on the window, and `grounds`, those elsewhere, with `blocks`, as a
-    /// style resolved them, moving as `motion` says.
-    pub fn new(main: Tokens, grounds: Grounds, spacing: Spacing, blocks: Blocks, motion: Motion) -> Self {
+    /// style resolved them, moving as `motion` says and saving power as `power_saving` does.
+    pub fn new(main: Tokens, grounds: Grounds, spacing: Spacing, blocks: Blocks, (motion, power_saving): (Motion, PowerSaving)) -> Self {
         let Tokens { kit: k, colors } = main.clone();
-        Self { k, colors, ground: Ground::Main, grounds: Rc::new((main, grounds)), spacing, blocks, motion, locals: Locals::default() }
+        Self {
+            k,
+            colors,
+            ground: Ground::Main,
+            grounds: Rc::new((main, grounds)),
+            spacing,
+            blocks,
+            motion,
+            power_saving,
+            locals: Locals::default(),
+        }
     }
 
     /// The look's spacing, which screens lay out with.
@@ -151,6 +166,7 @@ impl Ui {
         }
         self.locals.set_reduced(cx.is_reduced_motion());
         self.locals.set_front(cx.window_focused());
+        self.locals.set_saving(self.power_saving);
         self.locals.set_apart::<S>();
     }
 

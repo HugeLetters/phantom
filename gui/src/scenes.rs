@@ -1579,6 +1579,12 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         settings_scene(s, Tab::Appearance, demo_settings(false));
         in_thieves(&s.looks);
     }),
+    // Its own sheet, with its one setting (#1439).
+    ("thieves-settings-theme", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_thieves(&s.looks);
+        model::settings::themes::edit_active(s);
+    }),
     ("thieves-settings-p3-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         set_colors(s, &[(theme::Appearance::Light, "accent", P3_ORANGE)]);

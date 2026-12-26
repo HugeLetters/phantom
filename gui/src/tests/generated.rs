@@ -2047,7 +2047,7 @@ pub(super) fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
 pub(super) fn texts_under(rt: &Runtime<Phantom>, key: &str) -> Vec<String> {
     let elements = rt.elements();
     let Some(at) = elements.iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.path.clone()) else { return Vec::new() };
-    elements.into_iter().filter(|e| e.path.starts_with(&at) && !e.exiting).filter_map(|e| e.text).collect()
+    elements.into_iter().filter(|e| e.path.starts_with(&at) && !e.exiting).filter_map(super::said).collect()
 }
 
 /// Clicks the choice `label` in `menu`, taking no time on the app clock.

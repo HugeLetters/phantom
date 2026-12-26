@@ -75,6 +75,8 @@ animation stopped.
 | Fetching | Fetching info, Waiting for drive | Unchecked |
 | Error | Error, Missing files, Files don't match, Destination unavailable | |
 
+In Phantom Thieves a file that's all there while its torrent still downloads takes the Seeding bar.
+
 The four errors have no number, and each theme draws their bar where its design looks best: Phantom
 Thieves at 0 (the smallest stub), Jose's shop full, its stripes cut by the round end. On a selected
 row every bar and number block is drawn as the theme draws any selected one; no status is an
@@ -123,8 +125,8 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
   - **Brightness:** four greys hard to tell apart; next to no neighbours share one.
   - **Motion:** the outlines travel out from the star's middle, in half of the stars in to it, for ever. One takes
     5.93 s to reach the next one's place, half the game's speed, and they're drawn 15 times a second.
-  - **Still:** in a window that isn't the active one, is hidden or covered whole, and with the system's own power
-    saving on, they stop where they are and go on from there. Under Reduce Motion they're the still picture, each
+  - **Still:** in a window that isn't the active one, is hidden or covered whole, and while the theme
+    [saves power](#power-saving), they stop where they are and go on from there. Under Reduce Motion they're the still picture, each
     star solid in its middle.
   - **Resized,** the window uncovers stars and moves none: they're counted from its top right corner.
   - **Drawn only where they show:** in the gaps between the panes, the status bar and the window's sides. For half a
@@ -138,7 +140,7 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
 - **Status bar:** a black band out to the window's sides and foot, its rim stepping up a third of the way along.
 - **Settings' rows:** a black plate each in the same rim, cut on the slant, a little different for each.
 - **Settings' tabs:** a black plate each, stepping up and down in one off-white edge, with no line between two.
-  The one shown is red. On a panel (Files and Info) tabs have no plate.
+  The one shown is red. On a panel (Files and Info) tabs have no plate and no line under them.
 - **Settings scrolled:** rows go under the tabs and are cut along a slanted edge that comes out of the tabs to both sides
   of the window (`gui/src/style/thieves/page_cut.rs`). It falls away on the left (0.022, 8 points at most) and
   climbs on the right (0.072, 25 at most). Above it the rows are erased, at every scroll position, and the window's
@@ -146,6 +148,20 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
 - **The line along it:** off-white, 3.2 thick, with a hard black shadow 2 to the right and 3.4 below. At the top of the page
   there's none. Once the page is scrolled 7 points the whole line is there, and under 5 it's gone, both at once: no movement
   (the user, 2026-12-26: "lets try line appearing immediately").
+- **The details pane's name:** black ransom letters on a slanted off-white plate, which reaches past them and
+  takes no room.
+
+### Power saving
+
+The theme's one setting (the user, #1439): **On battery** (the default), **Always** or **Never**. It's separate from
+Motion: what either says stands still, stands still.
+
+- **On battery** saves while the charger isn't connected, or while the system's own power saving is on (Low Power Mode,
+  the Power Saver profile). It switches over as soon as that changes. A system that says neither never saves.
+- **Never** goes on moving in Low Power Mode too.
+- **While it saves,** what never stops stands still: the stars, a bar's stripes and arrows, the slivers on a selected
+  row, a button's drift under the pointer, the hatch behind a dialog. A bar is at its last number, with no glide.
+- **Short reactions** keep moving: a hover, a press, a dialog opening, a bar changing status.
 
 ### Paper
 
@@ -260,9 +276,9 @@ Warning and Error are the notices' star, and the sun, moon and half disc are the
 An icon takes the colour the screen gives it: off, muted and toned ones too. The app draws them in
 `gui/src/style/thieves/icons.rs`.
 
-Text characters and the kit's own marks are not icons and stay as Phantom draws them: the folder
-path's and the notice's ›, the status bar's ↓ and ↑, ☀ and ☾ after a theme's name in the palette,
-and the kit's disclosure and submenu arrows and sort mark.
+A sign among words is an icon too (#1434), at the text's size and in its ink: ↓ ↑ → as heavy as the
+figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuation (· … –) and the letters of a key
+(⌘ ⇧) are text. The kit's disclosure and submenu arrows and sort mark stay as Phantom draws them.
 
 ### Text field
 
@@ -277,6 +293,8 @@ and the kit's disclosure and submenu arrows and sort mark.
 ### List
 
 - **Rows:** step right at random per row (7 points, never close to the row above).
+- **Lines:** one thin grey line (`#333333`) between two rows of the torrent list and the Files list, which
+  stays put as rows step; a red band covers it.
 - **Hover:** a red shard points at the row, a red zigzag runs under it, and the row steps in 8
   points. All fade with the hover.
 - **Selection:**

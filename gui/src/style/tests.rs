@@ -65,6 +65,7 @@ impl Style for Sample {
             screens: Default::default(),
             app_icon: if settings.get("shape") == Some(Value::Choice("round")) { "full-moon" } else { "dark-hour" },
             motion: Default::default(),
+            power_saving: Default::default(),
             resolved,
         }
     }
@@ -107,6 +108,7 @@ impl Style for Link {
             screens: self.screens.clone(),
             app_icon: "phantom",
             motion: Default::default(),
+            power_saving: Default::default(),
             resolved: Default::default(),
         }
     }
