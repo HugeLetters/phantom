@@ -62,12 +62,10 @@ fn scroll(rt: &mut Runtime<SettingsWindow>, at: f32) {
     rt.frame(FRAME);
 }
 
-/// [`scroll`], and the line has landed.
+/// [`scroll`], and the line is as that leaves it.
 fn rest_at(rt: &mut Runtime<SettingsWindow>, at: f32) {
     scroll(rt, at);
-    for _ in 0..12 {
-        rt.frame(FRAME);
-    }
+    rt.frame(FRAME);
     settle(rt);
 }
 
@@ -90,7 +88,7 @@ fn differ(rt: &Runtime<SettingsWindow>, a: &Pixels, b: &Pixels, within: impl Fn(
     })
 }
 
-/// Above the edge there's only what's there at rest, at every offset, with the line in, on its way and out; and
+/// Above the edge there's only what's there at rest, at every offset, with the line there or not; and
 /// below it the rows are drawn the same, whatever the line does.
 #[test]
 fn the_cut_is_the_same_whatever_the_line_does() {
@@ -120,9 +118,9 @@ fn the_cut_is_the_same_whatever_the_line_does() {
     });
 }
 
-/// Scrolled slowly, the line sets out before the edge cuts anything, on every page.
+/// Scrolled slowly, the line shows before the edge cuts anything, on every page.
 #[test]
-fn nothing_is_cut_before_the_line_sets_out() {
+fn nothing_is_cut_before_the_line_shows() {
     let out = crate::style::thieves::page_cut::block().past[0];
     let network = (PAGES[1], SIZES[0], 0, Tab::Network);
     // All of it fits the smallest window there is, so a lower one.
@@ -140,9 +138,9 @@ fn nothing_is_cut_before_the_line_sets_out() {
         let row = differ(&rt, &rest, &seen, |below| (0.0..3.0).contains(&below));
         assert_eq!(row, None, "{tab:?} at {size:?}: cut with no line yet");
         rest_at(&mut rt, out + 0.1);
-        assert!(rt.find("cut-line").is_some(), "{tab:?} at {size:?}: the line is out");
+        assert!(rt.find("cut-line").is_some(), "{tab:?} at {size:?}: the line is there");
         rest_at(&mut rt, 0.0);
-        assert!(rt.find("cut-line").is_none(), "{tab:?} at {size:?}: and in again");
+        assert!(rt.find("cut-line").is_none(), "{tab:?} at {size:?}: and gone again");
     }
 }
 
@@ -266,33 +264,46 @@ fn the_keyboard_brings_a_row_clear_of_the_edge() {
     });
 }
 
-/// The line asks for frames only on its way: none at rest, in or out, and the view is built once as it sets off, not
-/// for its frames.
+/// The line is whole in the first frame the view is built in past the threshold, and gone in the first one back
+/// under it: nothing comes in between, no frames are asked for at rest, and scrolling on builds nothing.
 #[test]
-fn the_line_at_rest_draws_nothing_and_builds_nothing() {
+fn the_line_comes_and_goes_at_once() {
     let mut window = Asleep::new(window(PAGES[2], SIZES[2], 0), 2.0, |s| &s.locals);
     let views = |w: &Asleep<SettingsWindow>| w.rt.state.locals.views();
+    let (edge, [left, _, wide, _]) = (edge(&window.rt), rect(&window.rt, "settings-tabs"));
+    let (right, width) = (left + wide, SIZES[2].0);
+    let across = [1.0, left / 2.0, left - 8.0, right + 8.0, (right + width) / 2.0, width - 2.0];
+    // Whether the line's middle differs from the top of the page, at each of those. Just past the threshold
+    // and just under it, no row has come that far.
+    let line = |rest: &Pixels, now: &Pixels| {
+        let (a, b, pixels) = (rest.rgba(), now.rgba(), rest.size().0);
+        let scale = pixels as f32 / width;
+        across.map(|x| {
+            let i = (((edge.at(x) + 1.6) * scale) as usize * pixels as usize + (x * scale) as usize) * 4;
+            a[i..i + 3] != b[i..i + 3]
+        })
+    };
     let rest = picture(&mut window.rt);
-    assert_eq!(window.pass(1.0), 0, "in, it sleeps");
-    for (by, there) in [(-30.0, true), (30.0, false)] {
+    assert_eq!(window.pass(1.0), 0, "at the top, it sleeps");
+    let [out, back] = crate::style::thieves::page_cut::block().past;
+    for (at, there) in [(out + 0.1, true), (back - 0.1, false)] {
         let before = views(&window);
-        window.rt.wheel(400.0, 500.0, by);
+        window.rt.wheel(width / 2.0, SIZES[2].1 - 100.0, scrolled(&window.rt) - at);
+        // The page moves; the next frame has the view built again.
         window.handle();
-        let frames = window.pass(0.5);
-        assert!((4..=12).contains(&frames), "{by}: {frames} frames");
-        // As it sets off, and not for its frames.
-        assert!((1..=2).contains(&(views(&window) - before)), "{by}: built {} times", views(&window) - before);
-        let now = picture(&mut window.rt);
-        let line = differ(&window.rt, &rest, &now, |below| (0.0..3.0).contains(&below));
-        assert_eq!(line.is_some(), there, "{by}: the line is drawn");
-        assert_eq!(window.pass(1.0), 0, "{by}: at rest it sleeps");
+        window.handle();
+        assert_eq!(views(&window), before + 1, "{at} down: built");
+        assert_eq!(line(&rest, &picture(&mut window.rt)), [there; 6], "{at} down: in the first frame");
+        window.pass(0.5);
+        assert_eq!(line(&rest, &picture(&mut window.rt)), [there; 6], "{at} down: later");
+        assert_eq!((views(&window), window.pass(1.0)), (before + 1, 0), "{at} down: at rest");
     }
     // Scrolling on, past the threshold already, builds nothing.
-    window.rt.wheel(400.0, 500.0, -30.0);
+    window.rt.wheel(width / 2.0, SIZES[2].1 - 100.0, -30.0);
     window.handle();
     window.pass(0.5);
     let before = views(&window);
-    window.rt.wheel(400.0, 500.0, -30.0);
+    window.rt.wheel(width / 2.0, SIZES[2].1 - 100.0, -30.0);
     window.handle();
     window.pass(0.5);
     assert_eq!(views(&window), before);

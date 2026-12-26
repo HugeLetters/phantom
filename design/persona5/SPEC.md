@@ -133,9 +133,8 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
   climbs on the right (0.072, 25 at most). The poster covers the rows above it, at every scroll position: at rest
   nothing reaches it, so it isn't seen.
 - **The line along it:** off-white, 3.2 thick, with a hard black shadow 2 to the right and 3.4 below. At the top of the page
-  there's none. It shoots out of the tabs with a pointed tip once the page is scrolled 7 points, and back in under 5: 0.065 s
-  all the way at one speed, whatever the scroll's, and turned round midway it goes on from where it is. Reduce
-  Motion: it's there or not, at once.
+  there's none. Once the page is scrolled 7 points the whole line is there, and under 5 it's gone, both at once: no movement
+  (the user, 2026-12-26: "lets try line appearing immediately").
 
 ### Paper
 

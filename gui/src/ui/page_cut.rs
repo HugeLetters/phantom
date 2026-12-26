@@ -15,9 +15,7 @@ use super::Ui;
 pub(super) const BODY: &str = "sheet-body";
 
 /// What a page cut is drawn from, in the view's points.
-pub struct PageCutData<'a> {
-    /// The key of its local state ([`Ui::local`]).
-    pub key: &'a str,
+pub struct PageCutData {
     pub window: [f32; 2],
     /// Where the tab bar's box starts and ends, across.
     pub tabs: [f32; 2],
@@ -25,7 +23,7 @@ pub struct PageCutData<'a> {
     pub past: bool,
 }
 
-impl PageCutData<'_> {
+impl PageCutData {
     /// Makes `el`, a box over what's cut away, the window's: a press there drags the window, nothing under
     /// it is hovered or pressed, and the wheel scrolls the page. The slot covers all of it with these.
     pub fn above(&self, el: El) -> El {
@@ -72,7 +70,7 @@ impl Ui {
             }
         });
         let drawn = room.tabs.map(|tabs| {
-            let data = PageCutData { key, window: room.window, tabs, past: past.borrow().get() };
+            let data = PageCutData { window: room.window, tabs, past: past.borrow().get() };
             (cut.draw)(self, &data)
         });
         // No height of its own, so only what's drawn in it lies over the rows; and Rune fades in or out

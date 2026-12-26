@@ -403,7 +403,7 @@ rows and under the tabs. Phantom has none: its page ends in a straight line unde
 - **The cut never moves** (the user, 2026-12-25: "the cutoff is basically always there, just invisible"). It
   depends on the window's size and the tabs' ends, never on the scroll. Only what's drawn along it comes and goes.
 - **The slot is told `past`, not the offset:** whether the page is scrolled past the threshold, which has some slack. The
-  view is built once as that changes, and what the slot moves goes on `Ui::moves`, so scrolling still builds nothing.
+  view is built once as that changes, so scrolling still builds nothing.
 - **What's cut away is the window's.** The slot covers it with boxes it hands to `PageCutData::above`: a press there
   drags the window, nothing under them is hovered or pressed, and the wheel scrolls the page. Everything below takes its own
   clicks, in what is the tabs' band too.

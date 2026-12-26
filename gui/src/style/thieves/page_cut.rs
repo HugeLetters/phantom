@@ -1,8 +1,8 @@
 //! How the Phantom Thieves' Settings end under the tabs ([SPEC: Ground and
 //! window](../../../../design/persona5/SPEC.md#ground-and-window)): along a slanted edge that comes out of the tabs to
 //! both sides of the window. The poster covers the rows above it, always and wherever the page is scrolled, so
-//! at rest there's nothing to see. Once the page is scrolled an off-white line shoots out along the edge, at a
-//! speed of its own, and back in at the top.
+//! at rest there's nothing to see. Once the page is scrolled an off-white line lies along the edge, whole at once,
+//! and at the top it's gone at once.
 
 use std::rc::Rc;
 
@@ -11,7 +11,7 @@ use rune::{El, Shape, canvas, el};
 use super::backdrop::poster_sheets;
 use super::palette::{black, paper};
 use super::shapes::clip_convex;
-use crate::ui::{Moves, PageCut, PageCutData, Ui};
+use crate::ui::{PageCut, PageCutData, Ui};
 
 /// Where the edge meets the tabs, down the window: at their left end and at their right.
 const MEETS: [f32; 2] = [38.5, 29.0];
@@ -28,11 +28,7 @@ const THICK: f32 = 3.2;
 const COVER: f32 = 1.0;
 /// Its hard shadow: to the right, and below its foot.
 const SHADOW: [f32; 2] = [2.0, 3.4];
-/// The share of its way that its pointed tip takes.
-const TIP: f32 = 0.15;
-/// All the way out, or in, in seconds.
-const TAKES: f64 = 0.065;
-/// Out once the page is scrolled this far, in again above the other. The highest thing on a page, the plate of
+/// There once the page is scrolled this far, gone again above the other. The highest thing on a page, the plate of
 /// Appearance's heading, meets the line after 7.3 points at the least, and the edge itself after 9.
 const THRESHOLD: [f32; 2] = [7.0, 5.0];
 
@@ -94,69 +90,25 @@ impl Edge {
         [piece(&[a, b, c]), piece(&[under, d])]
     }
 
-    /// The line on both sides, `k` of its way out: its shadow, and itself.
-    fn line(&self, k: f32, shape: Shape) -> Shape {
+    /// The line on both sides, from under the tabs to past the window's sides: its shadow, and itself.
+    fn line(&self, shape: Shape) -> Shape {
         let [a, b, c, d] = self.corners();
         let sides = [[b, a], [c, d]];
         let shape = sides.iter().fold(shape, |shape, side| {
             let [right, below] = SHADOW;
-            let foot = |thick: f32| thick + below * (thick / THICK).min(1.0);
-            shape.fill(blade(*side, k, right, THICK / 2.0, foot), black())
+            shape.fill(strip(*side, right, [THICK / 2.0, THICK + below]), black())
         });
-        sides.iter().fold(shape, |shape, side| shape.fill(blade(*side, k, 0.0, 0.0, |thick| thick), paper()))
+        sides.iter().fold(shape, |shape, side| shape.fill(strip(*side, 0.0, [0.0, THICK]), paper()))
     }
 }
 
-/// One side of the line, from under the tabs to past the window's side, `k` of its way out: four corners once
-/// it's all there, with a pointed tip on its way. It's moved `right`, starts `from` below the edge, and its foot
-/// is where `foot` puts it for the line's thickness there.
-fn blade([start, end]: [[f32; 2]; 2], k: f32, right: f32, from: f32, foot: impl Fn(f32) -> f32) -> Vec<[f32; 2]> {
-    let tip = k * (1.0 + TIP);
-    if tip <= 0.0 {
-        return Vec::new();
-    }
-    let thick = |out: f32| THICK * ((tip - out) / TIP).clamp(0.0, 1.0);
-    let at = |out: f32, down: f32| [start[0] + (end[0] - start[0]) * out + right, start[1] + (end[1] - start[1]) * out + down];
-    let (far, full) = (tip.min(1.0), (tip - TIP).clamp(0.0, 1.0));
-    let mut points = vec![at(0.0, from.min(thick(0.0))), at(far, from.min(thick(far)))];
-    for out in [far, full, 0.0] {
-        let point = at(out, foot(thick(out)));
-        if points.last() != Some(&point) {
-            points.push(point);
-        }
-    }
-    points
-}
-
-/// How much of the line is out: always from where it is, at one speed.
-#[derive(Clone, Default)]
-struct Line {
-    out: bool,
-    /// The window reduces motion: it's there, or not, at once.
-    still: bool,
-    k: f32,
-    stepped: f64,
-    /// Not at rest: `stepped` is the frame before.
-    moving: bool,
-}
-
-impl Moves for Line {
-    fn step(&mut self, now: f64) -> bool {
-        let target = if self.out { 1.0 } else { 0.0 };
-        if self.still {
-            self.k = target;
-        } else if self.moving {
-            let by = ((now - self.stepped) / TAKES) as f32;
-            self.k = if self.out { (self.k + by).min(target) } else { (self.k - by).max(target) };
-        }
-        self.stepped = now;
-        self.moving = self.k != target;
-        self.moving
-    }
+/// What lies between `top` and `foot` under the edge's side from `start` to `end`, moved `right`.
+fn strip([start, end]: [[f32; 2]; 2], right: f32, [top, foot]: [f32; 2]) -> Vec<[f32; 2]> {
+    [(start, top), (end, top), (end, foot), (start, foot)].map(|([x, y], down)| [x + right, y + down]).to_vec()
 }
 
 /// The slot ([`crate::ui::PageCut`]).
-fn draw(ui: &Ui, d: &PageCutData) -> Vec<El> {
+fn draw(_: &Ui, d: &PageCutData) -> Vec<El> {
     let ([w, h], edge) = (d.window, Edge::new(d.window[0], d.tabs));
     // The poster's own picture again, cut along the edge. Whatever comes to move on the poster has to be
     // drawn here too, from the same clock.
@@ -166,14 +118,8 @@ fn draw(ui: &Ui, d: &PageCutData) -> Vec<El> {
     });
     let drawn = |drawing: El| drawing.size(w, BAND).absolute(0.0, 0.0).instant_changes().inert().a11y_hidden();
     let mut all = vec![drawn(canvas(cover)).key("cut-cover")];
-
-    let still = ui.reduced_motion();
-    let line = ui.moves::<Line>(d.key, |line| (line.out, line.still) = (d.past, still));
-    let (k, moving) = (line.borrow().k, line.borrow().on_its_way());
-    if moving {
-        all.push(drawn(ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| edge.line(line.borrow().k, shape))).key("cut-line"));
-    } else if k > 0.0 {
-        all.push(drawn(canvas(edge.line(k, Shape::new()))).key("cut-line"));
+    if d.past {
+        all.push(drawn(canvas(edge.line(Shape::new()))).key("cut-line"));
     }
     all.extend(drags(&edge, d));
     all
@@ -197,48 +143,6 @@ fn drags(edge: &Edge, d: &PageCutData) -> [El; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const FRAME: f64 = 1.0 / 60.0;
-
-    /// `k` after each of `frames` frames.
-    fn go(line: &mut Line, now: &mut f64, out: bool, frames: usize) -> Vec<f32> {
-        line.out = out;
-        (0..frames)
-            .map(|_| {
-                *now += FRAME;
-                line.step(*now);
-                line.k
-            })
-            .collect()
-    }
-
-    /// Out and in at one speed, and turned round midway it goes on from where it is, at the same speed. After a rest
-    /// it starts from nothing, however long the rest was.
-    #[test]
-    fn the_line_keeps_one_speed_and_turns_without_a_jump() {
-        let (mut line, mut now, by) = (Line::default(), 0.0, (FRAME / TAKES) as f32);
-        for _ in 0..2 {
-            now += 10.0;
-            let out = go(&mut line, &mut now, true, 6);
-            for (i, k) in out.iter().enumerate() {
-                assert!((k - (i as f32 * by).min(1.0)).abs() < 1e-3, "out: {out:?}");
-            }
-            assert!(!line.moving);
-            let back = go(&mut line, &mut now, false, 3);
-            assert!((back[2] - (1.0 - 2.0 * by)).abs() < 1e-3, "in: {back:?}");
-            let turned = go(&mut line, &mut now, true, 2);
-            assert!((turned[0] - (1.0 - by)).abs() < 1e-3 && turned[1] > 0.999, "turned: {turned:?}");
-            assert_eq!(go(&mut line, &mut now, false, 6).last(), Some(&0.0));
-        }
-    }
-
-    #[test]
-    fn with_reduced_motion_the_line_is_there_or_not_at_once() {
-        let mut line = Line { still: true, out: true, ..Line::default() };
-        assert!(!line.step(1.0) && line.k == 1.0);
-        line.out = false;
-        assert!(!line.step(2.0) && line.k == 0.0);
-    }
 
     /// Whatever the window, the edge reaches both its sides inside it, above where the first row rests.
     #[test]
