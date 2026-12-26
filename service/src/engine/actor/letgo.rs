@@ -407,6 +407,11 @@ impl Actor {
     /// one librqbit runs or holds stopped as it is, and nothing runs on its lane but `own`.
     fn free(&self, id: TorrentId, own: Option<u64>) -> bool {
         let Some(torrent) = self.torrents.get(&id) else { return false };
+        // Not while its files are granted: that grant may yet find one that isn't its own, which is Files don't
+        // match, and a torrent in it isn't free (#1407). The size check after the grant finds them again.
+        if own.is_none() && torrent.granting.is_some() {
+            return false;
+        }
         let in_librqbit = match &torrent.lib {
             lib::Lib::In(handle) => !matches!(handle.stats().state, TorrentStatsState::Initializing { .. }),
             lib::Lib::Adding(_) | lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Opening(_) | lib::Lib::Out => false,

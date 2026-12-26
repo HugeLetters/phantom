@@ -41,6 +41,8 @@ pub(in crate::engine) enum Skipped {
     Silent,
     /// librqbit had the torrent `Initializing`.
     Initializing,
+    /// Its files were being granted, some still to come.
+    Granting,
     /// Replace was trashing its files and making them again.
     Replacing,
     /// A Move of it went on instead.
@@ -93,7 +95,8 @@ impl Actor {
             | Message::Probed { .. }
             | Message::OffRead { .. }
             | Message::Rechecked { .. }
-            | Message::GoOn { .. } => {
+            | Message::GoOn { .. }
+            | Message::GrantOn { .. } => {
                 landing.parked.get_mut().unwrap().push(message);
                 None
             }
@@ -225,6 +228,7 @@ fn kind(message: &Message) -> &'static str {
         Message::OffRead { .. } => "OffRead",
         Message::Rechecked { .. } => "Rechecked",
         Message::GoOn { .. } => "GoOn",
+        Message::GrantOn { .. } => "GrantOn",
         Message::Initialized(_) => "Initialized",
         Message::Space(_) => "Space",
         Message::DefaultFolder(..) => "DefaultFolder",
@@ -248,7 +252,8 @@ fn order(message: &Message) -> (u8, TorrentId, usize) {
         Message::OffRead { id, index, .. } => (8, *id, *index),
         Message::Rechecked { id, .. } => (9, *id, 0),
         Message::GoOn { id, .. } => (10, *id, 0),
-        _ => (11, 0, 0),
+        Message::GrantOn { id, .. } => (11, *id, 0),
+        _ => (12, 0, 0),
     }
 }
 

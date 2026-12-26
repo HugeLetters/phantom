@@ -60,9 +60,9 @@ pub struct Identity {
 /// Why a file is the torrent's.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
-    /// Phantom made it.
+    /// Phantom made it, or lengthened it as it granted it, and it's no shorter since.
     Made,
-    /// A check read it.
+    /// A check read it, or it was cut since Phantom made it.
     Matched,
     /// The person chose to replace it (gate PR 6).
     Chosen,
@@ -153,8 +153,11 @@ pub fn refresh(
             Some(b) => kept_of(b.len, b.modified, now, tick),
             None => seen(&meta, now, tick),
         });
-        changed |= note.kept != kept;
-        note.kept = kept;
+        // Phantom never cuts a file (#374): one shorter than it was is as someone else left it.
+        let cut = matches!((note.kept, kept), (Some(was), Some(now)) if now.len < was.len);
+        let why = if cut { Why::Matched } else { note.why };
+        changed |= (note.kept, note.why) != (kept, why);
+        (note.kept, note.why) = (kept, why);
     }
     changed
 }
@@ -240,11 +243,24 @@ pub fn checked(notes: &mut BTreeMap<usize, Note>, read: &BTreeMap<usize, Identit
     }
 }
 
-/// `notes` with the files Phantom made, `made` (by index), noted Made.
+/// `notes` with the files Phantom made, or changed as it granted them, `made` (by index), noted Made: one a
+/// check read too, but not one the person chose, which stays Chosen. One noted already keeps the size it had, its time
+/// unsettled, until it's looked at ([`refresh`]).
 pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Identity>) {
     for (i, file) in made {
-        notes.insert(i, Note { file, why: Why::Made, kept: None });
+        let was = notes.get(&i).filter(|n| n.file.is(&file));
+        let why = if was.is_some_and(|n| n.why == Why::Chosen) { Why::Chosen } else { Why::Made };
+        let kept = was.and_then(|n| n.kept).map(|k| Kept { modified: None, ..k });
+        notes.insert(i, Note { file, why, kept });
     }
+}
+
+/// Whether the file at a path, `now`, of which `note` says `noted`, is as Phantom left it: Phantom made or lengthened
+/// it, it's as long as Phantom noted it, and no one cut it since. Only then is it short for a grant that stopped midway,
+/// and not for a person.
+pub fn as_left(note: Option<&Note>, noted: Noted, now: &Stamp) -> bool {
+    let Some(Note { why: Why::Made | Why::Chosen, kept: Some(kept), .. }) = note else { return false };
+    noted == Noted::Same && kept.len == now.len && !lifecycle::disk::changed_since_noted(noted, Some(*kept), Some(now))
 }
 
 #[cfg(test)]
