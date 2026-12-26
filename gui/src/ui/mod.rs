@@ -32,6 +32,7 @@ mod progress;
 mod scroll_fade;
 mod sentence;
 mod sheet;
+mod signs;
 mod status;
 pub mod surface;
 mod table;
@@ -84,6 +85,9 @@ pub use sheet::CHIP_REACH;
 pub use sheet::{Fit, HEADER, HalfChip, Halves, IMAGES, ListRowParts, titlebar};
 #[cfg(test)]
 pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
+#[cfg(test)]
+pub(crate) use signs::has_sign;
+pub(crate) use signs::signed_size;
 pub use status::Tone;
 #[cfg(test)]
 pub use surface::Level;

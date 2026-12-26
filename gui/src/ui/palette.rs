@@ -163,12 +163,12 @@ impl Ui {
                         // An empty slot the icon's size.
                         None => el().w(ui.spacing.palette_icon).h(ui.spacing.palette_icon),
                     })
-                    .child(text(r.label).key("label").font(k.ty.ui_compact).color(c.text_base).truncate().shrink());
+                    .child(ui.signed(&r.label, k.ty.ui_compact, c.text_base).key("label").truncate().shrink());
                 // What's left of the row is the place, which gives way first; the value and the key
                 // keep their width.
                 item = item.child(match r.place {
                     Some(place) => {
-                        text(place).key("place").font(k.ty.small_medium).color(c.text_faint).truncate().grow(1.0).shrink().a11y_hidden()
+                        ui.signed(&place, k.ty.small_medium, c.text_faint).key("place").truncate().grow(1.0).shrink().a11y_hidden()
                     }
                     None => el().grow(1.0),
                 });
@@ -266,7 +266,7 @@ impl Ui {
                 // The row's padding (10 a side), icon slot and gap (14 and 10), the key and its gap,
                 // the list's padding (4 a side).
                 let hint = r.hint.as_deref().map_or(0.0, |h| 10.0 + rune::text::measure(h, &[], hint_style, None).0);
-                let place = r.place.as_deref().map_or(0.0, |p| 10.0 + rune::text::measure(p, &[], hint_style, None).0);
+                let place = r.place.as_deref().map_or(0.0, |p| 10.0 + super::signed_size(p, hint_style, None).0);
                 let value = r.value.as_deref().map_or(0.0, |v| 10.0 + self.label_width(v));
                 8.0 + 20.0 + 14.0 + 10.0 + self.label_width(&r.label) + place + value + hint
             })

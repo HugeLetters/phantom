@@ -21,14 +21,14 @@ impl Ui {
     /// when it's longer than a whole line, and then with the whole path on its own hover. Screen
     /// readers read the sentence whole.
     pub fn sentence(&self, sentence: &Sentence, font: TextStyle, ink: Color, room: f32) -> El {
-        Shown::wrapped(sentence, font, room).draw(sentence, font, ink).wrap()
+        Shown::wrapped(sentence, font, room).draw(self, sentence, font, ink).wrap()
     }
 
     /// [`sentence`](Self::sentence) on one line of `room` points: its paths and its torrents' names give
     /// way, cut, and Phantom's words stay. A cut name's whole sentence is on the line's hover.
     pub fn sentence_line(&self, sentence: &Sentence, font: TextStyle, ink: Color, room: f32) -> El {
         let shown = Shown::on_a_line(sentence, font, room);
-        let line = shown.draw(sentence, font, ink).truncate().min_w(0.0).shrink();
+        let line = shown.draw(self, sentence, font, ink).truncate().min_w(0.0).shrink();
         match shown.name_cut() {
             true => line.help(sentence.as_str()),
             false => line,
@@ -67,7 +67,7 @@ pub fn note_words(sentence: &Sentence) -> String {
 }
 
 fn width(text: &str, font: TextStyle) -> f32 {
-    rune::text::measure(text, &[], font, None).0
+    super::signed_size(text, font, None).0
 }
 
 /// A piece of a sentence and what's drawn of it, `cut` if that's short of the whole.
@@ -153,14 +153,18 @@ impl<'a> Shown<'a> {
     }
 
     /// The text, with each path in its place as an element keyed `sentence-path-<n>`. What follows a
-    /// path with no space is drawn with it, so no line starts with a comma.
-    fn draw(&self, whole: &Sentence, font: TextStyle, ink: Color) -> El {
+    /// path with no space is drawn with it, so no line starts with a comma. Signs are icons ([`Ui::signed`]).
+    fn draw(&self, ui: &Ui, whole: &Sentence, font: TextStyle, ink: Color) -> El {
         let mut words = String::new();
-        let mut paths = Vec::new();
+        // The paths and the signs among the words, each at its place there.
+        let mut among: Vec<(usize, InlineBox, El)> = Vec::new();
+        let mut paths = 0;
         let mut drawn = 0;
         for (i, Part { piece, shown, cut }) in self.0.iter().enumerate() {
             let Piece::Path(path) = piece else {
-                words.push_str(&shown[drawn..]);
+                let (said, rooms, icons) = super::signs::apart(&shown[drawn..], font);
+                among.extend(rooms.into_iter().zip(icons).map(|((at, room), icon)| (words.len() + at, room, ui.mark_of(icon, font, ink))));
+                words.push_str(&said);
                 drawn = 0;
                 continue;
             };
@@ -168,12 +172,13 @@ impl<'a> Shown<'a> {
             drawn = tail.len();
             let line = format!("{shown}{tail}");
             let (w, h) = rune::text::measure(&line, &[], font, None);
-            let el = text(line).font(font).color(ink).key(format!("sentence-path-{}", paths.len())).a11y_hidden();
+            let el = text(line).font(font).color(ink).key(format!("sentence-path-{paths}")).a11y_hidden();
             let el = if *cut { el.help(path.display().to_string()) } else { el };
-            paths.push((words.len(), InlineBox::new(w.ceil(), h).align(InlineAlign::TextCenter), el));
+            paths += 1;
+            among.push((words.len(), InlineBox::new(w.ceil(), h).align(InlineAlign::TextCenter), el));
         }
-        let read_whole = !paths.is_empty() || self.name_cut();
-        let el = paths.into_iter().fold(text(words).font(font).color(ink), |el, (at, slot, path)| el.inline(at, slot, path));
+        let read_whole = !among.is_empty() || self.name_cut();
+        let el = among.into_iter().fold(text(words).font(font).color(ink), |el, (at, slot, piece)| el.inline(at, slot, piece));
         if read_whole { el.label(whole.as_str()) } else { el }
     }
 }
