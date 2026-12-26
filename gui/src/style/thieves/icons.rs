@@ -1,9 +1,10 @@
 //! Phantom Thieves' icons (#1012): solid shapes cut from paper, each sign cut through, so the ground
-//! behind shows in it. The outlines are the design sketch's first drawing (`design/persona5/tools/icons.py`
+//! behind shows in it; the error's alone is painted on. The outlines are the design sketch's first drawing (`design/persona5/tools/icons.py`
 //! on branch `1012-p5-icons-r1`), in a 24 x 24 box; the sun, moon and half disc are the approved chips'.
 
 use rune::Icon as Drawing;
 
+use super::palette::{red_hex, white_hex};
 use crate::ui::Icon;
 
 /// One filled path, even-odd: a ring inside another is a hole.
@@ -125,11 +126,19 @@ cut_out!(
     "thieves-info",
     "M0.24 21.4L20.3 22L23.16 1.2L2.62 3.2ZM10.42 4.6L14.14 4.3L13.71 7.6L10.29 7.8ZM9.95 9.8L13.98 9.4L12.74 18.6L9.72 18.8Z"
 );
-cut_out!(
-    ERROR,
-    "thieves-error",
-    "M18.53 11.02L21.61 5.46L15.3 6.29L12.81 1.33L9.59 5.85L4.12 4.68L5.69 10.05L1 13.65L6.54 15.71L6.54 21.43L11.5 18.58L16 22.21L16.83 16.49L22.4 15.22ZM10.3 6.4L13.9 6.1L13 13.4L11.1 13.5ZM10.9 15L13.2 14.8L13.1 17.2L11 17.3Z"
-);
+/// The one sign that keeps its own colors, on every ground: the red star, its "!" white.
+static ERROR: Drawing = Drawing {
+    name: "thieves-error",
+    view: 24.0,
+    body: concat!(
+        r#"<path fill=""#,
+        red_hex!(),
+        r#"" d="M18.53 11.02L21.61 5.46L15.3 6.29L12.81 1.33L9.59 5.85L4.12 4.68L5.69 10.05L1 13.65L6.54 15.71L6.54 21.43L11.5 18.58L16 22.21L16.83 16.49L22.4 15.22Z"/>"#,
+        r#"<path fill=""#,
+        white_hex!(),
+        r#"" d="M10.3 6.4L13.9 6.1L13 13.4L11.1 13.5ZM10.9 15L13.2 14.8L13.1 17.2L11 17.3Z"/>"#
+    ),
+};
 cut_out!(
     CLOSE,
     "thieves-close",
@@ -213,10 +222,10 @@ mod tests {
     use crate::style::thieves::THIEVES;
     use crate::style::{Style, phantom};
 
-    /// The path's numbers, x and y in turn.
+    /// The paths' numbers, x and y in turn.
     fn numbers(drawing: &Drawing) -> Vec<f32> {
-        let (_, d) = drawing.body.split_once(r#" d=""#).expect("a path");
-        let d = d.strip_suffix(r#""/>"#).expect("one path");
+        let paths = drawing.body.split(r#" d=""#).skip(1);
+        let d: String = paths.map(|path| path.split_once('"').expect("a path's end").0).collect();
         d.split(['M', 'L', 'Z', ' ']).filter(|n| !n.is_empty()).map(|n| n.parse().expect("a number")).collect()
     }
 

@@ -2,10 +2,14 @@
 //! Phantom Thieves, whose floats have an exit of their own: what closes each kind, where the focus goes, and
 //! what's left to see and to press as it leaves.
 
-use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Transition, col, el, row};
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, Transition, col, el, row};
 
+use crate::model::{AddNote, Phantom};
+use crate::notice::Notice;
+use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::THIEVES;
+use crate::style::thieves::palette::{red, white};
 use crate::style::{Look, Style, ThemeHalf};
 use crate::ui::{Asks, DialogButtons, Locals, NoticeParts, Ui};
 
@@ -292,4 +296,43 @@ fn with_reduce_motion_a_float_comes_and_goes_at_once() {
     d.set(|s| (s.popover, s.tip) = (false, None));
     d.frames(1);
     assert!(d.all("notices-panel").is_empty() && d.all("tip-content").is_empty());
+}
+
+/// The error sign is one drawing wherever it's shown (#1012): the style's red with a white "!", painted so on the
+/// bar, in the popover and on a refusal's slip.
+#[test]
+fn phantom_thieves_error_sign_is_red_with_a_white_mark_on_every_ground() {
+    let mut rt = super::wired::in_style_with(&THIEVES, MemoryService::new());
+    rt.update(|s, _| {
+        s.bar.tell(Notice::error("Couldn't move"));
+        s.magnet = TextEdit::new("hello");
+        s.add_note = Some(AddNote::about(&s.magnet, "Not a link"));
+    });
+    let painted = |rt: &mut Runtime<Phantom>, key: &str, within: &str| {
+        for _ in 0..40 {
+            rt.frame(FRAME);
+        }
+        let found = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key) && e.path.contains(within));
+        let [x, y, w, h] = found.unwrap_or_else(|| panic!("no {key} in {within}")).rect.map(|v| v * 2.0);
+        let picture = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+        let row = picture.size().0 as usize;
+        let rgba = picture.rgba();
+        [red(), white()].map(|color| {
+            let want = [color.r, color.g, color.b].map(|c| (rune::color::srgb_encode(c) * 255.0).round() as u8);
+            (y as usize..(y + h) as usize)
+                .flat_map(|py| (x as usize..(x + w) as usize).map(move |px| (py * row + px) * 4))
+                .filter(|&at| rgba[at..at + 3].iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 3))
+                .count()
+        })
+    };
+    let bar = painted(&mut rt, "notice-mark", "");
+    let slip = painted(&mut rt, "add-note-icon", "");
+    rt.update(|s, _| {
+        s.add_note = None;
+        s.bar.press();
+    });
+    let popover = painted(&mut rt, "notice-mark", "notices-panel");
+    for (place, [red, white]) in [("bar", bar), ("slip", slip), ("popover", popover)] {
+        assert!(red >= 100 && white >= 8, "{place}: {red} pixels of red, {white} of white");
+    }
 }

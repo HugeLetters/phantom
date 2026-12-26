@@ -9,9 +9,22 @@ fn hex(s: &str) -> Color {
     rune::color::hex(s).expect("a hex color")
 }
 
-/// The style's red: the band behind the toolbar and what's chosen, the primary button's letters.
+/// [`red`] and [`white`] as an icon's body writes them, for one that keeps its own colors.
+macro_rules! red_hex {
+    () => {
+        "#e60012"
+    };
+}
+macro_rules! white_hex {
+    () => {
+        "#ffffff"
+    };
+}
+pub(super) use {red_hex, white_hex};
+
+/// The style's red: the band behind the toolbar and what's chosen, the primary button's letters, the error sign.
 pub fn red() -> Color {
-    hex("#e60012")
+    hex(red_hex!())
 }
 /// The red's darker shade: a strike, and what stands out on the red itself.
 pub fn deep_red() -> Color {
@@ -48,9 +61,9 @@ pub fn bare_shard() -> Color {
 pub fn cyan() -> Color {
     hex("#3fe0f0")
 }
-/// A shortcut hint's letters on their red chips.
+/// A shortcut hint's letters on their red chips, and the error sign's "!".
 pub fn white() -> Color {
-    hex("#ffffff")
+    hex(white_hex!())
 }
 
 /// The strike through every part that's off.

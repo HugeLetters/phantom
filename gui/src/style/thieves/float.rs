@@ -5,7 +5,7 @@
 use rune::{Color, El, Shadow, Shape};
 
 use super::backdrop::kept;
-use super::palette::{black, error_on_paper, paper, raised_muted, red, slip_muted};
+use super::palette::{black, error_on_paper, paper, raised_muted, slip_muted};
 use super::paper::{Edge, Paper, RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved};
 use super::surface;
@@ -31,7 +31,6 @@ pub fn raised(tokens: Tokens) -> Tokens {
     let mut t = boxed(surface::tokens(tokens), black(), paper(), 8.0);
     let c = &mut t.kit.c;
     (c.text_weak, c.text_muted, c.text_faint) = (raised_muted(), raised_muted(), raised_muted());
-    c.danger.icon = red();
     t
 }
 
