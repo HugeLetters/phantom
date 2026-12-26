@@ -3611,30 +3611,6 @@ fn phantom_thieves_pop_up_is_a_combobox_red_while_its_list_is_open() {
     assert!(!open(&d), "Return is the default button's here");
 }
 
-/// Where its column hasn't the room, its value is cut with "…", inside the slab.
-#[test]
-fn phantom_thieves_pop_up_cuts_a_long_value() {
-    let mut d = thieves_in_the_light_column(640.0);
-    let control = "edit-theme-light-trigger";
-    press(&mut d, control);
-    for key in [Key::Down, Key::Enter] {
-        d.settings.key(KeyEvent { key, mods: Mods::default() });
-        d.settle();
-    }
-    d.wait(1.0);
-    let elements = d.settings.elements();
-    let find =
-        |k: &str| elements.iter().find(|e| !e.exiting && e.path.contains(control) && e.key.as_deref() == Some(k)).cloned().expect("drawn");
-    let (part, value) = (find(control), find("value"));
-    assert!(value.text_cut, "cut: {:?} in {:?}", value.rect, part.rect);
-    assert!(
-        value.rect[0] >= part.rect[0] && value.rect[0] + value.rect[2] <= part.rect[0] + part.rect[2],
-        "{:?} in {:?}",
-        value.rect,
-        part.rect
-    );
-}
-
 /// The themes are columns: ☀, ☾, Edit… and the last button sit at the same x in the Active
 /// look's row and in each theme's, and Delete is as wide as Save as…, wide or at 480 pt, a long
 /// name wrapping the buttons under it or not. Measured, whatever the font.

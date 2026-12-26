@@ -110,3 +110,41 @@ fn chevron(ink: Color, up: bool) -> Shape {
     let q = [[0.0, 0.0], [5.6, 2.6], [11.0, 0.6], [5.8, 7.6]].map(|[x, y]| [x, if up { CHEVRON[1] - y } else { y }]);
     Shape::new().fill(vec![q[0], q[1], q[3]], ink).fill(vec![q[1], q[2], q[3]], ink)
 }
+
+#[cfg(test)]
+mod tests {
+    use rune::{El, Env, Runtime, el};
+
+    use crate::style::{Look, ThemeHalf, thieves::THIEVES};
+    use crate::ui::{Locals, Ui};
+
+    struct Window {
+        ui: Ui,
+        locals: Locals,
+    }
+
+    const VALUE: &str = "Persona 5: Phantom Thieves";
+
+    fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
+        s.locals.begin();
+        let ui = s.ui.in_window(&s.locals);
+        let button = ui.button("p", VALUE).accessible("Style").opens(false).on_press(|_: &mut Window| {}).build();
+        el().w_full().h_full().child(button.max_w(120.0))
+    }
+
+    /// Where it has less room than its value takes, the value is cut with "…", inside the slab,
+    /// and a screen reader still hears all of it.
+    #[test]
+    fn a_long_value_is_cut_inside_the_slab() {
+        let state = Window { ui: Look::build(&ThemeHalf::defaults(&THIEVES)).ui, locals: Locals::default() };
+        let mut rt = Runtime::new(state, view, (400.0, 100.0), Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let find = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}"));
+        let (part, value) = (find("p"), find("value"));
+        assert_eq!(part.rect[2], 120.0);
+        assert!(value.text_cut, "cut: {:?} in {:?}", value.rect, part.rect);
+        assert!(value.rect[0] >= part.rect[0] && value.rect[0] + value.rect[2] <= part.rect[0] + part.rect[2], "{:?}", value.rect);
+        assert_eq!((part.role, part.label.as_deref()), ("combobox", Some("Style")));
+    }
+}

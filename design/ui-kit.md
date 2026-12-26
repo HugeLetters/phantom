@@ -88,7 +88,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Group header | `ui/sheet.rs` `group_header` | |
 | Switch | `ui/sheet.rs` `switch`, `sheet_switch` (rune-kit `Switch`) | |
 | Segmented choice | `ui/sheet.rs` `choice`: drawn by hand | indicator slides on `motion.control` |
-| Pop-up (short options) | `ui/sheet.rs` `popup_button` (rune-kit `Select`) | its list ≤ 160 pt |
+| Pop-up (short options) | `ui/sheet.rs` `popup_button`: the Button with `opens` (Phantom: rune-kit `Select`'s trigger) | its list ≤ 160 pt |
 | Dropdown (long options) | `ui/sheet.rs` `dropdown` (`Select` trigger + `ui.menu`) | its list is a menu |
 | Color swatch, color popup | `ui/color_picker.rs` | sliders, hex field |
 | Hex / OKLCH switch | `ui/color_picker.rs` `space_switch`: drawn by hand | a third segmented control |
