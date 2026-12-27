@@ -135,7 +135,7 @@ pub struct Ui {
     motion: Motion,
     power_saving: PowerSaving,
     pane_motion: PaneMotion,
-    row_motion: RowMotion,
+    row_motion: Option<RowMotion>,
     /// The local state of the window it draws in ([`Ui::in_window`]); the look's own until then.
     locals: Locals,
 }
@@ -158,7 +158,7 @@ impl Ui {
         grounds: Grounds,
         spacing: Spacing,
         blocks: Blocks,
-        (motion, power_saving, pane_motion, row_motion): (Motion, PowerSaving, PaneMotion, RowMotion),
+        (motion, power_saving, pane_motion, row_motion): (Motion, PowerSaving, PaneMotion, Option<RowMotion>),
     ) -> Self {
         let Tokens { kit: k, colors } = main.clone();
         Self {
@@ -183,7 +183,7 @@ impl Ui {
     }
 
     /// How a torrent's row comes to the list and leaves it in this look.
-    pub fn row_motion(&self) -> RowMotion {
+    pub fn row_motion(&self) -> Option<RowMotion> {
         self.row_motion
     }
 

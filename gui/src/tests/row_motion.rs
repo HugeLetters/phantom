@@ -11,8 +11,10 @@ use super::wired::every_style;
 use super::{app, settle, torrent};
 use crate::model::Phantom;
 use crate::service::{Connection, Live, MemoryService};
+use crate::style::phantom::PHANTOM;
+use crate::style::setting::{Setting, Values};
 use crate::style::thieves::THIEVES;
-use crate::style::{RowMotion, Style, setting::Values};
+use crate::style::{Built, RowMotion, Style};
 
 const TICK: f64 = 1.0 / 120.0;
 /// Frames enough for any way to be over.
@@ -161,7 +163,7 @@ fn no_view_is_built_on_a_rows_way() {
 
 #[test]
 fn in_every_other_style_a_row_is_there_and_gone_at_once() {
-    let slams = |style: &dyn Style| style.build(&Values::defaults(style.settings())).row_motion == RowMotion::Slam;
+    let slams = |style: &dyn Style| style.build(&Values::defaults(style.settings())).row_motion.is_some();
     let others: Vec<_> = every_style().filter(|style| !slams(*style)).collect();
     assert!(others.iter().any(|style| style.id() == "phantom"));
     for style in others {
@@ -401,4 +403,44 @@ fn rows_added_above_the_first_one_make_no_row_jump() {
         }
         still(&at, &way[48..]);
     }
+}
+
+/// The distance, the times and the overshoot are the style's to say.
+#[test]
+fn a_styles_own_values_say_how_a_row_moves() {
+    struct Drifts;
+    impl Style for Drifts {
+        fn id(&self) -> &'static str {
+            "drifts"
+        }
+        fn name(&self) -> &'static str {
+            "Drifts"
+        }
+        fn parent(&self) -> Option<&'static dyn Style> {
+            Some(&PHANTOM)
+        }
+        fn settings(&self) -> &'static [Setting] {
+            PHANTOM.settings()
+        }
+        fn build(&self, settings: &Values) -> Built {
+            let drift = RowMotion { far: 28.0, out_of_sight: false, enter: 0.1, past: 0.0, leave: 0.1, room: 0.2 };
+            Built { row_motion: Some(drift), ..PHANTOM.build(settings) }
+        }
+    }
+    let mut rt = window(&Drifts, 6);
+    let before = seen(&rt);
+    hear(&mut rt, |t| t.insert(2, listed(50)));
+    let way = frames(&mut rt, WHOLE);
+    let rests = &way[WHOLE - 1];
+    let x: Vec<f32> = way.iter().map(|s| s.rows[&50][0] - rests.rows[&50][0]).collect();
+    assert!((x[0] - 28.0).abs() < 0.1 && x.iter().all(|x| *x > -0.1), "{x:?}");
+    assert!((9..=13).contains(&x.iter().rposition(|x| *x > 0.1).expect("it moves")), "{x:?}");
+    let y: Vec<f32> = way.iter().map(|s| s.rows[&5][1] - before.rows[&5][1]).collect();
+    assert!(y[14] < y[WHOLE - 1] - 0.1 && y[26] == y[WHOLE - 1], "the rows below take longer than the row: {y:?}");
+    hear(&mut rt, |t| drop(t.remove(2)));
+    let way = frames(&mut rt, WHOLE);
+    let gone = way.iter().rposition(|s| s.left.contains_key(&50)).expect("it leaves");
+    assert!((34..=38).contains(&gone), "gone and its gap closed after {gone} frames");
+    let far = way.iter().filter_map(|s| s.left.get(&50)).map(|at| at[0] - rests.rows[&50][0]).fold(0.0, f32::max);
+    assert!((far - 28.0).abs() < 0.1, "to {far}");
 }

@@ -94,8 +94,8 @@ pub struct Built {
     pub power_saving: PowerSaving,
     /// How the details pane comes and goes.
     pub pane_motion: PaneMotion,
-    /// How a torrent's row comes to the list and leaves it.
-    pub row_motion: RowMotion,
+    /// How a torrent's row comes to the list and leaves it; `None` has it there at once, and Rune fade it out.
+    pub row_motion: Option<RowMotion>,
     /// What its color settings come to, and its warnings about its settings, for Settings.
     pub resolved: Resolved,
 }
@@ -135,15 +135,22 @@ pub struct PaneMotion {
     pub lean: f32,
 }
 
-/// How a torrent's row comes to the list as it's added, and leaves it as it's removed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RowMotion {
-    /// It's there, and gone, at once.
-    #[default]
-    AtOnce,
-    /// It slams in from the right, a little too far, while the rows below make room; it slides out to the right, then
-    /// its gap closes.
-    Slam,
+/// How a list's row comes as it's added and leaves as it's removed: it goes sideways, from the right and back there,
+/// and the rows below move with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RowMotion {
+    /// How far to the right it comes from and leaves to, in points.
+    pub far: f32,
+    /// As far as the list is wide at least, so it comes from out of sight.
+    pub out_of_sight: bool,
+    /// How many seconds it takes to come. It slows down as it lands.
+    pub enter: f64,
+    /// How far past its place it goes before it lands, as the overshoot of a back ease: 1.7 is a tenth of the way, 0 none.
+    pub past: f32,
+    /// How many seconds it takes to leave. It sets off slowly.
+    pub leave: f64,
+    /// How many seconds the rows below take to make room as it comes, and to close its gap once it's gone.
+    pub room: f64,
 }
 
 /// When what never stops in a style stands still to save power (its background, a bar's stripes, a button's drift).

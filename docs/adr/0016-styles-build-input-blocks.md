@@ -311,7 +311,8 @@ time or a spring, and how far it `lean`s on the way); it doesn't draw it. Phanto
 spring in, a stiffer one out, and a lean. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
 through `Ui::moves`: the view is built as it sets off and once it has landed (`Moves::LANDS`), not on the way.
 
-**A torrent's row coming and going.** Picked by name too (`Built::row_motion`: `AtOnce`, or `Slam` for Phantom Thieves).
+**A torrent's row coming and going.** In values too (`Built::row_motion`): how far to the right it comes from, how long it takes in and
+out, how far past its place it goes, and how long the rows below take to make room. None leaves it to Rune, as in Phantom.
 The list is laid out as it is now from the first frame; `gui/src/views/row_motion.rs` moves only where its rows are drawn, the
 same way as the pane, and draws one that left as a picture over the list. What came and went is the difference between two
 snapshots of one connection (`Listed`), so a sort, a scroll or a reconnect can't set it off.

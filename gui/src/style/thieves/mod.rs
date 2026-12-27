@@ -67,6 +67,9 @@ const SLAP: PaneMotion = PaneMotion {
     lean: 0.045,
 };
 
+/// A torrent's row slams in from out of sight, too far at first, and slides back out: the approved design's times.
+const SLAM: RowMotion = RowMotion { far: 900.0, out_of_sight: true, enter: 0.38, past: 1.9, leave: 0.3, room: 0.25 };
+
 /// When the stars, the bars' stripes and arrows and a button's drift stand still (#1439).
 pub const POWER_SAVING: &str = "power-saving";
 
@@ -190,7 +193,7 @@ impl Style for Thieves {
             screens: Default::default(),
             power_saving: power_saving(settings.get(POWER_SAVING)),
             pane_motion: SLAP,
-            row_motion: RowMotion::Slam,
+            row_motion: Some(SLAM),
             resolved: Resolved::default(),
             ..parent
         }

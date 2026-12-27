@@ -1,5 +1,5 @@
-//! How a row comes to the torrent list and leaves it ([`RowMotion`]): in Phantom Thieves one added slams in from the
-//! right, a little too far, while the rows below make room; one removed slides out to the right, then its gap closes.
+//! How a row comes to the torrent list and leaves it, as its style says ([`RowMotion`]): one added comes in from the
+//! right while the rows below make room; one removed goes out to the right, then its gap closes.
 //!
 //! The list itself is what it is at once: its rows, its selection and its keys are the new ones from the first frame.
 //! Only where they're drawn catches up. Each row's offset is a `Live`, moved by the window's poll ([`Moves`]), so no
@@ -21,19 +21,15 @@ use super::pane_motion::settles;
 use crate::style::RowMotion;
 use crate::ui::{Moves, Moving, Ui};
 
-/// The design's times, in seconds: the slam, the rows below making room or closing the gap, and the slide out.
-const SLAM: f64 = 0.38;
-const ROOM: f64 = 0.25;
-const OUT: f64 = 0.3;
-/// How far the slam goes too far, as a back ease has it.
-const PAST: f32 = 1.9;
-/// How far to the right a row comes from and leaves to: this, or as wide as the list where that's more.
-const FAR: f32 = 900.0;
+/// How much of the way of `of` seconds is over after `t`.
+fn part(t: f64, of: f64) -> f32 {
+    if t < of { (t / of) as f32 } else { 1.0 }
+}
 
-/// How far in a row is `s` of the way through its slam: 0 far, 1 in its place, a little more before it settles.
-fn slam(s: f32) -> f32 {
+/// How far in a row is `s` of the way through its way in, which goes `past` its place: 0 far, 1 there.
+fn back(s: f32, past: f32) -> f32 {
     let x = s.clamp(0.0, 1.0) - 1.0;
-    1.0 + (PAST + 1.0) * x.powi(3) + PAST * x * x
+    1.0 + (past + 1.0) * x.powi(3) + past * x * x
 }
 
 fn ease(s: f32) -> f32 {
@@ -108,25 +104,24 @@ impl Item {
     }
 
     /// Goes on to `now`; whether it has further to go.
-    fn step(&mut self, now: f64, far: f32) -> bool {
+    fn step(&mut self, now: f64, far: f32, by: &RowMotion) -> bool {
         let t = now - *self.began.get_or_insert(now);
-        let part = |of: f64| (t / of) as f32;
         let (x, room) = self.from;
         if self.left.is_some() {
-            self.x = x + (far - x) * part(OUT).clamp(0.0, 1.0).powi(3);
-            self.room = room * closing(t);
-            t < OUT + ROOM
+            self.x = x + (far - x) * part(t, by.leave).clamp(0.0, 1.0).powi(3);
+            self.room = room * closing(t, by);
+            t < by.leave + by.room
         } else {
-            self.x = x * (1.0 - slam(part(SLAM)));
-            self.room = room + (1.0 - room) * ease(part(ROOM));
-            t < SLAM
+            self.x = x * (1.0 - back(part(t, by.enter), by.past));
+            self.room = room + (1.0 - room) * ease(part(t, by.room));
+            t < by.enter.max(by.room)
         }
     }
 }
 
 /// How much of a gap is left `t` seconds after its row set off.
-fn closing(t: f64) -> f32 {
-    1.0 - ease(((t - OUT) / ROOM) as f32)
+fn closing(t: f64, by: &RowMotion) -> f32 {
+    1.0 - ease(part(t - by.leave, by.room))
 }
 
 /// Where a row is drawn from where it's laid out, and how much of its height shows.
@@ -138,6 +133,8 @@ struct Place {
 
 #[derive(Clone, Default)]
 pub struct Way {
+    /// How the style has them move.
+    by: RowMotion,
     /// By the row each is at, those that left before the row now in their place.
     items: Vec<Item>,
     /// The rows above what left a scrolled list come down into its gap, as those below stay or the list ends: how far,
@@ -180,7 +177,7 @@ impl Way {
             return;
         }
         let list = list();
-        (self.row, self.far) = (list.row, list.width.max(FAR));
+        (self.row, self.far) = (list.row, if self.by.out_of_sight { list.width.max(self.by.far) } else { self.by.far });
         let is: HashMap<TorrentId, usize> = now.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
         let old: Vec<TorrentId> =
             if self.items.is_empty() { was.unwrap_or(now).iter().map(|t| t.id).collect() } else { std::mem::take(&mut self.ids) };
@@ -238,7 +235,7 @@ impl Way {
     /// How far the items before the `n`th move what's after them, less how far those above come down.
     fn moved(&self, n: usize) -> f32 {
         let by = |item: &Item| if item.left.is_some() { item.room } else { item.room - 1.0 };
-        let raised: f32 = self.raised.iter().map(|(by, began)| by * began.map_or(1.0, |began| closing(self.now - began))).sum();
+        let raised: f32 = self.raised.iter().map(|(by, began)| by * began.map_or(1.0, |began| closing(self.now - began, &self.by))).sum();
         self.items[..n].iter().map(by).sum::<f32>() * self.row - raised
     }
 
@@ -272,8 +269,8 @@ impl Moves for Way {
 
     fn step(&mut self, now: f64) -> bool {
         self.now = now;
-        let far = self.far;
-        let further = self.items.iter_mut().fold(false, |further, item| item.step(now, far) | further);
+        let (far, by) = (self.far, self.by);
+        let further = self.items.iter_mut().fold(false, |further, item| item.step(now, far, &by) | further);
         for (_, began) in &mut self.raised {
             began.get_or_insert(now);
         }
@@ -304,15 +301,14 @@ pub fn follow(
     list: impl FnOnce() -> List,
 ) -> (Option<Motion>, bool) {
     listed.drawn.set(true);
-    if ui.row_motion() == RowMotion::AtOnce {
-        return (None, false);
-    }
+    let Some(by) = ui.row_motion() else { return (None, false) };
     let way = ui.moves::<Way>("row-way", |w| {
         w.instant = false;
         if ui.reduced_motion() || settles() {
             *w = Way::default();
             return;
         }
+        w.by = by;
         w.change(listed.was.as_deref(), now, list);
         w.pushed = pushed.cloned();
         w.places.borrow_mut().clear();
