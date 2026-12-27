@@ -84,7 +84,7 @@ fn phantoms_column_titles_are_the_tables_own() {
 fn phantoms_speeds_are_its_figures() {
     alike(
         TableState::new,
-        |s| row().gap(8.0).child(s.ui.speed(Way::Down, Some("68.0 MiB/s"))).child(s.ui.speed(Way::Up, None)),
+        |s| row().gap(8.0).child(s.ui.speed("1", Way::Down, Some("68.0 MiB/s"))).child(s.ui.speed("1", Way::Up, None)),
         |s| {
             let figure = |t: &str| s.ui.text(Role::Value, t).column().in_cell();
             row().gap(8.0).child(figure("68.0 MiB/s")).child(figure("–"))
@@ -228,6 +228,13 @@ fn the_widest_speed_fits_on_its_plate() {
             .filter(|e| e.path.contains("rows/1/") && e.path.contains("/size/") && e.text.is_some())
             .map(|e| e.rect[0] + e.rect[2])
             .fold(0.0, f32::max);
+        let column = cell(&rt, "table", 1, "down");
+        println!("{words}: plate {plate:?}, column {column:?}, words {:?}", speed.rect);
+        assert!(
+            plate[0] >= column[0] - ui(&THIEVES).spacing().cell_pad - 0.01,
+            "{words}: the column's edge cuts the plate at {}, {column:?}",
+            plate[0]
+        );
         assert!(plate[0] - size > 2.5, "{words}: the plate starts at {}, the size ends at {size}", plate[0]);
     }
 }
