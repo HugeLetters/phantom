@@ -198,8 +198,8 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   all.
 - **A file's Priority has four words, and a click on its cell only turns it on or off** (#10):
   the file menu has one item, Priority ▸, whose submenu offers High, Normal, Low and Off, and the
-  palette offers the four ("Priority: High" and so on; no keys). The submenu is the kit's, as the
-  main menu's (☰) are: it opens when the pointer rests on the item, on a click, or with → or Return,
+  palette offers the four ("Priority: High" and so on; no keys). The submenu is
+  `ui/menu.rs`'s, as the main menu's (☰) are: it opens when the pointer rests on the item, on a click, or with → or Return,
   closes back to the item with ← or Escape, takes a slanting move into it, and opens to the left or
   moves up where there's no room. It checks the one every selected file has (none for a mix), and the
   column shows the word, muted only for Off, sorting High, Normal, Low, Off. A click sends Off

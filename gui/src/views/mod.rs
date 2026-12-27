@@ -199,7 +199,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         edge: sp.s6,
         gap: sp.s3,
     };
-    let menu = ends.menu.then(|| main_menu::button(s, ui, |key| cx.layout(key), &mut overlays));
+    let menu = ends.menu.then(|| main_menu::button(s, ui, &mut overlays));
     let toolbar = toolbar::toolbar(s, ui, band, menu, &mut overlays);
     // The room above the status bar for its popover, from where it was last drawn: under the
     // toolbar, and under the message by Add while it's shown, which the popover never covers.
@@ -215,8 +215,8 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         ui.page("app", [toolbar.paint_order(2), body.paint_order(1), status.paint_order(if motion.pushed.is_some() { 2 } else { 0 })]);
     // Last: a menu is modal, and takes what's drawn after it into its own focus.
     let window = cx.layout("app").map(|at| (at[2], at[3]));
-    row_menu::overlay(s, ui, window, |key| cx.layout(key), &mut overlays);
-    file_menu::overlay(s, ui, window, |key| cx.layout(key), &mut overlays);
+    row_menu::overlay(s, ui, window, &mut overlays);
+    file_menu::overlay(s, ui, window, &mut overlays);
     columns_menu::overlay(s, ui, window, &shown, &mut overlays);
     (look.screens.palette)(s, ui, window, &mut overlays);
     clash::overlay(s, ui, window, &mut overlays);
@@ -330,4 +330,9 @@ fn status_reason(t: &TorrentInfo) -> Option<display::Sentence> {
 
 fn speed(bytes_per_sec: u64) -> Option<String> {
     (bytes_per_sec > 0).then(|| format!("{}/s", display::bytes(bytes_per_sec)))
+}
+
+/// What a press on a greyed item of the open menu does: its reason shows under it, as a greyed button's does.
+fn why_off(s: &Phantom) -> crate::ui::WhyOff<'_, Phantom> {
+    crate::ui::WhyOff { shown: s.screen.menu_off.as_deref(), press: |s, id| s.screen.menu_off = Some(id.to_owned()) }
 }

@@ -866,7 +866,7 @@ fn move_to_opens_on_hover_after_a_pause_and_closes_on_another_item() {
     assert!(!move_to_menu(&rt).is_empty(), "stays while on Move to");
     let (x, y) = item(&rt, "Pause");
     rt.pointer_move(x, y);
-    // The kit closes it after its own pause, as it does a file menu's submenu.
+    // The menu closes it after a pause, as it does a file menu's submenu.
     wait(&mut rt, 0.4);
     assert!(move_to_menu(&rt).is_empty(), "closed on another item");
     assert!(rt.state.menu.is_open(), "the menu stays");

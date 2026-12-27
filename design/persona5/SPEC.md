@@ -298,7 +298,7 @@ An icon takes the colour the screen gives it: off, muted and toned ones too. The
 
 A sign among words is an icon too (#1434), at the text's size and in its ink: ↓ ↑ → as heavy as the
 figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuation (· … –) and the letters of a key
-(⌘ ⇧) are text. The kit's disclosure and submenu arrows and sort mark stay as Phantom draws them.
+(⌘ ⇧) are text. The disclosure and submenu arrows and sort mark stay as Phantom draws them.
 
 ### Text field
 

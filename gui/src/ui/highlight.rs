@@ -32,7 +32,7 @@ use super::wiring::{Attach, Claim, Part, Parts, Tracked as CoreTracked, Wiring};
 pub enum Shape {
     /// A row of a list: the torrent list, the Files list, the folder browser, the App icon list.
     Row,
-    /// An item of a menu or a list in one: the palette (menus and pop-up lists are rune-kit's).
+    /// An item of a menu or a list in one: the palette, a menu, a pop-up button's list.
     Item,
     /// A tab over an area: the details pane's Files and Info.
     Tab,
@@ -53,6 +53,9 @@ pub enum Place {
     /// The command palette: its own fill on the highlighted row, no hover of its own (the pointer
     /// moves the highlight).
     Palette,
+    /// A menu's rows: the hover color on the one with the focus, which the pointer moves, at once; and on one
+    /// whose submenu is open ([`HighlightFlags::in_use`]).
+    Menu,
     /// A clash dialog's "Show all N" list, only to read: a band under the file asked about now, no
     /// hover.
     Asked,
@@ -81,7 +84,8 @@ pub struct HighlightFlags {
     /// It's the cursor: the row the keys move from in a list that selects several, or it has the
     /// keyboard focus (a segment, a tile).
     pub focused: bool,
-    /// What it stands for is in use, in part or whole (an App icon some appearance shows).
+    /// What it stands for is in use, in part or whole (an App icon some appearance shows; a menu's row whose
+    /// submenu is open).
     pub in_use: bool,
     /// It's off: it takes no press.
     pub off: bool,
@@ -155,6 +159,8 @@ pub struct Highlight {
     hover: Option<BoolHandler>,
     /// The content takes the keyboard focus: track it for [`HighlightFlags::focused`].
     takes_focus: bool,
+    /// The pointer only moves the focus here ([`HighlightBuilder::lit_by_focus`]).
+    lit_by_focus: bool,
     tracked: Rc<RefCell<Tracked>>,
     locals: super::Locals,
 }
@@ -188,15 +194,17 @@ impl Highlight {
         if let (true, Some(menu)) = (attach.menu, &self.on_menu) {
             part = part.on_secondary_press_local_handler(menu.clone());
         }
-        let tracked = self.tracked.clone();
-        let (screen, locals) = (self.hover.clone(), self.locals.clone());
-        part = part.chain_on_hover_change_handler(BoolHandler::from_erased(move |state, inside, tx| {
-            tracked.borrow_mut().hovered = attach.hover && inside;
-            if let Some(screen) = &screen {
-                screen.call(state, inside, tx);
-            }
-            locals.hovers(tx);
-        }));
+        if !self.lit_by_focus {
+            let tracked = self.tracked.clone();
+            let (screen, locals) = (self.hover.clone(), self.locals.clone());
+            part = part.chain_on_hover_change_handler(BoolHandler::from_erased(move |state, inside, tx| {
+                tracked.borrow_mut().hovered = attach.hover && inside;
+                if let Some(screen) = &screen {
+                    screen.call(state, inside, tx);
+                }
+                locals.hovers(tx);
+            }));
+        }
         if self.takes_focus {
             let focus = self.tracked.clone();
             part = part.chain_on_focus_change_handler(BoolHandler::any(move |focused, tx| {
@@ -269,6 +277,7 @@ pub struct HighlightBuilder<'u> {
     on_menu: Option<PointerHandler>,
     hover: Option<BoolHandler>,
     takes_focus: bool,
+    lit_by_focus: bool,
 }
 
 impl<'u> HighlightBuilder<'u> {
@@ -346,6 +355,13 @@ impl<'u> HighlightBuilder<'u> {
         self
     }
 
+    /// The row the pointer is on takes the focus (a menu's), so pointer and keys light one row: it's never
+    /// [`HighlightFlags::hovered`].
+    pub fn lit_by_focus(mut self) -> Self {
+        self.lit_by_focus = true;
+        self
+    }
+
     /// What `content` builds, drawn as the look's style draws this highlight, with Phantom's behaviour
     /// attached. It's handed the `Ui` of what it sits on: a chosen row or item is a ground of its own
     /// ([`Ground::Chosen`]); a tab or a segment isn't.
@@ -373,6 +389,7 @@ impl<'u> HighlightBuilder<'u> {
             on_menu: self.on_menu,
             hover: self.hover,
             takes_focus: self.takes_focus,
+            lit_by_focus: self.lit_by_focus,
             tracked,
             locals: ui.locals.clone(),
         };
@@ -433,6 +450,7 @@ impl Ui {
             on_menu: None,
             hover: None,
             takes_focus: false,
+            lit_by_focus: false,
         }
     }
 }
@@ -474,6 +492,15 @@ pub fn phantom(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -> 
             let r = content.radius(k.radius.sm);
             // The pointer shows what a click runs; the keys move the pick.
             if f.selected { r.fill(ui.selected_fill()) } else { hover(r) }
+        }
+        Place::Menu => {
+            let r = content.radius(k.radius.sm);
+            match (f.in_use, f.off) {
+                // At once, as the focus's it takes over from when its submenu opens under the pointer.
+                (true, _) => r.fill(c.hover).motion(rune::Spring::NONE),
+                (false, true) => r,
+                (false, false) => r.focus_highlight(c.hover),
+            }
         }
         Place::Asked => {
             let r = content.radius(k.radius.sm);

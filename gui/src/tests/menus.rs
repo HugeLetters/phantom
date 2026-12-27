@@ -1,0 +1,606 @@
+//! What a menu does ([`crate::ui`]'s menus: a context menu, a pull-down, a pop-up button's list, a submenu), in
+//! every style: its rows, submenus, keys and pointer are Phantom's own (#1012). Where its items come from and
+//! what they do is tested with their screens.
+
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, PointerButton, Runtime, col, el, row};
+
+use crate::style::phantom::{PHANTOM, theme_half};
+use crate::style::thieves::THIEVES;
+use crate::style::{Look, Style, ThemeHalf};
+use crate::ui::{At, Entry, Icon, Locals, Ui, WhyOff};
+
+pub const FRAME: f64 = 1.0 / 60.0;
+pub const SIZE: (f32, f32) = (900.0, 420.0);
+
+/// A menu's entries, given which of its submenus are open.
+type Entries = fn(&dyn Fn(&str) -> bool) -> Vec<Entry>;
+
+/// A window with one menu, open or not.
+pub struct Window {
+    ui: Ui,
+    locals: Locals,
+    pub open: Option<At>,
+    entries: Entries,
+    /// The submenus that are open.
+    pub subs: Vec<String>,
+    /// The greyed item whose reason shows.
+    pub off: Option<String>,
+    /// It has submenus and greyed items that say why, or it's as plain as a pop-up button's list.
+    steers: bool,
+    /// All it was told, in order.
+    pub told: Vec<String>,
+    size: (f32, f32),
+}
+
+fn on_sub(s: &mut Window, id: &str, open: bool) {
+    s.told.push(format!("{} {id}", if open { "opens" } else { "closes" }));
+    s.subs.retain(|o| o != id);
+    if open {
+        s.subs.push(id.to_owned());
+    }
+}
+
+fn on_pick(s: &mut Window, id: &str, _: &mut rune::Tx) {
+    s.told.push(format!("picks {id}"));
+    match id {
+        _ if id.starts_with("sub") => on_sub(s, id, true),
+        // A tick leaves its menu open.
+        _ if id.starts_with("tick") => {}
+        _ => s.open = None,
+    }
+}
+
+fn view(s: &Window, cx: &mut Cx<Window>) -> El {
+    s.locals.begin();
+    s.locals.set_reduced(cx.is_reduced_motion());
+    let ui = s.ui.in_window(&s.locals);
+    ui.in_room(s.size);
+    cx.help_look(ui.help_look());
+    let mut layer = Vec::new();
+    let is_open = |id: &str| s.subs.iter().any(|o| o == id);
+    let entries = (s.entries)(&is_open);
+    let close = |s: &mut Window| {
+        s.told.push("closes".to_owned());
+        s.open = None;
+    };
+    let why = WhyOff {
+        shown: s.off.as_deref(),
+        press: |s: &mut Window, id: &str| {
+            s.told.push(format!("why {id}"));
+            s.off = Some(id.to_owned());
+        },
+    };
+    let trigger = el().key("trigger").label("Open").size(80.0, 24.0).focusable(true).on_press(|s: &mut Window| s.open = Some(At::Below));
+    let trigger = match (s.open, s.steers) {
+        (Some(At::Point(x, y)), true) => {
+            ui.context_menu_subs("m", Some((x, y)), Some(s.size), entries, on_pick, on_sub, why, close, &mut layer);
+            trigger
+        }
+        (Some(At::Point(x, y)), false) => {
+            ui.context_menu("m", Some((x, y)), Some(s.size), entries, on_pick, close, &mut layer);
+            trigger
+        }
+        (open, true) => ui.pull_down("m", trigger, open.is_some(), entries, on_pick, on_sub, why, close, &mut layer),
+        (open, false) => ui.menu_at_least(0.0, "m", trigger, open, entries, on_pick, close, &mut layer),
+    };
+    let page = col().w_full().h_full().on_press(|s: &mut Window| s.told.push("under".to_owned()));
+    ui.root(page.child(row().child(trigger)), layer)
+}
+
+pub struct Desk(pub Runtime<Window>);
+
+impl Desk {
+    pub fn new(style: &'static dyn Style, dark: bool, entries: Entries, steers: bool) -> Desk {
+        Desk::sized(style, dark, entries, steers, SIZE)
+    }
+
+    pub fn sized(style: &'static dyn Style, dark: bool, entries: Entries, steers: bool, size: (f32, f32)) -> Desk {
+        let half = if style.id() == PHANTOM.id() { theme_half(dark) } else { ThemeHalf::defaults(style) };
+        let ui = Look::build(&half).ui;
+        let locals = Locals::default();
+        let state = Window { ui, locals, open: None, entries, subs: Vec::new(), off: None, steers, told: Vec::new(), size };
+        let mut rt = Runtime::new(state, view, size, Env { system_dark: dark, scale: 1.0 });
+        rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+        rt.frame(0.0);
+        let mut desk = Desk(rt);
+        desk.frames(2);
+        desk
+    }
+
+    pub fn frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.0.frame(FRAME);
+        }
+    }
+
+    /// Past everything that comes or goes.
+    pub fn rest(&mut self) {
+        self.frames(40);
+        self.0.settle_all();
+        self.frames(2);
+    }
+
+    pub fn opens(&mut self, at: At) {
+        self.0.update(|s, _| s.open = Some(at));
+        self.rest();
+    }
+
+    pub fn key(&mut self, key: Key) {
+        self.0.key(KeyEvent { key, mods: Mods::default() });
+        self.frames(1);
+    }
+
+    /// The menu item called `label` that's shown and not leaving.
+    pub fn item(&self, label: &str) -> Option<rune::ElementInfo> {
+        let named = |e: &rune::ElementInfo| e.role.starts_with("menuitem") && e.label.as_deref() == Some(label);
+        self.0.elements().into_iter().find(|e| !e.exiting && named(e))
+    }
+
+    pub fn middle(&self, label: &str) -> (f32, f32) {
+        let [x, y, w, h] = self.item(label).unwrap_or_else(|| panic!("{label} is drawn")).rect;
+        (x + w / 2.0, y + h / 2.0)
+    }
+
+    pub fn hover(&mut self, label: &str) {
+        let (x, y) = self.middle(label);
+        self.0.pointer_move(x, y);
+        self.frames(1);
+    }
+
+    pub fn press(&mut self, (x, y): (f32, f32), button: PointerButton) {
+        self.0.pointer_move(x, y);
+        self.frames(1);
+        self.0.button_down(x, y, button);
+        self.frames(1);
+        self.0.button_up(x, y, button);
+        self.frames(1);
+    }
+
+    /// The name of what has the focus, if it's shown.
+    pub fn focused(&self) -> Option<String> {
+        self.0.elements().into_iter().find(|e| e.focused && !e.exiting).and_then(|e| e.label)
+    }
+
+    pub fn told(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.0.state.told)
+    }
+}
+
+pub fn choice(id: &'static str, label: &str) -> Entry {
+    Entry::Choice { id: id.into(), label: label.into(), hint: None, icon: None, checked: None }
+}
+
+pub fn off(id: &'static str, label: &str, why: Option<&str>) -> Entry {
+    Entry::Disabled { id: id.into(), label: label.into(), hint: None, icon: None, checked: None, why: why.map(Into::into) }
+}
+
+pub fn sub(id: &'static str, label: &str, open: bool, entries: Vec<Entry>) -> Entry {
+    Entry::Sub { id: id.into(), label: label.into(), icon: None, entries, open }
+}
+
+/// One of everything.
+pub fn all(open: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    let ticks = vec![
+        Entry::Choice { id: "tick-a".into(), label: "Automatic".into(), hint: None, icon: Some(Icon::Check), checked: Some(true) },
+        Entry::Choice { id: "tick-b".into(), label: "By hand".into(), hint: Some("⌘7".into()), icon: None, checked: Some(false) },
+        off("tick-c", "Never", Some("Something needs it")),
+        sub("sub-deep", "Deeper", open("sub-deep"), vec![choice("deep-1", "First"), choice("deep-2", "Second")]),
+    ];
+    vec![
+        Entry::Choice { id: "open".into(), label: "Open".into(), hint: Some("⌘O".into()), icon: Some(Icon::Folder), checked: None },
+        choice("rename", "Rename"),
+        off("gone", "Gone", None),
+        off("why", "Move", Some("The disk is away")),
+        Entry::Separator,
+        sub("sub-copy", "Copy", open("sub-copy"), vec![choice("name", "Name"), choice("magnet", "Magnet link and all that follows it")]),
+        sub("sub-mode", "Mode", open("sub-mode"), ticks),
+        Entry::Separator,
+        Entry::Choice { id: "delete".into(), label: "Delete".into(), hint: Some("⌘⌫".into()), icon: Some(Icon::Trash), checked: None },
+    ]
+}
+
+pub fn styles() -> [&'static dyn Style; 2] {
+    [&PHANTOM, &THIEVES]
+}
+
+/// In every style, a menu of [`all`] that's open under its trigger, the focus on what opened it.
+fn each(test: impl Fn(&str, Desk)) {
+    for style in styles() {
+        let mut d = Desk::new(style, true, all, true);
+        d.0.update(|_, tx| tx.focus("trigger", true));
+        d.opens(At::Below);
+        test(style.id(), d);
+    }
+}
+
+fn text(t: &str) -> Key {
+    Key::Text(t.to_owned())
+}
+
+/// The arrows go from item to item past the separators and the greyed, and round from one end to the other;
+/// Home and End go to the ends, and typing goes to the item it starts.
+#[test]
+fn keys_go_from_item_to_item() {
+    each(|style, mut d| {
+        let mut went = Vec::new();
+        for key in [Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Up, Key::Home, Key::End, text("m"), text("c")] {
+            // Past the time that joins letters typed into one word.
+            d.frames(90);
+            d.key(key);
+            went.push(d.focused().unwrap_or_default());
+        }
+        let all = ["Rename", "Copy", "Mode", "Delete", "Open", "Delete", "Open", "Delete", "Mode", "Copy"];
+        assert_eq!(went, all, "{style}, from the first, Open");
+        assert_eq!(d.told(), [""; 0], "{style}: nothing is picked");
+    });
+}
+
+/// Return and Space pick the item with the focus.
+#[test]
+fn return_and_space_pick() {
+    for key in [Key::Enter, text(" ")] {
+        each(|style, mut d| {
+            d.key(Key::Down);
+            d.key(key.clone());
+            assert_eq!(d.told(), ["picks rename"], "{style} {key:?}");
+            d.frames(1);
+            assert_eq!(d.focused().as_deref(), Some("Open"), "{style}: the trigger");
+            assert!(d.0.elements().iter().any(|e| e.focused && e.key.as_deref() == Some("trigger")), "{style}");
+        });
+    }
+}
+
+/// Into a submenu by →, Return and Space, its first item (or its ticked one) taking the focus, and out by ← and
+/// Escape, back to its row; only then does Escape close the menu, and the focus goes back to the trigger.
+#[test]
+fn keys_go_into_a_submenu_and_out_a_level_at_a_time() {
+    for (into, out) in [(Key::Right, Key::Left), (Key::Enter, Key::Escape), (text(" "), Key::Left)] {
+        each(|style, mut d| {
+            d.key(Key::End);
+            d.key(Key::Up);
+            d.key(into.clone());
+            d.frames(3);
+            assert_eq!(d.focused().as_deref(), Some("Automatic"), "{style} {into:?}: the ticked one");
+            d.key(Key::End);
+            d.key(into.clone());
+            d.frames(3);
+            assert_eq!(d.focused().as_deref(), Some("First"), "{style} {into:?}");
+            assert_eq!(d.told(), ["opens sub-mode", "opens sub-deep"], "{style} {into:?}");
+            d.key(out.clone());
+            assert_eq!((d.focused().as_deref(), d.told()), (Some("Deeper"), vec!["closes sub-deep".to_owned()]), "{style} {out:?}");
+            d.key(out.clone());
+            assert_eq!((d.focused().as_deref(), d.told()), (Some("Mode"), vec!["closes sub-mode".to_owned()]), "{style} {out:?}");
+            d.key(Key::Left);
+            assert_eq!(d.told(), [""; 0], "{style}: ← closes no menu");
+            d.key(Key::Escape);
+            d.frames(1);
+            assert_eq!(d.told(), ["closes"], "{style}");
+            assert!(d.0.elements().iter().any(|e| e.focused && e.key.as_deref() == Some("trigger")), "{style}: the focus is back");
+        });
+    }
+}
+
+/// An arrow with ⌘ or ⇧ is a shortcut's, not the menu's.
+#[test]
+fn an_arrow_with_a_modifier_opens_no_submenu() {
+    each(|style, mut d| {
+        d.key(Key::End);
+        d.key(Key::Up);
+        for mods in [Mods { cmd: true, ..Mods::default() }, Mods { shift: true, ..Mods::default() }] {
+            d.0.key(KeyEvent { key: Key::Right, mods });
+            d.frames(3);
+        }
+        assert_eq!(d.told(), [""; 0], "{style}");
+    });
+}
+
+/// The row the pointer is on takes the focus, so there's one lit row; a greyed one doesn't.
+#[test]
+fn the_pointer_lights_the_row_it_is_on() {
+    each(|style, mut d| {
+        d.key(Key::Down);
+        d.hover("Delete");
+        assert_eq!(d.focused().as_deref(), Some("Delete"), "{style}");
+        for greyed in ["Gone", "Move"] {
+            d.hover("Delete");
+            d.hover(greyed);
+            assert_ne!(d.focused().as_deref(), Some(greyed), "{style}");
+        }
+        d.key(Key::Home);
+        assert_eq!(d.focused().as_deref(), Some("Open"), "{style}: the keys take it from under the pointer");
+        assert_eq!(d.told(), [""; 0], "{style}");
+    });
+}
+
+/// The lit row is painted in the look's hover color, in Light and Dark; so is one whose submenu has the focus.
+#[test]
+fn the_lit_row_is_painted() {
+    for style in styles() {
+        for dark in [false, true] {
+            let mut d = Desk::new(style, dark, all, true);
+            d.opens(At::Below);
+            let paint = |d: &mut Desk, label: &str| {
+                let [x, y, w, _] = d.item(label).expect("drawn").rect;
+                let picture = d.0.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+                // Clear of its words and its arrow.
+                let at = ((y + 4.0) as usize * picture.size().0 as usize + (x + w - 40.0) as usize) * 4;
+                <[u8; 4]>::try_from(&picture.rgba()[at..at + 4]).expect("a point")
+            };
+            d.key(Key::Home);
+            d.rest();
+            let (lit, bare) = (paint(&mut d, "Open"), paint(&mut d, "Mode"));
+            assert_ne!(lit, bare, "{} dark {dark}", style.id());
+            d.key(Key::End);
+            d.key(Key::Up);
+            d.key(Key::Right);
+            d.rest();
+            assert_eq!(d.focused().as_deref(), Some("Automatic"));
+            assert_eq!((paint(&mut d, "Mode"), paint(&mut d, "Open")), (lit, bare), "{} dark {dark}", style.id());
+        }
+    }
+}
+
+/// A submenu opens once the pointer has rested on its row for 200 ms, and closes 100 ms after it rests on another.
+#[test]
+fn a_submenu_opens_and_closes_as_the_pointer_rests() {
+    each(|style, mut d| {
+        d.hover("Copy");
+        d.frames(10);
+        assert_eq!(d.told(), [""; 0], "{style}: not yet");
+        d.frames(4);
+        assert_eq!(d.told(), ["opens sub-copy"], "{style}");
+        d.rest();
+        assert_eq!(d.focused().as_deref(), Some("Copy"), "{style}: the focus stays on its row");
+        // Away from the submenu, so it isn't on its way there.
+        d.hover("Rename");
+        d.frames(4);
+        assert_eq!(d.told(), [""; 0], "{style}: not yet");
+        d.frames(4);
+        assert_eq!(d.told(), ["closes sub-copy"], "{style}");
+    });
+}
+
+/// The pointer that heads for an open submenu crosses another's row on its way, and that one stays closed.
+#[test]
+fn a_slide_to_a_submenu_keeps_it_open() {
+    each(|style, mut d| {
+        d.hover("Copy");
+        d.rest();
+        d.told();
+        // From the foot of its row, near its left end.
+        let [x, y, _, h] = d.item("Copy").expect("drawn").rect;
+        let (x, y) = (x + 20.0, y + h - 3.0);
+        d.0.pointer_move(x, y);
+        d.frames(1);
+        let (to_x, to_y) = d.middle("Magnet link and all that follows it");
+        let (steps, mut crossed) = (30, false);
+        for i in 1..=steps {
+            let k = i as f32 / steps as f32;
+            d.0.pointer_move(x + (to_x - x) * k, y + (to_y - y) * k);
+            d.frames(1);
+            crossed |= d.focused().as_deref() == Some("Mode");
+        }
+        assert!(crossed, "{style}: over Mode on its way");
+        assert_eq!(d.focused().as_deref(), Some("Magnet link and all that follows it"), "{style}");
+        d.rest();
+        assert_eq!(d.told(), [""; 0], "{style}: Copy stays open, Mode closed");
+        // But one that stops on Mode wants Mode.
+        d.hover("Mode");
+        d.rest();
+        assert_eq!(d.told(), ["closes sub-copy", "opens sub-mode"], "{style}");
+    });
+}
+
+/// A press on an item picks it, and closes the submenus that are open; on a tick, it leaves them and the menu open.
+#[test]
+fn a_press_picks() {
+    each(|style, mut d| {
+        d.press(d.middle("Mode"), PointerButton::Primary);
+        d.rest();
+        assert_eq!(d.told(), ["picks sub-mode", "opens sub-mode"], "{style}: a submenu's row at once");
+        d.press(d.middle("By hand"), PointerButton::Primary);
+        d.rest();
+        assert_eq!(d.told(), ["picks tick-b"], "{style}");
+        assert!(d.item("By hand").is_some(), "{style}: still open");
+        d.press(d.middle("Rename"), PointerButton::Primary);
+        assert_eq!(d.told(), ["closes sub-mode", "picks rename"], "{style}");
+    });
+}
+
+/// A press that starts on one item and ends on another picks neither, and the menu stays open.
+#[test]
+fn a_press_dragged_to_another_item_picks_nothing() {
+    each(|style, mut d| {
+        let (from, to) = (d.middle("Open"), d.middle("Rename"));
+        d.0.pointer_move(from.0, from.1);
+        d.0.pointer_down(from.0, from.1);
+        d.frames(1);
+        d.0.pointer_move(to.0, to.1);
+        d.frames(3);
+        d.0.pointer_up(to.0, to.1);
+        d.frames(1);
+        assert_eq!(d.told(), [""; 0], "{style}");
+        assert!(d.item("Open").is_some(), "{style}");
+    });
+}
+
+/// A greyed item takes neither focus nor pick. A press on one that says why asks for its reason, which shows under
+/// it; the menu stays open. The pointer resting on it shows no tip.
+#[test]
+fn a_press_on_a_greyed_item_says_why() {
+    each(|style, mut d| {
+        d.press(d.middle("Gone"), PointerButton::Primary);
+        assert_eq!(d.told(), [""; 0], "{style}: it has no reason");
+        d.hover("Move");
+        d.frames(120);
+        assert!(d.0.help_tooltip().is_none(), "{style}");
+        d.press(d.middle("Move"), PointerButton::Primary);
+        d.rest();
+        assert_eq!(d.told(), ["why why"], "{style}");
+        let [_, y, _, h] = d.item("Move").expect("still open").rect;
+        let note = d.0.elements().into_iter().find(|e| e.key.as_deref() == Some("m-off-why-note-content")).expect("its reason");
+        assert!((note.rect[1] - y - h).abs() < 8.0, "{style}: {:?} under {y} + {h}", note.rect);
+    });
+}
+
+/// A press outside closes the menu and does nothing else, and so does one with the middle button; a middle press
+/// inside does nothing.
+#[test]
+fn a_press_outside_closes_the_menu() {
+    for button in [PointerButton::Primary, PointerButton::Middle] {
+        each(|style, mut d| {
+            d.hover("Copy");
+            d.rest();
+            d.told();
+            if button == PointerButton::Middle {
+                d.press(d.middle("Rename"), button);
+                d.press(d.middle("Name"), button);
+                assert_eq!(d.told().iter().filter(|t| *t == "closes").count(), 0, "{style}");
+                d.hover("Copy");
+                d.rest();
+                d.told();
+            }
+            d.press((890.0, 410.0), button);
+            assert_eq!(d.told(), ["closes sub-copy", "closes"], "{style} {button:?}");
+        });
+    }
+}
+
+/// What a screen reader hears: each menu's name, each item's role, name, key and state, and why it's greyed.
+#[test]
+fn a_screen_reader_hears_the_items() {
+    each(|style, mut d| {
+        d.press(d.middle("Mode"), PointerButton::Primary);
+        d.rest();
+        let heard: Vec<_> = (d.0.elements().into_iter())
+            .filter(|e| e.role.starts_with("menu"))
+            .map(|e| (e.role, e.accessible_name.unwrap_or_default(), e.disabled, e.expanded, e.description))
+            .collect();
+        let item = |name: &str| ("menuitem", name.to_owned(), false, None, None);
+        let tick = |name: &str| ("menuitemcheckbox", name.to_owned(), false, None, None);
+        let of = |name: &str, open| ("menuitem", name.to_owned(), false, Some(open), None);
+        let grey = |name: &str, why: Option<&str>| ("menuitem", name.to_owned(), true, None, why.map(str::to_owned));
+        let mut want = vec![
+            ("menu", String::new(), false, None, None),
+            item("Open"),
+            item("Rename"),
+            grey("Gone", None),
+            grey("Move", Some("The disk is away")),
+            of("Copy", false),
+            of("Mode", true),
+            item("Delete"),
+            ("menu", "Mode".to_owned(), false, None, None),
+            tick("Automatic"),
+            tick("By hand"),
+            grey("Never", Some("Something needs it")),
+            of("Deeper", false),
+        ];
+        let mut heard = heard;
+        // Rune says of the row it's in, not of what's greyed by its own word, that it's disabled.
+        for list in [&mut heard, &mut want] {
+            list.iter_mut().for_each(|e| e.2 = false);
+        }
+        assert_eq!(heard, want, "{style}");
+        let json = d.0.a11y_json();
+        assert_eq!(json.matches("\"dis\":true").count(), 3, "{style}: the greyed are said to be");
+        assert!(json.contains("⌘O"), "{style}: a key is said");
+    });
+}
+
+/// A submenu opens on its row's right, or, where there's no room, on its left; a context menu slides up from the
+/// window's foot.
+#[test]
+fn a_menu_stays_in_its_window() {
+    for style in styles() {
+        let mut d = Desk::new(style, true, all, true);
+        d.opens(At::Point(880.0, 410.0));
+        d.hover("Mode");
+        d.rest();
+        let rects = |d: &Desk, key: &str| d.0.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).expect(key).rect;
+        let (menu, sub) = (rects(&d, "m-menu"), rects(&d, "m-item6-sub-menu"));
+        for [x, y, w, h] in [menu, sub] {
+            assert!(x >= 0.0 && y >= 0.0 && x + w <= SIZE.0 && y + h <= SIZE.1, "{}: {x} {y} {w} {h}", style.id());
+        }
+        assert!(sub[0] + sub[2] <= menu[0] + 4.0, "{}: {sub:?} left of {menu:?}", style.id());
+
+        let mut d = Desk::new(style, true, all, true);
+        // Room on both sides.
+        d.opens(At::Point(300.0, 300.0));
+        d.hover("Mode");
+        d.rest();
+        let (menu, sub) = (rects(&d, "m-menu"), rects(&d, "m-item6-sub-menu"));
+        assert!(sub[0] >= menu[0] + menu[2] - 4.0, "{}: {sub:?} right of {menu:?}", style.id());
+        assert!((menu[1] + menu[3] - (SIZE.1 - 8.0)).abs() < 0.5, "{}: only as far up as it must: {menu:?}", style.id());
+    }
+}
+
+fn many(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    let long = format!("A name {}", "that goes on ".repeat(20));
+    let mut out: Vec<_> = (0..30).map(|i| choice("item", &format!("Item {i}"))).collect();
+    out.push(choice("long", &long));
+    out
+}
+
+/// A menu taller than its window scrolls: to the item with the focus, and by the wheel. One wider has its long
+/// names cut, whole to a screen reader and in a tip.
+#[test]
+fn a_menu_larger_than_its_window_scrolls_and_cuts() {
+    for style in styles() {
+        let mut d = Desk::new(style, true, many, false);
+        d.opens(At::Point(10.0, 10.0));
+        let menu = d.0.elements().into_iter().find(|e| e.key.as_deref() == Some("m-menu")).expect("open").rect;
+        assert!(menu[0] + menu[2] <= SIZE.0 && menu[1] + menu[3] <= SIZE.1, "{}: {menu:?}", style.id());
+        d.key(Key::End);
+        d.rest();
+        let last = d.0.elements().into_iter().find(|e| e.focused).expect("the last");
+        assert!(last.rect[1] + last.rect[3] <= SIZE.1, "{}: in sight, {:?}", style.id(), last.rect);
+        assert_eq!(last.help, last.accessible_name, "{}", style.id());
+        assert!(last.help.is_some_and(|h| h.len() > 200), "{}", style.id());
+        d.0.wheel(100.0, 100.0, 4000.0);
+        d.rest();
+        assert!(d.item("Item 0").expect("built").rect[1] >= 0.0, "{}: back at the top", style.id());
+    }
+}
+
+/// A closed menu fades: for some frames it's to be seen, and takes nothing. With Reduce Motion it fades where it is.
+#[test]
+fn a_closed_menu_fades() {
+    for reduced in [false, true] {
+        for style in styles() {
+            let mut d = Desk::new(style, true, all, true);
+            d.0.set_system_reduced_motion(reduced);
+            d.opens(At::Point(200.0, 20.0));
+            let there = |d: &Desk| d.0.elements().into_iter().find(|e| e.key.as_deref() == Some("m-menu"));
+            let open = there(&d).expect("open").rect;
+            d.key(Key::Escape);
+            d.frames(1);
+            let leaving = there(&d).unwrap_or_else(|| panic!("{}: it fades", style.id()));
+            assert!(leaving.exiting && leaving.opacity > 0.0 && leaving.opacity < 1.0, "{}: {}", style.id(), leaving.opacity);
+            assert!(!reduced || leaving.rect == open, "{}: {:?} from {open:?}", style.id(), leaving.rect);
+            d.told();
+            d.press((250.0, 40.0), PointerButton::Primary);
+            assert_eq!(d.told(), ["under"], "{}: the page has the press", style.id());
+            d.rest();
+            assert!(there(&d).is_none(), "{}", style.id());
+        }
+    }
+}
+
+fn ticked(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    let tick = |id: &'static str, on| Entry::Choice { id: id.into(), label: id.into(), hint: None, icon: None, checked: Some(on) };
+    vec![tick("Low", false), tick("Normal", false), tick("High", true)]
+}
+
+/// A menu opens on its ticked item. As it closes the focus goes to its trigger, though nothing had it before.
+#[test]
+fn a_menu_opens_on_its_ticked_item_and_gives_the_focus_to_its_trigger() {
+    for style in styles() {
+        let mut d = Desk::new(style, true, ticked, false);
+        assert_eq!(d.focused(), None, "{}", style.id());
+        d.opens(At::Below);
+        assert_eq!(d.focused().as_deref(), Some("High"), "{}", style.id());
+        d.key(Key::Escape);
+        d.frames(1);
+        assert!(d.0.elements().iter().any(|e| e.focused && e.key.as_deref() == Some("trigger")), "{}", style.id());
+    }
+}

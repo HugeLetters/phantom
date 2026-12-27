@@ -66,6 +66,7 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
     let seed = key_seed(d.key);
     let sheet = kept(ui, d.key, move |w, h| match kind {
         Float::Popover { tail } => sheet(w, h, seed, tail),
+        Float::Menu => sheet(w, h, seed, false),
         Float::Tip => torn(w, h, seed),
     });
     let u = {
@@ -92,6 +93,8 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
             let (x, y) = if tail { (0.045, 1.0) } else { (0.5, 0.5) };
             el.origin(x, y).scale((0.6 + 0.4 * snap(u / COMES)) * (1.0 - 0.06 * gone))
         }
+        // Not drawn here yet: a menu is still Phantom's (#1012).
+        Float::Menu => el,
         Float::Tip => {
             let to_go = 1.0 - snap(u / 0.26);
             let flat = d.width.map_or(1.0, |w| (TILTED / w).min(1.0));

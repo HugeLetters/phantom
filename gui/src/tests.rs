@@ -23,6 +23,7 @@ mod in_front;
 mod menu_bar;
 mod menu_hide;
 mod menu_keys;
+mod menus;
 mod moving;
 mod notice_actions;
 mod notices;

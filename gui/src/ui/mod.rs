@@ -76,7 +76,7 @@ pub use icon::Icon;
 pub use local::{Glide, Locals, Moves, Spring};
 #[cfg(test)]
 pub use menu::off_key;
-pub use menu::{At, Entry};
+pub use menu::{At, Entry, WhyOff};
 pub use notice::NOTICES_REST;
 pub use notice::NoticeParts;
 pub use page_cut::{PageCut, PageCutData, PageRoom};
