@@ -6629,6 +6629,7 @@ mod stop_adds;
 mod streaming;
 mod stubs;
 mod stuck;
+mod trash_crashed;
 mod undo_place;
 mod undo_priority;
 #[cfg(target_os = "linux")]

@@ -362,6 +362,12 @@ enum Step {
         files: Vec<usize>,
         once_moved: bool,
     },
+    /// A Move to Trash, the service crashing once every file is in the Trash, before they're looked at again: it's
+    /// undone as one that ended (#1502).
+    TrashCrashed {
+        id: TorrentId,
+        files: Vec<usize>,
+    },
     /// A file of the person's written by hand at the file's other path in the pack's folder: a copy of
     /// the torrent's (`Valid`) or other bytes (`Other`).
     PutAside {
@@ -447,7 +453,7 @@ impl Step {
                 Step::Burst(steps.into_iter().zip(hows).map(|(step, how)| step.timed(&[how])).collect())
             }
             // The service ends in it, or nothing is asked of the engine nor lands.
-            Step::Kill | Step::UndoCutShort | Step::PlaceCrashed { .. } | Step::Refuse(_) => self,
+            Step::Kill | Step::UndoCutShort | Step::PlaceCrashed { .. } | Step::TrashCrashed { .. } | Step::Refuse(_) => self,
             mut step => {
                 if let Some(at) = tick {
                     // Few results land in a step.
@@ -3491,6 +3497,12 @@ impl ReferenceStateMachine for EngineModel {
                     .boxed(),
             ));
         }
+        // One that crashes once its files went (#1502).
+        if !model.held && model.pending.is_empty() && !listed_packs.is_empty() {
+            let files = proptest::sample::subsequence((0..FILES).collect::<Vec<_>>(), 1..=FILES);
+            let crashed = (proptest::sample::select(listed_packs.clone()), files).prop_map(|(id, files)| Step::TrashCrashed { id, files });
+            steps.push((2, crashed.boxed()));
+        }
         // Less often once one is aborted: what's asked of it next is the rarer case.
         if !model.pending.is_empty() {
             let often = if model.pending.iter().any(|p| p.aborted) { 2 } else { 4 };
@@ -4051,6 +4063,14 @@ impl ReferenceStateMachine for EngineModel {
                         Some(Torrent::Magnet) | None => false,
                     }
             }
+            // One that moves all it was asked to, as a Kill.
+            Step::TrashCrashed { id, files } => {
+                !model.held
+                    && model.pending.is_empty()
+                    && !model.checks_held
+                    && restorable(model)
+                    && model.clone().trash_files(*id, files) == Answer::Ok
+            }
             // The folder whole, of the torrent's files alone, onto nothing at the other place, while nothing
             // reads it (a check held) and nothing of it is in the Trash or on the stack.
             Step::Relocate { pack } => {
@@ -4341,6 +4361,13 @@ impl ReferenceStateMachine for EngineModel {
                     }
                     Answer::None
                 }
+                Step::TrashCrashed { id, files } => {
+                    assert_eq!(model.trash_files(*id, files), Answer::Ok, "one that crashes is one that moves");
+                    let aborted = model.kill();
+                    model.restart();
+                    assert!(aborted.is_empty(), "nothing waits at the gate");
+                    Answer::None
+                }
                 Step::Relocate { pack } => {
                     let k = *pack;
                     (model.away[k], model.away_inodes[k]) = (model.disk[k], model.inodes[k]);
@@ -4597,6 +4624,7 @@ impl Model {
                 Step::Place { id, files: some(files, of(id)), choice: choice.map(|choice| chose(choice, of(id))) }
             }
             Step::PlaceCrashed { id, files, once_moved } => Step::PlaceCrashed { id, files: some(files, of(id)), once_moved },
+            Step::TrashCrashed { id, files } => Step::TrashCrashed { id, files: some(files, of(id)) },
             Step::MoveAnswered { id, choice } => Step::MoveAnswered { id, choice: chose(choice, of(id)) },
             Step::DeleteFile { pack, file } => Step::DeleteFile { pack, file: file % count(pack) },
             Step::PutBack { pack, file } => Step::PutBack { pack, file: file % count(pack) },
@@ -5979,6 +6007,21 @@ impl StateMachineTest for EngineModel {
                 while !crashed.load(std::sync::atomic::Ordering::SeqCst) {
                     assert!(start.elapsed() < 3 * SETTLE, "the Place never got to its crash");
                     std::thread::sleep(Duration::from_millis(5));
+                }
+                answer.abort();
+                sut.kill();
+                Answer::None
+            }
+            Step::TrashCrashed { id, files } => {
+                let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let went = crashed.clone();
+                sut.rt.block_on(engine.inspect(move |a| a.hooks.crash_letting_go = Some((super::actor::letgo::CrashAt::Went, went))));
+                let later = sut.rt.block_on(engine.sent(*id, TorrentCommand::TrashFiles { files: files.clone() }));
+                let answer = sut.rt.spawn(later);
+                let start = Instant::now();
+                while !crashed.load(std::sync::atomic::Ordering::SeqCst) {
+                    assert!(start.elapsed() < 3 * SETTLE, "the Move to Trash never got to its crash");
+                    drop(sut.rt.block_on(sut.land()));
                 }
                 answer.abort();
                 sut.kill();
@@ -10347,6 +10390,21 @@ fn a_place_cut_short_by_a_crash_is_put_back_or_finished_at_the_start() {
     use Step::*;
     replay(&[Add { pack: Some(0), paused: false }, PlaceCrashed { id: 0, files: vec![1], once_moved: false }, Undo]);
     replay(&[Add { pack: Some(0), paused: false }, PlaceCrashed { id: 0, files: vec![1, 2], once_moved: true }, Undo]);
+}
+
+/// #1502, rule 9: a crash once a Move to Trash's files all went, before they're looked at again, leaves its undo,
+/// which brings them back, and those of its torrent before it.
+#[test]
+fn a_move_to_trash_a_crash_finds_with_its_files_gone_is_undone() {
+    use Step::*;
+    replay(&[Add { pack: Some(0), paused: false }, TrashCrashed { id: 0, files: vec![0, 1] }, Undo]);
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        TrashFiles { id: 0, files: vec![0] },
+        TrashCrashed { id: 0, files: vec![1, 2] },
+        Undo,
+        Undo,
+    ]);
 }
 
 /// #773 cause 6 (`cc 3e6976e9…`, PR #1030's Long runs): a Place of a torrent at Files don't match, another

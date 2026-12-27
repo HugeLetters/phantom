@@ -13,6 +13,7 @@
 //! the step started, until it's back for real; the files of a Move to Trash, or of its undo, have their
 //! new priorities at once. A command for a torrent clients don't see is refused as not in the list.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ::undo::{Arrival, Command, Do, Holds, Observed, Part, StepPhase, Tally, What, view};
@@ -34,6 +35,9 @@ pub(super) type UndoReply = oneshot::Sender<Result<Undone, Failure>>;
 /// and the clients waiting on them. The actor saves it after each change, written ahead.
 pub(in super::super) struct Steps {
     machine: ::undo::State<Running, undo::Entry>,
+    /// What undoes each running Move to Trash whose files have all gone, by seq and torrent: only its look and its
+    /// let-go are left, so it's kept as done ([`Steps::kept`], #1502).
+    went: BTreeMap<(u64, TorrentId), undo::Entry>,
     /// The parts the actor carries out now: the machine's world.
     world: ::undo::World,
     /// Each command's client, by batch, with what failed so far and how many parts it waits on.
@@ -133,6 +137,7 @@ impl Steps {
     pub(super) fn new(machine: ::undo::State<Running, undo::Entry>) -> Self {
         Self {
             machine,
+            went: BTreeMap::new(),
             world: Default::default(),
             batches: BTreeMap::new(),
             batch_of: BTreeMap::new(),
@@ -146,6 +151,40 @@ impl Steps {
     /// The stack and the lanes, as they are.
     pub(in super::super) fn machine(&self) -> &::undo::State<Running, undo::Entry> {
         &self.machine
+    }
+
+    /// Every file of running step `seq`'s part on torrent `id`, a Move to Trash, went: `entry` undoes it.
+    pub(super) fn went(&mut self, seq: u64, id: TorrentId, entry: undo::Entry) {
+        self.went.insert((seq, id), entry);
+    }
+
+    /// What undoes step `seq`'s part on torrent `id`, a Move to Trash whose files went.
+    pub(super) fn undoes(&self, seq: u64, id: TorrentId) -> Option<&undo::Entry> {
+        self.went.get(&(seq, id))
+    }
+
+    /// The machine as `undo.json` keeps it, for a start after a crash: a Move to Trash whose files have all gone is
+    /// done there (rule 9), so its undo stays, though what waits behind it here still waits. One a ⌘Z took is kept as
+    /// it is: its undo is cut short.
+    pub(super) fn kept(&self) -> Cow<'_, ::undo::State<Running, undo::Entry>> {
+        let running = |seq: u64| self.machine.step(seq).is_some_and(|s| s.phase == StepPhase::Running);
+        let done: Vec<_> = self.went.iter().filter(|((seq, _), entry)| running(*seq) && !entry.put_back.is_empty()).collect();
+        if done.is_empty() {
+            return Cow::Borrowed(&self.machine);
+        }
+        let mut state = self.machine.clone();
+        for ((seq, id), entry) in done {
+            let over = ::undo::Event::Observed(Observed::ActionOver(*seq, *id, Some(entry.clone())));
+            state = ::undo::decide(&state, &over).expect("only an Undo is ever refused");
+        }
+        // What's next on its lane hasn't started: a start would take it for cut short, and drop the entry with it.
+        let mut kept = state.kept();
+        for (seq, step) in &mut kept.steps {
+            if self.machine.step(*seq).is_some_and(|s| s.phase == StepPhase::Queued) {
+                step.phase = StepPhase::Queued;
+            }
+        }
+        Cow::Owned(::undo::State::restored(kept))
     }
 
     /// A command's client, those of its torrents refused at once `failed`: its steps arrive in the
@@ -251,6 +290,7 @@ impl Steps {
             Over::Undo(how) => Observed::UndoOver(seq, id, how),
             Over::Command => Observed::CommandOver(seq, id),
         };
+        self.went.remove(&(seq, id));
         self.decide(::undo::Event::Observed(observed));
         ended.last = self.machine.step(seq).map(|s| std::mem::discriminant(&s.what)) != kind;
         ended
@@ -749,6 +789,12 @@ impl Actor {
     #[cfg(test)]
     pub(in crate::engine) fn steps_on(&self, id: TorrentId) -> usize {
         self.steps.machine().lane(id).count()
+    }
+
+    /// Whether a Move to Trash of torrent `id` isn't over though its files have gone.
+    #[cfg(test)]
+    pub(in crate::engine) fn waits_once_gone(&self, id: TorrentId) -> bool {
+        self.steps.machine().lane(id).any(|(seq, _)| self.work.went_by(seq, id))
     }
 
     /// Whether a step is held while librqbit samples its torrent's pieces.

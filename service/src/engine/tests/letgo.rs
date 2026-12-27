@@ -101,7 +101,7 @@ pub(super) async fn until_let_go(engine: &Engine, id: u64, file: usize) {
 
 /// An engine in `dir` with a torrent Seeding, whose first file a Move to Trash took, killed at `at` as
 /// it lets go of it: the torrent's id and info hash.
-async fn crashed_letting_go(dir: &Path, at: CrashAt) -> (u64, String) {
+pub(super) async fn crashed_letting_go(dir: &Path, at: CrashAt) -> (u64, String) {
     let engine = engine(dir).await;
     let source = valid_pack(dir).await;
     let id = add(&engine, &dir.join("downloads"), source, false).await.unwrap().id;

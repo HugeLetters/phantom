@@ -776,7 +776,7 @@ impl Actor {
 
     /// Keeps the stack, and lets go of the stashes and kept parts nothing names any more.
     pub(super) fn save_undo(&self) {
-        if let Err(e) = undo::save(&self.data_dir, self.steps.machine()) {
+        if let Err(e) = undo::save(&self.data_dir, &self.steps.kept()) {
             warn!(error = %e, "failed to save the undo stack");
         }
         undo::tidy(
