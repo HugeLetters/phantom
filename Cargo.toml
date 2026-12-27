@@ -25,7 +25,7 @@ result_large_err = "allow"
 large_enum_variant = "allow"
 
 [patch.crates-io]
-# librqbit 9.1.0 plus twenty-two commits (branch `bitv-on-pause`): `Session::stop` waits for the
+# librqbit 9.1.0 plus twenty-three commits (branch `bitv-on-pause`): `Session::stop` waits for the
 # tasks it cancelled instead of sleeping a fixed second (rqbit#780), a piece sampled as a torrent
 # resumes whose hash doesn't match makes it check every piece (#765), `<hash>.torrent` is written
 # through a synced temp file renamed into place, so an add cut short never leaves it empty (#847),
@@ -38,10 +38,10 @@ large_enum_variant = "allow"
 # a piece that couldn't be read for its hash is got again and a pause loses no stream's wake (#1134),
 # choosing a piece doesn't walk every piece of the file (#935), what's stuck on one drive uses up no
 # other's reads, writes and checks (#1135), a pause saves the pieces had, which a stop waits for (#90), an
-# add waits for none of a drive's places (#1407), and a peer that resets before it's accepted doesn't
-# stop accepting for 10 s (#1475).
+# add waits for none of a drive's places (#1407), a peer that resets before it's accepted doesn't
+# stop accepting for 10 s (#1475), and a torrent taken out waits for its check's save (#1510).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "8576e2fe3b3243dfd690b2dce21144d0a1208f30" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "91f8796263f0881fe2e0b30d567a48e6d329d85e" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,
