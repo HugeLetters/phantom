@@ -186,7 +186,11 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
         }
         (tab, Some(settings)) => ui.card("service-card", |ui| service_rows(tab, settings, s, sheet, ui, folder_room)),
         (_, None) => match sheet.refused(Row::All) {
-            Some(why) => ui.text(Role::Detail, why).tone(Tone::Error).build().key("settings-unread"),
+            // A card of one row, as why peers can't connect is.
+            Some(why) => ui.card("settings-unread", |ui| {
+                let note = ui.setting_note("settings", why.to_owned(), Tone::Error);
+                [col().w_full().px(ui.spacing().s4).py(ui.spacing().s2).min_h(ui.spacing().setting_row).justify_center().child(note)]
+            }),
             None => ui.text(Role::Detail, "Reading the settings…").build().key("settings-reading"),
         },
     };
@@ -1214,7 +1218,7 @@ fn icon_sheet(
             .on_drop_files(|s: &mut SettingsWindow, files, _| files.iter().for_each(|f| add_image(s, f)))
             .accepts_extensions(&crate::ui::IMAGES);
         if let Some(why) = sheet.refused(Row::Image) {
-            body = body.child(ui.text(Role::Detail, why).tone(Tone::Error).build().key("image-refused"));
+            body = body.child(ui.setting_note("image", why.to_owned(), Tone::Error));
         }
         (body, None)
     };

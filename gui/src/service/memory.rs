@@ -195,6 +195,8 @@ pub struct MemoryService {
     streamed_at: Option<f64>,
     /// [`refusing_streams`](Self::refusing_streams)
     streams_refused: bool,
+    /// [`unreadable_settings`](Self::unreadable_settings), until it's read once.
+    settings_unreadable: Option<String>,
     /// The settings and their changes, as the service's machine decides them (#221), and what the
     /// pretend engine was last made to run with.
     settings: rules::State,
@@ -575,6 +577,7 @@ impl Default for MemoryService {
             at_once: false,
             streamed_at: None,
             streams_refused: false,
+            settings_unreadable: None,
             settings: rules::State::new(initial_settings(), 1),
             running_with: initial_settings(),
             unreachable: BTreeMap::new(),
@@ -1128,6 +1131,13 @@ impl MemoryService {
     #[cfg(test)]
     pub fn refusing_streams(mut self) -> Self {
         self.streams_refused = true;
+        self
+    }
+
+    /// The first read of its settings fails, saying `why`.
+    #[cfg(test)]
+    pub fn unreadable_settings(mut self, why: &str) -> Self {
+        self.settings_unreadable = Some(why.to_owned());
         self
     }
 
@@ -2386,7 +2396,11 @@ impl Service for MemoryService {
     }
 
     fn settings(&mut self, done: Done<Result<Settings, Failure>>) {
-        self.incoming.push(answer(done, Ok(self.current_settings())));
+        let result = match self.settings_unreadable.take() {
+            Some(why) => Err(Failure::Error(anyhow::anyhow!(why))),
+            None => Ok(self.current_settings()),
+        };
+        self.incoming.push(answer(done, result));
     }
 
     fn set_setting(&mut self, setting: Setting, by: Option<u64>, done: Done<Result<proto::SettingSet, Failure>>) {
