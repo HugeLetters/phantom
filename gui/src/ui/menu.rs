@@ -1,7 +1,7 @@
 //! A menu of choices, for a context menu at a point ([`Ui::context_menu`]) or a list under its trigger
 //! ([`Ui::menu_at_least`], [`Ui::pull_down`]). Screens say what the choices are and what a pick or a
 //! dismissal does. Its rows, its submenus and what its keys and the pointer do in them are here; its
-//! background is the look's ([`Float::Menu`]), and so is a lit row's highlight ([`Place::Menu`]).
+//! background is the look's ([`Float::Menu`](super::Float::Menu)), and so is a lit row's highlight ([`Place::Menu`]).
 //!
 //! The arrows, Home and End, typing to a row, the row the pointer is on taking the focus, a press held
 //! into the menu, scrolling and the focus going back as it closes are Rune's own, for whatever has the
@@ -67,7 +67,9 @@ pub enum Entry {
 const MIN_WIDTH: f32 = 280.0;
 /// The narrowest a submenu is.
 const SUB_MIN_WIDTH: f32 = 160.0;
-/// The room round a menu's rows.
+/// The room at the ends of a menu's rows; over and under them it's the look's ([`Spacing::menu_pad`]).
+///
+/// [`Spacing::menu_pad`]: crate::style::Spacing::menu_pad
 const PAD: f32 = 2.0;
 /// How tall a row is, its room at its left and right ends, and the gap between its parts.
 const ROW: f32 = 28.0;
@@ -77,9 +79,8 @@ const GAP: f32 = 8.0;
 const ICON: f32 = 14.0;
 /// The column at a menu's right edge: a submenu's arrow.
 const ARROW: f32 = 16.0;
-/// A separator, with its room above and below.
+/// A separator, in the look's room ([`Spacing::menu_rule`](crate::style::Spacing::menu_rule)).
 const RULE: f32 = 1.0;
-const RULE_ROOM: f32 = 2.0;
 /// What a menu is wider than its widest item, as widths round.
 const SPARE: f32 = 2.0;
 
@@ -288,7 +289,7 @@ impl Ui {
         let mut over = Over::default();
         let middle = close.clone();
         self.floats(
-            Floating { key: &key, kind: Float::Menu, at: FloatAt::Beside(at) },
+            Floating { key: &key, kind: Float::Menu { sub: false, left: false }, at: FloatAt::Beside(at) },
             Close::Modal { press: close.clone(), escape: close },
             |ui| {
                 // As wide as its widest item, so no label is cut ("Delete 3 torrents (files to the
@@ -336,12 +337,21 @@ impl Ui {
         if has_subs {
             menu.aim.borrow_mut().sync_open_submenu(key, open.first().map(|(_, sub, _)| sub.as_str()));
         }
+        let [rule_room, rule_in] = self.spacing.menu_rule;
         let rows = entries.into_iter().enumerate().map(|(i, entry)| match entry {
-            Entry::Separator => el().key(format!("sep{i}")).h(RULE).my(RULE_ROOM).mx(-PAD).fill(self.k.c.border_muted).role("separator"),
+            Entry::Separator => el()
+                .key(format!("sep{i}"))
+                .h(RULE)
+                .my(rule_room)
+                .mx(rule_in - PAD)
+                .fill(self.k.c.border_muted)
+                .rotate(self.spacing.menu_rule_turn)
+                .role("separator"),
             item => self.menu_row(menu, key, i, item, columns, has_subs.then(|| open.clone()), over),
         });
-        let rows = col().key("rows").items_stretch().padding(PAD).children(rows.collect::<Vec<_>>());
-        let rows = scroll_bar(&self.k, &format!("{key}-scroll-area"), "scroll", popover::fit_scroll(rows));
+        let rows = col().key("rows").items_stretch().px(PAD).py(self.spacing.menu_pad).children(rows.collect::<Vec<_>>());
+        let rows = self.menu_scroll(rows);
+        let rows = scroll_bar(&self.k, &format!("{key}-scroll-area"), "scroll", rows);
         let frame = col().min_w(least).items_stretch().key(format!("{key}-menu")).role("menu").focus_group();
         let frame = match parent {
             Some((_, name)) if !name.trim().is_empty() => frame.label(name.to_owned()),
@@ -377,7 +387,6 @@ impl Ui {
         steers: Option<OpenSubs>,
         over: &mut Over,
     ) -> El {
-        let c = &self.k.c;
         let label = entry.label().to_owned();
         let space = menu.room - columns.width() - self.after_label(&entry);
         let shown = shorten_middle(&label, |t| self.label_width(t) <= space);
@@ -385,25 +394,40 @@ impl Ui {
         let checked = entry.checked();
         let hint = entry.hint().map(str::to_owned);
 
-        let slot = match entry.icon() {
-            Some(icon) => Some(rune::icon(self.icon(icon), ICON).key("icon").color(c.icon_base)),
-            // An empty one, so every label starts at the same x.
-            None => columns.gutter.then(|| el().size(ICON, ICON)),
+        let (icon, opens, off) = (entry.icon(), matches!(entry, Entry::Sub { .. }), matches!(entry, Entry::Disabled { .. }));
+        // What's in the row, in the inks of what it's on: a lit row may have its own.
+        let parts = |ui: &Ui| {
+            let c = &ui.k.c;
+            // A greyed item's are grey, as the rest of it.
+            let marks = ui.colors.menu_marks.filter(|_| !off);
+            let slot = match icon {
+                Some(icon) => {
+                    Some(rune::icon(ui.icon(icon), ICON).key("icon").color(marks.filter(|_| checked == Some(true)).unwrap_or(c.icon_base)))
+                }
+                // An empty one, so every label starts at the same x.
+                None => columns.gutter.then(|| el().size(ICON, ICON)),
+            };
+            let words = match super::signs::has_sign(&shown) {
+                true => ui.signed(&shown, ui.k.ty.ui_compact, c.text_base),
+                false => rune::text(shown.clone()).key("label").font(ui.k.ty.ui_compact).color(c.text_base).truncate(),
+            };
+            let words = row().key("content").shrink().min_w(0.0).gap(GAP).center_y().a11y_hidden().children(slot).child(words);
+            let after = (hint.is_some() || columns.right).then(|| rune::spacer().a11y_hidden());
+            let key_hint = hint
+                .as_ref()
+                .map(|h| rune::text(h.clone()).key("shortcut").font(ui.hint_style()).color(c.text_faint).dir(Direction::Ltr).a11y_hidden());
+            let right = columns.right.then(|| {
+                let arrow = opens.then(|| {
+                    rune::icon(ui.k.glyph.caret_right, ARROW)
+                        .key("chevron")
+                        .a11y_hidden()
+                        .mirror_in_rtl()
+                        .color(marks.unwrap_or(c.text_faint))
+                });
+                el().size(ARROW, ARROW).center().children(arrow).a11y_hidden()
+            });
+            [Some(words), after, key_hint, right].into_iter().flatten()
         };
-        let words = match super::signs::has_sign(&shown) {
-            true => self.signed(&shown, self.k.ty.ui_compact, c.text_base),
-            false => rune::text(shown).key("label").font(self.k.ty.ui_compact).color(c.text_base).truncate(),
-        };
-        let words = row().key("content").shrink().min_w(0.0).gap(GAP).center_y().a11y_hidden().children(slot).child(words);
-        let after = (hint.is_some() || columns.right).then(|| rune::spacer().a11y_hidden());
-        let key_hint = hint
-            .as_ref()
-            .map(|h| rune::text(h.clone()).key("shortcut").font(self.hint_style()).color(c.text_faint).dir(Direction::Ltr).a11y_hidden());
-        let right = columns.right.then(|| {
-            let arrow = matches!(entry, Entry::Sub { .. })
-                .then(|| rune::icon(self.k.glyph.caret_right, ARROW).key("chevron").a11y_hidden().mirror_in_rtl().color(c.text_faint));
-            el().size(ARROW, ARROW).center().children(arrow).a11y_hidden()
-        });
 
         // What assistive technology hears, and the focus.
         let wired = |key: &str, of: fn(headless::MenuItem) -> headless::MenuItem, help: Option<String>| {
@@ -421,15 +445,13 @@ impl Ui {
             let row = of(item).build_menu_item(key.to_owned(), checked == Some(true));
             row.h(ROW).pl(ENDS[0]).pr(ENDS[1])
         };
-        let parts = [Some(words), after, key_hint, right].into_iter().flatten();
-        let lit = |key: &str| self.highlight(key, Shape::Item, Place::Menu).index(i).lit_by_focus();
+        let lit = |key: &str| self.highlight(key, Shape::Item, Place::Menu).index(i).room(self.spacing.menu_bleed).lit_by_focus();
         match entry {
             Entry::Separator => el(),
             Entry::Choice { id, .. } => {
                 let key = row_key(parent, i);
-                let row = wired(&key, |item| item, cut).children(parts);
-                let row = self.steered(menu, parent, i, None, steers, row);
-                lit(&key).on_select(self.picks(menu, id, checked.is_none())).build(|_| row)
+                let row = self.steered(menu, parent, i, None, steers, wired(&key, |item| item, cut));
+                lit(&key).on_select(self.picks(menu, id, checked.is_none())).build(|ui| row.children(parts(ui)))
             }
             Entry::Disabled { id, why, .. } => {
                 let key = why.as_ref().map_or_else(|| row_key(parent, i), |_| off_key(menu.key, &id));
@@ -449,19 +471,22 @@ impl Ui {
                     }
                     _ => self.steered(menu, parent, i, None, steers, wired(&key, |item| item.disabled(true), words.or(cut))),
                 };
-                let row = self.k.disabled_dim(row.children(parts), true);
-                lit(&key).off(true).build(|_| row)
+                lit(&key).off(true).build(|ui| ui.k.disabled_dim(row.children(parts(ui)), true))
             }
             Entry::Sub { id, entries, open, .. } => {
                 let key = row_key(parent, i);
                 let of: fn(headless::MenuItem) -> headless::MenuItem = if open { |i| i.expanded(true) } else { |i| i.expanded(false) };
-                let row = wired(&key, of, cut).children(parts);
-                let row = self.opens_sub(menu, &key, i, &id, open, steers.clone(), row);
-                let row = self.steered(menu, parent, i, (!open).then_some(&id), steers, row);
-                if open {
+                let row = self.opens_sub(menu, &key, i, &id, open, steers.clone(), wired(&key, of, cut));
+                let row_el = self.steered(menu, parent, i, (!open).then_some(&id), steers, row);
+                // The submenu is beside this, so that its first row is level with this one.
+                let beside = open.then(|| {
                     self.submenu(menu, parent, &key, &id, &label, entries, over);
-                }
-                lit(&key).in_use(open).on_select(self.picks(menu, id, true)).build(|_| row)
+                    let up = PAD - self.spacing.menu_pad;
+                    el().key(beside_key(&key)).pin(Some(0.0), Some(up), Some(0.0), Some(0.0)).inert().a11y_hidden()
+                });
+                // Lit for as long as it's open, wherever the focus is.
+                let row = lit(&key).in_use(open).selected(open).on_select(self.picks(menu, id, true));
+                row.build(|ui| row_el.children(parts(ui)).children(beside))
             }
         }
     }
@@ -539,7 +564,7 @@ impl Ui {
         // As wide as its widest item, as the menu itself is: no label cut.
         let width = self.menu_width(&entries).max(SUB_MIN_WIDTH).min(menu.room);
         let mut deeper = Over::default();
-        let at = FloatAt::Beside(Beside::new(row, Placement::RightStart, 0.0));
+        let at = FloatAt::Beside(Beside::new(&beside_key(row), Placement::RightStart, 0.0));
         let content = |ui: &Ui| {
             let sub =
                 ui.menu_rows(menu, &key, Some((parent, name)), entries, width, &mut deeper).focus_return(format!("{}-trigger", menu.key));
@@ -554,9 +579,32 @@ impl Ui {
                 true
             })
         };
-        self.floats::<S>(Floating { key: &key, kind: Float::Menu, at }, Close::Menu, content, &mut over.subs);
+        // Rune picks its side as it lays it out: read back from where both were.
+        let middle = |key: String| rune::memo::window_layout(&key).map(|[x, _, w, _]| x + w / 2.0);
+        let middles = middle(format!("{key}-menu")).zip(middle(beside_key(row)));
+        let kind = Float::Menu { sub: true, left: middles.is_some_and(|(sub, item)| sub < item) };
+        self.floats::<S>(Floating { key: &key, kind, at }, Close::Menu, content, &mut over.subs);
         over.subs.extend(deeper.subs);
         over.notes.extend(deeper.notes);
+    }
+
+    /// A menu's `rows` in the viewport they scroll in where the window hasn't the room for all. It's rune-kit's, but
+    /// that it reaches out past the menu's sides where the look draws there
+    /// ([`Spacing::menu_bleed`](crate::style::Spacing::menu_bleed)), the rows staying where they were.
+    fn menu_scroll(&self, rows: El) -> El {
+        const FADE: f32 = 16.0;
+        let bleed = self.spacing.menu_bleed;
+        if bleed == 0.0 {
+            return popover::fit_scroll(rows);
+        }
+        let list = col().key("scroll").self_stretch().mx(-bleed).px(bleed).shrink().min_h(0.0);
+        list.scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(FADE).scroll_margin(FADE).child(rows)
+    }
+
+    /// How tall a menu of `entries` is.
+    fn menu_height(&self, entries: &[Entry]) -> f32 {
+        let entry = |e: &Entry| if matches!(e, Entry::Separator) { RULE + 2.0 * self.spacing.menu_rule[0] } else { ROW };
+        2.0 * self.spacing.menu_pad + entries.iter().map(entry).sum::<f32>()
     }
 
     /// How wide a menu of `entries` must be for its widest item to show whole.
@@ -639,7 +687,7 @@ impl Ui {
         layer: &mut Vec<El>,
     ) {
         let at = at.map(|(x, y)| match window {
-            Some((_, h)) => (x, y.min(h - EDGE - menu_height(&entries)).max(EDGE)),
+            Some((_, h)) => (x, y.min(h - EDGE - self.menu_height(&entries)).max(EDGE)),
             None => (x, y),
         });
         let at = at.map(|(x, y)| At::Point(x, y));
@@ -660,6 +708,11 @@ fn row_key(menu: &str, i: usize) -> String {
 
 fn sub_key(row: &str) -> String {
     format!("{row}-sub")
+}
+
+/// The key of what the submenu of the row keyed `row` is placed beside.
+fn beside_key(row: &str) -> String {
+    format!("{row}-beside")
 }
 
 /// The submenus open in `entries`, those of the menu keyed `menu`, and in them: their `ids`, and with the menu's
@@ -705,9 +758,3 @@ pub fn gutter(entries: &[Entry]) -> bool {
 
 /// How far from the window's edges a menu stays, as Rune keeps it.
 const EDGE: f32 = 8.0;
-
-/// How tall a menu of `entries` is.
-fn menu_height(entries: &[Entry]) -> f32 {
-    let entry = |e: &Entry| if matches!(e, Entry::Separator) { RULE + 2.0 * RULE_ROOM } else { ROW };
-    2.0 * PAD + entries.iter().map(entry).sum::<f32>()
-}

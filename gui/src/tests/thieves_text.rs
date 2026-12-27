@@ -373,7 +373,9 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
         if off.contains(&ink) || on_page(&e.path) && over.iter().any(|o| holds(o.rect)) || elements.iter().any(renamed) {
             continue;
         }
-        let (left, right) = (x.ceil() as usize, ((x + w) as usize).min(width));
+        // A sign alone (⌫) fills its box, and its level lines' soft edges are the longest runs in it: look beside it too.
+        let beside = if text.chars().count() == 1 { 4.0 } else { 0.0 };
+        let (left, right) = ((x - beside).max(0.0).ceil() as usize, ((x + w + beside) as usize).min(width));
         let (top, foot) = (y.ceil() as usize, ((y + h) as usize).min(picture.size().1 as usize));
         if left >= right {
             continue;

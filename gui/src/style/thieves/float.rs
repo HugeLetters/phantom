@@ -1,13 +1,14 @@
 //! What floats over a window in Phantom Thieves ([SPEC: Floating](../../../../design/persona5/SPEC.md#floating)):
 //! the notices' popover and the color picker a sheet of the black paper ([`super::paper`]) in its off-white
 //! rim, which pops out of its tail; the command palette a more ragged one, which drops from behind its tilted
-//! search bar; a tooltip a tilted off-white slip, torn all round, that drops into place.
+//! search bar; a tooltip a tilted off-white slip, torn all round, that drops into place; a menu a straight black
+//! panel with two corners cut, which its lit row's band reaches out of ([`super::highlight`]).
 
 use rune::{El, Shadow, Shape, Transition};
 
 use super::backdrop::kept;
 use super::cut::Cut;
-use super::palette::{black, cyan, error_on_paper, paper, raised_muted, slip_muted};
+use super::palette::{black, cyan, error_on_paper, menu_rule, menu_shadow, paper, raised_muted, red, slip_muted};
 use super::paper::{Edge, Paper, RIM, Side, depth};
 use super::shapes::{inflate, key_seed, loose, moved};
 use super::surface;
@@ -29,14 +30,16 @@ const TORN: f32 = 9.0;
 const TILT: f32 = -0.03;
 const TILTED: f32 = 400.0;
 
-/// What's on the black paper: off-white, as on a dialog. The rest is for what Rune still draws there itself, the
-/// menus: a straight black box in an off-white line.
+/// What's on the black paper: off-white, as on a dialog. A box Rune draws there itself is a straight black one in an
+/// off-white line.
 pub fn raised(tokens: Tokens) -> Tokens {
     let mut t = surface::tokens(tokens);
     let k = &mut t.kit;
     (k.c.surface_raised, k.c.std_border) = (black(), paper());
     (k.c.text_weak, k.c.text_muted, k.c.text_faint) = (raised_muted(), raised_muted(), raised_muted());
     (k.radius.sm, k.radius.md, k.radius.lg) = (0.0, 0.0, 0.0);
+    // A menu's separators, its ticks and arrows.
+    (k.c.border_muted, t.colors.menu_marks) = (menu_rule(), Some(red()));
     let shadow = vec![Shadow { x: 8.0, y: 8.0, color: black(), ..Default::default() }];
     (k.elevation.md, k.elevation.overlay) = (shadow.clone(), shadow);
     (t.colors.raised_fill, t.colors.raised_edge, t.colors.border_on_page) = (black(), paper(), paper());
@@ -79,6 +82,18 @@ pub const PALETTE_ROOM: PaletteRoom = PaletteRoom {
 /// How long one takes to come, at most.
 const COMES: f32 = 0.28;
 
+/// A menu's cut corners, its rim, and where its shadow falls.
+const CORNER: f32 = 10.0;
+const MENU_RIM: f32 = 2.5;
+const MENU_SHADOW: [f32; 2] = [7.0, 6.0];
+/// A menu's room over its first row and under its last, and round a separator: over and under it, and at its ends.
+pub const MENU_PAD: f32 = 6.0;
+pub const MENU_RULE: [f32; 2] = [4.0, 10.0];
+/// How far that separator is turned: about 2 points over the width of a menu.
+pub const MENU_RULE_TURN: f32 = -0.007;
+/// How far a submenu slides as it comes and goes.
+const SUB_SLIDE: f32 = 14.0;
+
 /// `el` on its paper, as it lies now.
 pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
     let u = {
@@ -100,7 +115,7 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
     let seed = key_seed(d.key);
     let sheet = kept(ui, d.key, move |w, h| match kind {
         Float::Popover { tail } => sheet(w, h, seed, tail),
-        Float::Menu => sheet(w, h, seed, false),
+        Float::Menu { .. } => panel(w, h),
         Float::Palette | Float::Tip => torn(w, h, seed),
     });
     let gone = ease_out(d.gone);
@@ -114,8 +129,13 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
             let (x, y) = if tail { (0.045, 1.0) } else { (0.5, 0.5) };
             el.origin(x, y).scale((0.6 + 0.4 * snap(u / COMES)) * (1.0 - 0.06 * gone))
         }
-        // Not drawn here yet: a menu is still Phantom's (#1012).
-        Float::Menu => el,
+        // Out of its corner; it leaves without shrinking.
+        Float::Menu { sub: false, .. } => el.origin(0.0, 0.0).scale(0.86 + 0.14 * snap(u / 0.22)),
+        // Sideways over its item, from the item's side, and back.
+        Float::Menu { sub: true, left } => {
+            let from = if left { SUB_SLIDE } else { -SUB_SLIDE };
+            el.offset(from * (1.0 - ease_out(u / 0.14) * (1.0 - gone)), 0.0)
+        }
         Float::Palette | Float::Tip => {
             let to_go = 1.0 - snap(u / 0.26);
             let flat = d.width.map_or(1.0, |w| (TILTED / w).min(1.0));
@@ -151,6 +171,16 @@ fn sheet(w: f32, h: f32, seed: u32, tail: bool) -> Shape {
     let shape = shape.cut(inflate(&outline.face, RIM / 2.0), black());
     let shape = Side::ALL.into_iter().fold(shape, |shape, side| outline.band(shape, side, [0.0, RIM], paper()));
     if tail { shape.fill(point.to_vec(), black()) } else { shape }
+}
+
+/// A menu's panel: straight, its top left and bottom right corners cut.
+fn panel(w: f32, h: f32) -> Shape {
+    let c = CORNER;
+    let face = [[c, 0.0], [w, 0.0], [w, h - c], [w - c, h], [0.0, h], [0.0, c]];
+    // Only what shows past the panel: what's under it would be shaded for nothing.
+    let [dx, dy] = MENU_SHADOW;
+    let past = [[w, dy], [w + dx, dy], [w + dx, h + dy - c], [w + dx - c, h + dy], [dx, h + dy], [dx, h], [w - c, h], [w, h - c]];
+    Shape::new().fill(past.to_vec(), menu_shadow()).cut(inflate(&face, MENU_RIM), paper()).cut(face.to_vec(), black())
 }
 
 fn torn(w: f32, h: f32, seed: u32) -> Shape {

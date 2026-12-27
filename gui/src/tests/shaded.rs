@@ -114,11 +114,38 @@ fn settings_shade_the_window_a_few_times_over() {
     }
 }
 
+/// A torrent's menu, over the page: as it opens, as its lit row moves, and at rest.
+#[test]
+fn a_menu_shades_little_over_its_page() {
+    let mut rt = main_window("thieves");
+    let (page, page_things) = shaded(&rt, SIZE);
+    rt.pointer_move(300.0, 150.0);
+    rt.button_down(300.0, 150.0, rune::PointerButton::Secondary);
+    rt.button_up(300.0, 150.0, rune::PointerButton::Secondary);
+    let most = |rt: &mut Runtime<Phantom>, what: &str, frames: usize| {
+        let mut worst = (0.0_f32, 0);
+        for _ in 0..frames {
+            rt.frame(FRAME);
+            let (times, things) = shaded(rt, SIZE);
+            worst = (worst.0.max(times - page), worst.1.max(things.saturating_sub(page_things)));
+        }
+        println!("{what}: at most {:.2} windows and {} things over the page's {page:.1} and {page_things}", worst.0, worst.1);
+        assert!(worst.0 < 0.6, "{what} shades {:.2} windows more", worst.0);
+    };
+    most(&mut rt, "opening", 20);
+    assert!(rt.elements().iter().any(|e| e.role == "menu"), "open");
+    for _ in 0..4 {
+        rt.key(rune::KeyEvent { key: rune::Key::Down, mods: rune::Mods::default() });
+        most(&mut rt, "a row change", 12);
+    }
+    most(&mut rt, "at rest", 1);
+}
+
 /// What a frame is made of, the largest first: run it to see where a window's shading goes.
 #[test]
 #[ignore = "prints, checks nothing"]
 fn what_is_shaded() {
-    for scene in ["thieves", "thieves-notices", "thieves-details"] {
+    for scene in ["thieves", "thieves-notices", "thieves-details", "thieves-row-menu"] {
         parts(scene, &main_window(scene), SIZE);
     }
     let mut rt = main_window("thieves");

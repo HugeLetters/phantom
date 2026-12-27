@@ -39,7 +39,7 @@ use rune::{El, Live, Shape as Drawing, canvas_with, el};
 use super::palette::{cyan, red, row_line};
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
 use super::tabs::plate;
-use crate::ui::{Glide, Ground, HighlightData, HighlightWiring, Moves, Place, Shape, Spring, Ui};
+use crate::ui::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
 
 /// The spec's springs: hover, selecting with an overshoot (the slam), deselecting quickly.
 const HOVER: Spring = Spring { omega: 22.0, zeta: 1.0 };
@@ -65,6 +65,10 @@ const REACH: f32 = ROW_STEP + 5.0;
 /// the end of its room there, the band and its sliver end at rest.
 const WEDGE: f32 = 4.0;
 const EDGE: f32 = 2.0;
+/// How far past its row's box a menu's band reaches at rest, left and right, out over the menu's edge; and the room it
+/// has there ([`crate::style::Spacing::menu_bleed`]), which its slam goes on into.
+const PAST: [f32; 2] = [18.0, 14.0];
+pub(super) const MENU_BLEED: f32 = 34.0;
 /// How far a tab's slab reaches past its label, each side.
 pub(super) const TAB_REACH: f32 = 8.0;
 
@@ -90,6 +94,33 @@ fn step(i: usize) -> f32 {
     prev as f32 * STEP / (levels - 1) as f32
 }
 
+/// Where a row's or an item's band goes: its wedge's point at `left` at its leftmost, its right end `right` past the
+/// box's right edge; and nothing of it is drawn past `room`, left of the box's left edge and right of its right.
+#[derive(Clone, Copy)]
+struct Reach {
+    left: f32,
+    right: f32,
+    room: [f32; 2],
+}
+
+impl Reach {
+    /// In a list, whose edges cut what's drawn past them but for `out` points at the right: inside the box at the left.
+    fn within(out: f32) -> Reach {
+        Reach { left: WEDGE, right: out - EDGE, room: [0.0, out - 1.0] }
+    }
+
+    /// In a list with `room` for all of the band past its ends (a menu's), out over them; in any other as
+    /// [`Reach::within`], with `out`.
+    fn of(room: f32, out: f32) -> Reach {
+        let [left, right] = PAST;
+        if room > left { Reach { left: -left, right, room: [room; 2] } } else { Reach::within(out) }
+    }
+
+    fn past(self) -> bool {
+        self.left < 0.0
+    }
+}
+
 /// How it's cut, and its room.
 #[derive(Clone, Copy)]
 struct Cut {
@@ -97,9 +128,7 @@ struct Cut {
     band_seed: u32,
     hover_seed: u32,
     focus_seed: u32,
-    /// The room past the box's right edge that the band takes: what its list gives it on a panel
-    /// ([`HighlightData::room`]), whose black reaches under it.
-    room: f32,
+    reach: Reach,
     /// Which tab it is, where tabs lie on plates of their own ([`super::tabs`]): it keeps inside its plate.
     plate: Option<usize>,
 }
@@ -203,13 +232,13 @@ fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
                 // slam, and back. Under its right part, a cyan sliver that never rests, stretched
                 // with it from the same point, so it comes and goes with it. Both reach into the room
                 // past the list's right edge, and the slam's overshoot ends where the room does.
-                let (k, out) = (a.band, c.room);
-                let room = [[0.0, -h], [w - 1.0 + out, -h], [w - 1.0 + out, 2.0 * h], [0.0, 2.0 * h]];
-                let band = band(w, h, c.band_seed, out);
+                let (k, [left, right]) = (a.band, c.reach.room);
+                let room = [[-left, -h], [w + right, -h], [w + right, 2.0 * h], [-left, 2.0 * h]];
+                let band = band(w, h, c.band_seed, c.reach);
                 let from = band[0][0];
                 let stretch = |p: [f32; 2]| [from + (p[0] - from) * k, p[1]];
                 let band: Vec<[f32; 2]> = band.into_iter().map(stretch).collect();
-                let sliver: Vec<[f32; 2]> = sliver(w, h, t, c.band_seed, out).into_iter().map(stretch).collect();
+                let sliver: Vec<[f32; 2]> = sliver(w, h, t, c.band_seed, c.reach).into_iter().map(stretch).collect();
                 d = d.fill(clip_convex(&sliver, &room), cyan()).fill(clip_convex(&band, &room), red());
             } else if a.in_use > 0.001 {
                 // In use: the sliver alone, still, a thin strip along its right part's foot, as a
@@ -286,12 +315,12 @@ fn nose(seed: u32) -> [f32; 2] {
 }
 
 /// A row's or an item's band over the `w` × `h` box at full stretch, cut as `seed` has it (its
-/// sides' lean and its nose), with `out` points of room past the box's right edge: its wedge's point, the
-/// leftmost of its corners, [`WEDGE`] inside the box, and its right end [`EDGE`] short of the room's, slanted
+/// sides' lean and its nose), as far out as `reach` says: its wedge's point, the leftmost of its corners, and
+/// its right end, slanted
 /// back by 6–11 points at its foot, so it still covers what sits at the row's right end (the last column's
 /// text, a folder row's ›), which takes the band's ink. The band's small tilt keeps both whole.
-fn band(w: f32, h: f32, seed: u32, out: f32) -> [[f32; 2]; 5] {
-    let (left, right) = (WEDGE, w - EDGE + out);
+fn band(w: f32, h: f32, seed: u32, reach: Reach) -> [[f32; 2]; 5] {
+    let (left, right) = (reach.left, w + reach.right);
     let (lean, [dx, dy]) = (band_lean(seed), nose(seed));
     [
         [left + dx, h / 2.0 + 2.0 + dy],
@@ -305,9 +334,11 @@ fn band(w: f32, h: f32, seed: u32, out: f32) -> [[f32; 2]; 5] {
 /// The band's cyan sliver under its right part at the time `t`, its corners never resting, at full
 /// stretch: its rightmost reach (the living quad's: 1.8 + 1.2 times 4 points) as far right as the
 /// band's top corner ([`band`]).
-fn sliver(w: f32, h: f32, t: f32, seed: u32, out: f32) -> Vec<[f32; 2]> {
-    let reach = 4.0;
-    moved(&living(w * 0.4 - EDGE + out - 3.0 * reach, h - 10.0, reach, t, seed), w * 0.6, 5.0)
+fn sliver(w: f32, h: f32, t: f32, seed: u32, reach: Reach) -> Vec<[f32; 2]> {
+    let out = 4.0;
+    // In a menu it stands still, so it keeps clear of the band's top edge, where it would show as a stray hairline.
+    let down = if reach.past() { 8.0 } else { 5.0 };
+    moved(&living(w * 0.4 + reach.right - 3.0 * out, h - 10.0, out, t, seed), w * 0.6, down)
 }
 
 /// A shard pointing at a row from its left, `h` tall: its leftmost point is a point inside the row.
@@ -347,10 +378,6 @@ fn line(side: f32) -> El {
 
 /// The Highlight's slot ([`crate::ui::blocks::Highlight`]).
 pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
-    // Its menus are still Phantom's (#1012).
-    if h.place == Place::Menu {
-        return crate::ui::highlight::phantom(ui, h, content, wiring);
-    }
     let f = h.flags;
     let key = h.key;
     // What's chosen: the selected one. A segment whose group slides an indicator leaves its
@@ -384,16 +411,19 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
     let springs = ui.moves::<Springs>(key, |s| s.doing = doing);
     // A row in a list that gives it room past its edges: its content's first and last `bleed`
     // points are that room, and the drawing is about the box inside them.
-    // On a float an item's drawing reaches past the item, into the room its list leaves it there.
-    let past = |most: f32| if h.shape == Shape::Item && ui.ground() != Ground::Panel { h.room.clamp(0.0, most) } else { 0.0 };
     let side = if h.shape == Shape::Row { h.bleed.max(0.0) } else { 0.0 };
+    let reach = Reach::of(if in_list { h.room } else { 0.0 }, if ui.ground() == Ground::Panel { h.room.max(0.0) } else { 0.0 });
+    // On a float an item's drawing reaches past the item, into the room its list leaves it there; a menu's band does
+    // by itself ([`Reach::of`]).
+    let floats = h.shape == Shape::Item && ui.ground() != Ground::Panel && !reach.past();
+    let past = |most: f32| if floats { h.room.clamp(0.0, most) } else { 0.0 };
     let [left, right] = FLOATS.map(|most| side - past(most));
     let cut = Cut {
         shape: h.shape,
         band_seed,
         hover_seed,
         focus_seed: key_seed(key),
-        room: if in_list && ui.ground() == Ground::Panel { h.room.max(0.0) } else { 0.0 },
+        reach,
         plate: (h.shape == Shape::Tab && ui.ground() == Ground::Main).then_some(h.index),
     };
 
@@ -401,9 +431,9 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
     let top = if h.shape == Shape::Tab && cut.plate.is_none() { 4.0 } else { 0.0 };
     // While it's on its way, it's drawn from its springs as it's painted, and the view isn't built again
     // for it; nor for the band's sliver, which moves for as long as the band shows, but stands still while
-    // the window reduces motion or saves power. At rest it's a plain drawing, which costs nothing to keep.
+    // the window reduces motion or saves power, and in a menu, which is open for a moment. At rest it's a plain drawing, which costs nothing to keep.
     let on_its_way = springs.borrow().on_its_way();
-    let sliver_moves = in_list && !ui.still();
+    let sliver_moves = in_list && !ui.still() && !reach.past();
     let drawing = if on_its_way || (sliver_moves && springs.borrow().at.band > 0.001) {
         let (now, then) = (springs.clone(), springs.clone());
         let next = move |_| if sliver_moves && then.borrow().at.band > 0.001 { 0.0 } else { f64::INFINITY };
@@ -474,7 +504,7 @@ mod tests {
     fn a_bands_wedge_points_left_from_inside_the_row() {
         for seed in 0..64 {
             for out in [0.0, BLACK] {
-                let b = band(600.0, 28.0, seed, out);
+                let b = band(600.0, 28.0, seed, Reach::within(out));
                 assert!(b[1..].iter().all(|p| p[0] > b[0][0] + 1.0), "seed {seed}, room {out}: the point is the leftmost: {b:?}");
                 assert!(b[0][0] > 0.0, "seed {seed}, room {out}: the point is inside the row: {b:?}");
             }
@@ -488,7 +518,7 @@ mod tests {
         // Its letters end at least 6 points over the row's foot.
         let (text, foot) = (w - crate::style::thieves::CELL_PAD, h - 6.0);
         for seed in 0..64 {
-            let b = band(w, h, seed, BLACK);
+            let b = band(w, h, seed, Reach::within(BLACK));
             let end = b[2][0] + (b[3][0] - b[2][0]) * (foot - b[2][1]) / (b[3][1] - b[2][1]);
             assert!(b[2][0].min(end) >= text + 1.0, "seed {seed}: a text ending at {text} runs off {b:?}");
         }
@@ -503,11 +533,11 @@ mod tests {
         for seed in 0..64 {
             for out in [0.0, BLACK] {
                 let at = format!("room {out}, seed {seed}");
-                let b = band(w, h, seed, out);
+                let b = band(w, h, seed, Reach::within(out));
                 let right = b.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
                 assert!(right <= w + out - EDGE + 1e-3, "{at}: the band reaches {right}");
                 for t in [0.0, 0.3, 1.1, 2.7, 9.4] {
-                    let right = sliver(w, h, t, seed, out).iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+                    let right = sliver(w, h, t, seed, Reach::within(out)).iter().map(|p| p[0]).fold(f32::MIN, f32::max);
                     assert!(right <= w - EDGE + out + 1e-3, "{at}, t {t}: the sliver reaches {right}");
                 }
             }

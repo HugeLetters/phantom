@@ -43,6 +43,8 @@ pub struct Colors {
     pub pressed_over_hover: Color,
     /// A text field's sheen, top and bottom.
     pub field_sheen: (Color, Color),
+    /// A menu's ticks and its submenus' arrows. `None`: in the ink of its icons and of its shortcuts.
+    pub menu_marks: Option<Color>,
 }
 
 impl Colors {
@@ -84,6 +86,7 @@ impl Colors {
             tile_hover: stacked(row_hover, k.alpha(c.text_base, 0.04)),
             pressed_over_hover: pressed_over(c.hover, c.pressed),
             field_sheen: (k.light(0.06), k.light(0.02)),
+            menu_marks: None,
         }
     }
 

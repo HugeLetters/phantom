@@ -129,6 +129,26 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.prefs.set_tab(model::layout::PaneTab::Info);
         in_thieves(&s.looks);
     }),
+    // Its menus (#1012): a torrent's, Move to's submenu open; and the main one, open on greyed items, on ticked
+    // ones, and on a submenu's submenu.
+    ("thieves-row-menu", |s| {
+        row_menu_scene(s, true);
+        in_thieves(&s.looks);
+    }),
+    ("thieves-main-menu-away", |s| {
+        band_scene(s, "appmenu:close");
+        s.service = Box::new(states());
+        s.table.select("8");
+        s.menu = menu::Menu::Open(menu::Open::Main);
+        s.screen.main_menu = views::main_menu::Subs::at("Torrent");
+        in_thieves(&s.looks);
+    }),
+    ("thieves-main-menu-columns", |s| {
+        band_scene(s, "appmenu:close");
+        s.menu = menu::Menu::Open(menu::Open::Main);
+        s.screen.main_menu = views::main_menu::Subs::inside("View", "Columns");
+        in_thieves(&s.looks);
+    }),
     ("thieves-details", |s| {
         s.service = Box::new(demo_service());
         s.table.select("4");
