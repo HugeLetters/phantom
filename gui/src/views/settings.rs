@@ -422,7 +422,9 @@ fn editor(
     let page = col().w_full().gap(ui.spacing().s2);
     match rows {
         StyleRows::Same { rows, .. } => {
-            let needs = looks.map(|l| l.dropdown_width(&names));
+            // Laid out by the name it shows, not the longest in its list: with a short one it stays in
+            // its column, under its heading (#1487). Both halves have the one style here.
+            let needs = looks.map(|l| l.dropdown_width(&[theme.light.style.name()]));
             let join = looks[1].spacing().join_cell;
             let on = HalvesOn::new(looks, style_joined);
             let fit = ui.halves_fit(room.half, "Style", needs, join, true, on);

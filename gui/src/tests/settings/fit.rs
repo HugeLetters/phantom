@@ -393,3 +393,25 @@ fn a_dropdowns_width_is_its_buttons_in_every_style() {
         }
     }
 }
+
+/// At 640, the narrowest window, Style's pop-up starts at its column's left edge, under the Light
+/// heading and, split, the Dark one, though the longest style name doesn't fit beside the label
+/// column (#1487). Its value stays whole and it stays clear of the Split or Join.
+#[test]
+fn the_style_pop_up_starts_under_its_heading_at_640() {
+    for dark in [false, true] {
+        for (split, sides) in [(false, &[("both", "light")][..]), (true, &[("light", "light"), ("dark", "dark")][..])] {
+            crate::style::BEGUN_LISTED.set(true);
+            let d = theme_sheet(640.0, dark, split);
+            let elements = d.settings.elements();
+            let of = |ends: &str| elements.iter().find(|e| !e.exiting && e.path.ends_with(ends)).unwrap_or_else(|| panic!("{ends}"));
+            for (side, heading) in sides {
+                let at = format!("{side}, dark {dark}");
+                let trigger = of(&format!("edit-theme-{side}-trigger"));
+                assert_eq!(trigger.rect[0], of(&format!("halves-header-{heading}")).rect[0], "{at}: starts under its heading");
+                let value = elements.iter().find(|e| e.path.starts_with(&trigger.path) && e.key.as_deref() == Some("value"));
+                assert!(!value.expect("its value").text_cut, "{at}: whole");
+            }
+        }
+    }
+}
