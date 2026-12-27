@@ -195,8 +195,8 @@ What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the ap
     (`p5-popups-r1`), all of it: its point 16 points out of the panel's left edge, its end about 12 out of the right. So does
     a row whose submenu is open. The band's sliver stands still here.
   - Ticks and submenu arrows are red, off-white on the band. A greyed item is grey all over, with no strike.
-  - It grows out of its top left corner in 0.22 s; a submenu slides 14 points out over its item in 0.14. Both fade away in
-    0.12, a submenu sliding back.
+  - It grows out of its top left corner in 0.22 s; a submenu slides 14 points out over its item in 0.14, from the item's side:
+    one with no room on the right opens to the left and slides leftward. Both fade away in 0.12, a submenu sliding back.
 
 - **Popover** (`866a207c` option 1): the [paper](#paper) at raggedness 1, over a hard black shadow 8 right and 7 down.
   The notices' has a tail to the bar, 32 points wide and 18 long, in the same rim, its tip over the mark of the bar's notice, and grows up from it; the color

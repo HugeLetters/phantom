@@ -18,8 +18,8 @@ use super::{Backing, Ui};
 /// Which float it is, all its look decides by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Float {
-    /// `sub`: a submenu, beside its item.
-    Menu { sub: bool },
+    /// `sub`: a submenu, beside its item. `left`: it lies to its item's left, known from its second frame.
+    Menu { sub: bool, left: bool },
     /// `tail`: attached by its foot to what opened it (the notices). Without: the color picker.
     Popover { tail: bool },
     /// The command palette. The first element in it is its search row, on a [`Backing::Search`] of its own; what's

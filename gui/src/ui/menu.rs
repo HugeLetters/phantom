@@ -289,7 +289,7 @@ impl Ui {
         let mut over = Over::default();
         let middle = close.clone();
         self.floats(
-            Floating { key: &key, kind: Float::Menu { sub: false }, at: FloatAt::Beside(at) },
+            Floating { key: &key, kind: Float::Menu { sub: false, left: false }, at: FloatAt::Beside(at) },
             Close::Modal { press: close.clone(), escape: close },
             |ui| {
                 // As wide as its widest item, so no label is cut ("Delete 3 torrents (files to the
@@ -579,7 +579,11 @@ impl Ui {
                 true
             })
         };
-        self.floats::<S>(Floating { key: &key, kind: Float::Menu { sub: true }, at }, Close::Menu, content, &mut over.subs);
+        // Rune picks its side as it lays it out: read back from where both were.
+        let middle = |key: String| rune::memo::window_layout(&key).map(|[x, _, w, _]| x + w / 2.0);
+        let middles = middle(format!("{key}-menu")).zip(middle(beside_key(row)));
+        let kind = Float::Menu { sub: true, left: middles.is_some_and(|(sub, item)| sub < item) };
+        self.floats::<S>(Floating { key: &key, kind, at }, Close::Menu, content, &mut over.subs);
         over.subs.extend(deeper.subs);
         over.notes.extend(deeper.notes);
     }

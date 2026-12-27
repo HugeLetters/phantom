@@ -130,9 +130,12 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
             el.origin(x, y).scale((0.6 + 0.4 * snap(u / COMES)) * (1.0 - 0.06 * gone))
         }
         // Out of its corner; it leaves without shrinking.
-        Float::Menu { sub: false } => el.origin(0.0, 0.0).scale(0.86 + 0.14 * snap(u / 0.22)),
-        // Sideways over its item, and back.
-        Float::Menu { sub: true } => el.offset(-SUB_SLIDE * (1.0 - ease_out(u / 0.14) * (1.0 - gone)), 0.0),
+        Float::Menu { sub: false, .. } => el.origin(0.0, 0.0).scale(0.86 + 0.14 * snap(u / 0.22)),
+        // Sideways over its item, from the item's side, and back.
+        Float::Menu { sub: true, left } => {
+            let from = if left { SUB_SLIDE } else { -SUB_SLIDE };
+            el.offset(from * (1.0 - ease_out(u / 0.14) * (1.0 - gone)), 0.0)
+        }
         Float::Palette | Float::Tip => {
             let to_go = 1.0 - snap(u / 0.26);
             let flat = d.width.map_or(1.0, |w| (TILTED / w).min(1.0));

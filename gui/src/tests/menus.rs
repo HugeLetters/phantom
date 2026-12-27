@@ -631,6 +631,40 @@ fn thieves(steers: bool) -> Desk {
     d
 }
 
+/// The left edge of `label`'s row in each of the next frames that show it.
+fn path(d: &mut Desk, label: &str) -> Vec<f32> {
+    let mut xs = Vec::new();
+    for _ in 0..30 {
+        d.frames(1);
+        let shows = d.0.elements().into_iter().find(|e| e.label.as_deref() == Some(label) && e.opacity > 0.001);
+        xs.extend(shows.map(|e| e.rect[0]));
+    }
+    xs
+}
+
+/// Phantom Thieves' submenu slides out over its item and back, whichever side of its menu it's on.
+#[test]
+fn a_submenu_slides_from_its_items_side() {
+    for (x, side) in [(100.0, 1.0), (SIZE.0 - 20.0, -1.0)] {
+        let mut d = Desk::new(&THIEVES, true, all, true);
+        d.opens(At::Point(x, 20.0));
+        d.key(Key::End);
+        d.key(Key::Up);
+        d.rest();
+        d.0.key(KeyEvent { key: Key::Right, mods: Mods::default() });
+        let comes = path(&mut d, "By hand");
+        d.0.key(KeyEvent { key: Key::Left, mods: Mods::default() });
+        let goes = path(&mut d, "By hand");
+        let (item, rest) = (d.item("Mode").expect("its item").rect[0], comes[comes.len() - 1]);
+        assert_eq!((rest - item).signum(), side, "opened at {x}");
+        // How far from where it rests, away from its item.
+        let out = |xs: &[f32]| xs.iter().map(|x| (x - rest) * side).collect::<Vec<_>>();
+        let (comes, goes) = (out(&comes), out(&goes));
+        assert!(comes[0] < -5.0 && comes.windows(2).all(|w| w[1] >= w[0]), "comes {side}: {comes:?}");
+        assert!(goes[goes.len() - 1] < -5.0 && goes.windows(2).all(|w| w[1] <= w[0]), "goes {side}: {goes:?}");
+    }
+}
+
 /// The rows of `labels` that Phantom Thieves' band lies on.
 fn banded(d: &mut Desk, labels: &[&'static str]) -> Vec<&'static str> {
     // Clear of its words and its arrow.
