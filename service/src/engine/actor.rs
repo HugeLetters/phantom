@@ -2957,19 +2957,20 @@ impl Actor {
             delete_stub(&torrent.record, i);
             torrent.record.notes.remove(&i);
             torrent.record.stubs.remove(&i);
-        }
-        // Its destination away, what it kept aside of their pieces, and what it had of them, was their stubs':
-        // it goes with them, so the file is got at its own path once it's back, not missing there (rule 6: a
-        // file set Normal again that isn't there is downloaded; rule 3: Missing files is for one it had). No
-        // Check can run till then; anywhere else the Check that follows forgets what's saved.
-        if matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. })
-            && let Some(info) = &torrent.record.info
-        {
-            for &i in &dropped {
-                if let Some(had) = torrent.record.had.get_mut(i) {
+            // What was had of it was its stub's, and goes with it, so the file is got at its own path, not missing
+            // there (rule 6: a file set Normal again that isn't there is downloaded; rule 3: Missing files is for one
+            // it had): in the record, and as last polled, which a stop while it's away puts there (#1532).
+            for had in [&mut torrent.record.had, &mut torrent.polled.file_progress] {
+                if let Some(had) = had.get_mut(i) {
                     *had = 0;
                 }
             }
+        }
+        // Its destination away, their pieces go from what it kept aside too. No Check can run till it's back;
+        // anywhere else the Check that follows forgets what's saved.
+        if matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. })
+            && let Some(info) = &torrent.record.info
+        {
             let pieces: Vec<(u32, u32)> =
                 dropped.iter().filter_map(|&i| info.files.get(i)).map(|f| (f.pieces.start, f.pieces.end)).collect();
             let saved = bitv::path(&super::session_folder(&self.data_dir), &torrent.record.info_hash);
