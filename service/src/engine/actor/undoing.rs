@@ -324,6 +324,22 @@ impl Actor {
         }
     }
 
+    /// Torrent `id`, which an undo had added again, wasn't, for `failure`: the undo is refused, and a torrent it brought
+    /// back to the list is off it again ([`Actor::add_back`]).
+    pub(super) fn not_put_back(&mut self, id: TorrentId, failure: &Failure) {
+        let Some((seq, _)) = self.work.put_off_parts().find(|(_, of)| *of == id) else { return };
+        let Some((of, entry)) = self.undoing(seq, id) else { return };
+        if !matches!(entry.back, Back::Gone { .. } | Back::InList { .. }) || self.work.started(seq, id).is_none() {
+            return;
+        }
+        if matches!(entry.back, Back::Gone { .. }) {
+            self.torrents.remove(&id);
+            self.save();
+        }
+        let why = failed(failure, |detail| CantUndo::AddFailed { detail });
+        self.undo_ended(seq, id, Err(refused(entry.undoable(of), why)));
+    }
+
     /// Whether `entry` can be undone now: found before anything moves.
     fn can_undo(&self, entry: &Entry) -> Result<(), CantUndo> {
         let kept = match &entry.back {

@@ -50,10 +50,18 @@ impl Actor {
         let destination = torrent.record.destination.clone();
         let slice = self.slice();
         let (answer, answered) = oneshot::channel();
-        drives::tell_behind(&destination, move || {
+        let later = opening.found.begun();
+        ticket.went(later.into());
+        let slice = move || {
             let went = opening.found.go_on(slice);
             let _ = answer.send((opening, went));
-        });
+        };
+        self.slice_asked(
+            &destination,
+            slice,
+            #[cfg(test)]
+            later.then(|| self.hooks.between_slices.clone()),
+        );
         self.go_on_at(async move {
             let (opening, went) = answered.await.ok()?;
             Some(Message::GoOn { id, ticket, opening: Box::new(opening), went })
@@ -64,13 +72,14 @@ impl Actor {
     async fn opened(&mut self, id: TorrentId, opening: Opening, went: anyhow::Result<Slice>) -> Result<(), Failure> {
         let asked = opening.unnoted.asked;
         match went {
-            // Its destination went: the size check finds it so.
-            Ok(Slice::Done) if opening.found.away() => {
-                self.put_off(id, asked);
-                self.size_check(id).await;
-                Ok(())
+            Ok(Slice::Done) => {
+                if let Some(reason) = opening.found.away() {
+                    self.put_off(id, asked);
+                    self.out_of_reach(id, reason).await;
+                    return Ok(());
+                }
+                self.add_opened(id, opening).await
             }
-            Ok(Slice::Done) => self.add_opened(id, opening).await,
             Ok(Slice::More) => {
                 self.open_files(id, opening);
                 Ok(())
@@ -85,6 +94,13 @@ impl Actor {
             Err(e) => self.add_failed(id, &e),
         }
     }
+
+    /// Whether the first slice of torrent `id`'s files is still to answer, on a drive not known to be silent: whoever had it
+    /// added hears if they can't be opened. Many files, or a slow drive, they wait for no more than that.
+    pub(super) fn opens_first(&self, id: TorrentId) -> bool {
+        self.torrents.get(&id).is_some_and(|t| matches!(&t.lib, lib::Lib::Opening(job) if job.done() == 0)) && !self.away(id)
+    }
+
     /// Torrent `id` isn't added now: a size check adds it, by the check the person `asked` for if it was one.
     fn put_off(&mut self, id: TorrentId, asked: bool) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
@@ -101,18 +117,34 @@ impl Actor {
         SLICE
     }
 
+    /// Asks the drive `destination` is on for `slice`, behind whatever else is asked of it. `gate`: a test's between two
+    /// slices, none for the first; this one isn't asked for while it's held.
+    pub(super) fn slice_asked(
+        &self,
+        destination: &std::path::Path,
+        slice: impl FnOnce() + Send + 'static,
+        #[cfg(test)] gate: Option<std::sync::Arc<super::super::files::Gate>>,
+    ) {
+        #[cfg(test)]
+        if let Some(gate) = gate.filter(|gate| gate.is_held()) {
+            let destination = destination.to_owned();
+            tokio::task::spawn_blocking(move || {
+                gate.wait();
+                drives::tell_behind(&destination, slice);
+            });
+            return;
+        }
+        drives::tell_behind(destination, slice);
+    }
+
     /// Sends the actor `message`, once it's there, to go on with what it has begun, after those that came before.
     pub(super) fn go_on_at(&self, message: impl Future<Output = Option<Message>> + Send + 'static) {
         let inbox = self.inbox.clone();
         #[cfg(test)]
-        let (gate, under_way) = (self.hooks.between_slices.clone(), self.hooks.jobs.clone());
+        let under_way = self.hooks.jobs.clone();
         // Waits for room in the inbox: lost, the torrent would never be added, or started.
         tokio::spawn(async move {
             let Some(message) = message.await else { return };
-            #[cfg(test)]
-            if matches!(message, Message::GoOn { .. }) && gate.is_held() {
-                let _ = tokio::task::spawn_blocking(move || gate.wait()).await;
-            }
             if let Some(inbox) = inbox.upgrade() {
                 let _ = inbox.send(message).await;
             }
@@ -163,6 +195,8 @@ impl Actor {
         }
         if let Err(e) = ended {
             warn!(id, error = ?e, "couldn't add a torrent back once its files were read");
+            self.not_put_back(id, &e);
+            self.answer_done(id, Err(e));
         }
     }
 }

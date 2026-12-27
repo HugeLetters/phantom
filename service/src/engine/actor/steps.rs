@@ -638,6 +638,9 @@ impl Actor {
             .work
             .held()
             .filter(|(seq, id, held)| {
+                if *held == Held::Done {
+                    return !self.unanswered(*id);
+                }
                 !self.holds(*id) && !(*held == Held::Looking && looking(id)) && !(self.reading_off(*id) && self.reads_off(*seq, *id))
             })
             .collect();
@@ -787,6 +790,21 @@ impl Actor {
         })
     }
 
+    /// Whether a command that's done on torrent `id` isn't answered yet ([`Held::Done`]).
+    fn unanswered(&self, id: TorrentId) -> bool {
+        self.torrents.get(&id).is_some_and(|t| t.noting.is_some()) || self.opens_first(id)
+    }
+
+    /// The command done on torrent `id` and not answered yet, if there's one, is answered: a failure is that its files
+    /// couldn't be opened.
+    pub(super) fn answer_done(&mut self, id: TorrentId, answer: Result<(), Failure>) {
+        let done = self.work.held().find(|(_, of, held)| *of == id && *held == Held::Done);
+        if let Some((seq, ..)) = done {
+            self.work.release(seq, id);
+            self.step_ended(seq, id, Over::Command, answer);
+        }
+    }
+
     /// How many steps are on torrent `id`'s lane.
     #[cfg(test)]
     pub(in crate::engine) fn steps_on(&self, id: TorrentId) -> usize {
@@ -866,7 +884,7 @@ impl Actor {
             What::Command(TorrentCommand::Replace { keep, asked }) => self.replace(id, seq, keep, asked).await,
             What::Command(command) => {
                 let answer = self.command(id, command).await;
-                if answer.is_ok() && self.torrents.get(&id).is_some_and(|t| t.noting.is_some()) {
+                if answer.is_ok() && self.unanswered(id) {
                     return self.work.hold(seq, id, Held::Done);
                 }
                 let ended = self.end(seq, id, Over::Command);

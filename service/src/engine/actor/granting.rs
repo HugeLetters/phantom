@@ -209,18 +209,14 @@ impl Actor {
             drop(granting);
             let _ = answer.send(Slice { all, away, late: began.elapsed() >= drives::patience(&destination).wait, so_far });
         };
-        // A test's gate between two slices: the second isn't asked for while it's held.
         #[cfg(test)]
-        let (gate, later) = (self.hooks.between_grants.clone(), torrent.granting.as_ref().is_some_and(|grant| grant.long));
-        #[cfg(test)]
-        if later && gate.is_held() {
-            return self.go_on_at(async move {
-                let _ = tokio::task::spawn_blocking(move || gate.wait()).await;
-                drives::tell_behind(&at, slice);
-                Some(Message::GrantOn { id, ticket, slice: Box::new(answered.await.ok()?) })
-            });
-        }
-        drives::tell_behind(&at, slice);
+        let gate = torrent.granting.as_ref().is_some_and(|grant| grant.long).then(|| self.hooks.between_grants.clone());
+        self.slice_asked(
+            &at,
+            slice,
+            #[cfg(test)]
+            gate,
+        );
         self.go_on_at(async move { Some(Message::GrantOn { id, ticket, slice: Box::new(answered.await.ok()?) }) });
     }
 

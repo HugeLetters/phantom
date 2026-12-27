@@ -6735,7 +6735,7 @@ async fn a_file_deleted_by_hand_is_closed_as_its_torrent_stops() {
     wait_for(&engine, id, Status::Seeding).await;
     let deleted = file(dir.path(), "b.bin");
     let open = super::storage::open_on(&deleted);
-    assert!(open() > 0, "open as it runs");
+    assert!(eventually(10, || open() > 0).await, "open as it runs");
     let (moved, away) = (file(dir.path(), "c.bin"), dir.path().join("c-moved.bin"));
     let open_moved = super::storage::open_on(&moved);
     std::fs::rename(&moved, &away).unwrap();

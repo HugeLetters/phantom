@@ -265,7 +265,7 @@ async fn a_stub_moves_comes_back_and_goes_with_its_torrent() {
     until_stubbed(&engine, id, readme).await;
     until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
     engine.command(id, TorrentCommand::Remove).await.unwrap();
-    assert!(!elsewhere.join(".phantom").exists(), "Phantom's folder goes with it");
+    assert!(eventually(10, || !elsewhere.join(".phantom").exists()).await, "Phantom's folder goes with it");
     assert!(elsewhere.join("pack/chapter1.txt").exists(), "a Remove keeps the torrent's files");
     // ⌘Z: back stubbed, and what its stub held is got again into it.
     engine.undo().await.unwrap();

@@ -1534,7 +1534,9 @@ impl Actor {
         let Some(t) = self.torrents.get(&id) else { return false };
         let to_run = t.lifecycle.wants == Wants::Run && t.lifecycle.phase == Phase::Ready;
         match self.reconcile(id, t) {
-            _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_) | lib::Lib::Opening(_)) => to_run,
+            // Whether it can be is told as its files are opened.
+            _ if matches!(t.lib, lib::Lib::Opening(_)) => to_run || self.opens_first(id),
+            _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_)) => to_run,
             // Its start comes after.
             Some(lib::Do::Resume | lib::Do::Order) => to_run,
             Some(lib::Do::Start | lib::Do::Hold(lib::Why::Start(gate::Status::Waits))) => true,

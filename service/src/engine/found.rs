@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use proto::AbsolutePath;
+use proto::{AbsolutePath, Unavailable};
 use tokio::sync::oneshot;
 
 use super::drives;
@@ -53,8 +53,8 @@ pub struct FoundFiles {
     pub absent: BTreeSet<usize>,
     /// The folder at the destination as the first slice began.
     folder: Option<Folder>,
-    /// The destination can't be reached, or went as they were opened: the storage touches nothing.
-    away: bool,
+    /// Why the destination can't be reached, or went as they were opened: the storage touches nothing.
+    away: Option<Unavailable>,
 }
 
 impl FoundFiles {
@@ -68,7 +68,7 @@ impl FoundFiles {
             before: notes::Before::new(),
             absent: BTreeSet::new(),
             folder: None,
-            away: false,
+            away: None,
         }
     }
 
@@ -79,14 +79,14 @@ impl FoundFiles {
 
     /// The files, for the storage; none if the destination couldn't be reached.
     pub(super) fn files(self) -> Option<Vec<(Option<PathBuf>, Opened)>> {
-        (!self.away).then_some(self.files)
+        self.away.is_none().then_some(self.files)
     }
 
     /// Opens files for `slice`, one at least. On the drive's thread.
     pub fn go_on(&mut self, slice: Duration) -> Result<Slice> {
         let until = Instant::now() + slice;
-        if files::reachable(&self.destination).is_some() {
-            return Ok(self.gone());
+        if let Some(reason) = files::reachable(&self.destination) {
+            return Ok(self.gone(reason));
         }
         let now = files::folder(&self.destination);
         if self.folder.is_some() && self.folder != now {
@@ -100,7 +100,8 @@ impl FoundFiles {
             Ok(())
         })?;
         if !there {
-            return Ok(self.gone());
+            let path = self.destination.clone();
+            return Ok(self.gone(files::reachable(&path).unwrap_or(Unavailable::CantOpen { path })));
         }
         if !done {
             return Ok(Slice::More);
@@ -112,13 +113,18 @@ impl FoundFiles {
         Ok(Slice::Done)
     }
 
-    /// Whether its destination couldn't be reached.
-    pub fn away(&self) -> bool {
-        self.away
+    /// Whether a slice opened some.
+    pub fn begun(&self) -> bool {
+        !self.files.is_empty()
     }
 
-    fn gone(&mut self) -> Slice {
-        self.away = true;
+    /// Why its destination couldn't be reached, if it couldn't.
+    pub fn away(&self) -> Option<Unavailable> {
+        self.away.clone()
+    }
+
+    fn gone(&mut self, reason: Unavailable) -> Slice {
+        self.away = Some(reason);
         self.absent.clear();
         Slice::Done
     }
@@ -152,8 +158,8 @@ impl FoundFiles {
 /// the torrent is added with its files out of reach.
 pub async fn all(begin: impl Fn() -> FoundFiles) -> Result<FoundFiles> {
     let mut found = begin();
-    if files::unavailable(&found.destination).is_some() {
-        found.gone();
+    if let Some(reason) = files::unavailable(&found.destination) {
+        found.gone(reason);
         return Ok(found);
     }
     loop {
