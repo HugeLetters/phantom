@@ -52,6 +52,7 @@ use std::rc::Rc;
 
 use super::icon::GhostColors;
 use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
+use super::theme::Appearance;
 use super::{Built, PaneMotion, PowerSaving, Spacing, Style, phantom};
 use crate::ui::{Backdrop, BlockOverrides, Ground, Grounds, Tokens};
 
@@ -107,8 +108,8 @@ impl Style for Thieves {
         &SETTINGS
     }
 
-    fn icon_ghost(&self, _: &Resolved) -> Option<GhostColors> {
-        Some(palette::icon_ghost())
+    fn icon_ghost(&self, _: &Resolved, half: Appearance) -> Option<GhostColors> {
+        Some(palette::icon_ghost(half))
     }
 
     fn build(&self, settings: &Values) -> Built {

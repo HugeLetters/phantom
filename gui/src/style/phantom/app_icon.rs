@@ -1,13 +1,13 @@
 //! Phantom's App icon, the ghost, drawn from its own picture (`design/icons/picks/phantom.svg`)
 //! with a Tile color (#417). Original is the shipped icon, untouched. Following the theme, its tile,
-//! ghost and eyes are the colors the half's style gives them ([`GhostColors`], #1484); a style that
-//! gives none can't be followed. A tile color set by
+//! ghost and eyes are the colors the half's style gives that half's icon ([`GhostColors`], #1484); a
+//! style that gives none can't be followed. A tile color set by
 //! hand tints it as mapping B of the #417 mockups has it: the tile a gradient of that color, 10%
 //! lighter at the top and darker at the bottom (25% in a Light look, 45% in a Dark one); the ghost
 //! the look's Surface in Light and its Text in Dark; the eyes the tile color darkened (55%, 60%). A half whose look isn't Phantom takes that ghost from a
 //! fresh install's look for the half. Every tile is a gradient of its color, whoever gave it.
 
-use super::super::icon::{GhostColors, IconSetting, IconValues, StyleIcon, Tint};
+use super::super::icon::{GhostColors, IconSetting, IconValues, StyleIcon, Tint, ghost_colors};
 use super::super::setting::Rgb;
 use super::super::theme::Appearance;
 use super::super::{Look, Style};
@@ -18,7 +18,7 @@ pub const TILE: &str = "tile";
 pub static ICONS: [StyleIcon; 1] = [StyleIcon {
     id: "phantom",
     settings: &[IconSetting { key: TILE, label: "Tile" }],
-    follows: |look| look.icon_ghost.is_some(),
+    follows: |look, half| ghost_colors(look, half).is_some(),
     draw,
     color,
 }];
@@ -36,17 +36,17 @@ const EYE: &str = r##"fill="#0a0a0a"/>"##;
 const ORIGINAL: Rgb = Rgb::Srgb([0x2a, 0x2a, 0x2c]);
 
 /// The tile color `values` give in `half`: `None` for the icon's own.
-fn tile(values: &IconValues, look: &Look) -> Option<Rgb> {
+fn tile(values: &IconValues, look: &Look, half: Appearance) -> Option<Rgb> {
     match values.get(TILE).copied().unwrap_or_default() {
         Tint::Original => None,
-        Tint::Follow => look.icon_ghost.map(|colors| colors.tile),
+        Tint::Follow => ghost_colors(look, half).map(|colors| colors.tile),
         Tint::Color(rgb) => Some(rgb),
     }
 }
 
-fn color(key: &str, values: &IconValues, look: &Look) -> Rgb {
+fn color(key: &str, values: &IconValues, look: &Look, half: Appearance) -> Rgb {
     debug_assert_eq!(key, TILE);
-    tile(values, look).unwrap_or(ORIGINAL)
+    tile(values, look, half).unwrap_or(ORIGINAL)
 }
 
 /// The colors of a `tile` set by hand in `half`, and whether its look is dark.
@@ -66,7 +66,7 @@ fn by_hand(tile: Rgb, look: &Look, half: Appearance) -> (GhostColors, bool) {
 fn draw(values: &IconValues, look: &Look, half: Appearance) -> Option<String> {
     let (GhostColors { tile, ghost, eyes }, dark) = match values.get(TILE).copied().unwrap_or_default() {
         Tint::Original => return None,
-        Tint::Follow => (look.icon_ghost?, look.ui.tokens().dark),
+        Tint::Follow => (ghost_colors(look, half)?, look.ui.tokens().dark),
         Tint::Color(tile) => by_hand(tile, look, half),
     };
     let top = mix(tile, Rgb::Srgb([0xff; 3]), 0.10);
@@ -168,7 +168,7 @@ mod tests {
         let look = super::super::look(false);
         assert_eq!(draw(&IconValues::new(), &look, Appearance::Light), None);
         assert_eq!(draw(&values(Tint::Original), &look, Appearance::Dark), None);
-        assert_eq!(color(TILE, &IconValues::new(), &look), ORIGINAL);
+        assert_eq!(color(TILE, &IconValues::new(), &look, Appearance::Light), ORIGINAL);
     }
 
     /// Following the look, the tile is its Background, the ghost its Text and the eyes the tile's
@@ -185,7 +185,7 @@ mod tests {
             assert!(svg.contains(&format!(r#"stop-color="{}""#, mix(tile, Rgb::Srgb([0xff; 3]), 0.1).hex())), "the tile's top");
             assert!(svg.contains(&format!(r#"fill="{0}" stroke="{0}""#, ghost.hex())), "the ghost");
             assert_eq!(svg.matches(&format!(r#"fill="{}"/>"#, tile.hex())).count(), 2, "both eyes are the tile's color");
-            assert_eq!(color(TILE, &values(Tint::Follow), &look), tile);
+            assert_eq!(color(TILE, &values(Tint::Follow), &look, half), tile);
             let none = Look::build(&ThemeHalf::defaults(&crate::style::tests::SAMPLE));
             assert_eq!(draw(&values(Tint::Follow), &none, half), None, "nothing to follow");
         }

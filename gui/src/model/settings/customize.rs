@@ -63,7 +63,7 @@ pub fn shown(s: &SettingsWindow, icon: &str, half: Appearance, key: &str) -> Opt
     let of = find(icon)?;
     let looks = s.looks.borrow();
     let values = s.app_icon.tints.get(icon).map(|h| h.get(half).clone()).unwrap_or_default();
-    Some((of.color)(key, &values, looks.shown(half)))
+    Some((of.color)(key, &values, looks.shown(half), half))
 }
 
 /// [`shown`] on `side`: a joined row's is Light's, the same as Dark's.
@@ -73,7 +73,7 @@ pub fn shown_on(s: &SettingsWindow, icon: &str, side: Side, key: &str) -> Option
 
 /// Whether `icon` can follow the look `half` shows: its style gives the icon colors.
 pub fn can_follow(s: &SettingsWindow, icon: &str, half: Appearance) -> bool {
-    find(icon).is_some_and(|icon| (icon.follows)(s.looks.borrow().shown(half)))
+    find(icon).is_some_and(|icon| (icon.follows)(s.looks.borrow().shown(half), half))
 }
 
 /// Whether the same icon is in both halves: only then a row can be joined, as the editor's rows

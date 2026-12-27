@@ -11,9 +11,10 @@ use super::{appearance_tab, file_id, manifest, scroll_to};
 use crate::model::settings::customize::{can_follow, shown};
 use crate::model::settings::{AppIcon, IconChange};
 use crate::platform::app_icon::Icons;
-use crate::style::icon::{IconSettings, Tint};
+use crate::style::icon::{GhostColors, IconSettings, Tint, ghost_colors};
 use crate::style::setting::Rgb;
 use crate::style::theme::{Appearance, Looks, Theme};
+use crate::style::thieves::palette;
 
 const TILE: &str = "tile";
 
@@ -476,10 +477,11 @@ fn original_and_follow_theme() {
     assert_eq!(tint(&d, Appearance::Light), Tint::Original, "Cancel");
 }
 
-/// Each half follows the style it shows: Light Phantom's colors, Dark Phantom Thieves', in the
+/// Each half follows the style it shows, here Light Phantom's and Dark Phantom Thieves', in the
 /// swatch and in the drawing.
 #[test]
 fn each_half_follows_the_style_it_shows() {
+    crate::style::BEGUN_LISTED.set(true);
     let (mut d, _) = tab(960.0);
     let thieves = crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES);
     let theme = Theme { dark: thieves, ..Theme::fresh() };
@@ -492,7 +494,7 @@ fn each_half_follows_the_style_it_shows() {
     }
     s.app_icon.redraw(&looks.borrow());
     let [light, dark] = Appearance::BOTH.map(|half| {
-        let colors = looks.borrow().shown(half).icon_ghost.expect("its style gives some");
+        let colors = ghost_colors(looks.borrow().shown(half), half).expect("its style gives some");
         assert_eq!(shown(s, "phantom", half, TILE), Some(colors.tile), "the swatch in {half:?}");
         let svg = s.app_icon.drawing("phantom", half).expect("drawn");
         assert!(svg.contains(&format!(r#"fill="{0}" stroke="{0}""#, colors.ghost.hex())), "the ghost in {half:?}");
@@ -500,6 +502,18 @@ fn each_half_follows_the_style_it_shows() {
         colors
     });
     assert_ne!(light, dark);
+}
+
+/// Phantom Thieves' two icons differ, though its look is the same in both halves: a red tile with an
+/// off-white ghost and black eyes in Light, a black tile with a red ghost and off-white eyes in Dark.
+#[test]
+fn phantom_thieves_colors_each_halfs_icon() {
+    crate::style::BEGUN_LISTED.set(true);
+    let look = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES));
+    let [red, black, paper] = [palette::red(), palette::black(), palette::paper()].map(Rgb::of);
+    for (half, tile, ghost, eyes) in [(Appearance::Light, red, paper, black), (Appearance::Dark, black, red, paper)] {
+        assert_eq!(ghost_colors(&look, half), Some(GhostColors { tile, ghost, eyes }), "{half:?}");
+    }
 }
 
 /// With the Dark look a style's that gives the icon no colors, Dark's Follow the look is off and says why on hover;

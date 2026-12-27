@@ -125,13 +125,14 @@ pub struct StyleIcon {
     /// Its id in the icons' manifest.
     pub id: &'static str,
     pub settings: &'static [IconSetting],
-    /// Whether `look`'s style gives the icon colors, so Follow theme has something to follow.
-    pub follows: fn(look: &Look) -> bool,
+    /// Whether `look`'s style gives the icon colors in `half`, so Follow theme has something to
+    /// follow.
+    pub follows: fn(look: &Look, half: Appearance) -> bool,
     /// The icon drawn with `values` in `half`, which shows `look`, as an SVG; `None` for the
     /// shipped picture as it is.
     pub draw: fn(values: &IconValues, look: &Look, half: Appearance) -> Option<String>,
     /// The color the setting `key` comes to with `values` where `look` shows, as its swatch shows it.
-    pub color: fn(key: &str, values: &IconValues, look: &Look) -> Rgb,
+    pub color: fn(key: &str, values: &IconValues, look: &Look, half: Appearance) -> Rgb,
 }
 
 /// What a style can color of Phantom's ghost, all of it or nothing ([`super::Style::icon_ghost`]).
@@ -140,6 +141,11 @@ pub struct GhostColors {
     pub tile: Rgb,
     pub ghost: Rgb,
     pub eyes: Rgb,
+}
+
+/// What `look`'s style gives the ghost's icon in `half`.
+pub fn ghost_colors(look: &Look, half: Appearance) -> Option<GhostColors> {
+    super::find(look.style)?.icon_ghost(&look.resolved, half)
 }
 
 /// The icon with settings that's `id`.
