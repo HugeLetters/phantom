@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus twenty-two commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+librqbit **9.1.0** plus twenty-three commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
 branch `bitv-on-pause` (on `drive-limits`, on `queue-cursor`, on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `8576e2fe3b3243dfd690b2dce21144d0a1208f30`. The root `Cargo.toml`
+`session-stop-waits`), rev `8e372bdc987a68e082e30089813a2f02e168299e`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`, and `service/Cargo.toml` pins the same rev twice for `sha1w` (change all three); `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and twenty-two commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and twenty-three commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -139,8 +139,19 @@ rest, such as too many open files, still stop accepting for 10 s, but handshakes
 no longer wait, once another has failed, for the next connection. Not offered upstream; that needs the user's OK.
 **Drop it** when upstream goes on after such an error.
 
+**A torrent taken out has its check's save behind it** (#1510, `8e372bdc`): `0314e1eb` (#1116) had a check ask "was I told to
+stop?" before it saved, but it then wrote `<hash>.bitv.tmp` and renamed it with waits in between. A `Session::delete` in the
+middle returned, and Phantom added the torrent back: the old save landed over the new one's pieces, or took the temp file from under
+it, an Error ("error storing initial check bitfield"). Phantom's own `bitv::put` uses that temp file too. In the fork the
+question and the save are one step with no wait in it, under a lock (`CheckStop` in `bitv_factory.rs`), and
+`Session::delete` waits for that step. *What a silent disk holds up:* that save is on the data folder's disk, never the torrent's own, so a
+destination that doesn't answer delays no stop. If the data folder's doesn't answer, a delete waits as long as it does; it
+already waited there to save `session.json`. A pause doesn't wait for the save, and `Session::stop` still gives up after 5 s: a save stuck longer can land
+after it. Tests: `engine/tests/overlap.rs`. Not offered upstream; that needs the user's OK. **Drop it**
+with #1116's, when upstream's delete waits for its check's save.
+
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/8576e2f/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/8e372bd/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -382,7 +393,7 @@ Each is described above; this is the list to scan, with what removes it.
 | the UPnP forwarder keeps the address it first had | the fork asks again at each renewal | upstream does |
 | whether peers can connect isn't told | the fork's `ListenerOptions::signals` | upstream has the like |
 | on macOS, a peer that resets before it's accepted stops accepting for 10 s | the fork goes on at once (#1475) | upstream does; a fix in mio alone changes only the error |
-| a check that ends after its torrent went saves over its successor's pieces | the fork looks whether it was asked to stop | upstream looks too |
+| a check that ends after its torrent went saves over its successor's pieces | the fork looks whether it was asked to stop, in one step with the save, which a delete waits for (#1116, #1510) | upstream does |
 | a stream's window hands out a piece being hashed; a stream keeps a permit; reads hold the state lock; a piece not read for its hash never completes; a pause can lose a stream's wake | the fork's commits (#126, #1134) | upstream fixes each |
 | choosing a piece walks every piece of every file | the fork skips those not queued | upstream does |
 | a stream's waiting read never ends, and reads files set Off | `actor/streams.rs` ends it; `lifecycle::streaming` | not expected |
@@ -395,7 +406,7 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933), the walk for a piece (#935), the limits for all drives together (#1135) the add that waits for one (#1407) and the 10 s without accepting (#1475) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933), the walk for a piece (#935), the limits for all drives together (#1135) the add that waits for one (#1407), the 10 s without accepting (#1475) and the check saving after its torrent went (#1116, #1510) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.
 - **Names are decoded by a guessed encoding.** librqbit guesses one for the whole torrent (chardetng) and decodes the folder and file names with it (`validate().name()`, `filename.to_pathbuf()`); a name read as UTF-8 by Phantom named another folder (#1157, item 6). Ask the validated info, never decode the bytes ourselves. A record made before that kept its files in the folder librqbit named at the first add, and in the lossy one after a restart.

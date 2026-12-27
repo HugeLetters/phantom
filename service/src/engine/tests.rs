@@ -6613,6 +6613,7 @@ mod off_gone;
 mod one_look;
 mod open_files;
 mod oracle;
+mod overlap;
 mod padded;
 mod pausing;
 mod placed;
