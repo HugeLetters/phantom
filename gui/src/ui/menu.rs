@@ -170,31 +170,6 @@ impl Columns {
 }
 
 impl Entry {
-    #[cfg(test)]
-    fn again(&self) -> Entry {
-        match self {
-            Entry::Choice { id, label, hint, icon, checked } => {
-                Entry::Choice { id: id.clone(), label: label.clone(), hint: hint.clone(), icon: *icon, checked: *checked }
-            }
-            Entry::Disabled { id, label, hint, icon, checked, why } => Entry::Disabled {
-                id: id.clone(),
-                label: label.clone(),
-                hint: hint.clone(),
-                icon: *icon,
-                checked: *checked,
-                why: why.clone(),
-            },
-            Entry::Sub { id, label, icon, entries, open } => Entry::Sub {
-                id: id.clone(),
-                label: label.clone(),
-                icon: *icon,
-                entries: entries.iter().map(Entry::again).collect(),
-                open: *open,
-            },
-            Entry::Separator => Entry::Separator,
-        }
-    }
-
     fn label(&self) -> &str {
         match self {
             Entry::Choice { label, .. } | Entry::Disabled { label, .. } | Entry::Sub { label, .. } => label,
@@ -276,19 +251,6 @@ impl Ui {
         on_close: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) -> El {
-        #[cfg(test)]
-        if super::menu_rune_way::RUNE_WAY.get() {
-            let off = why_off.as_ref().map(|w| (w.shown.map(str::to_owned), w.press));
-            let again: Vec<Entry> = entries.iter().map(Entry::again).collect();
-            let is_open = open.is_some();
-            let pick = move |s: &mut S, id: &str, tx: &mut Tx| on_pick(s, id, tx);
-            let drawn = self.rune_built_menu(least, key.clone(), trigger, open, entries, pick, on_sub, on_close, layer);
-            if let (Some((shown, press)), true) = (off, is_open) {
-                // Held until the caller has pushed its anchor, as before: the notes went after it.
-                self.rune_off_notes(&key, &again, shown.as_deref(), rune::memo::window_layout, press, layer);
-            }
-            return drawn;
-        }
         let home = format!("{key}-trigger");
         // Return doesn't open the menu: in a dialog it's the default button's.
         let trigger = match open {

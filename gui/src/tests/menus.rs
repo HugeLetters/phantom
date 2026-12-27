@@ -510,7 +510,7 @@ fn a_screen_reader_hears_the_items() {
     });
 }
 
-/// Where there's no room on its right, a submenu opens on its row's left; a context menu slides up from the
+/// A submenu opens on its row's right, or, where there's no room, on its left; a context menu slides up from the
 /// window's foot.
 #[test]
 fn a_menu_stays_in_its_window() {
@@ -525,6 +525,15 @@ fn a_menu_stays_in_its_window() {
             assert!(x >= 0.0 && y >= 0.0 && x + w <= SIZE.0 && y + h <= SIZE.1, "{}: {x} {y} {w} {h}", style.id());
         }
         assert!(sub[0] + sub[2] <= menu[0] + 4.0, "{}: {sub:?} left of {menu:?}", style.id());
+
+        let mut d = Desk::new(style, true, all, true);
+        // Room on both sides.
+        d.opens(At::Point(300.0, 300.0));
+        d.hover("Mode");
+        d.rest();
+        let (menu, sub) = (rects(&d, "m-menu"), rects(&d, "m-item6-sub-menu"));
+        assert!(sub[0] >= menu[0] + menu[2] - 4.0, "{}: {sub:?} right of {menu:?}", style.id());
+        assert!((menu[1] + menu[3] - (SIZE.1 - 8.0)).abs() < 0.5, "{}: only as far up as it must: {menu:?}", style.id());
     }
 }
 
@@ -577,5 +586,24 @@ fn a_closed_menu_fades() {
             d.rest();
             assert!(there(&d).is_none(), "{}", style.id());
         }
+    }
+}
+
+fn ticked(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    let tick = |id: &'static str, on| Entry::Choice { id: id.into(), label: id.into(), hint: None, icon: None, checked: Some(on) };
+    vec![tick("Low", false), tick("Normal", false), tick("High", true)]
+}
+
+/// A menu opens on its ticked item. As it closes the focus goes to its trigger, though nothing had it before.
+#[test]
+fn a_menu_opens_on_its_ticked_item_and_gives_the_focus_to_its_trigger() {
+    for style in styles() {
+        let mut d = Desk::new(style, true, ticked, false);
+        assert_eq!(d.focused(), None, "{}", style.id());
+        d.opens(At::Below);
+        assert_eq!(d.focused().as_deref(), Some("High"), "{}", style.id());
+        d.key(Key::Escape);
+        d.frames(1);
+        assert!(d.0.elements().iter().any(|e| e.focused && e.key.as_deref() == Some("trigger")), "{}", style.id());
     }
 }

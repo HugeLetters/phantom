@@ -26,8 +26,6 @@ mod icon;
 pub mod layer;
 mod local;
 mod menu;
-#[cfg(test)]
-pub mod menu_rune_way;
 mod notice;
 mod page_cut;
 mod palette;

@@ -36,7 +36,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Add (primary), Add file… | `ui/button.rs` (rune-kit `Button`, ring 2.5 pt out) | Add's "why it's off" is a note |
 | Add's note | `ui/popover.rs` `note` → `refusal` | tooltip surface with the error icon |
 | ☰ main menu button | `ui.button` with `Icon::Menu` (`views/main_menu.rs`) | Phantom: rune-kit `IconButton` |
-| Main menu | `ui/menu.rs` `pull_down` (rune-kit `Menu`) | submenus |
+| Main menu | `ui/menu.rs` `pull_down`: Phantom's own rows; slots `backdrop` (`Float::Menu`) and `highlight` (`Place::Menu`) | submenus |
 | Torrent list | `ui/table.rs` `table` (rune-kit `Table`, `TableStyle`) | rows' hover and selection are rune-kit's |
 | Column header, sort mark | rune-kit `Table`; grip `ui/table.rs` `column_grip` | grip tinted `grip_active` |
 | Cells: text, figures | `ui/text.rs` `Text` (Status, Value), `in_cell` | `Tone` picks the ink |
@@ -44,7 +44,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Status with a reason | `views/table.rs` `explained` | Rune's help tooltip |
 | Progress bar | slot `Blocks::progress_bar` (`ui/progress.rs`) | fraction or halted |
 | Row toggle (▶ / ❚❚) | `ui/table.rs` `row_toggle`: the Button, `in_row` | Phantom: own hover and press colors |
-| Row menu, file menu, columns menu | `ui/menu.rs` `context_menu(_subs)` (rune-kit `Menu`) | greyed items' notes: `off_notes` |
+| Row menu, file menu, columns menu | `ui/menu.rs` `context_menu(_subs)`, as the main menu | a greyed item's row takes the press that says why |
 | Divider (list / details) | slot `Blocks::divider` (`ui/divider.rs`) | a grip |
 | Details pane | `ui/mod.rs` `panel`; `views/details.rs` | |
 | Name, renamed in place | `ui/text.rs` `Ui::text` (Name, large); slot `Blocks::field` (`ui/text_field.rs`) | a file's folder is the field's `prefix`; Phantom's in a row: accent line under the text |
@@ -105,7 +105,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Element | Drawn by |
 |---|---|
 | Icons (36) | `ui/icon.rs` `Icon`, slot `Blocks::icons` (each icon on its own) |
-| rune-kit glyphs used directly | `k.glyph.close` (dialog ×), `chevron_down` / `caret_right` (section title), rune-kit's menu chevron, sort mark, `Select` chevron; menu checks blanked (`ui/menu.rs` `BLANK`) |
+| rune-kit glyphs used directly | `k.glyph.close` (dialog ×), `chevron_down` / `caret_right` (section title), `caret_right` (a submenu's arrow), sort mark, `Select` chevron |
 | Focus rings | `ui/mod.rs` `ringed` (2 pt, 2.5 out), and per block: see [§3](#3-duplication) |
 | Scroll fade | `ui/scroll_fade.rs` `fading` |
 | Motion | `k.motion.overlay` (dialog, palette, sheet), `k.motion.control` (choice indicator), rune-kit's own (menu, popovers, `Select`, `Switch`), Rune's color tween, `group_opacity` reveal (an App icon's ×) |
@@ -396,7 +396,7 @@ rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator a
 |---|---|---|
 | Ground | `backdrop` slot | SPEC: ground and window (both styles) |
 | Surface | — | dialog `7608d4f8` (round 2 `1abb1d5e`), menu panel `abdb5816`, popover `866a207c`, tooltip `e91c773f` |
-| Highlight | #1320 `highlight`: every Phantom use but rune-kit's menus, pop-up list and settings tabs ([mapping](#highlight-mapped-1320)) | row `774a1711`, menu hover row `abdb5816`, tabs `b77e16b5` |
+| Highlight | #1320 `highlight`: every Phantom use but settings tabs, menus since #1012 ([mapping](#highlight-mapped-1320)) | row `774a1711`, menu hover row `abdb5816`, tabs `b77e16b5` |
 | Button | #1304 `button`; #1319 rune-kit hand-out | `2287c94d`, `762e3d0a` (focus 1a–1f, text buttons 3a–3f), `5b287655` |
 | Field | #1321 `field` | `e02e41f2`; off: `36ef2689`, `45bca106` |
 | Toggle | #1322 `toggle` | `d24f21ad` |
@@ -432,13 +432,12 @@ each `place` as before the kit, with the unifications the user chose (`742bb9fb`
 | Folder browser | `views/folders.rs` | row · Secondary | `Folders` |
 | App icon list | `ui/sheet.rs` `list_row` | row · Secondary, in use | `Icons` |
 | Command palette | `ui/palette.rs` | item · Raised | `Palette` |
+| Menus, a pop-up button's list | `ui/menu.rs` | item · Raised, lit by the focus, in use | `Menu` |
 | Details tabs | `ui/tabs.rs` `Ui::tab` (was the `tab` slot) | tab · Panel | `PaneTab` |
 | Segmented choice | `ui/sheet.rs` `choice`, its indicator too | segment · Panel, slides | `Choice` |
 | Hex's sRGB / P3 | `ui/color_picker.rs` `space_switch`, its indicator too | segment · Raised, slides | `Space` |
 
-Still rune-kit's, with no hook for an app's highlight at rune 591bc51: menus (`Menu`) and the
-pop-up list's options (`Select`). A Rune issue asks for an item builder in each; until then a style
-can only recolor them through a cloned `Kit`. Settings' tabs are the tab bar's (below).
+Settings' tabs are the tab bar's (below).
 
 A highlight shows **no press** in any style: the `pressed` flag is gone (`b78475dc`). What sits on a
 chosen highlight takes the style's ink there ([`Chosen`](#grounds-what-a-part-sits-on)): Phantom

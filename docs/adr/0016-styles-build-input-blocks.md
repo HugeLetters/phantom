@@ -223,13 +223,14 @@ at once, while Phantom still lays them out.
 |---|---|---|
 | row | ground | the torrent list, the Files list |
 | row | float | the folder browser, the App icon list |
-| item | float | the command palette |
+| item | float | the command palette, a menu's rows (so a pop-up button's list too) |
 | tab | ground | the details pane's Files and Info, Settings' pages in a style that draws its tab bar |
 | segment | ground | Settings' segmented choices (the selection an indicator sliding between them) |
 | segment | float | Hex's color space in the color popup |
 
-Menus and the pop-up list's options stay rune-kit's: `Menu` and `Select` draw their own highlight
-and give no hook for an app's. Settings' tabs are the tab bar's ([below](#the-tab-bar)).
+A menu's rows are lit by the focus, which the pointer moves (`HighlightBuilder::lit_by_focus`): Rune draws that
+light itself, with no frame of the view, and `hovered` is never set. The row whose submenu is open is `in_use`.
+Settings' tabs are the tab bar's ([below](#the-tab-bar)).
 
 **Phantom's own slot** draws each screen as it was drawn before the kit, from a `Place` only it
 reads; every other style reads the shape alone. Unifying Phantom's look is the user's call, a
@@ -366,7 +367,7 @@ sends the person's file to the Trash. Phantom draws it as a secondary one.
 takes, and `SurfaceData::gone` how far along it is. Phantom's says none, and leaves as it did.
 
 **Who uses it:** the main window's four dialogs, and Settings' three sheets. What floats beside something
-is the [Backdrop](#the-backdrop)'s; the palette and menus are still their own.
+is the [Backdrop](#the-backdrop)'s; the palette is still its own.
 
 ## The Backdrop
 
@@ -402,14 +403,15 @@ titles are a kind of text ([`Column`](../../design/ui-kit.md#text-what-it-is-not
 what to set on it from that alone. The headers' presses, their sort mark and what a screen reader hears stay the
 table's.
 
-**What floats** is a background too: the notices popover, the color picker and the notes under a control
+**What floats** is a background too: the notices popover, the color picker, the menus with their submenus and the notes under a control
 (`Backing::Float`), drawn through `ui.floats` (`gui/src/ui/float.rs`). Phantom keeps the content, the place, what
 closes it and the focus; the style draws only what's behind it.
 
 - For a float the slot may turn, scale, shift and fade the element with its content. Its place, and where Rune
   flips it, stay those of the box as laid out.
 - **Its closing is the style's**, through the [exit](#exits): `Backdrop::exit` says how many seconds it takes, and
-  `BackdropData::gone` how far along it is. Phantom's says none, and keeps Rune's fade.
+  `BackdropData::gone` how far along it is. Phantom's says none, and keeps Rune's fade, as a menu does in every
+  style until one draws its own.
 - What leaves is the content as last built, where it last was, even if its anchor has gone. It has no scrim, no
   modal and nothing to press, and a place of its own in the tree, so Rune gives the focus back at once.
 - A float is its key and its anchor: one control's tooltip leaves as its neighbour's comes. One over a dialog
