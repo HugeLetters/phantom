@@ -11,7 +11,7 @@ use super::*;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
 use crate::style::{Look, Style, ThemeHalf};
-use crate::ui::{Ground, Role, Table, TableColumn, Tone, Ui, Way};
+use crate::ui::{Ground, Locals, Place, Role, Shape, Table, TableColumn, Tone, Ui, Way};
 
 fn ui(style: &'static dyn Style) -> Ui {
     Look::build(&ThemeHalf::defaults(style)).ui
@@ -380,4 +380,62 @@ fn a_column_is_heard_by_its_title() {
             assert_eq!(heard.matches(&format!("\"{title}\"")).count(), 1, "{title} in {}: {heard}", style.id());
         }
     }
+}
+
+/// Two rows of a list, the second `OVERLAP` points up under the first: where a band's tilt takes its foot
+/// over the next row's line, which the renderer here draws unturned.
+struct Rows {
+    ui: Ui,
+    locals: Locals,
+    selected: [bool; 2],
+}
+
+const OVERLAP: f32 = 4.0;
+
+fn two_rows(selected: [bool; 2]) -> Runtime<Rows> {
+    let view = |s: &Rows, _: &mut rune::Cx<Rows>| {
+        s.locals.begin();
+        let ui = s.ui.in_window(&s.locals).on(Ground::Panel).into_owned();
+        let lit = |i: usize| {
+            let key = format!("row{i}");
+            let content = row().key(key.clone()).w_full().h(28.0);
+            ui.highlight(key, Shape::Row, Place::List).index(i).several(true).selected(s.selected[i]).build(|_| content)
+        };
+        let rows = rune::col().key("rows").size(400.0, 56.0).child(lit(0)).child(lit(1).mt(-OVERLAP));
+        el().key("root").w_full().h_full().child(rows.absolute(10.0, 10.0))
+    };
+    let state = Rows { ui: ui(&THIEVES), locals: Locals::default(), selected };
+    let mut rt = Runtime::new(state, view, (420.0, 90.0), Env { system_dark: true, scale: 2.0 });
+    rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+    rt.set_system_reduced_motion(true);
+    settle(&mut rt);
+    rt
+}
+
+/// How much of the second row's line shows, from `from` to `to` of its width.
+fn line_shows(selected: [bool; 2], from: f32, to: f32) -> f32 {
+    let mut rt = two_rows(selected);
+    let shot = rt.capture_subtree_pixels("root").expect("the window draws on the CPU");
+    let (across, color) = (shot.size().0 as usize, palette::row_line().hex());
+    let color = u32::from_str_radix(&color[1..7], 16).expect("a color").to_be_bytes();
+    // The second row's top, at 2 pixels a point.
+    let top = (2.0 * (10.0 + 28.0 - OVERLAP)) as usize;
+    let (left, right) = ((2.0 * (10.0 + 400.0 * from)) as usize, (2.0 * (10.0 + 400.0 * to)) as usize);
+    let shown = (top..top + 2)
+        .flat_map(|y| (left..right).map(move |x| 4 * (y * across + x)))
+        .filter(|&at| color[1..].iter().zip(&shot.rgba()[at..]).all(|(a, b)| a.abs_diff(*b) < 12))
+        .count();
+    shown as f32 / (2 * (right - left)) as f32
+}
+
+/// The line between two rows lies under every band: the one of the row above, selected or not the row whose
+/// line it is, and its own row's.
+#[test]
+fn the_line_between_rows_lies_under_every_band() {
+    assert!(line_shows([false; 2], 0.1, 0.9) > 0.9, "the line is there");
+    for selected in [[true, false], [true, true]] {
+        assert_eq!(line_shows(selected, 0.1, 0.9), 0.0, "{selected:?}: under the band above");
+    }
+    // Its own band's top slants up to the right, over the line's place.
+    assert!(line_shows([false, true], 0.85, 0.9) < 0.5, "under its own band");
 }

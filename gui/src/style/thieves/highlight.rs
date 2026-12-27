@@ -336,7 +336,7 @@ fn slab(w: f32, h: f32, lean: f32, k: f32) -> Vec<[f32; 2]> {
 }
 
 /// The thin line between a row and the one above it, `side` points of the row being room past its list. It
-/// stays put as the row steps, and lies under any band.
+/// stays put as the row steps, and lies under every band.
 fn line(side: f32) -> El {
     const IN: f32 = 10.0;
     super::backdrop::behind(el().h(1.0).fill(row_line()).pin(Some(side + IN), Some(0.0), Some(side + IN), None))
@@ -429,8 +429,9 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
             };
             let place = if ui.ground() == Ground::Panel && h.index > 0 { place.child(line(side)) } else { place };
             let s = springs.borrow();
-            // Its band's foot dips under the row: over the line of the next one.
-            let place = if chosen || s.at.band > 0.001 { place.paint_order(1) } else { place };
+            // Each row is painted over the next one, whatever either is doing: a band's foot dips under its
+            // row, over the next one's line.
+            let place = place.paint_order(-i16::try_from(h.index).unwrap_or(i16::MAX));
             // Phantom's behaviour goes on the content, which is the row to accessibility, told as big as its
             // place (`a11y_clip`), so VoiceOver's outline stays put.
             place.child(behind).child(end(&s.left)).child(wiring.attach(content)).child(end(&s.right))
