@@ -71,7 +71,7 @@ fn every_tooltip_is_one_look_with_a_visible_edge_in_both_appearances() {
     for dark in [true, false] {
         let cards = main_cards(dark);
         let mut settings = super::settings::appearance_tab();
-        let settings_card = card_on(&mut settings.settings, "app_icon-note");
+        let settings_card = card_on(&mut settings.settings, "active-light");
         for (text, _, card) in cards.iter().chain([&settings_card]) {
             assert_eq!(card.border[3], 1.0, "dark {dark}: {text:?}: an opaque edge");
             assert!(card.params[0] >= 2.0, "dark {dark}: {text:?}: at least a point wide: {}", card.params[0]);

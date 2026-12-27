@@ -1084,11 +1084,11 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
             }
         })
         .build();
-    // One line: the caption (whole on hover), the previews, Edit… and Choose…. With no room for all of it, the
+    // One line: the caption (whole on hover, while it's cut), the previews, Edit… and Choose…. With no room for all of it, the
     // setting's name keeps its width and the caption gives way, cut in its middle.
     let name = icon_name(icon, icon.choice.as_ref());
-    let caption = ui.text(Role::Name, &name).quiet().cut(Cut::Middle).build().key("app_icon-note");
-    let caption = caption.min_w(0.0).shrink().help(icon_full_name(icon, icon.choice.as_ref()));
+    let caption = ui.text(Role::Name, &name).quiet().cut(Cut::Middle).tip(icon_full_name(icon, icon.choice.as_ref()));
+    let caption = caption.build().key("app_icon-note").min_w(0.0).shrink();
     // A look's letters may not cut as short as the room left, so the caption is clipped, with the room its letters'
     // ink reaches into left around it.
     let slack = ui.spacing().s2;

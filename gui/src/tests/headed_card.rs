@@ -295,3 +295,42 @@ fn the_app_icon_rows_name_keeps_its_gap_from_the_value_at_200_percent() {
     }
     assert!(out.is_empty(), "{out:#?}");
 }
+
+/// The App icon's name is on hover only while it's cut, in every look, also where the letters can't be cut as short
+/// as their room and are clipped. Two long names, each shortened to go beside the other, are whole on hover always.
+#[test]
+fn the_app_icons_name_is_on_hover_only_while_its_cut() {
+    let (_, set) = SETTINGS.iter().find(|(name, _)| *name == "settings-appearance").expect("the scene");
+    let long = "file:/Users/me/Pictures/A moon over the sea of a very long night.png";
+    let one = |icon: &str| Icons::One { icon: icon.to_owned() };
+    let pair = |dark: &str, light: &str| Icons::Pair { dark: dark.to_owned(), light: light.to_owned() };
+    let (wide, narrow) = (((960.0, 640.0), 2.0, 0), ((640.0, 600.0), 2.0, 5));
+    let cases = [
+        (one("theme"), wide, None),
+        (one("memento-mori-dark-hour"), wide, None),
+        (one(long), narrow, Some("A moon over the sea of a very long night")),
+        (pair("phantom-thief-alt-2", "sea-of-souls-dark-hour"), narrow, Some("Sea of Souls (Dark Hour) · Phantom Thief (Alt 2)")),
+        (pair(long, "phantom"), wide, Some("Phantom · A moon over the sea of a very long night")),
+    ];
+    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+        let mut rt = settings_window(*set, style);
+        for (choice, seen, says) in &cases {
+            rt.update(|s, _| s.app_icon.choice = Some(choice.clone()));
+            show(&mut rt, *seen);
+            let at = format!("{} {choice:?} {seen:?}", style.id());
+            let elements = rt.elements();
+            let note = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("app_icon-note")).expect("the name");
+            let [x, y, w, h] = note.visible;
+            rt.pointer_move(1.0, 1.0);
+            rt.frame(FRAME);
+            rt.pointer_move(x + w / 2.0, y + h / 2.0);
+            [FRAME, 1.0, FRAME].into_iter().for_each(|secs| {
+                rt.frame(secs);
+            });
+            assert_eq!(rt.help_tooltip().map(|(words, _)| words), *says, "{at}");
+            rt.pointer_leave();
+            // Back to 100 %.
+            show(&mut rt, (seen.0, seen.1, -seen.2));
+        }
+    }
+}
