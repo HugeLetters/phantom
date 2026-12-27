@@ -21,15 +21,43 @@ cut_out!(
     "thieves-warning",
     "M18.53 11.02L21.61 5.46L15.3 6.29L12.81 1.33L9.59 5.85L4.12 4.68L5.69 10.05L1 13.65L6.54 15.71L6.54 21.43L11.5 18.58L16 22.21L16.83 16.49L22.4 15.22ZM10.3 6.4L13.9 6.1L13 13.4L11.1 13.5ZM10.9 15L13.2 14.8L13.1 17.2L11 17.3Z"
 );
-/// [`WARNING`]'s star, and the two pieces of its "!", as points on its 24 x 24 box.
-pub(super) fn warning_parts() -> [Vec<[f32; 2]>; 3] {
-    let (_, d) = WARNING.body.split_once(" d=\"").expect("a path");
-    let (d, _) = d.split_once('"').expect("a path");
-    let mut parts = d.split_terminator('Z').map(|part| {
+/// The pieces `drawing` is made of, as points on its box, for what draws them itself.
+fn parts<const N: usize>(drawing: &Drawing) -> [Vec<[f32; 2]>; N] {
+    let paths = drawing.body.split(" d=\"").skip(1).map(|path| path.split_once('"').expect("a path's end").0);
+    let mut parts = paths.flat_map(|d| d.split_terminator('Z')).map(|part| {
         let n: Vec<f32> = part.split(['M', 'L', ' ']).filter_map(|n| n.parse().ok()).collect();
         n.chunks(2).map(|p| [p[0], p[1]]).collect()
     });
-    std::array::from_fn(|_| parts.next().expect("a star and its \"!\""))
+    std::array::from_fn(|_| parts.next().expect("a piece"))
+}
+
+/// [`WARNING`]'s star, and the two pieces of its "!", as points on its 24 x 24 box.
+pub(super) fn warning_parts() -> [Vec<[f32; 2]>; 3] {
+    parts(&WARNING)
+}
+
+/// The chevron torn in two, turned by `$turn`, 11 x 8 points in the 14 of its box.
+macro_rules! chevron {
+    ($static:ident, $name:literal, $turn:literal) => {
+        static $static: Drawing = Drawing {
+            name: $name,
+            view: 14.0,
+            body: concat!(
+                r#"<g transform=""#,
+                $turn,
+                r#""><path fill="currentColor" d="M1.5 3L7.1 5.6L7.3 10.6Z"/><path fill="currentColor" d="M7.1 5.6L12.5 3.6L7.3 10.6Z"/></g>"#
+            ),
+        };
+    };
+}
+
+chevron!(CHEVRON_DOWN, "thieves-chevron-down", "translate(0 0)");
+chevron!(CHEVRON_UP, "thieves-chevron-up", "matrix(1 0 0 -1 0 14)");
+chevron!(CHEVRON_RIGHT, "thieves-chevron-right", "rotate(-90 7 7)");
+
+/// [`CHEVRON_DOWN`]'s two halves, as points on its 14 x 14 box.
+pub(super) fn chevron_parts() -> [Vec<[f32; 2]>; 2] {
+    parts(&CHEVRON_DOWN)
 }
 
 cut_out!(CHECK, "thieves-check", "M1.48 13.62L8.91 21.17L23.77 7.1L20.18 3.02L9.08 14.44L5.41 9.95Z");
@@ -221,6 +249,9 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::Up => &UP,
         Icon::Becomes => &BECOMES,
         Icon::Into => &INTO,
+        Icon::SortAscending => &CHEVRON_UP,
+        Icon::SortDescending | Icon::Unfolded => &CHEVRON_DOWN,
+        Icon::Submenu | Icon::Folded => &CHEVRON_RIGHT,
     }
 }
 

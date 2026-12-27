@@ -352,27 +352,35 @@ fn each_column_title_lies_on_its_columns_edge() {
     }
 }
 
-/// The band runs under all of a list's titles, and the sort mark is as black as they are.
+/// The band runs under all of a list's titles, and the sort mark is as black as they are, solid, and
+/// points the way it's sorted.
 #[test]
 fn the_column_titles_lie_on_a_band() {
     let mut rt = album(&THIEVES);
-    // The mark's strokes are thinner than a pixel of a plain screen.
     rt.set_viewport((960.0, 600.0), 2.0);
     settle(&mut rt);
     let header = |list: &str| format!("{list}/header");
-    let marked = |rt: &mut Runtime<Phantom>| {
-        let at = rect(rt, "table/header/size/inner/sort");
-        share(rt, at, palette::black())
-    };
     for list in ["table", "files"] {
         let at = rect(&rt, &header(list));
         let on_band = share(&mut rt, at, palette::paper());
         assert!(on_band > 0.6, "{list}: {on_band}");
     }
-    rt.update(|s, _| s.table.set_sort("size", SortDir::Ascending));
-    settle(&mut rt);
-    settle(&mut rt);
-    assert!(marked(&mut rt) > 0.0, "the mark shows");
+    for dir in [SortDir::Ascending, SortDir::Descending] {
+        rt.update(|s, _| {
+            s.table.set_sort("size", dir);
+            s.pane.files.set_sort("path", dir);
+        });
+        settle(&mut rt);
+        settle(&mut rt);
+        for mark in ["table/header/size/inner/sort", "files/header/path/inner/sort"] {
+            let [x, y, w, h] = rect(&rt, mark);
+            let solid = share(&mut rt, [x, y, w, h], palette::black());
+            assert!(solid > 0.06, "{mark}, {dir:?}: {solid} of it");
+            // In the middle there's its tip, at the end it points to, and the notch between its halves at the other.
+            let [top, foot] = [y + 3.0, y + h - 6.0].map(|y| share(&mut rt, [x + 5.5, y, 3.0, 3.0], palette::black()));
+            assert_eq!(top > foot, dir == SortDir::Ascending, "{mark}, {dir:?}: {top} at its top, {foot} at its foot");
+        }
+    }
 }
 
 /// The header is heard as the table says it, once, and never its letters.
