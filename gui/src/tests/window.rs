@@ -989,6 +989,43 @@ fn the_info_tab_has_the_seeding_limit_and_the_original_name() {
     assert!(rt.find("details-reason").is_none(), "not a problem: nothing on the header's second line");
 }
 
+/// A torrent's only file set Off and back moves nothing: with no size left there's no ratio to
+/// say, so its line on Info says "–" and stays, and the pane keeps its height, on either tab.
+#[test]
+fn a_torrents_only_file_set_off_and_back_keeps_the_panes_height() {
+    let content = Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: Some(1 << 30) };
+    let done = TorrentInfo { content: Some(content), uploaded_bytes: 1 << 29, ..torrent(1, "Movie.mkv") };
+    let movie = File {
+        original: None,
+        index: 0,
+        path: "Movie.mkv".into(),
+        size_bytes: 1 << 30,
+        progress_bytes: Some(1 << 30),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: true,
+        too_big: None,
+    };
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), done]).with_files(1, vec![movie]));
+    resize(&mut rt, 960.0, 700.0);
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    let height = rect(&rt, "details")[3];
+    for (size, ratio) in [(0, "–"), (1 << 30, "0.50")] {
+        super::click_priority(&mut rt, 0);
+        settle(&mut rt);
+        let wanted = rt.state.torrents.iter().find(|t| t.id == 1).unwrap().content.unwrap().size_bytes;
+        assert_eq!(wanted, size);
+        assert!((rect(&rt, "details")[3] - height).abs() < 0.5, "{} of {height} with {size} wanted", rect(&rt, "details")[3]);
+        tap(&mut rt, "tab-info");
+        settle(&mut rt);
+        assert_eq!(texts(&rt, "info-ratio"), [ratio]);
+        assert!((rect(&rt, "details")[3] - height).abs() < 0.5);
+        tap(&mut rt, "tab-files");
+        settle(&mut rt);
+    }
+}
 /// Editing moves nothing (#87): the pane keeps its height in every frame while a torrent stopped at
 /// its seeding limit, renamed before, is renamed again from its file's menu and then moved: Moving
 /// keeps the limit's line on Info, which the user saw go for the moment a rename ran, and so does

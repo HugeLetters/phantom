@@ -6,7 +6,8 @@
 //!
 //! Handled as ever: a client's commands, the tests' own looks, and what the disk probes find. Not covered:
 //! what librqbit does by itself (its saves, its downloads, a torrent going live), a drive that doesn't
-//! answer. A check's end and the watcher's news aren't landed either: the next tick finds what they'd say.
+//! answer in time (the model tests wait for theirs however long it takes: #1298). A check's end and the
+//! watcher's news aren't landed either: the next tick finds what they'd say.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

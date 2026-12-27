@@ -528,9 +528,9 @@ pub(super) fn short_failure(failure: &TorrentFailure) -> (String, Option<Sentenc
     }
 }
 
-/// What it's uploaded ÷ its Size, on the details' Info tab (#33): "0.54"; nothing for no size.
-pub fn uploaded_ratio(uploaded: u64, size: u64) -> Option<String> {
-    (size > 0).then(|| format!("{:.2}", uploaded as f64 / size as f64))
+/// What it's uploaded ÷ its Size, on the details' Info tab (#33): "0.54"; "–" for no size (all Off).
+pub fn uploaded_ratio(uploaded: u64, size: u64) -> String {
+    if size == 0 { "–".into() } else { format!("{:.2}", uploaded as f64 / size as f64) }
 }
 
 /// What each line of the details' Info tab is (#33).

@@ -1625,6 +1625,15 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         in_thieves(&s.looks);
         model::settings::themes::edit_active(s);
     }),
+    // The current theme's sheet with Phantom Thieves in Dark alone (#1503): a list for each half.
+    ("thieves-settings-theme-dark", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        if let Some(style) = style::find("phantom-thieves") {
+            let settings = style::setting::Values::defaults(style.settings());
+            s.looks.borrow_mut().set(theme::Appearance::Dark, style::ThemeHalf { style, settings });
+        }
+        model::settings::themes::edit_active(s);
+    }),
     ("thieves-settings-p3-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         set_colors(s, &[(theme::Appearance::Light, "accent", P3_ORANGE)]);

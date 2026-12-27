@@ -53,7 +53,7 @@ fn info_lines(t: &TorrentInfo) -> Vec<(&'static str, String, &'static str)> {
     let mut lines = Vec::new();
     if let Some(c) = t.content {
         lines.push((labels.uploaded, display::bytes(t.uploaded_bytes), "info-uploaded"));
-        lines.extend(display::app::uploaded_ratio(t.uploaded_bytes, c.size_bytes).map(|ratio| (labels.ratio, ratio, "info-ratio")));
+        lines.push((labels.ratio, display::app::uploaded_ratio(t.uploaded_bytes, c.size_bytes), "info-ratio"));
     }
     lines.extend(display::app::seeding_limit(&t.status).map(|limit| (labels.limit, limit, "info-limit")));
     lines.push((labels.hash, t.info_hash.clone(), "info-hash"));

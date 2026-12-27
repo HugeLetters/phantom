@@ -489,12 +489,18 @@ fn toggle(rt: &Runtime<Phantom>, id: TorrentId) -> Option<String> {
         .and_then(|e| e.label)
 }
 
-/// The element keyed `key` is drawn where a click would reach it, not scrolled out of the list.
+/// The element keyed `key` is drawn where a click would reach it, not scrolled out of the list. What's
+/// drawn over it but inert, as a refusal's note is, takes no click from it.
 fn on_screen<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
     let Some((x, y)) = rt.find(key) else { return false };
     // What holds a sheet's popups is as large as the window, and takes no pointer.
-    let picked = rt.elements_at(x, y).into_iter().find(|picked| !picked.path().ends_with("-hung"));
-    picked.is_some_and(|picked| picked.path().contains(key))
+    let mut picked = rt.elements_at(x, y).into_iter().filter(|picked| !picked.path().ends_with("-hung")).peekable();
+    if picked.peek().is_some_and(|picked| picked.path().contains(key)) {
+        return true;
+    }
+    let elements = rt.elements();
+    let inert = |path: &str| elements.iter().any(|e| e.inert && e.path == path);
+    picked.find(|picked| !inert(picked.path())).is_some_and(|picked| picked.path().contains(key))
 }
 
 /// What the status bar's error notices say, one at a time, oldest first: the short line, then what

@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus twenty-one commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+librqbit **9.1.0** plus twenty-two commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
 branch `bitv-on-pause` (on `drive-limits`, on `queue-cursor`, on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `0d61940b2d8fa0d2138ed201ee4effd14d68ab1e`. The root `Cargo.toml`
-pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
+`session-stop-waits`), rev `8576e2fe3b3243dfd690b2dce21144d0a1208f30`. The root `Cargo.toml`
+pins it in `[patch.crates-io]`, and `service/Cargo.toml` pins the same rev twice for `sha1w` (change all three); `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and twenty-one commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and twenty-two commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -130,8 +130,17 @@ save writes nothing, so no late save of a stopped session lands after it. Upstre
 [rqbit PR #754](https://github.com/ikatson/rqbit/pull/754), flushes on pause too, but only queues the write:
 `pause` returns before it's on disk. **Drop it** when upstream saves on pause and waits for the write.
 
+**An accept error of one connection doesn't stop accepting** (#1475, `8576e2fe`): upstream's `task_listener` sleeps 10 s
+after any accept error, and on macOS each peer that resets before it's accepted is one (see *The session and
+persistence* below). The fork goes on at once, with a debug line, after `ConnectionAborted`, `ConnectionReset` (Windows)
+and an `InvalidInput` with no OS error, which is mio's (`connection_is_gone` in `listen.rs`). Each has taken a
+connection off the queue, so it can't spin. The OS's own `EINVAL` (the socket doesn't listen, which lasts) and the
+rest, such as too many open files, still stop accepting for 10 s, but handshakes under way go on meanwhile. They also
+no longer wait, once another has failed, for the next connection. Not offered upstream; that needs the user's OK.
+**Drop it** when upstream goes on after such an error.
+
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/df1d065/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/8576e2f/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -306,6 +315,14 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   (`engine/mod.rs`). **Unverified** in the source.
 - **librqbit listens on `[::]`** (IPv4 and IPv6), so the service tests a port on the same address
   (`port_is_free` in `service/src/settings.rs`). **Unverified** in the source.
+- **On macOS, accepting a peer that has already reset fails** (#1475). For a
+  listener on IPv6, as `[::]` is, `accept(2)` there hands out such a connection as a success with no address; mio
+  makes that `InvalidInput` (`to_socket_addr`, 1.2.4 and its master in December 2026), logged as `error accepting TCP: invalid input
+  parameter`. XNU takes the connection off the queue before it looks for its address (`accept_nocancel`, `uipc_syscalls.c`), and gives `EINVAL`
+  only for a socket that doesn't listen. Upstream stops accepting for 10 s after it, and handshakes under way
+  wait too. macOS queues 128 connections, dead ones included: a peer waited 10 s for each dead
+  one ahead of it, and was refused when the queue was full. The fork goes on at once; the line is now at debug. The test:
+  `a_peer_behind_reset_ones_is_served_at_once` (`engine/tests/reset_peers.rs`).
 - **UPnP is a task of the session** (`enable_upnp_port_forwarding`, `session.rs:862`), from the
   `librqbit-upnp` crate (`crates/upnp/src/lib.rs`): an SSDP search on `239.255.255.250:1900` every
   60 s (10 s for answers), then `AddPortMapping` for each router's `WANIPConnection` every 30 s
@@ -364,6 +381,7 @@ Each is described above; this is the list to scan, with what removes it.
 | files download in name order only | the fork's `set_file_order` | rqbit#759 |
 | the UPnP forwarder keeps the address it first had | the fork asks again at each renewal | upstream does |
 | whether peers can connect isn't told | the fork's `ListenerOptions::signals` | upstream has the like |
+| on macOS, a peer that resets before it's accepted stops accepting for 10 s | the fork goes on at once (#1475) | upstream does; a fix in mio alone changes only the error |
 | a check that ends after its torrent went saves over its successor's pieces | the fork looks whether it was asked to stop | upstream looks too |
 | a stream's window hands out a piece being hashed; a stream keeps a permit; reads hold the state lock; a piece not read for its hash never completes; a pause can lose a stream's wake | the fork's commits (#126, #1134) | upstream fixes each |
 | choosing a piece walks every piece of every file | the fork skips those not queued | upstream does |
@@ -377,7 +395,7 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933), the walk for a piece (#935), the limits for all drives together (#1135) and the add that waits for one (#1407) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933), the walk for a piece (#935), the limits for all drives together (#1135) the add that waits for one (#1407) and the 10 s without accepting (#1475) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.
 - **Names are decoded by a guessed encoding.** librqbit guesses one for the whole torrent (chardetng) and decodes the folder and file names with it (`validate().name()`, `filename.to_pathbuf()`); a name read as UTF-8 by Phantom named another folder (#1157, item 6). Ask the validated info, never decode the bytes ourselves. A record made before that kept its files in the folder librqbit named at the first add, and in the lossy one after a restart.

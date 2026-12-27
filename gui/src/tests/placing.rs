@@ -402,6 +402,33 @@ fn new_folder_takes_one_there_as_the_drive_takes_names() {
     }
 }
 
+/// New Folder… takes a folder that's there in an accented letter's other Unicode form for that folder
+/// where the service does (#1410): on macOS, on a drive that tells cases apart too. Elsewhere it's another.
+#[test]
+fn new_folder_takes_one_there_in_its_other_unicode_form_on_macos() {
+    let forms = ["Caf\u{e9}", "Cafe\u{301}"];
+    for tells_cases in [false, true] {
+        for (there, typed) in [(forms[0], forms[1]), (forms[1], forms[0])] {
+            let service = album_and_movie().folder_on_disk(format!("/Users/me/Downloads/Album/{there}"));
+            let mut rt = selected(service, 2, 1);
+            file_pick(&mut rt, 2, MOVE_TO_FOLDER);
+            tap(&mut rt, "folders-new");
+            rt.paste(typed);
+            settle(&mut rt);
+            rt.update(move |s, _| {
+                s.pane.details.as_mut().expect("the pane's details").tells_cases = tells_cases;
+                assert!(crate::model::placing::submit_new_folder(s), "the field closed");
+            });
+            settle(&mut rt);
+            let folders = rt.state.placing.folders.as_ref().expect("still open");
+            let one = cfg!(target_os = "macos");
+            let at = format!("{typed:?} beside {there:?}, tells_cases {tells_cases}");
+            assert_eq!(folders.folders[folders.chosen].path, if one { there } else { typed }, "{at}");
+            assert_eq!(folders.folders.len(), 3 + usize::from(!one), "{at}");
+        }
+    }
+}
+
 fn placing_row(rt: &Runtime<Phantom>, path: &str) -> usize {
     rt.state.placing.folders.as_ref().and_then(|f| f.folders.iter().position(|x| x.path == path)).expect("listed")
 }

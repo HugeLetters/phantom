@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::*;
-use proto::{CantUndo, Leave, Left, TorrentCommand, UndoAction};
+use proto::{CantUndo, InTrash, Leave, Left, Named, Stayed, TorrentCommand, UndoAction, Undoable};
 
 use super::*;
 use machine::every;
@@ -1784,5 +1784,39 @@ fn an_item_never_goes_over_what_is_at_its_path() {
             assert_eq!(moves, trash == TrashSpot::AsItWent && matches!(path, AtPath::Free | AtPath::Folder), "{trash:?} {path:?}");
             assert_eq!(item(trash, path) == Item::LeftAlone, path == AtPath::Same, "{trash:?} {path:?}");
         }
+    }
+}
+
+/// An undo's client hears the same whichever torrent's part ended first (#1462): the torrents by id, as the
+/// entry lists them, a Delete if any part is one, and none back, the first one's reason.
+#[test]
+fn an_undos_answer_doesnt_depend_on_which_part_ended_first() {
+    let named = |id| Named { id, name: format!("t{id}") };
+    let path = |id| proto::AbsolutePath::new(format!("/t{id}")).unwrap();
+    // The first a torrent without info, removed by the Delete.
+    let action = |id| if id == 0 { UndoAction::Remove } else { UndoAction::Delete };
+    let answer = |order: [TorrentId; 4], comes_back: fn(TorrentId) -> bool| {
+        let mut tally = Tally::default();
+        for id in order {
+            let part = match comes_back(id) {
+                true => {
+                    let undo = Undoable { seq: 1, action: action(id), torrents: vec![named(id)] };
+                    Ok((undo, vec![InTrash { path: path(id), why: Stayed::Taken }]))
+                }
+                false => Err((CantUndo::PathTaken { path: path(id) }, proto::Refusal::Undone)),
+            };
+            tally.add(action(id), named(id), part);
+        }
+        tally.answer(1, |refusal| refusal)
+    };
+    let orders = (0..256u64).map(|n| [n % 4, n / 4 % 4, n / 16 % 4, n / 64]).filter(|order| BTreeSet::from(*order).len() == 4);
+    for order in orders {
+        let undone = answer(order, |id| id != 1 && id != 2).unwrap();
+        assert_eq!(undone.undo, Undoable { seq: 1, action: UndoAction::Delete, torrents: vec![named(0), named(3)] }, "{order:?}");
+        assert_eq!(undone.refused.iter().map(|r| r.torrent.id).collect::<Vec<_>>(), [1, 2], "{order:?}");
+        assert_eq!(undone.stayed.iter().map(|s| s.path.clone()).collect::<Vec<_>>(), [path(0), path(3)], "{order:?}");
+        let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: (0..4).map(named).collect() };
+        let refused = proto::Refusal::Undo { undo, why: CantUndo::PathTaken { path: path(0) } };
+        assert_eq!(answer(order, |_| false).unwrap_err(), refused, "{order:?}");
     }
 }

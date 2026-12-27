@@ -5079,6 +5079,9 @@ fn restorable(model: &Model) -> bool {
 struct Sut {
     rt: tokio::runtime::Runtime,
     dir: TempDir,
+    /// Its drives, waited for however long they take: `PATIENCE`'s clock would put off what a tick finds of one
+    /// slow to answer to a later tick, and the same steps would land in another order (#1298).
+    _patient: super::drives::Silence,
     engine: Option<Engine>,
     /// Each pack's .torrent.
     sources: Vec<Vec<u8>>,
@@ -5719,9 +5722,13 @@ impl StateMachineTest for EngineModel {
                 listed.iter().copied().chain(not).collect()
             })
             .collect();
+        let hour = Duration::from_secs(3600);
+        let patient = super::drives::silence(dir.path(), super::drives::Patience { wait: hour, unavailable_after: hour });
+        patient.answers(true);
         let mut sut = Sut {
             rt,
             dir,
+            _patient: patient,
             engine: None,
             sources,
             names,
@@ -6372,9 +6379,14 @@ fn the_same_steps_land_their_results_in_the_same_order() {
     ];
     // What landed, and what was skipped as it did, by step: (step, torrent, why). A read a tick late in one
     // replay is one of these (#1298).
-    let case = || {
+    let case = |stalls: bool| {
         let (landed, skipped) = (std::cell::RefCell::default(), std::cell::RefCell::new(Vec::new()));
         replay_with(&steps, |n, sut| {
+            // One replay's drive takes longer to answer than `PATIENCE` waits, as on a loaded machine (#1298).
+            if stalls && matches!(steps[n], LastFirst(_)) {
+                let stall = super::drives::PATIENCE.wait + Duration::from_millis(500);
+                super::drives::tell(&sut.here(1), move || std::thread::sleep(stall));
+            }
             let mut skips = sut.skips.lock().unwrap();
             skipped.borrow_mut().extend(skips.drain(..).map(|(id, why)| (n.saturating_sub(1), id, why)));
             if n + 1 == steps.len() {
@@ -6384,7 +6396,7 @@ fn the_same_steps_land_their_results_in_the_same_order() {
         (landed.into_inner(), skipped.into_inner())
     };
     let all: Vec<(Vec<_>, Vec<_>)> = std::thread::scope(|scope| {
-        let cases: Vec<_> = (0..20).map(|_| scope.spawn(case)).collect();
+        let cases: Vec<_> = (0..20).map(|n| scope.spawn(move || case(n == 19))).collect();
         cases.into_iter().map(|case| case.join().unwrap()).collect()
     });
     let (first, first_skipped) = &all[0];
