@@ -69,10 +69,15 @@ impl Half {
     /// The person writes over the half that was had: once Phantom looked at it again, and was started again, the
     /// torrent is checked.
     async fn an_edit_is_checked(self, dir: &Path, drive: Option<Silence>) {
-        let Self { engine, id, folder, gate, _opens } = self;
-        write(&folder, &[0xee; PIECE], 0);
+        write(&self.folder, &[0xee; PIECE], 0);
         let hung = drive.is_some();
         drop(drive);
+        self.is_checked(dir, hung).await;
+    }
+
+    /// The edit just made is told so, its drive `hung` as it was made or not.
+    async fn is_checked(self, dir: &Path, hung: bool) {
+        let Self { engine, id, gate, _opens, .. } = self;
         settled(&engine).await;
         // One whose time wasn't settled as the Pause was answered would be by now, edited.
         if !hung {
@@ -228,7 +233,7 @@ async fn an_edit_once_a_pause_shows_is_checked_at_the_next_start() {
         write(&half.folder, &[0xee; PIECE], 0);
         drop(drive);
         pause.await.unwrap().unwrap();
-        half.an_edit_is_checked(dir.path(), None).await;
+        half.is_checked(dir.path(), false).await;
     })
     .await;
 }
@@ -294,4 +299,16 @@ async fn no_look_settles_the_note_of_a_file_a_pause_couldnt_note() {
     half.engine.command(id, TorrentCommand::Pause).await.unwrap();
     half.engine.inspect(|a| a.coarse = None).await;
     half.an_edit_is_checked(dir.path(), Some(drive)).await;
+}
+
+/// A file whose time still isn't settled past its tick (ahead of the clock here) keeps the note it had: an edit made
+/// then isn't noted by a later look.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_whose_time_isnt_settled_isnt_noted_by_a_pause() {
+    let dir = temp();
+    let half = half(dir.path()).await;
+    let ahead = std::time::SystemTime::now() + Duration::from_secs(3600);
+    std::fs::OpenOptions::new().write(true).open(half.folder.join("pack/c.bin")).unwrap().set_modified(ahead).unwrap();
+    half.engine.command(half.id, TorrentCommand::Pause).await.unwrap();
+    half.an_edit_is_checked(dir.path(), None).await;
 }
