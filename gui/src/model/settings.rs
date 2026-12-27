@@ -799,24 +799,20 @@ pub fn closed(s: &mut SettingsWindow) {
 
 /// The window lost the front, to the main window or another app: that leaves the field being edited,
 /// which applies it (#254), so whatever the other window does next comes after it.
-pub fn left_window(s: &mut SettingsWindow, tx: &mut Tx) {
-    keep_picker_in_sight(s, tx, leave_all);
+pub fn left_window(s: &mut SettingsWindow) {
+    leave_all(s);
 }
 
-/// `f` run with the open color picker kept in sight: a note that comes or goes under its row moves
-/// the row's swatch, which the picker opens beside, so the sheet scrolls to show it again (#539).
-pub fn keep_picker_in_sight(s: &mut SettingsWindow, tx: &mut Tx, f: impl FnOnce(&mut SettingsWindow)) {
-    let note = |s: &SettingsWindow| {
-        let sheet = s.sheet.as_ref()?;
-        let picker = sheet.editor()?.picker.as_ref()?;
-        let row = Row::Color(picker.side, picker.key);
-        Some((picker.side, picker.key, sheet.refused(row).map(str::to_owned)))
-    };
-    let was = note(s);
-    f(s);
-    if let Some((side, key, now)) = note(s)
-        && was.is_some_and(|(at, of, then)| (at, of) == (side, key) && then != now)
-    {
+/// Called before every frame: the open color picker's swatch is kept in sight. A note that comes or goes under
+/// its row, whatever brought it or took it away, moves the row's swatch, which the picker opens beside, so
+/// the sheet scrolls to show it again (#539).
+pub fn keep_picker_in_sight(s: &mut SettingsWindow, tx: &mut Tx) {
+    let Some(sheet) = &mut s.sheet else { return };
+    let Some((side, key)) = sheet.editor().and_then(|e| e.picker.as_ref()).map(|p| (p.side, p.key)) else { return };
+    let note = sheet.refused(Row::Color(side, key)).map(str::to_owned);
+    let Some(picker) = sheet.editor_mut().and_then(|e| e.picker.as_mut()) else { return };
+    if picker.note != note {
+        picker.note = note;
         tx.scroll_into_view(format!("edit-{key}-{}-swatch", side.key()));
     }
 }
@@ -933,8 +929,8 @@ pub fn submit_port(s: &mut SettingsWindow) {
 }
 
 /// Sets a color field's color, or says why its text isn't one.
-pub fn submit_color(s: &mut SettingsWindow, side: Side, key: &'static str, tx: &mut Tx) {
-    keep_picker_in_sight(s, tx, |s| submit(s, Row::Color(side, key)));
+pub fn submit_color(s: &mut SettingsWindow, side: Side, key: &'static str) {
+    submit(s, Row::Color(side, key));
 }
 
 /// Called before every frame: a text field that had the focus and hasn't now (Tab, a click

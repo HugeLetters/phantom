@@ -181,7 +181,8 @@ fn settings_poll(s: &mut SettingsWindow, now: f64, tx: &mut Tx) -> bool {
     style::thieves::fonts::register(tx);
     let posted = Inbox::run(s, |s| &s.inbox, tx);
     let screen = model::settings::follow_screen(s);
-    model::settings::keep_picker_in_sight(s, tx, model::settings::follow_focus);
+    model::settings::follow_focus(s);
+    model::settings::keep_picker_in_sight(s, tx);
     model::settings::tell(s);
     // An image file added as an icon that's been read.
     let loaded = model::settings::poll_icons(s);
@@ -233,12 +234,12 @@ fn settings_on_key(s: &mut SettingsWindow, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// Settings in front tells the main window, for Edit ▸ Undo. Losing the front, to the main window or
 /// another app, leaves the field being edited, which applies it (#254): a ⌘Z in the main window
 /// then takes it as the newest change.
-fn settings_on_focus(s: &mut SettingsWindow, focused: bool, tx: &mut Tx) {
+fn settings_on_focus(s: &mut SettingsWindow, focused: bool, _: &mut Tx) {
     s.locals.set_focused(focused);
     if focused {
         s.main.post(|s, _| s.front = Which::Settings);
     } else {
-        model::settings::left_window(s, tx);
+        model::settings::left_window(s);
     }
 }
 
