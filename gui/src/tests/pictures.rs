@@ -45,6 +45,19 @@ fn at_rest() -> Runtime<SettingsWindow> {
     rt
 }
 
+/// [`at_rest`] while nothing else moves: the chosen row's sliver and the stars never stop else.
+fn at_rest_alone() -> Runtime<SettingsWindow> {
+    let mut rt = at_rest();
+    for half in Appearance::BOTH {
+        let mut settings = Values::defaults(THIEVES.settings());
+        assert!(settings.set(POWER_SAVING, Value::Choice("always")));
+        rt.state.looks.borrow_mut().set(half, ThemeHalf { style: &THIEVES, settings });
+    }
+    rt.update(|_, _| ());
+    wait(&mut rt, 0.5);
+    rt
+}
+
 /// Which halves of the picture in the row `key` are drawn on their own.
 fn halves(rt: &Runtime<SettingsWindow>, key: &str) -> [bool; 2] {
     ["light", "dark"].map(|half| {
@@ -67,7 +80,7 @@ fn drawn(rt: &Runtime<SettingsWindow>, key: &str) -> Vec<(String, [f32; 4])> {
 /// half stands still and then jumps.
 #[test]
 fn a_pairs_halves_slide_a_little_each_frame() {
-    let mut rt = at_rest();
+    let mut rt = at_rest_alone();
     hover(&mut rt, "icon-pair-0");
     rt.frame(FRAME);
     rt.frame(FRAME);
@@ -78,7 +91,7 @@ fn a_pairs_halves_slide_a_little_each_frame() {
         })
     };
     let from = places(&rt);
-    let (mut was, mut moved) = (from, 0);
+    let (mut was, mut moved, views) = (from, 0, rt.state.locals.views());
     for _ in 0..8 {
         rt.frame(FRAME);
         let now = places(&rt);
@@ -88,20 +101,13 @@ fn a_pairs_halves_slide_a_little_each_frame() {
         was = now;
     }
     assert!(moved >= 6, "only {moved} of 8 frames moved both");
+    assert_eq!(rt.state.locals.views(), views, "with no view built for it");
     let [light, dark] = [0, 1].map(|i| [was[i][0] - from[i][0], was[i][1] - from[i][1]]);
     assert!(light[0] > 1.0 && light[1] < -1.0 && dark[0] < -1.0 && dark[1] > 1.0, "the light one by {light:?}, the dark one by {dark:?}");
 }
 #[test]
 fn a_pair_parts_under_the_pointer_and_closes_after_it() {
-    let mut rt = at_rest();
-    // The chosen row's sliver and the stars never stop else.
-    for half in Appearance::BOTH {
-        let mut settings = Values::defaults(THIEVES.settings());
-        assert!(settings.set(POWER_SAVING, Value::Choice("always")));
-        rt.state.looks.borrow_mut().set(half, ThemeHalf { style: &THIEVES, settings });
-    }
-    rt.update(|_, _| ());
-    wait(&mut rt, 0.5);
+    let mut rt = at_rest_alone();
     let whole = drawn(&rt, "icon-pair-0");
     assert_eq!(halves(&rt, "icon-pair-0"), [false; 2], "whole at rest");
     hover(&mut rt, "icon-pair-0");
