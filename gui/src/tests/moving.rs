@@ -1212,6 +1212,25 @@ fn a_name_another_file_was_given_is_taken_in_any_spelling() {
     }
 }
 
+/// Rename… takes an accented letter's two Unicode forms (`é` composed, and `e` with an accent) for one
+/// name where the service does (#1410): on macOS, whose drives do. Elsewhere they're two names, and both go.
+#[test]
+fn a_name_another_file_was_given_is_taken_in_its_other_unicode_form_on_macos() {
+    let forms = ["Caf\u{e9}.flac", "Cafe\u{301}.flac"];
+    for (given, typed) in [(forms[0], forms[1]), (forms[1], forms[0]), (forms[0], "CAFE\u{301}.flac")] {
+        let (mut rt, probe) = asked_album(2);
+        press(&mut rt, "clash-rename");
+        type_name(&mut rt, given);
+        press(&mut rt, "clash-move");
+        press(&mut rt, "clash-rename");
+        type_name(&mut rt, typed);
+        press(&mut rt, "clash-move");
+        let taken = cfg!(target_os = "macos");
+        assert_eq!(rt.find("clash-name-note-icon").is_some(), taken, "{typed:?} beside {given:?}: noted");
+        assert_eq!(moves_sent(&probe).is_empty(), taken, "{typed:?}: sent only where they're two names");
+    }
+}
+
 /// A name taken on disk by the time the Move runs asks again about that file alone, the other answers
 /// kept, its suggested name past the one taken; nothing moved.
 #[test]

@@ -27,6 +27,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use client::{Failure, display};
+use proto::layout::Spelling;
 use proto::{AbsolutePath, Action, FileName, FilePath, Found, MoveOf, NotMoved, Refusal, TorrentId, TorrentRefusal};
 use rune::{FileDialogOptions, TextEdit, Tx};
 
@@ -35,6 +36,7 @@ use crate::bar::machine::NoticeId;
 use crate::notice::{Listing, Notice, NoticeAction};
 use crate::overlay::Overlay;
 use crate::platform::Show;
+use crate::platform::names::Names;
 use machine::{Command, Do, Observed, State};
 
 mod machine;
@@ -437,11 +439,11 @@ impl Round {
     }
 }
 
-/// `path` as the dialog compares it, by `proto::layout`'s rule for a drive that tells no case
-/// apart, on every drive (#1383): the destination's case rule isn't known here, so it takes the one
-/// that tells the least apart.
+/// `path` as the dialog compares it, as the service does on a drive that tells no case apart
+/// ([`Names`]), on every drive (#1383): the destination's case rule isn't known here, so it takes the
+/// one that tells the least apart.
 fn folded(path: &Path) -> String {
-    proto::layout::folded(&path.to_string_lossy(), false)
+    Names { tells_cases: false }.key(&path.to_string_lossy())
 }
 
 /// Where a file found goes under the name `choice` gives it, if it does.
