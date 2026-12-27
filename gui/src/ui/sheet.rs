@@ -859,8 +859,9 @@ impl Ui {
     }
 
     /// A row of the App icon's list (a designed pair, or an icon), from the `parts` built with the row's
-    /// own `Ui`: its `picture`, as tall as the row's content, its `label` on one line (cut in the middle when it doesn't fit, whole in the
-    /// hover) and, for an icon, `chips` (◐ ☀ ☾, [`Ui::icon_chip`]) under it. An image a person added
+    /// own `Ui` and whether the row is under the pointer, has the keyboard or is chosen: its `picture`
+    /// ([`Ui::picture`]), as tall as the row's content, its `label` on one line (cut in the middle when it doesn't
+    /// fit, whole in the hover) and, for an icon, `chips` (◐ ☀ ☾, [`Ui::icon_chip`]) under it. An image a person added
     /// has `remove`, an × at the row's end that shows while the pointer is on the row.
     ///
     /// The row is a button: a press away from its chips and × calls `on_press`, and does nothing
@@ -876,12 +877,12 @@ impl Ui {
         help: &str,
         in_use: bool,
         lit: bool,
-        parts: impl FnOnce(&Ui) -> ListRowParts,
+        parts: impl FnOnce(&Ui, bool) -> ListRowParts,
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
         let body_key = key.clone();
-        let body = |ui: &Ui| {
-            let ListRowParts { picture, chips, remove } = parts(ui);
+        let body = |ui: &Ui, f: super::HighlightFlags| {
+            let ListRowParts { picture, chips, remove } = parts(ui, f.hovered || f.focused || f.selected);
             let name = ui.text(Role::Name, label).cut(Cut::Middle).line(NAME_LH).build().key("name");
             let chips = (!chips.is_empty()).then(|| row().gap(CHIPS_APART).children(chips).mt(NAME_CHIPS));
             let words = col().grow(1.0).shrink().min_w(0.0).child(name.a11y_hidden()).children(chips);
@@ -906,50 +907,7 @@ impl Ui {
         // in use while either appearance shows it.
         let row = self.highlight(key, super::Shape::Row, super::Place::Icons).selected(in_use).in_use(lit).takes_focus();
         let row = if in_use { row } else { row.on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_press(s))) };
-        row.build(body)
-    }
-
-    /// Two icons split along the diagonal from bottom-left to top-right (the light one top-left, the
-    /// dark one bottom-right, as ◐ is), as a row's picture.
-    pub fn row_pair(&self, light: Option<&rune::Image>, dark: Option<&rune::Image>) -> El {
-        let k = &self.k;
-        let side = ROW_PIC;
-        let picture = |image: Option<&rune::Image>, blank: rune::Color| {
-            let tile = el().size(side, side);
-            match image {
-                Some(image) => tile.pixels(image.pixels()),
-                None => tile.fill(blank),
-            }
-        };
-        // The dark icon in a square turned 45°, whose clip is the half-plane past the diagonal: the
-        // icon turned back, its centre on the middle of the square's edge along the seam.
-        let size = 2.0 * side;
-        let away = size / 2.0 / std::f32::consts::SQRT_2;
-        let at = side / 2.0 + away - size / 2.0;
-        let dark_half = el()
-            .key("dark")
-            .absolute(at, at)
-            .size(size, size)
-            .clip_rounded(0.0)
-            .rotate(-std::f32::consts::FRAC_PI_4)
-            .child(picture(dark, k.c.layer_03).absolute(size / 2.0 - side / 2.0, -side / 2.0).rotate(std::f32::consts::FRAC_PI_4));
-        el().key("picture")
-            .size(side, side)
-            .radius(super::icon_radius(side))
-            .clip_rounded(super::icon_radius(side))
-            .child(picture(light, k.c.layer_04).key("light").absolute(0.0, 0.0))
-            .child(dark_half)
-            .a11y_hidden()
-    }
-
-    /// One icon (a blank while its image isn't drawn yet), rounded as an app icon, as a row's picture.
-    pub fn row_icon(&self, image: Option<&rune::Image>) -> El {
-        let picture = el().key("picture").size(ROW_PIC, ROW_PIC).radius(super::icon_radius(ROW_PIC));
-        match image {
-            Some(image) => picture.pixels(image.pixels()),
-            None => picture.fill(self.k.c.layer_04),
-        }
-        .a11y_hidden()
+        row.build_with(body)
     }
 
     /// The list's last row: "+ Add image…", which `on_press` follows with a file dialog.
@@ -982,42 +940,6 @@ impl Ui {
     pub fn list_grid(&self, rows: Vec<El>) -> El {
         el().w_full().auto_fill_columns(ROW_MIN_W).gap(self.spacing.s3).children(rows)
     }
-
-    /// The App icon as it is now, small: one icon (`None` its half), or the Light one's and the
-    /// Dark one's (`Some(false)`, `Some(true)`), each with a small ☀ or ☾ under it (keyed `mark`,
-    /// its glyph `glyph`), drawn as the chips are: ☀ on `faces`' Light page and ☾ on its Dark one
-    /// (each `(page, text)`). Each keyed `app-icon-preview-both`, `-light`, `-dark`.
-    pub fn icon_preview(&self, sides: &[(Option<&rune::Image>, Option<bool>)], faces: [(rune::Color, rune::Color); 2]) -> El {
-        let k = &self.k;
-        let drawings = sides.iter().map(|(image, half)| {
-            let tile = el().key("icon").absolute(0.0, 0.0).size(PREVIEW, PREVIEW).radius(super::icon_radius(PREVIEW));
-            let tile = match image {
-                Some(image) => tile.pixels(image.pixels()),
-                None => tile.fill(k.c.layer_04),
-            };
-            let which = match half {
-                None => "both",
-                Some(true) => "dark",
-                Some(false) => "light",
-            };
-            // The mark overlaps the icon's bottom-right corner, so the preview is as tall as the icon.
-            let mark = half.map(|dark| {
-                let (page, ink) = faces[usize::from(dark)];
-                let glyph = icon(self.icon(if dark { Icon::Dark } else { Icon::Light }), 9.0).key("glyph").color(ink);
-                el().key("mark")
-                    .absolute(PREVIEW - 8.0, PREVIEW - 8.0)
-                    .size(14.0, 14.0)
-                    .radius(k.radius.sm)
-                    .fill(page)
-                    .border(1.0, k.c.border_base)
-                    .center()
-                    .child(marked(glyph, Ground::Main))
-            });
-            let width = if half.is_some() { PREVIEW + 6.0 } else { PREVIEW };
-            el().key(format!("app-icon-preview-{which}")).size(width, PREVIEW).child(tile).children(mark)
-        });
-        row().gap(self.spacing.s2).center_y().a11y_hidden().children(drawings.collect::<Vec<_>>())
-    }
 }
 
 /// What a theme's editor row holds: one control for both halves, built in each half's
@@ -1034,9 +956,6 @@ pub struct ListRowParts {
     /// The × at the row's end.
     pub remove: Option<El>,
 }
-
-/// How big an App icon row's preview is.
-const PREVIEW: f32 = 24.0;
 
 /// How wide a theme's editor row's label is.
 const HALF_LABEL: f32 = 96.0;

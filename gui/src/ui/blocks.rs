@@ -43,6 +43,8 @@
 //!
 //! The Speed ([`DrawSpeed`]), a torrent's down or up, takes no input: the slot gets which way and the figure.
 //!
+//! The Picture ([`Picture`]), an App icon's, takes no input: the slot gets the icon or the two, and whether its row is active.
+//!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
@@ -56,6 +58,7 @@ use rune::El;
 use super::backdrop::Backdrop;
 use super::divider::Divider;
 use super::page_cut::PageCut;
+use super::picture::Picture;
 use super::speed::DrawSpeed;
 use super::text_field::{Editor, FieldData};
 use super::{
@@ -115,6 +118,7 @@ pub struct BlockOverrides {
     pub backdrop: Option<Backdrop>,
     pub divider: Option<Divider>,
     pub page_cut: Option<PageCut>,
+    pub picture: Option<Picture>,
 }
 
 /// Every block, as a look draws it.
@@ -139,6 +143,7 @@ pub struct Blocks {
     pub divider: Divider,
     /// `None`: a window's page ends in a straight line under its tabs' band.
     pub page_cut: Option<PageCut>,
+    pub picture: Picture,
 }
 
 impl Blocks {
@@ -162,6 +167,7 @@ impl Blocks {
             backdrop: Backdrop::phantom(),
             divider: Rc::new(super::divider::phantom),
             page_cut: None,
+            picture: Rc::new(super::picture::phantom),
         }
     }
 
@@ -189,6 +195,7 @@ impl Blocks {
             backdrop: style.backdrop.clone().unwrap_or(self.backdrop),
             divider: style.divider.clone().unwrap_or(self.divider),
             page_cut: style.page_cut.clone().or(self.page_cut),
+            picture: style.picture.clone().unwrap_or(self.picture),
         }
     }
 

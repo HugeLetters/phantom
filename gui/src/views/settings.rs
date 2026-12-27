@@ -29,7 +29,8 @@ use crate::style::oklab::Gamut;
 use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::style::theme::{Appearance, Theme};
 use crate::ui::{
-    At as MenuAt, Cut, Entry, FIELD_HEIGHT, Ground, HalfChip, Halves, HalvesOn, Icon, ListRowParts, PageRoom, PopupParts, Role, Tone, Ui,
+    Art, At as MenuAt, Cut, Entry, FIELD_HEIGHT, Ground, HalfChip, Halves, HalvesOn, Icon, ListRowParts, PageRoom, PictureData, Pictured,
+    PopupParts, Role, Tone, Ui,
 };
 
 /// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
@@ -1045,11 +1046,9 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
     let [dark, light] = icon.sides().unwrap_or_default();
     // One icon while both halves draw the same.
     let same = dark == light && icon.drawing(&light, Appearance::Light) == icon.drawing(&dark, Appearance::Dark);
-    let shown: Vec<(Option<&rune::Image>, Option<bool>)> = match same {
-        true => vec![(icon.image_in(&light, Appearance::Light), None)],
-        false => vec![(icon.image_in(&light, Appearance::Light), Some(false)), (icon.image_in(&dark, Appearance::Dark), Some(true))],
-    };
-    let preview = ui.icon_preview(&shown, faces);
+    let (on_light, on_dark) = (art(icon, &light, Appearance::Light), art(icon, &dark, Appearance::Dark));
+    let shows = if same { Pictured::One(on_light) } else { Pictured::Sides { light: on_light, dark: on_dark, faces } };
+    let preview = ui.picture(&PictureData { key: "app-icon-preview", shows, small: true, active: false });
     // Only an icon with settings of its own has them to edit.
     let customize = crate::model::settings::customize::customizable(icon).map(|_| {
         ui.button("app-icon-edit", "Edit…").accessible("Edit the App icon").on_press(crate::model::settings::customize::open).build()
@@ -1072,6 +1071,11 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
     let caption = ui.text(Role::Detail, &name).build().key("app_icon-note").help(icon_full_name(icon, icon.choice.as_ref()));
     let controls = row().gap(ui.spacing().s4).center_y().child(caption).child(preview).children(customize).child(edit);
     ui.setting_row("app_icon", label, controls, Vec::new())
+}
+
+/// The icon `id` as `half` shows it, for a picture.
+fn art<'a>(icon: &'a AppIcon, id: &'a str, half: Appearance) -> Art<'a> {
+    Art { image: icon.image_in(id, half), id, added: icon.added.iter().any(|added| added == id) }
 }
 
 /// The faces of the App icon's chips and marks, `(page, text)` of ☀ then ☾: the current theme's
@@ -1140,15 +1144,17 @@ fn icon_sheet(
                 &help,
                 in_use,
                 in_use,
-                |ui| {
-                    let picture = ui.row_pair(icon.image_in(&pair.light, Appearance::Light), icon.image_in(&pair.dark, Appearance::Dark));
+                |ui, active| {
+                    let shows =
+                        Pictured::Pair { light: art(icon, &pair.light, Appearance::Light), dark: art(icon, &pair.dark, Appearance::Dark) };
+                    let picture = ui.picture(&PictureData { key: &key, shows, small: false, active });
                     ListRowParts { picture, chips: Vec::new(), remove: None }
                 },
                 move |s: &mut SettingsWindow| choose_pair(s, i),
             );
             keys(tile, key, Box::new(move |s, _| choose_pair(s, i)))
         });
-        let row = |key: String, id: Option<&str>, image: Option<&rune::Image>, label: &str, help: &str, remove: Option<usize>| {
+        let row = |key: String, id: Option<&str>, shows: Art<'_>, label: &str, help: &str, remove: Option<usize>| {
             let shown = id.map_or_else(|| "the theme's icon".to_owned(), name);
             let halves = [None, Some(Appearance::Light), Some(Appearance::Dark)];
             let action = match id {
@@ -1157,7 +1163,7 @@ fn icon_sheet(
             };
             let both = id.map(str::to_owned);
             let lit = halves.iter().any(|half| chip_in_use(icon, id, *half));
-            let parts = |ui: &Ui| {
+            let parts = |ui: &Ui, active: bool| {
                 let chips = halves.map(|half| {
                     let in_use = chip_in_use(icon, id, half);
                     let help = match (half, id) {
@@ -1183,7 +1189,8 @@ fn icon_sheet(
                         .on_press(move |s: &mut SettingsWindow| remove_image(s, &gone))
                         .build()
                 });
-                ListRowParts { picture: ui.row_icon(image), chips: chips.to_vec(), remove }
+                let picture = ui.picture(&PictureData { key: &key, shows: Pictured::One(shows), small: false, active });
+                ListRowParts { picture, chips: chips.to_vec(), remove }
             };
             let tile =
                 ui.list_row(key.clone(), label, &action, help, chip_in_use(icon, id, None), lit, parts, move |s: &mut SettingsWindow| {
@@ -1192,19 +1199,20 @@ fn icon_sheet(
             let picked = id.map(str::to_owned);
             keys(tile, key, Box::new(move |s, _| choose_chip(s, picked.as_deref(), None)))
         };
+        let themes = icon.style_icon(appearance == Appearance::Dark).unwrap_or_else(|| manifest.default().id.clone());
         let mut rows = vec![row(
             "icon-follow".into(),
             None,
-            icon.image_in(&icon.style_icon(appearance == Appearance::Dark).unwrap_or_else(|| manifest.default().id.clone()), appearance),
+            art(icon, &themes, appearance),
             "Follow theme",
             "The icon of the theme each Appearance shows",
             None,
         )];
         for one in manifest.icons() {
-            rows.push(row(format!("icon-{}", one.id), Some(&one.id), icon.image_in(&one.id, appearance), &one.name, &one.name, None));
+            rows.push(row(format!("icon-{}", one.id), Some(&one.id), art(icon, &one.id, appearance), &one.name, &one.name, None));
         }
         for (i, id) in icon.added.iter().enumerate() {
-            rows.push(row(format!("icon-image-{i}"), Some(id), icon.image(id), &name(id), &name(id), Some(i)));
+            rows.push(row(format!("icon-image-{i}"), Some(id), art(icon, id, appearance), &name(id), &name(id), Some(i)));
         }
         rows.push(keys(ui.list_add("icon-add", choose_image), "icon-add".into(), Box::new(choose_image)));
         let mut body = col()

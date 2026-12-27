@@ -98,6 +98,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Halves (Light / Dark columns) | `ui/sheet.rs` `halves_*`, `half_heading` | |
 | Join / Split | `ui/sheet.rs` `join_toggle` (small button) | |
 | App icon list rows, + Add image… | `ui/sheet.rs` `list_row`, `list_add` | own hover, press and "lit" fill |
+| App icon pictures | `ui/picture.rs` `picture` | a pair's halves split on the diagonal; beside the setting, with ☀ and ☾ |
 | Icon chips | `ui/chip.rs` `icon_chip`: the Button with a `picture` | |
 
 ### Across the app
@@ -111,11 +112,11 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Motion | `k.motion.overlay` (dialog, palette, sheet), `k.motion.control` (choice indicator), rune-kit's own (menu, popovers, `Select`, `Switch`), Rune's color tween, `group_opacity` reveal (an App icon's ×) |
 
 Outside the kit, as [ADR 0004](../docs/adr/0004-themes-override-building-blocks.md) already
-says: the menu bar, the folder picker, the Dock icon and the App icon's pictures.
+says: the menu bar, the folder picker, the Dock icon and an App icon's own art.
 
 ## 2. The kit
 
-Fourteen kit parts in seven groups, and a set of motion primitives. Each takes **variants as
+Sixteen kit parts in seven groups, and a set of motion primitives. Each takes **variants as
 parameters**, a small set per part, so things that look different but have one role are one part
 (a primary and a secondary button are one Button with an emphasis). A style draws a part once and
 reads the variant.
@@ -137,6 +138,7 @@ reads the variant.
 | 13 | **Text** | kind: title, heading, column, name, text, detail, value, status · size: regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | 15 | **Speed** | way: down, up · value: a figure, none | — | the torrent list's Down and Up columns | `speed` |
+| 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾ · size: regular, small | active (its row is hovered, has the keyboard or is chosen) | the App icon list, the App icon's row in Settings | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
 ### Grounds: what a part sits on
@@ -586,7 +588,7 @@ The rest stay as they are: Button (`762e3d0a`, `5b287655`), Toggle (`d24f21ad` A
   Cheapest. The palette, folder browser, menus and Settings stay Phantom-drawn inside a P5 style until
   someone builds their slot.
 - **B. The kit, then Phantom's own screens moved onto it, before more P5 work.** Every screen goes
-  through the fourteen parts, with Phantom's look kept or unified (a desk question per unification:
+  through the sixteen parts, with Phantom's look kept or unified (a desk question per unification:
   one highlight color, one focus ring, one modal surface). The menus, pop-up list, segmented control
   and tables stop using rune-kit's own drawing, which is the large part. P5 waits weeks.
 - **C. The kit now; each part's refactor done when its P5 part is built** (recommended). The PR that

@@ -34,6 +34,7 @@ mod palette;
 mod palette_in_settings;
 mod palette_settings;
 mod pane_motion;
+mod pictures;
 mod placing;
 mod power_saving;
 mod progress;

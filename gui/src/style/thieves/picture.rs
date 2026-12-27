@@ -1,0 +1,494 @@
+//! The Phantom Thieves' App icon pictures ([SPEC: App icon pictures](../../../../design/persona5/SPEC.md#app-icon-pictures)):
+//! each a photo card, its off-white paper cut unevenly and turned a little, over a black shadow.
+//! - **a pair** is one card while its row rests. Under the pointer, with the keyboard or chosen, it parts along the
+//!   diagonal: its halves slide past each other, each with a white edge of its own along the cut;
+//! - **beside a setting** the light one and the dark one lean toward each other, each with a small tag, ☀ or ☾.
+//!
+//! A picture is cut out of its icon once, into pixels already turned ([`Cutting`]), and kept until the icon changes. So
+//! a card is a shape and an image: a turned element would cost a layer each while the sheet scrolls.
+
+use rune::{Color, El, Live, Pixels, Shape, canvas, el, icon, row};
+
+use super::palette::{black, paper};
+use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
+use crate::ui::picture::preview_key;
+use crate::ui::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Ui};
+
+type Pts = Vec<[f32; 2]>;
+
+/// A card's box at its size in a list, and the point it's turned about.
+const CARD: f32 = 58.0;
+const MID: [f32; 2] = [28.0, 27.5];
+/// How far down and right its shadow falls.
+const SHADOW: f32 = 3.2;
+/// How wide a shipped icon is drawn: wider than the card's window, so its round corners don't show.
+const ART: f32 = 47.0;
+/// Pixels a point: what a card has at the largest zoom, 200%, on a 2x display.
+const FINE: f32 = 4.0;
+
+/// How far each half slides along the cut, how far it then stands off it, and how wide its white edge is.
+const SLIDE: f32 = 2.8;
+const APART: f32 = 0.55;
+const EDGE: f32 = 1.35;
+/// A pair parts with a small bounce, and closes with none.
+const PARTS: Spring = Spring { omega: 17.0, zeta: 0.62 };
+const CLOSES: Spring = Spring { omega: 16.0, zeta: 1.0 };
+/// By how far apart the whole card has gone and only the halves show.
+const MEET: f32 = 0.12;
+
+/// Beside a setting: how large a card is, how it leans in degrees (the light one's, the dark one's), how far apart
+/// the two are, its box's height, and where its tag is and how large.
+const SMALL: f32 = 0.92;
+const LEANS: [f32; 2] = [10.0, -7.5];
+const GAP: f32 = 6.0;
+const SMALL_H: f32 = 54.0;
+const TAG: [f32; 2] = [44.5, 44.0];
+const TAG_K: f32 = 0.66;
+
+/// The Picture's slot ([`crate::ui::picture::Picture`]).
+pub fn picture(ui: &Ui, d: &PictureData) -> El {
+    let small = |art: &Art, half: Option<bool>| {
+        let seed = key_seed(art.id);
+        let angle = half.map_or_else(|| lean(seed), |dark| LEANS[usize::from(dark)].to_radians());
+        let card = Card::new(seed, SMALL, angle);
+        let drawn = whole(ui, &format!("{}\u{0}{half:?}", d.key), &card, &[*art]).key("icon");
+        let tag = half.map(|dark| tag(ui, dark, seed));
+        el().key(preview_key(half)).size(CARD, SMALL_H).child(at(drawn, 2.0, 1.0)).children(tag)
+    };
+    match &d.shows {
+        Pictured::One(art) if d.small => row().a11y_hidden().child(small(art, None)),
+        Pictured::Sides { light, dark, .. } => row().gap(GAP).a11y_hidden().child(small(light, Some(false))).child(small(dark, Some(true))),
+        Pictured::One(art) => {
+            let seed = key_seed(art.id);
+            in_row(whole(ui, d.key, &Card::new(seed, 1.0, lean(seed)), &[*art]))
+        }
+        Pictured::Pair { light, dark } => {
+            let seed = key_seed(light.id) ^ key_seed(dark.id).rotate_left(7);
+            in_row(pair(ui, d, &Card::new(seed, 1.0, lean(seed)), [*light, *dark]))
+        }
+    }
+}
+
+/// `card` with its middle in the middle of a list row's place for a picture, a little past which it reaches.
+fn in_row(card: El) -> El {
+    let side = crate::ui::ROW_PIC;
+    el().key("picture").size(side, side).a11y_hidden().child(at(card, side / 2.0 - MID[0], side / 2.0 - MID[1]))
+}
+
+fn at(el: El, x: f32, y: f32) -> El {
+    el.pin(Some(x), Some(y), None, None)
+}
+
+/// `drawing` over a card's whole box.
+fn over(drawing: El, card: &Card) -> El {
+    at(drawing.size(CARD * card.k, CARD * card.k), 0.0, 0.0).instant_changes().inert()
+}
+
+/// A card's lean in a list, in radians: 2 to 6.5 degrees, either way, always the same for an icon.
+fn lean(seed: u32) -> f32 {
+    let far = 2.0 + 4.5 * noise(seed.wrapping_mul(131).wrapping_add(1));
+    if noise(seed.wrapping_mul(977).wrapping_add(5)) < 0.5 { -far.to_radians() } else { far.to_radians() }
+}
+
+/// How a card is cut: its paper, the window its picture shows in, and the cut a pair's parts along.
+#[derive(Clone, PartialEq)]
+struct Card {
+    /// Its size against a list's.
+    k: f32,
+    angle: f32,
+    paper: Pts,
+    window: Pts,
+    mid: [f32; 2],
+    /// Along the cut, up and to the right.
+    dir: [f32; 2],
+}
+
+impl Card {
+    fn new(seed: u32, k: f32, angle: f32) -> Card {
+        let r = |n: u32| noise(seed.wrapping_mul(131).wrapping_add(n));
+        let mid = MID.map(|v| v * k);
+        let placed = |pts: [[f32; 2]; 4]| turned(&pts.map(|[x, y]| [mid[0] + x * k, mid[1] + y * k]), angle, mid[0], mid[1]);
+        // From the bottom left to the top right, a little steeper or flatter on each card.
+        let cut = angle - (47.0 + 9.0 * (r(7) - 0.5)).to_radians();
+        Card {
+            k,
+            angle,
+            paper: placed([[-20.0 - r(3), -23.0], [21.0, -21.5 - r(4)], [19.5 + r(5), 22.5], [-21.0, 21.5 + r(6)]]),
+            window: placed([[-17.0, -19.0], [17.5, -18.5], [17.0, 18.5], [-17.5, 19.0]]),
+            mid,
+            dir: [cut.cos(), cut.sin()],
+        }
+    }
+
+    /// What lies on one side of the cut, from `from` to `to` points off it.
+    fn beside(&self, dark: bool, from: f32, to: f32) -> Pts {
+        const FAR: f32 = 200.0;
+        let [x, y] = self.dir;
+        let n = if dark { [-y, x] } else { [y, -x] };
+        let p = |along: f32, off: f32| [self.mid[0] + x * along + n[0] * off, self.mid[1] + y * along + n[1] * off];
+        vec![p(-FAR, from), p(FAR, from), p(FAR, to), p(-FAR, to)]
+    }
+
+    fn half(&self, pts: &[[f32; 2]], dark: bool) -> Pts {
+        clip_convex(pts, &self.beside(dark, 0.0, 200.0))
+    }
+
+    /// Where a half is, `open` of the way apart.
+    fn moved_by(&self, dark: bool, open: f32) -> [f32; 2] {
+        let [x, y] = self.dir;
+        let (along, off) = (SLIDE * open * self.k, APART * open * self.k);
+        if dark { [-x * along - y * off, -y * along + x * off] } else { [x * along + y * off, y * along - x * off] }
+    }
+
+    /// The black in the window: what shows where a picture is see-through, or isn't read yet. A little inside it, so no dark
+    /// line shows round a picture.
+    fn ground(&self) -> Pts {
+        inflate(&self.window, -0.4 * self.k)
+    }
+
+    /// Under the pictures: the shadow and the paper, whole.
+    fn under(&self) -> Shape {
+        let shadow = moved(&self.paper, SHADOW * self.k, SHADOW * self.k);
+        Shape::new().fill(shadow, black()).fill(self.paper.clone(), paper()).fill(self.ground(), black())
+    }
+
+    /// The same of the two halves, `open` of the way apart.
+    fn under_halves(&self, open: f32, shape: Shape) -> Shape {
+        let halves = |pts: Pts| {
+            [false, true].map(|dark| {
+                let [x, y] = self.moved_by(dark, open);
+                moved(&self.half(&pts, dark), x, y)
+            })
+        };
+        let papers = halves(self.paper.clone());
+        let shape = papers.iter().fold(shape, |shape, half| shape.fill(moved(half, SHADOW * self.k, SHADOW * self.k), black()));
+        let shape = papers.into_iter().fold(shape, |shape, half| shape.fill(half, paper()));
+        halves(self.ground()).into_iter().fold(shape, |shape, half| shape.fill(half, black()))
+    }
+
+    /// Over the pictures: the halves' white edges along the cut.
+    fn edges(&self, open: f32, shape: Shape) -> Shape {
+        let open = open.max(0.0);
+        // A little past the window, so none of the picture shows at the edge's ends.
+        let window = inflate(&self.window, 0.8 * self.k);
+        [false, true].into_iter().fold(shape, |shape, dark| {
+            let edge = clip_convex(&window, &self.beside(dark, -0.2 * open, EDGE * open * self.k));
+            let [x, y] = self.moved_by(dark, open);
+            if edge.len() < 3 { shape } else { shape.fill(moved(&edge, x, y), paper()) }
+        })
+    }
+}
+
+// ------------------------------------------------------------------ a pair's motion
+
+/// A pair on its way apart or together.
+#[derive(Clone)]
+struct Parting {
+    apart: bool,
+    at_once: bool,
+    dirs: [[f32; 2]; 2],
+    glide: Glide,
+    /// 0 whole, 1 apart, a little past it on the bounce.
+    open: f32,
+    /// Where the halves are, the light one's first, and how much of the whole card still shows.
+    halves: [Live<[f32; 2]>; 2],
+    whole: Live<f32>,
+}
+
+impl Default for Parting {
+    fn default() -> Parting {
+        Parting {
+            apart: false,
+            at_once: false,
+            dirs: [[0.0; 2]; 2],
+            glide: Glide::default(),
+            open: 0.0,
+            halves: [Live::new([0.0; 2]), Live::new([0.0; 2])],
+            whole: Live::new(1.0),
+        }
+    }
+}
+
+impl Moves for Parting {
+    fn step(&mut self, now: f64) -> bool {
+        let to = f32::from(u8::from(self.apart));
+        self.open =
+            if self.at_once { self.glide.land(to, now) } else { self.glide.toward(to, if self.apart { PARTS } else { CLOSES }, now) }
+                .max(0.0);
+        for (half, [x, y]) in self.halves.iter().zip(self.dirs) {
+            half.set([x * self.open, y * self.open]);
+        }
+        self.whole.set((1.0 - self.open / MEET).max(0.0));
+        !self.glide.rests()
+    }
+}
+
+/// A pair's card, whole or parted.
+fn pair(ui: &Ui, d: &PictureData, card: &Card, arts: [Art; 2]) -> El {
+    let dirs = [false, true].map(|dark| card.moved_by(dark, 1.0));
+    let (apart, at_once) = (d.active, ui.reduced_motion());
+    let moving = ui.moves::<Parting>(d.key, |p| (p.apart, p.at_once, p.dirs) = (apart, at_once, dirs));
+    let (on_its_way, open) = (moving.borrow().on_its_way(), moving.borrow().open);
+    // At rest it's plain drawings. On its way it's drawn from its spring as it's painted, with no view built for it.
+    if !on_its_way && open <= 0.0 {
+        return whole(ui, d.key, card, &arts);
+    }
+    let shape = |draw: fn(&Card, f32, Shape) -> Shape| {
+        let drawing = if on_its_way {
+            let (now, card) = (moving.clone(), card.clone());
+            ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| draw(&card, now.borrow().open, shape))
+        } else {
+            canvas(draw(card, open, Shape::new()))
+        };
+        over(drawing, card)
+    };
+    let half = |dark: bool| {
+        let i = usize::from(dark);
+        let name = if dark { "dark" } else { "light" };
+        let cut = cutting(ui, &format!("{}\u{0}{name}", d.key), card, &arts[i..=i], Some(dark));
+        cut.map(|cut| if on_its_way { cut.live_offset(&moving.borrow().halves[i]) } else { offset(cut, dirs[i], open) }.key(name))
+    };
+    let joined = on_its_way.then(|| whole(ui, d.key, card, &arts).live_opacity(&moving.borrow().whole).key("joined"));
+    let side = CARD * card.k;
+    el().size(side, side)
+        .child(shape(Card::under_halves))
+        .children(half(false))
+        .children(half(true))
+        .child(shape(Card::edges))
+        .children(joined)
+}
+
+fn offset(cut: El, [x, y]: [f32; 2], open: f32) -> El {
+    cut.offset(x * open, y * open)
+}
+
+/// A card in one piece, of one icon or of a pair's two.
+fn whole(ui: &Ui, key: &str, card: &Card, arts: &[Art]) -> El {
+    let side = CARD * card.k;
+    el().size(side, side).child(over(canvas(card.under()), card)).children(cutting(ui, key, card, arts, None))
+}
+
+// ------------------------------------------------------------------ the pictures
+
+/// A picture cut out of its icon, or a pair's two, and what it was cut from.
+#[derive(Default)]
+struct Cutting(Option<Cut>);
+
+struct Cut {
+    /// The icons' pixels, by their signatures.
+    of: Vec<(u64, u64)>,
+    card: Card,
+    drawn: El,
+}
+
+/// The picture of `arts` in `card`, or only the half on one side of the cut. Cut once, and again only for another
+/// icon: a build with nothing new makes no pixels. None until every icon is read.
+fn cutting(ui: &Ui, key: &str, card: &Card, arts: &[Art], half: Option<bool>) -> Option<El> {
+    let images: Option<Vec<_>> = arts.iter().map(|art| art.image).collect();
+    let images = images?;
+    if images.iter().any(|image| !image.is_ready()) {
+        // Drawn again until it is: a matter of milliseconds.
+        ui.clock();
+        return None;
+    }
+    let of: Vec<_> = images.iter().map(|image| image.pixels().signature()).collect();
+    let kept = ui.local::<Cutting>(&format!("{key}\u{0}cutting"));
+    let mut kept = kept.borrow_mut();
+    if let Some(cut) = kept.0.as_ref().filter(|cut| cut.of == of && cut.card == *card) {
+        return Some(cut.drawn.clone());
+    }
+    let sources: Option<Vec<_>> = images.iter().zip(arts).map(|(image, art)| Source::read(image, art.added)).collect();
+    let drawn = cut_out(card, &sources?, half);
+    kept.0 = Some(Cut { of, card: card.clone(), drawn: drawn.clone() });
+    Some(drawn)
+}
+
+/// An icon's pixels, straight alpha.
+struct Source {
+    w: usize,
+    h: usize,
+    rgba: Vec<u8>,
+    gamut: rune::ColorGamut,
+    added: bool,
+}
+
+impl Source {
+    fn read(image: &rune::Image, added: bool) -> Option<Source> {
+        // An icon drawn in Display P3 has its pixels set, not decoded.
+        let pixels = image.pixels();
+        let set = pixels.with_rgba(|w, h, rgba| (w, h, rgba.to_vec(), pixels.gamut()));
+        let decoded = || image.with_mip(0, |w, h, mip| (w, h, straight(mip), image.gamut()));
+        let (w, h, rgba, gamut) = set.or_else(decoded)?;
+        (w > 0 && h > 0).then_some(Source { w: w as usize, h: h as usize, rgba, gamut, added })
+    }
+
+    /// Points a pixel. A shipped icon fills the window with its round corners outside it; an image a person added is
+    /// all inside it.
+    fn scale(&self) -> f32 {
+        let (w, h) = (self.w as f32, self.h as f32);
+        if self.added { (34.0 / w).min(37.0 / h) } else { ART / w.max(h) }
+    }
+
+    /// Its colour `x`, `y` points from its middle, multiplied by its alpha; nothing outside it.
+    fn at(&self, x: f32, y: f32, scale: f32) -> [f32; 4] {
+        let (x, y) = (x / scale + self.w as f32 / 2.0 - 0.5, y / scale + self.h as f32 / 2.0 - 0.5);
+        let mut sum = [0.0; 4];
+        for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let (px, py) = (x.floor() + dx, y.floor() + dy);
+            if px < 0.0 || py < 0.0 || px >= self.w as f32 || py >= self.h as f32 {
+                continue;
+            }
+            let i = (py as usize * self.w + px as usize) * 4;
+            let part = (1.0 - (x - px).abs()) * (1.0 - (y - py).abs()) * f32::from(self.rgba[i + 3]) / 255.0;
+            for (c, sum) in sum[..3].iter_mut().enumerate() {
+                *sum += part * f32::from(self.rgba[i + c]);
+            }
+            sum[3] += part;
+        }
+        sum
+    }
+}
+
+/// A decoded image's pixels with straight alpha: it keeps them multiplied by it, in linear light. Nearly all are
+/// opaque, or not there, and stay as they are.
+fn straight(mip: &[u8]) -> Vec<u8> {
+    let mut rgba = mip.to_vec();
+    for px in rgba.as_chunks_mut::<4>().0 {
+        let [color @ .., alpha] = px;
+        if (1..255).contains(alpha) {
+            let part = f32::from(*alpha) / 255.0;
+            for c in color {
+                let linear = rune::color::extended_srgb_decode(f32::from(*c) / 255.0) / part;
+                *c = (rune::color::extended_srgb_encode(linear.min(1.0)) * 255.0).round() as u8;
+            }
+        }
+    }
+    rgba
+}
+
+/// How much of a pixel at `p` the convex `poly` covers.
+fn covered(poly: &[[f32; 2]], p: [f32; 2]) -> f32 {
+    // Clockwise on the screen, as every shape here: inside is to the right of each side.
+    let sides = poly.iter().zip(poly.iter().cycle().skip(1)).map(|(a, b)| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        (dx * (p[1] - a[1]) - dy * (p[0] - a[0])) / dx.hypot(dy).max(1e-4)
+    });
+    (sides.fold(f32::INFINITY, f32::min) * FINE + 0.5).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many pictures were cut out.
+    pub static CUTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// `sources` cut to the card's window and turned with it, as an image in the card's box.
+fn cut_out(card: &Card, sources: &[Source], half: Option<bool>) -> El {
+    #[cfg(test)]
+    CUTS.with(|cuts| cuts.set(cuts.get() + 1));
+    let window = half.map_or_else(|| card.window.clone(), |dark| card.half(&card.window, dark));
+    let ends = |i: usize| window.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[i]), hi.max(p[i])));
+    let ((x0, x1), (y0, y1)) = (ends(0), ends(1));
+    let (x0, y0, x1, y1) = (x0.floor() - 1.0, y0.floor() - 1.0, x1.ceil() + 1.0, y1.ceil() + 1.0);
+    let (w, h) = (((x1 - x0) * FINE) as u32, ((y1 - y0) * FINE) as u32);
+    let (sin, cos) = card.angle.sin_cos();
+    let scales: Vec<f32> = sources.iter().map(|s| s.scale() * card.k).collect();
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for i in 0..w * h {
+        let p = [x0 + ((i % w) as f32 + 0.5) / FINE, y0 + ((i / w) as f32 + 0.5) / FINE];
+        let covered = covered(&window, p);
+        let mut color = [0.0; 4];
+        if covered > 0.0 {
+            let (x, y) = (p[0] - card.mid[0], p[1] - card.mid[1]);
+            // Past the cut is a pair's dark one.
+            let dark = card.dir[0] * y - card.dir[1] * x > 0.0;
+            let which = usize::from(dark).min(sources.len() - 1);
+            color = sources[which].at(x * cos + y * sin, y * cos - x * sin, scales[which]);
+        }
+        let [r, g, b, alpha] = color;
+        rgba.extend([r, g, b].map(|c| (c / alpha.max(1e-4)).round() as u8));
+        rgba.push((covered * alpha * 255.0).round() as u8);
+    }
+    let pixels = Pixels::new();
+    pixels.set_gamut(w, h, rgba, sources[0].gamut);
+    at(el().size(x1 - x0, y1 - y0).pixels(&pixels), x0, y0).instant_changes().inert()
+}
+
+// ------------------------------------------------------------------ the tags
+
+/// A small chip's card over the picture's lower right corner: ☀ on paper, ☾ on black.
+fn tag(ui: &Ui, dark: bool, seed: u32) -> El {
+    let r = |n: u32| noise(seed.wrapping_mul(37).wrapping_add(n));
+    let cut = [[-10.5 + r(1), -9.0 - r(2)], [11.0, -10.0 + 2.0 * r(3)], [9.5 + r(4), 9.0 + r(5)], [-11.0, 10.0 - 1.5 * r(6)]];
+    const SIDE: f32 = 24.0;
+    let placed: Pts = turned(&cut, (r(9) - 0.5) * 0.24, 0.0, 0.0).into_iter().map(|p| p.map(|v| SIDE / 2.0 + v * TAG_K)).collect();
+    let (page, ink): (Color, Color) = if dark { (black(), paper()) } else { (paper(), black()) };
+    let shape = Shape::new()
+        .fill(moved(&inflate(&placed, TAG_K), 2.6 * TAG_K, 2.6 * TAG_K), black())
+        .fill(inflate(&placed, 1.4 * TAG_K), paper())
+        .fill(placed, page);
+    let glyph = icon(ui.icon(if dark { Icon::Dark } else { Icon::Light }), 10.5).key("glyph").color(ink);
+    let face = canvas(shape).size(SIDE, SIDE);
+    at(el().key("mark").size(SIDE, SIDE).center().child(at(face, 0.0, 0.0)).child(glyph), TAG[0] - SIDE / 2.0, TAG[1] - SIDE / 2.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::thieves::shapes::inside;
+
+    fn cards() -> impl Iterator<Item = Card> {
+        (0..400).map(|seed| Card::new(seed, 1.0, lean(seed)))
+    }
+
+    fn ends(pts: &[[f32; 2]], i: usize) -> (f32, f32) {
+        pts.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[i]), hi.max(p[i])))
+    }
+
+    /// An image a person added is whole in its card's window, whatever its shape.
+    #[test]
+    fn an_added_image_lies_whole_in_the_window() {
+        for (w, h) in [(256, 256), (256, 40), (40, 256), (256, 200)] {
+            let source = Source { w, h, rgba: Vec::new(), gamut: rune::ColorGamut::Srgb, added: true };
+            let (x, y) = (w as f32 * source.scale() / 2.0, h as f32 * source.scale() / 2.0);
+            for card in cards() {
+                let corners =
+                    turned(&[[-x, -y], [x, -y], [x, y], [-x, y]].map(|[x, y]| [MID[0] + x, MID[1] + y]), card.angle, MID[0], MID[1]);
+                assert!(corners.iter().all(|p| inside(&inflate(&card.window, 0.02), *p)), "{w} by {h}: {corners:?} in {:?}", card.window);
+            }
+        }
+    }
+
+    /// A card with its shadow, parted too, stays in its row and clear of the name beside it.
+    #[test]
+    fn a_card_stays_in_its_row_and_clear_of_its_name() {
+        let side = crate::ui::ROW_PIC;
+        let row = side + 2.0 * crate::ui::ROW_PAD;
+        for card in cards() {
+            for open in [0.0, 1.0, 1.1] {
+                for dark in [false, true] {
+                    let [x, y] = card.moved_by(dark, open);
+                    let half = moved(&card.half(&card.paper, dark), x + side / 2.0 - MID[0], y + side / 2.0 - MID[1]);
+                    let (across, down) = (ends(&half, 0), ends(&half, 1));
+                    // The name starts 10 points past the picture's place.
+                    assert!(across.0 > -crate::ui::ROW_PAD - 3.0 && across.1 + SHADOW < side + 9.0, "across {across:?}");
+                    let over = (row - side) / 2.0;
+                    // Rows are 6 points apart.
+                    assert!(down.0 > -over - 4.0 && down.1 + SHADOW < side + over + 4.0, "down {down:?}");
+                }
+            }
+        }
+    }
+
+    /// Apart, the halves don't meet: their edges stand off the cut on either side.
+    #[test]
+    fn parted_halves_stand_apart() {
+        for card in cards() {
+            let [light, dark] = [false, true].map(|dark| {
+                let [x, y] = card.moved_by(dark, 1.0);
+                moved(&card.half(&card.paper, dark), x, y)
+            });
+            assert!(clip_convex(&light, &dark).len() < 3, "{light:?} over {dark:?}");
+        }
+    }
+}

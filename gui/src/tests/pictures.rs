@@ -1,0 +1,180 @@
+//! The App icon's pictures in Phantom Thieves' look (design/ui-kit.md §2, part 16; #1012), in the real sheet: a pair parts
+//! and closes with its row, with no view built for it, and comes to rest; its icons are cut out once; and a card costs
+//! no layer.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use rune::render::KIND_LAYER;
+use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
+
+use super::{FRAME, wait};
+use crate::model::settings::{AppIcon, SettingsWindow};
+use crate::platform::app_icon::{Manifest, manifest_dir};
+use crate::style::setting::{Value, Values};
+use crate::style::theme::{Appearance, Looks};
+use crate::style::thieves::{PICTURES_CUT, POWER_SAVING, THIEVES};
+use crate::style::{Style, ThemeHalf};
+use crate::{scenes, views};
+
+/// Settings as `scene` has it, in Phantom Thieves' look, with the icons the app ships, read.
+fn sheet(scene: &str) -> Runtime<SettingsWindow> {
+    let mut s = SettingsWindow::detached();
+    s.app_icon = AppIcon::new(Manifest::load(&manifest_dir()), None, Looks::default().app_icons(), |_| {});
+    scenes::SETTINGS.iter().find(|(name, _)| *name == scene).expect("a scene").1(&mut s);
+    for half in Appearance::BOTH {
+        s.looks.borrow_mut().set(half, ThemeHalf::defaults(&THIEVES));
+    }
+    s.app_icon.load_images(Rc::new(ImageCache::new(Arc::new(|| {}))));
+    s.app_icon.redraw(&s.looks.borrow());
+    for image in s.app_icon.images.iter().map(|(_, image)| image).chain(s.app_icon.drawn_images()) {
+        image.wait().expect("an icon");
+    }
+    let mut rt = Runtime::new(s, views::settings::view, crate::SETTINGS_SIZE, Env { system_dark: true, scale: 2.0 });
+    rt.poll = Some(crate::settings_poll);
+    rt.window_focus(true);
+    wait(&mut rt, 1.0);
+    rt
+}
+
+/// The sheet with the pointer on nothing, and at rest.
+fn at_rest() -> Runtime<SettingsWindow> {
+    let mut rt = sheet("thieves-settings-icons");
+    rt.pointer_move(1.0, 1.0);
+    wait(&mut rt, 1.0);
+    rt
+}
+
+/// Which halves of the picture in the row `key` are drawn on their own.
+fn halves(rt: &Runtime<SettingsWindow>, key: &str) -> [bool; 2] {
+    ["light", "dark"].map(|half| {
+        let elements = rt.elements();
+        elements.iter().any(|e| !e.exiting && e.path.contains(&format!("{key}/")) && e.key.as_deref() == Some(half))
+    })
+}
+
+fn hover(rt: &mut Runtime<SettingsWindow>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key:?}"));
+    rt.pointer_move(x, y);
+}
+
+/// Where everything in the row `key`'s picture is drawn.
+fn drawn(rt: &Runtime<SettingsWindow>, key: &str) -> Vec<(String, [f32; 4])> {
+    rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains(&format!("{key}/picture"))).map(|e| (e.path, e.rect)).collect()
+}
+
+#[test]
+fn a_pair_parts_under_the_pointer_and_closes_after_it() {
+    let mut rt = at_rest();
+    // The chosen row's sliver and the stars never stop else.
+    for half in Appearance::BOTH {
+        let mut settings = Values::defaults(THIEVES.settings());
+        assert!(settings.set(POWER_SAVING, Value::Choice("always")));
+        rt.state.looks.borrow_mut().set(half, ThemeHalf { style: &THIEVES, settings });
+    }
+    rt.update(|_, _| ());
+    wait(&mut rt, 0.5);
+    let whole = drawn(&rt, "icon-pair-0");
+    assert_eq!(halves(&rt, "icon-pair-0"), [false; 2], "whole at rest");
+    hover(&mut rt, "icon-pair-0");
+    rt.frame(FRAME);
+    rt.frame(FRAME);
+    let parting = drawn(&rt, "icon-pair-0");
+    for _ in 0..4 {
+        rt.frame(FRAME);
+    }
+    let elements = rt.elements();
+    let joined = elements.iter().find(|e| e.path.ends_with("joined") && e.path.contains("icon-pair-0/")).expect("the whole card");
+    assert_eq!(joined.opacity, 0.0, "the whole card is gone soon, so the halves are seen sliding");
+    wait(&mut rt, 1.0);
+    let apart = drawn(&rt, "icon-pair-0");
+    assert_eq!(halves(&rt, "icon-pair-0"), [true; 2], "apart");
+    assert_ne!(parting, apart, "it takes a while");
+    rt.pointer_move(1.0, 1.0);
+    wait(&mut rt, 1.0);
+    rt.update(|_, _| ());
+    rt.frame(FRAME);
+    assert_eq!(drawn(&rt, "icon-pair-0"), whole, "whole again");
+    let views = rt.state.locals.views();
+    wait(&mut rt, 0.5);
+    assert_eq!(rt.state.locals.views(), views, "at rest nothing is built");
+}
+
+#[test]
+fn under_reduce_motion_a_pair_is_apart_at_once() {
+    let mut rt = at_rest();
+    rt.set_system_reduced_motion(true);
+    wait(&mut rt, 0.2);
+    hover(&mut rt, "icon-pair-0");
+    rt.frame(FRAME);
+    rt.frame(FRAME);
+    let first = drawn(&rt, "icon-pair-0");
+    assert_eq!(halves(&rt, "icon-pair-0"), [true; 2]);
+    wait(&mut rt, 1.0);
+    assert_eq!(drawn(&rt, "icon-pair-0"), first, "nothing slides");
+}
+
+#[test]
+fn a_pair_parts_with_the_keyboard_on_it_and_while_its_chosen() {
+    let mut rt = at_rest();
+    assert_eq!(halves(&rt, "icon-pair-1"), [true; 2], "the one in use");
+    // As the sheet opens from the keyboard: on the one in use. The arrows go on from it.
+    rt.update(crate::model::settings::focus_icon_in_use);
+    wait(&mut rt, 0.2);
+    rt.key(KeyEvent { key: Key::Left, mods: Mods::default() });
+    wait(&mut rt, 1.0);
+    assert_eq!(halves(&rt, "icon-pair-0"), [true; 2]);
+}
+
+#[test]
+fn a_picture_is_cut_out_once() {
+    let mut rt = at_rest();
+    let cuts = || PICTURES_CUT.with(|cuts| cuts.get());
+    let whole = cuts();
+    assert!(whole > 0, "cut as the sheet opened");
+    rt.update(|_, _| ());
+    wait(&mut rt, 0.2);
+    let (x, y) = rt.find("icon-pair-2").expect("a pair");
+    rt.wheel(x, y, -80.0);
+    wait(&mut rt, 0.5);
+    rt.wheel(x, y, 80.0);
+    wait(&mut rt, 0.5);
+    assert_eq!(cuts(), whole, "neither a view built again nor a scroll cuts one");
+    rt.pointer_move(1.0, 1.0);
+    wait(&mut rt, 0.5);
+    let before = cuts();
+    for _ in 0..3 {
+        hover(&mut rt, "icon-pair-0");
+        wait(&mut rt, 0.6);
+        rt.pointer_move(1.0, 1.0);
+        wait(&mut rt, 0.6);
+    }
+    assert!(cuts() - before <= 6, "two halves a parting, none a frame: {}", cuts() - before);
+}
+
+/// Every card is a shape and an image: it needs no layer, as an element turned with what it holds would, at rest or
+/// scrolled, so long as the list doesn't cut it.
+#[test]
+fn a_card_costs_no_layer() {
+    let mut rt = at_rest();
+    // Around a card's middle, no larger than a card: a layer for one.
+    let layers = |rt: &Runtime<SettingsWindow>| {
+        let cards: Vec<[f32; 4]> =
+            rt.elements().iter().filter(|e| !e.exiting && e.key.as_deref() == Some("picture")).map(|e| e.rect).collect();
+        assert!(cards.len() > 12, "the sheet's cards");
+        let layers = rt.instances.iter().filter(|i| i.params[1] == KIND_LAYER).filter_map(|i| i.quad_bounds());
+        let around = |[x0, y0, x1, y1]: [f32; 4]| {
+            let small = x1 - x0 < 2.0 * 80.0 && y1 - y0 < 2.0 * 80.0;
+            small && cards.iter().map(|[x, y, w, h]| [2.0 * x + w, 2.0 * y + h]).any(|[x, y]| x0 < x && x < x1 && y0 < y && y < y1)
+        };
+        layers.filter(|b| around(*b)).count()
+    };
+    assert_eq!(layers(&rt), 0, "at rest");
+    let (x, y) = rt.find("icon-pair-2").expect("a pair");
+    rt.wheel(x, y, -80.0);
+    for _ in 0..5 {
+        rt.frame(FRAME);
+        // The two at the foot, which fade with the list there.
+        assert!(layers(&rt) <= 2, "scrolling: {}", layers(&rt));
+    }
+}

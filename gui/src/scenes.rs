@@ -1692,6 +1692,29 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::choose_icons(s);
         in_thieves(&s.looks);
     }),
+    // An image added, wide and see-through in places, and one of the shipped icons' own shape.
+    ("thieves-settings-icons-added", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        model::settings::choose_icons(s);
+        let icons = platform::app_icon::manifest_dir();
+        for file in ["../01g-blindfold-mask.png", "../03-invisible-thief.png"] {
+            model::settings::add_image(s, &icons.join(file));
+        }
+        let id = s.app_icon.added.last().cloned().unwrap_or_default();
+        model::settings::choose_chip(s, Some(&id), Some(theme::Appearance::Dark));
+        in_thieves(&s.looks);
+    }),
+    // The App icon's row: the light one and the dark one, and one icon in both.
+    ("thieves-settings-icon-row", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());
+        in_thieves(&s.looks);
+    }),
+    ("thieves-settings-icon-row-one", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        s.app_icon.choice = Some(platform::app_icon::Icons::One { icon: "full-moon".into() });
+        in_thieves(&s.looks);
+    }),
     // Two saved themes, the active one one of them.
     ("settings-presets", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
