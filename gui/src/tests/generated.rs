@@ -2123,15 +2123,16 @@ fn shown_by(rt: &Runtime<Phantom>, how: Option<Show>) -> Vec<(std::path::PathBuf
     shown
 }
 
-/// Double-clicks the element at `key`, if it's there.
+/// Double-clicks the element at `key`, if it's there. The app draws between the presses, as it does
+/// between a person's: what the first brings (a snapshot for the row it selects) is there by the second.
 fn double_click(rt: &mut Runtime<Phantom>, key: &str) {
     close_notes(rt);
     if let Some((x, y)) = rt.find(key) {
         for _ in 0..2 {
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
+            step(rt);
         }
-        step(rt);
     }
 }
 
@@ -2786,6 +2787,29 @@ fn undo_in_settings_after_a_priority_change_with_the_main_window_closed() {
         Action::Undo(Which::Settings),
     ];
     replay(setup, steps);
+}
+
+/// #1560: a torrent's info is in, but the stream still holds the change back
+/// ([`proto::SNAPSHOTS_EVERY`]) as its row is double-clicked. The first press selects the row, which
+/// the service answers with a snapshot at once, so Open is offered by the second, frames later.
+#[test]
+fn a_double_click_opens_a_torrent_whose_info_comes_with_its_first_press() {
+    let setup = Setup {
+        add_frames: 47,
+        torrent_url_frames: 47,
+        default_destination: true,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    let (_, mut sut) = replay(setup, [Action::PasteMagnet(0), Action::Wait(164.5 * FRAME)]);
+    let rt = &mut sut.d.main;
+    let added = rt.state.torrents.iter().find(|t| t.id == 2).expect("the torrent added");
+    assert_eq!(added.status, Status::FetchingInfo, "the app doesn't know of its info yet");
+    assert!(sut.probe.holding(), "the stream holds it back");
+    double_click(rt, "rows/2/name");
+    assert_eq!(sut.shown.all(), [("/srv/torrents/Magnet 0".into(), Show::Open)]);
 }
 
 /// Runs `steps` in a screen set up as `setup`, the model and the checks after each step as in the
