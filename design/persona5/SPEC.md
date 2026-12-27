@@ -99,15 +99,13 @@ switches when the new bar shows. Neither has an effect of its own.
 - **On open** the list is simply there: no cascade.
 - **A torrent added** slides its row in while the rows below make room (0.25 s).
 - **A torrent removed** slides its row out (0.3 s), then the rows below close the gap (0.25 s).
-- **Scrolling:** rows fade out over their last 30 points at the list's top and bottom edges
-  (Rune: `scroll_edge_fade(30.0)` with `scroll_margin`).
+- **Scrolling:** in Phantom Thieves no fade: its panels (2026-12-25 and 26) cut the rows along their uneven rim.
+  Jose's shop still has the first design's, over the last 30 points at the list's top and bottom.
 - **Multi-select:** each selected row gets its own band, the same as a single selection.
 
 ### Not yet designed
 
 - The footer's connection states beyond Jose's shop's moon.
-- Errors: Phantom Thieves' errors panel is kept as a reference only; the main theme is being
-  redesigned.
 
 ## Persona 5: Phantom Thieves
 
@@ -237,6 +235,17 @@ The gap between the list and the details pane (the user's pick, 2026-12-25; `gui
 - **Dragged,** the plate is red, and stays wherever the pointer goes. The arrow of a way it can't go further is dim.
 - **Reduce Motion:** it's there or not, at once.
 
+### Details pane
+
+It slaps in (the user, 2026-12-26; `gui/src/views/pane_motion.rs`). The pane and the divider move as one piece,
+and the list's foot rides on them.
+
+- **Coming:** up from the status bar, leaning about its lower left corner by up to 0.045 rad. It straightens as it
+  rises and lands a little past its place (a spring of 27 rad/s, damping 0.78).
+- **Going:** down under the window's foot, leaning again as it goes, faster and with no overshoot (34, 1).
+- **The list:** the selected row stays in sight: the rows go up with the foot where it would cover that row.
+- **At once:** under Reduce Motion, and for another torrent while the pane is open.
+
 ### Colors
 
 | token | value |
@@ -285,7 +294,7 @@ The gap between the list and the details pane (the user's pick, 2026-12-25; `gui
 - **Press:** a red slab wipes in from the right over the face, the letters turning paper on its
   side of the wipe. The button shrinks to 92%. Release wipes it back out to the right.
 - **Disabled:** the idle look greyed out and struck through in red: the face, rim, shadow and
-  ransom letters turn the off grey, and a red stroke (`#e60012`, 3.6 points) runs over them on
+  ransom letters turn the off grey, and a deep red stroke (`#a8000c`, 3.6 points, no edge) runs over them on
   the slant, past the slab's ends. Changed from the deep red face under a hatch by the user's
   pick (desk 2fe194ec).
 - **Off grey:** one for every control that's off: each colour's lightness pulled toward mid-grey
@@ -321,6 +330,41 @@ The gap between the list and the details pane (the user's pick, 2026-12-25; `gui
     red, a black one.
   - **Box:** Phantom's, but 28 points wide for the small ones, so the slab stays off the words
     beside it.
+
+### Switch and checkbox
+
+`gui/src/style/thieves/toggle.rs`; the switch's drawing is in
+[`two_words.rs`](../../gui/src/style/thieves/two_words.rs). Both are cut on the slant over a black shadow.
+
+- **Switch,** the one on the game's settings screen: a bar 76 × 14 in a black and paper rim. The chosen word, ON at
+  the left end or OFF at the right, is big (24 points), black, in heavy narrow Jost, askew and breaking out of the
+  bar. The other end has a black wedge: a sliver at rest; under the pointer or with the keyboard it widens and shows
+  the other word, small, in paper. The bar and the big word's rim are paper for ON, grey (`#c4c1ba`) for OFF.
+  - **Flipped:** the new word grows big at its end and the old one shrinks away, as the wedges trade places. Going
+    on overshoots, going off doesn't.
+- **A choice of two short values** (sRGB or P3, the user, 2026-12-25) is the switch with its own two words, both
+  paper as ON is. The bar widens for longer words.
+- **Checkbox:** a paper box, 19 × 18 with its black rim, cut loose as a button's slab is, each its own way. Its
+  label is in Nunito Bold, and the whole line takes the pointer. Ticked, red wipes across the box from the left,
+  with a paper tick.
+- **Hover:** as a button's: cyan and red copies slide out from behind, the shadow fades, and it swells (the switch
+  by 6%, the checkbox by 8%) and tilts, fresh each time.
+- **Press:** it shrinks to 92%. **Focus:** a cyan copy under its lower right, and a slight swell.
+- **Disabled:** neither a hover nor a press changes it.
+  - **Switch:** bar and wedges grey, the word dark grey in a light grey rim, and a deep red strike (`#a8000c`,
+    5 points) through both, rising to the right past both ends.
+  - **Checkbox:** a grey box, a darker grey wipe if ticked, a muted label. No strike.
+
+### Dropdown
+
+A button that opens a list (the user's picks, 2026-12-24 and 26;
+[`popup_button.rs`](../../gui/src/style/thieves/popup_button.rs)). Its list is a [menu](#floating).
+
+- **Rest:** the secondary button's black slab, 26 points tall, with the value in the slanted figures' face and a
+  chevron torn in two after it. A value with no room is cut with "…".
+- **Hover, press, focus, disabled:** a [button's](#buttons), but that a press shrinks it to 95% only, and one wider
+  than 110 points turns less the wider it is, so its ends stay off its neighbours.
+- **Open:** it stays pressed, red, at its own size, its copies out, and the chevron points up.
 
 ### Chips
 
@@ -363,7 +407,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Focused:** a cyan copy takes the shadow's place.
 - **Refused:** a red copy slides out at the upper left, and the whole field shakes sideways once.
 - **Disabled:** a pale, plain slab in the off grey with no hatch, its thin rim and its shadow the
-  off grey of black, as a button's that's off; the text and placeholder grey; one thin red strike
+  off grey of black, as a button's that's off; the text and placeholder grey; one thin deep red strike
   over them on a slight slant, a little past the slab's ends.
 - **Over a name** (Rename): the same field, its letters where the name's were. In a file's row it's
   smaller and level, inside the red band, and the file's folder stands in it before the name, in the
@@ -381,6 +425,9 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   stays put as rows step and lies under every band.
 - **Hover:** a red shard points at the row, a red zigzag runs under it, and the row steps in 8
   points. All fade with the hover.
+- **Press:** no look of its own: the row stays hovered (the user, 2026-12-20).
+- **Keyboard:** a cyan shard points at the row with the focus (the user, 2026-12-21), shaped as the hover's and
+  under it.
 - **Selection:**
   - **Band:** a red band with a wedge inside the row's left edge and its right end 3 points past the row's, on the
     panel's black, so the last column's text lies whole on it. It's cut fresh for each selection: its sides lean
@@ -414,6 +461,18 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
     never stops does ([Power saving](#power-saving)).
   - **The other warning signs** (a folder that can't be reached, a notice) stand still, cut out of one colour.
 - **Rows added:** slam in from the right with an overshoot (0.38 s).
+
+### Tabs and segments
+
+The list's highlight in another shape (`gui/src/style/thieves/highlight.rs`). How tabs lie on their ground is in
+[Ground and window](#ground-and-window).
+
+- **Picked:** a red slanted slab wipes in from the tab's left end with an overshoot, and the one left wipes out to
+  its own (the user, 2026-12-20: a wipe, not a slide). The label is paper. In a segmented choice of three or more,
+  the slab slides from segment to segment instead.
+- **Hover:** a short red zigzag under a label that isn't picked.
+- **Press:** no look of its own: it stays hovered.
+- **Keyboard:** a thin cyan sliver along the foot, slanting up a little to the right (the user, 2026-12-22).
 
 ### Progress bars
 

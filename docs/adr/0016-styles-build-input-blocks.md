@@ -253,10 +253,9 @@ segment's Tab stop, a list's cursor), so the core's own key and focus are off.
   wiring is its menu and its flags.
 
 **Focus is the style's**, as a button's: Phantom's outline round the cursor shows only while the
-list selects several, as rune-kit's did; Phantom Thieves points a cyan shard at a row, a tab or a
-segment it runs a cyan sliver along the foot (the user chose the shard for rows, `61155e8c`, and
-the sliver for tabs, `4db16bef`; segments have the sliver until the user says whether they need a
-mark).
+list selects several, as rune-kit's did; Phantom Thieves points a cyan shard at a row or an item,
+and under a tab or a segment runs a cyan sliver along the foot (the user chose the shard for rows, `61155e8c`, and
+the sliver for tabs, `4db16bef`, and for tabs and segments both, `2f6e5a27`).
 
 **What sits on it takes the style's ink.** A style has its own tokens, text included (the user,
 `131fadb7`): `Grounds::chosen` is the ink of everything on a chosen highlight, which hands its content

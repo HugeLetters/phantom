@@ -461,8 +461,8 @@ far past its edges, and Phantom's lists are laid out and clipped as before:
   it keeps at least that much grey round its body.
 
 Phantom Thieves' keyboard mark is a cyan shard pointing at the row or the item (the user,
-`61155e8c`); on a tab or a segment, a thin cyan sliver along its foot (the user chose it for tabs,
-`4db16bef`; segments have it until the user says whether they need a mark at all).
+`61155e8c`); on a tab or a segment, a thin cyan sliver along its foot (the user, `4db16bef` for tabs,
+`2f6e5a27` for both).
 
 ### Segments, tabs, mapped (#1320)
 
