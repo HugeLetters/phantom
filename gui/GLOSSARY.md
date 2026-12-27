@@ -45,6 +45,11 @@ control (Phantom Thieves: its switch with other words). It's no toggle: neither 
 screen reader hears two named options ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)).
 _Avoid_: binary toggle, switch (for the choice)
 
+**Dropdown**:
+The control that shows the chosen value with a chevron (`Phantom ⌄`) and opens a list of the values
+under it, such as Settings' Style. The list is a menu.
+_Avoid_: pop-up button, pop-up, popup
+
 **Editor**:
 A text field's editing, which Phantom builds and a field's slot places: Rune's text, typing, caret,
 selection and IME with Phantom's handlers on it. A style may set its font and colors and draw the
@@ -133,7 +138,7 @@ entirely in the theme's Light half and the right half ☾ Dark entirely in its D
 row, one control for both, left-aligned in the left column where a split row's ☀ control is; a
 **split** row, one per column; its Join or Split button turns one into the other, and only while one
 style is in both halves; with a style in each half the columns are two lists, each with its own Style
-pop-up first, nothing joined). A row's controls sit in one column after the label; where they don't fit whole
+dropdown first, nothing joined). A row's controls sit in one column after the label; where they don't fit whole
 there the row is **compact** (the control right after the label's text, the halves alike), and where
 not even that, **stacked**: a line of their own under it, both halves together, the Join or Split
 staying on the label's line. Too long even stacked, a segmented control is a dropdown (Layout in [GUIDELINES.md](GUIDELINES.md)). **Only Done keeps** what changed, as one undo

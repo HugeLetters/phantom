@@ -41,11 +41,11 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
   a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
   cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). A notice's list cuts a path or a link, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).
-- **A pop-up's list or a menu is as wide as its longest name** (with the tick and padding), whatever
+- **A dropdown's list or a menu is as wide as its longest name** (with the tick and padding), whatever
   its button's width (the user). A name is cut only where the window itself hasn't the room: in the
   middle, the whole name on hover (`ui/menu.rs`; rune-kit's `Select` list is 160 pt whatever it
-  holds, so Phantom's pop-ups are its menus). Enforced:
-  `a_pop_ups_list_cuts_no_name_while_the_window_has_room` and
+  holds, so Phantom's dropdowns are its menus). Enforced:
+  `a_dropdowns_list_cuts_no_name_while_the_window_has_room` and
   `a_name_too_long_for_the_window_is_cut_in_the_middle_and_whole_on_hover` in
   `gui/src/tests/settings/keys.rs`.
 - **A path is shortened with one "…", from the middle out** (the user, 2026-12-22 and 2026-12-23, #1351).

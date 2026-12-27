@@ -23,7 +23,7 @@ pub struct Editor {
     /// ([`STYLE`] for the Style row): split by hand, or set in one column since it opened. A row
     /// whose values differ (styles, for the Style row) shows split anyway.
     pub split: BTreeSet<&'static str>,
-    /// The pop-up open: its row's key ([`STYLE`] for the Style row, else a setting's) and side.
+    /// The dropdown open: its row's key ([`STYLE`] for the Style row, else a setting's) and side.
     pub menu: Option<(&'static str, Side)>,
     /// Each color setting's field, by which side it sets and its key, or what's typed over it
     /// until it's applied (Return, or the field losing focus).
@@ -269,7 +269,7 @@ pub fn join_row(s: &mut SettingsWindow, key: &'static str) {
     looks_changed(s);
 }
 
-/// The pop-up of row `key` on `side` (the Style row's, or a setting shown as a dropdown),
+/// The dropdown of row `key` on `side` (the Style row's, or a setting shown as a dropdown),
 /// opened or closed; one is open at a time.
 pub fn toggle_menu(s: &mut SettingsWindow, key: &'static str, side: Side) {
     follow_focus(s);
@@ -568,7 +568,7 @@ pub fn follow_label(setting: &crate::style::setting::Setting, of: &[crate::style
     }
 }
 
-/// The style `id` chosen in the Style pop-up of `side`: each of its halves that shows another
+/// The style `id` chosen in the Style dropdown of `side`: each of its halves that shows another
 /// style starts at that style's settings as a fresh install has them for that half (its defaults
 /// where a fresh install's half is another style), a change ⌘Z takes back. Chosen for one half
 /// alone, the Style row stays split.
@@ -682,7 +682,7 @@ pub type Held = (&'static crate::style::setting::Setting, Value);
 
 /// What the editor sheet shows of a theme, in two columns, ☀ Light and ☾ Dark.
 pub enum StyleRows {
-    /// One style in both halves: its Style row joined (one pop-up) unless split by hand, and a
+    /// One style in both halves: its Style row joined (one dropdown) unless split by hand, and a
     /// row for each of its settings, each joined (one control for both) while its two values
     /// agree and it isn't split by hand, else split (one in each column).
     Same { style_joined: bool, rows: Vec<StyleRow> },

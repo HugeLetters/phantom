@@ -1,4 +1,4 @@
-//! What a menu does ([`crate::ui`]'s menus: a context menu, a pull-down, a pop-up button's list, a submenu), in
+//! What a menu does ([`crate::ui`]'s menus: a context menu, a pull-down, a dropdown's list, a submenu), in
 //! every style: its rows, submenus, keys and pointer are Phantom's own (#1012). Where its items come from and
 //! what they do is tested with their screens.
 
@@ -25,7 +25,7 @@ pub struct Window {
     pub subs: Vec<String>,
     /// The greyed item whose reason shows.
     pub off: Option<String>,
-    /// It has submenus and greyed items that say why, or it's as plain as a pop-up button's list.
+    /// It has submenus and greyed items that say why, or it's as plain as a dropdown's list.
     steers: bool,
     /// All it was told, in order.
     pub told: Vec<String>,

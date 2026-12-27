@@ -370,12 +370,12 @@ fn section(ui: &Ui, title: &str, content: El) -> El {
 /// The editor of a theme's style settings, in two columns, ☀ Light and ☾ Dark
 /// ([`StyleRows`]), always named, each drawn in its half's look (`looks`, Light's then Dark's), as
 /// if the system were set to that Appearance. With one style in both halves, shared rows: its
-/// Style, a pop-up of every style, then one for each of its settings; joined, one control across
+/// Style, a dropdown of every style, then one for each of its settings; joined, one control across
 /// both columns (one value, or style, for both), drawn half in each look; split, one in each; its
 /// Split or Join splits or joins it. With a different style in each half, two lists side by side
-/// that share no rows, each its half's Style pop-up then its own style's settings; choosing the
+/// that share no rows, each its half's Style dropdown then its own style's settings; choosing the
 /// same style in both brings the shared rows back. `first`: its first control takes the focus
-/// as it opens; `focus`, the control of a setting an undo shows. A Style pop-up's list, open,
+/// as it opens; `focus`, the control of a setting an undo shows. A Style dropdown's list, open,
 /// goes into `layer`.
 #[allow(clippy::too_many_arguments)]
 fn editor(
@@ -399,11 +399,11 @@ fn editor(
     };
     let styles = crate::style::styles();
     let names: Vec<&str> = styles.iter().map(|t| t.name()).collect();
-    // A Style pop-up of `side`, in the look `ui`.
-    let pop_up = |side: Side, ui: &Ui, max: Option<f32>, layer: &mut Vec<El>| {
+    // A Style dropdown of `side`, in the look `ui`.
+    let dropdown = |side: Side, ui: &Ui, max: Option<f32>, layer: &mut Vec<El>| {
         let style = theme.get(side.appearances()[0]).style;
         let current = styles.iter().position(|t| t.id() == style.id()).unwrap_or(0);
-        ui.popup_button(
+        ui.dropdown(
             format!("{EDIT}-theme-{}", side.key()),
             "Style",
             &names,
@@ -428,10 +428,10 @@ fn editor(
             let fit = ui.halves_fit(room.half, "Style", needs, join, true, on);
             let max = |right| ui.halves_room(room.half, "Style", fit, join, right, on);
             let style = match style_joined {
-                true => Halves::Joined(pop_up(Side::Both, looks[0], max(false), layer)),
+                true => Halves::Joined(dropdown(Side::Both, looks[0], max(false), layer)),
                 false => Halves::Split(
-                    Some(pop_up(Side::Only(Appearance::Light), looks[0], max(false), layer)),
-                    Some(pop_up(Side::Only(Appearance::Dark), looks[1], max(true), layer)),
+                    Some(dropdown(Side::Only(Appearance::Light), looks[0], max(false), layer)),
+                    Some(dropdown(Side::Only(Appearance::Dark), looks[1], max(true), layer)),
                 ),
             };
             let toggle = join_control(looks[1], STYLE, "Style", style_joined);
@@ -473,8 +473,13 @@ fn editor(
                 let heading = ui.half_heading(side == Side::Only(Appearance::Dark));
                 let fit = ui.setting_fit(width, "Style", 0.0, true);
                 let max = ui.setting_room(width, "Style");
-                let style =
-                    ui.setting_row_in(&format!("{EDIT}-theme-{}-row", side.key()), "Style", pop_up(side, ui, max, layer), Vec::new(), fit);
+                let style = ui.setting_row_in(
+                    &format!("{EDIT}-theme-{}-row", side.key()),
+                    "Style",
+                    dropdown(side, ui, max, layer),
+                    Vec::new(),
+                    fit,
+                );
                 let mut lines = vec![(heading, false), (style, false)];
                 let mut at = At::default();
                 for (setting, value) in held {
@@ -744,7 +749,7 @@ fn style_control(
                     set_style(s, side, key, Value::Choice(choices[i].id))
                 });
             }
-            ui.popup_button(
+            ui.dropdown(
                 control_key,
                 setting.label,
                 &labels,
@@ -932,7 +937,7 @@ fn active_row(
 }
 
 /// The sheet over Settings of the theme being edited: its name ("Current theme" for the Active
-/// one), the editor, and Done; then the Style pop-up's list, while it's open.
+/// one), the editor, and Done; then the Style dropdown's list, while it's open.
 fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room, window: Option<(f32, f32)>, overlays: &mut Vec<El>) {
     let Some(open) = sheet.edit() else { return };
     let (title, theme) = match &open.target {
