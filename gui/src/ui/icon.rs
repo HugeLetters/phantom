@@ -96,6 +96,12 @@ pub enum Icon {
     SortAscending,
     /// Largest first.
     SortDescending,
+    /// A menu item that opens a submenu.
+    Submenu,
+    /// A section that's folded.
+    Folded,
+    /// One that's open.
+    Unfolded,
 }
 
 every!(Icon {
@@ -141,6 +147,9 @@ every!(Icon {
     Icon::Into => [Icon::Into],
     Icon::SortAscending => [Icon::SortAscending],
     Icon::SortDescending => [Icon::SortDescending],
+    Icon::Submenu => [Icon::Submenu],
+    Icon::Folded => [Icon::Folded],
+    Icon::Unfolded => [Icon::Unfolded],
 });
 
 impl Ui {

@@ -53,6 +53,7 @@ macro_rules! chevron {
 
 chevron!(CHEVRON_DOWN, "thieves-chevron-down", "translate(0 0)");
 chevron!(CHEVRON_UP, "thieves-chevron-up", "matrix(1 0 0 -1 0 14)");
+chevron!(CHEVRON_RIGHT, "thieves-chevron-right", "rotate(-90 7 7)");
 
 /// [`CHEVRON_DOWN`]'s two halves, as points on its 14 x 14 box.
 pub(super) fn chevron_parts() -> [Vec<[f32; 2]>; 2] {
@@ -249,7 +250,8 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::Becomes => &BECOMES,
         Icon::Into => &INTO,
         Icon::SortAscending => &CHEVRON_UP,
-        Icon::SortDescending => &CHEVRON_DOWN,
+        Icon::SortDescending | Icon::Unfolded => &CHEVRON_DOWN,
+        Icon::Submenu | Icon::Folded => &CHEVRON_RIGHT,
     }
 }
 

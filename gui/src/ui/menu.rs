@@ -418,7 +418,7 @@ impl Ui {
                 .map(|h| rune::text(h.clone()).key("shortcut").font(ui.hint_style()).color(c.text_faint).dir(Direction::Ltr).a11y_hidden());
             let right = columns.right.then(|| {
                 let arrow = opens.then(|| {
-                    rune::icon(ui.k.glyph.caret_right, ARROW)
+                    rune::icon(ui.icon(Icon::Submenu), ARROW)
                         .key("chevron")
                         .a11y_hidden()
                         .mirror_in_rtl()

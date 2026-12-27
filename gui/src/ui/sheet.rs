@@ -680,8 +680,8 @@ impl Ui {
         let k = &self.k;
         let mut head = row().gap(self.spacing.s3).center_y();
         if let Some(open) = open {
-            let glyph = if open { k.glyph.chevron_down } else { k.glyph.caret_right };
-            head = head.child(icon(glyph, 12.0).color(k.c.text_muted).a11y_hidden());
+            let glyph = if open { Icon::Unfolded } else { Icon::Folded };
+            head = head.child(icon(self.icon(glyph), 12.0).color(k.c.text_muted).a11y_hidden());
         }
         head = head.child(self.text(Role::Heading, title).cut(Cut::Wrap).build());
         let left = col()

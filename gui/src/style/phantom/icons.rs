@@ -285,6 +285,7 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::Into => &INTO,
         // Rune's own, as its tables draw them.
         Icon::SortAscending => &rune_kit::glyphs::CHEVRON_UP,
-        Icon::SortDescending => &rune_kit::glyphs::CHEVRON_DOWN,
+        Icon::SortDescending | Icon::Unfolded => &rune_kit::glyphs::CHEVRON_DOWN,
+        Icon::Submenu | Icon::Folded => &rune_kit::glyphs::CARET_RIGHT,
     }
 }
