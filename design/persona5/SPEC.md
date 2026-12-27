@@ -203,7 +203,7 @@ What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the ap
   by up to 1.4, tilted 0.03 rad up to the right, over a hard black shadow 3 off. Black text; a refusal's error sign is
   the only thing red on it. Its words wrap at 340 points, a `.help`'s
   where the window ends; one wider than 400 lies flatter, so its end rises no more than 12.
-  - **Keys** a tooltip lists are the red chips of a [button's](#buttons) shortcut hint, at the same size, 6 points after
+  - **Keys** a tooltip lists are the red chips of a [button's](#buttons) shortcut hint, a quarter larger (the user, 2026-12-27), 6 points after
     their line's words: the command palette's magnifier (a line per key) and Add file…, whose "(⇧⌘A)" they replace.
     A screen reader hears the words, the same as in Phantom.
 - **Coming:** the popover pops out of its tail from 0.6 of its size in 0.28 s, past it and back; the slip drops 6

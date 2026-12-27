@@ -640,7 +640,7 @@ fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
 
 /// The keys a tooltip lists ([`crate::ui::blocks::Blocks::keys`]): a hint's chips, as on a button's paper.
 pub(super) fn key_chips(_: &Ui, parts: &[String]) -> El {
-    chips(parts, Keys { chip: red(), ink: white() }, 1.0)
+    chips(parts, Keys { chip: red(), ink: white() }, 1.25)
 }
 
 /// Each key on its own chip, in another of the three faces, turned a little either way.
