@@ -16,7 +16,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::undo::{Arrival, Command, Do, Holds, Observed, Part, StepPhase, Tally, What, view};
+use ::undo::{Arrival, Command, Do, Holds, Observed, Part, Step, StepPhase, Tally, What, view};
 use proto::{Named, Priority, TorrentCommand, TorrentId, TorrentInfo, Unavailable, UndoAction, Undoable, Undone};
 use tokio::sync::oneshot;
 use tracing::warn;
@@ -856,10 +856,26 @@ impl Actor {
             self.refused(seq, id, reason);
             return;
         }
-        // The drive has just answered, so no slice of its grant is at a file any more: none is made beside the step.
-        if touches(&step.what, id).0.is_some_and(|action| action != proto::Action::Resume) {
-            self.grant_over(id);
+        let touched = touches(&step.what, id).0;
+        if touched.is_some_and(|action| action != proto::Action::Resume) || matches!(step.what, What::Undo { .. }) {
+            #[cfg(test)]
+            if let Some(before) = &self.hooks.before_grant_over {
+                before();
+                self.hooks.slice = None;
+            }
+            // An undo asks its drive itself.
+            if let Err(reason) = self.hold_grants(id)
+                && touched.is_some()
+            {
+                self.refused(seq, id, reason);
+                return;
+            }
         }
+        self.start_step(seq, id, step).await;
+        self.grants_again(id).await;
+    }
+
+    async fn start_step(&mut self, seq: u64, id: TorrentId, step: Step<Running, undo::Entry>) {
         match step.what {
             What::Action(parts) => match parts.get(&id) {
                 Some(Part::Doing(running)) => match running.doing.clone() {
@@ -916,6 +932,10 @@ impl Actor {
     /// the command came can be of a check that's over, with none of what it found.
     async fn start_leaving(&mut self, id: TorrentId, seq: u64) {
         self.poll_torrent(id).await;
+        #[cfg(test)]
+        if let Some(after) = &self.hooks.after_leaving_poll {
+            after();
+        }
         let now = self.listing_of(id, &BTreeMap::new(), None).map(|l| self.at_rest(id, l));
         self.log(seq, id, |running| running.listed = now.or(running.listed.take()));
     }

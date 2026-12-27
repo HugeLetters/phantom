@@ -1153,3 +1153,39 @@ async fn a_delete_of_every_file_tidies_the_torrents_folder_away() {
     assert_eq!(entries(&pack), None, "the folder went with the torrent");
     engine.stop().await;
 }
+
+/// Phantom quits as a Move to Trash runs: the stop waits for it and lets go of the file. The next start
+/// has nothing to check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quit_as_a_move_to_trash_runs_leaves_no_check() {
+    let dir = temp();
+    let trash = super::super::trash::Gate::default();
+    let _opens = OpensTrash(trash.clone());
+    let engine = engine_factory(dir.path(), super::super::files::Factory::default(), trash.clone()).await;
+    let source = valid_pack(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    super::super::trash::hold(&trash, true);
+    let _moving = engine.sent(id, TorrentCommand::TrashFiles { files: vec![0] }).await;
+    held_at_the_gate(&trash).await;
+    tokio::join!(engine.stop(), async {
+        stop_begun(&engine).await;
+        super::super::trash::hold(&trash, false);
+    });
+    drop(engine);
+    let data = dir.path().join("data");
+    let records = super::super::store::Store::load(&data, &data.join("session")).unwrap().records;
+    let flagged = records.iter().any(|r| r.id == id && r.phase.letting_go());
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _full = Opens(gate.clone());
+    gate.hold(true);
+    let factory = super::super::files::Factory::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
+    let engine = engine_factory(dir.path(), factory, Default::default()).await;
+    until(&engine, id, |s| matches!(s, Status::Seeding | Status::Checking)).await;
+    polls(&engine, 3).await;
+    let status = find(&engine, id).await.status;
+    gate.hold(false);
+    assert_eq!((flagged, status), (false, Status::Seeding), "its let-go still flagged, and what the next start does");
+    engine.stop().await;
+}

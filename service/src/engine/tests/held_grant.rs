@@ -1988,3 +1988,255 @@ async fn a_slow_drives_grant_measured() {
         engine.stop().await;
     }
 }
+
+/// An engine whose size checks come once an hour: only news and commands have a torrent looked at.
+async fn rarely_checking(dir: &Path, factory: Factory) -> Engine {
+    let config = Config {
+        data_dir: dir.join("data"),
+        download_dir: dir.join("downloads"),
+        listen_port: 0,
+        upnp: false,
+        offline: true,
+        size_check_every: Duration::from_secs(3600),
+        poll_every: super::super::POLL_EVERY,
+        trash: super::super::trash::into(dir.join("trash"), Default::default(), Default::default()),
+        speed_limits: Default::default(),
+        seeding: Default::default(),
+    };
+    let add_into: super::super::actor::AddInto =
+        Arc::new(|session, id, add, destination, factory| Box::pin(super::super::actor::add_into(session, id, add, destination, factory)));
+    Engine::start_with(config, add_into, factory, super::super::Probes::real()).await.unwrap()
+}
+
+fn cut_to_3(path: &Path) {
+    std::fs::OpenOptions::new().write(true).open(path).unwrap().set_len(3).unwrap();
+}
+
+/// The news of `path`, as the watcher tells it, handled; the watcher's own waited for too, if it comes.
+async fn told_of(engine: &Engine, path: &Path) {
+    let is = path.canonicalize().unwrap();
+    for _ in 0..60 {
+        let is = is.clone();
+        if engine.inspect(move |a| a.hooks.changed.iter().any(|c| c.canonicalize().is_ok_and(|c| c == is))).await {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let told = path.to_owned();
+    let _ = engine.send_later(move |_: tokio::sync::oneshot::Sender<()>| Message::FilesChanged(vec![told])).await;
+    engine.inspect(|_| ()).await;
+}
+
+/// A quick grant (one slice): a file it has opened is cut as it's at the next one, and the watcher says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn news_of_a_cut_during_a_one_slice_grant_is_not_lost() {
+    let dir = temp();
+    let gate = Arc::new(Gate::default());
+    let _opens = Opens(gate.clone());
+    let (armed, seen) = (Arc::new(AtomicBool::new(false)), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let (is_armed, held) = (armed.clone(), gate.clone());
+    let hook: super::super::storage::Hook = Arc::new(move |now| {
+        if now == At::Granting && is_armed.load(SeqCst) && seen.fetch_add(1, SeqCst) == 1 {
+            held.wait();
+        }
+    });
+    let engine = rarely_checking(dir.path(), Factory::new(Arc::new(super::super::files::init_in)).with_hook(hook)).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    until_actor(&engine, "paused", move |a| a.torrents[&id].stopped() && !a.torrents[&id].being_noted() && !a.torrents[&id].looks()).await;
+    let drive =
+        drives::silence(&downloads, drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(120) });
+    drive.answers(true);
+    let (path, was) = engine.inspect(move |a| (a.torrents[&id].record.paths()[0].clone(), a.torrents[&id].started)).await;
+    // Held here for longer than a slice lasts: still one slice.
+    engine.inspect(|a| a.hooks.slice = Some(Duration::from_secs(60))).await;
+    armed.store(true, SeqCst);
+    gate.hold(true);
+    let resumed = tokio::spawn(engine.command_later(id, TorrentCommand::Resume));
+    assert!(eventually(10, || gate.waiting()).await, "at its second file");
+    cut_to_3(&path);
+    told_of(&engine, &path).await;
+    gate.hold(false);
+    resumed.await.unwrap().unwrap();
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    assert_eq!(engine.inspect(move |a| a.torrents[&id].started).await, was, "it never ran");
+    engine.stop().await;
+}
+
+/// The look at the end of a long grant has passed a file as it's cut, and the watcher says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn news_of_a_cut_during_the_look_at_a_grants_end_is_not_lost() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let (armed, seen) = (Arc::new(AtomicBool::new(false)), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let last = Arc::new(AtomicBool::new(false));
+    let drive: Arc<std::sync::Mutex<Option<drives::Silence>>> = Arc::default();
+    let (is_armed, at_last, slows) = (armed.clone(), last.clone(), drive.clone());
+    let hook: super::super::storage::Hook = Arc::new(move |now| {
+        if now == At::Granting && is_armed.load(SeqCst) && seen.fetch_add(1, SeqCst) == 2 {
+            slows.lock().unwrap().as_ref().unwrap().slow(Duration::from_millis(400));
+            at_last.store(true, SeqCst);
+        }
+    });
+    let engine = rarely_checking(dir.path(), Factory::new(Arc::new(super::super::files::init_in)).with_hook(hook)).await;
+    let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    until_actor(&engine, "paused", move |a| a.torrents[&id].stopped() && !a.torrents[&id].being_noted() && !a.torrents[&id].looks()).await;
+    let silence =
+        drives::silence(&downloads, drives::Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(120) });
+    silence.answers(true);
+    *drive.lock().unwrap() = Some(silence);
+    let looks = || drive.lock().unwrap().as_ref().unwrap().looks();
+    let (path, was) = engine
+        .inspect(move |a| {
+            a.hooks.slice = Some(Duration::ZERO);
+            (a.torrents[&id].record.paths()[0].clone(), a.torrents[&id].started)
+        })
+        .await;
+    armed.store(true, SeqCst);
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    assert!(eventually(10, || last.load(SeqCst)).await, "its last file");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let base = looks();
+    assert!(eventually(10, || looks() >= base + 2).await, "the look is past its first file");
+    drive.lock().unwrap().as_ref().unwrap().answers(false);
+    assert!(eventually(10, || drive.lock().unwrap().as_ref().unwrap().held() > 0).await, "held at the second");
+    assert_eq!(looks(), base + 2);
+    assert!(engine.inspect(move |a| a.torrents[&id].looks() && a.torrents[&id].started == was).await, "the look at the end");
+    cut_to_3(&path);
+    told_of(&engine, &path).await;
+    drive.lock().unwrap().as_ref().unwrap().slow(Duration::ZERO);
+    drive.lock().unwrap().as_ref().unwrap().answers(true);
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    engine.stop().await;
+}
+
+/// `f1` is set Normal as its torrent runs, and its slice waits behind others' on the drive; `f2` is set Normal
+/// meanwhile. Each is to be granted before librqbit is given it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_set_normal_during_anothers_grant_is_granted_too() {
+    let dir = temp();
+    let swarm = Swarm::start(dir.path()).await;
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, swarm.source(), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    runs_with_the_first(&engine, id, 3).await;
+    settled(&engine).await;
+    // Slices of other torrents that start there: 4 s of them.
+    for _ in 0..40 {
+        drives::tell_behind(&downloads, || std::thread::sleep(Duration::from_millis(100)));
+    }
+    let set = |file| TorrentCommand::SetPriority { files: vec![file], priority: Priority::Normal };
+    engine.command(id, set(1)).await.unwrap();
+    let early = engine.inspect(move |a| a.torrents[&id].chosen_running).await;
+    engine.command(id, set(2)).await.unwrap();
+    let handed = engine.inspect(move |a| a.torrents[&id].chosen_running).await;
+    assert_eq!((early, handed), (0, 0), "neither is handed yet");
+    until_actor(&engine, "librqbit gets all three", move |a| a.torrents[&id].lib.torrent().is_some_and(|h| h.gets().len() == 3)).await;
+    settled(&engine).await;
+    let open = engine
+        .inspect(move |a| {
+            let mut open = Vec::new();
+            a.factory.storage().torrent(&a.torrents[&id].record.info_hash).slots.each(|_, _, file| {
+                open.push(matches!(&*file.read().unwrap(), super::super::slots::Opened::Open(_)));
+            });
+            open
+        })
+        .await;
+    let _ = swarm.open.send(());
+    until(&engine, id, |s| *s == Status::Seeding).await;
+    settled(&engine).await;
+    let on_disk = swarm.read(&downloads.join("pack"));
+    let whole: Vec<bool> = swarm.files.iter().map(|(name, bytes)| on_disk.get(name) == Some(bytes)).collect();
+    assert_eq!((open, whole), (vec![true; 3], vec![true; 3]), "granted, and on disk as it says Seeding");
+    engine.stop().await;
+}
+
+/// A Delete begins as its torrent's slice, that waited behind others, makes a file. `before_grant_over` stands for the
+/// moment between the drive's answer and the give-up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_beside_a_slice_that_waited_its_turn_leaves_nothing() {
+    let dir = temp();
+    let made = Arc::new(Gate::default());
+    let _opens = Opens(made.clone());
+    let engine = engine_gated_at(dir.path(), At::Made, &made).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, torrent_of(3), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    settled(&engine).await;
+    made.hold(true);
+    for _ in 0..20 {
+        drives::tell_behind(&downloads, || std::thread::sleep(Duration::from_millis(100)));
+    }
+    let at = made.clone();
+    let at_a_file = Arc::new(AtomicBool::new(false));
+    let reached = at_a_file.clone();
+    engine
+        .inspect(move |a| {
+            a.hooks.before_grant_over = Some(Arc::new(move || {
+                let until = std::time::Instant::now() + Duration::from_secs(10);
+                while !at.waiting() && std::time::Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                reached.store(at.waiting(), SeqCst);
+                let at = at.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(300));
+                    at.hold(false);
+                });
+            }))
+        })
+        .await;
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    let deleted = tokio::time::timeout(Duration::from_secs(15), engine.command(id, TorrentCommand::Delete)).await;
+    made.hold(false);
+    assert!(matches!(deleted, Ok(Ok(()))), "{deleted:?}");
+    assert!(at_a_file.load(SeqCst), "the grant was given up with its slice at a file");
+    assert!(eventually(10, || drives::ask(&downloads, || ()).is_ok()).await);
+    assert_eq!(in_pack(&downloads.join("pack")), [], "left behind a Delete");
+    engine.stop().await;
+}
+
+/// A Delete comes between two slices of a start. Its first poll (`start_leaving`) began the grant again, and that slice
+/// made a file no note named as the Delete decided which are the torrent's. `after_leaving_poll` only has the actor wait
+/// there for what the drive was told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_begins_no_grant_again_and_leaves_nothing() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, torrent_of(4), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    settled(&engine).await;
+    let (at, polled) = (downloads.clone(), Arc::new(AtomicBool::new(false)));
+    let polls = polled.clone();
+    let between = engine
+        .inspect(move |a| {
+            a.hooks.slice = Some(Duration::ZERO);
+            // From then on a slice is as long as ever.
+            a.hooks.before_grant_over = Some(Arc::new(|| ()));
+            a.hooks.after_leaving_poll = Some(Arc::new(move || {
+                let (over, done) = std::sync::mpsc::channel();
+                drives::tell_behind(&at, move || drop(over.send(())));
+                polls.store(done.recv_timeout(Duration::from_secs(10)).is_ok(), SeqCst);
+            }));
+            a.hooks.between_grants.clone()
+        })
+        .await;
+    between.hold(true);
+    let between = Opens(between);
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    assert!(eventually(10, || between.0.waiting()).await, "between two slices");
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    between.0.hold(false);
+    assert!(polled.load(SeqCst), "the drive's thread is waited for");
+    let (over, done) = tokio::sync::oneshot::channel();
+    drives::tell_behind(&downloads, move || drop(over.send(())));
+    done.await.unwrap();
+    assert_eq!(in_pack(&downloads.join("pack")), [], "left behind a Delete");
+    engine.stop().await;
+}

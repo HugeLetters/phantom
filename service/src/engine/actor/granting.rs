@@ -8,13 +8,14 @@
 //! ```text
 //! none -----a start, or files to get as it runs--> Asked: a slice is the drive's to answer, whenever that is
 //! Asked ----Message::GrantOn--> Answered: gone on from in that turn, if the torrent's still to start, or to get them
-//! Answered -files left--> Asked, the next slice
-//!          -all granted, by one slice that took no longer than a drive is waited for--> none, and it runs
+//! Answered -files left, or set Normal since--> Asked, the next slice
+//!          -all granted, by one slice that took no longer than a drive is waited for, no news of them--> none, and it runs
 //!          -all granted, else--> Looks: at them all as they are now, before librqbit may write (`looking.rs`)
 //!          -a file refused, or its destination gone--> none: decided on (`Actor::grant_ended`)
 //! Looks ----a look begun since is over, and changes nothing--> Looked: none in that turn, and it runs
 //! any ------it isn't to start, or to get them, any more--> none, or GivenUp while its slice may still be at a file
 //! GivenUp --Message::GrantOn--> none
+//! any ------a step on its files starts--> Held, and none once that has started, in the same turn
 //! ```
 //!
 //! While a slice is asked, nothing starts the torrent or hands it a file (the gate says `Waits`), and nothing is
@@ -37,7 +38,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use lifecycle::{Broke, Event, Observation};
-use proto::TorrentId;
+use proto::{TorrentId, Unavailable};
 use tokio::sync::oneshot;
 use tracing::warn;
 
@@ -55,15 +56,17 @@ pub(in super::super) struct Grant {
     /// Given up as this is dropped: what's still at it on the drive's thread makes nothing more. A slice has a clone till
     /// it's over.
     asked: Arc<Asked>,
+    /// The files its last slice was asked for.
+    files: BTreeSet<usize>,
     stage: Stage,
-    /// Other messages were handled for more than a slice since it began: a look at its files is due as it ends.
+    /// A look at its files is due as it ends: it took more than a slice, or there was news of them meanwhile.
     long: bool,
 }
 
 /// How far a grant is.
 enum Stage {
-    /// A slice of these files is asked of the drive.
-    Asked(BTreeSet<usize>),
+    /// A slice is asked of the drive.
+    Asked,
     /// Its slice answered: [`Actor::grant`] goes on from it in this turn.
     Answered(Slice),
     /// Every file is granted, and a look at them all is to come.
@@ -72,28 +75,39 @@ enum Stage {
     Looked,
     /// It isn't wanted any more, and its slice may still be at a file.
     GivenUp,
+    /// No slice is asked: a step on the torrent's files starts, in this turn, and none begins beside it.
+    Held,
 }
 
 impl Grant {
+    fn at(stage: Stage) -> Self {
+        Self { job: Job::new().0, asked: Arc::default(), files: BTreeSet::new(), stage, long: false }
+    }
+
     /// Whether it's not to go on in this turn: nothing starts the torrent meanwhile.
     pub(super) fn waits(&self) -> bool {
-        matches!(self.stage, Stage::Asked(_) | Stage::Looks | Stage::GivenUp)
+        matches!(self.stage, Stage::Asked | Stage::Looks | Stage::GivenUp | Stage::Held)
     }
 
     /// Whether its files are being made or opened: nothing is decided on what a look finds of them.
     pub(super) fn at_files(&self) -> bool {
-        !matches!(self.stage, Stage::Looks | Stage::Looked)
+        !matches!(self.stage, Stage::Looks | Stage::Looked | Stage::Held)
     }
 
     /// Whether its slice was asked for a file the torrent gets no more (`gets` being those it does):
     /// it would make one set Off since.
     pub(super) fn outdated(&self, gets: &BTreeSet<usize>) -> bool {
-        matches!(&self.stage, Stage::Asked(files) if !files.is_subset(gets))
+        matches!(self.stage, Stage::Asked) && !self.files.is_subset(gets)
     }
 
     /// Whether a slice of it is still the drive's.
     fn at_drive(&self) -> bool {
         Arc::strong_count(&self.asked) > 1
+    }
+
+    /// Its files changed, a person's doing maybe, and a slice may have looked at them before.
+    pub(super) fn news(&mut self) {
+        self.long = true;
     }
 
     /// The look at its files is over, if it waited for one.
@@ -134,9 +148,9 @@ pub(in super::super) struct Slice {
 }
 
 impl Slice {
-    /// Whether the grant ends with it: nothing is left, or a file was refused.
-    fn ends(&self) -> bool {
-        self.all || self.away || !self.so_far.refused.is_empty()
+    /// Whether the grant ends with it, whatever is left: a file was refused.
+    fn refuses(&self) -> bool {
+        self.away || !self.so_far.refused.is_empty()
     }
 }
 
@@ -159,21 +173,27 @@ impl Actor {
             None => {
                 // What a look would find of files still to be made isn't what they are.
                 torrent.look_over();
-                let grant = Grant { job: Job::new().0, asked: Arc::default(), stage: Stage::GivenUp, long: false };
-                (grant, Granted::default())
+                (Grant::at(Stage::GivenUp), Granted::default())
             }
             Some(mut grant) => match std::mem::replace(&mut grant.stage, Stage::GivenUp) {
-                Stage::Answered(slice) if slice.ends() => return self.grant_ended(id, grant, slice).await,
-                Stage::Answered(slice) => {
+                // One set Normal since its slice was asked for is to be granted too, before librqbit gets any.
+                Stage::Answered(slice) if slice.refuses() || (slice.all && files.is_subset(&grant.files)) => {
+                    return self.grant_ended(id, grant, slice).await;
+                }
+                Stage::Answered(mut slice) => {
                     grant.long = true;
+                    if !files.is_subset(&grant.files) {
+                        slice.so_far.widen();
+                    }
                     (grant, slice.so_far)
                 }
+                Stage::Looked if !files.is_subset(&grant.files) => (grant, Granted::default()),
                 Stage::Looked => {
                     // It runs: its files are kept open.
                     self.factory.storage().wake(&torrent.record.info_hash);
                     return Ok(true);
                 }
-                waits @ (Stage::Asked(_) | Stage::Looks | Stage::GivenUp) => {
+                waits @ (Stage::Asked | Stage::Looks | Stage::GivenUp | Stage::Held) => {
                     grant.stage = waits;
                     torrent.granting = Some(grant);
                     return Ok(false);
@@ -181,7 +201,7 @@ impl Actor {
             },
         };
         let (job, ticket) = Job::new();
-        (grant.job, grant.stage) = (job, Stage::Asked(files.clone()));
+        (grant.job, grant.files, grant.stage) = (job, files.clone(), Stage::Asked);
         let asked = grant.asked.clone();
         torrent.granting = Some(grant);
         self.ask_slice(id, handle, files.clone(), so_far, asked, ticket);
@@ -254,7 +274,7 @@ impl Actor {
     pub(super) fn drop_grant(&mut self, id: TorrentId) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Some(grant) = &mut torrent.granting else { return };
-        if matches!(grant.stage, Stage::GivenUp) && grant.at_drive() {
+        if matches!(grant.stage, Stage::Held) || (matches!(grant.stage, Stage::GivenUp) && grant.at_drive()) {
             return;
         }
         grant.asked.give_up();
@@ -266,13 +286,30 @@ impl Actor {
         self.rest_granted(id);
     }
 
-    /// [`Actor::drop_grant`], its drive having answered since, so its slice is over: another may begin.
-    pub(super) fn grant_over(&mut self, id: TorrentId) {
+    /// A step on torrent `id`'s files starts: its grant is given up, and none begins till [`Actor::grants_again`], as a slice
+    /// would make files beside the step. Why not, if its drive doesn't answer: a slice may be at a file.
+    pub(super) fn hold_grants(&mut self, id: TorrentId) -> Result<(), Unavailable> {
         self.drop_grant(id);
-        if let Some(torrent) = self.torrents.get_mut(&id) {
-            torrent.granting = None;
+        // Asked once it's given up: a slice before the question is over by its answer, and one after makes nothing.
+        if self.torrents.get(&id).is_some_and(|t| t.granting.is_some())
+            && let Some(reason) = self.silent(id)
+        {
+            return Err(reason);
         }
         self.note_made(id);
+        if let Some(torrent) = self.torrents.get_mut(&id) {
+            torrent.granting = Some(Grant::at(Stage::Held));
+        }
+        Ok(())
+    }
+
+    /// The step that [held](Actor::hold_grants) torrent `id`'s grants has started: what it left to start does.
+    pub(super) async fn grants_again(&mut self, id: TorrentId) {
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        let held = torrent.granting.take_if(|grant| matches!(grant.stage, Stage::Held));
+        if held.is_some() && self.start_put_off(id) {
+            self.poll_torrent(id).await;
+        }
     }
 
     /// Has the files of torrent `id` let go of, unless it runs: its grant opened some, and it isn't to run.

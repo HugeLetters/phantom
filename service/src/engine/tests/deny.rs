@@ -978,7 +978,9 @@ async fn a_file_put_back_while_the_check_before_runs_keeps_its_note() {
     until(&engine, id, |s| *s != Status::Checking).await;
     settled(&engine).await;
     // Its time is kept once it's settled, whenever that is.
-    let note = |notes: &std::collections::BTreeMap<usize, super::super::notes::Note>| notes.get(&ia).map(|n| (n.file, n.why));
+    let note = |notes: &std::collections::BTreeMap<usize, super::super::notes::Note>| {
+        notes.get(&ia).map(|n| (n.file, n.why, n.kept.map(|kept| kept.len)))
+    };
     assert_eq!(note(&notes(&engine, id).await), note(&made), "a.bin keeps its note");
     engine.command(id, TorrentCommand::Check).await.unwrap();
     until(&engine, id, |s| *s != Status::Checking).await;

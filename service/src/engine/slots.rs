@@ -577,6 +577,11 @@ pub(super) struct Granted {
 }
 
 impl Granted {
+    /// Files are asked for that no slice was asked for before: a note of theirs is looked at too.
+    pub fn widen(&mut self) {
+        self.looked = None;
+    }
+
     /// Whether file `index` was looked at, or granted, by a slice before.
     fn seen(&self, index: usize) -> bool {
         self.done.contains(&index) || self.looked.is_some_and(|looked| index <= looked)

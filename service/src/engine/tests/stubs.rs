@@ -725,3 +725,36 @@ async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
     assert!(!own[iu].exists() && !own[il].exists(), "nothing at their paths: {own:?}");
     engine.stop().await;
 }
+
+/// Phantom quits just after a stub got its part of a shared piece, before the next size check. Nobody
+/// touched a file, so the next start has nothing to check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quit_just_after_a_stub_is_made_leaves_no_check() {
+    let dir = temp();
+    let trash = || super::super::trash::into(dir.path().join("trash"), Default::default(), Default::default());
+    let every = Duration::from_secs(4);
+    let engine = engine_with_trash(dir.path(), every, trash()).await;
+    let Pack { _seeder: _kept, engine, id, readme, bytes: (torrents, _), .. } = pack_on(engine, dir.path()).await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![readme] }).await.unwrap();
+    let checks = engine.inspect(|a| a.size_checks).await;
+    until_actor(&engine, "stubbed", move |a| a.torrents[&id].record.stubs.contains(&readme)).await;
+    until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
+    until(&engine, id, |s| *s == Status::Seeding).await;
+    let before = engine.inspect(move |a| (a.size_checks, a.torrents[&id].record.notes.get(&readme).copied())).await;
+    engine.stop().await;
+    drop(engine);
+    let data = dir.path().join("data");
+    let records = super::super::store::Store::load(&data, &data.join("session")).unwrap().records;
+    let note = records.iter().find(|r| r.id == id).unwrap().notes.get(&readme).copied();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _full = Opens(gate.clone());
+    gate.hold(true);
+    let factory = super::super::files::Factory::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
+    let engine = engine_factory(dir.path(), factory).await;
+    until(&engine, id, |s| matches!(s, Status::Seeding | Status::Checking)).await;
+    polls(&engine, 3).await;
+    let status = find(&engine, id).await.status;
+    gate.hold(false);
+    assert_eq!(status, Status::Seeding, "size checks {checks}, then {before:?}; its stub's note at the quit: {note:?}");
+    engine.stop().await;
+}

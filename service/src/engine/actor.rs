@@ -1207,6 +1207,11 @@ impl Actor {
         for id in self.torrents.keys().copied().collect::<Vec<_>>() {
             self.note_made(id);
         }
+        // One back without the pieces it let go of, but for its files being opened: nothing of the let-go is left to do.
+        let back = |t: &Torrent| matches!(t.lib, lib::Lib::Opening(_)) && t.record.phase.letting_go() && t.lifecycle.phase == Phase::Ready;
+        for id in self.torrents.iter().filter(|(_, t)| back(t)).map(|(id, _)| *id).collect::<Vec<_>>() {
+            self.let_go_ended(id);
+        }
         let mut running = Vec::new();
         // The files librqbit may have written since their notes were kept: kept again once it's stopped.
         let wrote: Vec<(TorrentId, BTreeSet<usize>)> =
@@ -2028,12 +2033,15 @@ impl Actor {
         let ids: Vec<TorrentId> = self
             .torrents
             .iter()
-            // Not while its files are granted, those just made coming back here: the grant's end looks (#1407).
-            .filter(|(_, t)| t.granting.is_none())
             .filter(|(_, t)| t.record.location().is_some_and(|l| changed.iter().any(|c| files::touches(c, &l))))
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
+            // While its files are granted, those just made come back here too: the grant's end looks (#1407).
+            if let Some(grant) = self.torrents.get_mut(&id).and_then(|t| t.granting.as_mut()).filter(|grant| grant.at_files()) {
+                grant.news();
+                continue;
+            }
             self.size_check_regularly(id, true).await;
         }
     }
