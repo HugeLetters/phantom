@@ -41,7 +41,7 @@ large_enum_variant = "allow"
 # add waits for none of a drive's places (#1407), a peer that resets before it's accepted doesn't
 # stop accepting for 10 s (#1475), and a torrent taken out waits for its check's save (#1510).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "8e372bdc987a68e082e30089813a2f02e168299e" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "91f8796263f0881fe2e0b30d567a48e6d329d85e" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,
