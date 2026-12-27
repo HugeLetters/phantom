@@ -2659,9 +2659,9 @@ fn check_themes(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo]) {
         assert_eq!(text_of(els, "save-as-replace-ask"), format!("Replace {name}?"));
     }
     let refused = m.name_refused.as_ref().filter(|(text, _)| matches!(&m.save_as, Some((typed, None)) if typed == text));
-    assert_eq!(rt.find("save-as-refused").is_some(), refused.is_some(), "the name's refusal shows until its text changes");
+    assert_eq!(rt.find("save-as-note-content").is_some(), refused.is_some(), "the name's refusal shows until its text changes");
     if let Some((_, why)) = refused {
-        assert_eq!(&text_of(els, "save-as-refused"), why);
+        assert_eq!(texts_of(els, "save-as-note-content"), std::slice::from_ref(why));
     }
 }
 
@@ -4104,6 +4104,96 @@ fn deleting_the_last_saved_theme_keeps_the_focus_and_the_scroll_in_the_page() {
     d.settings.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
     d.settle();
     assert!(focused(&d).contains("/active-light/"), "{}", focused(&d));
+}
+
+/// The pointer moved to `key` and pressed, as a mouse does it. A press with no move before it, as
+/// [`press`] makes, leaves Phantom Thieves' field unfocused after Save (#1490).
+fn click(d: &mut Desk, key: &str) {
+    let (x, y) = d.settings.find(key).unwrap_or_else(|| panic!("no {key:?}"));
+    d.settings.pointer_move(x, y);
+    d.settings.frame(FRAME);
+    d.settings.pointer_down(x, y);
+    d.settings.pointer_up(x, y);
+}
+
+/// In every style, a blank theme name is refused in a tooltip under the name field, as Rename's is:
+/// nothing on the page moves, the field keeps the focus (Return, or Save pressed) and takes the next
+/// press on it, the tooltip covers neither the field, Cancel nor Save and stays in the window,
+/// with the field at the window's bottom edge too, screen readers hear it, and it goes with the text.
+#[test]
+fn in_every_style_a_blank_theme_name_is_refused_in_a_tooltip_under_its_field() {
+    for style in crate::style::styles().iter().chain(crate::style::begun()).copied() {
+        for (size, at_the_edge, by_return) in
+            [((640.0, 320.0), false, true), ((640.0, 320.0), true, false), ((960.0, 600.0), false, false), ((960.0, 600.0), true, true)]
+        {
+            let id = format!("{} at {size:?}, edge {at_the_edge}, Return {by_return}", style.id());
+            let mut d = appearance_tab_saving(&["Night", "Dusk", "Dawn", "Noon"]);
+            for half in Appearance::BOTH {
+                d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(style));
+            }
+            d.settings.set_viewport(size, 2.0);
+            d.wait(1.0);
+            d.settle();
+            press(&mut d, "save-as-open");
+            type_into(&mut d, "save-as-field", " ");
+            let rect = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{id}: {key}"));
+            let mut size = size;
+            if at_the_edge {
+                // A window that ends right under the field.
+                let [_, y, _, h] = rect(&d, "save-as-field");
+                size.1 = y + h + 4.0;
+                d.settings.set_viewport(size, 2.0);
+                d.wait(1.0);
+                d.settle();
+            }
+            let page = |d: &Desk| ["save-as", "save-as-field", "save-as-save", "preset-0", "zoom"].map(|key| rect(d, key));
+            let before = page(&d);
+            if by_return {
+                d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+            } else {
+                click(&mut d, "save-as-save");
+            }
+            d.wait(1.0);
+            d.settle();
+            assert_eq!(page(&d), before, "{id}: nothing moves as the name is refused");
+            let under = |d: &Desk| {
+                let (field, note) = (rect(d, "save-as-field"), rect(d, "save-as-note-content"));
+                [note[0] - field[0], note[1] - field[1]]
+            };
+            let note = rect(&d, "save-as-note-content");
+            assert_eq!(texts_in(&d.settings, "save-as-note-content"), ["A theme needs a name"], "{id}");
+            // Under them, or over them with no room below: at most their edges, which a look's tilted
+            // boxes and Phantom Thieves' torn slip reach by a few points.
+            for key in ["save-as-field", "save-as-close", "save-as-save"] {
+                let [x, y, w, h] = rect(&d, key);
+                let clear = !super::generated::overlaps(note, [x, y + 5.0, w, h - 10.0]);
+                assert!(clear, "{id}: {note:?} covers {key}");
+            }
+            assert!(note[0] >= 0.0 && note[1] >= 0.0 && note[0] + note[2] <= size.0 && note[1] + note[3] <= size.1, "{id}: {note:?}");
+            assert!(d.settings.accessibility_json().to_string().contains("A theme needs a name"), "{id}: heard");
+            let focused = |d: &Desk| d.settings.state.sheet.as_ref().unwrap().save_as.as_ref().unwrap().name.focused;
+            assert!(focused(&d), "{id}: the field keeps the focus");
+            // The page scrolled, the note goes with the field.
+            if !at_the_edge {
+                let (held, at) = (under(&d), rect(&d, "save-as-field"));
+                d.settings.wheel(size.0 / 2.0, size.1 / 2.0, -30.0);
+                d.wait(1.0);
+                d.settle();
+                assert_eq!(under(&d), held, "{id}: under the field still, scrolled from {at:?}");
+            }
+            // The first press on the field leaves it focused, and what's typed lands in it.
+            click(&mut d, "save-as-field");
+            d.settle();
+            assert!(focused(&d), "{id}: focused after a press");
+            d.settings.key(select_all());
+            d.settings.paste("Day");
+            d.wait(1.0);
+            d.settle();
+            let text = d.settings.state.sheet.as_ref().unwrap().save_as.as_ref().unwrap().name.text.clone();
+            assert_eq!(text, "Day", "{id}: typed over");
+            assert!(d.settings.find("save-as-note-content").is_none(), "{id}: the note goes with the text");
+        }
+    }
 }
 
 /// A chip's in-use outline reaches [`crate::ui::CHIP_REACH`] beyond it: neighbouring chips' outlines

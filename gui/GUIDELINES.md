@@ -147,7 +147,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `gui/src/tests/band.rs`.
 - **A tooltip is neutral**, the same in Light and Dark, never the error color (`ui/popover.rs`). The one
   exception is the small error icon before the text of a note about text that isn't allowed (Add's link,
-  a name in Rename, Move/Place, New Folder, a file's Rename…, a Settings value under its label): one
+  a name in Rename, Move/Place, New Folder, a file's Rename…, Save as…'s theme name, a Settings value under its label): one
   block, `Ui::refusal` (`refusal_line` without its surface), for all of them;
   the text keeps its color, the field no error outline. Enforced: the `…-note-icon` checks in
   `gui/src/tests.rs`, `tests/renaming.rs`, `tests/placing.rs` and `tests/settings.rs`.

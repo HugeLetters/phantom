@@ -70,7 +70,13 @@ pub fn save(s: &mut SettingsWindow, tx: &mut Tx) {
     let Some(sheet) = &mut s.sheet else { return };
     let Some(text) = sheet.save_as.as_ref().map(|a| a.name.text.clone()) else { return };
     match s.saved.new_name(&text) {
-        Err(NameProblem::Blank) => sheet.refuse(Row::ThemeName, display::settings::theme_name_blank()),
+        // The field keeps the focus, Save pressed too, as Return leaves it (#1490).
+        Err(NameProblem::Blank) => {
+            sheet.refuse(Row::ThemeName, display::settings::theme_name_blank());
+            if let Some(save_as) = &mut sheet.save_as {
+                save_as.name.focused = true;
+            }
+        }
         // The question's Replace takes the focus.
         Err(NameProblem::Taken(name)) => {
             if let Some(save_as) = &mut sheet.save_as {
