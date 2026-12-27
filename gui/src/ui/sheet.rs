@@ -34,6 +34,7 @@ use super::ground::{Ground, marked};
 use super::page_cut::{BODY, PageRoom};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
+use crate::style::Sides;
 
 /// How big a chip is, square.
 const CHIP: f32 = 22.0;
@@ -586,13 +587,23 @@ impl Ui {
     /// [`crate::style::Spacing::card_gap`] where it has one: `rows` are built for
     /// [`Ground::Panel`].
     pub fn card<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R) -> El {
+        self.card_of(key, rows, false)
+    }
+
+    /// [`Ui::card`] whose first row is a head and the others hang under it, by the look's
+    /// [`crate::style::Spacing::under_head`]. Rows that are equals go in a [`Ui::card`].
+    pub fn headed_card<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R) -> El {
+        self.card_of(key, rows, true)
+    }
+
+    fn card_of<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R, headed: bool) -> El {
         let ui = self.on(Ground::Panel);
         // On a page whose rows are cut off in the look's shape, the keyboard brings the whole row into view, not
         // only its control.
         let whole = self.cuts_page() && self.ground() == Ground::Main;
         let rows =
             rows(&ui).into_iter().enumerate().map(|(i, r)| (if whole { whole_in_view(format!("{key}-row-{i}"), r) } else { r }, false));
-        ui.card_with_headers(key, rows)
+        ui.card_of_lines(key, rows, headed)
     }
 
     /// [`Ui::card`] whose lines may be headers (`(line, true)`): a section's or a group's, with no
@@ -601,8 +612,15 @@ impl Ui {
     /// It's this look's own card wherever it stands: in a theme's editor, a half's stands on the sheet. Its
     /// lines are built for [`Ground::Panel`], a theme's editor's half being one.
     pub fn card_with_headers(&self, key: &str, lines: impl IntoIterator<Item = (El, bool)>) -> El {
+        self.card_of_lines(key, lines, false)
+    }
+
+    /// `headed`: the lines after the first hang under it.
+    fn card_of_lines(&self, key: &str, lines: impl IntoIterator<Item = (El, bool)>, headed: bool) -> El {
         let k = &self.k;
         let lines: Vec<(El, bool)> = lines.into_iter().collect();
+        let (count, room) = (lines.len(), self.spacing.under_head);
+        let as_one = headed && room != Sides::default();
         let (first, last) = (lines.first().is_some_and(|l| l.1), lines.last().is_some_and(|l| l.1));
         // A header sits on a band of the window's color across the whole card, as in the one-style
         // layout ([`Ui::halves_card`]); rows keep the card's padding.
@@ -615,14 +633,23 @@ impl Ui {
             if header {
                 card = card.child(col().w_full().px(self.spacing.s2).fill(k.c.page).child(line));
             } else {
-                if !header_before {
+                if !header_before && !as_one {
                     card = card.child(match self.spacing.card_gap {
                         gap if gap > 0.0 => el().w_full().h(gap).a11y_hidden(),
                         _ => col().w_full().px(self.spacing.s2).child(el().h(1.0).mx(self.spacing.s4).fill(k.c.border_weak).a11y_hidden()),
                     });
                 }
                 let row = col().w_full().px(self.spacing.s2).child(line);
-                card = card.child(self.backdrop(&format!("{key}-{i}"), Backing::Row, false, row));
+                let (row, backing) = if headed && i > 0 {
+                    let (first, last) = (i == 1, i + 1 == count);
+                    let row = row.pl(self.spacing.s2 + room.left).pr(self.spacing.s2 + room.right);
+                    let row = row.pt(if first { room.top } else { 0.0 }).pb(if last { room.bottom } else { 0.0 });
+                    (row, Backing::UnderHead { first, last })
+                } else {
+                    (row, Backing::Row)
+                };
+                let row = self.backdrop(&format!("{key}-{i}"), backing, false, row);
+                card = card.child(if as_one && i == 0 { row.paint_order(1) } else { row });
             }
             header_before = header;
         }

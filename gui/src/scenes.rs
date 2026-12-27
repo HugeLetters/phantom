@@ -1619,6 +1619,9 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         settings_scene(s, Tab::Appearance, demo_settings(false));
         in_thieves(&s.looks);
     }),
+    // The saved themes on their field under the current one's row (#1012): three, and more than fit.
+    ("thieves-settings-themes", |s| thieves_themes(s, 3)),
+    ("thieves-settings-themes-12", |s| thieves_themes(s, 12)),
     // Its own sheet, with its one setting (#1439).
     ("thieves-settings-theme", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
@@ -2446,6 +2449,32 @@ fn demo_themes() -> Vec<saved::SavedTheme> {
     [("System", fresh), ("Night", night)]
         .map(|(name, theme)| saved::SavedTheme { name: saved::Name::parse(name).expect("a name"), theme })
         .to_vec()
+}
+
+/// Settings' Appearance in Phantom Thieves with `count` saved themes, the first of them the current one.
+fn thieves_themes(s: &mut SettingsWindow, count: usize) {
+    settings_scene(s, Tab::Appearance, demo_settings(false));
+    in_thieves(&s.looks);
+    let current = s.looks.borrow().theme().clone();
+    let [fresh, night] = <[_; 2]>::try_from(demo_themes()).unwrap_or_else(|_| unreachable!("two")).map(|saved| saved.theme);
+    let saved = [
+        ("Persona 5", &current),
+        ("Default", &fresh),
+        ("Night", &night),
+        ("Evening", &night),
+        ("Paper", &fresh),
+        ("Dark Hour", &night),
+        ("Low light", &fresh),
+        ("Reading", &night),
+        ("Film night", &fresh),
+        ("Contrast", &night),
+        ("Winter", &fresh),
+        ("Sunday", &night),
+    ];
+    let saved = saved.into_iter().take(count);
+    s.saved.set(
+        saved.map(|(name, theme)| saved::SavedTheme { name: saved::Name::parse(name).expect("a name"), theme: theme.clone() }).collect(),
+    );
 }
 
 /// Phantom Thieves in both halves (#1012).
