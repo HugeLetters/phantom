@@ -315,6 +315,10 @@ The list is laid out as it is now from the first frame; `gui/src/views/row_motio
 same way as the pane, and draws one that left as a picture over the list. What came and went is the difference between two
 snapshots of one connection (`Listed`), so a sort, a scroll or a reconnect can't set it off.
 
+**A style's faces** (`Style::fonts`) are font files built into the app. The two windows hand every style's to Rune's text
+engine before their first frame (`style::add_fonts`), headless runs too, so no window names a style to have them. A style
+with none sets its text in the faces Rune and the system have.
+
 **Springs without the view.** A highlight's springs are stepped by the window's poll (`Ui::moves`), and
 what they move is drawn at paint or laid out again by Rune, so a hover builds the view once and not for
 each of its frames (100 torrents: 21.0 → 3.5 ms a frame). A padding can't be laid out that way, so a row

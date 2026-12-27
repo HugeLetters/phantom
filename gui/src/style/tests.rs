@@ -307,6 +307,21 @@ fn every_style_is_well_formed() {
     }
 }
 
+/// Each file a style bundles is a face Rune reads: one it can't is left out in silence.
+#[test]
+fn every_styles_fonts_load() {
+    let mut rt =
+        rune::Runtime::new((), |_: &(), _: &mut rune::Cx<()>| rune::el(), (100.0, 100.0), rune::Env { system_dark: true, scale: 1.0 });
+    let mut loaded = 0;
+    for style in styles().iter().chain(begun()) {
+        for (i, file) in style.fonts().iter().enumerate() {
+            assert!(!rt.add_font(*file).is_empty(), "{}'s font {i}", style.id());
+            loaded += 1;
+        }
+    }
+    assert!(loaded > 0, "a style has some");
+}
+
 proptest! {
     /// Every style's App icon, whatever its settings, is one that ships, so Follow style always
     /// shows it.

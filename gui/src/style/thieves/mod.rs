@@ -112,6 +112,10 @@ impl Style for Thieves {
         Some(palette::icon_ghost(half))
     }
 
+    fn fonts(&self) -> &'static [&'static [u8]] {
+        &fonts::FILES
+    }
+
     fn build(&self, settings: &Values) -> Built {
         let half = phantom::theme_half(true);
         let parent = phantom::PHANTOM.build(&half.settings);

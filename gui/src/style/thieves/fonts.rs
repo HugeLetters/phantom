@@ -1,5 +1,5 @@
 //! Phantom Thieves' faces, bundled ([fonts/README.md](fonts/README.md)): Besley Black, Jost* Heavy
-//! and Nunito Bold, built into Phantom and handed to Rune's text engine at startup, never installed
+//! and Nunito Bold, built into Phantom and handed to Rune's text engine at startup ([`add_fonts`](crate::style::add_fonts)), never installed
 //! on the system. Each name list asks for the bundled face first, then the system's, so a face
 //! that fails to load falls back to what's installed.
 
@@ -11,22 +11,9 @@ pub const ROUNDED: &str = "Nunito, Arial Rounded MT Bold, DejaVu Sans";
 /// a list of names as CSS does, where a bare name can't hold an asterisk and is passed over.
 pub const GEOMETRIC: &str = "'Jost*', Jost, Futura, DejaVu Sans";
 
-/// The font files.
-const FILES: [&[u8]; 3] =
+/// The font files ([`Style::fonts`](crate::style::Style::fonts)).
+pub static FILES: [&[u8]; 3] =
     [include_bytes!("fonts/Besley-Black.ttf"), include_bytes!("fonts/Jost-800-Heavy.ttf"), include_bytes!("fonts/Nunito-Bold.ttf")];
-
-/// Hands the faces to Rune's text engine, for every window, once: Rune keeps them for the
-/// process. A file Rune can't read is left out, and its names fall back to the system's.
-pub fn register(tx: &mut rune::Tx) {
-    thread_local! {
-        static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    }
-    if !DONE.with(|d| d.replace(true)) {
-        for file in FILES {
-            tx.add_font(file);
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {

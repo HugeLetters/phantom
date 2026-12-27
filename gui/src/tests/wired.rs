@@ -1539,7 +1539,7 @@ fn two_words(words: Option<[&'static str; 2]>, first: bool, reduce: bool) -> Run
     }
     rt.poll = Some(|s: &mut TwoWords, now, tx| s.locals.poll(now, tx));
     // Its own faces: the words are measured in them.
-    rt.update(|_, tx| crate::style::thieves::fonts::register(tx));
+    rt.update(|_, tx| crate::style::add_fonts(tx));
     for _ in 0..3 {
         rt.frame(FRAME);
     }

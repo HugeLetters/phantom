@@ -65,6 +65,11 @@ pub trait Style: Sync {
     fn icon_ghost(&self, _resolved: &Resolved, _half: Appearance) -> Option<GhostColors> {
         None
     }
+    /// The font files it bundles, for its text styles to name. With none, its text is in the faces Rune and the system
+    /// have.
+    fn fonts(&self) -> &'static [&'static [u8]] {
+        &[]
+    }
 }
 
 /// What a style builds from a style half's settings.
@@ -298,6 +303,24 @@ thread_local! {
 pub fn begun() -> &'static [&'static dyn Style] {
     static BEGUN: [&dyn Style; 1] = [&thieves::THIEVES];
     &BEGUN
+}
+
+/// Hands every style's faces ([`Style::fonts`]) to Rune's text engine, once, whichever window draws first: Rune keeps
+/// them for the process, and hands them to every window. A file Rune can't read is left out, and its names fall back
+/// to the system's.
+pub fn add_fonts(tx: &mut rune::Tx) {
+    thread_local! {
+        static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if DONE.replace(true) {
+        return;
+    }
+    let every = styles().iter();
+    #[cfg(test)]
+    let every = every.chain(begun());
+    for file in every.flat_map(|style| style.fonts()) {
+        tx.add_font(*file);
+    }
 }
 
 /// The style `gui.json` names `id`.
