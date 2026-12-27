@@ -5046,8 +5046,10 @@ fn coming_back_off_and_gone(model: &Model) -> Vec<(usize, usize)> {
         let Undo { back: Torrent::Pack(p), items, files: None, place: None, priority: None, .. } = u else { return Vec::new() };
         let put_back: BTreeSet<usize> =
             items.iter().filter_map(|n| model.in_trash.iter().find(|t| t.n == *n)).flat_map(|t| t.files.iter().map(|(f, _)| *f)).collect();
-        let disk = &model.disk[p.pack];
-        (0..FILES).filter(|&f| p.off[f] && disk[f] == OnDisk::Absent && !put_back.contains(&f)).map(|f| (p.pack, f)).collect()
+        // Where the undo has it placed (`orient`).
+        let k = p.pack;
+        let gone = |f: usize| if p.placed[f] == model.placed[k][f] { model.disk[k][f] } else { model.aside[k][f] } == OnDisk::Absent;
+        (0..FILES).filter(|&f| p.off[f] && gone(f) && !put_back.contains(&f)).map(|f| (k, f)).collect()
     })
     .collect()
 }
@@ -10619,6 +10621,31 @@ fn the_persons_file_at_a_new_path_asks_and_refuses_an_undo() {
         replay(&[add.clone(), Burst(vec![put.clone(), Place { id: 0, files: vec![1, 2], choice: Some(choice.into()) }])]);
     }
     replay(&[add, Place { id: 0, files: vec![1], choice: None }, Burst(vec![put, Undo])]);
+}
+
+/// A torrent with a file placed and set Off, removed, then added again and taken off the list with its undo lost: the
+/// next ⌘Z brings the first back, its file where it was placed. Added again, the model follows the file's own path, where
+/// nothing is, and took the placed one for a file set Off and gone that the undo made again.
+#[test]
+fn an_undone_remove_finds_its_off_file_placed_after_a_later_ones_undo_is_refused() {
+    undone_with_its_off_file_placed(&[Step::Remove(1), Step::DestinationGone { pack: 0 }, Step::Undo, Step::DestinationBack { pack: 0 }]);
+}
+
+/// As above, a crash during the later torrent's Delete dropping its undo.
+#[test]
+fn an_undone_remove_finds_its_off_file_placed_after_a_crash_drops_a_later_ones_undo() {
+    undone_with_its_off_file_placed(&[Step::HoldTrash, Step::Delete(1), Step::Kill, Step::EmptyTrash]);
+}
+
+/// `lost`: how torrent 1 goes from the list, nothing left on the stack to undo it.
+fn undone_with_its_off_file_placed(lost: &[Step]) {
+    use Step::*;
+    let add = Add { pack: Some(0), paused: true };
+    let off = SetPriority { id: 0, file: 0, priority: Priority::Off };
+    let mut steps = vec![add.clone(), Place { id: 0, files: vec![0], choice: None }, off, Remove(0), add];
+    steps.extend_from_slice(lost);
+    steps.push(Undo);
+    replay(&steps);
 }
 
 /// #358 with the torrent's other commands: a Move carries its placed files, and the Place's undo still
