@@ -4939,7 +4939,6 @@ impl Model {
                 let k = p.pack;
                 let (disk, inodes) = (&self.disk[k], &self.inodes[k]);
                 let (mut out, mut read) = (false, false);
-                let runs = p.runs();
                 // A stubbed one's file is its stub: what that held is gone with it (a Remove deleted it).
                 for f in 0..FILES {
                     if p.stubbed[f] && p.have[f] > p.stub[f] {
@@ -4954,9 +4953,7 @@ impl Model {
                 for f in offs {
                     match off_file(p.noted[f], disk[f], inodes[f], &self.stamps) {
                         OffFile::Kept => {}
-                        // A torrent that runs isn't started while a file set Off is to be taken out (the gate's `Start` row,
-                        // #1233): every read lands before it's added back, or checked.
-                        OffFile::Read { .. } if unheard || (read && !runs) => {}
+                        OffFile::Read { .. } if unheard => {}
                         // Gone, or never there: its torrent's file is a stub from now on.
                         OffFile::Gone => {
                             out |= p.have[f].any();
@@ -6803,6 +6800,18 @@ fn two_off_files_edited_at_once_are_let_go_of_in_the_order_their_reads_land() {
     ]);
     // The undo of the last priority change sets back the file still at its path, not the one stubbed.
     replay(&[Add { pack: Some(1), paused: true }, Put { pack: 1, file: 2, what: OnDisk::Zeros }, edited_off(1, [0, 1], |s| s), Undo]);
+}
+
+/// Rule 6, both let go of in one go (#773 `1b1ad756`): the torrent runs with a file edited in place, which
+/// its add-back finds not its own.
+#[test]
+fn two_off_files_edited_at_once_beside_an_edited_file_are_let_go_of_together() {
+    use Step::*;
+    let off = |file| SetPriority { id: 0, file, priority: Priority::Off };
+    let edits = || AtOnce(vec![Edit { pack: 1, file: 1 }, Edit { pack: 1, file: 2 }]);
+    for edits in [edits(), LastFirst(Box::new(edits()))] {
+        replay(&[Add { pack: Some(1), paused: false }, Edit { pack: 1, file: 0 }, Burst(vec![off(1), off(2), edits])]);
+    }
 }
 
 /// Rules 6 and 3: an Off file's stub dropped while its destination is away (by ⌘Z of the priority change,

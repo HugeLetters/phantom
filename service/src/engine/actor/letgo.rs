@@ -103,6 +103,12 @@ impl Actor {
         if !self.free(id, own) {
             return;
         }
+        // All its files set Off in one go, once each that changed is read: one let go of alone may leave the
+        // torrent stopped by another file, and the rest at their paths.
+        self.read_off_files(id);
+        if self.reading_off(id) {
+            return;
+        }
         let files = self.off_gone(id);
         let changes = self.off_changes(id);
         #[cfg(test)]
