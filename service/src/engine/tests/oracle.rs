@@ -2160,7 +2160,8 @@ async fn a_grant_given_up_on_harms_no_file_put_after_its_remove() {
 }
 
 fn case() -> impl Strategy<Value = Case> {
-    let case = prop_oneof![4 => mixed(), 1 => partly(), 1 => sending(), 1 => asked_first(), 1 => late()];
+    // `sending` twice as often as the rest of its kind: a slow machine reaches fewer of them (#1509).
+    let case = prop_oneof![4 => mixed(), 1 => partly(), 2 => sending(), 1 => asked_first(), 1 => late()];
     // Its three files fit in one slice: some go one at a time.
     // And on some its drive answers every slice late.
     let quarter = || prop::bool::weighted(0.25);
