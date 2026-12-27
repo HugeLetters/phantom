@@ -1,5 +1,5 @@
-//! Round 2 of a bar of Done's own (#1012): prototypes, picked by `PHANTOM_DONE_BAR` (`1a` to `5b`) in a debug build;
-//! none is today's, the Downloading bar full and still. `all` gives torrents 11, 13 to 23 one each. Throwaway.
+//! Round 3 of a bar of Done's own (#1012): prototypes, picked by `PHANTOM_DONE_BAR` (`1a` to `5b`; round 3's are `1c` to `1g`) in a debug build;
+//! none is today's, the Downloading bar full and still. `all` gives torrents 11, 13 to 21 those of `BOARD`. Throwaway.
 //!
 //! 1 is drawn over the bar's slot in ransom letters. 3 and 5 are marks on the bar's own track, which changes with the
 //! shutter every status has; the mark then lands once.
@@ -13,7 +13,8 @@ use crate::ui::{Ground, Ui};
 
 type Points = Vec<[f32; 2]>;
 
-const OPTIONS: [&str; 7] = ["1a", "1b", "3a", "3b", "3c", "5a", "5b"];
+const OPTIONS: [&str; 12] = ["1a", "1b", "1c", "1d", "1e", "1f", "1g", "3a", "3b", "3c", "5a", "5b"];
+const BOARD: [&str; 6] = ["1b", "1c", "1d", "1e", "1f", "1g"];
 
 /// Which one `key`'s row shows: `None` for today's.
 fn option(key: &str) -> Option<&'static str> {
@@ -22,16 +23,14 @@ fn option(key: &str) -> Option<&'static str> {
         return None;
     }
     match PICKED.as_str() {
-        "all" => {
-            key.parse::<usize>().ok().and_then(|id| id.checked_sub(11)).filter(|n| n % 2 == 0).and_then(|n| OPTIONS.get(n / 2).copied())
-        }
+        "all" => key.parse::<usize>().ok().and_then(|id| id.checked_sub(11)).filter(|n| n % 2 == 0).and_then(|n| BOARD.get(n / 2).copied()),
         one => OPTIONS.into_iter().find(|o| *o == one),
     }
 }
 
 /// How long each takes to come, in seconds.
 fn length(option: &str) -> f64 {
-    if option.starts_with('1') { 0.5 } else { SHUTTER + 0.16 }
+    if option.starts_with('1') && option != "1f" { 0.5 } else { SHUTTER + 0.16 }
 }
 
 /// When a bar became Done, and what it showed before.
@@ -77,20 +76,29 @@ impl Now {
     pub fn slot(&self, ui: &Ui, new: Drawing, old: impl Fn(Drawing) -> El) -> Option<El> {
         let whole = match self.option {
             "1a" => true,
-            "1b" => false,
+            "1b" | "1c" | "1d" | "1e" | "1g" => false,
             _ => return None,
         };
-        let (t, chosen) = (self.t, ui.ground() == Ground::Chosen);
+        let (option, t, chosen) = (self.option, self.t, ui.ground() == Ground::Chosen);
         let boxed = (rune::text::measure("100%", &[], face(), None).0 + 2.0 * PAD + SLANT).ceil();
-        let drawn = canvas_with(move |[w, _], _| if whole { over(t, chosen, w, true) } else { over(t, chosen, w - boxed - GAP, false) })
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .inert()
-            .a11y_hidden();
+        let drawn = canvas_with(move |[w, _], _| match option {
+            "1a" => over(t, chosen, w, true),
+            "1b" => over(t, chosen, w - boxed - GAP, false),
+            _ => calm(option, t, chosen, w - boxed - GAP),
+        })
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .inert()
+        .a11y_hidden();
         let mut slot = el().key("done-bar").w_full().h(BLOCK).instant_changes();
         // What was there goes as each scrap covers its part.
         if let Some(was) = self.going {
             let (room, ends) = (6.0, 16.0);
-            let from = ((t - 0.08) / 0.07).max(0.0) * if whole { 29.0 } else { 18.0 };
+            let from = match option {
+                "1a" => ((t - 0.08) / 0.07).max(0.0) * 29.0,
+                // Bare letters cover nothing: the old bar goes ahead of them.
+                "1g" => (t / 0.07 + 1.2) * 17.0,
+                _ => ((t - 0.08) / 0.07).max(0.0) * 18.0,
+            };
             let left = from - ends;
             let window = el().pin(Some(left), Some(-room), Some(-ends), None).h(BLOCK + 2.0 * room).clip_rounded(0.0);
             slot = slot.child(window.child(old(was).pin(Some(-left), Some(room), Some(ends), None).h(BLOCK)));
@@ -248,6 +256,93 @@ fn over(t: f32, chosen: bool, w: f32, whole: bool) -> Shape {
     s
 }
 
+// Round 3: 1b's word in calmer colours, its letters a touch larger and clear of each other.
+
+/// Each letter's middle and width, as parts of the room, its turn and how far up. None overlaps.
+const PLACES: [(f32, f32, f32, f32); 5] = [
+    (0.1075, 0.215, -0.035, 0.2),
+    (0.335, 0.215, 0.03, -0.3),
+    (0.5525, 0.195, -0.03, 0.3),
+    (0.7675, 0.210, 0.035, -0.3),
+    (0.9425, 0.115, -0.03, 0.0),
+];
+
+/// A letter's card (its ground, its edge), if it has one, and its ink.
+type Look = (Option<(Paint, Paint)>, Paint);
+
+fn look(option: &str, k: usize, chosen: bool) -> Look {
+    let light = (Some((paper(), paper())), black());
+    let dark = (Some((black(), paper())), paper());
+    match option {
+        "1c" if k % 2 == 0 => light,
+        "1e" if k == 4 && !chosen => (Some((red(), paper())), paper()),
+        "1c" | "1d" | "1e" => dark,
+        // As the list's names are set: bare letters, one of them inverted.
+        "1g" if k == 2 => (Some((paper(), paper())), if chosen { red() } else { black() }),
+        _ => (None, paper()),
+    }
+}
+
+/// Letter `k` of the word around `c`, `size` wide and tall, as `place` moves it.
+fn letter(mut s: Shape, k: usize, c: [f32; 2], size: [f32; 2], ink: Paint, place: impl Fn(&[[f32; 2]]) -> Points) -> Shape {
+    let (across, outlines) = letters()[k].clone();
+    let set = |q: &[[f32; 2]]| {
+        place(&q.iter().map(|p| [c[0] + (p[0] / across - 0.5) * size[0], c[1] + (p[1] / 14.0 - 0.5) * size[1]]).collect::<Points>())
+    };
+    s = holed(s, &outlines.iter().map(|q| set(q)).collect::<Vec<_>>(), ink);
+    // R's leg on its own: with it the outline is too hollow to fill cleanly.
+    if k == 3 { put(s, &set(&[[4.4, 8.6], [8.0, 8.6], [10.4, 14.0], [6.7, 14.0]]), ink) } else { s }
+}
+
+fn calm(option: &str, t: f32, chosen: bool, w: f32) -> Shape {
+    let mut s = Shape::new();
+    for (k, (at, wide, turn, up)) in PLACES.into_iter().enumerate() {
+        let since = t - 0.07 * k as f32;
+        if since < 0.0 {
+            continue;
+        }
+        let (size, wide) = (slam(since, 1.35), wide * (w + 9.0));
+        let c = [-5.0 + at * (w + 9.0), BLOCK / 2.0 + up];
+        let place = |q: &[[f32; 2]]| scaled(&turned(q, turn, c[0], c[1]), size, c);
+        let (card, ink) = look(option, k, chosen);
+        let tall = 18.4;
+        if let Some((ground, edge)) = card {
+            let lean = 0.7 - (k % 3) as f32 * 0.5;
+            let (x, y) = (wide / 2.0, tall / 2.0);
+            let cut = [[c[0] - x + lean, c[1] - y], [c[0] + x, c[1] - y + 0.5], [c[0] + x - lean, c[1] + y], [c[0] - x, c[1] + y - 0.5]];
+            s = put(s, &place(&cut), edge);
+            if ground != edge {
+                s = put(s, &place(&inflate(&cut, -0.75)), ground);
+            }
+        }
+        // An edge needs room between it and the letter.
+        let edged = card.is_some_and(|(ground, edge)| ground != edge);
+        let margin = if edged {
+            2.6
+        } else if card.is_some() {
+            2.1
+        } else {
+            1.0
+        };
+        s = letter(s, k, c, [wide - 2.0 * margin, tall - if edged { 5.4 } else { 4.4 }], ink, place);
+    }
+    s
+}
+
+/// The word flat on the bar's own track.
+fn on_track(mut s: Shape, t: f32, w: f32) -> Shape {
+    for (k, (at, wide, turn, _)) in PLACES.into_iter().enumerate() {
+        let since = t - 0.18 - 0.025 * k as f32;
+        if since < 0.0 {
+            continue;
+        }
+        let (size, room) = (slam(since, 1.35), w - 3.0);
+        let c = [0.5 + at * room, BAR / 2.0];
+        let place = |q: &[[f32; 2]]| scaled(&turned(q, turn, c[0], c[1]), size, c);
+        s = letter(s, k, c, [wide * room - 1.8, 9.4], paper(), place);
+    }
+    s
+}
 // 3 and 5: one mark on the bar's own track.
 
 /// The app icon's mask, on its 1024 grid, and its eyes, a little larger than there.
@@ -287,6 +382,7 @@ fn mark(option: &str, t: f32, w: f32) -> Shape {
     };
     let to = |a: f32, b: f32| a + (b - a) * drawn;
     match option {
+        "1f" => s = on_track(s, t, w),
         "3a" | "3b" => {
             let c = [w - 5.5, y + 0.4];
             let (a, b) = (1.5, w - 14.5);

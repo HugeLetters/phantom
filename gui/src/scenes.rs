@@ -2106,25 +2106,24 @@ fn demo_service() -> MemoryService {
     demo_service_renamed(None)
 }
 
-/// Each option of Done's own bar, round 2, among the bars it's beside.
+/// Each option of Done's own bar, round 3, among the bars it's beside.
 fn done_board() -> MemoryService {
     let mib = MIB;
     let done = |id: u64, name: &str, size: u64| t(id, name, Status::Done { reached: None }, size * mib, size * mib, 0, 0, 0);
     MemoryService::new().with_torrents(vec![
         t(10, "debian-13.7.0-amd64-netinst.iso", Status::Downloading, 412 * mib, 756 * mib, 68 * mib, 0, 32),
-        done(11, "1a: Cosmos Laundromat", 1900),
+        done(11, "1b: Cosmos Laundromat", 1900),
         t(12, "ubuntu-24.04.3-desktop-amd64.iso", Status::Seeding, 6100 * mib, 6100 * mib, 0, 3 * mib / 2, 7),
-        done(13, "1b: Elephants Dream", 820),
+        done(13, "1c: Elephants Dream", 820),
         t(14, "archlinux-2026.11.01-x86_64.iso", Status::Paused, 700 * mib, 1200 * mib, 0, 0, 0),
-        done(15, "3a: Tears of Steel", 3400),
+        done(15, "1d: Tears of Steel", 3400),
         t(16, "Sintel (4K)", Status::FetchingInfo, 0, 0, 0, 0, 0),
-        done(17, "3b: Agent 327", 2600),
+        done(17, "1e: Agent 327", 2600),
         t(18, "fedora-workstation-43.iso", Status::Checking, 1900 * mib, 3000 * mib, 0, 0, 0),
-        done(19, "3c: Spring", 1100),
+        done(19, "1f: Spring", 1100),
         t(20, "linuxmint-22.2-cinnamon.iso", Status::Paused, 2700 * mib, 2900 * mib, 0, 0, 0),
-        done(21, "5a: Charge", 1400),
+        done(21, "1g: Charge", 1400),
         t(22, "Big Buck Bunny (2008)", Status::Seeding, 1700 * mib, 1700 * mib, 0, 2 * mib, 12),
-        done(23, "5b: Glass Half", 640),
         t(24, "Caminandes (2013)", Status::FetchingInfo, 0, 0, 0, 0, 0),
     ])
 }
