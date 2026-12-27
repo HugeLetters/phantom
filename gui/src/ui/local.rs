@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use rune::{Cx, El, LiveRev, RegionToken, RetainedRegion, Shape, Tx, Waker, canvas_with_live};
+use rune::{Cx, El, LiveRev, RegionToken, RetainedRegion, Shape, Tx, WakeKey, Waker, canvas_with_live};
 
 use super::Ui;
 use super::exit::Exits;
@@ -114,6 +114,10 @@ impl Painted {
     }
 }
 
+/// The window's one timer for the next picture of what turns. Each frame between two pictures asks for the same one:
+/// timers of their own would each bring a frame.
+const NEXT_PICTURE: WakeKey = WakeKey::new(1511);
+
 /// A loop with no end, drawn a few times a second ([`Ui::turning`]).
 #[derive(Default)]
 struct Turning {
@@ -135,13 +139,15 @@ impl Turning {
     fn go_on(&mut self, now: f64) -> (f64, bool) {
         /// A frame this much early is the one meant.
         const EARLY: f64 = 1e-3;
-        let (last, due) = *self.going.get_or_insert((now, now + self.picture));
+        // The window's clock keeps the beat, so what turns at one pace, or at half of it, shares its frames.
+        let beat = ((now + EARLY) / self.picture).floor().mul_add(self.picture, self.picture);
+        let (last, due) = *self.going.get_or_insert((now, beat));
         if now + EARLY < due {
             return (due - now, false);
         }
         // What stood still without a poll (a Mac asleep) doesn't leap.
         self.at = (self.at + (now - last).min(2.0 * self.picture) / self.round).fract();
-        let next = if now - due < self.picture { due + self.picture } else { now + self.picture };
+        let next = if now - due < self.picture { due + self.picture } else { beat };
         self.going = Some((now, next));
         (next - now, true)
     }
@@ -335,7 +341,7 @@ impl Locals {
         let runs = self.0.runs();
         let switched = switched | (self.0.ran.replace(runs) != runs);
         if let Some(wait) = self.0.turn(now, tx) {
-            tx.wake_after(Duration::from_secs_f64(wait.max(0.0)));
+            tx.wake_after_key(NEXT_PICTURE, Duration::from_secs_f64(wait.max(0.0)));
         }
         if let Some(wait) = painted {
             tx.wake_after(Duration::from_secs_f64(wait.max(0.0)));

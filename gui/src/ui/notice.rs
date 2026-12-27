@@ -10,6 +10,7 @@ use std::ops::Add;
 use std::rc::Rc;
 
 use super::float::{At, Beside, Close, Floating};
+use super::warning::Warns;
 use super::{Float, Icon, Role, Tone, Ui};
 use crate::notice::{Line, Listing};
 
@@ -85,7 +86,10 @@ impl Ui {
 
     /// A notice's mark, as the style draws its icon: ✓ done, ⚠ a warning, ⛔ an error, in `tone`.
     pub fn notice_mark(&self, mark: Icon, tone: Tone) -> El {
-        icon(self.icon(mark), 16.0).key("notice-mark").color(self.tone_color(tone))
+        match mark {
+            Icon::Warning => self.warning_sign("notice-mark", Warns::Notice, 16.0),
+            _ => icon(self.icon(mark), 16.0).key("notice-mark").color(self.tone_color(tone)),
+        }
     }
 
     /// A notice's line in the list: medium weight, in the text's own color (the mark carries the severity), wrapping in `room`.

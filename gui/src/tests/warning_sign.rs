@@ -1,0 +1,116 @@
+//! A torrent short of disk space in Phantom Thieves (#1511): a yellow star that turns with no view built for it, and
+//! its word in yellow. The other warning signs stay the look's icon.
+
+use proto::Status;
+use rune::Runtime;
+
+use super::asleep::Asleep;
+use super::progress::in_style;
+use super::{MIB, app, torrent, wait};
+use crate::model::Phantom;
+use crate::service::MemoryService;
+use crate::style::phantom::PHANTOM;
+use crate::style::thieves::{THIEVES, palette};
+use crate::style::{Look, Style, ThemeHalf};
+use crate::ui::warning::Warns;
+use crate::ui::{Ground, Role, Tone, Ui};
+
+/// Its disk is short of space for the first `count` torrents.
+fn warn(rt: &mut Runtime<Phantom>, count: u64) {
+    rt.update(|s, _| {
+        let needs = (0..count).map(|id| proto::Needs { id, bytes: 50 * MIB }).collect();
+        s.volumes = vec![proto::Volume {
+            mount: proto::AbsolutePath::new("/Volumes/MyDisk").expect("absolute"),
+            name: "MyDisk".into(),
+            free_bytes: Some(MIB),
+            needs,
+        }];
+    });
+}
+
+/// Three torrents in `style`, paused in the service, so it reports nothing, and the first two shown short of space.
+fn short(style: &'static dyn Style) -> Runtime<Phantom> {
+    let content = proto::Content { size_bytes: 100 * MIB, full_size_bytes: 100 * MIB, progress_bytes: Some(50 * MIB) };
+    let t = |id| proto::TorrentInfo { content: Some(content), status: Status::Paused, ..torrent(id, "Seven") };
+    let mut rt = app(MemoryService::new().with_torrents((0..3).map(t).collect()));
+    in_style(&mut rt, style);
+    wait(&mut rt, 0.5);
+    warn(&mut rt, 2);
+    wait(&mut rt, 1.0);
+    rt
+}
+
+fn sign(rt: &mut Runtime<Phantom>, id: u64) -> Vec<u8> {
+    rt.capture_subtree_pixels(&format!("short-on-space/{id}")).expect("the window draws on the CPU").rgba().to_vec()
+}
+
+#[test]
+fn the_stars_turn_thirty_times_a_second_without_the_view() {
+    let mut window = Asleep::new(short(&THIEVES), 1.0, |s| &s.screen.locals);
+    window.rt.state.screen.locals.hold_turning(false);
+    window.handle();
+    // The third's star sets off between two pictures of the others.
+    window.pass(0.5);
+    window.handle();
+    warn(&mut window.rt, 3);
+    window.handle();
+    window.pass(0.5);
+    let (built, before) = (window.rt.state.screen.locals.views(), sign(&mut window.rt, 1));
+    // They and the poster's stars keep one beat, so together they ask for no more frames than one.
+    let frames = window.pass(2.0);
+    assert!((58..=62).contains(&frames), "{frames} frames in 2 s");
+    assert!(sign(&mut window.rt, 1) != before, "a star turned");
+    assert_eq!(window.rt.state.screen.locals.views(), built, "no view is built for it");
+    window.rt.window_focus(false);
+    window.handle();
+    window.pass(0.5);
+    let stands = sign(&mut window.rt, 1);
+    assert_eq!(window.pass(30.0), 0, "behind another app the window sleeps");
+    assert!(sign(&mut window.rt, 1) == stands, "and the star stands");
+}
+
+#[test]
+fn the_stars_stand_still_under_reduce_motion() {
+    let mut rt = short(&THIEVES);
+    rt.set_system_reduced_motion(true);
+    let mut window = Asleep::new(rt, 1.0, |s| &s.screen.locals);
+    window.rt.state.screen.locals.hold_turning(false);
+    window.handle();
+    window.pass(1.0);
+    assert_eq!(window.pass(30.0), 0);
+}
+
+/// It takes the room of Phantom's sign: the words beside it stand where they'd stand.
+#[test]
+fn every_styles_sign_takes_the_same_room() {
+    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+        let rt = short(style);
+        let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("short-on-space/1")).expect("a sign");
+        assert_eq!(e.rect[2..], [14.0, 14.0], "{}", style.id());
+    }
+}
+
+#[test]
+fn a_warned_status_is_yellow_and_white_on_the_red_band() {
+    let ui: Ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
+    let ink = |ground, role| ui.on(ground).text(role, "Downloading").tone(Tone::Warning).ink();
+    assert_eq!(ink(Ground::Panel, Role::Status), palette::sign_yellow());
+    assert_eq!(ink(Ground::Chosen, Role::Status), palette::white());
+    assert_ne!(ink(Ground::Panel, Role::Detail), palette::sign_yellow(), "a setting's note keeps its own");
+}
+
+/// Only a status has the star: what goes with a line or a notice is the look's icon, as Phantom draws it.
+#[test]
+fn a_line_and_a_notice_keep_the_icon() {
+    for (style, stars) in [(&PHANTOM as &'static dyn Style, 0), (&THIEVES, 1)] {
+        let ui = Look::build(&ThemeHalf::defaults(style)).ui;
+        // A view is a plain function: what it draws is its state.
+        let view = |(ui, warns): &(Ui, Warns), _: &mut rune::Cx<(Ui, Warns)>| ui.warning_sign("sign", *warns, 14.0);
+        let signs = [Warns::Status, Warns::Line, Warns::Notice].map(|warns| {
+            let mut rt = Runtime::new((ui.clone(), warns), view, (100.0, 100.0), rune::Env { system_dark: true, scale: 1.0 });
+            rt.frame(0.0);
+            rt.elements().iter().any(|e| e.role == "icon")
+        });
+        assert_eq!(signs, [stars == 0, true, true], "{}", style.id());
+    }
+}

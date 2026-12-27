@@ -63,6 +63,7 @@ mod thieves_text;
 mod tooltips;
 mod undo;
 mod undo_place;
+mod warning_sign;
 mod window;
 mod wired;
 mod zoom;

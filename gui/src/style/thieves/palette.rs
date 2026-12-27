@@ -73,7 +73,7 @@ pub fn white() -> Color {
     hex(white_hex!())
 }
 
-/// The star the status bar's ghost holds up while peers can't connect.
+/// The star the status bar's ghost holds up while peers can't connect, and a status that warns: its star and its word.
 pub fn sign_yellow() -> Color {
     hex("#ffd400")
 }

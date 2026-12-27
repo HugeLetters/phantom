@@ -1330,6 +1330,16 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     }),
     // 5 GiB free, and a 6 GiB torrent on top of the others: its own warning, and the disk's.
     ("free-space", |s| s.service = Box::new(short_of_space())),
+    // The same in Phantom Thieves (#1511): turning stars; with a warned row selected, and in a short list.
+    ("thieves-short-on-space", |s| {
+        s.service = Box::new(short_of_space());
+        in_thieves(&s.looks);
+    }),
+    ("thieves-short-on-space-selected", |s| {
+        s.service = Box::new(short_of_space());
+        s.table.select("5");
+        in_thieves(&s.looks);
+    }),
     // Several notices at once: the settings reset, an add, and a disk short of space (which
     // comes with the first snapshot, so it's the newest).
     ("notices", |s| {

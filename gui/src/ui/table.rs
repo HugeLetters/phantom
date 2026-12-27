@@ -3,12 +3,13 @@
 //! from here too.
 
 use client::display::Sentence;
-use rune::{Align, El, el, icon, row};
+use rune::{Align, El, el, row};
 
 pub use rune_kit::{Cell, Table, TableColumn};
 use rune_kit::{TableState, TableStyle};
 
 use super::backdrop::Backing;
+use super::warning::Warns;
 use super::{Button, Cut, Icon, Role, Text, Tone, Ui, note_words};
 
 /// The toggle button's size: compact, so a row keeps its height.
@@ -139,18 +140,17 @@ impl Ui {
         if active { grip.fill(tint) } else { grip }
     }
 
-    /// A status that carries a warning: its text and a warning icon after it, both in the warning
-    /// color, the whole thing explaining itself on hover with `why`. `key` names the icon.
+    /// A status that carries a warning: its text in the warning color and the warning sign after it, the
+    /// whole thing explaining itself on hover with `why`. `key` names the sign.
     pub fn warned_text(&self, word: &str, why: impl Into<String>, key: impl Into<String>) -> El {
-        let color = self.tone_color(Tone::Warning);
         let why = why.into();
-        let icon = icon(self.icon(Icon::Warning), 14.0).color(color).key(key.into());
+        let sign = self.warning_sign(&key.into(), Warns::Status, 14.0);
         row()
             .gap(self.spacing.s2)
             .center_y()
             .min_w(0.0)
             .child(self.text(Role::Status, word).tone(Tone::Warning).cut(Cut::End).build().shrink().min_w(0.0))
-            .child(icon)
+            .child(sign)
             .help(why)
     }
 

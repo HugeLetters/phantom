@@ -45,6 +45,8 @@
 //!
 //! The Picture ([`Picture`]), an App icon's, takes no input: the slot gets the icon or the two, and whether its row is active.
 //!
+//! The warning sign ([`DrawWarningSign`]) takes no input: the slot gets what it's the sign of and its size.
+//!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
@@ -61,6 +63,7 @@ use super::page_cut::PageCut;
 use super::picture::Picture;
 use super::speed::DrawSpeed;
 use super::text_field::{Editor, FieldData};
+use super::warning::DrawWarningSign;
 use super::{
     BandSide, ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData,
     TabsWiring, TextSlot, ToggleData, ToggleWiring, Tone, Ui,
@@ -111,6 +114,7 @@ pub struct BlockOverrides {
     pub progress_bar: Option<ProgressBar>,
     pub speed: Option<DrawSpeed>,
     pub status_dot: Option<StatusDot>,
+    pub warning_sign: Option<DrawWarningSign>,
     pub tab_bar: Option<TabBar>,
     pub band: Option<Band>,
     pub surface: Option<Surface>,
@@ -135,6 +139,7 @@ pub struct Blocks {
     pub progress_bar: ProgressBar,
     pub speed: DrawSpeed,
     pub status_dot: StatusDot,
+    pub warning_sign: DrawWarningSign,
     pub tab_bar: TabBar,
     pub band: Band,
     pub surface: Surface,
@@ -160,6 +165,7 @@ impl Blocks {
             progress_bar: Rc::new(super::progress::phantom),
             speed: Rc::new(super::speed::phantom),
             status_dot: Rc::new(super::status::phantom_dot),
+            warning_sign: Rc::new(super::warning::phantom),
             tab_bar: Rc::new(super::tabs::phantom_tab_bar),
             band: Rc::new(super::tabs::phantom_band),
             surface: Surface::phantom(),
@@ -188,6 +194,7 @@ impl Blocks {
             progress_bar: style.progress_bar.clone().unwrap_or(self.progress_bar),
             speed: style.speed.clone().unwrap_or(self.speed),
             status_dot: style.status_dot.clone().unwrap_or(self.status_dot),
+            warning_sign: style.warning_sign.clone().unwrap_or(self.warning_sign),
             tab_bar: style.tab_bar.clone().unwrap_or(self.tab_bar),
             band: style.band.clone().unwrap_or(self.band),
             surface: style.surface.clone().unwrap_or(self.surface),

@@ -37,6 +37,7 @@ mod tabs;
 mod text;
 mod toggle;
 mod two_words;
+mod warning;
 
 #[cfg(test)]
 pub use button::idle;
@@ -127,6 +128,7 @@ impl Style for Thieves {
                 page_cut: Some(page_cut::block()),
                 picture: Some(Rc::new(picture::picture)),
                 status_dot: Some(Rc::new(ghost::ghost)),
+                warning_sign: Some(Rc::new(warning::sign)),
                 ..Default::default()
             },
             grounds: Grounds {

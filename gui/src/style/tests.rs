@@ -162,6 +162,9 @@ impl Draws {
             progress_bar: self.bar.then(|| Rc::new(|_: &Ui, _: &crate::ui::ProgressData| rune::el()) as ProgressBar),
             speed: self.bar.then(|| Rc::new(|_: &Ui, _: &crate::ui::SpeedData| rune::el()) as crate::ui::speed::DrawSpeed),
             status_dot: self.dot.then(|| Rc::new(|_: &Ui, _| rune::el()) as StatusDot),
+            warning_sign: self
+                .dot
+                .then(|| Rc::new(|_: &Ui, _: &crate::ui::warning::WarningData| rune::el()) as crate::ui::warning::DrawWarningSign),
             highlight: self.tabs.0.then(|| {
                 Rc::new(|_: &Ui, _: &crate::ui::HighlightData, content: rune::El, _: &crate::ui::HighlightWiring| content) as Highlight
             }),
@@ -214,6 +217,7 @@ proptest! {
         prop_assert!(nearest(&blocks.progress_bar, drawn.iter().map(|(b, _)| b.progress_bar.as_ref()).collect()), "the progress bar");
         prop_assert!(nearest(&blocks.speed, drawn.iter().map(|(b, _)| b.speed.as_ref()).collect()), "a speed");
         prop_assert!(nearest(&blocks.status_dot, drawn.iter().map(|(b, _)| b.status_dot.as_ref()).collect()), "the status dot");
+        prop_assert!(nearest(&blocks.warning_sign, drawn.iter().map(|(b, _)| b.warning_sign.as_ref()).collect()), "the warning sign");
         prop_assert!(nearest(&blocks.highlight, drawn.iter().map(|(b, _)| b.highlight.as_ref()).collect()), "the Highlight");
         prop_assert!(nearest(&blocks.tab_bar, drawn.iter().map(|(b, _)| b.tab_bar.as_ref()).collect()), "the tab bar");
         prop_assert!(nearest(&blocks.band, drawn.iter().map(|(b, _)| b.band.as_ref()).collect()), "the band's free room");
