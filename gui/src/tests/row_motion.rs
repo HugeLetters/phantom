@@ -162,7 +162,7 @@ fn no_view_is_built_on_a_rows_way() {
 #[test]
 fn in_every_other_style_a_row_is_there_and_gone_at_once() {
     let slams = |style: &dyn Style| style.build(&Values::defaults(style.settings())).row_motion == RowMotion::Slam;
-    let others: Vec<_> = every_style().into_iter().filter(|style| !slams(*style)).collect();
+    let others: Vec<_> = every_style().filter(|style| !slams(*style)).collect();
     assert!(others.iter().any(|style| style.id() == "phantom"));
     for style in others {
         let mut rt = window(style, 6);
