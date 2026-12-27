@@ -81,6 +81,8 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) on_noted: Option<Box<dyn FnOnce() + Send + Sync>>,
     /// Run once as a look a step waits for in a stop comes too late ([`Actor::look_as_it_stops`]).
     pub(in crate::engine) late_look: Option<Box<dyn FnOnce() + Send + Sync>>,
+    /// librqbit's check of a torrent added again is over before the actor does anything else, as a small torrent's can be.
+    pub(in crate::engine) checks_end_at_once: bool,
     /// Killed by the test: it handles nothing more.
     pub(in crate::engine) killed: bool,
     /// A test's hold on moves: the gate their copies wait at, and copying on the same drive.
