@@ -136,8 +136,8 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32, pushed: 
                 // Nothing to show until the torrent's info arrives.
                 (_, None) => cui.text(Role::Value, "–").column().quiet().in_cell(),
                 ("size", Some(c)) => cui.text(Role::Value, &display::bytes(c.size_bytes)).column().in_cell(),
-                ("down", _) => cui.speed(Way::Down, speed(t.download_bytes_per_sec).as_deref()),
-                ("up", _) => cui.speed(Way::Up, speed(t.upload_bytes_per_sec).as_deref()),
+                ("down", _) => cui.speed(&id.to_string(), Way::Down, speed(t.download_bytes_per_sec).as_deref()),
+                ("up", _) => cui.speed(&id.to_string(), Way::Up, speed(t.upload_bytes_per_sec).as_deref()),
                 ("peers", _) => cui.text(Role::Value, &t.live_peers.to_string()).column().in_cell(),
                 _ => {
                     let eta = t.eta().map(display::duration).unwrap_or_else(|| "–".into());

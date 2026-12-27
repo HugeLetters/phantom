@@ -16,6 +16,8 @@ pub enum Way {
 
 /// What a style draws a speed from.
 pub struct SpeedData<'a> {
+    /// Whose speed it is, the same for as long as it's shown.
+    pub key: &'a str,
     pub way: Way,
     /// The figure with its unit; `None` while nothing goes that way.
     pub value: Option<&'a str>,
@@ -32,9 +34,9 @@ impl SpeedData<'_> {
 pub type DrawSpeed = Rc<dyn Fn(&Ui, &SpeedData) -> El>;
 
 impl Ui {
-    /// A torrent's speed one `way`; no `value` is none.
-    pub fn speed(&self, way: Way, value: Option<&str>) -> El {
-        (self.blocks.speed)(self, &SpeedData { way, value })
+    /// The speed one `way` of the torrent `key` stands for; no `value` is none.
+    pub fn speed(&self, key: &str, way: Way, value: Option<&str>) -> El {
+        (self.blocks.speed)(self, &SpeedData { key, way, value })
     }
 }
 

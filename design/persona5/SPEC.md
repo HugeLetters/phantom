@@ -391,7 +391,8 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   and that mark at least. A title at its column's end moves over the padding before it for the mark,
   so there the mark takes nearly no room. What wider titles add comes out of Name. A cell has 8 points either side.
 - **Speeds:** black figures, unit and all, on a slanted plate 18 points tall, cyan (`#4fe3e3`) for down, magenta
-  (`#ff5ec4`) for up, each cut one way for good. A dash has none, nor a speed on the red band or in the status bar's
+  (`#ff5ec4`) for up. Each is cut a little its own way, by its torrent and its direction, and stays so whatever its figure
+  does; it doesn't move (the user, 2026-12-27). A dash has none, nor a speed on the red band or in the status bar's
   totals.
 - **Off:** a file that isn't downloaded is grey all along its row: the name, the size, the word, the bar as Paused
   draws it (its shadow `#9a9792`, its blocks `#646464`) and the number's pill, on the red band too. What's wrong
