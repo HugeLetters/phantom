@@ -439,3 +439,40 @@ fn the_line_between_rows_lies_under_every_band() {
     // Its own band's top slants up to the right, over the line's place.
     assert!(line_shows([false, true], 0.85, 0.9) < 0.5, "under its own band");
 }
+
+/// The rows of a dialog's list step too, each at another place than the one above; what's at their right ends stays
+/// in line. A grid's rows stay in their columns.
+#[test]
+fn a_dialogs_rows_step_and_a_grids_dont() {
+    struct Lists {
+        ui: Ui,
+        locals: Locals,
+    }
+    let view = |s: &Lists, _: &mut rune::Cx<Lists>| {
+        s.locals.begin();
+        let ui = s.ui.in_window(&s.locals).on(Ground::Secondary).into_owned();
+        let line = |list: &str, i: usize| {
+            let content = row().key(format!("{list}{i}")).w_full().h(28.0).child(el().key("start").size(9.0, 9.0));
+            content.child(el().grow(1.0)).child(el().key("end").size(9.0, 9.0))
+        };
+        let rows = (0..12).map(|i| ui.highlight(format!("row{i}"), Shape::Row, Place::Folders).index(i).build(|_| line("row", i)));
+        let tiles = (0..12).map(|i| ui.highlight(format!("tile{i}"), Shape::Row, Place::Icons).build(|_| line("tile", i)));
+        let list = |lines: Vec<rune::El>| rune::col().w(300.0).children(lines);
+        el().key("root").w_full().h_full().child(list(rows.collect())).child(list(tiles.collect()))
+    };
+    let mut rt =
+        Runtime::new(Lists { ui: ui(&THIEVES), locals: Locals::default() }, view, (400.0, 800.0), Env { system_dark: true, scale: 2.0 });
+    rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+    settle(&mut rt);
+    let at = |list: &str, part: &str| -> Vec<f32> {
+        let elements = rt.elements();
+        let part = |i: usize| elements.iter().find(|e| e.path.ends_with(&format!("{list}{i}/{part}"))).map(|e| e.rect[0]);
+        (0..12).map(|i| part(i).expect("a row's part")).collect()
+    };
+    let starts = at("row", "start");
+    assert!(starts.windows(2).all(|w| (w[0] - w[1]).abs() > 3.0), "no row near the one above: {starts:?}");
+    assert!(starts.iter().all(|x| (starts[0] - 7.0..=starts[0] + 7.0).contains(x)), "7 points at most: {starts:?}");
+    for level in [at("row", "end"), at("tile", "start"), at("tile", "end")] {
+        assert!(level.iter().all(|x| (x - level[0]).abs() < 0.01), "in line: {level:?}");
+    }
+}

@@ -45,6 +45,7 @@ pub struct Spacing {
     pub cell_pad: f32,
     /// The room a style's Highlight steps a table's row into: empty, at the right end of its header and rows
     /// alike ([`crate::ui::Ui::table_ends`]). The column that gives way (Name, File) is that much narrower.
+    /// On a dialog's list, how much less room a row's words have.
     pub row_step: f32,
     /// The status bar's notice line, a button.
     pub status_line: f32,

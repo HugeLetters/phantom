@@ -259,6 +259,8 @@ The gap between the list and the details pane (the user's pick, 2026-12-25; `gui
   inverted in a box. The rest is Nunito Bold in names and Jost Heavy in titles and headings. The
   letters are picked from the whole text, so a name looks the same cut or whole, on every launch.
   Besley has no Cyrillic, so Jost stands in; Japanese takes only the box; right-to-left text is plain.
+- **A heading's plate:** straight on the window, a dialog or a sheet a heading is black on a slanted off-white plate over a
+  black shadow (Settings' Themes, the App icon sheet's Pairs and Icons). On a panel it's off-white with no plate.
 - **Plain** (Nunito Bold): paths, tabs, files, folders, setting names, checkbox lines, and any text
   being typed over.
 - **Status:** slanted heavy capitals (Jost). An error is red.
@@ -368,7 +370,9 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 
 ### List
 
-- **Rows:** step right at random per row (7 points, never close to the row above).
+- **Rows:** step right at random per row (7 points, never close to the row above): the torrent list, the Files list, and a
+  dialog's lists (Move to Folder…, a conflict's files), where what's at a row's right end stays in line. The App
+  icon list is a grid, and keeps its columns.
 - **Lines:** one thin grey line (`#333333`) between two rows of the torrent list and the Files list, which
   stays put as rows step and lies under every band.
 - **Hover:** a red shard points at the row, a red zigzag runs under it, and the row steps in 8

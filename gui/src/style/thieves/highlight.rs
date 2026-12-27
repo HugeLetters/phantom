@@ -17,8 +17,8 @@
 //! - **in use**: the cyan sliver alone, still, under its right part;
 //! - **off**: no hover.
 //!
-//! The rows of a list that selects several also step right at random (0–7 points), as the game's
-//! lists do: the whole row, its figures too, into the room its table keeps empty at its right end.
+//! The rows of a list also step right at random (0–7 points), as the game's lists do. A table's step whole, their
+//! figures too, into the room it keeps empty at its right end; on a dialog a row's right end stays put.
 //!
 //! What a row or an item draws stays inside its box, or its list's edges would cut it flat (the user,
 //! `131fadb7`: it mustn't look clipped), but for the slam's overshoot. On a panel the band's right end goes on
@@ -397,8 +397,9 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         (activation_seed(&format!("{key}/band"), m.choices), activation_seed(&format!("{key}/hover"), m.hovers))
     };
     let in_list = matches!(h.shape, Shape::Row | Shape::Item);
-    // The rows of a list that selects several step right as the game's lists do, and in on the hover.
-    let steps = h.shape == Shape::Row && h.several;
+    // The rows of a list step right as the game's lists do, and in on the hover. A grid's stay in their columns.
+    let steps = h.shape == Shape::Row && h.index.is_some();
+    let index = h.index.unwrap_or(0);
     let doing = Doing {
         chosen,
         hovered,
@@ -406,7 +407,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         in_use: f.in_use && !chosen,
         still: ui.reduced_motion(),
         tilt: if in_list { tilt(band_seed, 0.0032, 0.0096) } else { 0.0 },
-        step: steps.then(|| step(h.index)),
+        step: steps.then(|| step(index)),
     };
     let springs = ui.moves::<Springs>(key, |s| s.doing = doing);
     // A row in a list that gives it room past its edges: its content's first and last `bleed`
@@ -424,7 +425,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         hover_seed,
         focus_seed: key_seed(key),
         reach,
-        plate: (h.shape == Shape::Tab && ui.ground() == Ground::Main).then_some(h.index),
+        plate: (h.shape == Shape::Tab && ui.ground() == Ground::Main).then_some(index),
     };
 
     // On a tab, from a little under the bar's top: the tab is as tall as the bar.
@@ -461,20 +462,23 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
                 let end = el().instant_changes();
                 if on_its_way { end.live_width(room) } else { end.w(room.get()) }
             };
-            let content = content.ml(-REACH).pl(REACH).mr(-ROW_STEP).grow(1.0).instant_changes();
+            // A list on a dialog has no such room: its rows give way at their right ends, so what's there stays put.
+            let table = h.several;
+            let content = content.ml(-REACH).pl(REACH).mr(if table { -ROW_STEP } else { 0.0 }).grow(1.0).instant_changes();
             let place = rune::row().w_full().instant_changes().a11y_clip();
             let place = match content.key_ref() {
                 Some(key) => place.key(key.to_owned()),
                 None => place,
             };
-            let place = if ui.ground() == Ground::Panel && h.index > 0 { place.child(line(side)) } else { place };
+            let place = if ui.ground() == Ground::Panel && index > 0 { place.child(line(side)) } else { place };
             let s = springs.borrow();
             // Each row is painted over the next one, whatever either is doing: a band's foot dips under its
             // row, over the next one's line.
-            let place = place.paint_order(-i16::try_from(h.index).unwrap_or(i16::MAX));
+            let place = place.paint_order(-i16::try_from(index).unwrap_or(i16::MAX));
             // Phantom's behaviour goes on the content, which is the row to accessibility, told as big as its
             // place (`a11y_clip`), so VoiceOver's outline stays put.
-            place.child(behind).child(end(&s.left)).child(wiring.attach(content)).child(end(&s.right))
+            let place = place.child(behind).child(end(&s.left)).child(wiring.attach(content));
+            if table { place.child(end(&s.right)) } else { place }
         }
         Shape::Row | Shape::Item => content.child(behind),
         // The indicator slides between the segments as Phantom's does.

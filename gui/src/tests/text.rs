@@ -270,6 +270,7 @@ fn a_styles_own_lettering_fits_settings() {
         ("Heading", "Raised"),
         ("Heading", "Secondary"),
         ("Name", "Chosen"),
+        ("Name", "Panel"),
         ("Name", "Secondary"),
         ("Text", "Panel"),
         ("Text", "Raised"),

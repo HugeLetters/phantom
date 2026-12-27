@@ -246,14 +246,14 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
         rows.push(row().key("folders-new-row").w_full().h(height + 4.0).center_y().child(field));
     }
     let kids = placing::children(f, f.chosen);
-    for &i in &kids {
+    for (at, &i) in kids.iter().enumerate() {
         let items = match f.folders[i].items {
             1 => "1 item".to_owned(),
             n => format!("{n} items"),
         };
         // What the padding, the gaps, the count and the arrow leave the name.
         let count = ui.text(Role::Value, &items).width();
-        let room = room - 2.0 * pad - 3.0 * GAP - count - ui.sign_width(Icon::Into, &ui.text(Role::Detail, ""));
+        let room = room - ui.spacing().row_step - 2.0 * pad - 3.0 * GAP - count - ui.sign_width(Icon::Into, &ui.text(Role::Detail, ""));
         let line = |ui: &Ui| {
             row()
                 .key(format!("folders-row-{i}"))
@@ -273,7 +273,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
         // A row of a list on a dialog, chosen while the cursor is on it.
         rows.push(
             ui.highlight(format!("folders-row-{i}"), Shape::Row, Place::Folders)
-                .index(i)
+                .index(at)
                 .room(ui.spacing().list_bleed)
                 .selected(f.cursor == Some(i))
                 .on_select(TxHandler::new(move |s: &mut Phantom, _: &mut Tx| placing::choose(s, i)))

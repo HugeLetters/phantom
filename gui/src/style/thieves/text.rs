@@ -191,15 +191,15 @@ fn measure_words(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32,
 /// A drawing for a box this large.
 type Plate = fn(f32, f32) -> rune::Shape;
 
-/// What a text that lies straight on the window gets under it, since the poster runs from off-white to
-/// black, and the room round its words there: a heading an off-white plate, a line a black one. No other
-/// kind of text lies there.
+/// What's under a text, and the room round its words there: a heading straight on the window, a dialog or a sheet has
+/// an off-white plate; a line straight on the window a black one, since the poster runs from off-white to black. No
+/// other kind of text lies on the window.
 fn plate(ui: &Ui, d: &TextData) -> Option<([f32; 2], Plate)> {
-    match d.role {
-        _ if ui.ground() != Ground::Main => None,
-        Role::Heading => Some(([14.0, 0.0], backdrop::tag)),
-        Role::Detail => Some(([12.0, 6.0], backdrop::slip)),
-        Role::Title | Role::Column | Role::Name | Role::Text | Role::Value | Role::Status => None,
+    match (d.role, ui.ground()) {
+        (Role::Heading, Ground::Main) => Some(([14.0, 0.0], backdrop::tag)),
+        (Role::Heading, Ground::Secondary) => Some(([14.0, backdrop::TAG_OVER], backdrop::tag_inside)),
+        (Role::Detail, Ground::Main) => Some(([12.0, 6.0], backdrop::slip)),
+        _ => None,
     }
 }
 
