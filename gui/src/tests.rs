@@ -41,6 +41,7 @@ mod progress;
 mod reach;
 mod rename_in_place;
 mod renaming;
+mod resizing;
 mod resuming;
 mod reveal_destination;
 mod rows;
