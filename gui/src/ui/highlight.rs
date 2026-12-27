@@ -32,7 +32,7 @@ use super::wiring::{Attach, Claim, Part, Parts, Tracked as CoreTracked, Wiring};
 pub enum Shape {
     /// A row of a list: the torrent list, the Files list, the folder browser, the App icon list.
     Row,
-    /// An item of a menu or a list in one: the palette, a menu, a pop-up button's list.
+    /// An item of a menu or a list in one: the palette, a menu, a dropdown's list.
     Item,
     /// A tab over an area: the details pane's Files and Info.
     Tab,

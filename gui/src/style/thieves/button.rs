@@ -133,7 +133,7 @@ pub(super) const RIM: f32 = 2.0;
 /// The button's slot ([`crate::ui::blocks::Button`]): the slab, or for a quiet button its letters.
 pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if let Some(open) = b.opens {
-        return super::popup_button::draw(ui, b, wiring, open);
+        return super::dropdown::draw(ui, b, wiring, open);
     }
     if let Some(picture) = b.picture {
         return super::chip::draw(ui, b, wiring, picture);
@@ -402,7 +402,7 @@ pub(super) fn pose(scale: f32, turn: f32) -> [f32; 6] {
 /// each amount is where it's going, with no spring.
 pub(super) fn amounts(ui: &Ui, b: &ButtonData, at_once: bool) -> (Amounts, u32) {
     let f = b.flags;
-    // A pop-up button whose list is open stays pressed: the pointer is on the list, not on it.
+    // A dropdown whose list is open stays pressed: the pointer is on the list, not on it.
     let open = b.opens == Some(true);
     let active = f.hovered || f.pressed || open;
     let memory = ui.local::<Activations>(b.key);

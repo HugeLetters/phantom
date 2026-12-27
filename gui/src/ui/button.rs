@@ -114,7 +114,7 @@ pub struct ButtonData<'a> {
     /// Its shortcut ("⌘Z"), shown after the label.
     pub hint: Option<&'a str>,
     pub flags: Flags,
-    /// It opens a list (a pop-up button, its `label` the value shown), and whether that's open.
+    /// It opens a list (a dropdown, its `label` the value shown), and whether that's open.
     pub opens: Option<bool>,
 }
 
@@ -150,7 +150,7 @@ impl Ui {
 }
 
 impl Button<'_> {
-    /// A pop-up button: it opens a list, `open` now ([`ButtonData::opens`]). Its label is the
+    /// A dropdown: it opens a list, `open` now ([`ButtonData::opens`]). Its label is the
     /// value shown; [`Button::accessible`] names what the value is of.
     pub fn opens(mut self, open: bool) -> Self {
         self.opens = Some(open);
@@ -254,7 +254,7 @@ impl Button<'_> {
     }
 
     /// The window's or sheet's default button: Return presses it wherever the focus is, unless the
-    /// focused control takes Return itself (a text field, a pop-up menu); Space still presses the
+    /// focused control takes Return itself (a text field, a dropdown); Space still presses the
     /// focused control. Drawn as it is otherwise.
     pub fn default_button(mut self) -> Self {
         self.default = true;
@@ -353,11 +353,11 @@ impl Button<'_> {
 }
 
 /// Phantom's button: rune-kit's, its focus ring 2.5 points out ([`super::ringed`]). It leaves the
-/// wiring to be attached to all of it. A pop-up button is rune-kit's `Select` trigger.
+/// wiring to be attached to all of it. A dropdown is rune-kit's `Select` trigger.
 pub fn phantom(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let k = &ui.k;
     if let Some(open) = b.opens {
-        return popup(ui, b, wiring, open);
+        return dropdown(ui, b, wiring, open);
     }
     if let Some(picture) = b.picture {
         return super::chip::phantom(ui, b, picture);
@@ -406,9 +406,9 @@ pub fn phantom(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if b.fill { built.w_full() } else { built }
 }
 
-/// Phantom's pop-up button: rune-kit's `Select` trigger, which draws its own hover, press and
+/// Phantom's dropdown: rune-kit's `Select` trigger, which draws its own hover, press and
 /// focus, so it's handed the press and put in place rather than wired over.
-fn popup(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {
+fn dropdown(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {
     let disabled = b.flags.disabled;
     let mut select = Select::new(b.key, &[b.label]).label(b.label).current(Some(b.label)).open(open);
     if disabled {

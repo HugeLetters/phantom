@@ -272,7 +272,7 @@ thread_local! {
 
 /// The styles begun but not whole (#1012): every build lists them in [`styles`], tests don't,
 /// since their generated Settings steps read a button's label as one text, and a style's name
-/// must fit Settings' Style pop-up. What every style must pass, they pass too.
+/// must fit Settings' Style dropdown. What every style must pass, they pass too.
 #[cfg(test)]
 pub fn begun() -> &'static [&'static dyn Style] {
     static BEGUN: [&dyn Style; 1] = [&thieves::THIEVES];

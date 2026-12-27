@@ -88,8 +88,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Group header | `ui/sheet.rs` `group_header` | |
 | Switch | `ui/sheet.rs` `switch`, `sheet_switch` (rune-kit `Switch`) | |
 | Segmented choice | `ui/sheet.rs` `choice`: drawn by hand | indicator slides on `motion.control` |
-| Pop-up (short options) | `ui/sheet.rs` `popup_button`: the Button with `opens` (Phantom: rune-kit `Select`'s trigger) | its list ≤ 160 pt |
-| Dropdown (long options) | `ui/sheet.rs` `dropdown` (`Select` trigger + `ui.menu`) | its list is a menu |
+| Dropdown | `ui/sheet.rs` `dropdown`: the Button with `opens` (Phantom: rune-kit `Select`'s trigger) | its list is a menu |
 | Color swatch, color popup | `ui/color_picker.rs` | sliders, hex field |
 | Hex / OKLCH switch | `ui/color_picker.rs` `space_switch`: drawn by hand | a third segmented control |
 | Path (default folder) | `ui/path.rs` | folder or drive glyph |
@@ -124,8 +123,8 @@ reads the variant.
 | # | Kit part | Variants (parameters) | States (flags) | Where it's used | Slot today |
 |---|---|---|---|---|---|
 | 1 | **Ground** | window: main, settings · panel: list, details · status bar · card · row: a card's, under a head (first, last) · list header | — | both windows' backgrounds, under the band too · panel: the list, the details pane · status bar · card, row: Settings' · list header: under both lists' column titles | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)); where Settings' page ends under its tabs: `page_cut` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-page-cut)) |
-| 2 | **Surface** | level: float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | float: menus, notices popover, pop-up lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)); what floats is a `backdrop` (`Backing::Float`): the notices, the color picker, the menus, Phantom's own tooltips and refusals |
-| 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, pop-up lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` ([mapping](#highlight-mapped-1320)) |
+| 2 | **Surface** | level: float, modal, tip · tail: none, anchored · size: small, regular, wide | opening, open, closing | float: menus, notices popover, dropdown lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)); what floats is a `backdrop` (`Backing::Float`): the notices, the color picker, the menus, Phantom's own tooltips and refusals |
+| 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, dropdown lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` ([mapping](#highlight-mapped-1320)) |
 | 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture · size: regular, small, in-row, inline (text in a line) · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches | #1304 `button` |
 | 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | #1321 `field` |
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
@@ -224,7 +223,7 @@ These are built from kit parts and need no slot of their own:
 | Torrent list, files list | Highlight (row) + Text + Progress bar + Mark + Button (in-row toggle) + list header |
 | List header | Ground (list header) + Text (column) + Icons (sort) + Rule (grip) |
 | Menu (row, file, columns, main) | Surface (float) + Highlight (item) + Text (label, key) + Icons + Rule |
-| Pop-up and dropdown | Button (secondary, chevron) + the menu above |
+| Dropdown | Button (secondary, chevron) + the menu above |
 | Command palette | Ground (`Backing::Float`, `Backing::Search`) + Field + Highlight (item) + Text (group, key) |
 | Dialog | Surface (modal) + Text (title) + Button (× quiet icon; the choices) |
 | Folder browser | Dialog + Highlight (row) + Field |
@@ -247,15 +246,14 @@ screen reader with `accessible`; its emphasis says how strong it rests. A sign a
 
 - **Buttons:** primary, secondary, text (`ghost`, `borderless`, `muted`), small, icon (☰, ×, ‹, ›),
   the row toggle, the notice line and the chips are one Button: emphasis, content, size.
-- **Surfaces:** menu, notices popover, pop-up list, dialog, sheet, palette and tooltip are one Surface: level, tail, size. The scrim under modal
+- **Surfaces:** menu, notices popover, dropdown list, dialog, sheet, palette and tooltip are one Surface: level, tail, size. The scrim under modal
   surfaces is the window's, one for all of them ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-layer-of-modals)).
-- **Highlights:** list row, file row, folder row, App icon row, menu item, palette row, pop-up
+- **Highlights:** list row, file row, folder row, App icon row, menu item, palette row, dropdown
   item, tab and segment are one Highlight: its shape.
 - **Marks:** status dot, ✓ ⚠ ⛔ ⓘ, the refusal's icon and the count pill are one Mark: shape and tone.
 - **Fields:** link, rename in place, port, hex, New Folder, search are one Field: frame and width.
 - **Tabs and segmented controls** are one Segments part: use (tabs or a choice). Settings' tabs are
   already a segmented control.
-- **Pop-up and dropdown** are one composition; Phantom draws two today.
 - **Notices, tooltips and popovers** are one Surface: the notices popover is `float` with a tail, a
   tooltip `tip`.
 
@@ -288,7 +286,7 @@ one screen doesn't reach the others.
 | Folder browser | `views/folders.rs:247`, by hand in the view | `selected_fill`, `c.hover` |
 | Palette | `ui/palette.rs:163` | `palette_selected`, its own token |
 | Menus | rune-kit `Menu` | `surface_raised_hover` |
-| Pop-up list | rune-kit `Select` | rune-kit's own |
+| Dropdown list | rune-kit `Select` | rune-kit's own |
 | App icon list | `ui/sheet.rs` `list_row` | `tile_fill`, `tile_hover`, accent "lit" |
 | Segmented choices | `ui/sheet.rs:183`, `ui/color_picker.rs:153`, rune-kit `SegmentedControl` | an indicator; `hover` + `pressed_over_hover` |
 | Details tabs | `ui/tabs.rs` | accent underline |
@@ -306,7 +304,7 @@ swatch (`ui/color_picker.rs:105`).
 | 1 pt inside the edge | text fields (`ui/text_field.rs:114`) |
 | an accent line under the text | a field in a row (`ui/text_field.rs` `in_row`) |
 | none, the cursor's outline | lists (`no_focus_ring`; #1320 draws a 1 pt outline when several are selected) |
-| rune-kit's own | switch, checkbox, pop-up, menu items |
+| rune-kit's own | switch, checkbox, dropdown, menu items |
 
 ### Controls
 
@@ -314,8 +312,6 @@ swatch (`ui/color_picker.rs:105`).
   `space_switch`. `choice`'s comment says the rune-kit one "is drawn the same, but takes no Tab
   order".
 - **Two kinds of tabs:** the details pane's underline (a slot) and Settings' segmented control.
-- **Two dropdowns:** `popup_button` (rune-kit `Select`, its own list) and `dropdown` (a `Select`
-  trigger opening `ui.menu`): two list looks for one control.
 - **`ghost()` and `borderless()`** set the same rune-kit variant (`ui/button.rs`).
 - **Two ×:** a dialog's is its Surface's: in Phantom a rune-kit `IconButton` with `k.glyph.close`, regular
   size, in Phantom Thieves the rim's white corner; the notices'
@@ -332,7 +328,7 @@ swatch (`ui/color_picker.rs:105`).
 | Sheet | `layer_01` | ring in `border_base` | none | md | `c.scrim` |
 | Palette | `layer_01` | `border_on_page` | `elevation.overlay` | lg | none (catches presses) |
 | Notices popover | `raised_fill` | `raised_edge` | `elevation.overlay` | lg | none |
-| Menu, pop-up list | rune-kit `surface_raised` | rune-kit | rune-kit | rune-kit | none |
+| Menu, dropdown list | rune-kit `surface_raised` | rune-kit | rune-kit | rune-kit | none |
 | Note, refusal | rune-kit raised | `border_on_page` | rune-kit | md | none |
 | Help tooltip | `raised_fill` | `tooltip_edge` | `elevation.md` | md | — |
 | Panel | `bg_base` | none | none | md | — |
@@ -376,7 +372,7 @@ boxed one are one rich text, which gives way in its box.
 ### Icons
 
 Five glyphs bypass the style's icons: the dialog's ×, the section title's chevrons, rune-kit's
-submenu chevron, the sort mark and the pop-up's chevron. A style can't redraw them.
+submenu chevron, the sort mark and the dropdown's chevron. A style can't redraw them.
 
 A sign among words (↓ ↑ → › ▸ ☀ ☾ ◐) is an icon, never a letter (`ui/signs.rs`, #1434): `ui.signed` draws a
 line with its signs as the look's icons, `signed_size` measures it, and `ui.sign` is one alone. The words
@@ -385,7 +381,7 @@ item go through it. Tooltips and the system's menus take letters only.
 
 ### Motion
 
-Only modal surfaces share a timing (`motion.overlay`). Menus, popovers, pop-up lists, the switch and
+Only modal surfaces share a timing (`motion.overlay`). Menus, popovers, dropdown lists, the switch and
 rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator alone uses
 `motion.control`. Nothing animates a row added or removed.
 
@@ -433,7 +429,7 @@ each `place` as before the kit, with the unifications the user chose (`742bb9fb`
 | Folder browser | `views/folders.rs` | row · Secondary | `Folders` |
 | App icon list | `ui/sheet.rs` `list_row` | row · Secondary, in use | `Icons` |
 | Command palette | `ui/palette.rs` | item · Raised | `Palette` |
-| Menus, a pop-up button's list | `ui/menu.rs` | item · Raised, lit by the focus, in use | `Menu` |
+| Menus, a dropdown's list | `ui/menu.rs` | item · Raised, lit by the focus, in use | `Menu` |
 | Details tabs | `ui/tabs.rs` `Ui::tab` (was the `tab` slot) | tab · Panel | `PaneTab` |
 | Segmented choice | `ui/sheet.rs` `choice`, its indicator too | segment · Panel, slides | `Choice` |
 | Hex's sRGB / P3 | `ui/color_picker.rs` `space_switch`, its indicator too | segment · Raised, slides | `Space` |
@@ -598,7 +594,7 @@ The rest stay as they are: Button (`762e3d0a`, `5b287655`), Toggle (`d24f21ad` A
   someone builds their slot.
 - **B. The kit, then Phantom's own screens moved onto it, before more P5 work.** Every screen goes
   through the sixteen parts, with Phantom's look kept or unified (a desk question per unification:
-  one highlight color, one focus ring, one modal surface). The menus, pop-up list, segmented control
+  one highlight color, one focus ring, one modal surface). The menus, dropdown list, segmented control
   and tables stop using rune-kit's own drawing, which is the large part. P5 waits weeks.
 - **C. The kit now; each part's refactor done when its P5 part is built** (recommended). The PR that
   builds a part's P5 slot moves *every* Phantom use of that part onto it: the Highlight PR takes the

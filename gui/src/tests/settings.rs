@@ -9,7 +9,7 @@
 //! look (its ◐ chip, or a half's ☀ or ☾), Edit… on the current theme (or its ☀ or ☾ chip) or a saved
 //! theme (the one sheet, in two columns: setting each style setting for both Appearances, joined,
 //! or in one half's column (Tone, and the tests' second style's toggle, choice and color), joining
-//! and splitting rows and the Style row, choosing a half's style in its pop-up, Done, Escape, ⌘W),
+//! and splitting rows and the Style row, choosing a half's style in its dropdown, Done, Escape, ⌘W),
 //! Delete, and
 //! Save as… (a name typed, Return or Save; a blank name refused under the field; a taken one asking
 //! Replace or Cancel), while the system's Appearance flips; another client (`phantom settings`) changing a
@@ -28,7 +28,7 @@
 //!   the system's Appearance, and Follow style shows each look's App icon;
 //! - the sheet shows each row joined or split as the model says (with a style in each half, each
 //!   column its own style's settings, and no setting row joining), each control with its value,
-//!   Join or Split where it applies, each Style pop-up its half's style, and a color's field what's typed in it and its
+//!   Join or Split where it applies, each Style dropdown its half's style, and a color's field what's typed in it and its
 //!   refusal until its text changes; a color's picker opens in the window beside its swatch, which
 //!   shows, one an undo reopens too (the sheet scrolled to it, #539); a choice is a dropdown (a combobox named for its setting, showing
 //!   the chosen label whole), Tone's two a radio group, its segments radios (Tab reaches it and an
@@ -239,7 +239,7 @@ enum Step {
     /// A row's Split or Join (the Style row's is [`STYLE`]'s), splitting it, or joining it.
     Split(&'static str),
     Join(&'static str),
-    /// The Style pop-up of a side, and the style by index into `styles()` chosen in it.
+    /// The Style dropdown of a side, and the style by index into `styles()` chosen in it.
     Style(Side, usize),
     /// The current theme's ☀ or ☾ chip: its sheet.
     ActiveChip(Appearance),
@@ -728,12 +728,12 @@ impl Model {
         theme.light.style.id() == theme.dark.style.id()
     }
 
-    /// Whether the Style row shows one pop-up for both.
+    /// Whether the Style row shows one dropdown for both.
     fn style_joined(&self) -> bool {
         self.same_style() && !self.ed().split.contains(STYLE)
     }
 
-    /// The sides the Style row's pop-ups set.
+    /// The sides the Style row's dropdowns set.
     fn style_sides(&self) -> Vec<Side> {
         if self.style_joined() { vec![Side::Both] } else { Appearance::BOTH.map(Side::Only).to_vec() }
     }
@@ -2476,7 +2476,7 @@ impl StateMachineTest for Sheet {
 }
 
 /// Each row joined or split as the model says, each control with its value, Join or Split where it applies
-/// (with a style in each half, on the Style row only), each Style pop-up showing its half's style,
+/// (with a style in each half, on the Style row only), each Style dropdown showing its half's style,
 /// and each color field's text and refusal.
 fn check_style_tab(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo]) {
     let prefix = "edit";
@@ -2485,7 +2485,7 @@ fn check_style_tab(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo])
         let trigger = format!("edit-theme-{}-trigger/value", side.key());
         let shows = els.iter().find(|e| e.path.ends_with(&trigger) && !e.exiting).and_then(|e| e.text.clone());
         let style = m.style_sides().contains(&side).then(|| theme.get(side.appearances()[0]).style.name());
-        assert_eq!(shows.as_deref(), style, "the Theme pop-up of {side:?} shows its half's theme");
+        assert_eq!(shows.as_deref(), style, "the Theme dropdown of {side:?} shows its half's theme");
     }
     assert_eq!(rt.find("halves-header").is_some(), m.same_style(), "two columns named ☀ Light and ☾ Dark, all joined too");
     for half in ["light", "dark"] {
@@ -3613,7 +3613,7 @@ fn a_controls_hover_shows_on_the_theme_sheet() {
     press(&mut d, &format!("settings-tabs/#0/segment{}", Tab::ALL.iter().position(|t| *t == Tab::Appearance).unwrap()));
     press(&mut d, "active-edit");
     let thieves = crate::style::begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
-    // In Light only, so its column draws its own Style pop-up.
+    // In Light only, so its column draws its own Style dropdown.
     d.main.state.looks.borrow_mut().set(Appearance::Light, crate::style::ThemeHalf::defaults(thieves));
     d.settle();
     let shot = |d: &mut Desk| d.settings.capture_subtree_pixels("edit-theme-light-trigger").expect("drawn on the CPU").rgba().to_vec();
@@ -3637,14 +3637,14 @@ fn thieves_in_the_light_column(width: f32) -> Desk {
     d
 }
 
-/// Phantom Thieves' own pop-up button: still a combobox named for its setting with its value in it,
+/// Phantom Thieves' own dropdown: still a combobox named for its setting with its value in it,
 /// red only while its list is open, which Space opens and Return doesn't where it's the default
 /// button's.
 #[test]
-fn phantom_thieves_pop_up_is_a_combobox_red_while_its_list_is_open() {
+fn phantom_thieves_dropdown_is_a_combobox_red_while_its_list_is_open() {
     let mut d = thieves_in_the_light_column(960.0);
     let control = "edit-theme-light-trigger";
-    let trigger = d.settings.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(control)).expect("the pop-up");
+    let trigger = d.settings.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(control)).expect("the dropdown");
     assert_eq!((trigger.role, trigger.label.as_deref()), ("combobox", Some("Style")));
     let value = d.settings.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(&format!("{control}/#0/value")));
     let value = value.or_else(|| {
@@ -4784,7 +4784,7 @@ fn a_long_edit_keeps_the_older_changes() {
 }
 
 /// The Style row splits; a style chosen for the Dark half makes each column its own list, its
-/// Style pop-up then its own style's settings (Tone only under ☀, Sample's three only under ☾),
+/// Style dropdown then its own style's settings (Tone only under ☀, Sample's three only under ☾),
 /// with no Join or Split anywhere; Phantom's "Every color" opens from its row there too. The same
 /// style chosen again brings the shared rows back, each split where its values differ (#87).
 #[test]
@@ -4832,7 +4832,7 @@ fn a_style_in_each_half_has_its_own_column() {
     assert!(touching("edit-muted_text-light-row"), "rows keep their hairlines");
     press(&mut d, "edit-every-color-light-section");
     assert!(d.settings.find("edit-faint_text-light-swatch").is_none(), "closed again");
-    // Phantom in the Dark half's pop-up: one style, Tone split as its values differ.
+    // Phantom in the Dark half's dropdown: one style, Tone split as its values differ.
     choose(&mut d, "edit-theme-dark", 0);
     assert_eq!(halves(&d, "tone"), [Some(Value::Choice("light")), Some(Value::Choice("dark"))], "a fresh install's Dark half");
     assert!(d.settings.find("edit-tone-join").is_some(), "Tone joins again");
@@ -6994,10 +6994,10 @@ fn space_presses_what_tab_reaches_on_the_theme_sheet() {
 }
 
 /// On the theme's sheet, Return presses Done, the default button, wherever the focus is,
-/// as in a macOS sheet: on a Tone segment, a swatch, Split, Style's pop-up and Cancel (Space
+/// as in a macOS sheet: on a Tone segment, a swatch, Split, Style's dropdown and Cancel (Space
 /// presses the focused button; Return, the default one). Where Return means something already,
 /// it does that instead: in a picker's hex field it applies the color typed, and with the picker
-/// open the sheet stays; on Corners' pop-up menu it opens the menu.
+/// open the sheet stays; on Corners' dropdown it opens the list.
 #[test]
 fn return_presses_done_on_the_theme_sheet() {
     let enter = |d: &mut Desk| {
@@ -7010,7 +7010,7 @@ fn return_presses_done_on_the_theme_sheet() {
         ("edit-tone-light", "the Tone the arrow picked"),
         ("edit-accent-light-swatch", "a swatch"),
         ("edit-theme-split", "Split"),
-        ("edit-theme-both-trigger", "Theme's pop-up"),
+        ("edit-theme-both-trigger", "Theme's dropdown"),
         ("edit-cancel", "Cancel"),
     ] {
         let mut d = appearance_tab();
@@ -7029,7 +7029,7 @@ fn return_presses_done_on_the_theme_sheet() {
         assert_eq!(tone(&d), picked, "Done keeps what the sheet changed, with {keeps} focused");
         assert!(d.settings.state.sheet.as_ref().is_none_or(|s| s.editor().is_none()), "no picker or menu left open");
     }
-    // A pop-up menu opens on Return, as it does on Space.
+    // A dropdown opens on Return, as it does on Space.
     let mut d = appearance_tab();
     press(&mut d, "active-edit");
     tab_to(&mut d, "edit-corners-both-trigger");

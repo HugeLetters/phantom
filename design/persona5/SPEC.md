@@ -185,7 +185,7 @@ they're [slabs](#dialog).
 
 What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the approved sketch).
 
-- **Menu** (`abdb5816` option 1), a submenu and a pop-up button's list too: a straight black panel, its top left and
+- **Menu** (`abdb5816` option 1), a submenu and a dropdown's list too: a straight black panel, its top left and
   bottom right corners cut by 10 points, in a 2.5-point off-white rim, over a black shadow at 70%, 7 right and 6 down.
   6 points of room over the first row and under the last; a separator is a thin off-white line at 30%, 10 points in from the
   sides and slanted by about 2.
@@ -358,7 +358,7 @@ and the list's foot rides on them.
 ### Dropdown
 
 A button that opens a list (the user's picks, 2026-12-24 and 26;
-[`popup_button.rs`](../../gui/src/style/thieves/popup_button.rs)). Its list is a [menu](#floating).
+[`dropdown.rs`](../../gui/src/style/thieves/dropdown.rs)). Its list is a [menu](#floating).
 
 - **Rest:** the secondary button's black slab, 26 points tall, with the value in the slanted figures' face and a
   chevron torn in two after it. A value with no room is cut with "…".

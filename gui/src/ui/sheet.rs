@@ -203,7 +203,7 @@ impl Ui {
         labels.len() as f32 * (widest(labels, font) + 2.0 * self.spacing.s4)
     }
 
-    /// How wide [`Ui::popup_button`]'s button is showing the longest of `options` whole: the
+    /// How wide [`Ui::dropdown`]'s button is showing the longest of `options` whole: the
     /// button the look's style draws for each, measured.
     pub fn dropdown_width(&self, options: &[&str]) -> f32 {
         let width = |value: &&str| {
@@ -304,7 +304,7 @@ impl Ui {
         }
     }
 
-    /// A pop-up button (`Phantom ⌄`) named `label`, showing `current` of `options`; `open`, its
+    /// A dropdown (`Phantom ⌄`) named `label`, showing `current` of `options`; `open`, its
     /// list under it, drawn into `layer` (the overlays over everything else): a [`Ui::menu_at_least`] as
     /// wide as its longest option, a check at the chosen one, whose option a press chooses
     /// (`on_choose` with its index). A press on the button calls `on_toggle`, a press outside or
@@ -314,7 +314,7 @@ impl Ui {
     /// Access off. Space opens it; Return does too where it `opens_on_return`, else it's the
     /// default button's.
     #[allow(clippy::too_many_arguments)]
-    pub fn popup_button<S: 'static>(
+    pub fn dropdown<S: 'static>(
         &self,
         key: String,
         label: &str,

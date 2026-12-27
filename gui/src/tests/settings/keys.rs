@@ -1,4 +1,4 @@
-//! The App icon's sheet from the keyboard (#1368), the Style pop-up's list (#1367), and no Rune
+//! The App icon's sheet from the keyboard (#1368), the Style dropdown's list (#1367), and no Rune
 //! ring on a tile Phantom Thieves marks itself (#1369).
 
 use super::*;
@@ -92,23 +92,23 @@ fn the_focused_tile_scrolls_into_view() {
 
 const LONG: &str = "Persona 5: Phantom Thieves";
 
-struct PopUp(crate::ui::Ui, crate::ui::Locals);
+struct Dropdown(crate::ui::Ui, crate::ui::Locals);
 
-/// The Style pop-up, open, its list holding a long name.
-fn pop_up(s: &PopUp, cx: &mut rune::Cx<PopUp>) -> rune::El {
+/// The Style dropdown, open, its list holding a long name.
+fn dropdown(s: &Dropdown, cx: &mut rune::Cx<Dropdown>) -> rune::El {
     let ui = s.0.in_window(&s.1);
     ui.in_room(cx.window_size());
     let mut layer = Vec::new();
-    let button = ui.popup_button(
+    let button = ui.dropdown(
         "style".into(),
         "Style",
         &["Phantom", LONG],
         1,
         true,
         false,
-        |_: &mut PopUp| {},
-        |_: &mut PopUp| {},
-        |_: &mut PopUp, _| {},
+        |_: &mut Dropdown| {},
+        |_: &mut Dropdown| {},
+        |_: &mut Dropdown, _| {},
         None,
         false,
         &mut layer,
@@ -120,7 +120,7 @@ fn pop_up(s: &PopUp, cx: &mut rune::Cx<PopUp>) -> rune::El {
 fn long_item(width: f32) -> (bool, String, Option<String>) {
     let look = crate::style::Look::build(&crate::style::ThemeHalf::defaults(crate::style::find("phantom").expect("Phantom")));
     let env = rune::Env { system_dark: true, scale: 2.0 };
-    let mut rt = Runtime::new(PopUp(look.ui, Default::default()), pop_up, (width, 320.0), env);
+    let mut rt = Runtime::new(Dropdown(look.ui, Default::default()), dropdown, (width, 320.0), env);
     for _ in 0..60 {
         rt.frame(FRAME);
     }
@@ -135,9 +135,9 @@ fn long_item(width: f32) -> (bool, String, Option<String>) {
     (text.text_cut, text.text.clone().unwrap_or_default(), item.help.clone())
 }
 
-/// A pop-up's list is as wide as its longest name needs (#1367).
+/// A dropdown's list is as wide as its longest name needs (#1367).
 #[test]
-fn a_pop_ups_list_cuts_no_name_while_the_window_has_room() {
+fn a_dropdowns_list_cuts_no_name_while_the_window_has_room() {
     assert_eq!(long_item(640.0), (false, LONG.to_owned(), None));
 }
 

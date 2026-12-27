@@ -276,10 +276,10 @@ fn drawn_to(d: &mut Desk, [x, y, w, h]: [f32; 4]) -> f32 {
     last as f32 / 2.0 - x
 }
 
-/// At 640, the narrowest window, each value of a joined pop-up in Phantom Thieves is whole, and
+/// At 640, the narrowest window, each value of a joined dropdown in Phantom Thieves is whole, and
 /// nothing covers its slab's right end, at rest, under the pointer and with its list open.
 #[test]
-fn phantom_thieves_joined_pop_ups_are_whole_at_640() {
+fn phantom_thieves_joined_dropdowns_are_whole_at_640() {
     let Kind::Choice { choices, .. } = crate::style::begun()[0].settings()[0].kind else { panic!("Power saving is a choice") };
     let cases = choices.iter().map(|c| ("edit-power-saving-both-trigger", c.id, c.label));
     for (key, saving, shows) in cases.chain([("edit-theme-both-trigger", "never", "Persona 5: Phantom Thieves")]) {
@@ -309,11 +309,11 @@ fn phantom_thieves_joined_pop_ups_are_whole_at_640() {
     }
 }
 
-/// Split at 640, each half's pop-up in Phantom Thieves starts at its column's left edge, under its
+/// Split at 640, each half's dropdown in Phantom Thieves starts at its column's left edge, under its
 /// heading, and stays in its column, cut if need be; hovered, so swollen, it doesn't reach the
 /// other half's value or the Join.
 #[test]
-fn phantom_thieves_split_pop_ups_keep_to_their_columns_at_640() {
+fn phantom_thieves_split_dropdowns_keep_to_their_columns_at_640() {
     let mut d = thieves_sheet(640.0, "on-battery");
     let rows = ["edit-theme", "edit-power-saving"];
     d.wait(1.0);
@@ -352,7 +352,7 @@ fn phantom_thieves_split_pop_ups_keep_to_their_columns_at_640() {
             let key = format!("{row}-{side}-trigger");
             let [_, y, _, h] = of(&key).rect;
             let rest = line(&mut d, y + h / 2.0);
-            let (px, py) = d.settings.find(&key).expect("the pop-up");
+            let (px, py) = d.settings.find(&key).expect("the dropdown");
             d.settings.pointer_move(px, py);
             d.wait(1.0);
             let hovered = line(&mut d, y + h / 2.0);

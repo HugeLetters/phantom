@@ -223,7 +223,7 @@ at once, while Phantom still lays them out.
 |---|---|---|
 | row | ground | the torrent list, the Files list |
 | row | float | the folder browser, the App icon list |
-| item | float | the command palette, a menu's rows (so a pop-up button's list too) |
+| item | float | the command palette, a menu's rows (so a dropdown's list too) |
 | tab | ground | the details pane's Files and Info, Settings' pages in a style that draws its tab bar |
 | segment | ground | Settings' segmented choices (the selection an indicator sliding between them) |
 | segment | float | Hex's color space in the color popup |

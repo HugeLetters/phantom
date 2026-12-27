@@ -1,4 +1,4 @@
-//! The Phantom Thieves' pop-up button (desk `dacd5576`, the sketch's option 2): [the button](super::button)'s
+//! The Phantom Thieves' dropdown (desk `dacd5576`, the sketch's option 2): [the button](super::button)'s
 //! black slab with the value in the slanted value type and a torn chevron after it, cut with "…"
 //! where the room is less than it takes. It moves as a button does, but that it shrinks less when
 //! pressed and turns less the wider it is, so its ends don't swing over its neighbours. While its

@@ -1754,7 +1754,7 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     }),
     // The current theme's sheet: one style, every row joined (Dark in both); a fresh install's,
     // its Tone split; the Dark half the stand-in style (debug builds), the Style row split and
-    // each style's rows in its own column; and that with ☾'s Style pop-up open.
+    // each style's rows in its own column; and that with ☾'s Style dropdown open.
     ("settings-sheet-joined", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         let dark = Theme::fresh().dark;
