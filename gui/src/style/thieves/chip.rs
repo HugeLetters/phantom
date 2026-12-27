@@ -239,10 +239,10 @@ mod tests {
             for (taken, hovered) in [(false, false), (false, true), (true, false), (true, true)] {
                 for shape in posed(&format!("preset-{i}-dark"), taken, hovered) {
                     for y in (-20..=80).map(|y| y as f32 / 2.0) {
-                        if let (Some(a), Some(b)) = (span(&shape, y), span(&slab, y)) {
-                            if b.0 - a.1 < nearest.0 {
-                                nearest = (b.0 - a.1, format!("row {i} at {y}, in use {taken}, hovered {hovered}"));
-                            }
+                        if let (Some(a), Some(b)) = (span(&shape, y), span(&slab, y))
+                            && b.0 - a.1 < nearest.0
+                        {
+                            nearest = (b.0 - a.1, format!("row {i} at {y}, in use {taken}, hovered {hovered}"));
                         }
                     }
                 }
