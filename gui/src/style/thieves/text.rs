@@ -11,6 +11,7 @@ use super::lettering::{self, Base};
 use super::palette::{
     black, error, error_on_paper, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, slip_muted, surface, white,
 };
+use super::shapes::{key_seed, loose};
 use super::{backdrop, fonts};
 use crate::ui::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
 
@@ -34,7 +35,7 @@ enum Kind {
     Figures,
 }
 
-fn set(d: &TextData) -> Set {
+fn set(ui: &Ui, d: &TextData) -> Set {
     let large = d.size == TextSize::Large;
     let (size, line, kind) = match d.role {
         Role::Title => (21.0, 26.0, Kind::Ransom(Base::Geometric)),
@@ -44,6 +45,8 @@ fn set(d: &TextData) -> Set {
         Role::Name => (14.0, 18.0, Kind::Ransom(Base::Rounded)),
         Role::Text if large => (14.5, 19.0, Kind::Plain),
         Role::Text => (13.5, 18.0, Kind::Plain),
+        // A palette row's place and key.
+        Role::Detail if d.quiet && ui.ground() == Ground::Raised => (12.0, 16.0, Kind::Plain),
         Role::Detail => (13.0, 18.0, Kind::Plain),
         Role::Value => (14.0, 18.0, Kind::Figures),
         Role::Status => (14.0, 18.0, Kind::Capitals),
@@ -109,7 +112,7 @@ fn behind(ui: &Ui, d: &TextData) -> Paint {
 }
 
 fn plain(ui: &Ui, d: &TextData) -> Plain {
-    Plain { font: face(&set(d)), ink: ink(ui, d) }
+    Plain { font: face(&set(ui, d)), ink: ink(ui, d) }
 }
 
 /// A value's parts: its figures and words, and the units after figures.
@@ -161,12 +164,12 @@ fn figure_width(part: &str, font: TextStyle) -> f32 {
 
 fn measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
     let pad = plate(ui, d).map_or([0.0; 2], |(pad, _)| pad);
-    let (w, h) = measure_words(d, shown, wrap.map(|w| w - 2.0 * pad[0]));
+    let (w, h) = measure_words(ui, d, shown, wrap.map(|w| w - 2.0 * pad[0]));
     (w + 2.0 * pad[0], h + 2.0 * pad[1])
 }
 
-fn measure_words(d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
-    let s = set(d);
+fn measure_words(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
+    let s = set(ui, d);
     match s.kind {
         Kind::Plain => rune::text::measure(shown, &[], face(&s), wrap),
         Kind::Capitals => rune::text::measure(&shown.to_uppercase(), &[], face(&s), wrap),
@@ -210,7 +213,17 @@ fn titles_a_panel(ui: &Ui, d: &TextData) -> bool {
 /// takes no room: the name stays where Rename's field, whose frame reaches as far, puts it.
 const NAME_PLATE: [f32; 2] = [12.0, 3.0];
 
+/// How far the strip under a heading on a float reaches past its place each side, and over and under its line: the
+/// palette's, from the edge of its paper to the other.
+const STRIP: [f32; 2] = [21.0, 2.5];
+
 fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
+    if d.role == Role::Heading && ui.ground() == Ground::Raised {
+        let ([x, y], seed) = (STRIP, key_seed(d.text));
+        let strip = move |w: f32, h: f32| rune::Shape::new().fill(loose(w, h, 11.0, seed), paper());
+        let strip = backdrop::kept(ui, &format!("{}\u{0}strip", d.text), strip).pin(Some(-x), Some(-y), Some(-x), Some(-y));
+        return row().min_w(0.0).shrink().child(strip).child(words(ui, d, shown, black(), paper()).min_w(0.0));
+    }
     if titles_a_panel(ui, d) {
         let [x, y] = NAME_PLATE;
         let tag = backdrop::kept(ui, &format!("{}\u{0}plate", d.text), backdrop::tag).pin(Some(-x), Some(-y), Some(-x), Some(-y));
@@ -225,14 +238,14 @@ fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
             let (ink, behind) = if d.role == Role::Heading { (black(), paper()) } else { (ink, behind) };
             let plate = row().self_start().min_w(0.0).shrink().px(x).py(y).child(kept).child(words(ui, d, shown, ink, behind).min_w(0.0));
             // A text that wraps fills its room, up to its words in one line: its plate has to as well.
-            if d.cut == Cut::Wrap { plate.w_full().max_w((measure_words(d, shown, None).0 + 2.0 * x + 0.5).ceil()) } else { plate }
+            if d.cut == Cut::Wrap { plate.w_full().max_w((measure_words(ui, d, shown, None).0 + 2.0 * x + 0.5).ceil()) } else { plate }
         }
     }
 }
 
 /// The words themselves, in `ink` on `ground`.
 fn words(ui: &Ui, d: &TextData, shown: &str, ink: Paint, ground: Paint) -> El {
-    let s = set(d);
+    let s = set(ui, d);
     match s.kind {
         Kind::Plain => one_face(d, shown, d.text, face(&s), ink),
         Kind::Capitals => one_face(d, &shown.to_uppercase(), &d.text.to_uppercase(), face(&s), ink),

@@ -1,16 +1,18 @@
 //! What floats over a window in Phantom Thieves ([SPEC: Floating](../../../../design/persona5/SPEC.md#floating)):
 //! the notices' popover and the color picker a sheet of the black paper ([`super::paper`]) in its off-white
-//! rim, which pops out of its tail; a tooltip a tilted off-white slip, torn all round, that drops into place.
+//! rim, which pops out of its tail; the command palette a more ragged one, which drops from behind its tilted
+//! search bar; a tooltip a tilted off-white slip, torn all round, that drops into place.
 
 use rune::{El, Shadow, Shape, Transition};
 
 use super::backdrop::kept;
 use super::cut::Cut;
-use super::palette::{black, error_on_paper, paper, raised_muted, slip_muted};
+use super::palette::{black, cyan, error_on_paper, paper, raised_muted, slip_muted};
 use super::paper::{Edge, Paper, RIM, Side, depth};
-use super::shapes::{inflate, key_seed, moved};
+use super::shapes::{inflate, key_seed, loose, moved};
 use super::surface;
-use crate::style::Tokens;
+use crate::style::spacing::PaletteRoom;
+use crate::style::{Sides, Tokens};
 use crate::ui::{BackdropData, Float, Ui};
 
 /// How long one takes to leave.
@@ -28,7 +30,7 @@ const TILT: f32 = -0.03;
 const TILTED: f32 = 400.0;
 
 /// What's on the black paper: off-white, as on a dialog. The rest is for what Rune still draws there itself, the
-/// menus, and for the palette: a straight black box in an off-white line.
+/// menus: a straight black box in an off-white line.
 pub fn raised(tokens: Tokens) -> Tokens {
     let mut t = surface::tokens(tokens);
     let k = &mut t.kit;
@@ -58,17 +60,27 @@ struct Coming {
     settled: bool,
 }
 
+/// How the palette lies: its search bar 36 points tall, 17 wider than the sheet each side and 4 higher, its icon and
+/// its text where the sketch has them; then the rows, 12 points in from the sheet's edges, a strip 23 tall and 3 of
+/// room for each heading.
+pub const PALETTE_ROOM: PaletteRoom = PaletteRoom {
+    search: 36.0,
+    search_past: Sides { left: 17.0, top: 4.0, right: 17.0, bottom: 0.0 },
+    search_pad: Sides { left: 14.0, top: 0.0, right: 20.0, bottom: 0.0 },
+    search_gap: 0.0,
+    list: Sides { left: 0.0, top: 10.0, right: 0.0, bottom: 10.0 },
+    rows: Sides { left: 12.0, top: 5.0, right: 12.0, bottom: 0.0 },
+    heading: Sides { left: 14.0, top: 0.0, right: 14.0, bottom: 3.0 },
+    heading_over: 5.0,
+    none: 28.0,
+    under: 34.0,
+};
+
 /// How long one takes to come, at most.
 const COMES: f32 = 0.28;
 
 /// `el` on its paper, as it lies now.
 pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
-    let seed = key_seed(d.key);
-    let sheet = kept(ui, d.key, move |w, h| match kind {
-        Float::Popover { tail } => sheet(w, h, seed, tail),
-        Float::Menu => sheet(w, h, seed, false),
-        Float::Tip => torn(w, h, seed),
-    });
     let u = {
         let coming = ui.local::<Coming>(d.key);
         let mut coming = coming.borrow_mut();
@@ -82,6 +94,15 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
             u
         }
     };
+    if kind == Float::Palette {
+        return palette(ui, d, el, u, d.gone * CLOSES);
+    }
+    let seed = key_seed(d.key);
+    let sheet = kept(ui, d.key, move |w, h| match kind {
+        Float::Popover { tail } => sheet(w, h, seed, tail),
+        Float::Menu => sheet(w, h, seed, false),
+        Float::Palette | Float::Tip => torn(w, h, seed),
+    });
     let gone = ease_out(d.gone);
     // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
     let shown = (ease_out(u / 0.06) * (1.0 - gone)).max(0.001);
@@ -95,7 +116,7 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
         }
         // Not drawn here yet: a menu is still Phantom's (#1012).
         Float::Menu => el,
-        Float::Tip => {
+        Float::Palette | Float::Tip => {
             let to_go = 1.0 - snap(u / 0.26);
             let flat = d.width.map_or(1.0, |w| (TILTED / w).min(1.0));
             el.origin(0.1, 0.0).offset(0.0, -6.0 * to_go).rotate((TILT - 0.06 * to_go) * flat)
@@ -137,6 +158,79 @@ fn torn(w: f32, h: f32, seed: u32) -> Shape {
     Shape::new().cut(moved(&face, 3.0, 3.0), black()).cut(face, paper())
 }
 
+/// How ragged the palette's sheet is: as the panes.
+const PALETTE: f32 = 1.6;
+/// How far over its rows the sheet starts, behind the search bar's middle, and how far under the bar's middle
+/// what shows of it is cut off while it moves.
+const BEHIND: f32 = 15.0;
+const FROM: f32 = 20.0;
+/// The room round the sheet that isn't cut: its rim and its shadow.
+const CLEAR: f32 = 40.0;
+/// How the search bar lies.
+const BAR: f32 = -0.012;
+
+/// The palette, `u` seconds after it came or `v` after it was closed: the search bar slides in from the left, the
+/// sheet drops from behind it; and back, the sheet first.
+fn palette(ui: &Ui, d: &BackdropData, mut el: El, u: f32, v: f32) -> El {
+    let seed = key_seed(d.key);
+    let mut parts = std::mem::take(&mut el.children).into_iter();
+    let (bar, rows) = (parts.next(), parts.collect::<Vec<_>>());
+    let shown = |opacity: f32| opacity.clamp(0.001, 1.0);
+    let bar = bar.map(|bar| {
+        let dx = -46.0 * (1.0 - snap(u / 0.13)) - 30.0 * (v / 0.11).min(1.0).powi(2);
+        let opacity = ease_out(u / 0.04) * (1.0 - ease_out((v - 0.04) / 0.07));
+        // Over the sheet, though it's before it to the keys and to a screen reader.
+        rune::col()
+            .self_stretch()
+            .child(bar)
+            .offset(dx, 0.0)
+            .opacity(shown(opacity))
+            .paint_order(1)
+            .instant_changes()
+            .transition(Transition::none())
+    });
+    let up = 1.0 - snap((u - 0.02) / 0.17) + (v / 0.09).min(1.0).powi(2);
+    let opacity = ease_out((u - 0.02) / 0.05) * (1.0 - v / 0.09);
+    // Nothing of it shows in its first frame, which lays it out.
+    let tall = el.key_ref().and_then(rune::memo::window_layout).map_or(300.0, |[_, _, _, h]| h);
+    let sheet = kept(ui, d.key, move |w, h| dropped(w, h, seed)).pin(Some(0.0), Some(-BEHIND), Some(0.0), Some(0.0));
+    let rows = rune::col().w_full().min_h(0.0).shrink().child(sheet).children(rows);
+    let rows = rows.offset(0.0, -0.3 * tall * up).opacity(shown(opacity)).instant_changes().transition(Transition::none());
+    // It comes from behind the bar: nothing of it shows over the bar's middle.
+    let behind = rune::col().self_stretch().min_h(0.0).shrink().transition(Transition::none());
+    let behind = behind.mx(-CLEAR).px(CLEAR).mt(-FROM).pt(FROM).mb(-CLEAR).pb(CLEAR);
+    let behind = if up.abs() < 1e-4 { behind } else { behind.clip_rounded(0.0) };
+    el.children(bar).child(behind.child(rows)).transition(Transition::none()).pixel_snap(false)
+}
+
+/// The palette's sheet.
+fn dropped(w: f32, h: f32, seed: u32) -> Shape {
+    let half = depth(PALETTE) / 2.0;
+    let edges = Side::ALL.map(|side| Edge::of(seed, side));
+    let outline = Paper { ragged: PALETTE, left: half, right: w - half, top: [half; 2], foot: h - half, edges, up_from: None }.outline();
+    // Its shadow is see-through, so only what shows of it is drawn, past the right side and under the foot, in two
+    // pieces that don't overlap: all of it would shade the sheet's box a dozen times over (`cut.rs`).
+    let (inside, shadow) = ((w - 12.0).round(), black().alpha(0.8));
+    let mut side = moved(&outline.side(Side::Right, 0.0), 9.0, 8.0);
+    let [first, last] = [side[0][1], side[side.len() - 1][1]];
+    side.extend([[inside, last], [inside, first]]);
+    let mut foot: Vec<_> = moved(&outline.side(Side::Foot, 0.0), 9.0, 8.0).into_iter().filter(|p| p[0] < inside).collect();
+    let end = foot[foot.len() - 1][0];
+    foot.extend([[end, h - 6.0], [inside, h - 6.0], [inside, last]]);
+    let shape = Shape::new().fill(side, shadow).fill(foot, shadow).cut(inflate(&outline.face, RIM / 2.0), black());
+    Side::ALL.into_iter().fold(shape, |shape, side| outline.band(shape, side, [0.0, RIM], paper()))
+}
+
+/// The palette's search row `el` on its bar: the text field's slab ([`super::field`]), larger, turned with what's in
+/// it. Rune finds the letter under the pointer in it as it's drawn (`tests/shaped.rs`).
+pub fn search(ui: &Ui, d: &BackdropData, el: El) -> El {
+    let slab = kept(ui, d.key, |w, h| {
+        let slab = loose(w, h, 7.0, 41);
+        let shape = Shape::new().cut(moved(&slab, 6.0, 5.0), cyan()).cut(inflate(&slab, 2.5), black());
+        shape.cut(slab, paper())
+    });
+    el.child(slab).rotate(BAR)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

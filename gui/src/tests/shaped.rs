@@ -182,3 +182,105 @@ mod reaching {
         assert_eq!(at(2, past.0, past.1), (false, 0), "a child that takes nothing: neither");
     }
 }
+
+/// A text field turned about its middle, as Phantom Thieves' palette has its search bar: Rune finds the letter under
+/// the pointer, and puts the caret, by the field as it's drawn.
+mod field {
+    use rune::{Color, El, Env, Runtime, TextEdit, el};
+    use rune_kit::{Kit, TextInput};
+
+    const W: f32 = 240.0;
+    const H: f32 = 36.0;
+    const AT: (f32, f32) = (80.0, 130.0);
+
+    struct St {
+        edit: TextEdit,
+        turn: f32,
+    }
+
+    fn view(s: &St, _: &mut rune::Cx<St>) -> El {
+        let mut k = Kit::neutral(false);
+        k.c.text_base = Color::BLACK;
+        let field = TextInput::new(&s.edit).label("Field").width(None).height(H).plain().on_edit(|s: &mut St| &mut s.edit).build(&k);
+        let field = el().size(W, H).child(field).rotate(s.turn).absolute(AT.0, AT.1);
+        el().key("app").w_full().h_full().fill(Color::WHITE).child(field)
+    }
+
+    fn holding(text: &str, turn: f32) -> Runtime<St> {
+        let mut rt = Runtime::new(St { edit: TextEdit::new(text), turn }, view, (400.0, 300.0), Env { system_dark: false, scale: 2.0 });
+        // Steady, so Rune paints it in the window; it leaves only a blinking one to the system.
+        rt.set_system_caret_blink(None);
+        rt.window_focus(true);
+        rt.frame(1.0 / 60.0);
+        rt
+    }
+
+    /// Where the field's own point `x`, `y` is in the window.
+    fn at(x: f32, y: f32, turn: f32) -> (f32, f32) {
+        let (sin, cos) = turn.sin_cos();
+        let (dx, dy) = (x - W / 2.0, y - H / 2.0);
+        (AT.0 + W / 2.0 + dx * cos - dy * sin, AT.1 + H / 2.0 + dx * sin + dy * cos)
+    }
+
+    /// A drag from the field's `from` to its `to`, along its middle: what's selected.
+    fn drag(rt: &mut Runtime<St>, from: f32, to: f32) -> (usize, usize) {
+        let turn = rt.state.turn;
+        // Long after the last press, so it's no double-click.
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        let (x, y) = at(from, H / 2.0, turn);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(1.0 / 60.0);
+        let (x, y) = at(to, H / 2.0, turn);
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        (rt.state.edit.anchor, rt.state.edit.focus)
+    }
+
+    #[test]
+    fn a_press_in_a_turned_field_lands_on_the_letter_under_it() {
+        const TEXT: &str = "Reveal in Finder, WiM il";
+        let mut level = holding(TEXT, 0.0);
+        let wanted: Vec<_> =
+            (0..58).map(|i| 4.0 * i as f32 + 2.0).map(|x| (x, drag(&mut level, x, x), drag(&mut level, x, 120.0))).collect();
+        let met: std::collections::BTreeSet<_> = wanted.iter().map(|w| w.1.1).collect();
+        assert!(met.len() > 18, "the presses reach most letters: {met:?}");
+        for turn in [-0.012, 0.3, -0.8] {
+            let mut rt = holding(TEXT, turn);
+            for (x, press, dragged) in &wanted {
+                assert_eq!(drag(&mut rt, *x, *x), *press, "turned {turn}, pressed at {x}");
+                assert_eq!(drag(&mut rt, *x, 120.0), *dragged, "turned {turn}, dragged from {x}");
+            }
+        }
+    }
+
+    /// Rune paints a turned field level in a layer of its own, the letters and the caret alike, and turns the layer.
+    #[test]
+    fn the_caret_in_a_turned_field_is_turned_with_it() {
+        // Blanks, so the caret is all there is to see.
+        const BLANK: &str = "\u{2003}\u{2003}\u{2003}\u{2003}\u{2003}\u{2003}\u{2003}\u{2003}";
+        for x in [20.0, 60.0, 100.0] {
+            // What's painted: the background, the layer of a turned one, the caret.
+            let painted = |turn: f32| -> Vec<[f32; 4]> {
+                let mut rt = holding(BLANK, turn);
+                drag(&mut rt, x, x);
+                rt.instances.iter().filter_map(|i| i.quad_bounds()).collect()
+            };
+            let [_, level] = painted(0.0)[..] else { panic!("{:?}", painted(0.0)) };
+            assert!((level[0] / 2.0 - AT.0 - x).abs() < 12.0 && level[2] - level[0] < 12.0, "{level:?}");
+            for turn in [-0.012, 0.3, -0.8] {
+                let [_, layer, caret] = painted(turn)[..] else { panic!("turned {turn}: {:?}", painted(turn)) };
+                assert_eq!(caret, level, "turned {turn}: where it is in the level field");
+                for (x, y) in [(0.0, 0.0), (W, 0.0), (0.0, H), (W, H)].map(|(x, y)| at(x, y, turn)) {
+                    let (x, y) = (x * 2.0, y * 2.0);
+                    let around = layer[0] <= x + 0.1 && x <= layer[2] + 0.1 && layer[1] <= y + 0.1 && y <= layer[3] + 0.1;
+                    assert!(around, "turned {turn}: {layer:?} holds the field's turned corner {x}, {y}");
+                }
+            }
+        }
+    }
+}

@@ -174,7 +174,7 @@ Motion: what either says stands still, stands still.
 ### Paper
 
 One sheet for the panes, the command palette and the notices (the user's pick, 2026-12-25;
-`gui/src/style/thieves/paper.rs`). The app cuts the panes from it so far. Dialogs and Settings' sheets aren't paper:
+`gui/src/style/thieves/paper.rs`). Dialogs and Settings' sheets aren't paper:
 they're [slabs](#dialog).
 
 - **Edge:** straight sides that wander, a bend about every 36 points, in an even off-white rim of 3 points.
@@ -185,8 +185,8 @@ they're [slabs](#dialog).
 
 ### Floating
 
-What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the approved sketch). The palette and the
-menus are still a straight black box in an off-white line.
+What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the approved sketch). The menus
+are still a straight black box in an off-white line.
 
 - **Popover** (`866a207c` option 1): the [paper](#paper) at raggedness 1, over a hard black shadow 8 right and 7 down.
   The notices' has a tail to the bar, 32 points wide and 18 long, in the same rim, its tip over the mark of the bar's notice, and grows up from it; the color
@@ -198,6 +198,23 @@ menus are still a straight black box in an off-white line.
 - **Coming:** the popover pops out of its tail from 0.6 of its size in 0.28 s, past it and back; the slip drops 6
   points and turns from 0.09 rad in 0.26 s. Both fade in over 0.06 s.
 - **Going:** both fade in 0.12 s, the popover shrinking by 6 %. With Reduce Motion they come and go at once.
+
+### Command palette
+
+The [paper](#paper) at raggedness 1.6, under a tilted search bar (the user's pick, `488f6fb8`, option 2 of round 3;
+`gui/src/style/thieves/float.rs`):
+
+- **Search bar:** the [text field's](#text-field) slab, 36 points tall and 17 wider than the sheet each side, tilted
+  0.012 rad up to the right with its text, over the focused field's cyan copy. It has no field in it: the slab is the
+  field. Text at 15.5 points in the rows' face.
+- **Sheet:** its top edge is behind the bar, and its hard shadow, 9 right and 8 down, lets a fifth of the page through.
+- **Headings** on off-white strips 23 points tall, cut on a slant, as the lists' column titles.
+- **Rows** as the torrent list's selected one: the red band with its wedge, past the row's ends into the sheet's room.
+  Names 14 points, places and keys 12, all off-white: grey means Off.
+- **Coming:** the bar slides 46 points in from the left in 0.13 s, past its place and back; the sheet drops from behind
+  it in 0.17 s, 0.02 s later. Nothing of the sheet shows over the bar.
+- **Going:** the sheet goes back up in 0.09 s, the bar 30 points to the left in 0.11 s. With Reduce Motion both come
+  and go at once.
 
 ### Divider
 

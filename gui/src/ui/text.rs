@@ -297,6 +297,11 @@ fn phantom_measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f3
 
 fn phantom_plain(ui: &Ui, d: &TextData) -> Plain {
     let ty = &ui.k.ty;
+    // The palette's: a heading over a group, and a row's place and key.
+    if ui.ground() == Ground::Raised && (d.role == Role::Heading || (d.role == Role::Detail && d.quiet)) {
+        let font = ty.small_medium;
+        return Plain { font: d.line.map_or(font, |line| font.lh(line)), ink: ui.k.c.text_faint };
+    }
     let font = match (d.role, d.size) {
         (Role::Heading, TextSize::Large) => ty.body_medium,
         (Role::Title | Role::Heading, _) | (Role::Name, TextSize::Large) => ty.ui_medium,
