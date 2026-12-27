@@ -61,6 +61,8 @@ pub(in super::super) struct Grant {
     stage: Stage,
     /// A look at its files is due as it ends: it took more than a slice, or there was news of them meanwhile.
     long: bool,
+    /// There was news of its files that no look has followed: one does if it ends without.
+    news: bool,
 }
 
 /// How far a grant is.
@@ -81,7 +83,7 @@ enum Stage {
 
 impl Grant {
     fn at(stage: Stage) -> Self {
-        Self { job: Job::new().0, asked: Arc::default(), files: BTreeSet::new(), stage, long: false }
+        Self { job: Job::new().0, asked: Arc::default(), files: BTreeSet::new(), stage, long: false, news: false }
     }
 
     /// Whether it's not to go on in this turn: nothing starts the torrent meanwhile.
@@ -107,7 +109,7 @@ impl Grant {
 
     /// Its files changed, a person's doing maybe, and a slice may have looked at them before.
     pub(super) fn news(&mut self) {
-        self.long = true;
+        (self.long, self.news) = (true, true);
     }
 
     /// The look at its files is over, if it waited for one.
@@ -254,7 +256,7 @@ impl Actor {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Some(grant) = torrent.granting.as_mut().filter(|grant| grant.job.is(ticket)) else { return };
         if matches!(grant.stage, Stage::GivenUp) {
-            torrent.granting = None;
+            self.grant_gone(id);
         } else {
             grant.stage = Stage::Answered(slice);
         }
@@ -280,10 +282,26 @@ impl Actor {
         grant.asked.give_up();
         grant.stage = Stage::GivenUp;
         if !grant.at_drive() {
-            torrent.granting = None;
+            self.grant_gone(id);
         }
         self.note_made(id);
         self.rest_granted(id);
+    }
+
+    /// Torrent `id` has no grant any more. The news it had of its files, which no look followed, comes again.
+    fn grant_gone(&mut self, id: TorrentId) {
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        if torrent.granting.take().is_some_and(|grant| grant.news) {
+            let destination = torrent.record.destination.to_path_buf();
+            self.tell_changed(destination);
+        }
+    }
+
+    /// The files at `destination` changed: as the watcher's news, handled in turn; at the next tick with no room in the inbox.
+    fn tell_changed(&self, destination: PathBuf) {
+        if let Some(inbox) = self.inbox.upgrade() {
+            let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
+        }
     }
 
     /// A step on torrent `id`'s files starts: its grant is given up, and none begins till [`Actor::grants_again`], as a slice
@@ -296,6 +314,7 @@ impl Actor {
         {
             return Err(reason);
         }
+        self.grant_gone(id);
         self.note_made(id);
         if let Some(torrent) = self.torrents.get_mut(&id) {
             torrent.granting = Some(Grant::at(Stage::Held));
@@ -338,7 +357,7 @@ impl Actor {
         if refused.is_empty() && !away {
             if grant.long || late {
                 // No size check looked at its files meanwhile: one begun now does. Not begun, the next tick's.
-                grant.stage = Stage::Looks;
+                (grant.stage, grant.news) = (Stage::Looks, false);
                 torrent.granting = Some(grant);
                 self.begin_anew(id);
                 return Ok(false);
@@ -346,6 +365,9 @@ impl Actor {
             // It runs: its files are kept open.
             self.factory.storage().wake(&torrent.record.info_hash);
             return Ok(true);
+        }
+        if grant.news {
+            self.tell_changed(destination.clone());
         }
         drop(grant);
         self.rest_granted(id);
@@ -398,8 +420,6 @@ impl Actor {
         if let Some(torrent) = self.torrents.get_mut(&id) {
             torrent.look_owed = true;
         }
-        if let Some(inbox) = self.inbox.upgrade() {
-            let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
-        }
+        self.tell_changed(destination);
     }
 }
