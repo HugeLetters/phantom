@@ -439,3 +439,168 @@ fn the_line_between_rows_lies_under_every_band() {
     // Its own band's top slants up to the right, over the line's place.
     assert!(line_shows([false, true], 0.85, 0.9) < 0.5, "under its own band");
 }
+
+/// The rows of a dialog's list step too, each at another place than the one above; what's at their right ends stays
+/// in line. A grid's rows stay in their columns.
+#[test]
+fn a_dialogs_rows_step_and_a_grids_dont() {
+    struct Lists {
+        ui: Ui,
+        locals: Locals,
+    }
+    let view = |s: &Lists, _: &mut rune::Cx<Lists>| {
+        s.locals.begin();
+        let ui = s.ui.in_window(&s.locals).on(Ground::Secondary).into_owned();
+        let line = |list: &str, i: usize| {
+            let content = row().key(format!("{list}{i}")).w_full().h(28.0).child(el().key("start").size(9.0, 9.0));
+            content.child(el().grow(1.0)).child(el().key("end").size(9.0, 9.0))
+        };
+        let rows = (0..12).map(|i| ui.highlight(format!("row{i}"), Shape::Row, Place::Folders).index(i).build(|_| line("row", i)));
+        let tiles = (0..12).map(|i| ui.highlight(format!("tile{i}"), Shape::Row, Place::Icons).build(|_| line("tile", i)));
+        let list = |lines: Vec<rune::El>| rune::col().w(300.0).children(lines);
+        el().key("root").w_full().h_full().child(list(rows.collect())).child(list(tiles.collect()))
+    };
+    let mut rt =
+        Runtime::new(Lists { ui: ui(&THIEVES), locals: Locals::default() }, view, (400.0, 800.0), Env { system_dark: true, scale: 2.0 });
+    rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+    settle(&mut rt);
+    let at = |list: &str, part: &str| -> Vec<f32> {
+        let elements = rt.elements();
+        let part = |i: usize| elements.iter().find(|e| e.path.ends_with(&format!("{list}{i}/{part}"))).map(|e| e.rect[0]);
+        (0..12).map(|i| part(i).expect("a row's part")).collect()
+    };
+    let starts = at("row", "start");
+    assert!(starts.windows(2).all(|w| (w[0] - w[1]).abs() > 3.0), "no row near the one above: {starts:?}");
+    assert!(starts.iter().all(|x| (starts[0] - 7.0..=starts[0] + 7.0).contains(x)), "7 points at most: {starts:?}");
+    for level in [at("row", "end"), at("tile", "start"), at("tile", "end")] {
+        assert!(level.iter().all(|x| (x - level[0]).abs() < 0.01), "in line: {level:?}");
+    }
+}
+
+/// How a row of a dialog's list is marked, and where: the share of the box over its first letter that's in the
+/// mark's color, how far left of its words the mark starts, how far inside the list, and how tall its left end is.
+struct Marked {
+    covers: f32,
+    before: f32,
+    inside: f32,
+    end: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mark {
+    Lit,
+    Hovered,
+    Cursor,
+}
+
+/// Row `row` of a dialog's list, marked.
+fn marked_row(mark: Mark, row: usize) -> Marked {
+    struct List {
+        ui: Ui,
+        locals: Locals,
+        mark: Mark,
+        row: usize,
+    }
+    const LETTER: f32 = 9.0;
+    let view = |s: &List, _: &mut rune::Cx<List>| {
+        s.locals.begin();
+        let ui = s.ui.in_window(&s.locals).on(Ground::Secondary).into_owned();
+        let rows = (0..12).map(|i| {
+            let [lit, cursor] = [Mark::Lit, Mark::Cursor].map(|m| s.mark == m && s.row == i);
+            let content = rune::row().key(format!("row{i}")).w_full().h(28.0).center_y();
+            let content = content.child(el().key("letter").size(LETTER, LETTER));
+            ui.highlight(format!("row{i}"), Shape::Row, Place::Folders)
+                .index(i)
+                .room(ui.list_reach())
+                .selected(lit)
+                .cursor(cursor)
+                .build(|_| content)
+        });
+        let list = rune::col().key("list").max_h(336.0).scroll(rune::ScrollSpec { stick_bottom: false });
+        let list = ui.list_room(list, 0.0).children(rows.collect::<Vec<_>>());
+        el().key("root").w_full().h_full().child(rune::col().w(300.0).child(list).absolute(40.0, 10.0))
+    };
+    let state = List { ui: ui(&THIEVES), locals: Locals::default(), mark, row };
+    let mut rt = Runtime::new(state, view, (400.0, 360.0), Env { system_dark: true, scale: 2.0 });
+    rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+    rt.set_system_reduced_motion(true);
+    settle(&mut rt);
+    if mark == Mark::Hovered {
+        rt.pointer_move(200.0, 10.0 + 28.0 * (row as f32 + 0.5));
+        settle(&mut rt);
+    }
+    let at = |path: &str| rt.elements().iter().find(|e| e.path.ends_with(path)).unwrap_or_else(|| panic!("no {path}")).rect;
+    let [x, y, w, h] = at(&format!("row{row}/letter"));
+    let list = at("/list")[0];
+    let shot = rt.capture_subtree_pixels("root").expect("the window draws on the CPU");
+    let color = if mark == Mark::Cursor { palette::cyan() } else { palette::red() };
+    let color = u32::from_str_radix(&color.hex()[1..7], 16).expect("a color").to_be_bytes();
+    let (across, pixels) = (shot.size().0 as usize, shot.rgba());
+    let is = |px: usize, py: usize| (0..3).all(|c| pixels[(py * across + px) * 4 + c].abs_diff(color[c + 1]) < 40);
+    let px = |v: f32| (v * 2.0).round() as usize;
+    let letter: Vec<bool> = (px(y)..px(y + h)).flat_map(|py| (px(x)..px(x + w)).map(move |px| (px, py))).map(|(a, b)| is(a, b)).collect();
+    // Its own row's middle: the next row's band may dip into its ends.
+    let rows = px(y - 5.0)..px(y + h + 5.0);
+    let left = (0..px(x)).find(|px| rows.clone().any(|py| is(*px, py))).unwrap_or_else(|| panic!("{mark:?} {row}: nothing drawn"));
+    Marked {
+        covers: letter.iter().filter(|on| **on).count() as f32 / letter.len() as f32,
+        before: x - left as f32 / 2.0,
+        inside: left as f32 / 2.0 - list,
+        end: rows.filter(|py| is(left + 1, *py)).count() as f32 / 2.0,
+    }
+}
+
+/// On a dialog, at every step a row may stand at: the red band runs under the row's first letter and starts at its
+/// point, well left of it; the pointer's shard and the keyboard's stand clear of the letter. The list cuts none flat.
+#[test]
+fn a_dialogs_row_is_marked_from_left_of_its_first_letter() {
+    for row in 0..12 {
+        for mark in [Mark::Lit, Mark::Hovered, Mark::Cursor] {
+            let m = marked_row(mark, row);
+            let what = format!("{mark:?}, row {row}: starts {} before, {} inside the list, {} tall there", m.before, m.inside, m.end);
+            assert!(m.before >= 18.0, "{what}");
+            assert!(m.inside > 0.4, "{what}");
+            if mark == Mark::Lit {
+                assert!(m.covers > 0.99, "{what}: covers {}", m.covers);
+                assert!(m.end < 5.0, "{what}: a point");
+            } else {
+                // But for a tip of the zigzag under it.
+                assert!(m.covers < 0.01, "{what}: covers {}", m.covers);
+            }
+        }
+    }
+}
+
+/// The real lists: in the conflict dialog the file asked about has its first letter on the band, whichever it is.
+#[test]
+fn the_file_asked_about_lies_whole_on_its_band() {
+    use crate::ui::{Asks, FileLine};
+    struct List {
+        ui: Ui,
+        locals: Locals,
+        current: usize,
+    }
+    let view = |s: &List, _: &mut rune::Cx<List>| {
+        s.locals.begin();
+        let ui = s.ui.in_window(&s.locals).on(Ground::Secondary).into_owned();
+        let path = std::path::Path::new("Planet Earth/S01E01.mkv");
+        let lines = (0..8).map(|i| FileLine { path, below: path, current: i == s.current, answer: None });
+        let asks = Asks { key: "asks", title: "?", name: None, window: Some((960.0, 600.0)) };
+        el().key("root").w_full().h_full().child(rune::col().w(484.0).child(ui.file_lines("all", lines, asks)).absolute(40.0, 10.0))
+    };
+    for current in 0..8 {
+        let state = List { ui: ui(&THIEVES), locals: Locals::default(), current };
+        let mut rt = Runtime::new(state, view, (570.0, 220.0), Env { system_dark: true, scale: 2.0 });
+        rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+        rt.set_system_reduced_motion(true);
+        settle(&mut rt);
+        let elements = rt.elements();
+        let words = elements.iter().find(|e| e.text.is_some() && e.path.contains(&format!("all-{current}/"))).expect("its path").rect;
+        let shot = rt.capture_subtree_pixels("root").expect("the window draws on the CPU");
+        let grey = |x: f32, y: f32| shot.rgba()[((y * 2.0) as usize * shot.size().0 as usize + (x * 2.0) as usize) * 4 + 3] == 0;
+        // Along the middle of the line, from before its first letter to past it.
+        let y = words[1] + words[3] / 2.0;
+        let bare: Vec<i32> = (-14..12).filter(|dx| grey(words[0] + *dx as f32, y)).collect();
+        assert!(bare.is_empty(), "file {current}: nothing drawn {bare:?} points from its first letter");
+    }
+}

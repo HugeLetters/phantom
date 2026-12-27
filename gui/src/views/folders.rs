@@ -59,7 +59,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
                 .padding(RING_ROOM),
                 RING_ROOM,
             )
-            .children(rows(f, ui, folder_name, ui.dialog_room(window)));
+            .children(rows(f, ui, folder_name, ui.dialog_room(window) - 2.0 * RING_ROOM));
         let body = col().key("folders-all").w_full().gap(4.0).child(path_bar(f, ui, ui.dialog_room(window))).child(list);
         (body, foot)
     };
@@ -246,14 +246,21 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
         rows.push(row().key("folders-new-row").w_full().h(height + 4.0).center_y().child(field));
     }
     let kids = placing::children(f, f.chosen);
-    for &i in &kids {
+    for (at, &i) in kids.iter().enumerate() {
         let items = match f.folders[i].items {
             1 => "1 item".to_owned(),
             n => format!("{n} items"),
         };
         // What the padding, the gaps, the count and the arrow leave the name.
         let count = ui.text(Role::Value, &items).width();
-        let room = room - 2.0 * pad - 3.0 * GAP - count - ui.sign_width(Icon::Into, &ui.text(Role::Detail, ""));
+        // A look whose highlight reaches past the row starts its words further in than the padding, too.
+        let room = room
+            - ui.spacing().row_step
+            - ui.list_reach()
+            - 2.0 * pad
+            - 3.0 * GAP
+            - count
+            - ui.sign_width(Icon::Into, &ui.text(Role::Detail, ""));
         let line = |ui: &Ui| {
             row()
                 .key(format!("folders-row-{i}"))
@@ -264,7 +271,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
                 .pl(pad)
                 .pr(pad)
                 .cursor(rune::Cursor::Pointer)
-                .child(ui.text(Role::Text, &f.folders[i].name).cut(Cut::End).room(room).whole_on_hover().build())
+                .child(ui.text(Role::Text, &f.folders[i].name).cut(Cut::End).room(room).whole_on_hover().build().max_w(room))
                 .child(el().grow(1.0))
                 .child(ui.text(Role::Value, &items).quiet().build())
                 // Quiet on the chosen row too, where Phantom doesn't quiet a detail by itself.
@@ -273,8 +280,8 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
         // A row of a list on a dialog, chosen while the cursor is on it.
         rows.push(
             ui.highlight(format!("folders-row-{i}"), Shape::Row, Place::Folders)
-                .index(i)
-                .room(ui.spacing().list_bleed)
+                .index(at)
+                .room(ui.list_reach())
                 .selected(f.cursor == Some(i))
                 .on_select(TxHandler::new(move |s: &mut Phantom, _: &mut Tx| placing::choose(s, i)))
                 .build(line),

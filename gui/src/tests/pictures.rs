@@ -160,6 +160,31 @@ fn a_pair_parts_with_the_keyboard_on_it_and_while_its_chosen() {
     assert_eq!(halves(&rt, "icon-pair-0"), [true; 2]);
 }
 
+/// Whatever its row is doing a picture stays put, in both columns, with room at its left for the row's shard; and "+ Add
+/// image…" keeps in line with the rows over it.
+#[test]
+fn a_picture_stays_put_with_room_at_its_left() {
+    let mut rt = sheet("thieves-settings-icons");
+    let room = |rt: &Runtime<SettingsWindow>, key: &str| {
+        let elements = rt.elements();
+        let of = |is: &dyn Fn(&str) -> bool| elements.iter().find(|e| !e.exiting && is(&e.path)).map(|e| e.rect[0]);
+        let row = of(&|path| path.ends_with(key)).unwrap_or_else(|| panic!("no {key:?}"));
+        of(&|path| path.ends_with(&format!("{key}/picture"))).expect("a picture") - row
+    };
+    for key in ["icon-pair-0", "icon-phantom"] {
+        rt.pointer_move(1.0, 1.0);
+        rt.frame(FRAME);
+        let rest = room(&rt, key);
+        assert!(rest > 20.0, "{key}: {rest} of room");
+        hover(&mut rt, key);
+        for _ in 0..12 {
+            rt.frame(FRAME);
+            assert_eq!(room(&rt, key), rest, "{key} under the pointer");
+        }
+    }
+    assert_eq!(room(&rt, "icon-add"), room(&rt, "icon-pair-0"), "+ Add image… in line");
+}
+
 #[test]
 fn a_picture_is_cut_out_once() {
     let mut rt = at_rest();

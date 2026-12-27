@@ -34,6 +34,11 @@ fn pack_in(root: &str, more: usize) -> MemoryService {
         .collect();
     paths.extend(["Season 1/Extras/Subs/fr/s.srt", "Season 2/e01.mkv", "Season 2/Extras/making-of.mkv"].map(String::from));
     paths.extend((0..more).map(|i| format!("More {i:02}/a.mkv")));
+    holding(root, paths)
+}
+
+/// A torrent called `root` of files at `paths`.
+fn holding(root: &str, paths: Vec<String>) -> MemoryService {
     let files = paths
         .into_iter()
         .enumerate()
@@ -388,6 +393,38 @@ fn every_folder_of_the_path_that_can_be_pressed_shows_it() {
                 rt.pointer_move(x, y + 200.0);
                 rt.pointer_up(x, y + 200.0);
             }
+        }
+    }
+}
+
+/// In every style a name too long for its row is cut at the same letter at rest and under the pointer, whose row may
+/// step in.
+#[test]
+fn a_cut_name_stays_as_it_is_under_the_pointer() {
+    let long = "Season 1 - The Winter Campaign (Director's Cut, Extended Edition, Remastered)";
+    for style in every_style() {
+        let mut rt = selected(holding("Pack", vec!["poster.jpg".into(), format!("{long}/e01.mkv"), format!("{long} 2/e01.mkv")]), 0, 1);
+        in_style(&mut rt, style);
+        file_pick(&mut rt, 0, MOVE_TO_FOLDER);
+        rt.set_viewport(WIDE, 2.0);
+        rest(&mut rt);
+        for i in [index_of(&rt, long), index_of(&rt, &format!("{long} 2"))] {
+            let row = format!("folders-row-{i}");
+            let name = |rt: &Runtime<Phantom>| {
+                let elements = rt.elements();
+                let name =
+                    elements.iter().find(|e| !e.exiting && e.path.contains(&row) && e.text_cut).unwrap_or_else(|| panic!("{row} is cut"));
+                name.rect[2]
+            };
+            let idle = name(&rt);
+            let (x, y) = rt.find(&row).expect("a row");
+            rt.pointer_move(x, y);
+            for _ in 0..30 {
+                rt.frame(FRAME);
+                assert!((name(&rt) - idle).abs() < 0.1, "{}: {row} is {idle} wide at rest, {} hovered", style.id(), name(&rt));
+            }
+            rt.pointer_leave();
+            rest(&mut rt);
         }
     }
 }

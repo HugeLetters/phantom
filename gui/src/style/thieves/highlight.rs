@@ -17,15 +17,16 @@
 //! - **in use**: the cyan sliver alone, still, under its right part;
 //! - **off**: no hover.
 //!
-//! The rows of a list that selects several also step right at random (0–7 points), as the game's
-//! lists do: the whole row, its figures too, into the room its table keeps empty at its right end.
+//! The rows of a list also step right at random (0–7 points), as the game's lists do. A table's step whole, their
+//! figures too, into the room it keeps empty at its right end; on a dialog a row's right end stays put.
+//! A grid's rows, which step nowhere, keep room for the shard at their left ends instead.
 //!
 //! What a row or an item draws stays inside its box, or its list's edges would cut it flat (the user,
 //! `131fadb7`: it mustn't look clipped), but for the slam's overshoot. On a panel the band's right end goes on
 //! into the room the list leaves there ([`HighlightData::room`]), over the panel's black, so that it covers
-//! the last column's text whole for all its slant. An item of the palette's reaches into its list's room at both ends.
-//! In a table that room is
-//! the row's own ([`HighlightData::bleed`]: the torrent list and the Files list).
+//! the last column's text whole for all its slant. In a table that room is the row's own
+//! ([`HighlightData::bleed`]: the torrent list and the Files list). An item of the palette's and a dialog's row reach
+//! into their list's room at both ends, so the drawing starts clear of the first letter.
 //!
 //! The content takes the pointer all over its place whatever is drawn ([ADR 0016]): a row that steps
 //! moves inside its place and reaches past both its ends, the drawing sits behind it and takes no
@@ -57,10 +58,15 @@ const NUDGE: f32 = 8.0;
 const STEP: f32 = 7.0;
 /// The room a table keeps for a row to step into: its step and the hover's.
 pub(super) const ROW_STEP: f32 = STEP + NUDGE;
-/// How far past an item's ends on a float its drawing goes, left and right.
-const FLOATS: [f32; 2] = [12.0, 9.5];
 /// How far past its place's ends a row that steps reaches: further than it ever steps, overshoot and all.
 const REACH: f32 = ROW_STEP + 5.0;
+/// How far in from its left edge a row of a grid starts, at rest too: clear of its shard and its band's point.
+pub(super) const GRID_ROOM: f32 = 22.0;
+/// How far past an item's ends on a float, and a row's on a dialog, its drawing goes, left and right: inside the grey a dialog keeps round
+/// its body ([`super::slabs`]).
+const FLOATS: [f32; 2] = [12.0, 9.5];
+/// How far in from its left edge a row of a dialog's list starts, before its step: in line with the title's words.
+const LEAD: f32 = 14.0;
 /// How far inside the row's left edge the band's wedge has its point, and how far inside its right edge, or
 /// the end of its room there, the band and its sliver end at rest.
 const WEDGE: f32 = 4.0;
@@ -97,7 +103,7 @@ fn step(i: usize) -> f32 {
 /// Where a row's or an item's band goes: its wedge's point at `left` at its leftmost, its right end `right` past the
 /// box's right edge; and nothing of it is drawn past `room`, left of the box's left edge and right of its right.
 #[derive(Clone, Copy)]
-struct Reach {
+pub(super) struct Reach {
     left: f32,
     right: f32,
     room: [f32; 2],
@@ -105,7 +111,7 @@ struct Reach {
 
 impl Reach {
     /// In a list, whose edges cut what's drawn past them but for `out` points at the right: inside the box at the left.
-    fn within(out: f32) -> Reach {
+    pub(super) fn within(out: f32) -> Reach {
         Reach { left: WEDGE, right: out - EDGE, room: [0.0, out - 1.0] }
     }
 
@@ -129,6 +135,9 @@ struct Cut {
     hover_seed: u32,
     focus_seed: u32,
     reach: Reach,
+    /// How far in from the box's left edge the hover's zigzag starts: its round end keeps off the list's edge where the
+    /// box reaches nearly to it.
+    wave: f32,
     /// Which tab it is, where tabs lie on plates of their own ([`super::tabs`]): it keeps inside its plate.
     plate: Option<usize>,
 }
@@ -254,7 +263,7 @@ fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
                 // A red shard points at the row or the item, and a zigzag runs under it, fading with
                 // the hover.
                 d = d.fill(shard(h, c.hover_seed), red().alpha(a.hover));
-                d = Zigzag { x0: 0.0, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, red().alpha(a.hover));
+                d = Zigzag { x0: c.wave, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, red().alpha(a.hover));
             }
         }
         Shape::Tab | Shape::Segment => {
@@ -319,7 +328,7 @@ fn nose(seed: u32) -> [f32; 2] {
 /// its right end, slanted
 /// back by 6–11 points at its foot, so it still covers what sits at the row's right end (the last column's
 /// text, a folder row's ›), which takes the band's ink. The band's small tilt keeps both whole.
-fn band(w: f32, h: f32, seed: u32, reach: Reach) -> [[f32; 2]; 5] {
+pub(super) fn band(w: f32, h: f32, seed: u32, reach: Reach) -> [[f32; 2]; 5] {
     let (left, right) = (reach.left, w + reach.right);
     let (lean, [dx, dy]) = (band_lean(seed), nose(seed));
     [
@@ -342,7 +351,7 @@ fn sliver(w: f32, h: f32, t: f32, seed: u32, reach: Reach) -> Vec<[f32; 2]> {
 }
 
 /// A shard pointing at a row from its left, `h` tall: its leftmost point is a point inside the row.
-fn shard(h: f32, seed: u32) -> Vec<[f32; 2]> {
+pub(super) fn shard(h: f32, seed: u32) -> Vec<[f32; 2]> {
     let shard = blade(10.0, h - 16.0, 3.2, seed);
     let left = shard.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
     moved(&shard, 1.0 - left, 8.0)
@@ -397,8 +406,9 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         (activation_seed(&format!("{key}/band"), m.choices), activation_seed(&format!("{key}/hover"), m.hovers))
     };
     let in_list = matches!(h.shape, Shape::Row | Shape::Item);
-    // The rows of a list that selects several step right as the game's lists do, and in on the hover.
-    let steps = h.shape == Shape::Row && h.several;
+    // The rows of a list step right as the game's lists do, and in on the hover. A grid's stay in their columns.
+    let steps = h.shape == Shape::Row && h.index.is_some();
+    let index = h.index.unwrap_or(0);
     let doing = Doing {
         chosen,
         hovered,
@@ -406,16 +416,16 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         in_use: f.in_use && !chosen,
         still: ui.reduced_motion(),
         tilt: if in_list { tilt(band_seed, 0.0032, 0.0096) } else { 0.0 },
-        step: steps.then(|| step(h.index)),
+        step: steps.then(|| step(index)),
     };
     let springs = ui.moves::<Springs>(key, |s| s.doing = doing);
     // A row in a list that gives it room past its edges: its content's first and last `bleed`
     // points are that room, and the drawing is about the box inside them.
     let side = if h.shape == Shape::Row { h.bleed.max(0.0) } else { 0.0 };
     let reach = Reach::of(if in_list { h.room } else { 0.0 }, if ui.ground() == Ground::Panel { h.room.max(0.0) } else { 0.0 });
-    // On a float an item's drawing reaches past the item, into the room its list leaves it there; a menu's band does
-    // by itself ([`Reach::of`]).
-    let floats = h.shape == Shape::Item && ui.ground() != Ground::Panel && !reach.past();
+    // On a float and on a dialog, where the words start near the left end, the drawing reaches past the item or the row,
+    // into the room its list leaves it there; a menu's band does by itself ([`Reach::of`]).
+    let floats = in_list && ui.ground() != Ground::Panel && !reach.past();
     let past = |most: f32| if floats { h.room.clamp(0.0, most) } else { 0.0 };
     let [left, right] = FLOATS.map(|most| side - past(most));
     let cut = Cut {
@@ -424,7 +434,8 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         hover_seed,
         focus_seed: key_seed(key),
         reach,
-        plate: (h.shape == Shape::Tab && ui.ground() == Ground::Main).then_some(h.index),
+        wave: if h.shape == Shape::Row && past(EDGE) > 0.0 { EDGE } else { 0.0 },
+        plate: (h.shape == Shape::Tab && ui.ground() == Ground::Main).then_some(index),
     };
 
     // On a tab, from a little under the bar's top: the tab is as tall as the bar.
@@ -461,22 +472,29 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
                 let end = el().instant_changes();
                 if on_its_way { end.live_width(room) } else { end.w(room.get()) }
             };
-            let content = content.ml(-REACH).pl(REACH).mr(-ROW_STEP).grow(1.0).instant_changes();
+            // A list on a dialog has no such room: its rows give way at their right ends, so what's there stays put.
+            let table = h.several;
+            let lead = if table { 0.0 } else { LEAD };
+            let content = content.ml(-REACH).pl(REACH + lead).mr(if table { -ROW_STEP } else { 0.0 }).grow(1.0).instant_changes();
             let place = rune::row().w_full().instant_changes().a11y_clip();
             let place = match content.key_ref() {
                 Some(key) => place.key(key.to_owned()),
                 None => place,
             };
-            let place = if ui.ground() == Ground::Panel && h.index > 0 { place.child(line(side)) } else { place };
+            let place = if ui.ground() == Ground::Panel && index > 0 { place.child(line(side)) } else { place };
             let s = springs.borrow();
             // Each row is painted over the next one, whatever either is doing: a band's foot dips under its
             // row, over the next one's line.
-            let place = place.paint_order(-i16::try_from(h.index).unwrap_or(i16::MAX));
+            let place = place.paint_order(-i16::try_from(index).unwrap_or(i16::MAX));
             // Phantom's behaviour goes on the content, which is the row to accessibility, told as big as its
             // place (`a11y_clip`), so VoiceOver's outline stays put.
-            place.child(behind).child(end(&s.left)).child(wiring.attach(content)).child(end(&s.right))
+            let place = place.child(behind).child(end(&s.left)).child(wiring.attach(content));
+            if table { place.child(end(&s.right)) } else { place }
         }
-        Shape::Row | Shape::Item => content.child(behind),
+        // A grid's row can't step, or it would reach over the next column. So the room its shard and its band's point show
+        // in is there at rest too.
+        Shape::Row => content.pl(GRID_ROOM).child(behind),
+        Shape::Item => content.child(behind),
         // The indicator slides between the segments as Phantom's does.
         Shape::Segment if h.indicator => content.token_motion(ui.tokens().motion.control).child(behind),
         Shape::Segment => content.child(behind),

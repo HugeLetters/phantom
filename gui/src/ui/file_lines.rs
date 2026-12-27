@@ -30,7 +30,7 @@ impl Ui {
     /// the rest scroll, the edges fading. Its key is `key`, its lines' `<key>-<n>`.
     pub fn file_lines<'a>(&self, key: &str, lines: impl Iterator<Item = FileLine<'a>>, asks: Asks) -> El {
         let pad = self.spacing.s3;
-        let room = self.dialog_room(asks.window) - 2.0 * pad;
+        let room = self.dialog_room(asks.window) - 2.0 * pad - self.spacing.row_step;
         let lines = lines.enumerate().map(|(i, l)| {
             let line = |ui: &Ui| {
                 let answer = l.answer.map(|answer| {
@@ -46,7 +46,7 @@ impl Ui {
             // Only to read: off, so it takes no press and no style marks it under the pointer.
             self.highlight(format!("{key}-{i}"), Shape::Row, Place::Asked)
                 .index(i)
-                .room(self.spacing.list_bleed)
+                .room(self.list_reach())
                 .selected(l.current)
                 .off(true)
                 .build(line)

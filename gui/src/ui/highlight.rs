@@ -100,15 +100,16 @@ pub struct HighlightData<'a> {
     pub place: Place,
     /// Whether the list selects several at once (⌘ and ⇧ with a click).
     pub several: bool,
-    /// Its place among its siblings, from the top or the left.
-    pub index: usize,
+    /// Which one it is of its list, from the top, or of its tabs or segments. None in a grid, whose rows aren't read one
+    /// under another.
+    pub index: Option<usize>,
     /// How far a table's row reaches past its list's left and right edges ([`Ui::table_room`]): its
     /// content's first and last `bleed` points are empty, and a style draws about the box inside.
     /// 0 elsewhere.
     pub bleed: f32,
     /// How far past the box's left and right edges (inside `bleed`) a style may draw, as nothing
-    /// clips there ([`crate::style::Spacing::list_bleed`]): the room a table's row spans, or the
-    /// room the palette and the folder browser leave outside theirs, whose box, and so the
+    /// clips there ([`Ui::list_reach`]): the room a table's row spans, or the
+    /// room the palette and a dialog's list leave outside theirs, whose box, and so the
     /// pointer's reach, stays as the screen laid it out. 0 where the list's edges cut what's drawn
     /// past them.
     pub room: f32,
@@ -275,7 +276,7 @@ pub struct HighlightBuilder<'u> {
     shape: Shape,
     place: Place,
     several: bool,
-    index: usize,
+    index: Option<usize>,
     bleed: f32,
     room: f32,
     slides: bool,
@@ -298,9 +299,9 @@ impl<'u> HighlightBuilder<'u> {
         self.several = several;
         self
     }
-    /// Its place among its siblings.
+    /// Which one it is of its list ([`HighlightData::index`]).
     pub fn index(mut self, index: usize) -> Self {
-        self.index = index;
+        self.index = Some(index);
         self
     }
     /// A table's row reaching `bleed` points past its list's edges each side ([`HighlightData::bleed`]).
@@ -461,7 +462,7 @@ impl Ui {
             shape,
             place,
             several: false,
-            index: 0,
+            index: None,
             bleed: 0.0,
             room: 0.0,
             slides: false,

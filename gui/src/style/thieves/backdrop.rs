@@ -251,7 +251,19 @@ fn header_band(w: f32, h: f32) -> [[f32; 2]; 4] {
 
 /// The off-white plate of a heading that lies on the window, and its shadow.
 pub(super) fn tag(w: f32, h: f32) -> Shape {
-    let q = [[0.0, -0.5], [w + 4.0, -4.5], [w - 3.0, h + 1.5], [5.0, h + 3.5]];
+    tagged(w, 0.0, h)
+}
+
+/// How far [`tag`] reaches over its box.
+pub(super) const TAG_OVER: f32 = 4.5;
+
+/// The same inside its box but for the shadow, for a heading in a body that scrolls: that would cut it.
+pub(super) fn tag_inside(w: f32, h: f32) -> Shape {
+    tagged(w, TAG_OVER, h - TAG_OVER)
+}
+
+fn tagged(w: f32, top: f32, foot: f32) -> Shape {
+    let q = [[0.0, top - 0.5], [w + 4.0, top - TAG_OVER], [w - 3.0, foot + 1.5], [5.0, foot + 3.5]];
     Shape::new().cut(moved(&q, 3.5, 3.5), black()).cut(q.to_vec(), paper())
 }
 
