@@ -350,7 +350,7 @@ impl Ui {
             item => self.menu_row(menu, key, i, item, columns, has_subs.then(|| open.clone()), over),
         });
         let rows = col().key("rows").items_stretch().px(PAD).py(self.spacing.menu_pad).children(rows.collect::<Vec<_>>());
-        let rows = self.menu_scroll(rows);
+        let rows = self.leaves_scrolled(self.menu_scroll(rows), &format!("{key}-scroll-area/scroll"));
         let rows = scroll_bar(&self.k, &format!("{key}-scroll-area"), "scroll", rows);
         let frame = col().min_w(least).items_stretch().key(format!("{key}-menu")).role("menu").focus_group();
         let frame = match parent {

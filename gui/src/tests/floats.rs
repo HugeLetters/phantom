@@ -227,6 +227,51 @@ fn a_tip_leaves_its_own_control_as_the_next_ones_comes() {
     assert_eq!(d.all("tip-content").len(), 1);
 }
 
+/// A long popover scrolled down leaves with the words that were in it, where they were: what's read never jumps back
+/// to its top. In the window as `main` makes it: Rune has a change no input caused land at once there, which
+/// `Runtime::new` doesn't.
+#[test]
+fn a_popover_scrolled_down_leaves_as_it_was_read() {
+    for style in styles() {
+        let mut rt = rune::App::new(crate::spec()).headless_runtime((960.0, 540.0), Env { system_dark: true, scale: 2.0 });
+        rt.state = Phantom::new(Box::new(MemoryService::new()));
+        super::progress::in_style(&mut rt, style);
+        let frames = |rt: &mut Runtime<Phantom>, n: usize| (0..n).for_each(|_| _ = rt.frame(FRAME));
+        frames(&mut rt, 2);
+        let lines: Vec<_> = (0..60).map(|i| format!("Line {i}")).collect();
+        rt.update(move |s, _| {
+            s.bar.tell(Notice::error("Couldn't move").with_text(lines.join("\n")));
+            s.bar.press();
+        });
+        frames(&mut rt, 60);
+        // Where the words are in the popover, which may shrink with them as it leaves.
+        let read = |rt: &Runtime<Phantom>| {
+            let elements = rt.elements();
+            let rect = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect);
+            let ([_, top, _, tall], [_, y, ..]) = (rect("notices-panel")?, rect("notice-listing")?);
+            Some((y - top) / tall)
+        };
+        let at_the_top = read(&rt).expect("open");
+        let (x, y) = rt.find("notices-scroll").expect("it scrolls");
+        rt.wheel(x, y, -120.0);
+        frames(&mut rt, 60);
+        let was = read(&rt).expect("open");
+        assert!(was < at_the_top - 0.2, "{}: scrolled, {at_the_top} to {was}", style.id());
+        // Its view built once more and not drawn, as when what closes it comes with other news.
+        rt.update(|_, _| ());
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rt.frame(FRAME);
+        assert!(!rt.state.bar.is_open(), "{}: closed", style.id());
+        let mut seen = 0;
+        while let Some(now) = read(&rt) {
+            assert!((now - was).abs() < 0.002, "{}: frame {seen} of its leaving: {was} to {now}", style.id());
+            (seen, _) = (seen + 1, rt.frame(FRAME));
+            assert!(seen < 60, "{}: it goes", style.id());
+        }
+        assert!(seen >= 5, "{}: {seen} frames of its leaving", style.id());
+    }
+}
+
 /// A tip whose control goes with it leaves from where it was, in every frame of its leaving.
 #[test]
 fn a_tip_outlives_its_control() {

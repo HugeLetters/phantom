@@ -217,9 +217,10 @@ impl Ui {
         let tallest = room.max(80.0);
         let head_room = if head.is_some() { HEAD_ROOM } else { 0.0 };
         // The body itself is bounded: a cap on the panel alone doesn't reach the scroll viewport.
+        let scroll = format!("{key}-scroll");
         let body = super::fading(
             col()
-                .key(format!("{key}-scroll"))
+                .key(scroll.clone())
                 .shrink()
                 .min_h(0.0)
                 .max_h(tallest - 2.0 * self.spacing.s5 - head_room)
@@ -228,6 +229,7 @@ impl Ui {
         .px(SIDE_ROOM)
         .py(RING_ROOM)
         .child(content);
+        let body = self.leaves_scrolled(body, &scroll);
         // Takes the focus of a button that left with its notice: in the panel, so its keys still work,
         // and pressing nothing.
         let rest = el()

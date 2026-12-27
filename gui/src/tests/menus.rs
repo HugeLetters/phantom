@@ -559,6 +559,21 @@ fn a_menu_larger_than_its_window_scrolls_and_cuts() {
         d.0.wheel(100.0, 100.0, 4000.0);
         d.rest();
         assert!(d.item("Item 0").expect("built").rect[1] >= 0.0, "{}: back at the top", style.id());
+        // Closed, it leaves scrolled as it was.
+        d.key(Key::End);
+        d.rest();
+        let first = |d: &Desk| d.0.elements().into_iter().find(|e| e.label.as_deref() == Some("Item 0")).map(|e| e.rect[1]);
+        let was = first(&d).expect("built");
+        assert!(was < 0.0, "{}: scrolled, {was}", style.id());
+        // Its view built once more and not drawn, as when what closes it comes with other news.
+        d.0.update(|_, _| ());
+        d.key(Key::Escape);
+        assert!(d.0.state.open.is_none());
+        for frame in 0..4 {
+            let now = first(&d).unwrap_or_else(|| panic!("{}: gone in frame {frame}", style.id()));
+            assert!((now - was).abs() < 0.5, "{}: frame {frame} of its leaving: {was} to {now}", style.id());
+            d.frames(1);
+        }
     }
 }
 

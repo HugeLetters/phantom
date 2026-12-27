@@ -207,7 +207,8 @@ What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the ap
   where the window ends; one wider than 400 lies flatter, so its end rises no more than 12.
 - **Coming:** the popover pops out of its tail from 0.6 of its size in 0.28 s, past it and back; the slip drops 6
   points and turns from 0.09 rad in 0.26 s. Both fade in over 0.06 s.
-- **Going:** both fade in 0.12 s, the popover shrinking by 6 %. With Reduce Motion they come and go at once.
+- **Going:** both fade in 0.12 s, the popover shrinking by 6 %. What was scrolled in one (a menu and the palette too) stays
+  where it was as it goes. With Reduce Motion they come and go at once.
 
 ### Command palette
 
