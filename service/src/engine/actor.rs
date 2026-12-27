@@ -2126,6 +2126,9 @@ impl Actor {
         if command == TorrentCommand::CancelCheck {
             self.cancel_check(id).await?;
         }
+        if command == TorrentCommand::Resume {
+            self.out_if_edited(id).await?;
+        }
         self.event(id, Event::Command(command.action())).await?;
         if matches!(command, TorrentCommand::Check) {
             // The user asked: what's free is read afresh at the next probe.

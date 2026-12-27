@@ -1576,6 +1576,10 @@ impl Model {
                     p.was = was;
                 } else if started && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], stamps, made, held);
+                } else if started && p.edited(&disk[pack], &inodes[pack], stamps).iter().any(|&f| !p.off[f]) {
+                    // One edited in place while it was stopped has its pieces checked again first (rule 10, #1501).
+                    p.recheck(&disk[pack], &inodes[pack], stamps);
+                    p.resumes();
                 }
             }
             // One being checked already goes on.
@@ -3457,6 +3461,21 @@ impl ReferenceStateMachine for EngineModel {
                     .prop_map(|((id, pack), file, moves)| {
                         Step::Burst(vec![Step::Edit { pack, file }, if moves { Step::Move(id) } else { Step::Remove(id) }])
                     })
+                    .boxed(),
+            ));
+        }
+        // Or a Resume after it, its torrent stopped (rule 10, #1501): the edited file's pieces are checked again before
+        // librqbit runs it.
+        let stopped: Vec<(TorrentId, usize)> = packs
+            .iter()
+            .filter(|(_, p)| !p.deleting() && !p.delete_failed() && !p.unavailable && !p.running && !p.checking)
+            .map(|(id, p)| (*id, p.pack))
+            .collect();
+        if !stopped.is_empty() {
+            steps.push((
+                3,
+                (proptest::sample::select(stopped), 0..FILES)
+                    .prop_map(|((id, pack), file)| Step::Burst(vec![Step::Edit { pack, file }, Step::Resume(id)]))
                     .boxed(),
             ));
         }

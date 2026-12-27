@@ -1673,10 +1673,10 @@ async fn a_start_after_a_grant_stopped_midway_checks_nothing() {
     .await;
 }
 
-/// A person's edit in place of a file a grant left short, of its length, is found at the next start though a grant
-/// lengthened the file since: its note isn't kept anew over the edit.
+/// A person's edit in place of a file a grant left short, of its length, is found by the Resume that lengthens the file on:
+/// its pieces are checked again before a grant's note could keep the edit (#1501), so no later start has to.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_edit_of_a_short_file_is_found_though_a_grant_lengthened_it_since() {
+async fn an_edit_of_a_short_file_is_found_by_the_resume_that_lengthens_it() {
     side_by_side(2, [false, true], |edited| async move {
         super::super::storage::ZEROS_TAKE.store(1, SeqCst);
         let dir = temp();
@@ -1705,6 +1705,7 @@ async fn an_edit_of_a_short_file_is_found_though_a_grant_lengthened_it_since() {
             std::fs::File::options().write(true).open(&path).unwrap().write_all_at(&[9; 64], 0).unwrap();
         }
         let longer = paused_at(6 << 16).await;
+        assert_eq!(old.inspect(move |a| a.torrents[&id].rechecked).await, u32::from(edited), "edited: {edited}");
         assert!(short < longer && longer < 1 << 20, "{short}, then {longer} bytes long");
         old.stop().await;
         // Checked, it waits here at its first read.
@@ -1712,8 +1713,7 @@ async fn an_edit_of_a_short_file_is_found_though_a_grant_lengthened_it_since() {
         reads.0.hold(true);
         let next = engine_gated(dir.path(), &reads.0).await;
         settled(&next).await;
-        let expected = if edited { Status::Checking } else { Status::Paused };
-        assert_eq!(find(&next, id).await.status, expected, "edited: {edited}");
+        assert_eq!(find(&next, id).await.status, Status::Paused, "edited: {edited}");
         reads.0.hold(false);
         next.stop().await;
     })

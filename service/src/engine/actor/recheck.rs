@@ -22,6 +22,7 @@ use anyhow::{Context, Result};
 use proto::TorrentId;
 use tracing::warn;
 
+use lifecycle::disk::{Noted, changed_since_noted};
 use lifecycle::{Phase, gate};
 
 use super::super::job::{Job, Ticket};
@@ -102,6 +103,41 @@ impl Actor {
             drop(under_way);
         });
         Ok(true)
+    }
+
+    /// Rule 10, as a Resume comes: torrent `id`, which librqbit holds stopped, has a file it gets edited in place since it
+    /// was noted, or one the stop couldn't note ([`Held::unnoted`](super::super::held::Held::unnoted)) that isn't as its
+    /// note keeps it. It's taken out of librqbit, what it has kept, so the Resume adds it back as any torrent is, those
+    /// files' pieces checked again first ([`Actor::recheck_edited`]): run as it is, its next look would note them as librqbit's.
+    /// Told from the look the Resume waited for. Another file at a path is the grant's to find.
+    pub(in super::super) async fn out_if_edited(&mut self, id: TorrentId) -> Result<()> {
+        let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
+        let lib::Lib::In(handle) = &torrent.lib else { return Ok(()) };
+        let stopped = torrent.lifecycle.phase == Phase::Ready && handle.is_paused() && torrent.granting.is_none();
+        let Some(look) = torrent.looked().filter(|_| stopped) else { return Ok(()) };
+        let unnoted = handle.unnoted();
+        let edited = torrent.record.notes.iter().any(|(&i, note)| {
+            let Some((now, at)) = look.at(i) else { return false };
+            let noted = notes::noted(Some(note), Some(&at));
+            let gets = torrent.record.gets(i);
+            noted == Noted::Same
+                && (gets && changed_since_noted(noted, note.kept, Some(&now))
+                    || unnoted.contains(&i) && !gate::as_kept(noted, note.kept, Some(&now), gets))
+        });
+        if !edited {
+            return Ok(());
+        }
+        let (saved, had) = (bitv::path(&self.session_folder(), &torrent.record.info_hash), handle.pieces());
+        self.take_out(id).await?;
+        // None had: checked in full as it's added back.
+        if let Some(had) = had
+            && let Err(e) = bitv::put(&saved, &had)
+        {
+            warn!(id, error = %e, "couldn't put back the pieces of a torrent with a file edited since it was noted: checked in full");
+            bitv::forget(&saved);
+        }
+        self.polled_as_saved(id);
+        Ok(())
     }
 
     /// A re-check of torrent `id`'s files is over ([`Actor::recheck_edited`]): what it found is kept, and
