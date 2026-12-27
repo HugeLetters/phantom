@@ -59,7 +59,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Notice mark, line, list | `ui/notice.rs` `notice_mark`, `notice_title`, `notice_listing` | |
 | ×, ‹, › | `ui.button` with an icon, muted, small (`views/status_bar.rs`) | Phantom: rune-kit `IconButton` |
 | Undo, Show log, Try again | `ui/button.rs`, `.small()` | |
-| Help tooltips (`.help`) | `ui/popover.rs` `help_look`: Rune draws them, or `ui/hover_tip.rs` in a look that floats its own | |
+| Help tooltips (`.help`) | `ui/popover.rs` `help_look`: Rune draws them, or `ui/hover_tip.rs` in a look that draws its own (`Backdrop::draws_tips`) | |
 | Explained tooltips | `ui/popover.rs` `explained`, `tooltip_below` | |
 
 ### Overlays over the main window
