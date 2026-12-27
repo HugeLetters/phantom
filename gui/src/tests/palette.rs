@@ -557,6 +557,7 @@ fn a_screen_that_registers_no_command_offers_none() {
                 app_icon: "phantom",
                 motion: Default::default(),
                 power_saving: Default::default(),
+                pane_motion: Default::default(),
                 resolved: Default::default(),
             }
         }

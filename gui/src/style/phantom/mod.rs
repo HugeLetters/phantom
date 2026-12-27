@@ -132,6 +132,7 @@ impl Style for Phantom {
             motion: motion(settings.get(MOTION)),
             // It has nothing that never stops.
             power_saving: Default::default(),
+            pane_motion: Default::default(),
             resolved,
         }
     }

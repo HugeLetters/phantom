@@ -2057,10 +2057,12 @@ fn pick_in(rt: &mut Runtime<Phantom>, menu: &str, label: &str) {
 
 /// Two frames that take no time on the app clock, after a step: only `Wait` moves it.
 fn step(rt: &mut Runtime<Phantom>) {
-    rt.frame(0.0);
-    // The panel's size and its entries ease in on springs; only the app clock is held still.
-    rt.settle_all();
-    rt.frame(0.0);
+    // The panel's size and its entries ease in on springs, and the pane moves; only the app clock is held still.
+    super::pane_lands(|| {
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(0.0);
+    });
 }
 
 /// Presses the element at `key`, if it's there; a disabled button does nothing. A note open by

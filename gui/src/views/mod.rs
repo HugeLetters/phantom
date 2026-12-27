@@ -11,6 +11,7 @@ pub(crate) mod folders;
 pub(crate) mod main_menu;
 mod open_many;
 pub(crate) mod palette;
+pub(crate) mod pane_motion;
 mod replace;
 pub(crate) mod row_menu;
 pub mod settings;
@@ -67,6 +68,11 @@ pub struct Screen {
     /// The list's height as last laid out: when it changes (the pane opens, the window shrinks),
     /// the selected row is scrolled back into view.
     pub list_height: f32,
+    /// The details pane as last drawn, there or not, and how far the list was scrolled as that changes ([`follow_pane`]).
+    pub pane_shown: std::cell::Cell<bool>,
+    pub scrolled: f32,
+    /// How far the rows were pushed as the pane landed, for the list to scroll by.
+    pub pushed: std::rc::Rc<std::cell::Cell<Option<f32>>>,
     /// The columns the list last drew, for View ▸ Columns.
     pub drawn_columns: std::cell::RefCell<Vec<Column>>,
     /// The main menu's open submenus, while it's open.
@@ -125,15 +131,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     s.screen.drawn_columns.borrow_mut().clone_from(&shown);
     // With the service away the app doesn't know what it holds: the state, not an empty list.
     let connected = unavailable::connected(s);
-    let list = if !connected {
-        list_panel(ui, false, |ui| unavailable::state(s, ui))
-    } else if s.torrents.is_empty() {
-        list_panel(ui, false, empty::empty)
-    } else {
-        list_panel(ui, true, |ui| table::torrent_table(s, ui, &fitted, width))
-    };
-    let list = list.children((connected && !s.torrents.is_empty()).then(|| ui.focus_goes_nowhere()));
-    let mut body = col().key("body").w_full().grow(1.0).min_h(0.0).mt(sp.under_toolbar).px(sp.margin).child(list);
+    let mut piece = None;
     if let Some(torrent) = shown_torrent(&s.table, &s.torrents, &s.pane).filter(|_| connected) {
         let files = torrent.content.map(|_| s.pane.details.as_ref().filter(|d| d.id == torrent.id).map_or(1, |d| d.files.len()));
         let header = details::header_room(ui);
@@ -153,9 +151,9 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         // in the pane (its files, its Rename field, Copy on Info) goes to the list's selected row
         // instead of nowhere (#364). Focus elsewhere, and a pane that stays, are left alone.
         let marker = el().key(format!("pane-of-{}", torrent.id)).w(0.0).h(0.0).focus_return("table");
-        body = body
-            .child(divider(ui, pane.height, limits, further))
-            .child((look.screens.details)(s, ui, torrent, shape).h(pane.height).child(marker));
+        let gap = divider(ui, pane.height, limits, further);
+        let details = (look.screens.details)(s, ui, torrent, shape).h(pane.height).child(marker);
+        piece = Some((col().key("pane-piece").w_full().child(gap).child(details), sp.divider + pane.height));
         // Under the rename field, while what was typed in it isn't a name, until the next keystroke.
         if let Some(why) = s.rename.note().filter(|_| s.rename.editing(torrent.id)) {
             ui.tooltip_under("rename-note", details::RENAME_FIELD, client::display::name_problem(why), &mut overlays);
@@ -165,6 +163,28 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
             ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, why, &mut overlays);
         }
     }
+    // How far it reaches in under the status bar, whose top is torn.
+    let behind = if sp.foot > 0.0 { sp.foot + 16.0 } else { 0.0 };
+    let chosen = s.torrents.iter().position(|t| s.table.cursor() == Some(t.id.to_string().as_str()));
+    let (scrolled, room_for_rows) = (s.screen.scrolled, room - sp.table_header);
+    // One out of sight is the table's to scroll to.
+    let seen = |foot: &f32| (scrolled..=scrolled + room_for_rows + sp.row).contains(foot);
+    let keep = piece.as_ref().and(chosen).map(|i| (i + 1) as f32 * sp.row).filter(seen);
+    let rows = pane_motion::Rows { scrolled, tall: s.torrents.len() as f32 * sp.row, room: room_for_rows, keep };
+    s.screen.pane_shown.set(piece.is_some());
+    let motion = pane_motion::follow(ui, piece.as_ref().map(|(_, h)| *h), behind, rows, &s.screen.pushed);
+    let slot = pane_motion::slot(ui, piece, behind, &motion);
+    let list = if !connected {
+        list_panel(ui, false, None, |ui| unavailable::state(s, ui))
+    } else if s.torrents.is_empty() {
+        list_panel(ui, false, None, empty::empty)
+    } else {
+        list_panel(ui, true, motion.pushed.as_ref().map(|_| room), |ui| table::torrent_table(s, ui, &fitted, width, motion.pushed.as_ref()))
+    };
+    let list = list.children((connected && !s.torrents.is_empty()).then(|| ui.focus_goes_nowhere()));
+    let body = col().key("body").w_full().grow(1.0).min_h(0.0).mt(sp.under_toolbar).px(sp.margin).child(list).children(slot);
+    // A pane at rest that changes its height, and the list with it, moves as Rune has it.
+    let body = if motion.instant { body.instant_changes() } else { body };
     // The band is as tall as the look's toolbar, where the OS's frame follows the view (Linux).
     cx.set_titlebar(crate::ui::titlebar(sp.toolbar, zoom));
     let ends = crate::platform::band::Ends::of(&*s.frame, cx);
@@ -191,7 +211,8 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         row().w_full().px(sp.margin).pt(sp.foot + sp.s4).pb(sp.s5).child(bar)
     });
     // What a style draws past their boxes: a button's over a panel's, a panel's over the status bar's.
-    let page = ui.page("app", [toolbar.paint_order(2), body.paint_order(1), status]);
+    let page =
+        ui.page("app", [toolbar.paint_order(2), body.paint_order(1), status.paint_order(if motion.pushed.is_some() { 2 } else { 0 })]);
     // Last: a menu is modal, and takes what's drawn after it into its own focus.
     let window = cx.layout("app").map(|at| (at[2], at[3]));
     row_menu::overlay(s, ui, window, |key| cx.layout(key), &mut overlays);
@@ -251,13 +272,24 @@ fn divider(ui: &Ui, height: f32, [least, most]: [f32; 2], further: [bool; 2]) ->
 /// the list's edges ([`crate::style::Spacing::list_bleed`]), the table reaches that far past the
 /// panel each side (its first and last columns are that room), and the panel clips nothing: the
 /// table's own viewport, as wide as the table, clips the rows as they scroll.
-fn list_panel(ui: &Ui, table: bool, content: impl FnOnce(&Ui) -> El) -> El {
+fn list_panel(ui: &Ui, table: bool, tall: Option<f32>, content: impl FnOnce(&Ui) -> El) -> El {
     let bleed = if table { ui.table_room() } else { 0.0 };
     let panel = ui.panel("list", PanelPlace::List, bleed > 0.0, |ui| {
         let content = content(ui);
-        if bleed > 0.0 { col().pin(Some(-bleed), Some(0.0), Some(-bleed), Some(0.0)).child(content) } else { content }
+        let content = match tall {
+            Some(tall) => content.min_h(tall),
+            None => content,
+        };
+        if bleed > 0.0 {
+            let room = col().pin(Some(-bleed), Some(0.0), Some(-bleed), Some(0.0)).child(content);
+            if tall.is_some() { room.clip_y() } else { room }
+        } else {
+            content
+        }
     });
-    panel.grow(1.0).min_h(0.0).on_layout_tx(keep_selection_in_view)
+    let panel = panel.grow(1.0).min_h(0.0);
+    // While the pane moves, the edge pushes the selected row, and a screen reader is told no place for what it cuts.
+    if tall.is_some() { panel.a11y_clip() } else { panel.on_layout_tx(keep_selection_in_view) }
 }
 
 /// The list's height changed (the pane opened or was dragged, the window was resized, or it's the
@@ -271,6 +303,22 @@ fn keep_selection_in_view(s: &mut Phantom, at: [f32; 4], tx: &mut Tx) {
     s.screen.list_height = height;
     if let Some(id) = s.table.cursor().filter(|id| s.table.is_selected(id)) {
         tx.scroll_into_view_in("table", id.to_owned());
+    }
+}
+
+/// The poll's part in the details pane's way: as it's about to set off, how far the list is scrolled is read; once
+/// it has landed, the list scrolls as far as its rows were pushed.
+pub fn follow_pane(s: &Phantom, tx: &mut Tx) {
+    const ROWS: &str = "table/viewport";
+    if let Some(by) = s.screen.pushed.take() {
+        tx.scroll_by_f64(ROWS, None, Some(-f64::from(by)));
+    }
+    let shown = unavailable::connected(s) && shown_torrent(&s.table, &s.torrents, &s.pane).is_some();
+    if shown != s.screen.pane_shown.get() {
+        tx.read_scroll_offset(ROWS, |s: &mut Phantom, at, tx| {
+            s.screen.scrolled = at.map_or(0.0, |at| at.offset[1]);
+            tx.live_only();
+        });
     }
 }
 

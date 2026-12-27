@@ -79,6 +79,8 @@ pub struct Built {
     pub motion: Motion,
     /// When its endless motion stands still to save power.
     pub power_saving: PowerSaving,
+    /// How the details pane comes and goes.
+    pub pane_motion: PaneMotion,
     /// What its color settings come to, and its warnings about its settings, for Settings.
     pub resolved: Resolved,
 }
@@ -104,6 +106,16 @@ impl Motion {
             Motion::Off => true,
         }
     }
+}
+
+/// How the details pane comes and goes. Both ways it's one piece with the divider, and the list's foot rides on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PaneMotion {
+    /// Up from the status bar, and back down.
+    #[default]
+    Slide,
+    /// Up leaning, a little too far, then it settles; it goes down faster.
+    Slap,
 }
 
 /// When what never stops in a style stands still to save power (its background, a bar's stripes, a button's drift).
@@ -227,7 +239,7 @@ impl Look {
             built.grounds,
             built.spacing,
             blocks,
-            (built.motion, built.power_saving),
+            (built.motion, built.power_saving, built.pane_motion),
         );
         Look { style: look.style.id(), ui, screens, app_icon: built.app_icon, resolved: built.resolved }
     }

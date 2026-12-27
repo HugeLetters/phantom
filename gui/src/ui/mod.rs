@@ -51,7 +51,7 @@ use std::rc::Rc;
 use rune::{El, col, el};
 use rune_kit::Kit;
 
-use crate::style::{Colors, Motion, PowerSaving, Spacing};
+use crate::style::{Colors, Motion, PaneMotion, PowerSaving, Spacing};
 
 pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::{BlockOverrides, Blocks};
@@ -128,6 +128,7 @@ pub struct Ui {
     blocks: Blocks,
     motion: Motion,
     power_saving: PowerSaving,
+    pane_motion: PaneMotion,
     /// The local state of the window it draws in ([`Ui::in_window`]); the look's own until then.
     locals: Locals,
 }
@@ -143,8 +144,15 @@ pub fn icon_radius(side: f32) -> f32 {
 
 impl Ui {
     /// The look of `main`, its tokens on the window, and `grounds`, those elsewhere, with `blocks`, as a
-    /// style resolved them, moving as `motion` says and saving power as `power_saving` does.
-    pub fn new(main: Tokens, grounds: Grounds, spacing: Spacing, blocks: Blocks, (motion, power_saving): (Motion, PowerSaving)) -> Self {
+    /// style resolved them, moving as `motion` says, saving power as `power_saving`
+    /// does, its details pane coming and going as `pane_motion` says.
+    pub fn new(
+        main: Tokens,
+        grounds: Grounds,
+        spacing: Spacing,
+        blocks: Blocks,
+        (motion, power_saving, pane_motion): (Motion, PowerSaving, PaneMotion),
+    ) -> Self {
         let Tokens { kit: k, colors } = main.clone();
         Self {
             k,
@@ -156,8 +164,14 @@ impl Ui {
             blocks,
             motion,
             power_saving,
+            pane_motion,
             locals: Locals::default(),
         }
+    }
+
+    /// How the details pane comes and goes in this look.
+    pub fn pane_motion(&self) -> PaneMotion {
+        self.pane_motion
     }
 
     /// The look's spacing, which screens lay out with.

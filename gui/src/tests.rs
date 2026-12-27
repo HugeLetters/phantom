@@ -30,6 +30,7 @@ mod page_cut;
 mod palette;
 mod palette_in_settings;
 mod palette_settings;
+mod pane_motion;
 mod placing;
 mod power_saving;
 mod progress;
@@ -220,12 +221,14 @@ impl Desk {
 
     /// [`Self::settle`], with `frames` frames for messages to cross before the springs land.
     pub fn settle_after(&mut self, frames: u64) {
-        for _ in 0..frames {
+        pane_lands(|| {
+            for _ in 0..frames {
+                self.frame(FRAME);
+            }
+            self.main.settle_all();
+            self.settings.settle_all();
             self.frame(FRAME);
-        }
-        self.main.settle_all();
-        self.settings.settle_all();
-        self.frame(FRAME);
+        });
     }
 
     /// A frame of both windows, so the service takes what was done, then more until its stream has
@@ -282,10 +285,19 @@ impl Desk {
 /// Two frames: handlers run during a frame, after that frame's `poll`, so the service's answer
 /// to an action lands on the next one (as with the real service, only sooner).
 fn settle<S: 'static>(rt: &mut Runtime<S>) {
-    rt.frame(FRAME);
-    // Springs on layout land; the app clock moves only by the frames.
-    rt.settle_all();
-    rt.frame(FRAME);
+    // Springs on layout land, and the details pane; the app clock moves only by the frames.
+    pane_lands(|| {
+        rt.frame(FRAME);
+        rt.settle_all();
+        rt.frame(FRAME);
+    });
+}
+
+/// `frames`, in which the details pane is there, or gone, at once.
+fn pane_lands(frames: impl FnOnce()) {
+    crate::views::pane_motion::SETTLES.set(true);
+    frames();
+    crate::views::pane_motion::SETTLES.set(false);
 }
 
 fn tap<S: 'static>(rt: &mut Runtime<S>, key: &str) {

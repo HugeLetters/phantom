@@ -303,6 +303,10 @@ style saves power (`Built::power_saving`, against what `gui/src/platform/power.r
 with no end asks it; one that answers the person and ends asks `ui.reduced_motion()`. A style with neither a setting
 nor endless motion leaves it at its default.
 
+**The details pane's way in and out.** A style picks it by name (`Built::pane_motion`: `Slide`, or `Slap` for Phantom
+Thieves); it doesn't draw it. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
+through `Ui::moves`: the view is built as it sets off and once it has landed (`Moves::LANDS`), not on the way.
+
 **Springs without the view.** A highlight's springs are stepped by the window's poll (`Ui::moves`), and
 what they move is drawn at paint or laid out again by Rune, so a hover builds the view once and not for
 each of its frames (100 torrents: 21.0 → 3.5 ms a frame). A padding can't be laid out that way, so a row
