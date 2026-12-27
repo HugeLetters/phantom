@@ -2221,7 +2221,9 @@ async fn a_delete_begins_no_grant_again_and_leaves_nothing() {
             a.hooks.before_grant_over = Some(Arc::new(|| ()));
             a.hooks.after_leaving_poll = Some(Arc::new(move || {
                 let (over, done) = std::sync::mpsc::channel();
-                drives::tell_behind(&at, move || drop(over.send(())));
+                drives::tell_behind(&at, move || {
+                    let _ = over.send(());
+                });
                 polls.store(done.recv_timeout(Duration::from_secs(10)).is_ok(), SeqCst);
             }));
             a.hooks.between_grants.clone()
@@ -2235,7 +2237,9 @@ async fn a_delete_begins_no_grant_again_and_leaves_nothing() {
     between.0.hold(false);
     assert!(polled.load(SeqCst), "the drive's thread is waited for");
     let (over, done) = tokio::sync::oneshot::channel();
-    drives::tell_behind(&downloads, move || drop(over.send(())));
+    drives::tell_behind(&downloads, move || {
+        let _ = over.send(());
+    });
     done.await.unwrap();
     assert_eq!(in_pack(&downloads.join("pack")), [], "left behind a Delete");
     engine.stop().await;
