@@ -6620,6 +6620,8 @@ mod places;
 mod renaming;
 #[cfg(target_os = "macos")]
 mod replugged;
+#[cfg(target_os = "macos")]
+mod reset_peers;
 mod resume_changed;
 mod start;
 mod stop_adds;
