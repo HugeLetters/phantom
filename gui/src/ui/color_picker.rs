@@ -388,7 +388,7 @@ impl Ui {
             let leaving = scrim.is_none();
             el().key(layer_key.clone()).absolute(0.0, 0.0).w_full().h_full().children(scrim).child(room.clone()).child(match middle {
                 Some((x, y)) => popup.absolute(x.max(WINDOW_MARGIN), y.max(WINDOW_MARGIN)),
-                None => beside.place(ui, Float::Popover { tail: false }, popup, leaving),
+                None => beside.place(ui, popup, leaving),
             })
         };
         (body, Rc::new(place))

@@ -77,7 +77,7 @@ pub type DrawBackdrop = Rc<dyn Fn(&Ui, &BackdropData, El) -> El>;
 #[derive(Clone)]
 pub struct Backdrop {
     pub draw: DrawBackdrop,
-    /// How many seconds a [`Backing::Float`] but a menu is drawn for as it leaves ([`Ui::with_exit`]); `None` leaves by
+    /// How many seconds a [`Backing::Float`] is drawn for as it leaves ([`Ui::with_exit`]); `None` leaves by
     /// Rune's fade.
     pub exit: Option<f32>,
 }

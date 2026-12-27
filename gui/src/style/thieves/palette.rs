@@ -141,6 +141,13 @@ pub fn surface_muted() -> Color {
 pub fn raised_muted() -> Color {
     hex("#c2c2c2")
 }
+/// The line between a menu's groups, and the shadow a menu casts, which what's under it shows through.
+pub fn menu_rule() -> Color {
+    paper().alpha(0.3)
+}
+pub fn menu_shadow() -> Color {
+    black().alpha(0.7)
+}
 /// The quieter text on a tooltip's off-white slip.
 pub fn slip_muted() -> Color {
     hex("#555555")

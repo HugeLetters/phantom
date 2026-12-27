@@ -78,6 +78,13 @@ pub struct Spacing {
     pub count_h: f32,
     pub count_min_w: f32,
     pub count_pad: f32,
+    /// A menu's room over its first row and under its last.
+    pub menu_pad: f32,
+    /// The room past a menu's rows, each side, for what a style's Highlight draws there, over the menu's edge and
+    /// past it (Phantom Thieves' band): the rows' clip is that much further out. Phantom's has none.
+    pub menu_bleed: f32,
+    /// A menu's separator: the room over it and under it, and how far in from the menu's sides it starts and ends.
+    pub menu_rule: [f32; 2],
     /// How far the tail of the notices' popover reaches below it, to the bar.
     pub tail: f32,
     /// The widest the words of a tooltip or a refusal get before they wrap.
@@ -195,6 +202,9 @@ impl Spacing {
             count_h: 16.0,
             count_min_w: 26.0,
             count_pad: 9.0,
+            menu_pad: 2.0,
+            menu_bleed: 0.0,
+            menu_rule: [2.0, 0.0],
             tail: 6.0,
             note: 320.0,
             toggle_inset: 1.0,
@@ -234,6 +244,7 @@ mod tests {
         assert_eq!((t.palette_row, t.palette_section), (28.0, 24.0));
         assert_eq!((t.palette_icon, t.count_h, t.count_min_w, t.count_pad, t.toggle_inset), (14.0, 16.0, 26.0, 9.0, 1.0));
         assert_eq!((t.dismiss, t.setting_row, t.halves_cell, t.join_cell, t.field_text), (20.0, 36.0, 44.0, 46.0, 8.0));
+        assert_eq!((t.menu_pad, t.menu_bleed, t.menu_rule), (2.0, 0.0, [2.0, 0.0]));
         assert_eq!((t.under_toolbar, t.card_gap, t.foot, t.page_top), (0.0, 0.0, 0.0, 0.0));
         assert_eq!((t.field_margin, t.under_head), (Sides::default(), Sides::default()));
         let kit = rune_kit::TableStyle::from_kit(&rune_kit::Kit::neutral(false));

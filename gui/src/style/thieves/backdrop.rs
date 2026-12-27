@@ -15,7 +15,7 @@ use super::paper::{Edge, Outline, Paper, RIM as PAPER_RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved, noise};
 use super::stars::{covers, stars};
 use crate::style::Sides;
-use crate::ui::{BackdropData, Backing, Float, PanelPlace, Ui};
+use crate::ui::{BackdropData, Backing, PanelPlace, Ui};
 
 /// A plate's rim: how far its off-white, and the black edge round that, reach past it.
 const RIM: [f32; 2] = [2.2, 4.6];
@@ -50,8 +50,6 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         Backing::Header => el.child(kept(ui, d.key, header)),
         // Its rows have plates of their own.
         Backing::Card => el,
-        // Still Phantom's (#1012).
-        Backing::Float(Float::Menu) => crate::ui::backdrop::phantom(ui, d, el),
         Backing::Float(kind) => super::float::float(ui, d, kind, el),
         Backing::Search => super::float::search(ui, d, el),
         Backing::Row => {

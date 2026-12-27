@@ -71,6 +71,10 @@ struct Store {
     turning: RefCell<Vec<Weak<RefCell<Turning>>>>,
     /// Puts a drawing of its own in an element of this window ([`Apart`]), once its first view has said how.
     apart: RefCell<Option<Apart>>,
+    /// Whether the keys, not the pointer, moved the focus last, as the poll read it; and the last view drawn by it
+    /// ([`Locals::keys_show`]).
+    keys: Cell<bool>,
+    keys_read: Cell<u64>,
     exits: Exits,
     modals: Modals,
     hovered: Hovered,
@@ -336,13 +340,21 @@ impl Locals {
         if let Some(wait) = painted {
             tx.wake_after(Duration::from_secs_f64(wait.max(0.0)));
         }
+        let keys = tx.focus_visible();
+        let light = self.0.keys.replace(keys) != keys && self.0.keys_read.get() == last && last > 0;
         let tooltip = self.0.hovered.news();
         let moving = self.0.moving.replace(false);
         self.0.asked.set(moving || on_the_way || painted == Some(0.0));
         if moving || on_the_way {
             tx.wake_after(Duration::ZERO);
         }
-        moving || switched || tooltip
+        moving || switched || tooltip || light
+    }
+
+    /// Whether the focus shows because the keys moved it: the view that asks is built again once that changes.
+    pub(super) fn keys_show(&self) -> bool {
+        self.0.keys_read.set(self.0.view.get());
+        self.0.keys.get()
     }
 
     /// The pointer came over something, or left it: the view is built for it once what's on its way has landed

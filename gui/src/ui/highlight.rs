@@ -53,8 +53,8 @@ pub enum Place {
     /// The command palette: its own fill on the highlighted row, no hover of its own (the pointer
     /// moves the highlight).
     Palette,
-    /// A menu's rows: the hover color on the one with the focus, which the pointer moves, at once; and on one
-    /// whose submenu is open ([`HighlightFlags::in_use`]).
+    /// A menu's rows: the hover color on the lit one ([`HighlightBuilder::lit_by_focus`]), at once, painted by Rune
+    /// with no view built; and on one whose submenu is open ([`HighlightFlags::in_use`]).
     Menu,
     /// A clash dialog's "Show all N" list, only to read: a band under the file asked about now, no
     /// hover.
@@ -79,7 +79,7 @@ pub struct HighlightFlags {
     /// press of its own (desk b78475dc), so a style has none to draw.
     pub hovered: bool,
     /// It's chosen: in the list's selection, the folder the browser is in, the palette's
-    /// highlighted row, the tab shown, the segment picked.
+    /// highlighted row, the tab shown, the segment picked, a menu's lit row and one whose submenu is open.
     pub selected: bool,
     /// It's the cursor: the row the keys move from in a list that selects several, or it has the
     /// keyboard focus (a segment, a tile).
@@ -131,7 +131,9 @@ pub struct HighlightAttach {
     /// Its menu, on a right-click. Off, [`HighlightWiring::on_menu`].
     pub menu: bool,
     /// The pointer coming and going: [`HighlightFlags::hovered`]. Off, it stays false; Phantom still
-    /// hears the pointer for what it does with it (a torrent row's toggle shows stronger).
+    /// hears the pointer for what it does with it (a torrent row's toggle shows stronger). On a row lit by the
+    /// focus ([`HighlightBuilder::lit_by_focus`]) it's the light: off, the style has Rune paint it
+    /// (`El::focus_highlight`), and [`HighlightFlags::selected`] doesn't follow it.
     pub hover: bool,
 }
 
@@ -161,6 +163,7 @@ pub struct Highlight {
     takes_focus: bool,
     /// The pointer only moves the focus here ([`HighlightBuilder::lit_by_focus`]).
     lit_by_focus: bool,
+    off: bool,
     tracked: Rc<RefCell<Tracked>>,
     locals: super::Locals,
 }
@@ -204,6 +207,16 @@ impl Highlight {
                 }
                 locals.hovers(tx);
             }));
+        } else if attach.hover && !self.off {
+            // Rune still moves the focus to the row under the pointer, but paints nothing. An element of its own hears
+            // the pointer: the row itself may hear it late (a submenu's, `El::hover_delays`).
+            let (focus, over) = (self.tracked.clone(), self.tracked.clone());
+            let hears = el().key("lit").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden();
+            let hears = hears.on_hover_change_any(move |inside, _| over.borrow_mut().hovered = inside);
+            part = part
+                .focus_highlight(rune::Color::TRANSPARENT)
+                .chain_on_focus_change_handler(BoolHandler::any(move |focused, _| focus.borrow_mut().focused = focused))
+                .child(hears);
         }
         if self.takes_focus {
             let focus = self.tracked.clone();
@@ -247,7 +260,6 @@ impl Wiring<Highlight> {
     }
 
     /// [`Wiring::attach`], with only what `attach` says of the highlight's own.
-    #[allow(dead_code, reason = "no style that ships turns any of it off yet")]
     pub fn attach_highlight(&self, part: El, attach: HighlightAttach) -> El {
         self.claim(Claim::Attached);
         self.part().wire(part, attach)
@@ -355,8 +367,9 @@ impl<'u> HighlightBuilder<'u> {
         self
     }
 
-    /// The row the pointer is on takes the focus (a menu's), so pointer and keys light one row: it's never
-    /// [`HighlightFlags::hovered`].
+    /// The row the pointer is on takes the focus (a menu's), so pointer and keys light one row: the one with the
+    /// focus, once a key has moved it there or while the pointer is on it. A style that draws it has it
+    /// [`HighlightFlags::selected`]; it's never [`HighlightFlags::hovered`].
     pub fn lit_by_focus(mut self) -> Self {
         self.lit_by_focus = true;
         self
@@ -367,29 +380,35 @@ impl<'u> HighlightBuilder<'u> {
     /// ([`Ground::Chosen`]); a tab or a segment isn't.
     pub fn build(self, content: impl FnOnce(&Ui) -> El) -> El {
         let ui = self.ui;
+        let tracked = ui.local::<Tracked>(&format!("{}\u{0}highlight", self.key));
+        let lit = {
+            let t = tracked.borrow();
+            self.lit_by_focus && !self.off && t.focused && (ui.locals.keys_show() || t.hovered)
+        };
+        let selected = self.selected || lit;
         let content = match self.shape {
-            Shape::Row | Shape::Item if self.selected => marked(content(&ui.on(Ground::Chosen)), Ground::Chosen),
+            Shape::Row | Shape::Item if selected => marked(content(&ui.on(Ground::Chosen)), Ground::Chosen),
             Shape::Row | Shape::Item | Shape::Tab | Shape::Segment => content(ui),
         };
-        let tracked = ui.local::<Tracked>(&format!("{}\u{0}highlight", self.key));
         let flags = {
             let t = tracked.borrow();
             HighlightFlags {
-                hovered: t.hovered,
-                selected: self.selected,
-                focused: self.cursor || t.focused,
+                hovered: t.hovered && !self.lit_by_focus,
+                selected,
+                focused: self.cursor || (t.focused && !self.lit_by_focus),
                 in_use: self.in_use,
                 off: self.off,
             }
         };
         let part = Highlight {
-            selected: self.selected,
+            selected,
             on_select: self.on_select,
             on_open: self.on_open,
             on_menu: self.on_menu,
             hover: self.hover,
             takes_focus: self.takes_focus,
             lit_by_focus: self.lit_by_focus,
+            off: self.off,
             tracked,
             locals: ui.locals.clone(),
         };
@@ -462,8 +481,8 @@ thread_local! {
 }
 
 /// Phantom's highlight: each [`Place`] as it was drawn before the kit. It leaves the wiring to be
-/// attached to all of it.
-pub fn phantom(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -> El {
+/// attached to all of it, but for a menu's row, whose light Rune paints.
+pub fn phantom(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
     let k = &ui.k;
     let c = &k.c;
     let f = h.flags;
@@ -495,12 +514,13 @@ pub fn phantom(ui: &Ui, h: &HighlightData, content: El, _: &HighlightWiring) -> 
         }
         Place::Menu => {
             let r = content.radius(k.radius.sm);
-            match (f.in_use, f.off) {
+            let r = match (f.in_use, f.off) {
                 // At once, as the focus's it takes over from when its submenu opens under the pointer.
                 (true, _) => r.fill(c.hover).motion(rune::Spring::NONE),
                 (false, true) => r,
                 (false, false) => r.focus_highlight(c.hover),
-            }
+            };
+            wiring.attach_highlight(r, HighlightAttach { hover: false, ..HighlightAttach::ALL })
         }
         Place::Asked => {
             let r = content.radius(k.radius.sm);

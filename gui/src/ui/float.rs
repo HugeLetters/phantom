@@ -75,7 +75,7 @@ impl Beside {
         Beside { anchor: anchor.to_owned(), placement, gap, was: Cell::new(None) }
     }
 
-    pub fn place(&self, ui: &Ui, kind: Float, el: El, leaving: bool) -> El {
+    pub fn place(&self, ui: &Ui, el: El, leaving: bool) -> El {
         if leaving && self.was.get().is_none() {
             self.was.set(rune::memo::window_layout(&self.anchor));
         }
@@ -84,7 +84,7 @@ impl Beside {
             None => popover::anchored(&ui.k, el, &self.anchor, self.placement, self.gap),
         };
         // One with an exit of its own isn't faded by Rune's too.
-        if ui.exit_of(kind).is_some() { el.transition(Transition::none()) } else { el }
+        if ui.blocks.backdrop.exit.is_some() { el.transition(Transition::none()) } else { el }
     }
 }
 
@@ -106,12 +106,6 @@ pub(super) enum Close<S> {
 pub(super) type Dismiss<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 impl Ui {
-    /// How long one of `kind` takes to leave, where the look draws that ([`Backdrop::exit`](super::backdrop::Backdrop)).
-    /// A menu goes by Rune's fade in every look.
-    fn exit_of(&self, kind: Float) -> Option<f32> {
-        self.blocks.backdrop.exit.filter(|_| kind != Float::Menu)
-    }
-
     /// Floats what `content` builds, on the ground its kind makes and on the look's background, over what's
     /// on `layer`, the window's overlays, so far.
     pub(super) fn floats<S: 'static>(&self, f: Floating, close: Close<S>, content: impl FnOnce(&Ui) -> El, layer: &mut Vec<El>) {
@@ -119,7 +113,7 @@ impl Ui {
         let ground = kind.ground();
         let ui = self.on(ground).into_owned();
         let content = content(&ui);
-        let exit = self.exit_of(kind);
+        let exit = self.blocks.backdrop.exit;
         // One for each control it's beside: the tip of one leaves as its neighbour's comes.
         let id = match &at {
             At::Beside(beside) => format!("{key}\u{0}{}", beside.anchor),
@@ -153,7 +147,7 @@ impl Ui {
                         Some(escape) => el.modal(true, move |s: &mut S| escape(s)),
                         None => el,
                     };
-                    scrim.into_iter().chain([beside.place(&ui, kind, el, leaving)]).collect()
+                    scrim.into_iter().chain([beside.place(&ui, el, leaving)]).collect()
                 }
                 At::Box { x, y, .. } => {
                     let el = el.absolute(*x, *y).transition(Transition::none());
