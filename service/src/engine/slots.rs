@@ -1293,20 +1293,43 @@ mod tests {
         std::fs::rename(dir.path("new"), dir.path("a")).unwrap();
         // Handed on, it's let go of, and opened again only if it's the file it opened: one put at its path
         // since isn't written (#1157).
-        let paused = before.hand_on(Path::new("/nowhere"));
-        settled(Path::new("/nowhere"));
+        // Its drive is held once the first file is let go of: the second's turn still has them all, so the handle
+        // does too, past the next `init`.
+        let at = dir.0.path();
+        let gates = [(); 2].map(|()| Arc::new(super::super::files::Gate::default()));
+        for gate in &gates {
+            gate.hold(true);
+        }
+        let hold = |gate: &Arc<super::super::files::Gate>| {
+            let gate = gate.clone();
+            drives::tell(at, move || gate.wait());
+        };
+        let until = |what: &str, holds: &dyn Fn() -> bool| {
+            let began = Instant::now();
+            while !holds() {
+                assert!(began.elapsed() < Duration::from_secs(10), "{what}");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        hold(&gates[0]);
+        let paused = before.hand_on(at);
+        hold(&gates[1]);
+        gates[0].hold(false);
+        until("the first file's turn is over", &|| gates[1].waiting());
         assert_eq!(was_open(), 0, "let go of");
-        assert!(
-            paused
-                .read(0, |_, opened| match opened {
-                    Opened::Open(file) => Ok(file.open().is_err_and(|e| super::super::in_use::not_it(&e))),
-                    Opened::Closed(_) | Opened::HandedOn => Ok(false),
-                })
-                .unwrap(),
-            "not the file it opened"
-        );
-        assert_eq!(std::fs::read(dir.path("a")).unwrap(), [5; 8], "the person's file, as it was");
+        let refused = || {
+            let not_it = paused.read(0, |_, opened| match opened {
+                Opened::Open(file) => Ok(file.open().is_err_and(|e| super::super::in_use::not_it(&e))),
+                Opened::Closed(_) | Opened::HandedOn => Ok(false),
+            });
+            not_it.unwrap()
+        };
+        assert!(refused(), "not the file it opened");
         let after = dir.open(&slots);
+        assert!(refused(), "nor while the let-go goes on");
+        assert_eq!(std::fs::read(dir.path("a")).unwrap(), [5; 8], "the person's file, as it was");
+        gates[1].hold(false);
+        until("the let-go is over", &|| !paused.has_them());
         assert!(!write(&paused, 0, 9) && write(&after, 0, 6));
         assert_eq!(std::fs::read(dir.path("a")).unwrap()[0], 6);
     }
