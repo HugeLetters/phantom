@@ -107,7 +107,7 @@ async fn a_crash_while_a_move_to_trash_waits_for_its_look_keeps_its_undo() {
     .await;
 }
 
-/// The look is over, and the crash comes anywhere in the let-go that follows it.
+/// The crash comes just before the look, or anywhere in the let-go that follows it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crash_as_a_move_to_trash_lets_go_of_its_file_keeps_its_undo() {
     side_by_side(5, [CrashAt::Went, CrashAt::Flagged, CrashAt::TakenOut, CrashAt::AddedBack, CrashAt::LetGo], |at| async move {

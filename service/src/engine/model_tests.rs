@@ -3501,7 +3501,7 @@ impl ReferenceStateMachine for EngineModel {
         if !model.held && model.pending.is_empty() && !listed_packs.is_empty() {
             let files = proptest::sample::subsequence((0..FILES).collect::<Vec<_>>(), 1..=FILES);
             let crashed = (proptest::sample::select(listed_packs.clone()), files).prop_map(|(id, files)| Step::TrashCrashed { id, files });
-            steps.push((2, crashed.boxed()));
+            steps.push((4, crashed.boxed()));
         }
         // Less often once one is aborted: what's asked of it next is the rarer case.
         if !model.pending.is_empty() {
@@ -10405,6 +10405,8 @@ fn a_move_to_trash_a_crash_finds_with_its_files_gone_is_undone() {
         Undo,
         Undo,
     ]);
+    // Nothing at its path to move: nothing of its own to undo, and the one before it stays.
+    replay(&[Add { pack: Some(0), paused: false }, TrashFiles { id: 0, files: vec![0] }, TrashCrashed { id: 0, files: vec![0] }, Undo]);
 }
 
 /// #773 cause 6 (`cc 3e6976e9…`, PR #1030's Long runs): a Place of a torrent at Files don't match, another

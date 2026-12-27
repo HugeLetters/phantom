@@ -1178,7 +1178,16 @@ impl World {
             Kind::HardLink | Kind::EqualHardLink => std::fs::hard_link(&mine, &staged).unwrap(),
             _ => std::fs::rename(&mine, &staged).unwrap(),
         }
-        std::fs::rename(&staged, &path).unwrap();
+        // What came back there since (an undo's) is the person's to take from there too: never replaced unseen.
+        while let Err(e) = crate::platform::rename_excl(&staged, &path) {
+            assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists, "{e}");
+            let there = inode(&path);
+            self.unregister(&path);
+            if there.is_some() && inode(&path) == there {
+                std::fs::rename(&staged, &path).unwrap();
+                break;
+            }
+        }
         self.register(file, kind, &path, None, missing);
         let put = self.theirs.last_mut().unwrap();
         put.whole = complete;

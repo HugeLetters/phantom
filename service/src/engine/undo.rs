@@ -86,7 +86,7 @@ pub enum Doing {
         /// The files, by index, as asked.
         asked: Vec<usize>,
         /// Once it starts: each file asked about with the priority it had. What it moves isn't
-        /// written ahead: a crash drops it (ADR 0015).
+        /// written ahead: a crash while it moves them drops it (ADR 0015).
         previous: Vec<(usize, Priority, PathBuf)>,
     },
     /// A Rename (#331).

@@ -164,17 +164,17 @@ impl Steps {
     }
 
     /// The machine as `undo.json` keeps it, for a start after a crash: a Move to Trash whose files have all gone is
-    /// done there (rule 9), so its undo stays, though what waits behind it here still waits. One a ⌘Z took is kept as
+    /// done there (rule 9), so its undo and its torrent's older ones stay, though what waits behind it here still waits. One a ⌘Z took is kept as
     /// it is: its undo is cut short.
     pub(super) fn kept(&self) -> Cow<'_, ::undo::State<Running, undo::Entry>> {
         let running = |seq: u64| self.machine.step(seq).is_some_and(|s| s.phase == StepPhase::Running);
-        let done: Vec<_> = self.went.iter().filter(|((seq, _), entry)| running(*seq) && !entry.put_back.is_empty()).collect();
+        let done: Vec<_> = self.went.iter().filter(|((seq, _), _)| running(*seq)).collect();
         if done.is_empty() {
             return Cow::Borrowed(&self.machine);
         }
         let mut state = self.machine.clone();
         for ((seq, id), entry) in done {
-            let over = ::undo::Event::Observed(Observed::ActionOver(*seq, *id, Some(entry.clone())));
+            let over = ::undo::Event::Observed(Observed::ActionOver(*seq, *id, Some(entry).filter(|e| !e.put_back.is_empty()).cloned()));
             state = ::undo::decide(&state, &over).expect("only an Undo is ever refused");
         }
         // What's next on its lane hasn't started: a start would take it for cut short, and drop the entry with it.
