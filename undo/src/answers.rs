@@ -1,6 +1,8 @@
 //! What clients hear of the stack and of an Undo, worked out once, the engine's and the GUI's fake's.
 
-use proto::{CantUndo, InTrash, Named, NotBack, Refusal, UndoAction, Undoable, Undone};
+use std::collections::BTreeMap;
+
+use proto::{CantUndo, InTrash, Named, NotBack, Refusal, TorrentId, UndoAction, Undoable, Undone};
 
 use super::{Holds, Part, State, What};
 
@@ -27,34 +29,30 @@ impl<R: Holds, E: Holds> State<R, E> {
                 .collect(),
             (None, Some(What::Undo { .. } | What::Command(_)) | None) => Vec::new(),
         };
-        let mut parts = parts.into_iter();
-        let (mut action, first) = parts.next()?;
-        let mut torrents = vec![first];
-        for (part, torrent) in parts {
-            if part == UndoAction::Delete {
-                action = UndoAction::Delete;
-            }
-            torrents.push(torrent);
-        }
-        Some(Undoable { seq, action, torrents })
+        let action = whole(parts.iter().map(|(action, _)| *action))?;
+        Some(Undoable { seq, action, torrents: parts.into_iter().map(|(_, torrent)| torrent).collect() })
     }
 }
 
-/// How the parts of an undo went so far: each is added as it ends, and once every one has, its
-/// client hears the [answer](Tally::answer). A part's failure is an `F`, the shell's own.
+/// What a step did as one, of what its `parts` did: a Delete if any is one.
+fn whole(parts: impl Iterator<Item = UndoAction>) -> Option<UndoAction> {
+    parts.reduce(|all, part| if part == UndoAction::Delete { part } else { all })
+}
+
+/// How the parts of an undo went so far, by torrent, as a step's parts are: they end in any order, and
+/// what the client hears doesn't depend on it. Once every one has, its client hears the
+/// [answer](Tally::answer). A part's failure is an `F`, the shell's own.
 #[derive(Debug)]
 pub struct Tally<F> {
-    action: Option<UndoAction>,
-    back: Vec<Named>,
-    refused: Vec<NotBack>,
-    stayed: Vec<InTrash>,
-    /// A part's failure, as it was: an undo of one torrent is answered with it.
-    failed: Option<F>,
+    parts: BTreeMap<TorrentId, Tallied<F>>,
 }
+
+/// A part of an undo over: what it undid, of which torrent, and how it went ([`Tally::add`]).
+type Tallied<F> = (UndoAction, Named, Result<(Undoable, Vec<InTrash>), (CantUndo, F)>);
 
 impl<F> Default for Tally<F> {
     fn default() -> Self {
-        Self { action: None, back: Vec::new(), refused: Vec::new(), stayed: Vec::new(), failed: None }
+        Self { parts: BTreeMap::new() }
     }
 }
 
@@ -62,29 +60,32 @@ impl<F> Tally<F> {
     /// A part is over, one that undid `action` of `torrent`: what came back, with what stayed in the
     /// Trash, or why it didn't, and the failure that said so.
     pub fn add(&mut self, action: UndoAction, torrent: Named, part: Result<(Undoable, Vec<InTrash>), (CantUndo, F)>) {
-        self.action.get_or_insert(action);
-        match part {
-            Ok((undo, stayed)) => {
-                self.back.extend(undo.torrents);
-                self.stayed.extend(stayed);
-            }
-            Err((why, failure)) => {
-                self.refused.push(NotBack { torrent, action, why });
-                self.failed = Some(failure);
-            }
-        }
+        self.parts.insert(torrent.id, (action, torrent, part));
     }
 
     /// What the client of the undo of action `seq` hears once each part is over: the torrents that
-    /// came back, and those that didn't, each with why; none back, it's refused (`refusal`), for the
+    /// came back, by id, and those that didn't, each with why; none back, it's refused (`refusal`), for the
     /// first one's reason, with what each left out of the Trash (one press, one step: #235). Of one
     /// torrent that didn't come back, its failure as it was.
     pub fn answer(self, seq: u64, refusal: impl FnOnce(Refusal) -> F) -> Result<Undone, F> {
-        match (self.back.is_empty(), self.failed, &self.refused[..]) {
+        let action = whole(self.parts.values().map(|(action, ..)| *action)).unwrap_or(UndoAction::Remove);
+        let (mut back, mut refused, mut stayed, mut failed) = (Vec::new(), Vec::new(), Vec::new(), None);
+        for (undid, torrent, part) in self.parts.into_values() {
+            match part {
+                Ok((undo, left)) => {
+                    back.extend(undo.torrents);
+                    stayed.extend(left);
+                }
+                Err((why, failure)) => {
+                    refused.push(NotBack { torrent, action: undid, why });
+                    failed = Some(failure);
+                }
+            }
+        }
+        match (back.is_empty(), failed, &refused[..]) {
             (true, Some(failed), [_]) => Err(failed),
             (false, _, _) | (true, None, _) | (true, Some(_), [] | [_, _, ..]) => {
-                let action = self.action.unwrap_or(UndoAction::Remove);
-                undone(seq, action, self.back, self.refused, self.stayed).map_err(refusal)
+                undone(seq, action, back, refused, stayed).map_err(refusal)
             }
         }
     }
