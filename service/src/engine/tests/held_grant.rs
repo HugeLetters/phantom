@@ -1454,7 +1454,10 @@ impl Stepped {
                 "{says}: {status:?}, `f1` {:?} long",
                 len(&self.f1)
             );
-            if status == Status::Seeding && self.swarm.read(pack) == self.swarm.files {
+            // Shown Seeding, all of it had, from before its grant has written what was kept into it (#1407).
+            let id = self.id;
+            let runs = self.engine.inspect(move |a| a.torrents.get(&id).is_some_and(|t| t.runs())).await;
+            if runs && status == Status::Seeding && self.swarm.read(pack) == self.swarm.files {
                 break;
             }
             assert!(began.elapsed() < Duration::from_secs(20), "{says}: {status:?}, `f1` {:?} long", len(&self.f1));
