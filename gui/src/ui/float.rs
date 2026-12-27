@@ -87,9 +87,10 @@ impl Beside {
 
 /// What closes a float.
 pub(super) enum Close<S> {
-    /// Nothing the person does outside it: a tip, which takes no pointer, key or focus, or a submenu, which goes
-    /// with its menu.
+    /// Nothing the person does to it: it takes no pointer, key or focus.
     Itself,
+    /// Its menu, which it's a submenu of. It takes the pointer, the keys and the focus as that does.
+    Menu,
     /// A press outside. The window keeps the keys and the focus.
     Press(Rc<dyn Fn(&mut S)>),
     /// A press outside, and Escape. The focus goes into it, stays there, and goes back as it closes.
@@ -121,14 +122,16 @@ impl Ui {
         let close = Cell::new(Some(close));
         let draw = move |gone: f32| -> Vec<El> {
             let el = ui.backdrop_leaving(&name, Backing::Float(kind), content.clone(), (gone, width));
-            let (press, escape, leaving) = match close.take() {
+            let close = close.take();
+            // A tip, or what leaves, takes no pointer, nor does what the look draws around it.
+            let inert = matches!(close, None | Some(Close::Itself));
+            let (press, escape, leaving) = match close {
                 None => (None, None, true),
-                Some(Close::Itself) => (None, None, false),
+                Some(Close::Itself | Close::Menu) => (None, None, false),
                 Some(Close::Press(press)) => (Some(press), None, false),
                 Some(Close::Modal { press, escape }) => (Some(press), Some(escape), false),
             };
-            // With no press to close it, it takes no pointer, nor does what the look draws around it.
-            let el = if press.is_none() { el.inert() } else { el };
+            let el = if inert { el.inert() } else { el };
             let scrim = press.map(|press| scrim(format!("{key}-scrim"), move |s: &mut S| press(s)));
             let drawn = match &at {
                 At::Beside(beside) => {

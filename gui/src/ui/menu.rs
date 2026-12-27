@@ -554,7 +554,7 @@ impl Ui {
                 true
             })
         };
-        self.floats::<S>(Floating { key: &key, kind: Float::Menu, at }, Close::Itself, content, &mut over.subs);
+        self.floats::<S>(Floating { key: &key, kind: Float::Menu, at }, Close::Menu, content, &mut over.subs);
         over.subs.extend(deeper.subs);
         over.notes.extend(deeper.notes);
     }

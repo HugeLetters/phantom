@@ -12,12 +12,15 @@ use crate::ui::{At, Entry, Icon, Locals, Ui, WhyOff};
 pub const FRAME: f64 = 1.0 / 60.0;
 pub const SIZE: (f32, f32) = (900.0, 420.0);
 
+/// A menu's entries, given which of its submenus are open.
+type Entries = fn(&dyn Fn(&str) -> bool) -> Vec<Entry>;
+
 /// A window with one menu, open or not.
 pub struct Window {
     ui: Ui,
     locals: Locals,
     pub open: Option<At>,
-    entries: fn(&dyn Fn(&str) -> bool) -> Vec<Entry>,
+    entries: Entries,
     /// The submenus that are open.
     pub subs: Vec<String>,
     /// The greyed item whose reason shows.
@@ -87,17 +90,11 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
 pub struct Desk(pub Runtime<Window>);
 
 impl Desk {
-    pub fn new(style: &'static dyn Style, dark: bool, entries: fn(&dyn Fn(&str) -> bool) -> Vec<Entry>, steers: bool) -> Desk {
+    pub fn new(style: &'static dyn Style, dark: bool, entries: Entries, steers: bool) -> Desk {
         Desk::sized(style, dark, entries, steers, SIZE)
     }
 
-    pub fn sized(
-        style: &'static dyn Style,
-        dark: bool,
-        entries: fn(&dyn Fn(&str) -> bool) -> Vec<Entry>,
-        steers: bool,
-        size: (f32, f32),
-    ) -> Desk {
+    pub fn sized(style: &'static dyn Style, dark: bool, entries: Entries, steers: bool, size: (f32, f32)) -> Desk {
         let half = if style.id() == PHANTOM.id() { theme_half(dark) } else { ThemeHalf::defaults(style) };
         let ui = Look::build(&half).ui;
         let locals = Locals::default();
