@@ -72,11 +72,11 @@ impl Half {
         write(&self.folder, &[0xee; PIECE], 0);
         let hung = drive.is_some();
         drop(drive);
-        self.is_checked(dir, hung).await;
+        self.the_next_start_checks(dir, hung).await;
     }
 
     /// The edit just made is told so, its drive `hung` as it was made or not.
-    async fn is_checked(self, dir: &Path, hung: bool) {
+    async fn the_next_start_checks(self, dir: &Path, hung: bool) {
         let Self { engine, id, gate, _opens, .. } = self;
         settled(&engine).await;
         // One whose time wasn't settled as the Pause was answered would be by now, edited.
@@ -233,7 +233,7 @@ async fn an_edit_once_a_pause_shows_is_checked_at_the_next_start() {
         write(&half.folder, &[0xee; PIECE], 0);
         drop(drive);
         pause.await.unwrap().unwrap();
-        half.is_checked(dir.path(), false).await;
+        half.the_next_start_checks(dir.path(), false).await;
     })
     .await;
 }
