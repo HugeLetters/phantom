@@ -99,8 +99,8 @@ switches when the new bar shows. Neither has an effect of its own.
 - **On open** the list is simply there: no cascade.
 - **A torrent added** slides its row in while the rows below make room (0.25 s).
 - **A torrent removed** slides its row out (0.3 s), then the rows below close the gap (0.25 s).
-- **Scrolling:** no fade at the list's top and bottom edges. The first design's 30-point fade is struck: Phantom
-  Thieves' panels (2026-12-25 and 26) cut the rows along their uneven rim.
+- **Scrolling:** in Phantom Thieves no fade: its panels (2026-12-25 and 26) cut the rows along their uneven rim.
+  Jose's shop still has the first design's, over the last 30 points at the list's top and bottom.
 - **Multi-select:** each selected row gets its own band, the same as a single selection.
 
 ### Not yet designed
