@@ -1,7 +1,7 @@
 //! A menu of choices, for a context menu at a point ([`Ui::context_menu`]) or a list under its trigger
 //! ([`Ui::menu_at_least`], [`Ui::pull_down`]). Screens say what the choices are and what a pick or a
 //! dismissal does. Its rows, its submenus and what its keys and the pointer do in them are here; its
-//! background is the look's ([`Float::Menu`]), and so is a lit row's highlight ([`Place::Menu`]).
+//! background is the look's ([`Float::Menu`](super::Float::Menu)), and so is a lit row's highlight ([`Place::Menu`]).
 //!
 //! The arrows, Home and End, typing to a row, the row the pointer is on taking the focus, a press held
 //! into the menu, scrolling and the focus going back as it closes are Rune's own, for whatever has the
@@ -289,7 +289,7 @@ impl Ui {
         let mut over = Over::default();
         let middle = close.clone();
         self.floats(
-            Floating { key: &key, kind: Float::Menu, at: FloatAt::Beside(at) },
+            Floating { key: &key, kind: Float::Menu { sub: false }, at: FloatAt::Beside(at) },
             Close::Modal { press: close.clone(), escape: close },
             |ui| {
                 // As wide as its widest item, so no label is cut ("Delete 3 torrents (files to the
@@ -339,9 +339,14 @@ impl Ui {
         }
         let [rule_room, rule_in] = self.spacing.menu_rule;
         let rows = entries.into_iter().enumerate().map(|(i, entry)| match entry {
-            Entry::Separator => {
-                el().key(format!("sep{i}")).h(RULE).my(rule_room).mx(rule_in - PAD).fill(self.k.c.border_muted).role("separator")
-            }
+            Entry::Separator => el()
+                .key(format!("sep{i}"))
+                .h(RULE)
+                .my(rule_room)
+                .mx(rule_in - PAD)
+                .fill(self.k.c.border_muted)
+                .rotate(self.spacing.menu_rule_turn)
+                .role("separator"),
             item => self.menu_row(menu, key, i, item, columns, has_subs.then(|| open.clone()), over),
         });
         let rows = col().key("rows").items_stretch().px(PAD).py(self.spacing.menu_pad).children(rows.collect::<Vec<_>>());
@@ -389,12 +394,16 @@ impl Ui {
         let checked = entry.checked();
         let hint = entry.hint().map(str::to_owned);
 
-        let (icon, opens) = (entry.icon(), matches!(entry, Entry::Sub { .. }));
+        let (icon, opens, off) = (entry.icon(), matches!(entry, Entry::Sub { .. }), matches!(entry, Entry::Disabled { .. }));
         // What's in the row, in the inks of what it's on: a lit row may have its own.
         let parts = |ui: &Ui| {
             let c = &ui.k.c;
+            // A greyed item's are grey, as the rest of it.
+            let marks = ui.colors.menu_marks.filter(|_| !off);
             let slot = match icon {
-                Some(icon) => Some(rune::icon(ui.icon(icon), ICON).key("icon").color(c.icon_base)),
+                Some(icon) => {
+                    Some(rune::icon(ui.icon(icon), ICON).key("icon").color(marks.filter(|_| checked == Some(true)).unwrap_or(c.icon_base)))
+                }
                 // An empty one, so every label starts at the same x.
                 None => columns.gutter.then(|| el().size(ICON, ICON)),
             };
@@ -408,8 +417,13 @@ impl Ui {
                 .as_ref()
                 .map(|h| rune::text(h.clone()).key("shortcut").font(ui.hint_style()).color(c.text_faint).dir(Direction::Ltr).a11y_hidden());
             let right = columns.right.then(|| {
-                let arrow = opens
-                    .then(|| rune::icon(ui.k.glyph.caret_right, ARROW).key("chevron").a11y_hidden().mirror_in_rtl().color(c.text_faint));
+                let arrow = opens.then(|| {
+                    rune::icon(ui.k.glyph.caret_right, ARROW)
+                        .key("chevron")
+                        .a11y_hidden()
+                        .mirror_in_rtl()
+                        .color(marks.unwrap_or(c.text_faint))
+                });
                 el().size(ARROW, ARROW).center().children(arrow).a11y_hidden()
             });
             [Some(words), after, key_hint, right].into_iter().flatten()
@@ -565,7 +579,7 @@ impl Ui {
                 true
             })
         };
-        self.floats::<S>(Floating { key: &key, kind: Float::Menu, at }, Close::Menu, content, &mut over.subs);
+        self.floats::<S>(Floating { key: &key, kind: Float::Menu { sub: true }, at }, Close::Menu, content, &mut over.subs);
         over.subs.extend(deeper.subs);
         over.notes.extend(deeper.notes);
     }

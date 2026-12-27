@@ -67,7 +67,7 @@ const WEDGE: f32 = 4.0;
 const EDGE: f32 = 2.0;
 /// How far past its row's box a menu's band reaches at rest, left and right, out over the menu's edge; and the room it
 /// has there ([`crate::style::Spacing::menu_bleed`]), which its slam goes on into.
-const PAST: [f32; 2] = [24.0, 14.0];
+const PAST: [f32; 2] = [18.0, 14.0];
 pub(super) const MENU_BLEED: f32 = 34.0;
 /// How far a tab's slab reaches past its label, each side.
 pub(super) const TAB_REACH: f32 = 8.0;

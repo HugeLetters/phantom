@@ -18,8 +18,8 @@ use super::{Backing, Ui};
 /// Which float it is, all its look decides by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Float {
-    /// A menu, or a submenu of one.
-    Menu,
+    /// `sub`: a submenu, beside its item.
+    Menu { sub: bool },
     /// `tail`: attached by its foot to what opened it (the notices). Without: the color picker.
     Popover { tail: bool },
     /// The command palette. The first element in it is its search row, on a [`Backing::Search`] of its own; what's
@@ -33,7 +33,7 @@ impl Float {
     /// What it is to what's in it.
     fn ground(self) -> Ground {
         match self {
-            Float::Menu | Float::Popover { .. } | Float::Palette => Ground::Raised,
+            Float::Menu { .. } | Float::Popover { .. } | Float::Palette => Ground::Raised,
             Float::Tip => Ground::Slip,
         }
     }

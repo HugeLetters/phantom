@@ -156,6 +156,7 @@ impl Style for Thieves {
                 menu_pad: float::MENU_PAD,
                 menu_bleed: highlight::MENU_BLEED,
                 menu_rule: float::MENU_RULE,
+                menu_rule_turn: float::MENU_RULE_TURN,
                 tail: float::TAIL,
                 note: float::NOTE,
                 field_text: field::TEXT,

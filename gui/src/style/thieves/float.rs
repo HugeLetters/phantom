@@ -8,7 +8,7 @@ use rune::{El, Shadow, Shape, Transition};
 
 use super::backdrop::kept;
 use super::cut::Cut;
-use super::palette::{black, cyan, error_on_paper, menu_rule, menu_shadow, paper, raised_muted, slip_muted};
+use super::palette::{black, cyan, error_on_paper, menu_rule, menu_shadow, paper, raised_muted, red, slip_muted};
 use super::paper::{Edge, Paper, RIM, Side, depth};
 use super::shapes::{inflate, key_seed, loose, moved};
 use super::surface;
@@ -38,8 +38,8 @@ pub fn raised(tokens: Tokens) -> Tokens {
     (k.c.surface_raised, k.c.std_border) = (black(), paper());
     (k.c.text_weak, k.c.text_muted, k.c.text_faint) = (raised_muted(), raised_muted(), raised_muted());
     (k.radius.sm, k.radius.md, k.radius.lg) = (0.0, 0.0, 0.0);
-    // A menu's separators.
-    k.c.border_muted = menu_rule();
+    // A menu's separators, its ticks and arrows.
+    (k.c.border_muted, t.colors.menu_marks) = (menu_rule(), Some(red()));
     let shadow = vec![Shadow { x: 8.0, y: 8.0, color: black(), ..Default::default() }];
     (k.elevation.md, k.elevation.overlay) = (shadow.clone(), shadow);
     (t.colors.raised_fill, t.colors.raised_edge, t.colors.border_on_page) = (black(), paper(), paper());
@@ -89,6 +89,10 @@ const MENU_SHADOW: [f32; 2] = [7.0, 6.0];
 /// A menu's room over its first row and under its last, and round a separator: over and under it, and at its ends.
 pub const MENU_PAD: f32 = 6.0;
 pub const MENU_RULE: [f32; 2] = [4.0, 10.0];
+/// How far that separator is turned: about 2 points over the width of a menu.
+pub const MENU_RULE_TURN: f32 = -0.007;
+/// How far a submenu slides as it comes and goes.
+const SUB_SLIDE: f32 = 14.0;
 
 /// `el` on its paper, as it lies now.
 pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
@@ -111,7 +115,7 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
     let seed = key_seed(d.key);
     let sheet = kept(ui, d.key, move |w, h| match kind {
         Float::Popover { tail } => sheet(w, h, seed, tail),
-        Float::Menu => panel(w, h),
+        Float::Menu { .. } => panel(w, h),
         Float::Palette | Float::Tip => torn(w, h, seed),
     });
     let gone = ease_out(d.gone);
@@ -126,7 +130,9 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
             el.origin(x, y).scale((0.6 + 0.4 * snap(u / COMES)) * (1.0 - 0.06 * gone))
         }
         // Out of its corner; it leaves without shrinking.
-        Float::Menu => el.origin(0.0, 0.0).scale(0.86 + 0.14 * snap(u / 0.22)),
+        Float::Menu { sub: false } => el.origin(0.0, 0.0).scale(0.86 + 0.14 * snap(u / 0.22)),
+        // Sideways over its item, and back.
+        Float::Menu { sub: true } => el.offset(-SUB_SLIDE * (1.0 - ease_out(u / 0.14) * (1.0 - gone)), 0.0),
         Float::Palette | Float::Tip => {
             let to_go = 1.0 - snap(u / 0.26);
             let flat = d.width.map_or(1.0, |w| (TILTED / w).min(1.0));

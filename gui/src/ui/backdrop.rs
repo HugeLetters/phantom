@@ -124,7 +124,7 @@ pub fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             let el = el.child(tail(ui.spacing.tail, fill, edge));
             ui.k.elevate(el.radius(ui.k.radius.lg).fill(fill).border(1.0, edge), &ui.k.elevation.overlay)
         }
-        Backing::Float(Float::Menu) => ui.k.elevate(el.radius(ui.k.radius.md).fill(c.layer_01), &ui.k.elevation.floating),
+        Backing::Float(Float::Menu { .. }) => ui.k.elevate(el.radius(ui.k.radius.md).fill(c.layer_01), &ui.k.elevation.floating),
         Backing::Float(Float::Palette) => {
             let el = el.radius(ui.k.radius.lg).fill(c.layer_01).border(1.0, ui.colors.border_on_page).token_motion(ui.k.motion.overlay);
             ui.k.shadow_layers(&ui.k.elevation.overlay).fold(el, |el, shadow| el.box_shadow(shadow))

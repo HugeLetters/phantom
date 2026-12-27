@@ -562,9 +562,10 @@ fn a_menu_larger_than_its_window_scrolls_and_cuts() {
     }
 }
 
-/// A closed menu fades: for some frames it's to be seen, and takes nothing. With Reduce Motion it fades where it is.
+/// A closed menu leaves: for some frames it's to be seen, and takes nothing. With Reduce Motion Phantom's fades where
+/// it is; Phantom Thieves', which moves as it leaves, is gone at once.
 #[test]
-fn a_closed_menu_fades() {
+fn a_closed_menu_leaves() {
     for reduced in [false, true] {
         for style in styles() {
             let mut d = Desk::new(style, true, all, true);
@@ -574,9 +575,14 @@ fn a_closed_menu_fades() {
             let open = there(&d).expect("open").rect;
             d.key(Key::Escape);
             d.frames(1);
-            let leaving = there(&d).unwrap_or_else(|| panic!("{}: it fades", style.id()));
-            assert!(leaving.exiting && leaving.opacity > 0.0 && leaving.opacity < 1.0, "{}: {}", style.id(), leaving.opacity);
-            assert!(!reduced || leaving.rect == open, "{}: {:?} from {open:?}", style.id(), leaving.rect);
+            if reduced && style.id() == THIEVES.id() {
+                assert!(there(&d).is_none());
+            } else {
+                let leaving = there(&d).unwrap_or_else(|| panic!("{}: it's still seen", style.id()));
+                assert!(leaving.exiting || leaving.inert, "{}", style.id());
+                assert!(leaving.opacity > 0.0 && leaving.opacity < 1.0, "{}: {}", style.id(), leaving.opacity);
+                assert!(!reduced || leaving.rect == open, "{}: {:?} from {open:?}", style.id(), leaving.rect);
+            }
             d.told();
             d.press((250.0, 40.0), PointerButton::Primary);
             assert_eq!(d.told(), ["under"], "{}: the page has the press", style.id());
@@ -603,4 +609,125 @@ fn a_menu_opens_on_its_ticked_item_and_gives_the_focus_to_its_trigger() {
         d.frames(1);
         assert!(d.0.elements().iter().any(|e| e.focused && e.key.as_deref() == Some("trigger")), "{}", style.id());
     }
+}
+
+/// What's painted at a point of the window, seen on the CPU.
+fn painted(d: &mut Desk, points: &[(f32, f32)]) -> Vec<[u8; 4]> {
+    let picture = d.0.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+    let at = |&(x, y): &(f32, f32)| {
+        let i = (y as usize * picture.size().0 as usize + x as usize) * 4;
+        <[u8; 4]>::try_from(&picture.rgba()[i..i + 4]).expect("a point")
+    };
+    points.iter().map(at).collect()
+}
+
+fn is_red([r, g, b, _]: [u8; 4]) -> bool {
+    r > 180 && g < 50 && b < 60
+}
+
+fn thieves(steers: bool) -> Desk {
+    let mut d = Desk::new(&THIEVES, true, all, steers);
+    d.opens(At::Point(200.0, 20.0));
+    d
+}
+
+/// The rows of `labels` that Phantom Thieves' band lies on.
+fn banded(d: &mut Desk, labels: &[&'static str]) -> Vec<&'static str> {
+    // Clear of its words and its arrow.
+    let at = |label: &&str| d.item(label).map(|e| (e.rect[0] + e.rect[2] - 44.0, e.rect[1] + 6.0)).expect("drawn");
+    let points: Vec<_> = labels.iter().map(at).collect();
+    painted(d, &points).into_iter().zip(labels).filter_map(|(c, label)| is_red(c).then_some(*label)).collect()
+}
+
+const PLAIN: [&str; 5] = ["Open", "Rename", "Copy", "Mode", "Delete"];
+
+/// Phantom Thieves' band lies on one row, whether the keys or the pointer moved the focus last; on none once the
+/// pointer has left them all, and back on the row with the focus at a key.
+#[test]
+fn keys_and_the_pointer_move_one_band() {
+    let mut d = thieves(false);
+    d.key(Key::Home);
+    d.rest();
+    assert_eq!(banded(&mut d, &PLAIN), ["Open"], "by a key");
+    d.hover("Delete");
+    d.rest();
+    assert_eq!(banded(&mut d, &PLAIN), ["Delete"], "the pointer takes it");
+    d.key(Key::Up);
+    d.rest();
+    assert_eq!(banded(&mut d, &PLAIN), ["Mode"], "a key takes it from under the pointer");
+    d.hover("Rename");
+    d.rest();
+    assert_eq!(banded(&mut d, &PLAIN), ["Rename"]);
+    d.0.pointer_move(SIZE.0 - 5.0, SIZE.1 - 5.0);
+    d.rest();
+    assert_eq!(banded(&mut d, &PLAIN), [""; 0], "the pointer is on none");
+    d.key(Key::Down);
+    d.rest();
+    assert_eq!(banded(&mut d, &PLAIN).len(), 1, "a key shows it again");
+    for greyed in ["Gone", "Move"] {
+        d.hover(greyed);
+        d.rest();
+        assert_eq!(banded(&mut d, &[greyed]), [""; 0], "a greyed row takes none");
+    }
+}
+
+/// With a submenu open the band lies on its item and on the lit row in it, and on no other.
+#[test]
+fn an_open_submenus_item_keeps_its_band() {
+    let mut d = thieves(true);
+    d.key(Key::End);
+    d.key(Key::Up);
+    d.key(Key::Right);
+    d.rest();
+    let ends = |d: &Desk, label: &str| d.item(label).map(|e| (e.rect[0] + 6.0, e.rect[1] + 14.0)).expect("drawn");
+    let points: Vec<_> = PLAIN.iter().chain(&["Automatic", "By hand"]).map(|l| ends(&d, l)).collect();
+    let lit: Vec<bool> = painted(&mut d, &points).into_iter().map(is_red).collect();
+    assert_eq!(lit, [false, false, false, true, false, true, false]);
+}
+
+/// Phantom Thieves' band reaches past both edges of its panel, uncut, also in a menu that scrolls; a press on what
+/// hangs out there is a press outside.
+#[test]
+fn the_band_hangs_out_of_its_menu() {
+    for (entries, scrolls) in [(all as Entries, false), (long as Entries, true)] {
+        let mut d = Desk::new(&THIEVES, true, entries, false);
+        d.opens(At::Point(200.0, 20.0));
+        d.key(Key::End);
+        d.rest();
+        let panel = d.0.elements().into_iter().find(|e| e.key.as_deref() == Some("m-menu")).expect("open").rect;
+        let row = d.0.elements().into_iter().find(|e| e.focused).expect("lit").rect;
+        let y = row[1] + row[3] / 2.0;
+        let (left, right) = ((panel[0] - 8.0, y + 1.0), (panel[0] + panel[2] + 6.0, y - 4.0));
+        let seen = painted(&mut d, &[left, right]);
+        assert!(seen.iter().all(|c| is_red(*c)), "scrolls {scrolls}: {seen:?}");
+        d.told();
+        d.press(left, PointerButton::Primary);
+        assert_eq!(d.told(), ["closes"], "scrolls {scrolls}");
+    }
+}
+
+fn long(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    (0..40).map(|i| Entry::Choice { id: format!("{i}"), label: format!("Item {i}"), hint: None, icon: None, checked: None }).collect()
+}
+
+/// An open menu asks for frames only while something in it is on its way.
+#[test]
+fn a_menu_at_rest_draws_no_frames() {
+    let mut d = thieves(true);
+    d.hover("Open");
+    d.rest();
+    let mut window = super::asleep(d.0);
+    assert_eq!(window.pass(2.0), 0, "a lit row, at rest");
+    window.rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+    window.handle();
+    let moving = window.pass(1.0);
+    assert!((5..50).contains(&moving), "the band moves to the next, then rests: {moving} frames");
+    assert_eq!(window.pass(2.0), 0);
+    window.rt.set_system_reduced_motion(true);
+    window.handle();
+    window.pass(1.0);
+    window.rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+    window.handle();
+    let still = window.pass(1.0);
+    assert!(still < 5, "under Reduce Motion it's there at once: {still} frames");
 }

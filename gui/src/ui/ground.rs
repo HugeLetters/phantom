@@ -81,6 +81,7 @@ impl Ui {
             Ground::Chosen => {
                 if let Some(ink) = (looks.chosen)(self.ground) {
                     inked(&mut ui.k, ink);
+                    ui.colors.menu_marks = None;
                 }
                 return Cow::Owned(ui);
             }
