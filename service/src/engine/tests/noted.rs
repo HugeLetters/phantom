@@ -197,7 +197,13 @@ async fn a_seeding_limit_shows_once_the_files_are_noted() {
     let id = add_to(&engine, source, false, &folder).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     settled(&engine).await;
-    engine.inspect(|a| a.coarse = Some(Duration::from_millis(1))).await;
+    // Left for the stop to note: no regular look settles them first.
+    engine
+        .inspect(|a| {
+            a.hooks.keeping_held = true;
+            a.coarse = Some(Duration::from_millis(1));
+        })
+        .await;
     let drive = drives::silence(&folder, LONG);
     drive.folder_answers();
     let time = Some((Duration::from_millis(1), proto::SeedTime::new(1).unwrap()));
