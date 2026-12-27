@@ -4118,10 +4118,12 @@ fn in_every_style_a_blank_theme_name_is_refused_in_a_tooltip_under_its_field() {
             };
             let note = rect(&d, "save-as-note-content");
             assert_eq!(texts_in(&d.settings, "save-as-note-content"), ["A theme needs a name"], "{id}");
-            // Without the few points a look's tilt adds to the note's box.
-            let level = [note[0], note[1] + 3.0, note[2], note[3] - 6.0];
+            // Under them, or over them with no room below: at most their edges, which a look's tilted
+            // boxes and Phantom Thieves' torn slip reach by a few points.
             for key in ["save-as-field", "save-as-close", "save-as-save"] {
-                assert!(!super::generated::overlaps(level, rect(&d, key)), "{id}: {note:?} covers {key}");
+                let [x, y, w, h] = rect(&d, key);
+                let clear = !super::generated::overlaps(note, [x, y + 5.0, w, h - 10.0]);
+                assert!(clear, "{id}: {note:?} covers {key}");
             }
             assert!(note[0] >= 0.0 && note[1] >= 0.0 && note[0] + note[2] <= size.0 && note[1] + note[3] <= size.1, "{id}: {note:?}");
             assert!(d.settings.accessibility_json().to_string().contains("A theme needs a name"), "{id}: heard");
