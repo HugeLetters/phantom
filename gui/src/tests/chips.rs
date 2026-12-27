@@ -14,7 +14,7 @@ use crate::ui::{CHIP, CHIPS_APART};
 use crate::{scenes, views};
 
 /// Twelve saved themes, the first in use.
-const THEMES: &str = "thieves-settings-themes";
+const THEMES: &str = "thieves-settings-chips";
 /// The App icon's sheet, one icon in both halves: its row is the style's red.
 const ICONS: &str = "thieves-settings-icons-one";
 

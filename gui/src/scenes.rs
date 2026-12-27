@@ -1660,7 +1660,7 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     }),
     // Twelve saved themes, their halves light, dark and in the person's own colors: one in use whole, one by its Dark half
     // alone (#1503).
-    ("thieves-settings-themes", |s| {
+    ("thieves-settings-chips", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         in_thieves(&s.looks);
         s.saved.set(many_themes(s.looks.borrow().theme()));
