@@ -149,8 +149,11 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   exception is the small error icon before the text of a note about text that isn't allowed (Add's link,
   a name in Rename, Move/Place, New Folder, a file's Rename…, Save as…'s theme name, a Settings value under its label): one
   block, `Ui::refusal` (`refusal_line` without its surface), for all of them;
-  the text keeps its color, the field no error outline. Enforced: the `…-note-icon` checks in
-  `gui/src/tests.rs`, `tests/renaming.rs`, `tests/placing.rs` and `tests/settings.rs`.
+  the text keeps its color, the field no error outline. Settings' other refusals are the same line: a
+  color in the theme editor, a file that isn't an image in the App icon's sheet, and settings that
+  can't be read, on a card of their own. Enforced: the `…-note-icon` checks in
+  `gui/src/tests.rs`, `tests/renaming.rs`, `tests/placing.rs` and `tests/settings.rs`, and there
+  `…_has_the_error_icon` and `…_have_the_error_icon`.
 - **A setting row's notes sit tight under its label**, and its control is centred beside the two
   together (`Ui::setting_row`); a row with no note is one line. A note doesn't hang a line below the row.
   Enforced: `a_refused_value_is_noted_under_its_label_with_the_error_icon_and_the_control_centred` in

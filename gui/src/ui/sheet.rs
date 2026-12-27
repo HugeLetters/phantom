@@ -674,9 +674,7 @@ impl Ui {
         };
         let mut left = col().w_full().gap(self.spacing.s1).child(line);
         for (note, tone) in notes {
-            let ink = if tone == Tone::Error { light.tokens().c.danger.fg } else { light.tone_color(tone) };
-            left = left
-                .child(text(note).key(format!("{key}-refused")).font(light.tokens().ty.text_small).color(ink).wrap().pb(self.spacing.s2));
+            left = left.child(light.setting_note(key, note, tone).pb(self.spacing.s2));
         }
         let toggle = el().w(dark.spacing.join_cell).center().children(toggle);
         let right = match fit == Fit::Stacked {

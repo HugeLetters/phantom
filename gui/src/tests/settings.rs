@@ -3140,6 +3140,68 @@ fn a_refused_value_is_noted_under_its_label_with_the_error_icon_and_the_control_
     assert!((row_middle - field_middle).abs() <= 1.0, "the field is centred in the row: {row:?} {field:?}");
 }
 
+/// The note keyed `note` is the shared error line: the error icon before its text, which isn't in the error color.
+fn assert_error_line(rt: &Runtime<SettingsWindow>, note: &str) {
+    let rect = |key: &str| super::generated::rect_of(rt, key).unwrap_or_else(|| panic!("{key}"));
+    let (icon, words) = (rect(&format!("{note}-icon")), rect(note));
+    assert!(icon[0] + icon[2] <= words[0], "{note}: the icon is before the text: {icon:?} {words:?}");
+    let ink = element(rt, note).text_color.expect("the note's color");
+    for dark in [false, true] {
+        let danger = crate::ui::Ui::phantom(dark).tokens().c.danger.fg;
+        assert_ne!(ink, danger, "{note}: the text keeps its own color");
+    }
+}
+
+/// A color that's none, typed into the theme editor's row, for both halves or for one, says why in
+/// the line with the error icon (#1498). The note of a half's names it.
+#[test]
+fn a_refused_color_has_the_error_icon() {
+    let mut d = accent_sheet();
+    let enter = |d: &mut Desk, field: &str| {
+        type_into(d, field, "#123");
+        d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        d.settle();
+    };
+    enter(&mut d, "edit-accent-both");
+    assert_error_line(&d.settings, "edit-accent-refused");
+    press(&mut d, "edit-accent-split");
+    enter(&mut d, "edit-accent-dark");
+    assert_error_line(&d.settings, "edit-accent-refused");
+    assert!(text(&d.settings, "edit-accent-refused").starts_with("Dark: "), "the note names the half");
+    type_into(&mut d, "edit-accent-dark", "#3366ff");
+    d.settle();
+    assert!(d.settings.find("edit-accent-refused").is_none(), "and it goes as the text changes");
+}
+
+/// A file refused as an image says so in the line with the error icon (#1498).
+#[test]
+fn a_refused_image_has_the_error_icon() {
+    let dir = tempfile::tempdir().unwrap();
+    // Refused on every platform: an empty file.
+    let empty = dir.path().join("empty.png");
+    std::fs::write(&empty, "").unwrap();
+    let mut d = appearance_tab();
+    press(&mut d, "app-icon-choose");
+    drop_on(&mut d, "app_icon_tiles", empty);
+    scroll_to(&mut d.settings, "image-refused");
+    d.settle();
+    assert_error_line(&d.settings, "image-refused");
+}
+
+/// Settings the service couldn't give say why in the line with the error icon, on a card of its own,
+/// on General and Network alike (#1498), until the service answers.
+#[test]
+fn settings_that_cant_be_read_have_the_error_icon() {
+    let why = "The service stopped right after it started";
+    let mut d = opened(MemoryService::new().unreadable_settings(why));
+    for tab in [Tab::General, Tab::Network] {
+        press(&mut d, &format!("settings-tabs/#0/segment{}", Tab::ALL.iter().position(|t| *t == tab).unwrap()));
+        assert_error_line(&d.settings, "settings-refused");
+        assert_eq!(text(&d.settings, "settings-refused"), why);
+        assert!(d.settings.find("settings-unread").is_some(), "on a card");
+    }
+}
+
 /// The element keyed `key`.
 fn element(rt: &Runtime<SettingsWindow>, key: &str) -> ElementInfo {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is drawn"))
