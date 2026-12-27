@@ -336,7 +336,9 @@ fn band(w: f32, h: f32, seed: u32, reach: Reach) -> [[f32; 2]; 5] {
 /// band's top corner ([`band`]).
 fn sliver(w: f32, h: f32, t: f32, seed: u32, reach: Reach) -> Vec<[f32; 2]> {
     let out = 4.0;
-    moved(&living(w * 0.4 + reach.right - 3.0 * out, h - 10.0, out, t, seed), w * 0.6, 5.0)
+    // In a menu it stands still, so it keeps clear of the band's top edge, where it would show as a stray hairline.
+    let down = if reach.past() { 8.0 } else { 5.0 };
+    moved(&living(w * 0.4 + reach.right - 3.0 * out, h - 10.0, out, t, seed), w * 0.6, down)
 }
 
 /// A shard pointing at a row from its left, `h` tall: its leftmost point is a point inside the row.

@@ -228,8 +228,11 @@ at once, while Phantom still lays them out.
 | segment | ground | Settings' segmented choices (the selection an indicator sliding between them) |
 | segment | float | Hex's color space in the color popup |
 
-A menu's rows are lit by the focus, which the pointer moves (`HighlightBuilder::lit_by_focus`): Rune draws that
-light itself, with no frame of the view, and `hovered` is never set. The row whose submenu is open is `in_use`.
+A menu's rows are lit by the focus, which the pointer moves (`HighlightBuilder::lit_by_focus`), so `hovered` is never set.
+The lit row is `selected`: it has the focus, and a key moved it there or the pointer is on it. The row whose submenu is open
+is `selected` and `in_use`. A look that leaves out the wiring's `hover`, as Phantom's does, has Rune draw the light itself, with
+no frame of the view; then the light never sets `selected`. A menu gives its rows `room` past their ends
+(`Spacing::menu_bleed`), so a look may draw out over the menu's edge.
 Settings' tabs are the tab bar's ([below](#the-tab-bar)).
 
 **Phantom's own slot** draws each screen as it was drawn before the kit, from a `Place` only it
@@ -424,8 +427,7 @@ closes it and the focus; the style draws only what's behind it.
 - For a float the slot may turn, scale, shift and fade the element with its content. Its place, and where Rune
   flips it, stay those of the box as laid out.
 - **Its closing is the style's**, through the [exit](#exits): `Backdrop::exit` says how many seconds it takes, and
-  `BackdropData::gone` how far along it is. Phantom's says none, and keeps Rune's fade, as a menu does in every
-  style until one draws its own.
+  `BackdropData::gone` how far along it is. Phantom's says none, and keeps Rune's fade.
 - **The command palette** is two pieces to a style: its search row, on a background of its own (`Backing::Search`) that
   may turn with the field in it, and its rows. The search row is the first element in the float, so a style may move the
   two apart. How big they are and where they lie is `Spacing::palette`.
