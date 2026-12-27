@@ -3,6 +3,7 @@
 mod asleep;
 mod backdrop;
 mod band;
+mod chips;
 mod copying;
 mod dialogs;
 mod divider;

@@ -888,7 +888,7 @@ fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Ap
             let focus = wanted.as_ref().is_some_and(|w| w.name == saved.name && w.half == half);
             let key = format!("preset-{i}-{}", half.map_or("both", Appearance::key));
             let apply: Box<dyn Fn(&mut SettingsWindow)> = Box::new(move |s| themes::apply(s, i, half));
-            ui.half_chip(key, chip, focus, Some(apply))
+            ui.half_chip(key, chip, focus, apply)
         };
         let button = |what: &str, label: &str, accessible: String| ui.button(format!("preset-{i}-{what}"), label).accessible(&accessible);
         let edit =
@@ -917,7 +917,7 @@ fn active_row(
         let help = display::settings::edit_active_half(half.label());
         let chip = HalfChip { glyph, pages: vec![page], texts: vec![text], accent, in_use: false, help };
         let edit: Box<dyn Fn(&mut SettingsWindow)> = Box::new(themes::edit_active);
-        ui.half_chip::<SettingsWindow>(format!("active-{}", half.key()), chip, false, Some(edit))
+        ui.half_chip::<SettingsWindow>(format!("active-{}", half.key()), chip, false, edit)
     });
     let edit = ui
         .button("active-edit", "Edit…")

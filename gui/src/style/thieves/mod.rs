@@ -11,6 +11,7 @@
 
 mod backdrop;
 mod button;
+mod chip;
 mod cut;
 mod divider;
 pub(crate) mod field;

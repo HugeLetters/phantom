@@ -29,6 +29,7 @@ pub fn titlebar(band: f32, zoom: f32) -> rune::Titlebar {
 
 use std::rc::Rc;
 
+use super::chip::{CHIP, CHIPS_APART};
 use super::either::{EitherOf, EitherOption};
 use super::ground::{Ground, marked};
 use super::page_cut::{BODY, PageRoom};
@@ -36,47 +37,8 @@ use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
 use crate::style::Sides;
 
-/// How big a chip is, square.
-const CHIP: f32 = 22.0;
-
-/// How big a chip's glyph is.
-const GLYPH: f32 = 14.0;
-
-/// How wide ◐'s ring is.
-const DISC: f32 = 12.0;
-
-/// How thick ◐'s outline is: the line weight of ☀ and ☾ (2 of their 24 units, at `GLYPH`).
-const STROKE: f32 = GLYPH / 12.0;
-
-/// How wide an in-use chip's outline is, and how far out from the chip.
-const IN_USE: f32 = 2.0;
-const IN_USE_GAP: f32 = 1.0;
-/// How far an in-use outline reaches beyond its chip.
-pub const CHIP_REACH: f32 = IN_USE + IN_USE_GAP;
-/// The gap between neighbouring chips: their outlines (a chip's, with all three in use) leave 4 pt
-/// between them, never touching.
-const CHIPS_APART: f32 = 2.0 * CHIP_REACH + 4.0;
-
 /// What a sheet runs on a press, on its state `S`.
-type OnSheet<S> = Box<dyn Fn(&mut S)>;
-
-/// What a chip of a theme's half, or of both, shows ([`Ui::half_chip`]): the look itself,
-/// no style name.
-pub struct HalfChip {
-    /// ☀, ☾ or ◐.
-    pub glyph: Icon,
-    /// The page of each half it stands for: one, or the Light's then the Dark's, split diagonally.
-    pub pages: Vec<rune::Color>,
-    /// The text of each half it stands for, in the same order: its glyph's color on that page.
-    pub texts: Vec<rune::Color>,
-    /// The accent that outlines it while it's in use.
-    pub accent: rune::Color,
-    /// It's the current theme's half (◐: both), value for value.
-    pub in_use: bool,
-    /// What it's named, for a screen reader and the hover: what a press does, or, in use, why it
-    /// does nothing.
-    pub help: String,
-}
+pub(super) type OnSheet<S> = Box<dyn Fn(&mut S)>;
 
 /// What a [`Ui::halves_row`] is laid out on.
 #[derive(Clone, Copy)]
@@ -400,76 +362,6 @@ impl Ui {
         };
         let menu = self.menu_at_least(0.0, format!("{key}-menu"), button, open.then_some(At::Below), entries, pick, on_close, layer);
         el().key(key).child(menu)
-    }
-
-    /// A chip of a theme's half (or both): its glyph over its look, 22 pt square, keyed `key`.
-    /// `on_apply`, if there's one, makes it a button, a press calling it; in use it's outlined in
-    /// the half's accent and a press does nothing. Without `on_apply` it only shows. Either way its
-    /// hover reads `help`. `first_focus`: first in the Tab order.
-    pub fn half_chip<S: 'static>(&self, key: String, chip: HalfChip, first_focus: bool, on_apply: Option<OnSheet<S>>) -> El {
-        let k = &self.k;
-        let c = &k.c;
-        let glyph =
-            |ink: rune::Color, x: f32| icon(self.icon(chip.glyph), GLYPH).color(ink).absolute(x, (CHIP - GLYPH) / 2.0).a11y_hidden();
-        let centre = (CHIP - GLYPH) / 2.0;
-        // ◐ is two looks split along the diagonal from bottom-left to top-right: the Light's top-left,
-        // the Dark's bottom-right. Each half is a square turned 45° (so its clip is a half-plane)
-        // holding its half of a ring centred on the chip, in its own text color.
-        let half = |page: rune::Color, ink: rune::Color, light: bool| {
-            let (size, turn) = (2.0 * CHIP, std::f32::consts::FRAC_PI_4);
-            // The square's centre is `size / 2` from the chip's centre, perpendicular to the seam.
-            // The Light's reaches past the seam, under the Dark's: no hairline of the page behind shows on it.
-            const UNDER: f32 = 1.0;
-            let away = if light { UNDER - size / 2.0 } else { size / 2.0 } / std::f32::consts::SQRT_2;
-            let (x, y) = (CHIP / 2.0 + away - size / 2.0, CHIP / 2.0 + away - size / 2.0);
-            // The chip's centre in the square's own frame: the middle of the edge facing the seam.
-            let on_seam = if light { size - UNDER - GLYPH / 2.0 } else { -GLYPH / 2.0 };
-            let at = (size / 2.0 - DISC / 2.0, on_seam + GLYPH / 2.0 - DISC / 2.0);
-            let ring = el().absolute(at.0, at.1).size(DISC, DISC).radius(DISC / 2.0).a11y_hidden();
-            let mark = ring.key("ring").border(STROKE, ink);
-            el().key(if light { "face-light" } else { "face-dark" })
-                .absolute(x, y)
-                .size(size, size)
-                .fill(page)
-                .clip_rounded(0.0)
-                .rotate(-turn)
-                .child(mark)
-        };
-        let face = match (chip.pages.as_slice(), chip.texts.as_slice()) {
-            ([light, dark], [light_text, dark_text]) => el()
-                .key("face")
-                .absolute(0.0, 0.0)
-                .size(CHIP, CHIP)
-                .child(half(*light, *light_text, true))
-                .child(half(*dark, *dark_text, false)),
-            ([page], [text]) => el().key("face").absolute(0.0, 0.0).size(CHIP, CHIP).fill(*page).child(glyph(*text, centre)),
-            _ => el().key("face"),
-        };
-        // On the look's own page, whatever the chip is on.
-        let face = marked(face.radius(k.radius.sm).clip_rounded(k.radius.sm), Ground::Main);
-        // A hairline over the look, so a chip the color of the window doesn't vanish; in use, an
-        // outline 2 pt wide in the half's accent, 1 pt out from the chip.
-        let edge = el().key("edge").absolute(0.0, 0.0).size(CHIP, CHIP).radius(k.radius.sm).border(1.0, c.border_base).a11y_hidden();
-        let ring = chip.in_use.then(|| {
-            el().key("in-use")
-                .absolute(0.0, 0.0)
-                .size(CHIP, CHIP)
-                .radius(k.radius.sm)
-                .outline(IN_USE, IN_USE_GAP, chip.accent)
-                .a11y_hidden()
-        });
-        let mut chip_el =
-            el().size(CHIP, CHIP).radius(k.radius.sm).child(face).child(edge).children(ring).label(chip.help.clone()).help(chip.help);
-        if let Some(on_apply) = on_apply {
-            chip_el = chip_el.role("button").focusable(true).focus_ring(2.0, 1.0, c.border_focus);
-            if !chip.in_use {
-                chip_el = chip_el.hover(c.hover).press(self.colors.pressed_over_hover).on_press(move |s: &mut S| on_apply(s));
-            }
-            chip_el = if first_focus { chip_el.tab_index(1) } else { chip_el };
-        } else {
-            chip_el = chip_el.role("img");
-        }
-        el().key(key).child(chip_el)
     }
 
     /// The column of a theme row's Edit…, as wide as the "Cancel" under it in Save as…'s line, so the
@@ -964,29 +856,6 @@ impl Ui {
         on_toggle: impl Fn(&mut S) + 'static,
     ) -> El {
         self.toggle(key, label, on, ToggleKind::Switch).first_focus(first_focus).tab_stop().on_toggle(on_toggle).build()
-    }
-
-    /// A chip under an App icon's tile: ◐ both halves (`half` `None`), ☀ Light, ☾ Dark (`Some(true)`),
-    /// drawn as the themes' chips are, ☀ on `faces`' Light page and ☾ on its Dark one (each
-    /// `(page, text)`), ◐ split between them; outlined while it's in use, when a press does
-    /// nothing.
-    pub fn icon_chip<S: 'static>(
-        &self,
-        key: String,
-        half: Option<bool>,
-        faces: [(rune::Color, rune::Color); 2],
-        in_use: bool,
-        help: String,
-        on_press: impl Fn(&mut S) + 'static,
-    ) -> El {
-        let [(light_page, light_text), (dark_page, dark_text)] = faces;
-        let (glyph, pages, texts) = match half {
-            None => (Icon::Both, vec![light_page, dark_page], vec![light_text, dark_text]),
-            Some(true) => (Icon::Dark, vec![dark_page], vec![dark_text]),
-            Some(false) => (Icon::Light, vec![light_page], vec![light_text]),
-        };
-        let chip = HalfChip { glyph, pages, texts, accent: self.k.c.border_focus, in_use, help };
-        self.half_chip(key, chip, false, Some(Box::new(on_press)))
     }
 
     /// A row of the App icon's list (a designed pair, or an icon), from the `parts` built with the row's

@@ -16,7 +16,7 @@ use rune_kit::{ButtonVariant, IconButton, IconButtonVariant, Select, State};
 use super::ground::marked;
 use super::table::{DISABLED, TOGGLE_BUTTON};
 use super::wiring::{Attach, ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
-use super::{Icon, Ui};
+use super::{HalfPicture, Icon, Ui};
 use crate::style::Colors;
 
 pub struct Button<'a> {
@@ -45,6 +45,8 @@ pub struct Button<'a> {
     destructive: bool,
     disabled: bool,
     icon: Option<Icon>,
+    picture: Option<HalfPicture>,
+    selected: bool,
     in_row: bool,
     on_part: Option<OnPart>,
     opens: Option<bool>,
@@ -100,6 +102,10 @@ pub struct ButtonData<'a> {
     /// `label` is then empty, but for a sign Phantom writes as text (×, −, +), which another style
     /// may draw as the icon instead.
     pub icon: Option<Icon>,
+    /// The button's content is this picture; `label` is empty.
+    pub picture: Option<&'a HalfPicture>,
+    /// What it stands for is in use, and a press does nothing: its look says so. Only a picture's is.
+    pub selected: bool,
     /// How much it stands out: primary, secondary or quiet.
     pub emphasis: Emphasis,
     pub size: Size,
@@ -134,6 +140,8 @@ impl Ui {
             destructive: false,
             disabled: false,
             icon: None,
+            picture: None,
+            selected: false,
             in_row: false,
             on_part: None,
             opens: None,
@@ -160,6 +168,18 @@ impl Button<'_> {
     pub fn in_row(mut self) -> Self {
         self.in_row = true;
         self
+    }
+
+    /// Its content is `picture` ([`ButtonData::picture`]); its label is empty.
+    pub fn picture(mut self, picture: HalfPicture) -> Self {
+        self.picture = Some(picture);
+        self
+    }
+
+    /// Whether what its picture stands for is in use ([`ButtonData::selected`]), which a screen reader hears too.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self.on_part(move |part| part.a11y_selected(selected))
     }
 
     /// What the screen adds to the element that takes the pointer and the focus: a tooltip, keys of
@@ -298,6 +318,8 @@ impl Button<'_> {
             key: &self.key,
             label: &self.label,
             icon: self.icon,
+            picture: self.picture.as_ref(),
+            selected: self.selected,
             // No button is both primary and text only; one that were would lead as primary.
             emphasis: match (self.primary, self.kind) {
                 _ if self.destructive => Emphasis::Destructive,
@@ -336,6 +358,9 @@ pub fn phantom(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let k = &ui.k;
     if let Some(open) = b.opens {
         return popup(ui, b, wiring, open);
+    }
+    if let Some(picture) = b.picture {
+        return super::chip::phantom(ui, b, picture);
     }
     if b.size == Size::Inline {
         // Muted, it takes the text's full colour under the pointer; held, a fill behind it, as

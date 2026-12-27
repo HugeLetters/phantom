@@ -11,6 +11,7 @@
 pub mod backdrop;
 pub mod blocks;
 mod button;
+mod chip;
 mod color_picker;
 mod dialog;
 pub mod divider;
@@ -60,6 +61,9 @@ pub use blocks::{ProgressBar, StatusDot};
 #[cfg(test)]
 pub use button::phantom as button_phantom;
 pub use button::{Button, ButtonData, Emphasis, Size};
+pub use chip::{CHIP, HalfChip, HalfPicture, PictureOf};
+#[cfg(test)]
+pub use chip::{CHIP_REACH, CHIPS_APART};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::{Asks, DialogButtons};
 pub use divider::DividerData;
@@ -86,9 +90,7 @@ pub(crate) use path::shown;
 pub use progress::{Bar, ProgressData, percent};
 pub use scroll_fade::fading;
 pub use sentence::note_words;
-#[cfg(test)]
-pub use sheet::CHIP_REACH;
-pub use sheet::{Fit, HEADER, HalfChip, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
+pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
 #[cfg(test)]
 pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 #[cfg(test)]

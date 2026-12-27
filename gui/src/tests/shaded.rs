@@ -7,13 +7,14 @@ use rune::render::{Instance, KIND_LAYER_END};
 use rune::{Env, Runtime};
 
 use super::progress::in_style;
+use super::settings::manifest;
 use super::{FRAME, wait};
 use crate::model::Phantom;
 use crate::model::opening::{Item, OpenMany, What};
-use crate::model::settings::SettingsWindow;
+use crate::model::settings::{AppIcon, SettingsWindow};
 use crate::platform::Show;
 use crate::style::ThemeHalf;
-use crate::style::theme::Appearance;
+use crate::style::theme::{Appearance, Looks};
 use crate::style::thieves::THIEVES;
 use crate::{poll, scenes, views};
 
@@ -46,6 +47,7 @@ fn main_window(scene: &str) -> Runtime<Phantom> {
 
 fn settings_window(make: fn(&mut SettingsWindow)) -> Runtime<SettingsWindow> {
     let mut s = SettingsWindow::detached();
+    s.app_icon = AppIcon::new(Some(manifest()), None, Looks::default().app_icons(), |_| {});
     make(&mut s);
     // A test finds no style that's only begun by its name, as the scenes do.
     for half in Appearance::BOTH {
