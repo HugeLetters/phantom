@@ -9,6 +9,8 @@ use super::{FRAME, settle};
 use crate::model::settings::{SettingsWindow, themes};
 use crate::model::zoom::Step;
 use crate::scenes::SETTINGS;
+use crate::style::Style;
+use crate::style::phantom::PHANTOM;
 use crate::style::saved::{Name, SavedTheme};
 use crate::style::thieves::{THIEVES, palette};
 
@@ -192,4 +194,46 @@ fn the_field_is_right_in_every_frame_of_a_resize() {
         let now = sides(&mut rt);
         assert!(now == sides(&mut window(3, (size, 1.0, 0))), "{size:?}");
     }
+}
+
+/// Zoomed to 200 %, every chip and button of a theme's row, and of Save as…'s line, lies within the themes' card, in
+/// every look. The view is never under Settings' narrowest, 480 points: a 640 pt window shows 133 % (#1527).
+#[test]
+fn a_theme_rows_chips_and_buttons_stay_within_the_card_at_200_percent() {
+    let (_, set) = SETTINGS.iter().find(|(name, _)| *name == "settings-presets").expect("the scene");
+    let keys = [
+        ["active-light", "active-dark", "active-edit", "save-as-open"].as_slice(),
+        &["preset-0-both", "preset-0-light", "preset-0-dark", "preset-0-edit", "preset-0-delete"],
+        &["preset-1-both", "preset-1-light", "preset-1-dark", "preset-1-edit", "preset-1-delete"],
+    ]
+    .concat();
+    let mut out = Vec::new();
+    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+        for dark in [false, true] {
+            // Settings' smallest window, the main window's narrowest, and the narrowest that shows 200 % in full.
+            for size in [(480.0, 320.0), (640.0, 600.0), (960.0, 640.0)] {
+                let mut rt = settings_window(*set, style);
+                rt.set_system_dark(dark);
+                show(&mut rt, (size, 2.0, 5));
+                for saving in [false, true] {
+                    if saving {
+                        rt.update(|s, _| themes::save_as(s));
+                        settle(&mut rt);
+                    }
+                    let elements = rt.elements();
+                    let at = |key: &str| elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).map(|e| e.rect);
+                    let [left, _, wide, _] = at("themes-card").expect("the card");
+                    let more = if saving { ["save-as-close"].as_slice() } else { &[] };
+                    for key in keys.iter().chain(more) {
+                        let [x, _, w, _] = at(key).unwrap_or_else(|| panic!("no {key}"));
+                        if x < left - 0.5 || x + w > left + wide + 0.5 {
+                            let right = left + wide;
+                            out.push(format!("{} {dark} {size:?} {saving}: {key} {x}..{} of {left}..{right}", style.id(), x + w));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(out.is_empty(), "look, dark, window, Save as…: {out:#?}");
 }
