@@ -100,9 +100,21 @@ impl Torrent {
         }
     }
 
+    /// Whether nothing is known of its files now: they weren't seen since they were out of reach, or their drive doesn't
+    /// answer. Asks nothing that's waited for.
+    pub(super) fn out_of_sight(&self) -> bool {
+        self.last_look().is_none() || drives::answers(&self.record.destination).is_err()
+    }
+
     /// Whether a file is at the path of its file `index`, as last seen; none of one out of reach.
     pub(super) fn on_disk(&self, index: usize) -> bool {
         self.last_look().is_some_and(|look| look.at(index).is_some())
+    }
+
+    /// Whether nothing was at the path of its file `index` as it was last seen, or it's out of reach since; not of files
+    /// not looked at yet.
+    pub(super) fn gone(&self, index: usize) -> bool {
+        !matches!(self.seen, Seen::NotSinceStart | Seen::Nothing) && !self.on_disk(index)
     }
 
     /// Whether the file at the path of its file `index` was last seen to be another than its note names.

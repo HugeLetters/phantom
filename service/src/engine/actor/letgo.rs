@@ -234,7 +234,7 @@ impl Actor {
     pub(in super::super) fn off_gone(&self, id: TorrentId) -> BTreeSet<usize> {
         let Some(torrent) = self.torrents.get(&id) else { return BTreeSet::new() };
         let (Some(info), Some(handle)) = (&torrent.record.info, torrent.lib.torrent()) else { return BTreeSet::new() };
-        if files::unavailable(&torrent.record.destination).is_some() {
+        if torrent.out_of_sight() {
             return BTreeSet::new();
         }
         // librqbit counts every byte of a piece it has that falls in the file: more than its shared
@@ -253,7 +253,7 @@ impl Actor {
     /// of one whose destination is away.
     pub(in super::super) fn off_changes(&self, id: TorrentId) -> BTreeMap<usize, OffChange> {
         let Some(torrent) = self.torrents.get(&id) else { return BTreeMap::new() };
-        if files::unavailable(&torrent.record.destination).is_some() {
+        if torrent.out_of_sight() {
             return BTreeMap::new();
         }
         let Some(look) = torrent.last_look() else { return BTreeMap::new() };
@@ -301,7 +301,7 @@ impl Actor {
         }
         let Some(torrent) = self.torrents.get_mut(&id) else { return false };
         let Some(info) = torrent.record.info.clone() else { return false };
-        if files::unavailable(&torrent.record.destination).is_some() {
+        if torrent.out_of_sight() {
             #[cfg(test)]
             self.skipped(id, super::landing::Skipped::Unavailable);
             return false;

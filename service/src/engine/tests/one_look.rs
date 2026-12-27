@@ -5,8 +5,8 @@ use super::super::drives::{self, Patience, Silence};
 use super::*;
 
 /// At [`SLOW`] each, one look takes longer than the drive is waited for ([`PATIENCE`]).
-const FILES: usize = 100;
-const SLOW: Duration = Duration::from_millis(15);
+const FILES: usize = 30;
+const SLOW: Duration = Duration::from_millis(50);
 const PATIENCE: Patience = Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
 
 /// A torrent of [`FILES`] files that runs, all of them made, on a drive slow from now on, and one elsewhere.
@@ -54,6 +54,14 @@ impl Slow {
         looks
     }
 
+    /// Pauses it, the files it wrote noted before the drive is slow again: none of those looks is counted.
+    async fn pauses(&self) {
+        self.drive.slow(Duration::ZERO);
+        self.engine.command(self.id, TorrentCommand::Pause).await.unwrap();
+        settled(&self.engine).await;
+        self.drive.slow(SLOW);
+    }
+
     /// Waits until `more` files were looked at from now.
     async fn looks(&self, more: usize) {
         let from = self.drive.looks();
@@ -84,7 +92,7 @@ async fn a_file_deleted_among_many_on_a_slow_drive_is_noticed_and_holds_up_no_ot
 async fn a_command_behind_a_change_by_hand_waits_for_a_look_begun_after_it() {
     let dir = temp();
     let slow = slow(dir.path(), PATIENCE).await;
-    slow.engine.command(slow.id, TorrentCommand::Pause).await.unwrap();
+    slow.pauses().await;
     slow.looks(FILES / 4).await;
     let (first, last) = (slow.path(0).await, slow.path(FILES - 1).await);
     std::fs::remove_file(&first).unwrap();
@@ -103,7 +111,7 @@ async fn a_command_behind_a_change_by_hand_waits_for_a_look_begun_after_it() {
 async fn a_command_waits_for_no_look_past_the_first_begun_after_it() {
     let dir = temp();
     let slow = slow(dir.path(), PATIENCE).await;
-    slow.engine.command(slow.id, TorrentCommand::Pause).await.unwrap();
+    slow.pauses().await;
     let news = {
         let (actor, changed) = (slow.engine.actor.clone(), slow.downloads.clone());
         tokio::spawn(async move {
@@ -236,12 +244,16 @@ async fn a_command_whose_look_hangs_is_refused_and_those_behind_it_go_on() {
     let engine = engine(dir.path()).await;
     let (id, _drive) = hung(&engine, dir.path()).await;
     let commands = [TorrentCommand::Check, TorrentCommand::Pause, TorrentCommand::Remove];
-    let answers = commands.map(|command| tokio::spawn(engine.command_later(id, command)));
+    let mut answers = commands.map(|command| Box::pin(engine.command_later(id, command)));
+    // Each sent as it's first asked for: in this order.
+    for answer in &mut answers {
+        assert!(unanswered(answer).await);
+    }
     let [check, pause, remove] = answers.map(|answer| tokio::time::timeout(Duration::from_secs(15), answer));
-    let check = check.await.expect("the Check waits for good").unwrap();
+    let check = check.await.expect("the Check waits for good");
     assert!(format!("{check:?}").contains("DestinationUnavailable"), "{check:?}");
-    pause.await.expect("the Pause waits for good").unwrap().unwrap();
-    remove.await.expect("the Remove waits for good").unwrap().unwrap();
+    pause.await.expect("the Pause waits for good").unwrap();
+    remove.await.expect("the Remove waits for good").unwrap();
     engine.stop().await;
 }
 

@@ -138,6 +138,8 @@ async fn a_longer_file_and_an_incomplete_hard_link_stop_the_torrent_and_are_neve
         marks
     };
     let want = vec![("a.bin".into(), false, true), ("b.bin".into(), false, true)];
+    // As a look finds them.
+    settled(&engine).await;
     assert_eq!(marks(engine.details(id).await.unwrap().files), want, "longer, and linked: there, not its own");
     for command in [TorrentCommand::Check, TorrentCommand::Resume] {
         let sent = engine.command(id, command.clone()).await;

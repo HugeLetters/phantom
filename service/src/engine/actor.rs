@@ -3490,7 +3490,7 @@ fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Sh
         () if t.polled.uncounted.contains(&i) => counting::At::Unreadable,
         // Set Off and not at its path: its pieces go once it's let go of, whatever librqbit says till
         // then (rule 6).
-        () if !t.record.gets(i) && !t.on_disk(i) => counting::At::LetGo,
+        () if !t.record.gets(i) && t.gone(i) => counting::At::LetGo,
         () => counting::At::Present,
     };
     let facts: Vec<counting::File> = files
