@@ -9,8 +9,11 @@ use rune::{El, Env, Runtime, el};
 use super::grounds::{main_window, settings_window};
 use super::settle;
 use super::wired::every_style;
+use crate::model::settings::SettingsWindow;
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::setting::{Setting, Values};
+use crate::style::theme::Appearance;
+use crate::style::thieves::THIEVES;
 use crate::style::{Built, Look, Style, ThemeHalf, phantom::PHANTOM};
 use crate::ui::{Backdrop, BackdropData, Backing, Ground, PanelPlace, Ui, WindowPlace};
 
@@ -209,6 +212,41 @@ fn a_styles_card_gap_sets_its_rows_apart() {
     assert!(gaps(&apart).iter().all(|g| (g - CARD_GAP).abs() < 0.01), "{:?}", gaps(&apart));
     for (a, b) in touching.iter().zip(&apart) {
         assert_eq!((a[0], a[2], a[3]), (b[0], b[2], b[3]));
+    }
+}
+
+/// In a theme's editor with another style in each half, a row's look draws the row's background, and nothing in the
+/// row lies over it: a fill as wide as the row would hide the frame of a plate (#1503).
+#[test]
+fn nothing_covers_a_rows_background_in_a_themes_editor() {
+    for (half, side) in [(Appearance::Light, "light"), (Appearance::Dark, "dark")] {
+        let mut s = SettingsWindow::detached();
+        scene(SETTINGS, "settings-appearance")(&mut s);
+        s.looks.borrow_mut().set(half, ThemeHalf::defaults(&THIEVES));
+        crate::model::settings::themes::edit_active(&mut s);
+        let mut rt = Runtime::new(s, crate::views::settings::view, crate::SETTINGS_SIZE, Env { system_dark: true, scale: 1.0 });
+        rt.poll = Some(crate::settings_poll);
+        rt.frame(0.0);
+        settle(&mut rt);
+        let elements = rt.elements();
+        let card = elements.iter().position(|e| e.key.as_deref() == Some(&format!("edit-card-{side}")) && !e.exiting).expect("the card");
+        let rows: Vec<_> = (0..elements.len()).filter(|i| elements[*i].parent == Some(card) && elements[*i].rect[3] > 20.0).collect();
+        assert!(rows.len() >= 3, "{side}: its heading, Style and Power saving, of {}", rows.len());
+        for row in rows {
+            let inside = |mut i: usize| {
+                while let Some(up) = elements[i].parent {
+                    if up == row {
+                        return true;
+                    }
+                    i = up;
+                }
+                false
+            };
+            for (i, e) in elements.iter().enumerate() {
+                let covers = e.fill.a > 0.0 && e.rect[2] > elements[row].rect[2] / 2.0;
+                assert!(!(covers && inside(i)), "{side}: {} lies over its row's background", e.path);
+            }
+        }
     }
 }
 
