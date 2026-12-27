@@ -3753,6 +3753,33 @@ fn a_tab_from_the_palette_takes_the_focus_from_save_as_name() {
     );
 }
 
+/// A blank name refused in Save as…'s field, its note over the first saved theme's chips: a press on
+/// a chip under it applies the theme, as the note takes no presses. The steps failed a CI run (#1504's).
+#[test]
+fn a_saved_themes_chips_under_the_names_refusal_take_presses() {
+    let sample = |values: &[(&'static str, Value)]| {
+        let style = &crate::style::tests::SAMPLE;
+        let mut settings = crate::style::setting::Values::defaults(crate::style::Style::settings(style));
+        for (key, value) in values {
+            settings.set(key, *value);
+        }
+        crate::style::ThemeHalf { style, settings }
+    };
+    let accent = Value::Color(Some(Rgb::Srgb([153, 209, 207])));
+    let theme = Theme {
+        light: crate::style::phantom::theme_half(false),
+        dark: sample(&[("pulse", Value::Toggle(true)), ("shape", Value::Choice("cut")), ("accent", accent)]),
+    };
+    let half = |shape| sample(&[("pulse", Value::Toggle(false)), ("shape", Value::Choice(shape))]);
+    let saved = SavedTheme { name: Name::parse("L\"1v8 5Q7").unwrap(), theme: Theme { light: half("round"), dark: half("square") } };
+    for chip in [None, Some(Appearance::Light), Some(Appearance::Dark)] {
+        replay(
+            start_model(true, theme.clone(), vec![saved.clone()], false, 2),
+            &[Step::CmdW, Step::SaveAs, Step::SaveName { by_return: false }, Step::Tab(Tab::Appearance), Step::Apply(0, chip)],
+        );
+    }
+}
+
 prop_state_machine! {
     #![proptest_config(config())]
 
@@ -4192,6 +4219,34 @@ fn in_every_style_a_blank_theme_name_is_refused_in_a_tooltip_under_its_field() {
             let text = d.settings.state.sheet.as_ref().unwrap().save_as.as_ref().unwrap().name.text.clone();
             assert_eq!(text, "Day", "{id}: typed over");
             assert!(d.settings.find("save-as-note-content").is_none(), "{id}: the note goes with the text");
+        }
+    }
+}
+
+/// In every style, a click on a saved theme's chip that the refused name's note is drawn over applies
+/// the theme: the note takes no presses.
+#[test]
+fn in_every_style_a_click_goes_through_the_names_refusal() {
+    for style in crate::style::styles().iter().chain(crate::style::begun()).copied() {
+        for chip in ["preset-0-both", "preset-0-dark"] {
+            let id = format!("{} {chip}", style.id());
+            let mut d = appearance_tab_saving(&["Night"]);
+            for half in Appearance::BOTH {
+                d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(style));
+            }
+            d.settle();
+            press(&mut d, "save-as-open");
+            press(&mut d, "save-as-save");
+            d.wait(1.0);
+            d.settle();
+            let (x, y) = d.settings.find(chip).expect("the chip");
+            let over = d.settings.elements_at(x, y).into_iter().next().expect("drawn there");
+            assert!(over.path().contains("save-as-note"), "{id}: the note is over it, not {}", over.path());
+            assert!(on_screen(&d.settings, chip), "{id}: a click reaches it");
+            click(&mut d, chip);
+            d.settle();
+            let dark = |theme: &Theme| theme.get(Appearance::Dark).clone();
+            assert_eq!(dark(d.main.state.looks.borrow().theme()), dark(&Theme::fresh()), "{id}: applied");
         }
     }
 }

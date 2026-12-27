@@ -84,7 +84,7 @@ impl Ui {
     pub fn tooltip_under(&self, key: &str, anchor: &str, message: impl Into<Sentence>, layer: &mut Vec<El>) {
         let message = message.into();
         let shown = note_words(&message);
-        let body = |ui: &Ui| ui.heard(ui.refusal(key, &shown), &shown, &message).inert();
+        let body = |ui: &Ui| ui.heard(ui.refusal(key, &shown), &shown, &message);
         self.tip::<()>(key, anchor, Placement::BottomStart, Close::Itself, body, layer);
     }
 
@@ -104,7 +104,7 @@ impl Ui {
     pub fn tooltip_below(&self, key: &str, anchor: &str, message: impl Into<Sentence>, layer: &mut Vec<El>) {
         let message = message.into();
         let shown = note_words(&message);
-        let body = |ui: &Ui| ui.heard(ui.tooltip(key, &shown), &shown, &message).inert();
+        let body = |ui: &Ui| ui.heard(ui.tooltip(key, &shown), &shown, &message);
         self.tip::<()>(key, anchor, Placement::Bottom, Close::Itself, body, layer);
     }
 

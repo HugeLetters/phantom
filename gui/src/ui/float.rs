@@ -118,6 +118,8 @@ impl Ui {
                 Some(Close::Press(press)) => (Some(press), None, false),
                 Some(Close::Modal { press, escape }) => (Some(press), Some(escape), false),
             };
+            // With no press to close it, it takes no pointer, nor does what the look draws around it.
+            let el = if press.is_none() { el.inert() } else { el };
             let scrim = press.map(|press| scrim(format!("{key}-scrim"), move |s: &mut S| press(s)));
             let drawn = match &at {
                 At::Beside(beside) => {
