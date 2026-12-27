@@ -145,7 +145,7 @@ fn a_menu_shades_little_over_its_page() {
 #[test]
 #[ignore = "prints, checks nothing"]
 fn what_is_shaded() {
-    for scene in ["thieves", "thieves-notices", "thieves-details"] {
+    for scene in ["thieves", "thieves-notices", "thieves-details", "thieves-row-menu"] {
         parts(scene, &main_window(scene), SIZE);
     }
     let mut rt = main_window("thieves");

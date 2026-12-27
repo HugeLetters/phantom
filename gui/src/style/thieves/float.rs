@@ -174,8 +174,10 @@ fn sheet(w: f32, h: f32, seed: u32, tail: bool) -> Shape {
 fn panel(w: f32, h: f32) -> Shape {
     let c = CORNER;
     let face = [[c, 0.0], [w, 0.0], [w, h - c], [w - c, h], [0.0, h], [0.0, c]];
+    // Only what shows past the panel: what's under it would be shaded for nothing.
     let [dx, dy] = MENU_SHADOW;
-    Shape::new().fill(moved(&face, dx, dy), menu_shadow()).fill(inflate(&face, MENU_RIM), paper()).fill(face.to_vec(), black())
+    let past = [[w, dy], [w + dx, dy], [w + dx, h + dy - c], [w + dx - c, h + dy], [dx, h + dy], [dx, h], [w - c, h], [w, h - c]];
+    Shape::new().fill(past.to_vec(), menu_shadow()).cut(inflate(&face, MENU_RIM), paper()).cut(face.to_vec(), black())
 }
 
 fn torn(w: f32, h: f32, seed: u32) -> Shape {

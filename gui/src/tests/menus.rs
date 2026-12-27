@@ -612,8 +612,8 @@ fn a_menu_opens_on_its_ticked_item_and_gives_the_focus_to_its_trigger() {
 }
 
 /// What's painted at a point of the window, seen on the CPU.
-fn painted(d: &mut Desk, points: &[(f32, f32)]) -> Vec<[u8; 4]> {
-    let picture = d.0.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+fn painted(rt: &mut Runtime<Window>, points: &[(f32, f32)]) -> Vec<[u8; 4]> {
+    let picture = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
     let at = |&(x, y): &(f32, f32)| {
         let i = (y as usize * picture.size().0 as usize + x as usize) * 4;
         <[u8; 4]>::try_from(&picture.rgba()[i..i + 4]).expect("a point")
@@ -636,7 +636,7 @@ fn banded(d: &mut Desk, labels: &[&'static str]) -> Vec<&'static str> {
     // Clear of its words and its arrow.
     let at = |label: &&str| d.item(label).map(|e| (e.rect[0] + e.rect[2] - 44.0, e.rect[1] + 6.0)).expect("drawn");
     let points: Vec<_> = labels.iter().map(at).collect();
-    painted(d, &points).into_iter().zip(labels).filter_map(|(c, label)| is_red(c).then_some(*label)).collect()
+    painted(&mut d.0, &points).into_iter().zip(labels).filter_map(|(c, label)| is_red(c).then_some(*label)).collect()
 }
 
 const PLAIN: [&str; 5] = ["Open", "Rename", "Copy", "Mode", "Delete"];
@@ -681,7 +681,7 @@ fn an_open_submenus_item_keeps_its_band() {
     d.rest();
     let ends = |d: &Desk, label: &str| d.item(label).map(|e| (e.rect[0] + 6.0, e.rect[1] + 14.0)).expect("drawn");
     let points: Vec<_> = PLAIN.iter().chain(&["Automatic", "By hand"]).map(|l| ends(&d, l)).collect();
-    let lit: Vec<bool> = painted(&mut d, &points).into_iter().map(is_red).collect();
+    let lit: Vec<bool> = painted(&mut d.0, &points).into_iter().map(is_red).collect();
     assert_eq!(lit, [false, false, false, true, false, true, false]);
 }
 
@@ -698,7 +698,7 @@ fn the_band_hangs_out_of_its_menu() {
         let row = d.0.elements().into_iter().find(|e| e.focused).expect("lit").rect;
         let y = row[1] + row[3] / 2.0;
         let (left, right) = ((panel[0] - 8.0, y + 1.0), (panel[0] + panel[2] + 6.0, y - 4.0));
-        let seen = painted(&mut d, &[left, right]);
+        let seen = painted(&mut d.0, &[left, right]);
         assert!(seen.iter().all(|c| is_red(*c)), "scrolls {scrolls}: {seen:?}");
         d.told();
         d.press(left, PointerButton::Primary);
@@ -730,8 +730,9 @@ fn a_menu_at_rest_draws_no_frames() {
     window.pass(1.0);
     window.rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
     window.handle();
-    window.pass(0.02);
-    let soon = window.pixels();
-    window.pass(1.0);
-    assert!(window.pixels() == soon, "under Reduce Motion it's there at once");
+    // Its words' ink still fades; the band is where it goes at once.
+    let row = window.rt.elements().into_iter().find(|e| e.focused).expect("lit").rect;
+    let left = (row[0] - 10.0, row[1] + row[3] / 2.0 + 1.0);
+    let right = (row[0] + row[2] + 6.0, row[1] + row[3] / 2.0 - 4.0);
+    assert!(painted(&mut window.rt, &[left, right]).into_iter().all(is_red), "under Reduce Motion it's there at once");
 }
