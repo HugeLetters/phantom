@@ -3843,6 +3843,66 @@ fn a_note_under_an_open_pickers_row_keeps_its_swatch_in_sight() {
     replay(m, &[Step::Done, Step::EditActive, Step::TypeColor(light, "warning_edge", "#123".into()), Step::Undo(Which::Main)]);
 }
 
+/// #1446: a note under the open picker's row goes, and the row, shorter by its line, takes its swatch up:
+/// with the swatch just inside the sheet's top edge, the sheet scrolls so it still shows, whatever took
+/// the note away: typing, Escape, a pick in the square, or Return on a color. The wheel does nothing
+/// under the picker, so no scroll of the person's parts the two.
+#[test]
+fn a_note_that_goes_under_an_open_pickers_row_keeps_its_swatch_in_sight() {
+    const SWATCH: &str = "edit-faint_text-light-swatch";
+    let key = |k: Key| KeyEvent { key: k, mods: Mods::default() };
+    let rect = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("no {key}"));
+    // The swatch's middle, from the top of the sheet's body.
+    let inside = |d: &Desk| {
+        let ([_, top, ..], [_, y, _, h]) = (rect(d, "body"), rect(d, SWATCH));
+        y + h / 2.0 - top
+    };
+    type Way = (&'static str, fn(&mut Desk));
+    let ways: [Way; 4] = [
+        ("typing", |d| d.settings.paste("4")),
+        ("Escape", |d| d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() })),
+        ("a pick", |d| {
+            let [x, y, w, h] = super::generated::rect_of(&d.settings, "edit-faint_text-light-square").expect("the square");
+            d.settings.pointer_down(x + w / 2.0, y + h / 2.0);
+            d.settings.pointer_up(x + w / 2.0, y + h / 2.0);
+        }),
+        ("Return on a color", |d| {
+            d.settings.key(select_all());
+            d.settings.paste("#3366ff");
+            d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        }),
+    ];
+    let sample = &crate::style::tests::SAMPLE;
+    for (way, goes) in ways {
+        // A style in each half: a column each, where a row's note is under it alone.
+        let mut d = appearance_tab();
+        d.settings.set_viewport((960.0, 900.0), 2.0);
+        let dark = crate::style::ThemeHalf::defaults(sample);
+        *d.main.state.looks.borrow_mut() = Looks::new(Theme { light: crate::style::phantom::theme_half(false), dark }, |_: &Theme| {});
+        d.settle();
+        press(&mut d, "active-edit");
+        type_into(&mut d, "edit-faint_text-light", "#123");
+        d.settings.key(key(Key::Enter));
+        d.settle();
+        let row = crate::model::settings::Row::Color(Side::Only(Appearance::Light), "faint_text");
+        let noted = |d: &Desk| d.settings.state.sheet.as_ref().is_some_and(|s| s.refused(row).is_some());
+        assert!(noted(&d), "{way}: the note");
+        let (at, [x, y, ..]) = (inside(&d), rect(&d, "body"));
+        d.settings.wheel(x + 5.0, y + 5.0, -60.0);
+        d.settle();
+        assert_eq!(inside(&d), at, "{way}: the wheel does nothing under the picker");
+        // Just inside the top edge, as a scroll before the picker opened can leave it.
+        d.settings.update(|_, tx| tx.scroll_key_center_at(SWATCH, 4.0));
+        d.settle();
+        assert!((inside(&d) - 4.0).abs() < 1.0, "{way}: just inside: {}", inside(&d));
+        goes(&mut d);
+        d.settle();
+        assert!(!noted(&d), "{way}: the note went");
+        assert!(d.settings.find("edit-faint_text-light-popup").is_some(), "{way}: the picker still open");
+        assert!(inside(&d) >= 0.0, "{way}: the swatch shows in the sheet's body: {}", inside(&d));
+    }
+}
+
 /// The label a style setting is shown under.
 fn shown_label(m: &Model, key: &str) -> &'static str {
     let theme = m.theme_edited();

@@ -49,6 +49,9 @@ pub struct ColorPicker {
     /// The space its hex field is in, the `sRGB | P3` switch's: always sRGB on an sRGB screen;
     /// on a wide one it follows a pick (P3 for a color only P3 has) and is the person's to flip.
     pub space: Space,
+    /// The note under its row as of the last frame: the sheet scrolls to the swatch once it differs
+    /// ([`super::keep_picker_in_sight`]).
+    pub(super) note: Option<String>,
     /// The themes as a drag began: the drag is one step of Undo, from these.
     drag: Option<Themes>,
 }
@@ -322,10 +325,11 @@ pub fn open_picker(s: &mut SettingsWindow, side: Side, key: &'static str) {
     let Some(sheet) = &mut s.sheet else { return };
     let Some(theme) = sheet.target().and_then(|t| Themes::of(&s.looks.borrow(), &s.saved).get(t).cloned()) else { return };
     let Some(rgb) = shown_color(&theme, side, key) else { return };
+    let note = sheet.refused(Row::Color(side, key)).map(str::to_owned);
     let Some(editor) = sheet.editor_mut() else { return };
     editor.menu = None;
     let space = space_on(s.screen, rgb);
-    editor.picker = Some(ColorPicker { side, key, at: Okhsl::of_rgb(s.screen, rgb), gamut: s.screen, space, drag: None });
+    editor.picker = Some(ColorPicker { side, key, at: Okhsl::of_rgb(s.screen, rgb), gamut: s.screen, space, note, drag: None });
     // The field shows what's stored now, so closing without a change sets nothing by hand.
     if let Some(field) = editor.color_mut(side, key) {
         field.text = TextEdit::new(rgb.hex_in(space));
