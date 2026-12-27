@@ -91,6 +91,11 @@ pub enum Icon {
     Becomes,
     /// › and ▸: a place inside another, or that opens.
     Into,
+    // Beside the title a table is sorted by (`Ui::table`), in a box of 14 points.
+    /// Smallest first.
+    SortAscending,
+    /// Largest first.
+    SortDescending,
 }
 
 every!(Icon {
@@ -134,6 +139,8 @@ every!(Icon {
     Icon::Up => [Icon::Up],
     Icon::Becomes => [Icon::Becomes],
     Icon::Into => [Icon::Into],
+    Icon::SortAscending => [Icon::SortAscending],
+    Icon::SortDescending => [Icon::SortDescending],
 });
 
 impl Ui {

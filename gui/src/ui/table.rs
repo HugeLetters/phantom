@@ -35,7 +35,8 @@ impl Ui {
     ///
     /// It has `columns`, their titles the look's texts ([`Role::Column`]) over the look's background for them
     /// ([`Backing::Header`]), as `state`, the table's, says it's sorted. The rest of a header is the table's:
-    /// the sort mark, in the titles' ink, its press, and what a screen reader hears.
+    /// the sort mark's place, beside the title and in its ink, its press, and what a screen reader hears. The mark
+    /// itself is an icon of the look's ([`Icon::SortAscending`], [`Icon::SortDescending`]).
     ///
     /// Where the look leaves room past the list's edges or steps its rows, an empty column at each end
     /// ([`TABLE_ROOM`]) is that room, in the header and in every row, so both divide the same width.
@@ -62,7 +63,10 @@ impl Ui {
         let room = self.table_room();
         let header = el().pin(Some(room), Some(0.0), Some(room), None).h(self.spacing.table_header);
         let header = self.backdrop("table-header", Backing::Header, true, header);
-        let table = table.style(style).cursor_outline(false).build(s, &self.k).no_focus_ring();
+        let mut k = self.k.clone();
+        k.glyph.chevron_up = self.icon(Icon::SortAscending);
+        k.glyph.chevron_down = self.icon(Icon::SortDescending);
+        let table = table.style(style).cursor_outline(false).build(s, &k).no_focus_ring();
         table.child(header.paint_order(-1).inert().a11y_hidden())
     }
 

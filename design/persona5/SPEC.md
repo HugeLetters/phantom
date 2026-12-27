@@ -398,7 +398,8 @@ An icon takes the colour the screen gives it: off, muted and toned ones too. The
 
 A sign among words is an icon too (#1434), at the text's size and in its ink: ↓ ↑ → as heavy as the
 figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuation (· … –) and the letters of a key
-(⌘ ⇧) are text. The disclosure and submenu arrows and sort mark stay as Phantom draws them.
+(⌘ ⇧) are text. The disclosure and submenu arrows stay as Phantom draws them; the sort mark is the
+[dropdown](#dropdown)'s torn chevron (the user, 2026-12-27).
 
 ### Text field
 
@@ -444,7 +445,8 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver and
   off-white text. The text colours are in [Progress](#progress).
 - **Column titles:** black ransom letters on one off-white band across the list, cut on the slant, which falls a
-  little to the right. The sort mark is black too. A column is as wide as its title
+  little to the right. The sort mark is the [dropdown](#dropdown)'s chevron torn in two, at the same size, black as the
+  titles: up for the smallest first, down for the largest. A column is as wide as its title
   and that mark at least. A title at its column's end moves over the padding before it for the mark,
   so there the mark takes nearly no room. What wider titles add comes out of Name. A cell has 8 points either side.
 - **Speeds:** black figures, unit and all, on a slanted plate 18 points tall, cyan (`#4fe3e3`) for down, magenta

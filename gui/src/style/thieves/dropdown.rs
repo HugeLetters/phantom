@@ -12,6 +12,7 @@ use rune::{Color, El, LineCap, Shape, canvas_with, el, row, text};
 use super::button::{
     Amounts, RIM, amounts, copies_at, copy_colors, drift, idle, kicked, living_at, pose, press_colors, rest_colors, wiped,
 };
+use super::icons::chevron_parts;
 use super::palette::{black, cyan, grey, off_strike, red, white};
 use super::shapes::{inflate, moved, tilt};
 use super::text::figures;
@@ -24,6 +25,8 @@ const H: f32 = 26.0;
 const SIDE: f32 = 13.0;
 const GAP: f32 = 13.0;
 const CHEVRON: [f32; 2] = [11.0, 8.0];
+/// Where the chevron is in its icon's box.
+const CHEVRON_AT: [f32; 2] = [1.5, 3.0];
 /// The value's type size.
 const SIZE: f32 = 14.0;
 
@@ -105,10 +108,13 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -
     wiring.attach_with(part, Attach { key: false, ..Attach::ALL }).key(wiring.key().to_owned())
 }
 
-/// The sketch's chevron, torn in two, pointing down, or up while the list is open.
+/// The icons' chevron, torn in two, pointing down, or up while the list is open.
 fn chevron(ink: Color, up: bool) -> Shape {
-    let q = [[0.0, 0.0], [5.6, 2.6], [11.0, 0.6], [5.8, 7.6]].map(|[x, y]| [x, if up { CHEVRON[1] - y } else { y }]);
-    Shape::new().fill(vec![q[0], q[1], q[3]], ink).fill(vec![q[1], q[2], q[3]], ink)
+    let at = |[x, y]: [f32; 2]| {
+        let [x, y] = [x - CHEVRON_AT[0], y - CHEVRON_AT[1]];
+        [x, if up { CHEVRON[1] - y } else { y }]
+    };
+    chevron_parts().into_iter().fold(Shape::new(), |shape, half| shape.fill(half.into_iter().map(at).collect::<Vec<_>>(), ink))
 }
 
 #[cfg(test)]

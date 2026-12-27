@@ -38,7 +38,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | ☰ main menu button | `ui.button` with `Icon::Menu` (`views/main_menu.rs`) | Phantom: rune-kit `IconButton` |
 | Main menu | `ui/menu.rs` `pull_down`: Phantom's own rows; slots `backdrop` (`Float::Menu`) and `highlight` (`Place::Menu`) | submenus |
 | Torrent list | `ui/table.rs` `table` (rune-kit `Table`, `TableStyle`) | rows' hover and selection are rune-kit's |
-| Column header, sort mark | rune-kit `Table`; grip `ui/table.rs` `column_grip` | grip tinted `grip_active` |
+| Column header, sort mark | rune-kit `Table`, the mark an icon of the style's; grip `ui/table.rs` `column_grip` | grip tinted `grip_active` |
 | Cells: text, figures | `ui/text.rs` `Text` (Status, Value), `in_cell` | `Tone` picks the ink |
 | Status with ⚠ | `ui/table.rs` `warned_text`; its sign: slot `Blocks::warning_sign` (`ui/warning.rs`), 14 pt | short of space |
 | Status with a reason | `views/table.rs` `explained` | Rune's help tooltip |
@@ -105,7 +105,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Element | Drawn by |
 |---|---|
 | Icons (36) | `ui/icon.rs` `Icon`, slot `Blocks::icons` (each icon on its own) |
-| rune-kit glyphs used directly | `k.glyph.close` (dialog ×), `chevron_down` / `caret_right` (section title), `caret_right` (a submenu's arrow), sort mark, `Select` chevron |
+| rune-kit glyphs used directly | `k.glyph.close` (dialog ×), `chevron_down` / `caret_right` (section title), `caret_right` (a submenu's arrow), `Select` chevron |
 | Focus rings | `ui/mod.rs` `ringed` (2 pt, 2.5 out), and per block: see [§3](#3-duplication) |
 | Scroll fade | `ui/scroll_fade.rs` `fading` |
 | Motion | `k.motion.overlay` (dialog, palette, sheet), `k.motion.control` (choice indicator), rune-kit's own (menu, popovers, `Select`, `Switch`), Rune's color tween, `group_opacity` reveal (an App icon's ×) |
@@ -371,8 +371,11 @@ boxed one are one rich text, which gives way in its box.
 
 ### Icons
 
-Five glyphs bypass the style's icons: the dialog's ×, the section title's chevrons, rune-kit's
-submenu chevron, the sort mark and the dropdown's chevron. A style can't redraw them.
+Four glyphs bypass the style's icons: the dialog's ×, the section title's chevrons, rune-kit's
+submenu chevron and the dropdown's chevron. A style can't redraw them.
+
+The sort mark is two icons, `SortAscending` and `SortDescending`: `ui.table` hands them to rune-kit's table in place of
+its own chevrons, in the same 14-point box, so a style's mark moves no title. Phantom's are the kit's.
 
 A sign among words (↓ ↑ → › ▸ ☀ ☾ ◐) is an icon, never a letter (`ui/signs.rs`, #1434): `ui.signed` draws a
 line with its signs as the look's icons, `signed_size` measures it, and `ui.sign` is one alone. The words
