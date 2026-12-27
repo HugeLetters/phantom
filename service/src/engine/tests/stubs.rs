@@ -671,6 +671,33 @@ async fn a_stub_an_earlier_build_made_is_left_and_got_again() {
     engine.stop().await;
 }
 
+/// Rules 6 and 3, #1532: README.txt, Off and deleted, is set Normal again while the destination is away, and
+/// Phantom quits before it's back. What was had of README.txt was its stub's, which went: it's downloaded once
+/// the destination is back, not Missing files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_set_normal_while_away_is_downloaded_once_back_after_a_restart() {
+    let dir = temp();
+    let Pack { _seeder: kept, engine, id, readme, bytes: (torrents, chapters), .. } = pack(dir.path()).await;
+    let (path, downloads) = (file(dir.path(), "README.txt"), dir.path().join("downloads"));
+    std::fs::remove_file(&path).unwrap();
+    until_stubbed(&engine, id, readme).await;
+    until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    take_away(&downloads);
+    until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+    engine.command(id, TorrentCommand::SetPriority { files: vec![readme], priority: Priority::Normal }).await.unwrap();
+    engine.stop().await;
+
+    let engine = super::engine(dir.path()).await;
+    bring_back(&downloads);
+    until(&engine, id, |s| matches!(s, Status::Seeding | Status::MissingFiles)).await;
+    assert_eq!(find(&engine, id).await.status, Status::Seeding);
+    assert_eq!(std::fs::read(&path).unwrap(), torrents, "downloaded");
+    assert_eq!(std::fs::read(file(dir.path(), "chapter1.txt")).unwrap(), chapters);
+    drop(kept);
+    engine.stop().await;
+}
+
 /// Two files set Off whose names a drive treats as one (`Notes.txt` and `notes.txt` on a drive that
 /// ignores case, a real one: a disk image) each get a stub of their own, so each one's part of the
 /// pieces it shares is its own, and the torrent seeds, through a Check too. Nothing is made at their

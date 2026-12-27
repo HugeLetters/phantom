@@ -6810,6 +6810,17 @@ fn an_off_files_stub_dropped_while_away_leaves_none_of_its_pieces_had() {
         Undo,
         DestinationBack { pack: 1 },
     ]);
+    // Through a quit while it's away, which keeps what each file had (#1532, `cc 0690f5f3…`).
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
+        Edit { pack: 1, file: 2 },
+        DestinationGone { pack: 1 },
+        DeleteFile { pack: 1, file: 2 },
+        SetPriority { id: 0, file: 2, priority: Priority::Normal },
+        Restart,
+        DestinationBack { pack: 1 },
+    ]);
 }
 
 /// Rules 8 and 6: a Remove deletes an Off file's stub, so ⌘Z brings the torrent back without the pieces it
