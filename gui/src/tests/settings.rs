@@ -3991,17 +3991,13 @@ fn the_replace_question_keeps_the_save_as_rows_height() {
 
 /// Saving with Save as… moves nothing under the list, in any frame (#1290): its line is as tall as
 /// the row of the theme it saves, which takes its room, and as the question a taken name asks.
-/// With none saved, "None saved" gives the line its room while it's open.
+/// With none saved, opening the line moves it down a row; saving then moves nothing.
 #[test]
 fn saving_a_theme_moves_nothing_under_the_list() {
     for (saved, name, asks) in [(&["System", "Night"][..], "Day", false), (&[][..], "Day", false), (&["Night"][..], "Night", true)] {
         let mut d = appearance_tab_saving(saved);
         let zoom = |d: &Desk| super::generated::rect_of(&d.settings, "zoom").expect("Zoom")[1];
-        let closed = zoom(&d);
         press(&mut d, "save-as-open");
-        if saved.is_empty() {
-            assert_eq!(zoom(&d), closed, "{saved:?}: opened in None saved's room");
-        }
         type_into(&mut d, "save-as-field", name);
         d.settle();
         let open = zoom(&d);
@@ -4032,9 +4028,6 @@ fn in_every_style_the_save_as_line_is_as_tall_as_a_themes_row() {
             d.settle();
             let rect = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{id}: {key}"));
             let row = rect(&d, "look_preset")[3];
-            if saved.is_empty() {
-                assert_eq!(rect(&d, "none-saved")[3], row, "{id}: None saved is as tall as a theme's row");
-            }
             press(&mut d, "save-as-open");
             type_into(&mut d, "save-as-field", "Day");
             d.settle();
@@ -4060,6 +4053,57 @@ fn in_every_style_the_save_as_line_is_as_tall_as_a_themes_row() {
             }
         }
     }
+}
+
+/// With nothing saved the themes' card holds the current theme's row alone, in every style.
+#[test]
+fn with_nothing_saved_the_card_holds_the_current_themes_row_alone() {
+    for style in crate::style::styles().iter().chain(crate::style::begun()).copied() {
+        let id = style.id();
+        let mut d = appearance_tab_saving(&[]);
+        for half in Appearance::BOTH {
+            d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(style));
+        }
+        d.wait(1.0);
+        d.settle();
+        let rect = |key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{id}: {key}"));
+        let (card, row) = (rect("themes-card"), rect("look_preset"));
+        // A card's frame may reach a few points past its row; another row is 36 pt at least.
+        assert!(card[3] - row[3] < 10.0, "{id}: the card {card:?} holds more than the row {row:?}");
+    }
+}
+
+/// Deleting the last saved theme from the keyboard, the page scrolled to its end, leaves the focus
+/// on the tabs, Tab going on to the current theme's ☀, and the shorter page scrolled to its end.
+#[test]
+fn deleting_the_last_saved_theme_keeps_the_focus_and_the_scroll_in_the_page() {
+    let at_the_end = |saved: &[&str]| {
+        let mut d = appearance_tab_saving(saved);
+        d.settings.set_viewport((600.0, 260.0), 2.0);
+        d.settle();
+        let (x, y) = d.settings.find("sheet-body").expect("the page");
+        blur_front(&mut d);
+        if !saved.is_empty() {
+            tab_to(&mut d, "preset-0-delete");
+        }
+        d.settings.wheel(x, y, -2000.0);
+        d.wait(1.0);
+        d.settle();
+        d
+    };
+    let zoom = |d: &Desk| super::generated::rect_of(&d.settings, "zoom").expect("Zoom");
+    let mut d = at_the_end(&["Night"]);
+    d.settings.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+    d.wait(1.0);
+    d.settle();
+    assert!(d.settings.state.saved.list().is_empty(), "deleted");
+    assert_eq!(zoom(&d), zoom(&at_the_end(&[])), "scrolled to the shorter page's end");
+    assert!(zoom(&d)[1] + zoom(&d)[3] <= 260.0, "the page is taller than the window, or nothing scrolled: {:?}", zoom(&d));
+    let focused = |d: &Desk| super::focus_path(&d.settings).unwrap_or_default();
+    assert!(focused(&d).contains("/settings-tabs/"), "{}", focused(&d));
+    d.settings.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+    d.settle();
+    assert!(focused(&d).contains("/active-light/"), "{}", focused(&d));
 }
 
 /// A chip's in-use outline reaches [`crate::ui::CHIP_REACH`] beyond it: neighbouring chips' outlines

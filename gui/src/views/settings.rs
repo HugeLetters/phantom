@@ -830,7 +830,8 @@ fn style_control(
 }
 
 /// The themes: the current theme's row, then a row for each saved one, in the order they were
-/// saved, or, with none, a muted "None saved" (Save as…'s line in its place while it's open). A row is the name, chips for what its halves look
+/// saved (with none, no row for them; Save as…'s line, while it's open, is between the two). A row is
+/// the name, chips for what its halves look
 /// like (a saved theme's ☀ and ☾ apply that half to the current theme, its ◐ both; one that's in
 /// use, value for value, is outlined in its accent and a press does nothing) and its buttons: the
 /// current theme's chips open its Edit…, and it has Edit… and Save as…; a saved theme's, Edit… and
@@ -898,12 +899,6 @@ fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Ap
         ui.theme_row(&format!("preset-{i}"), name, Some(chip(None)), light, dark, edit, delete)
     });
     rows.extend(saved);
-    // Save as…'s line takes "None saved"'s room while it's open, as the row it saves will.
-    if s.saved.list().is_empty() && sheet.save_as.is_none() {
-        // With an unseen button's column, so it's as tall as the row or the line that takes its room.
-        let text = ui.text(Role::Detail, "None saved").build();
-        rows.push(ui.theme_line("none-saved").child(text).child(ui.theme_last_column(el())));
-    }
     rows
 }
 
