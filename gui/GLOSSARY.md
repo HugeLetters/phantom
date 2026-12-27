@@ -159,7 +159,8 @@ drawn as the half it stands for: its glyph in that half's text color on its page
 the diagonal from bottom-left to top-right, the Light's page top-left and the Dark's bottom-right;
 its glyph is one ring on the same diagonal, the top-left half an arc in the Light's text color,
 the bottom-right half an arc in the Dark's, nothing along the seam, for every theme alike). It carries no style name; its hover says what a press does ("Apply Evening's
-Light to the current theme"). In use, it's outlined 2 pt in that half's accent, 1 pt out from it.
+Light to the current theme"). In use, it's outlined 2 pt in that half's accent, 1 pt out from it. That is Phantom's look; Phantom Thieves
+draws it as a paper card ([SPEC: Chips](../design/persona5/SPEC.md#chips)).
 The App icon's sheet has the same chips under each icon, ☀ on a light page and ☾ on a dark one. Like the theme sheet, the sheet is an **undo session**: ⌘Z in it takes back this visit's picks one at a time and it stays open; with none left ⌘Z does nothing; closing it makes the visit one undo step ("App icon: Dark Hour → Memento Mori").
 _Avoid_: look chip, swatch, badge, pill
 

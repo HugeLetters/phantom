@@ -292,6 +292,27 @@ The gap between the list and the details pane (the user's pick, 2026-12-25; `gui
   - **Box:** Phantom's, but 28 points wide for the small ones, so the slab stays off the words
     beside it.
 
+### Chips
+
+☀ Light, ◐ both and ☾ Dark, beside each theme and under each App icon, after the approved pictures
+(`p5-text-r5`). A chip is a small card, cut and tilted its own way for good, over a black shadow, in an
+off-white rim.
+
+- **Colours at rest:**
+  - **An App icon's:** ☀ and ◐ black on paper, ☾ paper on black, whatever the current theme.
+  - **A theme's:** that theme's own page and text, so the card says whether each half is light or dark.
+    ◐ lies on the Light half's page, its filled half in the Dark half's page; where the two are too
+    close to tell apart (both halves dark), in the ink.
+- **Hover:** cyan and red copies slide out and it swells to 110% and tilts, as a button does.
+- **Press:** the button's red wipe; it shrinks to 92%.
+- **Focus:** a cyan copy in place of the shadow, down and to the right. Hovered too, both copies are cyan.
+- **In use:** a red card with a white sign, in a second frame (off-white, black, off-white), so it's
+  larger. Hover and focus add their copies to it, and it swells to 102%. A press does nothing, and shows
+  nothing. A theme's own colours don't show while it's in use.
+- **On the style's red (the App icon in use):** the outer frame is black, and so is the red copy.
+- **Room:** the app's chips stand 32 points apart, the approved picture's 40. So the card is 92% of that
+  picture's and the frame reaches 4 points out, not 5: three in use never touch, and ☾ never reaches Edit….
+
 ### Icons
 
 Solid shapes cut from paper (the user, desk 075e3cdc, 2026-12-25): straight cuts, no two edges

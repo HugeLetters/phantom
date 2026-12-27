@@ -93,12 +93,12 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Color swatch, color popup | `ui/color_picker.rs` | sliders, hex field |
 | Hex / OKLCH switch | `ui/color_picker.rs` `space_switch`: drawn by hand | a third segmented control |
 | Path (default folder) | `ui/path.rs` | folder or drive glyph |
-| Look Preset rows, half chips | `ui/sheet.rs` `theme_row`, `half_chip` | in use: outlined in the accent |
+| Look Preset rows, half chips | `ui/sheet.rs` `theme_row`, `ui/chip.rs` `half_chip`: the Button with a `picture` | in use (`selected`): Phantom outlines it in the accent |
 | Editor sheet, App icon sheet | `ui/sheet.rs` `over_sheet` | the Surface's panel, the window's scrim |
 | Halves (Light / Dark columns) | `ui/sheet.rs` `halves_*`, `half_heading` | |
 | Join / Split | `ui/sheet.rs` `join_toggle` (small button) | |
 | App icon list rows, + Add image… | `ui/sheet.rs` `list_row`, `list_add` | own hover, press and "lit" fill |
-| Icon chips | `ui/sheet.rs` `icon_chip` | |
+| Icon chips | `ui/chip.rs` `icon_chip`: the Button with a `picture` | |
 
 ### Across the app
 
@@ -291,7 +291,7 @@ one screen doesn't reach the others.
 | Segmented choices | `ui/sheet.rs:183`, `ui/color_picker.rs:153`, rune-kit `SegmentedControl` | an indicator; `hover` + `pressed_over_hover` |
 | Details tabs | `ui/tabs.rs` | accent underline |
 
-"In use" is outlined two ways: `border_focus` on a look chip (`ui/sheet.rs:427`), `bg_accent` on a
+"In use" is outlined two ways: `border_focus` on a look chip (`ui/chip.rs`), `bg_accent` on a
 swatch (`ui/color_picker.rs:105`).
 
 ### Focus: seven ways
@@ -318,8 +318,8 @@ swatch (`ui/color_picker.rs:105`).
 - **Two ×:** a dialog's is its Surface's: in Phantom a rune-kit `IconButton` with `k.glyph.close`, regular
   size, in Phantom Thieves the rim's white corner; the notices'
   is the Button with `Icon::Close`, small. A style's `Icon::Close` never reaches the dialog.
-- **Buttons drawn by hand** with their own hover and press: the notice line (`k.interactive`), chips
-  and tiles (`hover`, `pressed_over_hover`), App icon rows (`tile_hover`). Phantom's in-row Button
+- **Buttons drawn by hand** with their own hover and press: the notice line (`k.interactive`),
+  tiles (`hover`, `pressed_over_hover`), App icon rows (`tile_hover`). Phantom's in-row Button
   has a fourth recipe (`c.hover`, `c.pressed`).
 
 ### Surfaces
