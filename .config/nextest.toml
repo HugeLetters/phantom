@@ -59,6 +59,11 @@ test(=engine::moving::tests::a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_blo
 '''
 test-group = 'disk-image'
 
+# CI's runs of the whole suite. GitHub's Mac sometimes stalls for half a minute: a retry at once
+# fails in the same stall (#1515).
+[profile.ci]
+retries = { backoff = "fixed", count = 1, delay = "60s" }
+
 [profile.budget]
 slow-timeout = { period = "20s", terminate-after = 1 }
 retries = 0

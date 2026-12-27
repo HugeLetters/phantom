@@ -79,7 +79,7 @@ jobs:
         if: steps.scope.outputs.scope != 'none'
         env:
           FILTER: ${{ steps.scope.outputs.scope == 'gui' && 'package(gui)' || 'all()' }}
-        run: cargo nextest run --workspace --no-fail-fast -E "$FILTER"
+        run: cargo nextest run --profile ci --workspace --no-fail-fast -E "$FILTER"
       # The gate's proofs (#617, docs/research/formal-checks.md): Verus cached on its version; the Rust it
       # pins is the project's (rust-toolchain.toml). A lemma that fails fails the job; it runs even when a test failed, so one run shows both.
       - name: Verus
@@ -136,12 +136,12 @@ jobs:
         env:
           PACKAGES: ${{ steps.scope.outputs.scope == 'gui' && 'package(gui)' || 'all()' }}
         run: >
-          cargo nextest run --workspace --no-fail-fast
+          cargo nextest run --profile ci --workspace --no-fail-fast
           -E "($PACKAGES) and not group(=disk-image) and not test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check)"
       # With nothing beside them: under the other tests' load the runner's hdiutil stops answering (#1181).
       - name: Disk-image tests
         if: ${{ !cancelled() && steps.scope.outputs.scope == 'all' }}
-        run: cargo nextest run --workspace --no-fail-fast -E 'group(=disk-image)'
+        run: cargo nextest run --profile ci --workspace --no-fail-fast -E 'group(=disk-image)'
       # --workspace here and for AppKit below, as in the steps above: `-p` picks other features and rebuilds
       # for over a minute.
       - name: FSEvents watcher test (continue-on-error, FSEvents is silent on the hosted runner)
