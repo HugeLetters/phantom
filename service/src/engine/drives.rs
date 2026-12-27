@@ -7,7 +7,7 @@
 //! for none of it. Past that the drive is [`Silent`], and every
 //! later question to it is answered so at once, without running, until the stuck one returns: the
 //! drive holds up its caller once per silence, for at most that long. A question asked inside one runs
-//! where it is.
+//! where it is. [`look`] runs what may take long, beside that thread and a few at a time.
 //!
 //! A drive is what's mounted where a destination is ([`crate::platform::drive_at`]), or on the disk the
 //! system is on the destination itself. What a silent drive means is the
@@ -16,11 +16,13 @@
 //! [`Patience::unavailable_after`], and then finds the destination unavailable (rule 3).
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
+
+use proto::TorrentId;
 
 use crate::platform::Names;
 
@@ -63,6 +65,8 @@ type Job = Box<dyn FnOnce() + Send>;
 struct Drive {
     jobs: mpsc::Sender<Job>,
     stuck: Option<Stuck>,
+    /// The question of [`answers`] it hasn't answered yet.
+    felt: Option<Stuck>,
 }
 
 #[derive(Clone, Copy)]
@@ -84,18 +88,21 @@ thread_local! {
 
 /// Runs `f`, a question to the drive `destination` is on, on that drive's thread: what it found, or
 /// [`Silent`] if the drive is stuck on an earlier one or doesn't answer this one within [`Patience::wait`].
+#[track_caller]
 pub fn ask<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
     put(destination, f, false, false)
 }
 
 /// [`ask`], waited for only [`Patience::glance`]: a question that takes longer leaves its drive [`Silent`], as
 /// one that takes [`Patience::wait`] does, from now.
+#[track_caller]
 pub fn glance<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
     put(destination, f, false, true)
 }
 
 /// [`ask`], but run though the drive is stuck, as soon as it isn't: no later question is answered before `f`
 /// returns.
+#[track_caller]
 pub fn ask_in_turn<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
     put(destination, f, true, false)
 }
@@ -113,6 +120,50 @@ pub fn tell(destination: &Path, f: impl FnOnce() + Send + 'static) {
     send(&mut drives, &drive, Box::new(f));
 }
 
+/// Whether the drive `destination` is on answers, without waiting for it: [`Silent`] once it's stuck on a question,
+/// or didn't answer the one asked here before in [`Patience::wait`]. Asks it another, whose answer the next call knows.
+pub fn answers(destination: &Path) -> Result<(), Silent> {
+    let drive = drive_of(destination);
+    let patience = patience(&drive);
+    let mut drives = DRIVES.lock().unwrap();
+    if let Some(d) = drives.get_mut(&drive) {
+        d.stuck = d.stuck.or(d.felt.filter(|felt| felt.since.elapsed() >= patience.wait));
+        if let Some(stuck) = d.stuck {
+            return Err(Silent { since: stuck.since, patience });
+        }
+        if d.felt.is_some() {
+            return Ok(());
+        }
+    }
+    let felt = Stuck { since: Instant::now(), asked: ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) };
+    let (at, folder) = (drive.clone(), destination.to_owned());
+    let feels = move || {
+        wait_if_silenced(&folder);
+        let _ = std::fs::metadata(&folder);
+        if let Some(d) = DRIVES.lock().unwrap().get_mut(&at) {
+            d.felt = None;
+            d.stuck = d.stuck.filter(|stuck| stuck.asked != felt.asked);
+        }
+    };
+    send(&mut drives, &drive, Box::new(feels));
+    drives.get_mut(&drive).expect("just sent to").felt = Some(felt);
+    Ok(())
+}
+
+/// [`tell`], but `next` is run again and again while it says there's more, each time behind what else was asked of the
+/// drive meanwhile: many small things hold up no question.
+pub fn tell_each(destination: &Path, next: impl FnMut() -> bool + Send + 'static) {
+    fn again(drive: PathBuf, mut next: impl FnMut() -> bool + Send + 'static) {
+        if next() {
+            let at = drive.clone();
+            send(&mut DRIVES.lock().unwrap(), &drive, Box::new(move || again(at, next)));
+        }
+    }
+    let drive = drive_of(destination);
+    let at = drive.clone();
+    send(&mut DRIVES.lock().unwrap(), &drive, Box::new(move || again(at, next)));
+}
+
 /// Sends `job` to `drive`'s thread, started again if it ended.
 fn send(drives: &mut HashMap<PathBuf, Drive>, drive: &Path, job: Job) {
     let job = match drives.get(drive) {
@@ -122,10 +173,11 @@ fn send(drives: &mut HashMap<PathBuf, Drive>, drive: &Path, job: Job) {
     if let Some(job) = job {
         let jobs = start(drive.to_owned());
         jobs.send(job).expect("its thread is waiting");
-        drives.insert(drive.to_owned(), Drive { jobs, stuck: None });
+        drives.insert(drive.to_owned(), Drive { jobs, stuck: None, felt: None });
     }
 }
 
+#[track_caller]
 fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static, in_turn: bool, glance: bool) -> Result<T, Silent> {
     if INSIDE.get() {
         return Ok(f());
@@ -178,11 +230,156 @@ fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'st
             }
             #[cfg(test)]
             if let Some(silenced) = silenced(&drive) {
-                silenced.waited_out.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                silenced.waited_out.lock().unwrap().push(std::panic::Location::caller().to_string());
             }
             let d = drives.get_mut(&drive).expect("its thread runs the question");
             let stuck = *d.stuck.get_or_insert(Stuck { since, asked });
             Err(Silent { since: stuck.since, patience })
+        }
+    }
+}
+
+/// How many looks at torrents' files go on at a time on a drive, in each lane ([`look`]): those that hang aren't counted.
+pub const LOOKS: usize = 4;
+
+/// How many threads a lane has at most, the hung ones too: each ends only as its drive answers.
+const LOOK_THREADS: usize = 4 * LOOKS;
+
+/// The looks of one drive and lane, by both. Gone once none goes on.
+static LOOKING: LazyLock<Mutex<HashMap<Lane, Looks>>> = LazyLock::new(Mutex::default);
+
+type Lane = (PathBuf, bool);
+
+#[derive(Default)]
+struct Looks {
+    waiting: VecDeque<(Arc<Beat>, Job)>,
+    going: Vec<Arc<Beat>>,
+}
+
+/// A look asked for, as its drive answers it.
+#[derive(Default)]
+struct Beat {
+    /// When it last had an answer; none till its turn.
+    at: Mutex<Option<Instant>>,
+    /// The torrent it's of, if it's one of a torrent's.
+    of: Option<TorrentId>,
+}
+
+impl Beat {
+    fn beats(&self) {
+        *self.at.lock().unwrap() = Some(Instant::now());
+    }
+
+    /// Whether it began, and its drive hasn't answered it for so long that it's unavailable.
+    fn hangs(&self, patience: Patience) -> bool {
+        self.at.lock().unwrap().is_some_and(|at| at.elapsed() >= patience.unavailable_after)
+    }
+}
+
+/// A look asked for ([`look`]).
+pub struct Turn {
+    lane: Lane,
+    beat: Arc<Beat>,
+}
+
+impl Turn {
+    /// Whether its drive hasn't answered it for [`Patience::unavailable_after`], or has no thread left to begin it on.
+    pub fn hangs(&self) -> bool {
+        let patience = patience(&self.lane.0);
+        let mut looking = LOOKING.lock().unwrap();
+        let full = looking.get_mut(&self.lane).is_some_and(|looks| {
+            let _ = looks.fill(&self.lane, patience);
+            looks.full(patience)
+        });
+        let begun = self.beat.at.lock().unwrap().is_some();
+        if begun { self.beat.hangs(patience) } else { full }
+    }
+}
+
+impl Looks {
+    /// Every thread it may have hangs.
+    fn full(&self, patience: Patience) -> bool {
+        self.going.len() >= LOOK_THREADS && self.going.iter().all(|beat| beat.hangs(patience))
+    }
+
+    /// Whether one more may go on: those that hang take only a thread.
+    fn room(&self, patience: Patience) -> bool {
+        self.going.len() < LOOK_THREADS && self.going.iter().filter(|beat| !beat.hangs(patience)).count() < LOOKS
+    }
+
+    /// Begins those that wait, as many as may go on.
+    fn fill(&mut self, lane: &Lane, patience: Patience) -> std::io::Result<()> {
+        while self.room(patience) {
+            let Some((beat, first)) = self.waiting.pop_front() else { break };
+            beat.beats();
+            let (at, first) = (lane.clone(), Arc::new(Mutex::new(Some((beat.clone(), first)))));
+            let runs = first.clone();
+            let thread = std::thread::Builder::new().name("look".into());
+            if let Err(e) = thread.spawn(move || look_in_turn(&at, runs.lock().unwrap().take().expect("its first"))) {
+                *beat.at.lock().unwrap() = None;
+                self.waiting.push_front(first.lock().unwrap().take().expect("never begun"));
+                return Err(e);
+            }
+            self.going.push(beat);
+        }
+        Ok(())
+    }
+}
+
+/// Has `f`, a look that takes as long as it takes, run on a thread beside the drive's own, in turn: at most
+/// [`LOOKS`] go on at a time on the drive `destination` is on, and as many of those a command waits for (`awaited`),
+/// which so wait behind no others. `f` says with what it's given that the drive answers. One it doesn't answer for
+/// [`Patience::unavailable_after`] hangs, and gives its turn to the next: another drive may be there by now. What `f` asks is
+/// asked where it runs. The drive's own thread goes on answering, so it's silent only if a question of its own isn't
+/// answered. None once as many hang as may, or while one `of` the same torrent hangs: a torrent takes no more than its own
+/// thread from the others there, and is looked at again once that one is over. `f` mustn't panic.
+pub fn look(
+    destination: &Path,
+    awaited: bool,
+    of: Option<TorrentId>,
+    f: impl FnOnce(&dyn Fn()) + Send + 'static,
+) -> std::io::Result<Option<Turn>> {
+    let lane = (drive_of(destination), awaited);
+    let patience = patience(&lane.0);
+    let mut looking = LOOKING.lock().unwrap();
+    let hangs = |looks: &Looks| looks.going.iter().any(|beat| beat.of == of && beat.hangs(patience));
+    if of.is_some() && [true, false].iter().filter_map(|awaited| looking.get(&(lane.0.clone(), *awaited))).any(hangs) {
+        return Ok(None);
+    }
+    let looks = looking.entry(lane.clone()).or_default();
+    if looks.full(patience) {
+        return Ok(None);
+    }
+    let beat = Arc::new(Beat { of, ..Beat::default() });
+    let beats = beat.clone();
+    looks.waiting.push_back((beat.clone(), Box::new(move || f(&|| beats.beats()))));
+    if let Err(e) = looks.fill(&lane, patience)
+        && looks.going.is_empty()
+    {
+        looking.remove(&lane);
+        return Err(e);
+    }
+    Ok(Some(Turn { lane, beat }))
+}
+
+/// A look's thread: runs `first`, then those that wait in `lane` until none does, or enough others go on since it hung.
+fn look_in_turn(lane: &Lane, first: (Arc<Beat>, Job)) {
+    INSIDE.set(true);
+    let mut next = Some(first);
+    while let Some((beat, look)) = next.take() {
+        look();
+        let mut looking = LOOKING.lock().unwrap();
+        let looks = looking.get_mut(lane).expect("there while one goes on");
+        looks.going.retain(|going| !Arc::ptr_eq(going, &beat));
+        if looks.room(patience(&lane.0)) {
+            next = looks.waiting.pop_front();
+        }
+        if let Some((beat, _)) = &next {
+            beat.beats();
+            looks.going.push(beat.clone());
+        }
+        if looks.going.is_empty() {
+            looking.remove(lane);
         }
     }
 }
@@ -225,6 +422,7 @@ pub fn name(destination: &Path) -> String {
 }
 
 /// How the drive of `folder` takes names, asked of it; as one that tells the least apart while it doesn't answer.
+#[track_caller]
 pub fn names(folder: &Path) -> Names {
     let at = folder.to_owned();
     ask(folder, move || {
@@ -240,7 +438,7 @@ fn drive_of(destination: &Path) -> PathBuf {
 }
 
 #[cfg(not(test))]
-fn patience(_: &Path) -> Patience {
+pub fn patience(_: &Path) -> Patience {
     PATIENCE
 }
 
@@ -257,9 +455,14 @@ struct Silenced {
     /// Stats and reads made off a drive's thread while it was silenced.
     outside: std::sync::atomic::AtomicUsize,
     /// Questions to it whose caller waited out its [`Patience::wait`].
-    waited_out: std::sync::atomic::AtomicUsize,
+    /// Where each was asked.
+    waited_out: Mutex<Vec<String>>,
     /// Stats and reads made of what's in the folder, while it answers too.
     looks: std::sync::atomic::AtomicUsize,
+    /// The folder itself answers all the same ([`Silence::folder_answers`]).
+    folder_answers: std::sync::atomic::AtomicBool,
+    /// How long each takes, however well it answers ([`Silence::slow`]).
+    slow: Mutex<Duration>,
 }
 
 /// A drive silenced under a path, for a test: answers again as it's dropped.
@@ -281,10 +484,35 @@ impl Silence {
         self.silenced.gate.hold(!answers);
     }
 
+    /// Has the folder itself answer, as a server's remembered one does: only what's in it waits.
+    pub fn folder_answers(&self) {
+        self.silenced.folder_answers.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Another drive is mounted there, which answers; what hung on this one still does.
+    pub fn swapped(&self) {
+        SILENCED.lock().unwrap().retain(|(at, _)| !self.at.contains(at));
+    }
+
+    /// How many wait on it now.
+    pub fn held(&self) -> usize {
+        self.silenced.gate.held()
+    }
+
+    /// Has every stat and read of it take `each`.
+    pub fn slow(&self, each: Duration) {
+        *self.silenced.slow.lock().unwrap() = each;
+    }
+
     /// How many questions held up their caller for the whole of [`Patience::wait`]: those found silent
     /// at once aren't counted.
     pub fn waited_out(&self) -> usize {
-        self.silenced.waited_out.load(std::sync::atomic::Ordering::SeqCst)
+        self.who_waited().len()
+    }
+
+    /// Where each of those was asked, for a test's message.
+    pub fn who_waited(&self) -> Vec<String> {
+        self.silenced.waited_out.lock().unwrap().clone()
     }
 
     /// How many stats and reads were made of what's in its folder, so none that only asks whether it can be reached.
@@ -316,6 +544,8 @@ pub fn silence(folder: &Path, patience: Patience) -> Silence {
         outside: Default::default(),
         waited_out: Default::default(),
         looks: Default::default(),
+        folder_answers: Default::default(),
+        slow: Default::default(),
     });
     silenced.gate.hold(true);
     let mut at = vec![folder.to_owned()];
@@ -330,7 +560,7 @@ fn silenced(path: &Path) -> Option<Arc<Silenced>> {
 }
 
 #[cfg(test)]
-fn patience(drive: &Path) -> Patience {
+pub fn patience(drive: &Path) -> Patience {
     silenced(drive).map_or(PATIENCE, |s| s.patience)
 }
 
@@ -340,8 +570,16 @@ fn patience(drive: &Path) -> Patience {
 #[cfg(test)]
 pub fn wait_if_silenced(path: &Path) {
     let Some(silenced) = silenced(path) else { return };
-    if !SILENCED.lock().unwrap().iter().any(|(at, _)| at == path) {
+    let folder = SILENCED.lock().unwrap().iter().any(|(at, _)| at == path);
+    if !folder {
         silenced.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    let slow = *silenced.slow.lock().unwrap();
+    if !slow.is_zero() {
+        std::thread::sleep(slow);
+    }
+    if folder && silenced.folder_answers.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
     }
     if !INSIDE.get() {
         if silenced.gate.is_held() {
@@ -392,5 +630,41 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(answered, Some(3), "answers once the stuck question returned");
+    }
+
+    /// Looks that hang take no turns: those behind them that answer all get one, asked for by nobody meanwhile.
+    #[test]
+    fn looks_that_answer_all_go_on_behind_as_many_that_hang() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let dir = tempfile::tempdir().unwrap();
+        let _drive = silence(dir.path(), Patience { wait: Duration::from_millis(50), unavailable_after: Duration::from_millis(200) });
+        let until = |what: &str, holds: &dyn Fn() -> bool| {
+            let began = Instant::now();
+            while !holds() {
+                assert!(began.elapsed() < Duration::from_secs(10), "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let (hung, gate) = (Arc::new(super::super::files::Gate::default()), Arc::new(super::super::files::Gate::default()));
+        hung.hold(true);
+        gate.hold(true);
+        let waits_at = |gate: &Arc<super::super::files::Gate>, done: &Arc<AtomicUsize>| {
+            let (gate, done) = (gate.clone(), done.clone());
+            let turn = look(dir.path(), false, None, move |answers| {
+                gate.wait();
+                answers();
+                done.fetch_add(1, SeqCst);
+            });
+            turn.unwrap().expect("a turn")
+        };
+        let none = Arc::default();
+        let hanging: Vec<_> = (0..LOOKS).map(|_| waits_at(&hung, &none)).collect();
+        until("they hang", &|| hung.held() == LOOKS && hanging.iter().all(|turn| turn.hangs()));
+        let done = Arc::new(AtomicUsize::new(0));
+        let _answering: Vec<_> = (0..2 * LOOKS).map(|_| waits_at(&gate, &done)).collect();
+        until("as many as may go on", &|| gate.held() == LOOKS);
+        gate.hold(false);
+        until("every one had its turn", &|| done.load(SeqCst) == 2 * LOOKS);
+        hung.hold(false);
     }
 }

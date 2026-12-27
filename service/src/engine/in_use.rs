@@ -405,8 +405,11 @@ impl File {
     }
 
     fn rest_unless(&self, woken: Option<u64>) {
-        // Where a drive that doesn't answer holds it up, in a test: never on the actor (#835).
-        super::drives::wait_if_silenced(&self.path);
+        // Where a drive that doesn't answer holds it up, in a test: never on the actor (#835). One closed already asks
+        // nothing of it.
+        if self.has_handle() {
+            super::drives::wait_if_silenced(&self.path);
+        }
         let mut state = self.state();
         // Under its lock, which [`Handles::wake`] takes after it counts: either it's woken after, or not rested.
         if woken.is_some_and(|woken| woken != self.handles.woken()) {

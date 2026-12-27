@@ -16,8 +16,8 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) landing: Option<landing::Landing>,
     /// The jobs under way that send the actor what they come to, each with a clone, for [`Hooks::landing`].
     pub(in crate::engine) jobs: Arc<()>,
-    /// Where a test holds the actor in a size check, as its files change: past that many more of its
-    /// looks at the disk ([`Hooks::look`]).
+    /// Where a test holds the actor in a size check, as its files change: past that many more of the
+    /// files it looks at ([`Hooks::look`]). What the tick's looks find is left to land.
     pub(in crate::engine) at_size_check: Option<(usize, Arc<files::Gate>)>,
     /// As if the process died during the stop once this is sent: a test's.
     pub(in crate::engine) dies_while_stopping: Option<oneshot::Receiver<()>>,
@@ -79,6 +79,8 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) keeping_held: bool,
     /// Run once as the actor next notes what a check read, before anything else.
     pub(in crate::engine) on_noted: Option<Box<dyn FnOnce() + Send + Sync>>,
+    /// Run once as a look a step waits for in a stop comes too late ([`Actor::look_as_it_stops`]).
+    pub(in crate::engine) late_look: Option<Box<dyn FnOnce() + Send + Sync>>,
     /// Killed by the test: it handles nothing more.
     pub(in crate::engine) killed: bool,
     /// A test's hold on moves: the gate their copies wait at, and copying on the same drive.
@@ -89,15 +91,23 @@ pub(in crate::engine) struct Hooks {
 }
 
 impl Hooks {
-    /// A size check has looked at the disk, and looks again: a test may change it here.
-    pub(super) fn size_check(&mut self) {
-        match &mut self.at_size_check {
-            Some((0, gate)) => {
-                tokio::task::block_in_place(|| gate.wait());
-                self.at_size_check = None;
+    /// Runs `look`, a look at a torrent's files, on the actor, so it's the same at each replay: a test may change a
+    /// file between two of those it looks at. What it finds lands by hand, however late.
+    pub(super) fn look<T>(&mut self, look: impl FnOnce(&dyn Fn() -> bool) -> T) -> T {
+        let at = std::cell::RefCell::new(self.at_size_check.take());
+        let found = look(&|| {
+            let mut held = at.borrow_mut();
+            match &mut *held {
+                Some((0, gate)) => {
+                    tokio::task::block_in_place(|| gate.wait());
+                    *held = None;
+                }
+                Some((more, _)) => *more -= 1,
+                None => {}
             }
-            Some((more, _)) => *more -= 1,
-            None => {}
-        }
+            true
+        });
+        self.at_size_check = at.into_inner();
+        found
     }
 }

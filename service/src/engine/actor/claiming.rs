@@ -19,7 +19,7 @@ impl Actor {
     /// nothing, as nothing waits for it to end, and goes on, as it did. Once a stop has begun its
     /// reply is dropped, and the add fails without making a file.
     pub(super) fn claim(&mut self, id: TorrentId, task: Option<tokio::task::Id>, files: Vec<PathBuf>, reply: oneshot::Sender<()>) {
-        if self.ending {
+        if self.ending() {
             return;
         }
         let own = self.torrents.get(&id).is_some_and(|t| matches!(&t.lib, lib::Lib::Adding(add) if Some(add.id()) == task));

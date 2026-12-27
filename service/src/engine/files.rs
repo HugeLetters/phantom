@@ -1,8 +1,8 @@
 //! Spotting a torrent's files deleted outside Phantom. librqbit opens each file once and keeps it
 //! open, so it never notices one deleted, renamed or replaced: it goes on writing into the deleted
-//! file and reports it complete. So the engine size-checks them itself, by name and size:
+//! file and reports it complete. So the engine size-checks them itself, by name and size (`look.rs`):
 //!
-//! - A size check reports a [`Disk`]: the files a torrent is getting (only those whose priority
+//! - A look at them reports a [`Disk`]: the files a torrent is getting (only those whose priority
 //!   is Normal) and what's at each one's path; the machine (`machine/`) decides what it means.
 //!   [`Found::is_missing`] says a file isn't on disk as it must be: nothing is at its path, or
 //!   something other than a file is (a symbolic link too, even to one: Phantom's storage never
@@ -28,7 +28,7 @@
 //!   them all: nothing wakes while no event is pending (#930).
 //!   The actor also size-checks every torrent every few seconds, for what the watcher misses (a file
 //!   cut short, or a destination that couldn't be watched).
-//! - At start each torrent's files are size-checked from its record before it's added to librqbit,
+//! - At start each torrent's files are looked at from its record before it's added to librqbit,
 //!   because an add creates a missing file again, empty: one missing isn't added.
 //! - A [`Destination`] is parsed once where a client names it: an absolute path to a folder that
 //!   can be reached then. Code past that never checks it again.
@@ -56,56 +56,14 @@ use tracing::warn;
 /// How long the watcher gathers events, from the first of a batch, before reporting them.
 const DEBOUNCE: Duration = Duration::from_millis(250);
 
-pub use lifecycle::disk::{Disk, Expected, Found, Stamp};
+pub use lifecycle::disk::{Disk, Expected, Stamp};
 
 use super::found::FoundFiles;
-use super::notes::{self, Identity, Note};
 #[cfg(test)]
 pub use super::storage::At;
 use super::storage::{Layout, Storage};
 use crate::platform::fs::{self, MetadataExt};
 use crate::platform::{self, Drive, Listener};
-
-/// Size-checks `files` now: each, and what's at its path, and what its note in `notes` says of it
-/// (#374); `shared`, each one's bytes in pieces it shares with other files, by index; `aside`, how many bytes of one
-/// are kept aside.
-///
-/// A file whose grant stopped midway is short, and what's downloaded of it since is kept aside, not in it: of one
-/// as Phantom left it ([`notes::as_left`]), those bytes needn't be in the file. Of any other they count, so one a
-/// person cut or replaced doesn't match (#903).
-pub fn disk_of(files: &[Expected], notes: &BTreeMap<usize, Note>, shared: &[u64], aside: impl Fn(usize) -> u64) -> Disk {
-    let found = |f: &Expected| {
-        let note = notes.get(&f.index);
-        let mut found = Found { shared: shared.get(f.index).copied().unwrap_or(0), ..found(f, note) };
-        if found.at.is_some_and(|at| at.len < f.progress_bytes && notes::as_left(note, found.noted, &at)) {
-            found.file.progress_bytes = f.progress_bytes.saturating_sub(aside(f.index));
-        }
-        found
-    };
-    Disk { files: files.iter().map(|f| (f.index, found(f))).collect(), as_kept: false, pieces: false }
-}
-
-/// What's at `file`'s path: the file there, its names, or something else, and what `note` says of it.
-fn found(file: &Expected, note: Option<&Note>) -> Found {
-    super::drives::wait_if_silenced(&file.path);
-    let meta = fs::symlink_metadata(&file.path).ok();
-    let there = meta.as_ref().filter(|m| m.is_file());
-    let at = there.map(|m| Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() });
-    let noted = notes::noted(note, there.map(Identity::of).as_ref());
-    let links = meta.as_ref().map_or(1, |m| m.nlink());
-    Found { file: file.clone(), at, links, taken: meta.is_some_and(|m| !m.is_file()), noted, shared: 0, changed: false }
-}
-
-/// What `check` finds of the files, if the destination is still reachable after it: one that goes
-/// while its files are size-checked makes every one seem missing, so what was found isn't taken for
-/// the files then (#366). Gone and back within one size check isn't told; the next recovers.
-pub fn seen(destination: &AbsolutePath, check: impl FnOnce() -> Disk) -> Result<Disk, Unavailable> {
-    let disk = check();
-    match unavailable(destination) {
-        Some(reason) => Err(reason),
-        None => Ok(disk),
-    }
-}
 
 /// The regular file at `path`, if there is one: a symbolic link there, even to one, isn't (#267).
 pub fn stamp(path: &Path) -> Option<Stamp> {
@@ -147,6 +105,7 @@ impl Destination {
 /// anything, so a drive that isn't connected never gets a folder of its name on the internal disk.
 /// One whose drive doesn't answer ([`drives`](super::drives)) can't be opened: nothing is written to it or
 /// started on it.
+#[track_caller]
 pub fn unavailable(destination: &AbsolutePath) -> Option<Unavailable> {
     sight(destination).unwrap_or_else(|_| Some(Unavailable::CantOpen { path: destination.to_owned() }))
 }
@@ -161,6 +120,7 @@ pub fn feel(destination: &AbsolutePath) {
 
 /// [`unavailable`], or that its drive is [`Silent`](super::drives::Silent): asked on the drive's own
 /// thread, waited for only so long.
+#[track_caller]
 pub fn sight(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::drives::Silent> {
     let at = destination.to_owned();
     super::drives::ask(destination, move || reachable(&at))
@@ -168,6 +128,7 @@ pub fn sight(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::d
 
 /// [`sight`], waited for only [`Patience::glance`](super::drives::Patience::glance): what the start asks, which never waits
 /// for a drive.
+#[track_caller]
 pub fn glance(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::drives::Silent> {
     let at = destination.to_owned();
     super::drives::glance(destination, move || reachable(&at))
@@ -249,7 +210,12 @@ impl Gate {
 
     /// Whether something waits there now.
     pub fn waiting(&self) -> bool {
-        self.waiting.load(std::sync::atomic::Ordering::SeqCst) > 0
+        self.held() > 0
+    }
+
+    /// How many wait there now.
+    pub fn held(&self) -> usize {
+        self.waiting.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Returns once the gate is open.
@@ -1108,10 +1074,6 @@ mod tests {
         AbsolutePath::new(path).unwrap()
     }
 
-    fn expected(path: PathBuf, size_bytes: u64, progress_bytes: u64) -> Expected {
-        Expected { index: 0, path, size_bytes, progress_bytes }
-    }
-
     /// The cases' own temp dirs are on APFS on a Mac, ext4, tmpfs or Btrfs on Linux: times keep nanoseconds.
     #[test]
     fn the_temp_dirs_file_system_keeps_nanoseconds() {
@@ -1206,85 +1168,6 @@ mod tests {
         assert!(of(EventKind::Modify(ModifyKind::Name(RenameMode::From))));
         assert!(of(EventKind::Modify(ModifyKind::Metadata(notify::event::MetadataKind::Any))));
         assert!(matters(&Err(notify::Error::generic("x"))));
-    }
-
-    fn found(path: PathBuf, size_bytes: u64, progress_bytes: u64) -> Found {
-        disk_of(&[expected(path, size_bytes, progress_bytes)], &BTreeMap::new(), &[], |_| 0).files.remove(&0).unwrap()
-    }
-
-    /// A grant that stopped midway leaves its file short, and what's downloaded of it since is kept aside: only the
-    /// bytes that aren't must be in it. Only of the file as Phantom left it, though: one of the person's, one cut
-    /// since, or one a check read is to be as long as what was had of it (#903).
-    #[test]
-    fn only_a_file_as_phantom_left_it_may_be_short_by_what_is_kept_aside_of_it() {
-        use notes::Why;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a");
-        std::fs::write(&path, [0; 40]).unwrap();
-        let of = |path: &Path| Identity::at(path).unwrap();
-        let time = |path: &Path| std::fs::metadata(path).unwrap().modified().unwrap();
-        let note = |why, len, modified| Note { file: of(&path), why, kept: Some(lifecycle::disk::Kept { len, modified }) };
-        let refused = |note: Option<Note>, aside: u64| {
-            let notes: BTreeMap<_, _> = note.into_iter().map(|n| (0, n)).collect();
-            disk_of(&[expected(path.clone(), 100, 90)], &notes, &[], |_| aside).any_doesnt_match()
-        };
-        let as_left = note(Why::Made, 40, Some(time(&path)));
-        assert!(!refused(Some(as_left), 90) && !refused(Some(as_left), 50), "all that isn't in it is kept aside");
-        assert!(!refused(Some(note(Why::Chosen, 40, None)), 90), "made by a Replace, its time not settled");
-        assert!(refused(Some(as_left), 49), "a byte had is neither in it nor kept");
-        assert!(refused(Some(note(Why::Matched, 40, Some(time(&path)))), 90), "a check read it");
-        assert!(refused(None, 90), "no note");
-        assert!(refused(Some(note(Why::Made, 100, None)), 90), "cut since");
-        assert!(refused(Some(note(Why::Made, 40, Some(std::time::UNIX_EPOCH))), 90), "written since");
-        assert!(refused(Some(Note { kept: None, ..as_left }), 90), "of no known length");
-        // Its note kept anew after it was cut, as wherever librqbit may have written into it.
-        let mut notes = BTreeMap::from([(0, note(Why::Made, 100, None))]);
-        let now = std::time::SystemTime::now() + Duration::from_secs(1);
-        notes::refresh(&mut notes, |_| true, std::slice::from_ref(&path), now, Duration::ZERO, &notes::Before::new());
-        assert_eq!((notes[&0].why, notes[&0].kept.unwrap().len), (Why::Matched, 40));
-        assert!(refused(Some(notes[&0]), 90), "cut, then noted again");
-        // Another put over it, of its length and time.
-        let other = dir.path().join("b");
-        std::fs::write(&other, [9; 40]).unwrap();
-        std::fs::File::options().write(true).open(&other).unwrap().set_modified(time(&path)).unwrap();
-        std::fs::rename(&other, &path).unwrap();
-        assert!(refused(Some(as_left), 90), "replaced");
-    }
-
-    #[test]
-    fn a_file_is_missing_when_gone_and_doesnt_match_when_of_a_size_it_cannot_have() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.bin");
-        std::fs::write(&path, [0; 100]).unwrap();
-        let there = |found: Found| (found.is_missing(), found.doesnt_match());
-        assert_eq!(there(found(path.clone(), 100, 100)), (false, false), "complete");
-        assert_eq!(there(found(path.clone(), 200, 50)), (false, false), "partly downloaded, written up to 100");
-        assert_eq!(there(found(path.clone(), 50, 0)), (false, true), "larger than it can be (#903)");
-        assert_eq!(there(found(path.clone(), 200, 150)), (false, true), "shorter than what librqbit has of it (#903)");
-        assert!(!found(dir.path().join("b.bin"), 100, 0).is_missing(), "gone, but nothing was downloaded: made as it starts");
-        assert!(found(dir.path().join("b.bin"), 100, 1).is_missing(), "gone");
-        assert!(found(dir.path().to_owned(), 100, 0).is_missing(), "a folder in its place");
-    }
-
-    #[test]
-    fn files_size_checked_while_their_destination_goes_arent_taken_for_the_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let destination = dir.path().join("downloads");
-        std::fs::create_dir(&destination).unwrap();
-        let path = destination.join("a.bin");
-        std::fs::write(&path, [0; 100]).unwrap();
-        let (dest, files) = (abs(&destination), [expected(path, 100, 100)]);
-
-        let disk = seen(&dest, || disk_of(&files, &BTreeMap::new(), &[], |_| 0)).unwrap();
-        assert!(!disk.files[&0].is_missing(), "there all along");
-
-        let away = dir.path().join("away");
-        let gone = seen(&dest, || {
-            let disk = disk_of(&files, &BTreeMap::new(), &[], |_| 0);
-            std::fs::rename(&destination, &away).unwrap();
-            disk
-        });
-        assert_eq!(gone.err(), Some(Unavailable::FolderMissing { path: dest }), "went after the size check began");
     }
 
     #[test]

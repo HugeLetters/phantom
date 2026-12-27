@@ -14,7 +14,7 @@
 //! and for what they found to be let go of, before it starts (`steps.rs`, `Actor::start`).
 //!
 //! Nothing is stored of which files are to be let go of: [`Actor::off_gone`] and [`Actor::off_changes`]
-//! read it from the files, the reads and librqbit each time. The let-go itself is one go on the actor,
+//! read it from the last look (`looking.rs`), the reads and librqbit each time. The let-go itself is one go on the actor,
 //! so every command waits for it:
 //!
 //! 1. the record's `letting_go` flag is set, the files stubbed and their notes dropped, in one save;
@@ -28,7 +28,7 @@
 //! torrent is added back to check in full.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::Context;
 use librqbit::TorrentStatsState;
@@ -39,13 +39,12 @@ use lifecycle::disk::Stamp;
 use lifecycle::gate;
 
 use super::super::bitv;
-use super::super::drives;
 use super::super::files;
 use super::super::notes::{self, Identity};
 use super::super::reuse;
 use super::super::store::Record;
 use super::super::undo::Stash;
-use super::{Actor, Event, Message, Notes, Phase, lib};
+use super::{Actor, Message, Notes, Phase, lib};
 
 /// What a read of a file set Off at its own path found (rule 6), off the actor. Memory only: a restart
 /// reads it again.
@@ -111,17 +110,6 @@ impl Actor {
             return;
         }
         if files.is_empty() && changes.is_empty() {
-            return;
-        }
-        // Its other files looked at again, after the Off ones just were: free (rule 3: none missing) as
-        // of a moment no earlier than what's let go of. A folder moved away whole is Missing files, not
-        // an Off file gone beside files still seen there, which an earlier look found (#773 3734cab8).
-        if let Some(seen) = self.size_checked(id)
-            && let Err(e) = self.event(id, Event::Observed(seen)).await
-        {
-            warn!(id, error = ?e, "failed to follow the torrent's files");
-        }
-        if !self.free(id, own) {
             return;
         }
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
@@ -246,16 +234,14 @@ impl Actor {
     pub(in super::super) fn off_gone(&self, id: TorrentId) -> BTreeSet<usize> {
         let Some(torrent) = self.torrents.get(&id) else { return BTreeSet::new() };
         let (Some(info), Some(handle)) = (&torrent.record.info, torrent.lib.torrent()) else { return BTreeSet::new() };
-        if files::unavailable(&torrent.record.destination).is_some() {
-            return BTreeSet::new();
-        }
+        let Some(look) = torrent.last_look() else { return BTreeSet::new() };
         // librqbit counts every byte of a piece it has that falls in the file: more than its shared
         // pieces hold is a piece of its own.
         let (had, shared) = (handle.stats().file_progress, info.shared_bytes());
         let whole = |i: usize| !info.files[i].padding && had.get(i).is_some_and(|had| *had > shared[i]);
         let going = self.work.files_going(id);
-        let gone = |i: usize| !torrent.there.contains(&i) || going.contains(&i);
-        (0..info.files.len()).filter(|&i| !torrent.record.gets(i) && gone(i) && whole(i)).collect()
+        let gone = look.off(&torrent.record).filter(|(_, at, ..)| at.file.is_none()).map(|(i, ..)| i);
+        gone.chain(going).filter(|&i| !torrent.record.gets(i) && whole(i)).collect()
     }
 
     /// What becomes of each of torrent `id`'s files set Off, not stubbed, as its own path holds it now
@@ -264,17 +250,10 @@ impl Actor {
     /// of one whose destination is away.
     pub(in super::super) fn off_changes(&self, id: TorrentId) -> BTreeMap<usize, OffChange> {
         let Some(torrent) = self.torrents.get(&id) else { return BTreeMap::new() };
-        let Some(info) = &torrent.record.info else { return BTreeMap::new() };
-        if files::unavailable(&torrent.record.destination).is_some() {
-            return BTreeMap::new();
-        }
-        let paths = torrent.record.own_paths();
-        off_files(&torrent.record)
-            .filter_map(|i| {
-                let (path, note) = (paths.get(i)?, torrent.record.notes.get(&i));
-                let now = files::stamp(path);
-                let at = Identity::at(path);
-                let noted = notes::noted(note, at.as_ref());
+        let Some(look) = torrent.last_look() else { return BTreeMap::new() };
+        look.off(&torrent.record)
+            .filter_map(|(i, at, noted, note)| {
+                let (now, at) = (at.stamp(), at.identity());
                 let fresh = |r: &&OffRead| r.fresh(&torrent.record, i, now.as_ref(), at.as_ref());
                 match gate::off(noted, note.and_then(|n| n.kept), now.as_ref()) {
                     gate::Off::Kept => None,
@@ -284,7 +263,6 @@ impl Actor {
                         Some((i, if read.off == gate::Off::Stub { OffChange::Stub(Some(read)) } else { OffChange::Kept(read) }))
                     }
                 }
-                .filter(|_| info.files.get(i).is_some_and(|f| !f.padding))
             })
             .collect()
     }
@@ -305,40 +283,34 @@ impl Actor {
 
     /// Reads torrent `id`'s files set Off, not stubbed, that changed since they were noted (or were never
     /// noted), off the actor, each once while it stays as it is ([`OffRead`]): each comes back as
-    /// [`Message::OffRead`], which lets go of it.
-    pub(super) fn read_off_files(&mut self, id: TorrentId) {
+    /// [`Message::OffRead`], which lets go of it. Whether any read began.
+    pub(super) fn read_off_files(&mut self, id: TorrentId) -> bool {
         // Not while its files go to the Trash or move (a Delete, a Move, a Move to Trash): what's read then
         // is dropped ([`Actor::off_read`]), so a step waiting for it would read again for ever, and a stub
         // made meanwhile would be left in its folder. The size check after a Move to Trash reads them.
         if self.files_on_the_way(id) {
             #[cfg(test)]
             self.skipped(id, super::landing::Skipped::OnTheWay);
-            return;
+            return false;
         }
-        let Some(torrent) = self.torrents.get_mut(&id) else { return };
-        let Some(info) = torrent.record.info.clone() else { return };
-        if files::unavailable(&torrent.record.destination).is_some() {
+        let Some(torrent) = self.torrents.get_mut(&id) else { return false };
+        let Some(info) = torrent.record.info.clone() else { return false };
+        let Some(look) = torrent.last_look() else {
             #[cfg(test)]
             self.skipped(id, super::landing::Skipped::Unavailable);
-            return;
-        }
-        let (own, paths, record, coarse) = (torrent.record.own_paths(), torrent.record.paths(), torrent.record.clone(), self.coarse);
-        let off: Vec<_> = off_files(&record).filter_map(|i| Some((i, own.get(i)?.clone()))).collect();
-        let looked = drives::ask(&record.destination, move || {
-            let there = |(i, path): (usize, PathBuf)| Some((i, files::stamp(&path)?, Identity::at(&path), path));
-            off.into_iter().filter_map(there).collect::<Vec<_>>()
-        });
-        // Its drive stopped answering just now: read at a size check once it does, as any unavailable.
-        let Ok(looked) = looked else {
-            #[cfg(test)]
-            self.skipped(id, super::landing::Skipped::Unavailable);
-            return;
+            return false;
         };
-        let Some(torrent) = self.torrents.get_mut(&id) else { return };
-        for (i, now, at, path) in looked {
-            let note = record.notes.get(&i);
-            let noted = notes::noted(note, at.as_ref());
-            if gate::off(noted, note.and_then(|n| n.kept), Some(&now)) != gate::Off::Read || self.work.reads_off(&record.info_hash, i) {
+        let (own, paths, record, coarse) = (torrent.record.own_paths(), torrent.record.paths(), torrent.record.clone(), self.coarse);
+        let looked: Vec<_> = look
+            .off(&record)
+            .filter_map(|(i, at, noted, note)| {
+                let read = gate::off(noted, note.and_then(|n| n.kept), at.stamp().as_ref()) == gate::Off::Read;
+                read.then_some((i, at.stamp()?, at.identity(), noted, own.get(i)?.clone()))
+            })
+            .collect();
+        let mut began = false;
+        for (i, now, at, noted, path) in looked {
+            if self.work.reads_off(&record.info_hash, i) {
                 continue;
             }
             if torrent.off_read.get(&i).is_some_and(|r| r.fresh(&record, i, Some(&now), at.as_ref())) {
@@ -347,6 +319,7 @@ impl Actor {
             drop_off_read(torrent, i);
             let (Some(inbox), Some(stub)) = (self.inbox.upgrade(), record.stub_path(i)) else { continue };
             self.work.read_off(&record.info_hash, i);
+            began = true;
             let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
             let info_hash = record.info_hash.clone();
             #[cfg(test)]
@@ -372,6 +345,7 @@ impl Actor {
                 drop(job);
             });
         }
+        began
     }
 
     /// A read of torrent `id`'s file `index` set Off came back ([`Actor::read_off_files`]): kept, and the
@@ -476,7 +450,7 @@ pub(in super::super) fn off_to_read(record: &Record) -> BTreeSet<usize> {
 }
 
 /// The files of `record` set Off, not padding, not stubbed, by index.
-fn off_files(record: &Record) -> impl Iterator<Item = usize> + '_ {
+pub(super) fn off_files(record: &Record) -> impl Iterator<Item = usize> + '_ {
     let count = record.info.as_ref().map_or(0, |info| info.files.len());
     (0..count).filter(|&i| !record.gets(i) && !record.stubs.contains(&i) && record.info.as_ref().is_some_and(|info| !info.files[i].padding))
 }

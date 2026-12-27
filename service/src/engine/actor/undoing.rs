@@ -286,7 +286,7 @@ impl Actor {
     /// file deleted by hand again (#374).
     pub(super) fn undo_ended(&mut self, seq: u64, id: TorrentId, answer: Result<(Undoable, Vec<proto::InTrash>), Failure>) {
         if let Ok(back) = &answer
-            && !self.ending
+            && !self.ending()
             && self.start_put_off(id)
         {
             self.work.put_off(seq, id, back.clone());
@@ -315,7 +315,7 @@ impl Actor {
     /// started, or not to start any more (paused by its lifecycle, Missing files, out of reach);
     /// every one once a stop has begun.
     pub(super) fn end_started(&mut self) {
-        let over: Vec<(u64, TorrentId)> = self.work.put_off_parts().filter(|(_, id)| self.ending || !self.start_put_off(*id)).collect();
+        let over: Vec<(u64, TorrentId)> = self.work.put_off_parts().filter(|(_, id)| self.ending() || !self.start_put_off(*id)).collect();
         for (seq, id) in over {
             if let Some(back) = self.work.started(seq, id) {
                 self.undo_ended(seq, id, Ok(back));

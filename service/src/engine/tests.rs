@@ -328,7 +328,8 @@ async fn wait_for(engine: &Engine, id: u64, status: Status) {
 async fn size_checks(engine: &Engine, n: u64) {
     let done = engine.inspect(|a| a.size_checks).await;
     for _ in 0..2000 {
-        if engine.inspect(move |a| a.size_checks >= done + n).await {
+        // Its looks over too.
+        if engine.inspect(move |a| a.size_checks >= done + n && !a.torrents.values().any(|t| t.looks())).await {
             return;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -3484,8 +3485,8 @@ async fn shown(engine: &Engine, id: u64) -> (Status, Vec<bool>) {
     (find(engine, id).await.status, engine.details(id).await.unwrap().files.iter().map(|f| f.on_disk).collect())
 }
 
-/// A drive that stops answering holds up the engine at most once, for as long as a question is waited
-/// for: a Pause of a torrent on another drive is answered, and no later question waits (#835). Counted,
+/// A drive that stops answering holds up nothing elsewhere: a Pause of a torrent on another drive is answered, and the
+/// engine waits for none of its questions to the drive (#835). Counted,
 /// not timed: a Pause's own save can take over a second on a loaded machine (#833).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pause_of_a_torrent_on_another_drive_is_answered_while_one_doesnt_answer() {
@@ -3493,13 +3494,11 @@ async fn a_pause_of_a_torrent_on_another_drive_is_answered_while_one_doesnt_answ
     let (engine, stalls, _, elsewhere) = on_two_drives(dir.path()).await;
     let patience = super::drives::Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
     let silence = silenced(&stalls, patience).await;
-    // The first may come while the engine still waits on its first question to the drive; once silent,
-    // every later question is answered at once.
     for command in [TorrentCommand::Pause, TorrentCommand::Resume, TorrentCommand::Pause] {
         let answer = tokio::time::timeout(STATUS_WITHIN, engine.command(elsewhere, command)).await;
         assert!(matches!(answer, Ok(Ok(()))), "{answer:?}");
     }
-    assert_eq!(silence.waited_out(), 1, "held up once, by the question that found it silent");
+    assert_eq!(silence.who_waited(), Vec::<String>::new(), "the engine waited for the drive");
     assert!(silence.waiting(), "the drive still doesn't answer");
     assert_eq!(silence.outside(), 0, "every stat of the drive on its own thread");
     drop(silence);
@@ -3557,8 +3556,9 @@ async fn a_short_hang_of_a_drive_shows_no_change() {
     let (engine, stalls, there, _) = on_two_drives(dir.path()).await;
     let before = shown(&engine, there).await;
     let silence = silenced(&stalls, super::drives::PATIENCE).await;
-    // Size checks go on meanwhile, the drive silent once the first look at it isn't waited for.
-    size_checks(&engine, 5).await;
+    // Size checks go on meanwhile, the look at its files waiting.
+    let done = engine.inspect(|a| a.size_checks).await;
+    until_actor(&engine, "size checks go on", move |a| a.size_checks >= done + 5).await;
     assert_eq!(shown(&engine, there).await, before, "as it was while it doesn't answer");
     assert!(silence.waiting(), "the drive still doesn't answer");
     assert_eq!(silence.outside(), 0, "every stat of the drive on its own thread");
@@ -6607,8 +6607,10 @@ mod links;
 mod moving;
 mod names;
 mod never_cut;
+mod noted;
 mod notes;
 mod off_gone;
+mod one_look;
 mod open_files;
 mod oracle;
 mod padded;
@@ -6840,11 +6842,12 @@ async fn a_missing_file_set_off_and_put_back_before_a_check_keeps_its_pieces() {
     let bytes = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
-    // Right after a size check, so the next probe comes only after the check below starts.
-    size_checks(&engine, 1).await;
+    // As if the look that follows the Off were slower than the person.
+    engine.inspect(|a| a.hooks.letting_go_held = true).await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
     std::fs::write(&path, &bytes).unwrap();
     engine.command(id, TorrentCommand::Check).await.unwrap();
+    engine.inspect(|a| a.hooks.letting_go_held = false).await;
     until(&engine, id, |s| *s != Status::Checking).await;
     let added = librqbit_torrent(&engine, id).await;
     size_checks(&engine, 3).await;

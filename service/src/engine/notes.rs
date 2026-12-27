@@ -107,17 +107,12 @@ pub fn noted(note: Option<&Note>, at: Option<&Identity>) -> Noted {
     }
 }
 
-/// What a note keeps of the file `meta` tells of, seen at `now` on a file system whose times tick
+/// What a note keeps of a file that was as `stamp` says, seen at `now` on a file system whose times tick
 /// by `tick`: its modified time only once `tick` has passed since it (git's "racy clean"), so no
 /// later write can share it. A time ahead of `now` (a clock set back) isn't kept either.
-pub fn seen(meta: &std::fs::Metadata, now: SystemTime, tick: Duration) -> Kept {
-    kept_of(meta.len(), meta.modified().ok(), now, tick)
-}
-
-/// [`seen`] of a size and modified time already taken.
-fn kept_of(len: u64, modified: Option<SystemTime>, now: SystemTime, tick: Duration) -> Kept {
-    let modified = modified.filter(|m| now.duration_since(*m).is_ok_and(|since| since >= tick));
-    Kept { len, modified }
+pub fn seen(stamp: &Stamp, now: SystemTime, tick: Duration) -> Kept {
+    let modified = stamp.modified.filter(|m| now.duration_since(*m).is_ok_and(|since| since >= tick));
+    Kept { len: stamp.len, modified }
 }
 
 /// What a file looked like before the read that a note is to vouch for (rules 6 and 10), by index: a
@@ -125,34 +120,30 @@ fn kept_of(len: u64, modified: Option<SystemTime>, now: SystemTime, tick: Durati
 /// read then differs from its note at the next compare, instead of being taken for what was read.
 pub type Before = BTreeMap<usize, Stamp>;
 
-/// Keeps anew what `notes` keep of their files, those of `which` (by index) at their paths
-/// (`paths`, by index) that are still the file noted, seen at `now` (see [`seen`]). Whether any
+/// Keeps anew what `notes` keep of their files, those of `which` (by index) that are still the file noted: as
+/// each is `at` its path, seen at `now` (see [`seen`]) or later. Asked of no other. Whether any
 /// changed. A file in `before` keeps that, if it's still the same file.
 pub fn refresh(
     notes: &mut BTreeMap<usize, Note>,
     which: impl Fn(usize) -> bool,
-    paths: &[PathBuf],
+    at: impl Fn(usize) -> Option<(Stamp, Identity)>,
     now: SystemTime,
     tick: Duration,
     before: &Before,
 ) -> bool {
     let mut changed = false;
     for (&i, note) in notes.iter_mut() {
-        if let Some(p) = paths.get(i) {
-            super::drives::wait_if_silenced(p);
-        }
-        let Some(meta) = paths.get(i).and_then(|p| fs::symlink_metadata(p).ok()).filter(|m| m.is_file()) else {
+        if !which(i) {
             continue;
-        };
-        let file = gate::File { note: noted(Some(note), Some(&Identity::of(&meta))), at: There::FILE, gone: false };
-        if gate::may(Act::Vouch { written: which(i) }, &file, false) != May::Allow {
+        }
+        let Some((stamp, identity)) = at(i) else { continue };
+        let file = gate::File { note: noted(Some(note), Some(&identity)), at: There::FILE, gone: false };
+        if gate::may(Act::Vouch { written: true }, &file, false) != May::Allow {
             continue;
         }
         // The very file that was read keeps what it looked like before the read; another at its path, as it is.
-        let kept = Some(match before.get(&i).filter(|b| b.inode == meta.ino()) {
-            Some(b) => kept_of(b.len, b.modified, now, tick),
-            None => seen(&meta, now, tick),
-        });
+        let stamp = before.get(&i).filter(|b| b.inode == stamp.inode).copied().unwrap_or(stamp);
+        let kept = Some(seen(&stamp, now, tick));
         // Phantom never cuts a file (#374): one shorter than it was is as someone else left it.
         let cut = matches!((note.kept, kept), (Some(was), Some(now)) if now.len < was.len);
         let why = if cut { Why::Matched } else { note.why };
@@ -162,9 +153,9 @@ pub fn refresh(
     changed
 }
 
-/// Whether a note keeps a time within its file system's tick: refreshed until it settles.
-pub fn unsettled(notes: &BTreeMap<usize, Note>) -> bool {
-    notes.values().any(|n| n.kept.is_none_or(|k| k.modified.is_none()))
+/// The files whose note keeps no time, one within their file system's tick: refreshed until it settles.
+pub fn unsettled(notes: &BTreeMap<usize, Note>) -> impl Iterator<Item = usize> + '_ {
+    notes.iter().filter(|(_, n)| n.kept.is_none_or(|k| k.modified.is_none())).map(|(i, _)| *i)
 }
 
 /// Rule 10 at a start: whether a file of the torrent is at its path that makes it a Check
@@ -313,8 +304,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a");
         std::fs::write(&path, b"abc").unwrap();
-        let meta = std::fs::metadata(&path).unwrap();
-        let mtime = meta.modified().unwrap();
+        let meta = crate::engine::look::At::of(&path).stamp().unwrap();
+        let mtime = meta.modified.unwrap();
         let tick = std::time::Duration::from_secs(2);
         assert_eq!(seen(&meta, mtime, std::time::Duration::ZERO), Kept { len: 3, modified: Some(mtime) }, "APFS: at once");
         assert_eq!(seen(&meta, mtime + tick / 2, tick), Kept { len: 3, modified: None }, "within the tick");
@@ -338,14 +329,15 @@ mod tests {
         assert!(start_checks(&notes, &gets, &paths), "nothing kept yet");
         assert!(edited_only(&notes), "nothing kept yet, added back but at a start: only its pieces are checked again");
         let now = SystemTime::now() + std::time::Duration::from_secs(1);
-        assert!(refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO, &Before::new()));
+        let at = |i: usize| crate::engine::look::At::of(&paths[i]).file;
+        assert!(refresh(&mut notes, |_| true, at, now, std::time::Duration::ZERO, &Before::new()));
         assert!(!start_checks(&notes, &gets, &paths), "b isn't there: made as it starts");
         assert!(edited(&notes, &gets, &paths).is_empty(), "as kept");
-        assert!(!refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO, &Before::new()), "as it was");
+        assert!(!refresh(&mut notes, |_| true, at, now, std::time::Duration::ZERO, &Before::new()), "as it was");
         std::fs::OpenOptions::new().append(true).open(&paths[0]).unwrap().set_len(4).unwrap();
         assert!(start_checks(&notes, &gets, &paths), "written since");
         assert!(edited_only(&notes), "written since, added back but at a start: only its pieces are checked again");
-        refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO, &Before::new());
+        refresh(&mut notes, |_| true, at, now, std::time::Duration::ZERO, &Before::new());
         std::fs::write(&paths[1], b"theirs").unwrap();
         assert!(start_checks(&notes, &gets, &paths), "one it gets, with no note");
         assert!(back_checks(&notes, &gets, &paths), "one it gets, with no note, added back");

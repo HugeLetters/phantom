@@ -175,7 +175,7 @@ async fn a_crash_within_a_coarse_tick_of_a_write_checks_the_torrent() {
             a.coarse = Some(Duration::from_secs(2));
             a.refresh_notes(downloading, super::super::actor::Notes::All);
             a.save();
-            super::super::notes::unsettled(&a.torrents[&downloading].record.notes)
+            super::super::notes::unsettled(&a.torrents[&downloading].record.notes).next().is_some()
         })
         .await;
     assert!(unsettled, "noted within its tick");
@@ -258,7 +258,7 @@ async fn a_whole_file_of_a_downloading_torrent_edited_is_checked_at_the_next_sta
     let differs = engine
         .inspect(move |a| {
             let wrote = a.torrents[&downloading].written();
-            a.refresh_notes(downloading, super::super::actor::Notes::Of(wrote));
+            a.refresh_notes(downloading, super::super::actor::Notes::Of(wrote.files));
             let record = &a.torrents[&downloading].record;
             super::super::notes::start_checks(&record.notes, &record.normal(), &record.paths())
         })

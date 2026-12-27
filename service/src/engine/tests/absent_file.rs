@@ -514,7 +514,7 @@ async fn a_move_interrupted_by_the_drive_leaving_with_a_file_absent_as_it_is_bac
     answer.await.unwrap().unwrap_err();
     until(&engine, id, |s| !matches!(s, Status::Moving { .. })).await;
     // Cut short with the drive gone, it's back where it was, out of reach.
-    assert!(matches!(find(&engine, id).await.status, Status::DestinationUnavailable { .. }));
+    until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
     std::fs::remove_file(away.join("pack/a.bin")).unwrap();
     std::fs::rename(&away, &here).unwrap();
     settled(&engine).await;

@@ -58,7 +58,6 @@ impl Actor {
     async fn start_replace(&mut self, id: TorrentId, keep: BTreeSet<usize>, asked: Option<Vec<PathBuf>>) -> Result<(), Failure> {
         // As any command: decided on librqbit and the disk as they are now.
         self.poll_torrent(id).await;
-        self.size_check(id).await;
         let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
         lifecycle::decide(&torrent.lifecycle, &Event::Command(Action::Replace)).map_err(|why| Failure::torrent(id, why))?;
         let record = self.with_info(id)?;

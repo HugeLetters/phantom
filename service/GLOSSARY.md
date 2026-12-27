@@ -42,7 +42,8 @@ on every torrent in it, and one Undo brings all of it back. Each torrent's steps
 in that order; different torrents' run side by side. Remove, Delete and Move to Trash are on
 Undo's stack from the moment they're asked, in that order too. librqbit reading the pieces it saved
 of a torrent added back (at a start, by an undo) counts as running on its lane: a step meanwhile
-shows done at once and runs right after. Nothing waits behind a put-back (#468): while an undo
+shows done at once and runs right after. Only a stop never shows before what was written is noted (rule 10).
+Nothing waits behind a put-back (#468): while an undo
 puts a torrent back (its files, or an aborted Delete's rollback), each of its commands is refused,
 as **being put back**, until its part of the undo is over (and, for one to run, until it has
 started). Then it's free, whatever the undo's other torrents do, and what follows (the Check, say)
@@ -146,10 +147,12 @@ _Avoid_: play (the player's), download
 
 **Size check**:
 Phantom's cheap, automatic look at a torrent's files: does each file it's getting still exist,
-with a plausible size? Reads no data; the file watcher and a regular sweep run it, and it's how
+with a plausible size? Reads no data; the file watcher, a regular sweep and a command about to act on
+them run it. It takes as long as the drive needs and holds up only that torrent's commands. It's how
 Missing files is noticed, and a file put at each missing one's path: that one is checked, and the
 gate judges whose it is, as at a start. A Check (a hash check, reading every piece) is the expensive one.
-_Avoid_: look, scan, quick check
+In the code, one pass over the files is a look.
+_Avoid_: scan, quick check
 
 ## The service itself
 

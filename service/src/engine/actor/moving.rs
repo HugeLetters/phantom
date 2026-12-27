@@ -316,7 +316,6 @@ impl Actor {
             return Err(refused(TorrentRefusal::NotInList));
         }
         self.poll_torrent(id).await;
-        self.size_check(id).await;
         self.event(id, Event::Command(Action::PlaceFiles)).await?;
         let torrent = self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?;
         let (record, names) = (&torrent.record, torrent.names);
@@ -422,7 +421,6 @@ impl Actor {
             return Err(refused(TorrentRefusal::NotInList));
         }
         self.poll_torrent(id).await;
-        self.size_check(id).await;
         self.event(id, Event::Command(Action::Rename)).await?;
         let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
         let to = record.destination.clone();
@@ -522,7 +520,6 @@ impl Actor {
         clash: Option<&Answered>,
     ) -> Result<Planned, Failure> {
         self.poll_torrent(id).await;
-        self.size_check(id).await;
         self.event(id, Event::Command(Action::Move)).await?;
         let record = &self.torrents.get(&id).ok_or(Failure::torrent(id, TorrentRefusal::NotInList))?.record;
         let location = record.location().context("a torrent with info has a location")?;
@@ -1206,7 +1203,7 @@ impl Actor {
         }
         // What's where it is now, for the machine to judge as it does a destination back (#517: a
         // missing file found there, the one its note names, isn't missing). Out of reach, the size check below says so.
-        let here = match self.size_checked(id) {
+        let here = match self.take_look_now(id) {
             Some(Observation::Files(disk)) => Some(files::Disk { as_kept, pieces, ..disk }),
             Some(_) | None => None,
         };
@@ -1267,7 +1264,7 @@ impl Actor {
             lib::Lib::Adding(_) | lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Opening(_) => true,
             lib::Lib::Out => false,
         };
-        if busy || !self.steps.machine().idle(id) || self.ending {
+        if busy || !self.steps.machine().idle(id) || self.ending() {
             return matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. });
         }
         let Ok(to) = AbsolutePath::new(moving.plan.to.clone()) else { return false };

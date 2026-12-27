@@ -820,22 +820,25 @@ impl Handle {
         // With a write under way, each file's own lock waits for it to end. With none, none can begin through
         // the old handle: a read lock leaves the actor's looks (`Slots::identities`, which only try) their file as
         // this runs beside them.
-        let rests = move || {
-            for file in &opening.files {
-                let rest = |opened: &Opened| {
-                    if let Opened::Open(f) | Opened::Closed(Some(f)) = opened {
-                        f.rest_unless_woken_since(woken);
-                    }
-                };
-                match busy {
-                    true => rest(&opening.waits(|| file.write().unwrap_or_else(PoisonError::into_inner))),
-                    false => rest(&opening.waits(|| file.read().unwrap_or_else(PoisonError::into_inner))),
+        let rest = move |file: usize| {
+            let Some(file) = opening.files.get(file) else { return false };
+            let rest = |opened: &Opened| {
+                if let Opened::Open(f) | Opened::Closed(Some(f)) = opened {
+                    f.rest_unless_woken_since(woken);
                 }
+            };
+            match busy {
+                true => rest(&opening.waits(|| file.write().unwrap_or_else(PoisonError::into_inner))),
+                false => rest(&opening.waits(|| file.read().unwrap_or_else(PoisonError::into_inner))),
             }
+            true
         };
+        let mut files = 0..;
+        let mut next_rests = move || files.next().is_some_and(&rest);
         match busy {
-            true => drop(drives::ask_in_turn(destination, rests)),
-            false => drives::tell(destination, rests),
+            true => drop(drives::ask_in_turn(destination, move || while next_rests() {})),
+            // One by one: many files on a slow drive would make it seem silent to what's asked of it meanwhile.
+            false => drives::tell_each(destination, next_rests),
         }
         next
     }
