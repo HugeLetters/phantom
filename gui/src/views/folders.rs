@@ -59,7 +59,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
                 .padding(RING_ROOM),
                 RING_ROOM,
             )
-            .children(rows(f, ui, folder_name, ui.dialog_room(window)));
+            .children(rows(f, ui, folder_name, ui.dialog_room(window) - 2.0 * RING_ROOM));
         let body = col().key("folders-all").w_full().gap(4.0).child(path_bar(f, ui, ui.dialog_room(window))).child(list);
         (body, foot)
     };
@@ -271,7 +271,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
                 .pl(pad)
                 .pr(pad)
                 .cursor(rune::Cursor::Pointer)
-                .child(ui.text(Role::Text, &f.folders[i].name).cut(Cut::End).room(room).whole_on_hover().build())
+                .child(ui.text(Role::Text, &f.folders[i].name).cut(Cut::End).room(room).whole_on_hover().build().max_w(room))
                 .child(el().grow(1.0))
                 .child(ui.text(Role::Value, &items).quiet().build())
                 // Quiet on the chosen row too, where Phantom doesn't quiet a detail by itself.
