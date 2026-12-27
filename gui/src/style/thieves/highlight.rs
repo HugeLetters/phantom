@@ -2,7 +2,7 @@
 //! menu's and the tabs' designs on the desk), one design in all four shapes, drawn round the
 //! content from amounts that spring toward what it's doing ([ADR 0010]), kept as its local state:
 //! - **chosen** (selected, the palette's highlighted item, the segment picked): the red band, cut
-//!   fresh each time, slams in from the left with an overshoot and draws back to the left. On a row
+//!   fresh each time, slams in from the left with an overshoot and draws back to the left, fading out at the end. On a row
 //!   and an item it has a wedge at the left edge and a living cyan sliver under its right part,
 //!   and tilts a little; on a tab or a segment it's a slanted slab, wiped in from its left end and
 //!   out to it (the user, `fc196a2b`: a wipe, not a slide);
@@ -179,6 +179,8 @@ struct Springs {
 #[derive(Clone, Copy, Default)]
 struct Shown {
     band: f32,
+    /// How strong the band and its sliver are: less than 1 only at the end of drawing back ([`fades`]).
+    strength: f32,
     hover: f32,
     focus: f32,
     in_use: f32,
@@ -213,7 +215,9 @@ impl Moves for Springs {
             band: go(&mut self.chosen, amount(d.chosen), if d.chosen { SELECT } else { DESELECT }),
             focus: go(&mut self.focused, amount(d.focused), FOCUS).clamp(0.0, 1.0),
             in_use: go(&mut self.in_use, amount(d.in_use), FOCUS).clamp(0.0, 1.0),
+            strength: 1.0,
         };
+        self.at.strength = if d.chosen { 1.0 } else { fades(self.at.band) };
         let sk = self.at.band.clamp(0.0, 1.0);
         // Each follows its amount on a kick, as the sketch's offsets and turns do.
         self.turned.set(go(&mut self.turn, d.tilt * sk, KICK));
@@ -225,6 +229,13 @@ impl Moves for Springs {
         let springs = [&self.hovered, &self.chosen, &self.focused, &self.in_use, &self.turn];
         !(springs.iter().all(|g| g.rests()) && (d.step.is_none() || self.inset.rests()))
     }
+}
+
+/// How strong a band is that draws back, `k` of its width left: whole till a third is, and gone before it's a thin
+/// strip (the user, 2026-12-27: its last moments aren't seen).
+fn fades(k: f32) -> f32 {
+    let x = ((k - 0.05) / 0.3).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 
 /// The drawing behind the content at `t` seconds, in a box `w` × `h`.
@@ -248,7 +259,10 @@ fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
                 let stretch = |p: [f32; 2]| [from + (p[0] - from) * k, p[1]];
                 let band: Vec<[f32; 2]> = band.into_iter().map(stretch).collect();
                 let sliver: Vec<[f32; 2]> = sliver(w, h, t, c.band_seed, c.reach).into_iter().map(stretch).collect();
-                d = d.fill(clip_convex(&sliver, &room), cyan()).fill(clip_convex(&band, &room), red());
+                // The sliver goes ahead of the band, or it would show through it.
+                d = d
+                    .fill(clip_convex(&sliver, &room), cyan().alpha(a.strength.powi(4)))
+                    .fill(clip_convex(&band, &room), red().alpha(a.strength));
             } else if a.in_use > 0.001 {
                 // In use: the sliver alone, still, a thin strip along its right part's foot, as a
                 // tab's: a tall row (the App icon list's) would make the band's sliver a block.
@@ -273,7 +287,7 @@ fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
             let lean = 2.4 + 3.2 * noise(c.band_seed);
             if a.band > 0.001 {
                 // A red slanted slab, cut fresh each time, wiped in from its left end and out to it.
-                d = d.fill(slab(w, h, lean, a.band), red());
+                d = d.fill(slab(w, h, lean, a.band), red().alpha(a.strength));
             } else if a.in_use > 0.001 {
                 let sliver = living((x1 - x0) * 0.35, 5.0, 1.5, 0.0, c.band_seed);
                 d = d.fill(moved(&sliver, x0 + (x1 - x0) * 0.65, h - 6.0), cyan().alpha(a.in_use));
@@ -300,7 +314,7 @@ fn on_plate(a: Shown, q: &[[f32; 2]; 4], w: f32, h: f32) -> Drawing {
         let at = -4.0 + (w + 12.0) * a.band.clamp(0.0, 1.0);
         let wiped = clip_convex(q, &[[-30.0, -8.0], [at + 4.0, -8.0], [at - 4.0, h + 8.0], [-30.0, h + 8.0]]);
         if wiped.len() > 2 {
-            d = d.fill(wiped, red());
+            d = d.fill(wiped, red().alpha(a.strength));
         }
     }
     if a.hover > 0.001 {
@@ -562,6 +576,31 @@ mod tests {
             let left = shard(h, seed).iter().map(|p| p[0]).fold(f32::MAX, f32::min);
             assert!((left - 1.0).abs() < 1e-3, "seed {seed}: the shard reaches {left}");
         }
+    }
+
+    /// A band comes in at full strength from its first point, and is gone before it's a thin strip as it draws back
+    /// (the user, 2026-12-27).
+    #[test]
+    fn a_band_slams_in_whole_and_fades_only_at_the_end_of_drawing_back() {
+        let mut s = Springs::default();
+        let mut now = 0.0;
+        let mut run = |s: &mut Springs, chosen: bool| {
+            s.doing.chosen = chosen;
+            let mut seen = Vec::new();
+            for _ in 0..90 {
+                now += 1.0 / 120.0;
+                s.step(now);
+                seen.push((s.at.band, s.at.strength));
+            }
+            seen
+        };
+        assert!(run(&mut s, true).iter().all(|&(_, strength)| strength == 1.0), "it comes in whole");
+        let back = run(&mut s, false);
+        for &(band, strength) in &back {
+            assert!(band < 0.35 || strength == 1.0, "{band} of it left: still whole, not {strength}");
+            assert!(band > 0.05 || strength == 0.0, "{band} of it left: gone, not {strength}");
+        }
+        assert!(back.iter().any(|&(_, strength)| strength > 0.0 && strength < 1.0), "it fades, it doesn't just go");
     }
 
     /// The glitch the user saw on Info: the slab drawing back ran past its tab's left edge, turned

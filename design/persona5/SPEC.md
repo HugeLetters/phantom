@@ -386,7 +386,9 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
     panel's black, so the last column's text lies whole on it. It's cut fresh for each selection: its sides lean
     3.2 to 8 points, it turns 0.2 to 0.55 degrees, and the wedge's point sits up to 2 points in and
     up to 2.5 above or below the middle. A tab's or a segment's slab leans 2.4 to 5.6 points.
-    It slams in from the left with an overshoot and, deselected, draws back to the left.
+    It slams in from the left with an overshoot and, deselected, draws back to the left. Over the
+    last third of its width it fades out, its sliver with it, so no thin strip is left to see. A tab's or a
+    segment's slab does too.
   - **Sliver:** a cyan sliver under its right part stretches with the band, so it comes and goes
     with it.
   - **Name:** one letter of the selected name is inverted.
