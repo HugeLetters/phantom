@@ -59,7 +59,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      above stays.
 
    The cost: a noted file edited in place while Phantom runs isn't caught by a Check until the next
-   start compares it with its note (rule 10).
+   start, or a Resume of its paused torrent, compares it with its note (rule 10).
 
 3. **When Phantom can't see or vouch for a file, it stops and says so:**
    - **Missing files:** a file it had is gone from its path.
@@ -222,6 +222,10 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     pieces checked again: those that still match are kept, the rest are no longer offered, and the
     file is judged as a Check judges it (rule 2). Another file at its path still gets a Check. So does a
     file that changes again both times it's read for this: something is still writing it.
+
+    So does a Resume of a paused torrent, or of one a seeding limit stopped (#1501): a file edited since its note, or that
+    couldn't be noted as the torrent stopped (its drive didn't answer), has its pieces checked again before anything is
+    written into it. Every other file stays as it is, unread.
 
     A note keeps a file as it was **before** the read it vouches for (a Check's, rule 6's, the re-check at
     an add-back), never as it was after. A file written while it was read differs from its note at the next

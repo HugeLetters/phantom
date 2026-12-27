@@ -691,3 +691,118 @@ async fn a_file_whole_within_its_tick_is_noted_once_that_has_passed() {
     assert!(tokio::time::timeout(Duration::from_secs(15), noted).await.is_ok(), "never noted as it was written");
     engine.stop().await;
 }
+
+impl Half {
+    /// What the person changed of c.bin while the torrent was stopped is told once it's resumed, and paused again.
+    async fn an_edit_is_told_once_resumed(&self) {
+        let (engine, id) = (&self.engine, self.id);
+        engine.command(id, TorrentCommand::Resume).await.unwrap();
+        until_status(engine, id, |status| matches!(status, Status::Downloading | Status::FilesDontMatch)).await;
+        settled(engine).await;
+        engine.command(id, TorrentCommand::Pause).await.unwrap();
+        settled(engine).await;
+        let told = find(engine, id).await.status == Status::FilesDontMatch;
+        assert!(told || differs(engine, id).await, "the edit was noted as the torrent's");
+        assert!(told, "librqbit wrote into the person's file");
+        assert_eq!(std::fs::read(self.folder.join("pack/c.bin")).unwrap()[..PIECE], [0xee; PIECE], "the person's edit");
+    }
+}
+
+/// #1501: a Pause its drive didn't answer for notes nothing, and one it did notes what was written. The person edits a
+/// file then, and the torrent runs again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_between_a_pause_and_a_resume_is_told() {
+    side_by_side(4, [(true, None), (false, None), (true, Some(Duration::from_secs(3600)))], |(silent, coarse)| async move {
+        let dir = temp();
+        let half = half_with(dir.path(), coarse).await;
+        let drive = silent.then(|| half.hangs(drives::PATIENCE, false));
+        half.engine.command(half.id, TorrentCommand::Pause).await.unwrap();
+        write(&half.folder, &[0xee; PIECE], 0);
+        half.engine.inspect(|a| a.coarse = None).await;
+        drop(drive);
+        settled(&half.engine).await;
+        assert!(differs(&half.engine, half.id).await, "a start would check it");
+        half.an_edit_is_told_once_resumed().await;
+        half.engine.stop().await;
+    })
+    .await;
+}
+
+/// The same, the file set Off and Normal again before the Resume.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_of_a_file_a_pause_couldnt_note_set_off_and_normal_is_told() {
+    let dir = temp();
+    let half = half_with(dir.path(), Some(Duration::from_secs(3600))).await;
+    let (engine, id) = (&half.engine, half.id);
+    let files = vec![index_of(engine, id, "c.bin").await];
+    let drive = half.hangs(drives::PATIENCE, false);
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    write(&half.folder, &[0xee; PIECE], 0);
+    engine.inspect(|a| a.coarse = None).await;
+    drop(drive);
+    settled(engine).await;
+    engine.command(id, TorrentCommand::SetPriority { files: files.clone(), priority: Priority::Off }).await.unwrap();
+    settled(engine).await;
+    engine.command(id, TorrentCommand::SetPriority { files, priority: Priority::Normal }).await.unwrap();
+    settled(engine).await;
+    half.an_edit_is_told_once_resumed().await;
+    engine.stop().await;
+}
+
+/// The same of a stop at a seeding limit, the files' times never settled before it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_between_a_seeding_limit_and_a_resume_is_told() {
+    let dir = temp();
+    let folder = dir.path().join("one");
+    let source = complete_torrent_in(dir.path(), "one", 7).await;
+    let engine = engine(dir.path()).await;
+    engine.inspect(|a| a.coarse = Some(Duration::from_secs(3600))).await;
+    let id = add_to(&engine, source, false, &folder).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    let drive = drives::silence(&folder, Patience { wait: Duration::from_millis(200), ..LONG });
+    let limits = |time| super::super::actor::Message::Seeding(lifecycle::seeding::Limits { ratio: None, time });
+    engine.actor.send(limits(Some((Duration::from_millis(1), proto::SeedTime::new(1).unwrap())))).await.unwrap();
+    until_status(&engine, id, |status| matches!(status, Status::Done { reached: Some(_) })).await;
+    engine.actor.send(limits(None)).await.unwrap();
+    write(&folder, &[0xee; PIECE], 0);
+    engine.inspect(|a| a.coarse = None).await;
+    drop(drive);
+    settled(&engine).await;
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    until_status(&engine, id, |status| matches!(status, Status::Seeding | Status::FilesDontMatch)).await;
+    settled(&engine).await;
+    assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "the edited piece is offered");
+    engine.stop().await;
+}
+
+/// Nobody touched its files: a Resume reads those a Pause couldn't note, and no other; none after one that noted them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_reads_only_the_files_a_pause_couldnt_note() {
+    side_by_side(2, [true, false], |silent| async move {
+        let dir = temp();
+        let half = half(dir.path()).await;
+        let (engine, id) = (&half.engine, half.id);
+        let had = files_on(engine, id).await;
+        let drive = silent.then(|| half.hangs(drives::PATIENCE, false));
+        // As librqbit writes, not noted yet.
+        written(&half.folder.join("pack/c.bin"));
+        engine.command(id, TorrentCommand::Pause).await.unwrap();
+        drop(drive);
+        settled(engine).await;
+        let added = engine.inspect(move |a| a.torrents[&id].added).await;
+        // A check in full, or a sample, waits here.
+        half.gate.hold(true);
+        engine.command(id, TorrentCommand::Resume).await.unwrap();
+        until_actor(engine, "c.bin is read", move |a| !matches!(a.torrents[&id].lib, super::super::machine::librqbit::Lib::Rechecking(_)))
+            .await;
+        half.gate.hold(false);
+        wait_for(engine, id, Status::Downloading).await;
+        settled(engine).await;
+        let (read, again) = engine.inspect(move |a| (a.torrents[&id].rechecked, a.torrents[&id].added - added)).await;
+        assert_eq!((read, again), (u32::from(silent), u32::from(silent)), "silent {silent}");
+        assert_eq!(files_on(engine, id).await, had, "silent {silent}: what it had stays");
+        engine.stop().await;
+    })
+    .await;
+}
