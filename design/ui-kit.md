@@ -520,6 +520,14 @@ dialog and popover renders draw Cancel and Show in Files as full slabs.
 
 ## 5. Proposal
 
+### The kit knows nothing of Phantom
+
+Decided (the user, 2026-12-27, [#1552](https://github.com/HugeLetters/phantom/issues/1552)): the kit
+becomes a package of its own, and Phantom Thieves another on top, so that an app other than Phantom can
+use them. So the kit must not know Phantom: none of its crates, screens, paths or sentences, and no
+style's name. What it needs, Phantom hands in as plain data. A style draws with the kit and Rune alone.
+`scripts/check-style-seam.sh` holds both to it and lists what still reaches past.
+
 ### How a style implements the kit
 
 1. **One slot per kit part**, resolved whole through style → parent → Phantom, as
