@@ -1,5 +1,5 @@
 //! Round 1 of a bar of Done's own (#1012): five prototypes, picked by `PHANTOM_DONE_BAR` in a debug build. 0 is
-//! today's, the Downloading bar full and still; `all` gives torrents 10 to 15 the options 0 to 5. Throwaway.
+//! today's, the Downloading bar full and still; `all` gives torrents 11, 13 to 21 the options 0 to 5. Throwaway.
 //!
 //! Each is drawn over the bar's whole slot, its percent box included, from the time since the torrent became Done.
 
@@ -19,7 +19,7 @@ pub fn option(key: &str) -> u8 {
         return 0;
     }
     match PICKED.as_str() {
-        "all" => key.parse::<u8>().ok().and_then(|id| id.checked_sub(10)).filter(|n| *n <= 5).unwrap_or(0),
+        "all" => key.parse::<u8>().ok().and_then(|id| id.checked_sub(11)).map(|n| n / 2).filter(|n| *n <= 5).unwrap_or(0),
         one => one.parse().unwrap_or(0),
     }
 }
@@ -71,7 +71,6 @@ pub fn slot(ui: &Ui, key: &str, done: bool, new: Drawing, old: impl Fn(Drawing) 
     let t = going.map_or(99.0, |(_, t)| t);
     let chosen = ui.ground() == Ground::Chosen;
     let boxed = (rune::text::measure("100%", &[], face(), None).0 + 2.0 * PAD + SLANT).ceil();
-    let all = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     let drawn = canvas_with(move |[w, _], _| {
         let s = Shape::new();
         let b = w - boxed - GAP;
@@ -276,7 +275,8 @@ fn taken(mut s: Shape, t: f32, chosen: bool, w: f32) -> Shape {
 
 fn slashed(mut s: Shape, t: f32, chosen: bool, b: f32) -> Shape {
     let (top, h) = ((BLOCK - 12.0) / 2.0, 12.0);
-    let track: Points = vec![[0.5, top], [b + 5.0, top], [b + 0.5, top + h], [-9.0, top + h]];
+    // Its foot stands in, so the half that slips left stays in its cell.
+    let track: Points = vec![[4.5, top], [b + 5.0, top], [b + 0.5, top + h], [-3.0, top + h]];
     let fill = if chosen { black() } else { red() };
     let flown = (t / 0.12).min(1.0);
     // The halves slip apart once the blade is through.
@@ -336,7 +336,7 @@ fn star(mut s: Shape, t: f32, chosen: bool, w: f32) -> Shape {
     let c = [(w - 17.0) * k, y];
     // Its tail, thin where it came from.
     let tail = |from: f32, y0: f32, a: f32, z: f32| vec![[from.min(c[0]), y0], [c[0], y + a], [c[0], y + z]];
-    s = put(s, &tail(-8.0, y + 5.0, -6.0, 5.5), red);
+    s = put(s, &tail(-7.0, y + 5.0, -6.0, 5.5), red);
     s = put(s, &tail(10.0, y + 7.2, 6.4, 8.8), paper());
     s = put(s, &tail(34.0, y - 1.8, -9.0, -7.2), paper());
     // Cuts across it, closer toward its thin end.
@@ -381,7 +381,7 @@ fn card(mut s: Shape, t: f32, chosen: bool, w: f32) -> Shape {
     // It gives under the stamp.
     let dip = if (0.06..0.2).contains(&stamped) { 1.6 * (1.0 - (stamped - 0.06) / 0.14) } else { 0.0 };
     let flat = |q: &[[f32; 2]]| -> Points { q.iter().map(|p| [p[0], y + (p[1] - y) * open + dip]).collect() };
-    let cut: Points = vec![[-3.0, 0.4], [w - 0.5, -1.2], [w - 5.0, BLOCK + 0.6], [-8.0, BLOCK + 0.2]];
+    let cut: Points = vec![[1.0, 0.4], [w - 0.5, -1.2], [w - 5.0, BLOCK + 0.6], [-4.0, BLOCK + 0.2]];
     let (ground, dots) = if chosen { (black(), super::red()) } else { (red(), black()) };
     s = put(s, &flat(&inflate(&cut, 1.8)), paper());
     s = put(s, &flat(&cut), ground);

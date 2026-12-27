@@ -40,7 +40,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     }),
     ("done-board-selected", |s| {
         s.service = Box::new(done_board());
-        s.table.select("30");
+        s.table.select("10");
         in_thieves(&s.looks);
     }),
     ("done-window", |s| {
@@ -2112,18 +2112,18 @@ fn done_board() -> MemoryService {
     let mib = MIB;
     let done = |id: u64, name: &str, size: u64| t(id, name, Status::Done { reached: None }, size * mib, size * mib, 0, 0, 0);
     MemoryService::new().with_torrents(vec![
-        t(30, "debian-13.7.0-amd64-netinst.iso", Status::Downloading, 412 * mib, 756 * mib, 68 * mib, 0, 32),
-        done(10, "0: Cosmos Laundromat (2015)", 1900),
-        t(31, "ubuntu-24.04.3-desktop-amd64.iso", Status::Seeding, 6100 * mib, 6100 * mib, 0, 3 * mib / 2, 7),
-        done(11, "1: Elephants Dream (2006)", 820),
-        t(32, "archlinux-2026.11.01-x86_64.iso", Status::Paused, 700 * mib, 1200 * mib, 0, 0, 0),
-        done(12, "2: Tears of Steel (2012)", 3400),
-        t(33, "Big Buck Bunny (2008)", Status::Downloading, 1500 * mib, 1700 * mib, 20 * mib, 0, 12),
-        done(13, "3: Agent 327 (2017)", 2600),
-        t(34, "fedora-workstation-43.iso", Status::Seeding, 3000 * mib, 3000 * mib, 0, 4 * mib, 9),
-        done(14, "4: Spring (2019)", 1100),
-        t(35, "linuxmint-22.2-cinnamon.iso", Status::Paused, 2900 * mib, 2900 * mib, 0, 0, 0),
-        done(15, "5: Charge (2022)", 1400),
+        t(10, "debian-13.7.0-amd64-netinst.iso", Status::Downloading, 412 * mib, 756 * mib, 68 * mib, 0, 32),
+        done(11, "0: Cosmos Laundromat (2015)", 1900),
+        t(12, "ubuntu-24.04.3-desktop-amd64.iso", Status::Seeding, 6100 * mib, 6100 * mib, 0, 3 * mib / 2, 7),
+        done(13, "1: Elephants Dream (2006)", 820),
+        t(14, "archlinux-2026.11.01-x86_64.iso", Status::Paused, 700 * mib, 1200 * mib, 0, 0, 0),
+        done(15, "2: Tears of Steel (2012)", 3400),
+        t(16, "Big Buck Bunny (2008)", Status::Downloading, 1500 * mib, 1700 * mib, 20 * mib, 0, 12),
+        done(17, "3: Agent 327 (2017)", 2600),
+        t(18, "fedora-workstation-43.iso", Status::Seeding, 3000 * mib, 3000 * mib, 0, 4 * mib, 9),
+        done(19, "4: Spring (2019)", 1100),
+        t(20, "linuxmint-22.2-cinnamon.iso", Status::Paused, 2000 * mib, 2900 * mib, 0, 0, 0),
+        done(21, "5: Charge (2022)", 1400),
     ])
 }
 
