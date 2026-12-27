@@ -99,6 +99,13 @@ pub fn save(s: &mut SettingsWindow, tx: &mut Tx) {
     }
 }
 
+/// Why the name was refused has been read: it goes.
+pub fn seen_refused(s: &mut SettingsWindow) {
+    if let Some(sheet) = &mut s.sheet {
+        sheet.refused.retain(|r| r.row != Row::ThemeName);
+    }
+}
+
 /// Replace, asked by Save as…: the current theme saved over the saved theme with its name, in its
 /// place; or, gone meanwhile (an undo took it), saved under the name, last.
 pub fn replace(s: &mut SettingsWindow) {

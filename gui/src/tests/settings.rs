@@ -1963,7 +1963,8 @@ fn act(mut m: Model, step: &Step) -> Model {
             m.name_focused = *by_return;
             let text = m.save_as.as_ref().unwrap().0.clone();
             match Name::parse(&text) {
-                None => m.name_refused = Some((text, "A theme needs a name".into())),
+                // The field keeps the focus, Save pressed too.
+                None => (m.name_refused, m.name_focused) = (Some((text, "A theme needs a name".into())), true),
                 // A name taken: the question, its Replace focused.
                 Some(name) if m.saved.iter().any(|s| s.name == name) => {
                     m.save_as.as_mut().unwrap().1 = Some(name.as_str().to_owned());
@@ -2658,8 +2659,9 @@ fn check_themes(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo]) {
     if let Some((_, Some(name))) = &m.save_as {
         assert_eq!(text_of(els, "save-as-replace-ask"), format!("Replace {name}?"));
     }
-    let refused = m.name_refused.as_ref().filter(|(text, _)| matches!(&m.save_as, Some((typed, None)) if typed == text));
-    assert_eq!(rt.find("save-as-note-content").is_some(), refused.is_some(), "the name's refusal shows until its text changes");
+    let refused = m.name_refused.as_ref().filter(|(text, _)| m.name_focused && matches!(&m.save_as, Some((typed, None)) if typed == text));
+    let until = "the name's refusal shows until its text changes, while its field has the focus";
+    assert_eq!(rt.find("save-as-note-content").is_some(), refused.is_some(), "{until}");
     if let Some((_, why)) = refused {
         assert_eq!(texts_of(els, "save-as-note-content"), std::slice::from_ref(why));
     }
@@ -4341,6 +4343,61 @@ fn in_every_style_a_blank_theme_name_is_refused_in_a_tooltip_under_its_field() {
             let text = d.settings.state.sheet.as_ref().unwrap().save_as.as_ref().unwrap().name.text.clone();
             assert_eq!(text, "Day", "{id}: typed over");
             assert!(d.settings.find("save-as-note-content").is_none(), "{id}: the note goes with the text");
+        }
+    }
+}
+
+/// In every style, at any zoom, the refused name's note gives way to the saved theme's chips it covers: it's gone once
+/// the pointer comes to them, and once the focus leaves the field, on its way to them. The pointer on the field's own
+/// line leaves it there to be read.
+#[test]
+fn in_every_style_the_names_refusal_gives_way_to_the_chips_under_it() {
+    use crate::model::zoom::Step as Zooms;
+    for style in crate::style::styles().iter().chain(crate::style::begun()).copied() {
+        for steps in [0, 3] {
+            for by_keys in [false, true] {
+                let id = format!("{}, {steps} zoom steps in, by keys {by_keys}", style.id());
+                let mut d = appearance_tab_saving(&["Night"]);
+                for half in Appearance::BOTH {
+                    d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(style));
+                }
+                for _ in 0..steps {
+                    d.settings.state.zoom.borrow_mut().step(Zooms::In);
+                }
+                d.settings.set_viewport((1000.0, 900.0), 2.0);
+                d.wait(1.0);
+                d.settle();
+                press(&mut d, "save-as-open");
+                click(&mut d, "save-as-save");
+                d.wait(1.0);
+                d.settle();
+                let note = |d: &Desk| d.settings.find("save-as-note-content").is_some();
+                let over = |d: &Desk, key: &str| {
+                    let (x, y) = d.settings.find(key).unwrap_or_else(|| panic!("{id}: {key}"));
+                    d.settings.elements_at(x, y).into_iter().next().expect("drawn there").path().contains("save-as-note")
+                };
+                assert!(over(&d, "preset-0-both"), "{id}: it covers the chip");
+                if by_keys {
+                    d.settings.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+                } else {
+                    for key in ["save-as-close", "save-as-field"] {
+                        let (x, y) = d.settings.find(key).expect("shown");
+                        d.settings.pointer_move(x, y);
+                        d.wait(0.5);
+                        assert!(note(&d), "{id}: still there with the pointer on {key}");
+                    }
+                    let (x, y) = d.settings.find("preset-0-both").expect("the chip");
+                    d.settings.pointer_move(x, y);
+                }
+                d.wait(0.5);
+                d.settle();
+                assert!(!note(&d) && !over(&d, "preset-0-both"), "{id}: the chip is there to see");
+                assert!(d.settings.find("save-as-field").is_some(), "{id}: the field is still open");
+                // Refused again, it says so again.
+                click(&mut d, "save-as-save");
+                d.wait(1.0);
+                assert!(note(&d), "{id}: refused again");
+            }
         }
     }
 }

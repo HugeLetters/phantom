@@ -295,7 +295,7 @@ too ("No peers have this torrent"). What's known before anything is sent stays o
 **Tooltip**:
 Why something can't be done, known before anything is sent, on the control clicked: a disabled
 button's (Resume with nothing paused), Add's with text that isn't a link, a name the Rename field
-can't take (under the field, until the next keystroke), a blank theme name Save as… was given (under its field too, which keeps the focus), a greyed item of the row menu, ☰ or the file menu
+can't take (under the field, until the next keystroke), a blank theme name Save as… was given (under its field too, which keeps the focus; it also goes once the focus leaves the field or the pointer comes onto it, as it covers the first theme's ☀ ☾ ◐), a greyed item of the row menu, ☰ or the file menu
 (on a press, as a greyed button's; the Mac's menu bar can't, AppKit giving a greyed item no click: it keeps its hover tip). One shape, a raised surface with a single hairline (Layout in [GUIDELINES.md](GUIDELINES.md)). A
 hover's explanation (what a clash's choice does, once the pointer rests on it for 0.5 s) is one too. It's Phantom's own block (`ui/popover.rs`), not the system's tooltip, so it looks the same everywhere.
 A tooltip about text that isn't allowed (Add's link, a name in Rename, Move, New Folder, a file's Rename…, Save as…) is the same block with a small error icon before its text; its text stays the text color and its field gets no error outline.
