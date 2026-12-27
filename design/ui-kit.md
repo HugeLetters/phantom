@@ -383,7 +383,9 @@ item go through it. Tooltips and the system's menus take letters only.
 
 Only modal surfaces share a timing (`motion.overlay`). Menus, popovers, dropdown lists, the switch and
 rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator alone uses
-`motion.control`. Nothing animates a row added or removed.
+`motion.control`. A row added is there at once; one removed
+fades out where it was, then its gap closes, as Rune has it. A style can have both slam and slide instead
+(`Built::row_motion`), as Phantom Thieves does.
 
 ## 4. In-flight work on the kit
 

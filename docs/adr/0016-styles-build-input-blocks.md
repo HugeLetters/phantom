@@ -310,6 +310,11 @@ nor endless motion leaves it at its default.
 Thieves); it doesn't draw it. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
 through `Ui::moves`: the view is built as it sets off and once it has landed (`Moves::LANDS`), not on the way.
 
+**A torrent's row coming and going.** Picked by name too (`Built::row_motion`: `AtOnce`, or `Slam` for Phantom Thieves).
+The list is laid out as it is now from the first frame; `gui/src/views/row_motion.rs` moves only where its rows are drawn, the
+same way as the pane, and draws one that left as a picture over the list. What came and went is the difference between two
+snapshots of one connection (`Listed`), so a sort, a scroll or a reconnect can't set it off.
+
 **Springs without the view.** A highlight's springs are stepped by the window's poll (`Ui::moves`), and
 what they move is drawn at paint or laid out again by Rune, so a hover builds the view once and not for
 each of its frames (100 torrents: 21.0 → 3.5 ms a frame). A padding can't be laid out that way, so a row

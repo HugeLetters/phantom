@@ -204,25 +204,29 @@ impl Way {
             let first = (list.scrolled / list.row) as usize;
             let last = first + (list.seen / list.row).ceil() as usize;
             let top = old.get(first).and_then(|id| is.get(id)).copied().unwrap_or_else(|| place(first));
-            let above = |i: usize| list.scrolled > 0.0 && i < top;
+            // The list scrolls by what came or went above the first row in sight that's still there, so that one stays,
+            // at the list's top too; but never past the list's end.
+            let by = |i: usize| i as f32 * list.row;
+            let stays = list.scrolled + by(top) - by(first);
+            let kept_at = (first..=last).find_map(|i| Some((i, *is.get(old.get(i)?)?)));
+            let anchored = kept_at.map_or(stays, |(was, now)| list.scrolled + by(now) - by(was));
+            let end = (by(now.len()) - list.seen).max(0.0);
+            let scrolled = anchored.min(end).max(0.0);
+            self.scrolled.set(scrolled);
+            let above = |i: usize| by(i + 1) <= scrolled + 0.5;
             let gone = |(i, t): (usize, &TorrentInfo)| {
                 let seen = !is.contains_key(&t.id) && (first..=last).contains(&i);
                 seen.then(|| Item::new(t.id, place(i), Some(Left { torrent: t.clone(), row: i }), turned(t.id).unwrap_or((0.0, 1.0))))
             };
             kept.extend(was.iter().enumerate().filter_map(gone));
-            let came = now.iter().enumerate().filter(|(i, t)| !before.contains(&t.id) && !above(*i));
-            kept.extend(came.map(|(i, t)| Item::new(t.id, i, None, turned(t.id).unwrap_or((self.far, 0.0)))));
-            // The list scrolls by what came or went above the first row in sight that's still there, so that one stays;
-            // at its top it doesn't. It can't stay past the list's end.
-            let by = |i: usize| (i as f32) * list.row;
-            let stays = if list.scrolled > 0.0 { list.scrolled + by(top) - by(first) } else { 0.0 };
-            let kept_at = (first..=last).find_map(|i| Some((i, *is.get(old.get(i)?)?))).filter(|_| list.scrolled > 0.0);
-            let anchored = kept_at.map_or(stays, |(was, now)| list.scrolled + by(now) - by(was));
-            let end = (now.len() as f32 * list.row - list.seen).max(0.0);
-            let scrolled = anchored.min(end).max(0.0);
-            self.scrolled.set(scrolled);
-            if stays - scrolled > 0.5 {
-                self.raised.push((stays - scrolled, None));
+            let came = |i: usize, t: &TorrentInfo| !before.contains(&t.id) && !above(i);
+            // Those that come in sight above the rows that stay make the room for themselves.
+            let room = by(now[..top.min(now.len())].iter().enumerate().filter(|(i, t)| came(*i, t)).count());
+            let new = now.iter().enumerate().filter(|(i, t)| came(*i, t));
+            kept.extend(new.map(|(i, t)| Item::new(t.id, i, None, turned(t.id).unwrap_or((self.far, 0.0)))));
+            let raised = stays - scrolled - room;
+            if raised.abs() > 0.5 {
+                self.raised.push((raised, None));
             }
         }
         // Those that left go before the row that's there now.

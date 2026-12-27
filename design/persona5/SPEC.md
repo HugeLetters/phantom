@@ -460,7 +460,18 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   - **Motion:** the star turns, once in 7.85 s, 30 pictures a second, and the "!" stands upright. It stands still as what
     never stops does ([Power saving](#power-saving)).
   - **The other warning signs** (a folder that can't be reached, a notice) stand still, cut out of one colour.
-- **Rows added:** slam in from the right with an overshoot (0.38 s).
+- **Rows added and removed** ([clip](reference/phantom-thieves-row-added.mp4), [clip](reference/phantom-thieves-row-removed.mp4)):
+  - **Added:** slams in from the right with an overshoot (0.38 s), from 900 points away, or the list's width in a wider window.
+    The rows below make room as in [The list](#the-list), and the row shows no more of itself than that room.
+  - **Removed:** slides out to the right, slowly at first (0.3 s), then its gap closes. It takes no press and no key: the
+    list, its selection and its keys are the new ones at once.
+  - **Several at once** move together, in the time of one.
+  - **Added again while it slides out, or removed while it slams in:** it turns round where it is.
+  - **Scrolled down,** what comes or goes out of sight above moves nothing in sight. In a list at its top, the first row in sight stays too, so one
+    added above it is out of sight, as in every look.
+  - **What counts:** a torrent added or removed, an undone Remove too. Not the app's start, a new connection to the
+    service, a sort, a scroll or another theme.
+  - **Reduce Motion:** neither slam nor slide.
 
 ### Tabs and segments
 

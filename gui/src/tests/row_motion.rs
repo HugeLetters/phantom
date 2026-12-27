@@ -378,3 +378,27 @@ fn a_row_turned_round_midway_goes_on_from_where_it_is() {
     let out = frames(&mut rt, 1).pop().expect("a frame");
     assert!((out.left[&2][0] - on.rows[&2][0]).abs() < 60.0, "{on:?} {out:?}");
 }
+
+/// Added above the first row while the list stands at its top: Rune keeps that row where it is as far as the list can
+/// scroll, in every look. No row jumps, whether the list already scrolled, begins to, or is too short to.
+#[test]
+fn rows_added_above_the_first_one_make_no_row_jump() {
+    for (count, above, below) in [(100, 1, 0), (16, 1, 9), (16, 3, 0), (17, 2, 0), (6, 2, 0)] {
+        let at = format!("{above} above {count}, {below} below");
+        let mut rt = window(&THIEVES, count);
+        let before = seen(&rt);
+        hear(&mut rt, move |t| {
+            drop(t.splice(0..0, (500..500 + above).map(listed)));
+            t.extend((600..600 + below).map(listed));
+        });
+        let way = frames(&mut rt, WHOLE);
+        stays(&at, &before, &way[0]);
+        for pair in way.windows(2) {
+            for (id, [_, y]) in &pair[0].rows {
+                let jump = pair[1].rows.get(id).map_or(0.0, |at| at[1] - y);
+                assert!(jump.abs() < 6.0 * (above + below) as f32, "{at}: {id} jumps by {jump}");
+            }
+        }
+        still(&at, &way[48..]);
+    }
+}
