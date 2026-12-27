@@ -63,6 +63,34 @@ fn drawn(rt: &Runtime<SettingsWindow>, key: &str) -> Vec<(String, [f32; 4])> {
     rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains(&format!("{key}/picture"))).map(|e| (e.path, e.rect)).collect()
 }
 
+/// Its halves go on their way frame by frame, the light one up and to the right, the dark one down and to the left: no
+/// half stands still and then jumps.
+#[test]
+fn a_pairs_halves_slide_a_little_each_frame() {
+    let mut rt = at_rest();
+    hover(&mut rt, "icon-pair-0");
+    rt.frame(FRAME);
+    rt.frame(FRAME);
+    let places = |rt: &Runtime<SettingsWindow>| {
+        ["light", "dark"].map(|half| {
+            let is = |path: &str| path.contains("icon-pair-0/") && path.ends_with(&format!("/{half}"));
+            rt.elements().into_iter().find(|e| !e.exiting && is(&e.path)).map(|e| [e.rect[0], e.rect[1]]).expect("a half")
+        })
+    };
+    let from = places(&rt);
+    let (mut was, mut moved) = (from, 0);
+    for _ in 0..8 {
+        rt.frame(FRAME);
+        let now = places(&rt);
+        let by = [0, 1].map(|i| (now[i][0] - was[i][0]).hypot(now[i][1] - was[i][1]));
+        assert!(by[0].max(by[1]) < 1.0, "a jump, from {was:?} to {now:?}");
+        moved += u32::from(by[0].min(by[1]) > 0.02);
+        was = now;
+    }
+    assert!(moved >= 6, "only {moved} of 8 frames moved both");
+    let [light, dark] = [0, 1].map(|i| [was[i][0] - from[i][0], was[i][1] - from[i][1]]);
+    assert!(light[0] > 1.0 && light[1] < -1.0 && dark[0] < -1.0 && dark[1] > 1.0, "the light one by {light:?}, the dark one by {dark:?}");
+}
 #[test]
 fn a_pair_parts_under_the_pointer_and_closes_after_it() {
     let mut rt = at_rest();
