@@ -358,7 +358,7 @@ and the list's foot rides on them.
 ### Dropdown
 
 A button that opens a list (the user's picks, 2026-12-24 and 26;
-[`popup_button.rs`](../../gui/src/style/thieves/popup_button.rs)). Its list is a [menu](#floating).
+[`dropdown.rs`](../../gui/src/style/thieves/dropdown.rs)). Its list is a [menu](#floating).
 
 - **Rest:** the secondary button's black slab, 26 points tall, with the value in the slanted figures' face and a
   chevron torn in two after it. A value with no room is cut with "…".
