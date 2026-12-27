@@ -124,6 +124,12 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     };
     let window = cx.layout(&format!("{key}-sheet")).map(|at| (at[2], at[3]));
     let mut overlays = Vec::new();
+    // Under Save as…'s name field while the name is refused, as under Rename's. Before the sheets,
+    // whose scrim covers it.
+    let asked = sheet.save_as.as_ref().filter(|a| a.replace.is_none() && sheet.tab == Tab::Appearance);
+    if let Some(why) = asked.and_then(|_| sheet.refused(Row::ThemeName)) {
+        ui.tooltip_under("save-as-note", "save-as-field", why, &mut overlays);
+    }
     edit_sheet(s, sheet, ui, room, window, &mut overlays);
     icon_sheet(&s.app_icon, sheet, ui, appearance, chip_faces(s.looks().theme()), columns, window, &mut overlays);
     if let Some(open) = sheet.customize() {
@@ -665,8 +671,8 @@ fn side_label(side: Side) -> &'static str {
 /// What the sheet's controls' keys start with: `edit-tone-light`.
 const EDIT: &str = "edit";
 
-/// Save as…'s line under the current theme's row: nothing; open, the name field and Save, a blank
-/// name's refusal under them; for a name a saved theme has, the question whether to replace it.
+/// Save as…'s line under the current theme's row: nothing; open, the name field and Save; for a name
+/// a saved theme has, the question whether to replace it.
 fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
     let save_as = sheet.save_as.as_ref()?;
     // As tall as a theme's row, with its field or asking Replace?, so nothing under it moves as
@@ -700,15 +706,7 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
             escape(s);
         })
         .build();
-    let mut open = col()
-        .w_full()
-        .gap(ui.spacing().s2)
-        .items_end()
-        .child(line.child(field).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(save)));
-    if let Some(why) = sheet.refused(Row::ThemeName) {
-        open = open.child(ui.text(Role::Detail, why).tone(Tone::Error).build().key("save-as-refused"));
-    }
-    Some(open)
+    Some(line.child(field).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(save)))
 }
 
 /// The control that sets `setting` (of the style's settings `of`) to a value of its kind on
