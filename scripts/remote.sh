@@ -180,10 +180,11 @@ mark_used() {
     )
 }
 
-# Deletes the least recently used versions and incremental caches until the target is under $1 KB: a
-# later build makes again what it misses, and finds the rest. An incremental cache shows only when its
-# crate was last compiled, not that the crate is still in use, so it counts as used for three days
-# after. A target with none of them (another cargo's layout) goes whole.
+# Deletes the incremental caches and then the versions, each least recently used first, until the
+# target is under $1 KB: a later build makes again what it misses, and finds the rest. The caches go
+# first: many branches leave up to 1.4 GB each, and without one a crate of ours compiles in a minute or
+# so, while without their versions all of Rune does, in half an hour. A target with none of them
+# (another cargo's layout) goes whole.
 trim() {
     local have=$1 kb path gone=0
     have=$(target_kb)
@@ -200,7 +201,7 @@ trim() {
             find . -path '*/build/*/*/used' -print0 | xargs -0 stat -f 'used %m %N'
             versions | xargs -0 du -sk | sed 's/^/size /'
         } | awk '
-            $1 == "made" { at[$3] = $2 + ($3 ~ "/incremental/" ? 3 * 86400 : 0) }
+            $1 == "made" { at[$3] = $3 ~ "/incremental/" ? $2 - 1e9 : $2 }
             $1 == "used" { sub("/used$", "", $3); at[$3] = $2 }
             $1 == "size" { kb[$3] = $2 }
             END { for (p in kb) print at[p], kb[p], p }' | sort -n
@@ -211,7 +212,7 @@ trim() {
     else
         gone="$((gone / 1024)) MB"
     fi
-    echo "heavy (slot): slot $slot's build folder was over $(($1 / 1024)) MB: removed $gone, least recently used first" >&2
+    echo "heavy (slot): slot $slot's build folder was over $(($1 / 1024)) MB: removed $gone, incremental caches first" >&2
 }
 
 # Puts the slot's worktree at $commit, as a fresh clone would have it: git rewrites the files that

@@ -177,8 +177,8 @@ grep -q '(slot 1)' "$tmp/run.log" || bad "a branch goes back to its slot"
 [[ ! -s $tmp/held ]] || bad "held slots: $(cat "$tmp/held")"
 echo "ok   Mac: slot choice"
 
-# Trimming: of two versions of the crates, the one not used last goes, and the next run with the other
-# compiles nothing. Under a limit of 0 everything goes.
+# Trimming: an incremental cache goes before any version of a crate, then the version not used last, and
+# the next run with the other compiles nothing. Under a limit of 0 everything goes.
 for f in target_kb mark_used trim; do sed -n "/^$f() {/,/^}/p" "$here/remote.sh"; done >"$tmp/functions.sh"
 . "$tmp/functions.sh"
 slot_run a "$A" cargo build
@@ -188,14 +188,19 @@ slot_run a "$A" cargo build
 grep -q Compiling "$tmp/run.log" && bad "the first version was kept"
 versions() { ls -d "$S/slot.$s"/target/debug/build/*/* "$S/slot.$s"/target/debug/incremental/* | wc -l; }
 s=$(sed -n 's/.*(slot \([0-9]\)).*/\1/p' "$tmp/run.log" | head -1)
-n=$(versions)
+built() { ls -d "$S/slot.$s"/target/debug/build/*/* | wc -l; }
+n=$(versions) b=$(built)
 (CARGO_TARGET_DIR=$S/slot.$s/target slot=$s; trim $(($(target_kb) - 1)))
-[[ $(versions) -eq $((n - 1)) ]] || bad "one old version was to go: $n before, $(versions) after"
+[[ $(versions) -eq $((n - 1)) ]] || bad "one was to go: $n before, $(versions) after"
+[[ $(built) -eq $b ]] || bad "a crate's version went before the incremental caches"
+rm -rf "$S/slot.$s"/target/debug/incremental/*
+(CARGO_TARGET_DIR=$S/slot.$s/target slot=$s; trim $(($(target_kb) - 1)))
+[[ $(built) -eq $((b - 1)) ]] || bad "one old version was to go: $b before, $(built) after"
 slot_run a "$A" cargo build
 grep -q Compiling "$tmp/run.log" && bad "the version used last was removed"
 LIMIT=0 slot_run a "$A" cargo build
 [[ ! -d $S/slot.$s/target ]] || bad "a limit of 0 leaves a target"
-echo "ok   Mac: the least recently used versions go first"
+echo "ok   Mac: incremental caches go first, then the least recently used versions"
 
 # Too little free space: no first build in a slot without a folder; one with a folder doesn't grow.
 rm -rf "$S"/slot.*/target
