@@ -395,6 +395,16 @@ The room between backgrounds is the style's `Spacing`: the window's `margin`, th
 lays the pane out with), `foot` over the status bar, `page_top` over Settings' first heading or row, and `card_gap`
 between a card's rows. With a gap, the kit draws no hairline between them.
 
+**Rows under a head row.** A card whose first row the others belong to (the themes' card: the current theme, then the
+saved ones) is a `ui.headed_card`, not a `ui.card`, so the view says which it is and a style never guesses it.
+
+- The rows after the head are `Backing::UnderHead { first, last }`; the head, and every row of a plain card, is
+  `Backing::Row`.
+- `Spacing::under_head` is how far they step in on each side, and the room over the first and under the last. With any, they touch,
+  with no gap and no hairline, and the head is painted over them, so a style can draw them as one shape from behind
+  the head (Phantom Thieves' toothed field). Phantom's is none: its headed card is its card.
+- A row's place changes as one comes or goes, so a slot that keeps a row's drawing keeps it by its place too.
+
 Phantom's own slot fills them as before; a row, the status bar and a list's header have nothing of
 their own there.
 

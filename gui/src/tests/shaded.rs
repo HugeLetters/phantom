@@ -88,8 +88,10 @@ fn settings_shade_the_window_a_few_times_over() {
     for (scene, make) in scenes::SETTINGS.iter().filter(|(name, _)| name.contains("thieves")) {
         let rt = settings_window(*make);
         let (times, things) = shaded(&rt, crate::SETTINGS_SIZE);
-        println!("{scene}: {times:.1} windows, {things} things");
-        assert!(times < 18.0, "{scene} shades {times:.1} windows");
+        println!("{scene}: {times:.2} windows, {things} things");
+        // The saved themes' rows draw each one's black once, on a field with no plates (#1012).
+        let most = if *scene == "thieves-settings-themes" { 9.6 } else { 18.0 };
+        assert!(times < most, "{scene} shades {times:.2} windows");
     }
 }
 

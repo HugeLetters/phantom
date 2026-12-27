@@ -839,7 +839,7 @@ fn style_control(
 /// current theme's chips open its Edit…, and it has Edit… and Save as…; a saved theme's, Edit… and
 /// Delete. `appearance` is the one the window shows.
 fn themes(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance) -> El {
-    let card = ui.card("themes-card", |ui| theme_rows(s, sheet, ui, appearance));
+    let card = ui.headed_card("themes-card", |ui| theme_rows(s, sheet, ui, appearance));
     col().key(themes::SETTING).w_full().gap(ui.spacing().s4).child(card)
 }
 

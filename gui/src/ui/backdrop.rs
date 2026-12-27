@@ -20,6 +20,12 @@ pub enum Backing {
     Card,
     /// One of a card's rows, inside its card.
     Row,
+    /// One of the rows under a card's head row ([`Ui::headed_card`]), and whether it's the first of them and the last.
+    /// The head is a [`Backing::Row`].
+    UnderHead {
+        first: bool,
+        last: bool,
+    },
     /// The main window's status bar ([`Ui::status_panel`]), out to the window's sides and foot.
     StatusBar,
     /// The line of a list's column titles ([`Ui::table`]), as wide as its panel.
@@ -105,7 +111,7 @@ pub fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             let el = if d.bleeds { el } else { el.clip_rounded(ui.k.radius.md) };
             if d.backing == Backing::Card { el.border(1.0, ui.colors.border_on_page) } else { el }
         }
-        Backing::Row | Backing::StatusBar | Backing::Header => el,
+        Backing::Row | Backing::UnderHead { .. } | Backing::StatusBar | Backing::Header => el,
         Backing::Float(Float::Popover { tail: true }) => {
             let (fill, edge) = (ui.colors.raised_fill, ui.colors.raised_edge);
             let el = el.child(tail(ui.spacing.tail, fill, edge));

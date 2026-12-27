@@ -1,0 +1,195 @@
+//! Phantom Thieves draws the rows under a card's head row, the saved themes', as one black field
+//! (design/persona5/SPEC.md, Ground and window): nothing shows through where two rows meet, and the field is right
+//! from the first frame after a theme comes or goes.
+
+use rune::{Pixels, Runtime};
+
+use super::grounds::settings_window;
+use super::{FRAME, settle};
+use crate::model::settings::{SettingsWindow, themes};
+use crate::model::zoom::Step;
+use crate::scenes::SETTINGS;
+use crate::style::saved::{Name, SavedTheme};
+use crate::style::thieves::{THIEVES, palette};
+
+/// A window's size, its scale, and its zoom in steps from 100%.
+type Seen = ((f32, f32), f32, i32);
+
+/// How far off a color may be where two pieces of one shape meet, of 255: nobody sees it.
+const ROUNDING: u8 = 4;
+
+/// Appearance with `count` saved themes, the focus's mark put away.
+fn window(count: usize, seen: Seen) -> Runtime<SettingsWindow> {
+    let (_, set) = SETTINGS.iter().find(|(name, _)| *name == "thieves-settings-themes").expect("the scene");
+    let mut rt = settings_window(*set, &THIEVES);
+    let theme = rt.state.saved.list()[0].theme.clone();
+    let named = |i| SavedTheme { name: Name::parse(&format!("Theme {i}")).expect("a name"), theme: theme.clone() };
+    rt.state.saved.set((0..count).map(named).collect());
+    show(&mut rt, seen);
+    rt
+}
+
+fn show(rt: &mut Runtime<SettingsWindow>, (size, scale, zoom): Seen) {
+    for _ in 0..zoom.abs() {
+        rt.state.zoom.borrow_mut().step(if zoom > 0 { Step::In } else { Step::Out });
+    }
+    rt.set_viewport(size, scale);
+    rt.update(|_, tx| tx.blur());
+    settle(rt);
+    settle(rt);
+}
+
+/// The boxes of the card's rows, in points of the page.
+fn rows(rt: &Runtime<SettingsWindow>) -> Vec<[f32; 4]> {
+    let elements = rt.elements();
+    let row = |i: usize| {
+        let key = format!("themes-card-row-{i}");
+        let line = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(&*key))?;
+        Some(elements[line.parent.expect("the row")].rect)
+    };
+    (0..).map_while(row).collect()
+}
+
+fn picture(rt: &mut Runtime<SettingsWindow>) -> Pixels {
+    rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU")
+}
+
+/// Pixels for each point of the page.
+fn density(rt: &Runtime<SettingsWindow>, shot: &Pixels) -> f32 {
+    let root = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("kit-root")).expect("the page");
+    shot.size().0 as f32 / root.rect[2]
+}
+
+/// The pixels of the box `x` by `y`, in points, a line at a time.
+fn part(rt: &Runtime<SettingsWindow>, shot: &Pixels, x: [f32; 2], y: [f32; 2]) -> Vec<Vec<[u8; 3]>> {
+    let k = density(rt, shot);
+    let ([left, right], [top, foot]) = (x.map(|x| (x * k).round() as usize), y.map(|y| (y * k).round() as usize));
+    let (wide, high) = (shot.size().0 as usize, shot.size().1 as usize);
+    let pixel = |x: usize, y: usize| <[u8; 3]>::try_from(&shot.rgba()[(y * wide + x) * 4..][..3]).expect("three");
+    (top..foot.min(high)).map(|y| (left..right.min(wide)).map(|x| pixel(x, y)).collect()).collect()
+}
+
+fn bytes(color: rune::Color) -> [u8; 3] {
+    let [_, rest @ ..] = u32::from_str_radix(&color.hex()[1..7], 16).expect("a color").to_be_bytes();
+    rest
+}
+
+/// From under the head's plate to the field's foot there's black and, where two rows meet, the list's line, at every
+/// zoom, on a screen of either density, and with a name that wraps.
+#[test]
+fn the_rows_under_the_head_lie_on_one_black_field() {
+    let zooms = (-2..=5).map(|zoom| (1.0, zoom)).chain([(2.0, -1), (2.0, 0)]).map(|(scale, zoom)| ((640.0, 420.0), scale, zoom));
+    let sizes = [(640.0, 320.0), (640.0, 600.0), (961.0, 601.0)].map(|size| (size, 1.0, 0));
+    let long = [((640.0, 420.0), 1.0, 0), ((640.0, 420.0), 1.0, -1), ((641.0, 420.0), 2.0, 1)].map(|seen| (seen, true));
+    for (seen, long) in zooms.chain(sizes).map(|seen| (seen, false)).chain(long) {
+        let mut rt = window(3, seen);
+        if long {
+            let mut list = rt.state.saved.list().to_vec();
+            list[1].name = Name::parse(&"A long name of a theme ".repeat(12)).expect("a name");
+            rt.state.saved.set(list);
+            rt.update(|_, _| ());
+            settle(&mut rt);
+        }
+        let shot = picture(&mut rt);
+        let rows = rows(&rt);
+        assert_eq!(rows.len(), 4);
+        assert!(!long || rows[2][3] > rows[1][3] + 10.0, "{seen:?}: the long name wraps: {rows:?}");
+        let [x, y, ..] = rows[1];
+        let foot = rows[3][1] + rows[3][3];
+        // Clear of the sides' teeth, before the names.
+        let seen_part = part(&rt, &shot, [x + 28.0, x + 35.0], [y + 5.0, foot - 1.0]);
+        let (black, line) = (bytes(palette::black()), bytes(palette::row_line()));
+        let mut lit = 0.0;
+        for (at, pixels) in seen_part.iter().enumerate() {
+            for pixel in pixels {
+                let on_the_way = pixel.iter().zip(black.iter().zip(line)).all(|(p, (black, line))| (*black..=line + ROUNDING).contains(p));
+                assert!(
+                    on_the_way && pixel.iter().zip(&pixels[0]).all(|(p, q)| p.abs_diff(*q) <= ROUNDING),
+                    "{seen:?}, long {long}: {pixels:?} at pixel {at} down the field, {rows:?}"
+                );
+            }
+            lit += f32::from(pixels[0][0] - black[0]) / f32::from(line[0] - black[0]);
+        }
+        // Two lines a point thick, as much of each as shows in the window.
+        let shown = rows[2..].iter().filter(|row| row[1] + 1.0 < rt.elements()[0].rect[3]).count() as f32;
+        let thick = lit / density(&rt, &shot);
+        assert!((thick - shown).abs() < 0.35 * shown.max(1.0), "{seen:?}, long {long}: {shown} lines, {thick} points in all");
+    }
+}
+
+/// Both sides of the field, from the head's foot to under the last row: the teeth, the lines' ends, the foot's corners.
+fn sides(rt: &mut Runtime<SettingsWindow>) -> Vec<Vec<[u8; 3]>> {
+    let shot = picture(rt);
+    let rows = rows(rt);
+    let ([x, y, w, h], last) = (rows[0], rows[rows.len() - 1]);
+    let down = [y + h - 4.0, last[1] + last[3] + 8.0];
+    let mut all = part(rt, &shot, [x - 6.0, x + 35.0], down);
+    all.extend(part(rt, &shot, [x + w - 9.0, x + w + 6.0], down));
+    all
+}
+
+/// The next frames after `act` have the field as a window opened with what's saved then has it.
+fn right_at_once(rt: &mut Runtime<SettingsWindow>, seen: Seen, what: &str, act: impl FnOnce(&mut Runtime<SettingsWindow>)) {
+    act(rt);
+    rt.frame(FRAME);
+    let open = rt.state.sheet.as_ref().is_some_and(|sheet| sheet.save_as.is_some());
+    let mut fresh = window(rt.state.saved.list().len(), seen);
+    if open {
+        fresh.update(|s, _| themes::save_as(s));
+        settle(&mut fresh);
+    }
+    let due = sides(&mut fresh);
+    for frame in 0..3 {
+        assert!(sides(rt) == due, "{what}: frame {frame}");
+        rt.frame(FRAME);
+    }
+    settle(rt);
+    assert!(sides(rt) == due, "{what}: at rest");
+}
+
+fn press(rt: &mut Runtime<SettingsWindow>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+}
+
+/// The first row and the last are drawn as such from the first frame, whichever theme comes or goes and as Save as…
+/// opens, saves and closes, down to none.
+#[test]
+fn the_field_is_right_from_the_first_frame_a_theme_comes_or_goes() {
+    let seen = ((640.0, 330.0), 1.0, 0);
+    let mut rt = window(3, seen);
+    for (what, key) in [
+        ("the last deleted", "preset-2-delete"),
+        ("the first deleted", "preset-0-delete"),
+        ("Save as… opened", "save-as-open"),
+        ("Save as… closed", "save-as-close"),
+        ("the only one deleted", "preset-0-delete"),
+        ("Save as… opened with none", "save-as-open"),
+    ] {
+        right_at_once(&mut rt, seen, what, |rt| press(rt, key));
+    }
+    let save = |rt: &mut Runtime<SettingsWindow>, name: &str| {
+        let name = rune::TextEdit::new(name);
+        rt.update(move |s, tx| {
+            s.sheet.as_mut().and_then(|sheet| sheet.save_as.as_mut()).expect("Save as… is open").name = name;
+            themes::save(s, tx);
+        });
+    };
+    right_at_once(&mut rt, seen, "the first saved", |rt| save(rt, "Theme 0"));
+    press(&mut rt, "save-as-open");
+    settle(&mut rt);
+    right_at_once(&mut rt, seen, "another saved", |rt| save(rt, "Theme 1"));
+}
+
+/// Every frame of a resize has the field of that size.
+#[test]
+fn the_field_is_right_in_every_frame_of_a_resize() {
+    let mut rt = window(3, ((760.0, 420.0), 1.0, 0));
+    for size in [(733.0, 415.0), (680.5, 401.0), (640.0, 330.0), (702.0, 330.0)] {
+        rt.set_viewport(size, 1.0);
+        rt.frame(FRAME);
+        let now = sides(&mut rt);
+        assert!(now == sides(&mut window(3, (size, 1.0, 0))), "{size:?}");
+    }
+}

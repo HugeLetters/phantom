@@ -13,6 +13,7 @@ mod folders;
 mod generated;
 mod ghost;
 mod grounds;
+mod headed_card;
 mod highlight;
 mod hover_tips;
 mod icon_button;
