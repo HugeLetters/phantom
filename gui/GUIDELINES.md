@@ -154,6 +154,10 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   can't be read, on a card of their own. Enforced: the `…-note-icon` checks in
   `gui/src/tests.rs`, `tests/renaming.rs`, `tests/placing.rs` and `tests/settings.rs`, and there
   `…_has_the_error_icon` and `…_have_the_error_icon`.
+- **A refusal never hides a control for longer than it takes to go to it**: it stays under its field until the text
+  changes, but one over controls that work (Save as…'s, over the first theme's chips) also goes once the pointer comes onto it
+  or the focus leaves the field. A press goes through it at any time. Enforced:
+  `in_every_style_the_names_refusal_gives_way_to_the_chips_under_it` in `gui/src/tests/settings.rs`.
 - **A setting row's notes sit tight under its label**, and its control is centred beside the two
   together (`Ui::setting_row`); a row with no note is one line. A note doesn't hang a line below the row.
   Enforced: `a_refused_value_is_noted_under_its_label_with_the_error_icon_and_the_control_centred` in

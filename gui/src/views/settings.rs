@@ -105,7 +105,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let line = |key: &str| cx.layout_with(&format!("{key}-line"), floor_width).map(|w| w as f32);
     let folder_room = line(FOLDER_PATH).or_else(|| line(FOLDER_PROBLEM));
     let body = settings(s, sheet, ui, appearance, folder_room);
-    let page = ui.window_page(key, "Settings", tabs, Some(body), room, |s: &mut SettingsWindow| {
+    let mut page = ui.window_page(key, "Settings", tabs, Some(body), room, |s: &mut SettingsWindow| {
         if !escape(s) {
             close(s)
         }
@@ -125,11 +125,22 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     };
     let window = cx.layout(&format!("{key}-sheet")).map(|at| (at[2], at[3]));
     let mut overlays = Vec::new();
-    // Under Save as…'s name field while the name is refused, as under Rename's. Before the sheets,
-    // whose scrim covers it.
-    let asked = sheet.save_as.as_ref().filter(|a| a.replace.is_none() && sheet.tab == Tab::Appearance);
+    // Under Save as…'s name field while the name is refused, as under Rename's: only while the field has the
+    // focus, as Rename's closes without it, so the focus never goes on under it. Before the sheets, whose scrim
+    // covers it.
+    let asked = sheet.save_as.as_ref().filter(|a| a.replace.is_none() && a.name.focused && sheet.tab == Tab::Appearance);
     if let Some(why) = asked.and_then(|_| sheet.refused(Row::ThemeName)) {
         ui.tooltip_under("save-as-note", "save-as-field", why, &mut overlays);
+        // It covers the first saved theme's chips and takes no pointer itself: it goes as the pointer comes to them.
+        if let Some([x, y, w, h]) = cx.window_layout("save-as-note-content") {
+            page = page.on_pointer_move(move |s: &mut SettingsWindow, at| {
+                // A look may tilt it past its box; over it is the field's line, where it stays to be read.
+                const PAST: f32 = 8.0;
+                if (x - PAST..x + w + PAST).contains(&at.x) && (y..y + h + PAST).contains(&at.y) {
+                    themes::seen_refused(s);
+                }
+            });
+        }
     }
     edit_sheet(s, sheet, ui, room, window, &mut overlays);
     icon_sheet(&s.app_icon, sheet, ui, appearance, chip_faces(s.looks().theme()), columns, window, &mut overlays);
