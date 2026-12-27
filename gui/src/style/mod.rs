@@ -36,8 +36,10 @@ use crate::model::Phantom;
 use crate::platform::power::State;
 use crate::ui::{BlockOverrides, Blocks, Grounds, Tokens, Ui};
 pub use colors::Colors;
+use icon::GhostColors;
 use setting::{Resolved, Setting, Values};
 pub use spacing::{Sides, Spacing};
+use theme::Appearance;
 
 /// A style: built into the app, with its assets in its own folder.
 pub trait Style: Sync {
@@ -56,6 +58,12 @@ pub trait Style: Sync {
     /// The App icons it draws from settings of their own (#417); most draw none.
     fn icons(&self) -> &'static [icon::StyleIcon] {
         &[]
+    }
+    /// The colors it gives Phantom's ghost where that icon follows the theme (#1484), in the icon
+    /// of the `half` it's shown in, `resolved` being what its settings come to. With none, the
+    /// ghost can't follow it there.
+    fn icon_ghost(&self, _resolved: &Resolved, _half: Appearance) -> Option<GhostColors> {
+        None
     }
 }
 

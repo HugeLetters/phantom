@@ -8,11 +8,13 @@ use rune::{Key, KeyEvent, Mods};
 
 use super::super::{Desk, focus_path, wait};
 use super::{appearance_tab, file_id, manifest, scroll_to};
+use crate::model::settings::customize::{can_follow, shown};
 use crate::model::settings::{AppIcon, IconChange};
 use crate::platform::app_icon::Icons;
-use crate::style::icon::{IconSettings, Tint};
+use crate::style::icon::{GhostColors, IconSettings, Tint, ghost_colors};
 use crate::style::setting::Rgb;
 use crate::style::theme::{Appearance, Looks, Theme};
+use crate::style::thieves::palette;
 
 const TILE: &str = "tile";
 
@@ -475,7 +477,46 @@ fn original_and_follow_theme() {
     assert_eq!(tint(&d, Appearance::Light), Tint::Original, "Cancel");
 }
 
-/// With the Dark look another style's, Dark's Follow the look is off and says why on hover;
+/// Each half follows the style it shows, here Light Phantom's and Dark Phantom Thieves', in the
+/// swatch and in the drawing.
+#[test]
+fn each_half_follows_the_style_it_shows() {
+    crate::style::BEGUN_LISTED.set(true);
+    let (mut d, _) = tab(960.0);
+    let thieves = crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES);
+    let theme = Theme { dark: thieves, ..Theme::fresh() };
+    *d.main.state.looks.borrow_mut() = Looks::new(theme, |_: &Theme| {});
+    let s = &mut d.settings.state;
+    let looks = s.looks.clone();
+    for half in Appearance::BOTH {
+        assert!(can_follow(s, "phantom", half), "{half:?} has colors to follow");
+        s.app_icon.set_tint("phantom", half, TILE, Tint::Follow);
+    }
+    s.app_icon.redraw(&looks.borrow());
+    let [light, dark] = Appearance::BOTH.map(|half| {
+        let colors = ghost_colors(looks.borrow().shown(half), half).expect("its style gives some");
+        assert_eq!(shown(s, "phantom", half, TILE), Some(colors.tile), "the swatch in {half:?}");
+        let svg = s.app_icon.drawing("phantom", half).expect("drawn");
+        assert!(svg.contains(&format!(r#"fill="{0}" stroke="{0}""#, colors.ghost.hex())), "the ghost in {half:?}");
+        assert_eq!(svg.matches(&format!(r#"fill="{}"/>"#, colors.eyes.hex())).count(), 2, "the eyes in {half:?}");
+        colors
+    });
+    assert_ne!(light, dark);
+}
+
+/// Phantom Thieves' two icons differ, though its look is the same in both halves: a red tile with an
+/// off-white ghost and black eyes in Light, a black tile with a red ghost and off-white eyes in Dark.
+#[test]
+fn phantom_thieves_colors_each_halfs_icon() {
+    crate::style::BEGUN_LISTED.set(true);
+    let look = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES));
+    let [red, black, paper] = [palette::red(), palette::black(), palette::paper()].map(Rgb::of);
+    for (half, tile, ghost, eyes) in [(Appearance::Light, red, paper, black), (Appearance::Dark, black, red, paper)] {
+        assert_eq!(ghost_colors(&look, half), Some(GhostColors { tile, ghost, eyes }), "{half:?}");
+    }
+}
+
+/// With the Dark look a style's that gives the icon no colors, Dark's Follow the look is off and says why on hover;
 /// Light's stays on. A Follow kept for that half draws the icon's own colors.
 #[test]
 fn follow_is_off_with_why_on_a_half_of_another_style() {
@@ -495,7 +536,7 @@ fn follow_is_off_with_why_on_a_half_of_another_style() {
     wait(&mut d.settings, 0.1);
     wait(&mut d.settings, 0.9);
     let tip = d.settings.help_tooltip().map(|(t, _)| t.to_owned());
-    assert_eq!(tip.as_deref(), Some("Your Dark theme\u{2019}s style isn\u{2019}t Phantom"), "why, on hover");
+    assert_eq!(tip.as_deref(), Some("Your Dark theme\u{2019}s style has no colors for this icon"), "why, on hover");
     key(&mut d, Key::Escape);
     press(&mut d, "customize-tile-light-swatch");
     assert!(enabled(&d, "customize-tile-light-follow"), "on in Light");

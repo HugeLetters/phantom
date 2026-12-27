@@ -1,22 +1,27 @@
 //! Phantom's App icon, the ghost, drawn from its own picture (`design/icons/picks/phantom.svg`)
-//! with a Tile color (#417). Original is the shipped icon, untouched. Following the look is
-//! neutral: the tile is the look's Background, the ghost its Text and the eyes the tile's own color
-//! (cut out of the ghost), so an untouched look in Light is a light tile with a dark ghost and in
-//! Dark the reverse (never the Accent). A tile color set by
+//! with a Tile color (#417). Original is the shipped icon, untouched. Following the theme, its tile,
+//! ghost and eyes are the colors the half's style gives that half's icon ([`GhostColors`], #1484); a
+//! style that gives none can't be followed. A tile color set by
 //! hand tints it as mapping B of the #417 mockups has it: the tile a gradient of that color, 10%
 //! lighter at the top and darker at the bottom (25% in a Light look, 45% in a Dark one); the ghost
-//! the look's Surface in Light and its Text in Dark; the eyes the tile color darkened (55%, 60%). A half whose look isn't Phantom takes the ghost from a fresh install's look for that
-//! half, and can't follow the look.
+//! the look's Surface in Light and its Text in Dark; the eyes the tile color darkened (55%, 60%). A half whose look isn't Phantom takes that ghost from a
+//! fresh install's look for the half. Every tile is a gradient of its color, whoever gave it.
 
-use super::super::Look;
-use super::super::icon::{IconSetting, IconValues, StyleIcon, Tint};
+use super::super::icon::{GhostColors, IconSetting, IconValues, StyleIcon, Tint, ghost_colors};
 use super::super::setting::Rgb;
 use super::super::theme::Appearance;
+use super::super::{Look, Style};
 
 /// The tile's color setting.
 pub const TILE: &str = "tile";
 
-pub static ICONS: [StyleIcon; 1] = [StyleIcon { id: "phantom", settings: &[IconSetting { key: TILE, label: "Tile" }], draw, color }];
+pub static ICONS: [StyleIcon; 1] = [StyleIcon {
+    id: "phantom",
+    settings: &[IconSetting { key: TILE, label: "Tile" }],
+    follows: |look, half| ghost_colors(look, half).is_some(),
+    draw,
+    color,
+}];
 
 /// The picture the shipped icon is rendered from.
 const PICTURE: &str = include_str!("../../../../design/icons/picks/phantom.svg");
@@ -31,43 +36,47 @@ const EYE: &str = r##"fill="#0a0a0a"/>"##;
 const ORIGINAL: Rgb = Rgb::Srgb([0x2a, 0x2a, 0x2c]);
 
 /// The tile color `values` give in `half`: `None` for the icon's own.
-fn tile(values: &IconValues, look: Option<&Look>) -> Option<Rgb> {
+fn tile(values: &IconValues, look: &Look, half: Appearance) -> Option<Rgb> {
     match values.get(TILE).copied().unwrap_or_default() {
         Tint::Original => None,
-        Tint::Follow => look.and_then(|l| l.resolved.color("background")),
+        Tint::Follow => ghost_colors(look, half).map(|colors| colors.tile),
         Tint::Color(rgb) => Some(rgb),
     }
 }
 
-fn color(key: &str, values: &IconValues, look: Option<&Look>, _: Appearance) -> Rgb {
+fn color(key: &str, values: &IconValues, look: &Look, half: Appearance) -> Rgb {
     debug_assert_eq!(key, TILE);
-    tile(values, look).unwrap_or(ORIGINAL)
+    tile(values, look, half).unwrap_or(ORIGINAL)
 }
 
-fn draw(values: &IconValues, look: Option<&Look>, half: Appearance) -> Option<String> {
-    let tile = tile(values, look)?;
+/// The colors of a `tile` set by hand in `half`, and whether its look is dark.
+fn by_hand(tile: Rgb, look: &Look, half: Appearance) -> (GhostColors, bool) {
     let fresh;
-    let look = match look {
-        Some(look) => look,
-        None => {
-            fresh = Look::build(&super::theme_half(half == Appearance::Dark));
-            &fresh
-        }
+    let look = if look.style == super::PHANTOM.id() {
+        look
+    } else {
+        fresh = Look::build(&super::theme_half(half == Appearance::Dark));
+        &fresh
     };
     let dark = look.ui.tokens().dark;
-    let follows = values.get(TILE) == Some(&Tint::Follow);
-    let ghost_key = if follows || dark { "text" } else { "surface" };
-    let ghost = look.resolved.color(ghost_key).unwrap_or(Rgb::Srgb([0xed, 0xed, 0xed]));
+    let ghost = look.resolved.color(if dark { "text" } else { "surface" }).unwrap_or(Rgb::Srgb([0xed, 0xed, 0xed]));
+    (GhostColors { tile, ghost, eyes: mix(tile, Rgb::Srgb([0; 3]), if dark { 0.60 } else { 0.55 }) }, dark)
+}
+
+fn draw(values: &IconValues, look: &Look, half: Appearance) -> Option<String> {
+    let (GhostColors { tile, ghost, eyes }, dark) = match values.get(TILE).copied().unwrap_or_default() {
+        Tint::Original => return None,
+        Tint::Follow => (ghost_colors(look, half)?, look.ui.tokens().dark),
+        Tint::Color(tile) => by_hand(tile, look, half),
+    };
     let top = mix(tile, Rgb::Srgb([0xff; 3]), 0.10);
     let bottom = mix(tile, Rgb::Srgb([0; 3]), if dark { 0.45 } else { 0.25 });
-    // Following the look the eyes are the tile's own color, as if cut out of the ghost.
-    let eye = if follows { tile } else { mix(tile, Rgb::Srgb([0; 3]), if dark { 0.60 } else { 0.55 }) };
     Some(
         PICTURE
             .replacen(TILE_TOP, &format!(r#"<stop offset="0" stop-color="{}"/>"#, svg_color(top)), 1)
             .replacen(TILE_BOTTOM, &format!(r#"<stop offset="1" stop-color="{}"/></linearGradient>"#, svg_color(bottom)), 1)
             .replacen(GHOST, &format!(r#"fill="{0}" stroke="{0}""#, svg_color(ghost)), 1)
-            .replace(EYE, &format!(r#"fill="{}"/>"#, svg_color(eye))),
+            .replace(EYE, &format!(r#"fill="{}"/>"#, svg_color(eyes))),
     )
 }
 
@@ -99,6 +108,7 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::ThemeHalf;
 
     fn values(tint: Tint) -> IconValues {
         [(TILE.to_owned(), tint)].into()
@@ -120,10 +130,10 @@ mod tests {
     fn a_p3_tile_is_drawn_keeping_p3() {
         let look = super::super::look(false);
         let green = Rgb::DisplayP3([0, 255, 0]);
-        let svg = draw(&values(Tint::Color(green)), Some(&look), Appearance::Light).expect("drawn");
+        let svg = draw(&values(Tint::Color(green)), &look, Appearance::Light).expect("drawn");
         assert!(svg.contains(r#"<stop offset="0" stop-color="color(display-p3 "#), "the top stop: {svg}");
         assert!(svg.contains(r#"<stop offset="1" stop-color="color(display-p3 "#), "the bottom stop");
-        let blue = draw(&values(Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0]))), Some(&look), Appearance::Light).expect("drawn");
+        let blue = draw(&values(Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0]))), &look, Appearance::Light).expect("drawn");
         assert!(!blue.contains("display-p3"), "an sRGB tile is as it was");
         assert_eq!(mix(Rgb::Srgb([0, 0, 0]), Rgb::Srgb([255; 3]), 0.5), Rgb::Srgb([128; 3]), "two sRGB colors mix in sRGB");
         assert_eq!(mix(green, Rgb::Srgb([0; 3]), 0.0), green, "a P3 end stays P3");
@@ -137,7 +147,7 @@ mod tests {
     #[test]
     fn the_docks_png_of_a_p3_tile_is_tagged_display_p3() {
         let look = super::super::look(false);
-        let svg = draw(&values(Tint::Color(Rgb::DisplayP3([0xff, 0x66, 0x0d]))), Some(&look), Appearance::Light).expect("drawn");
+        let svg = draw(&values(Tint::Color(Rgb::DisplayP3([0xff, 0x66, 0x0d]))), &look, Appearance::Light).expect("drawn");
         let png = crate::platform::app_icon::appkit::drawn_png(&svg, &rune::ImageCache::new(std::sync::Arc::new(|| {}))).expect("drawn");
         if let Some(dir) = std::env::var_os("PHANTOM_DUMP_P3_PNG") {
             std::fs::write(std::path::Path::new(&dir).join("dock-p3-tile.png"), &png).unwrap();
@@ -156,13 +166,13 @@ mod tests {
     #[test]
     fn original_is_the_shipped_picture_and_its_swatch_the_tiles_own() {
         let look = super::super::look(false);
-        assert_eq!(draw(&IconValues::new(), Some(&look), Appearance::Light), None);
-        assert_eq!(draw(&values(Tint::Original), Some(&look), Appearance::Dark), None);
-        assert_eq!(color(TILE, &IconValues::new(), Some(&look), Appearance::Light), ORIGINAL);
+        assert_eq!(draw(&IconValues::new(), &look, Appearance::Light), None);
+        assert_eq!(draw(&values(Tint::Original), &look, Appearance::Dark), None);
+        assert_eq!(color(TILE, &IconValues::new(), &look, Appearance::Light), ORIGINAL);
     }
 
     /// Following the look, the tile is its Background, the ghost its Text and the eyes the tile's
-    /// color, in both Tones (the Accent never shows); with no Phantom look to follow, it's the icon's own.
+    /// color, in both Tones (the Accent never shows); in a look whose style gives none, it's the icon's own.
     #[test]
     fn follow_theme_is_its_background_tile_text_ghost_and_tile_colored_eyes() {
         for dark in [false, true] {
@@ -171,12 +181,13 @@ mod tests {
             let ghost = look.resolved.color("text").unwrap();
             assert_ne!(tile, look.resolved.color("accent").unwrap(), "not the accent");
             let half = if dark { Appearance::Dark } else { Appearance::Light };
-            let svg = draw(&values(Tint::Follow), Some(&look), half).expect("drawn");
+            let svg = draw(&values(Tint::Follow), &look, half).expect("drawn");
             assert!(svg.contains(&format!(r#"stop-color="{}""#, mix(tile, Rgb::Srgb([0xff; 3]), 0.1).hex())), "the tile's top");
             assert!(svg.contains(&format!(r#"fill="{0}" stroke="{0}""#, ghost.hex())), "the ghost");
             assert_eq!(svg.matches(&format!(r#"fill="{}"/>"#, tile.hex())).count(), 2, "both eyes are the tile's color");
-            assert_eq!(color(TILE, &values(Tint::Follow), Some(&look), half), tile);
-            assert_eq!(draw(&values(Tint::Follow), None, half), None, "nothing to follow");
+            assert_eq!(color(TILE, &values(Tint::Follow), &look, half), tile);
+            let none = Look::build(&ThemeHalf::defaults(&crate::style::tests::SAMPLE));
+            assert_eq!(draw(&values(Tint::Follow), &none, half), None, "nothing to follow");
         }
     }
 
@@ -184,7 +195,8 @@ mod tests {
     #[test]
     fn a_hand_set_tile_draws_and_renders() {
         let blue = Rgb::Srgb([0x3f, 0x7e, 0xd0]);
-        let svg = draw(&values(Tint::Color(blue)), None, Appearance::Dark).expect("drawn");
+        let svg = draw(&values(Tint::Color(blue)), &Look::build(&ThemeHalf::defaults(&crate::style::tests::SAMPLE)), Appearance::Dark)
+            .expect("drawn");
         assert!(svg.contains(&format!(r#"stop-color="{}""#, mix(blue, Rgb::Srgb([0; 3]), 0.45).hex())), "Dark's bottom");
         assert_eq!(svg.matches(&format!(r#"fill="{}"/>"#, mix(blue, Rgb::Srgb([0; 3]), 0.6).hex())).count(), 2, "both eyes");
         let (w, h, rgba) = rune::image::svg_rgba(svg.as_bytes(), 64).expect("renders");

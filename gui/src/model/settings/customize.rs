@@ -1,8 +1,8 @@
 //! The App icon's Customize sheet (#417): the settings of the icon shown, a Light and a Dark value
 //! each, set as they're picked, drawn at once, and kept in `gui.json` once by Done in the App icon's row and
 //! tiles. A color setting's swatch opens the color picker beside it, whose buttons set the icon's
-//! own colors (Original) or the colors of the look that half shows (Follow the look, for a look of
-//! the icon's style only). Only Done keeps what was set; Cancel, Escape once the picker is closed,
+//! own colors (Original) or the colors of the look that half shows (Follow the look, where its
+//! style gives the icon any). Only Done keeps what was set; Cancel, Escape once the picker is closed,
 //! ⌘W, the window closing and going elsewhere in Settings put back what the sheet opened on,
 //! writing nothing; so does quitting.
 
@@ -12,7 +12,7 @@ use rune::TextEdit;
 
 use super::{Over, SettingsSheet, SettingsWindow, Side, follow_focus, space_on};
 use crate::changes::Was;
-use crate::style::icon::{IconSettings, StyleIcon, Tint, find, of_style};
+use crate::style::icon::{IconSettings, StyleIcon, Tint, find};
 use crate::style::oklab::{Gamut, Okhsl};
 use crate::style::setting::{Rgb, Space};
 use crate::style::theme::Appearance;
@@ -55,15 +55,15 @@ pub struct TintPicker {
 /// The icon with settings each Appearance shows, Light's first: what Edit… edits.
 pub fn customizable(icon: &super::AppIcon) -> Option<&'static StyleIcon> {
     let [dark, light] = icon.sides()?;
-    [light, dark].iter().find_map(|id| find(id)).map(|(_, icon)| icon)
+    [light, dark].iter().find_map(|id| find(id))
 }
 
 /// The color the setting `key` of `icon` comes to in `half`, as its swatch shows it.
 pub fn shown(s: &SettingsWindow, icon: &str, half: Appearance, key: &str) -> Option<Rgb> {
-    let (style, of) = find(icon)?;
+    let of = find(icon)?;
     let looks = s.looks.borrow();
     let values = s.app_icon.tints.get(icon).map(|h| h.get(half).clone()).unwrap_or_default();
-    Some((of.color)(key, &values, of_style(style, looks.shown(half)), half))
+    Some((of.color)(key, &values, looks.shown(half), half))
 }
 
 /// [`shown`] on `side`: a joined row's is Light's, the same as Dark's.
@@ -71,9 +71,9 @@ pub fn shown_on(s: &SettingsWindow, icon: &str, side: Side, key: &str) -> Option
     shown(s, icon, side.appearances()[0], key)
 }
 
-/// Whether `icon` can follow the look `half` shows: it's of the icon's style.
+/// Whether `icon` can follow the look `half` shows: its style gives the icon colors.
 pub fn can_follow(s: &SettingsWindow, icon: &str, half: Appearance) -> bool {
-    find(icon).is_some_and(|(style, _)| of_style(style, s.looks.borrow().shown(half)).is_some())
+    find(icon).is_some_and(|icon| (icon.follows)(s.looks.borrow().shown(half), half))
 }
 
 /// Whether the same icon is in both halves: only then a row can be joined, as the editor's rows
@@ -421,7 +421,7 @@ pub fn close_menu(s: &mut SettingsWindow) {
 /// Whether Restore Defaults on `side` has anything to change: a setting of the icon in a half
 /// there that isn't Original.
 pub fn restorable(s: &SettingsWindow, side: Side) -> bool {
-    let Some((_, icon)) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).and_then(|c| find(c.icon)) else { return false };
+    let Some(icon) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).and_then(|c| find(c.icon)) else { return false };
     side.appearances().iter().any(|&half| icon.settings.iter().any(|setting| s.app_icon.tint(icon.id, half, setting.key) != Tint::Original))
 }
 
@@ -429,7 +429,7 @@ pub fn restorable(s: &SettingsWindow, side: Side) -> bool {
 /// itself stays), a change ⌘Z takes back as one step. Which rows are split stays as it was.
 pub fn restore_defaults(s: &mut SettingsWindow, side: Side) {
     follow_focus(s);
-    let Some((_, icon)) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).and_then(|c| find(c.icon)) else { return };
+    let Some(icon) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).and_then(|c| find(c.icon)) else { return };
     if let Some(open) = open_sheet(s) {
         // The picker shows what it held, and the pull-down is done with.
         open.picker = None;

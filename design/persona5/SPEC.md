@@ -535,6 +535,17 @@ Photo cards (desk, rounds 4 and 5 of the texts; `gui/src/style/thieves/picture.r
 - **In Settings:** the light one and the dark one at 0.92, leaning toward each other (10 and 7.5 degrees), each with a small paper tag
   over its lower right corner, ☀ on paper and ☾ on black. The row grows to hold them. One icon in both has no tag.
 
+### The Phantom ghost on Follow theme
+
+With the Phantom ghost as the App icon and its color on Follow theme, Phantom Thieves colors each half's icon
+(decided 2026-12-27; #1484), though its look is the same in both. Every tile has the gradient Phantom's icon
+gives a dark tile.
+
+| | tile | ghost | eyes |
+|---|---|---|---|
+| Light | red | off-white | black |
+| Dark | black | red | off-white |
+
 ### Status bar
 
 The ghost mask sits by "Connected" on a black strip, with the totals on the right.

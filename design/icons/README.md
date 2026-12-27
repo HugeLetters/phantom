@@ -37,7 +37,9 @@ new number instead. Numbers stay design history only; the app sees ids and names
 | 84 | Calling Card (Alt 2) | `calling-card-alt-2` | Persona 5 | `round11/84-card-deep-red.svg`, `src/r11_p5.ts` | 51 with a deep-red card and darker print |
 | 85 | Black Mask | `black-mask` | Persona 5 | `round11/85-card-black-on-red.svg`, `src/r11_p5.ts` | 51's colors swapped: a black card with a white edge on red |
 
-The ghost is never red in the Persona 5 icons.
+The ghost is never red in the Persona 5 icons. The one red ghost is not one of them: the Phantom ghost on
+Follow theme takes it in Phantom Thieves' Dark half (the user's choice, 2026-12-27;
+[SPEC](../persona5/SPEC.md#the-phantom-ghost-on-follow-theme)).
 
 ## Pairs and theme icons
 
@@ -489,7 +491,7 @@ don't dissolve into a dark Dock. Scripts: `r10_neutral.ts` and `overview10.ts`.
 
 Pairing the picks for the Appearance swap. Feedback: pair 36 (dark) with 37 (light), and give 40
 and 55 dark versions in 36's Dark Hour green; try dark color swaps of 46, 50 and 51, never
-painting the ghost red. Then: mute 81's and 83's bright red burst towards 82's deep red. The
+painting the ghost red (for those icons; see [Picks](#picks) for the exception). Then: mute 81's and 83's bright red burst towards 82's deep red. The
 candidate pairs were compared on `src/iter/overview-pairs.png` (`src/pairs.ts`): the light icon on
 a light Dock-like panel, the dark icon on a dark one.
 

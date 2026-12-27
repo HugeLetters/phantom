@@ -26,7 +26,7 @@ const PREVIEW: f32 = 64.0;
 
 /// The sheet, while it's open, on `overlays`.
 pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui, window: Option<(f32, f32)>, overlays: &mut Vec<El>) {
-    let Some((_, icon)) = find(open.icon) else { return };
+    let Some(icon) = find(open.icon) else { return };
     let looks = s.looks();
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
     drop(looks);
@@ -119,7 +119,7 @@ fn help(s: &SettingsWindow, icon: &str, half: Appearance, key: &str) -> String {
 
 /// Why `half` can't follow the look.
 fn not_followed(half: Appearance) -> String {
-    format!("Your {} theme\u{2019}s style isn\u{2019}t Phantom", half.label())
+    format!("Your {} theme\u{2019}s style has no colors for this icon", half.label())
 }
 
 /// The swatch of `setting` on `side` (both halves', while its row is joined, drawn in Light's look
