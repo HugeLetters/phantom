@@ -796,7 +796,7 @@ impl Ui {
     }
 
     /// The heading of a theme's editor's half, drawn in that half's look (`self`): ☀ Light
-    /// or ☾ Dark on its card color, keyed `halves-header-light` or `-dark`.
+    /// or ☾ Dark, on the background its card or its row has, keyed `halves-header-light` or `-dark`.
     pub fn half_heading(&self, appearance_dark: bool) -> El {
         let k = &self.k;
         let (glyph, name, which) = if appearance_dark { (Icon::Dark, "Dark", "dark") } else { (Icon::Light, "Light", "light") };
@@ -807,7 +807,6 @@ impl Ui {
             .px(self.spacing.s4)
             .gap(self.spacing.s2)
             .center_y()
-            .fill(k.c.bg_base)
             .child(icon(self.icon(glyph), 12.0).color(k.c.text_muted).a11y_hidden())
             .child(self.text(Role::Detail, name).build())
     }
