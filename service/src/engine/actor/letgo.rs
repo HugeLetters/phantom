@@ -82,16 +82,21 @@ pub(in super::super) enum OffChange {
     Kept(OffRead),
 }
 
-/// Where a test kills the engine while it lets go of a file: after step 1, 2 or 3 of the let-go.
+/// Where a test kills the engine once a Move to Trash's file went: before its look, after step 1, 2 or 3 of the let-go, or once
+/// that's over.
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in super::super) enum CrashAt {
+    /// A Move to Trash's files are in the Trash, and not looked at yet.
+    Went,
     /// The flag is saved.
     Flagged,
     /// The torrent is out of librqbit.
     TakenOut,
     /// It's back without the pieces; the flag is still set.
     AddedBack,
+    /// The let-go is over, and the Move to Trash it's of not yet.
+    LetGo,
 }
 
 impl Actor {
@@ -436,7 +441,7 @@ impl Actor {
 
     /// Kills the engine here if a test says so: whether it did.
     #[cfg(test)]
-    async fn crashes_at(&mut self, at: CrashAt) -> bool {
+    pub(super) async fn crashes_at(&mut self, at: CrashAt) -> bool {
         let Some((_, crashed)) = self.hooks.crash_letting_go.take_if(|(when, _)| *when == at) else { return false };
         self.session.stop().await;
         self.hooks.killed = true;

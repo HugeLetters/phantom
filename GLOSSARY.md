@@ -328,7 +328,7 @@ undo says so; but of a Move to Trash, a file at the path that the torrent's note
 new download there, or one a Check vouched for) goes to the Trash first, and the old copy comes back; a folder whose path holds another folder goes back into it file by file. Then the
 torrent is checked (a Remove's isn't, as nothing was put back). A crash in the middle of an action or
 an undo leaves nothing of them to undo: at the next start the entries of the torrents it touched
-are gone, and no others. Of a Rename: it's renamed back from whatever name it has, as a Rename is (never
+are gone, and no others (a Move to Trash is over, for this, once each of its files is in the Trash or was refused by it). Of a Rename: it's renamed back from whatever name it has, as a Rename is (never
 over something at its old name, nor while it's Unchecked: "Check
 first". A file of it that's missing is nothing to carry, not a refusal). Of a priority change (one
 command, a selection's files together): each file it changed gets the priority it had, as the command

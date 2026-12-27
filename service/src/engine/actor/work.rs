@@ -259,17 +259,14 @@ impl Work {
         self.begin(id, Doing::TrashingFiles(pending));
     }
 
-    /// What torrent `id`'s Move to Trash moved, as its files have gone: its step, if it was under way. It's over once
-    /// they were looked at.
-    pub(super) fn files_went(&mut self, id: TorrentId, carried: trash::Carried) -> Option<u64> {
-        let Some(Doing::TrashingFiles(pending)) = self.doing.get_mut(&id) else { return None };
-        pending.went = Some(carried);
-        Some(pending.seq)
+    /// Torrent `id`'s Move to Trash, if it's under way.
+    pub(super) fn files_going_to_trash(&mut self, id: TorrentId) -> Option<&mut filetrash::Pending> {
+        if let Some(Doing::TrashingFiles(pending)) = self.doing.get_mut(&id) { Some(pending) } else { None }
     }
 
     /// Whether step `seq` is torrent `id`'s Move to Trash whose files have gone.
     pub(super) fn went_by(&self, seq: u64, id: TorrentId) -> bool {
-        matches!(self.doing.get(&id), Some(Doing::TrashingFiles(pending)) if pending.seq == seq && pending.went.is_some())
+        matches!(self.doing.get(&id), Some(Doing::TrashingFiles(pending)) if pending.seq == seq && pending.kept.is_some())
     }
 
     /// Torrent `id`'s Move to Trash is over: what it was, if it was under way.
