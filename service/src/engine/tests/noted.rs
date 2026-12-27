@@ -806,3 +806,25 @@ async fn a_resume_reads_only_the_files_a_pause_couldnt_note() {
     })
     .await;
 }
+
+/// #1534: a file whose time was never settled, set Off while its drive doesn't answer, then edited: told by what's let
+/// go of, or by the next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_of_a_file_never_settled_set_off_while_its_drive_is_silent_is_told() {
+    let dir = temp();
+    let half = half_with(dir.path(), Some(Duration::from_secs(3600))).await;
+    let (engine, id) = (&half.engine, half.id);
+    let c = index_of(engine, id, "c.bin").await;
+    assert!(unsettled(engine, id, c).await, "a time not settled");
+    let drive = half.hangs(Patience { wait: Duration::from_millis(200), ..LONG }, false);
+    engine.command(id, TorrentCommand::SetPriority { files: vec![c], priority: Priority::Off }).await.unwrap();
+    assert!(drive.waited_out() > 0, "the drive answered");
+    write(&half.folder, &[0xee; PIECE], 0);
+    engine.inspect(|a| a.coarse = None).await;
+    drop(drive);
+    settled(engine).await;
+    settled(engine).await;
+    let stubbed = engine.inspect(move |a| a.torrents[&id].record.stubs.contains(&c)).await;
+    assert!(stubbed || differs(engine, id).await, "the edit was noted as the torrent's");
+    engine.stop().await;
+}
