@@ -213,6 +213,11 @@ pub fn hint(command: impl Into<Command>) -> String {
     command.spec().hint().unwrap_or_else(|| panic!("{command:?} has no key"))
 }
 
+/// The keys of [`hint`], one each.
+pub fn keycaps(command: impl Into<Command>) -> Vec<String> {
+    command.into().spec().keys.first().map(|k| k.rune().keycaps_on(PLATFORM)).unwrap_or_default()
+}
+
 /// The command `ev` is in the torrent list (a torrent's or the app's), if any.
 pub fn command_of(ev: &KeyEvent) -> Option<Command> {
     let pressed = |c: &Command| c.spec().keys.iter().any(|k| k.matches(ev));

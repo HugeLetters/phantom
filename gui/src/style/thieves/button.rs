@@ -627,8 +627,7 @@ struct Keys {
 /// How big a hint's letters are, against the ransom letters of a button's label.
 const HINT: f32 = 0.75;
 
-/// A shortcut hint as ransom keys: each key on its own chip, in another of the three faces, turned
-/// a little either way. "Ctrl+Shift+Z" is three keys; a hint without "+", as macOS shows them
+/// A shortcut hint as ransom keys. "Ctrl+Shift+Z" is three keys; a hint without "+", as macOS shows them
 /// ("⇧⌘Z"), is a key per sign. `k` scales it.
 fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
     let parts: Vec<String> = if hint.chars().count() > 1 && hint.contains('+') {
@@ -636,12 +635,22 @@ fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
     } else {
         hint.chars().map(String::from).collect()
     };
+    chips(&parts, keys, k)
+}
+
+/// The keys a tooltip lists ([`crate::ui::blocks::Blocks::keys`]): a hint's chips, as on a button's paper.
+pub(super) fn key_chips(_: &Ui, parts: &[String]) -> El {
+    chips(parts, Keys { chip: red(), ink: white() }, 1.0)
+}
+
+/// Each key on its own chip, in another of the three faces, turned a little either way.
+fn chips(parts: &[String], keys: Keys, k: f32) -> El {
     const FACES: [(&str, f32, f32); 3] = [(fonts::SERIF, 11.5, 900.0), (fonts::GEOMETRIC, 10.5, 800.0), (fonts::ROUNDED, 11.0, 700.0)];
     let s = k * HINT;
     let mut r = row().items_center().gap(2.0 * s);
-    for (i, key) in parts.into_iter().enumerate() {
+    for (i, key) in parts.iter().enumerate() {
         let (name, size, weight) = FACES[i % FACES.len()];
-        let t = text(key).font(TextStyle::new(size * s, weight).family(Family::Named(name))).color(keys.ink);
+        let t = text(key.clone()).font(TextStyle::new(size * s, weight).family(Family::Named(name))).color(keys.ink);
         let turn = if i % 2 == 0 { -0.065 } else { 0.078 };
         r = r.child(el().fill(keys.chip).px(2.5 * s).child(t).rotate(turn));
     }

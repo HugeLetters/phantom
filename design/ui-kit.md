@@ -115,7 +115,7 @@ says: the menu bar, the folder picker, the Dock icon and an App icon's own art.
 
 ## 2. The kit
 
-Sixteen kit parts in seven groups, and a set of motion primitives. Each takes **variants as
+Seventeen kit parts in seven groups, and a set of motion primitives. Each takes **variants as
 parameters**, a small set per part, so things that look different but have one role are one part
 (a primary and a secondary button are one Button with an emphasis). A style draws a part once and
 reads the variant.
@@ -138,6 +138,7 @@ reads the variant.
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | 15 | **Speed** | way: down, up · value: a figure, none | — | the torrent list's Down and Up columns | `speed` |
 | 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾ · size: regular, small | active (its row is hovered, has the keyboard or is chosen) | the App icon list, the App icon's row in Settings | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
+| 17 | **Keys** | the keys pressed together | — | tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `keys` |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
 ### Grounds: what a part sits on

@@ -147,6 +147,7 @@ impl Style for Thieves {
                 divider: Some(Rc::new(divider::divider)),
                 page_cut: Some(page_cut::block()),
                 picture: Some(Rc::new(picture::picture)),
+                keys: Some(Rc::new(button::key_chips)),
                 status_dot: Some(Rc::new(ghost::ghost)),
                 warning_sign: Some(Rc::new(warning::sign)),
                 ..Default::default()

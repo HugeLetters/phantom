@@ -223,9 +223,12 @@ pub fn delete_choice(n: usize) -> String {
     format!("Delete{} (files to the Trash)", several(n))
 }
 
+/// What Add file… does, as its tooltip says.
+pub const ADD_FILE: &str = "Add a .torrent file";
+
 /// Add file…'s tooltip, with its shortcut: "Add a .torrent file (⇧⌘A)".
 pub fn add_file_help(shortcut: &str) -> String {
-    format!("Add a .torrent file ({shortcut})")
+    format!("{ADD_FILE} ({shortcut})")
 }
 
 /// That Copy magnet link worked, as the bar's line: "Copied the magnet link". The torrent's name

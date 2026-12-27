@@ -9,6 +9,7 @@ use rune::{BoolHandler, El, TextStyle, Transition, Tx, TxHandler, col, el, icon,
 
 use super::float::{At, Close, Dismiss, Float, Floating};
 use super::ground::marked;
+use super::hover_tip::KeyLine;
 use super::text::{Cut, Role, Text};
 use super::{Backing, Ground, Icon, Place, Shape, Ui};
 
@@ -43,6 +44,17 @@ const VISIBLE_ROWS: f32 = 10.0;
 const SIDE: f32 = 16.0;
 /// How far below the window's top the panel is: under the toolbar, as Spotlight sits high.
 const TOP: f32 = 48.0;
+
+/// What the palette's keys do, for the tooltip of its magnifier.
+fn key_lines() -> Vec<KeyLine> {
+    let with = |mods| rune::modifier_keycaps(mods).into_iter().chain(["Return".into()]).collect();
+    vec![
+        KeyLine::new("Run and close", vec!["Return".into()]),
+        KeyLine::new("Run and keep the palette open", with(rune::Mods { shift: true, ..Default::default() })),
+        KeyLine::new("Show in Settings", with(rune::Mods { cmd: true, ..Default::default() })),
+        KeyLine::new("Back", vec!["Esc".into()]),
+    ]
+}
 
 impl Ui {
     /// The panel keyed `<key>-panel` in `layer` (which the page hands to [`Ui::root`]), at its top the
@@ -113,23 +125,7 @@ impl Ui {
             .pb(pad.bottom)
             .gap(room.search_gap)
             .center_y()
-            .child(
-                icon(bar.icon(Icon::Search), 16.0)
-                    .key("search-icon")
-                    .color(bar.k.c.icon_base)
-                    .help("Run and close")
-                    .help_keys(["Return"])
-                    .help_row("Run and keep the palette open")
-                    .help_keys(
-                        rune::modifier_keycaps(rune::Mods { shift: true, ..rune::Mods::default() }).into_iter().chain(["Return".into()]),
-                    )
-                    .help_row("Show in Settings")
-                    .help_keys(
-                        rune::modifier_keycaps(rune::Mods { cmd: true, ..rune::Mods::default() }).into_iter().chain(["Return".into()]),
-                    )
-                    .help_row("Back")
-                    .help_keys(["Esc"]),
-            )
+            .child(self.help_lines(icon(bar.icon(Icon::Search), 16.0).key("search-icon").color(bar.k.c.icon_base), key_lines()))
             .child(field(&bar).grow(1.0).min_w(0.0));
         let search = marked(bar.backdrop(&format!("{key}-search"), Backing::Search, true, search), Ground::Slip);
         // The list ends at a whole row, however short the window: no row is cut in half.

@@ -327,6 +327,70 @@ fn no_tooltip_of_the_app_escapes_it() {
     assert!(settings > 1, "{settings}");
 }
 
+/// A line that lists keys has each on a chip of its own after its words, in the box Rune gave the words: as tall, and
+/// no wider. A screen reader hears the words, the same as in Phantom.
+#[test]
+fn a_tooltip_that_lists_keys_draws_each_on_a_chip() {
+    let open = |style: &'static dyn Style, size: (f32, f32)| {
+        let service = MemoryService::new().with_torrents(vec![super::torrent(0, "A torrent")]);
+        let mut rt = super::wired::in_style_with(style, service);
+        rt.set_viewport(size, 1.0);
+        rt.key(crate::shortcuts::keys(crate::commands::InApp::Palette)[0].event());
+        super::settle(&mut rt);
+        rest(&mut rt, "search-icon");
+        rt
+    };
+    let heard = |rt: &Runtime<crate::model::Phantom>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("search-icon")).and_then(|e| e.help).expect("its help")
+    };
+    for size in [(960.0, 600.0), (640.0, 320.0)] {
+        let rt = open(&THIEVES, size);
+        let (words, tip) = rt.help_tooltip().expect("Rune's");
+        assert_eq!(chips(&rt).concat(), words.split_whitespace().collect::<String>(), "all it says, at {size:?}");
+        assert_eq!(keys(&rt), words.lines().map(|line| line.split(' ').filter(|w| KEYS.contains(w)).count()).collect::<Vec<_>>());
+        let slip = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("hover-tip-content")).expect("the slip").target;
+        assert!((slip[3] - tip[3]).abs() < 1.0 && slip[2] <= tip[2] + 0.5, "{slip:?} in {tip:?} at {size:?}");
+        assert_eq!(heard(&rt), heard(&open(&PHANTOM, size)), "heard as in Phantom");
+    }
+    let mut rt = super::wired::in_style_with(&THIEVES, MemoryService::new());
+    rest(&mut rt, "add-file");
+    let hint = crate::shortcuts::keycaps(crate::commands::InApp::AddFile);
+    assert_eq!(chips(&rt)[0], "Adda.torrentfile");
+    assert_eq!((keys(&rt), chips(&rt)[1..].concat()), (vec![hint.len()], hint.concat()));
+}
+
+/// The keys the palette's tooltip names, on every platform.
+const KEYS: [&str; 6] = ["Return", "Esc", "⇧", "⌘", "Shift", "Ctrl"];
+
+/// The pointer on `key` until its tooltip is there and at rest.
+fn rest(rt: &mut Runtime<crate::model::Phantom>, key: &str) {
+    // What's opening has opened.
+    for _ in 0..60 {
+        rt.frame(FRAME);
+    }
+    let [x, y, w, h] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect;
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    for _ in 0..90 {
+        rt.frame(FRAME);
+        crate::drawn(rt);
+    }
+}
+
+/// What the slip says, text by text, with no spaces.
+fn chips(rt: &Runtime<crate::model::Phantom>) -> Vec<String> {
+    let elements = rt.elements();
+    let slip = elements.iter().find(|e| e.key.as_deref() == Some("hover-tip-content")).expect("a slip");
+    let inside = elements.iter().filter(|e| e.path.starts_with(&slip.path));
+    inside.filter_map(|e| e.text.as_ref()).map(|t| t.split_whitespace().collect()).collect()
+}
+
+/// How many chips each line of the slip has.
+fn keys(rt: &Runtime<crate::model::Phantom>) -> Vec<usize> {
+    let elements = rt.elements();
+    let rows = elements.iter().filter(|e| e.key.as_deref() == Some("keys"));
+    rows.map(|row| elements.iter().filter(|e| e.text.is_some() && e.path.starts_with(&format!("{}/", row.path))).count()).collect()
+}
+
 /// Rests on each element with a `.help` that shows one, and how many did.
 fn every_one<S: 'static>(rt: &mut Runtime<S>, drawn: fn(&Runtime<S>)) -> usize {
     let helps: Vec<_> = rt.elements().into_iter().filter(|e| e.help.is_some() && e.visible[2] > 0.0).map(|e| (e.path, e.rect)).collect();
@@ -344,7 +408,10 @@ fn every_one<S: 'static>(rt: &mut Runtime<S>, drawn: fn(&Runtime<S>)) -> usize {
         let Some((words, tip)) = rt.help_tooltip().map(|(words, tip)| (words.to_owned(), tip)) else { continue };
         let elements = rt.elements();
         let slip = elements.iter().position(|e| e.key.as_deref() == Some("hover-tip-content")).unwrap_or_else(|| panic!("{path}: no slip"));
-        assert_eq!(elements[slip..].iter().find_map(|e| e.text.as_deref()), Some(&*words), "{path}");
+        let first = elements[slip..].iter().find_map(|e| e.text.as_deref()).expect("it says something");
+        // One that lists keys has its words in a text of their own, before the chips.
+        let keyed = elements[slip..].iter().any(|e| e.key.as_deref() == Some("keys"));
+        assert!(first == words || keyed && words.starts_with(first), "{path}: {first}");
         let card = rt.instances.iter().rev().find(|i| (0..4).all(|n| (i.rect[n] - tip[n] * 2.0).abs() <= 1.0));
         let card = card.unwrap_or_else(|| panic!("{path}: no box at {tip:?}"));
         assert!(card.fill[3] == 0.0 && card.border[3] == 0.0, "{path}: Rune's own is to be seen");
