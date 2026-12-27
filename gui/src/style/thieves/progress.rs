@@ -14,6 +14,8 @@
 //! new one opens from it. At the line the number changes. The row's status word, the app's to draw,
 //! changes at once, in the frame the shutter starts to close.
 
+mod done;
+
 use std::cell::RefCell;
 use std::mem::{Discriminant, discriminant};
 
@@ -172,6 +174,14 @@ impl Shutter {
 /// The progress bar's slot ([`crate::ui::blocks::ProgressBar`]).
 pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     let new = drawing(d.status, d.bar, ui.is_off());
+    let is_done = matches!(d.status, Status::Done { .. }) && !ui.is_off();
+    let before = |was: Drawing| {
+        let bar = el().grow(1.0).min_w(0.0).h(BAR).child(filled(ui, d.key, was).pin(Some(0.0), Some(0.0), Some(0.0), None).h(BAR));
+        row().gap(GAP).center_y().child(bar).child(block(ui, was)).instant_changes()
+    };
+    if let Some(slot) = done::slot(ui, d.key, is_done, new, before) {
+        return slot;
+    }
     let shutter = ui.local::<Shutter>(d.key);
     let changing = if ui.reduced_motion() {
         *shutter.borrow_mut() = Shutter { now: Some((discriminant(d.status), new)), was: None };

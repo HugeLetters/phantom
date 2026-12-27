@@ -383,6 +383,8 @@ pub enum DiskChange {
     DestinationGone { id: TorrentId, reason: Unavailable },
     /// The torrent's destination can be reached again.
     DestinationBack { id: TorrentId },
+    /// It's all there and no longer seeds: for a scene.
+    BecomesDone(TorrentId),
     /// The default destination can't be reached, for `reason`, or can again (#209): the next
     /// snapshot says why, and setting it is refused for it while it can't, as any folder
     /// [`unreachable`](MemoryService::unreachable) is.
@@ -948,6 +950,17 @@ impl MemoryService {
                 if let Some(folder) = self.stored().default_destination.clone() {
                     self.unreachable.remove(&*folder);
                 }
+                self.changed = true;
+                return;
+            }
+            DiskChange::BecomesDone(id) => {
+                for f in self.files.get_mut(&id).into_iter().flatten() {
+                    f.progress_bytes = Some(f.size_bytes);
+                }
+                if let Some(m) = self.machines.get_mut(&id) {
+                    (m.state, m.librqbit, _) = seeded(&Status::Done { reached: None });
+                }
+                self.refresh(id);
                 self.changed = true;
                 return;
             }
