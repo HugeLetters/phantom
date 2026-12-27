@@ -122,7 +122,7 @@ fn a_menu_shades_little_over_its_page() {
     rt.pointer_move(300.0, 150.0);
     rt.button_down(300.0, 150.0, rune::PointerButton::Secondary);
     rt.button_up(300.0, 150.0, rune::PointerButton::Secondary);
-    let mut most = |rt: &mut Runtime<Phantom>, what: &str, frames: usize| {
+    let most = |rt: &mut Runtime<Phantom>, what: &str, frames: usize| {
         let mut worst = (0.0_f32, 0);
         for _ in 0..frames {
             rt.frame(FRAME);

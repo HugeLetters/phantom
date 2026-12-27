@@ -707,7 +707,9 @@ fn the_band_hangs_out_of_its_menu() {
 }
 
 fn long(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
-    (0..40).map(|i| Entry::Choice { id: format!("{i}"), label: format!("Item {i}"), hint: None, icon: None, checked: None }).collect()
+    (0..40)
+        .map(|i| Entry::Choice { id: format!("{i}").into(), label: format!("Item {i}"), hint: None, icon: None, checked: None })
+        .collect()
 }
 
 /// An open menu asks for frames only while something in it is on its way.
@@ -716,7 +718,7 @@ fn a_menu_at_rest_draws_no_frames() {
     let mut d = thieves(true);
     d.hover("Open");
     d.rest();
-    let mut window = super::asleep(d.0);
+    let mut window = super::asleep::Asleep::new(d.0, 0.5, |s| &s.locals);
     assert_eq!(window.pass(2.0), 0, "a lit row, at rest");
     window.rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
     window.handle();
@@ -728,6 +730,8 @@ fn a_menu_at_rest_draws_no_frames() {
     window.pass(1.0);
     window.rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
     window.handle();
-    let still = window.pass(1.0);
-    assert!(still < 5, "under Reduce Motion it's there at once: {still} frames");
+    window.pass(0.02);
+    let soon = window.pixels();
+    window.pass(1.0);
+    assert!(window.pixels() == soon, "under Reduce Motion it's there at once");
 }
