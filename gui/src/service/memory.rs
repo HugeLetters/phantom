@@ -71,7 +71,7 @@ mod steps;
 mod streaming_tests;
 
 /// How the fake's drive compares names: in no case apart, and with one Unicode form.
-const DRIVE: proto::layout::Folding = proto::layout::Folding { tells_cases: false };
+const DRIVE: crate::platform::names::Names = crate::platform::names::Names { tells_cases: false };
 
 /// Whether the fake's drive takes `a` and `b` for one path.
 fn one_path(a: &Path, b: &Path) -> bool {

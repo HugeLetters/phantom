@@ -17,6 +17,7 @@ pub mod launch;
 pub mod launch_args;
 pub mod looks;
 pub mod menu_bar;
+pub mod names;
 pub mod player;
 pub mod power;
 

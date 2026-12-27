@@ -64,7 +64,7 @@ works there.
 | The menu bar, at the top of the screen | The band's main menu (☰), the same menus as submenus; Settings… and Quit at its end | `gui/src/views/main_menu.rs` |
 | Traffic lights at the band's left | GNOME's window buttons where its `button-layout` puts them, in its order; the ☰ at the other end | `gui/src/platform/band.rs` |
 | A volume's name and free space from Finder | The mount's name and `statvfs`'s free space | `platform::disk` (`Disk`) |
-| Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::normalized`, `platform::full_fsync` |
+| Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::Names` and the GUI's `platform::names`, `platform::full_fsync` |
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |
 | `~/Downloads` as the default download folder and the folder picker's start | The desktop's `XDG_DOWNLOAD_DIR` (environment, else `user-dirs.dirs`), `~/Downloads` if it names none | `proto::platform::downloads` |
 | Data in `~/Library/Application Support/Phantom` | `$XDG_DATA_HOME/phantom` (`~/.local/share/phantom`) | `proto::files::data_dir` |

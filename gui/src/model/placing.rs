@@ -11,7 +11,7 @@
 //! the files go there. Files can't leave the torrent's folder this way.
 //!
 //! What the app knows can't be done before anything is sent stays where it was asked: a name a
-//! file can't have, a file's own path in another case (unless the drive tells cases apart), or a path another of its files has or is
+//! file can't have, a file's own path in another case (unless the drive tells cases apart) or, on macOS, Unicode form, or a path another of its files has or is
 //! on the way to (a swap or a chain, Q8), by `proto::layout`'s rule, keeps the field or the
 //! list open, and a tooltip says why until the next keystroke. Something of the person's at a new
 //! path asks in Move's clash dialog, whose Rename… names each clashing file anew (Q2, #1019: `moving`); what the service refuses
@@ -21,12 +21,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use client::display::{self, Sentence};
-use proto::layout::{Folding, Moves};
+use proto::layout::{Moves, Spelling};
 use proto::{File, FileName, FilePath, FolderOnDisk, NameProblem, TorrentId, TorrentRefusal};
 use rune::{TextEdit, Tx};
 
 use super::Phantom;
 use crate::overlay::Overlay;
+use crate::platform::names::Names;
 
 /// Move to Folder…'s list and a file's Rename… field, while either is open.
 #[derive(Default)]
@@ -148,7 +149,7 @@ pub fn check(files: &[File], to: &BTreeMap<usize, FilePath>, tells_cases: bool) 
 pub fn check_at(files: &[File], to: &BTreeMap<usize, FilePath>, tells_cases: bool) -> Result<(), (usize, Refused)> {
     let now: Moves = files.iter().map(|f| (f.index, f.path.clone())).collect();
     let to: Moves = to.iter().map(|(&i, p)| (i, p.to_path_buf())).collect();
-    proto::layout::place(&now, &to, &Folding { tells_cases }).map(drop).map_err(|(i, why)| (i, Refused::Placed(why)))
+    proto::layout::place(&now, &to, &Names { tells_cases }).map(drop).map_err(|(i, why)| (i, Refused::Placed(why)))
 }
 
 /// Rename…: the selected file's name becomes a field in its row, focused, the part before its
@@ -429,7 +430,7 @@ pub fn submit_new_folder(s: &mut Phantom) -> bool {
     let parent = f.folders[f.chosen].clone();
     let path = if parent.path.is_empty() { name.to_string() } else { format!("{}/{name}", parent.path) };
     let tells_cases = s.pane.details.as_ref().is_some_and(|d| d.id == f.id && d.tells_cases);
-    let key = |path: &str| proto::layout::folded(path, tells_cases);
+    let key = |path: &str| Names { tells_cases }.key(path);
     let at = match f.folders.iter().position(|folder| key(&folder.path) == key(&path)) {
         Some(at) => at,
         None => {

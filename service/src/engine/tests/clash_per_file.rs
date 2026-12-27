@@ -80,6 +80,47 @@ async fn a_move_answered_per_file_does_for_each_file_what_its_choice_says() {
     engine.stop().await;
 }
 
+/// Two files given one name in its two Unicode forms (#1410), whatever the client took them for: refused
+/// where the drive keeps one name for both, nothing moved nor trashed; elsewhere both go, each under its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_files_given_one_name_in_two_unicode_forms_never_meet() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let own = own(dir.path());
+    let elsewhere = dir.path().join("elsewhere");
+    let at = |n: &str| elsewhere.join("pack").join(n);
+    std::fs::create_dir_all(elsewhere.join("pack")).unwrap();
+    for n in ["a.bin", "b.bin"] {
+        std::fs::write(at(n), format!("mine {n}")).unwrap();
+    }
+    let (a, b) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
+    let (composed, decomposed) = ("Caf\u{e9}.bin", "Cafe\u{301}.bin");
+    let found = clash_of(engine.command(id, move_to(&elsewhere)).await);
+    let files = [(a, Choice::Rename { name: name(composed) }), (b, Choice::Rename { name: name(decomposed) })].into();
+    let answer = Answered { rest: Clash::Replace, files, found };
+    let to = AbsolutePath::new(&elsewhere).unwrap();
+    let moving = engine.command(id, TorrentCommand::Move { to, clash: Some(answer), name: None }).await;
+    if cfg!(target_os = "macos") {
+        // The one named second, in the torrent's order.
+        let path = AbsolutePath::new(at(if a < b { decomposed } else { composed })).unwrap();
+        assert_eq!(refusal(moving).1, TorrentRefusal::NameTaken { path });
+        assert!(file(dir.path(), "a.bin").exists() && file(dir.path(), "b.bin").exists(), "nothing moved");
+        assert!(!at(composed).exists());
+    } else {
+        moving.unwrap();
+        moved(&engine, id).await;
+        assert_eq!(std::fs::read(at(composed)).unwrap(), own["a.bin"]);
+        assert_eq!(std::fs::read(at(decomposed)).unwrap(), own["b.bin"]);
+    }
+    for n in ["a.bin", "b.bin"] {
+        assert_eq!(std::fs::read(at(n)).unwrap(), format!("mine {n}").as_bytes(), "theirs stays");
+    }
+    assert!(trashed(dir.path()).is_empty());
+    engine.stop().await;
+}
+
 /// A Rename answered Rename for the rest: each clashing file goes beside what's there, numbered, and the
 /// rest under the new name as asked; its undo renames the torrent back and puts each file back under
 /// its own name, leaving the person's.
