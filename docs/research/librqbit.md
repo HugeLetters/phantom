@@ -306,6 +306,12 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   (`engine/mod.rs`). **Unverified** in the source.
 - **librqbit listens on `[::]`** (IPv4 and IPv6), so the service tests a port on the same address
   (`port_is_free` in `service/src/settings.rs`). **Unverified** in the source.
+- **A peer that resets before it's accepted stops librqbit accepting for 10 s, on macOS only** (#1475). For a
+  listener on IPv6, as `[::]` is, `accept(2)` there hands out such a connection as a success with no address; mio
+  makes that `InvalidInput` (`to_socket_addr`, 1.2.4 and its master in December 2026), logged as `error accepting TCP: invalid input
+  parameter`. On any accept error `task_listener` sleeps 10 s (`session.rs:1035`), upstream too, and
+  handshakes under way wait with it. macOS queues 128 connections, dead ones included: a peer waits 10 s for each dead
+  one ahead of it, and is refused when the queue is full. Connections already up and those Phantom makes go on.
 - **UPnP is a task of the session** (`enable_upnp_port_forwarding`, `session.rs:862`), from the
   `librqbit-upnp` crate (`crates/upnp/src/lib.rs`): an SSDP search on `239.255.255.250:1900` every
   60 s (10 s for answers), then `AddPortMapping` for each router's `WANIPConnection` every 30 s
@@ -364,6 +370,7 @@ Each is described above; this is the list to scan, with what removes it.
 | files download in name order only | the fork's `set_file_order` | rqbit#759 |
 | the UPnP forwarder keeps the address it first had | the fork asks again at each renewal | upstream does |
 | whether peers can connect isn't told | the fork's `ListenerOptions::signals` | upstream has the like |
+| on macOS, a peer that resets before it's accepted stops accepting for 10 s | none yet (#1475) | librqbit goes on after such an error; a fix in mio alone changes only the error |
 | a check that ends after its torrent went saves over its successor's pieces | the fork looks whether it was asked to stop | upstream looks too |
 | a stream's window hands out a piece being hashed; a stream keeps a permit; reads hold the state lock; a piece not read for its hash never completes; a pause can lose a stream's wake | the fork's commits (#126, #1134) | upstream fixes each |
 | choosing a piece walks every piece of every file | the fork skips those not queued | upstream does |
@@ -377,7 +384,7 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933), the walk for a piece (#935), the limits for all drives together (#1135) and the add that waits for one (#1407) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933), the walk for a piece (#935), the limits for all drives together (#1135) the add that waits for one (#1407) and the 10 s without accepting (#1475) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.
 - **Names are decoded by a guessed encoding.** librqbit guesses one for the whole torrent (chardetng) and decodes the folder and file names with it (`validate().name()`, `filename.to_pathbuf()`); a name read as UTF-8 by Phantom named another folder (#1157, item 6). Ask the validated info, never decode the bytes ourselves. A record made before that kept its files in the folder librqbit named at the first add, and in the lossy one after a restart.
