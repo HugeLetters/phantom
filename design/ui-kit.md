@@ -455,9 +455,10 @@ far past its edges, and Phantom's lists are laid out and clipped as before:
   narrower, and the drawing reaches no further than the room (`HighlightData::room`). A look whose rows
   step (`Spacing::row_step`) has that much more in the right one, for them to step into. `Ui::table` adds
   both columns, to the header and the rows alike, so a title lies over its column;
-- the palette and the folder browser (`Ui::list_room`) widen their scrolling list past its parent,
-  their rows padded in as far so they stay put; the room is outside the rows, which tell their slot
-  (`HighlightData::room`), so the pointer there is on none.
+- the palette, the folder browser and a conflict's files (`Ui::list_room`) widen their scrolling list past its
+  parent, their rows padded in as far so they stay put; the room is outside the rows, which tell their slot
+  (`HighlightData::room`), so the pointer there is on none. On a dialog the room is 12 points (`Ui::list_reach`):
+  it keeps at least that much grey round its body.
 
 Phantom Thieves' keyboard mark is a cyan shard pointing at the row or the item (the user,
 `61155e8c`); on a tab or a segment, a thin cyan sliver along its foot (the user chose it for tabs,

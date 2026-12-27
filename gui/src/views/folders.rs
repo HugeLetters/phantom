@@ -253,7 +253,14 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
         };
         // What the padding, the gaps, the count and the arrow leave the name.
         let count = ui.text(Role::Value, &items).width();
-        let room = room - ui.spacing().row_step - 2.0 * pad - 3.0 * GAP - count - ui.sign_width(Icon::Into, &ui.text(Role::Detail, ""));
+        // A look whose highlight reaches past the row starts its words further in than the padding, too.
+        let room = room
+            - ui.spacing().row_step
+            - ui.list_reach()
+            - 2.0 * pad
+            - 3.0 * GAP
+            - count
+            - ui.sign_width(Icon::Into, &ui.text(Role::Detail, ""));
         let line = |ui: &Ui| {
             row()
                 .key(format!("folders-row-{i}"))
@@ -274,7 +281,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
         rows.push(
             ui.highlight(format!("folders-row-{i}"), Shape::Row, Place::Folders)
                 .index(at)
-                .room(ui.spacing().list_bleed)
+                .room(ui.list_reach())
                 .selected(f.cursor == Some(i))
                 .on_select(TxHandler::new(move |s: &mut Phantom, _: &mut Tx| placing::choose(s, i)))
                 .build(line),

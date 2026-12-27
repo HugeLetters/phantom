@@ -46,7 +46,7 @@ impl Ui {
             // Only to read: off, so it takes no press and no style marks it under the pointer.
             self.highlight(format!("{key}-{i}"), Shape::Row, Place::Asked)
                 .index(i)
-                .room(self.spacing.list_bleed)
+                .room(self.list_reach())
                 .selected(l.current)
                 .off(true)
                 .build(line)

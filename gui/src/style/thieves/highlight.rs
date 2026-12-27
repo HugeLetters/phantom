@@ -24,9 +24,9 @@
 //! What a row or an item draws stays inside its box, or its list's edges would cut it flat (the user,
 //! `131fadb7`: it mustn't look clipped), but for the slam's overshoot. On a panel the band's right end goes on
 //! into the room the list leaves there ([`HighlightData::room`]), over the panel's black, so that it covers
-//! the last column's text whole for all its slant. An item of the palette's reaches into its list's room at both ends.
-//! In a table that room is
-//! the row's own ([`HighlightData::bleed`]: the torrent list and the Files list).
+//! the last column's text whole for all its slant. In a table that room is the row's own
+//! ([`HighlightData::bleed`]: the torrent list and the Files list). An item of the palette's and a dialog's row reach
+//! into their list's room at both ends, so the drawing starts clear of the first letter.
 //!
 //! The content takes the pointer all over its place whatever is drawn ([ADR 0016]): a row that steps
 //! moves inside its place and reaches past both its ends, the drawing sits behind it and takes no
@@ -58,12 +58,15 @@ const NUDGE: f32 = 8.0;
 const STEP: f32 = 7.0;
 /// The room a table keeps for a row to step into: its step and the hover's.
 pub(super) const ROW_STEP: f32 = STEP + NUDGE;
-/// How far past an item's ends on a float its drawing goes, left and right.
-const FLOATS: [f32; 2] = [12.0, 9.5];
 /// How far past its place's ends a row that steps reaches: further than it ever steps, overshoot and all.
 const REACH: f32 = ROW_STEP + 5.0;
 /// How far in from its left edge a row of a grid starts, at rest too: clear of its shard and its band's point.
 pub(super) const GRID_ROOM: f32 = 22.0;
+/// How far past an item's ends on a float, and a row's on a dialog, its drawing goes, left and right: inside the grey a dialog keeps round
+/// its body ([`super::slabs`]).
+const FLOATS: [f32; 2] = [12.0, 9.5];
+/// How far in from its left edge a row of a dialog's list starts, before its step: in line with the title's words.
+const LEAD: f32 = 14.0;
 /// How far inside the row's left edge the band's wedge has its point, and how far inside its right edge, or
 /// the end of its room there, the band and its sliver end at rest.
 const WEDGE: f32 = 4.0;
@@ -132,6 +135,9 @@ struct Cut {
     hover_seed: u32,
     focus_seed: u32,
     reach: Reach,
+    /// How far in from the box's left edge the hover's zigzag starts: its round end keeps off the list's edge where the
+    /// box reaches nearly to it.
+    wave: f32,
     /// Which tab it is, where tabs lie on plates of their own ([`super::tabs`]): it keeps inside its plate.
     plate: Option<usize>,
 }
@@ -257,7 +263,7 @@ fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
                 // A red shard points at the row or the item, and a zigzag runs under it, fading with
                 // the hover.
                 d = d.fill(shard(h, c.hover_seed), red().alpha(a.hover));
-                d = Zigzag { x0: 0.0, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, red().alpha(a.hover));
+                d = Zigzag { x0: c.wave, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, red().alpha(a.hover));
             }
         }
         Shape::Tab | Shape::Segment => {
@@ -417,9 +423,9 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
     // points are that room, and the drawing is about the box inside them.
     let side = if h.shape == Shape::Row { h.bleed.max(0.0) } else { 0.0 };
     let reach = Reach::of(if in_list { h.room } else { 0.0 }, if ui.ground() == Ground::Panel { h.room.max(0.0) } else { 0.0 });
-    // On a float an item's drawing reaches past the item, into the room its list leaves it there; a menu's band does
-    // by itself ([`Reach::of`]).
-    let floats = h.shape == Shape::Item && ui.ground() != Ground::Panel && !reach.past();
+    // On a float and on a dialog, where the words start near the left end, the drawing reaches past the item or the row,
+    // into the room its list leaves it there; a menu's band does by itself ([`Reach::of`]).
+    let floats = in_list && ui.ground() != Ground::Panel && !reach.past();
     let past = |most: f32| if floats { h.room.clamp(0.0, most) } else { 0.0 };
     let [left, right] = FLOATS.map(|most| side - past(most));
     let cut = Cut {
@@ -428,6 +434,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         hover_seed,
         focus_seed: key_seed(key),
         reach,
+        wave: if h.shape == Shape::Row && past(EDGE) > 0.0 { EDGE } else { 0.0 },
         plate: (h.shape == Shape::Tab && ui.ground() == Ground::Main).then_some(index),
     };
 
@@ -467,7 +474,8 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
             };
             // A list on a dialog has no such room: its rows give way at their right ends, so what's there stays put.
             let table = h.several;
-            let content = content.ml(-REACH).pl(REACH).mr(if table { -ROW_STEP } else { 0.0 }).grow(1.0).instant_changes();
+            let lead = if table { 0.0 } else { LEAD };
+            let content = content.ml(-REACH).pl(REACH + lead).mr(if table { -ROW_STEP } else { 0.0 }).grow(1.0).instant_changes();
             let place = rune::row().w_full().instant_changes().a11y_clip();
             let place = match content.key_ref() {
                 Some(key) => place.key(key.to_owned()),
@@ -486,7 +494,8 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         // A grid's row can't step, or it would reach over the next column. So the room its shard and its band's point show
         // in is there at rest too.
         Shape::Row => content.pl(GRID_ROOM).child(behind),
-        Shape::Item => content.child(behind), // The indicator slides between the segments as Phantom's does.
+        Shape::Item => content.child(behind),
+        // The indicator slides between the segments as Phantom's does.
         Shape::Segment if h.indicator => content.token_motion(ui.tokens().motion.control).child(behind),
         Shape::Segment => content.child(behind),
         // As large as its plate already.

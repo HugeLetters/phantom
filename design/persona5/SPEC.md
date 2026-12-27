@@ -371,7 +371,9 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 ### List
 
 - **Rows:** step right at random per row (7 points, never close to the row above): the torrent list, the Files list, and a
-  dialog's lists (Move to Folder…, a conflict's files), where what's at a row's right end stays in line. The App
+  dialog's lists (Move to Folder…, a conflict's files), where what's at a row's right end stays in line. On a dialog a
+  row's words start 14 points in, before its step, in line with the title's, and what marks the row (the band, the
+  zigzag, the shards) reaches 12 points past its left end and 9.5 past its right, on the dialog's grey. The App
   icon list is a grid, and keeps its columns: nothing steps there, and a row starts 22 points in at rest too, so the
   shard and the band's point show clear of the picture.
 - **Lines:** one thin grey line (`#333333`) between two rows of the torrent list and the Files list, which

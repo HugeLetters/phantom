@@ -498,7 +498,7 @@ mod tests {
                 let under = clip_convex(&shard, &paper);
                 let hidden = if under.len() < 3 { 0.0 } else { area(&under) / area(&shard) };
                 assert!(hidden < 0.1, "card {i}, {open} open: {hidden} of {shard:?} under {paper:?}");
-                let point = super::super::highlight::band(300.0, h, i as u32, 0.0)[0];
+                let point = super::super::highlight::band(300.0, h, i as u32, super::super::highlight::Reach::within(0.0))[0];
                 assert!(ends(&paper, 0).0 > point[0] + 8.0, "card {i}, {open} open: {point:?} by {paper:?}");
             }
         }

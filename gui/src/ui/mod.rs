@@ -244,14 +244,22 @@ impl Ui {
         ground::marked(ui.backdrop("status-bar", Backing::StatusBar, false, bar(&ui)), Ground::Panel)
     }
 
+    /// How far past a list's left and right edges a highlight may draw here: the look's
+    /// [`crate::style::Spacing::list_bleed`], and on a dialog, which has more room round its body than a panel
+    /// round its list, 12 points. 0 where the look leaves none.
+    pub fn list_reach(&self) -> f32 {
+        let bleed = self.spacing.list_bleed;
+        if bleed > 0.0 && self.ground == Ground::Secondary { bleed.max(self.spacing.s6) } else { bleed }
+    }
+
     /// `list`, a column of rows that clips them (a scroll viewport) and is as wide as its parent,
     /// its rows `pad` points in from its sides. Where the look leaves room past a list's edges
-    /// ([`crate::style::Spacing::list_bleed`]), it reaches that far past its parent each side, its
+    /// ([`Self::list_reach`]), it reaches that far past its parent each side, its
     /// rows padded as far in, so they stay where they were and nothing it clips cuts what a
     /// highlight draws past them ([`HighlightData::room`]). The room is outside the rows: the
     /// pointer over it is on none.
     pub fn list_room(&self, list: El, pad: f32) -> El {
-        let bleed = self.spacing.list_bleed;
+        let bleed = self.list_reach();
         if bleed > 0.0 { list.self_stretch().mx(-bleed).px(pad + bleed) } else { list.w_full() }
     }
 

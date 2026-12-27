@@ -108,8 +108,8 @@ pub struct HighlightData<'a> {
     /// 0 elsewhere.
     pub bleed: f32,
     /// How far past the box's left and right edges (inside `bleed`) a style may draw, as nothing
-    /// clips there ([`crate::style::Spacing::list_bleed`]): the room a table's row spans, or the
-    /// room the palette and the folder browser leave outside theirs, whose box, and so the
+    /// clips there ([`Ui::list_reach`]): the room a table's row spans, or the
+    /// room the palette and a dialog's list leave outside theirs, whose box, and so the
     /// pointer's reach, stays as the screen laid it out. 0 where the list's edges cut what's drawn
     /// past them.
     pub room: f32,
