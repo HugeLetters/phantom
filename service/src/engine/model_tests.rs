@@ -102,6 +102,14 @@ const MAGNET: &str = "magnet:?xt=urn:btih:00000000000000000000000000000000000000
 const MAGNET_HASH: &str = "00000000000000000000000000000000000000aa";
 /// How long a step may go on settling without a job landing.
 const SETTLE: Duration = Duration::from_secs(10);
+/// How long the actor may take over one message: only a hang takes it all. A save can take over a second on a loaded
+/// machine (#833), and a command can make nine.
+const HANGS: Duration = Duration::from_secs(60);
+
+/// What the actor `answers`, unless it hangs.
+async fn or_stuck<T>(answers: impl Future<Output = T>) -> T {
+    tokio::time::timeout(HANGS, answers).await.unwrap_or_else(|_| panic!("the actor is stuck: no answer in {HANGS:?}"))
+}
 
 /// What's at a file's path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -5444,24 +5452,32 @@ impl Sut {
 
     /// Runs a client call, which must be answered: what it waits for of the engine's jobs lands, and no more.
     fn call<T, E>(&self, call: impl Future<Output = Result<T, E>>) -> Result<T, E> {
-        let landing = async {
+        self.rt.block_on(async {
             let mut call = std::pin::pin!(call);
+            // SETTLE passes with nothing left to land, as in `land_all`: a loaded machine slows every save and job (#1401).
+            let (mut landed, mut idle) = (0, None);
             loop {
                 // Sent as it's polled, then handled: what's answered by then, nothing lands for.
                 if let Poll::Ready(answer) = std::future::poll_fn(|cx| Poll::Ready(call.as_mut().poll(cx))).await {
                     return answer;
                 }
-                let _ = self.engine().try_inspect(|_| ()).await;
+                let _ = or_stuck(self.engine().try_inspect(|_| ())).await;
                 if let Poll::Ready(answer) = std::future::poll_fn(|cx| Poll::Ready(call.as_mut().poll(cx))).await {
                     return answer;
                 }
-                match self.land().await {
-                    Ok(Landed::One(_)) => {}
-                    _ => tokio::time::sleep(Duration::from_millis(1)).await,
+                let came = or_stuck(self.land()).await;
+                if let Ok(Landed::One(_)) = came {
+                    (landed, idle) = (landed + 1, None);
+                    continue;
                 }
+                let since = *idle.get_or_insert_with(Instant::now);
+                assert!(
+                    since.elapsed() < SETTLE,
+                    "a command isn't answered, {landed} jobs landed for it and none in {SETTLE:?} since; the last tick: {came:?}"
+                );
+                tokio::time::sleep(Duration::from_millis(1)).await;
             }
-        };
-        self.rt.block_on(async { tokio::time::timeout(SETTLE, landing).await.expect("every command is answered") })
+        })
     }
 
     fn view(&self) -> View {

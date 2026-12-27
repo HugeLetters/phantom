@@ -5260,23 +5260,25 @@ async fn a_delete_waits_off_the_actor_for_a_change_to_its_files_under_way() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(touches.waiting(), "its check sets the file's length: held");
-    let soon = Duration::from_secs(2);
+    // The change is held till the end, so an actor that waits for it never answers: any bound tells that from a slow
+    // answer. Each command is saved with a full disk sync or more, over 1 s each on a loaded CI runner (#833, #1406).
     // What it wants saved, which touches it again: it was already.
-    let resumed = tokio::time::timeout(soon, engine.command(id, TorrentCommand::Resume)).await;
+    let resumed = tokio::time::timeout(STATUS_WITHIN, engine.command(id, TorrentCommand::Resume)).await;
     assert!(matches!(resumed, Ok(Ok(()))), "its own Resume is answered: {resumed:?}");
     let deleting = tokio::spawn(engine.sent(id, TorrentCommand::Delete).await);
-    assert!(tokio::time::timeout(soon, engine.inspect(|_| ())).await.is_ok(), "the actor goes on past the Delete");
+    let waits = move |a: &super::actor::Actor| a.factory.waits(&a.torrents[&id].record.info_hash);
+    until_actor(&engine, "the Delete waits for the change, and the actor goes on past it", waits).await;
 
-    assert!(tokio::time::timeout(soon, engine.listing()).await.is_ok(), "the list is answered");
-    let paused = tokio::time::timeout(soon, engine.command(other, TorrentCommand::Pause)).await;
+    assert!(tokio::time::timeout(STATUS_WITHIN, engine.listing()).await.is_ok(), "the list is answered");
+    let paused = tokio::time::timeout(STATUS_WITHIN, engine.command(other, TorrentCommand::Pause)).await;
     assert!(matches!(paused, Ok(Ok(()))), "a Pause is answered: {paused:?}");
     let priority = TorrentCommand::SetPriority { files: vec![0], priority: Priority::Off };
-    let set = tokio::time::timeout(soon, engine.command(other, priority)).await;
+    let set = tokio::time::timeout(STATUS_WITHIN, engine.command(other, priority)).await;
     assert!(matches!(set, Ok(Ok(()))), "a priority is answered: {set:?}");
     assert!(!deleting.is_finished(), "the Delete waits for the change under way");
 
     touches.hold(false);
-    tokio::time::timeout(Duration::from_secs(10), deleting).await.expect("answered").unwrap().unwrap();
+    tokio::time::timeout(STATUS_WITHIN, deleting).await.expect("answered").unwrap().unwrap();
     assert_eq!(top(&engine).await.map(|u| u.id()), Some(other), "the priority change came after the Delete (#1032)");
     engine.undo().await.unwrap();
     assert_eq!(top(&engine).await.map(|u| u.id()), Some(id));
