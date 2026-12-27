@@ -2,16 +2,18 @@
 //! (design/persona5/SPEC.md, Ground and window): nothing shows through where two rows meet, and the field is right
 //! from the first frame after a theme comes or goes.
 
-use rune::{Pixels, Runtime};
+use rune::{ElementInfo, Pixels, Runtime};
 
 use super::grounds::settings_window;
 use super::{FRAME, settle};
 use crate::model::settings::{SettingsWindow, themes};
 use crate::model::zoom::Step;
+use crate::platform::app_icon::Icons;
 use crate::scenes::SETTINGS;
 use crate::style::Style;
 use crate::style::phantom::PHANTOM;
 use crate::style::saved::{Name, SavedTheme};
+use crate::style::theme::Appearance;
 use crate::style::thieves::{THIEVES, palette};
 
 /// A window's size, its scale, and its zoom in steps from 100%.
@@ -236,4 +238,60 @@ fn a_theme_rows_chips_and_buttons_stay_within_the_card_at_200_percent() {
         }
     }
     assert!(out.is_empty(), "look, dark, window, Save as…: {out:#?}");
+}
+
+/// The App icon's row in every look, at 200 % zoom and at rest: the setting's name keeps its width, and the value
+/// beside it keeps off it by at least what it keeps off the picture; Choose… stays in the card. The value gives way,
+/// its name cut in the middle (#1549).
+#[test]
+fn the_app_icon_rows_name_keeps_its_gap_from_the_value_at_200_percent() {
+    let (_, set) = SETTINGS.iter().find(|(name, _)| *name == "settings-appearance").expect("the scene");
+    let one = |icon: &str| Some(Icons::One { icon: icon.to_owned() });
+    let pair = |dark: &str, light: &str| Some(Icons::Pair { dark: dark.to_owned(), light: light.to_owned() });
+    let choices = [
+        None,
+        one("memento-mori-dark-hour"),
+        pair("phantom-thief-alt-2", "sea-of-souls-dark-hour"),
+        pair("theme", "calling-card-alt-2"),
+        pair("dark-hour", "full-moon"),
+        one("file:/Users/me/Pictures/A moon over the sea of a very long night.png"),
+    ];
+    let mut out = Vec::new();
+    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+        for dark in [false, true] {
+            for (size, zoom) in [((480.0, 320.0), 0), ((640.0, 600.0), 5), ((760.0, 640.0), 5), ((960.0, 640.0), 0)] {
+                let mut rt = settings_window(*set, style);
+                rt.set_system_dark(dark);
+                show(&mut rt, (size, 2.0, zoom));
+                for choice in &choices {
+                    rt.update(|s, _| s.app_icon.choice = choice.clone());
+                    settle(&mut rt);
+                    let appearance = Appearance::of(dark);
+                    let natural = rt.state.looks().shown(appearance).ui.row_label_width("App icon");
+                    let elements = rt.elements();
+                    let find = |what: &str, found: &dyn Fn(&ElementInfo) -> bool| {
+                        elements.iter().find(|e| !e.exiting && found(e)).unwrap_or_else(|| panic!("no {what}")).rect
+                    };
+                    let keyed = |key: &str| find(key, &|e| e.key.as_deref() == Some(key));
+                    let [x, _, w, _] = find("the name", &|e| e.text.as_deref() == Some("App icon"));
+                    let [value_x, _, value_w, _] = keyed("app_icon-note");
+                    let pictures = elements
+                        .iter()
+                        .filter(|e| e.key.as_deref().is_some_and(|key| ["app-icon-preview-both", "app-icon-preview-light"].contains(&key)));
+                    let picture_x = pictures.map(|e| e.rect[0]).reduce(f32::min).expect("the picture");
+                    let [card_x, _, card_w, _] = keyed("app-icon-card");
+                    let [choose_x, _, choose_w, _] = keyed("app-icon-choose");
+                    let gap = picture_x - (value_x + value_w);
+                    let at = format!("{} dark {dark} {size:?} zoom {zoom} {choice:?}", style.id());
+                    if w < natural - 0.5 || value_x - (x + natural) < gap - 0.5 {
+                        out.push(format!("{at}: name {natural} in {w}, value {} after it, gap {gap}", value_x - (x + natural)));
+                    }
+                    if choose_x + choose_w > card_x + card_w + 0.5 {
+                        out.push(format!("{at}: Choose… ends {} of {}", choose_x + choose_w, card_x + card_w));
+                    }
+                }
+            }
+        }
+    }
+    assert!(out.is_empty(), "{out:#?}");
 }
