@@ -5,6 +5,9 @@
 
 use rune::Color;
 
+use super::super::icon::GhostColors;
+use super::super::setting::Rgb;
+
 fn hex(s: &str) -> Color {
     rune::color::hex(s).expect("a hex color")
 }
@@ -71,6 +74,11 @@ pub fn speed_up() -> Color {
 /// A shortcut hint's letters on their red chips, the error sign's "!", and the status bar's ghost.
 pub fn white() -> Color {
     hex(white_hex!())
+}
+
+/// Phantom's App icon where it follows the theme: an off-white ghost with black eyes on a red tile.
+pub fn icon_ghost() -> GhostColors {
+    GhostColors { tile: Rgb::of(red()), ghost: Rgb::of(paper()), eyes: Rgb::of(black()) }
 }
 
 /// The star the status bar's ghost holds up while peers can't connect, and a status that warns: its star and its word.

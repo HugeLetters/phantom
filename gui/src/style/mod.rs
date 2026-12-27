@@ -36,6 +36,7 @@ use crate::model::Phantom;
 use crate::platform::power::State;
 use crate::ui::{BlockOverrides, Blocks, Grounds, Tokens, Ui};
 pub use colors::Colors;
+use icon::GhostColors;
 use setting::{Resolved, Setting, Values};
 pub use spacing::{Sides, Spacing};
 
@@ -56,6 +57,11 @@ pub trait Style: Sync {
     /// The App icons it draws from settings of their own (#417); most draw none.
     fn icons(&self) -> &'static [icon::StyleIcon] {
         &[]
+    }
+    /// The colors it gives Phantom's ghost where that icon follows the theme (#1484), `resolved`
+    /// being what its settings come to. With none, the ghost can't follow it.
+    fn icon_ghost(&self, _resolved: &Resolved) -> Option<GhostColors> {
+        None
     }
 }
 
@@ -216,6 +222,8 @@ pub struct Look {
     pub screens: Screens,
     /// As [`Built::app_icon`].
     pub app_icon: &'static str,
+    /// As [`Style::icon_ghost`].
+    pub icon_ghost: Option<GhostColors>,
     /// As [`Built::resolved`].
     pub resolved: Resolved,
 }
@@ -241,7 +249,8 @@ impl Look {
             blocks,
             (built.motion, built.power_saving, built.pane_motion),
         );
-        Look { style: look.style.id(), ui, screens, app_icon: built.app_icon, resolved: built.resolved }
+        let icon_ghost = look.style.icon_ghost(&built.resolved);
+        Look { style: look.style.id(), ui, screens, app_icon: built.app_icon, icon_ghost, resolved: built.resolved }
     }
 }
 

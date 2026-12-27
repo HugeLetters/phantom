@@ -13,7 +13,8 @@ use rune_kit::Kit;
 
 #[cfg(test)]
 use super::Look;
-use super::setting::{Choice, Kind, Section, Setting, Show, Value, Values};
+use super::icon::GhostColors;
+use super::setting::{Choice, Kind, Resolved, Section, Setting, Show, Value, Values};
 use super::{Built, Colors, Motion, Spacing, Style, ThemeHalf};
 use crate::ui::Icon;
 
@@ -139,6 +140,13 @@ impl Style for Phantom {
 
     fn icons(&self) -> &'static [super::icon::StyleIcon] {
         &app_icon::ICONS
+    }
+
+    /// Neutral, never the Accent: a tile of its Background, its Text for the ghost, and eyes of the
+    /// tile's color, as if cut out of it.
+    fn icon_ghost(&self, resolved: &Resolved) -> Option<GhostColors> {
+        let tile = resolved.color("background")?;
+        Some(GhostColors { tile, ghost: resolved.color("text")?, eyes: tile })
     }
 }
 

@@ -319,14 +319,11 @@ impl AppIcon {
     /// icon at its Original draws none.
     fn drawings(tints: &IconSettings, looks: &Looks) -> Vec<(&'static str, Appearance, String)> {
         let mut drawn = Vec::new();
-        for style in crate::style::styles() {
-            for icon in style.icons() {
-                for half in Appearance::BOTH {
-                    let look = crate::style::icon::of_style(*style, looks.shown(half));
-                    let values = tints.get(icon.id).map(|h| h.get(half).clone()).unwrap_or_default();
-                    if let Some(svg) = (icon.draw)(&values, look, half) {
-                        drawn.push((icon.id, half, svg));
-                    }
+        for icon in crate::style::styles().iter().flat_map(|style| style.icons()) {
+            for half in Appearance::BOTH {
+                let values = tints.get(icon.id).map(|h| h.get(half).clone()).unwrap_or_default();
+                if let Some(svg) = (icon.draw)(&values, looks.shown(half), half) {
+                    drawn.push((icon.id, half, svg));
                 }
             }
         }

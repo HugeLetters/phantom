@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use super::Look;
 use super::setting::Rgb;
 use super::theme::Appearance;
-use super::{Look, Style};
 
 /// The key of every icon's settings in `gui.json`.
 pub const SETTING: &str = "app_icon_settings";
@@ -104,7 +104,7 @@ pub fn tint(settings: &IconSettings, icon: &str, half: Appearance, key: &str) ->
 pub fn stored(settings: &IconSettings) -> IconSettings {
     let mut kept = IconSettings::new();
     for (id, halves) in settings {
-        let Some((_, icon)) = find(id) else { continue };
+        let Some(icon) = find(id) else { continue };
         let keep = |values: &IconValues| -> IconValues {
             values
                 .iter()
@@ -125,21 +125,26 @@ pub struct StyleIcon {
     /// Its id in the icons' manifest.
     pub id: &'static str,
     pub settings: &'static [IconSetting],
-    /// The icon drawn with `values` in `half`, as an SVG; `None` for the shipped picture as it is.
-    /// `look` is the look `half` shows when it's this icon's style's: what Follow the look follows.
-    pub draw: fn(values: &IconValues, look: Option<&Look>, half: Appearance) -> Option<String>,
-    /// The color the setting `key` comes to with `values`, as its swatch shows it.
-    pub color: fn(key: &str, values: &IconValues, look: Option<&Look>, half: Appearance) -> Rgb,
+    /// Whether `look`'s style gives the icon colors, so Follow theme has something to follow.
+    pub follows: fn(look: &Look) -> bool,
+    /// The icon drawn with `values` in `half`, which shows `look`, as an SVG; `None` for the
+    /// shipped picture as it is.
+    pub draw: fn(values: &IconValues, look: &Look, half: Appearance) -> Option<String>,
+    /// The color the setting `key` comes to with `values` where `look` shows, as its swatch shows it.
+    pub color: fn(key: &str, values: &IconValues, look: &Look) -> Rgb,
 }
 
-/// The icon with settings that's `id`, and the style it's of.
-pub fn find(id: &str) -> Option<(&'static dyn Style, &'static StyleIcon)> {
-    super::styles().iter().find_map(|style| style.icons().iter().find(|icon| icon.id == id).map(|icon| (*style, icon)))
+/// What a style can color of Phantom's ghost, all of it or nothing ([`super::Style::icon_ghost`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GhostColors {
+    pub tile: Rgb,
+    pub ghost: Rgb,
+    pub eyes: Rgb,
 }
 
-/// `look` if it's `style`'s: what an icon of `style` follows in that half.
-pub fn of_style<'l>(style: &dyn Style, look: &'l Look) -> Option<&'l Look> {
-    (look.style == style.id()).then_some(look)
+/// The icon with settings that's `id`.
+pub fn find(id: &str) -> Option<&'static StyleIcon> {
+    super::styles().iter().flat_map(|style| style.icons()).find(|icon| icon.id == id)
 }
 
 #[cfg(test)]
