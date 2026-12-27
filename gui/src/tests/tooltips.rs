@@ -1,16 +1,24 @@
 //! Every tooltip (#351) is one look, Phantom's, drawn by Rune: the card Settings and the main
 //! window show on hover, in Dark and Light, whole (wrapped, never cut).
 
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::model::Phantom;
+use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::service::MemoryService;
+use crate::style::{Style, phantom::PHANTOM, thieves::THIEVES};
 use rune::Runtime;
 use rune::render::{Instance, KIND_GLYPH, KIND_RECT};
 
+use super::grounds::{main_window, settings_window, wrong_in};
 use super::window::tears;
 use super::{app_in, wait};
 
 const PATH: &str = "Tears of Steel (2012) Open Movie Project by the Blender Foundation, the 4K Remastered Edition, \
     in a folder with a name long enough that no single line of a small tooltip could ever hold it whole.mkv";
+
+const LOOKS: [&dyn Style; 2] = [&PHANTOM, &THIEVES];
 
 /// The tooltip's card, as drawn, once the pointer has rested on `key`: its text, its box (points)
 /// and its rectangle.
@@ -190,4 +198,66 @@ fn in_dark_a_tooltips_edge_is_fainter_than_the_notices_popovers_but_shows() {
 
 fn settle_popover(rt: &mut Runtime<Phantom>) {
     wait(rt, 0.6);
+}
+
+/// What a window shows of each element, all within it: the words, and whether they're whole (neither cut nor clipped).
+fn shown(elements: &[rune::ElementInfo]) -> Vec<(String, bool)> {
+    let mut shown: Vec<(String, bool)> = elements
+        .iter()
+        .map(|e| (e.text.clone().unwrap_or_default(), !e.text_cut && (e.text.is_none() || e.visible[2] >= e.rect[2] - 0.5)))
+        .collect();
+    for i in (0..elements.len()).rev() {
+        let Some(up) = elements[i].parent else { continue };
+        let (words, whole) = shown[i].clone();
+        shown[up].0.insert_str(0, &words);
+        shown[up].1 &= whole;
+    }
+    shown
+}
+
+/// Each tooltip of a window that says only what's on screen whole where it's shown, in `wrong`; how many say all of a
+/// text that's cut, in `cut`.
+fn repeats<S: 'static>(scene: &str, rt: &Runtime<S>, cut: &AtomicUsize, wrong: &mut BTreeSet<String>) {
+    let elements = rt.elements();
+    let shown = shown(&elements);
+    let plain = |words: &str| words.split_whitespace().collect::<String>().to_lowercase();
+    for (i, (words, whole)) in shown.iter().enumerate().filter(|(_, (words, _))| !words.trim().is_empty()) {
+        let mut at = Some(i);
+        while let Some(e) = at.map(|at| &elements[at]) {
+            // What Rune shows of it under the pointer: none of one that waits for its text to be cut.
+            let help = e.help.as_deref().filter(|_| !e.exiting && e.visible[2] > 0.0);
+            if let Some(help) = help.filter(|help| plain(help) == plain(words)) {
+                if *whole {
+                    wrong.insert(format!("{scene}: {help:?} on {}", e.path));
+                } else {
+                    cut.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            at = e.parent;
+        }
+    }
+}
+
+/// [`repeats`] nothing whole in any of `scenes`, in either look, and how many tooltips say what's cut in each.
+fn hold<W: 'static>(scenes: &'static [Scene<W>], open: fn(fn(&mut W), &'static dyn Style) -> Runtime<W>) -> [usize; 2] {
+    LOOKS.map(|style| {
+        let cut = AtomicUsize::new(0);
+        let wrong = wrong_in(scenes, open, style, |scene, rt, wrong| repeats(scene, rt, &cut, wrong));
+        assert!(wrong.is_empty(), "{} {}:\n{}", style.id(), wrong.len(), Vec::from_iter(wrong).join("\n"));
+        cut.into_inner()
+    })
+}
+
+/// A tooltip that only repeats a text shows only while the text is cut (gui/GUIDELINES.md): none in any scene, in
+/// either look, says what's whole on screen there, and those of cut texts are there.
+#[test]
+fn no_tooltip_of_the_main_window_repeats_a_text_that_is_whole() {
+    let cut = hold(MAIN, main_window);
+    assert!(cut.iter().all(|&cut| cut > 0), "{cut:?}");
+}
+
+/// Settings' neither.
+#[test]
+fn no_tooltip_of_settings_repeats_a_text_that_is_whole() {
+    hold(SETTINGS, settings_window);
 }

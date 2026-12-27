@@ -54,10 +54,10 @@ impl Ui {
         self.path_line(key, Some(sign), words)
     }
 
-    /// The line of a link, as tall as a path's and in its look, cut in its middle to `room`; whole on hover.
+    /// The line of a link, as tall as a path's and in its look, cut in its middle to `room`; whole on hover while it's cut.
     pub fn link(&self, key: &str, link: &str, room: f32) -> El {
-        let words = self.text(Role::Detail, link).cut(Cut::Middle).room(room).build();
-        self.path_line(key, None, words.key(key.to_owned()).help(link.to_owned()))
+        let words = self.text(Role::Detail, link).cut(Cut::Middle).room(room).whole_on_hover().build();
+        self.path_line(key, None, words.key(key.to_owned()))
     }
 
     /// The line of a path that isn't set, as tall as one that is: `what`, muted, no icon.
@@ -131,13 +131,13 @@ impl PathView<'_> {
         let icons = usize::from(self.changeable) as f32 * (ICON + ui.spacing.s3) + usize::from(drive) as f32 * (ICON + ui.spacing.s2);
         let words = ui.text(role, &shown).cut(Cut::Path).room(self.room.map(|room| room - icons));
         let ink = words.ink();
-        let words = words.build().key(self.key.clone()).help(whole);
+        let words = match self.note {
+            Some(note) => words.build().help(whole).help_row(note),
+            None => words.tip(whole).build(),
+        };
+        let words = words.key(self.key.clone());
         // In a cell, the whole cell shows the hover, as a table's text does.
         let words = if self.cell { words.w_full() } else { words };
-        let words = match self.note {
-            Some(note) => words.help_row(note),
-            None => words,
-        };
         // A volume: its drive glyph before its name, as the folder icon is before the path.
         let words = match drive {
             true => row()
