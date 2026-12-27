@@ -179,7 +179,8 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
         let bar = el().grow(1.0).min_w(0.0).h(BAR).child(filled(ui, d.key, was).pin(Some(0.0), Some(0.0), Some(0.0), None).h(BAR));
         row().gap(GAP).center_y().child(bar).child(block(ui, was)).instant_changes()
     };
-    if let Some(slot) = done::slot(ui, d.key, is_done, new, before) {
+    let done = done::now(ui, d.key, is_done, new);
+    if let Some(slot) = done.as_ref().and_then(|done| done.slot(ui, new, before)) {
         return slot;
     }
     let shutter = ui.local::<Shutter>(d.key);
@@ -189,6 +190,7 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     } else {
         shutter.borrow_mut().follow(d.status, new, || ui.clock())
     };
+    let old = matches!(changing, Some((_, k)) if k < 0.5);
     let (shown, open) = match changing {
         Some((old, k)) if k < 0.5 => (old, 1.0 - k * 2.0),
         Some((_, k)) => (new, k * 2.0 - 1.0),
@@ -198,7 +200,11 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     let top = whole * (1.0 - open) / 2.0;
     let window = el().pin(Some(-ENDS), Some(top), Some(-ENDS), None).h(whole * open);
     let window = if open < 1.0 { window.clip_rounded(0.0) } else { window };
-    let drawn = filled(ui, d.key, shown).pin(Some(ENDS), Some(ROOM - top), Some(ENDS), None).h(BAR);
+    let drawn = match &done {
+        Some(done) if !old => done.bar(),
+        _ => filled(ui, d.key, shown),
+    };
+    let drawn = drawn.pin(Some(ENDS), Some(ROOM - top), Some(ENDS), None).h(BAR);
     let bar = el().key("progress-bar").grow(1.0).min_w(0.0).h(whole).child(window.child(drawn));
     // The bar's value is the torrent's own, not what the shutter still shows.
     let bar = bar.role("progressbar");

@@ -83,7 +83,7 @@ const NEW_TORRENT_SIZE: u64 = 700 * MIB;
 const DOWNLOAD_SPEED: u64 = 20 * MIB;
 const SEED_SPEED: u64 = MIB;
 /// How long a check takes.
-const CHECK_SECS: f64 = 1.0;
+const CHECK_SECS: f64 = 30.0; // For the pictures of #1012.
 
 /// What the fake last published: the torrents, the watched ones' details, the ones still waiting for
 /// details, what Undo would undo, what was left, the default folder's trouble, the disk's room, and why

@@ -1,38 +1,37 @@
-//! Round 1 of a bar of Done's own (#1012): five prototypes, picked by `PHANTOM_DONE_BAR` in a debug build. 0 is
-//! today's, the Downloading bar full and still; `all` gives torrents 11, 13 to 21 the options 0 to 5. Throwaway.
+//! Round 2 of a bar of Done's own (#1012): prototypes, picked by `PHANTOM_DONE_BAR` (`1a` to `5b`) in a debug build;
+//! none is today's, the Downloading bar full and still. `all` gives torrents 11, 13 to 23 one each. Throwaway.
 //!
-//! Each is drawn over the bar's whole slot, its percent box included, from the time since the torrent became Done.
+//! 1 is drawn over the bar's slot in ransom letters. 3 and 5 are marks on the bar's own track, which changes with the
+//! shutter every status has; the mark then lands once.
 
-use rune::{Color as Paint, El, FillRule, Path, Shape, canvas_with, el, text};
+use rune::{Color as Paint, El, FillRule, Path, Shape, canvas_with, el};
 
 use super::super::palette::{black, paper, red};
-use super::super::shapes::{circle, clip_convex, inflate, inside, moved, turned};
-use super::{BLOCK, Drawing, FIRST, GAP, PAD, SLANT, face};
+use super::super::shapes::{inflate, moved, turned};
+use super::{BAR, BLOCK, Drawing, FIRST, GAP, PAD, SHUTTER, SLANT, face};
 use crate::ui::{Ground, Ui};
 
 type Points = Vec<[f32; 2]>;
 
-/// Which one `key`'s row shows: 0 for today's.
-pub fn option(key: &str) -> u8 {
+const OPTIONS: [&str; 7] = ["1a", "1b", "3a", "3b", "3c", "5a", "5b"];
+
+/// Which one `key`'s row shows: `None` for today's.
+fn option(key: &str) -> Option<&'static str> {
     static PICKED: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| std::env::var("PHANTOM_DONE_BAR").unwrap_or_default());
     if !cfg!(debug_assertions) {
-        return 0;
+        return None;
     }
     match PICKED.as_str() {
-        "all" => key.parse::<u8>().ok().and_then(|id| id.checked_sub(11)).map(|n| n / 2).filter(|n| *n <= 5).unwrap_or(0),
-        one => one.parse().unwrap_or(0),
+        "all" => {
+            key.parse::<usize>().ok().and_then(|id| id.checked_sub(11)).filter(|n| n % 2 == 0).and_then(|n| OPTIONS.get(n / 2).copied())
+        }
+        one => OPTIONS.into_iter().find(|o| *o == one),
     }
 }
 
 /// How long each takes to come, in seconds.
-fn length(option: u8) -> f64 {
-    match option {
-        1 => 0.56,
-        2 => 0.42,
-        3 => 0.44,
-        4 => 0.55,
-        _ => 0.50,
-    }
+fn length(option: &str) -> f64 {
+    if option.starts_with('1') { 0.5 } else { SHUTTER + 0.16 }
 }
 
 /// When a bar became Done, and what it showed before.
@@ -42,13 +41,15 @@ struct Came {
     from: Option<(Drawing, f64)>,
 }
 
-/// The slot of a row whose status is Done (`done`) or not, now drawn as `new`: `None` for a bar that's not
-/// Done's own. `old` draws the bar and the box it had.
-pub fn slot(ui: &Ui, key: &str, done: bool, new: Drawing, old: impl Fn(Drawing) -> El) -> Option<El> {
-    let option = option(key);
-    if option == 0 {
-        return None;
-    }
+/// What a Done row (`done`) draws: which option, what it had before while it's still changing, and the seconds since.
+pub struct Now {
+    option: &'static str,
+    going: Option<Drawing>,
+    t: f32,
+}
+
+pub fn now(ui: &Ui, key: &str, done: bool, new: Drawing) -> Option<Now> {
+    let option = option(key)?;
     let came = ui.local::<Came>(&format!("{key}\u{0}done"));
     let mut came = came.borrow_mut();
     let was = came.last.replace((new, done));
@@ -68,63 +69,42 @@ pub fn slot(ui: &Ui, key: &str, done: bool, new: Drawing, old: impl Fn(Drawing) 
     if going.is_none() {
         came.from = None;
     }
-    let t = going.map_or(99.0, |(_, t)| t);
-    let chosen = ui.ground() == Ground::Chosen;
-    let boxed = (rune::text::measure("100%", &[], face(), None).0 + 2.0 * PAD + SLANT).ceil();
-    let drawn = canvas_with(move |[w, _], _| {
-        let s = Shape::new();
-        let b = w - boxed - GAP;
-        match option {
-            1 => taken(s, t, chosen, w),
-            2 => slashed(s, t, chosen, b),
-            3 => line(s, t, chosen, b),
-            4 => star(s, t, chosen, w),
-            _ => card(s, t, chosen, w),
-        }
-    })
-    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-    .inert()
-    .a11y_hidden();
-    let mut slot = el().key("done-bar").w_full().h(BLOCK).instant_changes();
-    // What was there, on its way out under the new one.
-    if let Some((was, t)) = going {
-        let (from, open) = leaving(option, t);
-        if open > 0.0 {
-            let (room, ends) = (6.0, 16.0);
-            let whole = BLOCK + 2.0 * room;
-            let top = whole * (1.0 - open) / 2.0;
-            let left = from - ends;
-            let window = el().pin(Some(left), Some(top - room), Some(-ends), None).h(whole * open).clip_rounded(0.0);
-            slot = slot.child(window.child(old(was).pin(Some(-left), Some(room - top), Some(ends), None).h(BLOCK)));
-        }
-    }
-    slot = slot.child(drawn);
-    // The number, where one is left.
-    let number = match option {
-        2 => return Some(slot.child(super::block(ui, new).pin(None, Some(0.0), Some(0.0), None))),
-        3 if t >= SHUT => Some(paper()),
-        5 if t >= SHUT + 0.06 => Some(paper()),
-        _ => None,
-    };
-    if let Some(ink) = number {
-        let words = text("100%").font(face()).color(ink).motion(rune::Spring::NONE);
-        slot = slot.child(el().center().size(boxed, BLOCK).pin(None, Some(0.0), Some(0.0), None).child(words));
-    }
-    Some(slot)
+    Some(Now { option, going: going.map(|g| g.0), t: going.map_or(99.0, |g| g.1) })
 }
 
-/// How long the old bar takes to shut, where it does.
-const SHUT: f32 = 0.14;
+impl Now {
+    /// The whole slot, where the option covers more than the track. `old` draws the bar and the box it had.
+    pub fn slot(&self, ui: &Ui, new: Drawing, old: impl Fn(Drawing) -> El) -> Option<El> {
+        let whole = match self.option {
+            "1a" => true,
+            "1b" => false,
+            _ => return None,
+        };
+        let (t, chosen) = (self.t, ui.ground() == Ground::Chosen);
+        let boxed = (rune::text::measure("100%", &[], face(), None).0 + 2.0 * PAD + SLANT).ceil();
+        let drawn = canvas_with(move |[w, _], _| if whole { over(t, chosen, w, true) } else { over(t, chosen, w - boxed - GAP, false) })
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .inert()
+            .a11y_hidden();
+        let mut slot = el().key("done-bar").w_full().h(BLOCK).instant_changes();
+        // What was there goes as each scrap covers its part.
+        if let Some(was) = self.going {
+            let (room, ends) = (6.0, 16.0);
+            let from = ((t - 0.08) / 0.07).max(0.0) * if whole { 29.0 } else { 18.0 };
+            let left = from - ends;
+            let window = el().pin(Some(left), Some(-room), Some(-ends), None).h(BLOCK + 2.0 * room).clip_rounded(0.0);
+            slot = slot.child(window.child(old(was).pin(Some(-left), Some(room), Some(ends), None).h(BLOCK)));
+        }
+        if !whole {
+            slot = slot.child(super::block(ui, new).pin(None, Some(0.0), Some(0.0), None));
+        }
+        Some(slot.child(drawn))
+    }
 
-/// Where the old bar and its box still show from, and how far open they are, at `t`.
-fn leaving(option: u8, t: f32) -> (f32, f32) {
-    match option {
-        // Each scrap covers its part as it lands.
-        1 => (((t - 0.08) / 0.36).max(0.0) * 150.0, 1.0),
-        // The blade uncovers the new one behind it.
-        2 => (if t < 0.12 { t / 0.12 * 90.0 } else { 999.0 }, 1.0),
-        4 => (if t < FLIGHT { ease(t / FLIGHT) * 150.0 } else { 999.0 }, 1.0),
-        _ => (0.0, 1.0 - t / SHUT),
+    /// The bar alone, as Paused's and Fetching's are: the black track on its shadow, and one mark on it.
+    pub fn bar(&self) -> El {
+        let (option, t) = (self.option, self.t);
+        canvas_with(move |[w, _], _| mark(option, t, w)).inert()
     }
 }
 
@@ -166,37 +146,19 @@ fn five([x, y]: [f32; 2], r: f32, a: f32) -> Points {
         .collect()
 }
 
-// 1: TAKEN!, cut out letter by letter.
+// 1: OVER!, cut out letter by letter.
 
 /// The letters, cut by hand on a box 10 wide and 14 tall: outlines, holes among them.
-fn letters() -> [(f32, Vec<Points>); 6] {
-    let bang = vec![vec![[0.2, 0.0], [4.6, 0.0], [3.7, 9.0], [1.1, 9.0]], vec![[1.0, 10.6], [3.9, 10.6], [3.7, 14.0], [0.8, 14.0]]];
+fn letters() -> [(f32, Vec<Points>); 5] {
     [
-        (10.0, vec![vec![[0.0, 0.3], [10.0, 0.0], [10.0, 4.0], [6.9, 4.1], [6.6, 14.0], [3.1, 14.0], [3.4, 4.2], [0.0, 4.4]]]),
         (
             10.0,
             vec![
-                vec![[3.0, 0.0], [7.2, 0.0], [10.0, 14.0], [6.6, 14.0], [6.2, 11.3], [3.8, 11.3], [3.3, 14.0], [0.0, 14.0]],
-                vec![[4.3, 8.3], [5.8, 8.3], [5.1, 3.8]],
+                vec![[2.8, 0.0], [7.4, 0.2], [10.0, 3.0], [10.0, 11.0], [7.2, 14.0], [2.6, 14.0], [0.0, 11.2], [0.0, 2.8]],
+                vec![[4.0, 3.0], [6.1, 3.0], [7.0, 4.2], [7.0, 9.9], [6.0, 11.0], [3.9, 11.0], [3.0, 9.8], [3.0, 4.1]],
             ],
         ),
-        (
-            10.4,
-            vec![vec![
-                [0.0, 0.0],
-                [3.4, 0.0],
-                [3.4, 5.0],
-                [6.4, 0.0],
-                [10.2, 0.0],
-                [6.6, 6.6],
-                [10.4, 14.0],
-                [6.5, 14.0],
-                [4.1, 9.2],
-                [3.4, 10.2],
-                [3.4, 14.0],
-                [0.0, 14.0],
-            ]],
-        ),
+        (10.4, vec![vec![[0.0, 0.0], [3.6, 0.0], [5.3, 8.2], [6.9, 0.0], [10.4, 0.0], [7.2, 14.0], [3.3, 14.0]]]),
         (
             9.4,
             vec![vec![
@@ -215,148 +177,80 @@ fn letters() -> [(f32, Vec<Points>); 6] {
             ]],
         ),
         (
-            10.0,
-            vec![vec![
-                [0.0, 0.0],
-                [3.4, 0.0],
-                [6.6, 7.0],
-                [6.6, 0.0],
-                [10.0, 0.0],
-                [10.0, 14.0],
-                [6.8, 14.0],
-                [3.4, 6.8],
-                [3.4, 14.0],
-                [0.0, 14.0],
-            ]],
+            10.2,
+            vec![
+                vec![[0.0, 0.0], [7.4, 0.0], [9.7, 2.0], [9.7, 7.2], [7.7, 9.2], [3.4, 9.2], [3.4, 14.0], [0.0, 14.0]],
+                vec![[3.4, 3.1], [5.8, 3.1], [6.4, 3.7], [6.4, 5.5], [5.8, 6.2], [3.4, 6.2]],
+            ],
         ),
-        (4.6, bang),
+        (4.6, vec![vec![[0.2, 0.0], [4.6, 0.0], [3.7, 9.0], [1.1, 9.0]], vec![[1.0, 10.6], [3.9, 10.6], [3.7, 14.0], [0.8, 14.0]]]),
     ]
 }
 
-fn taken(mut s: Shape, t: f32, chosen: bool, w: f32) -> Shape {
+/// The scraps over `w` points: `whole` as large as the row lets them, else no wider than the bar.
+fn over(t: f32, chosen: bool, w: f32, whole: bool) -> Shape {
     let red = if chosen { black() } else { red() };
-    // Each scrap: where its middle is along the slot, how wide and tall, how far up, its turn, its colors.
-    let scraps: [(f32, f32, f32, f32, f32, Paint, Paint); 6] = [
-        (0.075, 27.0, 20.0, 0.2, -0.07, paper(), black()),
-        (0.255, 24.0, 18.5, -0.8, 0.06, red, paper()),
-        (0.430, 26.0, 20.0, 0.9, -0.05, paper(), if chosen { black() } else { red }),
-        (0.605, 23.0, 18.0, -1.0, 0.08, red, paper()),
-        (0.775, 26.0, 20.5, 0.3, -0.06, paper(), black()),
-        (0.925, 16.0, 21.0, -0.4, 0.10, red, paper()),
-    ];
+    let third = if chosen { black() } else { red };
+    // Each scrap: where its middle is along the slot, how wide (a part of it) and tall, how far up, its turn, its colors.
+    let scraps: [(f32, f32, f32, f32, f32, Paint, Paint); 5] = if whole {
+        [
+            (0.095, 0.208, 20.0, 0.2, -0.06, paper(), black()),
+            (0.310, 0.206, 18.5, -0.8, 0.05, red, paper()),
+            (0.522, 0.206, 20.0, 0.8, -0.05, paper(), third),
+            (0.734, 0.206, 18.5, -0.8, 0.06, red, paper()),
+            (0.918, 0.130, 21.0, 0.0, -0.07, paper(), black()),
+        ]
+    } else {
+        [
+            (0.1035, 0.205, 17.5, 0.2, -0.05, paper(), black()),
+            (0.316, 0.205, 16.5, -0.5, 0.04, red, paper()),
+            (0.5285, 0.205, 17.5, 0.5, -0.04, paper(), third),
+            (0.741, 0.205, 16.5, -0.5, 0.05, red, paper()),
+            (0.923, 0.140, 18.0, 0.0, -0.05, paper(), black()),
+        ]
+    };
+    let edge = if whole { 3.6 } else { 2.0 };
+    let mut s = Shape::new();
     for (k, ((at, wide, tall, up, turn, ground, ink), (across, outlines))) in scraps.into_iter().zip(letters()).enumerate() {
         let since = t - 0.07 * k as f32;
         if since < 0.0 {
             continue;
         }
-        let size = slam(since, 2.0);
-        let c = [at * w, BLOCK / 2.0 + up];
-        let lean = 2.0 - (k % 3) as f32;
+        // The small ones reach as far as the slanted track does.
+        let (from, span) = if whole { (0.0, w) } else { (-5.0, w + 9.0) };
+        let wide = wide * span;
+        let size = slam(since, if whole { 1.9 } else { 1.6 });
+        let c = [from + at * span, BLOCK / 2.0 + up];
+        let lean = 1.6 - (k % 3) as f32 * 0.8;
         let cut = vec![
             [c[0] - wide / 2.0 + lean, c[1] - tall / 2.0],
-            [c[0] + wide / 2.0 + 1.0, c[1] - tall / 2.0 + 0.8],
+            [c[0] + wide / 2.0 + 0.8, c[1] - tall / 2.0 + 0.7],
             [c[0] + wide / 2.0 - lean, c[1] + tall / 2.0],
-            [c[0] - wide / 2.0 - 1.0, c[1] + tall / 2.0 - 0.9],
+            [c[0] - wide / 2.0 - 0.8, c[1] + tall / 2.0 - 0.7],
         ];
         let place = |q: &[[f32; 2]]| scaled(&turned(q, turn, c[0], c[1]), size, c);
-        s = put(s, &place(&inflate(&cut, if chosen { 0.6 } else { 1.3 })), black());
+        s = put(s, &place(&inflate(&cut, if chosen { 0.6 } else { 1.1 })), black());
         s = put(s, &place(&cut), ground);
-        let (sx, sy) = ((wide - 7.5) / 10.0 * if k == 5 { 1.6 } else { 1.0 }, (tall - 5.0) / 14.0);
+        let bang = k == 4;
+        let sx = if bang { (wide - 2.0 * edge) / 6.6 } else { (wide - 2.0 * edge) / 10.4 };
+        let sy = (tall - if whole { 5.0 } else { 4.2 }) / 14.0;
         let letter: Vec<Points> = outlines
             .iter()
             .map(|q| place(&q.iter().map(|p| [c[0] + (p[0] - across / 2.0) * sx, c[1] + (p[1] - 7.0) * sy]).collect::<Points>()))
             .collect();
         s = holed(s, &letter, ink);
+        // R's leg on its own: with it the outline is too hollow to fill cleanly.
+        if k == 3 {
+            let leg = [[4.4, 8.6], [8.0, 8.6], [10.4, 14.0], [6.7, 14.0]];
+            s = put(s, &place(&leg.map(|p| [c[0] + (p[0] - across / 2.0) * sx, c[1] + (p[1] - 7.0) * sy])), ink);
+        }
     }
     s
 }
 
-// 2: cut in two.
+// 3 and 5: one mark on the bar's own track.
 
-fn slashed(mut s: Shape, t: f32, chosen: bool, b: f32) -> Shape {
-    let (top, h) = ((BLOCK - 12.0) / 2.0, 12.0);
-    // Its foot stands in, so the half that slips left stays in its cell.
-    let track: Points = vec![[4.5, top], [b + 5.0, top], [b + 0.5, top + h], [-3.0, top + h]];
-    let fill = if chosen { black() } else { red() };
-    let flown = (t / 0.12).min(1.0);
-    // The halves slip apart once the blade is through.
-    let apart = if t < 0.12 { 0.0 } else { 1.0 + 0.5 * (1.0 - ease((t - 0.12) / 0.2)) * f32::from(u8::from(t < 0.32)) };
-    let x = b * 0.56;
-    let far = 400.0;
-    // The cut's line leans, wider than the bar's ends do.
-    let (up, down) = ([x + 13.0, -6.0], [x - 13.0, BLOCK + 6.0]);
-    let left = [up, down, [-far, BLOCK + 6.0], [-far, -6.0]];
-    let right = [up, [far, -6.0], [far, BLOCK + 6.0], down];
-    let shown = [[-far, -far], [flown * (b + 30.0) - 9.0, -far], [flown * (b + 30.0) - 9.0, far], [-far, far]];
-    for (side, dx, dy) in [(left, -4.0, 2.2), (right, 1.6, -2.2)] {
-        let half = clip_convex(&clip_convex(&track, &side), &shown);
-        let half = moved(&half, dx * apart, dy * apart);
-        s = put(s, &moved(&half, 2.2, 2.4), paper());
-        s = put(s, &half, fill);
-    }
-    // The blade: a long sliver of paper, left in the cut.
-    if t >= 0.06 {
-        let long = ease((t - 0.06) / 0.1);
-        let c = [x + 0.6, BLOCK / 2.0];
-        let blade = [[x + 16.5, -6.5], [x + 1.9, 9.6], [x - 15.0, BLOCK + 6.0], [x - 1.0, 7.4]];
-        let blade: Points = blade.iter().map(|p| [c[0] + (p[0] - c[0]) * long, c[1] + (p[1] - c[1]) * long]).collect();
-        s = put(s, &inflate(&blade, 0.9), if chosen { red() } else { black() });
-        s = put(s, &blade, paper());
-    }
-    s
-}
-
-// 3: the bar shut to its line.
-
-fn line(mut s: Shape, t: f32, chosen: bool, b: f32) -> Shape {
-    let y = BLOCK / 2.0;
-    let k = ease((t - SHUT * 0.6) / 0.1);
-    if k <= 0.0 {
-        return s;
-    }
-    s = put(s, &[[-6.0, y + 1.8], [-3.0, y - 0.4], [b - 4.0, y - 0.6], [b - 4.0, y + 0.6]], paper().alpha(k));
-    let on = t - SHUT - 0.06;
-    if on > 0.0 {
-        let c = [b - 3.0, y];
-        let star = five(c, 7.0 * slam(on, 2.4), -0.2 + 2.0 * (1.0 - ease(on / 0.2)));
-        s = put(s, &inflate(&star, 1.8), if chosen { red() } else { black() });
-        s = put(s, &star, if chosen { black() } else { red() });
-    }
-    s
-}
-
-// 4: a shooting star, landed where the number was.
-
-const FLIGHT: f32 = 0.2;
-
-fn star(mut s: Shape, t: f32, chosen: bool, w: f32) -> Shape {
-    let red = if chosen { black() } else { red() };
-    let y = BLOCK / 2.0;
-    let k = ease(t / FLIGHT);
-    let c = [(w - 17.0) * k, y];
-    // Its tail, thin where it came from.
-    let tail = |from: f32, y0: f32, a: f32, z: f32| vec![[from.min(c[0]), y0], [c[0], y + a], [c[0], y + z]];
-    s = put(s, &tail(-7.0, y + 5.0, -6.0, 5.5), red);
-    s = put(s, &tail(10.0, y + 7.2, 6.4, 8.8), paper());
-    s = put(s, &tail(34.0, y - 1.8, -9.0, -7.2), paper());
-    // Cuts across it, closer toward its thin end.
-    let ground = if chosen { super::red() } else { black() };
-    for x in [14.0, 24.0, 37.0, 54.0].into_iter().filter(|x| *x < c[0] - 14.0) {
-        s = put(s, &[[x + 6.0, y - 7.0], [x + 8.6, y - 7.0], [x + 2.2, y + 5.9], [x - 0.4, y + 5.9]], ground);
-    }
-    let landed = t - FLIGHT;
-    let size = if landed < 0.0 { 0.8 } else { slam(landed, 1.55) };
-    let a = -0.22 - 4.0 * (1.0 - ease(t / (FLIGHT + 0.1)));
-    s = put(s, &inflate(&five(c, 14.6 * size, a), 1.8), ground);
-    s = put(s, &five(c, 14.6 * size, a), paper());
-    s = put(s, &five(c, 10.0 * size, a), black());
-    s = put(s, &five(c, 6.8 * size, a), if chosen { super::red() } else { red });
-    s
-}
-
-// 5: a calling card, stamped with the mask.
-
-/// The app icon's mask, on its 1024 grid, and its eyes.
+/// The app icon's mask, on its 1024 grid, and its eyes, a little larger than there.
 const MASK: [[f32; 2]; 10] = [
     [514.0, 420.0],
     [470.0, 398.0],
@@ -369,42 +263,54 @@ const MASK: [[f32; 2]; 10] = [
     [814.0, 344.0],
     [558.0, 398.0],
 ];
-const EYES: [[[f32; 2]; 3]; 2] = [[[318.0, 418.0], [471.0, 441.0], [422.0, 481.0]], [[710.0, 418.0], [557.0, 441.0], [606.0, 481.0]]];
+const EYES: [[[f32; 2]; 3]; 2] = [[[312.0, 408.0], [474.0, 436.0], [420.0, 484.0]], [[716.0, 408.0], [554.0, 436.0], [608.0, 484.0]]];
 
-fn card(mut s: Shape, t: f32, chosen: bool, w: f32) -> Shape {
-    let y = BLOCK / 2.0;
-    let open = ease((t - SHUT) / 0.1);
-    if open <= 0.0 {
-        return s;
-    }
-    let stamped = t - SHUT - 0.1;
-    // It gives under the stamp.
-    let dip = if (0.06..0.2).contains(&stamped) { 1.6 * (1.0 - (stamped - 0.06) / 0.14) } else { 0.0 };
-    let flat = |q: &[[f32; 2]]| -> Points { q.iter().map(|p| [p[0], y + (p[1] - y) * open + dip]).collect() };
-    let cut: Points = vec![[1.0, 0.4], [w - 0.5, -1.2], [w - 5.0, BLOCK + 0.6], [-4.0, BLOCK + 0.2]];
-    let (ground, dots) = if chosen { (black(), super::red()) } else { (red(), black()) };
-    s = put(s, &flat(&inflate(&cut, 1.8)), paper());
-    s = put(s, &flat(&cut), ground);
-    let within = inflate(&cut, -0.4);
-    for j in 0..5 {
-        for i in 0..34 {
-            let p = [w * 0.62 - i as f32 * 4.0 - if j % 2 == 0 { 0.0 } else { 2.0 }, 2.1 + j as f32 * 3.2];
-            let r = 0.25 + 1.75 * (1.0 - (p[0] + 8.0) / (w * 0.62 + 8.0));
-            if inside(&within, p) && inside(&within, [p[0] - r, p[1]]) {
-                s = s.fill(flat(&circle(p[0], p[1], r)), dots);
+fn mask(s: Shape, c: [f32; 2], tall: f32, size: f32, ink: Paint, eyes: Paint) -> Shape {
+    let up = tall / 163.0 * size;
+    let set = |q: &[[f32; 2]]| -> Points { q.iter().map(|p| [c[0] + (p[0] - 514.0) * up * 0.86, c[1] + (p[1] - 425.5) * up]).collect() };
+    let s = put(s, &set(&MASK), ink);
+    EYES.iter().fold(s, |s, eye| put(s, &set(eye), eyes))
+}
+
+fn mark(option: &str, t: f32, w: f32) -> Shape {
+    let (h, y) = (BAR, BAR / 2.0);
+    let track = [[0.5, 0.0], [w + 5.0, 0.0], [w + 0.5, h], [-9.0, h]];
+    let mut s = put(put(Shape::new(), &moved(&track, 2.5, 2.5), paper()), &track, black());
+    // The line comes with the shutter's opening, then the mark settles once.
+    let drawn = ease((t - 0.18) / 0.16);
+    let on = t - 0.28;
+    let settle = 1.0 + 0.35 * (1.0 - ease(on / 0.16));
+    // A line from `a` to `b`, `thick`, its ends as slanted as the track's.
+    let line = |a: f32, b: f32, thick: f32| -> Points {
+        let (k, z) = (0.6 * thick / 2.0, thick / 2.0);
+        vec![[a + k, y - z], [b + k, y - z], [b - k, y + z], [a - k, y + z]]
+    };
+    let to = |a: f32, b: f32| a + (b - a) * drawn;
+    match option {
+        "3a" | "3b" => {
+            let c = [w - 5.5, y + 0.4];
+            let (a, b) = (1.5, w - 14.5);
+            if drawn > 0.0 {
+                s = put(s, &line(a, to(a, b), 2.0), paper());
+            }
+            if on > 0.0 {
+                s = put(s, &five(c, 5.9 * settle, 0.0), if option == "3a" { red() } else { paper() });
             }
         }
-    }
-    if stamped > 0.0 {
-        let c = [45.0, y + 0.6];
-        let k = 0.072 * slam(stamped, 2.6);
-        let set = |q: &[[f32; 2]]| -> Points {
-            let q: Points = q.iter().map(|p| [c[0] + (p[0] - 514.0) * k, c[1] + dip + (p[1] - 430.0) * k * 1.25]).collect();
-            turned(&q, -0.13, c[0], c[1])
-        };
-        s = put(s, &inflate(&set(&MASK), 2.0), paper());
-        s = put(s, &set(&MASK), black());
-        s = EYES.iter().fold(s, |s, eye| put(s, &set(eye), paper()));
+        "3c" => {
+            let c = [w / 2.0 - 1.0, y + 0.4];
+            if drawn > 0.0 {
+                s = put(s, &line(to(c[0] - 9.0, 1.5), c[0] - 9.0, 2.0), paper());
+                s = put(s, &line(c[0] + 9.0, to(c[0] + 9.0, w - 3.5), 2.0), paper());
+            }
+            if on > 0.0 {
+                s = put(s, &five(c, 5.9 * settle, 0.0), paper());
+            }
+        }
+        "5a" | "5b" if on > 0.0 => {
+            s = mask(s, [w / 2.0 - 1.0, y], 9.6, settle, if option == "5a" { paper() } else { red() }, black());
+        }
+        _ => {}
     }
     s
 }
