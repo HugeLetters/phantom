@@ -1658,6 +1658,20 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::choose_icons(s);
         in_thieves(&s.looks);
     }),
+    // Twelve saved themes, their halves light, dark and in the person's own colors: one in use whole, one by its Dark half
+    // alone (#1503).
+    ("thieves-settings-chips", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_thieves(&s.looks);
+        s.saved.set(many_themes(s.looks.borrow().theme()));
+    }),
+    // The App icon's sheet with one icon in both halves: its row is chosen, on the style's red, and its ◐ in use.
+    ("thieves-settings-icons-one", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        s.app_icon.choice = Some(platform::app_icon::Icons::One { icon: "full-moon".into() });
+        model::settings::choose_icons(s);
+        in_thieves(&s.looks);
+    }),
     // Two saved themes, the active one one of them.
     ("settings-presets", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
@@ -2475,6 +2489,29 @@ fn thieves_themes(s: &mut SettingsWindow, count: usize) {
     s.saved.set(
         saved.map(|(name, theme)| saved::SavedTheme { name: saved::Name::parse(name).expect("a name"), theme: theme.clone() }).collect(),
     );
+}
+
+/// Twelve saved themes, `own` the first of them and the second with its Dark half alone.
+fn many_themes(own: &Theme) -> Vec<saved::SavedTheme> {
+    let fresh = Theme::fresh();
+    let tinted = |half: &style::ThemeHalf, background: &str| {
+        let mut half = half.clone();
+        half.settings.set("background", style::setting::Value::Color(style::setting::Rgb::parse(background, style::setting::Space::Srgb)));
+        half
+    };
+    let (navy, sand) = (tinted(&fresh.dark, "#10264d"), tinted(&fresh.light, "#f3dfb8"));
+    let first = [
+        ("Midnight show", own.clone()),
+        ("Phantom Thieves at night", Theme { light: fresh.light.clone(), dark: own.dark.clone() }),
+        ("System", fresh.clone()),
+        ("Night", Theme { light: fresh.dark.clone(), dark: fresh.dark.clone() }),
+        ("Day", Theme { light: fresh.light.clone(), dark: fresh.light.clone() }),
+        ("Upside down", Theme { light: fresh.dark.clone(), dark: fresh.light.clone() }),
+        ("Sand and sea", Theme { light: sand, dark: navy }),
+    ];
+    let more = (1..=5).map(|i| (format!("Evening {i}"), fresh.clone()));
+    let all = first.into_iter().map(|(name, theme)| (name.to_owned(), theme)).chain(more);
+    all.map(|(name, theme)| saved::SavedTheme { name: saved::Name::parse(&name).expect("a name"), theme }).collect()
 }
 
 /// Phantom Thieves in both halves (#1012).

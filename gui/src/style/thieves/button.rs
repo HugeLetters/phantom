@@ -14,7 +14,8 @@
 //!   press that turns the button off (Add, taking the link) shows as any press, its wipe going back
 //!   out as it greys.
 //!
-//! A button whose content is an icon is [`super::icon_button`]'s, drawn from this file's pieces.
+//! A button whose content is an icon is [`super::icon_button`]'s, and one whose content is a picture [`super::chip`]'s,
+//! drawn from this file's pieces.
 //!
 //! A small button is the same slab at 80% ([`Size::Small`]). A quiet one ([`Emphasis::Quiet`]) is
 //! only its letters, turning red over the list's red zigzag on hover; focused, a cyan tape cut on
@@ -123,6 +124,9 @@ pub fn idle(key: &str, w: f32, h: f32) -> (Vec<[f32; 2]>, Leaned) {
     (slab, hit)
 }
 
+/// How much a button swells under the pointer.
+const SWELL: f32 = 0.064;
+
 /// The slab's rim, out from its face.
 pub(super) const RIM: f32 = 2.0;
 
@@ -130,6 +134,9 @@ pub(super) const RIM: f32 = 2.0;
 pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if let Some(open) = b.opens {
         return super::popup_button::draw(ui, b, wiring, open);
+    }
+    if let Some(picture) = b.picture {
+        return super::chip::draw(ui, b, wiring, picture);
     }
     if let Some(glyph) = b.icon {
         return super::icon_button::draw(ui, b, wiring, glyph);
@@ -321,15 +328,31 @@ pub(super) fn wired(
     wiring: &ButtonWiring,
     amounts: Amounts,
     seed: u32,
+    areas: [Leaned; 2],
+    size: [f32; 2],
+    picture: El,
+) -> El {
+    posed(ui, b, wiring, amounts, seed, areas, size, SWELL, picture)
+}
+
+/// [`wired`], swelling by `swell` as the hover comes in.
+#[allow(clippy::too_many_arguments, reason = "the slab's box, its area, its swell and what's drawn in it")]
+pub(super) fn posed(
+    ui: &Ui,
+    b: &ButtonData,
+    wiring: &ButtonWiring,
+    amounts: Amounts,
+    seed: u32,
     [hit, past]: [Leaned; 2],
     [w, h]: [f32; 2],
+    swell: f32,
     picture: El,
 ) -> El {
     let Amounts { hov, prs, foc, at_once, .. } = amounts;
     // The pose: swollen and tilted as the hover comes in, a little swollen while focused, shrunk and
     // tilting less while pressed.
     let e = hov.max(0.0);
-    let mut scale = 1.0 + 0.064 * e + 0.03 * foc * (1.0 - e.min(1.0));
+    let mut scale = 1.0 + swell * e + 0.03 * foc * (1.0 - e.min(1.0));
     let mut turn = tilt(seed, 0.032, 0.088) * e;
     // The pose before the press: the shape that takes the pointer past the idle one.
     let reach_pose = (scale, turn);
@@ -427,7 +450,7 @@ fn hatch([x0, x1]: [f32; 2], w: f32, h: f32, k: f32) -> Vec<Vec<[f32; 2]>> {
 /// Where the press's wipe stands at `prs`, from the right, and where it ends. It starts and ends
 /// past the rim, whose loose corners reach past the `w`-wide box, so no sliver of it is left on the
 /// rim as the press's spring settles.
-fn wipe(rim: &[[f32; 2]], w: f32, prs: f32) -> (f32, f32) {
+pub(super) fn wipe(rim: &[[f32; 2]], w: f32, prs: f32) -> (f32, f32) {
     let (from, to) = rim.iter().fold((0.0, w), |(lo, hi): (f32, f32), p| (lo.min(p[0]), hi.max(p[0])));
     (to - (to - from) * prs, to)
 }

@@ -103,7 +103,7 @@ const TAKEN: u16 = 40_000;
 /// The Settings window's size.
 const SETTINGS_SIZE: (f32, f32) = (600.0, 900.0);
 
-fn manifest() -> Manifest {
+pub(super) fn manifest() -> Manifest {
     Manifest::load(&manifest_dir()).expect("the shipped icons")
 }
 

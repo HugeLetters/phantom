@@ -363,6 +363,10 @@ Done; `reach(el)` makes a piece drawn past the panel's box take the pointer as t
 **A destructive button** is an emphasis of the Button (`ui.button(..).destructive()`): one whose press
 sends the person's file to the Trash. Phantom draws it as a secondary one.
 
+**A picture as the content** (`ui.button(..).picture(..)`, the ☀ ☾ ◐ chips): `ButtonData.picture` says what
+it shows, a theme's halves in their own colors or the two appearances alone, and `ButtonData.selected` whether
+that is in use. The style draws all of it, the in-use mark too; a press is wired all the same.
+
 **Closing is the style's**, through the exit below: a style's surface says how many seconds its exit
 takes, and `SurfaceData::gone` how far along it is. Phantom's says none, and leaves as it did.
 
