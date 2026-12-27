@@ -12,8 +12,7 @@
 //!   own: it stays a hover (desk b78475dc: not every state needs telling);
 //! - **focused** (the list's cursor, or the keyboard focus): on a row or an item, a cyan shard
 //!   points at it (the user, `61155e8c`); on a tab or a segment, a cyan sliver runs along its foot
-//!   (the user chose it for tabs, `4db16bef`; segments have it until the user says whether they
-//!   need a mark at all);
+//!   (the user, `4db16bef` for tabs, `2f6e5a27` for both);
 //! - **in use**: the cyan sliver alone, still, under its right part;
 //! - **off**: no hover.
 //!
