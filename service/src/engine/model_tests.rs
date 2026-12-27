@@ -6196,10 +6196,12 @@ impl StateMachineTest for EngineModel {
             // The actor ends first, so the trashing's outcome is never heard; then what it hasn't
             // taken stays. A gate of its own for the next start.
             // After a regular tick, which keeps the notes of what librqbit may be writing, as the
-            // model has them once a step settles: a crash then is as likely after one as before.
+            // model has them once a step settles: a crash then is as likely after one as before. Unheard, two: a look
+            // that a tick within the step began (`Step::Ticked`) may have seen the files before they changed, and the
+            // first ends it.
             Step::Kill => {
                 match std::mem::take(&mut sut.unheard) {
-                    true => sut.rt.block_on(sut.engine().tick(None)),
+                    true => (0..2).for_each(|_| sut.rt.block_on(sut.engine().tick(None))),
                     false => sut.land_all(),
                 }
                 sut.kill();
@@ -11060,4 +11062,20 @@ fn a_move_of_a_torrent_whose_every_file_is_off_and_gone_leaves_no_folder() {
     let gone = (0..FILES).map(|file| DeleteFile { pack: 1, file });
     let steps = std::iter::once(Add { pack: Some(1), paused: false }).chain(off).chain(gone).chain([Move(0), Move(0)]);
     replay(&steps.collect::<Vec<_>>());
+}
+
+/// #773 (`cc 06985e49…`): a half-had file edited as a tick runs, then a crash. The tick's look had seen the file, and the
+/// Kill's tick took that look for its own (a look under way does, since #1489), so nothing noted the file as edited and
+/// the start checked it, as rule 10 says of one written after its last note. The model has the notes kept by a look after
+/// the edit, which the Kill's ticks now make, wherever the first tick was.
+#[test]
+fn a_crash_after_an_edit_within_a_tick_comes_after_a_look_at_the_edited_file() {
+    use Step::*;
+    for at in 0..=FILES {
+        replay(&[
+            Put { pack: 1, file: 0, what: OnDisk::Half },
+            Add { pack: Some(1), paused: false },
+            Ticked { at, step: Box::new(AtOnce(vec![Edit { pack: 1, file: 0 }, Kill])) },
+        ]);
+    }
 }
