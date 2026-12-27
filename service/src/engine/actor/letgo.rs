@@ -234,16 +234,13 @@ impl Actor {
     pub(in super::super) fn off_gone(&self, id: TorrentId) -> BTreeSet<usize> {
         let Some(torrent) = self.torrents.get(&id) else { return BTreeSet::new() };
         let (Some(info), Some(handle)) = (&torrent.record.info, torrent.lib.torrent()) else { return BTreeSet::new() };
-        if torrent.out_of_sight() {
-            return BTreeSet::new();
-        }
+        let Some(look) = torrent.last_look() else { return BTreeSet::new() };
         // librqbit counts every byte of a piece it has that falls in the file: more than its shared
         // pieces hold is a piece of its own.
         let (had, shared) = (handle.stats().file_progress, info.shared_bytes());
         let whole = |i: usize| !info.files[i].padding && had.get(i).is_some_and(|had| *had > shared[i]);
         let going = self.work.files_going(id);
-        let looked = torrent.last_look().into_iter().flat_map(|look| look.off(&torrent.record));
-        let gone = looked.filter(|(_, at, ..)| at.file.is_none()).map(|(i, ..)| i);
+        let gone = look.off(&torrent.record).filter(|(_, at, ..)| at.file.is_none()).map(|(i, ..)| i);
         gone.chain(going).filter(|&i| !torrent.record.gets(i) && whole(i)).collect()
     }
 
@@ -253,9 +250,6 @@ impl Actor {
     /// of one whose destination is away.
     pub(in super::super) fn off_changes(&self, id: TorrentId) -> BTreeMap<usize, OffChange> {
         let Some(torrent) = self.torrents.get(&id) else { return BTreeMap::new() };
-        if torrent.out_of_sight() {
-            return BTreeMap::new();
-        }
         let Some(look) = torrent.last_look() else { return BTreeMap::new() };
         look.off(&torrent.record)
             .filter_map(|(i, at, noted, note)| {
@@ -301,16 +295,14 @@ impl Actor {
         }
         let Some(torrent) = self.torrents.get_mut(&id) else { return false };
         let Some(info) = torrent.record.info.clone() else { return false };
-        if torrent.out_of_sight() {
+        let Some(look) = torrent.last_look() else {
             #[cfg(test)]
             self.skipped(id, super::landing::Skipped::Unavailable);
             return false;
-        }
+        };
         let (own, paths, record, coarse) = (torrent.record.own_paths(), torrent.record.paths(), torrent.record.clone(), self.coarse);
-        let looked: Vec<_> = torrent
-            .last_look()
-            .into_iter()
-            .flat_map(|look| look.off(&record))
+        let looked: Vec<_> = look
+            .off(&record)
             .filter_map(|(i, at, noted, note)| {
                 let read = gate::off(noted, note.and_then(|n| n.kept), at.stamp().as_ref()) == gate::Off::Read;
                 read.then_some((i, at.stamp()?, at.identity(), noted, own.get(i)?.clone()))

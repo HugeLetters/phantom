@@ -745,6 +745,12 @@ impl Actor {
         })
     }
 
+    /// How many steps are on torrent `id`'s lane.
+    #[cfg(test)]
+    pub(in crate::engine) fn steps_on(&self, id: TorrentId) -> usize {
+        self.steps.machine().lane(id).count()
+    }
+
     /// Whether a step is held while librqbit samples its torrent's pieces.
     #[cfg(test)]
     pub(in crate::engine) fn behind_sampling(&self) -> bool {
@@ -962,6 +968,33 @@ impl Actor {
         Some(State::new(saved.wants, phase))
     }
 
+    /// `state`, as torrent `id` is to be listed, but running while the files librqbit wrote aren't noted yet: from the
+    /// moment it shows as stopped, what the person changes of them is theirs (rule 10). So too while a step ahead of
+    /// its Pause waits for its look, as librqbit writes meanwhile.
+    fn not_stopped_yet(&self, id: TorrentId, state: State) -> State {
+        use lifecycle::Phase;
+        let Some(torrent) = self.torrents.get(&id) else { return state };
+        let writes = || torrent.lib.torrent().is_some_and(|handle| handle.live().is_some());
+        if torrent.noting.is_none() && !(self.work.awaits_look(id) && writes()) {
+            return state;
+        }
+        match state.phase {
+            Phase::Ready
+            | Phase::Unchecked
+            | Phase::FilesDontMatch { .. }
+            | Phase::DestinationUnavailable { .. }
+            | Phase::Error { .. }
+            | Phase::DeleteFailed { .. } => State::new(lifecycle::Wants::Run, Phase::Ready),
+            Phase::FetchingInfo
+            | Phase::FetchFailed { .. }
+            | Phase::CheckDue { .. }
+            | Phase::Checking { .. }
+            | Phase::Deleting { .. }
+            | Phase::Deleted
+            | Phase::Moving { .. } => state,
+        }
+    }
+
     /// Torrent `id` as clients see it listed now, if they do.
     pub(super) fn listed(&self, id: TorrentId) -> Option<TorrentInfo> {
         view::listed(self, self.steps.machine(), id)
@@ -984,7 +1017,8 @@ impl view::Torrents<Running, undo::Entry> for Actor {
     }
 
     fn row(&self, id: TorrentId, priorities: &BTreeMap<usize, Priority>, state: Option<&State>) -> Option<TorrentInfo> {
-        self.listing_of(id, priorities, state)
+        let state = state.cloned().or_else(|| self.now(id))?;
+        self.listing_of(id, priorities, Some(&self.not_stopped_yet(id, state)))
     }
 
     fn acting<'a>(&'a self, running: &'a Running) -> view::Acting<'a> {

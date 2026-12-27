@@ -133,11 +133,6 @@ impl Look {
         self.at.get(&file).and_then(|at| at.file)
     }
 
-    /// What the note of `file` said as it began.
-    pub fn note(&self, file: usize) -> Option<&Note> {
-        self.asked.notes.get(&file)
-    }
-
     fn noted(&self, file: usize) -> Noted {
         notes::noted(self.asked.notes.get(&file), self.at.get(&file).and_then(At::identity).as_ref())
     }

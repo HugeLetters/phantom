@@ -87,6 +87,18 @@ impl Torrent {
         self.looking.is_some()
     }
 
+    /// Whether what librqbit wrote before a stop is being noted.
+    #[cfg(test)]
+    pub(in crate::engine) fn being_noted(&self) -> bool {
+        self.noting.is_some()
+    }
+
+    /// Whether librqbit has it, stopped.
+    #[cfg(test)]
+    pub(in crate::engine) fn stopped(&self) -> bool {
+        self.lib.torrent().is_some_and(|handle| handle.is_paused())
+    }
+
     /// Its last whole look, if that's still of its files: what's decided about them reads it.
     pub(super) fn looked(&self) -> Option<&Look> {
         if let Seen::Last(look) = &self.seen { Some(look).filter(|look| look.stands(&self.record)) } else { None }
@@ -98,12 +110,6 @@ impl Torrent {
             Seen::Last(look) | Seen::Shown(look) => Some(look),
             Seen::NotSinceStart | Seen::Nothing | Seen::Away(_) => None,
         }
-    }
-
-    /// Whether nothing is known of its files now: they weren't seen since they were out of reach, or their drive doesn't
-    /// answer. Asks nothing that's waited for.
-    pub(super) fn out_of_sight(&self) -> bool {
-        self.last_look().is_none() || drives::answers(&self.record.destination).is_err()
     }
 
     /// Whether a file is at the path of its file `index`, as last seen; none of one out of reach.
@@ -227,6 +233,10 @@ impl Actor {
             return false;
         }
         let Some(seen) = self.take_look_now(id) else {
+            #[cfg(test)]
+            if let Some(late) = self.hooks.late_look.take() {
+                late();
+            }
             // None are to be seen now.
             return self.busy(id).is_some() || self.torrents.get(&id).is_none_or(|t| t.record.info.is_none());
         };
@@ -412,7 +422,7 @@ impl Actor {
 
     /// Keeps the notes of torrent `id`'s files as the last look saw them: of those librqbit had `wrote` as it began, and
     /// those whose time wasn't kept yet (rule 10). One written since differs from its note then: said again by
-    /// [`Torrent::written`], or a Check if a crash comes first. Not one noted anew since.
+    /// [`Torrent::written`], or a Check if a crash comes first.
     fn keep_seen(&mut self, id: TorrentId, wrote: &Written) {
         #[cfg(test)]
         if self.hooks.keeping_held {
@@ -423,13 +433,7 @@ impl Actor {
         let notes = &mut torrent.record.notes;
         // The person may have changed them since it stopped.
         let unnoted = torrent.lib.torrent().map(|handle| handle.unnoted()).unwrap_or_default();
-        let same: BTreeSet<usize> = wrote
-            .files
-            .iter()
-            .copied()
-            .chain(notes::unsettled(notes).filter(|i| !unnoted.contains(i)))
-            .filter(|i| look.note(*i) == notes.get(i))
-            .collect();
+        let same: BTreeSet<usize> = wrote.files.iter().copied().chain(notes::unsettled(notes).filter(|i| !unnoted.contains(i))).collect();
         if let Some(handle) = torrent.lib.torrent() {
             handle.kept(wrote, &same);
         }

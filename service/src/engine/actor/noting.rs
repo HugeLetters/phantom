@@ -1,11 +1,12 @@
 //! What librqbit wrote of a torrent's files before it was stopped is noted by a job (rule 10): each file as it is now,
-//! right after the last write. The stop shows at once; a command that asked for it is answered once the job is over, and
-//! what else is asked of the torrent waits for that too ([`Actor::holds`]). So what the person changes after a Pause is
-//! answered is never taken for the torrent's. A drive that doesn't answer in time leaves the notes as they were, and no
-//! look vouches for those files later: the next start checks them.
+//! right after the last write. The transfer stops at once; the torrent shows as stopped
+//! ([`Actor::not_stopped_yet`]), a command that asked for it is answered, and what else is asked of the torrent goes on
+//! ([`Actor::holds`]), once the job is over. So what the person changes of a torrent that shows as stopped is never taken
+//! for the torrent's. A file its drive didn't answer for in time, or whose time a later write could share, keeps the
+//! note it had, and no look vouches for it later: the next start checks it.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use proto::{AbsolutePath, TorrentId};
 use tokio::sync::oneshot;
@@ -70,11 +71,12 @@ impl Actor {
         if torrent.noting.take_if(|job| job.is(&ticket)).is_none() {
             return;
         }
+        let mut kept = now.unwrap_or_default();
+        let unsettled: BTreeSet<usize> = notes::unsettled(&kept).collect();
         // Another file noted since is not the one looked at.
-        let kept: BTreeMap<usize, Note> = now.into_iter().flatten().filter(|(i, _)| torrent.record.notes.get(i) == was.get(i)).collect();
+        kept.retain(|i, _| !unsettled.contains(i) && torrent.record.notes.get(i) == was.get(i));
         if let Some(handle) = torrent.lib.torrent() {
-            let unsettled: BTreeSet<usize> = notes::unsettled(&kept).collect();
-            handle.kept(&wrote, &kept.keys().copied().filter(|i| !unsettled.contains(i)).collect());
+            handle.kept(&wrote, &kept.keys().copied().collect());
         }
         torrent.record.notes.extend(kept);
         self.save();
@@ -91,30 +93,39 @@ impl Actor {
     }
 }
 
-/// `was`, the notes of the files at `paths` in `at`, as those are now; none if the drive doesn't answer in time. Written
-/// within its file system's tick, a file could change once more and look the same: it's looked at again past that.
+/// `was`, the notes of the files at `paths` in `at`, as those are now: none if the drive doesn't answer in time, and not
+/// one that could change once more and look the same. Written within its file system's tick, a file is so: it's looked at
+/// again past that. The drive is waited for no longer in all than for one question.
 async fn note(
     at: &AbsolutePath,
     was: BTreeMap<usize, Note>,
     paths: Vec<std::path::PathBuf>,
     coarse: Option<Duration>,
 ) -> Option<BTreeMap<usize, Note>> {
-    let (now, tick) = ask(at, was, paths.clone(), coarse, Notes::All).await?;
-    if tick.is_zero() || notes::unsettled(&now).next().is_none() {
-        return Some(now);
+    let (wait, began) = (drives::patience(at).wait, Instant::now());
+    let (mut now, tick) = ask(at, was, paths.clone(), coarse, Notes::All, wait).await?;
+    if !tick.is_zero() && notes::unsettled(&now).next().is_some() {
+        let left = wait.saturating_sub(began.elapsed());
+        tokio::time::sleep(tick).await;
+        // Those settled already are noted whatever the drive does now.
+        if let Some((again, _)) = ask(at, now.clone(), paths, coarse, Notes::Unsettled, left).await {
+            now = again;
+        }
     }
-    tokio::time::sleep(tick).await;
-    ask(at, now, paths, coarse, Notes::Unsettled).await.map(|(now, _)| now)
+    Some(now)
 }
 
-/// `notes` with `which` kept anew, and the tick of the file system they're on.
+/// `notes` with `which` kept anew, and the tick of the file system they're on; none if the drive doesn't answer in `wait`.
 async fn ask(
     at: &AbsolutePath,
     mut notes: BTreeMap<usize, Note>,
     paths: Vec<std::path::PathBuf>,
     coarse: Option<Duration>,
     which: Notes,
+    wait: Duration,
 ) -> Option<(BTreeMap<usize, Note>, Duration)> {
+    // One known not to answer is waited for no more.
+    drives::answers(at).ok()?;
     let (answer, answered) = oneshot::channel();
     let destination = at.clone();
     let asks = move |_: &dyn Fn()| {
@@ -127,5 +138,5 @@ async fn ask(
         let _ = answer.send(kept.ok().flatten());
     };
     drives::look(at, true, asks).ok()??;
-    tokio::time::timeout(drives::patience(at).wait, answered).await.ok()?.ok()?
+    tokio::time::timeout(wait, answered).await.ok()?.ok()?
 }

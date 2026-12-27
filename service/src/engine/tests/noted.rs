@@ -28,6 +28,25 @@ async fn half(dir: &Path) -> Half {
     Half { engine, id, folder, _opens: Opens(gate.clone()), gate }
 }
 
+/// Longer than a test takes.
+const LONG: Patience = Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(120) };
+
+/// The status torrent `id` shows as what librqbit wrote before a stop is being noted.
+async fn status_while_noted(engine: &Engine, id: u64) -> Status {
+    until_actor(engine, "it's being noted", move |a| a.torrents[&id].being_noted()).await;
+    find(engine, id).await.status
+}
+
+async fn until_status(engine: &Engine, id: u64, want: impl Fn(&Status) -> bool) {
+    let mut published = engine.subscribe();
+    let shows = async {
+        while !want(&find(engine, id).await.status) {
+            published.changed().await.unwrap()
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), shows).await.expect("it never shows");
+}
+
 fn write(folder: &Path, bytes: &[u8], at: usize) {
     std::fs::OpenOptions::new().write(true).open(folder.join("pack/c.bin")).unwrap().write_all_at(bytes, at as u64).unwrap();
 }
@@ -40,6 +59,11 @@ impl Half {
             drive.folder_answers();
         }
         drive
+    }
+
+    /// [`status_while_noted`] of its torrent.
+    async fn status_while_noted(&self) -> Status {
+        status_while_noted(&self.engine, self.id).await
     }
 
     /// The person writes over the half that was had: once Phantom looked at it again, and was started again, the
@@ -103,9 +127,12 @@ async fn an_edit_once_a_pause_is_answered_is_told_by_its_time_on_a_drive_of_coar
 async fn a_quit_right_behind_a_pause_notes_what_was_written() {
     let dir = temp();
     let half = half(dir.path()).await;
+    let drive = half.hangs(LONG, true);
     let pause = tokio::spawn(half.engine.command_later(half.id, TorrentCommand::Pause));
-    wait_for(&half.engine, half.id, Status::Paused).await;
-    half.engine.stop().await;
+    assert_eq!(half.status_while_noted().await, Status::Downloading);
+    let stop = half.engine.stop();
+    drop(drive);
+    stop.await;
     pause.await.unwrap().unwrap();
     let engine = engine_at(dir.path(), &half.gate, Ticks::Usual).await;
     assert_eq!(find(&engine, half.id).await.status, Status::Paused, "nothing changed: no check");
@@ -113,22 +140,158 @@ async fn a_quit_right_behind_a_pause_notes_what_was_written() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pause_shows_at_once_and_only_its_own_torrent_waits_for_its_drive() {
+async fn a_pause_shows_once_its_files_are_noted_and_only_its_own_torrent_waits_for_its_drive() {
     let dir = temp();
     let half = half(dir.path()).await;
-    let began = std::time::Instant::now();
     let elsewhere = add(&half.engine, &dir.path().join("other"), torrent_file("other"), true).await.unwrap().id;
     settled(&half.engine).await;
-    // Longer than the test takes.
-    let drive = half.hangs(Patience { wait: Duration::from_secs(60), unavailable_after: Duration::from_secs(120) }, true);
+    let drive = half.hangs(LONG, true);
     let mut pause = tokio::spawn(half.engine.command_later(half.id, TorrentCommand::Pause));
-    wait_for(&half.engine, half.id, Status::Paused).await;
+    assert_eq!(half.status_while_noted().await, Status::Downloading);
+    let id = half.id;
+    assert!(half.engine.inspect(move |a| a.torrents[&id].stopped()).await, "the transfer stops at once");
     let mut resume = tokio::spawn(half.engine.command_later(half.id, TorrentCommand::Resume));
     half.engine.command(elsewhere, TorrentCommand::Resume).await.unwrap();
-    assert!(unanswered(&mut pause).await, "its files aren't noted yet: {:?}, {:?}", began.elapsed(), drive.who_waited());
+    assert!(unanswered(&mut pause).await, "its files aren't noted yet: {:?}", drive.who_waited());
     assert!(unanswered(&mut resume).await, "nor may anything write into them");
     drop(drive);
     pause.await.unwrap().unwrap();
     resume.await.unwrap().unwrap();
     half.engine.stop().await;
+}
+
+/// A stop at a seeding limit shows as a Pause does. Its times are never settled, so there's something to note.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seeding_limit_shows_once_the_files_are_noted() {
+    let dir = temp();
+    let folder = dir.path().join("one");
+    let source = complete_torrent_in(dir.path(), "one", 7).await;
+    let engine = engine(dir.path()).await;
+    engine.inspect(|a| a.coarse = Some(Duration::from_secs(3600))).await;
+    let id = add_to(&engine, source, false, &folder).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    engine.inspect(|a| a.coarse = Some(Duration::from_millis(1))).await;
+    let drive = drives::silence(&folder, LONG);
+    drive.folder_answers();
+    let time = Some((Duration::from_millis(1), proto::SeedTime::new(1).unwrap()));
+    engine.actor.send(super::super::actor::Message::Seeding(lifecycle::seeding::Limits { ratio: None, time })).await.unwrap();
+    let shown = status_while_noted(&engine, id).await;
+    drop(drive);
+    assert_eq!(shown, Status::Seeding);
+    until_status(&engine, id, |status| matches!(status, Status::Done { reached: Some(_) })).await;
+    engine.stop().await;
+}
+
+/// A Pause behind a step that waits for its look isn't carried out yet: librqbit writes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_behind_a_step_that_waits_for_the_drive_doesnt_show_while_the_torrent_runs() {
+    let dir = temp();
+    let half = half(dir.path()).await;
+    let (id, engine) = (half.id, &half.engine);
+    let drive = half.hangs(LONG, true);
+    let files = vec![index_of(engine, id, "c.bin").await];
+    let set = tokio::spawn(engine.command_later(id, TorrentCommand::SetPriority { files, priority: Priority::High }));
+    until_actor(engine, "it waits for its look", move |a| a.awaits_look(id)).await;
+    let pause = tokio::spawn(engine.command_later(id, TorrentCommand::Pause));
+    until_actor(engine, "the Pause came", move |a| a.steps_on(id) == 2).await;
+    let shown = find(engine, id).await.status;
+    drop(drive);
+    assert_eq!(shown, Status::Downloading);
+    set.await.unwrap().unwrap();
+    pause.await.unwrap().unwrap();
+    wait_for(engine, id, Status::Paused).await;
+    engine.stop().await;
+}
+
+/// The person edits as soon as the torrent shows as stopped, its drive slow to answer or of coarse times: the edit is
+/// told from what was written.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_once_a_pause_shows_is_checked_at_the_next_start() {
+    side_by_side(2, [false, true], |coarse| async move {
+        let dir = temp();
+        let half = half(dir.path()).await;
+        let (engine, id) = (&half.engine, half.id);
+        let drive = if coarse {
+            engine.inspect(|a| a.coarse = Some(Duration::from_secs(1))).await;
+            // As just written.
+            write(&half.folder, &[0; PIECE], PIECE);
+            None
+        } else {
+            Some(half.hangs(LONG, false))
+        };
+        let pause = tokio::spawn(engine.command_later(id, TorrentCommand::Pause));
+        // Edited while the drive doesn't answer, if it shows as stopped then.
+        let early = !coarse && half.status_while_noted().await == Status::Paused;
+        let drive = drive.filter(|_| early);
+        wait_for(engine, id, Status::Paused).await;
+        write(&half.folder, &[0xee; PIECE], 0);
+        drop(drive);
+        pause.await.unwrap().unwrap();
+        half.an_edit_is_checked(dir.path(), None).await;
+    })
+    .await;
+}
+
+/// The same with 400 pieces, of which librqbit's own sample at a start seldom has the edited one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_once_a_pause_shows_never_counts_as_downloaded_after_a_restart() {
+    const PIECES: usize = 400;
+    side_by_side(5, 0..5, |_| async move {
+        let dir = temp();
+        let dir = dir.path();
+        let folder = dir.join("one");
+        let pack = folder.join("pack");
+        std::fs::create_dir_all(&pack).unwrap();
+        let bytes: Vec<u8> = (0..PIECES * PIECE).map(|n| (n * 7 + n / PIECE * 13 + 1) as u8 | 1).collect();
+        std::fs::write(pack.join("c.bin"), &bytes).unwrap();
+        std::fs::write(pack.join("d.bin"), vec![5; PIECE]).unwrap();
+        let options = librqbit::CreateTorrentOptions { name: None, trackers: vec![], piece_length: Some(PIECE as u32) };
+        let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
+        let torrent = librqbit::create_torrent(&pack, options, &spawner).await.unwrap().as_bytes().unwrap().to_vec();
+        // Its last piece isn't had.
+        write(&folder, &[0; PIECE], (PIECES - 1) * PIECE);
+        let gate = Arc::new(super::super::files::Gate::default());
+        let _opens = Opens(gate.clone());
+        let engine = engine_at(dir, &gate, Ticks::Usual).await;
+        let id = add_to(&engine, AddSource::TorrentFile(torrent), false, &folder).await.unwrap().id;
+        wait_for(&engine, id, Status::Downloading).await;
+        settled(&engine).await;
+        let had = files_on(&engine, id).await;
+        let drive = drives::silence(&folder, LONG);
+        let pause = tokio::spawn(engine.command_later(id, TorrentCommand::Pause));
+        let early = status_while_noted(&engine, id).await == Status::Paused;
+        let drive = early.then_some(drive);
+        wait_for(&engine, id, Status::Paused).await;
+        write(&folder, &[0xee; PIECE], 100 * PIECE);
+        drop(drive);
+        pause.await.unwrap().unwrap();
+        settled(&engine).await;
+        engine.stop().await;
+        gate.hold(true);
+        let engine = engine_at(dir, &gate, Ticks::Usual).await;
+        settled(&engine).await;
+        let trusted = find(&engine, id).await.status == Status::Paused && files_on(&engine, id).await == had;
+        gate.hold(false);
+        engine.stop().await;
+        assert!(!trusted, "the edited piece counts as downloaded, with no Check");
+    })
+    .await;
+}
+
+/// A file whose time wasn't settled as a Pause couldn't note it, edited after: no later look settles its note.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_look_settles_the_note_of_a_file_a_pause_couldnt_note() {
+    let dir = temp();
+    let half = half(dir.path()).await;
+    let id = half.id;
+    half.engine.inspect(|a| a.coarse = Some(Duration::from_secs(3600))).await;
+    write(&half.folder, &[0; PIECE], PIECE);
+    settled(&half.engine).await;
+    let unsettled = half.engine.inspect(move |a| super::super::notes::unsettled(&a.torrents[&id].record.notes).count()).await;
+    assert!(unsettled > 0, "a time not settled");
+    let drive = half.hangs(drives::PATIENCE, false);
+    half.engine.command(id, TorrentCommand::Pause).await.unwrap();
+    half.engine.inspect(|a| a.coarse = None).await;
+    half.an_edit_is_checked(dir.path(), Some(drive)).await;
 }

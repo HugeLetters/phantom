@@ -334,3 +334,33 @@ async fn a_cancel_check_waits_for_no_look() {
     gate.hold(false);
     engine.stop().await;
 }
+
+/// A look as the engine stops comes too late, and the drive answers again right after: the step is refused, not run on
+/// what was seen before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_whose_look_came_too_late_in_a_stop_is_refused_though_the_drive_answers_by_then() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, complete_torrent_in(dir.path(), "downloads", 7).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    let drive = drives::silence(&downloads, PATIENCE);
+    drive.folder_answers();
+    let check = tokio::spawn(engine.command_later(id, TorrentCommand::Check));
+    until_actor(&engine, "the Check waits for its look", move |a| a.awaits_look(id)).await;
+    let late = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let came = late.clone();
+    let answers_again = move || {
+        came.store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(drive);
+        while drives::ask(&downloads, || ()).is_err() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    engine.inspect(move |a| a.hooks.late_look = Some(Box::new(answers_again))).await;
+    engine.stop().await;
+    let answer = check.await.unwrap();
+    assert!(late.load(std::sync::atomic::Ordering::SeqCst), "the look came in time");
+    assert!(format!("{answer:?}").contains("DestinationUnavailable"), "{answer:?}");
+}

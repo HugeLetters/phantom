@@ -295,9 +295,14 @@ impl Looks {
         self.going.len() >= LOOK_THREADS && self.going.iter().all(|beat| beat.hangs(patience))
     }
 
+    /// Whether one more may go on: those that hang take only a thread.
+    fn room(&self, patience: Patience) -> bool {
+        self.going.len() < LOOK_THREADS && self.going.iter().filter(|beat| !beat.hangs(patience)).count() < LOOKS
+    }
+
     /// Begins those that wait, as many as may go on.
     fn fill(&mut self, lane: &Lane, patience: Patience) -> std::io::Result<()> {
-        while self.going.len() < LOOK_THREADS && self.going.iter().filter(|beat| !beat.hangs(patience)).count() < LOOKS {
+        while self.room(patience) {
             let Some((beat, first)) = self.waiting.pop_front() else { break };
             beat.beats();
             let (at, first) = (lane.clone(), Arc::new(Mutex::new(Some((beat.clone(), first)))));
@@ -349,7 +354,7 @@ fn look_in_turn(lane: &Lane, first: (Arc<Beat>, Job)) {
         let mut looking = LOOKING.lock().unwrap();
         let looks = looking.get_mut(lane).expect("there while one goes on");
         looks.going.retain(|going| !Arc::ptr_eq(going, &beat));
-        if looks.going.len() < LOOKS {
+        if looks.room(patience(&lane.0)) {
             next = looks.waiting.pop_front();
         }
         if let Some((beat, _)) = &next {
@@ -608,5 +613,41 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(answered, Some(3), "answers once the stuck question returned");
+    }
+
+    /// Looks that hang take no turns: those behind them that answer all get one, asked for by nobody meanwhile.
+    #[test]
+    fn looks_that_answer_all_go_on_behind_as_many_that_hang() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let dir = tempfile::tempdir().unwrap();
+        let _drive = silence(dir.path(), Patience { wait: Duration::from_millis(50), unavailable_after: Duration::from_millis(200) });
+        let until = |what: &str, holds: &dyn Fn() -> bool| {
+            let began = Instant::now();
+            while !holds() {
+                assert!(began.elapsed() < Duration::from_secs(10), "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let (hung, gate) = (Arc::new(super::super::files::Gate::default()), Arc::new(super::super::files::Gate::default()));
+        hung.hold(true);
+        gate.hold(true);
+        let waits_at = |gate: &Arc<super::super::files::Gate>, done: &Arc<AtomicUsize>| {
+            let (gate, done) = (gate.clone(), done.clone());
+            let turn = look(dir.path(), false, move |answers| {
+                gate.wait();
+                answers();
+                done.fetch_add(1, SeqCst);
+            });
+            turn.unwrap().expect("a turn")
+        };
+        let none = Arc::default();
+        let hanging: Vec<_> = (0..LOOKS).map(|_| waits_at(&hung, &none)).collect();
+        until("they hang", &|| hung.held() == LOOKS && hanging.iter().all(|turn| turn.hangs()));
+        let done = Arc::new(AtomicUsize::new(0));
+        let _answering: Vec<_> = (0..2 * LOOKS).map(|_| waits_at(&gate, &done)).collect();
+        until("as many as may go on", &|| gate.held() == LOOKS);
+        gate.hold(false);
+        until("every one had its turn", &|| done.load(SeqCst) == 2 * LOOKS);
+        hung.hold(false);
     }
 }

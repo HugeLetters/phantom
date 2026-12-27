@@ -79,6 +79,8 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) keeping_held: bool,
     /// Run once as the actor next notes what a check read, before anything else.
     pub(in crate::engine) on_noted: Option<Box<dyn FnOnce() + Send + Sync>>,
+    /// Run once as a look a step waits for in a stop comes too late ([`Actor::look_as_it_stops`]).
+    pub(in crate::engine) late_look: Option<Box<dyn FnOnce() + Send + Sync>>,
     /// Killed by the test: it handles nothing more.
     pub(in crate::engine) killed: bool,
     /// A test's hold on moves: the gate their copies wait at, and copying on the same drive.
