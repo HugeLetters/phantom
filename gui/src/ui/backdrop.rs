@@ -80,12 +80,14 @@ pub struct Backdrop {
     /// How many seconds a [`Backing::Float`] is drawn for as it leaves ([`Ui::with_exit`]); `None` leaves by
     /// Rune's fade.
     pub exit: Option<f32>,
+    /// It draws the tooltips of `.help` too, each a [`Float::Tip`]; else Rune draws those ([`Ui::help_look`]).
+    pub draws_tips: bool,
 }
 
 impl Backdrop {
     /// Phantom's.
     pub(super) fn phantom() -> Backdrop {
-        Backdrop { draw: Rc::new(phantom), exit: None }
+        Backdrop { draw: Rc::new(phantom), exit: None, draws_tips: false }
     }
 }
 

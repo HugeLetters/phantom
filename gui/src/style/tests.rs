@@ -66,7 +66,7 @@ impl Style for Sample {
             app_icon: if settings.get("shape") == Some(Value::Choice("round")) { "full-moon" } else { "dark-hour" },
             motion: Default::default(),
             power_saving: Default::default(),
-            pane_motion: Default::default(),
+            pane_motion: phantom::PANE_MOTION,
             row_motion: Default::default(),
             resolved,
         }
@@ -111,7 +111,7 @@ impl Style for Link {
             app_icon: "phantom",
             motion: Default::default(),
             power_saving: Default::default(),
-            pane_motion: Default::default(),
+            pane_motion: phantom::PANE_MOTION,
             row_motion: Default::default(),
             resolved: Default::default(),
         }
@@ -173,9 +173,11 @@ impl Draws {
             tab_bar: self.tabs.1.then(|| Rc::new(|_: &Ui, _: &crate::ui::TabsData, _, _: &crate::ui::TabsWiring| rune::el()) as TabBar),
             band: self.tabs.2.then(|| Rc::new(|_: &Ui, _| rune::el()) as Band),
             field: None,
-            backdrop: self
-                .backdrop
-                .then(|| crate::ui::Backdrop { draw: Rc::new(|_: &Ui, _: &crate::ui::BackdropData, el: rune::El| el), exit: None }),
+            backdrop: self.backdrop.then(|| crate::ui::Backdrop {
+                draw: Rc::new(|_: &Ui, _: &crate::ui::BackdropData, el: rune::El| el),
+                exit: None,
+                draws_tips: false,
+            }),
             divider: None,
             page_cut: None,
             picture: None,
@@ -305,6 +307,21 @@ fn every_style_is_well_formed() {
             }
         }
     }
+}
+
+/// Each file a style bundles is a face Rune reads: one it can't is left out in silence.
+#[test]
+fn every_styles_fonts_load() {
+    let mut rt =
+        rune::Runtime::new((), |_: &(), _: &mut rune::Cx<()>| rune::el(), (100.0, 100.0), rune::Env { system_dark: true, scale: 1.0 });
+    let mut loaded = 0;
+    for style in styles().iter().chain(begun()) {
+        for (i, file) in style.fonts().iter().enumerate() {
+            assert!(!rt.add_font(*file).is_empty(), "{}'s font {i}", style.id());
+            loaded += 1;
+        }
+    }
+    assert!(loaded > 0, "a style has some");
 }
 
 proptest! {

@@ -34,7 +34,7 @@ use rune_kit::Kit;
 
 use crate::model::Phantom;
 use crate::platform::power::State;
-use crate::ui::{BlockOverrides, Blocks, Grounds, Tokens, Ui};
+use crate::ui::{BlockOverrides, Blocks, Grounds, Pace, Tokens, Ui};
 pub use colors::Colors;
 use icon::GhostColors;
 use setting::{Resolved, Setting, Values};
@@ -65,6 +65,11 @@ pub trait Style: Sync {
     fn icon_ghost(&self, _resolved: &Resolved, _half: Appearance) -> Option<GhostColors> {
         None
     }
+    /// The font files it bundles, for its text styles to name. With none, its text is in the faces Rune and the system
+    /// have.
+    fn fonts(&self) -> &'static [&'static [u8]] {
+        &[]
+    }
 }
 
 /// What a style builds from a style half's settings.
@@ -89,8 +94,8 @@ pub struct Built {
     pub power_saving: PowerSaving,
     /// How the details pane comes and goes.
     pub pane_motion: PaneMotion,
-    /// How a torrent's row comes to the list and leaves it.
-    pub row_motion: RowMotion,
+    /// How a torrent's row comes to the list and leaves it; `None` has it there at once, and Rune fade it out.
+    pub row_motion: Option<RowMotion>,
     /// What its color settings come to, and its warnings about its settings, for Settings.
     pub resolved: Resolved,
 }
@@ -119,24 +124,33 @@ impl Motion {
 }
 
 /// How the details pane comes and goes. Both ways it's one piece with the divider, and the list's foot rides on it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PaneMotion {
-    /// Up from the status bar, and back down.
-    #[default]
-    Slide,
-    /// Up leaning, a little too far, then it settles; it goes down faster.
-    Slap,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaneMotion {
+    /// Up from the status bar.
+    pub enter: Pace,
+    /// Back down.
+    pub leave: Pace,
+    /// How far it's turned about its lower left corner while it's all the way down, in radians; it straightens as it
+    /// comes up. 0 keeps it straight.
+    pub lean: f32,
 }
 
-/// How a torrent's row comes to the list as it's added, and leaves it as it's removed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RowMotion {
-    /// It's there, and gone, at once.
-    #[default]
-    AtOnce,
-    /// It slams in from the right, a little too far, while the rows below make room; it slides out to the right, then
-    /// its gap closes.
-    Slam,
+/// How a list's row comes as it's added and leaves as it's removed: it goes sideways, from the right and back there,
+/// and the rows below move with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RowMotion {
+    /// How far to the right it comes from and leaves to, in points.
+    pub far: f32,
+    /// As far as the list is wide at least, so it comes from out of sight.
+    pub out_of_sight: bool,
+    /// How many seconds it takes to come. It slows down as it lands.
+    pub enter: f64,
+    /// How far past its place it goes before it lands, as the overshoot of a back ease: 1.7 is a tenth of the way, 0 none.
+    pub past: f32,
+    /// How many seconds it takes to leave. It sets off slowly.
+    pub leave: f64,
+    /// How many seconds the rows below take to make room as it comes, and to close its gap once it's gone.
+    pub room: f64,
 }
 
 /// When what never stops in a style stands still to save power (its background, a bar's stripes, a button's drift).
@@ -298,6 +312,24 @@ thread_local! {
 pub fn begun() -> &'static [&'static dyn Style] {
     static BEGUN: [&dyn Style; 1] = [&thieves::THIEVES];
     &BEGUN
+}
+
+/// Hands every style's faces ([`Style::fonts`]) to Rune's text engine, once, whichever window draws first: Rune keeps
+/// them for the process, and hands them to every window. A file Rune can't read is left out, and its names fall back
+/// to the system's.
+pub fn add_fonts(tx: &mut rune::Tx) {
+    thread_local! {
+        static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if DONE.replace(true) {
+        return;
+    }
+    let every = styles().iter();
+    #[cfg(test)]
+    let every = every.chain(begun());
+    for file in every.flat_map(|style| style.fonts()) {
+        tx.add_font(*file);
+    }
 }
 
 /// The style `gui.json` names `id`.

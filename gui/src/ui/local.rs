@@ -490,6 +490,15 @@ pub struct Spring {
     pub zeta: f32,
 }
 
+/// How something goes to its place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pace {
+    /// It sets off and lands gently, this many seconds after it set off.
+    Timed(f64),
+    /// As a spring carries it.
+    Spring(Spring),
+}
+
 /// Where a spring is and how fast it's going, and when it was last stepped.
 #[derive(Clone, Default)]
 pub struct Glide {
@@ -510,6 +519,16 @@ const STEP: f64 = 1.0 / 240.0;
 const CATCH_UP: f64 = 1.0;
 
 impl Glide {
+    /// Already on its way: `at` there and going at `speed`, a second, as of `now`.
+    pub fn going(at: f32, speed: f32, now: f64) -> Glide {
+        Glide { at, speed, stepped: now, started: true, resting: false }
+    }
+
+    /// How fast it's going, a second.
+    pub fn speed(&self) -> f32 {
+        self.speed
+    }
+
     /// Goes on toward `target` on `spring` until `now`, and where it is then. It starts at its first
     /// target.
     pub fn toward(&mut self, target: f32, spring: Spring, now: f64) -> f32 {

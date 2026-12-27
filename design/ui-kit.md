@@ -59,7 +59,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Notice mark, line, list | `ui/notice.rs` `notice_mark`, `notice_title`, `notice_listing` | |
 | ×, ‹, › | `ui.button` with an icon, muted, small (`views/status_bar.rs`) | Phantom: rune-kit `IconButton` |
 | Undo, Show log, Try again | `ui/button.rs`, `.small()` | |
-| Help tooltips (`.help`) | `ui/popover.rs` `help_look`: Rune draws them, or `ui/hover_tip.rs` in a look that floats its own | |
+| Help tooltips (`.help`) | `ui/popover.rs` `help_look`: Rune draws them, or `ui/hover_tip.rs` in a look that draws its own (`Backdrop::draws_tips`) | |
 | Explained tooltips | `ui/popover.rs` `explained`, `tooltip_below` | |
 
 ### Overlays over the main window
@@ -386,8 +386,8 @@ item go through it. Tooltips and the system's menus take letters only.
 Only modal surfaces share a timing (`motion.overlay`). Menus, popovers, dropdown lists, the switch and
 rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator alone uses
 `motion.control`. A row added is there at once; one removed
-fades out where it was, then its gap closes, as Rune has it. A style can have both slam and slide instead
-(`Built::row_motion`), as Phantom Thieves does.
+fades out where it was, then its gap closes, as Rune has it. A style can have both come from the right and go
+back there instead (`Built::row_motion`), as Phantom Thieves does.
 
 ## 4. In-flight work on the kit
 

@@ -54,11 +54,21 @@ use super::icon::GhostColors;
 use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
 use super::theme::Appearance;
 use super::{Built, PaneMotion, PowerSaving, RowMotion, Spacing, Style, phantom};
-use crate::ui::{Backdrop, BlockOverrides, Ground, Grounds, Tokens};
+use crate::ui::{Backdrop, BlockOverrides, Ground, Grounds, Pace, Spring, Tokens};
 
 /// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
 /// and need the rest.
 const CELL_PAD: f32 = 8.0;
+
+/// The details pane is slapped on: it lands a little past its place, leaning on its way; it goes without either.
+const SLAP: PaneMotion = PaneMotion {
+    enter: Pace::Spring(Spring { omega: 27.0, zeta: 0.78 }),
+    leave: Pace::Spring(Spring { omega: 34.0, zeta: 1.0 }),
+    lean: 0.045,
+};
+
+/// A torrent's row slams in from out of sight, too far at first, and slides back out: the approved design's times.
+const SLAM: RowMotion = RowMotion { far: 900.0, out_of_sight: true, enter: 0.38, past: 1.9, leave: 0.3, room: 0.25 };
 
 /// When the stars, the bars' stripes and arrows and a button's drift stand still (#1439).
 pub const POWER_SAVING: &str = "power-saving";
@@ -112,6 +122,10 @@ impl Style for Thieves {
         Some(palette::icon_ghost(half))
     }
 
+    fn fonts(&self) -> &'static [&'static [u8]] {
+        &fonts::FILES
+    }
+
     fn build(&self, settings: &Values) -> Built {
         let half = phantom::theme_half(true);
         let parent = phantom::PHANTOM.build(&half.settings);
@@ -129,7 +143,7 @@ impl Style for Thieves {
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
                 surface: Some(surface::block()),
                 text: Some(text::block()),
-                backdrop: Some(Backdrop { draw: Rc::new(backdrop::backdrop), exit: Some(float::CLOSES) }),
+                backdrop: Some(Backdrop { draw: Rc::new(backdrop::backdrop), exit: Some(float::CLOSES), draws_tips: true }),
                 divider: Some(Rc::new(divider::divider)),
                 page_cut: Some(page_cut::block()),
                 picture: Some(Rc::new(picture::picture)),
@@ -178,8 +192,8 @@ impl Style for Thieves {
             },
             screens: Default::default(),
             power_saving: power_saving(settings.get(POWER_SAVING)),
-            pane_motion: PaneMotion::Slap,
-            row_motion: RowMotion::Slam,
+            pane_motion: SLAP,
+            row_motion: Some(SLAM),
             resolved: Resolved::default(),
             ..parent
         }

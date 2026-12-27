@@ -306,14 +306,20 @@ style saves power (`Built::power_saving`, against what `gui/src/platform/power.r
 with no end asks it; one that answers the person and ends asks `ui.reduced_motion()`. A style with neither a setting
 nor endless motion leaves it at its default.
 
-**The details pane's way in and out.** A style picks it by name (`Built::pane_motion`: `Slide`, or `Slap` for Phantom
-Thieves); it doesn't draw it. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
+**The details pane's way in and out.** A style says it in values (`Built::pane_motion`: `enter` and `leave`, each a `Pace`, a
+time or a spring, and how far it `lean`s on the way); it doesn't draw it. Phantom's is 0.18 s both ways; Phantom Thieves' is a
+spring in, a stiffer one out, and a lean. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
 through `Ui::moves`: the view is built as it sets off and once it has landed (`Moves::LANDS`), not on the way.
 
-**A torrent's row coming and going.** Picked by name too (`Built::row_motion`: `AtOnce`, or `Slam` for Phantom Thieves).
+**A torrent's row coming and going.** In values too (`Built::row_motion`): how far to the right it comes from, how long it takes in and
+out, how far past its place it goes, and how long the rows below take to make room. None leaves it to Rune, as in Phantom.
 The list is laid out as it is now from the first frame; `gui/src/views/row_motion.rs` moves only where its rows are drawn, the
 same way as the pane, and draws one that left as a picture over the list. What came and went is the difference between two
 snapshots of one connection (`Listed`), so a sort, a scroll or a reconnect can't set it off.
+
+**A style's faces** (`Style::fonts`) are font files built into the app. The two windows hand every style's to Rune's text
+engine before their first frame (`style::add_fonts`), headless runs too, so no window names a style to have them. A style
+with none sets its text in the faces Rune and the system have.
 
 **Springs without the view.** A highlight's springs are stepped by the window's poll (`Ui::moves`), and
 what they move is drawn at paint or laid out again by Rune, so a hover builds the view once and not for
@@ -440,7 +446,8 @@ closes it and the focus; the style draws only what's behind it.
 - A float is its key and its anchor: one control's tooltip leaves as its neighbour's comes. One over a dialog
   leaves over that dialog, or with it if the dialog goes too.
 - **A `.help` tooltip is Rune's to time and place** in every look: when it comes and goes, what covers it, its box in
-  the window. Phantom leaves the drawing to Rune too. A look with an exit has Rune draw it in nothing
+  the window. Phantom leaves the drawing to Rune too. A look that draws them itself says so (`Backdrop::draws_tips`,
+  apart from its exit) and has Rune draw it in nothing
   (`ui.help_look`), and after each frame the window hands Rune's open tooltip to its root (`ui/hover_tip.rs`), which
   floats the same words in the same box: no screen does anything for it. Rune says only the words, so a key in one
   is a word too, not a keycap. Rune's headless runs (`--snap`, `--script`) have no such moment after a frame, so

@@ -1,6 +1,6 @@
 //! The tooltips of `.help`, in a look that draws its own. Rune decides everything about one: when it opens and
-//! goes, which control it's about, what it says and where its box is, inside the window. In a look whose floats
-//! have an exit of their own ([`Backdrop::exit`](super::backdrop::Backdrop)) Rune's is drawn in nothing
+//! goes, which control it's about, what it says and where its box is, inside the window. In a look that
+//! says it draws them ([`Backdrop::draws_tips`](super::backdrop::Backdrop)) Rune's is drawn in nothing
 //! ([`Ui::help_look`]), and the window's root shows a [`Float::Tip`] of the same words in the same box. Any other
 //! look leaves the drawing to Rune.
 
@@ -70,6 +70,6 @@ impl Ui {
 
     /// Whether the look draws the tooltips of `.help`, not Rune.
     pub(super) fn draws_tooltips(&self) -> bool {
-        self.blocks.backdrop.exit.is_some()
+        self.blocks.backdrop.draws_tips
     }
 }

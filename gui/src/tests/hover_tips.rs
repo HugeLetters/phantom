@@ -352,3 +352,41 @@ fn every_one<S: 'static>(rt: &mut Runtime<S>, drawn: fn(&Runtime<S>)) -> usize {
     }
     shown
 }
+
+/// A look says by itself whether it draws its tooltips, whatever its floats' way out: with no exit, its slip goes at
+/// once; and one whose floats have an exit may leave them to Rune.
+#[test]
+fn a_look_says_by_itself_that_it_draws_its_tooltips() {
+    struct Tips(bool, Option<f32>);
+    impl Style for Tips {
+        fn id(&self) -> &'static str {
+            "tips"
+        }
+        fn name(&self) -> &'static str {
+            "Tips"
+        }
+        fn parent(&self) -> Option<&'static dyn Style> {
+            Some(&PHANTOM)
+        }
+        fn settings(&self) -> &'static [crate::style::setting::Setting] {
+            PHANTOM.settings()
+        }
+        fn build(&self, settings: &crate::style::setting::Values) -> crate::style::Built {
+            let mut built = PHANTOM.build(settings);
+            let draw = std::rc::Rc::new(crate::ui::backdrop::phantom);
+            built.blocks.backdrop = Some(crate::ui::Backdrop { draw, exit: self.1, draws_tips: self.0 });
+            built
+        }
+    }
+    static DRAWS: Tips = Tips(true, None);
+    static LEAVES: Tips = Tips(false, Some(0.2));
+    let mut d = Desk::new(&DRAWS);
+    d.rest_on("one");
+    assert_eq!(d.says(), ["One's"]);
+    d.0.pointer_leave();
+    d.wait(2.0 * FRAME);
+    assert!(d.slips().iter().all(Vec::is_empty), "gone at once");
+    let mut d = Desk::new(&LEAVES);
+    d.rest_on("one");
+    assert!(d.says().is_empty() && d.0.help_tooltip().is_some(), "Rune's");
+}

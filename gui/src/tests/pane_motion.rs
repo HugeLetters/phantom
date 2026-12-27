@@ -8,7 +8,10 @@ use super::wired::every_style;
 use super::{app, settle, torrent};
 use crate::model::Phantom;
 use crate::service::MemoryService;
-use crate::style::{PaneMotion, Style};
+use crate::style::phantom::PHANTOM;
+use crate::style::setting::{Setting, Values};
+use crate::style::{Built, PaneMotion, Style};
+use crate::ui::{Pace, Spring};
 
 const TICK: f64 = 1.0 / 120.0;
 
@@ -111,7 +114,8 @@ fn meets(at: &str, style: &'static dyn Style, seen: &[Seen], up: bool) {
         assert!(s.pane.is_none_or(|top| (top - s.foot).abs() < 0.01), "{at}, frame {i}: {s:?} of {feet:?}");
     }
     let last = *feet.last().expect("frames");
-    let slaps = style.build(&crate::style::setting::Values::defaults(style.settings())).pane_motion == PaneMotion::Slap;
+    let enter = style.build(&Values::defaults(style.settings())).pane_motion.enter;
+    let slaps = matches!(enter, Pace::Spring(spring) if spring.zeta < 1.0);
     let past = if slaps && up { 8.0 } else { 0.0 };
     let least = feet.iter().copied().fold(f32::MAX, f32::min);
     let end = if up { last } else { feet[0] };
@@ -228,16 +232,53 @@ fn in_every_style_the_lists_end_comes_down_with_the_pane() {
 /// Turned round midway, it goes on from where it is: no frame moves it further than the frames round it do.
 #[test]
 fn in_every_style_turned_round_midway_it_goes_on_from_where_it_is() {
-    for style in every_style() {
+    every_style().for_each(turned_round);
+}
+
+fn turned_round(style: &'static dyn Style) {
+    let mut rt = window(style, 15);
+    press(&mut rt, "rows/1");
+    let mut feet: Vec<f32> = frames(&mut rt, "rows/1", 7).iter().map(|s| s.foot).collect();
+    escape(&mut rt);
+    feet.extend(frames(&mut rt, "rows/1", 4).iter().map(|s| s.foot));
+    press(&mut rt, "rows/2");
+    feet.extend(way(&mut rt, "rows/1").iter().map(|s| s.foot));
+    let step: Vec<f32> = feet.windows(2).map(|f| f[1] - f[0]).collect();
+    assert!(step.windows(2).all(|s| (s[1] - s[0]).abs() < 14.0), "{}: {feet:?}", style.id());
+}
+
+/// A style's way in may be a spring and its way out timed, or the other way round.
+#[test]
+fn a_spring_and_a_timed_way_take_over_from_each_other() {
+    struct Mixed(PaneMotion);
+    impl Style for Mixed {
+        fn id(&self) -> &'static str {
+            "mixed"
+        }
+        fn name(&self) -> &'static str {
+            "Mixed"
+        }
+        fn parent(&self) -> Option<&'static dyn Style> {
+            Some(&PHANTOM)
+        }
+        fn settings(&self) -> &'static [Setting] {
+            PHANTOM.settings()
+        }
+        fn build(&self, settings: &Values) -> Built {
+            Built { pane_motion: self.0, ..PHANTOM.build(settings) }
+        }
+    }
+    const SPRING: Pace = Pace::Spring(Spring { omega: 27.0, zeta: 0.78 });
+    const TIMED: Pace = Pace::Timed(0.18);
+    static MIXED: [Mixed; 2] =
+        [Mixed(PaneMotion { enter: SPRING, leave: TIMED, lean: 0.0 }), Mixed(PaneMotion { enter: TIMED, leave: SPRING, lean: 0.0 })];
+    for style in &MIXED {
         let mut rt = window(style, 15);
         press(&mut rt, "rows/1");
-        let mut feet: Vec<f32> = frames(&mut rt, "rows/1", 7).iter().map(|s| s.foot).collect();
+        meets("in", style, &way(&mut rt, "rows/1"), true);
         escape(&mut rt);
-        feet.extend(frames(&mut rt, "rows/1", 4).iter().map(|s| s.foot));
-        press(&mut rt, "rows/2");
-        feet.extend(way(&mut rt, "rows/1").iter().map(|s| s.foot));
-        let step: Vec<f32> = feet.windows(2).map(|f| f[1] - f[0]).collect();
-        assert!(step.windows(2).all(|s| (s[1] - s[0]).abs() < 14.0), "{}: {feet:?}", style.id());
+        meets("out", style, &way(&mut rt, "rows/1"), false);
+        turned_round(style);
     }
 }
 
