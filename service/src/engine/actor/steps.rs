@@ -707,7 +707,7 @@ impl Actor {
         if reads {
             self.read_off_files(id);
         }
-        if !self.holds(id) && reads {
+        if !self.holds(id) && reads && !self.reading_off(id) {
             self.let_go_of(id, Some(seq)).await;
         }
         if self.holds(id) || (reads && self.reading_off(id)) {
