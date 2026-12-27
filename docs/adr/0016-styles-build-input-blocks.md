@@ -306,8 +306,9 @@ style saves power (`Built::power_saving`, against what `gui/src/platform/power.r
 with no end asks it; one that answers the person and ends asks `ui.reduced_motion()`. A style with neither a setting
 nor endless motion leaves it at its default.
 
-**The details pane's way in and out.** A style picks it by name (`Built::pane_motion`: `Slide`, or `Slap` for Phantom
-Thieves); it doesn't draw it. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
+**The details pane's way in and out.** A style says it in values (`Built::pane_motion`: `enter` and `leave`, each a `Pace`, a
+time or a spring, and how far it `lean`s on the way); it doesn't draw it. Phantom's is 0.18 s both ways; Phantom Thieves' is a
+spring in, a stiffer one out, and a lean. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
 through `Ui::moves`: the view is built as it sets off and once it has landed (`Moves::LANDS`), not on the way.
 
 **A torrent's row coming and going.** Picked by name too (`Built::row_motion`: `AtOnce`, or `Slam` for Phantom Thieves).

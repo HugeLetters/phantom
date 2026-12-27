@@ -54,11 +54,18 @@ use super::icon::GhostColors;
 use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
 use super::theme::Appearance;
 use super::{Built, PaneMotion, PowerSaving, RowMotion, Spacing, Style, phantom};
-use crate::ui::{Backdrop, BlockOverrides, Ground, Grounds, Tokens};
+use crate::ui::{Backdrop, BlockOverrides, Ground, Grounds, Pace, Spring, Tokens};
 
 /// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
 /// and need the rest.
 const CELL_PAD: f32 = 8.0;
+
+/// The details pane is slapped on: it lands a little past its place, leaning on its way; it goes without either.
+const SLAP: PaneMotion = PaneMotion {
+    enter: Pace::Spring(Spring { omega: 27.0, zeta: 0.78 }),
+    leave: Pace::Spring(Spring { omega: 34.0, zeta: 1.0 }),
+    lean: 0.045,
+};
 
 /// When the stars, the bars' stripes and arrows and a button's drift stand still (#1439).
 pub const POWER_SAVING: &str = "power-saving";
@@ -182,7 +189,7 @@ impl Style for Thieves {
             },
             screens: Default::default(),
             power_saving: power_saving(settings.get(POWER_SAVING)),
-            pane_motion: PaneMotion::Slap,
+            pane_motion: SLAP,
             row_motion: RowMotion::Slam,
             resolved: Resolved::default(),
             ..parent

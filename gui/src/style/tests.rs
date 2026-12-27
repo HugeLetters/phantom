@@ -66,7 +66,7 @@ impl Style for Sample {
             app_icon: if settings.get("shape") == Some(Value::Choice("round")) { "full-moon" } else { "dark-hour" },
             motion: Default::default(),
             power_saving: Default::default(),
-            pane_motion: Default::default(),
+            pane_motion: phantom::PANE_MOTION,
             row_motion: Default::default(),
             resolved,
         }
@@ -111,7 +111,7 @@ impl Style for Link {
             app_icon: "phantom",
             motion: Default::default(),
             power_saving: Default::default(),
-            pane_motion: Default::default(),
+            pane_motion: phantom::PANE_MOTION,
             row_motion: Default::default(),
             resolved: Default::default(),
         }

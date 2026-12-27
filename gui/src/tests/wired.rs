@@ -197,7 +197,7 @@ impl Style for KitStyle {
             app_icon: "phantom",
             motion: Default::default(),
             power_saving: Default::default(),
-            pane_motion: Default::default(),
+            pane_motion: crate::style::phantom::PANE_MOTION,
             row_motion: Default::default(),
             resolved: Default::default(),
         }
@@ -229,7 +229,8 @@ fn poll(s: &mut Window, now: f64, tx: &mut Tx) -> bool {
 fn window(place: Place) -> Runtime<Window> {
     let k = rune_kit::Kit::neutral(true);
     let blocks = Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { button: Some(slot(place)), ..Default::default() });
-    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, Default::default());
+    let moves = (Default::default(), Default::default(), crate::style::phantom::PANE_MOTION, Default::default());
+    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, moves);
     let state = Window {
         ui,
         locals: Locals::default(),
@@ -972,7 +973,8 @@ fn a_kit_switch_takes_the_wirings_toggle_from_the_mouse_and_space_once_each() {
     let k = rune_kit::Kit::neutral(true);
     let blocks =
         Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { toggle: Some(Rc::new(kit_switch)), ..Default::default() });
-    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, Default::default());
+    let moves = (Default::default(), Default::default(), crate::style::phantom::PANE_MOTION, Default::default());
+    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, moves);
     let mut rt = Runtime::new(
         Switched { ui, locals: Locals::default(), on: false },
         switched_view,

@@ -16,8 +16,11 @@ use super::Look;
 use super::icon::GhostColors;
 use super::setting::{Choice, Kind, Resolved, Section, Setting, Show, Value, Values};
 use super::theme::Appearance;
-use super::{Built, Colors, Motion, Spacing, Style, ThemeHalf};
-use crate::ui::Icon;
+use super::{Built, Colors, Motion, PaneMotion, Spacing, Style, ThemeHalf};
+use crate::ui::{Icon, Pace};
+
+/// The details pane slides up from the status bar, and back down.
+pub const PANE_MOTION: PaneMotion = PaneMotion { enter: Pace::Timed(0.18), leave: Pace::Timed(0.18), lean: 0.0 };
 
 pub struct Phantom;
 
@@ -134,7 +137,7 @@ impl Style for Phantom {
             motion: motion(settings.get(MOTION)),
             // It has nothing that never stops.
             power_saving: Default::default(),
-            pane_motion: Default::default(),
+            pane_motion: PANE_MOTION,
             row_motion: Default::default(),
             resolved,
         }

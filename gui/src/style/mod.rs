@@ -34,7 +34,7 @@ use rune_kit::Kit;
 
 use crate::model::Phantom;
 use crate::platform::power::State;
-use crate::ui::{BlockOverrides, Blocks, Grounds, Tokens, Ui};
+use crate::ui::{BlockOverrides, Blocks, Grounds, Pace, Tokens, Ui};
 pub use colors::Colors;
 use icon::GhostColors;
 use setting::{Resolved, Setting, Values};
@@ -124,13 +124,15 @@ impl Motion {
 }
 
 /// How the details pane comes and goes. Both ways it's one piece with the divider, and the list's foot rides on it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PaneMotion {
-    /// Up from the status bar, and back down.
-    #[default]
-    Slide,
-    /// Up leaning, a little too far, then it settles; it goes down faster.
-    Slap,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaneMotion {
+    /// Up from the status bar.
+    pub enter: Pace,
+    /// Back down.
+    pub leave: Pace,
+    /// How far it's turned about its lower left corner while it's all the way down, in radians; it straightens as it
+    /// comes up. 0 keeps it straight.
+    pub lean: f32,
 }
 
 /// How a torrent's row comes to the list as it's added, and leaves it as it's removed.
