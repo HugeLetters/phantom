@@ -11,18 +11,16 @@ for answers: every open question goes to the desk with a recommendation.
 
 ## Start
 
-1. **Read the quota:** the 5-hour and 7-day windows left on the subscription, by whatever means
-   the machine offers that spends no tokens.
-2. **Read the rules:** `AGENTS.md` and `docs/agent-workflow.md` (step 3c for bug fixes, step 4 for
+1. **Read the rules:** `AGENTS.md` and `docs/agent-workflow.md` (step 3c for bug fixes, step 4 for
    tests and merging).
-3. **Build the queue,** in this order:
+2. **Build the queue,** in this order:
    1. bugs that touch the user's files
    2. approved decisions not built yet (desk entries the user answered, issues with a "Decided:" line)
    3. open issues and review findings
    4. paused work (WIP branches)
 
    Leave out anything a pending desk decision could throw away.
-4. **Post one desk entry, "Night shift: the plan":** the queue, and what waits for the user.
+3. **Post one desk entry, "Night shift: the plan":** the queue, and what waits for the user.
 
 ## Work the queue
 
@@ -54,24 +52,23 @@ for answers: every open question goes to the desk with a recommendation.
 - anything that pops a prompt on the user's screen (sudo, `sfltool`, the keychain). If one is
   already waiting, cancel it.
 
-**Quota:** read it again whenever an agent reports back. Start no new agent below 25% of the 5-hour
-window or below 10% of the week; then stop starting work and write the morning summary. There's no
-nightly budget: work done tonight or tomorrow costs the same, and other sessions share the quota.
-Run one or two agents at a time.
+**Quota:** don't read it and keep no floor. Work until it runs out or the user says stop. A plugin says when
+it falls below 20, 10, 5 and 1%, and when it's back: at 5%, bring the morning summary up to date, so it's
+there if the quota ends.
 
-**Agents:** brief each with the full context and the rules above. They report to you, never to the
+**Agents:** as many at a time as there is separate work, unless the user has set a number: `heavy.sh`'s
+queue holds back the heavy runs. Brief each with the full context and the rules above. They report to you, never to the
 desk. Start a fresh agent when one grows large.
 
 ## Morning
 
-The night ends when the queue is done, the quota reaches its floor, the rest waits on the user, or it's daytime and the user starts answering on the desk.
+The night ends when the queue is done, the quota runs out, the rest waits on the user, or it's daytime and the user starts answering on the desk.
 Post one desk entry, **"Morning summary"**:
 1. **to review,** most important first: PRs with stills, design write-ups, decisions
 2. **merged:** PR numbers, one line each
 3. **paused,** and why
 4. **new findings** that aren't urgent
 5. **for the user to check by hand**
-6. **quota** used overnight, and what's left
 
 Each item to review also gets its own desk entry, so the user can answer one at a time. Every PR or
 issue named on the desk is a link to GitHub.

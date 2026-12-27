@@ -141,8 +141,8 @@
 
    **Every cargo build and test goes through `scripts/heavy.sh <seconds> cargo …`** (`build`,
    `test`, `nextest`, `clippy`, `run`, `check`): `with-timeout.sh` refuses them otherwise. Anything
-   Linux can run goes to the Linux laptop first, when it answers and has a free slot; the Mac's two slots take macOS-only work (`appkit`, `open_events`, stills, `codesign`, `hdiutil`) or the
-   overflow, and a run waits for whichever frees first. The laptop runs the branch's pushed commit,
+   Linux can run goes to the Linux laptop first, when it answers and has a free slot; macOS-only work (`appkit`, `open_events`, stills, `codesign`, `hdiutil`) goes to the Mac's two slots. They take any
+   other run too, once it has waited `mac_overflow=` seconds for the laptop (`scripts/remote.local`; never if left out). The laptop runs the branch's pushed commit,
    or a throwaway snapshot of an uncommitted or unpushed tree (sent over ssh, never to origin). A worktree's copy of the script hands over to the main
    checkout's, so the routing is master's whatever your branch started from. `cargo fmt` and `cargo metadata` need
    neither, and through `heavy.sh` they run at once. **Command shape:** heavy.sh turns `-p X` on `build`, `check`, `clippy` and
