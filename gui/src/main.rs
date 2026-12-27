@@ -79,6 +79,7 @@ fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     let changed = s.restoring.follow(&s.torrents, now) || changed;
     // A block's spring on its way (`ui::Ui::spring`) draws another frame.
     let changed = s.screen.locals.poll(now, tx) || changed;
+    views::follow_pane(s, tx);
     if let Some(due) = s.restoring.next_due() {
         tx.wake_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
     }

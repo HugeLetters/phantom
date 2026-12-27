@@ -43,14 +43,17 @@ impl Ui {
         on_drag: impl Fn(&mut S, &mut Drag, &mut Tx) + 'static,
     ) -> El {
         let pointer = self.local::<Pointer>(&format!("{key}\u{0}divider"));
-        let (over, held) = (pointer.clone(), pointer.clone());
+        let (over, held, locals) = (pointer.clone(), pointer.clone(), self.locals.clone());
         let gap = row()
             .key(key.to_owned())
             .w_full()
             .h(height)
             .center()
             .cursor(rune::Cursor::ResizeRow)
-            .on_hover_change_any(move |inside, _| over.borrow_mut().over = inside)
+            .on_hover_change_any(move |inside, tx| {
+                over.borrow_mut().over = inside;
+                locals.hovers(tx);
+            })
             .on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
                 held.borrow_mut().dragging = d.phase != Phase::Up;
                 on_drag(s, d, tx);

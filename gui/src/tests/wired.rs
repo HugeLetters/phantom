@@ -197,6 +197,7 @@ impl Style for KitStyle {
             app_icon: "phantom",
             motion: Default::default(),
             power_saving: Default::default(),
+            pane_motion: Default::default(),
             resolved: Default::default(),
         }
     }

@@ -156,6 +156,7 @@ pub struct Highlight {
     /// The content takes the keyboard focus: track it for [`HighlightFlags::focused`].
     takes_focus: bool,
     tracked: Rc<RefCell<Tracked>>,
+    locals: super::Locals,
 }
 
 impl Part for Highlight {
@@ -188,12 +189,13 @@ impl Highlight {
             part = part.on_secondary_press_local_handler(menu.clone());
         }
         let tracked = self.tracked.clone();
-        let screen = self.hover.clone();
+        let (screen, locals) = (self.hover.clone(), self.locals.clone());
         part = part.chain_on_hover_change_handler(BoolHandler::from_erased(move |state, inside, tx| {
             tracked.borrow_mut().hovered = attach.hover && inside;
             if let Some(screen) = &screen {
                 screen.call(state, inside, tx);
             }
+            locals.hovers(tx);
         }));
         if self.takes_focus {
             let focus = self.tracked.clone();
@@ -372,6 +374,7 @@ impl<'u> HighlightBuilder<'u> {
             hover: self.hover,
             takes_focus: self.takes_focus,
             tracked,
+            locals: ui.locals.clone(),
         };
         // The core's own parts are the content's: the screen keys it, names it and gives it its
         // focus; its press is the pick ([`Highlight::on_select`]).

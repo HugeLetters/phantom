@@ -404,8 +404,13 @@ const INFO_LABEL: f32 = 96.0;
 
 /// The status of the torrent the pane shows: its files' bars say it while it's halted.
 fn pane_status(s: &Phantom) -> &Status {
-    let id = s.pane.details.as_ref().map(|d| d.id);
-    s.torrents.iter().find(|t| Some(t.id) == id).map_or(&Status::Unchecked, |t| &t.status)
+    match (&s.pane.details, &s.pane.left) {
+        (None, Some((_, status))) => status,
+        (details, _) => {
+            let id = details.as_ref().map(|d| d.id);
+            s.torrents.iter().find(|t| Some(t.id) == id).map_or(&Status::Unchecked, |t| &t.status)
+        }
+    }
 }
 
 /// The files; with `settable`, a click on a file's priority turns it Off, or Normal once it's Off (High
@@ -427,7 +432,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     let table = Table::new(
         |s: &Phantom| &s.pane.files,
         |s: &mut Phantom| &mut s.pane.files,
-        |s: &Phantom| s.pane.details.as_ref().map_or(0, |d| d.files.len()),
+        |s: &Phantom| s.pane.drawn().map_or(0, |d| d.files.len()),
         |s: &Phantom, i| Cow::Owned(files(s)[i].index.to_string()),
     )
     .name("Files");
@@ -548,7 +553,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
 
 /// The torrent whose files the pane shows.
 fn pane_id(s: &Phantom) -> Option<proto::TorrentId> {
-    s.pane.details.as_ref().map(|d| d.id)
+    s.pane.drawn().map(|d| d.id)
 }
 
 /// A file's Rename… field (#358), in place of its path in its row: as wide as the cell, its folder in it before
@@ -593,7 +598,7 @@ fn on_disk_at(s: &Phantom, f: &File) -> PathBuf {
 }
 
 fn files(s: &Phantom) -> &[File] {
-    s.pane.details.as_ref().map_or(&[], |d| &d.files)
+    s.pane.drawn().map_or(&[], |d| &d.files)
 }
 
 /// What the header says of where the torrent is.

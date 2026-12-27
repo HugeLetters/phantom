@@ -38,6 +38,8 @@ struct Store {
     now: Cell<f64>,
     /// A spring is still on its way: the window draws another frame.
     moving: Cell<bool>,
+    /// Something the view is built for once it lands is on its way ([`Locals::hovers`]).
+    passing: Cell<bool>,
     /// The window reduces motion, as its view last told Rune ([`Ui::motion`]).
     reduced: Cell<bool>,
     /// Whether Phantom is the app in front, for both windows, and which of them this is.
@@ -205,11 +207,21 @@ impl Store {
     /// Moves on to `now` what's on its way ([`Ui::moves`]), to be painted again; whether any has
     /// further to go.
     fn go_on(&self, now: f64) -> bool {
+        self.passing.set(false);
         let mut movers = self.movers.borrow_mut();
         if movers.is_empty() {
             return false;
         }
-        movers.retain(|m| m.upgrade().is_some_and(|m| m.go_on(now)));
+        movers.retain(|m| {
+            m.upgrade().is_some_and(|m| {
+                let further = m.go_on(now);
+                if m.lands() {
+                    let to = if further { &self.passing } else { &self.moving };
+                    to.set(true);
+                }
+                further
+            })
+        });
         self.painted.rev.bump();
         !movers.is_empty()
     }
@@ -226,6 +238,9 @@ impl Store {
 
 /// What an element keeps moving as it's painted, on springs of its own ([`Ui::moves`]).
 pub trait Moves: Clone + Default + 'static {
+    /// Once it has landed the view is built again: what it's drawn as at rest is another thing. No view is
+    /// built until then for what comes under a pointer that stays ([`Locals::hovers`]).
+    const LANDS: bool = false;
     /// Goes on to `now`, in seconds, and hands what's bound to it its values; whether it has further
     /// to go. Asked again with nothing changed for the same time, it stays where it is.
     fn step(&mut self, now: f64) -> bool;
@@ -259,6 +274,7 @@ impl<T> std::ops::Deref for Moving<T> {
 /// A [`Moving`] of any kind, for the window's poll.
 trait Mover {
     fn go_on(&self, now: f64) -> bool;
+    fn lands(&self) -> bool;
 }
 
 impl<T: Moves> Mover for RefCell<Moving<T>> {
@@ -271,6 +287,10 @@ impl<T: Moves> Mover for RefCell<Moving<T>> {
             m.further = m.now.step(now);
         }
         m.further
+    }
+
+    fn lands(&self) -> bool {
+        T::LANDS
     }
 }
 
@@ -323,6 +343,14 @@ impl Locals {
             tx.wake_after(Duration::ZERO);
         }
         moving || switched || tooltip
+    }
+
+    /// The pointer came over something, or left it: the view is built for it once what's on its way has landed
+    /// ([`Moves::LANDS`]), if anything is, else now.
+    pub(super) fn hovers(&self, tx: &mut Tx) {
+        if self.0.passing.get() {
+            tx.live_only();
+        }
     }
 
     /// The window's clock as its poll last read it, in seconds.
@@ -643,6 +671,9 @@ impl Ui {
             m.further = m.now.step(now);
             m.further
         };
+        if T::LANDS {
+            store.passing.set(further);
+        }
         if further {
             let mover: Weak<dyn Mover> = Rc::downgrade(&(moving.clone() as Rc<dyn Mover>));
             let mut movers = store.movers.borrow_mut();

@@ -444,7 +444,7 @@ impl Phantom {
                     self.bar.tell(crate::notice::Notice::saved_as(saved));
                 }
                 self.service_saved_as = snapshot.saved_as;
-                self.torrents = snapshot.torrents;
+                let before = std::mem::replace(&mut self.torrents, snapshot.torrents);
                 self.volumes = snapshot.volumes;
                 let left = self.undos.observe(&snapshot.left);
                 if snapshot.default_destination_unavailable != self.default_unavailable {
@@ -483,7 +483,7 @@ impl Phantom {
                 let seen = pane::machine::Event::Observed(pane::machine::Observed::Snapshot { listed, detailed });
                 self.pane.state = pane::machine::decide(&self.pane.state, &seen);
                 replacing::learn(self, &snapshot.details);
-                self.show_details(snapshot.details);
+                self.show_details(snapshot.details, &before);
             }
             Live::Connection(connection) => {
                 // The next service's to say.
@@ -510,13 +510,13 @@ impl Phantom {
     }
 
     /// The pane shows the details of the torrent its machine says, out of `details`, from the
-    /// snapshot just applied; another torrent's files and their selection go.
-    fn show_details(&mut self, details: Vec<Details>) {
-        let shown = self.pane.state.shown();
-        if self.pane.details.as_ref().map(|d| d.id) != shown {
-            self.pane.files = DetailsPane::new().files;
+    /// snapshot just applied after `before`; another torrent's files and their selection go.
+    fn show_details(&mut self, details: Vec<Details>, before: &[TorrentInfo]) {
+        let Some(shown) = self.pane.state.shown() else { return self.pane.leave(before) };
+        if self.pane.details.as_ref().is_none_or(|d| d.id != shown) {
+            (self.pane.files, self.pane.left) = (DetailsPane::new().files, None);
         }
-        self.pane.details = details.into_iter().find(|d| Some(d.id) == shown).map(|mut details| {
+        self.pane.details = details.into_iter().find(|d| d.id == shown).map(|mut details| {
             if let Some((column, dir)) = self.pane.files.sort() {
                 let column = column.to_owned();
                 sort_files(&mut details, &column, dir);
@@ -820,10 +820,7 @@ pub fn follow_selection(service: &mut dyn Service, table: &TableState, torrents:
     let select = pane::machine::Event::Command(pane::machine::Command::Select(selected));
     pane.state = pane::machine::decide(&pane.state, &select);
     if pane.state.shown().is_none() {
-        pane.details = None;
-        if pane.state == pane::machine::State::Empty {
-            pane.files = DetailsPane::new().files;
-        }
+        pane.leave(torrents);
     }
     if let Some(pane::machine::Do::Watch(ids)) = pane::machine::next(&pane.state, &pane.watching) {
         pane.watching = ids;

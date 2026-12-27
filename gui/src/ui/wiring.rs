@@ -649,13 +649,14 @@ impl<P: Part> Wiring<P> {
     pub(super) fn track_pointer(&self, mut part: El, attach: Attach) -> El {
         // Over the part, or over what reaches past it: Rune hovers an element while the pointer
         // is over it or over a descendant that takes the pointer.
-        let hover = self.tracked.clone();
+        let (hover, locals) = (self.tracked.clone(), self.locals.clone());
         part = part.chain_on_hover_change_handler(BoolHandler::any(move |inside, tx| {
             let mut t = hover.borrow_mut();
             t.over = inside;
             t.flags.hovered = attach.hover && inside;
             // Pressed only while the pointer is over it; back over it, still held, again.
             t.flags.pressed = attach.pressed && inside && t.held && tx.pressing();
+            locals.hovers(tx);
         }));
         if attach.pressed && !self.disabled {
             let down = self.tracked.clone();

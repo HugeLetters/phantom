@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use super::ListFocus;
 use client::display;
 use proto::{Status, TorrentInfo};
-use rune::{Align, BoolHandler, Cursor, Drag, El, Phase, PointerHandler, Tx, el, row};
+use rune::{Align, BoolHandler, Cursor, Drag, El, Live, Phase, PointerHandler, Tx, el, row};
 
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
@@ -74,7 +74,9 @@ fn explained(ui: &Ui, word: &str, status: &Status, why: impl Into<display::Sente
     ui.helped(status_text(ui, word, status).cut(Cut::End).build().shrink().min_w(0.0), &why.into())
 }
 
-pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
+/// `pushed`: how far its rows are moved while the details pane is on its way ([`super::pane_motion`]).
+pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32, pushed: Option<&Live<[f32; 2]>>) -> El {
+    let pushed = pushed.cloned();
     // The list offers the torrent commands, for its selection, but Rename…: the details pane's
     // header offers it, as its field is the header's name (ADR 0013).
     s.mounted.offer(crate::commands::OnTorrents::ALL.into_iter().filter(|c| *c != crate::commands::OnTorrents::Rename));
@@ -159,7 +161,8 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                     tx.live_only();
                 }
             });
-            rui.highlight(key.clone(), Shape::Row, Place::List)
+            let row = rui
+                .highlight(key.clone(), Shape::Row, Place::List)
                 .index(i)
                 .bleed(rui.table_room())
                 .room(rui.spacing().list_bleed)
@@ -169,7 +172,8 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 .cursor(s.screen.list_focus.marks(s.table.cursor(), &key, i, s.torrents.iter().map(|t| t.id.to_string())))
                 .on_menu(menu)
                 .on_hover(hovered)
-                .build(|_| cells.position_in_set(i + 1, s.torrents.len()))
+                .build(|_| cells.position_in_set(i + 1, s.torrents.len()));
+            if let Some(pushed) = &pushed { row.live_offset(pushed) } else { row }
         })
         .on_sort(|s: &mut Phantom, column, dir, _| sort(&mut s.torrents, column, dir))
         // Double-click (which selects its row first), or Return: Open, for the one torrent
