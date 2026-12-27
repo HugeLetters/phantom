@@ -89,7 +89,7 @@ the torrent; a Rename's or a Place's undo runs first and puts the paths back, an
 refused, this one is refused as changed.*
 Priorities are restored for the files it puts back and for any the Move never moved (refused by the
 Trash: with ⌘Z waiting for it and a crash dropping it, nothing else cuts it short; amended 2026-12-04); a file that stays in the Trash keeps the priority it has. Undos run newest first. ⌘Z waits for a Move to Trash still running. A crash
-while it ran drops it. Setting the file Normal again doesn't drop it (amended 2026-12-04): the undo
+while its files go drops it; once each has gone, or was refused by the Trash, its undo stays (amended 2026-12-27, #1502). Setting the file Normal again doesn't drop it (amended 2026-12-04): the undo
 goes file by file, so Phantom's new download at the file's path is something else there, and the old
 copy stays in the Trash; a free path gets it back. *Replaces ADR 0014's "Undo after re-downloading a
 trashed file is allowed" (Phantom's new copy to the Trash first).*
