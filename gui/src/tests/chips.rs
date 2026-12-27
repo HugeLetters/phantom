@@ -169,6 +169,20 @@ fn in_every_style_a_chip_is_as_large_as_far_from_the_next_and_takes_the_pointer_
     }
 }
 
+/// A press applies nothing in use, so nothing shows: compared under Reduce Motion, where a hovered chip stands still.
+#[test]
+fn a_press_shows_on_a_chip_unless_its_in_use() {
+    let mut rt = window(THEMES, &THIEVES);
+    rt.set_system_reduced_motion(true);
+    for (key, in_use) in [("preset-2-light", false), ("preset-0-light", true)] {
+        let [hovered, pressed] = [HOVERED, PRESSED].map(|state| {
+            put(&mut rt, key, state);
+            around(&mut rt, key)
+        });
+        assert_eq!(hovered == pressed, in_use, "{key}");
+    }
+}
+
 #[test]
 fn under_reduce_motion_a_chips_states_come_and_go_in_one_frame() {
     let mut rt = window(THEMES, &THIEVES);
