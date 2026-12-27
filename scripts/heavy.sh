@@ -53,6 +53,8 @@
 # checkout or the main one, or by PHANTOM_REMOTE_HOST, _DIR, _SLOTS and _NICE. Without a host,
 # every run stays on the Mac. mac_slots= there changes how many slots the Mac has: for the machine, not
 # for one run, since a run that may only use slot 1 would hold up those behind it while slot 2 is free.
+# mac_overflow=600 there lets a run that has waited 600 s for the worker take a free slot of the Mac (for a
+# night, say, when nobody uses it: big runs otherwise wait behind every small one). Never if left out.
 #   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
 #   PHANTOM_HEAVY_LOCK, _QUEUE       the Mac slots' lock path prefix (/tmp/phantom-heavy; slot N is
 #                                    <prefix>.N) and the queues' folder (/tmp/phantom-heavy.queues); tests
@@ -76,7 +78,7 @@
 # PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.# The marker with-timeout.sh wants before it runs cargo: its commands come through here.
 export PHANTOM_HEAVY=1
 here=$(cd "$(dirname "$0")" && pwd)
-host= dir= slots= nice= mac_slots= mac_slow_slot=
+host= dir= slots= nice= mac_slots= mac_slow_slot= mac_overflow=
 main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
 # Routing is master's, whatever branch the worktree started from: a copy that differs from the main
 # checkout's hands over to it. The tree it works on is still the caller's (the cwd).
@@ -626,7 +628,9 @@ while :; do
             esac
         fi
     fi
-    # A worker with busy slots means waiting for it, not the Mac's slot.
+    # A worker with busy slots means waiting for it, not the Mac's slot, unless mac_overflow= says how
+    # long: then the run also tries the Mac each pass, keeping its time in both queues.
+    [[ -n $busy && -n $mac_overflow && $where != remote ]] && (($(date +%s) - came >= mac_overflow)) && busy=
     if [[ -z $busy ]]; then
         if [[ -z $mac_ready ]]; then
             mac_ready=yes

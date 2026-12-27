@@ -157,6 +157,33 @@ touch "$tmp/go"
 in_order "$tmp/morder" "holder big old-1 small old-2"
 [[ ! -e $tmp/together ]] || { echo "BAD  two runs in the slot: $(cat "$tmp/together")"; exit 1; }
 echo "ok   old and new copies share the Mac's slot, one at a time"
+
+# With mac_overflow set, a run that has waited that long for the worker takes a free slot of the Mac.
+# Before that it doesn't, nor does one that came later.
+rm -f "$tmp/go" "$tmp/order" "$tmp/morder"
+unset where
+printf 'mac_slots=1\nmac_overflow=600\n' >scripts/remote.local
+at_clock 1000
+RUN=holder scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
+until_ok test -e "$tmp/order"
+until_ok waiting 0
+RUN=waited scripts/heavy.sh 60 "${large[@]}" >>"$tmp/log" 2>&1 &
+until_ok waiting 1
+at_clock 1599
+sleep 3
+[[ ! -e $tmp/morder ]] || { echo "BAD  took the Mac's slot too soon"; exit 1; }
+at_clock 1600
+until_ok test -e "$tmp/morder"
+RUN=late scripts/heavy.sh 60 "${small[@]}" >>"$tmp/log" 2>&1 &
+until_ok waiting 1
+sleep 2
+[[ $(cat "$tmp/morder") == waited ]] || { echo "BAD  the Mac ran $(cat "$tmp/morder")"; exit 1; }
+touch "$tmp/go"
+for p in $(jobs -p); do wait "$p"; done
+[[ $(tr '\n' ' ' <"$tmp/order") == "holder late " ]] || { echo "BAD  the worker ran $(cat "$tmp/order")"; exit 1; }
+waiting 0 || { echo "BAD  tickets left"; ls "$tmp"/queue/*; exit 1; }
+echo "ok   a run that has waited long enough takes the Mac's free slot"
+echo mac_slots=1 >scripts/remote.local
 rm -rf old "$tmp/bin/date" "$tmp/go" "$tmp/morder" "$tmp/clock"
 touch "$tmp/go"
 unset where
