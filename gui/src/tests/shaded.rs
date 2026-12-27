@@ -130,7 +130,7 @@ fn a_menu_shades_little_over_its_page() {
             worst = (worst.0.max(times - page), worst.1.max(things.saturating_sub(page_things)));
         }
         println!("{what}: at most {:.2} windows and {} things over the page's {page:.1} and {page_things}", worst.0, worst.1);
-        assert!(worst.0 < 1.5, "{what} shades {:.2} windows more", worst.0);
+        assert!(worst.0 < 0.6, "{what} shades {:.2} windows more", worst.0);
     };
     most(&mut rt, "opening", 20);
     assert!(rt.elements().iter().any(|e| e.role == "menu"), "open");
