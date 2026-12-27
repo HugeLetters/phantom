@@ -398,7 +398,7 @@ An icon takes the colour the screen gives it: off, muted and toned ones too. The
 
 A sign among words is an icon too (#1434), at the text's size and in its ink: ↓ ↑ → as heavy as the
 figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuation (· … –) and the letters of a key
-(⌘ ⇧) are text. The disclosure and submenu arrows stay as Phantom draws them; the sort mark is the
+(⌘ ⇧) are text. The sort mark, a submenu's arrow and a folding section's are the
 [dropdown](#dropdown)'s torn chevron (the user, 2026-12-27).
 
 ### Text field

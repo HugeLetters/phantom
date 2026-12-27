@@ -84,7 +84,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Tabs (General, Appearance…) | `ui/sheet.rs` `tabs`: rune-kit `SegmentedControl` | not the details pane's tabs |
 | Cards of rows | `ui/sheet.rs` `card`, `headed_card`, `card_with_headers` | hairlines between rows |
 | Setting row and its notes | `ui/sheet.rs` `setting_row(_in, _under)`, `setting_note` | refused note in `danger.fg` |
-| Section title (folds) | `ui/sheet.rs` `section_title` | rune-kit chevrons, not the style's icons |
+| Section title (folds) | `ui/sheet.rs` `section_title` | its chevrons are the style's icons (`Folded`, `Unfolded`) |
 | Group header | `ui/sheet.rs` `group_header` | |
 | Switch | `ui/sheet.rs` `switch`, `sheet_switch` (rune-kit `Switch`) | |
 | Segmented choice | `ui/sheet.rs` `choice`: drawn by hand | indicator slides on `motion.control` |
@@ -105,7 +105,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Element | Drawn by |
 |---|---|
 | Icons (36) | `ui/icon.rs` `Icon`, slot `Blocks::icons` (each icon on its own) |
-| rune-kit glyphs used directly | `k.glyph.close` (dialog ×), `chevron_down` / `caret_right` (section title), `caret_right` (a submenu's arrow), `Select` chevron |
+| rune-kit glyphs used directly | `k.glyph.close` (dialog ×), `Select` chevron |
 | Focus rings | `ui/mod.rs` `ringed` (2 pt, 2.5 out), and per block: see [§3](#3-duplication) |
 | Scroll fade | `ui/scroll_fade.rs` `fading` |
 | Motion | `k.motion.overlay` (dialog, palette, sheet), `k.motion.control` (choice indicator), rune-kit's own (menu, popovers, `Select`, `Switch`), Rune's color tween, `group_opacity` reveal (an App icon's ×) |
@@ -371,8 +371,7 @@ boxed one are one rich text, which gives way in its box.
 
 ### Icons
 
-Four glyphs bypass the style's icons: the dialog's ×, the section title's chevrons, rune-kit's
-submenu chevron and the dropdown's chevron. A style can't redraw them.
+Two glyphs bypass the style's icons: the dialog's × and the dropdown's chevron. A style can't redraw them.
 
 The sort mark is two icons, `SortAscending` and `SortDescending`: `ui.table` hands them to rune-kit's table in place of
 its own chevrons, in the same 14-point box, so a style's mark moves no title. Phantom's are the kit's.
