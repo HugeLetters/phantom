@@ -1688,6 +1688,12 @@ impl Actor {
         // Nothing saved, librqbit checks it all: a check like any.
         let resumes = !checks && saved.exists();
         let added = self.add_from_record(record, found).await;
+        #[cfg(test)]
+        if let Ok(handle) = &added
+            && self.hooks.checks_end_at_once
+        {
+            let _ = handle.wait_until_initialized().await;
+        }
         // Once librqbit is done reading it (its saved pieces, or a check), that's followed at once,
         // not at the next poll.
         if let Ok(handle) = &added {
@@ -1713,6 +1719,9 @@ impl Actor {
                     }
                     return Ok(());
                 }
+                // A check decides from what it reads now (rule 5): what was seen of the files before it says nothing any
+                // more, however soon it's over.
+                torrent.look_over();
                 torrent.polled = Polled::of(&handle.stats(), &torrent.polled);
                 torrent.lib = lib::Lib::In(handle);
                 // Added again, it checks. One checked as a file isn't the one noted hears it now, as

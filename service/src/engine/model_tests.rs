@@ -10716,6 +10716,36 @@ fn a_file_missing_before_a_cancelled_check_is_still_missing_once_moved() {
     }
 }
 
+/// #773 (`cc 03311225…`): a file deleted by hand, its Check cancelled, then a Check or a Resume, which gets it
+/// from nothing (ADR 0014): it isn't missing any more. The check can be over before the command is, or
+/// outlast it. Over first, a paused torrent was judged by the look from before it, which still had the file's
+/// pieces as had, and stayed at Missing files.
+#[test]
+fn a_check_after_a_cancelled_one_judges_no_file_by_what_was_seen_before_it() {
+    use Step::*;
+    for (over_first, paused, moved, last) in [
+        (true, true, false, Check(0)),
+        (true, true, true, Check(0)),
+        (false, true, true, Check(0)),
+        (true, false, true, Check(0)),
+        (false, false, true, Check(0)),
+        (true, true, true, Resume(0)),
+        (false, true, true, Resume(0)),
+    ] {
+        eprintln!("over first: {over_first}, paused: {paused}, moved: {moved}, {last:?}");
+        let mut cancelled = vec![DeleteFile { pack: 0, file: 0 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks];
+        cancelled.extend(moved.then_some(Move(0)));
+        let mut steps = vec![Add { pack: Some(0), paused }, Burst(cancelled)];
+        let at = steps.len();
+        steps.extend(if over_first { vec![last] } else { vec![HoldChecks, last, ReleaseChecks] });
+        replay_with(&steps, |n, sut| {
+            if n == at {
+                sut.rt.block_on(sut.engine().inspect(move |a| a.hooks.checks_end_at_once = over_first));
+            }
+        });
+    }
+}
+
 /// #773 (`cc 1c96e1a9…`, `cc f9b0f070…`, `cc 5f98b2d3…`): a paused torrent freed from Files don't match by a
 /// Move to Trash of the file that wasn't its own, beside one written back by hand. Paused, nothing is
 /// granted, so nothing checks it: the file put back is the person's till a Check (rule 1). The model

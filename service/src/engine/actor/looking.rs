@@ -4,7 +4,7 @@
 //! ```text
 //! none --asked for--> Looking --its answer, `Landed`--> Seen::Last, decided on; asked for again meanwhile,
 //!                                                                another begins
-//!                             --a step starts, librqbit stops, taken out, granted, out of reach--> none, its answer dropped
+//!                             --a step starts, librqbit stops, taken out, checked, granted, out of reach--> none, its answer dropped
 //! ```
 //!
 //! A step that needs the files begins a look of its own as it comes to the head of its lane, and starts once that's
