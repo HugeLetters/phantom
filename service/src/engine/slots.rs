@@ -6,7 +6,7 @@
 //!   older storage had open is closed, and its handle is over.
 //! - [`Slots::grant`] opens one for writing, as the torrent is let run, and is the only place a write
 //!   is allowed (#374, gate PR 6: closed by default). It's still the file the check read, no longer than
-//!   the torrent's and, while incomplete, no other file's too (a hard link), and the torrent's own: its
+//!   the torrent's, no shorter than what was had of it (#1407) and, while incomplete, no other file's too (a hard link), and the torrent's own: its
 //!   note names it (Phantom made it, a check found enough of it, or the person chose to replace
 //!   it), or it's empty with no note. Only then is writing asked for: a whole one Phantom may only read
 //!   (a read-only drive) stays closed, and seeds (#1157). Not there then, it's made now (`O_EXCL`, noted Made). Anything
@@ -732,7 +732,7 @@ impl Drop for AtGrant<'_> {
     }
 }
 
-/// How long a grant waits for a file being written: well within what the actor waits for its slice
+/// How long a grant waits for a file being written: well within what a drive is waited for
 /// ([`drives::PATIENCE`]).
 const BUSY_FOR: Duration = Duration::from_millis(500);
 

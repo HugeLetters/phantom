@@ -493,7 +493,7 @@ pub enum All {
 /// What [`may_all`] reads of a torrent, without reading a file's bytes. Each row reads its own.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Torrent {
-    /// Its destination can't be reached now (`files::unavailable`).
+    /// Its drive doesn't answer (`drives::answers`). Whether its destination is there, the grant finds as it begins.
     pub away: bool,
     /// A file set Off is gone, and librqbit may offer its pieces: it's let go of first (rule 6).
     pub off_gone: bool,

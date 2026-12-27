@@ -118,6 +118,13 @@ GATE = [
         "",
     ),
     (
+        "cut-written",
+        "#1407: a file shorter than what was had of it is lengthened and written",
+        G,
+        "        (Write | Adopt, _, T::File { cut: true, .. }) => Deny(S::FilesDontMatch),       // rule 2: shorter than what was had of it: lengthened, what someone cut would be lost (#903, #1407)\n",
+        "",
+    ),
+    (
         "incomplete-link",
         "an incomplete hard link is written (the other name changes)",
         G,

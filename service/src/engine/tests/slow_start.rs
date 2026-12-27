@@ -124,6 +124,103 @@ async fn a_file_cut_just_before_its_opened_is_never_lengthened() {
     engine.stop().await;
 }
 
+/// A person cuts a file a slice of the grant opened already, as the next is about to be: the look at the end finds it,
+/// so librqbit never writes into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_cut_after_its_slice_opened_it_is_never_written() {
+    let dir = temp();
+    // The file to cut, once armed, and how many were granted since.
+    let cut: Arc<std::sync::Mutex<Option<(PathBuf, usize)>>> = Arc::default();
+    let cuts = cut.clone();
+    let hook: super::super::storage::Hook = Arc::new(move |now| {
+        if now == At::Granting
+            && let Some((path, granting)) = &mut *cuts.lock().unwrap()
+        {
+            *granting += 1;
+            if *granting == 2 {
+                std::fs::OpenOptions::new().write(true).open(path).unwrap().set_len(3).unwrap();
+            }
+        }
+    });
+    let engine = engine_factory(dir.path(), plain().with_hook(hook)).await;
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    settled(&engine).await;
+    let (path, was) = engine
+        .inspect(move |a| {
+            a.hooks.slice = Some(Duration::ZERO);
+            (a.torrents[&id].record.paths()[0].clone(), a.torrents[&id].started)
+        })
+        .await;
+    *cut.lock().unwrap() = Some((path.clone(), 0));
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 3, "as the person left it");
+    assert_eq!(engine.inspect(move |a| a.torrents[&id].started).await, was, "it never ran");
+    engine.stop().await;
+}
+
+/// The drive is silent as Phantom quits, its slice at a file: the quit waits for it once, not for each file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quit_waits_for_a_silent_drive_once() {
+    let dir = temp();
+    let Paused { engine, id, drive, .. } = paused(dir.path(), FILES, PATIENCE, plain()).await;
+    drive.slow(Duration::from_millis(5));
+    let from = drive.looks();
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    assert!(eventually(20, || drive.looks() >= from + FILES + 5).await, "never granted");
+    drive.answers(false);
+    assert!(eventually(20, || drive.held() > 0).await, "nothing waits for the drive");
+    let waited = tokio::time::timeout(Duration::from_secs(10), engine.stop()).await;
+    let held = drive.held();
+    drive.answers(true);
+    assert!(waited.is_ok(), "the quit waited for the drive: {:?}", drive.who_waited());
+    assert!(held > 0, "quit only once the drive answered");
+}
+
+/// Several torrents of many files start at once on a slow drive: their slices take turns behind what else is asked
+/// of it, so it's never taken for one that doesn't answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_big_torrents_starting_at_once_dont_make_a_slow_drive_silent() {
+    let dir = temp();
+    let Paused { engine, id, downloads, drive, .. } = paused(dir.path(), FILES, PATIENCE, plain()).await;
+    let mut ids = vec![id];
+    for torrent in 0..5 {
+        let names: Vec<String> = (0..FILES).map(|n| format!("t{torrent}-{n}")).collect();
+        let source = multi_file_torrent(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let id = add(&engine, &downloads, source, true).await.unwrap().id;
+        wait_for(&engine, id, Status::Paused).await;
+        ids.push(id);
+    }
+    settled(&engine).await;
+    drive.slow(SLOW);
+    // All at once: none waits for the one before to be answered.
+    let resumed: Vec<_> = ids.iter().map(|id| tokio::spawn(engine.command_later(*id, TorrentCommand::Resume))).collect();
+    let all_started = async {
+        for id in ids {
+            started(&engine, id, 1).await;
+        }
+        for resumed in resumed {
+            resumed.await.unwrap().unwrap();
+        }
+    };
+    let asks = async {
+        loop {
+            let at = downloads.clone();
+            let answer = tokio::task::spawn_blocking(move || drives::ask(&at, || ()).is_ok()).await.unwrap();
+            assert!(answer, "a question waited for more than a slice");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::select! {
+        () = all_started => {}
+        () = asks => {}
+    }
+    assert_eq!(drive.who_waited(), Vec::<String>::new(), "the engine waited for the drive");
+    engine.stop().await;
+}
+
 /// How long a torrent of `FILES` (1500) files takes to start on a drive that takes `EACH_MS` (4) a question, and how
 /// long a Pause or Resume elsewhere waits meanwhile. By hand: `--run-ignored only -E 'test(/a_slow_start_measured/)'`.
 #[tokio::test(flavor = "multi_thread")]
