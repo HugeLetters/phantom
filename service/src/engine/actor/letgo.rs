@@ -11,7 +11,8 @@
 //! off the actor ([`OffRead`], memory only): the pieces of it that still hash stay had (copied into its
 //! stub, if it gets one), and only those that don't go. Read and found the torrent's after all, it stays
 //! where it is, noted anew. A command that reads or writes the torrent's files waits for these reads,
-//! and for what they found to be let go of, before it starts (`steps.rs`, `Actor::start`).
+//! and for what they found to be let go of, before it starts (`steps.rs`, `Actor::start`). Files changed
+//! together go together: none is let go of while another is read, nor before a look made after its own read.
 //!
 //! Nothing is stored of which files are to be let go of: [`Actor::off_gone`] and [`Actor::off_changes`]
 //! read it from the last look (`looking.rs`), the reads and librqbit each time. The let-go itself is one go on the actor,
@@ -101,6 +102,11 @@ impl Actor {
     /// files are looked at, so a look at its other files from before them doesn't let it go.
     pub(super) async fn let_go_of(&mut self, id: TorrentId, own: Option<u64>) {
         if !self.free(id, own) {
+            return;
+        }
+        // All its files set Off in one go, once the reads under way are over: one let go of alone may leave the
+        // torrent stopped by another file, and the rest at their paths. A Move to Trash's step waits for none.
+        if own.is_none() && self.reading_off(id) {
             return;
         }
         let files = self.off_gone(id);
@@ -349,7 +355,7 @@ impl Actor {
     }
 
     /// A read of torrent `id`'s file `index` set Off came back ([`Actor::read_off_files`]): kept, and the
-    /// file let go of if the torrent is free.
+    /// file let go of, with the others read, if the torrent is free.
     pub(super) async fn off_read(&mut self, id: TorrentId, info_hash: String, index: usize, read: Option<OffRead>) {
         self.work.off_read(info_hash, index);
         let on_the_way = self.files_on_the_way(id);
@@ -373,7 +379,12 @@ impl Actor {
         }
         if let Some(read) = read {
             torrent.off_read.insert(index, read);
+            // Let go of once its files are looked at again: one edited since the last look is read first, and goes with it.
+            if self.look_again(id, true).await {
+                return;
+            }
         }
+        // Not read whole, or no look begins now: a later look reads it again, and holds up none of the others.
         self.let_go_of(id, None).await;
     }
 

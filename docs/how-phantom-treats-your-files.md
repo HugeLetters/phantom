@@ -104,6 +104,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **a file that changed** is read first, piece by piece (only read, never written): Phantom keeps
      offering the pieces that still match, copied into the stub if it gets one, and stops offering
      only those that don't. One that still reads as the torrent's stays where it is, noted anew.
+     Files that changed together are let go of together, once each is read.
    - **a file that's gone:** Phantom stops offering its pieces.
 
    Phantom stops offering pieces by taking the torrent out of librqbit and adding it back without
