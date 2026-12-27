@@ -56,6 +56,7 @@ fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     style::thieves::fonts::register(tx);
     // What Settings asked first: a change made there is older than anything the service sends now.
     let posted = Inbox::run(s, |s| &s.inbox, tx);
+    s.screen.listed.frame();
     let incoming = s.service.poll(now);
     let changed = posted || s.desktop.news() || !incoming.is_empty();
     let changed = model::opening::tell_failed(s) || changed;

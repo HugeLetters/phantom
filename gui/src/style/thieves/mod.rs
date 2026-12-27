@@ -53,7 +53,7 @@ use std::rc::Rc;
 use super::icon::GhostColors;
 use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
 use super::theme::Appearance;
-use super::{Built, PaneMotion, PowerSaving, Spacing, Style, phantom};
+use super::{Built, PaneMotion, PowerSaving, RowMotion, Spacing, Style, phantom};
 use crate::ui::{Backdrop, BlockOverrides, Ground, Grounds, Tokens};
 
 /// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
@@ -179,6 +179,7 @@ impl Style for Thieves {
             screens: Default::default(),
             power_saving: power_saving(settings.get(POWER_SAVING)),
             pane_motion: PaneMotion::Slap,
+            row_motion: RowMotion::Slam,
             resolved: Resolved::default(),
             ..parent
         }

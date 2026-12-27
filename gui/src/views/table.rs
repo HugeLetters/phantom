@@ -6,16 +6,20 @@
 //! header, not here (#331).
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use super::ListFocus;
 use client::display;
 use proto::{Status, TorrentInfo};
 use rune::{Align, BoolHandler, Cursor, Drag, El, Live, Phase, PointerHandler, Tx, el, row};
 
+use super::row_motion::{self, Left};
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Bar, Cut, Ground, Place, ProgressData, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui, Way};
+use crate::ui::{
+    Bar, Cell, Cut, Ground, HighlightBuilder, Place, ProgressData, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui, Way,
+};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -74,9 +78,104 @@ fn explained(ui: &Ui, word: &str, status: &Status, why: impl Into<display::Sente
     ui.helped(status_text(ui, word, status).cut(Cut::End).build().shrink().min_w(0.0), &why.into())
 }
 
-/// `pushed`: how far its rows are moved while the details pane is on its way ([`super::pane_motion`]).
-pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32, pushed: Option<&Live<[f32; 2]>>) -> El {
-    let pushed = pushed.cloned();
+/// The toggle first, whatever the order: no column the person can move or hide.
+fn columns(s: &Phantom, ui: &Ui, fitted: &Fitted) -> Vec<TableColumn> {
+    let toggle = TableColumn::new(TOGGLE_ID, "").width(layout::TOGGLE).min(layout::TOGGLE).max(layout::TOGGLE).resizable(false);
+    let rest = fitted.iter().map(|(c, width)| match width {
+        None => declared(*c).flex(1.0).min(dragged(s, ui, *c)),
+        Some(w) => declared(*c).width(*w),
+    });
+    std::iter::once(toggle).chain(rest).collect()
+}
+
+/// Torrent `id`'s row, the list's `i`th, as a Highlight.
+fn lit<'u>(s: &Phantom, ui: &'u Ui, id: proto::TorrentId, i: usize) -> HighlightBuilder<'u> {
+    let key = id.to_string();
+    let selected = s.table.is_selected(&key);
+    ui.highlight(key, Shape::Row, Place::List)
+        .index(i)
+        .bleed(ui.table_room())
+        .room(ui.spacing().list_bleed)
+        // The list always selects several (`TableState::multi_select`, in `Phantom::new`).
+        .several(true)
+        .selected(selected)
+}
+
+/// The rows of the torrents that left, over the list on their way out ([`super::row_motion`]).
+fn leaving(s: &Phantom, ui: &Ui, fitted: &Fitted, left: Vec<(Rc<Left>, Live<[f32; 2]>)>) -> El {
+    let (count, left) = (left.len(), Rc::new(left));
+    let (ids, cells, cui, rui) = (left.clone(), left.clone(), ui.clone(), ui.clone());
+    let table = Table::new_static(move |_: &Phantom| count, move |_, i| Cow::Owned(ids[i].0.torrent.id.to_string()))
+        .cell(move |s: &Phantom, i, column| cell(s, &cui, &cells[i].0.torrent, column))
+        .row(move |s: &Phantom, i, cells| {
+            let (row, offset) = &left[i];
+            lit(s, &rui, row.torrent.id, row.row).build(|_| cells).live_offset(offset)
+        });
+    ui.table_leaving(s, table, columns(s, ui, fitted))
+}
+
+/// Torrent `t`'s cell in `column`.
+fn cell(s: &Phantom, plain: &Ui, t: &TorrentInfo, column: &str) -> Cell {
+    let id = t.id;
+    // What the row sits on.
+    let cui = plain.on(if s.table.is_selected(&id.to_string()) { Ground::Chosen } else { plain.ground() });
+    let content = match (column, t.content) {
+        (room, _) if TABLE_ROOM.contains(&room) => return plain.cell(el(), Align::Start),
+        (TOGGLE_ID, _) => {
+            return plain.cell(layout_toggle(s, &cui, t), Align::Center);
+        }
+        ("name", _) => {
+            let room = s.table.laid_out_width("name").map(|column| cui.cell_room(column));
+            cui.text(Role::Name, t.display_name()).cut(Cut::End).room(room).whole_on_hover().build()
+        }
+        // The free-space warning, while its disk is short for the torrents that need it (#127,
+        // #209): its status as ever, in the warning color with a warning icon, and the
+        // disk's picture on hover.
+        ("status", _) => match (space::short_on_space(s, id), status_reason(t)) {
+            (Some(why), _) => cui.warned_text(status_word(s, t), why, format!("short-on-space/{id}")),
+            (None, Some(reason)) => explained(&cui, status_word(s, t), &t.status, reason),
+            // Moving, what's copied of what it copies, on hover (#24).
+            (None, None) => match display::move_progress(&t.status) {
+                Some(copied) => explained(&cui, status_word(s, t), &t.status, copied),
+                None => status_text(&cui, status_word(s, t), &t.status).in_cell(),
+            },
+        },
+        ("progress", content) => {
+            let bar = match (&t.status, content) {
+                (_, None) => Bar::NoInfo,
+                // Moving, what's copied of what it copies (#24); its status says how much on hover.
+                (Status::Moving { done, total, .. }, _) if *total > 0 => Bar::Fraction((*done as f64 / *total as f64) as f32),
+                (status, Some(c)) => Bar::of(c.progress(), status),
+            };
+            let key = id.to_string();
+            cui.progress_bar(&ProgressData { key: &key, status: &t.status, bar })
+        }
+        // Nothing to show until the torrent's info arrives.
+        (_, None) => cui.text(Role::Value, "–").column().quiet().in_cell(),
+        ("size", Some(c)) => cui.text(Role::Value, &display::bytes(c.size_bytes)).column().in_cell(),
+        ("down", _) => cui.speed(&id.to_string(), Way::Down, speed(t.download_bytes_per_sec).as_deref()),
+        ("up", _) => cui.speed(&id.to_string(), Way::Up, speed(t.upload_bytes_per_sec).as_deref()),
+        ("peers", _) => cui.text(Role::Value, &t.live_peers.to_string()).column().in_cell(),
+        _ => {
+            let eta = t.eta().map(display::duration).unwrap_or_else(|| "–".into());
+            cui.text(Role::Value, &eta).column().quiet().in_cell()
+        }
+    };
+    let align = if matches!(column, "size" | "down" | "up" | "peers" | "eta") { Align::End } else { Align::Start };
+    cui.cell(content, align)
+}
+
+/// `pushed`: how far its rows are moved while the details pane is on its way ([`super::pane_motion`]). `moving`: the
+/// rows on their way as torrents came and left, which counts `pushed` in.
+pub fn torrent_table(
+    s: &Phantom,
+    ui: &Ui,
+    fitted: &Fitted,
+    width: f32,
+    pushed: Option<&Live<[f32; 2]>>,
+    moving: Option<&row_motion::Motion>,
+) -> El {
+    let (pushed, way) = (pushed.cloned(), moving.cloned());
     // The list offers the torrent commands, for its selection, but Rename…: the details pane's
     // header offers it, as its field is the header's name (ADR 0013).
     s.mounted.offer(crate::commands::OnTorrents::ALL.into_iter().filter(|c| *c != crate::commands::OnTorrents::Rename));
@@ -89,64 +188,8 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32, pushed: 
         |s: &Phantom, i| Cow::Owned(s.torrents[i].id.to_string()),
     )
     .name("Torrents");
-    // The toggle first, whatever the order: no column the person can move or hide.
-    let mut columns = vec![TableColumn::new(TOGGLE_ID, "").width(layout::TOGGLE).min(layout::TOGGLE).max(layout::TOGGLE).resizable(false)];
-    columns.extend(fitted.iter().map(|(c, width)| match width {
-        None => declared(*c).flex(1.0).min(dragged(s, ui, *c)),
-        Some(w) => declared(*c).width(*w),
-    }));
     let table = table
-        .cell(move |s: &Phantom, i, column| {
-            let t = &s.torrents[i];
-            let id = t.id;
-            // What the row sits on.
-            let plain = &cui;
-            let cui = plain.on(if s.table.is_selected(&id.to_string()) { Ground::Chosen } else { plain.ground() });
-            let content = match (column, t.content) {
-                (room, _) if TABLE_ROOM.contains(&room) => return plain.cell(el(), Align::Start),
-                (TOGGLE_ID, _) => {
-                    return plain.cell(layout_toggle(s, &cui, t), Align::Center);
-                }
-                ("name", _) => {
-                    let room = s.table.laid_out_width("name").map(|column| cui.cell_room(column));
-                    cui.text(Role::Name, t.display_name()).cut(Cut::End).room(room).whole_on_hover().build()
-                }
-                // The free-space warning, while its disk is short for the torrents that need it (#127,
-                // #209): its status as ever, in the warning color with a warning icon, and the
-                // disk's picture on hover.
-                ("status", _) => match (space::short_on_space(s, id), status_reason(t)) {
-                    (Some(why), _) => cui.warned_text(status_word(s, t), why, format!("short-on-space/{id}")),
-                    (None, Some(reason)) => explained(&cui, status_word(s, t), &t.status, reason),
-                    // Moving, what's copied of what it copies, on hover (#24).
-                    (None, None) => match display::move_progress(&t.status) {
-                        Some(copied) => explained(&cui, status_word(s, t), &t.status, copied),
-                        None => status_text(&cui, status_word(s, t), &t.status).in_cell(),
-                    },
-                },
-                ("progress", content) => {
-                    let bar = match (&t.status, content) {
-                        (_, None) => Bar::NoInfo,
-                        // Moving, what's copied of what it copies (#24); its status says how much on hover.
-                        (Status::Moving { done, total, .. }, _) if *total > 0 => Bar::Fraction((*done as f64 / *total as f64) as f32),
-                        (status, Some(c)) => Bar::of(c.progress(), status),
-                    };
-                    let key = id.to_string();
-                    cui.progress_bar(&ProgressData { key: &key, status: &t.status, bar })
-                }
-                // Nothing to show until the torrent's info arrives.
-                (_, None) => cui.text(Role::Value, "–").column().quiet().in_cell(),
-                ("size", Some(c)) => cui.text(Role::Value, &display::bytes(c.size_bytes)).column().in_cell(),
-                ("down", _) => cui.speed(&id.to_string(), Way::Down, speed(t.download_bytes_per_sec).as_deref()),
-                ("up", _) => cui.speed(&id.to_string(), Way::Up, speed(t.upload_bytes_per_sec).as_deref()),
-                ("peers", _) => cui.text(Role::Value, &t.live_peers.to_string()).column().in_cell(),
-                _ => {
-                    let eta = t.eta().map(display::duration).unwrap_or_else(|| "–".into());
-                    cui.text(Role::Value, &eta).column().quiet().in_cell()
-                }
-            };
-            let align = if matches!(column, "size" | "down" | "up" | "peers" | "eta") { Align::End } else { Align::Start };
-            cui.cell(content, align)
-        })
+        .cell(move |s: &Phantom, i, column| cell(s, &cui, &s.torrents[i], column))
         // The row as the look's style draws a Highlight round its cells (ADR 0016). Its wiring puts on the
         // whole row, its padding and the gaps between cells too: a right-click opens its menu
         // (VoiceOver's Show Context Menu as well), and the pointer on it strengthens its toggle.
@@ -161,19 +204,16 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32, pushed: 
                     tx.live_only();
                 }
             });
-            let row = rui
-                .highlight(key.clone(), Shape::Row, Place::List)
-                .index(i)
-                .bleed(rui.table_room())
-                .room(rui.spacing().list_bleed)
-                // The list always selects several (`TableState::multi_select`, in `Phantom::new`).
-                .several(true)
-                .selected(s.table.is_selected(&key))
+            let row = lit(s, &rui, id, i)
                 .cursor(s.screen.list_focus.marks(s.table.cursor(), &key, i, s.torrents.iter().map(|t| t.id.to_string())))
                 .on_menu(menu)
                 .on_hover(hovered)
                 .build(|_| cells.position_in_set(i + 1, s.torrents.len()));
-            if let Some(pushed) = &pushed { row.live_offset(pushed) } else { row }
+            match (&way, &pushed) {
+                (Some(way), _) => way.row(i, row),
+                (None, Some(pushed)) => row.live_offset(pushed),
+                (None, None) => row,
+            }
         })
         .on_sort(|s: &mut Phantom, column, dir, _| sort(&mut s.torrents, column, dir))
         // Double-click (which selects its row first), or Return: Open, for the one torrent
@@ -181,7 +221,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32, pushed: 
         .on_open(|s: &mut Phantom, _, _| crate::shortcuts::open_by_return(s))
         .on_select(|s: &mut Phantom, _, _| follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane));
     // A right-click on the header (the rows have their own menu) lists the columns.
-    ui.table(s, &s.table, table, columns)
+    ui.table(s, &s.table, table, columns(s, ui, fitted))
         .grow(1.0)
         .min_h(0.0)
         .on_secondary_press_local(columns_menu::open)
@@ -195,6 +235,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32, pushed: 
             }
         })
         .child(grips(s, ui, fitted, width - layout::TOGGLE))
+        .children(moving.map(|m| m.leaving()).filter(|left| !left.is_empty()).map(|left| leaving(s, ui, fitted, left)))
 }
 
 /// What ❚❚ stops on a torrent whose destination can't be reached.

@@ -135,6 +135,7 @@ impl Style for Phantom {
             // It has nothing that never stops.
             power_saving: Default::default(),
             pane_motion: Default::default(),
+            row_motion: Default::default(),
             resolved,
         }
     }

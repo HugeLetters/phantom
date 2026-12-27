@@ -20,12 +20,12 @@ thread_local! {
 }
 
 #[cfg(test)]
-fn settles() -> bool {
+pub(super) fn settles() -> bool {
     SETTLES.get()
 }
 
 #[cfg(not(test))]
-fn settles() -> bool {
+pub(super) fn settles() -> bool {
     false
 }
 

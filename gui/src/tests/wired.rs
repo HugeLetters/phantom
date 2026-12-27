@@ -198,6 +198,7 @@ impl Style for KitStyle {
             motion: Default::default(),
             power_saving: Default::default(),
             pane_motion: Default::default(),
+            row_motion: Default::default(),
             resolved: Default::default(),
         }
     }

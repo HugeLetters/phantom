@@ -420,6 +420,9 @@ impl Phantom {
             // nothing of them. One for these comes at once.
             Live::Snapshot(snapshot) if !same(&snapshot.watching, &self.pane.watched()) => {}
             Live::Snapshot(snapshot) => {
+                if snapshot.epoch != self.latest.0 {
+                    self.screen.listed.begin();
+                }
                 self.latest = (snapshot.epoch, snapshot.version);
                 if snapshot.start.reset != self.service_reset {
                     self.service_reset = snapshot.start.reset.clone();
@@ -484,11 +487,13 @@ impl Phantom {
                 self.pane.state = pane::machine::decide(&self.pane.state, &seen);
                 replacing::learn(self, &snapshot.details);
                 self.show_details(snapshot.details, &before);
+                self.screen.listed.hear(before, &self.torrents);
             }
             Live::Connection(connection) => {
                 // The next service's to say.
                 if !matches!(connection, Connection::Connected { .. }) {
                     self.unreachable = None;
+                    self.screen.listed.begin();
                 }
                 self.connection = connection;
             }

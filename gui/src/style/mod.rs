@@ -89,6 +89,8 @@ pub struct Built {
     pub power_saving: PowerSaving,
     /// How the details pane comes and goes.
     pub pane_motion: PaneMotion,
+    /// How a torrent's row comes to the list and leaves it.
+    pub row_motion: RowMotion,
     /// What its color settings come to, and its warnings about its settings, for Settings.
     pub resolved: Resolved,
 }
@@ -124,6 +126,17 @@ pub enum PaneMotion {
     Slide,
     /// Up leaning, a little too far, then it settles; it goes down faster.
     Slap,
+}
+
+/// How a torrent's row comes to the list as it's added, and leaves it as it's removed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RowMotion {
+    /// It's there, and gone, at once.
+    #[default]
+    AtOnce,
+    /// It slams in from the right, a little too far, while the rows below make room; it slides out to the right, then
+    /// its gap closes.
+    Slam,
 }
 
 /// When what never stops in a style stands still to save power (its background, a bar's stripes, a button's drift).
@@ -247,7 +260,7 @@ impl Look {
             built.grounds,
             built.spacing,
             blocks,
-            (built.motion, built.power_saving, built.pane_motion),
+            (built.motion, built.power_saving, built.pane_motion, built.row_motion),
         );
         Look { style: look.style.id(), ui, screens, app_icon: built.app_icon, resolved: built.resolved }
     }
