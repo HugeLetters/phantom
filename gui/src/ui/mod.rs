@@ -54,7 +54,7 @@ use std::rc::Rc;
 use rune::{El, col, el};
 use rune_kit::Kit;
 
-use crate::style::{Colors, Motion, PaneMotion, PowerSaving, Spacing};
+use crate::style::{Colors, Motion, PaneMotion, PowerSaving, RowMotion, Spacing};
 
 pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::{BlockOverrides, Blocks};
@@ -77,9 +77,9 @@ pub use ground::inked;
 pub use ground::{Ground, Grounds, Tokens};
 #[cfg(test)]
 pub use highlight::HighlightAttach;
-pub use highlight::{HighlightData, HighlightFlags, HighlightWiring, Place, Shape};
+pub use highlight::{HighlightBuilder, HighlightData, HighlightFlags, HighlightWiring, Place, Shape};
 pub use icon::Icon;
-pub use local::{Glide, Locals, Moves, Spring};
+pub use local::{Glide, Locals, Moves, Moving, Spring};
 #[cfg(test)]
 pub use menu::off_key;
 pub use menu::{At, Entry, WhyOff};
@@ -106,7 +106,7 @@ pub use status::Tone;
 pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfacePlace, SurfaceWiring};
 pub(crate) use table::TOGGLE_BUTTON;
-pub use table::{TABLE_ROOM, Table, TableColumn};
+pub use table::{Cell, TABLE_ROOM, Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle};
@@ -135,6 +135,7 @@ pub struct Ui {
     motion: Motion,
     power_saving: PowerSaving,
     pane_motion: PaneMotion,
+    row_motion: RowMotion,
     /// The local state of the window it draws in ([`Ui::in_window`]); the look's own until then.
     locals: Locals,
 }
@@ -151,13 +152,13 @@ pub fn icon_radius(side: f32) -> f32 {
 impl Ui {
     /// The look of `main`, its tokens on the window, and `grounds`, those elsewhere, with `blocks`, as a
     /// style resolved them, moving as `motion` says, saving power as `power_saving`
-    /// does, its details pane coming and going as `pane_motion` says.
+    /// does, its details pane coming and going as `pane_motion` says, a torrent's row as `row_motion`.
     pub fn new(
         main: Tokens,
         grounds: Grounds,
         spacing: Spacing,
         blocks: Blocks,
-        (motion, power_saving, pane_motion): (Motion, PowerSaving, PaneMotion),
+        (motion, power_saving, pane_motion, row_motion): (Motion, PowerSaving, PaneMotion, RowMotion),
     ) -> Self {
         let Tokens { kit: k, colors } = main.clone();
         Self {
@@ -171,6 +172,7 @@ impl Ui {
             motion,
             power_saving,
             pane_motion,
+            row_motion,
             locals: Locals::default(),
         }
     }
@@ -178,6 +180,11 @@ impl Ui {
     /// How the details pane comes and goes in this look.
     pub fn pane_motion(&self) -> PaneMotion {
         self.pane_motion
+    }
+
+    /// How a torrent's row comes to the list and leaves it in this look.
+    pub fn row_motion(&self) -> RowMotion {
+        self.row_motion
     }
 
     /// The look's spacing, which screens lay out with.

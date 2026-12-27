@@ -14,6 +14,7 @@ pub(crate) mod palette;
 pub(crate) mod pane_motion;
 mod replace;
 pub(crate) mod row_menu;
+pub(crate) mod row_motion;
 pub mod settings;
 mod space;
 pub mod status_bar;
@@ -73,6 +74,10 @@ pub struct Screen {
     pub scrolled: f32,
     /// How far the rows were pushed as the pane landed, for the list to scroll by.
     pub pushed: std::rc::Rc<std::cell::Cell<Option<f32>>>,
+    /// The torrents that came to the list or left it, for their rows' way ([`row_motion`]); and while some leave, how
+    /// far the list is scrolled, for them to go with it.
+    pub listed: row_motion::Listed,
+    pub leaving: std::cell::RefCell<Option<std::rc::Rc<std::cell::Cell<f32>>>>,
     /// The columns the list last drew, for View ▸ Columns.
     pub drawn_columns: std::cell::RefCell<Vec<Column>>,
     /// The main menu's open submenus, while it's open.
@@ -174,17 +179,30 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     s.screen.pane_shown.set(piece.is_some());
     let motion = pane_motion::follow(ui, piece.as_ref().map(|(_, h)| *h), behind, rows, &s.screen.pushed);
     let slot = pane_motion::slot(ui, piece, behind, &motion);
+    // Not while the service is away: once it's back, the list begins anew.
+    let on_their_way = connected.then(|| {
+        let seen = if s.screen.list_height > 0.0 { s.screen.list_height - sp.table_header } else { room_for_rows };
+        let list = || row_motion::List { row: sp.row, width, seen, scrolled };
+        row_motion::follow(ui, &s.screen.listed, &s.torrents, motion.pushed.as_ref(), list)
+    });
+    let (on_their_way, rows_instant) = on_their_way.unwrap_or_default();
+    let leaving = on_their_way.as_ref().is_some_and(|m| !m.leaving().is_empty());
+    *s.screen.leaving.borrow_mut() = on_their_way.as_ref().filter(|_| leaving).map(|m| m.scrolled());
+    // The last one is still seen leaving.
+    let listed = !s.torrents.is_empty() || leaving;
     let list = if !connected {
         list_panel(ui, false, None, |ui| unavailable::state(s, ui))
-    } else if s.torrents.is_empty() {
+    } else if !listed {
         list_panel(ui, false, None, empty::empty)
     } else {
-        list_panel(ui, true, motion.pushed.as_ref().map(|_| room), |ui| table::torrent_table(s, ui, &fitted, width, motion.pushed.as_ref()))
+        list_panel(ui, true, motion.pushed.as_ref().map(|_| room), |ui| {
+            table::torrent_table(s, ui, &fitted, width, motion.pushed.as_ref(), on_their_way.as_ref())
+        })
     };
-    let list = list.children((connected && !s.torrents.is_empty()).then(|| ui.focus_goes_nowhere()));
+    let list = list.children((connected && listed).then(|| ui.focus_goes_nowhere()));
     let body = col().key("body").w_full().grow(1.0).min_h(0.0).mt(sp.under_toolbar).px(sp.margin).child(list).children(slot);
     // A pane at rest that changes its height, and the list with it, moves as Rune has it.
-    let body = if motion.instant { body.instant_changes() } else { body };
+    let body = if motion.instant || rows_instant { body.instant_changes() } else { body };
     // The band is as tall as the look's toolbar, where the OS's frame follows the view (Linux).
     cx.set_titlebar(crate::ui::titlebar(sp.toolbar, zoom));
     let ends = crate::platform::band::Ends::of(&*s.frame, cx);
@@ -306,15 +324,21 @@ fn keep_selection_in_view(s: &mut Phantom, at: [f32; 4], tx: &mut Tx) {
     }
 }
 
-/// The poll's part in the details pane's way: as it's about to set off, how far the list is scrolled is read; once
-/// it has landed, the list scrolls as far as its rows were pushed.
+/// The poll's part in the details pane's way and the rows': as one is about to set off, how far the list is scrolled is read; once
+/// the pane has landed, the list scrolls as far as its rows were pushed.
 pub fn follow_pane(s: &Phantom, tx: &mut Tx) {
     const ROWS: &str = "table/viewport";
     if let Some(by) = s.screen.pushed.take() {
         tx.scroll_by_f64(ROWS, None, Some(-f64::from(by)));
     }
     let shown = unavailable::connected(s) && shown_torrent(&s.table, &s.torrents, &s.pane).is_some();
-    if shown != s.screen.pane_shown.get() {
+    if let Some(scrolled) = s.screen.leaving.borrow().clone() {
+        tx.read_scroll_offset(ROWS, move |_: &mut Phantom, at, tx| {
+            scrolled.set(at.map_or(0.0, |at| at.offset[1]));
+            tx.live_only();
+        });
+    }
+    if shown != s.screen.pane_shown.get() || s.screen.listed.changed() {
         tx.read_scroll_offset(ROWS, |s: &mut Phantom, at, tx| {
             s.screen.scrolled = at.map_or(0.0, |at| at.offset[1]);
             tx.live_only();

@@ -33,7 +33,19 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.magnet = rune::TextEdit::new(NOBODY);
         in_thieves(&s.looks);
     }),
-    // Phantom Thieves' texts (#1012): long names, two scripts the ransom faces lack or half have, an
+    // Phantom Thieves' rows coming and going (#1512), by name, so that one added lands among the others.
+    ("thieves-rows", |s| {
+        let mib = MIB;
+        let more = [
+            t(10, "Cosmos Laundromat (2015)", Status::Seeding, 900 * mib, 900 * mib, 0, 2 * mib, 5),
+            t(11, "Elephants Dream (2006)", Status::Paused, 300 * mib, 850 * mib, 0, 0, 0),
+            t(12, "Tears of Steel (2012)", Status::Downloading, 1400 * mib, 3300 * mib, 9 * mib, 0, 21),
+            t(13, "Spring (2019)", Status::Checking, 500 * mib, 1100 * mib, 0, 0, 0),
+        ];
+        s.service = Box::new(demo_service().with_torrents(more.into()).adds_after(0.0, 0.0));
+        s.table.set_sort("name", rune_kit::SortDir::Ascending);
+        in_thieves(&s.looks);
+    }), // Phantom Thieves' texts (#1012): long names, two scripts the ransom faces lack or half have, an
     // error, a file that's off.
     ("thieves-long-names", |s| {
         let mib = MIB;

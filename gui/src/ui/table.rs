@@ -41,10 +41,7 @@ impl Ui {
     /// Where the look leaves room past the list's edges or steps its rows, an empty column at each end
     /// ([`TABLE_ROOM`]) is that room, in the header and in every row, so both divide the same width.
     pub fn table<S: 'static>(&self, s: &S, state: &TableState, mut table: Table<S>, columns: impl IntoIterator<Item = TableColumn>) -> El {
-        let [left, right] = self.table_ends();
-        let end =
-            |id: &str, width: f32| (width > 0.0).then(|| TableColumn::new(id, "").width(width).min(width).max(width).resizable(false));
-        for column in end(TABLE_ROOM[0], left).into_iter().chain(columns).chain(end(TABLE_ROOM[1], right)) {
+        for column in self.with_ends(columns) {
             if !column.title().is_empty() {
                 let title = self.text(Role::Column, column.title());
                 let sorted = state.sort().is_some_and(|(by, _)| by == column.id());
@@ -56,10 +53,7 @@ impl Ui {
             }
             table = table.column(column);
         }
-        let clear = rune::Color::TRANSPARENT;
-        let style = TableStyle { selected: clear, stripe: clear, text: self.text(Role::Column, "").ink(), ..self.table_style() };
-        // Where the table reaches past its panel, the header's lines would too: it has none.
-        let style = if self.table_room() > 0.0 { TableStyle { rule: clear, ..style } } else { style };
+        let style = self.rows_style();
         let room = self.table_room();
         let header = el().pin(Some(room), Some(0.0), Some(room), None).h(self.spacing.table_header);
         let header = self.backdrop("table-header", Backing::Header, true, header);
@@ -68,6 +62,33 @@ impl Ui {
         k.glyph.chevron_down = self.icon(Icon::SortDescending);
         let table = table.style(style).cursor_outline(false).build(s, &k).no_focus_ring();
         table.child(header.paint_order(-1).inert().a11y_hidden())
+    }
+
+    /// Rows that left `table`'s list, over it on their way out ([`Ui::table`]): pictures in the same columns, with
+    /// nothing in the header, that no pointer, key or screen reader finds.
+    pub fn table_leaving<S: 'static>(&self, s: &S, mut table: Table<S>, columns: impl IntoIterator<Item = TableColumn>) -> El {
+        for column in self.with_ends(columns) {
+            table = table.header_el(column.id(), el()).column(column);
+        }
+        let clear = rune::Color::TRANSPARENT;
+        let table = table.key("leaving").style(TableStyle { rule: clear, ..self.rows_style() }).build(s, &self.k);
+        table.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden()
+    }
+
+    /// A table's columns, with the empty one at each end where the look leaves room there.
+    fn with_ends(&self, columns: impl IntoIterator<Item = TableColumn>) -> impl Iterator<Item = TableColumn> {
+        let [left, right] = self.table_ends();
+        let end =
+            |id: &str, width: f32| (width > 0.0).then(|| TableColumn::new(id, "").width(width).min(width).max(width).resizable(false));
+        end(TABLE_ROOM[0], left).into_iter().chain(columns).chain(end(TABLE_ROOM[1], right))
+    }
+
+    /// The kit's table style where the rows are Highlights: no fill, tint or stripe of the table's own.
+    fn rows_style(&self) -> TableStyle {
+        let clear = rune::Color::TRANSPARENT;
+        let style = TableStyle { selected: clear, stripe: clear, text: self.text(Role::Column, "").ink(), ..self.table_style() };
+        // Where the table reaches past its panel, the header's lines would too: it has none.
+        if self.table_room() > 0.0 { TableStyle { rule: clear, ..style } } else { style }
     }
 
     /// How wide a table's room column is past each of its list's edges, where the look leaves room

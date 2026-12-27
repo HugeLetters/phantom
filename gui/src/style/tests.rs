@@ -67,6 +67,7 @@ impl Style for Sample {
             motion: Default::default(),
             power_saving: Default::default(),
             pane_motion: Default::default(),
+            row_motion: Default::default(),
             resolved,
         }
     }
@@ -111,6 +112,7 @@ impl Style for Link {
             motion: Default::default(),
             power_saving: Default::default(),
             pane_motion: Default::default(),
+            row_motion: Default::default(),
             resolved: Default::default(),
         }
     }

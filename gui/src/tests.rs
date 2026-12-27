@@ -43,6 +43,7 @@ mod rename_in_place;
 mod renaming;
 mod resuming;
 mod reveal_destination;
+mod row_motion;
 mod rows;
 mod sentences;
 mod settings;
