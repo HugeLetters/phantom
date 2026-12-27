@@ -17,11 +17,17 @@ struct Half {
 }
 
 async fn half(dir: &Path) -> Half {
+    half_with(dir, None).await
+}
+
+/// [`half`], on a file system whose times tick by `coarse` from the start: none is kept in a note within that.
+async fn half_with(dir: &Path, coarse: Option<Duration>) -> Half {
     let gate = Arc::new(super::super::files::Gate::default());
     let folder = dir.join("one");
     let source = complete_torrent_in(dir, "one", 7).await;
     write(&folder, &[0; PIECE], PIECE);
     let engine = engine_at(dir, &gate, Ticks::Usual).await;
+    engine.inspect(move |a| a.coarse = coarse).await;
     let id = add_to(&engine, source, false, &folder).await.unwrap().id;
     wait_for(&engine, id, Status::Downloading).await;
     settled(&engine).await;
@@ -57,6 +63,11 @@ async fn differs(engine: &Engine, id: u64) -> bool {
             super::super::notes::start_checks(&record.notes, &record.normal(), &record.paths())
         })
         .await
+}
+
+/// Whether the note of torrent `id`'s file `index` keeps no time: written lately, or never settled.
+async fn unsettled(engine: &Engine, id: u64, index: usize) -> bool {
+    engine.inspect(move |a| super::super::notes::unsettled(&a.torrents[&id].record.notes).any(|i| i == index)).await
 }
 
 fn write(folder: &Path, bytes: &[u8], at: usize) {
@@ -294,17 +305,14 @@ async fn an_edit_once_a_pause_shows_never_counts_as_downloaded_after_a_restart()
     .await;
 }
 
-/// A file whose time wasn't settled as a Pause couldn't note it, edited after: no later look settles its note.
+/// A file whose time was never settled as a Pause couldn't note it, edited after: no later look settles its note.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_look_settles_the_note_of_a_file_a_pause_couldnt_note() {
     let dir = temp();
-    let half = half(dir.path()).await;
+    let half = half_with(dir.path(), Some(Duration::from_secs(3600))).await;
     let id = half.id;
-    half.engine.inspect(|a| a.coarse = Some(Duration::from_secs(3600))).await;
-    write(&half.folder, &[0; PIECE], PIECE);
-    settled(&half.engine).await;
-    let unsettled = half.engine.inspect(move |a| super::super::notes::unsettled(&a.torrents[&id].record.notes).count()).await;
-    assert!(unsettled > 0, "a time not settled");
+    let c = index_of(&half.engine, id, "c.bin").await;
+    assert!(unsettled(&half.engine, id, c).await, "a time not settled");
     let drive = half.hangs(drives::PATIENCE, false);
     half.engine.command(id, TorrentCommand::Pause).await.unwrap();
     half.engine.inspect(|a| a.coarse = None).await;
@@ -323,27 +331,44 @@ async fn a_file_whose_time_isnt_settled_isnt_noted_by_a_pause() {
     half.an_edit_is_checked(dir.path(), None).await;
 }
 
+const MANY: usize = 20;
+
+/// A torrent of [`MANY`] files of two pieces.
+struct Many(Vec<u8>);
+
+/// All of them there, in `folder/pack`.
+async fn many(folder: &Path) -> Many {
+    std::fs::create_dir_all(folder.join("pack")).unwrap();
+    for n in 0..MANY {
+        std::fs::write(folder.join(format!("pack/{n}")), vec![n as u8 + 1; 2 * PIECE]).unwrap();
+    }
+    let options = librqbit::CreateTorrentOptions { name: None, trackers: vec![], piece_length: Some(PIECE as u32) };
+    let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
+    Many(librqbit::create_torrent(&folder.join("pack"), options, &spawner).await.unwrap().as_bytes().unwrap().to_vec())
+}
+
+impl Many {
+    /// Its file `index`, in the order they're looked at.
+    fn name(&self, index: usize) -> String {
+        super::super::store::Info::parse(&self.0).unwrap().files[index].path.file_name().unwrap().to_str().unwrap().to_owned()
+    }
+
+    fn source(&self) -> AddSource {
+        AddSource::TorrentFile(self.0.clone())
+    }
+}
+
 /// A file gone stops the torrent, found by a look begun before librqbit last wrote. That look says nothing of what was
 /// written, before the stop notes it or after.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_once_missing_files_shows_isnt_noted_by_the_look_that_found_them() {
-    const FILES: u8 = 20;
     let dir = temp();
     let folder = dir.path().join("one");
-    std::fs::create_dir_all(folder.join("pack")).unwrap();
-    for n in 0..FILES {
-        std::fs::write(folder.join(format!("pack/{n}")), vec![n + 1; 2 * PIECE]).unwrap();
-    }
-    let options = librqbit::CreateTorrentOptions { name: None, trackers: vec![], piece_length: Some(PIECE as u32) };
-    let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
-    let torrent = librqbit::create_torrent(&folder.join("pack"), options, &spawner).await.unwrap().as_bytes().unwrap().to_vec();
-    // In the order they're looked at.
-    let files = super::super::store::Info::parse(&torrent).unwrap().files;
-    let name = |index: usize| files[index].path.file_name().unwrap().to_str().unwrap();
-    let (first, last) = (name(0), name(files.len() - 1));
+    let torrent = many(&folder).await;
+    let (first, last) = (&torrent.name(0), &torrent.name(MANY - 1));
     write_into(&folder, last, &[0; PIECE], PIECE);
     let engine = engine(dir.path()).await;
-    let id = add_to(&engine, AddSource::TorrentFile(torrent), false, &folder).await.unwrap().id;
+    let id = add_to(&engine, torrent.source(), false, &folder).await.unwrap().id;
     wait_for(&engine, id, Status::Downloading).await;
     settled(&engine).await;
     let drive = drives::silence(&folder, LONG);
@@ -363,22 +388,31 @@ async fn an_edit_once_missing_files_shows_isnt_noted_by_the_look_that_found_them
     engine.stop().await;
 }
 
-/// librqbit stops the torrent by itself, unable to write, with a look under way that began while it ran.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_edit_once_an_error_shows_isnt_noted_by_a_look_begun_before_it() {
+/// A torrent that runs, one block of its first file written, and goes to Error once its seeder sends on.
+struct Failing {
+    engine: Engine,
+    id: u64,
+    folder: PathBuf,
+    first: String,
+    seeder: Arc<librqbit::Session>,
+    aside: PathBuf,
+    mode: std::fs::Permissions,
+}
+
+/// `coarse`: how the file system's times tick from before its first file is made.
+async fn failing(dir: &Path, coarse: Option<Duration>) -> Failing {
     use std::os::unix::fs::PermissionsExt;
     // Four blocks, the piece they share two of each: one block sent, whichever comes first, writes the first file alone.
     const LARGE: usize = 4 * PIECE;
     const LEN: usize = 5 * LARGE + LARGE / 2;
-    let dir = temp();
-    let seeded = dir.path().join("seed/pack");
+    let seeded = dir.join("seed/pack");
     std::fs::create_dir_all(&seeded).unwrap();
     for (name, by) in [("c.bin", 3), ("d.bin", 5)] {
         std::fs::write(seeded.join(name), (0..LEN).map(|n| (n % 241) as u8 ^ by).collect::<Vec<u8>>()).unwrap();
     }
-    let (seeder, torrent, _, _) = seed(dir.path(), &seeded, LARGE as u32).await;
-    let engine = engine(dir.path()).await;
-    let folder = dir.path().join("downloads");
+    let (seeder, torrent, _, _) = seed(dir, &seeded, LARGE as u32).await;
+    let engine = engine(dir).await;
+    let folder = dir.join("downloads");
     let id = add(&engine, &folder, AddSource::TorrentFile(torrent), false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     // The first is got again, the other Off: the last piece of the first is kept aside for the other, where nothing can be
@@ -389,29 +423,62 @@ async fn an_edit_once_an_error_shows_isnt_noted_by_a_look_begun_before_it() {
     engine.command(id, TorrentCommand::Check).await.unwrap();
     until(&engine, id, |s| !matches!(s, Status::Checking | Status::Seeding | Status::Done { .. })).await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![1], priority: Priority::Off }).await.unwrap();
-    let aside = super::super::parts::dir(&dir.path().join("data"));
+    let aside = super::super::parts::dir(&dir.join("data"));
     std::fs::create_dir_all(&aside).unwrap();
     let mode = std::fs::metadata(&aside).unwrap().permissions();
     std::fs::set_permissions(&aside, std::fs::Permissions::from_mode(0o500)).unwrap();
-    // One block, and no more till the look is under way.
+    // One block, and no more for now.
     seeder.ratelimits.set_upload_bps(std::num::NonZeroU32::new(128));
+    engine.inspect(move |a| a.coarse = coarse).await;
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     until_actor(&engine, "it runs", move |a| a.torrents[&id].lib.torrent().is_some_and(|t| t.live().is_some())).await;
     settled(&engine).await;
+    Failing { engine, id, folder, first, seeder, aside, mode }
+}
+
+impl Failing {
+    async fn fails(&self) {
+        self.seeder.ratelimits.set_upload_bps(None);
+        until_status(&self.engine, self.id, |status| matches!(status, Status::Error { .. })).await;
+    }
+
+    async fn an_edit_is_told(self) {
+        let differs = differs(&self.engine, self.id).await;
+        std::fs::set_permissions(&self.aside, self.mode).unwrap();
+        assert!(differs, "the edit was noted as the torrent's");
+        self.engine.stop().await;
+    }
+}
+
+/// librqbit stops the torrent by itself, unable to write, with a look under way that began while it ran.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_once_an_error_shows_isnt_noted_by_a_look_begun_before_it() {
+    let dir = temp();
+    let failing = failing(dir.path(), None).await;
     // The actor asks it once itself, as the Error comes.
-    let drive = drives::silence(&folder, Patience { wait: Duration::from_millis(200), ..LONG });
+    let drive = drives::silence(&failing.folder, Patience { wait: Duration::from_millis(200), ..LONG });
     drive.folder_answers();
     assert!(eventually(20, || drive.held() > 0).await, "no look is under way");
-    assert_eq!(find(&engine, id).await.status, Status::Downloading, "it runs still");
-    seeder.ratelimits.set_upload_bps(None);
-    until_status(&engine, id, |status| matches!(status, Status::Error { .. })).await;
-    write_into(&folder, &first, &[0xee; PIECE], 0);
+    assert_eq!(find(&failing.engine, failing.id).await.status, Status::Downloading, "it runs still");
+    failing.fails().await;
+    write_into(&failing.folder, &failing.first, &[0xee; PIECE], 0);
     drop(drive);
-    settled(&engine).await;
-    let differs = differs(&engine, id).await;
-    std::fs::set_permissions(&aside, mode).unwrap();
-    assert!(differs, "the edit was noted as the torrent's");
-    engine.stop().await;
+    settled(&failing.engine).await;
+    failing.an_edit_is_told().await;
+}
+
+/// The same, a file's time not settled as the Error comes: no look begun after it settles that.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_once_an_error_shows_isnt_noted_by_a_look_begun_after_it() {
+    let dir = temp();
+    let failing = failing(dir.path(), Some(Duration::from_secs(3600))).await;
+    failing.fails().await;
+    settled(&failing.engine).await;
+    assert!(unsettled(&failing.engine, failing.id, 0).await, "its time was settled");
+    write_into(&failing.folder, &failing.first, &[0xee; PIECE], 0);
+    failing.engine.inspect(|a| a.coarse = None).await;
+    settled(&failing.engine).await;
+    failing.an_edit_is_told().await;
 }
 
 /// A look begun while librqbit wrote into a file says nothing of it once it's set Off: what a person changes of it from
@@ -436,10 +503,10 @@ async fn an_edit_of_a_file_set_off_isnt_noted_by_a_look_begun_before_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_while_the_folder_is_away_isnt_noted_by_the_look_that_finds_it_back() {
     let dir = temp();
-    let half = half(dir.path()).await;
+    let half = half_with(dir.path(), Some(Duration::from_secs(3600))).await;
     let (engine, id) = (&half.engine, half.id);
-    engine.inspect(|a| a.coarse = Some(Duration::from_secs(3600))).await;
-    settled(engine).await;
+    let c = index_of(engine, id, "c.bin").await;
+    assert!(unsettled(engine, id, c).await, "a time not settled");
     let away = dir.path().join("away");
     std::fs::rename(&half.folder, &away).unwrap();
     until_status(engine, id, |status| matches!(status, Status::DestinationUnavailable { .. })).await;
@@ -449,5 +516,178 @@ async fn an_edit_while_the_folder_is_away_isnt_noted_by_the_look_that_finds_it_b
     // None of c.bin's bytes are the torrent's now.
     until_status(engine, id, |status| matches!(status, Status::Downloading | Status::FilesDontMatch)).await;
     assert_eq!(find(engine, id).await.status, Status::FilesDontMatch, "the edited piece counts as downloaded");
+    engine.stop().await;
+}
+
+/// The same of a drive that hangs till its torrents are Destination unavailable, and answers again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_while_a_hung_drive_is_unavailable_is_told_once_it_answers() {
+    let dir = temp();
+    let half = half(dir.path()).await;
+    let (engine, id) = (&half.engine, half.id);
+    let drive = half.hangs(Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(1) }, false);
+    until_status(engine, id, |status| matches!(status, Status::DestinationUnavailable { .. })).await;
+    write(&half.folder, &[0xee; PIECE], 0);
+    drop(drive);
+    until_status(engine, id, |status| matches!(status, Status::Downloading | Status::FilesDontMatch)).await;
+    assert_eq!(find(engine, id).await.status, Status::FilesDontMatch, "the edited piece counts as downloaded");
+    engine.stop().await;
+}
+
+/// librqbit writes into a file as a look is under way, so the look can't settle its time: its older note stays. Set Off
+/// while the drive doesn't answer, it can't be noted anew, and the person edits it: read, it's found theirs (rule 6).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_of_a_file_set_off_while_its_drive_is_silent_is_told() {
+    const SLOW: Duration = Duration::from_millis(300);
+    let dir = temp();
+    let half = half(dir.path()).await;
+    let (engine, id) = (&half.engine, half.id);
+    let c = index_of(engine, id, "c.bin").await;
+    let drive = half.hangs(Patience { wait: Duration::from_secs(1), ..LONG }, true);
+    assert!(eventually(20, || drive.held() > 0).await, "no look is under way");
+    let from = drive.looks();
+    // As librqbit writes, later than the look began.
+    written(&half.folder.join("pack/c.bin"));
+    drive.slow(SLOW);
+    drive.answers(true);
+    // That look has landed once the next asks of its first file: it goes no further.
+    assert!(eventually(20, || drive.looks() >= from + 3).await, "no look followed");
+    drive.answers(false);
+    drive.slow(Duration::ZERO);
+    assert!(differs(engine, id).await, "the next look noted it already");
+    engine.command(id, TorrentCommand::SetPriority { files: vec![c], priority: Priority::Off }).await.unwrap();
+    assert!(drive.waited_out() > 0, "the drive answered");
+    write(&half.folder, &[0xee; 2 * PIECE], 0);
+    drop(drive);
+    until_actor(engine, "the person's file is let go of", move |a| a.torrents[&id].record.stubs.contains(&c)).await;
+    engine.stop().await;
+}
+
+/// A whole file set Off, edited, and Normal again before it's read: the edit is told by the next start, if not before.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_between_off_and_normal_again_is_told() {
+    let dir = temp();
+    let half = half(dir.path()).await;
+    let (engine, id) = (&half.engine, half.id);
+    let files = vec![index_of(engine, id, "a.bin").await];
+    engine.command(id, TorrentCommand::SetPriority { files: files.clone(), priority: Priority::Off }).await.unwrap();
+    write_into(&half.folder, "a.bin", &[0xee; PIECE], 0);
+    engine.command(id, TorrentCommand::SetPriority { files, priority: Priority::Normal }).await.unwrap();
+    judged(engine, id).await;
+    let whole = files_on(engine, id).await.iter().any(|(name, had, _)| name == "a.bin" && *had == Some(2 * PIECE as u64));
+    assert!(differs(engine, id).await || !whole, "the edit was taken for the torrent's");
+    engine.stop().await;
+}
+
+/// Quit with a look under way, a file written since it began: that look says nothing, and what the person changes
+/// once Phantom is gone is checked.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_after_a_quit_with_a_look_under_way_is_checked_at_the_next_start() {
+    let dir = temp();
+    let half = half(dir.path()).await;
+    let drive = half.hangs(Patience { wait: Duration::from_millis(300), ..LONG }, true);
+    assert!(eventually(20, || drive.held() > 0).await, "no look is under way");
+    written(&half.folder.join("pack/c.bin"));
+    half.engine.stop().await;
+    write(&half.folder, &[0xee; PIECE], 0);
+    drop(drive);
+    half.gate.hold(true);
+    let engine = engine_at(dir.path(), &half.gate, Ticks::Usual).await;
+    wait_for(&engine, half.id, Status::Checking).await;
+    half.gate.hold(false);
+    engine.stop().await;
+}
+
+/// A torrent removed with a look at its files under way, one edited since, and back by ⌘Z (under its id) or added again
+/// (under a new one) as that look ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_once_removed_isnt_noted_by_a_look_begun_before_it() {
+    side_by_side(2, [true, false], |undo| async move {
+        let dir = temp();
+        let half = half(dir.path()).await;
+        let engine = &half.engine;
+        let drive = half.hangs(Patience { wait: Duration::from_millis(300), ..LONG }, true);
+        assert!(eventually(20, || drive.held() > 0).await, "no look is under way");
+        written(&half.folder.join("pack/c.bin"));
+        engine.command(half.id, TorrentCommand::Remove).await.unwrap();
+        assert!(drive.held() > 0, "the look is over");
+        // The same torrent as it was, before the edit.
+        let again = complete_torrent_in(&dir.path().join("again"), "one", 7).await;
+        write(&half.folder, &[0xee; PIECE], 0);
+        drop(drive);
+        assert!(eventually(20, || drives::answers(&half.folder).is_ok()).await, "the drive stays silent");
+        let id = if undo {
+            engine.undo().await.unwrap();
+            half.id
+        } else {
+            add_to(engine, again, false, &half.folder).await.unwrap().id
+        };
+        until_status(engine, id, |status| matches!(status, Status::Downloading | Status::FilesDontMatch)).await;
+        settled(engine).await;
+        assert_eq!(find(engine, id).await.status, Status::FilesDontMatch, "undo {undo}: the edited piece counts as downloaded");
+        engine.stop().await;
+    })
+    .await;
+}
+
+/// A look finds a file gone, and one librqbit wrote into since it passed it: the stop notes that as it is, after what the
+/// look saw, and nothing nobody touched is checked at the next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_a_look_decides_notes_what_was_written_since_it_passed() {
+    let dir = temp();
+    let folder = dir.path().join("one");
+    let torrent = many(&folder).await;
+    let (first, last) = (torrent.name(0), torrent.name(MANY - 1));
+    write_into(&folder, &first, &[0; PIECE], PIECE);
+    let engine = engine(dir.path()).await;
+    let id = add_to(&engine, torrent.source(), false, &folder).await.unwrap().id;
+    wait_for(&engine, id, Status::Downloading).await;
+    settled(&engine).await;
+    let drive = drives::silence(&folder, LONG);
+    drive.folder_answers();
+    assert!(eventually(20, || drive.held() > 0).await, "no look is under way");
+    let from = drive.looks();
+    // Written before the next look begins, which sees that.
+    written(&folder.join("pack").join(&first));
+    drive.slow(Duration::from_millis(30));
+    drive.answers(true);
+    assert!(eventually(20, || drive.looks() >= from + MANY + 2).await, "no look followed");
+    drive.answers(false);
+    assert!(eventually(20, || drive.held() > 0).await, "it's over");
+    // And again once that has passed it.
+    written(&folder.join("pack").join(&first));
+    std::fs::remove_file(folder.join("pack").join(&last)).unwrap();
+    drop(drive);
+    until_status(&engine, id, |status| *status == Status::MissingFiles).await;
+    settled(&engine).await;
+    assert!(!differs(&engine, id).await, "it's checked, though nobody touched it");
+    engine.stop().await;
+}
+
+/// A file whole within its file system's tick of its last write can't be noted with that time yet: it's still to be noted,
+/// and is once the tick has passed. Not checked at the next start, nor read as edited once it's set Off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_whole_within_its_tick_is_noted_once_that_has_passed() {
+    let dir = temp();
+    let seeded = dir.path().join("seed/pack");
+    std::fs::create_dir_all(&seeded).unwrap();
+    std::fs::write(seeded.join("c.bin"), (0..20 * PIECE).map(|n| (n % 241) as u8).collect::<Vec<u8>>()).unwrap();
+    let (seeder, torrent, _, _) = seed(dir.path(), &seeded, PIECE as u32).await;
+    seeder.ratelimits.set_upload_bps(std::num::NonZeroU32::new(128));
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
+    until_actor(&engine, "it runs", move |a| a.torrents[&id].lib.torrent().is_some_and(|t| t.live().is_some())).await;
+    settled(&engine).await;
+    assert!(!unsettled(&engine, id, 0).await, "it has no older time");
+    engine.inspect(|a| a.coarse = Some(Duration::from_secs(2))).await;
+    seeder.ratelimits.set_upload_bps(None);
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    let noted = async {
+        while differs(&engine, id).await {
+            size_checks(&engine, 1).await;
+        }
+    };
+    assert!(tokio::time::timeout(Duration::from_secs(15), noted).await.is_ok(), "never noted as it was written");
     engine.stop().await;
 }

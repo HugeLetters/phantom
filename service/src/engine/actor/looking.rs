@@ -412,7 +412,8 @@ impl Actor {
         torrent.names = look.names;
         torrent.seen = Seen::Last(look);
         torrent.look_owed = false;
-        // First: a stop it's decided to notes the files itself, and nothing seen before that says anything of them after.
+        // First: a stop it's decided to notes the files itself, as they are after the last write. Kept after that, what the
+        // look saw before it would stand instead, and the next start check files nobody touched.
         self.keep_seen(id, wrote);
         self.judge(id).await;
         // One read now is let go of with the others, the torrent taken out once.
@@ -423,7 +424,9 @@ impl Actor {
 
     /// Keeps the notes of torrent `id`'s files as the last look saw them: of those librqbit had `wrote` as it began, and
     /// those whose time wasn't kept yet (rule 10). One written since differs from its note then: said again by
-    /// [`Torrent::written`], or a Check if a crash comes first. None if librqbit stopped it since, or hasn't got it
+    /// [`Torrent::written`], or a Check if a crash comes first. One written since the look began has no time to keep: a
+    /// note that has one stays as it is, and the file is still to be noted, as an edit of one with none is told by nothing
+    /// once it's set Off ([`gate::off`](lifecycle::gate::off)). None if librqbit hasn't got it, or stopped it by itself
     /// ([`Held::vouches`](super::super::held::Held::vouches)).
     fn keep_seen(&mut self, id: TorrentId, wrote: &Written) {
         #[cfg(test)]
@@ -432,14 +435,17 @@ impl Actor {
         }
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Seen::Last(look) = &torrent.seen else { return };
-        let Some(handle) = torrent.lib.torrent().filter(|handle| handle.vouches(wrote)) else { return };
+        let Some(handle) = torrent.lib.torrent().filter(|handle| handle.vouches()) else { return };
         let notes = &mut torrent.record.notes;
         // The person may have changed them since it stopped.
         let unnoted = handle.unnoted();
-        let same: BTreeSet<usize> = wrote.files.iter().copied().chain(notes::unsettled(notes).filter(|i| !unnoted.contains(i))).collect();
-        handle.kept(wrote, &same);
+        let untimed: BTreeSet<usize> = notes::unsettled(notes).collect();
+        let same: BTreeSet<usize> = wrote.files.iter().copied().chain(untimed.difference(&unnoted).copied()).collect();
         let tick = self.coarse.unwrap_or(look.tick);
-        if notes::refresh(notes, |i| same.contains(&i), |i| look.at(i), look.began, tick, &notes::Before::new()) {
+        let settles = |i: &usize| look.at(*i).is_none_or(|(stamp, _)| notes::seen(&stamp, look.began, tick).modified.is_some());
+        handle.kept(wrote, &same.iter().copied().filter(settles).collect());
+        let keeps = |i: usize| same.contains(&i) && (settles(&i) || untimed.contains(&i));
+        if notes::refresh(notes, keeps, |i| look.at(i), look.began, tick, &notes::Before::new()) {
             self.save();
         }
     }

@@ -73,13 +73,11 @@ impl Held {
         written
     }
 
-    /// Whether what a look sees may be noted as the torrent's, begun once it had `written`: it runs still, or was
-    /// stopped by Phantom before the look began. Not once it stopped since, an Error of its own included: what's at its
-    /// paths may be as a person left it.
-    pub fn vouches(&self, written: &Written) -> bool {
-        // What it had is said only while it runs.
-        let ran = !written.had.is_empty();
-        self.torrent.live().is_some() || (!ran && !matches!(self.torrent.stats().state, TorrentStatsState::Error))
+    /// Whether what a look sees of its files may be noted as the torrent's: not once it stopped by itself, in an Error, as
+    /// a person may have changed them since. Phantom's own stop drops the look under way, and says which files are still
+    /// to be noted ([`Held::unnoted`]).
+    pub fn vouches(&self) -> bool {
+        !matches!(self.torrent.stats().state, TorrentStatsState::Error)
     }
 
     /// The notes of `files` keep them as they were once it had `written`, or later: what it had of each then is
