@@ -40,7 +40,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Torrent list | `ui/table.rs` `table` (rune-kit `Table`, `TableStyle`) | rows' hover and selection are rune-kit's |
 | Column header, sort mark | rune-kit `Table`; grip `ui/table.rs` `column_grip` | grip tinted `grip_active` |
 | Cells: text, figures | `ui/text.rs` `Text` (Status, Value), `in_cell` | `Tone` picks the ink |
-| Status with ⚠ | `ui/table.rs` `warned_text` (`Icon::Warning`, 14 pt) | short of space |
+| Status with ⚠ | `ui/table.rs` `warned_text`; its sign: slot `Blocks::warning_sign` (`ui/warning.rs`), 14 pt | short of space |
 | Status with a reason | `views/table.rs` `explained` | Rune's help tooltip |
 | Progress bar | slot `Blocks::progress_bar` (`ui/progress.rs`) | fraction or halted |
 | Row toggle (▶ / ❚❚) | `ui/table.rs` `row_toggle`: the Button, `in_row` | Phantom: own hover and press colors |
@@ -131,7 +131,7 @@ reads the variant.
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
 | 8 | **Progress bar** | value: fraction, halted (why), done, moving, waiting | changing status | torrent list, files list, details | `progress_bar` |
-| 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot` |
+| 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot`; every ⚠ (after a status, before a line, beside a notice): `warning_sign`, from what it's the sign of and its size |
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)) |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |

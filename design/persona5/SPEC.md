@@ -164,7 +164,7 @@ Motion: what either says stands still, stands still.
 - **On battery** saves while the charger isn't connected, or while the system's own power saving is on (Low Power Mode,
   the Power Saver profile). It switches over as soon as that changes. A system that says neither never saves.
 - **Never** goes on moving in Low Power Mode too.
-- **While it saves,** what never stops stands still: the stars, a bar's stripes and arrows, the slivers on a selected
+- **While it saves,** what never stops stands still: the stars, the star of a torrent short of space, a bar's stripes and arrows, the slivers on a selected
   row, a button's drift under the pointer, the hatch behind a dialog. A bar is at its last number, with no glide.
 - **Behind another app** (the user, 2026-12-26), whatever the setting says, the same stands where it is, and goes on
   from there once Phantom is in front. It's the app that counts, not which of its windows has the keys. Numbers and
@@ -248,6 +248,7 @@ The gap between the list and the details pane (the user's pick, 2026-12-25; `gui
 | poster red, its shade | `#8a0009`, `#720007` |
 | poster off-white | `#e4e1da` |
 | star lines, four | `#33302f`, `#383534`, `#3e3b39`, `#44403f` |
+| warning yellow | `#ffd400` |
 | cyan | `#3fe0f0` |
 | magenta | `#ff2bd6` |
 
@@ -396,6 +397,12 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Off:** a file that isn't downloaded is grey all along its row: the name, the size, the word, the bar as Paused
   draws it (its shadow `#9a9792`, its blocks `#646464`) and the number's pill, on the red band too. What's wrong
   with it stays red. So is "38.0 MiB Off" beside the torrent's size.
+- **Short of disk space** (`gui/src/style/thieves/warning.rs`, #1511): the status word is yellow (`#ffd400`), white on the red
+  band as every word there. After it, the notices' star in the same yellow, on the red band too, about 20 points across, with
+  a black "!".
+  - **Motion:** the star turns, once in 7.85 s, 30 pictures a second, and the "!" stands upright. It stands still as what
+    never stops does ([Power saving](#power-saving)).
+  - **The other warning signs** (a folder that can't be reached, a notice) stand still, cut out of one colour.
 - **Rows added:** slam in from the right with an overshoot (0.38 s).
 
 ### Progress bars

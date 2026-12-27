@@ -46,6 +46,7 @@ pub mod tabs;
 mod text;
 mod text_field;
 mod toggle;
+pub mod warning;
 pub mod wiring;
 
 use std::rc::Rc;

@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use client::display::{Piece, Sentence};
 use rune::{El, icon, row};
 
+use super::warning::Warns;
 use super::{Cut, Icon, Role, Tone, Ui};
 
 /// How big the icon before a path is.
@@ -49,7 +50,8 @@ impl Ui {
         let words = self.sentence_line(why, self.k.ty.text_small, ink, room).key(key.to_owned());
         let names_one = why.pieces().iter().any(|piece| matches!(piece, Piece::Path(_)));
         let words = if names_one { words } else { words.help(path.display().to_string()) };
-        self.path_line(key, Some((Icon::Warning, ink)), words)
+        let sign = self.warning_sign(&format!("{key}-icon"), Warns::Line, ICON);
+        self.path_line(key, Some(sign), words)
     }
 
     /// The line of a link, as tall as a path's and in its look, cut in its middle to `room`; whole on hover.
@@ -63,19 +65,16 @@ impl Ui {
         self.path_line(key, None, self.text(Role::Detail, what).cut(Cut::End).build().key(key.to_owned()))
     }
 
-    /// An icon (if any) and `words`, one line as tall as the others of its kind.
-    fn path_line(&self, key: &str, mark: Option<(Icon, rune::Color)>, words: El) -> El {
+    /// A `mark` (if any) and `words`, one line as tall as the others of its kind.
+    fn path_line(&self, key: &str, mark: Option<El>, words: El) -> El {
         self.path_line_in(key, Role::Detail, mark, words)
     }
 
     /// [`path_line`](Self::path_line) for words set as `role`.
-    fn path_line_in(&self, key: &str, role: Role, mark: Option<(Icon, rune::Color)>, words: El) -> El {
+    fn path_line_in(&self, key: &str, role: Role, mark: Option<El>, words: El) -> El {
         let height = self.text(role, "Ag").height().max(ICON);
-        let mut line = row().key(format!("{key}-line")).w_full().h(height).gap(self.spacing.s3).center_y();
-        if let Some((glyph, color)) = mark {
-            line = line.child(icon(self.icon(glyph), ICON).color(color).key(format!("{key}-icon")));
-        }
-        line.child(words.min_w(0.0).shrink())
+        let line = row().key(format!("{key}-line")).w_full().h(height).gap(self.spacing.s3).center_y();
+        line.children(mark).child(words.min_w(0.0).shrink())
     }
 }
 
@@ -150,7 +149,8 @@ impl PathView<'_> {
                 .child(words.min_w(0.0).shrink()),
             false => words,
         };
-        let mark = self.changeable.then_some((Icon::Folder, ui.k.c.text_muted));
+        let folder = || icon(ui.icon(Icon::Folder), ICON).color(ui.k.c.text_muted).key(format!("{}-icon", self.key));
+        let mark = self.changeable.then(folder);
         ui.path_line_in(&self.key, role, mark, words)
     }
 }
