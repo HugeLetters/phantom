@@ -108,6 +108,14 @@ impl Grant {
     }
 }
 
+#[cfg(test)]
+impl super::Torrent {
+    /// Whether librqbit runs it, with every file it gets granted.
+    pub(in super::super) fn runs(&self) -> bool {
+        self.granting.is_none() && self.lib.torrent().is_some_and(|handle| handle.live().is_some())
+    }
+}
+
 impl Drop for Grant {
     fn drop(&mut self) {
         self.asked.give_up();

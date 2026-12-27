@@ -361,7 +361,7 @@ async fn a_torrent_doesnt_start_till_a_move_to_trash_under_way_lets_go_of_its_fi
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(made.exists(), "b.bin made once the Move to Trash let go of a.bin");
-    assert!(engine.inspect(move |actor| actor.torrents[&id].started).await >= 1, "started then");
+    until_actor(&engine, "started then", move |actor| actor.torrents[&id].started >= 1).await;
     engine.stop().await;
 }
 

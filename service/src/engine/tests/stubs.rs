@@ -604,7 +604,8 @@ async fn a_piece_that_comes_as_a_move_to_trash_runs_makes_nothing_at_the_files_p
     let _opens = OpensTrash(trash.clone());
     let engine = super::letgo::engine_factory(dir.path(), super::super::files::Factory::default(), trash.clone()).await;
     let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
-    until(&engine, id, |s| matches!(s, Status::Downloading)).await;
+    // Its files are granted: a Move to Trash before that holds up its start.
+    until_actor(&engine, "it runs", move |a| a.torrents[&id].started == 1).await;
     let index = index_of(&engine, id, "README.txt").await;
     super::super::trash::hold(&trash, true);
     let trashing = engine.sent(id, TorrentCommand::TrashFiles { files: vec![index] }).await;
