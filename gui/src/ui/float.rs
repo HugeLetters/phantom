@@ -1,4 +1,4 @@
-//! Floats: the notices popover, the color picker, the menus and the small notes under a control. Phantom keeps what's in
+//! Floats: the notices popover, the color picker, the command palette, the menus and the small notes under a control. Phantom keeps what's in
 //! one, where it is, what closes it and the focus; its look draws only what's behind it, through the
 //! Backdrop ([`Backing::Float`]).
 //!
@@ -9,8 +9,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use rune::{El, Transition, el};
-use rune_kit::{Placement, popover, scrim};
+use rune::{El, Transition, Tx, el};
+use rune_kit::{Placement, popover, scrim, scrim_tx};
 
 use super::ground::{self, Ground};
 use super::{Backing, Ui};
@@ -22,6 +22,9 @@ pub enum Float {
     Menu,
     /// `tail`: attached by its foot to what opened it (the notices). Without: the color picker.
     Popover { tail: bool },
+    /// The command palette. The first element in it is its search row, on a [`Backing::Search`] of its own; what's
+    /// after is its rows, which a look may move apart from it.
+    Palette,
     /// A note under a control: a tooltip, or why something isn't allowed.
     Tip,
 }
@@ -30,7 +33,7 @@ impl Float {
     /// What it is to what's in it.
     fn ground(self) -> Ground {
         match self {
-            Float::Menu | Float::Popover { .. } => Ground::Raised,
+            Float::Menu | Float::Popover { .. } | Float::Palette => Ground::Raised,
             Float::Tip => Ground::Slip,
         }
     }
@@ -95,7 +98,12 @@ pub(super) enum Close<S> {
     Press(Rc<dyn Fn(&mut S)>),
     /// A press outside, and Escape. The focus goes into it, stays there, and goes back as it closes.
     Modal { press: Rc<dyn Fn(&mut S)>, escape: Rc<dyn Fn(&mut S)> },
+    /// As [`Close::Modal`], both by one handler, which gets the change's `Tx`. The float itself is the modal, wherever
+    /// its caller places it.
+    Dismiss(Dismiss<S>),
 }
+
+pub(super) type Dismiss<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 impl Ui {
     /// How long one of `kind` takes to leave, where the look draws that ([`Backdrop::exit`](super::backdrop::Backdrop)).
@@ -125,14 +133,20 @@ impl Ui {
             let close = close.take();
             // A tip, or what leaves, takes no pointer, nor does what the look draws around it.
             let inert = matches!(close, None | Some(Close::Itself));
-            let (press, escape, leaving) = match close {
-                None => (None, None, true),
-                Some(Close::Itself | Close::Menu) => (None, None, false),
-                Some(Close::Press(press)) => (Some(press), None, false),
-                Some(Close::Modal { press, escape }) => (Some(press), Some(escape), false),
-            };
+            let under = format!("{key}-scrim");
+            let on_press = |press: Rc<dyn Fn(&mut S)>| Some(scrim(under.clone(), move |s: &mut S| press(s)));
             let el = if inert { el.inert() } else { el };
-            let scrim = press.map(|press| scrim(format!("{key}-scrim"), move |s: &mut S| press(s)));
+            let (el, scrim, escape, leaving) = match close {
+                None => (el, None, None, true),
+                Some(Close::Itself | Close::Menu) => (el, None, None, false),
+                Some(Close::Press(press)) => (el, on_press(press), None, false),
+                Some(Close::Modal { press, escape }) => (el, on_press(press), Some(escape), false),
+                Some(Close::Dismiss(dismiss)) => {
+                    let press = dismiss.clone();
+                    let scrim = scrim_tx(under.clone(), move |s: &mut S, tx: &mut Tx| press(s, tx));
+                    (el.modal_tx(true, move |s: &mut S, tx: &mut Tx| dismiss(s, tx)), Some(scrim), None, false)
+                }
+            };
             let drawn = match &at {
                 At::Beside(beside) => {
                     let el = match escape {
@@ -147,6 +161,7 @@ impl Ui {
                 }
                 At::Own(place) => {
                     let el = place(&ui, el, scrim);
+                    let el = if exit.is_some() { el.transition(Transition::none()) } else { el };
                     vec![match escape {
                         Some(escape) => el.modal(false, move |s: &mut S| escape(s)),
                         None => el,

@@ -343,6 +343,8 @@ fn the_info_tabs_values_start_in_one_line() {
 /// judged: a text in a grey of what's off, meant to be faint; one with something open over it, which dims or
 /// covers it; one whose ink isn't in the picture.
 fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
+    // What floats comes by the clock, which `settle` doesn't move: the page shows through it till it's there.
+    super::wait(rt, 0.3);
     let picture = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
     let width = picture.size().0 as usize;
     let near = |a: [u8; 3], b: [u8; 3], by: u8| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= by);

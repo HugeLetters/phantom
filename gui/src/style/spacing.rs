@@ -73,6 +73,7 @@ pub struct Spacing {
     pub palette_section: f32,
     /// The palette row's icon, and the empty slot that stands in for one.
     pub palette_icon: f32,
+    pub palette: PaletteRoom,
     /// The status bar's notice count: its height, its least width, and the room either side of its number.
     pub count_h: f32,
     pub count_min_w: f32,
@@ -112,6 +113,27 @@ pub struct Spacing {
     /// is close (Rename, over the pane's name) keeps this clear around the box, so the frame isn't
     /// cut off and covers nothing. Phantom's is none: its box is all it draws.
     pub field_margin: Sides,
+}
+
+/// How the command palette is laid out: the search row at its top, and the rows under it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaletteRoom {
+    /// The search row's height, how far it reaches past the palette's box, and the room at its ends.
+    pub search: f32,
+    pub search_past: Sides,
+    pub search_pad: Sides,
+    /// Between the search icon and the field.
+    pub search_gap: f32,
+    /// Around the part that scrolls, and around the rows in it.
+    pub list: Sides,
+    pub rows: Sides,
+    /// Around a heading's words in its row, and over every heading but the first.
+    pub heading: Sides,
+    pub heading_over: f32,
+    /// The room for "No command matches". Phantom's is 0, so there it's cut away, as it always was.
+    pub none: f32,
+    /// What stays free under the palette in a low window.
+    pub under: f32,
 }
 
 /// Room on each side of a box, in points.
@@ -157,6 +179,19 @@ impl Spacing {
             palette_row: 28.0,
             palette_section: 24.0,
             palette_icon: 14.0,
+            palette: PaletteRoom {
+                search: 49.0,
+                search_past: Sides::default(),
+                // The last point is its rule's.
+                search_pad: Sides { left: 12.0, top: 0.0, right: 12.0, bottom: 1.0 },
+                search_gap: 8.0,
+                list: Sides::default(),
+                rows: Sides { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 },
+                heading: Sides { left: 10.0, top: 6.0, right: 10.0, bottom: 0.0 },
+                heading_over: 0.0,
+                none: 0.0,
+                under: 16.0,
+            },
             count_h: 16.0,
             count_min_w: 26.0,
             count_pad: 9.0,

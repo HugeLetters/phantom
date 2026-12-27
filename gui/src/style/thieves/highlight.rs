@@ -23,7 +23,8 @@
 //! What a row or an item draws stays inside its box, or its list's edges would cut it flat (the user,
 //! `131fadb7`: it mustn't look clipped), but for the slam's overshoot. On a panel the band's right end goes on
 //! into the room the list leaves there ([`HighlightData::room`]), over the panel's black, so that it covers
-//! the last column's text whole for all its slant. In a table that room is
+//! the last column's text whole for all its slant. An item of the palette's reaches into its list's room at both ends.
+//! In a table that room is
 //! the row's own ([`HighlightData::bleed`]: the torrent list and the Files list).
 //!
 //! The content takes the pointer all over its place whatever is drawn ([ADR 0016]): a row that steps
@@ -56,6 +57,8 @@ const NUDGE: f32 = 8.0;
 const STEP: f32 = 7.0;
 /// The room a table keeps for a row to step into: its step and the hover's.
 pub(super) const ROW_STEP: f32 = STEP + NUDGE;
+/// How far past an item's ends on a float its drawing goes, left and right.
+const FLOATS: [f32; 2] = [12.0, 9.5];
 /// How far past its place's ends a row that steps reaches: further than it ever steps, overshoot and all.
 const REACH: f32 = ROW_STEP + 5.0;
 /// How far inside the row's left edge the band's wedge has its point, and how far inside its right edge, or
@@ -381,7 +384,10 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
     let springs = ui.moves::<Springs>(key, |s| s.doing = doing);
     // A row in a list that gives it room past its edges: its content's first and last `bleed`
     // points are that room, and the drawing is about the box inside them.
+    // On a float an item's drawing reaches past the item, into the room its list leaves it there.
+    let past = |most: f32| if h.shape == Shape::Item && ui.ground() != Ground::Panel { h.room.clamp(0.0, most) } else { 0.0 };
     let side = if h.shape == Shape::Row { h.bleed.max(0.0) } else { 0.0 };
+    let [left, right] = FLOATS.map(|most| side - past(most));
     let cut = Cut {
         shape: h.shape,
         band_seed,
@@ -407,7 +413,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         canvas_with(move |[w, h], _| draw(cut, at, 0.0, w, h))
     };
     // Behind the content, and never taking the pointer: the drawing, turned on a row or an item.
-    let behind = el().pin(Some(side), Some(top), Some(side), Some(0.0)).instant_changes().paint_order(-1).inert();
+    let behind = el().pin(Some(left), Some(top), Some(right), Some(0.0)).instant_changes().paint_order(-1).inert();
     let behind = match &springs.borrow().turned {
         turned if on_its_way && in_list => behind.live_rotation(turned),
         turned => behind.rotate(turned.get()),

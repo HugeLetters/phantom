@@ -230,6 +230,7 @@ fn a_styles_own_lettering_fits_the_main_window() {
         ("Detail", "Raised"),
         ("Detail", "Secondary"),
         ("Heading", "Panel"),
+        ("Heading", "Raised"),
         ("Name", "Chosen"),
         ("Name", "Panel"),
         ("Name", "Secondary"),
@@ -249,7 +250,8 @@ fn a_styles_own_lettering_fits_the_main_window() {
     // A file that's Off is told apart from what's only quiet: an item count, a status.
     let asked = ASKED.lock().unwrap();
     let said = |text: &str| asked.said.iter().filter(|(t, _)| t == text).map(|(_, said)| *said).collect::<Vec<_>>();
-    assert_eq!(said("Off"), ["off"]);
+    // The other is a setting's value in the palette.
+    assert_eq!(said("Off"), ["off", "quiet"]);
     assert_eq!(said("Paused"), ["quiet"]);
     let counts: Vec<_> = asked.said.iter().filter(|(t, _)| t.ends_with(" items")).collect();
     assert!(!counts.is_empty() && counts.iter().all(|(_, said)| *said == "quiet"), "{counts:?}");
@@ -265,13 +267,16 @@ fn a_styles_own_lettering_fits_settings() {
         ("Detail", "Secondary"),
         ("Heading", "Main"),
         ("Heading", "Panel"),
+        ("Heading", "Raised"),
         ("Heading", "Secondary"),
         ("Name", "Chosen"),
         ("Name", "Secondary"),
         ("Text", "Panel"),
         ("Text", "Raised"),
         ("Title", "Secondary"),
+        ("Value", "Chosen"),
         ("Value", "Panel"),
+        ("Value", "Raised"),
     ];
     holds(wrong_in(SETTINGS, settings_window, &NOTING, |scene, rt, wrong| check(scene, rt, wrong)), &ASKED, &expected);
     // The zoom is quiet, not off.

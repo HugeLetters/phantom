@@ -64,6 +64,23 @@ fn open_dialog(rt: &mut Runtime<Phantom>) {
     rt.update(|s, _| s.open_many = Some(OpenMany { what: What::Torrents, items: (1..=12).map(item).collect() }));
 }
 
+/// Every frame of the palette's opening, of it open and of its leaving, over the page under it.
+#[test]
+fn a_palette_shades_the_window_little_more_than_its_page() {
+    let mut rt = main_window("thieves");
+    let (page, _) = shaded(&rt, SIZE);
+    rt.update(|s, _| crate::model::palette::open(s));
+    for frame in 0..60 {
+        if frame == 45 {
+            rt.update(|s, _| crate::model::palette::close(s));
+        }
+        rt.frame(FRAME);
+        let (times, things) = shaded(&rt, SIZE);
+        println!("palette, frame {frame}: {:.1} windows over the page's {page:.1}, {things} things", times - page);
+        assert!(times < page + 3.0, "frame {frame} shades {times:.1} windows, the page {page:.1}");
+    }
+}
+
 #[test]
 fn a_page_shades_the_window_a_few_times_over() {
     let rt = main_window("thieves");

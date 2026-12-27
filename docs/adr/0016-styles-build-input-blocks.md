@@ -371,7 +371,7 @@ that is in use. The style draws all of it, the in-use mark too; a press is wired
 takes, and `SurfaceData::gone` how far along it is. Phantom's says none, and leaves as it did.
 
 **Who uses it:** the main window's four dialogs, and Settings' three sheets. What floats beside something
-is the [Backdrop](#the-backdrop)'s; the palette is still its own.
+is the [Backdrop](#the-backdrop)'s.
 
 ## The Backdrop
 
@@ -417,8 +417,8 @@ titles are a kind of text ([`Column`](../../design/ui-kit.md#text-what-it-is-not
 what to set on it from that alone. The headers' presses, their sort mark and what a screen reader hears stay the
 table's.
 
-**What floats** is a background too: the notices popover, the color picker, the menus with their submenus and the notes under a control
-(`Backing::Float`), drawn through `ui.floats` (`gui/src/ui/float.rs`). Phantom keeps the content, the place, what
+**What floats** is a background too: the notices popover, the color picker, the command palette, the menus with their
+submenus and the notes under a control (`Backing::Float`), drawn through `ui.floats` (`gui/src/ui/float.rs`). Phantom keeps the content, the place, what
 closes it and the focus; the style draws only what's behind it.
 
 - For a float the slot may turn, scale, shift and fade the element with its content. Its place, and where Rune
@@ -426,6 +426,9 @@ closes it and the focus; the style draws only what's behind it.
 - **Its closing is the style's**, through the [exit](#exits): `Backdrop::exit` says how many seconds it takes, and
   `BackdropData::gone` how far along it is. Phantom's says none, and keeps Rune's fade, as a menu does in every
   style until one draws its own.
+- **The command palette** is two pieces to a style: its search row, on a background of its own (`Backing::Search`) that
+  may turn with the field in it, and its rows. The search row is the first element in the float, so a style may move the
+  two apart. How big they are and where they lie is `Spacing::palette`.
 - What leaves is the content as last built, where it last was, even if its anchor has gone. It has no scrim, no
   modal and nothing to press, and a place of its own in the tree, so Rune gives the focus back at once.
 - A float is its key and its anchor: one control's tooltip leaves as its neighbour's comes. One over a dialog

@@ -130,8 +130,8 @@ impl Style for Thieves {
                 raised: Some(float::raised(on())),
                 slip: Some(float::slip(on())),
                 // What sits on the red band reads in paper, as the design's selected rows and tabs do; in a
-                // dialog's list, whose own text is paper, in white.
-                chosen: |list| Some(if list == Ground::Secondary { palette::white() } else { palette::paper() }),
+                // dialog's list or the palette's, whose own text is paper, in white.
+                chosen: |list| Some(if matches!(list, Ground::Secondary | Ground::Raised) { palette::white() } else { palette::paper() }),
                 ..Default::default()
             },
             // Room for a hovered button, swollen and tilted, below the window's top and over the list's
@@ -150,6 +150,9 @@ impl Style for Thieves {
                 cell_pad: CELL_PAD,
                 row_step: highlight::ROW_STEP,
                 join_cell: button::JOIN,
+                palette_icon: 15.0,
+                palette_section: 26.0,
+                palette: float::PALETTE_ROOM,
                 tail: float::TAIL,
                 note: float::NOTE,
                 field_text: field::TEXT,

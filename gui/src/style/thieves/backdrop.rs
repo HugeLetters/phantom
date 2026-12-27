@@ -53,6 +53,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         // Still Phantom's (#1012).
         Backing::Float(Float::Menu) => crate::ui::backdrop::phantom(ui, d, el),
         Backing::Float(kind) => super::float::float(ui, d, kind, el),
+        Backing::Search => super::float::search(ui, d, el),
         Backing::Row => {
             let seed = key_seed(d.key);
             el.child(kept(ui, d.key, move |w, h| plated(Shape::new(), &row(w, h, seed), black())))

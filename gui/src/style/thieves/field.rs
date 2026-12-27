@@ -23,6 +23,9 @@
 //! the row and the red band shows round it. The file's folder stands in the slab before the name, in the
 //! placeholder's grey (the user, desk `c1e6ce34`).
 //!
+//! On an off-white slip ([`Ground::Slip`], the palette's search bar) the slip is its slab: it draws no frame, and its
+//! text is larger ([`ON_SLIP`]).
+//!
 //! [design/persona5]: ../../../../design/persona5/SPEC.md
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 
@@ -30,6 +33,7 @@ use rune::{Color, El, Family, Shape, TextStyle, canvas_with, el, row, text};
 
 use crate::style::Sides;
 
+use super::fonts;
 use super::palette::{black, cyan, grey, off_strike, paper, placeholder, red};
 use super::shapes::{inflate, loose, moved};
 use crate::ui::{Editor, FieldData, FieldWiring, Ground, Spring, Ui};
@@ -82,6 +86,10 @@ const IN_ROW: Frame = Frame { inset: (6.0, 2.0), slant: 6.0, rim: 1.8, tilt: 0.0
 const SHAKE_FOR: f64 = 0.36;
 const SHAKE_PERIOD: f64 = 0.09;
 
+/// The text's size on a slip, where it's in the lists' own face, and how far after the caret its placeholder starts.
+const ON_SLIP: f32 = 15.5;
+const AFTER: f32 = 3.0;
+
 /// The text's face: the sketch's, Avenir Next, demi bold; elsewhere DejaVu Sans, a stand-in, as the
 /// button's letters fall back to.
 pub fn face(size: f32) -> TextStyle {
@@ -107,7 +115,8 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     })
     .pin(Some(-ROOM), Some(-ROOM), Some(-ROOM), Some(-ROOM))
     .inert();
-    let font = face(12.5);
+    let on_slip = ui.ground() == Ground::Slip;
+    let font = if on_slip { TextStyle::new(ON_SLIP, 700.0).family(Family::Named(fonts::ROUNDED)) } else { face(12.5) };
     // Off, the text takes the grey of a button's red letters, and the placeholder one a quarter of
     // the way from it to the slab's.
     let ink_off = grey(red());
@@ -116,11 +125,12 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
         editor.font(font).ink(black().mix(ink_off, off)).selection(cyan()).plain_after(ui, d.prefix, placeholder().mix(hint_off, off));
     // It stops as far in from the slab's right end as it starts, clear of its lean.
     let editor = row().w_full().h(h).child(editor.h(h));
-    let mut field = el().w_full().h(h).child(frame).child(editor);
+    let mut field = el().w_full().h(h).children((!on_slip).then_some(frame)).child(editor);
     if f.empty && !d.placeholder.is_empty() {
         let hint = text(d.placeholder.to_owned()).font(font).color(placeholder().mix(hint_off, off)).truncate();
         let inset = ui.spacing().field_text;
-        field = field.child(row().pin(Some(inset), Some(0.0), Some(inset), Some(0.0)).center_y().inert().child(hint));
+        let after = if on_slip { AFTER } else { 0.0 };
+        field = field.child(row().pin(Some(inset + after), Some(0.0), Some(inset), Some(0.0)).center_y().inert().child(hint));
     }
     // The off strike runs over the text and the placeholder.
     if off > 0.001 {

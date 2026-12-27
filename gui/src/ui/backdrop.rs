@@ -32,6 +32,8 @@ pub enum Backing {
     Header,
     /// Something over the window's page ([`Ui::floats`]).
     Float(Float),
+    /// The command palette's search row, in its [`Float::Palette`]: the field, on [`Ground::Slip`](super::Ground::Slip).
+    Search,
 }
 
 /// Which window it is, for Phantom's own slot alone, whose windows differ in color. Every other style
@@ -65,7 +67,7 @@ pub struct BackdropData<'a> {
 }
 
 /// Draws a background behind and around an element, which holds its content already: it never moves or
-/// resizes it, but for a [`Backing::Float`], which it may turn, scale, shift and fade with its content; and what it
+/// resizes it, but for a [`Backing::Float`] and a [`Backing::Search`], which it may turn, scale, shift and fade with their content; and what it
 /// draws past the element's edges takes no pointer. It may draw over the content
 /// at an edge that cuts it (a panel's foot, over its rows), taking no pointer there either. The `Ui` is
 /// that of the ground the element makes.
@@ -112,12 +114,21 @@ pub fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             if d.backing == Backing::Card { el.border(1.0, ui.colors.border_on_page) } else { el }
         }
         Backing::Row | Backing::UnderHead { .. } | Backing::StatusBar | Backing::Header => el,
+        Backing::Search => {
+            // In the last point of the row's height, under the field.
+            let rule = rune::el().key("rule").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(1.0);
+            el.child(rule.fill(c.border_muted).a11y_hidden())
+        }
         Backing::Float(Float::Popover { tail: true }) => {
             let (fill, edge) = (ui.colors.raised_fill, ui.colors.raised_edge);
             let el = el.child(tail(ui.spacing.tail, fill, edge));
             ui.k.elevate(el.radius(ui.k.radius.lg).fill(fill).border(1.0, edge), &ui.k.elevation.overlay)
         }
         Backing::Float(Float::Menu) => ui.k.elevate(el.radius(ui.k.radius.md).fill(c.layer_01), &ui.k.elevation.floating),
+        Backing::Float(Float::Palette) => {
+            let el = el.radius(ui.k.radius.lg).fill(c.layer_01).border(1.0, ui.colors.border_on_page).token_motion(ui.k.motion.overlay);
+            ui.k.shadow_layers(&ui.k.elevation.overlay).fold(el, |el, shadow| el.box_shadow(shadow))
+        }
         Backing::Float(Float::Popover { tail: false } | Float::Tip) => {
             popover::raised(&ui.k, el, ui.k.radius.md).border(1.0, ui.colors.border_on_page)
         }

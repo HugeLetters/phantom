@@ -68,7 +68,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 |---|---|---|
 | Command palette | `ui/palette.rs` `palette` | own panel; rows highlighted in `palette_selected` |
 | Palette's field | `views/palette.rs` via `text_field` | |
-| Palette headings, keys, places, values | `ui/palette.rs` | four text styles |
+| Palette headings, rows, values, places and keys | `ui/palette.rs` | the Text part: `Heading`, `Text`, a quiet `Value`, a quiet `Detail` |
 | Dialogs: clash, replace, open many | `ui/dialog.rs` `dialog`, `Choices`, `checkbox` | panel, scrim, × |
 | × of a dialog | `ui/dialog.rs`: rune-kit `IconButton` with `k.glyph.close` | not the style's `Icon::Close` |
 | Dialog text | `ui/text.rs` (Detail); `ui/dialog.rs` `dialog_names` | |
@@ -149,7 +149,7 @@ reads the variant.
 | `Panel` | `ui.panel`: the list and the details pane, empty or not · `ui.status_panel`: the status bar · `ui.card`: Settings' rows · a half of a theme's editor |
 | `Secondary` | a dialog, a sheet |
 | `Raised` | a popover, a menu, the command palette |
-| `Slip` | a tooltip, a refusal |
+| `Slip` | a tooltip, a refusal, the command palette's search row |
 | `Chosen` | a selected row, a list's chosen item |
 
 - Whatever makes a ground hands its content its own `ui`: `ui.dialog(asks, |ui| …)`. Build the content
@@ -223,7 +223,7 @@ These are built from kit parts and need no slot of their own:
 | List header | Ground (list header) + Text (column) + Icons (sort) + Rule (grip) |
 | Menu (row, file, columns, main) | Surface (float) + Highlight (item) + Text (label, key) + Icons + Rule |
 | Pop-up and dropdown | Button (secondary, chevron) + the menu above |
-| Command palette | Surface (modal) + Field (bare) + Highlight (item) + Text (group, key) |
+| Command palette | Ground (`Backing::Float`, `Backing::Search`) + Field + Highlight (item) + Text (group, key) |
 | Dialog | Surface (modal) + Text (title) + Button (× quiet icon; the choices) |
 | Folder browser | Dialog + Highlight (row) + Field |
 | Notices popover | Surface (float, anchored tail) + Mark + Text + Button |
@@ -359,7 +359,6 @@ The [Text part](#text-what-it-is-not-how-it-looks)'s eight kinds cover what scre
 |---|---|
 | The theme editor's group headers ("Text", "Surfaces") | medium and muted: no kind looks so |
 | A refusal under a theme editor's row | the danger foreground ink; the part's error tone is the danger icon's |
-| The palette's headings, rows, places, values, hints | faces no kind has |
 | A [`Sentence`](../gui/src/ui/sentence.rs): notices' lines, the unavailable list's hint, an unreachable path's line | the names and paths in it are cut apart |
 | The notices' count | a Mark |
 | The title Phantom Thieves' own Surface draws | the style's own |

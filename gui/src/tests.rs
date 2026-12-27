@@ -56,6 +56,7 @@ mod surfaces;
 mod tab;
 mod text;
 mod thieves_lists;
+mod thieves_palette;
 mod thieves_panes;
 mod thieves_text;
 mod tooltips;

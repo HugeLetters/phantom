@@ -25,7 +25,7 @@ pub enum Ground {
     /// A popover, a menu, the command palette.
     Raised,
     /// A tooltip, or a note that says why something isn't allowed: a look may cut it from another paper
-    /// than what's `Raised`.
+    /// than what's `Raised`. The command palette's search row too.
     Slip,
     /// A chosen row, or a list's chosen item, on any of the others.
     Chosen,

@@ -1,11 +1,16 @@
 //! A command palette: `ui.palette("palette", field, rows, at, on_pick, on_close, &mut layer)`, a
 //! panel over the top of the window with a search field and the commands under it, each with its
 //! icon and key, one highlighted, a group of them under a muted heading ([`PaletteRow::heading`]). Screens say what's listed and what a pick or a dismissal does;
-//! the look is the style's.
+//! the look is the style's: the panel is a [`Float::Palette`], its search row on a [`Backing::Search`].
 
-use rune::{BoolHandler, El, Tx, TxHandler, col, el, icon, row, text};
+use std::rc::Rc;
 
-use super::{Ground, Icon, Place, Shape, Ui};
+use rune::{BoolHandler, El, TextStyle, Transition, Tx, TxHandler, col, el, icon, row, text};
+
+use super::float::{At, Close, Dismiss, Float, Floating};
+use super::ground::marked;
+use super::text::{Cut, Role, Text};
+use super::{Backing, Ground, Icon, Place, Shape, Ui};
 
 /// One command as the palette lists it.
 pub struct PaletteRow {
@@ -64,13 +69,22 @@ impl Ui {
         on_close: impl Fn(&mut S, &mut Tx) + Clone + 'static,
         layer: &mut Vec<El>,
     ) {
-        self.float(Ground::Raised, layer, |ui, layer| {
-            ui.palette_on_its_ground(key, field, choices, rows, at, empty, window, height, row_key, on_pick, on_hover, on_close, layer)
-        });
+        let close: Dismiss<S> = Rc::new(on_close);
+        let (left, width) = self.on(Ground::Raised).palette_frame(&rows, window);
+        let below = self.spacing.palette.under;
+        let place = move |ui: &Ui, panel: El, scrim: Option<El>| {
+            // Over the page from its top, the panel's foot clear of the window's.
+            let layer = col().absolute(0.0, 0.0).w_full().h_full().pt(TOP).pb(below).pl(left).pr(SIDE).items_start();
+            // One with an exit of its own isn't faded by Rune's too.
+            let layer = if ui.blocks.backdrop.exit.is_some() { layer.transition(Transition::none()) } else { layer };
+            el().absolute(0.0, 0.0).w_full().h_full().children(scrim).child(layer.child(panel))
+        };
+        let content = |ui: &Ui| ui.palette_content(key, field, choices, rows, at, empty, width, height, row_key, on_pick, on_hover);
+        self.floats(Floating { key, kind: Float::Palette, at: At::Own(Rc::new(place)) }, Close::Dismiss(close), content, layer);
     }
-
+    /// The panel, `width` wide: the search row, then the rows ([`Float::Palette`]).
     #[allow(clippy::too_many_arguments)]
-    fn palette_on_its_ground<S: 'static>(
+    fn palette_content<S: 'static>(
         &self,
         key: &str,
         field: impl FnOnce(&Ui) -> El,
@@ -78,28 +92,31 @@ impl Ui {
         rows: Vec<PaletteRow>,
         at: usize,
         empty: &str,
-        window: Option<f32>,
+        width: f32,
         height: Option<f32>,
         row_key: impl Fn(usize) -> String,
         on_pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
         on_hover: impl Fn(&mut S, usize, bool) + Clone + 'static,
-        on_close: impl Fn(&mut S, &mut Tx) + Clone + 'static,
-        layer: &mut Vec<El>,
-    ) {
-        let k = &self.k;
-        let c = &k.c;
-        let (left, width) = self.palette_frame(&rows, window);
+    ) -> El {
+        let room = self.spacing.palette;
+        let (past, pad) = (room.search_past, room.search_pad);
+        let bar = self.on(Ground::Slip);
         let search = row()
             .key("search")
-            .w_full()
-            .px(self.spacing.s6)
-            .py(self.spacing.s5)
-            .gap(self.spacing.s4)
+            .h(room.search)
+            .ml(-past.left)
+            .mr(-past.right)
+            .mt(-past.top)
+            .pl(pad.left)
+            .pr(pad.right)
+            .pt(pad.top)
+            .pb(pad.bottom)
+            .gap(room.search_gap)
             .center_y()
             .child(
-                icon(self.icon(Icon::Search), 16.0)
+                icon(bar.icon(Icon::Search), 16.0)
                     .key("search-icon")
-                    .color(c.icon_base)
+                    .color(bar.k.c.icon_base)
                     .help("Run and close")
                     .help_keys(["Return"])
                     .help_row("Run and keep the palette open")
@@ -113,13 +130,18 @@ impl Ui {
                     .help_row("Back")
                     .help_keys(["Esc"]),
             )
-            .child(field(self).grow(1.0).min_w(0.0));
+            .child(field(&bar).grow(1.0).min_w(0.0));
+        let search = marked(bar.backdrop(&format!("{key}-search"), Backing::Search, true, search), Ground::Slip);
         // The list ends at a whole row, however short the window: no row is cut in half.
         let whole = height.map(|h| self.whole_rows(&rows, h));
-        let mut list = col().key("rows").role("listbox").w_full().items_stretch().padding(self.spacing.s2);
+        let mut list = col().key("rows").role("listbox").w_full().items_stretch();
+        list = list.pl(room.rows.left).pr(room.rows.right).pt(room.rows.top).pb(room.rows.bottom);
         if let Some(label) = choices {
             list = list.label(label);
         }
+        // What a row says beside its name: smaller, and as quiet as the style has it.
+        let small = self.palette_small("");
+        let (small_font, small_ink) = (small.font(), small.ink());
         if rows.is_empty() {
             list = list.child(
                 row()
@@ -127,28 +149,34 @@ impl Ui {
                     .h(self.spacing.palette_row)
                     .px(self.spacing.s5)
                     .center_y()
-                    .child(text(empty.to_owned()).font(k.ty.ui_compact).color(c.text_faint)),
+                    .child(text(empty.to_owned()).font(self.palette_label("").font()).color(small_ink)),
             );
         }
         for (i, r) in rows.into_iter().enumerate() {
             if let Some(heading) = r.heading {
+                let (pad, over) = (room.heading, if i > 0 { room.heading_over } else { 0.0 });
                 list = list.child(
                     row()
                         .key(format!("heading-{i}"))
                         .role("heading")
                         .label(heading.clone())
                         .w_full()
-                        .h(self.spacing.palette_section)
-                        .px(self.spacing.s5)
-                        .pt(self.spacing.s3)
+                        .h(self.spacing.palette_section + over)
+                        .pl(pad.left)
+                        .pr(pad.right)
+                        .pt(pad.top + over)
+                        .pb(pad.bottom)
                         .center_y()
-                        .child(text(heading).font(k.ty.small_medium).color(c.text_faint).truncate().grow(1.0).shrink()),
+                        .child(self.text(Role::Heading, &heading).cut(Cut::End).build().grow(1.0).shrink()),
                 );
             }
             let pick = on_pick.clone();
             let hovered = on_hover.clone();
             let content = |ui: &Ui| {
-                let (k, c) = (&ui.k, &ui.k.c);
+                let c = &ui.k.c;
+                // On the highlight, in its ink, as everything there is.
+                let small_ink = if ui.ground() == Ground::Chosen { c.text_faint } else { small_ink };
+                let label = ui.palette_label(&r.label);
                 let mut item = row()
                     .key(row_key(i))
                     .role("option")
@@ -163,22 +191,18 @@ impl Ui {
                         // An empty slot the icon's size.
                         None => el().w(ui.spacing.palette_icon).h(ui.spacing.palette_icon),
                     })
-                    .child(ui.signed(&r.label, k.ty.ui_compact, c.text_base).key("label").truncate().shrink());
+                    .child(ui.signed(&r.label, label.font(), label.ink()).key("label").truncate().shrink());
                 // What's left of the row is the place, which gives way first; the value and the key
                 // keep their width.
                 item = item.child(match r.place {
-                    Some(place) => {
-                        ui.signed(&place, k.ty.small_medium, c.text_faint).key("place").truncate().grow(1.0).shrink().a11y_hidden()
-                    }
+                    Some(place) => ui.signed(&place, small_font, small_ink).key("place").truncate().grow(1.0).shrink().a11y_hidden(),
                     None => el().grow(1.0),
                 });
                 if let Some(value) = r.value {
-                    item = item.child(text(value).key("value").font(k.ty.ui_compact).color(c.text_muted).a11y_hidden());
+                    item = item.child(ui.palette_value(&value).build().key("value").a11y_hidden());
                 }
                 if let Some(hint) = r.hint {
-                    item = item
-                        .shortcut_hint(hint.clone())
-                        .child(text(hint).key("hint").font(k.ty.small_medium).color(c.text_faint).a11y_hidden());
+                    item = item.shortcut_hint(hint.clone()).child(text(hint).key("hint").font(small_font).color(small_ink).a11y_hidden());
                 }
                 item
             };
@@ -187,7 +211,8 @@ impl Ui {
             let item = self
                 .highlight(format!("{key}\u{0}{}", row_key(i)), Shape::Item, Place::Palette)
                 .index(i)
-                .room(self.spacing.list_bleed)
+                // Nothing clips it in the list's own padding, nor in the room past the panel's sides.
+                .room(room.rows.left.min(room.rows.right) + self.spacing.list_bleed)
                 .selected(i == at)
                 .on_select(TxHandler::new(move |s: &mut S, tx: &mut Tx| pick(s, i, tx)))
                 .on_hover(BoolHandler::new(move |s: &mut S, on: bool, _: &mut Tx| hovered(s, i, on)))
@@ -199,52 +224,43 @@ impl Ui {
         let rows = rows
             .shrink()
             .min_h(0.0)
-            .max_h(whole.unwrap_or(f32::MAX).min(VISIBLE_ROWS * self.spacing.palette_row + 2.0 * self.spacing.s2))
+            .mt(room.list.top)
+            .mb(room.list.bottom)
+            .max_h(whole.unwrap_or(f32::MAX).min(VISIBLE_ROWS * self.spacing.palette_row + room.rows.top + room.rows.bottom))
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(list);
-        let mut panel = col()
-            .key(format!("{key}-panel"))
-            .role("dialog")
-            .label("Commands")
-            .w(width)
-            .shrink()
-            .min_h(0.0)
-            .radius(k.radius.lg)
-            .fill(c.layer_01)
-            .border(1.0, self.colors.border_on_page)
-            .child(search)
-            .child(el().key("rule").w_full().h(1.0).fill(c.border_muted).a11y_hidden())
-            .child(rows)
-            .token_motion(k.motion.overlay);
-        for shadow in k.shadow_layers(&k.elevation.overlay) {
-            panel = panel.box_shadow(shadow);
-        }
-        let close = on_close.clone();
-        layer.push(rune_kit::scrim_tx(format!("{key}-scrim"), move |s: &mut S, tx: &mut Tx| close(s, tx)));
-        layer.push(
-            col()
-                .key(format!("{key}-layer"))
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .pt(TOP)
-                .pb(self.spacing.s7)
-                .pl(left)
-                .pr(SIDE)
-                .items_start()
-                .child(panel.modal_tx(true, move |s: &mut S, tx: &mut Tx| on_close(s, tx))),
-        );
+        col().key(format!("{key}-panel")).role("dialog").label("Commands").w(width).shrink().min_h(0.0).child(search).child(rows)
+    }
+
+    /// A row's name, as a [`Role::Text`].
+    fn palette_label<'a>(&'a self, label: &'a str) -> Text<'a> {
+        self.text(Role::Text, label).line(16.0)
+    }
+
+    /// Its setting's value.
+    fn palette_value<'a>(&'a self, value: &'a str) -> Text<'a> {
+        self.text(Role::Value, value).quiet().line(16.0)
+    }
+
+    /// Its place and its key.
+    fn palette_small<'a>(&'a self, text: &'a str) -> Text<'a> {
+        self.text(Role::Detail, text).quiet()
     }
 
     /// How tall the list can be, in a window `height` tall, to end after a whole row: the room under
     /// the search field, rounded down to the rows (and headings) that fit.
     fn whole_rows(&self, rows: &[PaletteRow], height: f32) -> f32 {
-        let (pad, search) = (self.spacing.s2, 49.0);
-        let room = height - TOP - self.spacing.s7 - search - 2.0;
-        let mut used = pad;
-        let mut fit = pad;
-        for r in rows {
-            let h = self.spacing.palette_row + if r.heading.is_some() { self.spacing.palette_section } else { 0.0 };
+        let p = self.spacing.palette;
+        let search = p.search - p.search_past.top + p.list.top + p.list.bottom;
+        let room = height - TOP - p.under - search - 2.0;
+        if rows.is_empty() {
+            return p.rows.top + p.none;
+        }
+        let mut used = p.rows.top;
+        let mut fit = used;
+        for (i, r) in rows.iter().enumerate() {
+            let over = if i > 0 { p.heading_over } else { 0.0 };
+            let h = self.spacing.palette_row + if r.heading.is_some() { self.spacing.palette_section + over } else { 0.0 };
             if used + h > room {
                 break;
             }
@@ -258,17 +274,17 @@ impl Ui {
     /// needs (its padding, icon, label and key, with the gaps), no less than [`MIN_WIDTH`], no more
     /// than [`MAX_WIDTH`] or the window leaves; its left edge is where it's centred at the minimum.
     fn palette_frame(&self, rows: &[PaletteRow], window: Option<f32>) -> (f32, f32) {
-        let k = &self.k;
-        let hint_style = rune::TextStyle { line_height: 11.0, ..k.ty.small_medium };
+        let small = TextStyle { line_height: 11.0, ..self.palette_small("").font() };
+        // The list's padding, the row's, the icon's slot and its gap.
+        let (list, gap) = (self.spacing.palette.rows, self.spacing.s5);
+        let around = list.left + list.right + 2.0 * gap + self.spacing.palette_icon + gap;
         let widest = rows
             .iter()
             .map(|r| {
-                // The row's padding (10 a side), icon slot and gap (14 and 10), the key and its gap,
-                // the list's padding (4 a side).
-                let hint = r.hint.as_deref().map_or(0.0, |h| 10.0 + rune::text::measure(h, &[], hint_style, None).0);
-                let place = r.place.as_deref().map_or(0.0, |p| 10.0 + super::signed_size(p, hint_style, None).0);
-                let value = r.value.as_deref().map_or(0.0, |v| 10.0 + self.label_width(v));
-                8.0 + 20.0 + 14.0 + 10.0 + self.label_width(&r.label) + place + value + hint
+                let hint = r.hint.as_deref().map_or(0.0, |h| gap + rune::text::measure(h, &[], small, None).0);
+                let place = r.place.as_deref().map_or(0.0, |p| gap + super::signed_size(p, small, None).0);
+                let value = r.value.as_deref().map_or(0.0, |v| gap + self.palette_value(v).width());
+                around + super::signed_size(&r.label, self.palette_label("").font(), None).0 + place + value + hint
             })
             .fold(0.0, f32::max)
             .ceil()
