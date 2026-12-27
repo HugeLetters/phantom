@@ -38,7 +38,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -48,7 +48,7 @@ use lifecycle::gate::{self, Act, Grant, May, There};
 
 use super::drives;
 use super::in_use::{File, Handles, InUse, Live};
-use super::notes::{self, Identity, Note};
+use super::notes::{self, Identity, Made, Note};
 use super::parts::Parts;
 use super::store::Info;
 use crate::platform::fs::{self, MetadataExt, OpenOptionsExt, Why};
@@ -61,7 +61,9 @@ pub(super) struct Slots {
     /// What's kept aside of its files: outlives every storage, as it must a re-add.
     parts: Parts,
     /// The files Phantom made at their paths, or changed as it granted them, by index, until the actor notes them ([`Slots::take_made`]).
-    made: Mutex<BTreeMap<usize, Identity>>,
+    made: Mutex<BTreeMap<usize, Made>>,
+    /// The file a grant has locked now, by index and one more: 0, none ([`Handle::hand_on`]).
+    granting: AtomicUsize,
     /// Every torrent's files in use.
     in_use: Arc<InUse>,
     /// The handles of its files given out and still held.
@@ -100,7 +102,7 @@ struct Opening {
     _live: Live,
     /// The threads waiting for a file's lock now, for tests to wait on.
     #[cfg(test)]
-    waiting: std::sync::atomic::AtomicUsize,
+    waiting: AtomicUsize,
 }
 
 /// Each file's path, by index; `None`: padding, never opened.
@@ -122,6 +124,7 @@ impl Slots {
             now: Mutex::default(),
             parts,
             made: Mutex::default(),
+            granting: AtomicUsize::new(0),
             in_use,
             handles: Arc::default(),
             #[cfg(test)]
@@ -247,11 +250,16 @@ impl Slots {
         #[cfg(test)]
         self.at(super::storage::At::Granting);
         drives::wait_if_silenced(path);
-        // One open already is only looked at, beside the writes under way.
+        // One open already, as after a Pause, is only looked at, beside the writes under way: whether it's still a file
+        // it can be.
         if let Opened::Open(file) = &*waiting(|| slot.try_read())? {
-            return if file.is_at_its_path() { Ok(true) } else { Err(there(path)) };
+            let Some(meta) = file.at_its_path() else { return Err(there(path)) };
+            let facts = self.facts(index, &meta, want, Noted::Same);
+            return if gate::grant(&gate::Opened { gone: false, ..facts }) == Grant::Theirs { Err(Refused::Theirs) } else { Ok(true) };
         }
         let mut slot = waiting(|| slot.try_write())?;
+        // Only once it's locked: till then a write of librqbit's can have it, which a hand-on is to wait for.
+        let _at = AtGrant::of(&self.granting, index);
         // The file the check read, gone from its path since, leaves nothing there, as one not there as it
         // was opened: a file of the person's that goes leaves the torrent to download its own (rule 3);
         // one a note names went, and isn't made again (#757).
@@ -295,15 +303,8 @@ impl Slots {
         };
         let meta = fs::opened(&file).map_err(fail)?;
         let noted = notes::noted(want.noted.as_ref(), Some(&Identity::of(&meta)));
-        let facts = gate::Opened {
-            len: meta.len(),
-            size: want.size,
-            linked: meta.nlink() > 1,
-            complete: want.complete,
-            made_now,
-            noted,
-            gone: want.gone,
-        };
+        let facts = self.facts(index, &meta, want, noted);
+        let facts = gate::Opened { made_now, cut: facts.cut && !made_now, ..facts };
         // Only the torrent's own is written (`lifecycle::gate::grant`), and only now asked for.
         let granted = gate::grant(&facts);
         let to_write = match granted {
@@ -332,7 +333,7 @@ impl Slots {
         }
         // Whether Phantom changes it here: then its note is to keep it as it is after, however this ends. Not one
         // edited in place since it was noted: its note as it was is what the next start finds the edit by (rule 10).
-        let now = Stamp { inode: meta.ino(), len: meta.len(), modified: meta.modified().ok() };
+        let now = stamp(&meta);
         let edited = noted == Noted::Same && changed_since_noted(noted, want.noted.and_then(|n| n.kept), Some(&now));
         let changes = !edited && (meta.len() < want.size || self.parts.has(index));
         #[cfg(test)]
@@ -345,7 +346,7 @@ impl Slots {
             }
         };
         if changes {
-            self.record(Some(&opening), index, &file);
+            self.record(Some(&opening), index, &file, want.tick);
         }
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
         let file = unshared(file).and_then(|f| self.file(path, f, true)).map_err(fail)?;
@@ -355,6 +356,23 @@ impl Slots {
         }
         *slot = if matches!(written, Ok(true)) { Opened::Open(file) } else { Opened::Closed(Some(file)) };
         written.map_err(fail)
+    }
+
+    /// What the gate reads of file `index`, there before, as it's found (`meta`), its note saying `noted` of it.
+    fn facts(&self, index: usize, meta: &fs::Metadata, want: &Want, noted: Noted) -> gate::Opened {
+        // Short as Phantom left it, a grant stopped midway: what's kept aside needn't be in it, as in `Look::disk`.
+        let short = meta.len() < want.had;
+        let aside = if short && notes::as_left(want.noted.as_ref(), noted, &stamp(meta)) { self.parts.bytes(index) } else { 0 };
+        gate::Opened {
+            len: meta.len(),
+            size: want.size,
+            linked: meta.nlink() > 1,
+            complete: want.complete,
+            made_now: false,
+            noted,
+            gone: want.gone,
+            cut: meta.len() < want.had.saturating_sub(aside),
+        }
     }
 
     /// One step of lengthening a granted file `index`, open as `file` at `path`, to its size, then of writing what was
@@ -376,22 +394,22 @@ impl Slots {
     fn granted_made(&self, opening: &Arc<Opening>, index: usize, file: &std::fs::File, want: &Want) -> std::io::Result<()> {
         // Before its first byte, as from then on it isn't empty: the one step a grant given up is refused at.
         // Recorded all the same: a torrent that goes on without it (it was set Off) is to know its own file.
-        self.record(Some(opening), index, file);
+        self.record(Some(opening), index, file, want.tick);
         want.asked.keep(|| ())?;
         #[cfg(test)]
         self.at(super::storage::At::Lasting);
         let _ = super::storage::lasting(file, want.size);
         // And after it, which can change its inode (`storage::lasting`): given up meanwhile or not, as another
         // than it is it would be taken for a person's.
-        self.record(Some(opening), index, file);
+        self.record(Some(opening), index, file, want.tick);
         Ok(())
     }
 
     /// File `index` is as Phantom just left it, open as `file`: to be noted so ([`Slots::take_made`]). Not one a grant
     /// of `opening` left once the torrent's files were opened anew: it was removed, and added again since, maybe to
     /// another folder, so its files are others.
-    fn record(&self, opening: Option<&Arc<Opening>>, index: usize, file: &std::fs::File) {
-        let Some(made) = Identity::of_file(file) else { return };
+    fn record(&self, opening: Option<&Arc<Opening>>, index: usize, file: &std::fs::File, tick: Option<Duration>) {
+        let Some(made) = Made::of(file, tick) else { return };
         // Locked till it's recorded: what's recorded before an add is dropped as that ends (`Actor::add_finished`).
         let now = self.lock();
         if opening.is_none_or(|opening| now.as_ref().is_none_or(|now| Arc::ptr_eq(now, opening))) {
@@ -403,11 +421,12 @@ impl Slots {
     pub fn was_made(&self, index: usize, file: &std::fs::File, size: u64) {
         // One that can't be (a full disk) stays empty, as its note has it.
         let _ = super::storage::lasting(file, size);
-        self.record(None, index, file);
+        // Its time isn't kept: it's written into next.
+        self.record(None, index, file, None);
     }
 
     /// The files made, lengthened or given their kept bytes since this was last asked, by index.
-    pub fn take_made(&self) -> BTreeMap<usize, Identity> {
+    pub fn take_made(&self) -> BTreeMap<usize, Made> {
         std::mem::take(&mut *self.made.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
@@ -511,6 +530,10 @@ pub(super) struct Want {
     /// A file the torrent gets that a note names is gone from its path: none is made or written
     /// (`gate::File::gone`, #864).
     pub gone: bool,
+    /// How much Phantom had of it (`disk::Expected`): one shorter was cut.
+    pub had: u64,
+    /// How coarse its file system's times are, if that's known.
+    pub tick: Option<Duration>,
     /// Whether its grant is still wanted.
     pub asked: Arc<Asked>,
 }
@@ -530,6 +553,10 @@ pub(super) struct Granting {
     destination: PathBuf,
     /// Which file at each path is the torrent's, by index.
     noted: BTreeMap<usize, Note>,
+    /// How much was had of each file, by index, as a look at them counts it.
+    pub had: BTreeMap<usize, u64>,
+    /// How coarse the times of the destination's file system are, if that's known.
+    pub tick: Option<Duration>,
     /// Whether the grant is still wanted.
     pub asked: Arc<Asked>,
 }
@@ -581,14 +608,16 @@ impl Granting {
             progress,
             destination,
             noted: notes.clone(),
+            had: BTreeMap::new(),
+            tick: None,
             asked: Arc::default(),
         }
     }
 
     /// File `index`'s [`Want`]; none for padding or a file the torrent hasn't. A file is complete if
     /// librqbit has all of it but what its pieces share with other files (a hard link to a file
-    /// that's complete but for them still seeds).
-    fn want(&self, index: usize, gone: bool) -> Option<Want> {
+    /// that's complete but for them still seeds). What was had of it isn't its `stub`'s.
+    fn want(&self, index: usize, gone: bool, stub: bool) -> Option<Want> {
         let &(size, padding) = self.files.get(index)?;
         (!padding).then(|| Want {
             size,
@@ -597,6 +626,8 @@ impl Granting {
             destination: self.destination.clone(),
             noted: self.noted.get(&index).copied(),
             gone,
+            had: self.had.get(&index).copied().filter(|_| !stub).unwrap_or(0),
+            tick: self.tick,
             asked: self.asked.clone(),
         })
     }
@@ -650,7 +681,7 @@ impl Granting {
                 return false;
             }
             let there = stub.is_none_or(|path| super::files::stamp(path).is_some());
-            let want = self.want(i, so_far.gone && stub.is_none()).filter(|_| there);
+            let want = self.want(i, so_far.gone && stub.is_none(), stub.is_some()).filter(|_| there);
             match want.map(|want| slots.grant(i, &want, left)) {
                 Some(Ok(false)) => return false,
                 Some(Err(why)) if stub.is_some() => so_far.stubs_refused.push((i, why)),
@@ -674,7 +705,7 @@ pub(super) enum Refused {
     /// none is written (#864). A size check finds it Missing files.
     NotItsOwn,
     /// The file at its path isn't the torrent's own (#374): no note names it and it isn't empty, it's
-    /// longer than the torrent's (#903), or it's a hard link while incomplete. Its files don't match.
+    /// longer than the torrent's or shorter than what was had of it (#903), or it's a hard link while incomplete. Its files don't match.
     Theirs,
     /// It couldn't be opened, made or written into.
     Failed(String),
@@ -683,6 +714,22 @@ pub(super) enum Refused {
     /// A note names the file at its path, and nothing is there: gone since it was noted, it isn't made
     /// again (#757, ADR 0014). A size check finds it Missing files.
     Gone,
+}
+
+/// While it's there, a grant has a file locked ([`Slots::granting`]).
+struct AtGrant<'a>(&'a AtomicUsize);
+
+impl<'a> AtGrant<'a> {
+    fn of(granting: &'a AtomicUsize, index: usize) -> Self {
+        granting.store(index + 1, Ordering::SeqCst);
+        Self(granting)
+    }
+}
+
+impl Drop for AtGrant<'_> {
+    fn drop(&mut self) {
+        self.0.store(0, Ordering::SeqCst);
+    }
 }
 
 /// How long a grant waits for a file being written: well within what the actor waits for its slice
@@ -731,6 +778,10 @@ fn to_write(file: &std::fs::File, path: &Path, whole: bool) -> Result<Option<Arc
 /// `file`, held by none else: one just made, or opened for writing, which nothing else has yet.
 fn unshared(file: Arc<std::fs::File>) -> std::io::Result<std::fs::File> {
     Arc::try_unwrap(file).or_else(|file| file.try_clone())
+}
+
+fn stamp(meta: &fs::Metadata) -> Stamp {
+    Stamp { inode: meta.ino(), len: meta.len(), modified: meta.modified().ok() }
 }
 
 /// Whether both are the same file.
@@ -815,7 +866,11 @@ impl Handle {
         // first. Always on the drive's thread, never the caller's (the actor's, at a Pause and at the stop): a
         // close can hang on a drive that doesn't answer (#835). Waited for only with a write under way, and
         // then for at most `drives::PATIENCE` (#1116).
-        let busy = opening.files.iter().any(|file| matches!(file.try_write(), Err(std::sync::TryLockError::WouldBlock)));
+        // A file a grant has locked isn't written by librqbit: that's on the drive's thread too, so it's over before
+        // the let-go runs there, and the caller needn't wait for it (#1407).
+        let granted = |file: usize| self.slots.granting.load(Ordering::SeqCst) == file + 1;
+        let locked = |file: &RwLock<Opened>| matches!(file.try_write(), Err(std::sync::TryLockError::WouldBlock));
+        let busy = opening.files.iter().enumerate().any(|(i, file)| locked(file) && !granted(i));
         let woken = self.slots.handles.woken();
         // With a write under way, each file's own lock waits for it to end. With none, none can begin through
         // the old handle: a read lock leaves the actor's looks (`Slots::identities`, which only try) their file as
@@ -1336,6 +1391,8 @@ mod tests {
             destination: dir.0.path().to_owned(),
             noted: Identity::at(&dir.path("a")).map(note),
             gone: false,
+            had: 0,
+            tick: None,
             asked: Arc::default(),
         }
     }
@@ -1354,7 +1411,7 @@ mod tests {
         let dir = Dir::new();
         let asked = Arc::new(Asked::default());
         let its: Arc<std::sync::OnceLock<Weak<Slots>>> = Arc::default();
-        let noted: Arc<Mutex<BTreeMap<usize, Identity>>> = Arc::default();
+        let noted: Arc<Mutex<BTreeMap<usize, Made>>> = Arc::default();
         let (given_up, slots_then, noted_then) = (asked.clone(), its.clone(), noted.clone());
         let mut slots = Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default());
         slots.hook = Some(Arc::new(move |at| {
@@ -1371,7 +1428,7 @@ mod tests {
         assert!(matches!(granted, Err(Refused::Failed(_))), "given up: {granted:?}");
         assert_eq!(noted.lock().unwrap().keys().collect::<Vec<_>>(), [&1], "noted as the grant was given up");
         assert_eq!(std::fs::metadata(dir.path("b")).unwrap().len(), 1, "not lengthened");
-        assert_eq!(slots.take_made().get(&1).copied(), Identity::at(&dir.path("b")), "and again, as it is now");
+        assert_eq!(slots.take_made().get(&1).map(|made| made.file), Identity::at(&dir.path("b")), "and again, as it is now");
     }
 
     /// A grant given up as kept bytes are written into their file (#1407): they're kept no more once they're synced
@@ -1531,7 +1588,7 @@ mod tests {
         grant(&slots, 1, &unnoted(&dir, 8)).unwrap();
         assert!(write(&handle, 1, 1));
         let made = slots.take_made();
-        assert!(made[&1].is(&Identity::at(&dir.path("b")).unwrap()), "noted Made: {made:?}");
+        assert!(made[&1].file.is(&Identity::at(&dir.path("b")).unwrap()), "noted Made: {made:?}");
     }
 
     /// The third: an empty file with no note is written, and noted Made; one that isn't empty isn't

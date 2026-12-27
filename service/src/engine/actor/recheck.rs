@@ -152,7 +152,7 @@ impl Actor {
         torrent.lib = lib::Lib::Out;
         // Its drive silent or gone, what it read says nothing of its files: the size check finds it out of
         // reach, or adds it back once the drive answers.
-        if self.away(id) {
+        if files::unavailable(&self.torrents[&id].record.destination).is_some() {
             return self.size_check(id).await;
         }
         let saved = bitv::path(&self.session_folder(), &self.torrents[&id].record.info_hash);

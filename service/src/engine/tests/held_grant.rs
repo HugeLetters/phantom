@@ -419,6 +419,10 @@ async fn a_stop_or_a_crash_as_files_are_granted_loses_none() {
                 (held.engine, id, held.downloads.join("in/pack"), held.gate, Some(held._patience))
             }
         };
+        if crash && at.is_some() {
+            // What a slice still at it made is noted by the next poll.
+            polls(&old, 2).await;
+        }
         let ending = async {
             match crash {
                 true => old.kill().await,
@@ -1343,7 +1347,11 @@ impl Stepped {
     async fn starts_again(&mut self, crash: bool) {
         let gate = self.engine.inspect(|a| a.hooks.between_grants.clone()).await;
         match crash {
-            true => self.engine.kill().await,
+            true => {
+                // What a slice still at it made is noted by the next poll.
+                polls(&self.engine, 2).await;
+                self.engine.kill().await
+            }
             false => self.engine.stop().await,
         }
         self.held.0.hold(false);

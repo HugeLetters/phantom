@@ -4,7 +4,7 @@
 //!
 //! [`ask`] runs a question (a closure that stats or reads under a destination) on that drive's own
 //! thread and waits at most [`Patience::wait`] for it; [`tell`] hands it something to do there, and waits
-//! for none of it. Past that the drive is [`Silent`], and every
+//! for none of it; [`tell_behind`] does so once nothing else is asked of the drive. Past that the drive is [`Silent`], and every
 //! later question to it is answered so at once, without running, until the stuck one returns: the
 //! drive holds up its caller once per silence, for at most that long. A question asked inside one runs
 //! where it is. [`look`] runs what may take long, beside that thread and a few at a time.
@@ -64,10 +64,14 @@ type Job = Box<dyn FnOnce() + Send>;
 /// Each drive's thread, and the question it's stuck on, if any.
 struct Drive {
     jobs: mpsc::Sender<Job>,
+    /// What's run once nothing else is asked of it ([`tell_behind`]).
+    behind: Behind,
     stuck: Option<Stuck>,
     /// The question of [`answers`] it hasn't answered yet.
     felt: Option<Stuck>,
 }
+
+type Behind = Arc<Mutex<VecDeque<Job>>>;
 
 #[derive(Clone, Copy)]
 struct Stuck {
@@ -118,6 +122,41 @@ pub fn tell(destination: &Path, f: impl FnOnce() + Send + 'static) {
     let drive = drive_of(destination);
     let mut drives = DRIVES.lock().unwrap();
     send(&mut drives, &drive, Box::new(f));
+}
+
+/// [`tell`], but behind everything else asked of the drive by the time it's run, and in turn with the others told so: a
+/// slice of what takes long. However many wait, a question waits for no more than the one that runs.
+pub fn tell_behind(destination: &Path, f: impl FnOnce() + Send + 'static) {
+    let drive = drive_of(destination);
+    let mut drives = DRIVES.lock().unwrap();
+    // Wakes the thread, which finds it there: only once it's pushed, which this holds the lock for.
+    send(&mut drives, &drive, Box::new(|| drop(DRIVES.lock().unwrap())));
+    drives[&drive].behind.lock().unwrap().push_back(Box::new(f));
+}
+
+/// Waits for what runs on each drive's thread now and what's told it, but for what's behind that, as the service stops: for
+/// [`Patience::wait`] at most, all of them at once.
+pub fn finish() {
+    let (over, done) = mpsc::channel();
+    let mut drives = DRIVES.lock().unwrap();
+    let answer: Vec<PathBuf> = drives.iter().filter(|(_, d)| d.stuck.is_none()).map(|(at, _)| at.clone()).collect();
+    for drive in &answer {
+        let over = over.clone();
+        send(
+            &mut drives,
+            drive,
+            Box::new(move || {
+                let _ = over.send(());
+            }),
+        );
+    }
+    drop(drives);
+    let until = Instant::now() + answer.iter().map(|drive| patience(drive).wait).min().unwrap_or_default();
+    for _ in answer {
+        if done.recv_timeout(until.saturating_duration_since(Instant::now())).is_err() {
+            return;
+        }
+    }
 }
 
 /// Whether the drive `destination` is on answers, without waiting for it: [`Silent`] once it's stuck on a question,
@@ -171,9 +210,11 @@ fn send(drives: &mut HashMap<PathBuf, Drive>, drive: &Path, job: Job) {
         None => Some(job),
     };
     if let Some(job) = job {
-        let jobs = start(drive.to_owned());
+        // One whose thread died of a panic leaves what's still behind it.
+        let behind = drives.remove(drive).map(|d| d.behind).unwrap_or_default();
+        let jobs = start(drive.to_owned(), behind.clone());
         jobs.send(job).expect("its thread is waiting");
-        drives.insert(drive.to_owned(), Drive { jobs, stuck: None, felt: None });
+        drives.insert(drive.to_owned(), Drive { jobs, behind, stuck: None, felt: None });
     }
 }
 
@@ -384,14 +425,23 @@ fn look_in_turn(lane: &Lane, first: (Arc<Beat>, Job)) {
     }
 }
 
-/// A drive's thread: runs its questions one by one, and ends once none came for [`IDLE`].
-fn start(drive: PathBuf) -> mpsc::Sender<Job> {
+/// A drive's thread: runs its questions one by one, with none left what's `behind` them, and ends once none came for [`IDLE`].
+fn start(drive: PathBuf, behind: Behind) -> mpsc::Sender<Job> {
     let (jobs, next) = mpsc::channel::<Job>();
     std::thread::Builder::new()
         .name("drive".into())
         .spawn(move || {
             INSIDE.set(true);
             loop {
+                if let Ok(job) = next.try_recv() {
+                    job();
+                    continue;
+                }
+                let slice = behind.lock().unwrap().pop_front();
+                if let Some(slice) = slice {
+                    slice();
+                    continue;
+                }
                 match next.recv_timeout(IDLE) {
                     Ok(job) => job(),
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -630,6 +680,33 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(answered, Some(3), "answers once the stuck question returned");
+    }
+
+    /// What's told behind the rest is run once nothing else is asked of the drive, one between two questions at most.
+    #[test]
+    fn whats_told_behind_waits_for_every_question_and_holds_up_each_by_one_at_most() {
+        let dir = tempfile::tempdir().unwrap();
+        let order: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+        let says = |what: &'static str| {
+            let order = order.clone();
+            move || order.lock().unwrap().push(what)
+        };
+        let gate = Arc::new(super::super::files::Gate::default());
+        gate.hold(true);
+        let waits = gate.clone();
+        tell(dir.path(), move || waits.wait());
+        let (one, at, again) = (says("behind"), dir.path().to_owned(), says("asked by it"));
+        tell_behind(dir.path(), move || {
+            one();
+            send(&mut DRIVES.lock().unwrap(), &drive_of(&at), Box::new(again));
+        });
+        tell_behind(dir.path(), says("behind too"));
+        tell(dir.path(), says("asked"));
+        let (last, over) = mpsc::channel();
+        tell_behind(dir.path(), move || last.send(()).unwrap());
+        gate.hold(false);
+        over.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(*order.lock().unwrap(), ["asked", "behind", "asked by it", "behind too"]);
     }
 
     /// Looks that hang take no turns: those behind them that answer all get one, asked for by nobody meanwhile.

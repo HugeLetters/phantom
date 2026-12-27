@@ -112,6 +112,11 @@ impl FoundFiles {
         Ok(Slice::Done)
     }
 
+    /// Whether its destination couldn't be reached.
+    pub fn away(&self) -> bool {
+        self.away
+    }
+
     fn gone(&mut self) -> Slice {
         self.away = true;
         self.absent.clear();
@@ -153,7 +158,7 @@ pub async fn all(begin: impl Fn() -> FoundFiles) -> Result<FoundFiles> {
     }
     loop {
         let (answer, answered) = oneshot::channel();
-        drives::tell(&found.destination.clone(), move || {
+        drives::tell_behind(&found.destination.clone(), move || {
             let went = found.go_on(SLICE);
             let _ = answer.send((found, went));
         });

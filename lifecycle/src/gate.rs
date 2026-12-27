@@ -278,6 +278,8 @@ pub struct Opened {
     pub noted: Noted,
     /// A file the torrent gets that a note names is gone from its path ([`File::gone`]).
     pub gone: bool,
+    /// It's shorter than what was had of it: someone cut it ([`There::File`]).
+    pub cut: bool,
 }
 
 /// What the grant does with a file at its path.
@@ -292,8 +294,8 @@ pub enum Grant {
     Read,
     /// A size check finds it Missing files: a file the torrent gets that a note names is gone (#864).
     Missing,
-    /// The person's: no note names it and it isn't empty, it's longer than the torrent's file (#903),
-    /// or it's a hard link while incomplete. Its files don't match.
+    /// The person's: no note names it and it isn't empty, it's longer than the torrent's file or shorter than what
+    /// was had of it (#903), or it's a hard link while incomplete. Its files don't match.
     Theirs,
 }
 
@@ -349,10 +351,12 @@ pub enum There {
     Nothing,
     /// A folder, a symbolic link.
     NotFile,
-    /// A file: 0 bytes or not, longer than the torrent's or not, and its other names.
+    /// A file: 0 bytes or not, longer than the torrent's or not, shorter than what was had of it or not, and its
+    /// other names.
     File {
         empty: bool,
         too_long: bool,
+        cut: bool,
         linked: Linked,
     },
 }
@@ -407,20 +411,20 @@ pub enum Status {
 impl There {
     /// A file, for rows that read only that one is there (Carry, PlaceOver, TrashOrRemove, Vouch), not
     /// its size nor its names.
-    pub const FILE: There = There::File { empty: false, too_long: false, linked: Linked::No };
+    pub const FILE: There = There::File { empty: false, too_long: false, cut: false, linked: Linked::No };
 }
 
 impl File {
     /// What the grant opened (`opened`): one Phantom just made counts as noted.
     pub fn opened(opened: &Opened) -> Self {
-        let Opened { len, size, linked, complete, made_now, noted, gone } = *opened;
+        let Opened { len, size, linked, complete, made_now, noted, gone, cut } = *opened;
         let linked = match (linked, complete) {
             (false, _) => Linked::No,
             (true, true) => Linked::Whole,
             (true, false) => Linked::Incomplete,
         };
         let note = if made_now { Noted::Same } else { noted };
-        File { note, at: There::File { empty: len == 0, too_long: len > size, linked }, gone }
+        File { note, at: There::File { empty: len == 0, too_long: len > size, cut, linked }, gone }
     }
 }
 
@@ -432,6 +436,7 @@ pub fn may(act: Act, file: &File, asked: bool) -> May {
     use {Act::*, Linked as L, May::*, Noted as N, Status as S, There as T};
     match (act, file.note, file.at) {
         (Write | Adopt, _, T::File { too_long: true, .. }) => Deny(S::FilesDontMatch),  // rule 2: longer than the torrent's, it can't be its (#374, #903)
+        (Write | Adopt, _, T::File { cut: true, .. }) => Deny(S::FilesDontMatch),       // rule 2: shorter than what was had of it: lengthened, what someone cut would be lost (#903, #1407)
         (Write | Adopt, _, T::File { linked: L::Whole, .. }) => Deny(S::AsIs),          // rule 1: another file's too, whole: it seeds, read only
         (Write | Adopt, _, T::File { linked: L::Incomplete, .. }) => Deny(S::FilesDontMatch), // rule 1: another file's too: written, it would change
         (Make, N::None, T::Nothing) | (Write, N::Same, T::File { .. }) | (Adopt, N::None | N::Differs, T::File { empty: true, .. })
@@ -526,8 +531,8 @@ mod tests {
     /// The grant, file by file: each kind of fact and what it does with the file.
     #[test]
     fn the_grant_writes_the_torrents_own_and_nothing_else() {
-        let file = |len, noted| Opened { len, size: 10, linked: false, complete: false, made_now: false, noted, gone: false };
-        let cases: [(&str, Opened, Grant); 14] = [
+        let file = |len, noted| Opened { len, size: 10, linked: false, complete: false, made_now: false, noted, gone: false, cut: false };
+        let cases: [(&str, Opened, Grant); 16] = [
             ("made just now", Opened { made_now: true, ..file(0, Noted::None) }, Grant::Write),
             ("its note names it", file(5, Noted::Same), Grant::Write),
             ("its note names it, whole", Opened { complete: true, ..file(10, Noted::Same) }, Grant::Write),
@@ -536,6 +541,8 @@ mod tests {
             ("no note, not empty", file(5, Noted::None), Grant::Theirs),
             ("the note names another", file(5, Noted::Differs), Grant::Theirs),
             ("longer than the torrent's, noted (#903)", file(11, Noted::Same), Grant::Theirs),
+            ("shorter than what was had of it, noted (#1407)", Opened { cut: true, ..file(5, Noted::Same) }, Grant::Theirs),
+            ("cut to nothing, no note (#1407)", Opened { cut: true, ..file(0, Noted::None) }, Grant::Theirs),
             ("longer than the torrent's, made just now", Opened { made_now: true, ..file(11, Noted::None) }, Grant::Theirs),
             ("a hard link, incomplete", Opened { linked: true, ..file(5, Noted::Same) }, Grant::Theirs),
             ("a hard link, whole", Opened { linked: true, complete: true, ..file(10, Noted::Same) }, Grant::Read),
@@ -554,10 +561,11 @@ mod tests {
         use {Act::*, Linked as L, May::*, Noted as N, Status as S, There as T};
         let file = |note, at| File { note, at, gone: false };
         let gone = |file: File| File { gone: true, ..file };
-        let sized = |empty, too_long, linked| T::File { empty, too_long, linked };
+        let sized = |empty, too_long, linked| T::File { empty, too_long, cut: false, linked };
+        let cut = |empty| T::File { empty, too_long: false, cut: true, linked: L::No };
         let plain = sized(false, false, L::No);
         let empty = sized(true, false, L::No);
-        let rows: [(&str, Act, File, bool, May); 36] = [
+        let rows: [(&str, Act, File, bool, May); 38] = [
             (
                 "write, a whole hard link, a noted file gone",
                 Write,
@@ -574,6 +582,8 @@ mod tests {
             ("make over a file", Make, file(N::None, plain), false, Deny(S::Taken)),
             ("write, too long (#903)", Write, file(N::Same, sized(false, true, L::No)), false, Deny(S::FilesDontMatch)),
             ("adopt, too long (#903)", Adopt, file(N::None, sized(false, true, L::No)), false, Deny(S::FilesDontMatch)),
+            ("write, cut (#1407)", Write, file(N::Same, cut(false)), false, Deny(S::FilesDontMatch)),
+            ("adopt, cut to nothing (#1407)", Adopt, file(N::None, cut(true)), false, Deny(S::FilesDontMatch)),
             ("write, a whole hard link", Write, file(N::Same, sized(false, false, L::Whole)), false, Deny(S::AsIs)),
             ("write, an incomplete hard link", Write, file(N::Same, sized(false, false, L::Incomplete)), false, Deny(S::FilesDontMatch)),
             ("adopt, an empty hard link", Adopt, file(N::None, sized(true, false, L::Incomplete)), false, Deny(S::FilesDontMatch)),

@@ -18,7 +18,7 @@ use librqbit::{ManagedTorrentShared, TorrentMetadata};
 use tracing::warn;
 
 use super::in_use::{self, InUse};
-use super::notes::Identity;
+use super::notes::{Identity, Made};
 use super::parts::Parts;
 use super::slots::{Granted, Granting, Handle, Left, Opened, Slots};
 use super::undo::{Entry, Running};
@@ -379,7 +379,7 @@ impl Storage {
 
     /// The files Phantom made of torrent `info_hash` since this was last asked, by index: to be noted
     /// Made ([`super::notes`]).
-    pub fn take_made(&self, info_hash: &str) -> BTreeMap<usize, Identity> {
+    pub fn take_made(&self, info_hash: &str) -> BTreeMap<usize, Made> {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return BTreeMap::new() };
         torrent.slots.take_made()
     }
@@ -1181,7 +1181,7 @@ mod tests {
         files.pwrite_all(0, 30, &[3; 10]).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), [[0u8; 20].as_slice(), &[2; 10], &[3; 10]].concat());
         let made = store.take_made("t");
-        assert!(made[&0].is(&Identity::at(&path).unwrap()), "Phantom's own, to be noted Made");
+        assert!(made[&0].file.is(&Identity::at(&path).unwrap()), "Phantom's own, to be noted Made");
     }
 
     /// a granted file (open for writing) a Move to Trash takes is closed too: a late

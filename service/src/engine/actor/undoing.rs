@@ -131,7 +131,7 @@ impl Actor {
         if let Some(record) = record.filter(|_| action == UndoAction::Remove && taken.is_ok()) {
             // After any write into one that its drive doesn't answer (#1116).
             let destination = record.destination.clone();
-            let _ = super::drives::ask_in_turn(&destination, move || {
+            super::drives::tell(&destination, move || {
                 record.stubs.iter().for_each(|&i| super::delete_stub(&record, i));
                 super::drop_unrecorded_stubs(&record);
             });
@@ -139,8 +139,9 @@ impl Actor {
         (ended, taken)
     }
 
-    /// Stops librqbit running torrent `id`.
+    /// Stops librqbit running torrent `id`, and what its files are granted for: what that made is noted, for what's kept.
     async fn stop_writing(&mut self, id: TorrentId) {
+        self.drop_grant(id);
         if let Some(lib::Lib::In(handle)) = self.torrents.get(&id).map(|t| &t.lib)
             && matches!(handle.stats().state, TorrentStatsState::Live)
             && let Err(e) = self.session.pause(handle).await

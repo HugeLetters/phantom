@@ -6626,6 +6626,7 @@ mod replugged;
 #[cfg(target_os = "macos")]
 mod reset_peers;
 mod resume_changed;
+mod slow_start;
 mod start;
 mod stop_adds;
 mod streaming;

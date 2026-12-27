@@ -779,7 +779,9 @@ impl Actor {
     /// start finishes moves it (one asked for is a step of the lane itself).
     fn holds(&self, id: TorrentId) -> bool {
         self.torrents.get(&id).is_some_and(|t| {
-            matches!(t.lib, lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Opening(_))
+            matches!(t.lib, lib::Lib::Resuming(_) | lib::Lib::Rechecking(_))
+                // A drive that doesn't answer may never: what needs its files is refused, and the rest goes on.
+                || (matches!(t.lib, lib::Lib::Opening(_)) && !self.away(id))
                 || matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. })
                 || t.noting.is_some()
         })
@@ -835,6 +837,10 @@ impl Actor {
         {
             self.refused(seq, id, reason);
             return;
+        }
+        // The drive has just answered, so no slice of its grant is at a file any more: none is made beside the step.
+        if touches(&step.what, id).0.is_some_and(|action| action != proto::Action::Resume) {
+            self.grant_over(id);
         }
         match step.what {
             What::Action(parts) => match parts.get(&id) {
