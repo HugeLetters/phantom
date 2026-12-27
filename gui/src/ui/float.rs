@@ -1,4 +1,4 @@
-//! Floats: the notices popover, the color picker and the small notes under a control. Phantom keeps what's in
+//! Floats: the notices popover, the color picker, the menus and the small notes under a control. Phantom keeps what's in
 //! one, where it is, what closes it and the focus; its look draws only what's behind it, through the
 //! Backdrop ([`Backing::Float`]).
 //!
@@ -18,6 +18,8 @@ use super::{Backing, Ui};
 /// Which float it is, all its look decides by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Float {
+    /// A menu, or a submenu of one.
+    Menu,
     /// `tail`: attached by its foot to what opened it (the notices). Without: the color picker.
     Popover { tail: bool },
     /// A note under a control: a tooltip, or why something isn't allowed.
@@ -28,7 +30,7 @@ impl Float {
     /// What it is to what's in it.
     fn ground(self) -> Ground {
         match self {
-            Float::Popover { .. } => Ground::Raised,
+            Float::Menu | Float::Popover { .. } => Ground::Raised,
             Float::Tip => Ground::Slip,
         }
     }
@@ -70,7 +72,7 @@ impl Beside {
         Beside { anchor: anchor.to_owned(), placement, gap, was: Cell::new(None) }
     }
 
-    pub fn place(&self, ui: &Ui, el: El, leaving: bool) -> El {
+    pub fn place(&self, ui: &Ui, kind: Float, el: El, leaving: bool) -> El {
         if leaving && self.was.get().is_none() {
             self.was.set(rune::memo::window_layout(&self.anchor));
         }
@@ -79,13 +81,14 @@ impl Beside {
             None => popover::anchored(&ui.k, el, &self.anchor, self.placement, self.gap),
         };
         // One with an exit of its own isn't faded by Rune's too.
-        if ui.blocks.backdrop.exit.is_some() { el.transition(Transition::none()) } else { el }
+        if ui.exit_of(kind).is_some() { el.transition(Transition::none()) } else { el }
     }
 }
 
 /// What closes a float.
 pub(super) enum Close<S> {
-    /// Nothing the person does to it: it takes no pointer, key or focus.
+    /// Nothing the person does outside it: a tip, which takes no pointer, key or focus, or a submenu, which goes
+    /// with its menu.
     Itself,
     /// A press outside. The window keeps the keys and the focus.
     Press(Rc<dyn Fn(&mut S)>),
@@ -94,6 +97,12 @@ pub(super) enum Close<S> {
 }
 
 impl Ui {
+    /// How long one of `kind` takes to leave, where the look draws that ([`Backdrop::exit`](super::backdrop::Backdrop)).
+    /// A menu goes by Rune's fade in every look.
+    fn exit_of(&self, kind: Float) -> Option<f32> {
+        self.blocks.backdrop.exit.filter(|_| kind != Float::Menu)
+    }
+
     /// Floats what `content` builds, on the ground its kind makes and on the look's background, over what's
     /// on `layer`, the window's overlays, so far.
     pub(super) fn floats<S: 'static>(&self, f: Floating, close: Close<S>, content: impl FnOnce(&Ui) -> El, layer: &mut Vec<El>) {
@@ -101,7 +110,7 @@ impl Ui {
         let ground = kind.ground();
         let ui = self.on(ground).into_owned();
         let content = content(&ui);
-        let exit = self.blocks.backdrop.exit;
+        let exit = self.exit_of(kind);
         // One for each control it's beside: the tip of one leaves as its neighbour's comes.
         let id = match &at {
             At::Beside(beside) => format!("{key}\u{0}{}", beside.anchor),
@@ -125,7 +134,7 @@ impl Ui {
                         Some(escape) => el.modal(true, move |s: &mut S| escape(s)),
                         None => el,
                     };
-                    scrim.into_iter().chain([beside.place(&ui, el, leaving)]).collect()
+                    scrim.into_iter().chain([beside.place(&ui, kind, el, leaving)]).collect()
                 }
                 At::Box { x, y, .. } => {
                     let el = el.absolute(*x, *y).transition(Transition::none());

@@ -1,18 +1,30 @@
-//! A menu of choices: `ui.menu_at_least(...)` draws the kit's menu in the current look, for a context menu
-//! at a point or a dropdown under its trigger. Screens say what the choices are and what a pick
-//! or a dismissal does; the look, the keyboard focus and Escape and outside presses are the kit's.
+//! A menu of choices, for a context menu at a point ([`Ui::context_menu`]) or a list under its trigger
+//! ([`Ui::menu_at_least`], [`Ui::pull_down`]). Screens say what the choices are and what a pick or a
+//! dismissal does. Its rows, its submenus and what its keys and the pointer do in them are here; its
+//! background is the look's ([`Float::Menu`]), and so is a lit row's highlight ([`Place::Menu`]).
+//!
+//! The arrows, Home and End, typing to a row, the row the pointer is on taking the focus, a press held
+//! into the menu, scrolling and the focus going back as it closes are Rune's own, for whatever has the
+//! role of a menu and a row that takes the focus.
 //!
 //! A menu, and each submenu on its own, has a gutter (a column left of the labels for an icon or a
 //! ✓) only if one of its items shows an icon or can be checked ([`gutter`]): File, Edit… at the
 //! main menu's top have none, so their labels start at the menu's edge.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
 
 use client::display::Sentence;
-use rune::{El, HasPopup, Tx, el, row};
-use rune_kit::{MenuEntry, MenuItem, Placement};
+use rune::{Direction, El, HasPopup, Key, KeyEvent, Mods, Pick, PointerButton, PointerEvent, TextStyle, Tx, TxHandler, col, el, row};
+use rune_kit::headless::{self, MenuAimTracker};
+use rune_kit::{Placement, popover, scroll_bar};
 
-use super::{Ground, Icon, Ui, note_words, shorten_middle};
+use super::float::{At as FloatAt, Beside, Close, Floating};
+use super::ground::marked;
+use super::highlight::{Place, Shape};
+use super::{Float, Ground, Icon, Ui, note_words, shorten_middle};
 
 /// One entry of a menu.
 pub enum Entry {
@@ -25,7 +37,7 @@ pub enum Entry {
         icon: Option<Icon>,
         /// A choice among values, as the priorities: `Some(true)` for the current one. Screen readers
         /// hear it (`menuitemcheckbox`, checked); what's drawn is the entry's `icon` (a check in the
-        /// gutter), never the kit's own mark at the right edge, which is blanked.
+        /// gutter).
         checked: Option<bool>,
     },
     /// A choice that can't be picked now: drawn dimmed, its shortcut too, `checked` as
@@ -51,30 +63,41 @@ pub enum Entry {
     Separator,
 }
 
-/// Draws nothing.
-static BLANK: rune::Icon = rune::Icon { name: "phantom-blank", view: 16.0, body: "" };
-
 /// The narrowest a menu is, however short its items.
 const MIN_WIDTH: f32 = 280.0;
-/// The narrowest a submenu is, as the kit has it.
+/// The narrowest a submenu is.
 const SUB_MIN_WIDTH: f32 = 160.0;
-/// An item's icon, and the kit's gap between an item's parts.
-const ICON: f32 = 14.0;
+/// The room round a menu's rows.
+const PAD: f32 = 2.0;
+/// How tall a row is, its room at its left and right ends, and the gap between its parts.
+const ROW: f32 = 28.0;
+const ENDS: [f32; 2] = [12.0, 6.0];
 const GAP: f32 = 8.0;
+/// An item's icon, in the gutter.
+const ICON: f32 = 14.0;
+/// The column at a menu's right edge: a submenu's arrow.
+const ARROW: f32 = 16.0;
+/// A separator, with its room above and below.
+const RULE: f32 = 1.0;
+const RULE_ROOM: f32 = 2.0;
+/// What a menu is wider than its widest item, as widths round.
+const SPARE: f32 = 2.0;
 
-/// What a menu of `entries` gives an item besides its label and key: its padding (12 and 6), the
-/// icon's slot and its gap in a menu with a [`gutter`], the column the kit keeps at the right in
-/// a menu with a check (16, a gap each side of its spacer), the frame's padding (2 a side), and two
-/// points to spare, as widths round.
-fn around(entries: &[Entry]) -> f32 {
-    let icon = if gutter(entries) { ICON + GAP } else { 0.0 };
-    let checks = entries.iter().any(|e| matches!(e, Entry::Choice { checked: Some(_), .. } | Entry::Disabled { checked: Some(_), .. }));
-    let column = if checks { 2.0 * GAP + 16.0 } else { 0.0 };
-    12.0 + 6.0 + icon + column + 4.0 + 2.0
+/// How long the pointer rests on a row before its submenu opens, and before it closes another's.
+const OPENS_AFTER: Duration = Duration::from_millis(200);
+const SWITCHES_AFTER: Duration = Duration::from_millis(100);
+
+/// What a pick calls, with the item's id.
+type OnPick<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
+/// What opens and closes a menu's submenus, by id ([`Ui::pull_down`]).
+type OnSub<S> = Rc<dyn Fn(&mut S, &str, bool)>;
+
+/// What a press does on a greyed item that says why ([`Entry::Disabled`]): `press` hears its id, and
+/// `shown`, the id it last heard, has its reason as a tooltip under it. The menu stays open.
+pub struct WhyOff<'a, S> {
+    pub shown: Option<&'a str>,
+    pub press: fn(&mut S, &str),
 }
-
-/// A pull-down's submenu handler ([`Ui::pull_down`]).
-type OnSub<S> = std::rc::Rc<dyn Fn(&mut S, &str, bool)>;
 
 /// Where an open menu is.
 #[derive(Clone, Copy)]
@@ -85,44 +108,123 @@ pub enum At {
     Below,
 }
 
-impl Ui {
-    /// A greyed item of the menu keyed `menu` that says why takes a press, as a greyed button does:
-    /// `on_press` hears its id, and `shown` (the id it was last given) has the reason as a tooltip
-    /// under the item. The kit's greyed item takes none, so a zone over it does, sized by where
-    /// `layout` says the item was drawn at the last frame; it's part of the open menu, in `layer`
-    /// after it.
-    pub fn off_notes<S: 'static>(
-        &self,
-        menu: &str,
-        entries: &[Entry],
-        shown: Option<&str>,
-        layout: impl Fn(&str) -> Option<[f32; 4]>,
-        on_press: impl Fn(&mut S, &str) + Clone + 'static,
-        layer: &mut Vec<El>,
-    ) {
-        for (id, why) in off_items(entries) {
-            let item = off_key(menu, id);
-            let Some([_, _, w, h]) = layout(&item) else { continue };
-            let (press, own) = (on_press.clone(), id.to_owned());
-            layer.push(
-                el().key(format!("{item}-zone"))
-                    .size(w, h)
-                    .anchored(item.clone(), rune::Side::Bottom, rune::Align::Start, -h)
-                    .a11y_hidden()
-                    .on_press(move |s: &mut S| press(s, &own)),
-            );
-            if shown == Some(id) {
-                self.off_note(menu, id, why, layer);
+/// An open menu, as its rows and those of its submenus need it.
+struct Shown<'a, S> {
+    /// Its key.
+    key: &'a str,
+    /// The widest the window lets a menu be.
+    room: f32,
+    on_pick: OnPick<S>,
+    on_sub: Option<OnSub<S>>,
+    why_off: Option<WhyOff<'a, S>>,
+    /// The ids of the submenus open in it, and in them.
+    open: Rc<[String]>,
+    /// Where the pointer heads, for the slide to a submenu over the rows beside it.
+    aim: Rc<RefCell<MenuAimTracker>>,
+}
+
+impl<S: 'static> Shown<'_, S> {
+    /// Closes every submenu that's open, so the next time the menu opens they start closed.
+    fn closes_subs(&self) -> impl Fn(&mut S) + 'static {
+        let (open, on_sub) = (self.open.clone(), self.on_sub.clone());
+        move |s| {
+            if let Some(on_sub) = &on_sub {
+                open.iter().for_each(|id| on_sub(s, id, false));
             }
         }
     }
+}
 
-    /// The reason `why` of the greyed item `id`, as a tooltip under it ([`Ui::off_notes`]).
-    pub fn off_note(&self, menu: &str, id: &str, why: &Sentence, layer: &mut Vec<El>) {
-        let item = off_key(menu, id);
-        self.tooltip_under(&format!("{item}-note"), &item, why.clone(), layer);
+/// What the overlays of an open menu go to: its submenus, and over them a greyed item's reason.
+#[derive(Default)]
+struct Over {
+    subs: Vec<El>,
+    notes: Vec<El>,
+}
+
+/// The submenus open in one menu: the place of each one's row, its key and its id.
+type OpenSubs = Rc<[(usize, String, String)]>;
+
+/// The columns of a menu beside its labels and keys.
+#[derive(Clone, Copy)]
+struct Columns {
+    gutter: bool,
+    /// The one at the right edge ([`ARROW`]): a menu with a submenu, or with ticks, whose keys end before it.
+    right: bool,
+    ticks: bool,
+}
+
+impl Columns {
+    fn of(entries: &[Entry]) -> Columns {
+        let ticks = entries.iter().any(|e| e.checked().is_some());
+        let subs = entries.iter().any(|e| matches!(e, Entry::Sub { .. }));
+        Columns { gutter: gutter(entries), right: ticks || subs, ticks }
     }
 
+    /// What of a menu's width isn't an item's label or what's after it ([`Ui::after_label`]).
+    fn width(self) -> f32 {
+        let gutter = if self.gutter { ICON + GAP } else { 0.0 };
+        let ticks = if self.ticks { 2.0 * GAP + ARROW } else { 0.0 };
+        ENDS[0] + ENDS[1] + gutter + ticks + 2.0 * PAD + SPARE
+    }
+}
+
+impl Entry {
+    #[cfg(test)]
+    fn again(&self) -> Entry {
+        match self {
+            Entry::Choice { id, label, hint, icon, checked } => {
+                Entry::Choice { id: id.clone(), label: label.clone(), hint: hint.clone(), icon: *icon, checked: *checked }
+            }
+            Entry::Disabled { id, label, hint, icon, checked, why } => Entry::Disabled {
+                id: id.clone(),
+                label: label.clone(),
+                hint: hint.clone(),
+                icon: *icon,
+                checked: *checked,
+                why: why.clone(),
+            },
+            Entry::Sub { id, label, icon, entries, open } => Entry::Sub {
+                id: id.clone(),
+                label: label.clone(),
+                icon: *icon,
+                entries: entries.iter().map(Entry::again).collect(),
+                open: *open,
+            },
+            Entry::Separator => Entry::Separator,
+        }
+    }
+
+    fn label(&self) -> &str {
+        match self {
+            Entry::Choice { label, .. } | Entry::Disabled { label, .. } | Entry::Sub { label, .. } => label,
+            Entry::Separator => "",
+        }
+    }
+
+    fn hint(&self) -> Option<&str> {
+        match self {
+            Entry::Choice { hint, .. } | Entry::Disabled { hint, .. } => hint.as_deref(),
+            Entry::Sub { .. } | Entry::Separator => None,
+        }
+    }
+
+    fn icon(&self) -> Option<Icon> {
+        match self {
+            Entry::Choice { icon, .. } | Entry::Disabled { icon, .. } | Entry::Sub { icon, .. } => *icon,
+            Entry::Separator => None,
+        }
+    }
+
+    fn checked(&self) -> Option<bool> {
+        match self {
+            Entry::Choice { checked, .. } | Entry::Disabled { checked, .. } => *checked,
+            Entry::Sub { .. } | Entry::Separator => None,
+        }
+    }
+}
+
+impl Ui {
     /// `trigger`, with a menu of `entries` while `open` says where. A pick calls `on_pick` with
     /// the choice's id; Escape and a press outside call `on_close`. As narrow as its items allow, down to `least`.
     #[allow(clippy::too_many_arguments)]
@@ -133,15 +235,15 @@ impl Ui {
         trigger: El,
         open: Option<At>,
         entries: Vec<Entry>,
-        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_pick: impl Fn(&mut S, &str, &mut Tx) + 'static,
         on_close: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) -> El {
-        self.built_menu(least, key, trigger, open, entries, on_pick, None, on_close, layer)
+        self.built_menu(least, key.into(), trigger, open, entries, Rc::new(on_pick), None, None, on_close, layer)
     }
 
-    /// A pull-down under `trigger` (the band's main menu), whose submenus the kit opens and
-    /// closes, by the pointer resting on their row and by → and ←: `on_sub` hears a submenu's id
+    /// A pull-down under `trigger` (the band's main menu), whose submenus open and
+    /// close by the pointer resting on their row and by → and ←: `on_sub` hears a submenu's id
     /// and whether it's to be open, which the next frame's entries say back (`Entry::Sub::open`).
     #[allow(clippy::too_many_arguments)]
     pub fn pull_down<S: 'static>(
@@ -150,209 +252,375 @@ impl Ui {
         trigger: El,
         open: bool,
         entries: Vec<Entry>,
-        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_pick: impl Fn(&mut S, &str, &mut Tx) + 'static,
         on_sub: impl Fn(&mut S, &str, bool) + 'static,
+        why_off: WhyOff<S>,
         on_close: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) -> El {
-        let open = open.then_some(At::Below);
-        self.built_menu(0.0, key, trigger, open, entries, on_pick, Some(std::rc::Rc::new(on_sub)), on_close, layer)
+        let (open, on_pick, on_sub) = (open.then_some(At::Below), Rc::new(on_pick), Rc::new(on_sub));
+        self.built_menu(0.0, key.into(), trigger, open, entries, on_pick, Some(on_sub), Some(why_off), on_close, layer)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn built_menu<S: 'static>(
         &self,
         least: f32,
-        key: impl Into<String>,
+        key: String,
         trigger: El,
         open: Option<At>,
         entries: Vec<Entry>,
-        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_pick: OnPick<S>,
         on_sub: Option<OnSub<S>>,
+        why_off: Option<WhyOff<S>>,
         on_close: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) -> El {
-        self.float(Ground::Raised, layer, |ui, layer| {
-            ui.menu_on_its_ground(least, key, trigger, open, entries, on_pick, on_sub, on_close, layer)
-        })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn menu_on_its_ground<S: 'static>(
-        &self,
-        least: f32,
-        key: impl Into<String>,
-        trigger: El,
-        open: Option<At>,
-        entries: Vec<Entry>,
-        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
-        on_sub: Option<OnSub<S>>,
-        on_close: impl Fn(&mut S) + 'static,
-        layer: &mut Vec<El>,
-    ) -> El {
-        // As wide as its widest item, so no label is cut ("Delete 3 torrents (files to the
-        // Trash)"), and never narrower than a short menu has always been. Only where the window
-        // hasn't the room is it narrower, its long names cut in the middle.
-        let room = self.window_size().map_or(f32::MAX, |(w, _)| w - 2.0 * EDGE);
-        let width = self.menu_width(&entries).max(least).min(room);
-        let (with_gutter, pad) = (gutter(&entries), around(&entries));
-        let key = key.into();
-        let mut menu = rune_kit::Menu::new(key.clone()).open(open.is_some()).min_width(width);
-        menu = match open {
-            Some(At::Point(x, y)) => menu.at(x, y),
-            Some(At::Below) | None => menu.placement(Placement::BottomStart).gutter(4.0),
-        };
-        for entry in entries {
-            menu = match entry {
-                Entry::Separator => menu.separator(),
-                item => menu.item(self.menu_item(&key, item, with_gutter, room, pad, &on_pick, on_sub.as_ref())),
-            };
+        #[cfg(test)]
+        if super::menu_rune_way::RUNE_WAY.get() {
+            let off = why_off.as_ref().map(|w| (w.shown.map(str::to_owned), w.press));
+            let again: Vec<Entry> = entries.iter().map(Entry::again).collect();
+            let is_open = open.is_some();
+            let pick = move |s: &mut S, id: &str, tx: &mut Tx| on_pick(s, id, tx);
+            let drawn = self.rune_built_menu(least, key.clone(), trigger, open, entries, pick, on_sub, on_close, layer);
+            if let (Some((shown, press)), true) = (off, is_open) {
+                // Held until the caller has pushed its anchor, as before: the notes went after it.
+                self.rune_off_notes(&key, &again, shown.as_deref(), rune::memo::window_layout, press, layer);
+            }
+            return drawn;
         }
-        // The kit draws a checked item's mark at the right edge; Phantom's is the icon in the gutter
-        // (the style's `Icon::Check`), so the kit's is blanked (its state stays, for screen readers).
-        let mut kit = self.k.clone();
-        kit.glyph.check_small = &BLANK;
-        // The trigger goes into the kit's anchor here, not through `Menu::trigger`: the kit would also
-        // have Return open the menu (`press_on_return`), and in a dialog Return is the default button's.
+        let home = format!("{key}-trigger");
+        // Return doesn't open the menu: in a dialog it's the default button's.
         let trigger = match open {
             Some(At::Point(..)) => trigger,
             Some(At::Below) => trigger.expanded(true).has_popup(HasPopup::Menu).controls(format!("{key}-menu")),
             None => trigger.expanded(false).has_popup(HasPopup::Menu),
         };
-        menu.on_close(on_close).build(&kit, layer).child(trigger)
+        let trigger = row().key(home.clone()).child(trigger);
+        let Some(at) = open else { return trigger };
+        let at = match at {
+            At::Point(x, y) => {
+                let point = format!("{key}-point");
+                let corner = el().key(point.clone()).absolute(x, y).size(0.0, 0.0).unmirrored().a11y_hidden();
+                layer.push(marked(corner, Ground::Raised));
+                Beside::new(&point, Placement::BottomStart, 0.0)
+            }
+            At::Below => Beside::new(&home, Placement::BottomStart, 4.0),
+        };
+        let (mut open, mut surfaces) = (Vec::new(), Vec::new());
+        open_subs(&key, &entries, &mut open, &mut surfaces);
+        let menu = Shown {
+            key: &key,
+            room: self.window_size().map_or(f32::MAX, |(w, _)| w - 2.0 * EDGE),
+            on_pick,
+            on_sub,
+            why_off,
+            open: open.into(),
+            aim: self.local::<MenuAimTracker>(&key),
+        };
+        let closes_subs = menu.closes_subs();
+        let close: Rc<dyn Fn(&mut S)> = Rc::new(move |s| {
+            closes_subs(s);
+            on_close(s);
+        });
+        let mut over = Over::default();
+        let middle = close.clone();
+        self.floats(
+            Floating { key: &key, kind: Float::Menu, at: FloatAt::Beside(at) },
+            Close::Modal { press: close.clone(), escape: close },
+            |ui| {
+                // As wide as its widest item, so no label is cut ("Delete 3 torrents (files to the
+                // Trash)"), and never narrower than a short menu has always been. Only where the window
+                // hasn't the room is it narrower, its long names cut in the middle.
+                let width = ui.menu_width(&entries).max(least).min(menu.room);
+                ui.menu_rows(&menu, &key, None, entries, width, &mut over).focus_return(home).on_any_press(
+                    move |_: &mut S, button: PointerButton, at: PointerEvent, tx: &mut Tx| {
+                        tx.live_only();
+                        if button == PointerButton::Middle {
+                            closes_outside(at, surfaces.clone(), middle.clone(), tx);
+                        }
+                    },
+                )
+            },
+            layer,
+        );
+        layer.extend(over.subs);
+        layer.extend(over.notes);
+        trigger
     }
 
-    /// A choice, or a submenu with its own, as the kit draws it, in a menu with a `gutter` or not.
-    #[allow(clippy::too_many_arguments)]
-    fn menu_item<S: 'static>(
+    /// A menu keyed `key` with a row for each of `entries`, `least` wide at least. `parent` is the key of the menu
+    /// it's a submenu of, and what it's called there.
+    fn menu_rows<S: 'static>(
         &self,
-        menu: &str,
+        menu: &Shown<S>,
+        key: &str,
+        parent: Option<(&str, &str)>,
+        entries: Vec<Entry>,
+        least: f32,
+        over: &mut Over,
+    ) -> El {
+        let columns = Columns::of(&entries);
+        // The rows hear the pointer rest on them only where one of them has a submenu it opens.
+        let has_subs = menu.on_sub.is_some() && entries.iter().any(|e| matches!(e, Entry::Sub { .. }));
+        let open: OpenSubs = entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| match e {
+                Entry::Sub { id, open: true, .. } => Some((i, sub_key(&row_key(key, i)), id.to_string())),
+                Entry::Sub { .. } | Entry::Choice { .. } | Entry::Disabled { .. } | Entry::Separator => None,
+            })
+            .collect();
+        if has_subs {
+            menu.aim.borrow_mut().sync_open_submenu(key, open.first().map(|(_, sub, _)| sub.as_str()));
+        }
+        let rows = entries.into_iter().enumerate().map(|(i, entry)| match entry {
+            Entry::Separator => el().key(format!("sep{i}")).h(RULE).my(RULE_ROOM).mx(-PAD).fill(self.k.c.border_muted).role("separator"),
+            item => self.menu_row(menu, key, i, item, columns, has_subs.then(|| open.clone()), over),
+        });
+        let rows = col().key("rows").items_stretch().padding(PAD).children(rows.collect::<Vec<_>>());
+        let rows = scroll_bar(&self.k, &format!("{key}-scroll-area"), "scroll", popover::fit_scroll(rows));
+        let frame = col().min_w(least).items_stretch().key(format!("{key}-menu")).role("menu").focus_group();
+        let frame = match parent {
+            Some((_, name)) if !name.trim().is_empty() => frame.label(name.to_owned()),
+            _ => frame,
+        };
+        let frame = frame.child(rows.w_full().shrink().min_h(0.0));
+        if !has_subs && parent.is_none() {
+            return frame;
+        }
+        let (at, laid_out) = (key.to_owned(), menu.aim.clone());
+        let (own, parent, moved) = (key.to_owned(), parent.map(|(key, _)| key.to_owned()), menu.aim.clone());
+        frame
+            .on_layout_any(move |rect, tx| {
+                laid_out.borrow_mut().record_layout(&at, rect);
+                tx.live_only();
+            })
+            .on_pointer_move_any(move |p, tx| {
+                moved.borrow_mut().record_pointer_move(&own, parent.as_deref(), [p.window_x, p.window_y], tx.clock());
+                tx.live_only();
+            })
+    }
+
+    /// The row of `entry`, the `i`th of the menu keyed `parent`, which has these `columns`; its submenu, if it's open,
+    /// goes to `over`. `steers`, where the menu has submenus: those open in it.
+    #[allow(clippy::too_many_arguments)]
+    fn menu_row<S: 'static>(
+        &self,
+        menu: &Shown<S>,
+        parent: &str,
+        i: usize,
         entry: Entry,
-        with_gutter: bool,
-        // The widest the window lets a menu be, and what of its width isn't label or key ([`around`]).
-        room: f32,
-        pad: f32,
-        on_pick: &(impl Fn(&mut S, &str, &mut Tx) + Clone + 'static),
-        on_sub: Option<&OnSub<S>>,
-    ) -> MenuItem {
-        let (id, label, icon) = match &entry {
-            Entry::Choice { id, label, icon, .. } | Entry::Sub { id, label, icon, .. } | Entry::Disabled { id, label, icon, .. } => {
-                (id.clone(), label.clone(), *icon)
-            }
-            Entry::Separator => unreachable!("not an item"),
-        };
-        let pick = on_pick.clone();
-        // What the menu's width leaves the label, past what [`Ui::menu_width`] counts around it.
-        let rest = match &entry {
-            Entry::Choice { hint, .. } | Entry::Disabled { hint, .. } => hint.as_deref().map_or(0.0, |h| GAP + self.hint_width(h)),
-            Entry::Sub { .. } => GAP + 16.0,
-            Entry::Separator => 0.0,
-        };
-        let space = room - pad - rest;
+        columns: Columns,
+        steers: Option<OpenSubs>,
+        over: &mut Over,
+    ) -> El {
+        let c = &self.k.c;
+        let label = entry.label().to_owned();
+        let space = menu.room - columns.width() - self.after_label(&entry);
         let shown = shorten_middle(&label, |t| self.label_width(t) <= space);
-        let cut = shown != label;
-        // The kit writes a label in letters alone. One with signs goes in the place before it, its icon with it.
-        let signed = super::signs::has_sign(&shown);
-        let mut item = MenuItem::new(if signed { "" } else { &*shown }).on_select_tx(move |s: &mut S, tx: &mut Tx| pick(s, &id, tx));
-        if cut || signed {
-            item = item.a11y_label(label.clone());
-        }
-        if cut {
-            item = item.help(label);
-        }
-        item = match icon {
-            _ if signed => {
-                let slot = match icon {
-                    Some(icon) => Some(rune::icon(self.icon(icon), ICON).color(self.k.c.icon_base)),
-                    None => with_gutter.then(|| el().w(ICON).h(ICON)),
-                };
-                let words = self.signed(&shown, self.k.ty.ui_compact, self.k.c.text_base);
-                // The kit's gap before the label that isn't there.
-                item.lead(row().gap(GAP).center_y().children(slot).child(words).mr(-GAP))
-            }
-            Some(icon) => item.icon(self.icon(icon)),
-            // An empty slot the icon's size, so every label starts at the same x.
-            None if with_gutter => item.lead(el().w(ICON).h(ICON)),
-            None => item,
+        let cut = (shown != label).then(|| label.clone());
+        let checked = entry.checked();
+        let hint = entry.hint().map(str::to_owned);
+
+        let slot = match entry.icon() {
+            Some(icon) => Some(rune::icon(self.icon(icon), ICON).key("icon").color(c.icon_base)),
+            // An empty one, so every label starts at the same x.
+            None => columns.gutter.then(|| el().size(ICON, ICON)),
         };
-        match entry {
-            Entry::Choice { hint, checked, .. } => {
-                if let Some(on) = checked {
-                    item = item.checked(on);
-                }
-                match hint {
-                    Some(hint) => item.shortcut(hint),
-                    None => item,
-                }
+        let words = match super::signs::has_sign(&shown) {
+            true => self.signed(&shown, self.k.ty.ui_compact, c.text_base),
+            false => rune::text(shown).key("label").font(self.k.ty.ui_compact).color(c.text_base).truncate(),
+        };
+        let words = row().key("content").shrink().min_w(0.0).gap(GAP).center_y().a11y_hidden().children(slot).child(words);
+        let after = (hint.is_some() || columns.right).then(|| rune::spacer().a11y_hidden());
+        let key_hint = hint
+            .as_ref()
+            .map(|h| rune::text(h.clone()).key("shortcut").font(self.hint_style()).color(c.text_faint).dir(Direction::Ltr).a11y_hidden());
+        let right = columns.right.then(|| {
+            let arrow = matches!(entry, Entry::Sub { .. })
+                .then(|| rune::icon(self.k.glyph.caret_right, ARROW).key("chevron").a11y_hidden().mirror_in_rtl().color(c.text_faint));
+            el().size(ARROW, ARROW).center().children(arrow).a11y_hidden()
+        });
+
+        // What assistive technology hears, and the focus.
+        let wired = |key: &str, of: fn(headless::MenuItem) -> headless::MenuItem, help: Option<String>| {
+            let mut item = headless::MenuItem::new(key, label.as_str()).visual(row().gap(GAP).center_y());
+            if let Some(on) = checked {
+                item = item.checked(on);
             }
-            Entry::Disabled { id, checked, hint, why, .. } => {
-                let mut item = item.disabled(true);
-                if let Some(why) = why {
-                    // Keyed by what it is, so [`Ui::off_notes`] finds where it was drawn.
-                    // The kit's item has no description but its tip, so it's read cut here; the note a
-                    // press shows is read whole.
-                    item = item.key(off_key(menu, &id)).help(note_words(&why));
-                }
-                if let Some(hint) = hint {
-                    item = item.shortcut(hint);
-                }
-                match checked {
-                    Some(on) => item.checked(on),
-                    None => item,
-                }
+            if let Some(hint) = &hint {
+                item = item.shortcut(hint.as_str());
+            }
+            if let Some(help) = help {
+                item = item.help(help);
+            }
+            // The menu opens on its checked item.
+            let row = of(item).build_menu_item(key.to_owned(), checked == Some(true));
+            row.h(ROW).pl(ENDS[0]).pr(ENDS[1])
+        };
+        let parts = [Some(words), after, key_hint, right].into_iter().flatten();
+        let lit = |key: &str| self.highlight(key, Shape::Item, Place::Menu).index(i).lit_by_focus();
+        match entry {
+            Entry::Separator => el(),
+            Entry::Choice { id, .. } => {
+                let key = row_key(parent, i);
+                let row = wired(&key, |item| item, cut).children(parts);
+                let row = self.steered(menu, parent, i, None, steers, row);
+                lit(&key).on_select(self.picks(menu, id, checked.is_none())).build(|_| row)
+            }
+            Entry::Disabled { id, why, .. } => {
+                let key = why.as_ref().map_or_else(|| row_key(parent, i), |_| off_key(menu.key, &id));
+                let words = why.as_ref().map(note_words);
+                let row = match (&why, &menu.why_off) {
+                    // A press says why, so it's no tip under the pointer too.
+                    (Some(why), Some(WhyOff { shown, press })) => {
+                        if *shown == Some(&*id) {
+                            self.tooltip_under(&format!("{key}-note"), &key, why.clone(), &mut over.notes);
+                        }
+                        let press = *press;
+                        wired(&key, |item| item.aria_disabled(true), None)
+                            .description(note_words(why))
+                            .focusable(false)
+                            .aria_disabled_pressable(true)
+                            .on_press(move |s: &mut S| press(s, &id))
+                    }
+                    _ => self.steered(menu, parent, i, None, steers, wired(&key, |item| item.disabled(true), words.or(cut))),
+                };
+                let row = self.k.disabled_dim(row.children(parts), true);
+                lit(&key).off(true).build(|_| row)
             }
             Entry::Sub { id, entries, open, .. } => {
-                // As wide as its widest item, as the menu itself is: no label cut.
-                let width = self.menu_width(&entries).max(SUB_MIN_WIDTH).min(room);
-                let (sub_gutter, pad) = (gutter(&entries), around(&entries));
-                let sub = entries
-                    .into_iter()
-                    .map(|e| match e {
-                        Entry::Separator => MenuEntry::Separator,
-                        item => MenuEntry::item(self.menu_item(menu, item, sub_gutter, room, pad, on_pick, on_sub)),
-                    })
-                    .collect();
-                let item = item.submenu(sub, open).submenu_min_width(width);
-                match on_sub {
-                    Some(on_sub) => {
-                        let on_sub = on_sub.clone();
-                        item.on_submenu(move |s: &mut S, open| on_sub(s, &id, open))
-                    }
-                    None => item,
+                let key = row_key(parent, i);
+                let of: fn(headless::MenuItem) -> headless::MenuItem = if open { |i| i.expanded(true) } else { |i| i.expanded(false) };
+                let row = wired(&key, of, cut).children(parts);
+                let row = self.opens_sub(menu, &key, i, &id, open, steers.clone(), row);
+                let row = self.steered(menu, parent, i, (!open).then_some(&id), steers, row);
+                if open {
+                    self.submenu(menu, parent, &key, &id, &label, entries, over);
                 }
+                lit(&key).in_use(open).on_select(self.picks(menu, id, true)).build(|_| row)
             }
-            Entry::Separator => unreachable!("not an item"),
         }
     }
 
-    /// How wide a menu of `entries` must be for its widest item to show whole, as the kit lays an
-    /// item out: its padding, its icon (in a menu with a [`gutter`]), its label and its key, with the
-    /// gaps between.
-    pub fn menu_width(&self, entries: &[Entry]) -> f32 {
-        let around = around(entries);
-        let item = |label: &str, hint: &Option<String>| {
-            let mut w = around + self.label_width(label);
-            if let Some(hint) = hint {
-                w += GAP + self.hint_width(hint);
+    /// The press that picks the item `id`. One that isn't a tick closes the submenus that are open.
+    fn picks<S: 'static>(&self, menu: &Shown<S>, id: Cow<'static, str>, closes: bool) -> TxHandler {
+        let (pick, closes_subs) = (menu.on_pick.clone(), closes.then(|| menu.closes_subs()));
+        TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+            if let Some(closes_subs) = &closes_subs {
+                closes_subs(s);
+                tx.set_keyboard_cues(false);
             }
-            w
+            pick(s, &id, tx);
+        })
+    }
+
+    /// `row`, the `i`th of the menu keyed `parent`, which closes the submenus of the others once the pointer rests on
+    /// it, unless it only crosses it on its way to one, and opens its own, `opens`.
+    fn steered<S: 'static>(
+        &self,
+        menu: &Shown<S>,
+        parent: &str,
+        i: usize,
+        opens: Option<&Cow<'static, str>>,
+        steers: Option<OpenSubs>,
+        row: El,
+    ) -> El {
+        let (Some(open), Some(on_sub)) = (steers, menu.on_sub.clone()) else { return row };
+        let (aim, parent, opens) = (menu.aim.clone(), parent.to_owned(), opens.cloned());
+        let after = if open.iter().any(|(at, ..)| *at != i) { SWITCHES_AFTER } else { OPENS_AFTER };
+        row.hover_delays(after, Duration::ZERO).on_hover_change(move |s: &mut S, inside, tx: &mut Tx| {
+            if !inside {
+                return tx.live_only();
+            }
+            let others = || open.iter().filter(|(at, ..)| *at != i);
+            let now = tx.clock();
+            let crossing = others().filter_map(|(_, sub, _)| aim.borrow_mut().remaining_grace(&parent, sub, now)).max();
+            if let Some(left) = crossing {
+                tx.defer_hover_enter(left);
+                return tx.live_only();
+            }
+            if others().next().is_none() && opens.is_none() {
+                return tx.live_only();
+            }
+            others().for_each(|(_, _, id)| on_sub(s, id, false));
+            if let Some(id) = &opens {
+                on_sub(s, id, true);
+            }
+        })
+    }
+
+    /// `row`, whose submenu `id` →, Return and Space open, the focus going to its first item.
+    #[allow(clippy::too_many_arguments)]
+    fn opens_sub<S: 'static>(&self, menu: &Shown<S>, key: &str, i: usize, id: &str, open: bool, steers: Option<OpenSubs>, row: El) -> El {
+        let (Some(subs), Some(on_sub)) = (steers, menu.on_sub.clone()) else { return row };
+        let (id, sub) = (id.to_owned(), format!("{}-menu", sub_key(key)));
+        row.chain_on_key(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| {
+            let opens = ev.key == arrows(tx).0 || ev.key == Key::Enter || matches!(&ev.key, Key::Text(t) if t == " ");
+            if !opens || ev.mods != Mods::default() {
+                return false;
+            }
+            subs.iter().filter(|(at, ..)| *at != i).for_each(|(_, _, id)| on_sub(s, id, false));
+            tx.focus_when_shown(sub.clone(), true);
+            if !open {
+                on_sub(s, &id, true);
+            }
+            true
+        })
+    }
+
+    /// The open submenu `id` of the row keyed `row`, beside it. ← and Escape close it, back to its row.
+    #[allow(clippy::too_many_arguments)]
+    fn submenu<S: 'static>(&self, menu: &Shown<S>, parent: &str, row: &str, id: &str, name: &str, entries: Vec<Entry>, over: &mut Over) {
+        let key = sub_key(row);
+        // As wide as its widest item, as the menu itself is: no label cut.
+        let width = self.menu_width(&entries).max(SUB_MIN_WIDTH).min(menu.room);
+        let mut deeper = Over::default();
+        let at = FloatAt::Beside(Beside::new(row, Placement::RightStart, 0.0));
+        let content = |ui: &Ui| {
+            let sub =
+                ui.menu_rows(menu, &key, Some((parent, name)), entries, width, &mut deeper).focus_return(format!("{}-trigger", menu.key));
+            let Some(on_sub) = menu.on_sub.clone() else { return sub };
+            let (row, id) = (row.to_owned(), id.to_owned());
+            sub.chain_on_key(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| {
+                if ev.mods != Mods::default() || !(ev.key == arrows(tx).1 || ev.key == Key::Escape) {
+                    return false;
+                }
+                tx.focus(row.clone(), true);
+                on_sub(s, &id, false);
+                true
+            })
         };
-        let widest = entries.iter().map(|e| match e {
-            Entry::Choice { label, hint, .. } => item(label, hint),
-            Entry::Disabled { label, hint, .. } => item(label, hint),
-            // Its chevron at the right edge, the width of a key's gap and a glyph.
-            Entry::Sub { label, .. } => item(label, &None) + GAP + 16.0,
-            Entry::Separator => 0.0,
-        });
-        widest.fold(0.0, f32::max).ceil()
+        self.floats::<S>(Floating { key: &key, kind: Float::Menu, at }, Close::Itself, content, &mut over.subs);
+        over.subs.extend(deeper.subs);
+        over.notes.extend(deeper.notes);
     }
 
-    /// How wide an item's key is, set as the kit sets it.
-    fn hint_width(&self, hint: &str) -> f32 {
-        rune::text::measure(hint, &[], rune::TextStyle { line_height: 11.0, ..self.k.ty.small_medium }, None).0
+    /// How wide a menu of `entries` must be for its widest item to show whole.
+    fn menu_width(&self, entries: &[Entry]) -> f32 {
+        let columns = Columns::of(entries).width();
+        let items = entries.iter().filter(|e| !matches!(e, Entry::Separator));
+        items.map(|e| columns + self.label_width(e.label()) + self.after_label(e)).fold(0.0, f32::max).ceil()
     }
 
-    /// How wide an item's `label` is, set as the kit sets it, whole.
+    /// What an item has after its label: its key, or its submenu's arrow, and the gap before it.
+    fn after_label(&self, entry: &Entry) -> f32 {
+        match entry {
+            Entry::Sub { .. } => GAP + ARROW,
+            Entry::Choice { hint: Some(hint), .. } | Entry::Disabled { hint: Some(hint), .. } => {
+                GAP + rune::text::measure(hint, &[], self.hint_style(), None).0
+            }
+            Entry::Choice { hint: None, .. } | Entry::Disabled { hint: None, .. } | Entry::Separator => 0.0,
+        }
+    }
+
+    /// How an item's key is set.
+    fn hint_style(&self) -> TextStyle {
+        TextStyle { line_height: 11.0, ..self.k.ty.small_medium }
+    }
+
+    /// How wide an item's `label` is, whole.
     pub fn label_width(&self, label: &str) -> f32 {
         super::signed_size(label, self.k.ty.ui_compact, None).0
     }
@@ -368,14 +636,14 @@ impl Ui {
         at: Option<(f32, f32)>,
         window: Option<(f32, f32)>,
         entries: Vec<Entry>,
-        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_pick: impl Fn(&mut S, &str, &mut Tx) + 'static,
         on_close: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) {
-        self.context_menu_with(key, at, window, entries, on_pick, None, on_close, layer);
+        self.context_menu_with(key, at, window, entries, Rc::new(on_pick), None, None, on_close, layer);
     }
 
-    /// [`Ui::context_menu`] whose submenus the kit opens and closes, as a [`Ui::pull_down`]'s do: by the
+    /// [`Ui::context_menu`] whose submenus open and close as a [`Ui::pull_down`]'s do: by the
     /// pointer resting on their row, by → / Return and ← / Escape, flipping to the left where there's
     /// no room on the right. `on_sub` hears a submenu's id and whether it's to be open, which the
     /// next frame's entries say back (`Entry::Sub::open`).
@@ -386,12 +654,13 @@ impl Ui {
         at: Option<(f32, f32)>,
         window: Option<(f32, f32)>,
         entries: Vec<Entry>,
-        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_pick: impl Fn(&mut S, &str, &mut Tx) + 'static,
         on_sub: impl Fn(&mut S, &str, bool) + 'static,
+        why_off: WhyOff<S>,
         on_close: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) {
-        self.context_menu_with(key, at, window, entries, on_pick, Some(std::rc::Rc::new(on_sub)), on_close, layer);
+        self.context_menu_with(key, at, window, entries, Rc::new(on_pick), Some(Rc::new(on_sub)), Some(why_off), on_close, layer);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -401,8 +670,9 @@ impl Ui {
         at: Option<(f32, f32)>,
         window: Option<(f32, f32)>,
         entries: Vec<Entry>,
-        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_pick: OnPick<S>,
         on_sub: Option<OnSub<S>>,
+        why_off: Option<WhyOff<S>>,
         on_close: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) {
@@ -410,7 +680,8 @@ impl Ui {
             Some((_, h)) => (x, y.min(h - EDGE - menu_height(&entries)).max(EDGE)),
             None => (x, y),
         });
-        let anchor = self.built_menu(MIN_WIDTH, key, el(), at.map(|(x, y)| At::Point(x, y)), entries, on_pick, on_sub, on_close, layer);
+        let at = at.map(|(x, y)| At::Point(x, y));
+        let anchor = self.built_menu(MIN_WIDTH, key.to_owned(), el(), at, entries, on_pick, on_sub, why_off, on_close, layer);
         layer.push(anchor);
     }
 }
@@ -420,17 +691,43 @@ pub fn off_key(menu: &str, id: &str) -> String {
     format!("{menu}-off-{id}")
 }
 
-/// The greyed items of `entries` that say why, in submenus too: their id and their reason.
-fn off_items(entries: &[Entry]) -> Vec<(&str, &Sentence)> {
-    let mut out = Vec::new();
-    for entry in entries {
-        match entry {
-            Entry::Disabled { id, why: Some(why), .. } => out.push((id.as_ref(), why)),
-            Entry::Sub { entries, .. } => out.extend(off_items(entries)),
-            Entry::Choice { .. } | Entry::Disabled { .. } | Entry::Separator => {}
+/// The key of the `i`th row of the menu keyed `menu`, and of the submenu of the row keyed `row`.
+fn row_key(menu: &str, i: usize) -> String {
+    format!("{menu}-item{i}")
+}
+
+fn sub_key(row: &str) -> String {
+    format!("{row}-sub")
+}
+
+/// The submenus open in `entries`, those of the menu keyed `menu`, and in them: their `ids`, and with the menu's
+/// the keys of their `surfaces`.
+fn open_subs(menu: &str, entries: &[Entry], ids: &mut Vec<String>, surfaces: &mut Vec<String>) {
+    surfaces.push(format!("{menu}-menu"));
+    for (i, entry) in entries.iter().enumerate() {
+        if let Entry::Sub { id, entries, open: true, .. } = entry {
+            ids.push(id.to_string());
+            open_subs(&sub_key(&row_key(menu, i)), entries, ids, surfaces);
         }
     }
-    out
+}
+
+/// The arrows that enter a submenu and leave it, as its row's arrow points.
+fn arrows(tx: &Tx) -> (Key, Key) {
+    match tx.key_direction() {
+        Direction::Rtl => (Key::Left, Key::Right),
+        _ => (Key::Right, Key::Left),
+    }
+}
+
+/// Calls `close` if a middle press `at` is in none of a menu's `surfaces`: the menu being modal, its scrim hears none.
+fn closes_outside<S: 'static>(at: PointerEvent, surfaces: Vec<String>, close: Rc<dyn Fn(&mut S)>, tx: &mut Tx) {
+    tx.elements_at_with(at.window_x, at.window_y, Pick::new().transparent(true), move |s: &mut S, under, tx| {
+        match under.iter().any(|e| e.path().split('/').any(|part| surfaces.iter().any(|s| s == part))) {
+            true => tx.live_only(),
+            false => close(s),
+        }
+    });
 }
 
 /// Whether a menu of `entries` (its own items, not its submenus') has a gutter: one of them shows an
@@ -447,13 +744,8 @@ pub fn gutter(entries: &[Entry]) -> bool {
 /// How far from the window's edges a menu stays, as Rune keeps it.
 const EDGE: f32 = 8.0;
 
-/// How tall a menu of `entries` is, as the kit lays it out: a row each choice and title, a rule
-/// with its margins each separator, the frame's padding.
-///
-/// These numbers (28 pt a row, 5 a separator, 4 of padding) copy rune-kit's menu metrics, which
-/// the kit doesn't expose to measure or style: if they change there, this drifts, and the
-/// 640×320 test (`a_row_menu_near_the_bottom_moves_up_inside_the_window`) and the generated
-/// model's small-window menus (`assert_inside_window`) are what fail.
+/// How tall a menu of `entries` is.
 fn menu_height(entries: &[Entry]) -> f32 {
-    4.0 + entries.iter().map(|e| if matches!(e, Entry::Separator) { 5.0 } else { 28.0 }).sum::<f32>()
+    let entry = |e: &Entry| if matches!(e, Entry::Separator) { RULE + 2.0 * RULE_ROOM } else { ROW };
+    2.0 * PAD + entries.iter().map(entry).sum::<f32>()
 }

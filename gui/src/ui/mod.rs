@@ -26,6 +26,8 @@ mod icon;
 pub mod layer;
 mod local;
 mod menu;
+#[cfg(test)]
+pub mod menu_rune_way;
 mod notice;
 mod page_cut;
 mod palette;
@@ -76,7 +78,7 @@ pub use icon::Icon;
 pub use local::{Glide, Locals, Moves, Spring};
 #[cfg(test)]
 pub use menu::off_key;
-pub use menu::{At, Entry};
+pub use menu::{At, Entry, WhyOff};
 pub use notice::NOTICES_REST;
 pub use notice::NoticeParts;
 pub use page_cut::{PageCut, PageCutData, PageRoom};

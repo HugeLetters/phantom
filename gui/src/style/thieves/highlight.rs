@@ -38,7 +38,7 @@ use rune::{El, Live, Shape as Drawing, canvas_with, el};
 use super::palette::{cyan, red, row_line};
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
 use super::tabs::plate;
-use crate::ui::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
+use crate::ui::{Glide, Ground, HighlightData, HighlightWiring, Moves, Place, Shape, Spring, Ui};
 
 /// The spec's springs: hover, selecting with an overshoot (the slam), deselecting quickly.
 const HOVER: Spring = Spring { omega: 22.0, zeta: 1.0 };
@@ -344,6 +344,10 @@ fn line(side: f32) -> El {
 
 /// The Highlight's slot ([`crate::ui::blocks::Highlight`]).
 pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
+    // Its menus are still Phantom's (#1012).
+    if h.place == Place::Menu {
+        return crate::ui::highlight::phantom(ui, h, content, wiring);
+    }
     let f = h.flags;
     let key = h.key;
     // What's chosen: the selected one. A segment whose group slides an indicator leaves its

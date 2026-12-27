@@ -69,7 +69,7 @@ pub type DrawBackdrop = Rc<dyn Fn(&Ui, &BackdropData, El) -> El>;
 #[derive(Clone)]
 pub struct Backdrop {
     pub draw: DrawBackdrop,
-    /// How many seconds a [`Backing::Float`] is drawn for as it leaves ([`Ui::with_exit`]); `None` leaves by
+    /// How many seconds a [`Backing::Float`] but a menu is drawn for as it leaves ([`Ui::with_exit`]); `None` leaves by
     /// Rune's fade.
     pub exit: Option<f32>,
 }
@@ -95,7 +95,7 @@ impl Ui {
 
 /// Phantom's: plain fills, a panel's and a card's rounded, nothing for a row, the status bar or a list's header,
 /// and a raised surface for what floats.
-pub(super) fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
+pub fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
     let c = &ui.k.c;
     match d.backing {
         Backing::Window(WindowPlace::Main) => el.fill(c.page),
@@ -111,7 +111,10 @@ pub(super) fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             let el = el.child(tail(ui.spacing.tail, fill, edge));
             ui.k.elevate(el.radius(ui.k.radius.lg).fill(fill).border(1.0, edge), &ui.k.elevation.overlay)
         }
-        Backing::Float(_) => popover::raised(&ui.k, el, ui.k.radius.md).border(1.0, ui.colors.border_on_page),
+        Backing::Float(Float::Menu) => ui.k.elevate(el.radius(ui.k.radius.md).fill(c.layer_01), &ui.k.elevation.floating),
+        Backing::Float(Float::Popover { tail: false } | Float::Tip) => {
+            popover::raised(&ui.k, el, ui.k.radius.md).border(1.0, ui.colors.border_on_page)
+        }
     }
 }
 

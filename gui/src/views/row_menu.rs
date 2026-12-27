@@ -33,12 +33,11 @@ pub enum Sub {
 const COPY: &str = "copy-sub";
 
 /// The open row menu, in `layer`.
-/// `window` is the window's size, when known: the menu stays inside it. `layout` is where an
-/// element was drawn at the last frame, by key: a greyed item's, for a press on it.
-pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn(&str) -> Option<[f32; 4]>, layer: &mut Vec<El>) {
+/// `window` is the window's size, when known: the menu stays inside it.
+pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
     let Menu::Open(open @ Open::Row { at, .. }) = s.menu else { return };
-    // Move to ▸ and Copy ▸ are submenus the kit drives, as the file menu's are: the pointer's rest on
-    // their row, →, ←. One is open at a time. Nothing sits over the items, so they light under the pointer.
+    // Move to ▸ and Copy ▸ are submenus the menu drives, as the file menu's are: the pointer's rest on
+    // their row, →, ←. One is open at a time.
     let on_sub = move |s: &mut Phantom, id: &str, shown: bool| {
         let Some(sub) = Sub::of(id) else { return };
         if s.menu != Menu::Open(open) {
@@ -55,14 +54,12 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
         Some(at),
         window,
         drawn(s, open),
-        move |s: &mut Phantom, picked, tx| pick(s, picked, tx),
+        pick,
         on_sub,
+        super::why_off(s),
         |s: &mut Phantom| s.menu = s.menu.then(Event::Close),
         layer,
     );
-    // A press on a greyed item that says why shows it, as a greyed button's does.
-    let shown = s.screen.menu_off.as_deref();
-    ui.off_notes("row-menu", &drawn(s, open), shown, layout, |s: &mut Phantom, id| s.screen.menu_off = Some(id.to_owned()), layer);
 }
 
 impl Sub {

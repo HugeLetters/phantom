@@ -36,8 +36,7 @@ pub struct Subs {
 pub const BUTTON: &str = "main-menu-button";
 
 /// The main menu's button, in the band, with the menu under it while it's open.
-/// `layout` is where an element was drawn at the last frame, by key: a greyed item's, for a press on it.
-pub fn button(s: &Phantom, ui: &Ui, layout: impl Fn(&str) -> Option<[f32; 4]>, overlays: &mut Vec<El>) -> El {
+pub fn button(s: &Phantom, ui: &Ui, overlays: &mut Vec<El>) -> El {
     let open = s.menu == Menu::Open(Open::Main);
     let trigger = ui
         .button(BUTTON, "")
@@ -50,13 +49,7 @@ pub fn button(s: &Phantom, ui: &Ui, layout: impl Fn(&str) -> Option<[f32; 4]>, o
     let entries = drawn(s);
     let on_sub = |s: &mut Phantom, id: &str, open: bool| s.screen.main_menu.set(id, open);
     let close = |s: &mut Phantom| close(s);
-    let button = ui.pull_down("main-menu", trigger, open, entries, pick, on_sub, close, overlays);
-    // A press on a greyed item that says why shows it, as a greyed button's does.
-    if open {
-        let shown = s.screen.menu_off.as_deref();
-        ui.off_notes("main-menu", &drawn(s), shown, layout, |s: &mut Phantom, id| s.screen.menu_off = Some(id.to_owned()), overlays);
-    }
-    button
+    ui.pull_down("main-menu", trigger, open, entries, pick, on_sub, super::why_off(s), close, overlays)
 }
 
 /// The main menu's entries, as it's drawn now.
@@ -226,8 +219,8 @@ fn own_entry(own: &Own, checked: Option<bool>) -> Entry {
     choice(&own.id, &own.title, hint, own.enabled, icon, checked, own.why.clone())
 }
 
-/// The room after a key hint, so that it ends where a submenu row's arrow does: the kit draws the
-/// arrow's glyph inside a 16 pt box, a few points in from the row's edge, and a hint at the edge.
+/// The room after a key hint, so that it ends where a submenu row's arrow does: the arrow's
+/// glyph is drawn inside a 16 pt box, a few points in from the row's edge, and a hint at the edge.
 /// Thin spaces, which the menu's width counts too.
 pub const HINT_END: char = '\u{2009}';
 const HINT_ROOM: usize = 3;

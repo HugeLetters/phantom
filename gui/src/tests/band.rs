@@ -786,7 +786,7 @@ fn a_press_on_a_greyed_main_menu_item_shows_why() {
     let note = format!("{note}-content");
     let shown = |rt: &Runtime<Phantom>| rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(note.as_str()));
     assert!(!shown(&rt));
-    tap(&mut rt, &format!("{}-zone", crate::ui::off_key("main-menu", &id)));
+    tap(&mut rt, &crate::ui::off_key("main-menu", &id));
     assert_eq!(rt.state.screen.menu_off.as_deref(), Some(id.as_str()));
     assert!(shown(&rt), "its reason shows: {why:?}");
     assert_eq!(rt.state.menu, Menu::Open(Open::Main), "the menu stays open");
