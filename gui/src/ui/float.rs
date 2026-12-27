@@ -105,7 +105,25 @@ pub(super) enum Close<S> {
 
 pub(super) type Dismiss<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
+/// How far a float's list is scrolled, while the float is open.
+#[derive(Default)]
+struct Scrolled([f32; 2]);
+
 impl Ui {
+    /// `viewport`, a box in a float that scrolls, which leaves scrolled where it was. `key`: its own, after the keys
+    /// round it that tell it from another float's. What leaves is a new element to Rune, which would show it from its
+    /// top: it's told once, before that's drawn. The last view built with the float open may never have been drawn, so
+    /// where it is isn't that view's to know.
+    pub(super) fn leaves_scrolled(&self, viewport: El, key: &str) -> El {
+        let (at, key) = (self.local::<Scrolled>(key), key.to_owned());
+        let to = at.clone();
+        viewport.chain_scroll_offset(move |now| at.borrow_mut().0 = now.offset).on_mount_any(move |tx| match to.borrow().0 {
+            // As it comes.
+            [0.0, 0.0] => tx.live_only(),
+            [x, y] => tx.scroll_to_instant(key.clone(), x, y),
+        })
+    }
+
     /// Floats what `content` builds, on the ground its kind makes and on the look's background, over what's
     /// on `layer`, the window's overlays, so far.
     pub(super) fn floats<S: 'static>(&self, f: Floating, close: Close<S>, content: impl FnOnce(&Ui) -> El, layer: &mut Vec<El>) {

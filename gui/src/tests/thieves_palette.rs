@@ -199,6 +199,32 @@ fn only_its_own_motion_fades_it() {
     assert_eq!(last, (0.0, 0.0));
 }
 
+/// Closed with its list scrolled, it leaves with the rows it showed, not back at the first.
+#[test]
+fn it_leaves_with_its_list_where_it_was() {
+    let mut rt = window((960.0, 600.0));
+    open(&mut rt);
+    wait(&mut rt, 0.5);
+    let row = |rt: &Runtime<Phantom>| {
+        let (list, scroll) = (all(rt, "palette-row-0"), all(rt, "scroll"));
+        Some(list.first()?.0[1] - scroll.first()?.0[1])
+    };
+    let top = row(&rt).expect("listed");
+    let [x, y, w, h] = rect(&rt, "scroll");
+    rt.wheel(x + w / 2.0, y + h / 2.0, -120.0);
+    wait(&mut rt, 1.0);
+    let was = row(&rt).expect("listed");
+    assert!(was < top - 100.0, "scrolled: {top} to {was}");
+    // Its view built once more and not drawn, as when what closes it comes with other news.
+    rt.update(|_, _| ());
+    press_key(&mut rt, Key::Escape);
+    for frame in 0..4 {
+        let now = row(&rt).unwrap_or_else(|| panic!("gone in frame {frame}"));
+        assert!((now - was).abs() < 0.5, "frame {frame} of its leaving: {was} to {now}");
+        rt.frame(FRAME);
+    }
+}
+
 /// Whatever it lists, in a window of any size: its sheet, rim and shadow stay in the window, no row is cut in half
 /// where the window is low, and "No command matches" is there to read.
 #[test]

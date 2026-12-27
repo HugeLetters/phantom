@@ -325,14 +325,15 @@ impl Ui {
         let controls = if button_below { 2.0 * FIELD_HEIGHT + GAP + 2.0 } else { FIELD_HEIGHT };
         if !lines.is_empty() {
             let fixed = 2.0 * PAD + SQUARE.1 + controls + 2.0 * (GAP + 2.0) + 2.0;
-            let mut list = col().key(format!("{key}-lines")).gap(GAP + 2.0);
+            let lines_key = format!("{key}-lines");
+            let mut list = col().key(lines_key.clone()).gap(GAP + 2.0);
             for (text, tone, line_key) in lines {
                 list = list.child(line(text).key(line_key).color(self.tone_color(tone)));
             }
             if let Some(w) = window {
                 list = list.shrink().min_h(0.0).max_h((w[3] - 2.0 * WINDOW_MARGIN - fixed).max(FIELD_HEIGHT));
             }
-            body = body.child(list.scroll(ScrollSpec { stick_bottom: false }));
+            body = body.child(self.leaves_scrolled(list.scroll(ScrollSpec { stick_bottom: false }), &lines_key));
         }
         let body = body.key(format!("{key}-popup")).role("dialog").label("Color".to_owned());
         // The popup as tall as it could get, unseen: beside the swatch, top edges level if it

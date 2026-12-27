@@ -229,6 +229,7 @@ impl Ui {
             .max_h(whole.unwrap_or(f32::MAX).min(VISIBLE_ROWS * self.spacing.palette_row + room.rows.top + room.rows.bottom))
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(list);
+        let rows = self.leaves_scrolled(rows, &format!("{key}-panel/scroll"));
         col().key(format!("{key}-panel")).role("dialog").label("Commands").w(width).shrink().min_h(0.0).child(search).child(rows)
     }
 
