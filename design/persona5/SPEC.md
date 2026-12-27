@@ -317,7 +317,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 
 - **Rows:** step right at random per row (7 points, never close to the row above).
 - **Lines:** one thin grey line (`#333333`) between two rows of the torrent list and the Files list, which
-  stays put as rows step; a red band covers it.
+  stays put as rows step and lies under every band.
 - **Hover:** a red shard points at the row, a red zigzag runs under it, and the row steps in 8
   points. All fade with the hover.
 - **Selection:**
