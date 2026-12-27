@@ -73,6 +73,15 @@ impl Held {
         written
     }
 
+    /// Whether what a look sees may be noted as the torrent's, begun once it had `written`: it runs still, or was
+    /// stopped by Phantom before the look began. Not once it stopped since, an Error of its own included: what's at its
+    /// paths may be as a person left it.
+    pub fn vouches(&self, written: &Written) -> bool {
+        // What it had is said only while it runs.
+        let ran = !written.had.is_empty();
+        self.torrent.live().is_some() || (!ran && !matches!(self.torrent.stats().state, TorrentStatsState::Error))
+    }
+
     /// The notes of `files` keep them as they were once it had `written`, or later: what it had of each then is
     /// what [`Held::written`] compares with from now.
     pub fn kept(&self, written: &Written, files: &BTreeSet<usize>) {

@@ -344,7 +344,7 @@ impl Actor {
             let _ = landed.send(Landed { id, ticket, looked });
             return Asking::Looks;
         }
-        let begun = drives::look(&torrent.record.destination, self.work.awaits_look(id), move |answers| {
+        let begun = drives::look(&torrent.record.destination, self.work.awaits_look(id), Some(id), move |answers| {
             // A panic still answers: the torrent waits for it.
             let looked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 look(&|| {
@@ -412,8 +412,9 @@ impl Actor {
         torrent.names = look.names;
         torrent.seen = Seen::Last(look);
         torrent.look_owed = false;
-        self.judge(id).await;
+        // First: a stop it's decided to notes the files itself, and nothing seen before that says anything of them after.
         self.keep_seen(id, wrote);
+        self.judge(id).await;
         // One read now is let go of with the others, the torrent taken out once.
         if !self.read_off_files(id) {
             self.let_go_of(id, None).await;
@@ -422,21 +423,21 @@ impl Actor {
 
     /// Keeps the notes of torrent `id`'s files as the last look saw them: of those librqbit had `wrote` as it began, and
     /// those whose time wasn't kept yet (rule 10). One written since differs from its note then: said again by
-    /// [`Torrent::written`], or a Check if a crash comes first.
+    /// [`Torrent::written`], or a Check if a crash comes first. None if librqbit stopped it since, or hasn't got it
+    /// ([`Held::vouches`](super::super::held::Held::vouches)).
     fn keep_seen(&mut self, id: TorrentId, wrote: &Written) {
         #[cfg(test)]
         if self.hooks.keeping_held {
             return;
         }
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
-        let (Seen::Last(look) | Seen::Shown(look)) = &torrent.seen else { return };
+        let Seen::Last(look) = &torrent.seen else { return };
+        let Some(handle) = torrent.lib.torrent().filter(|handle| handle.vouches(wrote)) else { return };
         let notes = &mut torrent.record.notes;
         // The person may have changed them since it stopped.
-        let unnoted = torrent.lib.torrent().map(|handle| handle.unnoted()).unwrap_or_default();
+        let unnoted = handle.unnoted();
         let same: BTreeSet<usize> = wrote.files.iter().copied().chain(notes::unsettled(notes).filter(|i| !unnoted.contains(i))).collect();
-        if let Some(handle) = torrent.lib.torrent() {
-            handle.kept(wrote, &same);
-        }
+        handle.kept(wrote, &same);
         let tick = self.coarse.unwrap_or(look.tick);
         if notes::refresh(notes, |i| same.contains(&i), |i| look.at(i), look.began, tick, &notes::Before::new()) {
             self.save();

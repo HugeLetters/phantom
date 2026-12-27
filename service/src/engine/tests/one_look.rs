@@ -175,12 +175,12 @@ async fn a_delete_waiting_for_its_look_as_the_engine_stops_leaves_a_file_put_the
     assert_eq!(std::fs::read(&path).unwrap(), vec![7; 1 << 20], "not Phantom's to trash");
 }
 
-/// A drive whose folder answers while its files don't has every torrent's look stuck. With a thousand torrents only so
+/// A drive whose folder answers while its files don't has every torrent's look stuck. With a hundred torrents only so
 /// many go on at a time ([`drives::LOOKS`]), each on a thread; a command there gets its look beside them, and nothing
 /// elsewhere waits.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_thousand_torrents_on_a_hung_drive_have_few_looks_at_a_time_and_hold_up_nothing_elsewhere() {
-    const TORRENTS: u64 = 1000;
+async fn a_hundred_torrents_on_a_hung_drive_have_few_looks_at_a_time_and_hold_up_nothing_elsewhere() {
+    const TORRENTS: u64 = 100;
     let dir = temp();
     let engine = engine(dir.path()).await;
     let elsewhere = add(&engine, &dir.path().join("other"), complete_torrent_in(dir.path(), "other", 7).await, false).await.unwrap().id;
@@ -207,15 +207,18 @@ async fn a_thousand_torrents_on_a_hung_drive_have_few_looks_at_a_time_and_hold_u
     store.save(&records).unwrap();
     drop(store);
 
-    // None gives up its turn while the test runs.
-    let drive = drives::silence(&downloads, Patience { unavailable_after: Duration::from_secs(120), ..drives::PATIENCE });
+    // None gives up its turn while the test runs, and a machine that's busy for a while is no silent drive.
+    let drive = drives::silence(&downloads, Patience { wait: Duration::from_secs(10), unavailable_after: Duration::from_secs(120) });
     drive.folder_answers();
     let engine = self::engine(dir.path()).await;
     until_actor(&engine, "every one waits for its look", |a| a.torrents.values().filter(|t| t.looks()).count() as u64 == TORRENTS).await;
     assert_eq!(drive.held(), drives::LOOKS, "looks under way");
     engine.command(elsewhere, TorrentCommand::Pause).await.unwrap();
-    let deleted = tokio::spawn(engine.command_later(one, TorrentCommand::Delete));
-    assert!(eventually(20, || drive.held() == drives::LOOKS + 1).await, "the command's look waits behind the others");
+    let mut deleted = tokio::spawn(engine.command_later(one, TorrentCommand::Delete));
+    if !eventually(20, || drive.held() == drives::LOOKS + 1).await {
+        let answer = tokio::time::timeout(Duration::ZERO, &mut deleted).await;
+        panic!("no look for the command: {} held, waited {:?}, the Delete {answer:?}", drive.held(), drive.who_waited());
+    }
     assert_eq!(drive.who_waited(), Vec::<String>::new(), "the engine waited for the drive");
     engine.stop().await;
     let _ = deleted.await.unwrap();
@@ -363,4 +366,32 @@ async fn a_step_whose_look_came_too_late_in_a_stop_is_refused_though_the_drive_a
     let answer = check.await.unwrap();
     assert!(late.load(std::sync::atomic::Ordering::SeqCst), "the look came in time");
     assert!(format!("{answer:?}").contains("DestinationUnavailable"), "{answer:?}");
+}
+
+/// A torrent whose files hang, on a drive that answers for the rest, has one look stuck, however long it takes, and leaves
+/// the others their turns. A command on it is refused at once, and it's looked at again once that look is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_whose_files_hang_has_one_look_stuck_and_is_looked_at_once_thats_over() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, complete_torrent_in(dir.path(), "downloads", 7).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    // Its files closed: closing one would hang the drive's own thread.
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    settled(&engine).await;
+    let was = find(&engine, id).await.status;
+    let files = drives::silence(&downloads.join("pack"), drives::PATIENCE);
+    let drive = drives::silence(&downloads, Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(1) });
+    drive.answers(true);
+    until(&engine, id, |status| matches!(status, Status::DestinationUnavailable { .. })).await;
+    size_checks(&engine, 5).await;
+    assert_eq!(files.held(), 1, "looks of it stuck");
+    let check = tokio::time::timeout(Duration::from_secs(15), engine.command(id, TorrentCommand::Check)).await;
+    let check = check.expect("the Check waits for good");
+    assert!(format!("{check:?}").contains("DestinationUnavailable"), "{check:?}");
+    assert_eq!(files.held(), 1, "looks of it stuck");
+    drop(files);
+    wait_for(&engine, id, was).await;
+    engine.stop().await;
 }

@@ -2745,6 +2745,10 @@ impl Actor {
         let torrent = self.torrents.get_mut(&id).expect("just found");
         let was_off: BTreeSet<usize> = indices.iter().copied().filter(|i| !torrent.record.gets(*i)).collect();
         torrent.record.set_priority(indices, priority);
+        // One under way would note what a person changes of a file from now as librqbit's: the next tells it (rule 6).
+        if !priority.gets() {
+            torrent.looking = None;
+        }
         self.factory.storage().gets(&torrent.record.info_hash, torrent.record.normal());
         // A stubbed one's stub goes (rule 6): it's its file at its own path again, whatever's there, and
         // librqbit's storage reads it there once it's added again, checked: one of the person's there

@@ -22,6 +22,8 @@ use std::sync::mpsc;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use proto::TorrentId;
+
 use crate::platform::Names;
 
 /// How long a question is waited for, and how long a drive is silent before its torrents' destination is
@@ -254,18 +256,23 @@ struct Looks {
     going: Vec<Arc<Beat>>,
 }
 
-/// When a look last had an answer; none till its turn.
+/// A look asked for, as its drive answers it.
 #[derive(Default)]
-struct Beat(Mutex<Option<Instant>>);
+struct Beat {
+    /// When it last had an answer; none till its turn.
+    at: Mutex<Option<Instant>>,
+    /// The torrent it's of, if it's one of a torrent's.
+    of: Option<TorrentId>,
+}
 
 impl Beat {
     fn beats(&self) {
-        *self.0.lock().unwrap() = Some(Instant::now());
+        *self.at.lock().unwrap() = Some(Instant::now());
     }
 
     /// Whether it began, and its drive hasn't answered it for so long that it's unavailable.
     fn hangs(&self, patience: Patience) -> bool {
-        self.0.lock().unwrap().is_some_and(|at| at.elapsed() >= patience.unavailable_after)
+        self.at.lock().unwrap().is_some_and(|at| at.elapsed() >= patience.unavailable_after)
     }
 }
 
@@ -284,7 +291,7 @@ impl Turn {
             let _ = looks.fill(&self.lane, patience);
             looks.full(patience)
         });
-        let begun = self.beat.0.lock().unwrap().is_some();
+        let begun = self.beat.at.lock().unwrap().is_some();
         if begun { self.beat.hangs(patience) } else { full }
     }
 }
@@ -309,7 +316,7 @@ impl Looks {
             let runs = first.clone();
             let thread = std::thread::Builder::new().name("look".into());
             if let Err(e) = thread.spawn(move || look_in_turn(&at, runs.lock().unwrap().take().expect("its first"))) {
-                *beat.0.lock().unwrap() = None;
+                *beat.at.lock().unwrap() = None;
                 self.waiting.push_front(first.lock().unwrap().take().expect("never begun"));
                 return Err(e);
             }
@@ -324,16 +331,26 @@ impl Looks {
 /// which so wait behind no others. `f` says with what it's given that the drive answers. One it doesn't answer for
 /// [`Patience::unavailable_after`] hangs, and gives its turn to the next: another drive may be there by now. What `f` asks is
 /// asked where it runs. The drive's own thread goes on answering, so it's silent only if a question of its own isn't
-/// answered. None once as many hang as may. `f` mustn't panic.
-pub fn look(destination: &Path, awaited: bool, f: impl FnOnce(&dyn Fn()) + Send + 'static) -> std::io::Result<Option<Turn>> {
+/// answered. None once as many hang as may, or while one `of` the same torrent hangs: a torrent takes no more than its own
+/// thread from the others there, and is looked at again once that one is over. `f` mustn't panic.
+pub fn look(
+    destination: &Path,
+    awaited: bool,
+    of: Option<TorrentId>,
+    f: impl FnOnce(&dyn Fn()) + Send + 'static,
+) -> std::io::Result<Option<Turn>> {
     let lane = (drive_of(destination), awaited);
     let patience = patience(&lane.0);
     let mut looking = LOOKING.lock().unwrap();
+    let hangs = |looks: &Looks| looks.going.iter().any(|beat| beat.of == of && beat.hangs(patience));
+    if of.is_some() && [true, false].iter().filter_map(|awaited| looking.get(&(lane.0.clone(), *awaited))).any(hangs) {
+        return Ok(None);
+    }
     let looks = looking.entry(lane.clone()).or_default();
     if looks.full(patience) {
         return Ok(None);
     }
-    let beat = Arc::new(Beat::default());
+    let beat = Arc::new(Beat { of, ..Beat::default() });
     let beats = beat.clone();
     looks.waiting.push_back((beat.clone(), Box::new(move || f(&|| beats.beats()))));
     if let Err(e) = looks.fill(&lane, patience)
@@ -633,7 +650,7 @@ mod tests {
         gate.hold(true);
         let waits_at = |gate: &Arc<super::super::files::Gate>, done: &Arc<AtomicUsize>| {
             let (gate, done) = (gate.clone(), done.clone());
-            let turn = look(dir.path(), false, move |answers| {
+            let turn = look(dir.path(), false, None, move |answers| {
                 gate.wait();
                 answers();
                 done.fetch_add(1, SeqCst);
