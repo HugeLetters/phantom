@@ -25,6 +25,7 @@ mod lettering;
 pub(crate) mod page_cut;
 pub(crate) mod palette;
 mod paper;
+mod picture;
 mod popup_button;
 mod progress;
 mod shapes;
@@ -39,6 +40,8 @@ mod two_words;
 
 #[cfg(test)]
 pub use button::idle;
+#[cfg(test)]
+pub use picture::CUTS as PICTURES_CUT;
 #[cfg(test)]
 pub use progress::SHUTTER;
 #[cfg(test)]
@@ -122,6 +125,7 @@ impl Style for Thieves {
                 backdrop: Some(Backdrop { draw: Rc::new(backdrop::backdrop), exit: Some(float::CLOSES) }),
                 divider: Some(Rc::new(divider::divider)),
                 page_cut: Some(page_cut::block()),
+                picture: Some(Rc::new(picture::picture)),
                 status_dot: Some(Rc::new(ghost::ghost)),
                 ..Default::default()
             },

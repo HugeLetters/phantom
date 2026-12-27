@@ -226,6 +226,9 @@
    - interactions: a `--script` run written to frames (`--out frames/`) with `--keys --pointer`,
      so the keys pressed and the cursor show, turned into a GIF with
      `ffmpeg -framerate 30 -i frames/frame_%04d.png -vf "scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" out.gif`.
+     Of Settings (`--window settings`), start the script with ⌘, (`{"t":0.1,"type":"key","name":",","cmd":true}`), which opens
+     the window. Rune records it closed otherwise, and draws nothing bound to a `Live` value on its way: it stands
+     still, then jumps.
 
    **Check your own stills before anyone else sees them.** Look at every still and GIF frame you
    rendered for: text cut off or shortened, anything spilling out of its box, misalignment, both

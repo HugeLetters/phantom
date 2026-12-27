@@ -445,6 +445,20 @@ Settled on the desk over rounds 1–10 (#1012). Scene `phantom-thieves-dialog-34
   zigzag edges, two different greys; round the slabs, a black shadow, the buttons' frame, a red copy
   or a black band.
 
+### App icon pictures
+
+Photo cards (desk, rounds 4 and 5 of the texts; `gui/src/style/thieves/picture.rs`):
+
+- **Card:** the icon in an uneven off-white frame, about 41 by 45, over a black shadow 3.2 down and right. It's
+  turned 2 to 6.5 degrees either way, always the same for an icon. A shipped icon fills the frame, so its own round
+  corners don't show.
+- **An added image** is whole inside the frame, on black where it's see-through or another shape.
+- **A pair:** one whole card at rest, light at the top left. Under the pointer, with the keyboard or chosen, it parts along the
+  diagonal: each half slides 2.8 along the cut, stands 0.55 off it and has a white edge of 1.35 there. It
+  opens with a small bounce and closes with none. Reduce Motion: it's apart, or whole, at once.
+- **In Settings:** the light one and the dark one at 0.92, leaning toward each other (10 and 7.5 degrees), each with a small paper tag
+  over its lower right corner, ☀ on paper and ☾ on black. The row grows to hold them. One icon in both has no tag.
+
 ### Status bar
 
 The ghost mask sits by "Connected" on a black strip, with the totals on the right.

@@ -476,6 +476,24 @@ its edge and draws over them, under the tabs. Phantom has none: its page ends in
   clicks, in what is the tabs' band too.
 - **The keyboard brings the whole row into view,** clear of the cut, not only the control that takes the focus.
 
+## The Picture
+
+The Picture ([design/ui-kit.md](../../design/ui-kit.md) §2, part 16) draws the App icon's pictures (the user,
+2026-12-26): `Fn(&Ui, &PictureData) -> El`. It takes no wiring, since its row takes the input.
+
+- **`shows` says what, never where:** one icon, a designed pair as one picture, or the light one and the dark one side by side.
+  `small` is the size beside a setting's value.
+- **`active` is its row's:** under the pointer, with the keyboard or chosen. A row's content is told by
+  `HighlightBuilder::build_with`, which hands it the highlight's flags, so a part in a row can move with it.
+- **The size is the style's** beside a setting: the row grows with it. In the list a picture has a place as tall as
+  the row's content, and may draw a little past it.
+- **`Art::added`** tells a person's own image, of any shape and maybe see-through, from an icon the app ships, which has round
+  corners of its own.
+
+Phantom's slot draws what it always did, whatever `active` is. Phantom Thieves cuts each picture out of its icon once,
+into pixels already turned. An element turned with an image in it costs Rune a layer: 17 for the 17 cards on the
+sheet, against none.
+
 ## The layer of modals
 
 A dialog that took another's place used to bring a scrim of its own while the first one's left, so the

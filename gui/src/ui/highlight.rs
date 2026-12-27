@@ -379,6 +379,12 @@ impl<'u> HighlightBuilder<'u> {
     /// attached. It's handed the `Ui` of what it sits on: a chosen row or item is a ground of its own
     /// ([`Ground::Chosen`]); a tab or a segment isn't.
     pub fn build(self, content: impl FnOnce(&Ui) -> El) -> El {
+        self.build_with(|ui, _| content(ui))
+    }
+
+    /// [`Self::build`], its content told what the highlight is doing too: for a part in it that moves with it (an
+    /// App icon's picture).
+    pub fn build_with(self, content: impl FnOnce(&Ui, HighlightFlags) -> El) -> El {
         let ui = self.ui;
         let tracked = ui.local::<Tracked>(&format!("{}\u{0}highlight", self.key));
         let lit = {
@@ -386,10 +392,6 @@ impl<'u> HighlightBuilder<'u> {
             self.lit_by_focus && !self.off && t.focused && (ui.locals.keys_show() || t.hovered)
         };
         let selected = self.selected || lit;
-        let content = match self.shape {
-            Shape::Row | Shape::Item if selected => marked(content(&ui.on(Ground::Chosen)), Ground::Chosen),
-            Shape::Row | Shape::Item | Shape::Tab | Shape::Segment => content(ui),
-        };
         let flags = {
             let t = tracked.borrow();
             HighlightFlags {
@@ -399,6 +401,10 @@ impl<'u> HighlightBuilder<'u> {
                 in_use: self.in_use,
                 off: self.off,
             }
+        };
+        let content = match self.shape {
+            Shape::Row | Shape::Item if selected => marked(content(&ui.on(Ground::Chosen), flags), Ground::Chosen),
+            Shape::Row | Shape::Item | Shape::Tab | Shape::Segment => content(ui, flags),
         };
         let part = Highlight {
             selected,

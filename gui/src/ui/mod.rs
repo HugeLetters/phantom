@@ -31,6 +31,7 @@ mod notice;
 mod page_cut;
 mod palette;
 mod path;
+pub mod picture;
 mod popover;
 mod progress;
 mod scroll_fade;
@@ -74,8 +75,8 @@ pub use float::Float;
 pub use ground::inked;
 pub use ground::{Ground, Grounds, Tokens};
 #[cfg(test)]
-pub use highlight::{HighlightAttach, HighlightFlags};
-pub use highlight::{HighlightData, HighlightWiring, Place, Shape};
+pub use highlight::HighlightAttach;
+pub use highlight::{HighlightData, HighlightFlags, HighlightWiring, Place, Shape};
 pub use icon::Icon;
 pub use local::{Glide, Locals, Moves, Spring};
 #[cfg(test)]
@@ -87,12 +88,14 @@ pub use page_cut::{PageCut, PageCutData, PageRoom};
 pub use palette::PaletteRow;
 #[cfg(test)]
 pub(crate) use path::shown;
+pub use picture::{Art, PictureData, Pictured};
 pub use progress::{Bar, ProgressData, percent};
 pub use scroll_fade::fading;
 pub use sentence::note_words;
+pub(crate) use sheet::ROW_PIC;
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
 #[cfg(test)]
-pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
+pub(crate) use sheet::{NAME_LH, ROW_PAD};
 #[cfg(test)]
 pub(crate) use signs::has_sign;
 pub(crate) use signs::signed_size;
