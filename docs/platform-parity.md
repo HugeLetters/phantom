@@ -34,7 +34,7 @@ works there.
 | One GUI at a time; a second launch brings the main window back (#521) | `gui/src/platform/instance.rs`, `a_gui_on_another_data_dir_is_another_instance`; `on_reopen` in `gui/src/main.rs` |
 | The band: Phantom's own, with GNOME's window buttons where `button-layout` puts them, resize edges, the free room moving the window (Rune's `App::titlebar`), wherever the compositor leaves the frame to the client; elsewhere the system's frame stays above a band with no buttons and the ☰ at its start, and the ☰ keeps its side in full screen. Dragging and the buttons themselves are checked by hand on GNOME only | `gui/src/platform/band.rs` (`Linux`); `gui/src/tests/band.rs` (the window buttons' layouts, the fallback, full screen) |
 | The menu bar's menus, as the band's main menu (☰), opened by a click, Alt or F10 (#175) | `gui/src/views/main_menu.rs`; `gui/src/tests/band.rs` |
-| One window in the dock at launch: Settings' window is made when it first opens, not hidden (#584) | `main`'s `windowless()` off macOS; `gui/tests/settings_window.rs`; the PR's `WAYLAND_DEBUG` trace |
+| One window in the dock at launch: Settings' window is made when it first opens, not hidden (#584) | `windows::closed`, on the Mac too (#1491); `gui/tests/settings_window.rs`; the PR's `WAYLAND_DEBUG` trace |
 | Settings opens at the size it was left at | `model::settings::size`; `gui/src/tests/settings/size.rs` |
 | The app id, the launcher's name and the bundle id are one | `instance.rs`, `the_launcher_is_named_after_the_app_id`, `the_app_id_is_the_bundle_id` |
 | Ctrl as the primary key; the palette on Ctrl+P (#516) | `gui/src/shortcuts.rs`, `hints_read_with_ctrl_on_linux`; `gui/src/tests/palette.rs`, `ctrl_p_opens_the_palette` |

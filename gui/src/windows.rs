@@ -15,6 +15,8 @@
 //! main ──post──▶ Settings: an answer, the settings a snapshot carries, an undo shown, Open settings
 //! ```
 
+pub mod closed;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 

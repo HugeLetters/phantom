@@ -3,10 +3,9 @@
 //! close too. Each case is a headless run of the whole app (`--desktop`, every window with its own
 //! state), whose `--tree` says which windows show at its `--at`.
 //!
-//! Off macOS, Settings' window is made the first time it opens (`App::windowless` in `main`), not
-//! hidden at launch: Wayland has no hidden window, and GNOME counted the hidden one as open, a
-//! second dot under the dock icon. Headless, a window not made yet and one made hidden look the
-//! same; only a compositor's trace (`WAYLAND_DEBUG=1`) tells them apart.
+//! Settings' window is made the first time it opens, not hidden at launch (`windows::closed`).
+//! Headless the two look the same: `open_events.rs` tells them apart on the Mac, a compositor's
+//! trace (`WAYLAND_DEBUG=1`) on Linux.
 
 use std::path::Path;
 use std::process::Command;
