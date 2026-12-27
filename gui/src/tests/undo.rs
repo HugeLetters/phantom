@@ -504,6 +504,15 @@ fn an_undo_of_a_torrent_added_again_says_already_in_the_list() {
     // Others still say why they couldn't.
     let other = crate::model::undo_notices(&Err(refused(proto::CantUndo::NotKept)), &Default::default()).pop().expect("a notice");
     assert_eq!(other.short, "Couldn't undo the Remove");
+    // Of several with none back, the reason is the first's, and it alone is named (ADR 0008).
+    let torrents = vec![Named { id: 3, name: "Album".into() }, Named { id: 4, name: "Film".into() }];
+    for why in [proto::CantUndo::InList, proto::CantUndo::NotKept] {
+        let undo = Undoable { seq: 1, action: UndoAction::Remove, torrents: torrents.clone() };
+        let refused = client::Failure::Refused(proto::Refusal::Undo { undo, why });
+        let notice = crate::model::undo_notices(&Err(refused), &Default::default()).pop().expect("a notice");
+        let list = notice.more.expect("a list").plain();
+        assert!(list.starts_with("Album") && !list.contains("Film"), "{list}");
+    }
 }
 
 /// 1, on the app: the fake's torrent added again by hand (its info hash the same) while its Remove is

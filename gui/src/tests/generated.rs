@@ -988,23 +988,27 @@ impl ReferenceStateMachine for Screen {
                 rows.shown.front = Some(*which);
                 rows.undid = rows.removed.pop().map(|(press, entry)| {
                     let mut back: Vec<(TorrentId, Option<Link>)> = Vec::new();
-                    let (mut refused, mut places) = (0, 0);
+                    // Each refused, in order: whether another torrent has its files.
+                    let mut refusals = Vec::new();
                     for (id, link) in entry {
                         let listed = rows.rows.values().any(|l| l.is_some() && *l == link && !link.is_some_and(Link::is_file));
                         let place =
                             link.is_some_and(Link::is_file) && rows.rows.values().chain(back.iter().map(|(_, l)| l)).any(|l| *l == link);
                         match (listed, place) {
-                            (true, _) => refused += 1,
-                            (false, true) => {
-                                (refused, places) = (refused + 1, places + 1);
-                                rows.errors.push(Note::undo_refused(press));
-                            }
+                            (true, _) => refusals.push(false),
+                            (false, true) => refusals.push(true),
                             (false, false) => back.push((id, link)),
                         }
                     }
                     for (id, link) in &back {
                         rows.rows.insert(*id, *link);
                     }
+                    // None back: only the first's reason is told (ADR 0008).
+                    if back.is_empty() {
+                        refusals.truncate(1);
+                    }
+                    let (refused, places) = (refusals.len(), refusals.iter().filter(|p| **p).count());
+                    rows.errors.extend((0..places).map(|_| Note::undo_refused(press)));
                     let back: Vec<TorrentId> = back.into_iter().map(|(id, _)| id).collect();
                     if let Some(&last) = back.iter().max() {
                         rows.selected = Some(last);
@@ -1433,26 +1437,27 @@ impl StateMachineTest for Screen {
                     }
                     // The fake refuses a torrent added again, which the app tells as such, and one whose
                     // place another has, which it tells as an error (#371).
-                    Some((_, _, places)) => match places {
-                        0 => {
-                            assert_eq!(
+                    Some((_, _, places)) => {
+                        // The refusal for a taken place is an error notice, which `newest_told` skips: the
+                        // bar's newest line of all is it (#512).
+                        let newest = rt.state.bar.entries().last().map(|e| e.notice.clone()).expect("a notice");
+                        match places {
+                            0 => assert_eq!(
                                 short,
                                 client::display::undo::already_in_list(),
                                 "the status bar says it's in the list already: {short:?}"
-                            )
-                        }
-                        // The refusal for a taken place is an error notice, which `newest_told` skips: the
-                        // bar's newest line of all is it (#512).
-                        _ => {
-                            let newest = rt.state.bar.entries().last().map(|e| e.notice.clone()).expect("a notice");
-                            assert!(
-                                newest.short == client::display::undo::already_in_list()
-                                    || (newest.severity == Severity::Error && newest.short.as_str().starts_with("Couldn't undo the ")),
+                            ),
+                            _ => assert!(
+                                newest.severity == Severity::Error && newest.short.as_str().starts_with("Couldn't undo the "),
                                 "the status bar says why: {:?}",
                                 newest.short
-                            )
+                            ),
                         }
-                    },
+                        // The names lead the list: only the torrent the reason is about.
+                        let list = newest.more.expect("a list");
+                        let named = list.lines().take_while(|l| matches!(l, client::display::notice::Line::Name(_))).count();
+                        assert_eq!(named, 1, "one torrent is named: {}", list.plain());
+                    }
                     None => {}
                 }
             }
@@ -2542,6 +2547,44 @@ fn a_refused_undo_of_a_delete_names_the_delete() {
         Action::Undo(Which::Main),
     ];
     replay(setup, steps);
+}
+
+/// Removes all, adds `links`, removes them in one press, has `then` happen, and presses ⌘Z, with none
+/// of them able to come back.
+fn replay_an_undo_all_refused(links: [Link; 2], then: impl IntoIterator<Item = Action>) {
+    let setup = Setup {
+        add_frames: 0,
+        torrent_url_frames: 0,
+        default_destination: true,
+        details_frames: 107,
+        stale_frames: 107,
+        paused: false,
+        tight: false,
+    };
+    let removed = [Action::RemoveAll, Action::CloseWindow, Action::Reopen, Action::AddAll(links.to_vec()), Action::RemoveAll];
+    let (rows, _) = replay(setup, removed.into_iter().chain(then).chain([Action::Undo(Which::Main)]));
+    assert!(rows.undid.is_some_and(|(back, ..)| back.is_empty()), "none came back");
+}
+
+/// #1556, found by the generated test (cc 24aaa6e0): a magnet link added again and a file whose
+/// place another torrent has. "Already in the list" listed both under the first's reason.
+#[test]
+fn an_undo_of_several_all_refused_names_only_the_torrent_its_reason_is_about() {
+    let then = [Action::PasteMagnet(0), Action::AddAll(vec![Link::File(0), Link::File(0)])];
+    replay_an_undo_all_refused([Link::Magnet(0), Link::File(0)], then);
+}
+
+/// #1556: the same with the clash first, so the error and its Copy Magnet Link are the file's alone.
+#[test]
+fn an_undo_all_refused_with_a_clash_first_names_only_the_clashing_torrent() {
+    let then = [Action::PasteMagnet(0), Action::AddAll(vec![Link::File(0), Link::File(0)])];
+    replay_an_undo_all_refused([Link::File(0), Link::Magnet(0)], then);
+}
+
+/// #1556: two clashes are told as the first's alone.
+#[test]
+fn an_undo_of_two_clashes_names_only_the_first() {
+    replay_an_undo_all_refused([Link::File(0), Link::File(1)], [Action::AddAll(vec![Link::File(0), Link::File(1)])]);
 }
 
 /// #861, found by the generated test (cc c4757f8a): Use Existing's Check cancelled leaves the torrent

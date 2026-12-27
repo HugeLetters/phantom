@@ -1014,7 +1014,7 @@ pub(crate) fn refused_asked(s: &mut Phantom, mut seqs: Vec<u64>, failure: &clien
     s.bar.left(new);
 }
 
-/// A torrent of a selection's undo that didn't come back (#235): one added again since says so, short
+/// A torrent of an undo that didn't come back (#235): one added again since says so, short
 /// (nothing was touched); another, "Couldn't undo Delete of X", and why (more, in the popover).
 pub(crate) fn not_back_notice(not: &proto::NotBack) -> Notice {
     match display::undo::not_back_line(not) {
@@ -1037,7 +1037,7 @@ fn cant_undo(short: String, list: crate::notice::Listing, why: &proto::CantUndo,
 }
 
 /// What the status bar tells of an undo's answer: what came back (what of a selection didn't, the
-/// snapshot before it told), or why none could (more, in the popover); nothing when there was
+/// snapshot before it told), or why the first couldn't when none did (more, in the popover); nothing when there was
 /// nothing to undo.
 pub fn undo_notices(undone: &Result<proto::Undone, client::Failure>, undos: &Undos) -> Vec<Notice> {
     let did = |undo: &proto::Undoable| undos.did(undo.seq);
@@ -1050,23 +1050,14 @@ pub fn undo_notices(undone: &Result<proto::Undone, client::Failure>, undos: &Und
             vec![if undone.stayed.is_empty() { notice.brief() } else { notice }]
         }
         Err(client::Failure::Refused(proto::Refusal::NothingToUndo)) => Vec::new(),
-        // Added again by hand: nothing to bring back, and nothing touched.
-        Err(client::Failure::Refused(proto::Refusal::Undo { why: proto::CantUndo::InList, undo, .. })) => {
-            vec![
-                Notice::new(display::undo::already_in_list())
-                    .brief()
-                    .nothing_done()
-                    .with_listing(display::undo::undone_listing(undo, None)),
-            ]
-        }
-        Err(client::Failure::Refused(proto::Refusal::Undo { undo, why })) => {
-            let (short, list) = display::undo::cant_undo_line(undo, why);
-            let name = match &undo.torrents[..] {
-                [one] => Some(one.name.as_str()),
-                _ => None,
-            };
-            vec![cant_undo(short, list, why, name)]
-        }
+        // None came back. The reason is the first torrent's, so it alone is named, and the others are
+        // refused without a word (ADR 0008).
+        Err(client::Failure::Refused(proto::Refusal::Undo { undo, why })) => undo
+            .torrents
+            .first()
+            .map(|torrent| not_back_notice(&proto::NotBack { torrent: torrent.clone(), action: undo.action, why: why.clone() }))
+            .into_iter()
+            .collect(),
         Err(e) => vec![Notice::error(display::undo::undo_failed()).with_text(display::sentence(&format!("{e:#}")))],
     }
 }
