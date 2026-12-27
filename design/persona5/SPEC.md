@@ -355,7 +355,7 @@ and the list's foot rides on them.
     5 points) through both, rising to the right past both ends.
   - **Checkbox:** a grey box, a darker grey wipe if ticked, a muted label. No strike.
 
-### Pop-up button
+### Dropdown
 
 A button that opens a list (the user's picks, 2026-12-24 and 26;
 [`popup_button.rs`](../../gui/src/style/thieves/popup_button.rs)). Its list is a [menu](#floating).
