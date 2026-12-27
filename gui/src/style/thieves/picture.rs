@@ -480,6 +480,30 @@ mod tests {
         }
     }
 
+    /// A list's card stands clear of what points at its row from the left, whole or parted: the band's point and
+    /// nearly all of a shard, whichever way each is cut.
+    #[test]
+    fn a_card_stands_clear_of_its_rows_shard_and_its_bands_point() {
+        let area = |pts: &[[f32; 2]]| {
+            let next = pts.iter().cycle().skip(1);
+            pts.iter().zip(next).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f32>().abs() / 2.0
+        };
+        let (h, side) = (crate::ui::ROW_PIC + 2.0 * crate::ui::ROW_PAD, crate::ui::ROW_PIC);
+        for (i, card) in cards().enumerate() {
+            for open in [0.0, 1.0, 1.1] {
+                let [x, y] = card.moved_by(true, open);
+                let at = [super::super::highlight::GRID_ROOM + side / 2.0 - MID[0] + x, h / 2.0 - MID[1] + y];
+                let paper = moved(&card.half(&card.paper, true), at[0], at[1]);
+                let shard = super::super::highlight::shard(h, i as u32);
+                let under = clip_convex(&shard, &paper);
+                let hidden = if under.len() < 3 { 0.0 } else { area(&under) / area(&shard) };
+                assert!(hidden < 0.1, "card {i}, {open} open: {hidden} of {shard:?} under {paper:?}");
+                let point = super::super::highlight::band(300.0, h, i as u32, 0.0)[0];
+                assert!(ends(&paper, 0).0 > point[0] + 8.0, "card {i}, {open} open: {point:?} by {paper:?}");
+            }
+        }
+    }
+
     /// Apart, the halves don't meet: their edges stand off the cut on either side.
     #[test]
     fn parted_halves_stand_apart() {

@@ -19,6 +19,7 @@
 //!
 //! The rows of a list also step right at random (0–7 points), as the game's lists do. A table's step whole, their
 //! figures too, into the room it keeps empty at its right end; on a dialog a row's right end stays put.
+//! A grid's rows, which step nowhere, keep room for the shard at their left ends instead.
 //!
 //! What a row or an item draws stays inside its box, or its list's edges would cut it flat (the user,
 //! `131fadb7`: it mustn't look clipped), but for the slam's overshoot. On a panel the band's right end goes on
@@ -61,6 +62,8 @@ pub(super) const ROW_STEP: f32 = STEP + NUDGE;
 const FLOATS: [f32; 2] = [12.0, 9.5];
 /// How far past its place's ends a row that steps reaches: further than it ever steps, overshoot and all.
 const REACH: f32 = ROW_STEP + 5.0;
+/// How far in from its left edge a row of a grid starts, at rest too: clear of its shard and its band's point.
+pub(super) const GRID_ROOM: f32 = 22.0;
 /// How far inside the row's left edge the band's wedge has its point, and how far inside its right edge, or
 /// the end of its room there, the band and its sliver end at rest.
 const WEDGE: f32 = 4.0;
@@ -97,7 +100,7 @@ fn step(i: usize) -> f32 {
 /// Where a row's or an item's band goes: its wedge's point at `left` at its leftmost, its right end `right` past the
 /// box's right edge; and nothing of it is drawn past `room`, left of the box's left edge and right of its right.
 #[derive(Clone, Copy)]
-struct Reach {
+pub(super) struct Reach {
     left: f32,
     right: f32,
     room: [f32; 2],
@@ -105,7 +108,7 @@ struct Reach {
 
 impl Reach {
     /// In a list, whose edges cut what's drawn past them but for `out` points at the right: inside the box at the left.
-    fn within(out: f32) -> Reach {
+    pub(super) fn within(out: f32) -> Reach {
         Reach { left: WEDGE, right: out - EDGE, room: [0.0, out - 1.0] }
     }
 
@@ -319,7 +322,7 @@ fn nose(seed: u32) -> [f32; 2] {
 /// its right end, slanted
 /// back by 6–11 points at its foot, so it still covers what sits at the row's right end (the last column's
 /// text, a folder row's ›), which takes the band's ink. The band's small tilt keeps both whole.
-fn band(w: f32, h: f32, seed: u32, reach: Reach) -> [[f32; 2]; 5] {
+pub(super) fn band(w: f32, h: f32, seed: u32, reach: Reach) -> [[f32; 2]; 5] {
     let (left, right) = (reach.left, w + reach.right);
     let (lean, [dx, dy]) = (band_lean(seed), nose(seed));
     [
@@ -342,7 +345,7 @@ fn sliver(w: f32, h: f32, t: f32, seed: u32, reach: Reach) -> Vec<[f32; 2]> {
 }
 
 /// A shard pointing at a row from its left, `h` tall: its leftmost point is a point inside the row.
-fn shard(h: f32, seed: u32) -> Vec<[f32; 2]> {
+pub(super) fn shard(h: f32, seed: u32) -> Vec<[f32; 2]> {
     let shard = blade(10.0, h - 16.0, 3.2, seed);
     let left = shard.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
     moved(&shard, 1.0 - left, 8.0)
@@ -480,8 +483,10 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
             let place = place.child(behind).child(end(&s.left)).child(wiring.attach(content));
             if table { place.child(end(&s.right)) } else { place }
         }
-        Shape::Row | Shape::Item => content.child(behind),
-        // The indicator slides between the segments as Phantom's does.
+        // A grid's row can't step, or it would reach over the next column. So the room its shard and its band's point show
+        // in is there at rest too.
+        Shape::Row => content.pl(GRID_ROOM).child(behind),
+        Shape::Item => content.child(behind), // The indicator slides between the segments as Phantom's does.
         Shape::Segment if h.indicator => content.token_motion(ui.tokens().motion.control).child(behind),
         Shape::Segment => content.child(behind),
         // As large as its plate already.
