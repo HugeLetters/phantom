@@ -43,15 +43,12 @@ impl Style for Rimmed {
     fn name(&self) -> &'static str {
         "Rimmed"
     }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&PHANTOM)
-    }
     fn settings(&self) -> &'static [Setting] {
         PHANTOM.settings()
     }
-    fn build(&self, settings: &Values) -> Built {
-        let mut built = PHANTOM.build(settings);
-        built.blocks.backdrop = Some(Backdrop { draw: std::rc::Rc::new(rim), exit: None, draws_tips: false, header_lines: true });
+    fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
+        let mut built = PHANTOM.build(settings, parent);
+        built.blocks.backdrop = Backdrop { draw: std::rc::Rc::new(rim), exit: None, draws_tips: false, header_lines: true };
         built
     }
 }
@@ -175,14 +172,11 @@ impl Style for Roomy {
     fn name(&self) -> &'static str {
         "Roomy"
     }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&PHANTOM)
-    }
     fn settings(&self) -> &'static [Setting] {
         PHANTOM.settings()
     }
-    fn build(&self, settings: &Values) -> Built {
-        let mut built = PHANTOM.build(settings);
+    fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
+        let mut built = PHANTOM.build(settings, parent);
         built.spacing.card_rows = CardRows::Gap(CARD_GAP);
         built.spacing.divider = DIVIDER;
         built.spacing.under_toolbar = UNDER_TOOLBAR;
@@ -264,14 +258,11 @@ impl Style for Hanging {
     fn name(&self) -> &'static str {
         "Hanging"
     }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&PHANTOM)
-    }
     fn settings(&self) -> &'static [Setting] {
         PHANTOM.settings()
     }
-    fn build(&self, settings: &Values) -> Built {
-        let mut built = RIMMED.build(settings);
+    fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
+        let mut built = RIMMED.build(settings, parent);
         built.spacing.card_rows = CardRows::Gap(CARD_GAP);
         built.spacing.under_head = Some(UNDER);
         built

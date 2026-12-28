@@ -1,4 +1,4 @@
-//! Phantom, the default style: complete, and the end of every style's parent chain. Its tokens
+//! Phantom, the default style: complete, and what every other style builds on ([`built`]). Its tokens
 //! are rune-kit's neutral kit, light or dark as its Tone says, recolored by its Colors (`colors`);
 //! its blocks are the building blocks as `ui` writes them, with its own icons; its App icon is the
 //! bundle's own, or drawn with a Tile color (`app_icon`).
@@ -16,8 +16,8 @@ use super::Look;
 use super::icon::GhostColors;
 use super::setting::{Choice, Kind, Resolved, Section, Setting, Show, Value, Values};
 use super::theme::Appearance;
-use super::{Built, Colors, Motion, PaneMotion, Spacing, Style, ThemeHalf};
-use crate::ui::{Icon, Pace};
+use super::{Built, Colors, Motion, PaneMotion, Parent, Screens, Spacing, Style, ThemeHalf};
+use crate::ui::{Blocks, Pace};
 
 /// The details pane slides up from the status bar, and back down.
 pub const PANE_MOTION: PaneMotion = PaneMotion { enter: Pace::Timed(0.18), leave: Pace::Timed(0.18), lean: 0.0, under: 0.0 };
@@ -113,15 +113,12 @@ impl Style for Phantom {
         "Phantom"
     }
 
-    fn parent(&self) -> Option<&'static dyn Style> {
-        None
-    }
-
     fn settings(&self) -> &'static [Setting] {
         &SETTINGS
     }
 
-    fn build(&self, settings: &Values) -> Built {
+    /// It's whole by itself, and builds on nothing.
+    fn build(&self, settings: &Values, _: Parent) -> Built {
         let dark = settings.get(TONE) == Some(Value::Choice("dark"));
         let mut tokens = Kit::neutral(dark);
         tokens.radius = radius(settings.get(CORNERS));
@@ -131,8 +128,8 @@ impl Style for Phantom {
             grounds: Default::default(),
             spacing: Spacing::phantom(),
             tokens,
-            blocks: Default::default(),
-            screens: Default::default(),
+            blocks: Blocks::phantom(icons::icon),
+            screens: Screens::phantom(),
             app_icon: "phantom",
             motion: motion(settings.get(MOTION)),
             // It has nothing that never stops.
@@ -155,16 +152,16 @@ impl Style for Phantom {
     }
 }
 
-/// How Phantom draws `icon`: every one.
-pub fn icon(icon: Icon) -> &'static rune::Icon {
-    icons::icon(icon)
-}
-
 /// Phantom in the Tone `dark` says.
 pub fn theme_half(dark: bool) -> ThemeHalf {
     let mut settings = Values::defaults(&SETTINGS);
     settings.set(TONE, Value::Choice(if dark { "dark" } else { "light" }));
     ThemeHalf { style: &PHANTOM, settings }
+}
+
+/// What the other styles build on ([`Parent`]): Phantom at its defaults, in the Tone `dark` says.
+pub fn built(dark: bool) -> Built {
+    PHANTOM.build(&theme_half(dark).settings, built)
 }
 
 /// [`theme_half`], resolved.

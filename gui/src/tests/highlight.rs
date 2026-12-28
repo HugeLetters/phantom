@@ -89,9 +89,7 @@ fn window(style: &'static dyn Style, case: (Shape, Ground, Place)) -> Runtime<Wi
 
 /// Whether `style` draws the Highlight itself, or leaves it to Phantom's.
 fn draws_its_own(style: &'static dyn Style) -> bool {
-    std::iter::successors(Some(style), |s| s.parent())
-        .take_while(|s| s.id() != "phantom")
-        .any(|s| s.build(&crate::style::setting::Values::defaults(s.settings())).blocks.highlight.is_some())
+    crate::style::tests::draws_its_own(style, |blocks| &blocks.highlight)
 }
 
 fn every_style() -> impl Iterator<Item = &'static dyn Style> {
@@ -245,9 +243,7 @@ fn in_every_style_a_tab_bar_picks_on_a_click_and_on_the_arrows() {
 
 /// Whether `style` draws the tab bar itself, or leaves it to Phantom's.
 fn draws_its_own_tabs(style: &'static dyn Style) -> bool {
-    std::iter::successors(Some(style), |s| s.parent())
-        .take_while(|s| s.id() != "phantom")
-        .any(|s| s.build(&crate::style::setting::Values::defaults(s.settings())).blocks.tab_bar.is_some())
+    crate::style::tests::draws_its_own(style, |blocks| &blocks.tab_bar)
 }
 
 /// In a style that draws its own tab bar, the tab shown draws no hover: the pointer on it changes

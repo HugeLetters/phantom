@@ -866,8 +866,7 @@ fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Ap
     let looks = s.looks();
     let active = looks.theme();
     let colors = |half: Appearance, theme: &Theme| {
-        let look = theme.get(half);
-        let c = look.style.build(&look.settings).tokens.c;
+        let c = theme.get(half).build().tokens.c;
         (c.page, c.text_base, c.bg_accent)
     };
     let mut rows = vec![active_row(active, sheet, ui, &colors)];
@@ -1107,7 +1106,7 @@ fn art<'a>(icon: &'a AppIcon, id: &'a str, half: Appearance) -> Art<'a> {
 /// Light look and Dark one, as the themes' own chips draw them, so they follow its colors.
 fn chip_faces(theme: &Theme) -> [(rune::Color, rune::Color); 2] {
     Appearance::BOTH.map(|a| {
-        let c = theme.get(a).style.build(&theme.get(a).settings).tokens.c;
+        let c = theme.get(a).build().tokens.c;
         (c.page, c.text_base)
     })
 }

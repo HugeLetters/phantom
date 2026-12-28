@@ -10,9 +10,8 @@ use super::lengths::{Altered, scene, shown};
 use crate::model::Phantom;
 use crate::scenes::{MAIN, SETTINGS};
 use crate::style::phantom::PHANTOM;
-use crate::style::setting::Values;
 use crate::style::thieves::THIEVES;
-use crate::style::{Built, Style};
+use crate::style::{Built, Style, ThemeHalf};
 use crate::ui::wiring::WIRED;
 use crate::ui::{
     Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, PictureData, ScrimData, Size, StatusData, StatusDot, Surface, Ui,
@@ -22,15 +21,15 @@ use crate::ui::{
 /// however a style's slot wires what it draws.
 #[test]
 fn a_style_neednt_know_which_buttons_take_no_focus() {
-    static LEFT: Altered = Altered(|b| b.blocks.button = Some(Rc::new(|_: &Ui, _: &ButtonData, _: &ButtonWiring| el().size(12.0, 12.0))));
+    static LEFT: Altered = Altered(|b| b.blocks.button = Rc::new(|_: &Ui, _: &ButtonData, _: &ButtonWiring| el().size(12.0, 12.0)));
     static ATTACHED: Altered =
-        Altered(|b| b.blocks.button = Some(Rc::new(|_: &Ui, _: &ButtonData, wiring: &ButtonWiring| wiring.attach(el().size(12.0, 12.0)))));
+        Altered(|b| b.blocks.button = Rc::new(|_: &Ui, _: &ButtonData, wiring: &ButtonWiring| wiring.attach(el().size(12.0, 12.0))));
     static KITS: Altered = Altered(|b| {
         let draw = |ui: &Ui, b: &ButtonData, wiring: &ButtonWiring| {
             let button = rune_kit::Button::new("·").disabled(b.flags.disabled).on_press(wiring.on_press::<Phantom>());
             wiring.hand_over(button.build(ui.tokens()))
         };
-        b.blocks.button = Some(Rc::new(draw));
+        b.blocks.button = Rc::new(draw);
     });
     let looks: [(&str, &'static dyn Style); 4] = [("phantom", &PHANTOM), ("left", &LEFT), ("attached", &ATTACHED), ("a kit's", &KITS)];
     for (how, style) in looks {
@@ -71,8 +70,8 @@ fn a_style_is_told_the_sizes_a_place_keeps() {
             };
             wiring.attach(el().size(size[0], size[1]))
         };
-        b.blocks.button = Some(Rc::new(button));
-        b.blocks.picture = Some(Rc::new(|_: &Ui, d: &PictureData| el().size(d.side.unwrap_or(24.0), d.side.unwrap_or(24.0))));
+        b.blocks.button = Rc::new(button);
+        b.blocks.picture = Rc::new(|_: &Ui, d: &PictureData| el().size(d.side.unwrap_or(24.0), d.side.unwrap_or(24.0)));
     });
     let toggles = |style| {
         let rt = shown(main_window(scene(MAIN, "demo"), style));
@@ -101,7 +100,7 @@ fn a_style_is_told_the_sizes_a_place_keeps() {
 fn a_style_neednt_know_what_the_scrim_is_found_by() {
     static PLAIN: Altered = Altered(|b| {
         let scrim = |_: &Ui, _: &ScrimData| el().fill(Color::BLACK);
-        b.blocks.surface = Some(Surface { scrim: Rc::new(scrim), ..Surface::phantom() });
+        b.blocks.surface = Surface { scrim: Rc::new(scrim), ..Surface::phantom() };
     });
     for style in [&PHANTOM as &'static dyn Style, &PLAIN] {
         let rt = shown(main_window(scene(MAIN, "clash"), style));
@@ -126,8 +125,8 @@ fn the_bar_makes_room_for_the_mark_a_style_draws() {
         };
         StatusDot { draw: Rc::new(draw), width }
     }
-    static NARROW: Altered = Altered(|b| b.blocks.status_dot = Some(wide(7.0)));
-    static WIDE: Altered = Altered(|b| b.blocks.status_dot = Some(wide(67.0)));
+    static NARROW: Altered = Altered(|b| b.blocks.status_dot = wide(7.0));
+    static WIDE: Altered = Altered(|b| b.blocks.status_dot = wide(67.0));
     // The narrowest bar that shows the totals beside its notice.
     let least = |style| {
         let mut rt = shown(main_window(scene(MAIN, "clashes"), style));
@@ -161,10 +160,10 @@ fn a_popovers_tail_points_where_its_told() {
             };
             draw(ui, &BackdropData { backing, ..*d }, el)
         };
-        b.blocks.backdrop = Some(Backdrop { draw: Rc::new(draw), ..own });
+        b.blocks.backdrop = Backdrop { draw: Rc::new(draw), ..own };
     }
     static PLAIN: Altered = Altered(|b| moved(b, Backdrop::phantom()));
-    static TORN: Altered = Altered(|b| moved(b, THIEVES.build(&Values::defaults(THIEVES.settings())).blocks.backdrop.expect("its own")));
+    static TORN: Altered = Altered(|b| moved(b, ThemeHalf::defaults(&THIEVES).build().blocks.backdrop));
     for (style, name) in [(&PLAIN as &'static dyn Style, "phantom"), (&TORN, "thieves")] {
         let picture = |by: f32| {
             TAIL.set(by);

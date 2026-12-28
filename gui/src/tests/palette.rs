@@ -553,7 +553,7 @@ fn each_screen_shown_registers_its_commands() {
 fn a_screen_that_registers_no_command_offers_none() {
     use crate::commands::{OnFiles, on_files};
     use crate::style::setting::{Setting, Values};
-    use crate::style::{Built, ScreenOverrides, Style, ThemeHalf};
+    use crate::style::{Built, Parent, Screens, Style, ThemeHalf};
 
     struct NoFiles;
     impl Style for NoFiles {
@@ -563,30 +563,14 @@ fn a_screen_that_registers_no_command_offers_none() {
         fn name(&self) -> &'static str {
             "No files"
         }
-        fn parent(&self) -> Option<&'static dyn Style> {
-            Some(&crate::style::phantom::PHANTOM)
-        }
         fn settings(&self) -> &'static [Setting] {
             &[]
         }
-        fn build(&self, _: &Values) -> Built {
+        fn build(&self, _: &Values, parent: Parent) -> Built {
             let details: crate::style::DetailsScreen =
                 std::rc::Rc::new(|_: &Phantom, _: &crate::ui::Ui, _: &proto::TorrentInfo, _| rune::el());
-            let tokens = rune_kit::Kit::neutral(true);
-            Built {
-                grounds: Default::default(),
-                colors: crate::style::Colors::of(&tokens),
-                spacing: crate::style::Spacing::phantom(),
-                tokens,
-                blocks: Default::default(),
-                screens: ScreenOverrides { details: Some(details), ..Default::default() },
-                app_icon: "phantom",
-                motion: Default::default(),
-                power_saving: Default::default(),
-                pane_motion: crate::style::phantom::PANE_MOTION,
-                row_motion: Default::default(),
-                resolved: Default::default(),
-            }
+            let parent = parent(true);
+            Built { screens: Screens { details, ..parent.screens }, ..parent }
         }
     }
     static NO_FILES: NoFiles = NoFiles;

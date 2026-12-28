@@ -114,7 +114,7 @@ fn meets(at: &str, style: &'static dyn Style, seen: &[Seen], up: bool) {
         assert!(s.pane.is_none_or(|top| (top - s.foot).abs() < 0.01), "{at}, frame {i}: {s:?} of {feet:?}");
     }
     let last = *feet.last().expect("frames");
-    let enter = style.build(&Values::defaults(style.settings())).pane_motion.enter;
+    let enter = crate::style::ThemeHalf::defaults(style).build().pane_motion.enter;
     let slaps = matches!(enter, Pace::Spring(spring) if spring.zeta < 1.0);
     let past = if slaps && up { 8.0 } else { 0.0 };
     let least = feet.iter().copied().fold(f32::MAX, f32::min);
@@ -258,14 +258,11 @@ fn a_spring_and_a_timed_way_take_over_from_each_other() {
         fn name(&self) -> &'static str {
             "Mixed"
         }
-        fn parent(&self) -> Option<&'static dyn Style> {
-            Some(&PHANTOM)
-        }
         fn settings(&self) -> &'static [Setting] {
             PHANTOM.settings()
         }
-        fn build(&self, settings: &Values) -> Built {
-            Built { pane_motion: self.0, ..PHANTOM.build(settings) }
+        fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
+            Built { pane_motion: self.0, ..PHANTOM.build(settings, parent) }
         }
     }
     const SPRING: Pace = Pace::Spring(Spring { omega: 27.0, zeta: 0.78 });

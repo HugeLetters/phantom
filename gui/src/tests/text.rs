@@ -15,7 +15,7 @@ use crate::scenes::{MAIN, SETTINGS};
 use crate::style::setting::{Setting, Values};
 use crate::style::thieves::fonts;
 use crate::style::{Built, Style, phantom::PHANTOM};
-use crate::ui::{BlockOverrides, Cut, Ground, Plain, Role, Text, TextData, TextSize, TextSlot, Tone, Ui};
+use crate::ui::{Cut, Ground, Plain, Role, Text, TextData, TextSize, TextSlot, Tone, Ui};
 
 /// Phantom, its texts in cut-out letters.
 struct CutOut;
@@ -29,20 +29,19 @@ impl Style for CutOut {
     fn name(&self) -> &'static str {
         "Cut out"
     }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&PHANTOM)
-    }
     fn settings(&self) -> &'static [Setting] {
         PHANTOM.settings()
     }
-    fn build(&self, settings: &Values) -> Built {
+    fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
         let text = TextSlot {
             draw: Rc::new(draw),
             measure: Rc::new(|ui, d, shown, wrap| lay(ui, d, shown, wrap).1),
             plain: Rc::new(plain),
             whole_titles: false,
         };
-        Built { blocks: BlockOverrides { text: Some(text), ..Default::default() }, ..PHANTOM.build(settings) }
+        let mut built = PHANTOM.build(settings, parent);
+        built.blocks.text = text;
+        built
     }
 }
 
@@ -187,15 +186,12 @@ impl Style for Noting {
     fn name(&self) -> &'static str {
         CUT_OUT.name()
     }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        CUT_OUT.parent()
-    }
     fn settings(&self) -> &'static [Setting] {
         CUT_OUT.settings()
     }
-    fn build(&self, settings: &Values) -> Built {
-        let mut built = CUT_OUT.build(settings);
-        let slot = built.blocks.text.as_mut().expect("it draws its texts");
+    fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
+        let mut built = CUT_OUT.build(settings, parent);
+        let slot = &mut built.blocks.text;
         let (draws, asked) = (slot.draw.clone(), self.0);
         slot.draw = Rc::new(move |ui, d, shown| {
             let said = match (d.tone == Tone::Muted, d.quiet) {

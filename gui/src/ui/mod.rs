@@ -57,9 +57,7 @@ use rune_kit::Kit;
 use crate::style::{Colors, Motion, PaneMotion, PowerSaving, RowMotion, Spacing};
 
 pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
-#[cfg(test)]
-pub use blocks::ProgressBar;
-pub use blocks::{BlockOverrides, Blocks};
+pub use blocks::Blocks;
 #[cfg(test)]
 pub use button::phantom as button_phantom;
 pub use button::{Button, ButtonData, Emphasis, Size};

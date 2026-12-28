@@ -2,11 +2,10 @@
 //! ([`Look`]), the current theme with its two resolved looks (`theme`), and the saved Look
 //! Themes (`saved`).
 //!
-//! Given a style half's settings, a style builds its tokens, the blocks and screens it draws
-//! itself, and its App icon ([`Built`]). [`Look::build`] resolves that into a look the views draw
-//! with: each block and screen whole from the first style along style → parent → Phantom that
-//! draws it, so a partial style still draws everything. A style declares nothing about the
-//! Appearance; which style half each Appearance shows is the theme's.
+//! Given a style half's settings and the look it builds on ([`Parent`]), a style builds a whole look of
+//! its own ([`Built`]): tokens, blocks, screens and App icon, each its own or left as the parent has it, so
+//! a partial style still draws everything. The parent is the app's to hand in ([`ThemeHalf::build`]):
+//! Phantom. A style declares nothing about the Appearance; which style half each Appearance shows is the theme's.
 //!
 //! Styles are built in: [`styles`] lists them, and `gui.json` names them by [`Style::id`].
 //!
@@ -34,7 +33,7 @@ use rune_kit::Kit;
 
 use crate::model::Phantom;
 use crate::platform::power::State;
-use crate::ui::{BlockOverrides, Blocks, Grounds, Pace, Tokens, Ui};
+use crate::ui::{Blocks, Grounds, Pace, Tokens, Ui};
 pub use colors::Colors;
 use icon::GhostColors;
 use setting::{Resolved, Setting, Values};
@@ -47,14 +46,15 @@ pub trait Style: Sync {
     fn id(&self) -> &'static str;
     /// What Settings calls it.
     fn name(&self) -> &'static str;
-    /// The style whose blocks and screens it falls back to; only Phantom has none.
-    fn parent(&self) -> Option<&'static dyn Style>;
     /// What a person can set, which the generic settings screen shows.
     fn settings(&self) -> &'static [Setting];
     /// Its look with `settings`, which hold a value of its kind for each of
     /// [`settings`](Self::settings). The blocks and screens it draws are closures, which keep
     /// whatever they need of these settings and of what the style resolves from them.
-    fn build(&self, settings: &Values) -> Built;
+    ///
+    /// It builds on `parent`: what it doesn't set, it leaves as it is there (`..parent(true)`), and a slot that
+    /// draws some of its cases as the parent does keeps the parent's slot and calls it.
+    fn build(&self, settings: &Values, parent: Parent) -> Built;
     /// The App icons it draws from settings of their own (#417); most draw none.
     fn icons(&self) -> &'static [icon::StyleIcon] {
         &[]
@@ -72,7 +72,11 @@ pub trait Style: Sync {
     }
 }
 
-/// What a style builds from a style half's settings.
+/// The look a style builds on, whole, light or dark as the style asks. It comes from the app, so a style names no
+/// other. One that extends a style it knows calls that one's [`Style::build`] with the parent it was given.
+pub type Parent = fn(dark: bool) -> Built;
+
+/// What a style builds from a style half's settings: a whole look.
 pub struct Built {
     /// Every color, font, radius and timing its blocks draw with.
     pub tokens: Kit,
@@ -82,10 +86,9 @@ pub struct Built {
     pub grounds: Grounds,
     /// The room between and around things, and the fixed heights.
     pub spacing: Spacing,
-    /// The blocks it draws itself; the rest are its parent's.
-    pub blocks: BlockOverrides,
-    /// The screens it lays out itself, as a last resort; the rest are its parent's.
-    pub screens: ScreenOverrides,
+    pub blocks: Blocks,
+    /// A style lays out a screen of its own only as a last resort.
+    pub screens: Screens,
     /// The id of its App icon in the icons' manifest, which "Follow theme" shows.
     pub app_icon: &'static str,
     /// Whether the style moves, or follows the Mac's Reduce Motion.
@@ -186,15 +189,8 @@ pub type DetailsScreen = Rc<dyn Fn(&Phantom, &Ui, &TorrentInfo, crate::views::Pa
 /// third argument is the window's size, when known.
 pub type PaletteScreen = Rc<dyn Fn(&Phantom, &Ui, Option<(f32, f32)>, &mut Vec<El>)>;
 
-/// The screens one style lays out itself, built like its blocks; `None` is its parent's. A
-/// screen override shows the same data, or less, never something else.
-#[derive(Clone, Default)]
-pub struct ScreenOverrides {
-    pub details: Option<DetailsScreen>,
-    pub palette: Option<PaletteScreen>,
-}
-
-/// Every overridable screen, as a look lays it out.
+/// The screens a style may lay out itself, built like its blocks. One of its own shows the same data, or less,
+/// never something else.
 #[derive(Clone)]
 pub struct Screens {
     pub details: DetailsScreen,
@@ -205,10 +201,6 @@ impl Screens {
     /// The screens as `views` lays them out.
     fn phantom() -> Screens {
         Screens { details: Rc::new(crate::views::details_pane), palette: Rc::new(crate::views::palette::overlay) }
-    }
-
-    fn over(self, style: &ScreenOverrides) -> Screens {
-        Screens { details: style.details.clone().unwrap_or(self.details), palette: style.palette.clone().unwrap_or(self.palette) }
     }
 }
 
@@ -234,9 +226,14 @@ impl fmt::Debug for ThemeHalf {
 }
 
 impl ThemeHalf {
+    /// Its style's look with its settings, on Phantom's: every style's parent in this app.
+    pub fn build(&self) -> Built {
+        self.style.build(&self.settings, phantom::built)
+    }
+
     /// What its style works its settings out to be, for Settings: each color, and the warnings.
     pub fn resolved(&self) -> Resolved {
-        self.style.build(&self.settings).resolved
+        self.build().resolved
     }
 
     /// `style` at its defaults.
@@ -259,27 +256,17 @@ pub struct Look {
 }
 
 impl Look {
-    /// `look`, built by its style, its blocks and screens resolved through its parents to
-    /// Phantom's. A parent lends its blocks as it draws them at its defaults.
+    /// `look` as its style builds it.
     pub fn build(look: &ThemeHalf) -> Look {
-        let built = look.style.build(&look.settings);
-        let mut chain = vec![(built.blocks, built.screens)];
-        let mut parent = look.style.parent();
-        while let Some(style) = parent {
-            let lent = style.build(&Values::defaults(style.settings()));
-            chain.push((lent.blocks, lent.screens));
-            parent = style.parent();
-        }
-        let base = (Blocks::phantom(phantom::icon), Screens::phantom());
-        let (blocks, screens) = chain.iter().rev().fold(base, |(blocks, screens), (b, s)| (blocks.over(b), screens.over(s)));
+        let built = look.build();
         let ui = Ui::new(
             Tokens { kit: built.tokens, colors: built.colors },
             built.grounds,
             built.spacing,
-            blocks,
+            built.blocks,
             (built.motion, built.power_saving, built.pane_motion, built.row_motion),
         );
-        Look { style: look.style.id(), ui, screens, app_icon: built.app_icon, resolved: built.resolved }
+        Look { style: look.style.id(), ui, screens: built.screens, app_icon: built.app_icon, resolved: built.resolved }
     }
 }
 

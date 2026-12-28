@@ -24,16 +24,13 @@ import os, re, subprocess, sys
 
 # file -> {refused name: what ends it}. Never add to it: see the message at the end.
 ALLOWED = {
-    "gui/src/style/standin.rs": {"PHANTOM": "B10", "phantom": "B10"},
     "gui/src/style/thieves/float.rs": {"window_layout": "B5"},
-    "gui/src/style/thieves/mod.rs": {"PHANTOM": "B10", "phantom": "B10"},
     "gui/src/style/thieves/progress.rs": {"proto": "A5"},
     "gui/src/style/thieves/speed.rs": {"phantom": "A6"},
     "gui/src/style/thieves/tabs.rs": {"Place": "B4"},
     "gui/src/style/thieves/warning.rs": {"phantom": "A6"},
     "gui/src/ui/backdrop.rs": {"phantom": "step 8"},
     "gui/src/ui/blocks.rs": {
-        "machine": "step 8",
         "phantom": "step 8",
         "phantom_band": "step 8",
         "phantom_dot": "step 8",
