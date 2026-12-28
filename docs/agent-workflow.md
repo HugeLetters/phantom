@@ -110,7 +110,7 @@
       (`scripts/without-mac.sh`), skips the macOS job (the user, 2026-12-27): the Linux job runs the
       same tests, and master's CI runs them on a Mac after the merge. Before such a PR
       merges, run the tests it adds or edits once on our own Mac, by name (`PHANTOM_HEAVY_WHERE=mac
-      scripts/heavy.sh cargo nextest run -p gui -E 'test(name)'`), and say so in the PR (the user, 2026-12-28:
+      scripts/heavy.sh 1800 cargo nextest run -p gui -E 'test(name)'`), and say so in the PR (the user, 2026-12-28:
       #1623's test failed only on a Mac, and nobody saw it for hours). Any other PR waits for it: don't
       merge on a red macOS job, and if it gets no runner (cancelled with no steps run), rerun it until
       it does. A run on our own Mac doesn't count for the merge.
