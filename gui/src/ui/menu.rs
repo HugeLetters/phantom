@@ -445,7 +445,7 @@ impl Ui {
             let row = of(item).build_menu_item(key.to_owned(), checked == Some(true));
             row.h(ROW).pl(ENDS[0]).pr(ENDS[1])
         };
-        let lit = |key: &str| self.highlight(key, Shape::Item, Place::Menu).index(i).room(self.spacing.menu_bleed).lit_by_focus();
+        let lit = |key: &str| self.highlight(key, Shape::Item, Place::Menu).index(i).over_edge(self.spacing.menu_bleed).lit_by_focus();
         match entry {
             Entry::Separator => el(),
             Entry::Choice { id, .. } => {

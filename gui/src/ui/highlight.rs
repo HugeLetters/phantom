@@ -113,6 +113,9 @@ pub struct HighlightData<'a> {
     /// pointer's reach, stays as the screen laid it out. 0 where the list's edges cut what's drawn
     /// past them.
     pub room: f32,
+    /// The list's rows end at the edge of the float they're on, and `room` is what's past that edge (a menu's): a
+    /// style may draw out over it. Elsewhere the room is inside what the list is on, but for a few points at most.
+    pub over_edge: bool,
     /// A segment's selection is drawn by an indicator sliding between the segments, a sibling of
     /// theirs: the segments draw no selection of their own.
     pub slides: bool,
@@ -279,6 +282,7 @@ pub struct HighlightBuilder<'u> {
     index: Option<usize>,
     bleed: f32,
     room: f32,
+    over_edge: bool,
     slides: bool,
     indicator: bool,
     selected: bool,
@@ -312,6 +316,12 @@ impl<'u> HighlightBuilder<'u> {
     /// How far past its box's edges a style may draw ([`HighlightData::room`]).
     pub fn room(mut self, room: f32) -> Self {
         self.room = room;
+        self
+    }
+    /// The row ends at its float's edge, and a style may draw `room` points out over it ([`HighlightData::over_edge`]);
+    /// 0 where the look leaves none.
+    pub fn over_edge(mut self, room: f32) -> Self {
+        (self.room, self.over_edge) = (room, room > 0.0);
         self
     }
     /// Its group's selection is an indicator sliding between the segments.
@@ -441,6 +451,7 @@ impl<'u> HighlightBuilder<'u> {
             index: self.index,
             bleed: self.bleed,
             room: self.room,
+            over_edge: self.over_edge,
             slides: self.slides,
             indicator: self.indicator,
             flags,
@@ -465,6 +476,7 @@ impl Ui {
             index: None,
             bleed: 0.0,
             room: 0.0,
+            over_edge: false,
             slides: false,
             indicator: false,
             selected: false,

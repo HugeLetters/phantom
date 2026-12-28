@@ -619,3 +619,44 @@ fn the_file_asked_about_lies_whole_on_its_band() {
         assert!(bare.is_empty(), "file {current}: nothing drawn {bare:?} points from its first letter");
     }
 }
+
+/// An item of a list on a float, chosen, with `room` past its ends, `over_edge` of its float or inside it: how far left
+/// of the item its band starts.
+fn band_starts_before(room: f32, over_edge: bool) -> f32 {
+    struct Float {
+        ui: Ui,
+        locals: Locals,
+        room: f32,
+        over_edge: bool,
+    }
+    let view = |s: &Float, _: &mut rune::Cx<Float>| {
+        s.locals.begin();
+        let ui = s.ui.in_window(&s.locals).on(Ground::Raised).into_owned();
+        let item = ui.highlight("item", Shape::Item, Place::Palette).index(0).selected(true);
+        let item = if s.over_edge { item.over_edge(s.room) } else { item.room(s.room) };
+        let item = item.build(|_| row().size(300.0, 28.0));
+        el().key("root").w_full().h_full().child(item.absolute(60.0, 20.0))
+    };
+    let state = Float { ui: ui(&THIEVES), locals: Locals::default(), room, over_edge };
+    let mut rt = Runtime::new(state, view, (420.0, 70.0), Env { system_dark: true, scale: 2.0 });
+    rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+    rt.set_system_reduced_motion(true);
+    settle(&mut rt);
+    let shot = rt.capture_subtree_pixels("root").expect("the window draws on the CPU");
+    let (across, pixels) = (shot.size().0 as usize, shot.rgba());
+    let drawn = |x: &usize| (0..shot.size().1 as usize).any(|y| pixels[(y * across + x) * 4 + 3] > 128);
+    60.0 - (0..across).find(drawn).expect("the band") as f32 / 2.0
+}
+
+/// More room beside a list's rows doesn't make them a menu's (#1552): only a list whose rows end at its float's edge has
+/// its band out over it.
+#[test]
+fn a_band_goes_over_the_edge_only_where_the_list_says_so() {
+    let palette = band_starts_before(17.0, false);
+    assert!((1.0..12.0).contains(&palette), "in the palette's room: {palette}");
+    for room in [19.0, 34.0, 50.0] {
+        assert_eq!(band_starts_before(room, false), palette, "with {room} points beside the rows");
+    }
+    let menu = band_starts_before(34.0, true);
+    assert!(menu > 14.0, "over a menu's edge: {menu}");
+}

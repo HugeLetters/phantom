@@ -114,11 +114,10 @@ impl Reach {
         Reach { left: WEDGE, right: out - EDGE, room: [0.0, out - 1.0] }
     }
 
-    /// In a list with `room` for all of the band past its ends (a menu's), out over them; in any other as
-    /// [`Reach::within`], with `out`.
-    fn of(room: f32, out: f32) -> Reach {
+    /// In a menu, out over its edge, into the `room` it leaves there.
+    fn over_edge(room: f32) -> Reach {
         let [left, right] = PAST;
-        if room > left { Reach { left: -left, right, room: [room; 2] } } else { Reach::within(out) }
+        Reach { left: -left, right, room: [room; 2] }
     }
 
     fn past(self) -> bool {
@@ -435,9 +434,13 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
     // A row in a list that gives it room past its edges: its content's first and last `bleed`
     // points are that room, and the drawing is about the box inside them.
     let side = if h.shape == Shape::Row { h.bleed.max(0.0) } else { 0.0 };
-    let reach = Reach::of(if in_list { h.room } else { 0.0 }, if ui.ground() == Ground::Panel { h.room.max(0.0) } else { 0.0 });
+    let reach = if h.over_edge {
+        Reach::over_edge(h.room)
+    } else {
+        Reach::within(if ui.ground() == Ground::Panel { h.room.max(0.0) } else { 0.0 })
+    };
     // On a float and on a dialog, where the words start near the left end, the drawing reaches past the item or the row,
-    // into the room its list leaves it there; a menu's band does by itself ([`Reach::of`]).
+    // into the room its list leaves it there; a menu's band does by itself ([`Reach::over_edge`]).
     let floats = in_list && ui.ground() != Ground::Panel && !reach.past();
     let past = |most: f32| if floats { h.room.clamp(0.0, most) } else { 0.0 };
     let [left, right] = FLOATS.map(|most| side - past(most));
