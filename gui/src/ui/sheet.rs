@@ -217,10 +217,7 @@ impl Ui {
     /// How wide [`Ui::dropdown`]'s button is showing the longest of `options` whole: the
     /// button the look's style draws for each, measured.
     pub fn dropdown_width(&self, options: &[&str]) -> f32 {
-        let width = |value: &&str| {
-            let button = self.button("dropdown-width", value).opens(false).build();
-            rune::el::layout::intrinsic_width_with(&button, &mut |t, spans, font| rune::text::measure(t, spans, font, None).0)
-        };
+        let width = |value: &&str| natural_width(&self.button("dropdown-width", value).opens(false).build());
         options.iter().map(width).fold(0.0, f32::max).ceil()
     }
 
@@ -1005,8 +1002,13 @@ fn whole_in_view(key: String, row: El) -> El {
     })
 }
 
+/// How wide `el` is where nothing holds it narrower.
+pub(super) fn natural_width(el: &El) -> f32 {
+    rune::el::layout::intrinsic_width_with(el, &mut |t, spans, font| rune::text::measure(t, spans, font, None).0)
+}
+
 /// How wide the widest of `texts` is in `font`, on one line.
-fn widest(texts: &[&str], font: rune::TextStyle) -> f32 {
+pub(super) fn widest(texts: &[&str], font: rune::TextStyle) -> f32 {
     texts.iter().map(|t| rune::text::measure(t, &[], font, None).0).fold(0.0, f32::max).ceil()
 }
 
