@@ -137,7 +137,8 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
   black line, 6.5 to 9 points of the poster left at the window's sides. The list's top edge falls to the right, away
   from the toolbar's buttons. The two are torn from one sheet: the details' top is the other side of the list's foot,
   so the gap is as wide all along. Rows are cut along the bent foot, whose rim lies over them.
-- **Status bar:** a black band out to the window's sides and foot, its rim stepping up a third of the way along.
+- **Status bar:** a black band out to the window's sides and foot, its rim one unbroken line that falls gently
+  from left to right, with no step (the user, 2026-12-28).
 - **Settings' rows:** a black plate each in the same rim, cut on the slant, a little different for each.
 - **Rows under a head row** (Settings ▸ Appearance: the saved themes and Save as…'s line, under Current theme) have no
   plates (the user, 2026-12-26). They lie on one black field 26 points further in, that comes out from behind the head's

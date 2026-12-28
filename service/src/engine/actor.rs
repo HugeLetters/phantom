@@ -2012,9 +2012,14 @@ impl Actor {
     /// [`refresh_notes`] of files a read vouches for: each in `before` keeps what it was before that
     /// read, not what it is now (rules 6 and 10).
     pub(super) fn refresh_notes_from(&mut self, id: TorrentId, which: Notes, before: &notes::Before) -> bool {
-        let Some(torrent) = self.torrents.get(&id) else { return false };
+        self.try_refresh_notes(id, which, before).unwrap_or(false)
+    }
+
+    /// [`refresh_notes_from`], or none if the drive didn't say how the files are.
+    fn try_refresh_notes(&mut self, id: TorrentId, which: Notes, before: &notes::Before) -> Option<bool> {
+        let torrent = self.torrents.get(&id)?;
         if torrent.record.notes.is_empty() {
-            return false;
+            return Some(false);
         }
         let coarse = self.coarse;
         let record = &torrent.record;
@@ -2024,9 +2029,9 @@ impl Actor {
         let kept = drives::ask(&destination, move || {
             files::reachable(&at).is_none().then(|| (keep_notes_of(&mut notes, &paths, &at, coarse, which, &before), notes))
         });
-        let Ok(Some((true, notes))) = kept else { return false };
+        let (changed, notes) = kept.ok().flatten()?;
         self.torrents.get_mut(&id).expect("just found").record.notes = notes;
-        true
+        Some(changed)
     }
 
     /// Watches the torrents with info for files going missing: each destination one level deep,
@@ -2795,15 +2800,8 @@ impl Actor {
         if let Some(bad) = indices.iter().find(|&&i| !files.iter().any(|f| f.index == i)) {
             return Err(Failure::torrent(id, Refusal::NoFile { index: *bad }));
         }
-        // What librqbit wrote of the files is theirs as it left them, before any is set Off: rule 6 reads a
-        // file set Off that changed since it was noted, and these didn't change by hand.
-        let wrote = self.torrents[&id].written();
-        let set: BTreeSet<usize> = wrote.files.iter().copied().filter(|i| !priority.gets() && indices.contains(i)).collect();
-        if !set.is_empty() {
-            self.refresh_notes(id, Notes::Of(set.clone()));
-            if let Some(handle) = self.torrents[&id].lib.torrent() {
-                handle.kept(&wrote, &set);
-            }
+        if !priority.gets() {
+            self.note_set_off(id, indices);
         }
         let torrent = self.torrents.get_mut(&id).expect("just found");
         let was_off: BTreeSet<usize> = indices.iter().copied().filter(|i| !torrent.record.gets(*i)).collect();
