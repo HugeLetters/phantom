@@ -2888,6 +2888,9 @@ impl Actor {
             torrent.record.notes.remove(&i);
             torrent.record.stubs.remove(&i);
         }
+        // What came of them once they were gone was kept aside for the stub: the file at its own path hasn't got it,
+        // and the Check would count it as the file's (ADR 0014, #1634).
+        self.factory.storage().forget_parts(&torrent.record.info_hash, &dropped);
         // Its destination away, what it kept aside of their pieces, and what it had of them, was their stubs':
         // it goes with them, so the file is got at its own path once it's back, not missing there (rule 6: a
         // file set Normal again that isn't there is downloaded; rule 3: Missing files is for one it had). No

@@ -1189,3 +1189,108 @@ async fn a_quit_as_a_move_to_trash_runs_leaves_no_check() {
     assert_eq!((flagged, status), (false, Status::Seeding), "its let-go still flagged, and what the next start does");
     engine.stop().await;
 }
+
+/// A relay to the peer on local `port`: its port. Once a piece is asked for, which `asked` says, nothing more of the
+/// peer's gets through till `open`.
+async fn relay(port: u16, asked: Arc<AtomicBool>, open: Arc<tokio::sync::Notify>) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = relay.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut from, _)) = relay.accept().await {
+            let Ok(mut to) = TcpStream::connect(("127.0.0.1", port)).await else { continue };
+            let (asked, open) = (asked.clone(), open.clone());
+            tokio::spawn(async move {
+                let ((mut asks, mut gets), (mut gives, mut told)) = (from.split(), to.split());
+                let ask = async {
+                    let (mut all, mut buf) = (Vec::new(), [0; 4096]);
+                    while let Ok(n @ 1..) = asks.read(&mut buf).await {
+                        all.extend_from_slice(&buf[..n]);
+                        // BEP 3's request: its length, 13, then its id, 6. Said before the peer can answer.
+                        if all.windows(5).any(|w| w == [0, 0, 0, 13, 6]) {
+                            asked.store(true, Ordering::SeqCst);
+                        }
+                        if told.write_all(&buf[..n]).await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                let give = async {
+                    let mut buf = [0; 4096];
+                    while let Ok(n @ 1..) = gives.read(&mut buf).await {
+                        if asked.load(Ordering::SeqCst) {
+                            open.notified().await;
+                            open.notify_one();
+                        }
+                        if gets.write_all(&buf[..n]).await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                tokio::select! {
+                    () = ask => {}
+                    () = give => {}
+                }
+            });
+        }
+    });
+    at
+}
+
+/// ADR 0014: a trashed file has no kept-aside parts. A piece of `a.bin` on its way as a Move to Trash took the file
+/// comes aside; once the file's back it isn't in it, so a check doesn't count it, and a stopped torrent isn't Done over
+/// a file with a hole (#1634). Back by ⌘Z, or put back by hand and set Normal; resumed, it's got again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_piece_that_comes_as_its_file_goes_to_the_trash_isnt_had_once_the_file_is_back() {
+    async fn back(by_hand: bool) {
+        let dir = temp();
+        let (seeded, film) = (dir.path().join("seed/film"), dir.path().join("downloads/film"));
+        let whole = super::checks::bytes(4 * PIECE, 3);
+        // On disk but for its second piece; b.bin whole.
+        let half = [&whole[..PIECE], &vec![0; PIECE], &whole[2 * PIECE..]].concat();
+        for (folder, a) in [(&seeded, &whole), (&film, &half)] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("a.bin"), a).unwrap();
+            std::fs::write(folder.join("b.bin"), super::checks::bytes(2 * PIECE, 5)).unwrap();
+        }
+        let (_seeder, torrent, hash, port) = seed(dir.path(), &seeded, PIECE as u32).await;
+        let (asked, open) = (Arc::new(AtomicBool::new(false)), Arc::new(tokio::sync::Notify::new()));
+        let announce = tracker(relay(port, asked.clone(), open.clone()).await);
+        let info = torrent.windows(6).position(|w| w == b"4:info").unwrap();
+        let torrent = [format!("d8:announce{}:{announce}", announce.len()).as_bytes(), &torrent[info..]].concat();
+        let trash = super::super::trash::Gate::default();
+        let _opens = OpensTrash(trash.clone());
+        let engine = engine_factory(dir.path(), super::super::files::Factory::default(), trash.clone()).await;
+        let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
+        assert!(eventually(20, || asked.load(Ordering::SeqCst)).await, "the piece is asked for");
+        let a = index_of(&engine, id, "a.bin").await;
+        super::super::trash::hold(&trash, true);
+        let trashing = engine.sent(id, TorrentCommand::TrashFiles { files: vec![a] }).await;
+        held_at_the_gate(&trash).await;
+        open.notify_one();
+        let aside = move |x: &super::super::actor::Actor| x.factory.storage().torrent(&hash).slots.parts().bytes(a) == PIECE as u64;
+        until_actor(&engine, "the piece comes, aside", aside).await;
+        super::super::trash::hold(&trash, false);
+        trashing.await.unwrap();
+        engine.command(id, TorrentCommand::Pause).await.unwrap();
+        wait_for(&engine, id, Status::Done { reached: None }).await;
+        let path = film.join("a.bin");
+        if by_hand {
+            let went = std::fs::read_dir(dir.path().join("trash")).unwrap().next().unwrap().unwrap().path();
+            std::fs::rename(went, &path).unwrap();
+            engine.command(id, TorrentCommand::SetPriority { files: vec![a], priority: Priority::Normal }).await.unwrap();
+        } else {
+            engine.undo().await.unwrap();
+        }
+        until(&engine, id, |s| *s != Status::Checking).await;
+        settled(&engine).await;
+        assert!(std::fs::read(&path).unwrap() == half, "by hand {by_hand}: as it went");
+        assert_eq!(find(&engine, id).await.status, Status::Paused, "by hand {by_hand}: a.bin's second piece isn't in it");
+        engine.command(id, TorrentCommand::Resume).await.unwrap();
+        let got = eventually(20, || std::fs::read(&path).is_ok_and(|b| b == whole)).await;
+        assert!(got, "by hand {by_hand}: got again");
+        engine.stop().await;
+    }
+    tokio::join!(back(false), back(true));
+}

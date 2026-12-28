@@ -335,6 +335,12 @@ impl Storage {
         }
     }
 
+    /// What's kept aside of the files `files` (by index) of torrent `info_hash` goes.
+    pub(super) fn forget_parts(&self, info_hash: &str, files: &BTreeSet<usize>) {
+        let torrent = self.torrent(info_hash);
+        files.iter().for_each(|&index| torrent.slots.parts().forget(index));
+    }
+
     /// Opens the files `files` (by index) of torrent `info_hash` for writing, each as `granting` says it
     /// may be ([`Slots::grant`]), then those of `stubs` (each at its path) that are there: before the actor lets the
     /// torrent run. For one `slice`, going on from `so_far`: whether that's all of them. They stay open: the torrent
