@@ -55,7 +55,8 @@ impl Ui {
     /// and that's all; screen readers hear them whole.
     pub fn helped(&self, el: El, sentence: &Sentence) -> El {
         let shown = Shown::wrapped(sentence, self.k.ty.text_small, HELP_ROOM).text();
-        el.help(shown).description(sentence.as_str())
+        let text = el.label_ref().unwrap_or_default().to_owned();
+        super::text::tip(el, &text, &shown).description(sentence.as_str())
     }
 }
 

@@ -314,7 +314,7 @@ fn no_tooltip_of_the_app_escapes_it() {
     super::tap(&mut rt, "rows/1");
     super::settle(&mut rt);
     let main = every_one(&mut rt, crate::drawn);
-    assert!(main > 4, "the toolbar's and the pane's: {main}");
+    assert!(main > 3, "the toolbar's and the lists': {main}");
     let mut settings = super::settings::appearance_tab();
     settings.main.update(|s, _| {
         for half in [Appearance::Light, Appearance::Dark] {

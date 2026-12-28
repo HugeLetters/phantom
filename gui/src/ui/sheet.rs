@@ -343,7 +343,8 @@ impl Ui {
                 }
                 enter
             });
-        let button = button.max_w(max_w.unwrap_or(f32::MAX)).help(options.get(current).copied().unwrap_or_default());
+        let value = options.get(current).copied().unwrap_or_default();
+        let button = super::text::tip(button.max_w(max_w.unwrap_or(f32::MAX)), value, value).description(value);
         let entries = options
             .iter()
             .enumerate()
@@ -888,11 +889,11 @@ impl Ui {
             let chips = (!chips.is_empty()).then(|| row().gap(CHIPS_APART).children(chips).mt(NAME_CHIPS));
             let words = col().grow(1.0).shrink().min_w(0.0).child(name.a11y_hidden()).children(chips);
             let remove = remove.map(|remove| el().group_opacity(0.0, 1.0).child(remove));
-            row()
+            let row = row()
                 .key(body_key)
                 .role("button")
                 .label(action.to_owned())
-                .help(help.to_owned())
+                .description(help.to_owned())
                 .w_full()
                 .h(ROW_H)
                 .px(ROW_PAD)
@@ -902,7 +903,8 @@ impl Ui {
                 .hover_group()
                 .child(picture)
                 .child(words)
-                .children(remove)
+                .children(remove);
+            super::text::tip(row, label, help)
         };
         // A row of a list on a sheet: chosen whole while it's in use (a press does nothing then),
         // in use while either appearance shows it.

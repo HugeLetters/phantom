@@ -41,6 +41,13 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
   a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
   cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). A notice's list cuts a path or a link, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).
+- **A tooltip that only repeats a text shows only while the text is cut** (the user, 2026-12-27): nothing on hover
+  while all of it is on screen, all of it on hover while it's cut with "…" or clipped. One that says more shows always:
+  the path behind a name, a folder's whole path where the line has `~` or a drive glyph, a reason, what a button does,
+  a shortcut. No caller decides which: a text's tooltip is `Text::tip` (`whole_on_hover` for the text itself), and that
+  of an element holding one is `text::tip` (a dropdown, an App icon's row), which ask Rune whether it cut the text as
+  laid out. Enforced in both looks and every scene: `no_tooltip_of_the_main_window_repeats_a_text_that_is_whole` and
+  `no_tooltip_of_settings_repeats_a_text_that_is_whole` in `gui/src/tests/tooltips.rs`.
 - **A dropdown's list or a menu is as wide as its longest name** (with the tick and padding), whatever
   its button's width (the user). A name is cut only where the window itself hasn't the room: in the
   middle, the whole name on hover (`ui/menu.rs`; rune-kit's `Select` list is 160 pt whatever it

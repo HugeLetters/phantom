@@ -269,15 +269,16 @@ impl<'a> Text<'a> {
         match self.tip {
             None => drawn,
             // Where the room is a guess or unknown, its own box may still cut it.
-            Some(tip) if tip == whole && shown == whole => tip_while_cut(drawn, whole),
-            Some(tip) => drawn.help(tip),
+            Some(words) if shown == whole => tip(drawn, whole, &words),
+            Some(words) => drawn.help(words),
         }
     }
 }
 
-/// `el`, which shows a text, with `words` that only repeat it as its tooltip: while Rune cuts the text, as it's laid
-/// out, and no other time. A look may set a text in elements of its own; the first of them that Rune cuts tells.
-pub(super) fn tip_while_cut(el: El, words: &str) -> El {
+/// `el`, which shows `text`, with `words` as its tooltip. The rule for every tooltip (gui/GUIDELINES.md): words that
+/// only repeat the text show while Rune cuts it, as it's laid out, and no other time; any others show always. A look
+/// may set a text in elements of its own; the first of them that Rune cuts tells.
+pub(super) fn tip(el: El, text: &str, words: &str) -> El {
     fn cuts(el: &El) -> Option<String> {
         el.children.iter().enumerate().find_map(|(i, child)| {
             // As Rune names an element's place in its parent.
@@ -287,6 +288,9 @@ pub(super) fn tip_while_cut(el: El, words: &str) -> El {
                 None => cuts(child).map(|below| format!("{at}/{below}")),
             }
         })
+    }
+    if words != text {
+        return el.help(words);
     }
     match cuts(&el) {
         Some(at) => el.help_when_descendant_truncated(at, words, None),

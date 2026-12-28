@@ -119,7 +119,7 @@ fn dress(looks: &Rc<RefCell<Looks>>, style: &'static dyn Style) {
 }
 
 /// Makes a scene's window, as its setter has it, in a style.
-type Open<W> = fn(fn(&mut W), &'static dyn Style) -> Runtime<W>;
+pub(super) type Open<W> = fn(fn(&mut W), &'static dyn Style) -> Runtime<W>;
 
 /// What `check` finds wrong with each of `scenes`, settled in the window `open` makes of it in `style`.
 pub(super) fn wrong_in<W: 'static>(
