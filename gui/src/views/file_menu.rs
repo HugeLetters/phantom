@@ -7,6 +7,7 @@
 use proto::Priority;
 use rune::{El, PointerPress, Tx};
 
+use super::sentences::note;
 use crate::commands::{Offer, OnFiles, on_files, on_files_offered};
 use crate::menu::{Event, Menu, Open};
 use crate::model::{Phantom, common_priority, look_at_file, select_file_for_menu};
@@ -122,7 +123,9 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: Opti
             let icon = spec.icon;
             entries.push(match offer {
                 Offer::Enabled => Entry::Choice { id, label, hint: spec.hint(), icon, checked: None },
-                Offer::Disabled(_) | Offer::Hidden => Entry::Disabled { id, label, hint: None, icon, checked: None, why: offer.why() },
+                Offer::Disabled(_) | Offer::Hidden => {
+                    Entry::Disabled { id, label, hint: None, icon, checked: None, why: offer.why().as_ref().map(note) }
+                }
             });
         }
     }
@@ -134,7 +137,7 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: Opti
 fn priorities(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: bool) -> Entry {
     let (id, label) = (PRIORITY.into(), client::display::app::priority_title().to_owned());
     if !items.iter().any(|(_, offer)| offer.enabled()) {
-        let why = items.iter().find_map(|(_, offer)| offer.why());
+        let why = items.iter().find_map(|(_, offer)| offer.why().as_ref().map(note));
         return Entry::Disabled { id, label, hint: None, icon: None, checked: None, why };
     }
     let entries = items
@@ -158,7 +161,7 @@ fn priorities(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: bool)
             match offer {
                 Offer::Enabled => Entry::Choice { id, label, hint: None, icon, checked: Some(current) },
                 Offer::Disabled(_) | Offer::Hidden => {
-                    Entry::Disabled { id, label, hint: None, icon, checked: Some(current), why: offer.why() }
+                    Entry::Disabled { id, label, hint: None, icon, checked: Some(current), why: offer.why().as_ref().map(note) }
                 }
             }
         })
@@ -171,7 +174,7 @@ fn priorities(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: bool)
 fn copies(items: &[(OnFiles, Offer)], open: bool) -> Entry {
     let (id, label, icon) = (COPY.into(), client::display::app::copy_submenu().to_owned(), Some(Icon::Copy));
     if !items.iter().any(|(_, offer)| offer.enabled()) {
-        let why = items.iter().find_map(|(_, offer)| offer.why());
+        let why = items.iter().find_map(|(_, offer)| offer.why().as_ref().map(note));
         return Entry::Disabled { id, label, hint: None, icon, checked: None, why };
     }
     let entries = items
@@ -181,9 +184,14 @@ fn copies(items: &[(OnFiles, Offer)], open: bool) -> Entry {
             let label = item.copies().map(client::display::app::copy_item).unwrap_or(spec.name).to_owned();
             match offer {
                 Offer::Enabled => Entry::Choice { id: spec.id.into(), label, hint: spec.hint(), icon: None, checked: None },
-                Offer::Disabled(_) | Offer::Hidden => {
-                    Entry::Disabled { id: spec.id.into(), label, hint: None, icon: None, checked: None, why: offer.why() }
-                }
+                Offer::Disabled(_) | Offer::Hidden => Entry::Disabled {
+                    id: spec.id.into(),
+                    label,
+                    hint: None,
+                    icon: None,
+                    checked: None,
+                    why: offer.why().as_ref().map(note),
+                },
             }
         })
         .collect();

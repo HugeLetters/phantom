@@ -22,7 +22,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
-use super::{ListFocus, saying_finer};
+use super::{ListFocus, paths, saying_finer, sentences};
 use client::display;
 use proto::{Action, File, Priority, Status, TorrentInfo};
 use rune::{Align, El, PointerHandler, ScrollSpec, Tx, col, el, row};
@@ -130,7 +130,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     };
     // A path is a value, shown as `Ui::path` shows one, no icon: it isn't a setting. Words in its place are a label.
     let where_ = |room: f32| match &location {
-        Location::Path(path) => ui.path("details-location", path, Some(room), false).max_w(room),
+        Location::Path(path) => paths::path(ui, "details-location", path, Some(room), false).max_w(room),
         Location::Words(words) => ui.text(Role::Detail, words).cut(Cut::End).build().key("details-location").min_w(0.0).shrink(),
     };
     let tab = s.prefs.tab();
@@ -167,7 +167,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 (
                     width,
                     match more {
-                        Some(more) => ui.helped(text, &more),
+                        Some(more) => sentences::helped(ui, text, &more),
                         None => text,
                     },
                 )
@@ -451,10 +451,10 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                     cui.cell(file_rename_field(s, &cui), Align::Start)
                 }
                 "path" => {
-                    // As `Ui::path` shows a path, in the list's own font: cut to the column (as laid out
+                    // As `paths::path` shows a path, in the list's own font: cut to the column (as laid out
                     // last), the whole path on disk on hover, and a placed
                     // file's original path under it (#358, Q8).
-                    let path = cui.path_of("file-path", &f.path).in_cell().whole(on_disk_at(s, f));
+                    let path = paths::path_of(&cui, "file-path", &f.path).in_cell().whole(on_disk_at(s, f));
                     let path = match s.pane.files.laid_out_width("path") {
                         Some(column) => path.room(cui.cell_room(column)),
                         None => path,

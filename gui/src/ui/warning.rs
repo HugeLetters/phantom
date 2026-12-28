@@ -33,7 +33,7 @@ pub type DrawWarningSign = Rc<dyn Fn(&Ui, &WarningData) -> El>;
 
 impl Ui {
     /// The warning sign of `warns`, `size` points wide and tall.
-    pub(crate) fn warning_sign(&self, key: &str, warns: Warns, size: f32) -> El {
+    pub fn warning_sign(&self, key: &str, warns: Warns, size: f32) -> El {
         (self.blocks.warning_sign)(self, &WarningData { key, warns, size })
     }
 }

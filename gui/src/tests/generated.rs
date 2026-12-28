@@ -1861,8 +1861,11 @@ impl StateMachineTest for Screen {
                 let icon = crate::model::toggle_icon(t);
                 assert_eq!(button.label.as_deref(), Some(if icon == Do::Pause { "Pause" } else { "Resume" }), "torrent {}'s toggle", t.id);
                 let offer = crate::commands::row_toggle(s, t).1;
-                let tip = (!offer.enabled())
-                    .then(|| offer.why().map_or_else(|| client::display::status(&t.status).to_owned(), |why| crate::ui::note_words(&why)));
+                let tip = (!offer.enabled()).then(|| {
+                    offer
+                        .why()
+                        .map_or_else(|| client::display::status(&t.status).to_owned(), |why| crate::views::sentences::note(&why).shown)
+                });
                 assert_eq!(button.help.is_some() && button.help == tip, tip.is_some(), "torrent {}: disabled only when it can't act", t.id);
             }
         }

@@ -6,16 +6,20 @@ mod clash;
 pub(crate) mod columns_menu;
 pub(crate) mod details;
 mod empty;
+pub(crate) mod file_lines;
 pub(crate) mod file_menu;
 pub(crate) mod folders;
 pub(crate) mod main_menu;
+pub(crate) mod notices;
 mod open_many;
 pub(crate) mod palette;
 pub(crate) mod pane_motion;
+pub(crate) mod paths;
 mod progress;
 mod replace;
 pub(crate) mod row_menu;
 pub(crate) mod row_motion;
+pub(crate) mod sentences;
 pub mod settings;
 mod space;
 pub mod status_bar;
@@ -166,7 +170,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         }
         // Under a file's Rename… field, the same (#358).
         if let Some(why) = s.placing.rename.as_ref().filter(|r| r.id == torrent.id).and_then(|r| r.note()) {
-            ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, why, &mut overlays);
+            ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, sentences::note(&why), &mut overlays);
         }
     }
     let chosen = s.torrents.iter().position(|t| s.table.cursor() == Some(t.id.to_string().as_str()));

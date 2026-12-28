@@ -288,7 +288,7 @@ impl<'a> Text<'a> {
 /// `el`, which shows `text`, with `words` as its tooltip. The rule for every tooltip (gui/GUIDELINES.md): words that
 /// only repeat the text show while Rune cuts it, as it's laid out, and no other time; any others show always. A look
 /// may set a text in elements of its own; the first of them that Rune cuts tells.
-pub(super) fn tip(el: El, text: &str, words: &str) -> El {
+pub fn tip(el: El, text: &str, words: &str) -> El {
     fn cuts(el: &El) -> Option<String> {
         el.children.iter().enumerate().find_map(|(i, child)| {
             // As Rune names an element's place in its parent.

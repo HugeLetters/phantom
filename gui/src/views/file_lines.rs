@@ -5,7 +5,8 @@ use std::path::Path;
 
 use rune::{El, ScrollSpec, col, el, row};
 
-use super::{Asks, Role, Shape, Ui};
+use super::paths::path_of;
+use crate::ui::{Asks, Role, Shape, Ui, fading, shorten_middle};
 
 /// A file of the list.
 pub struct FileLine<'a> {
@@ -24,33 +25,31 @@ const LINES: f32 = 8.0;
 const BESIDE: f32 = 62.0;
 /// The most of a line an answer takes ("Rename: a long name (2).mkv"), cut in its middle past it.
 const ANSWER: f32 = 0.45;
-impl Ui {
-    /// `lines` one under another, the one asked about now as the look draws a chosen row (in Phantom,
-    /// a band, its path in the text's own color), what was answered at the end of its line. About eight show, fewer in a short window (one at least);
-    /// the rest scroll, the edges fading. Its key is `key`, its lines' `<key>-<n>`.
-    pub fn file_lines<'a>(&self, key: &str, lines: impl Iterator<Item = FileLine<'a>>, asks: Asks) -> El {
-        let pad = self.spacing.s3;
-        let room = self.dialog_room(asks.window) - 2.0 * pad - self.spacing.row_step;
-        let lines = lines.enumerate().map(|(i, l)| {
-            let line = |ui: &Ui| {
-                let answer = l.answer.map(|answer| {
-                    let shown = super::shorten_middle(answer, |t| ui.text(Role::Detail, t).width() <= room * ANSWER);
-                    let line = ui.text(Role::Detail, &shown).quiet().build().key(format!("{key}-{i}-answer")).max_lines(1);
-                    if shown == answer { line } else { line.help(answer.to_owned()) }
-                });
-                let taken = l.answer.map_or(0.0, |a| ui.text(Role::Detail, a).width().min(room * ANSWER) + ui.spacing.s4);
-                let path = ui.path_of(&format!("{key}-{i}-path"), l.below).whole(l.path.to_path_buf()).room(room - taken);
-                let line = row().key(format!("{key}-{i}")).w_full().h(LINE).px(pad).gap(ui.spacing.s4).center_y().radius(ui.k.radius.sm);
-                line.child(path.build().shrink().min_w(0.0)).child(el().grow(1.0)).children(answer)
-            };
-            // Only to read: off, so it takes no press and no style marks it under the pointer.
-            self.highlight(format!("{key}-{i}"), Shape::Row).index(i).room(self.list_reach()).selected(l.current).off(true).build(line)
-        });
-        let most = LINES * LINE;
-        let list = super::fading(
-            col().key(key.to_owned()).max_h(self.dialog_list(asks, BESIDE, LINE, most)).scroll(ScrollSpec { stick_bottom: false }),
-        );
-        // As wide as the dialog's body, and past it by the room the look draws its highlight in.
-        self.list_room(list, 0.0).children(lines.collect::<Vec<_>>())
-    }
+
+/// `lines` one under another, the one asked about now as the look draws a chosen row (in Phantom,
+/// a band, its path in the text's own color), what was answered at the end of its line. About eight show, fewer in a short window (one at least);
+/// the rest scroll, the edges fading. Its key is `key`, its lines' `<key>-<n>`.
+pub fn file_lines<'a>(ui: &Ui, key: &str, lines: impl Iterator<Item = FileLine<'a>>, asks: Asks) -> El {
+    let pad = ui.spacing().s3;
+    let room = ui.dialog_room(asks.window) - 2.0 * pad - ui.spacing().row_step;
+    let lines = lines.enumerate().map(|(i, l)| {
+        let line = |ui: &Ui| {
+            let answer = l.answer.map(|answer| {
+                let shown = shorten_middle(answer, |t| ui.text(Role::Detail, t).width() <= room * ANSWER);
+                let line = ui.text(Role::Detail, &shown).quiet().build().key(format!("{key}-{i}-answer")).max_lines(1);
+                if shown == answer { line } else { line.help(answer.to_owned()) }
+            });
+            let taken = l.answer.map_or(0.0, |a| ui.text(Role::Detail, a).width().min(room * ANSWER) + ui.spacing().s4);
+            let path = path_of(ui, &format!("{key}-{i}-path"), l.below).whole(l.path.to_path_buf()).room(room - taken);
+            let line =
+                row().key(format!("{key}-{i}")).w_full().h(LINE).px(pad).gap(ui.spacing().s4).center_y().radius(ui.tokens().radius.sm);
+            line.child(path.build().shrink().min_w(0.0)).child(el().grow(1.0)).children(answer)
+        };
+        // Only to read: off, so it takes no press and no style marks it under the pointer.
+        ui.highlight(format!("{key}-{i}"), Shape::Row).index(i).room(ui.list_reach()).selected(l.current).off(true).build(line)
+    });
+    let most = LINES * LINE;
+    let list = fading(col().key(key.to_owned()).max_h(ui.dialog_list(asks, BESIDE, LINE, most)).scroll(ScrollSpec { stick_bottom: false }));
+    // As wide as the dialog's body, and past it by the room the look draws its highlight in.
+    ui.list_room(list, 0.0).children(lines.collect::<Vec<_>>())
 }

@@ -322,7 +322,7 @@ fn priority_is_greyed_with_its_tip_while_the_torrent_comes_back() {
     let entries = crate::views::file_menu::entries(&items, None, None);
     let [Entry::Disabled { label, why, .. }] = entries.as_slice() else { panic!("one greyed item, {}", entries.len()) };
     assert_eq!(label, "Priority");
-    assert_eq!(why.as_ref().map(|w| w.as_str()), Some("Coming back from an Undo"));
+    assert_eq!(why.as_ref().map(|w| w.shown.as_str()), Some("Coming back from an Undo"));
 }
 
 /// Sorted by Priority, the files go High, Normal, Low, Off; descending, the other way round.
