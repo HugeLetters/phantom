@@ -57,6 +57,17 @@ impl HalvesOn {
     fn one_page([light, dark]: [&Ui; 2]) -> bool {
         light.tokens().c.bg_base == dark.tokens().c.bg_base
     }
+
+    /// Both halves are one look that draws each row on a background of its own ([`CardRows::Gap`]), so a row across
+    /// them is such a row whole, and its halves draw no page.
+    fn backed(looks: [&Ui; 2]) -> bool {
+        HalvesOn::one_page(looks) && looks.iter().all(|look| matches!(look.spacing.card_rows, CardRows::Gap(_)))
+    }
+
+    /// The halves' pages under a row: their looks' own, or none where the row is `backed`.
+    fn pages(looks: [&Ui; 2]) -> [rune::Color; 2] {
+        if HalvesOn::backed(looks) { [rune::Color::TRANSPARENT; 2] } else { looks.map(|look| look.tokens().c.bg_base) }
+    }
 }
 
 impl Ui {
@@ -605,7 +616,7 @@ impl Ui {
         };
         // On one page the left half draws over the right one, whose page would cut off what of the
         // left control reaches past the seam: a joined one's end, a hovered one's swell.
-        self.halves_line(key, left, right, [light.tokens().c.bg_base, dark.tokens().c.bg_base], HalvesOn::one_page(looks))
+        self.halves_line(key, left, right, HalvesOn::pages(looks), HalvesOn::one_page(looks))
     }
 
     /// A line of the editor in two halves, `left` on `pages[0]` and `right` on `pages[1]`: each its look's
@@ -634,7 +645,13 @@ impl Ui {
     /// strong borders mixed half and half: a neutral mid tone, it reads on a light page and a dark
     /// one. The two halves' pages run under it, so the seam is unbroken. A line that's a section's
     /// header or a group's (`(line, true)`) has no hairline above or below it.
+    ///
+    /// Where both halves are one look that draws each row on its own background, it's that look's card
+    /// ([`Ui::card_with_headers`]), each row across both halves.
     pub fn halves_card(&self, lines: Vec<(El, bool)>, looks: [&Ui; 2]) -> El {
+        if HalvesOn::backed(looks) {
+            return looks[0].card_with_headers("halves-card", lines);
+        }
         let k = &self.k;
         let mut card = col().key("halves-card").w_full().radius(k.radius.md).clip_rounded(k.radius.md);
         let [light, dark] = looks.map(|l| l.tokens().c);
@@ -737,7 +754,7 @@ impl Ui {
     pub fn halves_header(&self, light: El, dark: El, looks: [&Ui; 2]) -> El {
         let left = row().w_full().gap(self.spacing.s6).child(el().w(HALF_LABEL)).child(light.grow(1.0).min_w(0.0));
         let right = row().w_full().gap(self.spacing.s6).child(dark.grow(1.0).min_w(0.0)).child(el().w(looks[1].spacing.join_cell));
-        self.halves_line("halves-header", left, right, looks.map(|l| l.tokens().c.bg_base), false)
+        self.halves_line("halves-header", left, right, HalvesOn::pages(looks), false)
     }
 
     /// A row's Join or Split: a small button that joins or splits it. Tab reaches it with Full
