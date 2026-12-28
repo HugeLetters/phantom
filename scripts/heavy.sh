@@ -392,7 +392,7 @@ on_remote() {
         case $name in PROPTEST_* | NEXTEST_* | RUST_BACKTRACE | RUST_LOG | CARGO_TERM_COLOR) vars+=("$name=${!name}") ;; esac
     done
     vars+=(PHANTOM_HEAVY=1)
-    q="bash -c $(printf %q "$(cat "$here/remote.sh")") remote"
+    q="SLOT_WAITED=$(($(date +%s) - came)) bash -c $(printf %q "$(cat "$here/remote.sh")") remote"
     for a in "$remote_slots" "$remote_nice" "$remote_dir" "$secs" "$branch" "$commit" "${subdir:-.}" "${snap_ref:--}" ${vars[@]+"${vars[@]}"} -- "$@"; do
         q+=" $(printf %q "$a")"
     done
@@ -437,6 +437,7 @@ in_slot() {
         [[ -n ${!name:-} && ${!name} != /* ]] && vars+=("$name=$PWD/${!name}")
     done
     SLOT_REPO=$main SLOT_LOCK=$lock SLOT_TICKET=$ticket SLOT_PARENT=$$ SLOT_LIMIT=$mac_limit SLOT_FREE=$mac_free SLOT_SLOW=$slow \
+        SLOT_WAITED=$(($(date +%s) - came)) \
         SLOT_BACK=$(git rev-parse --show-toplevel) SLOT_BUILD=$([[ $sub == build ]] && echo yes) \
         /bin/bash "$here/remote.sh" "$slots" 0 "$mac_dir" "$1" "$branch" "$commit" "${subdir:-.}" - "${vars[@]}" -- "${@:2}" &
     wait $!

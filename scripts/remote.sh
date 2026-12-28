@@ -14,7 +14,7 @@
 # the run couldn't be set up and 124 when SECONDS ran out, else with the command's status.
 #
 # A heavy.sh that was already waiting when this file changed sends the new text with its old arguments:
-# keep them as they are, and add what's new as an optional SLOT_* variable. The Mac sets these:
+# keep them as they are, and add what's new as an optional SLOT_* variable. The Mac sets these (the worker gets SLOT_WAITED alone):
 #   SLOT_REPO    the repo the trees are worktrees of (else DIR/phantom): the main checkout's own, so a
 #                snapshot is there already and nothing is fetched
 #   SLOT_LOCK    the locks' path prefix (else /tmp/phantom-heavy)
@@ -24,6 +24,7 @@
 #                SLOT_BUILD the programs built too (hand_back)
 #   SLOT_LIMIT, SLOT_FREE  GB: the most a slot's target keeps after a run (trim), and the free disk
 #                space under which it may not grow
+#   SLOT_WAITED  the seconds the run waited for a slot, for runs.log
 #   SLOT_SLOW    a slot always on the Mac's efficiency cores: taken only when no other is free. There,
 #                as on battery, runs get three times SECONDS
 #
@@ -404,8 +405,8 @@ if [[ -n $limit ]]; then
     mark_used "$dir/slot.$slot/began"
     trim "$most"
 fi
-# When it started, the slot, the seconds git took, the command took and the cleaning after it, its
+# When it started, the slot, the seconds it waited for one, git took, the command took and the cleaning after it, its
 # status, and what ran.
-printf '%s slot=%s git=%s run=%s after=%s status=%s %s %s: %s\n' "$started" "$slot" $((ready - began)) \
+printf '%s slot=%s waited=%s git=%s run=%s after=%s status=%s %s %s: %s\n' "$started" "$slot" "${SLOT_WAITED:-?}" $((ready - began)) \
     $((ran - ready)) $(($(now) - ran)) "$rc" "$branch" "${commit:0:10}" "$*" >>"$dir/runs.log"
 exit $rc
