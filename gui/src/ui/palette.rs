@@ -241,7 +241,7 @@ impl Ui {
 
     /// Its place and its key.
     fn palette_small<'a>(&'a self, text: &'a str) -> Text<'a> {
-        self.text(Role::Detail, text).quiet()
+        self.text(Role::Detail, text).small()
     }
 
     /// How tall the list can be, in a window `height` tall, to end after a whole row: the room under

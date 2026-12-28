@@ -1,6 +1,6 @@
 //! The Text, a kit part ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 13): a text says what it is
 //! ([`Role`]), how large, how it's shortened and in what tone, never a font or a color:
-//! `ui.text(Role::Name, name).large().cut(Cut::Middle).room(room).build()`.
+//! `ui.text(Role::Title, name).cut(Cut::Middle).room(room).build()`.
 //!
 //! A style's block ([`TextSlot`]) sets it from that and the ground it's on ([`Ui::ground`]), and never
 //! learns which screen it's in. It draws a text and measures one, and a screen that lays something out
@@ -19,7 +19,7 @@ use super::{Tone, Ui};
 /// is that part's, not one of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    /// A dialog's or a sheet's.
+    /// What all of the dialog, the sheet or the panel it's on is about ([`Ui::ground`] says which it is).
     Title,
     /// Over a section, or for all an area has to say.
     Heading,
@@ -50,8 +50,10 @@ pub enum Figures {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextSize {
+    /// Set smaller than its kind usually is: what goes with an item of a dense list (the command palette).
+    Small,
     Regular,
-    /// Set bigger than its kind usually is: the details pane's name, a setting's name.
+    /// Set bigger than its kind usually is: a setting's name.
     Large,
 }
 
@@ -155,6 +157,11 @@ impl Ui {
 }
 
 impl<'a> Text<'a> {
+    pub fn small(mut self) -> Self {
+        self.data.size = TextSize::Small;
+        self
+    }
+
     pub fn large(mut self) -> Self {
         self.data.size = TextSize::Large;
         self
@@ -330,13 +337,13 @@ fn phantom_measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f3
 fn phantom_plain(ui: &Ui, d: &TextData) -> Plain {
     let ty = &ui.k.ty;
     // The palette's: a heading over a group, and a row's place and key.
-    if ui.ground() == Ground::Raised && (d.role == Role::Heading || (d.role == Role::Detail && d.quiet)) {
+    if (d.role, d.size) == (Role::Detail, TextSize::Small) || (d.role == Role::Heading && ui.ground() == Ground::Raised) {
         let font = ty.small_medium;
         return Plain { font: d.line.map_or(font, |line| font.lh(line)), ink: ui.k.c.text_faint };
     }
     let font = match (d.role, d.size) {
         (Role::Heading, TextSize::Large) => ty.body_medium,
-        (Role::Title | Role::Heading, _) | (Role::Name, TextSize::Large) => ty.ui_medium,
+        (Role::Title | Role::Heading, _) => ty.ui_medium,
         (Role::Text, TextSize::Large) => ty.ui,
         (Role::Column, _) => ui.table_style().header_font,
         (Role::Value, _) => match d.figures {

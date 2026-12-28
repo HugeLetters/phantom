@@ -113,7 +113,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     };
     // `tight`: the size follows the name at once (the one-line header), so a field's box stops short of it.
     let heading = |room: f32, tight: bool| {
-        let text = ui.text(Role::Name, name).large().cut(Cut::Middle).room(room);
+        let text = ui.text(Role::Title, name).cut(Cut::Middle).room(room);
         if s.rename.editing(t.id) {
             // What the closed name takes, which the room under the field keeps.
             let closed = text.width();
@@ -202,7 +202,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             // What the name (cut to its room), the size, the dot and the gaps leave the path. Phantom's own path
             // takes all the name's cap leaves, and Rune cuts it again where that's too much.
             let path_room = if reach.lead > 0.0 {
-                let name = ui.text(Role::Name, name).large().cut(Cut::Middle).room(name_room).width();
+                let name = ui.text(Role::Title, name).cut(Cut::Middle).room(name_room).width();
                 let beside = name + further.max(0.0) + size_width + dot.width() + 3.0 * ui.spacing().s4;
                 (room - beside).min(room - name_room)
             } else {

@@ -482,3 +482,32 @@ fn every_text_reads_on_what_is_behind_it() {
     }));
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
 }
+
+/// A plate is a panel's title's alone: a large name there has none, nor has one typed over.
+#[test]
+fn only_a_panels_title_lies_on_a_plate() {
+    type Shows = fn(&Ui) -> crate::ui::Text<'_>;
+    fn view((ui, text): &(Ui, Shows), _: &mut rune::Cx<(Ui, Shows)>) -> rune::El {
+        let text = text(&ui.on(Ground::Panel)).build().absolute(40.0, 20.0);
+        rune::el().key("root").w_full().h_full().fill(palette::black()).child(text)
+    }
+    let plated = |text: Shows| {
+        let mut rt = Runtime::new((ui(), text), view, (300.0, 60.0), rune::Env { system_dark: true, scale: 1.0 });
+        settle(&mut rt);
+        let image = rt.capture_subtree_pixels("root").expect("it draws on the CPU");
+        // Left of its first letter, at the middle of its line.
+        let at = (31 * image.size().0 as usize + 34) * 4;
+        image.rgba()[at] > 200
+    };
+    assert!(plated(|ui| ui.text(Role::Title, "Sintel")));
+    assert!(!plated(|ui| ui.text(Role::Title, "Sintel").plain()));
+    assert!(!plated(|ui| ui.text(Role::Name, "Sintel").large()));
+}
+
+/// Only a text that says it's small is set so: a quiet one on a float is as large as any.
+#[test]
+fn a_small_text_says_so() {
+    let raised = ui().on(Ground::Raised).into_owned();
+    let size = |text: crate::ui::Text| text.font().size;
+    assert_eq!([size(raised.text(Role::Detail, "a").quiet()), size(raised.text(Role::Detail, "a").small())], [13.0, 12.0]);
+}
