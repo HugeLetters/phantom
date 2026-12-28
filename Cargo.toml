@@ -25,7 +25,7 @@ result_large_err = "allow"
 large_enum_variant = "allow"
 
 [patch.crates-io]
-# librqbit 9.1.0 plus twenty-three commits (branch `bitv-on-pause`): `Session::stop` waits for the
+# librqbit 9.1.0 plus twenty-four commits (branch `bitv-on-pause`): `Session::stop` waits for the
 # tasks it cancelled instead of sleeping a fixed second (rqbit#780), a piece sampled as a torrent
 # resumes whose hash doesn't match makes it check every piece (#765), `<hash>.torrent` is written
 # through a synced temp file renamed into place, so an add cut short never leaves it empty (#847),
