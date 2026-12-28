@@ -38,6 +38,11 @@ impl File {
     pub fn clashing(&self) -> Option<&Found> {
         self.at_target.as_ref().filter(|_| !self.own_at_target)
     }
+
+    /// Whether `answer` takes what clashes with the torrent's file `index`, this one, as its own.
+    pub fn uses_existing(&self, index: usize, answer: Option<&Answered>) -> bool {
+        self.clashing().is_some() && answer.is_some_and(|a| a.choice(index) == Some(Choice::UseExisting))
+    }
 }
 
 /// Where a Move or a Rename takes a torrent's files.
@@ -291,6 +296,32 @@ mod tests {
             assert_eq!(refused, Err(Some(Path::new("t").join(held))), "{held}");
         }
         assert_eq!(renames(vec![file(0, "a", Some("z")), file(3, "a", Some("Z"))]), Err(Some("t/Z".into())));
+    }
+
+    /// "Use existing" takes a file only where one that isn't the torrent's own is at its new path,
+    /// and only by that file's own choice, else the rest's.
+    #[test]
+    fn use_existing_takes_only_a_clashing_file_so_answered() {
+        let found = Found { index: 1, path: AbsolutePath::new("/to/a").unwrap(), dev: 1, ino: 2, len: 3, secs: 0, nanos: 0 };
+        let file = |at: bool, own_at_target| File { kind: Kind::Own, at_target: at.then(|| found.clone()), own_at_target };
+        let all = |rest| Answered::all(rest, Vec::new());
+        let (uses, replaces) = (all(proto::Clash::UseExisting), all(proto::Clash::Replace));
+        let mut but_one = uses.clone();
+        but_one.files.insert(1, Choice::Replace);
+        let mut only_one = replaces.clone();
+        only_one.files.insert(1, Choice::UseExisting);
+        let rows = [
+            ("clashing, every file's to use", file(true, false), Some(&uses), true),
+            ("nothing there", file(false, false), Some(&uses), false),
+            ("its own there", file(true, true), Some(&uses), false),
+            ("unanswered", file(true, false), None, false),
+            ("to replace", file(true, false), Some(&replaces), false),
+            ("this one not, the rest are", file(true, false), Some(&but_one), false),
+            ("this one, the rest aren't", file(true, false), Some(&only_one), true),
+        ];
+        for (says, file, answer, takes) in rows {
+            assert_eq!(file.uses_existing(1, answer), takes, "{says}");
+        }
     }
 
     /// Each of a Move's and a Rename's refusals, in the ladder's order: every row has the rungs
