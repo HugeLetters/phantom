@@ -544,6 +544,13 @@ gap with its height, cursor, drag and hover on it, and draws in it. It takes no 
 Phantom's slot is its grey bar, the same whatever the flags. Phantom Thieves shows
 nothing but under the pointer and in a drag (the user, 2026-12-25).
 
+## The column grip
+
+The column grip is a slot of the Rule part (§2, part 10): what a drag moves a list's column by, over its title.
+`Fn(&Ui, &GripData, bool, El) -> El`: the slot gets the title, the end it's set at, its sort, whether it's pressed or
+dragged, its place and width, whether the pointer is over it, and the grip with its cursor on it. It takes no wiring,
+and what it adds takes no pointer. Phantom's slot tints the grip.
+
 ## The page cut
 
 A style may end Settings' page under the tabs in a shape of its own. The page cut is a slot of the Ground part

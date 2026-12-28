@@ -2,10 +2,12 @@
 //! [`Ui::table`], which draws it in the current look. Cells that need the look's colors come
 //! from here too.
 
+use std::rc::Rc;
+
 use rune::{Align, El, el, row};
 
 pub use rune_kit::{Cell, Table, TableColumn};
-use rune_kit::{TableState, TableStyle};
+use rune_kit::{SortDir, TableState, TableStyle};
 
 use super::backdrop::Backing;
 use super::warning::Warns;
@@ -13,6 +15,31 @@ use super::{Button, Cut, Icon, Role, Said, Text, Tone, Ui};
 
 /// The ids of the empty columns at a table's left and right ends ([`Ui::table`]): a screen's cell there is empty.
 pub const TABLE_ROOM: [&str; 2] = ["room-left", "room-right"];
+
+/// What a screen knows of a column's title under its grip ([`Ui::column_grip`]). Lengths are in points.
+#[derive(Clone, Copy)]
+pub struct GripData<'a> {
+    /// The column's id: the key of its local state ([`Ui::local`]) too.
+    pub key: &'a str,
+    pub title: &'a str,
+    /// The title lies at the right end of its column, its sort mark after it.
+    pub end: bool,
+    /// The room between the title and that end of the grip.
+    pub pad: f32,
+    /// The list is sorted by this column, this way.
+    pub sorted: Option<SortDir>,
+    /// A press is held on it, or it's being dragged.
+    pub pressed: bool,
+    /// The drag has gone far enough to move the column.
+    pub dragged: bool,
+    /// The grip's left edge in the list, which changes as the column moves, and its width.
+    pub start: f32,
+    pub width: f32,
+}
+
+/// Draws what's over a column's title, as wide as its grip and as tall as the header: the grip has its cursor
+/// and hover already, so what the slot adds takes no pointer. `hovered` is the pointer over it.
+pub type ColumnGrip = Rc<dyn Fn(&Ui, &GripData, bool, El) -> El>;
 
 impl Text<'_> {
     /// As a table's cell shows it: one line, its end cut where the column is narrower, whole on hover.
@@ -144,12 +171,17 @@ impl Ui {
         column.min(least)
     }
 
-    /// What a drag moves a column by, over its header cell: clear, tinted on hover and while its
-    /// column is being moved (`active`).
-    pub fn column_grip(&self, active: bool) -> El {
-        let tint = self.colors.grip_active;
-        let grip = rune::el().grow(1.0).h_full().radius(self.k.radius.sm).cursor(rune::Cursor::Pointer).hover(self.k.c.hover);
-        if active { grip.fill(tint) } else { grip }
+    /// What a drag moves a column by, over its header cell, as the look draws it. The screen puts its press and
+    /// drag on it.
+    pub fn column_grip(&self, data: GripData) -> El {
+        let over = self.local::<bool>(&format!("{}\u{0}grip", data.key));
+        let hovered = *over.borrow();
+        let locals = self.locals.clone();
+        let grip = el().grow(1.0).h_full().cursor(rune::Cursor::Pointer).on_hover_change_any(move |inside, tx| {
+            *over.borrow_mut() = inside;
+            locals.hovers(tx);
+        });
+        (self.blocks.column_grip)(self, &data, hovered, grip)
     }
 
     /// A status that carries a warning: its text in the warning color and the warning sign after it, the

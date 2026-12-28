@@ -7,6 +7,7 @@ mod backdrop;
 mod button;
 mod chip;
 pub mod colors;
+mod column_grip;
 mod divider;
 mod field;
 mod highlight;
@@ -159,6 +160,7 @@ impl Style for Phantom {
                 text: text::block(),
                 backdrop: backdrop::block(),
                 divider: Rc::new(divider::divider),
+                column_grip: Rc::new(column_grip::column_grip),
                 page_cut: None,
                 picture: Rc::new(picture::picture),
                 keys: None,

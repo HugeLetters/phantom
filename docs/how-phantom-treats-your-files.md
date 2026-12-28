@@ -111,7 +111,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
    Phantom stops offering pieces by taking the torrent out of librqbit and adding it back without
    them. Other commands on that torrent wait meanwhile. One that reads or moves its files (Delete,
-   Move, Move to Trash, Rename, Replace, Resume, Check) also waits for the read of a file that changed,
+   Move, Move to Trash, Rename, Replace, Resume, Check), or sets one Normal again (⌘Z of an Off too),
+   also waits for the read of a file that changed,
    and goes on from what the read found: a Delete just after you put a big file back waits for its
    read. If a crash cuts this short, the torrent is added back fresh at the next start and checked. The
    Off file shows Off, with no error, and only what is kept.
