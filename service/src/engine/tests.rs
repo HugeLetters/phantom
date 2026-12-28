@@ -317,9 +317,20 @@ async fn sampled(engine: &Engine, id: u64) {
     panic!("torrent {id} is still resuming");
 }
 
-/// Waits up to [`STATUS_WITHIN`] for the torrent's status, e.g. while its files are checked.
+/// Waits up to [`STATUS_WITHIN`] for the torrent's status, e.g. while its files are checked. A Downloading or Seeding one
+/// is waited for till librqbit runs it: it shows so from before its files are opened and granted (#1407), which [`until`]
+/// stops at.
 async fn wait_for(engine: &Engine, id: u64, status: Status) {
-    until(engine, id, |s| *s == status).await;
+    let began = std::time::Instant::now();
+    loop {
+        until(engine, id, |s| *s == status).await;
+        let runs = engine.inspect(move |a| a.torrents.get(&id).is_some_and(|t| t.runs())).await;
+        if runs || !matches!(status, Status::Downloading | Status::Seeding) {
+            return;
+        }
+        assert!(began.elapsed() < STATUS_WITHIN, "torrent {id} is {status:?}, and never run");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 /// Waits for the engine's next `n` size checks, each whole after this call: what one sees, and what
@@ -1772,7 +1783,7 @@ async fn every_file_off_finishes_the_torrent() {
             (0, 2 * 16384, Some(0)),
             "nothing left to get"
         );
-        assert_eq!(t.status, Status::Seeding, "so it's finished");
+        wait_for(&engine, added.id, Status::Seeding).await;
         let priorities: Vec<_> = engine.details(added.id).await.unwrap().files.iter().map(|f| f.priority).collect();
         assert_eq!(priorities, [Priority::Off, Priority::Off]);
 
@@ -6650,6 +6661,7 @@ mod replugged;
 #[cfg(target_os = "macos")]
 mod reset_peers;
 mod resume_changed;
+mod slow_start;
 mod start;
 mod stop_adds;
 mod streaming;
@@ -6758,7 +6770,7 @@ async fn a_file_deleted_by_hand_is_closed_as_its_torrent_stops() {
     wait_for(&engine, id, Status::Seeding).await;
     let deleted = file(dir.path(), "b.bin");
     let open = super::storage::open_on(&deleted);
-    assert!(open() > 0, "open as it runs");
+    assert!(eventually(10, || open() > 0).await, "open as it runs");
     let (moved, away) = (file(dir.path(), "c.bin"), dir.path().join("c-moved.bin"));
     let open_moved = super::storage::open_on(&moved);
     std::fs::rename(&moved, &away).unwrap();
@@ -6842,8 +6854,10 @@ async fn a_step_held_during_the_sampling_runs_once_its_destination_goes() {
     let _opens = Opens(gate.clone());
     gate.hold(true);
     let engine = engine_gated(dir.path(), &gate).await;
-    let resuming = engine.inspect(move |a| matches!(a.torrents[&id].lib, super::machine::librqbit::Lib::Resuming(_))).await;
-    assert!(resuming, "librqbit samples what it saved");
+    until_actor(&engine, "librqbit samples what it saved", move |a| {
+        matches!(a.torrents[&id].lib, super::machine::librqbit::Lib::Resuming(_))
+    })
+    .await;
     let mut pausing = Box::pin(engine.sent(id, TorrentCommand::Pause).await);
     polls(&engine, 1).await;
     assert!(unanswered(&mut pausing).await, "held");

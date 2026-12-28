@@ -206,6 +206,7 @@ pub(super) enum Message {
         id: TorrentId,
         ticket: super::job::Ticket,
         opening: Box<opening::Opening>,
+        went: Result<super::found::Slice>,
     },
     /// A slice of torrent `id`'s grant answered, `ticket` saying which, and came to `slice`: the grant goes on
     /// from it (`granting.rs`).
@@ -1093,8 +1094,8 @@ impl Actor {
                 self.rechecked(id, &ticket, rechecked).await;
                 self.run_steps().await;
             }
-            Message::GoOn { id, ticket, opening } => {
-                self.go_on(id, &ticket, *opening).await;
+            Message::GoOn { id, ticket, opening, went } => {
+                self.go_on(id, &ticket, *opening, went).await;
                 self.run_steps().await;
             }
             Message::GrantOn { id, ticket, slice } => {
@@ -1215,6 +1216,16 @@ impl Actor {
         // No grant goes on: what each made is noted, and saved with the rest.
         for id in self.torrents.keys().copied().collect::<Vec<_>>() {
             self.drop_grant(id);
+        }
+        // A slice at a file is let leave it, so it's noted as it is; not for longer than any drive is waited for.
+        tokio::task::spawn_blocking(drives::finish).await.expect("it only waits");
+        for id in self.torrents.keys().copied().collect::<Vec<_>>() {
+            self.note_made(id);
+        }
+        // One back without the pieces it let go of, but for its files being opened: nothing of the let-go is left to do.
+        let back = |t: &Torrent| matches!(t.lib, lib::Lib::Opening(_)) && t.record.phase.letting_go() && t.lifecycle.phase == Phase::Ready;
+        for id in self.torrents.iter().filter(|(_, t)| back(t)).map(|(id, _)| *id).collect::<Vec<_>>() {
+            self.let_go_ended(id);
         }
         let mut running = Vec::new();
         // The files librqbit may have written since their notes were kept: kept again once it's stopped.
@@ -1543,7 +1554,9 @@ impl Actor {
         let Some(t) = self.torrents.get(&id) else { return false };
         let to_run = t.lifecycle.wants == Wants::Run && t.lifecycle.phase == Phase::Ready;
         match self.reconcile(id, t) {
-            _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_) | lib::Lib::Opening(_)) => to_run,
+            // Whether it can be is told as its files are opened.
+            _ if matches!(t.lib, lib::Lib::Opening(_)) => to_run || self.opens_first(id),
+            _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_)) => to_run,
             // Its start comes after.
             Some(lib::Do::Resume | lib::Do::Order) => to_run,
             Some(lib::Do::Start | lib::Do::Hold(lib::Why::Start(gate::Status::Waits))) => true,
@@ -1614,7 +1627,7 @@ impl Actor {
     async fn add_or_recheck(&mut self, id: TorrentId, checks: bool, again: bool) -> Result<(), Failure> {
         // On a drive that doesn't answer it's added once it does, by a size check: a write into its
         // files may be under way still (#1116), and what's read of them now would be none of them.
-        if self.silent(id).is_some() {
+        if self.away(id) {
             if checks && let Some(torrent) = self.torrents.get(&id) {
                 bitv::forget(&bitv::path(&self.session_folder(), &torrent.record.info_hash));
             }
@@ -1677,18 +1690,27 @@ impl Actor {
     async fn add_with(&mut self, id: TorrentId, adding: AddAs) -> Result<(), Failure> {
         let session = self.session_folder();
         let torrent = self.torrents.get_mut(&id).context("not in the list")?;
+        // A file edited that its re-check found not its own stops it, as a check's end does: before its files are
+        // opened, which can take a while.
+        if !adding.theirs.is_empty() {
+            torrent.observed(Observation::DontMatch { files: adding.theirs.clone() });
+            torrent.keep_had();
+            self.save();
+        }
+        let torrent = self.torrents.get_mut(&id).expect("just found");
         // A check the person asked for; not one in full for a file replaced by hand.
         let asked = adding.checks && !adding.replaced && std::mem::take(&mut torrent.asked);
         let record = &torrent.record;
         let unnoted = Unnoted { saved: bitv::Saved::at(&bitv::path(&session, &record.info_hash)), asked, before: notes::Before::new() };
         let info = record.info.as_ref().context("a torrent without info isn't added")?;
         let found = self.factory.found(&record.info_hash, &record.destination, info, record.paths());
-        self.open_files(id, opening::Opening { adding, unnoted, found }).await
+        self.open_files(id, opening::Opening { adding, unnoted, found });
+        Ok(())
     }
 
     /// Adds torrent `id` to librqbit, its files opened ([`Actor::open_files`]).
     async fn add_opened(&mut self, id: TorrentId, opening: opening::Opening) -> Result<(), Failure> {
-        let opening::Opening { adding: AddAs { checks, theirs, replaced }, mut unnoted, mut found } = opening;
+        let opening::Opening { adding: AddAs { checks, theirs: _, replaced }, mut unnoted, mut found } = opening;
         unnoted.before = std::mem::take(&mut found.before);
         let record = &self.torrents.get(&id).context("not in the list")?.record;
         let saved = bitv::path(&self.session_folder(), &record.info_hash);
@@ -1727,15 +1749,9 @@ impl Actor {
                 }
                 torrent.meter.librqbit_started();
                 torrent.unnoted = Some(unnoted);
-                // Resuming, its row stays as it was until librqbit trusts its pieces. A file edited that
-                // its re-check found not its own stops it, as a check's end does.
+                // Resuming, its row stays as it was until librqbit trusts its pieces.
                 if resumes {
                     torrent.lib = lib::Lib::Resuming(handle);
-                    if !theirs.is_empty() {
-                        torrent.observed(Observation::DontMatch { files: theirs });
-                        torrent.keep_had();
-                        self.save();
-                    }
                     return Ok(());
                 }
                 // A check decides from what it reads now (rule 5): what was seen of the files before it says nothing any
@@ -2039,29 +2055,29 @@ impl Actor {
         let ids: Vec<TorrentId> = self
             .torrents
             .iter()
-            // Not while its files are granted, those just made coming back here: the grant's end looks (#1407).
-            .filter(|(_, t)| t.granting.is_none())
             .filter(|(_, t)| t.record.location().is_some_and(|l| changed.iter().any(|c| files::touches(c, &l))))
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
+            // While its files are granted, those just made come back here too: the grant's end looks (#1407).
+            if let Some(grant) = self.torrents.get_mut(&id).and_then(|t| t.granting.as_mut()).filter(|grant| grant.at_files()) {
+                grant.news();
+                continue;
+            }
             self.size_check_regularly(id, true).await;
         }
     }
 
     /// Notes Made the files Phantom made of torrent `id` since it last asked ([`notes`]), and saves
     /// them: as it's granted its files, and before each size check, which a write into a file set
-    /// Off that isn't there may have made one for.
+    /// Off that isn't there may have made one for. Each keeps how it was left, so no drive is asked.
     fn note_made(&mut self, id: TorrentId) {
-        let made = self.takes_made(id);
-        if !made.is_empty() {
-            self.refresh_notes(id, Notes::Of(made));
+        if !self.takes_made(id).is_empty() {
             self.save();
         }
     }
 
-    /// Notes Made the files Phantom made of torrent `id` since it last asked: which. What each keeps is the caller's to
-    /// ask the drive.
+    /// Notes Made the files Phantom made of torrent `id` since it last asked: which.
     fn takes_made(&mut self, id: TorrentId) -> BTreeSet<usize> {
         // With no info yet it has no file: what's recorded is of one of its hash removed before (`add_finished`).
         let Some(torrent) = self.torrents.get_mut(&id).filter(|t| t.record.info.is_some()) else { return BTreeSet::new() };
@@ -2087,9 +2103,11 @@ impl Actor {
         torrent.aside.as_ref().is_some_and(|a| a.bitv().exists()) || bitv::path(&self.session_folder(), &torrent.record.info_hash).exists()
     }
 
-    /// Whether a size check now finds a file [that can't be the torrent's as it was](files::Disk::any_doesnt_match).
+    /// Whether the last look at its files, if it still says anything, found a file [that can't be the torrent's as it was](files::Disk::any_doesnt_match).
     fn any_doesnt_match(&self, id: TorrentId) -> bool {
-        matches!(self.looked_now(id), Some(Observation::Files(disk)) if disk.any_doesnt_match())
+        // What changed since is the grant's to find, as it opens each (`gate::Opened`).
+        let torrent = self.torrents.get(&id);
+        torrent.and_then(|t| t.looked().map(|look| look.disk(&t.record.normal()).any_doesnt_match())).unwrap_or(false)
     }
 
     /// Whether the gate lets torrent `id` (`torrent`) start ([`gate::may_all`]), decided once before its
@@ -2109,11 +2127,13 @@ impl Actor {
     }
 
     /// What torrent `id`'s (`torrent`) grant says to a start, or to a file handed to it as it runs, if it says
-    /// anything (`granting.rs`): not while a slice of it is asked, nor, one having ended at files gone, before a
-    /// size check has looked; a slice that has just answered goes on, the gate's facts read as its grant began.
+    /// anything (`granting.rs`): not while a slice of it is asked, or the look at its end, nor, one having ended at files
+    /// gone, before a size check has looked; a slice that has just answered goes on, the gate's facts read as its grant
+    /// began, and read again after that look.
     fn may_grant(&self, id: TorrentId, torrent: &Torrent) -> Option<gate::May> {
         match &torrent.granting {
             Some(grant) if grant.waits() => Some(gate::May::Deny(gate::Status::Waits)),
+            Some(grant) if grant.has_looked() => None,
             Some(_) => Some(gate::May::Allow),
             // Out of reach, that's why, as with no look owed.
             None if torrent.look_owed && !self.away(id) => Some(gate::May::Deny(gate::Status::Waits)),
@@ -2148,9 +2168,10 @@ impl Actor {
         gate::may_all(gate::All::Start, &gate::Torrent { away: self.away(id), dont_match: self.any_doesnt_match(id), ..Default::default() })
     }
 
-    /// Whether torrent `id`'s destination can't be reached now: the gate's fact ([`gate::Torrent::away`]).
+    /// Whether torrent `id`'s drive is known not to answer: the gate's fact ([`gate::Torrent::away`]), waited for by
+    /// nobody. Whether its folder is there, what opens its files finds.
     fn away(&self, id: TorrentId) -> bool {
-        self.torrents.get(&id).is_some_and(|t| files::unavailable(&t.record.destination).is_some())
+        self.torrents.get(&id).is_some_and(|t| drives::answers(&t.record.destination).is_err())
     }
 
     /// A command that isn't a step, on its torrent's lane.
@@ -2258,6 +2279,11 @@ impl Actor {
         self.feel_drives();
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
+            // A slice of its grant can be at one file for long: what it made by now is noted, or a crash would leave it a
+            // person's.
+            if self.torrents.get(&id).is_some_and(|t| t.granting.is_some()) {
+                self.note_made(id);
+            }
             self.poll_torrent(id).await;
         }
     }
@@ -2265,13 +2291,12 @@ impl Actor {
     /// Asks each destination's drive one question at every poll, `stat` of the folder: a drive that
     /// stops answering is found silent, and its 10 s begin ([`drives`]), within a poll, as they did
     /// when each poll size-checked every torrent (#835). The size checks of every 5 s decide what's seen
-    /// of it; only what they hold up is the same.
+    /// of it. Waited for by nobody.
     fn feel_drives(&self) {
         let destinations: BTreeSet<_> =
             self.torrents.values().filter(|t| t.record.info.is_some()).map(|t| t.record.destination.clone()).collect();
         for destination in destinations {
-            let at = destination.clone();
-            let _ = drives::ask(&destination, move || files::feel(&at));
+            let _ = drives::answers(&destination);
         }
     }
 
