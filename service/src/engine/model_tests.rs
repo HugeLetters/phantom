@@ -4540,8 +4540,8 @@ impl ReferenceStateMachine for EngineModel {
             }
         }
         // Nor of an undo, for the torrent it brings back: but for what it puts back from the trash.
-        for (k, f) in coming_back_off_and_gone {
-            assert_eq!(model.disk[k][f], OnDisk::Absent, "file {f} of pack {k}, set Off and gone, is back after an undo");
+        for (k, placed, f) in coming_back_off_and_gone {
+            assert_eq!(model.at_path(k, placed, f), None, "file {f} of pack {k}, set Off and gone, is back after an undo");
         }
         // Another change comes at once: the engine looks once both are there.
         if model.deferred {
@@ -5046,8 +5046,8 @@ fn off_file(noted: Note, disk: OnDisk, inode: u32, stamps: &BTreeMap<u32, u32>) 
 }
 
 /// The files set Off and not on disk of the torrent the next undo brings back, but those it puts
-/// back from the trash.
-fn coming_back_off_and_gone(model: &Model) -> Vec<(usize, usize)> {
+/// back from the trash. Each by its pack, whether that torrent has it at `S/<name>`, and its number.
+fn coming_back_off_and_gone(model: &Model) -> Vec<(usize, bool, usize)> {
     let Some(press) = model.undo.last().map(|u| u.press) else { return Vec::new() };
     let top = model.undo.iter().rev().take_while(|u| u.press == press);
     top.flat_map(|u| {
@@ -5055,10 +5055,8 @@ fn coming_back_off_and_gone(model: &Model) -> Vec<(usize, usize)> {
         let Undo { back: Torrent::Pack(p), items, files: None, place: None, priority: None, .. } = u else { return Vec::new() };
         let put_back: BTreeSet<usize> =
             items.iter().filter_map(|n| model.in_trash.iter().find(|t| t.n == *n)).flat_map(|t| t.files.iter().map(|(f, _)| *f)).collect();
-        // Where the undo has it placed (`orient`).
-        let k = p.pack;
-        let gone = |f: usize| if p.placed[f] == model.placed[k][f] { model.disk[k][f] } else { model.aside[k][f] } == OnDisk::Absent;
-        (0..FILES).filter(|&f| p.off[f] && gone(f) && !put_back.contains(&f)).map(|f| (k, f)).collect()
+        let off = (0..FILES).filter(|&f| p.off[f] && !put_back.contains(&f)).map(|f| (p.pack, p.placed[f], f));
+        off.filter(|&(k, placed, f)| model.at_path(k, placed, f).is_none()).collect()
     })
     .collect()
 }
@@ -10665,6 +10663,22 @@ fn undone_with_its_off_file_placed(lost: &[Step]) {
     steps.extend_from_slice(lost);
     steps.push(Undo);
     replay(&steps);
+}
+
+/// A Remove of a torrent with a file set Off, then its pack added again: ⌘Z is refused, the pack being in the list, so
+/// the files stay placed as they are now. The model took the Off file for one the undo made again: gone at the path the
+/// removed torrent had it at, there at the one it's at now.
+#[test]
+fn a_refused_undo_of_a_remove_leaves_its_off_file_gone_where_it_was_placed() {
+    use Step::*;
+    let add = Add { pack: Some(0), paused: true };
+    let off = SetPriority { id: 0, file: 0, priority: Priority::Off };
+    // Edited, it stays where it is as the torrent's is placed elsewhere (rule 6).
+    let placed_before = [Edit { pack: 0, file: 0 }, Place { id: 0, files: vec![0], choice: None }, Remove(0), add.clone()];
+    let placed_after = [Remove(0), add.clone(), PlaceCrashed { id: 1, files: vec![0], once_moved: true }];
+    for then in [&placed_before[..], &placed_after] {
+        replay(&[&[add.clone(), off.clone()], then, &[Undo]].concat());
+    }
 }
 
 /// #358 with the torrent's other commands: a Move carries its placed files, and the Place's undo still
