@@ -273,7 +273,7 @@ Gains are estimates from the sizes above, except 1 and 2, which are built (below
 
 ## The service with nothing to do (2026-12-28)
 
-What the service costs with torrents that do nothing, on master at `d0409766`, and what four fixes take off it. Laptop and Mac; release builds; `scripts/measure-service.py` makes the torrents (a folder of three files, 35 KB, private, no tracker), adds them and counts. Nothing leaves the machine: the service runs with only a loopback, UPnP off, and its DHT reaches nobody.
+What the service costs with torrents that do nothing, on master at `d0409766`, what four fixes take off it, and [what three later ones do](#the-three-fixes-after-them). Laptop and Mac; release builds; `scripts/measure-service.py` makes the torrents (a folder of three files, 35 KB, private, no tracker), adds them and counts. Nothing leaves the machine: the service runs with only a loopback, UPnP off, and its DHT reaches nobody.
 
 **How to repeat it:**
 
@@ -283,7 +283,7 @@ scripts/measure-service.py target/release                   # every state, 30 s 
 scripts/measure-service.py target/release --torrents 15 --watchers cli --json out.json
 ```
 
-On the Mac, compare the instructions (`instructions_per_s` in the JSON). Two runs agree within about 2% whatever else the machine does; processor time swings by half. The wakeups there are the kernel's count of interrupts and timers. Wakeups of an idle processor read 0 or 1 a second.
+On the Mac, compare the instructions (`instructions_per_s` in the JSON). Two runs agree within about 2% whatever else the machine does; processor time swings by half. The wakeups there are the kernel's count of interrupts and timers. Wakeups of an idle processor read 0 or 1 a second. To profile with `sample`, add `--config 'profile.release.strip="none"'` to the build (release strips the names), and run it from the script's `--hold`.
 
 ### Before and after, on the Mac
 
@@ -321,22 +321,60 @@ Each fix measured alone against the same master, in millions of instructions a s
 
 Fix 1 was measured on top of the other three, so its figures are the difference it made to them.
 
+### The three fixes after them
+
+[#1625](https://github.com/HugeLetters/phantom/pull/1625) (librqbit's tasks have no 5 s trace timer), [#1626](https://github.com/HugeLetters/phantom/pull/1626) (the watcher says it lost events) and [#1627](https://github.com/HugeLetters/phantom/pull/1627) (seeding rounds saved once due; a probe reports only what's new), measured together: `72f9d503`, the parent of #1625's merge, against `1902fce4`. M3 on AC power, two rounds alternating the two builds, 20 s each, one `phantom watch` connected, load 3–8 from other work. Means of the two rounds.
+
+| Torrents | Millions of instructions/s | Wakeups/s | CPU % | Memory |
+|---|---|---|---|---|
+| 0 | 0.20 → 0.20 | 3 → 3 | 0.03 → 0.03 | 4.5 → 4.5 MB |
+| 15 seeding | 7.2 → **6.4** | 12 → **7** | 0.25 → 0.28 | 6.5 → 6.4 MB |
+| 15 paused | 5.0 → 4.7 | 10 → **6** | 0.19 → 0.25 | 6.5 → 6.5 MB |
+| 200 seeding | 83 → **76** | 86 → **7** | 2.07 → 1.65 | 22 → 21 MB |
+| 200 paused | 58 → 56 | 54 → **6** | 1.57 → 1.34 | 22 → 22 MB |
+| 1,000 seeding | 473 → **439** | 306 → **7** | 10.0 → 8.4 | 82 → 80 MB |
+| 1,000 paused | 285 → 281 | 178 → **7** | 6.4 → 6.4 | 62 → 60 MB |
+
+- **The wakeups are the gain:** about 7 a second however many torrents there are, where each torrent's tasks added their own. Which of the three gives what wasn't measured apart.
+- **Instructions** fall by 12% at 15 seeding and 7% at 1,000 seeding, and hardly at all when paused.
+- **Writes** are the same: 0.7 KB/s with 15 seeding (135 s) and 34 KB/s with 1,000 (330 s), before and after. Count them over minutes, as the saves come once a minute: a 135 s window of 1,000 read 31 before and 42 after, by which saves fell in it. With no peers nothing is uploaded, so the upload half of #1627 wasn't exercised.
+- Processor time and memory moved by no more than two runs of one build do.
+
 ### What's left, not done
 
-Shares are of the busy samples with 1,000 torrents once the four are in (`sample`, 15 s): seeding / paused. They overlap in places, and no change was made to measure any of them.
+Each part's share of the service's instructions on `1902fce4`: a throwaway build that leaves the part out, run against itself with the part in. Repeats agree within about 3 points with 15 torrents and 1 with 1,000. The rows overlap (a look and a poll each end in a publish), so they don't add up. The last column is the share of the busy samples by processor time (`sample`, 15 s); with 15 torrents there are under 50 samples, too few.
 
-| What | Share | What it would take |
+| Part | 15, seeding / paused | 1,000, seeding / paused | Busy samples, 1,000 |
+|---|---|---|---|
+| Looks at each torrent's files every 5 s, their publishes included | 36% / 45% | 47% / 56% | 26% / 41% |
+| … of that, asking whether the destination is there | 17% / 22% | 13% / 21% | 19% / 25% |
+| The snapshot rebuilt and compared, after anything | 35% / 23% | 49% / 33% | 33% / 21% |
+| The 500 ms poll, its publishes included | 43% / 39% | 38% / 38% | |
+| … of that, the publishes after it | 24% / 16% | 23% / 16% | |
+
+The probe of free space is another 7% of the busy samples with 1,000 seeding, none paused.
+
+Two fixes are open. The figures are the most each could save: the build left the work out altogether, and the real thing still does some of it.
+
+| Fix | 15, seeding / paused | 1,000, seeding / paused |
 |---|---|---|
-| Looks at each torrent's files every 5 s | 21% / 30% | About two thirds of it is opening the destination, once per torrent though they all share it. One answer per destination for each round of looks would save most of that; it changes how a drive that goes away in the middle of a round is noticed. |
-| The whole snapshot rebuilt and compared at every publish | 19% / 13% | Keep each torrent's row until something of it changes. A row that isn't refreshed is a wrong list, so it needs the engine model behind it. |
-| Every torrent polled every 500 ms | 7% / 8% | Poll seeding torrents with no peers less often: a peer's first bytes would show later. |
-| librqbit wakes every task of a torrent every 5 s only to write a trace line (`spawn` in `librqbit_core`) | up to 14% / 4% (all those tasks' polls) | **Done since, not measured again yet:** the fork has no such timer. It's probably also part of the 90 wakeups/s that 1,000 seeding torrents have over paused ones. |
+| Now, millions of instructions/s | 6.9 / 5.1 | 432 / 284 |
+| **A:** a poll that found nothing new builds no snapshot | −1.6 / −0.8 | −99 / −46 |
+| **B:** one answer per destination for a round of looks | −1.2 / −1.1 | −57 / −61 |
+| Both | −3.0 / −2.0 | −144 / −105 |
+
+- **15 torrents:** the service takes about 0.25% of a core, so both together are about 0.1% of one core, less than processor time can show.
+- **1,000 torrents:** processor time was 9.8% seeding and 7.1% paused; with both left out, 6.6% and 3.9%.
+- **A saves nothing while anything transfers:** one torrent with a peer changes at every poll, and the whole list's snapshot is built. Keeping each row until something of it changes would save then too, but a row that isn't refreshed is a wrong list, so it needs the engine model behind it.
+- **B** changes how a drive that goes away in the middle of a round is noticed. Its figure assumes one destination for all the torrents, and drops both asks of a look, the one before the files and the one after.
+- **Neither lowers the wakeups:** the poll and the looks still run.
+- Asking whether the destination is there is nearly all opening the folder: 18.7% of the busy samples out of its 18.9% with 1,000 seeding.
 
 ### What isn't proven
 
-- **The laptop shows no gain in processor time.** Before and after swing as much between two runs as between builds (1,000 seeding: 50% and 72% before, 49% and 63% after), with other agents' runs at the same time. What it does show is the writes: 78 KB/s to 0.1 with 200 seeding. The free-space fix is the Mac's: Linux asks `statvfs`, which is cheap. Why 1,000 torrents cost 50% of a core there and 14% on the Mac wasn't looked into.
-- **Wakeups didn't fall** on either machine. They are the timers above.
+- **The laptop shows no gain in processor time** from the four. Before and after swing as much between two runs as between builds (1,000 seeding: 50% and 72% before, 49% and 63% after), with other agents' runs at the same time. What it does show is the writes: 78 KB/s to 0.1 with 200 seeding. The free-space fix is the Mac's: Linux asks `statvfs`, which is cheap. Why 1,000 torrents cost 50% of a core there and 14% on the Mac wasn't looked into. The three later fixes weren't measured on the laptop.
 - **The torrents are tiny and have no peers, no tracker and no DHT that answers.** A real seeding torrent announces and has peers, which cost more than any of this.
+- **Instructions aren't time:** opening a folder is a larger share of processor time than of instructions.
 
 ## Not covered yet
 
