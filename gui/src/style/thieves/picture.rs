@@ -467,7 +467,7 @@ thread_local! {
 
 /// `sources` cut to the card's window and turned with it, as an image in the card's box.
 fn cut_out(card: &Card, sources: &[Source], half: Option<bool>) -> El {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     CUTS.with(|cuts| cuts.set(cuts.get() + 1));
     let window = half.map_or_else(|| card.window.clone(), |dark| card.half(&card.window, dark));
     let ends = |i: usize| window.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[i]), hi.max(p[i])));

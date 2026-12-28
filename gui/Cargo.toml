@@ -28,6 +28,10 @@ default = ["headless"]
 # `scripts/package-*.sh` and `install-linux.sh`), where those flags say "not in this build" and exit.
 headless = ["dep:lifecycle", "dep:undo", "dep:settings_changes", "rune/keys-overlay"]
 
+# What tests look at in Phantom Thieves, as `kit`'s feature of the same name. Its tests are still built as this
+# crate's own (`cfg(test)`); once it's a crate of its own, gui's tests turn this on.
+harness = ["kit/harness"]
+
 [dependencies]
 proto.workspace = true
 # The shared rules, for the fake service only (feature `headless`).

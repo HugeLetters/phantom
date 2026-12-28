@@ -74,7 +74,7 @@ impl Edge {
     }
 
     /// How far down it is at `x`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     pub(crate) fn at(&self, x: f32) -> f32 {
         let c = self.corners();
         let [a, b] = c.windows(2).map(|p| [p[0], p[1]]).find(|p| x <= p[1][0]).unwrap_or([c[2], c[3]]);

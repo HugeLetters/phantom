@@ -61,7 +61,7 @@ pub struct Leaned {
 
 impl Leaned {
     /// Its four corners, clockwise from the top left.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     pub fn corners(&self) -> [[f32; 2]; 4] {
         let lean = self.angle.tan() * self.h;
         let (x, y, w, h) = (self.x, self.y, self.w, self.h);

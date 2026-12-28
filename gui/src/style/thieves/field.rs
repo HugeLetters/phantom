@@ -144,7 +144,7 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     }
     // The whole field shakes: the text, the caret and the selection move with the frame.
     let dx = of.shake * shake(ui, d.key, f.refused);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     SHAKEN.with(|s| s.borrow_mut().push(dx));
     if dx == 0.0 { field } else { field.transform_matrix([1.0, 0.0, 0.0, 1.0, dx, 0.0]) }
 }
@@ -261,7 +261,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "harness"))]
 thread_local! {
     /// How far each field drawn was shaken sideways, in the order drawn.
     pub static SHAKEN: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
