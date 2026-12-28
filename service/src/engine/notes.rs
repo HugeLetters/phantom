@@ -191,26 +191,35 @@ pub fn unseen(notes: &mut BTreeMap<usize, Note>, files: &BTreeSet<usize>) {
 /// as the torrent starts, or missing. One set Off and noted that isn't there does: deleted while
 /// Phantom was off, or before its let-go (rule 6), librqbit may have saved its pieces.
 pub fn start_checks(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> bool {
-    compared(notes, gets, paths).into_iter().any(|(_, _, as_kept)| !as_kept)
+    compared(notes, gets, paths, gate::as_kept).into_iter().any(|(_, _, as_kept)| !as_kept)
 }
 
 /// [`start_checks`] for a torrent added back with the pieces librqbit saved, but at a start (a Move's end,
 /// a destination back, an undo): one edited in place since it was noted ([`edited`]) doesn't make it a
-/// Check, as only its pieces are checked again as it's added (rules 5 and 10).
+/// Check, as only its pieces are checked again as it's added ([`gate::as_kept_back`]).
 pub fn back_checks(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> bool {
-    compared(notes, gets, paths).into_iter().any(|(_, noted, as_kept)| !as_kept && noted != Noted::Same)
+    compared(notes, gets, paths, gate::as_kept_back).into_iter().any(|(_, _, as_kept)| !as_kept)
 }
 
 /// Rules 5 and 10: the files at their paths that are the very file noted but not as its note keeps it,
 /// edited in place since (by index), of those [`start_checks`] compares. A torrent added back with the
 /// pieces librqbit saved, but at a start, has only their pieces checked again (`reuse::Layout::recheck`).
 pub fn edited(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> BTreeSet<usize> {
-    compared(notes, gets, paths).into_iter().filter(|(_, noted, as_kept)| !as_kept && *noted == Noted::Same).map(|(i, ..)| i).collect()
+    compared(notes, gets, paths, gate::as_kept)
+        .into_iter()
+        .filter(|(_, noted, as_kept)| !as_kept && *noted == Noted::Same)
+        .map(|(i, ..)| i)
+        .collect()
 }
 
 /// Rule 10's compare of each file noted or got (by index): what its note says of the file at its path,
-/// and whether that's as the note keeps it.
-fn compared(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> Vec<(usize, Noted, bool)> {
+/// and whether it passes `rule` ([`gate::as_kept`] or [`gate::as_kept_back`]).
+fn compared(
+    notes: &BTreeMap<usize, Note>,
+    gets: &BTreeSet<usize>,
+    paths: &[PathBuf],
+    rule: fn(Noted, Option<Kept>, Option<&Stamp>, bool) -> bool,
+) -> Vec<(usize, Noted, bool)> {
     let files: BTreeSet<usize> = notes.keys().chain(gets).copied().collect();
     files
         .into_iter()
@@ -223,15 +232,15 @@ fn compared(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[Path
             let now = meta.as_ref().zip(at).map(|(m, at)| Stamp { inode: at.ino, len: m.len(), modified: m.modified().ok() });
             let note = notes.get(&i);
             let noted = noted(note, at.as_ref());
-            (i, noted, gate::as_kept(noted, note.and_then(|n| n.kept), now.as_ref(), gets.contains(&i)))
+            (i, noted, rule(noted, note.and_then(|n| n.kept), now.as_ref(), gets.contains(&i)))
         })
         .collect()
 }
 
 /// Rule 10, wherever a torrent is added back with the pieces librqbit had (a start, a Move's end, a
 /// destination back, an undo): whether it resumes from them with no Check. `as_kept`: every file it
-/// compares is as kept (by its notes, [`start_checks`], or by what an undo kept aside); `pieces`: they're
-/// at hand. Reads nothing.
+/// compares is as kept (by its notes, [`start_checks`] at a start and [`back_checks`] added back, or by
+/// what an undo kept aside); `pieces`: they're at hand. Reads nothing.
 pub fn resumes(as_kept: bool, pieces: bool) -> May {
     gate::may_all(gate::All::ResumeWithoutCheck, &gate::Torrent { as_kept, pieces, ..Default::default() })
 }

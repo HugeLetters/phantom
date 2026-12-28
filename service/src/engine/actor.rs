@@ -183,7 +183,7 @@ pub(super) enum Message {
         probe: Arc<places::Probe>,
         taken: bool,
     },
-    /// The watcher saw these paths removed or renamed.
+    /// The watcher saw these paths removed or renamed, or lost events in these folders.
     FilesChanged(Vec<PathBuf>),
     /// A read of torrent `id`'s file `index`, set Off, ended (rule 6, `letgo.rs`): none if it changed
     /// meanwhile, or couldn't be read.
@@ -586,9 +586,9 @@ impl Actor {
         }
         let watcher_inbox = inbox.clone();
         let watcher = Watcher::start(move |paths| {
-            // A full inbox drops the news; the regular size check catches it.
+            // Waits for room in the inbox, on the watcher's own thread: news dropped would wait for the regular size check.
             if let Some(inbox) = watcher_inbox.upgrade() {
-                let _ = inbox.try_send(Message::FilesChanged(paths));
+                let _ = inbox.blocking_send(Message::FilesChanged(paths));
             }
         });
         let watcher = watcher.inspect_err(|e| warn!(error = %e, "failed to start the file watcher")).ok();
@@ -1972,6 +1972,12 @@ impl Actor {
     #[cfg(test)]
     pub(super) fn watcher_heard(&self, path: &Path) -> bool {
         self.watcher.as_ref().expect("the watcher started").heard(path)
+    }
+
+    /// The file watcher, for a test to tell of events.
+    #[cfg(test)]
+    pub(super) fn watcher(&self) -> &Watcher {
+        self.watcher.as_ref().expect("the watcher started")
     }
 
     #[cfg(test)]

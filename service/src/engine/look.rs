@@ -163,7 +163,7 @@ impl Look {
         self.asked.files.iter().map(|f| f.index).filter(|i| gets.contains(i) || self.asked.notes.contains_key(i)).all(|i| {
             let (noted, now) = (self.noted(i), self.at.get(&i).and_then(At::stamp));
             let kept = self.asked.notes.get(&i).and_then(|n| n.kept);
-            noted == Noted::Same || gate::as_kept(noted, kept, now.as_ref(), gets.contains(&i))
+            gate::as_kept_back(noted, kept, now.as_ref(), gets.contains(&i))
         })
     }
 
