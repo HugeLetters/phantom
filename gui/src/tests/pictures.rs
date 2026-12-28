@@ -302,3 +302,19 @@ fn a_card_costs_no_layer() {
         assert!(layers(&rt) <= 2, "scrolling: {}", layers(&rt));
     }
 }
+
+/// Edit App icon shows its two icons on the cards the rest of Settings has them on, each leaning its own way, in the
+/// place Phantom keeps for them.
+#[test]
+fn edit_app_icon_has_its_icons_on_cards() {
+    let elements = sheet("settings-customize-split").elements();
+    // A card is turned, so it's drawn from as far left of its place as its lowest corner there reaches in.
+    let leans = Appearance::BOTH.map(|half| {
+        let key = format!("customize-icon-{}-picture", half.key());
+        let place = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(&*key)).expect("a picture");
+        assert!(place.rect[2..].iter().all(|side| (side - 64.0).abs() < 0.01), "{half:?}: {:?}", place.rect);
+        let card = elements.iter().find(|e| !e.exiting && e.path.contains(&format!("{key}/")));
+        card.unwrap_or_else(|| panic!("{half:?}: no card")).rect[0] - place.rect[0]
+    });
+    assert!(leans[0] < -1.0 && leans[1] < -1.0 && (leans[0] - leans[1]).abs() > 0.5, "each leans its own way: {leans:?}");
+}

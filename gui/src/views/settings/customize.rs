@@ -6,7 +6,7 @@
 //! joined (one swatch for both) while its two colors agree, as a theme's editor's, with the
 //! same Join or Split; with another icon in each half, every row is split and has none.
 
-use rune::{El, col, el, row};
+use rune::{El, col, row};
 
 use super::{Restore, restore_defaults_button};
 use crate::model::settings::customize::{
@@ -16,7 +16,7 @@ use crate::model::settings::{SettingsWindow, Side};
 use crate::style::icon::{IconSetting, StyleIcon, Tint, find};
 use crate::style::oklab::Gamut;
 use crate::style::theme::Appearance;
-use crate::ui::{FIELD_HEIGHT, Fit, Ground, Halves, PopupParts, Ui};
+use crate::ui::{Art, FIELD_HEIGHT, Fit, Ground, Halves, PopupParts, Ui};
 
 /// How wide the sheet gets.
 const WIDTH: f32 = 600.0;
@@ -98,12 +98,9 @@ fn index(half: Appearance) -> usize {
 
 /// The icon as `half` draws it.
 fn picture(s: &SettingsWindow, icon: &StyleIcon, half: Appearance, ui: &Ui) -> El {
-    let tile = el().key(format!("customize-icon-{}-picture", half.key())).size(PREVIEW, PREVIEW).a11y_hidden();
-    let tile = match s.app_icon.image_in(icon.id, half) {
-        Some(image) => tile.pixels(image.pixels()),
-        None => tile.radius(crate::ui::icon_radius(PREVIEW)).fill(ui.tokens().c.layer_02),
-    };
-    row().py(ui.spacing().s3).child(tile)
+    let art = Art { image: s.app_icon.image_in(icon.id, half), id: icon.id, added: false };
+    let key = format!("customize-icon-{}-picture", half.key());
+    row().py(ui.spacing().s3).child(ui.half_picture(&key, art, half == Appearance::Dark, PREVIEW))
 }
 
 /// What the swatch of `setting` in `half` says on hover: its color and where it comes from.

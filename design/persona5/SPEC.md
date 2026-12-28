@@ -573,6 +573,8 @@ Photo cards (desk, rounds 4 and 5 of the texts; `gui/src/style/thieves/picture.r
   sheet's grey showing through, and an off-white plus with a shadow of its own. Under the pointer or with the keyboard
   the plus turns a quarter with a small bounce and grows from 25 points to 29; it goes back with none. Reduce Motion:
   at once. No press of its own, and no red. The words are plain letters at 14.5, as tall as the icons' names.
+- **In Edit App icon** (2026-12-28): the same two cards as large as the sheet has room for (64 points), leaning the same, with no
+  tag, since Light and Dark stand over them.
 
 ### The Phantom ghost on Follow theme
 

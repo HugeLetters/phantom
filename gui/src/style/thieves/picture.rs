@@ -76,6 +76,14 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
             let seed = key_seed(art.id);
             placed(whole(ui, d.key, &Card::new(seed, 1.0, lean(seed)), &[*art]))
         }
+        // Where it's edited: as beside a setting, but as large as its place has room for, and with no tag, as the heading
+        // over it says which it is. Its paper starts where what's under it does.
+        Pictured::Half { art, dark } => {
+            let side = d.side.unwrap_or(CARD);
+            let card = Card::new(key_seed(art.id), side / CARD, LEANS[usize::from(*dark)].to_radians());
+            let left = card.paper.iter().fold(f32::MAX, |left, p| left.min(p[0]));
+            el().size(side, side).child(at(whole(ui, d.key, &card, &[*art]), -left, 0.0))
+        }
         Pictured::Pair { light, dark } => {
             let seed = key_seed(light.id) ^ key_seed(dark.id).rotate_left(7);
             placed(pair(ui, d, &Card::new(seed, 1.0, lean(seed)), [*light, *dark]))
