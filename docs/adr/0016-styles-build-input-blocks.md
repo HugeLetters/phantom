@@ -586,6 +586,10 @@ The Picture ([design/ui-kit.md](../../design/ui-kit.md) §2, part 16) draws the 
 - **`Art::added`** tells a person's own image, of any shape and maybe see-through, from an icon the app ships, which has round
   corners of its own.
 
+The Picture also draws a color swatch (`Pictured::Color`). A swatch is pressed itself, so the kit puts a button's wiring on
+what the slot returns. `Blocks::picker` draws a color picker field's frame, marks and focus, and `Spacing::picker_apart`
+says how far the popup stands off its swatch.
+
 Phantom's slot draws what it always did, whatever `active` is. Phantom Thieves cuts each picture out of its icon once,
 into pixels already turned. An element turned with an image in it costs Rune a layer: 17 for the 17 cards on the
 sheet, against none.
