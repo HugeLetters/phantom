@@ -12,6 +12,7 @@
 mod backdrop;
 mod button;
 mod chip;
+mod column_grip;
 mod cut;
 mod divider;
 mod dropdown;
@@ -136,6 +137,7 @@ impl Style for Thieves {
                 text: text::block(),
                 backdrop: Backdrop { draw: Rc::new(backdrop::backdrop), exit: Some(float::CLOSES), draws_tips: true, header_lines: false },
                 divider: Rc::new(divider::divider),
+                column_grip: Rc::new(column_grip::column_grip),
                 page_cut: Some(page_cut::block()),
                 picture: Rc::new(picture::picture),
                 keys: Some(Rc::new(button::key_chips)),

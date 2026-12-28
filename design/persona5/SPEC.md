@@ -460,6 +460,15 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   titles: up for the smallest first, down for the largest. A column is as wide as its title
   and that mark at least. A title at its column's end moves over the padding before it for the mark,
   so there the mark takes nearly no room. What wider titles add comes out of Name. A cell has 8 points either side.
+- **A title under the pointer and dragged** (`gui/src/style/thieves/column_grip.rs`, the torrent list's, whose
+  columns move; the user, 2026-12-28):
+  - **Under the pointer,** a red zigzag under the title's words, 1.9 points thick, 3 while pressed.
+  - **Dragged,** the title is a red slab cut on the slant, over its column, with off-white letters and its sort
+    mark, a cyan sliver behind its right end. It wipes in from the left with a small overshoot.
+  - **Its column moving,** the slab glides to the new place, over the titles it passes. It doesn't follow the
+    pointer.
+  - **Let go,** it draws back to the left while it lands.
+  - **Reduce Motion:** it's there, at its place, and gone at once.
 - **Speeds:** black figures, unit and all, on a slanted plate 18 points tall, cyan (`#4fe3e3`) for down, magenta
   (`#ff5ec4`) for up. Each is cut a little its own way, by its torrent and its direction, and stays so whatever its figure
   does; it doesn't move (the user, 2026-12-27). A dash has none, nor a speed on the red band or in the status bar's

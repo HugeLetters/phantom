@@ -39,7 +39,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | ☰ main menu button | `ui.button` with `Icon::Menu` (`views/main_menu.rs`) | Phantom: rune-kit `IconButton` |
 | Main menu | `kit/src/menu.rs` `pull_down`: Phantom's own rows; slots `backdrop` (`Float::Menu`) and `highlight` (`lit_by_focus`) | submenus |
 | Torrent list | `kit/src/table.rs` `table` (rune-kit `Table`, `TableStyle`) | rows' hover and selection are rune-kit's |
-| Column header, sort mark | rune-kit `Table`, the mark an icon of the style's; grip `kit/src/table.rs` `column_grip` | grip tinted `grip_active` |
+| Column header, sort mark | rune-kit `Table`, the mark an icon of the style's; grip: slot `Blocks::column_grip` (`kit/src/table.rs`) | Phantom: the grip tinted on hover, `grip_active` while moved |
 | Cells: text, figures | `kit/src/text.rs` `Text` (Status, Value), `in_cell` | `Tone` picks the ink |
 | Status with ⚠ | `kit/src/table.rs` `warned_text`; its sign: slot `Blocks::warning_sign` (`kit/src/warning.rs`), 14 pt | short of space |
 | Status with a reason | `views/table.rs` `explained` | Rune's help tooltip |
@@ -132,7 +132,7 @@ reads the variant.
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
 | 8 | **Progress bar** | doing: running, moving, checking, sharing, queued, waiting, paused, done, unknown, failed · value: a fraction, no telling, nothing to measure yet | changing status (by its word) | torrent list, files list, details | `progress_bar` |
 | 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot`; every ⚠ (after a status, before a line, beside a notice): `warning_sign`, from what it's the sign of and its size |
-| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); a menu's separators: `backdrop` (`Backing::Rule`) |
+| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); column grips: `column_grip`; a menu's separators: `backdrop` (`Backing::Rule`) |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
 | 13 | **Text** | kind: title, heading, column, name, text, detail, value, status · size: small, regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
