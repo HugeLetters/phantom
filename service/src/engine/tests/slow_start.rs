@@ -5,9 +5,14 @@ use super::super::drives::{self, Patience, Silence};
 use super::super::files::{At, Factory};
 use super::*;
 
-/// At [`SLOW`] each, one question a file takes longer than the drive is waited for ([`PATIENCE`]).
 const FILES: usize = 60;
-const SLOW: Duration = Duration::from_millis(20);
+/// At [`SLOW`] each, one question for each of so many files takes longer than the drive is waited for ([`SHORT`]). Few
+/// and long: a sleep takes some 60 ms more on GitHub's macOS runner.
+const SLOW_FILES: usize = 7;
+const SLOW: Duration = Duration::from_millis(100);
+const SHORT: Patience = Patience { wait: Duration::from_millis(500), ..PATIENCE };
+/// How long a slice is there: well within that.
+const SLICE: Duration = Duration::from_millis(200);
 const PATIENCE: Patience = Patience { wait: Duration::from_secs(1), unavailable_after: Duration::from_secs(60) };
 
 fn many(count: usize) -> AddSource {
@@ -50,7 +55,8 @@ async fn started(engine: &Engine, id: u64, times: usize) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_of_many_files_starts_on_a_slow_drive_and_the_engine_waits_for_none_of_it() {
     let dir = temp();
-    let Paused { engine, id, drive, .. } = paused(dir.path(), FILES, PATIENCE, plain()).await;
+    let Paused { engine, id, drive, .. } = paused(dir.path(), SLOW_FILES, SHORT, plain()).await;
+    engine.inspect(|a| a.hooks.slice = Some(SLICE)).await;
     drive.slow(SLOW);
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     started(&engine, id, 1).await;
@@ -184,10 +190,14 @@ async fn a_quit_waits_for_a_silent_drive_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn many_big_torrents_starting_at_once_dont_make_a_slow_drive_silent() {
     let dir = temp();
-    let Paused { engine, id, downloads, drive, .. } = paused(dir.path(), FILES, PATIENCE, plain()).await;
+    // Two slices each. A question waits for one; behind one of each torrent's it would wait for longer than this.
+    const EACH: usize = 4;
+    let patience = Patience { wait: Duration::from_millis(800), ..PATIENCE };
+    let Paused { engine, id, downloads, drive, .. } = paused(dir.path(), EACH, patience, plain()).await;
+    engine.inspect(|a| a.hooks.slice = Some(SLICE)).await;
     let mut ids = vec![id];
-    for torrent in 0..5 {
-        let names: Vec<String> = (0..FILES).map(|n| format!("t{torrent}-{n}")).collect();
+    for torrent in 0..4 {
+        let names: Vec<String> = (0..EACH).map(|n| format!("t{torrent}-{n}")).collect();
         let source = multi_file_torrent(&names.iter().map(String::as_str).collect::<Vec<_>>());
         let id = add(&engine, &downloads, source, true).await.unwrap().id;
         wait_for(&engine, id, Status::Paused).await;
