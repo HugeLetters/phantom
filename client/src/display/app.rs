@@ -77,16 +77,18 @@ pub(crate) fn disk(volume: &Volume) -> String {
 /// free; this and 2 other torrents still need 12.0 GiB." A torrent that alone needs more than is
 /// free says so of itself, whatever the others need: "…: 5.0 GiB free; this torrent still needs
 /// 6.0 GiB."; so does one alone on its disk. A disk that isn't short, or whose free space isn't
-/// known, has nothing to say (`None`).
+/// known, has nothing to say (`None`). Two sizes that would read the same are said more exactly:
+/// "1,001 MiB free; this torrent still needs 1,020 MiB."
 pub fn short_on_space(volume: &Volume, id: proto::TorrentId) -> Option<String> {
-    let free = bytes(volume.free_bytes.filter(|_| volume.short())?);
+    let free = volume.free_bytes.filter(|_| volume.short())?;
     let (who, needs) = match (volume.too_big(id), volume.needs.len()) {
         (Some(own), _) => ("this torrent still needs".to_owned(), own),
         (None, 0 | 1) => ("this torrent still needs".to_owned(), volume.needs_bytes()),
         (None, 2) => ("this and 1 other torrent still need".to_owned(), volume.needs_bytes()),
         (None, n) => (format!("this and {} other torrents still need", n - 1), volume.needs_bytes()),
     };
-    Some(format!("{} is short on space: {free} free; {who} {}.", disk(volume), bytes(needs)))
+    let say = |n: u64| if bytes(free) == bytes(needs) { bytes_finer(n).unwrap_or_else(|| bytes(n)) } else { bytes(n) };
+    Some(format!("{} is short on space: {} free; {who} {}.", disk(volume), say(free), say(needs)))
 }
 
 /// The button of a setting's failure that opens Settings at it.
