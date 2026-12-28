@@ -35,7 +35,7 @@ use crate::ui::Ui;
 use icon::GhostColors;
 // What every style is, by the names the app's code has for it.
 pub use kit::style::*;
-use setting::{Resolved, Rgb, Values};
+use setting::{Resolved, Values};
 use theme::Appearance;
 
 /// What only this app asks of a style, beside what the kit does ([`Style`]): each has an answer that does for most.
