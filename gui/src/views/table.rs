@@ -17,7 +17,7 @@ use super::row_motion::{self, Left};
 use super::{columns_menu, row_menu, saying_finer, sentences, space, speed, speed_finer, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Cell, Cut, Ground, HighlightBuilder, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui, Way};
+use crate::ui::{Cell, Cut, GripData, Ground, HighlightBuilder, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui, Way};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -327,7 +327,19 @@ fn grips(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         };
         let active = s.prefs.moving.as_ref().is_some_and(|m| m.column == c);
         let (all, shown, left) = (spans.clone(), shown.clone(), start + GRIP_INSET);
-        let grip = ui.column_grip(active).key("grip").on_press(move |s: &mut Phantom| sort_by(s, c)).on_drag(
+        let drawn = spans.iter().find(|(s, _)| *s == c).map_or(0.0, |(_, w)| *w);
+        let data = GripData {
+            key: c.id(),
+            title: c.title(),
+            end: matches!(declared(ui, c).alignment(), Align::End),
+            pad: ui.spacing().cell_pad - GRIP_INSET,
+            sorted: s.table.sort().filter(|(by, _)| *by == c.id()).map(|(_, way)| way),
+            pressed: active,
+            dragged: active && s.prefs.moved,
+            start: start + GRIP_INSET,
+            width: drawn - 2.0 * GRIP_INSET,
+        };
+        let grip = ui.column_grip(data).key("grip").on_press(move |s: &mut Phantom| sort_by(s, c)).on_drag(
             move |s: &mut Phantom, d: &mut Drag, _: &mut Tx| match d.phase {
                 Phase::Down => {
                     s.prefs.moved = false;
@@ -342,7 +354,6 @@ fn grips(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 Phase::Up => s.prefs.end_move(d.cancelled()),
             },
         );
-        let drawn = spans.iter().find(|(s, _)| *s == c).map_or(0.0, |(_, w)| *w);
         let mut cell = cell.key(c.id()).h_full().px(GRIP_INSET).child(grip);
         // Status is as wide as its longest word: no edge to drag.
         if c != Column::Status {

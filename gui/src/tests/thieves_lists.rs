@@ -6,9 +6,12 @@ use std::borrow::Cow;
 use rune::{Align, El, Env, Runtime, el, row};
 use rune_kit::{SortDir, TableState, TableStyle};
 
+use super::progress::in_style;
 use super::wired::{every_style, in_style_with};
 use super::*;
+use crate::model::Phantom;
 use crate::model::layout::Column;
+use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
 use crate::style::{AppStyle, Look, Style, ThemeHalf};
@@ -758,4 +761,122 @@ fn a_row_steps_into_the_room_at_its_end_however_many_its_list_selects() {
         assert!((end - start - (300.0 - 15.0 - 9.0)).abs() < 0.01, "whole: {start} to {end}");
         assert!((none[1] - 291.0).abs() < 0.01 && (none[0] - start).abs() < 0.01, "with no room: {none:?}, not {start}");
     }
+}
+
+/// The window in Phantom Thieves with a few torrents, the pointer on `column`'s grip.
+fn on_title(column: &str) -> (Runtime<Phantom>, (f32, f32)) {
+    let torrents = (0..3).map(|i| torrent(i, &format!("Torrent {i}"))).collect();
+    let mut rt = app(MemoryService::new().with_torrents(torrents).paused());
+    in_style(&mut rt, &THIEVES);
+    rt.set_viewport((960.0, 540.0), 2.0);
+    for _ in 0..3 {
+        settle(&mut rt);
+    }
+    let at = rt.find(&format!("grips/{column}/grip")).expect("its grip");
+    rt.pointer_move(at.0, at.1);
+    land(&mut rt);
+    (rt, at)
+}
+
+/// How many red pixels are drawn over `column`'s title. Only the grips' own drawing is captured: the whole window
+/// takes many seconds to draw on the CPU in this look.
+fn red_over(rt: &mut Runtime<Phantom>, column: &str) -> usize {
+    let [left, ..] = rect_of(rt, "/grips");
+    let [x, _, w, _] = grip(rt, column);
+    let shot = rt.capture_subtree_pixels("grips").expect("the grips draw on the CPU");
+    let (width, height) = shot.size();
+    let px = |v: f32| ((v * 2.0) as u32).min(width);
+    let is_red = |p: &[u8]| p[0] > 215 && p[1] < 40 && p[2] < 60 && p[3] > 200;
+    let at = |x: u32, y: u32| ((y * width + x) * 4) as usize;
+    let span = px(x - left)..px(x - left + w);
+    (0..height).flat_map(|y| span.clone().map(move |x| at(x, y))).filter(|i| is_red(&shot.rgba()[*i..*i + 4])).count()
+}
+
+fn rect_of(rt: &Runtime<Phantom>, path: &str) -> [f32; 4] {
+    rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(path)).unwrap_or_else(|| panic!("no {path}")).rect
+}
+
+/// Frames until the grips' springs have landed.
+fn land(rt: &mut Runtime<Phantom>) {
+    for _ in 0..40 {
+        rt.frame(FRAME);
+    }
+}
+
+fn grip(rt: &Runtime<Phantom>, column: &str) -> [f32; 4] {
+    rect_of(rt, &format!("grips/{column}/grip"))
+}
+
+/// Drags to `x` in steps, holding the press.
+fn drag_to(rt: &mut Runtime<Phantom>, from: (f32, f32), x: f32) {
+    for step in 1..=10 {
+        rt.pointer_move(from.0 + (x - from.0) * step as f32 / 10.0, from.1);
+        rt.frame(FRAME);
+    }
+}
+
+/// A title pointed at is underlined in red, thicker while pressed, one at its column's left or right end.
+#[test]
+fn a_title_pointed_at_is_underlined_and_thicker_while_pressed() {
+    for column in ["progress", "size"] {
+        let (mut rt, (x, y)) = on_title(column);
+        let hovered = red_over(&mut rt, column);
+        rt.pointer_down(x, y);
+        land(&mut rt);
+        let pressed = red_over(&mut rt, column);
+        rt.pointer_up(x, y);
+        rt.pointer_move(x, y + 200.0);
+        land(&mut rt);
+        let rest = red_over(&mut rt, column);
+        assert!(rest == 0 && hovered > 100 && pressed > hovered * 5 / 4, "{column}: {rest}, {hovered}, {pressed}");
+    }
+}
+
+/// A title being dragged is a red slab, which glides to where its column went with no view built for it, and is
+/// gone once let go.
+#[test]
+fn a_dragged_title_is_a_red_slab_that_glides_with_its_column() {
+    let (mut rt, from) = on_title("progress");
+    let start = grip(&rt, "progress");
+    rt.pointer_down(from.0, from.1);
+    drag_to(&mut rt, from, from.0 + 8.0);
+    land(&mut rt);
+    let slab = red_over(&mut rt, "progress");
+    let area = (start[2] * start[3] * 4.0) as usize;
+    assert!(slab > area / 2, "{slab} of {area} red");
+
+    // Past the next column: it changes places at once, the slab is on its way there.
+    let next = grip(&rt, "status");
+    rt.pointer_move(next[0] + next[2], from.1);
+    rt.frame(FRAME);
+    assert!(grip(&rt, "progress")[0] > start[0], "its column moved");
+    let (mut seen, views) = (vec![red_over(&mut rt, "progress")], rt.state.screen.locals.views());
+    for _ in 0..30 {
+        rt.frame(FRAME);
+        seen.push(red_over(&mut rt, "progress"));
+    }
+    assert_eq!(rt.state.screen.locals.views(), views, "no view is built for the glide");
+    assert!(seen[0] < slab / 2 && seen[30] > slab * 9 / 10, "it glides in: {seen:?}");
+
+    let at = (next[0] + next[2], from.1);
+    rt.pointer_up(at.0, at.1);
+    rt.pointer_move(at.0, at.1 + 200.0);
+    land(&mut rt);
+    assert_eq!(red_over(&mut rt, "progress"), 0, "let go, it's gone");
+}
+
+/// With Reduce Motion the slab is at its column's new place at once.
+#[test]
+fn with_reduce_motion_the_slab_is_at_its_columns_place_at_once() {
+    let (mut rt, from) = on_title("progress");
+    rt.set_system_reduced_motion(true);
+    rt.pointer_down(from.0, from.1);
+    drag_to(&mut rt, from, from.0 + 8.0);
+    rt.frame(FRAME);
+    let slab = red_over(&mut rt, "progress");
+    let next = grip(&rt, "status");
+    rt.pointer_move(next[0] + next[2], from.1);
+    rt.frame(FRAME);
+    let moved = red_over(&mut rt, "progress");
+    assert!(slab > 0 && moved > slab * 9 / 10, "{slab}, then {moved}");
 }
