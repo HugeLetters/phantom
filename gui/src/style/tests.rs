@@ -151,6 +151,7 @@ impl Draws {
             _ => Some(Rc::new(|icon| (icon != Icon::Check).then_some(&ICON_B))),
         };
         let blocks = BlockOverrides {
+            keys: None,
             surface: None,
             text: None,
             either: None,

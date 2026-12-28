@@ -45,6 +45,8 @@
 //!
 //! The Picture ([`Picture`]), an App icon's, takes no input: the slot gets the icon or the two, and whether its row is active.
 //!
+//! The keys a tooltip lists ([`DrawKeys`]) take no input: the slot gets the keys pressed together.
+//!
 //! The warning sign ([`DrawWarningSign`]) takes no input: the slot gets what it's the sign of and its size.
 //!
 //! Still to come with Persona 5's other blocks: the cells themselves.
@@ -59,6 +61,7 @@ use rune::El;
 
 use super::backdrop::Backdrop;
 use super::divider::Divider;
+use super::hover_tip::DrawKeys;
 use super::page_cut::PageCut;
 use super::picture::Picture;
 use super::speed::DrawSpeed;
@@ -123,6 +126,7 @@ pub struct BlockOverrides {
     pub divider: Option<Divider>,
     pub page_cut: Option<PageCut>,
     pub picture: Option<Picture>,
+    pub keys: Option<DrawKeys>,
 }
 
 /// Every block, as a look draws it.
@@ -149,6 +153,8 @@ pub struct Blocks {
     /// `None`: a window's page ends in a straight line under its tabs' band.
     pub page_cut: Option<PageCut>,
     pub picture: Picture,
+    /// The keys in a tooltip the look draws itself; `None`: they're words. Phantom's tooltips are Rune's.
+    pub keys: Option<DrawKeys>,
 }
 
 impl Blocks {
@@ -174,6 +180,7 @@ impl Blocks {
             divider: Rc::new(super::divider::phantom),
             page_cut: None,
             picture: Rc::new(super::picture::phantom),
+            keys: None,
         }
     }
 
@@ -203,6 +210,7 @@ impl Blocks {
             divider: style.divider.clone().unwrap_or(self.divider),
             page_cut: style.page_cut.clone().or(self.page_cut),
             picture: style.picture.clone().unwrap_or(self.picture),
+            keys: style.keys.clone().or(self.keys),
         }
     }
 

@@ -78,6 +78,7 @@ pub use ground::{Ground, Grounds, Tokens};
 #[cfg(test)]
 pub use highlight::HighlightAttach;
 pub use highlight::{HighlightBuilder, HighlightData, HighlightFlags, HighlightWiring, Place, Shape};
+pub use hover_tip::KeyLine;
 pub use icon::Icon;
 pub use local::{Glide, Locals, Moves, Moving, Pace, Spring};
 #[cfg(test)]

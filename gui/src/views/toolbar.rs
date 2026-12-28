@@ -18,7 +18,7 @@ use rune::{El, row};
 use crate::commands::InApp;
 use crate::model::{AddNote, Phantom, add_torrent_file, link_problem, submit_url};
 use crate::platform::band::{Ends, Side};
-use crate::ui::{BandSide, Ui};
+use crate::ui::{BandSide, KeyLine, Ui};
 
 /// The widest the link field gets; the narrowest, before the band's free room gives way.
 pub const FIELD_MAX: f32 = 460.0;
@@ -119,13 +119,10 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
     let add = ui.note("add-note", add, note.map_or("", |n| &n.message), note.is_some(), close, overlays);
     // Where the focus a click on Add leaves is looked for once its add lands (`refocus_link`).
     let add = row().key("add-focus").children([add]);
-    let add_file = ui
-        .button(InApp::AddFile.spec().id, InApp::AddFile.spec().name)
-        .tab_stop()
-        .disabled(away)
-        .on_press_tx(add_torrent_file)
-        .build()
-        .help(display::app::add_file_help(&crate::shortcuts::hint(InApp::AddFile)));
+    let add_file =
+        ui.button(InApp::AddFile.spec().id, InApp::AddFile.spec().name).tab_stop().disabled(away).on_press_tx(add_torrent_file).build();
+    let help = display::app::add_file_help(&crate::shortcuts::hint(InApp::AddFile));
+    let add_file = ui.help_keyed(add_file, help, KeyLine::new(display::app::ADD_FILE, crate::shortcuts::keycaps(InApp::AddFile)));
     let placeholder =
         PLACEHOLDERS.into_iter().find(|p| ui.placeholder_fits(p, band.field())).unwrap_or(PLACEHOLDERS[PLACEHOLDERS.len() - 1]);
     let field = ui
