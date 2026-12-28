@@ -232,6 +232,7 @@ impl Ui {
                 disabled: false,
                 press: Some(TxHandler::new(move |s: &mut S, _: &mut Tx| press(s))),
                 when_disabled: None,
+                takes_focus: true,
                 first_focus: false,
                 tab_stop: false,
                 default: false,

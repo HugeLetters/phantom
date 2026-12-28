@@ -33,7 +33,6 @@ impl Geometry {
                 let (w, h, ..) = button::measure(b);
                 [w, h]
             }
-            // The row's button, inside its margins.
             Size::InRow => [TOGGLE_BUTTON.0 - 2.0, TOGGLE_BUTTON.1 - 2.0],
             // Wider than Phantom's 20, so the slab stands clear of words beside it (a notice's ‹ ›).
             Size::Small => [28.0, 20.0],
@@ -128,11 +127,7 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) 
     let hit = if quiet { rest } else { cover };
     let past = if e > 0.001 { cover } else { hit };
     let part = button::wired(ui, b, wiring, amounts, seed, [hit, past], [w, h], picture);
-    let root = el().size(bw, bh).child(part.pin(Some(origin[0] + hit.x), Some(origin[1] + hit.y), None, None));
-    match b.size {
-        Size::InRow => root.mx(ui.spacing().toggle_inset).my(ui.spacing().toggle_inset),
-        _ => root,
-    }
+    el().size(bw, bh).child(part.pin(Some(origin[0] + hit.x), Some(origin[1] + hit.y), None, None))
 }
 
 /// The slab's idle shape in its `w` × `h` box, the text button's cut and lean, and the smallest

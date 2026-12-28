@@ -15,7 +15,7 @@ use rune_kit::{ButtonVariant, IconButton, IconButtonVariant, Select, State};
 
 use super::ground::marked;
 use super::table::{DISABLED, TOGGLE_BUTTON};
-use super::wiring::{Attach, ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
+use super::wiring::{ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
 use super::{HalfPicture, Icon, Ui};
 use crate::style::Colors;
 
@@ -84,11 +84,11 @@ pub enum Size {
     Regular,
     /// As AppKit's small controls: inside a notice, a popover or the status bar.
     Small,
-    /// A table row's own button (its Pause or Resume): a little under the row's height, and no Tab
-    /// stop, as the row has the keys.
+    /// A table row's own button (its Pause or Resume): a little under the row's height. It's no Tab stop, as the row has
+    /// the keys, and has a little room round it: the kit sees to both.
     InRow,
     /// Only its label in small text, in a line of it (a folder of a path): no box, so it takes
-    /// the room the text would, and no Tab stop. It's never off.
+    /// the room the text would. It's no Tab stop, which the kit sees to, and never off.
     Inline,
 }
 
@@ -117,6 +117,9 @@ pub struct ButtonData<'a> {
     /// It opens a list (a dropdown, its `label` the value shown), and whether that's open.
     pub opens: Option<bool>,
 }
+
+/// The room round a table row's own button.
+const IN_ROW_ROOM: f32 = 1.0;
 
 impl Ui {
     pub fn button(&self, key: impl Into<String>, label: &str) -> Button<'_> {
@@ -301,12 +304,19 @@ impl Button<'_> {
     /// the slot picked, or to all it drew.
     pub fn build(self) -> El {
         let ui = self.ui;
+        let size = match (self.inline, self.in_row, self.small) {
+            (true, ..) => Size::Inline,
+            (false, true, _) => Size::InRow,
+            (false, false, true) => Size::Small,
+            (false, false, false) => Size::Regular,
+        };
         let parts = Parts {
             key: self.key.clone(),
             label: self.accessible.unwrap_or_else(|| self.label.clone()),
             disabled: self.disabled,
             press: self.press,
             when_disabled: self.when_disabled,
+            takes_focus: !matches!(size, Size::Inline | Size::InRow),
             first_focus: self.first_focus,
             tab_stop: self.tab_stop,
             default: self.default,
@@ -328,12 +338,7 @@ impl Button<'_> {
                 (false, Kind::Ghost) => Emphasis::Quiet { muted: false },
                 (false, Kind::Muted) => Emphasis::Quiet { muted: true },
             },
-            size: match (self.inline, self.in_row, self.small) {
-                (true, ..) => Size::Inline,
-                (false, true, _) => Size::InRow,
-                (false, false, true) => Size::Small,
-                (false, false, false) => Size::Regular,
-            },
+            size,
             fill: self.fill,
             hint: self.hint.as_deref(),
             flags: wiring.flags(),
@@ -347,8 +352,8 @@ impl Button<'_> {
             "control {}: a kit component was given the control's parts and not put in place with `hand_over`",
             self.key
         );
-        let attach = Attach { focus: !matches!(data.size, Size::Inline | Size::InRow), ..Attach::ALL };
-        if wiring.claimed() { drawn } else { wiring.attach_with(drawn, attach) }
+        let button = if wiring.claimed() { drawn } else { wiring.attach(drawn) };
+        if size == Size::InRow { button.mx(IN_ROW_ROOM).my(IN_ROW_ROOM) } else { button }
     }
 }
 
@@ -450,8 +455,6 @@ fn in_row(ui: &Ui, b: &ButtonData, glyph: Icon) -> El {
         .key("toggle-button")
         .w(TOGGLE_BUTTON.0 - 2.0)
         .h(TOGGLE_BUTTON.1 - 2.0)
-        .mx(ui.spacing.toggle_inset)
-        .my(ui.spacing.toggle_inset)
         .center()
         .fill(c.bg_button_neutral)
         // Around the fill, not over it, so it takes in the row's own color (selected, hovered).

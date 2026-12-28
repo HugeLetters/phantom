@@ -62,6 +62,7 @@ mod thieves_lists;
 mod thieves_palette;
 mod thieves_panes;
 mod thieves_text;
+mod told;
 mod tooltips;
 mod undo;
 mod undo_place;
