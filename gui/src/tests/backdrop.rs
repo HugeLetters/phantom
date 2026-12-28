@@ -77,8 +77,8 @@ fn both_windows_draw_their_backgrounds_through_the_slot() {
     let of = |all: &BTreeMap<String, (Backing, Ground)>, key: &str| *all.get(key).unwrap_or_else(|| panic!("{key} in {all:?}"));
     let main = drawn(&mut main_window(scene(MAIN, "thieves-details"), &RIMMED));
     assert_eq!(of(&main, "app"), (Backing::Window(WindowPlace::Main), Ground::Main));
-    assert_eq!(of(&main, "list"), (Backing::Panel(PanelPlace::List), Ground::Panel));
-    assert_eq!(of(&main, "details"), (Backing::Panel(PanelPlace::Details), Ground::Panel));
+    assert_eq!(of(&main, "list"), (Backing::Panel(PanelPlace::Above), Ground::Panel));
+    assert_eq!(of(&main, "details"), (Backing::Panel(PanelPlace::Below), Ground::Panel));
     let settings = drawn(&mut settings_window(scene(SETTINGS, "thieves-settings-appearance"), &RIMMED));
     assert_eq!(of(&settings, "settings-sheet"), (Backing::Window(WindowPlace::Settings), Ground::Main));
     for card in ["themes-card", "app-icon-card", "zoom-card"] {
@@ -141,7 +141,7 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
 #[test]
 fn in_every_style_a_panel_covers_its_box_and_takes_no_pointer() {
     for style in every_style().chain([&RIMMED as &'static dyn Style]) {
-        for (place, bleeds) in [PanelPlace::List, PanelPlace::Details].into_iter().flat_map(|place| [(place, false), (place, true)]) {
+        for (place, bleeds) in [PanelPlace::Above, PanelPlace::Below].into_iter().flat_map(|place| [(place, false), (place, true)]) {
             let at = format!("{}, {place:?}, bleeds {bleeds}", style.id());
             let ui = Look::build(&ThemeHalf::defaults(style)).ui;
             let round = ui.tokens().radius.md.ceil();

@@ -80,7 +80,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     // Where the look leaves room past a list's edges, the Files list reaches into it past the
     // pane's (`file_table`), and the pane clips nothing.
     let files = shape.header != Header::Collapsed && s.prefs.tab() == PaneTab::Files && s.pane.details.is_some() && t.content.is_some();
-    ui.panel("details", PanelPlace::Details, files && ui.spacing().list_bleed > 0.0, |ui| pane(s, ui, t, shape))
+    ui.panel("details", PanelPlace::Below, files && ui.spacing().list_bleed > 0.0, |ui| pane(s, ui, t, shape))
 }
 
 /// What the pane holds.

@@ -295,7 +295,7 @@ fn divider(ui: &Ui, height: f32, [least, most]: [f32; 2], further: [bool; 2]) ->
 /// table's own viewport, as wide as the table, clips the rows as they scroll.
 fn list_panel(ui: &Ui, table: bool, tall: Option<f32>, content: impl FnOnce(&Ui) -> El) -> El {
     let bleed = if table { ui.table_room() } else { 0.0 };
-    let panel = ui.panel("list", PanelPlace::List, bleed > 0.0, |ui| {
+    let panel = ui.panel("list", PanelPlace::Above, bleed > 0.0, |ui| {
         let content = content(ui);
         let content = match tall {
             Some(tall) => content.min_h(tall),
