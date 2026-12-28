@@ -48,8 +48,14 @@ pub fn speed(ui: &Ui, d: &SpeedData) -> El {
     let [least, most] = ROOM;
     let room = || el().grow(1.0).min_w(least);
     let width = words + 2.0 * most;
-    let figure = text(value.to_owned()).font(face()).color(black()).truncate().help_when_truncated(value.to_owned()).min_w(0.0).shrink();
-    row().w(width).h(HEIGHT).min_w(0.0).shrink().ml(-OUT).child(plate).child(room()).child(figure).child(room())
+    let figure = text(value.to_owned()).font(face()).color(black()).truncate().min_w(0.0).shrink();
+    // A tooltip of the figure's own would win over the plate's, which says more.
+    let figure = if d.finer.is_none() { figure.help_when_truncated(value.to_owned()) } else { figure };
+    let speed = row().w(width).h(HEIGHT).min_w(0.0).shrink().ml(-OUT).child(plate).child(room()).child(figure).child(room());
+    match d.finer {
+        Some(finer) => speed.help(finer),
+        None => speed,
+    }
 }
 
 #[cfg(test)]

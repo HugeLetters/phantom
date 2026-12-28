@@ -37,6 +37,14 @@ fn a_disk_that_isnt_short_has_nothing_to_say() {
     assert_eq!(short_on_space(&v, 0), None, "free space not known: not short");
 }
 
+/// Two sizes that would both read "1.0 GiB" (#1479).
+#[test]
+fn a_disk_only_just_short_says_by_how_much() {
+    let mut v = volume("/Volumes/MyDisk", "MyDisk", 1, &[1]);
+    v.free_bytes = Some(1001 << 20);
+    assert_eq!(short_on_space(&v, 0).as_deref(), Some("MyDisk is short on space: 1,001 MiB free; this torrent still needs 1,024 MiB."));
+}
+
 /// The three cases: one that can't fit even alone says so of itself, whatever the others need;
 /// the others say the disk's whole picture; one alone on its disk says "this torrent".
 #[test]

@@ -354,6 +354,19 @@ fn speed(bytes_per_sec: u64) -> Option<String> {
     (bytes_per_sec > 0).then(|| format!("{}/s", display::bytes(bytes_per_sec)))
 }
 
+/// What a speed's hover says: it more exactly ([`display::bytes_finer`]).
+fn speed_finer(bytes_per_sec: u64) -> Option<String> {
+    display::bytes_finer(bytes_per_sec).map(|finer| format!("{finer}/s"))
+}
+
+/// `el`, a size as a cell shows it, with `finer` on hover in place of its own words.
+fn saying_finer(el: El, finer: Option<String>) -> El {
+    match finer {
+        Some(finer) => el.help(finer),
+        None => el,
+    }
+}
+
 /// What a press on a greyed item of the open menu does: its reason shows under it, as a greyed button's does.
 fn why_off(s: &Phantom) -> crate::ui::WhyOff<'_, Phantom> {
     crate::ui::WhyOff { shown: s.screen.menu_off.as_deref(), press: |s, id| s.screen.menu_off = Some(id.to_owned()) }

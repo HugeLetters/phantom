@@ -16,6 +16,11 @@ use crate::model::layout::{
 };
 use crate::service::{DiskChange, MemoryService};
 use crate::settings::{Stores, file};
+use crate::style::Style;
+use crate::style::ThemeHalf;
+use crate::style::phantom::PHANTOM;
+use crate::style::theme::Appearance;
+use crate::style::thieves::THIEVES;
 use crate::views::toolbar::{self, PLACEHOLDERS};
 use proto::{Content, File, Priority, Status, TorrentFailure, TorrentInfo, Unavailable};
 
@@ -1721,4 +1726,59 @@ fn a_one_line_header_holds_the_tabs_at_its_right() {
     assert!(place[0] + place[2] <= rect(&rt, "tab-files")[0] + 0.5 && size[0] < info[0], "the path ends before the tabs");
     tap(&mut rt, "tab-info");
     assert!(rt.find("info").is_some(), "the tabs work in the line");
+}
+
+/// The widest size and speed, "999.9" of a unit, say themselves one unit smaller on hover in the list and in
+/// Files, in both looks, on the chosen row and another (#1479). Whole in Phantom Thieves. Phantom's figures are
+/// the system's, which this runtime sets wider than the app draws them (66.8 points for "999.9 MiB", against 59.2
+/// in a render, which shows it whole), so whether they're cut isn't asked here.
+#[test]
+fn the_widest_size_and_speed_are_finer_on_hover() {
+    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+        for (unit, name) in [(1 << 10, "KiB"), (MIB, "MiB"), (1 << 30, "GiB"), (1_u64 << 40, "TiB")] {
+            let n = unit * 9999 / 10;
+            let listed = [0, 1].map(|id| crate::scenes::t(id, "x", Status::Seeding, n, n, n, n, 1));
+            let file = File {
+                index: 0,
+                path: "a.bin".into(),
+                original: None,
+                size_bytes: n,
+                progress_bytes: Some(n),
+                priority: Priority::Normal,
+                missing: false,
+                mismatched: false,
+                on_disk: true,
+                too_big: None,
+            };
+            let files = |id| [file.clone()].into_iter().map(move |f| File { path: format!("{id}.bin").into(), ..f }).collect();
+            let service = MemoryService::new().with_torrents(listed.to_vec()).with_files(0, files(0)).with_files(1, files(1));
+            let mut rt = app(service);
+            for half in Appearance::BOTH {
+                rt.state.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
+            }
+            rt.state.table.select("0");
+            resize(&mut rt, 960.0, 600.0);
+
+            let finer = client::display::bytes_finer(n).expect("not in bytes");
+            // Each cell's figure (Phantom Thieves may set its unit apart), not the pane's header nor the totals.
+            let cells: Vec<_> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| !e.exiting && e.text.as_ref().is_some_and(|t| t.starts_with("999.9")))
+                .filter(|e| ["/size/", "/down/", "/up/"].iter().any(|column| e.path.contains(column)))
+                .collect();
+            // Size, Down and Up of two rows, and the one file's Size.
+            assert_eq!(cells.len(), 7, "{} {name}: {:?}", style.id(), texts(&rt, "table"));
+            for cell in cells {
+                assert!(style.id() == PHANTOM.id() || !cell.text_cut, "{} {name}: {} is cut", style.id(), cell.path);
+                let [x, y, w, h] = cell.rect;
+                rt.pointer_move(1.0, 1.0);
+                crate::tests::wait(&mut rt, 1.0);
+                rt.pointer_move(x + w / 2.0, y + h / 2.0);
+                crate::tests::wait(&mut rt, 1.0);
+                let expected = if cell.path.contains("/size/") { finer.clone() } else { format!("{finer}/s") };
+                assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some(expected.as_str()), "{} {name}: {}", style.id(), cell.path);
+            }
+        }
+    }
 }

@@ -480,3 +480,35 @@ fn a_sentence_has_its_paths_as_pieces_and_whole_is_the_clis_words() {
         assert_eq!(pieces.iter().filter(|p| **p == Piece::Path(std::path::Path::new(LONG))).count(), paths, "{pieces:?}");
     }
 }
+
+/// What would print as 1000 or more in its unit goes to the next one, and the hover's words are one
+/// unit smaller than what's shown (#1479).
+#[test]
+fn a_size_from_1000_goes_to_the_next_unit() {
+    const K: u64 = 1 << 10;
+    const M: u64 = 1 << 20;
+    const G: u64 = 1 << 30;
+    let tenths = |n: u64, unit: u64| n * unit / 10;
+    // 999.95 KiB, the least that one decimal rounds up to 1000.0, is 1_023_948.8 bytes.
+    for (n, shown, finer) in [
+        (0, "0 B", None),
+        (999, "999 B", None),
+        (1000, "1.0 KiB", Some("1,000 B")),
+        (1536, "1.5 KiB", Some("1,536 B")),
+        (tenths(9999, K), "999.9 KiB", Some("1,023,897 B")),
+        (1_023_948, "999.9 KiB", Some("1,023,948 B")),
+        (1_023_949, "1.0 MiB", Some("1,000 KiB")),
+        (1000 * K, "1.0 MiB", Some("1,000 KiB")),
+        (tenths(15, M), "1.5 MiB", Some("1,536 KiB")),
+        (tenths(9999, M), "999.9 MiB", Some("1,023,898 KiB")),
+        (1000 * M, "1.0 GiB", Some("1,000 MiB")),
+        (1023 * M, "1.0 GiB", Some("1,023 MiB")),
+        (tenths(10239, M), "1.0 GiB", Some("1,024 MiB")),
+        (tenths(99, G), "9.9 GiB", Some("10,138 MiB")),
+        (1000 * G, "1.0 TiB", Some("1,000 GiB")),
+        // The largest unit has nowhere to go.
+        (1000 * 1024 * G, "1000.0 TiB", Some("1,024,000 GiB")),
+    ] {
+        assert_eq!((super::bytes(n).as_str(), super::bytes_finer(n).as_deref()), (shown, finer), "{n}");
+    }
+}

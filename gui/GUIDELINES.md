@@ -48,6 +48,13 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   of an element holding one is `text::tip` (a dropdown, an App icon's row), which ask Rune whether it cut the text as
   laid out. Enforced in both looks and every scene: `no_tooltip_of_the_main_window_repeats_a_text_that_is_whole` and
   `no_tooltip_of_settings_repeats_a_text_that_is_whole` in `gui/src/tests/tooltips.rs`.
+- **A size or a speed goes to the next unit from 1000** (the user, 2026-12-27, #1479): 1023.9 MiB is shown as
+  "1.0 GiB", so no number is wider than "999.9". One decimal, but whole in bytes. The GUI, the status bar and the
+  CLI share the formatter (`client::display::bytes`). A speed limit and a drive's largest file are exact values,
+  and keep their own words. **The hover says it more exactly** in the list's Size, Down and Up columns and Files'
+  Size: whole, one unit smaller, a comma every three digits ("1,023 MiB"); none for bytes or "–". It says more
+  than the text, so it always shows (`display::bytes_finer`; `gui/src/tests/window.rs`,
+  `the_widest_size_and_speed_are_finer_on_hover`).
 - **A dropdown's list or a menu is as wide as its longest name** (with the tick and padding), whatever
   its button's width (the user). A name is cut only where the window itself hasn't the room: in the
   middle, the whole name on hover (`ui/menu.rs`; rune-kit's `Select` list is 160 pt whatever it
