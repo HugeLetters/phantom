@@ -17,6 +17,7 @@ use super::sentences::note;
 use crate::model::Phantom;
 use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
+use crate::style::Sides;
 use crate::ui::{Asks, Cut, DialogButtons, Icon, Role, Shape, Ui};
 
 /// The tallest the list grows before it scrolls, and at least, however short the window.
@@ -51,16 +52,15 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         let foot = DialogButtons::new(go).cancel(cancel).other(new);
         let list = ui
             .list_room(
-                crate::ui::fading(
-                    col()
-                        .key("folders-body")
-                        .max_h(ui.dialog_list(asks, BESIDE, LIST_MIN, LIST_MAX))
-                        .scroll(ScrollSpec { stick_bottom: false }),
-                )
-                .padding(RING_ROOM),
+                col()
+                    .key("folders-body")
+                    .max_h(ui.dialog_list(asks, BESIDE, LIST_MIN, LIST_MAX))
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .padding(RING_ROOM),
                 RING_ROOM,
             )
             .children(rows(f, ui, folder_name, ui.dialog_room(window) - 2.0 * RING_ROOM));
+        let list = ui.scroll_ends("folders", list, Sides::default());
         let body = col().key("folders-all").w_full().gap(4.0).child(path_bar(f, ui, ui.dialog_room(window))).child(list);
         (body, foot)
     };

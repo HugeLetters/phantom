@@ -10,12 +10,12 @@
 use rune::{Color, El, Shape, canvas, canvas_with};
 
 use super::cut::{Cut, part, strips};
-use super::palette::{black, paper, poster_red, poster_shade, row_line, shard};
+use super::palette::{black, paper, poster_red, poster_shade, row_line, shard, surface};
 use super::paper::{Edge, Outline, Paper, RIM as PAPER_RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved, noise};
 use super::stars::{covers, stars};
 use crate::style::Sides;
-use crate::ui::{BackdropData, Backing, PanelPlace, Ui};
+use crate::ui::{BackdropData, Backing, Ground, PanelPlace, Ui};
 
 /// A plate's rim: how far its off-white, and the black edge round that, reach past it.
 const RIM: [f32; 2] = [2.2, 4.6];
@@ -51,6 +51,10 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         // Its rows have plates of their own.
         Backing::Card => el,
         Backing::Rule => el.fill(ui.tokens().c.border_muted).rotate(super::float::MENU_RULE_TURN),
+        Backing::Cut { top } => {
+            let (seed, ground) = (key_seed(d.key), if ui.ground() == Ground::Secondary { surface() } else { black() });
+            el.child(kept(ui, d.key, move |w, h| cut(w, h, top, seed, ground)))
+        }
         Backing::Float(kind) => super::float::float(ui, d, kind, el),
         Backing::Search => super::float::search(ui, d, el),
         Backing::Row => {
@@ -232,6 +236,33 @@ fn tooth(w: f32, h: f32, first: bool, last: bool) -> Shape {
     } else {
         shape.rect(between([left(0.0), -0.5], [foot[1], 0.5]), row_line())
     }
+}
+
+/// How far past the rows' sides an edge that cuts them is drawn, left and right: over all a chosen row's band reaches on
+/// a dialog ([`super::highlight`]). And how far its line does.
+const COVERS: [f32; 2] = [13.0, 10.5];
+const LINE: [f32; 2] = [9.0, 7.0];
+/// The line's thickness, at one end and the other.
+const THICK: [f32; 2] = [1.6, 3.8];
+
+/// The edge that cuts what scrolls, over the last `h` points of the rows: an off-white line that climbs to the right, thin
+/// at one end, and past it the `ground` they lie on, out to where the box really cuts them. So a row ends at the line,
+/// whatever of it shows.
+fn cut(w: f32, h: f32, top: bool, seed: u32, ground: Color) -> Shape {
+    // The line's side toward the rows: at the box's cut at one end, nearly `h` in from it at the other.
+    let near = |x: f32| {
+        let along = (x + COVERS[0]) / (w + COVERS[0] + COVERS[1]);
+        if top { h - 1.0 - (h - 3.0) * along } else { h - 1.0 - (h - 2.5) * along }
+    };
+    let [thin, thick] = THICK;
+    let ends = if noise(seed) < 0.5 { [thin, thick] } else { [thick, thin] };
+    let out = if top { -1.0 } else { 1.0 };
+    let past = if top { -1.0 } else { h + 1.0 };
+    let [from, to] = [-COVERS[0], w + COVERS[1]];
+    let [a, b] = [-LINE[0], w + LINE[1]];
+    Shape::new()
+        .cut(vec![[from, near(from)], [to, near(to)], [to, past], [from, past]], ground)
+        .cut(vec![[a + 1.5, near(a)], [b, near(b)], [b - 2.0, near(b) + out * ends[1]], [a, near(a) + out * ends[0]]], paper())
 }
 
 /// The box between two corners, as [`Shape::rect`] takes it.

@@ -32,6 +32,12 @@ pub enum Backing {
     /// The line between two groups of a menu's items, a point tall and as wide as the style's
     /// [`Spacing::menu_rule`](crate::style::Spacing::menu_rule) leaves it.
     Rule,
+    /// An edge that cuts what scrolls in a dialog, a sheet or a popover ([`Ui::scroll_ends`]), while there's more past it:
+    /// its `top` or its foot. As wide as the rows, over them, and a few points into the box from the cut. Only in a style
+    /// that [cuts what scrolls](Backdrop::cuts_scroll).
+    Cut {
+        top: bool,
+    },
     /// Something over the window's page ([`Ui::floats`]).
     Float(Float),
     /// The command palette's search row, in its [`Float::Palette`]: the field, on [`Ground::Slip`](super::Ground::Slip).
@@ -88,6 +94,9 @@ pub struct Backdrop {
     /// A list's column titles have the table's own hairlines, under them and between them. Not in a style whose
     /// [`Backing::Header`] does without. Where a list has room past its edges, they run on into it.
     pub header_lines: bool,
+    /// What scrolls in a dialog, a sheet, a popover or a menu is cut hard at its edges, each a [`Backing::Cut`]; else a list
+    /// fades out there, and a sheet's body and a popover's head have a hairline under them.
+    pub cuts_scroll: bool,
 }
 
 impl Ui {

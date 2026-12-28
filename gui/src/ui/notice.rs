@@ -11,6 +11,7 @@ use std::rc::Rc;
 use super::float::{At, Beside, Close, Floating};
 use super::warning::Warns;
 use super::{Float, Icon, Role, Tone, Ui};
+use crate::style::Sides;
 
 /// Of the popover's padding (the look's `s5`), what's inside the scrolling body, so a focused
 /// control's ring isn't cut off at its edges; what its pager takes of its height.
@@ -175,18 +176,17 @@ impl Ui {
         let head_room = if head.is_some() { HEAD_ROOM } else { 0.0 };
         // The body itself is bounded: a cap on the panel alone doesn't reach the scroll viewport.
         let scroll = format!("{key}-scroll");
-        let body = super::fading(
-            col()
-                .key(scroll.clone())
-                .shrink()
-                .min_h(0.0)
-                .max_h(tallest - 2.0 * self.spacing.s5 - head_room)
-                .scroll(ScrollSpec { stick_bottom: false }),
-        )
-        .px(SIDE_ROOM)
-        .py(RING_ROOM)
-        .child(content);
-        let body = self.leaves_scrolled(body, &scroll);
+        let body = col()
+            .key(scroll.clone())
+            .shrink()
+            .min_h(0.0)
+            .max_h(tallest - 2.0 * self.spacing.s5 - head_room)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .px(SIDE_ROOM)
+            .py(RING_ROOM)
+            .child(content);
+        let body =
+            self.scroll_ends(key, self.leaves_scrolled(body, &scroll), Sides { left: SIDE_ROOM, right: SIDE_ROOM, ..Sides::default() });
         // Takes the focus of a button that left with its notice: in the panel, so its keys still work,
         // and pressing nothing.
         let rest = el()

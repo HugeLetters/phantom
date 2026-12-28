@@ -29,6 +29,7 @@ use crate::model::Phantom;
 use crate::model::moving::{
     Clash, apply_to_rest, cancel, choose, close_name, explain, rename, reveal, show_all, show_in_list, submit_name,
 };
+use crate::style::Sides;
 use crate::ui::{Asks, DialogButtons, Icon, Role, Ui};
 
 /// What a line's Reveal in Finder button and the gap before it take (the Replace dialog's too).
@@ -191,23 +192,22 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
     // The list clips; it reaches past its place by what a look draws past a Reveal button, and pads
     // its lines back to where they were.
     let room = ui.spacing().button_margin;
-    crate::ui::fading(
-        col()
-            .key("clash-files")
-            .self_stretch()
-            .ml(-room.left)
-            .pl(room.left)
-            .mr(-room.right)
-            .pr(room.right)
-            .mt(-room.top)
-            .pt(room.top)
-            .mb(-room.bottom)
-            .pb(room.bottom)
-            .gap(ui.spacing().s1)
-            .max_h(ui.dialog_list(asks, PATHS_BESIDE, PATHS_MIN, PATHS_MAX) + room.top + room.bottom)
-            .scroll(ScrollSpec { stick_bottom: false }),
-    )
-    .children(lines.collect::<Vec<_>>())
+    let list = col()
+        .key("clash-files")
+        .self_stretch()
+        .ml(-room.left)
+        .pl(room.left)
+        .mr(-room.right)
+        .pr(room.right)
+        .mt(-room.top)
+        .pt(room.top)
+        .mb(-room.bottom)
+        .pb(room.bottom)
+        .gap(ui.spacing().s1)
+        .max_h(ui.dialog_list(asks, PATHS_BESIDE, PATHS_MIN, PATHS_MAX) + room.top + room.bottom)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .children(lines.collect::<Vec<_>>());
+    ui.scroll_ends("clash-files", list, Sides { left: 0.0, top: -room.top, right: 0.0, bottom: -room.bottom })
 }
 
 /// A path with its Reveal button at the far end. The space between them takes back its own gap, so one

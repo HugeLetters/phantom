@@ -102,6 +102,9 @@ switches when the new bar shows. Neither has an effect of its own.
 - **A torrent added** slides its row in while the rows below make room (0.25 s).
 - **A torrent removed** slides its row out (0.3 s), then the rows below close the gap (0.25 s).
 - **Scrolling:** in Phantom Thieves no fade: its panels (2026-12-25 and 26) cut the rows along their uneven rim.
+  So does what scrolls in a dialog, a sheet or the notices (2026-12-28, `cut` in `gui/src/style/thieves/backdrop.rs`): it
+  ends at an off-white line that climbs to the right, 1.6 thick at one end and 3.8 at the other, a little past the rows on both
+  sides. It's there only while 7 points or more are hidden past it, at once as the tabs' line is. A menu's rows are cut by the panel's own rim.
   Jose's shop still has the first design's, over the last 30 points at the list's top and bottom.
 - **Multi-select:** each selected row gets its own band, the same as a single selection.
 

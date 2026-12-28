@@ -126,9 +126,12 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   never stacks (`tests/settings/fit.rs`).
 - **A scrolling list hints with an edge fade; a sheet's body with a hairline** (the user, 2026-12-17): a
   list's top edge fades while there's more above, its bottom while there's more below, nothing when all
-  of it shows: one block, `ui::fading` (`ui/scroll_fade.rs`), used by the folder browser, a clash dialog's unfolded list and the notices' list. A sheet's body (too strong a fade there) shows a hairline
+  of it shows: one block, `Ui::scroll_ends` (`ui/scroll_fade.rs`), used by the folder browser, a clash dialog's unfolded list and the notices' list. A sheet's body (too strong a fade there) shows a hairline
   right under it, exactly the card's width, only while it can scroll. Enforced: `a_sheet_has_its_hairline_only_while_its_body_scrolls`,
-  `a_sheets_hairline_spans_the_card_with_no_gap`.
+  `a_sheets_hairline_spans_the_card_with_no_gap`. A look may cut both hard instead (`Backdrop::cuts_scroll`, the user,
+  2026-12-28): each edge then has the look's own line while there's more past it, and there's no hairline, in a sheet or under
+  the notices' head. Enforced: `a_list_cut_hard_has_a_line_only_where_there_is_more`,
+  `a_sheet_cut_hard_has_the_looks_line_for_a_hairline`.
 - **A clash is asked about one file at a time** (the user, 2026-12-22, #1332): the clash dialog (Move,
   Rename, Move to Folder…, a file's Rename…) and Resume's Replace name one file and show its path, the
   answers along the bottom, "Apply to the remaining N" over them; the title counts the files of every
@@ -194,7 +197,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   or ⌘↑ go up, ↑ ↓ pick (⌫ isn't used: it isn't Finder's). The path is cut only when it doesn't fit the
   dialog: first the folders in the middle give way to one "…", the first folder's name is cut in its middle
   last (`path_parts`, `views/folders.rs`). A scrolling list in a dialog fades the edge with more beyond it
-  (`scroll_edge_fade`) and keeps a field's focus ring inside its viewport (`RING_ROOM`). Enforced:
+  (`Ui::scroll_ends`) and keeps a field's focus ring inside its viewport (`RING_ROOM`). Enforced:
   `gui/src/tests/folders.rs`.
 
 ## Gestures
