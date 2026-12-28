@@ -45,14 +45,11 @@ impl Style for Inked {
     fn name(&self) -> &'static str {
         "Inked"
     }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&PHANTOM)
-    }
     fn settings(&self) -> &'static [Setting] {
         PHANTOM.settings()
     }
-    fn build(&self, settings: &Values) -> Built {
-        let parent = PHANTOM.build(settings);
+    fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
+        let parent = PHANTOM.build(settings, parent);
         let kit = |ground: Ground| -> Kit {
             let mut kit = parent.tokens.clone();
             inked(&mut kit, ink(ground));

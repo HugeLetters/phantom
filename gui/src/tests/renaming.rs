@@ -150,7 +150,7 @@ fn opening_the_field_moves_nothing() {
         assert!(field[0] + field[2] <= side[0] + 2.5, "{size:?}: the box covers none of the size: {field:?}, {side:?}");
         // The style's frame around the box (its `field_margin`) is inside the header, isn't cut by
         // the pane's edge and covers neither the size nor the path's line (ADR 0016).
-        let m = style.build(&crate::style::setting::Values::defaults(style.settings())).spacing.field_margin;
+        let m = crate::style::ThemeHalf::defaults(style).build().spacing.field_margin;
         let frame = [field[0] - m.left, field[1] - m.top, field[0] + field[2] + m.right, field[1] + field[3] + m.bottom];
         let header = generated::rect_of(&rt, "details-header").expect("the header");
         let at = format!("{size:?}: frame {frame:?}, header {header:?}");

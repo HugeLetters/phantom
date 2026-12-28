@@ -12,8 +12,8 @@ styles are Phantom Thieves and Jose's shop for short. A **Theme** is made from a
 _Avoid_: skin, design, palette; theme (that's a Theme, below); All-Out (for Phantom Thieves); Jose palette (for Jose's shop)
 
 **Slot**:
-A building block a style may build its own way (a panel, a row, a button), resolved whole through
-the style, its parent, then Phantom. A slot for a block that takes input gets the block's data,
+A building block a style may build its own way (a panel, a row, a button), else its parent's
+as a whole. A slot for a block that takes input gets the block's data,
 its **flags** (hovered, pressed, focused, disabled, the default button) and its wiring, and
 returns an element of its own size and shape
 ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)). A list row's slot gets the row's

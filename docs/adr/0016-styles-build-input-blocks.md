@@ -112,8 +112,7 @@ box grey for paper, its red wipe a darker grey, its label muted). Its switch goe
 and wedges grey, the word dark grey in a light grey rim) with a fat deep red strike through it,
 rising to the right (the user's pick, desk 7f224815).
 
-Slots still resolve whole through style → parent → Phantom, so a block never mixes two styles'
-geometry.
+A slot is still a style's or its parent's as a whole, so a block never mixes two styles' geometry.
 
 **The room around a block is the style's sizes.** A block that draws past its box (a slab swelling
 and tilting on hover) needs room around it, and the screens keep the sizes they lay out with in the
@@ -179,6 +178,37 @@ The field's wiring is for a style that builds the field from a kit component of 
 holds the text (`value`), and hands out `on_change`, carrying the new text, which Phantom puts in
 its state and follows with the field's own change, and `on_submit`, Return's. Phantom attaches
 nothing to a field: the editor takes the focus and the keys. Every rule in this table still holds.
+
+## What a style builds on
+
+`Style::build(settings, parent) -> Built` returns a whole look. `parent` is a function, `fn(dark: bool) -> Built`,
+that gives the look the style builds on, light or dark as the style asks:
+
+```rust
+fn build(&self, settings: &Values, parent: Parent) -> Built {
+    let parent = parent(true);
+    Built {
+        blocks: Blocks {
+            button: Rc::new(button::slab),                        // its own
+            speed: speed::block(parent.blocks.speed.clone()),     // its own, some cases its parent's
+            ..parent.blocks                                       // the rest its parent's
+        },
+        ..parent
+    }
+}
+```
+
+- **The app hands the parent in**, in one place (`ThemeHalf::build`), and in Phantom it's Phantom at its defaults
+  (`phantom::built`). So a style names no other, and the same style stands on another app's look.
+- **"Draw this one as my parent does"** is a call of the parent's slot, which the style's slot keeps. It gets the same
+  `Ui`: its tokens, texts and icons are the look's own. A dash that Phantom Thieves leaves to Phantom is set in Phantom
+  Thieves' type.
+- **It can't loop.** A parent is built before the slot that keeps it, so it can't reach that slot.
+- **Local state** is the window's, by key and type, whoever's slot asks for it. If a slot and its parent's glide something of
+  the same key and name (`ui.spring`), it's one spring. What the view stops drawing is dropped, so a slot
+  that goes from its own drawing to its parent's starts that one afresh.
+- **A style that extends one it knows** calls that one's `build` with the parent it was given. There's no list of
+  parents to walk: a chain is one function calling another.
 
 ## Kit components
 
@@ -579,6 +609,14 @@ window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, 
   style's wiring, but it fixes the element's box, so it lies about a style's shape and size.
 - **Decorations** (Phantom's block stays, a style adds layers and a tilt): can't replace a label
   (ransom letters), and mixes two styles' geometry, which ADR 0004 rules out.
+- **`ui.parent()`, this `Ui` with the parent's blocks:** the parent's slot would set its texts and icons in the
+  parent's blocks too, so Phantom Thieves' dash would turn to Phantom's type. The `Ui` would also have to carry a
+  second set of blocks, and which style is drawing.
+- **The slot handed its parent's slot as an argument:** every slot of every style would take one more argument, for the two
+  that use it.
+- **Each style naming its parent** (`Style::parent`, as it was): a style in a package of its own would need
+  Phantom's. It also took two types (what a style draws, and every block resolved) and a walk along the chain to
+  join them.
 - **A sealed token only `attach` makes, so forgetting the wiring won't compile:** with the default
   attach there's nothing to forget.
 - **The focus ring in the wiring, a style turning it off:** nearly every style but Phantom would

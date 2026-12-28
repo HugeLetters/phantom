@@ -1,5 +1,7 @@
 //! Phantom Thieves' speeds ([SPEC: List](../../../../design/persona5/SPEC.md#list)): black figures on a slanted
-//! plate, cyan down and magenta up. A dash, and a speed on the red band, is a figure as any other.
+//! plate, cyan down and magenta up. A dash, and a speed on the red band, is as its parent draws it.
+
+use std::rc::Rc;
 
 use rune::{El, Family, Shape, TextStyle, canvas_with, el, row, text};
 
@@ -7,7 +9,8 @@ use super::backdrop::behind;
 use super::fonts;
 use super::palette::{black, speed_down, speed_up};
 use super::shapes::{activation_seed, living};
-use crate::ui::{Ground, SpeedData, Ui, Way, speed};
+use crate::ui::speed::DrawSpeed;
+use crate::ui::{Ground, SpeedData, Way};
 
 /// The plate's height, and the room each side of its figure, which gives way before the figure does.
 const HEIGHT: f32 = 18.0;
@@ -35,9 +38,15 @@ fn cut(w: f32, h: f32, seed: u32, room: f32) -> Vec<[f32; 2]> {
     corners.into_iter().map(|[x, y]| [across(x), y + 1.5]).collect()
 }
 
-/// The slot ([``crate::ui::speed::DrawSpeed`]).
-pub fn speed(ui: &Ui, d: &SpeedData) -> El {
-    let Some(value) = d.value.filter(|_| ui.ground() != Ground::Chosen) else { return speed::phantom(ui, d) };
+/// The slot, over its `parent`'s.
+pub fn block(parent: DrawSpeed) -> DrawSpeed {
+    Rc::new(move |ui, d| match d.value {
+        Some(value) if ui.ground() != Ground::Chosen => speed(d, value),
+        _ => parent(ui, d),
+    })
+}
+
+fn speed(d: &SpeedData, value: &str) -> El {
     let (color, seed) = match d.way {
         Way::Down => (speed_down(), activation_seed(d.key, 1)),
         Way::Up => (speed_up(), activation_seed(d.key, 2)),

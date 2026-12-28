@@ -1,4 +1,4 @@
-//! Styles, as properties: a block resolves whole through style → parent → Phantom; every style
+//! Styles, as properties: a slot reaches its parent's; every style
 //! there is is well formed; a theme reads back what it keeps, and whatever `gui.json`
 //! holds reads as a theme with what was reset named; a change rebuilds only the half it changes.
 
@@ -13,8 +13,7 @@ use super::setting::tests::{SAMPLE as SAMPLE_SETTINGS, values_of};
 use super::setting::{Kind, Value};
 use super::theme::{Appearance, Looks, SETTING, Stored, StoredHalf, Theme};
 use super::*;
-use crate::ui::blocks::{Band, Highlight, TabBar};
-use crate::ui::{Icon, ProgressBar, StatusDot};
+use crate::ui::{Icon, StatusDot};
 
 /// A style other than Phantom, with a setting of every kind: it draws its own status dot and
 /// copy icon, a progress bar that follows its Motion setting, and its App icon follows its Shape.
@@ -36,13 +35,12 @@ impl Style for Sample {
     fn name(&self) -> &'static str {
         "Sample"
     }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&phantom::PHANTOM)
-    }
     fn settings(&self) -> &'static [Setting] {
         &SAMPLE_SETTINGS
     }
-    fn build(&self, settings: &Values) -> Built {
+    fn build(&self, settings: &Values, parent: Parent) -> Built {
+        let parent = parent(false);
+        let icons = parent.blocks.icons.clone();
         let motion = settings.get("pulse") == Some(Value::Toggle(true));
         let tokens = Kit::neutral(false);
         let mut resolved = super::setting::Resolved::default();
@@ -53,22 +51,16 @@ impl Style for Sample {
         resolved.set_color("accent", accent);
         Built {
             colors: crate::style::Colors::of(&tokens),
-            grounds: Default::default(),
-            spacing: crate::style::Spacing::phantom(),
             tokens,
-            blocks: BlockOverrides {
-                icons: Some(Rc::new(|icon| (icon == Icon::Copy).then_some(&SAMPLE_COPY))),
-                progress_bar: Some(Rc::new(move |_: &Ui, _: &crate::ui::ProgressData| rune::el().key(sample_bar_key(motion)))),
-                status_dot: Some(StatusDot { draw: Rc::new(|_: &Ui, _| rune::el()), width: 0.0 }),
-                ..Default::default()
+            blocks: Blocks {
+                icons: Rc::new(move |icon| if icon == Icon::Copy { &SAMPLE_COPY } else { icons(icon) }),
+                progress_bar: Rc::new(move |_: &Ui, _: &crate::ui::ProgressData| rune::el().key(sample_bar_key(motion))),
+                status_dot: StatusDot { draw: Rc::new(|_: &Ui, _| rune::el()), width: 0.0 },
+                ..parent.blocks
             },
-            screens: Default::default(),
             app_icon: if settings.get("shape") == Some(Value::Choice("round")) { "full-moon" } else { "dark-hour" },
-            motion: Default::default(),
-            power_saving: Default::default(),
-            pane_motion: phantom::PANE_MOTION,
-            row_motion: Default::default(),
             resolved,
+            ..parent
         }
     }
 }
@@ -76,165 +68,77 @@ impl Style for Sample {
 /// Sample's Accent until one is picked.
 pub const SAMPLE_ACCENT: super::setting::Rgb = super::setting::Rgb::Srgb([0x33, 0x66, 0xff]);
 
-/// A style in a generated chain: what it draws itself, and its parent.
-struct Link {
-    blocks: BlockOverrides,
-    screens: ScreenOverrides,
-    parent: Option<&'static dyn Style>,
+/// Whether `style`'s slot is its own, or its parent's as it was handed in.
+pub(crate) fn draws_its_own<T: ?Sized>(style: &'static dyn Style, slot: fn(&Blocks) -> &Rc<T>) -> bool {
+    thread_local!(static LENT: RefCell<Option<Blocks>> = const { RefCell::new(None) });
+    fn parent(dark: bool) -> Built {
+        let built = phantom::built(dark);
+        LENT.set(Some(built.blocks.clone()));
+        built
+    }
+    LENT.set(None);
+    let built = style.build(&Values::defaults(style.settings()), parent);
+    LENT.take().is_some_and(|lent| !Rc::ptr_eq(slot(&lent), slot(&built.blocks)))
 }
 
-// SAFETY: a link is leaked by the test case that builds it and only ever reached from that
-// case's thread; `Sync` is only for the registry's statics, which never hold a link.
-unsafe impl Sync for Link {}
+/// A style that extends another, or, with none, what the app hands in, changing what it's told to.
+struct Extends(Option<&'static dyn Style>, fn(&mut Built));
 
-impl Style for Link {
+impl Style for Extends {
     fn id(&self) -> &'static str {
-        "link"
+        "extends"
     }
     fn name(&self) -> &'static str {
-        "Link"
-    }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        self.parent
+        "Extends"
     }
     fn settings(&self) -> &'static [Setting] {
         &[]
     }
-    fn build(&self, _: &Values) -> Built {
-        Built {
-            colors: crate::style::Colors::of(&Kit::neutral(false)),
-            grounds: Default::default(),
-            spacing: crate::style::Spacing::phantom(),
-            tokens: Kit::neutral(false),
-            blocks: self.blocks.clone(),
-            screens: self.screens.clone(),
-            app_icon: "phantom",
-            motion: Default::default(),
-            power_saving: Default::default(),
-            pane_motion: phantom::PANE_MOTION,
-            row_motion: Default::default(),
-            resolved: Default::default(),
-        }
+    fn build(&self, settings: &Values, parent: Parent) -> Built {
+        let mut built = self.0.map_or_else(|| parent(true), |style| style.build(settings, parent));
+        (self.1)(&mut built);
+        built
     }
 }
 
-static ICON_A: rune::Icon = rune::Icon { name: "a", view: 24.0, body: "" };
-static ICON_B: rune::Icon = rune::Icon { name: "b", view: 24.0, body: "" };
+thread_local!(static CALLED: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) });
 
-/// What one link of a chain draws itself: each block or not, and which icons.
-#[derive(Clone, Copy, Debug)]
-struct Draws {
-    bar: bool,
-    dot: bool,
-    /// The Highlight (a tab is one), the tab bar and the band's free room (#33).
-    tabs: (bool, bool, bool),
-    /// None, the copy icon, or every icon but the check.
-    icons: u8,
-    details: bool,
-    button: bool,
-    toggle: bool,
-    backdrop: bool,
+/// A speed's slot, noted as `name`, that draws one that has a value and leaves a dash to its parent's.
+fn dash_from_the_parent(built: &mut Built, name: &'static str) {
+    let parent = built.blocks.speed.clone();
+    built.blocks.speed = Rc::new(move |ui, d| {
+        CALLED.with_borrow_mut(|c| c.push(name));
+        if d.value.is_some() { rune::el() } else { parent(ui, d) }
+    });
 }
 
-fn draws() -> impl Strategy<Value = Draws> {
-    (any::<bool>(), any::<bool>(), any::<(bool, bool, bool)>(), 0..3u8, any::<bool>(), any::<(bool, bool, bool)>()).prop_map(
-        |(bar, dot, tabs, icons, details, (button, toggle, backdrop))| Draws { button, toggle, backdrop, bar, dot, tabs, icons, details },
-    )
-}
-
-impl Draws {
-    /// What the link draws: a closure of its own for each block it draws.
-    fn overrides(self) -> (BlockOverrides, ScreenOverrides) {
-        let icons: Option<crate::ui::blocks::Icons> = match self.icons {
-            0 => None,
-            1 => Some(Rc::new(|icon| (icon == Icon::Copy).then_some(&ICON_A))),
-            _ => Some(Rc::new(|icon| (icon != Icon::Check).then_some(&ICON_B))),
-        };
-        let blocks = BlockOverrides {
-            keys: None,
-            surface: None,
-            text: None,
-            either: None,
-            icons,
-            button: self
-                .button
-                .then(|| Rc::new(|_: &Ui, _: &crate::ui::ButtonData, _: &crate::ui::ButtonWiring| rune::el()) as crate::ui::blocks::Button),
-            toggle: self
-                .toggle
-                .then(|| Rc::new(|_: &Ui, _: &crate::ui::ToggleData, _: &crate::ui::ToggleWiring| rune::el()) as crate::ui::blocks::Toggle),
-            progress_bar: self.bar.then(|| Rc::new(|_: &Ui, _: &crate::ui::ProgressData| rune::el()) as ProgressBar),
-            speed: self.bar.then(|| Rc::new(|_: &Ui, _: &crate::ui::SpeedData| rune::el()) as crate::ui::speed::DrawSpeed),
-            status_dot: self.dot.then(|| StatusDot { draw: Rc::new(|_: &Ui, _| rune::el()), width: 0.0 }),
-            warning_sign: self
-                .dot
-                .then(|| Rc::new(|_: &Ui, _: &crate::ui::warning::WarningData| rune::el()) as crate::ui::warning::DrawWarningSign),
-            highlight: self.tabs.0.then(|| {
-                Rc::new(|_: &Ui, _: &crate::ui::HighlightData, content: rune::El, _: &crate::ui::HighlightWiring| content) as Highlight
-            }),
-            tab_bar: self.tabs.1.then(|| Rc::new(|_: &Ui, _: &crate::ui::TabsData, _, _: &crate::ui::TabsWiring| rune::el()) as TabBar),
-            band: self.tabs.2.then(|| Rc::new(|_: &Ui, _| rune::el()) as Band),
-            field: None,
-            backdrop: self.backdrop.then(|| crate::ui::Backdrop {
-                draw: Rc::new(|_: &Ui, _: &crate::ui::BackdropData, el: rune::El| el),
-                exit: None,
-                draws_tips: false,
-                header_lines: true,
-            }),
-            divider: None,
-            page_cut: None,
-            picture: None,
-        };
-        let screens = ScreenOverrides {
-            details: self.details.then(|| Rc::new(|_: &Phantom, _: &Ui, _: &TorrentInfo, _| rune::el()) as DetailsScreen),
-            palette: None,
-        };
-        (blocks, screens)
-    }
-}
-
-/// The chain `links` (the style first) ending at Phantom, as styles, and what each link draws.
-fn chain(links: &[Draws]) -> (&'static dyn Style, Vec<(BlockOverrides, ScreenOverrides)>) {
-    let drawn: Vec<_> = links.iter().map(|d| d.overrides()).collect();
-    let mut parent: &'static dyn Style = &phantom::PHANTOM;
-    for (blocks, screens) in drawn.iter().rev().cloned() {
-        parent = Box::leak(Box::new(Link { blocks, screens, parent: Some(parent) }));
-    }
-    (parent, drawn)
-}
-
-/// That `resolved` is the first link's own along the chain, or, none drawing it, no link's.
-fn nearest<T: ?Sized>(resolved: &Rc<T>, own: Vec<Option<&Rc<T>>>) -> bool {
-    match own.iter().flatten().next() {
-        Some(first) => Rc::ptr_eq(resolved, first),
-        None => own.iter().flatten().all(|o| !Rc::ptr_eq(resolved, o)),
-    }
+/// A slot draws as its parent does by calling the slot it was handed: the next style's down, once each, to the
+/// app's. What that one draws with is the look's own, its texts here, not the parent's.
+#[test]
+fn a_slot_draws_as_its_parent_does_down_to_the_apps() {
+    static GRANDPARENT: Extends = Extends(None, |b| dash_from_the_parent(b, "grandparent"));
+    // Leaves its speeds alone.
+    static PARENT: Extends = Extends(Some(&GRANDPARENT), |b| b.spacing.s1 = 3.0);
+    static STYLE: Extends = Extends(Some(&PARENT), |b| {
+        dash_from_the_parent(b, "style");
+        let texts = b.blocks.text.draw.clone();
+        b.blocks.text.draw = Rc::new(move |ui, d, shown| {
+            CALLED.with_borrow_mut(|c| c.push("its texts"));
+            texts(ui, d, shown)
+        });
+    });
+    let ui = Look::build(&ThemeHalf::defaults(&STYLE)).ui;
+    assert_eq!(ui.spacing().s1, 3.0);
+    let called = |value| {
+        CALLED.take();
+        ui.speed("1", crate::ui::Way::Down, value, None);
+        CALLED.take()
+    };
+    assert_eq!(called(Some("1 MiB/s")), ["style"]);
+    assert_eq!(called(None), ["style", "grandparent", "its texts"]);
 }
 
 proptest! {
-    /// Each block, each icon and each screen is drawn whole by the first style along the chain
-    /// that draws it, else by Phantom.
-    #[test]
-    fn a_block_resolves_whole_through_style_then_parent_then_phantom(links in proptest::collection::vec(draws(), 0..5)) {
-        let (style, drawn) = chain(&links);
-        let look = Look::build(&ThemeHalf::defaults(style));
-        let blocks = look.ui.blocks();
-        prop_assert!(nearest(&blocks.button, drawn.iter().map(|(b, _)| b.button.as_ref()).collect()), "the button");
-        prop_assert!(nearest(&blocks.toggle, drawn.iter().map(|(b, _)| b.toggle.as_ref()).collect()), "the toggle");
-        prop_assert!(nearest(&blocks.progress_bar, drawn.iter().map(|(b, _)| b.progress_bar.as_ref()).collect()), "the progress bar");
-        prop_assert!(nearest(&blocks.speed, drawn.iter().map(|(b, _)| b.speed.as_ref()).collect()), "a speed");
-        prop_assert!(nearest(&blocks.status_dot.draw, drawn.iter().map(|(b, _)| b.status_dot.as_ref().map(|d| &d.draw)).collect()), "the status dot");
-        prop_assert!(nearest(&blocks.warning_sign, drawn.iter().map(|(b, _)| b.warning_sign.as_ref()).collect()), "the warning sign");
-        prop_assert!(nearest(&blocks.highlight, drawn.iter().map(|(b, _)| b.highlight.as_ref()).collect()), "the Highlight");
-        prop_assert!(nearest(&blocks.tab_bar, drawn.iter().map(|(b, _)| b.tab_bar.as_ref()).collect()), "the tab bar");
-        prop_assert!(nearest(&blocks.band, drawn.iter().map(|(b, _)| b.band.as_ref()).collect()), "the band's free room");
-        prop_assert!(nearest(&blocks.backdrop.draw, drawn.iter().map(|(b, _)| b.backdrop.as_ref().map(|b| &b.draw)).collect()), "the Backdrop");
-        prop_assert!(nearest(&look.screens.details, drawn.iter().map(|(_, s)| s.details.as_ref()).collect()), "the details pane");
-        for icon in <Icon as machine::Every>::every() {
-            let expected = drawn.iter().find_map(|(b, _)| b.icons.as_ref().and_then(|f| f(icon))).unwrap_or(phantom::icon(icon));
-            prop_assert!(std::ptr::eq(blocks.icon(icon), expected), "{:?}", icon);
-        }
-    }
-
     /// A block draws with its style half's settings: Sample's progress bar follows its Motion.
     #[test]
     fn a_block_follows_its_theme_halfs_settings(settings in values_of(&SAMPLE_SETTINGS)) {
@@ -251,33 +155,25 @@ proptest! {
 static PAUSE_OF_THE_STYLE: rune::Icon = rune::Icon { name: "theme-pause", view: 24.0, body: "" };
 static RENAME_OF_THE_PARENT: rune::Icon = rune::Icon { name: "parent-rename", view: 24.0, body: "" };
 
-/// A style provides the icon of any command by drawing that `ui::Icon` in its `BlockOverrides.icons`;
-/// a command it doesn't draw has its parent's, then Phantom's. The menus and the palette draw
-/// `ui.icon(spec.icon)`, so a command is drawn as its look says.
+/// A style provides the icon of any command by drawing that `ui::Icon` in its `Blocks::icons`; one it doesn't draw it
+/// asks its parent's for. The menus and the palette draw `ui.icon(spec.icon)`, so a command is drawn as its look says.
 #[test]
-fn a_style_draws_any_commands_icon_and_the_rest_fall_back_to_its_parent_then_phantom() {
-    let overriding = |icon: Icon, with: &'static rune::Icon| BlockOverrides {
-        icons: Some(Rc::new(move |i| (i == icon).then_some(with))),
-        ..Default::default()
-    };
-    let parent: &'static dyn Style = Box::leak(Box::new(Link {
-        blocks: overriding(Icon::Rename, &RENAME_OF_THE_PARENT),
-        screens: Default::default(),
-        parent: Some(&phantom::PHANTOM),
-    }));
-    let style: &'static dyn Style = Box::leak(Box::new(Link {
-        blocks: overriding(Icon::Pause, &PAUSE_OF_THE_STYLE),
-        screens: Default::default(),
-        parent: Some(parent),
-    }));
-    let look = Look::build(&ThemeHalf::defaults(style));
+fn a_style_draws_any_commands_icon_and_the_rest_are_its_parents() {
+    fn draw(built: &mut Built, icon: Icon, with: &'static rune::Icon) {
+        let parent = built.blocks.icons.clone();
+        built.blocks.icons = Rc::new(move |i| if i == icon { with } else { parent(i) });
+    }
+    static PARENT: Extends = Extends(None, |b| draw(b, Icon::Rename, &RENAME_OF_THE_PARENT));
+    static STYLE: Extends = Extends(Some(&PARENT), |b| draw(b, Icon::Pause, &PAUSE_OF_THE_STYLE));
+    let look = Look::build(&ThemeHalf::defaults(&STYLE));
+    let phantoms = Ui::phantom(true);
     let mut drawn = 0;
     for command in crate::commands::Command::all() {
         let Some(icon) = command.spec().icon else { continue };
         let expected = match icon {
             Icon::Pause => &PAUSE_OF_THE_STYLE,
             Icon::Rename => &RENAME_OF_THE_PARENT,
-            other => phantom::icon(other),
+            other => phantoms.icon(other),
         };
         assert!(std::ptr::eq(look.ui.icon(icon), expected), "{:?}", command.spec().id);
         drawn += 1;
@@ -285,22 +181,13 @@ fn a_style_draws_any_commands_icon_and_the_rest_fall_back_to_its_parent_then_pha
     assert!(drawn > 10, "the commands have icons to draw: {drawn}");
 }
 
-/// Every style there is: a unique id, its parent chain ending at Phantom, its settings' keys
-/// unique and each choice's default one of its choices.
+/// Every style there is: a unique id, its settings' keys unique and each choice's default one of its choices.
 #[test]
 fn every_style_is_well_formed() {
     let ids: Vec<_> = styles().iter().map(|t| t.id()).collect();
     for (i, style) in styles().iter().enumerate() {
         assert!(!ids[..i].contains(&style.id()), "{} twice", style.id());
         assert_eq!(find(style.id()).map(|t| t.id()), Some(style.id()));
-        let mut at = *style;
-        for _ in 0..styles().len() {
-            match at.parent() {
-                Some(parent) => at = parent,
-                None => break,
-            }
-        }
-        assert_eq!(at.id(), "phantom", "{}'s chain ends at Phantom", style.id());
         let keys: Vec<_> = style.settings().iter().map(|s| s.key).collect();
         for (j, setting) in style.settings().iter().enumerate() {
             assert!(!keys[..j].contains(&setting.key), "{}.{} twice", style.id(), setting.key);
@@ -400,7 +287,7 @@ fn every_styles_tokens_are_as_they_were() {
                     }
                 }
                 let choices: Vec<_> = values.iter().filter(|(s, _)| matches!(s.kind, Kind::Choice { .. })).map(|(_, v)| v).collect();
-                let built = style.build(&values);
+                let built = style.build(&values, phantom::built);
                 let k = &built.tokens;
                 let resolved: Vec<_> = style.settings().iter().filter_map(|s| Some((s.key, built.resolved.color(s.key)?.hex()))).collect();
                 let tokens = format!(

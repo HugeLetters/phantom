@@ -432,16 +432,13 @@ fn a_look_says_by_itself_that_it_draws_its_tooltips() {
         fn name(&self) -> &'static str {
             "Tips"
         }
-        fn parent(&self) -> Option<&'static dyn Style> {
-            Some(&PHANTOM)
-        }
         fn settings(&self) -> &'static [crate::style::setting::Setting] {
             PHANTOM.settings()
         }
-        fn build(&self, settings: &crate::style::setting::Values) -> crate::style::Built {
-            let mut built = PHANTOM.build(settings);
+        fn build(&self, settings: &crate::style::setting::Values, parent: crate::style::Parent) -> crate::style::Built {
+            let mut built = PHANTOM.build(settings, parent);
             let draw = std::rc::Rc::new(crate::ui::backdrop::phantom);
-            built.blocks.backdrop = Some(crate::ui::Backdrop { draw, exit: self.1, draws_tips: self.0, header_lines: true });
+            built.blocks.backdrop = crate::ui::Backdrop { draw, exit: self.1, draws_tips: self.0, header_lines: true };
             built
         }
     }

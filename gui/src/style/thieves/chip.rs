@@ -163,9 +163,9 @@ fn half_disc(color: Color, s: f32) -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::ThemeHalf;
     use crate::style::theme::{Appearance, Theme};
     use crate::style::thieves::THIEVES;
-    use crate::style::{Style, ThemeHalf};
     use crate::ui::{CHIP, CHIPS_APART};
 
     fn picture(theme: &Theme, half: Option<Appearance>) -> HalfPicture {
@@ -175,7 +175,7 @@ mod tests {
             Some(Appearance::Dark) => Icon::Dark,
         };
         let halves = half.map_or(Appearance::BOTH.to_vec(), |h| vec![h]);
-        let colors = halves.iter().map(|h| theme.get(*h)).map(|h| h.style.build(&h.settings).tokens.c);
+        let colors = halves.iter().map(|h| theme.get(*h)).map(|h| h.build().tokens.c);
         let (pages, texts) = colors.map(|c| (c.page, c.text_base)).unzip();
         HalfPicture { side: CHIP, glyph, of: PictureOf::Theme, pages, texts, accent: red() }
     }
@@ -231,7 +231,7 @@ mod tests {
     /// Edit… stands right after the ☾ of a theme's row: the look's gap, then the room round a button's slab.
     #[test]
     fn a_card_never_reaches_the_button_beside_it() {
-        let gap = THIEVES.build(&crate::style::setting::Values::defaults(&[])).spacing.s3;
+        let gap = ThemeHalf::defaults(&THIEVES).build().spacing.s3;
         let mut nearest = (f32::MAX, String::new());
         for i in 0..200 {
             let slab = inflate(&button::idle(&format!("preset-{i}-edit"), 60.0, 26.0).0, button::RIM);
