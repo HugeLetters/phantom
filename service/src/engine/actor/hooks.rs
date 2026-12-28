@@ -62,6 +62,8 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) rechecks: Arc<super::files::Gate>,
     /// How long files are opened in one go as a torrent is added back, or granted, for a test ([`Actor::slice`]): none, one file.
     pub(in crate::engine) slice: Option<std::time::Duration>,
+    /// A test's gate before the first such go of files opened: while it's held, none is opened.
+    pub(in crate::engine) before_slices: Arc<super::files::Gate>,
     /// A test's gate between two such goes: while it's held, what's to go on waits there.
     pub(in crate::engine) between_slices: Arc<super::files::Gate>,
     /// The same between two slices of a grant.

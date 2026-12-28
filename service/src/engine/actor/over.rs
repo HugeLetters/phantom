@@ -142,6 +142,10 @@ impl Actor {
         for (i, file) in made {
             if let Some(file) = file {
                 torrent.record.notes.insert(i, Note { file, why: Why::Chosen, kept: None });
+                // What was had was the person's file's, or one's before it: the check says what's in this one.
+                if let Some(had) = torrent.polled.file_progress.get_mut(i) {
+                    *had = 0;
+                }
             }
         }
         let name = torrent.name().unwrap_or_else(|| format!("torrent {id}"));
