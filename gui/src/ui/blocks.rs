@@ -65,11 +65,12 @@ use super::hover_tip::DrawKeys;
 use super::page_cut::PageCut;
 use super::picture::Picture;
 use super::speed::DrawSpeed;
+use super::status::StatusDot;
 use super::text_field::{Editor, FieldData};
 use super::warning::DrawWarningSign;
 use super::{
     BandSide, ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData,
-    TabsWiring, TextSlot, ToggleData, ToggleWiring, Tone, Ui,
+    TabsWiring, TextSlot, ToggleData, ToggleWiring, Ui,
 };
 
 /// Draws a button of its own size and shape from its data and what it's doing now
@@ -93,8 +94,6 @@ pub type Field = Rc<dyn Fn(&Ui, &FieldData, Editor, &FieldWiring) -> El>;
 /// Draws a progress bar and its number from a status and a value, or why there's none
 /// ([`ProgressData`]).
 pub type ProgressBar = Rc<dyn Fn(&Ui, &ProgressData) -> El>;
-/// Draws a dot in the color of `tone`.
-pub type StatusDot = Rc<dyn Fn(&Ui, Tone) -> El>;
 /// Draws a tab bar, the kit's Segments in its tabs use: the tabs and the one shown ([`TabsData`]),
 /// after `lead`, what the screen puts in the bar before them, drawn as is. Phantom's behaviour
 /// comes with it in the [`TabsWiring`]: each tab's key, role and pick, and the bar's keys.
@@ -170,7 +169,7 @@ impl Blocks {
             field: Rc::new(super::text_field::phantom),
             progress_bar: Rc::new(super::progress::phantom),
             speed: Rc::new(super::speed::phantom),
-            status_dot: Rc::new(super::status::phantom_dot),
+            status_dot: StatusDot::phantom_dot(),
             warning_sign: Rc::new(super::warning::phantom),
             tab_bar: Rc::new(super::tabs::phantom_tab_bar),
             band: Rc::new(super::tabs::phantom_band),

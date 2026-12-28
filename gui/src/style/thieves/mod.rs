@@ -155,7 +155,7 @@ impl Style for Thieves {
                 page_cut: Some(page_cut::block()),
                 picture: Some(Rc::new(picture::picture)),
                 keys: Some(Rc::new(button::key_chips)),
-                status_dot: Some(Rc::new(ghost::ghost)),
+                status_dot: Some(ghost::block()),
                 warning_sign: Some(Rc::new(warning::sign)),
                 ..Default::default()
             },
@@ -195,7 +195,6 @@ impl Style for Thieves {
                 note: float::NOTE,
                 field_text: field::TEXT,
                 field_margin: field::MARGIN,
-                status_mark_over: ghost::OVER,
                 ..parent.spacing
             },
             screens: Default::default(),

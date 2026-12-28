@@ -114,6 +114,7 @@ impl Toggle<'_> {
             disabled: self.disabled,
             press: self.toggle,
             when_disabled: None,
+            takes_focus: true,
             first_focus: self.first_focus,
             tab_stop: self.tab_stop,
             default: false,

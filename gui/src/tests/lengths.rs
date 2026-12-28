@@ -37,11 +37,11 @@ impl Style for Altered {
     }
 }
 
-fn scene<W>(scenes: &[Scene<W>], name: &str) -> fn(&mut W) {
+pub(super) fn scene<W>(scenes: &[Scene<W>], name: &str) -> fn(&mut W) {
     scenes.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("the scene {name}")).1
 }
 
-fn shown<W: 'static>(mut rt: Runtime<W>) -> Runtime<W> {
+pub(super) fn shown<W: 'static>(mut rt: Runtime<W>) -> Runtime<W> {
     rt.frame(0.0);
     settle(&mut rt);
     settle(&mut rt);

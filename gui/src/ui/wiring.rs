@@ -3,7 +3,7 @@
 //! puts Phantom's behaviour on it:
 //! - the key tests, scripts and menus find it by;
 //! - the press, by pointer, Space and (for the default button and a switch) Return;
-//! - focus: a Tab stop, first in the Tab order, the default button;
+//! - focus: a Tab stop or none (a table row's own button), first in the Tab order, the default button;
 //! - the press on a dim control that says why it's off;
 //! - accessibility: its role ([`Part::role`]), its name, whether it's off, and a toggle's value;
 //! - the [`Flags`] it hands the slot next frame: hovered, pressed, focused.
@@ -128,13 +128,11 @@ pub struct Attach {
     pub hover: bool,
     /// A press held on it, by pointer or key: [`Flags::pressed`]. Off, it stays false.
     pub pressed: bool,
-    /// It takes the keyboard focus. Off, only the pointer (and assistive technology) press it.
-    pub focus: bool,
 }
 
 impl Attach {
     /// Everything: what [`Wiring::attach`] does.
-    pub const ALL: Attach = Attach { key: true, press: true, hover: true, pressed: true, focus: true };
+    pub const ALL: Attach = Attach { key: true, press: true, hover: true, pressed: true };
 }
 
 /// Where a control's flags are kept between frames: its local state ([`super::Ui::local`]).
@@ -309,6 +307,7 @@ pub struct Wiring<P> {
     disabled: bool,
     press: Option<TxHandler>,
     when_disabled: Option<TxHandler>,
+    takes_focus: bool,
     first_focus: bool,
     tab_stop: bool,
     default: bool,
@@ -331,6 +330,8 @@ pub(super) struct Parts {
     pub disabled: bool,
     pub press: Option<TxHandler>,
     pub when_disabled: Option<TxHandler>,
+    /// It takes the keyboard focus. Else only the pointer (and assistive technology) press it.
+    pub takes_focus: bool,
     pub first_focus: bool,
     pub tab_stop: bool,
     pub default: bool,
@@ -352,7 +353,7 @@ fn presses(ev: &KeyEvent, returns: bool) -> bool {
 
 impl<P: Part> Wiring<P> {
     pub(super) fn new(part: P, parts: Parts, tracked: Rc<RefCell<Tracked>>, locals: Locals) -> Wiring<P> {
-        let Parts { key, label, disabled, press, when_disabled, first_focus, tab_stop, default, on_part } = parts;
+        let Parts { key, label, disabled, press, when_disabled, takes_focus, first_focus, tab_stop, default, on_part } = parts;
         Wiring {
             part,
             key,
@@ -360,6 +361,7 @@ impl<P: Part> Wiring<P> {
             disabled,
             press,
             when_disabled,
+            takes_focus,
             first_focus,
             tab_stop,
             default,
@@ -418,6 +420,9 @@ impl<P: Part> Wiring<P> {
         self.claim(Claim::Kit);
         assert!(!self.placed.replace(true), "control {}: a kit component is put in place once", self.key);
         let mut part = self.says_dropdown(built.key(self.key.clone()));
+        if !self.takes_focus {
+            part = part.focusable(false);
+        }
         if self.tab_stop {
             part = super::tab_stop(part);
         }
@@ -486,7 +491,7 @@ impl<P: Part> Wiring<P> {
     /// `el` takes the control's focus: whether it's on, a Tab stop, first in the Tab order. In a
     /// choice, the `chosen` option alone is that.
     pub(super) fn focusable(&self, el: El, chosen: bool) -> El {
-        let mut el = el.focusable(!self.disabled).disabled(self.disabled);
+        let mut el = el.focusable(self.takes_focus && !self.disabled).disabled(self.disabled);
         if self.tab_stop {
             el = super::tab_stop(el);
         }
@@ -558,7 +563,7 @@ impl<P: Part> Wiring<P> {
             part = part.checked(checked);
         }
         part = self.says_dropdown(part);
-        part = if enabled { part.focusable(attach.focus).disabled(false) } else { part.focusable(false).disabled(true) };
+        part = if enabled { part.focusable(self.takes_focus).disabled(false) } else { part.focusable(false).disabled(true) };
         if enabled && self.part.returns() {
             part = part.press_on_return();
         }

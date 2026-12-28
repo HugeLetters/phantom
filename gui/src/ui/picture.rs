@@ -2,8 +2,8 @@
 //! a designed pair as one picture, or the two the Appearances show, side by side. The slot gets which, and whether its
 //! row is active, and returns an element of its own size. It takes no input, so no wiring.
 //!
-//! In a list's row the element is [`ROW_PIC`] square, and a style may draw a little past it; beside a setting's value
-//! its size is the style's.
+//! In a list's row the element is as big as the row says ([`PictureData::side`]), and a style may draw a little past it;
+//! beside a setting's value its size is the style's. The kit keys it, and hides it from screen readers: its row says it.
 
 use std::rc::Rc;
 
@@ -50,16 +50,26 @@ pub struct PictureData<'a> {
     /// The key of its local state ([`Ui::local`]): unique in the window.
     pub key: &'a str,
     pub shows: Pictured<'a>,
-    /// Beside a setting's value; else in a list's row.
-    pub small: bool,
+    /// How big the place a list's row keeps for it is, square: the slot returns an element of that size. `None`: small,
+    /// beside a setting's value, its size the style's.
+    pub side: Option<f32>,
     /// Its row is under the pointer, has the keyboard or is chosen.
     pub active: bool,
 }
 
 impl Ui {
-    /// An App icon's picture, as the look draws it.
-    pub fn picture(&self, data: &PictureData) -> El {
-        (self.blocks.picture)(self, data)
+    /// An App icon's picture at the start of the list's row `row`, which is `active` or not.
+    pub fn row_picture(&self, row: &str, shows: Pictured, active: bool) -> El {
+        self.picture("picture", &PictureData { key: row, shows, side: Some(ROW_PIC), active })
+    }
+
+    /// An App icon's picture beside a setting's value, small.
+    pub fn small_picture(&self, key: &str, shows: Pictured) -> El {
+        self.picture(key, &PictureData { key, shows, side: None, active: false })
+    }
+
+    fn picture(&self, key: &str, data: &PictureData) -> El {
+        (self.blocks.picture)(self, data).key(key.to_owned()).a11y_hidden()
     }
 }
 
@@ -69,18 +79,19 @@ const PREVIEW: f32 = 24.0;
 /// Phantom's: the icons as they are, a pair's split with nothing between.
 pub fn phantom(ui: &Ui, d: &PictureData) -> El {
     match d.shows {
-        Pictured::One(art) if d.small => previews(ui, &[(art.image, None)]),
-        Pictured::One(art) => one(ui, art.image),
-        Pictured::Pair { light, dark } => pair(ui, light.image, dark.image),
+        Pictured::One(art) => match d.side {
+            Some(side) => one(ui, art.image, side),
+            None => previews(ui, &[(art.image, None)]),
+        },
+        Pictured::Pair { light, dark } => pair(ui, light.image, dark.image, d.side.unwrap_or(PREVIEW)),
         Pictured::Sides { light, dark, faces: [on_light, on_dark] } => {
             previews(ui, &[(light.image, Some((false, on_light))), (dark.image, Some((true, on_dark)))])
         }
     }
 }
 
-fn pair(ui: &Ui, light: Option<&Image>, dark: Option<&Image>) -> El {
+fn pair(ui: &Ui, light: Option<&Image>, dark: Option<&Image>, side: f32) -> El {
     let k = &ui.k;
-    let side = ROW_PIC;
     let picture = |image: Option<&Image>, blank: Color| {
         let tile = el().size(side, side);
         match image {
@@ -100,29 +111,26 @@ fn pair(ui: &Ui, light: Option<&Image>, dark: Option<&Image>) -> El {
         .clip_rounded(0.0)
         .rotate(-std::f32::consts::FRAC_PI_4)
         .child(picture(dark, k.c.layer_03).absolute(size / 2.0 - side / 2.0, -side / 2.0).rotate(std::f32::consts::FRAC_PI_4));
-    el().key("picture")
-        .size(side, side)
+    el().size(side, side)
         .radius(super::icon_radius(side))
         .clip_rounded(super::icon_radius(side))
         .child(picture(light, k.c.layer_04).key("light").absolute(0.0, 0.0))
         .child(dark_half)
-        .a11y_hidden()
 }
 
 /// One icon (a blank while its image isn't drawn yet), rounded as an app icon.
-fn one(ui: &Ui, image: Option<&Image>) -> El {
-    let picture = el().key("picture").size(ROW_PIC, ROW_PIC).radius(super::icon_radius(ROW_PIC));
+fn one(ui: &Ui, image: Option<&Image>, side: f32) -> El {
+    let picture = el().size(side, side).radius(super::icon_radius(side));
     match image {
         Some(image) => picture.pixels(image.pixels()),
         None => picture.fill(ui.k.c.layer_04),
     }
-    .a11y_hidden()
 }
 
 /// An image, and its mark if it has one: dark or not, and its page and text.
 type Side<'a> = (Option<&'a Image>, Option<(bool, (Color, Color))>);
 
-/// Small ones, each with its mark, keyed `mark`, its glyph `glyph`. Each keyed by [`preview_key`].
+/// Small ones, each with its mark, keyed `mark`, its glyph `glyph`. Each keyed `one`, `light` or `dark`.
 fn previews(ui: &Ui, sides: &[Side]) -> El {
     let k = &ui.k;
     let drawings = sides.iter().map(|(image, half)| {
@@ -144,16 +152,8 @@ fn previews(ui: &Ui, sides: &[Side]) -> El {
                 .child(marked(glyph, Ground::Main))
         });
         let width = if half.is_some() { PREVIEW + 6.0 } else { PREVIEW };
-        el().key(preview_key(half.map(|(dark, _)| dark))).size(width, PREVIEW).child(tile).children(mark)
+        let name = half.map_or("one", |(dark, _)| if dark { "dark" } else { "light" });
+        el().key(name).size(width, PREVIEW).child(tile).children(mark)
     });
-    row().gap(ui.spacing.s2).center_y().a11y_hidden().children(drawings.collect::<Vec<_>>())
-}
-
-/// What a small picture is found by: the Dark one's, the Light one's, or the one of both.
-pub fn preview_key(dark: Option<bool>) -> &'static str {
-    match dark {
-        None => "app-icon-preview-both",
-        Some(true) => "app-icon-preview-dark",
-        Some(false) => "app-icon-preview-light",
-    }
+    row().gap(ui.spacing.s2).center_y().children(drawings.collect::<Vec<_>>())
 }

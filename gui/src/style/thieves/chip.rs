@@ -17,7 +17,7 @@ use super::palette::{black, cyan, paper, red, white};
 use super::shapes::{Leaned, inflate, key_seed, moved, noise, turned};
 use crate::style::oklab::contrast;
 use crate::ui::wiring::Flags;
-use crate::ui::{ButtonData, ButtonWiring, CHIP, Ground, HalfPicture, Icon, PictureOf, Spring, Ui};
+use crate::ui::{ButtonData, ButtonWiring, Ground, HalfPicture, Icon, PictureOf, Spring, Ui};
 
 /// The sketch's card against the app's chips, which stand closer: three in use side by side keep clear of each other.
 const K: f32 = 0.92;
@@ -40,18 +40,18 @@ const FOCUS: [f32; 2] = [3.2, 2.4];
 const TAKEN: Spring = Spring { omega: 20.0, zeta: 0.55 };
 const LEFT: Spring = Spring { omega: 30.0, zeta: 1.0 };
 
-/// The card keyed `key`, in its chip's box: every one is cut and turned a little its own way.
-fn card(key: &str) -> Vec<[f32; 2]> {
+/// The card keyed `key`, in its chip's box `s` wide: every one is cut and turned a little its own way.
+fn card(key: &str, s: f32) -> Vec<[f32; 2]> {
     let seed = key_seed(key);
     let r = |n: u32| noise(seed.wrapping_mul(37).wrapping_add(n));
     let cut = [[-10.5 + r(1), -9.0 - r(2)], [10.8, -10.0 + 2.0 * r(3)], [9.3 + 0.7 * r(4), 9.0 + r(5)], [-11.0, 10.0 - 1.5 * r(6)]];
     let turn = (r(9) - 0.5) * 0.22;
-    turned(&cut, turn, 0.0, 0.0).into_iter().map(|p| p.map(|v| CHIP / 2.0 + v * K)).collect()
+    turned(&cut, turn, 0.0, 0.0).into_iter().map(|p| p.map(|v| s / 2.0 + v * K)).collect()
 }
 
-/// What takes the pointer: the chip's box, and the card where it reaches past it.
-fn area(card: &[[f32; 2]]) -> Leaned {
-    let (mut from, mut to) = ([0.0f32; 2], [CHIP; 2]);
+/// What takes the pointer: the chip's box, `s` wide, and the card where it reaches past it.
+fn area(card: &[[f32; 2]], s: f32) -> Leaned {
+    let (mut from, mut to) = ([0.0f32; 2], [s; 2]);
     for p in inflate(card, RIM) {
         for i in 0..2 {
             (from[i], to[i]) = (from[i].min(p[i]), to[i].max(p[i]));
@@ -85,7 +85,7 @@ impl Face {
 
 /// The button's slot for a button whose content is `picture`.
 pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &HalfPicture) -> El {
-    let s = CHIP;
+    let s = picture.side;
     // In use a press does nothing, so none shows.
     let flags = Flags { pressed: b.flags.pressed && !b.selected, ..b.flags };
     let at_once = ui.reduced_motion();
@@ -97,7 +97,7 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &Hal
     let between = |[free, taken]: [f32; 2]| free + (taken - free) * on.min(1.0);
     let red_ground = ui.ground() == Ground::Chosen;
 
-    let card = card(b.key);
+    let card = card(b.key, s);
     let frames: &[(f32, Color)] = if red_ground {
         &[(FRAMES_ON_RED[0], black()), (FRAMES_ON_RED[1], paper())]
     } else {
@@ -129,7 +129,7 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &Hal
 
     let sign = |ink: Color, half: Option<Color>| {
         let mark = el().size(s, s).center().child(icon(ui.icon(picture.glyph), SIGN).color(ink).a11y_hidden());
-        mark.children(half.map(|color| layer(half_disc(color), s, s)))
+        mark.children(half.map(|color| layer(half_disc(color, s), s, s)))
     };
     let rest = sign(ink, face.half.map(|half| half.mix(white(), on.min(1.0))));
     let signs = if prs > 0.001 {
@@ -147,16 +147,16 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &Hal
         .child(layer(back, s, s))
         .child(layer(faced, s, s))
         .child(signs.pin(Some(0.0), Some(0.0), None, None).instant_changes().inert());
-    let hit = area(&card);
+    let hit = area(&card, s);
     let part = button::posed(ui, b, wiring, amounts, seed, [hit, hit], [s, s], between(SWELL), drawn);
     el().size(s, s).child(part.pin(Some(hit.x), Some(hit.y), None, None))
 }
 
-/// ◐'s filled half inside its ring, in `color`.
-fn half_disc(color: Color) -> Shape {
+/// ◐'s filled half inside its ring, in `color`, in a chip `s` wide.
+fn half_disc(color: Color, s: f32) -> Shape {
     let quarter = std::f32::consts::FRAC_PI_2;
     let at = |i: u8| quarter + 2.0 * quarter * f32::from(i) / 12.0;
-    let points = (0..=12).map(at).map(|a| [CHIP / 2.0 + a.cos() * HALF * SIGN, CHIP / 2.0 + a.sin() * HALF * SIGN]);
+    let points = (0..=12).map(at).map(|a| [s / 2.0 + a.cos() * HALF * SIGN, s / 2.0 + a.sin() * HALF * SIGN]);
     Shape::new().fill(points.collect::<Vec<_>>(), color)
 }
 
@@ -166,7 +166,7 @@ mod tests {
     use crate::style::theme::{Appearance, Theme};
     use crate::style::thieves::THIEVES;
     use crate::style::{Style, ThemeHalf};
-    use crate::ui::CHIPS_APART;
+    use crate::ui::{CHIP, CHIPS_APART};
 
     fn picture(theme: &Theme, half: Option<Appearance>) -> HalfPicture {
         let glyph = match half {
@@ -177,7 +177,7 @@ mod tests {
         let halves = half.map_or(Appearance::BOTH.to_vec(), |h| vec![h]);
         let colors = halves.iter().map(|h| theme.get(*h)).map(|h| h.style.build(&h.settings).tokens.c);
         let (pages, texts) = colors.map(|c| (c.page, c.text_base)).unzip();
-        HalfPicture { glyph, of: PictureOf::Theme, pages, texts, accent: red() }
+        HalfPicture { side: CHIP, glyph, of: PictureOf::Theme, pages, texts, accent: red() }
     }
 
     /// Whether a card is a light one.
@@ -220,7 +220,7 @@ mod tests {
     /// focus's pose, turned either way: a click turns it anew.
     fn posed(key: &str, taken: bool, hovered: bool) -> Vec<Vec<[f32; 2]>> {
         let i = usize::from(taken);
-        let edge = inflate(&card(key), if taken { FRAMES[0] } else { RIM });
+        let edge = inflate(&card(key, CHIP), if taken { FRAMES[0] } else { RIM });
         let (scale, right, down) = if hovered { (1.0 + SWELL[i], COPIES[i] * 6.0, COPIES[i] * 5.0) } else { (1.03, FOCUS[i], 3.0) };
         let m = CHIP / 2.0;
         let turns: &[f32] = if hovered { &[-0.088, 0.088] } else { &[0.0] };
@@ -254,7 +254,7 @@ mod tests {
     fn neighbouring_cards_keep_clear_of_each_other_and_a_card_takes_the_pointer_all_over() {
         let pitch = CHIP + CHIPS_APART;
         let ends = |key: &str| {
-            let xs = inflate(&card(key), FRAMES[0]).into_iter().map(|p| p[0]);
+            let xs = inflate(&card(key, CHIP), FRAMES[0]).into_iter().map(|p| p[0]);
             xs.fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
         };
         for i in 0..200 {
@@ -262,8 +262,8 @@ mod tests {
                 let (left, right) = (ends(&format!("preset-{i}-{a}")), ends(&format!("preset-{i}-{b}")));
                 assert!(pitch + right.0 - left.1 > 0.0, "row {i}: {a} and {b} in use meet: {left:?}, {right:?}");
             }
-            let card = card(&format!("preset-{i}-light"));
-            let Leaned { x, y, w, h, .. } = area(&card);
+            let card = card(&format!("preset-{i}-light"), CHIP);
+            let Leaned { x, y, w, h, .. } = area(&card, CHIP);
             assert!(x <= 0.0 && y <= 0.0 && x + w >= CHIP && y + h >= CHIP, "all of the chip's box");
             assert!(w < pitch, "and none of the next chip's");
             for p in inflate(&card, RIM) {

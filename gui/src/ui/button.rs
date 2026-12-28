@@ -14,8 +14,8 @@ use rune::{El, Tx, TxHandler, el, icon, row, text};
 use rune_kit::{ButtonVariant, IconButton, IconButtonVariant, Select, State};
 
 use super::ground::marked;
-use super::table::{DISABLED, TOGGLE_BUTTON};
-use super::wiring::{Attach, ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
+use super::table::DISABLED;
+use super::wiring::{ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
 use super::{HalfPicture, Icon, Ui};
 use crate::style::Colors;
 
@@ -79,16 +79,16 @@ pub enum Emphasis {
 }
 
 /// How big a button is: the kit Button's size.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Size {
     Regular,
     /// As AppKit's small controls: inside a notice, a popover or the status bar.
     Small,
-    /// A table row's own button (its Pause or Resume): a little under the row's height, and no Tab
-    /// stop, as the row has the keys.
-    InRow,
+    /// A table row's own button (its Pause or Resume): a little under the row's height. It's no Tab stop, as the row has
+    /// the keys, and has a little room round it: the kit sees to both. What the slot returns is this wide and high.
+    InRow([f32; 2]),
     /// Only its label in small text, in a line of it (a folder of a path): no box, so it takes
-    /// the room the text would, and no Tab stop. It's never off.
+    /// the room the text would. It's no Tab stop, which the kit sees to, and never off.
     Inline,
 }
 
@@ -117,6 +117,10 @@ pub struct ButtonData<'a> {
     /// It opens a list (a dropdown, its `label` the value shown), and whether that's open.
     pub opens: Option<bool>,
 }
+
+/// How big a table row's own button is, and the room round it: compact, so a row keeps its height.
+const IN_ROW: [f32; 2] = [22.0, 18.0];
+const IN_ROW_ROOM: f32 = 1.0;
 
 impl Ui {
     pub fn button(&self, key: impl Into<String>, label: &str) -> Button<'_> {
@@ -301,12 +305,19 @@ impl Button<'_> {
     /// the slot picked, or to all it drew.
     pub fn build(self) -> El {
         let ui = self.ui;
+        let size = match (self.inline, self.in_row, self.small) {
+            (true, ..) => Size::Inline,
+            (false, true, _) => Size::InRow(IN_ROW),
+            (false, false, true) => Size::Small,
+            (false, false, false) => Size::Regular,
+        };
         let parts = Parts {
             key: self.key.clone(),
             label: self.accessible.unwrap_or_else(|| self.label.clone()),
             disabled: self.disabled,
             press: self.press,
             when_disabled: self.when_disabled,
+            takes_focus: !matches!(size, Size::Inline | Size::InRow(_)),
             first_focus: self.first_focus,
             tab_stop: self.tab_stop,
             default: self.default,
@@ -328,12 +339,7 @@ impl Button<'_> {
                 (false, Kind::Ghost) => Emphasis::Quiet { muted: false },
                 (false, Kind::Muted) => Emphasis::Quiet { muted: true },
             },
-            size: match (self.inline, self.in_row, self.small) {
-                (true, ..) => Size::Inline,
-                (false, true, _) => Size::InRow,
-                (false, false, true) => Size::Small,
-                (false, false, false) => Size::Regular,
-            },
+            size,
             fill: self.fill,
             hint: self.hint.as_deref(),
             flags: wiring.flags(),
@@ -347,8 +353,8 @@ impl Button<'_> {
             "control {}: a kit component was given the control's parts and not put in place with `hand_over`",
             self.key
         );
-        let attach = Attach { focus: !matches!(data.size, Size::Inline | Size::InRow), ..Attach::ALL };
-        if wiring.claimed() { drawn } else { wiring.attach_with(drawn, attach) }
+        let button = if wiring.claimed() { drawn } else { wiring.attach(drawn) };
+        if size == Size::InRow(IN_ROW) { button.mx(IN_ROW_ROOM).my(IN_ROW_ROOM) } else { button }
     }
 }
 
@@ -424,8 +430,8 @@ fn dropdown(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {
 /// Phantom's button whose content is an icon: rune-kit's icon button, muted, or for a table row's
 /// own, a small neutral button.
 fn icon_only(ui: &Ui, b: &ButtonData, glyph: Icon) -> El {
-    if b.size == Size::InRow {
-        return in_row(ui, b, glyph);
+    if let Size::InRow(size) = b.size {
+        return in_row(ui, b, glyph, size);
     }
     let k = &ui.k;
     let (variant, size) = match b.size {
@@ -439,25 +445,21 @@ fn icon_only(ui: &Ui, b: &ButtonData, glyph: Icon) -> El {
     super::ringed(button.build(&muted), k)
 }
 
-/// A table row's button (#33), keyed `toggle-button`: its icon in a small rounded button, the
+/// A table row's button (#33): its icon in a small rounded button, the
 /// look's neutral button fill at rest, a step stronger on hover, stronger again pressed; off, the
 /// same button greyed. The icon is muted, or in full strength where the button isn't
 /// ([`Emphasis::Quiet`]).
-fn in_row(ui: &Ui, b: &ButtonData, glyph: Icon) -> El {
+fn in_row(ui: &Ui, b: &ButtonData, glyph: Icon, [w, h]: [f32; 2]) -> El {
     let c = &ui.k.c;
     let color = if b.emphasis == (Emphasis::Quiet { muted: true }) { c.text_muted } else { c.text_base };
     let button = row()
-        .key("toggle-button")
-        .w(TOGGLE_BUTTON.0 - 2.0)
-        .h(TOGGLE_BUTTON.1 - 2.0)
-        .mx(ui.spacing.toggle_inset)
-        .my(ui.spacing.toggle_inset)
+        .size(w, h)
         .center()
         .fill(c.bg_button_neutral)
         // Around the fill, not over it, so it takes in the row's own color (selected, hovered).
         .box_shadow(rune::Shadow { spread: 1.0, color: c.border_muted, ..Default::default() })
         .radius((ui.k.radius.sm - 1.0).max(0.0))
-        .child(icon(ui.icon(glyph), 12.0).key("toggle-glyph").color(color));
+        .child(icon(ui.icon(glyph), 12.0).color(color));
     // On its own fill, whatever its row is.
     let button = marked(button, ui.ground());
     if b.flags.disabled { button.opacity(DISABLED) } else { button.cursor(rune::Cursor::Pointer).hover(c.hover).press(c.pressed) }

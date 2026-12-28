@@ -57,15 +57,15 @@ use rune_kit::Kit;
 use crate::style::{Colors, Motion, PaneMotion, PowerSaving, RowMotion, Spacing};
 
 pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
-pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
-pub use blocks::{ProgressBar, StatusDot};
+pub use blocks::ProgressBar;
+pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use button::phantom as button_phantom;
 pub use button::{Button, ButtonData, Emphasis, Size};
-pub use chip::{CHIP, HalfChip, HalfPicture, PictureOf};
 #[cfg(test)]
-pub use chip::{CHIP_REACH, CHIPS_APART};
+pub use chip::{CHIP, CHIP_REACH, CHIPS_APART};
+pub use chip::{HalfChip, HalfPicture, PictureOf};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::{Asks, DialogButtons};
 pub use divider::DividerData;
@@ -94,19 +94,17 @@ pub use picture::{Art, PictureData, Pictured};
 pub use progress::{Bar, ProgressData, percent};
 pub use scroll_fade::fading;
 pub use sentence::note_words;
-pub(crate) use sheet::ROW_PIC;
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
 #[cfg(test)]
-pub(crate) use sheet::{NAME_LH, ROW_PAD};
+pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 #[cfg(test)]
 pub(crate) use signs::has_sign;
 pub(crate) use signs::signed_size;
 pub use speed::{SpeedData, Way};
-pub use status::Tone;
+pub use status::{StatusData, StatusDot, Tone};
 #[cfg(test)]
 pub use surface::{Level, SurfacePlace};
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
-pub(crate) use table::TOGGLE_BUTTON;
 pub use table::{Cell, TABLE_ROOM, Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};

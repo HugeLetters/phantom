@@ -5,8 +5,7 @@
 #
 #   a style (gui/src/style/<name>/, and standin.rs) may use std, rune, rune_kit, its own modules,
 #   crate::ui and crate::style. Refused: any other crate or module of gui, another style's name
-#   (Phantom's too), and SCRIM, preview_key, TOGGLE_BUTTON, CHIP, ROW_PIC, Place, SurfacePlace,
-#   window_layout.
+#   (Phantom's too), and SCRIM, CHIP, ROW_PIC, Place, SurfacePlace, window_layout.
 #   gui/src/ui/ may use std, rune, rune_kit, crate::ui and crate::style. Refused: any other crate or
 #   module of gui, and any style's name, inside an identifier too (phantom_dialog).
 #
@@ -26,14 +25,10 @@ import os, re, subprocess, sys
 # file -> {refused name: what ends it}. Never add to it: see the message at the end.
 ALLOWED = {
     "gui/src/style/standin.rs": {"PHANTOM": "B10", "phantom": "B10"},
-    "gui/src/style/thieves/chip.rs": {"CHIP": "B8"},
     "gui/src/style/thieves/float.rs": {"window_layout": "B5"},
-    "gui/src/style/thieves/icon_button.rs": {"TOGGLE_BUTTON": "B8"},
     "gui/src/style/thieves/mod.rs": {"PHANTOM": "B10", "phantom": "B10"},
-    "gui/src/style/thieves/picture.rs": {"ROW_PIC": "B8", "preview_key": "B8"},
     "gui/src/style/thieves/progress.rs": {"proto": "A5"},
     "gui/src/style/thieves/speed.rs": {"phantom": "A6"},
-    "gui/src/style/thieves/surface.rs": {"SCRIM": "B11"},
     "gui/src/style/thieves/tabs.rs": {"Place": "B4"},
     "gui/src/style/thieves/warning.rs": {"phantom": "A6"},
     "gui/src/ui/backdrop.rs": {"phantom": "step 8"},
@@ -75,7 +70,7 @@ ALLOWED = {
     "gui/src/ui/warning.rs": {"phantom": "step 8"},
 }
 
-STYLE_ITEMS = {"SCRIM", "preview_key", "TOGGLE_BUTTON", "CHIP", "ROW_PIC", "Place", "SurfacePlace", "window_layout"}
+STYLE_ITEMS = {"SCRIM", "CHIP", "ROW_PIC", "Place", "SurfacePlace", "window_layout"}
 STYLE_NAME = re.compile(r"(?:^|_)(phantom|thieves|stand_?in)(?=_|$)")
 
 LEX = re.compile(

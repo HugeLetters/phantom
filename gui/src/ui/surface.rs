@@ -19,7 +19,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, popover};
 
 use super::Ui;
 use super::ground::Ground;
-use super::layer::{Hung, SCRIM};
+use super::layer::Hung;
 use super::wiring::{ButtonWiring, Flags, Parts, Press, Tracked, handler};
 use super::{Cut, Role};
 
@@ -84,7 +84,9 @@ pub struct Room {
 }
 
 /// What a style's scrim draws from.
-pub struct ScrimData {
+pub struct ScrimData<'a> {
+    /// The key of its local state ([`Ui::local`]).
+    pub key: &'a str,
     pub place: SurfacePlace,
     /// The window it covers, when known.
     pub window: Option<(f32, f32)>,
@@ -93,7 +95,8 @@ pub struct ScrimData {
 }
 
 /// Draws the scrim, one per window under all its modals ([`super::layer`]): it comes with the first,
-/// stays as it is while one takes another's place, and leaves with the last.
+/// stays as it is while one takes another's place, and leaves with the last. The kit keys what it returns, lays it over
+/// the window and hides it from screen readers.
 pub type DrawScrim = Rc<dyn Fn(&Ui, &ScrimData) -> El>;
 /// Draws a surface: every element but the scrim, from the bottom up.
 pub type DrawSurface = Rc<dyn Fn(&Ui, &SurfaceData, SurfaceParts, &SurfaceWiring) -> Vec<El>>;
@@ -113,7 +116,7 @@ pub struct Surface {
 
 impl Surface {
     /// Phantom's.
-    pub(super) fn phantom() -> Surface {
+    pub fn phantom() -> Surface {
         Surface { draw: Rc::new(phantom), scrim: Rc::new(phantom_scrim), room: Rc::new(phantom_room), exit: None }
     }
 }
@@ -232,6 +235,7 @@ impl Ui {
                 disabled: false,
                 press: Some(TxHandler::new(move |s: &mut S, _: &mut Tx| press(s))),
                 when_disabled: None,
+                takes_focus: true,
                 first_focus: false,
                 tab_stop: false,
                 default: false,
@@ -354,7 +358,7 @@ fn phantom_dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &Sur
 }
 
 fn phantom_scrim(ui: &Ui, data: &ScrimData) -> El {
-    let scrim = el().key(SCRIM).absolute(0.0, 0.0).w_full().h_full().fill(ui.k.c.scrim).a11y_hidden();
+    let scrim = el().fill(ui.k.c.scrim);
     match data.place {
         SurfacePlace::Dialog => scrim,
         SurfacePlace::Sheet => scrim.token_motion(ui.k.motion.overlay),

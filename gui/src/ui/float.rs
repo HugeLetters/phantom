@@ -16,12 +16,14 @@ use super::ground::{self, Ground};
 use super::{Backing, Ui};
 
 /// Which float it is, all its look decides by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Float {
     /// `sub`: a submenu, beside its item. `left`: it lies to its item's left, known from its second frame.
     Menu { sub: bool, left: bool },
-    /// `tail`: attached by its foot to what opened it (the notices). Without: the color picker.
-    Popover { tail: bool },
+    /// `tail`: attached by its foot to what opened it (the notices), whose tail is this far in from its left end:
+    /// where it starts or its tip, as the style draws it.
+    /// Without: the color picker.
+    Popover { tail: Option<f32> },
     /// The command palette. The first element in it is its search row, on a [`Backing::Search`] of its own; what's
     /// after is its rows, which a look may move apart from it.
     Palette,

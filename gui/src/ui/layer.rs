@@ -17,7 +17,7 @@ use super::Ui;
 use super::surface::{ScrimData, SurfaceData};
 
 /// The scrim's key, in every window.
-pub const SCRIM: &str = "modal-scrim";
+const SCRIM: &str = "modal-scrim";
 
 /// How long the scrim waits for the next modal before it leaves, in seconds: one that opens a frame or
 /// two after another closed finds it as it was.
@@ -93,11 +93,15 @@ impl Ui {
     fn scrim(&self, data: &SurfaceData) -> Vec<El> {
         let surface = &self.blocks.surface;
         let (place, window) = (data.place, data.window);
-        let Some(takes) = surface.exit else { return vec![(surface.scrim)(self, &ScrimData { place, window, gone: 0.0 })] };
+        let draw = move |ui: &Ui, gone: f32| {
+            let scrim = (ui.blocks.surface.scrim)(ui, &ScrimData { key: SCRIM, place, window, gone });
+            vec![scrim.key(SCRIM).absolute(0.0, 0.0).w_full().h_full().a11y_hidden()]
+        };
+        let Some(takes) = surface.exit else { return draw(self, 0.0) };
         let ui = self.clone();
         self.with_exit(SCRIM, takes, move |gone| {
             let gone = ((gone * takes - WAITS) / (takes - WAITS)).max(0.0);
-            vec![(ui.blocks.surface.scrim)(&ui, &ScrimData { place, window, gone })]
+            draw(&ui, gone)
         })
     }
 

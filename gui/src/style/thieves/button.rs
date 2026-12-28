@@ -51,7 +51,6 @@ use super::lettering::MIXED;
 use super::palette::{black, cyan, destructive, destructive_hatch, grey, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use crate::style::oklab::contrast;
-use crate::ui::wiring::Attach;
 use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ground, Size, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
@@ -105,7 +104,7 @@ const FINE: f32 = 1000.0;
 /// room it takes.
 pub(super) fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str, f32)>) {
     let k = match b.size {
-        Size::Regular | Size::InRow | Size::Inline => 1.0,
+        Size::Regular | Size::InRow(_) | Size::Inline => 1.0,
         Size::Small => 0.8,
     };
     let h = 26.0 * k;
@@ -381,9 +380,7 @@ pub(super) fn posed(
     // the slab's box where it sits.
     let slab_box = el().size(w, h).pin(Some(-hit.x), Some(-hit.y), None, None).child(drawn).child(reach);
     let upright = el().size(hit.w, hit.h).slant(-hit.angle).child(slab_box);
-    // A row's button and a press in a line are no Tab stops.
-    let attach = Attach { focus: !matches!(b.size, Size::Inline | Size::InRow), ..Attach::ALL };
-    wiring.attach_with(el().size(hit.w, hit.h).slant(hit.angle).child(upright), attach)
+    wiring.attach(el().size(hit.w, hit.h).slant(hit.angle).child(upright))
 }
 
 /// `scale` and `turn` eased on the sketch's kick.

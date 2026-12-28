@@ -11,7 +11,6 @@ use rune::{Color, El, Live, Pixels, Shape, canvas, el, icon, row};
 
 use super::palette::{black, paper};
 use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
-use crate::ui::picture::preview_key;
 use crate::ui::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Ui};
 
 type Pts = Vec<[f32; 2]>;
@@ -51,28 +50,31 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
         let seed = key_seed(art.id);
         let angle = half.map_or_else(|| lean(seed), |dark| LEANS[usize::from(dark)].to_radians());
         let card = Card::new(seed, SMALL, angle);
-        let drawn = whole(ui, &format!("{}\u{0}{half:?}", d.key), &card, &[*art]).key("icon");
+        let drawn = whole(ui, &format!("{}\u{0}{half:?}", d.key), &card, &[*art]);
         let tag = half.map(|dark| tag(ui, dark, seed));
-        el().key(preview_key(half)).size(CARD, SMALL_H).child(at(drawn, 2.0, 1.0)).children(tag)
+        // The one icon and either of two are other cards, not one that changes.
+        el().key(half.map_or("one", |dark| if dark { "dark" } else { "light" }))
+            .size(CARD, SMALL_H)
+            .child(at(drawn, 2.0, 1.0))
+            .children(tag)
+    };
+    // In the middle of a row's place for it, a little past which it reaches.
+    let placed = |card: El| match d.side {
+        Some(side) => el().size(side, side).child(at(card, side / 2.0 - MID[0], side / 2.0 - MID[1])),
+        None => card,
     };
     match &d.shows {
-        Pictured::One(art) if d.small => row().a11y_hidden().child(small(art, None)),
-        Pictured::Sides { light, dark, .. } => row().gap(GAP).a11y_hidden().child(small(light, Some(false))).child(small(dark, Some(true))),
+        Pictured::One(art) if d.side.is_none() => row().child(small(art, None)),
+        Pictured::Sides { light, dark, .. } => row().gap(GAP).child(small(light, Some(false))).child(small(dark, Some(true))),
         Pictured::One(art) => {
             let seed = key_seed(art.id);
-            in_row(whole(ui, d.key, &Card::new(seed, 1.0, lean(seed)), &[*art]))
+            placed(whole(ui, d.key, &Card::new(seed, 1.0, lean(seed)), &[*art]))
         }
         Pictured::Pair { light, dark } => {
             let seed = key_seed(light.id) ^ key_seed(dark.id).rotate_left(7);
-            in_row(pair(ui, d, &Card::new(seed, 1.0, lean(seed)), [*light, *dark]))
+            placed(pair(ui, d, &Card::new(seed, 1.0, lean(seed)), [*light, *dark]))
         }
     }
-}
-
-/// `card` with its middle in the middle of a list row's place for a picture, a little past which it reaches.
-fn in_row(card: El) -> El {
-    let side = crate::ui::ROW_PIC;
-    el().key("picture").size(side, side).a11y_hidden().child(at(card, side / 2.0 - MID[0], side / 2.0 - MID[1]))
 }
 
 fn at(el: El, x: f32, y: f32) -> El {
@@ -427,9 +429,9 @@ fn tag(ui: &Ui, dark: bool, seed: u32) -> El {
         .fill(moved(&inflate(&placed, TAG_K), 2.6 * TAG_K, 2.6 * TAG_K), black())
         .fill(inflate(&placed, 1.4 * TAG_K), paper())
         .fill(placed, page);
-    let glyph = icon(ui.icon(if dark { Icon::Dark } else { Icon::Light }), 10.5).key("glyph").color(ink);
+    let glyph = icon(ui.icon(if dark { Icon::Dark } else { Icon::Light }), 10.5).color(ink);
     let face = canvas(shape).size(SIDE, SIDE);
-    at(el().key("mark").size(SIDE, SIDE).center().child(at(face, 0.0, 0.0)).child(glyph), TAG[0] - SIDE / 2.0, TAG[1] - SIDE / 2.0)
+    at(el().size(SIDE, SIDE).center().child(at(face, 0.0, 0.0)).child(glyph), TAG[0] - SIDE / 2.0, TAG[1] - SIDE / 2.0)
 }
 
 #[cfg(test)]

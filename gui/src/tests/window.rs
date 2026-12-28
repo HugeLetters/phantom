@@ -8,7 +8,7 @@
 use proptest::prelude::*;
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{FRAME, MIB, app, on_screen, settle, tap, toggle, torrent};
+use super::{FRAME, MIB, app, on_screen, settle, tap, toggle, toggle_of, torrent};
 use crate::model::Phantom;
 use crate::model::layout::{
     self, COLUMN_ORDER, COLUMN_WIDTHS, Column, ColumnOrder, ColumnWidths, HIDDEN_COLUMNS, Header, INFO_LINE, INFO_PAD, Kept, NAME_MIN,
@@ -797,12 +797,12 @@ fn a_toggle_is_offered_as_its_command_is_for_its_torrent() {
     assert!(matches!(t.status, Status::Error { failure: TorrentFailure::NotTrashed { .. } }), "{:?}", t.status);
     assert!(t.actions.does(proto::Action::Pause) && !t.actions.does(proto::Action::Resume), "{:?}", t.actions);
     assert_eq!(toggle(&rt, 0).as_deref(), Some("Pause"));
-    assert_eq!(button_of(&rt, 0).opacity, 1.0, "not greyed");
+    assert_eq!(toggle_of(&rt, 0).expect("a toggle").opacity, 1.0, "not greyed");
     tap(&mut rt, "rows/0/toggle");
     let t = rt.state.torrents.iter().find(|t| t.id == 0).expect("listed");
     assert!(!t.actions.does(proto::Action::Pause), "paused: {:?}", t.actions);
     assert_eq!(toggle(&rt, 0).as_deref(), Some("Resume"), "and it shows what it would do next");
-    assert!(button_of(&rt, 0).opacity < 1.0, "greyed: part of it is gone");
+    assert!(toggle_of(&rt, 0).expect("a toggle").opacity < 1.0, "greyed: part of it is gone");
 }
 
 /// Where the service lists neither Pause nor Resume (a torrent whose info couldn't be fetched) the
@@ -825,18 +825,18 @@ fn a_toggle_the_service_lists_no_action_for_is_shown_disabled() {
         neither.actions
     );
 
-    let off = button_of(&rt, 1);
+    let off = toggle_of(&rt, 1).expect("a toggle");
     assert_eq!(off.help.as_deref(), Some("No info: fetching it failed"), "its tip says why, as the service does");
     assert!(off.opacity < 1.0 && off.fill.a > 0.0, "the same button, greyed: {} {:?}", off.opacity, off.fill);
-    assert_eq!(button_of(&rt, 0).opacity, 1.0, "a torrent that can act isn't");
+    assert_eq!(toggle_of(&rt, 0).expect("a toggle").opacity, 1.0, "a torrent that can act isn't");
     assert_eq!(toggle(&rt, 1), Some("Pause".into()), "it isn't known stopped: ❚❚");
     let (x, y) = (off.rect[0] + off.rect[2] / 2.0, off.rect[1] + off.rect[3] / 2.0);
     rt.pointer_move(x, y);
     settle(&mut rt);
-    assert_eq!(button_of(&rt, 1).hover, 0.0, "no hover state");
+    assert_eq!(toggle_of(&rt, 1).expect("a toggle").hover, 0.0, "no hover state");
     rt.pointer_down(x, y);
     settle(&mut rt);
-    assert_eq!(button_of(&rt, 1).press, 0.0, "no press state");
+    assert_eq!(toggle_of(&rt, 1).expect("a toggle").press, 0.0, "no press state");
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert_eq!(crate::model::selected_torrents(&rt.state.table), [0], "a click on it doesn't select its row");
@@ -875,11 +875,8 @@ fn the_toggle_is_no_column_and_stays_first() {
 
 /// The toggle's glyph color in row `id`.
 fn glyph(rt: &Runtime<Phantom>, id: u64) -> Option<rune::Color> {
-    let inside = format!("/rows/{id}/");
-    rt.elements()
-        .into_iter()
-        .find(|e| !e.exiting && e.key.as_deref() == Some("toggle-glyph") && e.path.contains(&inside))
-        .and_then(|e| e.text_color)
+    let inside = format!("/toggle-button-{id}/");
+    rt.elements().into_iter().find(|e| !e.exiting && e.role == "icon" && e.path.contains(&inside)).and_then(|e| e.text_color)
 }
 
 /// The toggle is muted, and in full strength while its row is hovered or selected.
@@ -910,14 +907,6 @@ fn the_toggle_is_muted_until_its_row_is_hovered_or_selected() {
     assert_eq!([glyph(&rt, 0), glyph(&rt, 1)], [Some(rest), Some(strong)], "the padding is the row's");
 }
 
-fn button_of(rt: &Runtime<Phantom>, id: u64) -> rune::ElementInfo {
-    let inside = format!("/rows/{id}/");
-    rt.elements()
-        .into_iter()
-        .find(|e| !e.exiting && e.key.as_deref() == Some("toggle-button") && e.path.contains(&inside))
-        .expect("a toggle")
-}
-
 /// The toggle looks like a button: a small rounded fill at rest (in the light look as in the dark),
 /// a hover and a press state, inside its row's height, so the row doesn't grow.
 #[test]
@@ -925,7 +914,7 @@ fn the_toggle_looks_like_a_button() {
     for dark in [false, true] {
         let mut rt = super::app_in(of_each_status(), dark);
         resize(&mut rt, 960.0, 600.0);
-        let button = button_of(&rt, 0);
+        let button = toggle_of(&rt, 0).expect("a toggle");
         assert!(button.fill.a > 0.0 && button.radius > 0.0, "a rounded fill at rest (dark: {dark}): {:?}", button.fill);
         assert_eq!(button.hover, 0.0, "not hovered");
         let row = rect(&rt, "rows/0");
@@ -933,10 +922,10 @@ fn the_toggle_looks_like_a_button() {
         let (x, y) = (button.rect[0] + button.rect[2] / 2.0, button.rect[1] + button.rect[3] / 2.0);
         rt.pointer_move(x, y);
         settle(&mut rt);
-        assert!(button_of(&rt, 0).hover > 0.0, "a hover state");
+        assert!(toggle_of(&rt, 0).expect("a toggle").hover > 0.0, "a hover state");
         rt.pointer_down(x, y);
         settle(&mut rt);
-        assert!(button_of(&rt, 0).press > 0.0, "a pressed state");
+        assert!(toggle_of(&rt, 0).expect("a toggle").press > 0.0, "a pressed state");
         rt.pointer_up(x, y);
     }
 }
@@ -1699,7 +1688,7 @@ fn pause_on_an_unavailable_destination_says_what_it_stops() {
     let mut rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(0, "Album", status, 1, 2, 0, 0, 0)]));
     resize(&mut rt, 960.0, 600.0);
     assert_eq!(toggle(&rt, 0).as_deref(), Some("Pause"));
-    assert_eq!(button_of(&rt, 0).help.as_deref(), Some(crate::views::table::PAUSE_UNAVAILABLE_TIP));
+    assert_eq!(toggle_of(&rt, 0).expect("a toggle").help.as_deref(), Some(crate::views::table::PAUSE_UNAVAILABLE_TIP));
 }
 
 /// Where the header is one line (a short window) it holds Files · Info at its right, and the row
