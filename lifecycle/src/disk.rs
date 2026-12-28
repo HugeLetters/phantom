@@ -149,9 +149,12 @@ impl Found {
     /// while it's incomplete (a hard link: written, the other would change, #374). Its files don't
     /// match, whatever a check finds in it, and nothing writes into it.
     pub fn doesnt_match(&self) -> bool {
-        self.at.is_some_and(|at| {
-            at.len > self.file.size_bytes || at.len < self.file.progress_bytes || (self.links > 1 && !self.whole_but_shared())
-        })
+        self.at.is_some_and(|at| at.len > self.file.size_bytes || self.cut_short() || (self.links > 1 && !self.whole_but_shared()))
+    }
+
+    /// A file is there, shorter than what was had of it (rule 2, #903).
+    pub fn cut_short(&self) -> bool {
+        self.at.is_some_and(|at| at.len < self.file.progress_bytes)
     }
 
     /// librqbit has every piece of it but those it shares with other files, which only they complete.
