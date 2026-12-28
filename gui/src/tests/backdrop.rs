@@ -87,6 +87,27 @@ fn both_windows_draw_their_backgrounds_through_the_slot() {
     }
 }
 
+/// A background goes by what those in its element have left it (Phantom Thieves' stars, by the panes that cover them), so it
+/// comes after them.
+#[test]
+fn a_background_is_drawn_after_those_in_it() {
+    let order = || DRAWN.with(|b| b.borrow_mut().drain(..).map(|(key, ..)| key).collect::<Vec<_>>());
+    order();
+    main_window(scene(MAIN, "thieves-details"), &RIMMED).frame(0.0);
+    let main = order();
+    settings_window(scene(SETTINGS, "thieves-settings-appearance"), &RIMMED).frame(0.0);
+    let settings = order();
+    for (keys, outer, within) in [
+        (&main, "app", &["list", "details", "status-bar"][..]),
+        (&settings, "settings-sheet", &["themes-card"]),
+        (&settings, "themes-card", &["themes-card-0"]),
+    ] {
+        // The first view alone: the next one's come after it.
+        let at = |key: &str| keys.iter().position(|k| k == key).unwrap_or_else(|| panic!("{key} in {keys:?}"));
+        assert!(within.iter().all(|key| at(key) < at(outer)), "{outer}: {keys:?}");
+    }
+}
+
 #[test]
 fn a_style_drawing_around_its_backgrounds_moves_nothing() {
     for name in ["thieves-details", "thieves-lost"] {

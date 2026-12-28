@@ -1,7 +1,7 @@
 //! A menu of choices, for a context menu at a point ([`Ui::context_menu`]) or a list under its trigger
 //! ([`Ui::menu_at_least`], [`Ui::pull_down`]). Screens say what the choices are and what a pick or a
 //! dismissal does. Its rows, its submenus and what its keys and the pointer do in them are here; its
-//! background is the look's ([`Float::Menu`](super::Float::Menu)), and so is a lit row's highlight ([`Place::Menu`]).
+//! background is the look's ([`Float::Menu`](super::Float::Menu)), and so is a lit row's highlight ([`HighlightBuilder::lit_by_focus`](super::HighlightBuilder::lit_by_focus)).
 //!
 //! The arrows, Home and End, typing to a row, the row the pointer is on taking the focus, a press held
 //! into the menu, scrolling and the focus going back as it closes are Rune's own, for whatever has the
@@ -24,7 +24,7 @@ use rune_kit::{Placement, popover, scroll_bar};
 use super::backdrop::Backing;
 use super::float::{At as FloatAt, Beside, Close, Floating};
 use super::ground::marked;
-use super::highlight::{Place, Shape};
+use super::highlight::Shape;
 use super::{Float, Ground, Icon, Ui, note_words, shorten_middle};
 
 /// One entry of a menu.
@@ -442,7 +442,7 @@ impl Ui {
             let row = of(item).build_menu_item(key.to_owned(), checked == Some(true));
             row.h(ROW).pl(ENDS[0]).pr(ENDS[1])
         };
-        let lit = |key: &str| self.highlight(key, Shape::Item, Place::Menu).index(i).over_edge(self.spacing.menu_bleed).lit_by_focus();
+        let lit = |key: &str| self.highlight(key, Shape::Item).index(i).over_edge(self.spacing.menu_bleed).lit_by_focus();
         match entry {
             Entry::Separator => el(),
             Entry::Choice { id, .. } => {

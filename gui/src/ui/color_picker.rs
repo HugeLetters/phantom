@@ -139,12 +139,8 @@ impl Ui {
         let picked = spaces.iter().position(|(_, this)| *this == space).unwrap_or(0);
         let indicator =
             el().key("indicator").h(FIELD_HEIGHT).a11y_hidden().grid_cell(picked).animated_changes().transition(rune::Transition::none());
-        let indicator = self
-            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment, super::Place::Space)
-            .selected(true)
-            .slides()
-            .indicator()
-            .build(|_| indicator);
+        let indicator =
+            self.highlight(format!("{key}\u{0}indicator"), super::Shape::Segment).selected(true).slides().indicator().build(|_| indicator);
         let mut group = row()
             .key(key.to_owned())
             .role("radiogroup")
@@ -180,7 +176,7 @@ impl Ui {
                 .grid_cell(i)
                 .child(label);
             let segment = self
-                .highlight(segment_key, super::Shape::Segment, super::Place::Space)
+                .highlight(segment_key, super::Shape::Segment)
                 .index(i)
                 .selected(on)
                 .slides()

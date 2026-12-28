@@ -1,40 +1,54 @@
-//! The progress bar, the kit's part 8 (design/ui-kit.md §2): how far a torrent or a file is, or that
-//! nothing is known, drawn whole by the look's slot ([`super::blocks::ProgressBar`]) from its status,
+//! The progress bar, the kit's part 8 (design/ui-kit.md §2): how far something is, or that nothing is
+//! known, drawn whole by the look's slot ([`super::blocks::ProgressBar`]) from what goes on with it,
 //! its value and what it sits on ([`Ui::ground`]: a chosen row or not). It takes no input, so it has no wiring.
 
-use proto::{Halted, Status};
 use rune::{Align, El, el, row, text};
 use rune_kit::Progress;
 
 use super::{Role, Tone, Ui};
 
-/// What a progress bar shows: how far, or that the torrent is halted with no number (ADR 0015,
-/// rule 3), and why. Each style draws a halted one its own way.
+/// What goes on with the thing a bar is about. An app says which of these each of its own statuses is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doing {
+    /// It's coming in, or being made.
+    Running,
+    /// It goes from one place to another.
+    Moving,
+    Checking,
+    /// It's all there, and others get it from here.
+    Sharing,
+    /// Its turn comes after others'.
+    Queued,
+    /// It goes on by itself, once it has what it needs.
+    Waiting,
+    Paused,
+    /// It ended, all there or not.
+    Done,
+    /// Nobody has looked yet, which isn't a problem.
+    Unknown,
+    /// Something is wrong with it.
+    Failed,
+}
+
+/// What a progress bar shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Bar {
     /// From 0.0 to 1.0.
     Fraction(f32),
-    Halted(Halted),
-    /// Nothing to show yet: the torrent's info hasn't arrived.
-    NoInfo,
-}
-
-impl Bar {
-    /// `fraction`, or halted as `status` says when there's none: a torrent's or a file's progress.
-    pub fn of(fraction: Option<f32>, status: &Status) -> Bar {
-        match fraction {
-            Some(f) => Bar::Fraction(f),
-            // A Move or Delete from Unchecked has no number and no halted status: nothing known.
-            None => Bar::Halted(status.halted().unwrap_or(Halted::Unchecked)),
-        }
-    }
+    /// No telling how far it is; its [`Doing`] says why.
+    Unknown,
+    /// Nothing to measure yet.
+    NotYet,
 }
 
 /// What the slot draws a bar from.
 pub struct ProgressData<'a> {
     /// Unique in the window: what the slot's local state is keyed by ([`Ui::local`]).
     pub key: &'a str,
-    pub status: &'a Status,
+    pub doing: Doing,
+    /// The same in the app's own words, as beside the bar. The app may tell apart what's one [`Doing`] here, and a
+    /// style that shows a change goes by the words.
+    pub words: &'a str,
     pub bar: Bar,
 }
 
@@ -45,9 +59,9 @@ impl Ui {
     }
 }
 
-/// Phantom's: the kit's bar with the percentage beside it, rounded down, so 100% means done. A
-/// halted torrent shows "—": its bar empty while Unchecked, which isn't a problem, else full in
-/// the error colour. Before the info arrives, "–" alone: a magnet can fetch for minutes, and a
+/// Phantom's: the kit's bar with the percentage beside it, rounded down, so 100% means done. With no
+/// telling how far, "—": its bar full in the error colour where something is wrong, else empty. With
+/// nothing to measure yet, "–" alone: a magnet can fetch for minutes, and a
 /// looping animation would keep the window drawing the whole time.
 pub(super) fn phantom(ui: &Ui, d: &ProgressData) -> El {
     let k = &ui.k;
@@ -55,18 +69,17 @@ pub(super) fn phantom(ui: &Ui, d: &ProgressData) -> El {
     let mut look = k.clone();
     look.c.border_weak = rune::Color::TRANSPARENT;
     let (fill, label) = match d.bar {
-        Bar::NoInfo => return ui.text(Role::Value, "–").column().quiet().in_cell(),
+        Bar::NotYet => return ui.text(Role::Value, "–").column().quiet().in_cell(),
         Bar::Fraction(fraction) => (fraction, percent(fraction)),
-        Bar::Halted(Halted::Unchecked | Halted::WaitingForDrive) => (0.0, "—".into()),
-        Bar::Halted(Halted::MissingFiles | Halted::FilesDontMatch | Halted::DestinationUnavailable | Halted::Error) => {
+        Bar::Unknown if d.doing == Doing::Failed => {
             look.c.border_active = ui.tone_color(Tone::Error);
             (1.0, "—".into())
         }
+        Bar::Unknown => (0.0, "—".into()),
     };
     let track = Progress::new(Some(fill)).build(&look);
-    // A halted one's bar says nothing a screen reader should read as a value: its "—" and its
-    // status do.
-    let track = if matches!(d.bar, Bar::Halted(_)) { track.a11y_hidden() } else { track };
+    // Such a bar says nothing a screen reader should read as a value: its "—" and the status beside it do.
+    let track = if d.bar == Bar::Unknown { track.a11y_hidden() } else { track };
     row()
         .w_full()
         .gap(ui.spacing().s4)

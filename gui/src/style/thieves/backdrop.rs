@@ -30,8 +30,8 @@ const RAGGED: f32 = 1.6;
 
 /// How far in from a pane's top and foot its black is whole, wherever its edges wander.
 const TORN: [f32; 2] = [8.0, 4.0];
-/// How tall the status bar's black is at least.
-const FOOT: f32 = 31.0;
+/// How far in from the status bar's top its black is whole.
+const FOOT: f32 = 15.0;
 
 /// The Backdrop's slot ([`crate::ui::blocks::Blocks::backdrop`]).
 pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
@@ -43,10 +43,10 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         Backing::Panel(place) => {
             let sheet = kept(ui, d.key, move |w, h| sheet(&pane(place, w, h).outline()));
             let foot = kept(ui, &format!("{}\u{0}foot", d.key), move |w, h| over_rows(&pane(place, w, h).outline()));
-            let covers = covers(ui, d.key, TORN, f32::MAX);
+            let covers = covers(ui, d.key, TORN);
             el.child(covers).child(sheet.pixel_snap(false)).child(foot.pixel_snap(false).paint_order(1))
         }
-        Backing::StatusBar => el.child(covers(ui, d.key, [0.0; 2], FOOT)).child(kept(ui, d.key, foot)),
+        Backing::StatusBar => el.child(covers(ui, d.key, [FOOT, 0.0])).child(kept(ui, d.key, foot)),
         Backing::Header => el.child(kept(ui, d.key, header)),
         // Its rows have plates of their own.
         Backing::Card => el,
@@ -117,16 +117,20 @@ fn poster(ui: &Ui, key: &str) -> El {
 }
 
 /// The status bar's black in its box, which ends at the window's sides and foot: a slab whose top steps up
-/// a third of the way along, in the panels' rim. It's low enough that the edge of the panel above it doesn't
-/// hide the rim.
+/// a third of the way along, in the panels' rim.
 fn foot(w: f32, h: f32) -> Shape {
     let [rim, edge] = FOOT_RIM;
-    // Two pieces: a step in one outline isn't convex.
-    [(edge, black()), (rim, paper()), (0.0, black())].into_iter().fold(Shape::new(), |shape, (up, color)| {
-        shape
-            .cut(vec![[0.0, h - 32.0 - up], [w * 0.31, h - 34.0 - up], [w * 0.31, h], [0.0, h]], color)
-            .cut(vec![[w * 0.305, h - 37.0 - up], [w, h - 34.0 - up], [w, h], [w * 0.30, h]], color)
-    })
+    [(edge, black()), (rim, paper()), (0.0, black())]
+        .into_iter()
+        .fold(Shape::new(), |shape, (up, color)| slabs(w, h, up).into_iter().fold(shape, |shape, slab| shape.cut(slab.to_vec(), color)))
+}
+
+/// Its two pieces, `up` over the black, since a step in one outline isn't convex. Their tops are so far in from the
+/// box's that the edge of the panel above it doesn't hide the rim. They're measured up from the foot, by the box's
+/// height in whole points: at 110 % zoom it's drawn a hair off that, which mustn't blur their edge.
+fn slabs(w: f32, h: f32, up: f32) -> [[[f32; 2]; 4]; 2] {
+    let at = |down: f32| h - (h.round() - down) - up;
+    [[[0.0, at(14.0)], [w * 0.31, at(12.0)], [w * 0.31, h], [0.0, h]], [[w * 0.305, at(9.0)], [w, at(12.0)], [w, h], [w * 0.30, h]]]
 }
 
 /// A pane's paper over its `w` × `h` box. The black reaches past both sides by [`BLACK`] at least; the list's top
@@ -285,6 +289,23 @@ mod tests {
     use crate::ui::Locals;
 
     const PLACES: [PanelPlace; 2] = [PanelPlace::List, PanelPlace::Details];
+
+    /// The status bar's black starts as far in from its box's top however tall it is, and what it hides of the stars is
+    /// all black.
+    #[test]
+    fn the_status_bars_black_is_drawn_to_its_height() {
+        for w in [640.0, 1600.0] {
+            let [low, tall] = [46.0, 70.0].map(|h| slabs(w, h, 0.0));
+            for (low, tall) in low.iter().zip(&tall) {
+                assert_eq!(low[..2], tall[..2]);
+                assert!(tall[2..].iter().all(|p| p[1] == 70.0));
+                assert!(tall[..2].iter().all(|p| p[1] < FOOT), "{tall:?}");
+            }
+            // A hair taller, it's as far from the foot as it was.
+            let more = slabs(w, 46.25, 0.0);
+            assert!(low.as_flattened().iter().zip(more.as_flattened()).all(|(low, more)| more[1] == low[1] + 0.25));
+        }
+    }
 
     /// A list's first title starts, and its last ends, a cell's padding from the band's box, their letters
     /// from 8 to 22 points down it: at both the band's slanted ends are clear of them.

@@ -15,7 +15,7 @@ use super::backdrop::under;
 use super::palette::{black, paper};
 use super::shapes::{inflate, moved, noise};
 
-use crate::ui::{Ground, Place, Role, Shape, TabsData, TabsWiring, Ui};
+use crate::ui::{Ground, Role, Shape, TabsData, TabsWiring, Ui};
 
 /// How tall a plate is.
 const PLATE: f32 = 28.0;
@@ -41,7 +41,7 @@ pub fn tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> 
 fn tab(ui: &Ui, t: &TabsData, wiring: &TabsWiring, i: usize, label: El) -> El {
     // The wiring's focus, a frame late, for the highlight's focus mark.
     let lit = ui
-        .highlight(t.tabs[i].key.clone(), Shape::Tab, Place::PaneTab)
+        .highlight(t.tabs[i].key.clone(), Shape::Tab)
         .index(i)
         .selected(i == t.selected)
         .cursor(wiring.focused() == Some(i))

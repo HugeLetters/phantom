@@ -75,7 +75,7 @@ pub use ground::inked;
 pub use ground::{Ground, Grounds, Tokens};
 #[cfg(test)]
 pub use highlight::HighlightAttach;
-pub use highlight::{HighlightBuilder, HighlightData, HighlightFlags, HighlightWiring, Place, Shape};
+pub use highlight::{HighlightBuilder, HighlightData, HighlightFlags, HighlightWiring, Shape};
 pub use hover_tip::KeyLine;
 pub use icon::Icon;
 pub use local::{Glide, Locals, Moves, Moving, Pace, Spring};
@@ -85,11 +85,11 @@ pub use menu::{At, Entry, WhyOff};
 pub use notice::NOTICES_REST;
 pub use notice::NoticeParts;
 pub use page_cut::{PageCut, PageCutData, PageRoom};
-pub use palette::PaletteRow;
+pub use palette::{PaletteParts, PaletteRow};
 #[cfg(test)]
 pub(crate) use path::shown;
 pub use picture::{Art, PictureData, Pictured};
-pub use progress::{Bar, ProgressData, percent};
+pub use progress::{Bar, Doing, ProgressData, percent};
 pub use scroll_fade::fading;
 pub use sentence::note_words;
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
@@ -105,7 +105,7 @@ pub use surface::{Level, SurfacePlace};
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
 pub use table::{Cell, TABLE_ROOM, Table, TableColumn};
 pub use tabs::BandSide;
-pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
+pub use tabs::{Tab, TabsData, TabsWiring};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle};
 pub use text::{Figures, Plain, TextData, TextSize};
 #[cfg(test)]

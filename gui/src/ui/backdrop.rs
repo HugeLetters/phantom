@@ -39,8 +39,7 @@ pub enum Backing {
     Search,
 }
 
-/// Which window it is, for Phantom's own slot alone, whose windows differ in color. Every other style
-/// ignores it.
+/// Which of the app's windows it is: its main one, or the one its settings are in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowPlace {
     Main,
@@ -74,7 +73,8 @@ pub struct BackdropData<'a> {
 /// [`Backing::Rule`], which it may turn; and what it
 /// draws past the element's edges takes no pointer. It may draw over the content
 /// at an edge that cuts it (a panel's foot, over its rows), taking no pointer there either. The `Ui` is
-/// that of the ground the element makes.
+/// that of the ground the element makes. An element's background is drawn after those of all that's in it, a window's
+/// after every other on its page, so it may go by what they left in the window's local state ([`Ui::local`]).
 pub type DrawBackdrop = Rc<dyn Fn(&Ui, &BackdropData, El) -> El>;
 
 /// A style's backdrop block.

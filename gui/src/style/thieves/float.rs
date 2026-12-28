@@ -14,7 +14,7 @@ use super::shapes::{inflate, key_seed, loose, moved};
 use super::surface;
 use crate::style::spacing::PaletteRoom;
 use crate::style::{Sides, Tokens};
-use crate::ui::{BackdropData, Float, Ui};
+use crate::ui::{BackdropData, Float, PaletteParts, Ui};
 
 /// How long one takes to leave.
 pub const CLOSES: f32 = 0.12;
@@ -200,36 +200,35 @@ const BAR: f32 = -0.012;
 
 /// The palette, `u` seconds after it came or `v` after it was closed: the search bar slides in from the left, the
 /// sheet drops from behind it; and back, the sheet first.
-fn palette(ui: &Ui, d: &BackdropData, mut el: El, u: f32, v: f32) -> El {
+fn palette(ui: &Ui, d: &BackdropData, el: El, u: f32, v: f32) -> El {
     let seed = key_seed(d.key);
-    let mut parts = std::mem::take(&mut el.children).into_iter();
-    let (bar, rows) = (parts.next(), parts.collect::<Vec<_>>());
+    let PaletteParts { frame, search, rows, height } = PaletteParts::of(el);
     let shown = |opacity: f32| opacity.clamp(0.001, 1.0);
-    let bar = bar.map(|bar| {
+    let bar = {
         let dx = -46.0 * (1.0 - snap(u / 0.13)) - 30.0 * (v / 0.11).min(1.0).powi(2);
         let opacity = ease_out(u / 0.04) * (1.0 - ease_out((v - 0.04) / 0.07));
         // Over the sheet, though it's before it to the keys and to a screen reader.
         rune::col()
             .self_stretch()
-            .child(bar)
+            .child(search)
             .offset(dx, 0.0)
             .opacity(shown(opacity))
             .paint_order(1)
             .instant_changes()
             .transition(Transition::none())
-    });
+    };
     let up = 1.0 - snap((u - 0.02) / 0.17) + (v / 0.09).min(1.0).powi(2);
     let opacity = ease_out((u - 0.02) / 0.05) * (1.0 - v / 0.09);
     // Nothing of it shows in its first frame, which lays it out.
-    let tall = el.key_ref().and_then(rune::memo::window_layout).map_or(300.0, |[_, _, _, h]| h);
+    let tall = height.unwrap_or(300.0);
     let sheet = kept(ui, d.key, move |w, h| dropped(w, h, seed)).pin(Some(0.0), Some(-BEHIND), Some(0.0), Some(0.0));
-    let rows = rune::col().w_full().min_h(0.0).shrink().child(sheet).children(rows);
+    let rows = rune::col().w_full().min_h(0.0).shrink().child(sheet).child(rows);
     let rows = rows.offset(0.0, -0.3 * tall * up).opacity(shown(opacity)).instant_changes().transition(Transition::none());
     // It comes from behind the bar: nothing of it shows over the bar's middle.
     let behind = rune::col().self_stretch().min_h(0.0).shrink().transition(Transition::none());
     let behind = behind.mx(-CLEAR).px(CLEAR).mt(-FROM).pt(FROM).mb(-CLEAR).pb(CLEAR);
     let behind = if up.abs() < 1e-4 { behind } else { behind.clip_rounded(0.0) };
-    el.children(bar).child(behind.child(rows)).transition(Transition::none()).pixel_snap(false)
+    frame.child(bar).child(behind.child(rows)).transition(Transition::none()).pixel_snap(false)
 }
 
 /// The palette's sheet.
