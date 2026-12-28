@@ -78,7 +78,7 @@ pub(in crate::engine) struct Hooks {
     /// A test's gate on noting what a check read: while it's held, a check librqbit ended isn't noted,
     /// and its torrent isn't started, until the test opens it ([`Actor::release_noting`]).
     pub(in crate::engine) noting_held: bool,
-    /// A test's hold on the regular keep ([`Actor::keep_regularly`]): while it's held, nothing is kept
+    /// A test's hold on the regular keep ([`Actor::keep_all_had`]): while it's held, nothing is kept
     /// there, as if the next tick were late.
     pub(in crate::engine) keeping_held: bool,
     /// Run once as the actor next notes what a check read, before anything else.
