@@ -438,7 +438,8 @@ their own there.
 
 The line of a list's column titles is a background of its own (`Header`, as wide as its panel) and not a ground: the
 titles are a kind of text ([`Column`](../../design/ui-kit.md#text-what-it-is-not-how-it-looks)), so a style knows
-what to set on it from that alone. The headers' presses, their sort mark and what a screen reader hears stay the
+what to set on it from that alone. The hairlines under the titles and between them are the table's, and a style whose own
+band does without them says so (`Backdrop::header_lines`). The headers' presses, their sort mark and what a screen reader hears stay the
 table's.
 
 **What floats** is a background too: the notices popover, the color picker, the command palette, the menus with their

@@ -143,7 +143,12 @@ impl Style for Thieves {
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
                 surface: Some(surface::block()),
                 text: Some(text::block()),
-                backdrop: Some(Backdrop { draw: Rc::new(backdrop::backdrop), exit: Some(float::CLOSES), draws_tips: true }),
+                backdrop: Some(Backdrop {
+                    draw: Rc::new(backdrop::backdrop),
+                    exit: Some(float::CLOSES),
+                    draws_tips: true,
+                    header_lines: false,
+                }),
                 divider: Some(Rc::new(divider::divider)),
                 page_cut: Some(page_cut::block()),
                 picture: Some(Rc::new(picture::picture)),

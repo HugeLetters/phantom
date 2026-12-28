@@ -51,7 +51,7 @@ impl Style for Rimmed {
     }
     fn build(&self, settings: &Values) -> Built {
         let mut built = PHANTOM.build(settings);
-        built.blocks.backdrop = Some(Backdrop { draw: std::rc::Rc::new(rim), exit: None, draws_tips: false });
+        built.blocks.backdrop = Some(Backdrop { draw: std::rc::Rc::new(rim), exit: None, draws_tips: false, header_lines: true });
         built
     }
 }

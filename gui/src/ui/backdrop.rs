@@ -82,12 +82,15 @@ pub struct Backdrop {
     pub exit: Option<f32>,
     /// It draws the tooltips of `.help` too, each a [`Float::Tip`]; else Rune draws those ([`Ui::help_look`]).
     pub draws_tips: bool,
+    /// A list's column titles have the table's own hairlines, under them and between them. Not in a style whose
+    /// [`Backing::Header`] does without. Where a list has room past its edges, they run on into it.
+    pub header_lines: bool,
 }
 
 impl Backdrop {
     /// Phantom's.
     pub(super) fn phantom() -> Backdrop {
-        Backdrop { draw: Rc::new(phantom), exit: None, draws_tips: false }
+        Backdrop { draw: Rc::new(phantom), exit: None, draws_tips: false, header_lines: true }
     }
 }
 
