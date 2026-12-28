@@ -310,6 +310,12 @@ impl Slots {
         let noted = notes::noted(want.noted.as_ref(), Some(&Identity::of(&meta)));
         let facts = self.facts(index, &meta, want, noted);
         let facts = gate::Opened { made_now, cut: facts.cut && !made_now, ..facts };
+        // Whether it was edited in place since it was noted: its note as it was is what the next start finds the edit by
+        // (rule 10). One changed since the look a stopped torrent's grant went by is left to the next look.
+        let edited = noted == Noted::Same && changed_since_noted(noted, want.noted.and_then(|n| n.kept), Some(&stamp(&meta)));
+        if edited && want.at_rest {
+            return Err(Refused::Busy);
+        }
         // Only the torrent's own is written (`lifecycle::gate::grant`), and only now asked for.
         let granted = gate::grant(&facts);
         let to_write = match granted {
@@ -336,10 +342,7 @@ impl Slots {
         if granted == Grant::Adopt {
             self.granted_made(&opening, index, &file, want).map_err(fail)?;
         }
-        // Whether Phantom changes it here: then its note is to keep it as it is after, however this ends. Not one
-        // edited in place since it was noted: its note as it was is what the next start finds the edit by (rule 10).
-        let now = stamp(&meta);
-        let edited = noted == Noted::Same && changed_since_noted(noted, want.noted.and_then(|n| n.kept), Some(&now));
+        // Whether Phantom changes it here: then its note is to keep it as it is after, however this ends.
         let changes = !edited && (meta.len() < want.size || self.parts.has(index));
         #[cfg(test)]
         self.at(super::storage::At::Growing);
@@ -541,6 +544,8 @@ pub(super) struct Want {
     pub tick: Option<Duration>,
     /// Whether its grant is still wanted.
     pub asked: Arc<Asked>,
+    /// Only what's kept aside of it is written, and librqbit isn't to run: not into one changed since it was noted.
+    pub at_rest: bool,
 }
 
 /// What the actor knows of a torrent as it asks for its files to be granted ([`Storage::grant`]):
@@ -564,6 +569,8 @@ pub(super) struct Granting {
     pub tick: Option<Duration>,
     /// Whether the grant is still wanted.
     pub asked: Arc<Asked>,
+    /// Whether the torrent stays stopped after it ([`Want::at_rest`]).
+    pub at_rest: bool,
 }
 
 /// How far the slices of a grant have come.
@@ -621,6 +628,7 @@ impl Granting {
             had: BTreeMap::new(),
             tick: None,
             asked: Arc::default(),
+            at_rest: false,
         }
     }
 
@@ -639,6 +647,7 @@ impl Granting {
             had: self.had.get(&index).copied().filter(|_| !stub).unwrap_or(0),
             tick: self.tick,
             asked: self.asked.clone(),
+            at_rest: self.at_rest,
         })
     }
 
@@ -1429,6 +1438,7 @@ mod tests {
             had: 0,
             tick: None,
             asked: Arc::default(),
+            at_rest: false,
         }
     }
 

@@ -6,6 +6,8 @@
 //! - **Alive:** a torrent's own untouched files keep working: it ends complete, with the right bytes
 //!   and no press. Whatever else happened, once the person took their own files away it's complete
 //!   again with a few presses, never stuck.
+//! - **Done is whole:** a stopped torrent that says Done has every byte of each file it gets on disk, but where a person
+//!   changed one or put another there ([`World::done_is_whole`], #1640).
 //!
 //! Its files are being streamed all along ([`World::play`]).
 //!
@@ -59,6 +61,11 @@ const NOTES: &[u8] = b"the person's";
 /// The torrent's own `file`: no zero in it.
 fn own(file: usize) -> Vec<u8> {
     (0..SIZES[file]).map(|n| (((n * 7 + n / 251 + file * 31) % 255) + 1) as u8).collect()
+}
+
+/// How many of `own`'s bytes aren't in `has`.
+fn wrong(has: &[u8], own: &[u8]) -> usize {
+    own.iter().enumerate().filter(|(n, byte)| has.get(*n) != Some(*byte)).count()
 }
 
 /// Bytes of which no piece of the torrent is.
@@ -300,7 +307,8 @@ struct Power {
     known: BTreeSet<&'static str>,
     /// It ended at Files don't match only through rule 2's exception for zeros with no note ([`World::blank`]).
     blank: bool,
-    /// Which answers to a clash, and which Replaces, were carried out, and whether a grant was given up on.
+    /// Which answers to a clash, and which Replaces, were carried out, whether a grant was given up on, and what a Done was
+    /// told of.
     reached: BTreeSet<&'static str>,
 }
 
@@ -973,7 +981,9 @@ impl World {
             tokio::time::sleep(Duration::from_millis(20)).await;
         };
         if stable {
-            self.settled(same.0.flatten().map(|(status, _)| status));
+            let status = same.0.flatten().map(|(status, _)| status);
+            self.done_is_whole(&status).await;
+            self.settled(status);
         }
         self.asked = Default::default();
         if let Some(id) = self.id
@@ -986,6 +996,31 @@ impl World {
         if matches!(self.status().await, Some(Status::MissingFiles | Status::FilesDontMatch)) {
             let here: Vec<PathBuf> = self.names.iter().map(|n| self.folder.join(n)).collect();
             self.theirs.iter_mut().filter(|t| here.iter().any(|p| inode(p) == Some(t.ino))).for_each(|t| t.seen = true);
+        }
+    }
+
+    /// Settled at `status`: Done, it has whole files, but where a person's file is that the torrent may not write.
+    async fn done_is_whole(&mut self, status: &Option<Status>) {
+        if !matches!(status, Some(Status::Done { .. })) || self.away {
+            return;
+        }
+        let Some(id) = self.id else { return };
+        let details = self.engine().details(id).await.unwrap();
+        for f in details.files.iter().filter(|f| f.priority != Priority::Off) {
+            let path = details.location.join(&f.path);
+            if self.theirs.iter().any(|t| t.allow != Allow::Yes && Some(t.ino) == inode(&path)) {
+                continue;
+            }
+            let has = std::fs::read(&path).unwrap_or_default();
+            assert!(has == own(f.index), "Done, but {} has {} of its bytes wrong", NAMES[f.index], wrong(&has, &own(f.index)));
+            self.power.reached.insert("Done, whole");
+        }
+        let kept = move |a: &mut super::super::actor::Actor| {
+            let hash = a.torrents.get(&id).map(|t| t.record.info_hash.clone());
+            hash.is_some_and(|hash| !a.factory.storage().torrent(&hash).slots.parts().files().is_empty())
+        };
+        if self.engine().inspect(kept).await {
+            self.power.reached.insert("Done, bytes of an Off file kept aside");
         }
     }
 
@@ -2144,6 +2179,28 @@ fn sending() -> impl Strategy<Value = Case> {
     })
 }
 
+/// a.mkv, partly had and at its length since the torrent ran, is set Off, and the torrent opened again: what comes of it
+/// with the piece it shares with b.mkv is kept aside from then on. Then all that's left to get comes, and it's stopped.
+/// (c.mkv shares its first bytes, which `Cut` leaves in the file: none are kept aside.)
+fn stopped_with_bytes_aside() -> Vec<Step> {
+    let running = [Step::Do(Do::Resume), Step::Settle, Step::Do(Do::Off { file: 0 }), Step::Restart, Step::PeerOpens, Step::Settle];
+    running.into_iter().chain([Step::Do(Do::Pause), Step::Settle]).collect()
+}
+
+/// A stopped torrent with bytes of an Off file kept aside; then that file is its own again (#1640), and whatever comes.
+fn aside() -> impl Strategy<Value = Case> {
+    let again = prop_oneof![3 => Just(Do::Normal { file: 0 }), 1 => Just(Do::Undo)].boxed();
+    // Boxed: a tree of them by value takes more stack than a test's thread has.
+    let step = || step().boxed();
+    let between = move || prop::option::weighted(0.4, step());
+    let steps = (any::<bool>(), between(), again, between(), prop::collection::vec(step(), 0..2));
+    steps.prop_map(|(paused, first, again, second, then)| {
+        let own_again = first.into_iter().chain([Step::Do(again)]).chain(second).chain([Step::Settle]);
+        let steps = stopped_with_bytes_aside().into_iter().chain(own_again).chain(then).collect();
+        Case { alone: false, start: Start::Nothing, peer: false, paused, before: Some((0, Kind::Cut)), steps }
+    })
+}
+
 /// A grant that ends once its torrent is off the list, a person's file put meanwhile; then it's added again, or not.
 fn late() -> impl Strategy<Value = Case> {
     let start = prop_oneof![Just(Start::Nothing), Just(Start::Half)];
@@ -2190,9 +2247,20 @@ async fn a_grant_given_up_on_harms_no_file_put_after_its_remove() {
     assert!(power.reached.contains("a grant given up on"));
 }
 
+/// What [`aside`] is for is reached: a torrent stops with bytes of an Off file kept aside, then says Done with the file whole.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_with_bytes_kept_aside_is_whole_once_its_stopped_torrent_says_done() {
+    let cases = [Do::Normal { file: 0 }, Do::Undo].map(|again| {
+        let steps = [stopped_with_bytes_aside(), vec![Step::Do(again), Step::Settle]].concat();
+        let case = Case { alone: false, start: Start::Nothing, peer: false, paused: false, before: Some((0, Kind::Cut)), steps };
+        (case, vec!["Done, whole", "Done, bytes of an Off file kept aside"])
+    });
+    reaching(cases).await;
+}
+
 fn case() -> impl Strategy<Value = Case> {
     // `sending` twice as often as the rest of its kind: a slow machine reaches fewer of them (#1509).
-    let case = prop_oneof![4 => mixed(), 1 => partly(), 2 => sending(), 1 => asked_first(), 1 => late()];
+    let case = prop_oneof![4 => mixed(), 1 => partly(), 2 => sending(), 1 => asked_first(), 1 => late(), 1 => aside()];
     // Its three files fit in one slice: some go one at a time.
     // And on some its drive answers every slice late.
     let quarter = || prop::bool::weighted(0.25);
