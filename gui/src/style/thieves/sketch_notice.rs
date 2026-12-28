@@ -131,7 +131,7 @@ fn slab(ui: &Ui, d: &NoticeData, a: Amounts) -> El {
     let under = drawing(move |w, h| {
         let mut s = Shape::new();
         // The slab, a little out of the box, and what's cut from its end for the tag.
-        let q: Pts = vec![[0.0, -0.8], [w + 4.6, 0.6], [w + 0.6, h + 1.4], [-4.4, h + 0.2]];
+        let q: Pts = vec![[2.6, -0.8], [w + 4.6, 0.6], [w + 0.6, h + 1.4], [-1.4, h + 0.2]];
         let x = w - tag - 4.0;
         if there > 0.02 {
             // It opens from its middle line, as wide as it will be: the words stand in it from the first moment.
@@ -139,7 +139,7 @@ fn slab(ui: &Ui, d: &NoticeData, a: Amounts) -> El {
             let slab: Pts = q.iter().map(open).collect();
             s = s.fill(moved(&slab, 3.4, 3.2), cyan().alpha(foc * (1.0 - e.min(1.0))));
             if e > 0.001 {
-                let wave = |n: f32| e * (3.6 + 0.8 * (time * (2.0 + n) + n).sin());
+                let wave = |n: f32| e * (3.0 + 0.7 * (time * (2.0 + n) + n).sin());
                 s = s.fill(moved(&slab, -wave(1.0), -wave(2.0) * 0.55), cyan()).fill(moved(&slab, wave(3.0), wave(4.0) * 0.55), red());
             }
             let rim = inflate(&slab, 1.5);

@@ -5,7 +5,7 @@ use rune::{Color, El, Shape, canvas, el, icon};
 
 use super::button::{self, Amounts};
 use super::palette::{black, cyan, paper, red, white};
-use super::shapes::{inflate, key_seed, moved, noise, turned};
+use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
 use crate::ui::{ButtonData, ButtonWiring, Icon, PickerData, SwatchData, Ui};
 
 type Pts = Vec<[f32; 2]>;
@@ -100,7 +100,7 @@ pub fn picker(ui: &Ui, d: &PickerData, square: El, bar: El) -> (El, El) {
     };
     let at = [d.hue * w, (1.0 - d.light) * h];
     let level = (1.0 - d.sat) * h;
-    let point = if second() { sight(at) } else { ring(at) };
+    let point = if second() { sight(at, (w, h)) } else { ring(at) };
     let line = if second() { shards(level, bw) } else { gate(level, bw) };
     let put = |frame: El, field: El, marks: Shape, w: f32| el().size(w, h).child(frame).child(field).child(layer(marks, w, h));
     (put(framed(w, h, true, sf), square, point, w), put(framed(bw, h, false, bf), bar, line, bw))
@@ -129,12 +129,16 @@ fn gate(y: f32, w: f32) -> Shape {
 }
 
 /// 2's point: four shards round it, their tips `4` points off, along the two axes the arrow keys move.
-fn sight([x, y]: [f32; 2]) -> Shape {
+///
+/// Near the field's edge they're cut at it, so none lies on the frame.
+fn sight([x, y]: [f32; 2], (w, h): (f32, f32)) -> Shape {
     let shard = |i: u8| {
         let q = [[4.0, 0.0], [12.0, -2.9], [13.2, 1.9]];
-        moved(&turned(&q, f32::from(i) * std::f32::consts::FRAC_PI_2, 0.0, 0.0), x, y)
+        let shard = moved(&turned(&q, f32::from(i) * std::f32::consts::FRAC_PI_2, 0.0, 0.0), x, y);
+        clip_convex(&shard, &[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]])
     };
-    on_any(Shape::new(), &[shard(0), shard(1), shard(2), shard(3)])
+    let shards: Vec<Pts> = (0..4).map(shard).filter(|q| q.len() > 2).collect();
+    on_any(Shape::new(), &shards)
 }
 
 /// 2's level: a shard each side, its tip on the bar's edge at the level.
