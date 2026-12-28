@@ -102,8 +102,8 @@ the new copy's trip to the Trash is no undo entry of its own: Finder's Put Back 
 
 **Every start follows one rule.** Each file's note gains its modified time, saved with what the
 torrent has. At start, a torrent with a file whose size, modified time or identity differs from its
-note gets a Check. Every other torrent starts without one. Only a Move (rolled back) and a Delete
-(finished) are crash-specific.
+note gets a Check. Every other torrent starts without one, also one with an edit Phantom noted as its
+own write (Consequences, #1568). Only a Move (rolled back) and a Delete (finished) are crash-specific.
 
 **Unchanged from ADR 0014:** surprises stop in a named state, only the person's Check or Resume
 gets a gone file from nothing, the gate denies by default, nothing is erased, Move's write-ahead
@@ -117,7 +117,15 @@ rollback, and `parts/` for Off and not-yet-granted files.
   Files don't match, as today.
 - A half file from a client that fills unfinished space with junk stops at Files don't match.
 - A noted file edited in place while Phantom runs, in a piece shared with a neighbour not downloaded
-  yet, isn't caught by a Check; the next start's compare with its note checks it (rule 10).
+  yet, isn't caught by a Check; the next start's compare with its note checks it (rule 10), unless the
+  file was still being downloaded (next).
+- An edit in place to a file still being downloaded can be missed (corrected 2026-12-27, #1568). Phantom
+  writes into that file too, so it notes the edit as its own: at a quit or a Pause, and before a
+  crash if it looked at the file after the edit (it looks every 5 s, and when the folder changes). The next
+  start, or a Resume, then has nothing to compare. The download goes over an edit of a part not downloaded
+  yet. An edit of a part it had stays, offered to peers, until a Check; a start finds it only if it's
+  in the few pieces librqbit samples. Accepted: telling the two kinds of write apart needs a new rule
+  and stored state.
 - A complete file Phantom has no note of, next to a neighbour in the same piece that isn't downloaded
   yet or is gone, stops at Files don't match when its bytes fill every block of that piece.
 - A file missing only through a drive hiccup stays behind on a Move.

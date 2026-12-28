@@ -59,7 +59,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      above stays.
 
    The cost: a noted file edited in place while Phantom runs isn't caught by a Check until the next
-   start, or a Resume of its paused torrent, compares it with its note (rule 10).
+   start, or a Resume of its paused torrent, compares it with its note (rule 10). An edit to a file
+   that's still being downloaded can be missed there too (rule 10).
 
 3. **When Phantom can't see or vouch for a file, it stops and says so:**
    - **Missing files:** a file it had is gone from its path.
@@ -211,6 +212,17 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     - **a torrent with a file of a size its own can't have** stops at Files don't match, with no
       Check (rule 2); a file that's gone is Missing files
     - **every other torrent** starts at once
+
+    The cost: don't edit a file that's still being downloaded. Phantom is writing into it too, and can
+    take an edit made in place for its own:
+    - **after a quit, or a Pause and Resume:** it does. Nothing tells you, and the download goes on.
+    - **after a crash:** it does if it had looked at the file since your edit, which it does every few
+      seconds. Otherwise the torrent gets a Check.
+
+    What you changed in a part not downloaded yet is then downloaded over, with no copy in the Trash. What
+    you changed in a part Phantom already had usually stays: the torrent finishes and seeds with your edit
+    in it, and shows *Files don't match* only at the next Check. In a small torrent the start mostly
+    notices such an edit by itself, and checks (#1568).
 
     A drive or destination that comes back follows the same compare as a start. A torrent with a
     differing file gets a Check; the others resume at once.
