@@ -82,7 +82,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 |---|---|---|
 | Window page | `ui/sheet.rs` `window_page`; its end under the tabs: slot `Blocks::page_cut` (`ui/page_cut.rs`) | `layer_01`; ends in a straight line |
 | Tabs (General, Appearance…) | `ui/sheet.rs` `tabs`: rune-kit `SegmentedControl` | not the details pane's tabs |
-| Cards of rows | `ui/sheet.rs` `card`, `headed_card`, `card_with_headers` | hairlines between rows |
+| Cards of rows | `ui/sheet.rs` `card`, `headed_card`, `card_with_headers` | hairlines between rows, or a look's own (`Spacing::card_rows`) |
 | Setting row and its notes | `ui/sheet.rs` `setting_row(_in, _under)`, `setting_note` | refused note in `danger.fg` |
 | Section title (folds) | `ui/sheet.rs` `section_title` | its chevrons are the style's icons (`Folded`, `Unfolded`) |
 | Group header | `ui/sheet.rs` `group_header` | |

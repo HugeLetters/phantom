@@ -8,7 +8,7 @@ use super::settle;
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::{Setting, Values};
-use crate::style::{Built, Look, Style, ThemeHalf};
+use crate::style::{Built, CardRows, Look, Sides, Style, ThemeHalf};
 use crate::ui::Ground;
 
 /// Phantom, but for what it changes.
@@ -79,5 +79,32 @@ fn a_dialogs_list_has_the_room_a_style_leaves_there() {
     for (style, reach) in [(&PHANTOM as &'static dyn Style, [0.0; 2]), (&PANEL, [4.0, 0.0]), (&DIALOG, [0.0, 9.0])] {
         let ui = Look::build(&ThemeHalf::defaults(style)).ui;
         assert_eq!([Ground::Panel, Ground::Secondary].map(|ground| ui.on(ground).list_reach()), reach);
+    }
+}
+
+/// How much lies between a card's rows, each two of them.
+fn between(style: &'static dyn Style, name: &str, card: &str) -> Vec<f32> {
+    let rt = shown(settings_window(scene(SETTINGS, name), style));
+    let elements = rt.elements();
+    let at = elements.iter().position(|e| e.key.as_deref() == Some(card) && !e.exiting).expect("the card");
+    // What isn't a row is lower.
+    let rows = elements.iter().filter(|e| e.parent == Some(at) && !e.exiting && e.rect[3] > 20.0);
+    let mut rows: Vec<_> = rows.map(|e| [e.rect[1], e.rect[1] + e.rect[3]]).collect();
+    rows.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    rows.windows(2).map(|w| w[1][0] - w[0][1]).collect()
+}
+
+/// A card's rows, and those under a head row, lie as the style says, however little room it leaves them.
+#[test]
+fn a_cards_rows_lie_as_the_style_says() {
+    static TOUCH: Altered = Altered(|b| b.spacing.card_rows = CardRows::Gap(0.0));
+    static APART: Altered = Altered(|b| b.spacing.card_rows = CardRows::Gap(5.0));
+    static JOINED: Altered = Altered(|b| b.spacing.under_head = Some(Sides::default()));
+    let looks = [(&PHANTOM as &'static dyn Style, [1.0, 1.0]), (&TOUCH, [0.0, 0.0]), (&APART, [5.0, 5.0]), (&JOINED, [1.0, 0.0])];
+    for (style, [plain, headed]) in looks {
+        for (name, card, gap) in [("settings-network", "service-card", plain), ("thieves-settings-themes", "themes-card", headed)] {
+            let gaps = between(style, name, card);
+            assert!(!gaps.is_empty() && gaps.iter().all(|g| (g - gap).abs() < 0.01), "{card}, {gap}: {gaps:?}");
+        }
     }
 }

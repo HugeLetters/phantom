@@ -38,7 +38,7 @@ use crate::ui::{BlockOverrides, Blocks, Grounds, Pace, Tokens, Ui};
 pub use colors::Colors;
 use icon::GhostColors;
 use setting::{Resolved, Setting, Values};
-pub use spacing::{Sides, Spacing};
+pub use spacing::{CardRows, Sides, Spacing};
 use theme::Appearance;
 
 /// A style: built into the app, with its assets in its own folder.

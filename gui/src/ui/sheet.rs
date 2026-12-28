@@ -35,7 +35,7 @@ use super::ground::{Ground, marked};
 use super::page_cut::{BODY, PageRoom};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
-use crate::style::Sides;
+use crate::style::CardRows;
 
 /// What a sheet runs on a press, on its state `S`.
 pub(super) type OnSheet<S> = Box<dyn Fn(&mut S)>;
@@ -476,9 +476,8 @@ impl Ui {
         self.surface(&data, parts, acts, layer);
     }
 
-    /// A card of rows on the window, keyed `key`, with a hairline between each, or the look's
-    /// [`crate::style::Spacing::card_gap`] where it has one: `rows` are built for
-    /// [`Ground::Panel`].
+    /// A card of rows on the window, keyed `key`, with what the look has between each
+    /// ([`crate::style::Spacing::card_rows`]): `rows` are built for [`Ground::Panel`].
     pub fn card<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R) -> El {
         self.card_of(key, rows, false)
     }
@@ -499,8 +498,8 @@ impl Ui {
         ui.card_of_lines(key, rows, headed)
     }
 
-    /// [`Ui::card`] whose lines may be headers (`(line, true)`): a section's or a group's, with no
-    /// hairline above or below it; rows keep theirs between them.
+    /// [`Ui::card`] whose lines may be headers (`(line, true)`): a section's or a group's, with nothing
+    /// above or below it; rows keep what's between them.
     ///
     /// It's this look's own card wherever it stands: in a theme's editor, a half's stands on the sheet. Its
     /// lines are built for [`Ground::Panel`], a theme's editor's half being one.
@@ -512,8 +511,9 @@ impl Ui {
     fn card_of_lines(&self, key: &str, lines: impl IntoIterator<Item = (El, bool)>, headed: bool) -> El {
         let k = &self.k;
         let lines: Vec<(El, bool)> = lines.into_iter().collect();
-        let (count, room) = (lines.len(), self.spacing.under_head);
-        let as_one = headed && room != Sides::default();
+        let count = lines.len();
+        let joined = if headed { self.spacing.under_head } else { None };
+        let room = joined.unwrap_or_default();
         let (first, last) = (lines.first().is_some_and(|l| l.1), lines.last().is_some_and(|l| l.1));
         // A header sits on a band of the window's color across the whole card, as in the one-style
         // layout ([`Ui::halves_card`]); rows keep the card's padding.
@@ -526,10 +526,12 @@ impl Ui {
             if header {
                 card = card.child(col().w_full().px(self.spacing.s2).fill(k.c.page).child(line));
             } else {
-                if !header_before && !as_one {
-                    card = card.child(match self.spacing.card_gap {
-                        gap if gap > 0.0 => el().w_full().h(gap).a11y_hidden(),
-                        _ => col().w_full().px(self.spacing.s2).child(el().h(1.0).mx(self.spacing.s4).fill(k.c.border_weak).a11y_hidden()),
+                if !header_before && joined.is_none() {
+                    card = card.child(match self.spacing.card_rows {
+                        CardRows::Gap(gap) => el().w_full().h(gap).a11y_hidden(),
+                        CardRows::Hairline => {
+                            col().w_full().px(self.spacing.s2).child(el().h(1.0).mx(self.spacing.s4).fill(k.c.border_weak).a11y_hidden())
+                        }
                     });
                 }
                 let row = col().w_full().px(self.spacing.s2).child(line);
@@ -542,7 +544,7 @@ impl Ui {
                     (row, Backing::Row)
                 };
                 let row = self.backdrop(&format!("{key}-{i}"), backing, false, row);
-                card = card.child(if as_one && i == 0 { row.paint_order(1) } else { row });
+                card = card.child(if joined.is_some() && i == 0 { row.paint_order(1) } else { row });
             }
             header_before = header;
         }
