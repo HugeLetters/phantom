@@ -227,6 +227,11 @@ impl Slots {
         (handle, before)
     }
 
+    /// Whether `path` is where its storage has file `index`.
+    fn has_at(&self, index: usize, path: &Path) -> bool {
+        self.lock().as_ref().and_then(|opening| opening.paths.get(index)).is_some_and(|at| at.as_deref() == Some(path))
+    }
+
     /// Whether nothing is at file `index`'s path now; not for padding, nor while no storage has the files.
     fn nothing_at(&self, index: usize) -> bool {
         let Some(opening) = self.lock().clone() else { return false };
@@ -677,7 +682,9 @@ impl Granting {
             }
             so_far.looked = Some(i);
         }
-        let stubs = stubs.iter().map(|(&i, path)| (i, Some(path)));
+        // Only one its storage has at its stub: any other was stubbed since its files were opened, and granting it would
+        // make a file at its own path (rule 6).
+        let stubs = stubs.iter().filter(|(i, path)| slots.has_at(**i, path)).map(|(&i, path)| (i, Some(path)));
         for (i, stub) in files.iter().map(|&i| (i, None)).chain(stubs) {
             if so_far.done.contains(&i) {
                 continue;

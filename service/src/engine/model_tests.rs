@@ -11322,3 +11322,21 @@ fn a_persons_file_deleted_while_its_drive_is_away_leaves_nothing_to_check() {
     // Still there, it's checked (rule 10).
     ends(&[Edit { pack: 0, file: 0 }, add, gone, HoldChecks, back], &Status::Checking);
 }
+
+/// #1613, rule 6: an Off file set Normal and Off again while its drive is away leaves its stub there, as the drive can't be
+/// asked to delete it. The file deleted meanwhile, nothing is ever made at its path once the drive is back: not as another
+/// file is set Off, nor as the torrent starts again, nor after a start of Phantom's. Normal again, it's downloaded.
+#[test]
+fn a_stub_left_on_a_drive_that_was_away_has_no_file_made_at_its_own_path() {
+    use Step::*;
+    let (off, other_off) =
+        (SetPriority { id: 0, file: 0, priority: Priority::Off }, SetPriority { id: 0, file: 1, priority: Priority::Off });
+    let (gone, delete, back) = (DestinationGone { pack: 0 }, DeleteFile { pack: 0, file: 0 }, DestinationBack { pack: 0 });
+    let with = |away: [Step; 3], then: &[Step]| {
+        [&with_a_stub()[..], std::slice::from_ref(&gone), &away, std::slice::from_ref(&back), then].concat()
+    };
+    let away = [NORMAL, delete.clone(), off];
+    replay(&with(away.clone(), &[other_off.clone(), Restart, Pause(0), Resume(0)]));
+    replay(&with([NORMAL, delete, Undo], &[other_off]));
+    ends(&with(away, &[Pause(0), Resume(0), NORMAL]), &Status::Downloading);
+}
