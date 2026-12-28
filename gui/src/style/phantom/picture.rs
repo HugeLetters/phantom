@@ -1,6 +1,6 @@
 //! Phantom's App icon pictures: the icons as they are, a pair's split with nothing between.
 
-use rune::{Color, El, Image, el, icon, row};
+use rune::{Color, El, Image, el, icon, row, text};
 
 use crate::ui::{Ground, Icon, PictureData, Pictured, Ui, icon_radius, marked};
 
@@ -13,11 +13,19 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
             Some(side) => one(ui, art.image, side),
             None => previews(ui, &[(art.image, None)]),
         },
+        Pictured::Vacant => vacant(ui, d.side.unwrap_or(PREVIEW)),
         Pictured::Pair { light, dark } => pair(ui, light.image, dark.image, d.side.unwrap_or(PREVIEW)),
         Pictured::Sides { light, dark, faces: [on_light, on_dark] } => {
             previews(ui, &[(light.image, Some((false, on_light))), (dark.image, Some((true, on_dark)))])
         }
     }
+}
+
+/// The place for one more: a thin outline round a plus.
+fn vacant(ui: &Ui, side: f32) -> El {
+    let k = ui.tokens();
+    let plus = text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden();
+    el().size(side, side).radius(icon_radius(side)).border(1.0, k.c.border_strong).center().child(plus)
 }
 
 fn pair(ui: &Ui, light: Option<&Image>, dark: Option<&Image>, side: f32) -> El {

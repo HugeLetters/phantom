@@ -57,6 +57,17 @@ impl HalvesOn {
     fn one_page([light, dark]: [&Ui; 2]) -> bool {
         light.tokens().c.bg_base == dark.tokens().c.bg_base
     }
+
+    /// Both halves are one look that draws each row on a background of its own ([`CardRows::Gap`]), so a row across
+    /// them is such a row whole, and its halves draw no page.
+    fn backed(looks: [&Ui; 2]) -> bool {
+        HalvesOn::one_page(looks) && looks.iter().all(|look| matches!(look.spacing.card_rows, CardRows::Gap(_)))
+    }
+
+    /// The halves' pages under a row: their looks' own, or none where the row is `backed`.
+    fn pages(looks: [&Ui; 2]) -> [rune::Color; 2] {
+        if HalvesOn::backed(looks) { [rune::Color::TRANSPARENT; 2] } else { looks.map(|look| look.tokens().c.bg_base) }
+    }
 }
 
 impl Ui {
@@ -206,10 +217,7 @@ impl Ui {
     /// How wide [`Ui::dropdown`]'s button is showing the longest of `options` whole: the
     /// button the look's style draws for each, measured.
     pub fn dropdown_width(&self, options: &[&str]) -> f32 {
-        let width = |value: &&str| {
-            let button = self.button("dropdown-width", value).opens(false).build();
-            rune::el::layout::intrinsic_width_with(&button, &mut |t, spans, font| rune::text::measure(t, spans, font, None).0)
-        };
+        let width = |value: &&str| natural_width(&self.button("dropdown-width", value).opens(false).build());
         options.iter().map(width).fold(0.0, f32::max).ceil()
     }
 
@@ -605,7 +613,7 @@ impl Ui {
         };
         // On one page the left half draws over the right one, whose page would cut off what of the
         // left control reaches past the seam: a joined one's end, a hovered one's swell.
-        self.halves_line(key, left, right, [light.tokens().c.bg_base, dark.tokens().c.bg_base], HalvesOn::one_page(looks))
+        self.halves_line(key, left, right, HalvesOn::pages(looks), HalvesOn::one_page(looks))
     }
 
     /// A line of the editor in two halves, `left` on `pages[0]` and `right` on `pages[1]`: each its look's
@@ -634,7 +642,13 @@ impl Ui {
     /// strong borders mixed half and half: a neutral mid tone, it reads on a light page and a dark
     /// one. The two halves' pages run under it, so the seam is unbroken. A line that's a section's
     /// header or a group's (`(line, true)`) has no hairline above or below it.
+    ///
+    /// Where both halves are one look that draws each row on its own background, it's that look's card
+    /// ([`Ui::card_with_headers`]), each row across both halves.
     pub fn halves_card(&self, lines: Vec<(El, bool)>, looks: [&Ui; 2]) -> El {
+        if HalvesOn::backed(looks) {
+            return looks[0].card_with_headers("halves-card", lines);
+        }
         let k = &self.k;
         let mut card = col().key("halves-card").w_full().radius(k.radius.md).clip_rounded(k.radius.md);
         let [light, dark] = looks.map(|l| l.tokens().c);
@@ -737,7 +751,7 @@ impl Ui {
     pub fn halves_header(&self, light: El, dark: El, looks: [&Ui; 2]) -> El {
         let left = row().w_full().gap(self.spacing.s6).child(el().w(HALF_LABEL)).child(light.grow(1.0).min_w(0.0));
         let right = row().w_full().gap(self.spacing.s6).child(dark.grow(1.0).min_w(0.0)).child(el().w(looks[1].spacing.join_cell));
-        self.halves_line("halves-header", left, right, looks.map(|l| l.tokens().c.bg_base), false)
+        self.halves_line("halves-header", left, right, HalvesOn::pages(looks), false)
     }
 
     /// A row's Join or Split: a small button that joins or splits it. Tab reaches it with Full
@@ -916,7 +930,6 @@ impl Ui {
 
     /// The list's last row: "+ Add image…", which `on_press` follows with a file dialog.
     pub fn list_add<S: 'static>(&self, key: &str, on_press: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
-        let k = &self.k;
         let tile = row()
             .key(key.to_owned())
             .role("button")
@@ -927,17 +940,12 @@ impl Ui {
             .gap(ROW_PAD * 2.0 + 2.0)
             .center_y()
             .focusable(true)
-            .on_press(on_press)
-            .child(
-                el().key("picture")
-                    .size(ROW_PIC, ROW_PIC)
-                    .radius(super::icon_radius(ROW_PIC))
-                    .border(1.0, k.c.border_strong)
-                    .center()
-                    .child(text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden()),
-            )
-            .child(self.text(Role::Detail, "Add image…").build().a11y_hidden());
-        self.highlight(key.to_owned(), super::Shape::Row).vacant().takes_focus().build(|_| tile)
+            .on_press(on_press);
+        self.highlight(key.to_owned(), super::Shape::Row).vacant().takes_focus().build_with(|ui, f| {
+            // Large: a look may set it as tall as the icons' names beside it.
+            let words = ui.text(Role::Detail, "Add image…").large().build();
+            tile.child(ui.row_picture(key, super::Pictured::Vacant, f.hovered || f.focused)).child(words.a11y_hidden())
+        })
     }
 
     /// The list's rows in two columns, the most that fit the sheet; one column where two don't.
@@ -988,8 +996,13 @@ fn whole_in_view(key: String, row: El) -> El {
     })
 }
 
+/// How wide `el` is where nothing holds it narrower.
+pub(super) fn natural_width(el: &El) -> f32 {
+    rune::el::layout::intrinsic_width_with(el, &mut |t, spans, font| rune::text::measure(t, spans, font, None).0)
+}
+
 /// How wide the widest of `texts` is in `font`, on one line.
-fn widest(texts: &[&str], font: rune::TextStyle) -> f32 {
+pub(super) fn widest(texts: &[&str], font: rune::TextStyle) -> f32 {
     texts.iter().map(|t| rune::text::measure(t, &[], font, None).0).fold(0.0, f32::max).ceil()
 }
 

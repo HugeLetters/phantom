@@ -2,6 +2,8 @@
 //! each a photo card, its off-white paper cut unevenly and turned a little, over a black shadow.
 //! - **a pair** is one card while its row rests. Under the pointer, with the keyboard or chosen, it parts along the
 //!   diagonal: its halves slide past each other, each with a white edge of its own along the cut;
+//! - **the place for one more** is a card with no photo, the sheet showing through, and a plus in it that turns a
+//!   quarter and grows while its row is pointed at or has the keyboard;
 //! - **beside a setting** the light one and the dark one lean toward each other, each with a small tag, ☀ or ☾.
 //!
 //! A picture is cut out of its icon once, into pixels already turned ([`Cutting`]), and kept until the icon changes. So
@@ -9,7 +11,7 @@
 
 use rune::{Color, El, Live, Pixels, Shape, canvas, el, icon, row};
 
-use super::palette::{black, paper};
+use super::palette::{black, paper, surface};
 use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
 use crate::ui::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Ui};
 
@@ -64,6 +66,10 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
         None => card,
     };
     match &d.shows {
+        Pictured::Vacant => {
+            let seed = key_seed(d.key);
+            placed(vacant(ui, d, &Card::new(seed, 1.0, lean(seed))))
+        }
         Pictured::One(art) if d.side.is_none() => row().child(small(art, None)),
         Pictured::Sides { light, dark, .. } => row().gap(GAP).child(small(light, Some(false))).child(small(dark, Some(true))),
         Pictured::One(art) => {
@@ -150,8 +156,13 @@ impl Card {
 
     /// Under the pictures: the shadow and the paper, whole.
     fn under(&self) -> Shape {
+        self.under_with(&self.ground(), black(), Shape::new())
+    }
+
+    /// The shadow and the paper, with `window` filled `inside`.
+    fn under_with(&self, window: &[[f32; 2]], inside: Color, shape: Shape) -> Shape {
         let shadow = moved(&self.paper, SHADOW * self.k, SHADOW * self.k);
-        Shape::new().fill(shadow, black()).fill(self.paper.clone(), paper()).fill(self.ground(), black())
+        shape.fill(shadow, black()).fill(self.paper.clone(), paper()).fill(window.to_vec(), inside)
     }
 
     /// The same of the two halves, `open` of the way apart.
@@ -432,6 +443,59 @@ fn tag(ui: &Ui, dark: bool, seed: u32) -> El {
     let glyph = icon(ui.icon(if dark { Icon::Dark } else { Icon::Light }), 10.5).color(ink);
     let face = canvas(shape).size(SIDE, SIDE);
     at(el().size(SIDE, SIDE).center().child(at(face, 0.0, 0.0)).child(glyph), TAG[0] - SIDE / 2.0, TAG[1] - SIDE / 2.0)
+}
+
+// ------------------------------------------------------------------ the place for one more
+
+/// The icon set's plus (`thieves-plus`) as two bars, each convex, on its 24-point box: across, then down.
+const PLUS: [[[f32; 2]; 4]; 2] =
+    [[[2.43, 10.2], [21.71, 8.8], [21.55, 14.4], [2.31, 14.6]], [[10.78, 2.33], [15.17, 2.47], [13.82, 21.69], [8.24, 21.51]]];
+
+/// The plus on its way to being pointed at, or back.
+#[derive(Clone, Default)]
+struct Inviting {
+    active: bool,
+    at_once: bool,
+    glide: Glide,
+    /// 0 at rest, 1 under the pointer or with the keyboard, a little past it on the bounce.
+    open: f32,
+}
+
+impl Moves for Inviting {
+    fn step(&mut self, now: f64) -> bool {
+        let to = f32::from(u8::from(self.active));
+        self.open =
+            if self.at_once { self.glide.land(to, now) } else { self.glide.toward(to, if self.active { PARTS } else { CLOSES }, now) };
+        !self.glide.rests()
+    }
+}
+
+/// The card with no photo. Like a pair's, its motion is painted from its spring, with no view built for it.
+fn vacant(ui: &Ui, d: &PictureData, card: &Card) -> El {
+    let (active, at_once) = (d.active, ui.reduced_motion());
+    let moving = ui.moves::<Inviting>(d.key, |p| (p.active, p.at_once) = (active, at_once));
+    let (on_its_way, open) = (moving.borrow().on_its_way(), moving.borrow().open);
+    let drawing = if on_its_way {
+        let (now, card) = (moving.clone(), card.clone());
+        ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| empty(&card, now.borrow().open, shape))
+    } else {
+        canvas(empty(card, open, Shape::new()))
+    };
+    el().size(CARD, CARD).child(over(drawing, card))
+}
+
+/// The frame alone, the sheet and the frame's own shadow showing through it, and the plus, `open` of its quarter turn.
+fn empty(card: &Card, open: f32, shape: Shape) -> Shape {
+    let through = clip_convex(&card.window, &moved(&card.window, SHADOW, SHADOW));
+    let shape = card.under_with(&card.window, black(), shape).fill(through, surface());
+    let k = (25.0 + 4.0 * open) / 24.0;
+    let bars = PLUS.map(|bar| {
+        let bar = bar.map(|[x, y]| [card.mid[0] + (x - 12.0) * k, card.mid[1] + (y - 12.0) * k]);
+        turned(&inflate(&bar, 0.3), card.angle + std::f32::consts::FRAC_PI_2 * open, card.mid[0], card.mid[1])
+    });
+    // Its shadow falls down and right however it's turned.
+    let shape = bars.iter().fold(shape, |shape, bar| shape.fill(moved(bar, 2.0, 2.0), black()));
+    bars.into_iter().fold(shape, |shape, bar| shape.fill(bar, paper()))
 }
 
 #[cfg(test)]

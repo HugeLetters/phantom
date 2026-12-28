@@ -33,8 +33,8 @@ mod macos {
 
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, NSObject};
-    use objc2::{class, msg_send};
-    use objc2_foundation::{NSString, NSURL};
+    use objc2::{class, msg_send, sel};
+    use objc2_foundation::{NSArray, NSString, NSURL};
     use rune::{App, AppSpec, Cx, El, Tx, WindowOptions, el};
 
     #[derive(Default)]
@@ -120,6 +120,31 @@ mod macos {
         el()
     }
 
+    /// The window's view, asked as AppKit asks it about a standard item, answers what the menu bar said of it: also
+    /// where Rune's view has an answer of its own.
+    fn greys() {
+        let class = objc2::runtime::AnyClass::get(crate::menu_bar::VIEW).expect("Rune's view is called something else");
+        // SAFETY: AppKit calls on the main thread; the view is a live `VIEW`, and the item outlives the call.
+        unsafe {
+            let app: Retained<NSObject> = msg_send![class!(NSApplication), sharedApplication];
+            let windows: Retained<NSArray<NSObject>> = msg_send![&app, windows];
+            let views = windows.iter().filter_map(|w| -> Option<Retained<NSObject>> { msg_send![&w, contentView] });
+            let view = views.into_iter().find(|v| msg_send![v, isKindOfClass: class]).expect("a window with Rune's view");
+            for (action, title) in [(sel!(copy:), "Copy Magnet Link"), (sel!(undo:), "Undo Rename")] {
+                let item: Retained<NSObject> = msg_send![class!(NSMenuItem), new];
+                let _: () = msg_send![&item, setAction: action];
+                let _: () = msg_send![&item, setTitle: &*NSString::from_str(title)];
+                for enabled in [false, true] {
+                    crate::menu_bar::standard(action.name().to_str().unwrap(), title, enabled, true);
+                    let offered: bool = msg_send![&view, validateMenuItem: &*item];
+                    assert_eq!(offered, enabled, "{title}: greyed as the menu bar says");
+                }
+                let shown: Retained<NSString> = msg_send![&item, title];
+                assert_eq!(shown.to_string(), title, "its title stays");
+            }
+        }
+    }
+
     /// Every frame: once the launch events have come, send the later ones; once those too, judge and end.
     fn poll(s: &mut Seen, _: f64, _: &mut Tx) -> bool {
         let (files, urls) = {
@@ -138,8 +163,7 @@ mod macos {
                 "files, the launch batch first"
             );
             assert_eq!(log.1, [MAGNET_LAUNCH, MAGNET_LATER], "magnet links, the launch one first");
-            // The window is up, so its view's class exists: under the name the menu bar looks for.
-            assert!(objc2::runtime::AnyClass::get(crate::menu_bar::VIEW).is_some(), "Rune's view is called something else");
+            greys();
             // A hidden one spins once its fonts change (#1491).
             assert!(!CLOSED_MADE.load(Ordering::Relaxed), "a window that's closed at launch was made, hidden");
             println!("test result: ok. open events reach Rune's hooks at launch and after it, and a closed window isn't there");

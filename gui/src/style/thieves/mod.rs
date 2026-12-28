@@ -150,13 +150,13 @@ impl Style for Thieves {
                 ..parent.blocks
             },
             grounds: Grounds {
+                panel: Some(surface::plated(on())),
                 secondary: Some(surface::tokens(on())),
                 raised: Some(float::raised(on())),
                 slip: Some(float::slip(on())),
                 // What sits on the red band reads in paper, as the design's selected rows and tabs do; in a
                 // dialog's list or the palette's, whose own text is paper, in white.
                 chosen: |list| Some(if matches!(list, Ground::Secondary | Ground::Raised) { palette::white() } else { palette::paper() }),
-                ..Default::default()
             },
             // Room for a hovered button, swollen and tilted, below the window's top and over the list's
             // panel, and at the end of a theme's lines for Split; its field's text 12 points into its slab; and the poster
