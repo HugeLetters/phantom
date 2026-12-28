@@ -19,7 +19,7 @@ use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
 use crate::notice::{Listing, NoticeAction, Severity};
 use crate::service::Connection;
-use crate::ui::{Button, Icon, NoticeParts, Role, Tone, Ui};
+use crate::ui::{Button, Icon, NoticeData, NoticeParts, Role, Tone, Ui};
 
 /// `room`: how tall the popover may be, above the bar; `width`: how wide the bar is.
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
@@ -61,7 +61,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
         String::new()
     };
     let connection_room = CONNECTION_ROOM + ui.status_dot_width();
-    let line_room = width - words_room - connection_room - MARK_ROOM;
+    let line_room = width - words_room - connection_room - MARK_ROOM - ui.notice_extra();
     let left = words_room + connection_room + s.bar.newest().map_or(0.0, |n| notice_need(ui, n, line_room));
     let totals = if left + ui.text(Role::Value, &speeds).figures().width() <= width { speeds } else { String::new() };
 
@@ -105,7 +105,11 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
     let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
     let words = sentence_line(ui, &newest.short, ui.tokens().ty.text_small, ui.tone_color(Tone::Normal), line_room);
-    let line = ui.notice_button("notice", words, mark, pill).on_press(crate::overlay::press_notices);
+    // Where it ends in the bar: what's before its words, they, and about half of what the look takes past them.
+    let before = window - line_room - ui.notice_extra();
+    let end = before + sentence_width(&newest.short, ui.tokens().ty.text_small, line_room) + ui.notice_extra() / 2.0;
+    let data = NoticeData { line: words, mark, count: pill, across: (end / window).clamp(0.0, 1.0) };
+    let line = ui.notice_button("notice", data, crate::overlay::press_notices);
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Notices);

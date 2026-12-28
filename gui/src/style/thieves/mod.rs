@@ -24,6 +24,7 @@ mod highlight;
 mod icon_button;
 mod icons;
 mod lettering;
+mod notice;
 pub(crate) mod page_cut;
 pub(crate) mod palette;
 mod paper;
@@ -54,7 +55,7 @@ use std::rc::Rc;
 
 use kit::style::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
 use kit::style::{Built, CardRows, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
-use kit::{Backdrop, Blocks, Ground, Grounds, Pace, Spring, Tokens};
+use kit::{Backdrop, Blocks, DrawnNotice, Ground, Grounds, Pace, Spring, Tokens};
 
 /// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
 /// and need the rest.
@@ -152,6 +153,7 @@ impl Style for Thieves {
                 picture: Rc::new(picture::picture),
                 picker: Rc::new(picker::picker),
                 keys: Some(Rc::new(button::key_chips)),
+                notice: Some(DrawnNotice { draw: Rc::new(notice::draw), room: notice::ROOM }),
                 status_dot: ghost::block(),
                 warning_sign: warning::block(parent.blocks.warning_sign.clone()),
                 ..parent.blocks

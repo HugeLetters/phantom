@@ -31,6 +31,7 @@ use proptest::prelude::*;
 use proptest::test_runner::Config;
 use rune::{Key, KeyEvent, Mods, Runtime};
 
+use super::asleep::Asleep;
 use super::{REVEAL, app, settle, tap, torrent};
 use crate::bar::machine::{MAX_TOLD, Way};
 use crate::commands::{InApp, OnTorrents};
@@ -1509,5 +1510,160 @@ fn a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar() {
             super::wait(&mut rt, 1.0);
             assert_eq!(rt.help_tooltip().map(|(t, _)| t.to_owned()), Some(title(name)), "{action:?}: the whole title on the hover");
         }
+    }
+}
+
+/// The window in `style` at `size`, with `notices` told.
+fn told(style: &'static dyn crate::style::AppStyle, size: (f32, f32), notices: &[Notice]) -> Runtime<Phantom> {
+    let mut rt = app(MemoryService::new());
+    super::progress::in_style(&mut rt, style);
+    rt.set_viewport(size, 2.0);
+    for n in notices {
+        let n = n.clone();
+        rt.update(move |s, _| s.bar.tell(n.clone()));
+    }
+    settle(&mut rt);
+    settle(&mut rt);
+    rt
+}
+
+fn rect(rt: &Runtime<Phantom>, key: &str) -> [f32; 4] {
+    super::generated::rect_of(rt, key).unwrap_or_else(|| panic!("no {key}"))
+}
+
+/// What a screen reader meets of the bar's notice: the button that says `line`, and all in it that has a name or a value,
+/// each with its role.
+fn heard(rt: &mut Runtime<Phantom>, line: &str) -> Vec<String> {
+    let tree = rt.accessibility_tree();
+    let node = |id| &tree.nodes.iter().find(|(i, _)| *i == id).expect("a node").1;
+    fn under<'a>(node: &impl Fn(rune::rune_a11y::NodeId) -> &'a rune::rune_a11y::Node, id: rune::rune_a11y::NodeId, out: &mut Vec<String>) {
+        let n = node(id);
+        if n.label().is_some() || n.value().is_some() {
+            out.push(format!("{:?} {:?} {:?}", n.role(), n.label(), n.value()));
+        }
+        n.children().iter().for_each(|child| under(node, *child, out));
+    }
+    let said = |id| {
+        let mut out = Vec::new();
+        under(&node, id, &mut out);
+        out
+    };
+    let button = tree.nodes.iter().filter(|(_, n)| format!("{:?}", n.role()) == "Button").map(|(id, _)| *id);
+    let mut all: Vec<Vec<String>> = button.map(said).filter(|said| said.iter().any(|s| s.contains(line))).collect();
+    assert_eq!(all.len(), 1, "one button says {line:?}: {all:?}");
+    all.remove(0)
+}
+
+/// Whether the focus at `path` is on the bar's notice.
+fn on_it(path: &str) -> bool {
+    path.split('/').any(|key| key == "notice")
+}
+
+/// A look that draws its own notice (#1012) is heard, keyed and opened as Phantom's, its popover where Phantom's is.
+#[test]
+fn phantom_thieves_notice_is_heard_keyed_and_placed_as_phantoms() {
+    let several: Vec<Notice> = (0..3).map(|i| Notice::warning(format!("Told {i}"))).collect();
+    for notices in [&several[..1], &several[..], &[error_with_list("Failed".into())], &[Notice::new("Added")]] {
+        let [phantom, thieves] = [&PHANTOM as &'static dyn crate::style::AppStyle, &THIEVES].map(|style| {
+            let mut rt = told(style, (960.0, 600.0), notices);
+            let closed = heard(&mut rt, notices.last().expect("told").short.as_str());
+            for _ in 0..40 {
+                if focused(&rt).is_some_and(|f| on_it(&f)) {
+                    break;
+                }
+                rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+                settle(&mut rt);
+            }
+            let focus = focused(&rt);
+            rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+            settle(&mut rt);
+            settle(&mut rt);
+            assert!(rt.state.bar.is_open(), "{}: Space opens it", style.id());
+            // A look's popover grows open on its own clock.
+            super::wait(&mut rt, 1.0);
+            let (panel, notice) = (rect(&rt, "notices-panel"), rect(&rt, "notice"));
+            let inset = notice[0] - panel[0];
+            rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+            settle(&mut rt);
+            assert_eq!(focused(&rt), focus, "{}: the focus is back on it", style.id());
+            (closed, inset, focus.is_some_and(|f| on_it(&f)))
+        });
+        assert!(phantom.2, "Tab reaches it");
+        assert!((phantom.1 - thieves.1).abs() < 0.1, "{notices:?}: {} and {} in from the popover", phantom.1, thieves.1);
+        assert_eq!(phantom.0, thieves.0, "{notices:?}");
+    }
+}
+
+/// In a small window the words give way, and Phantom Thieves' notice keeps the room its plate takes: the line is cut
+/// once, to the room it's given, and isn't cut again to make the plate fit.
+#[test]
+fn phantom_thieves_notice_is_cut_once_in_a_small_window() {
+    let long = Notice::error(client::display::torrents::command_failed_of(proto::Action::Move, LONG));
+    let rt = told(&THIEVES, (640.0, 320.0), &vec![long; 24]);
+    let (bar, notice) = (rect(&rt, "status"), rect(&rt, "notice"));
+    let spare = bar[0] + bar[2] - (notice[0] + notice[2]);
+    // Shrunk, it ends at the bar's end but for the gaps before the totals.
+    assert!(spare > 2.0 * crate::style::Look::phantom(true).ui.spacing().s4 + 4.0, "the notice {notice:?} fills {bar:?}: it shrank");
+}
+
+/// Phantom Thieves' plate is drawn as its buttons are (#1012): it asks for no frame at rest, drifts while hovered and
+/// stands then under Reduce Motion, and looks otherwise hovered, pressed and with the keyboard's focus.
+#[test]
+fn phantom_thieves_notice_is_drawn_as_a_button() {
+    let rt = told(&THIEVES, (960.0, 600.0), &[Notice::warning("Told 0"), Notice::warning("Told 1")]);
+    let mut window = Asleep::new(rt, 3.0, |s| &s.screen.locals);
+    assert_eq!(window.pass(2.0), 0, "at rest");
+    let rest = window.pixels();
+    let (x, y) = window.middle("notice");
+    window.rt.pointer_move(x, y);
+    window.handle();
+    assert!(window.pass(1.0) > 30, "hovered, its copies drift");
+    let hovered = window.pixels();
+    assert!(hovered != rest);
+    window.rt.pointer_down(x, y);
+    window.handle();
+    window.pass(1.0);
+    assert!(window.pixels() != hovered, "pressed");
+    window.rt.pointer_move(x, y - 200.0);
+    window.rt.pointer_up(x, y - 200.0);
+    window.handle();
+    window.pass(3.0);
+    assert!(!window.rt.state.bar.is_open());
+
+    window.rt.set_system_reduced_motion(true);
+    window.rt.pointer_move(x, y);
+    window.handle();
+    window.pass(0.5);
+    assert_eq!(window.pass(2.0), 0, "hovered, under Reduce Motion");
+    assert!(window.pixels() != rest);
+
+    let mut rt = told(&THIEVES, (960.0, 600.0), &[Notice::warning("Told 0"), Notice::warning("Told 1")]);
+    let rest = rt.capture_subtree_pixels("kit-root").expect("drawn without a graphics chip").rgba().to_vec();
+    for _ in 0..40 {
+        if focused(&rt).is_some_and(|f| on_it(&f)) {
+            break;
+        }
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        settle(&mut rt);
+    }
+    assert!(rt.capture_subtree_pixels("kit-root").expect("drawn").rgba() != rest, "the keyboard's focus shows");
+}
+
+/// Phantom Thieves' count stands on a plate in the worst notice's colors (#1012): black on yellow for a warning, red on
+/// white for an error, black on white else.
+#[test]
+fn phantom_thieves_count_takes_the_worst_notices_colors() {
+    let cases = [
+        (Notice::new("Added"), "#0b0b0bff", false),
+        (Notice::warning("Reset"), "#0b0b0bff", true),
+        (Notice::error("Failed"), "#dc0011ff", false),
+    ];
+    for (notice, ink, yellow) in cases {
+        let mut rt = told(&THIEVES, (960.0, 600.0), &[notice.clone(), notice.clone()]);
+        let drawn = drawn_color(&rt, "notice-count-text").map(|c| c.hex().to_lowercase());
+        assert_eq!(drawn.as_deref(), Some(ink), "{notice:?}");
+        let plate = rt.capture_subtree_pixels("notice-count").expect("drawn without a graphics chip").rgba().to_vec();
+        let near = |p: &&[u8]| p[..3].iter().zip([0xff, 0xd4, 0x00]).all(|(a, b)| a.abs_diff(b) <= 6);
+        assert_eq!(plate.chunks(4).filter(near).count() > 100, yellow, "{notice:?}");
     }
 }

@@ -30,6 +30,9 @@ const RAGGED: f32 = 1.6;
 
 /// How far in from a pane's top and foot its black is whole, wherever its edges wander.
 const TORN: [f32; 2] = [8.0, 4.0];
+/// How far down from its box's top the status bar's black starts, at the window's left side and at its right: the line over
+/// the bar falls from one to the other.
+pub(super) const FOOT_TOP: [f32; 2] = [9.0, 14.0];
 /// How far in from the status bar's top its black is whole.
 const FOOT: f32 = 15.0;
 
@@ -134,7 +137,7 @@ fn foot(w: f32, h: f32) -> Shape {
 /// a hair off that, which mustn't blur its edge.
 fn foot_slab(w: f32, h: f32, up: f32) -> [[f32; 2]; 4] {
     let at = |down: f32| h - (h.round() - down) - up;
-    [[0.0, at(9.0)], [w, at(14.0)], [w, h], [0.0, h]]
+    [[0.0, at(FOOT_TOP[0])], [w, at(FOOT_TOP[1])], [w, h], [0.0, h]]
 }
 
 /// A pane's paper over its `w` × `h` box. The black reaches past both sides by [`BLACK`] at least; the list's top

@@ -166,6 +166,7 @@ impl Style for Phantom {
                 picture: Rc::new(picture::picture),
                 picker: Rc::new(picker::picker),
                 keys: None,
+                notice: None,
             },
             motion: motion(settings.get(MOTION)),
             // It has nothing that never stops.

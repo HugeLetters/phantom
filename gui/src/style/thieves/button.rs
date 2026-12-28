@@ -14,8 +14,8 @@
 //!   press that turns the button off (Add, taking the link) shows as any press, its wipe going back
 //!   out as it greys.
 //!
-//! A button whose content is an icon is [`super::icon_button`]'s, and one whose content is a picture [`super::chip`]'s,
-//! drawn from this file's pieces.
+//! A button whose content is an icon is [`super::icon_button`]'s, one whose content is a picture [`super::chip`]'s, and the
+//! status bar's notice [`super::notice`]'s, drawn from this file's pieces.
 //!
 //! A small button is the same slab at 80% ([`Size::Small`]). A quiet one ([`Emphasis::Quiet`]) is
 //! only its letters, turning red over the list's red zigzag on hover; focused, a cyan tape cut on
@@ -158,7 +158,7 @@ pub fn idle(key: &str, w: f32, h: f32) -> (Vec<[f32; 2]>, Leaned) {
 }
 
 /// How much a button swells under the pointer.
-const SWELL: f32 = 0.064;
+pub(super) const SWELL: f32 = 0.064;
 
 /// The slab's rim, out from its face.
 pub(super) const RIM: f32 = 2.0;
@@ -176,7 +176,7 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     }
     let (w, h, k, hint) = measure(b);
     let (amounts, seed) = amounts(ui, b, false);
-    let Amounts { hov, prs, dis, foc, .. } = amounts;
+    let Amounts { dis, .. } = amounts;
     if b.size == Size::Inline {
         return inline(ui, b, amounts, b.emphasis == Emphasis::Quiet { muted: true });
     }
@@ -187,38 +187,77 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let trashes = b.emphasis == Emphasis::Destructive;
 
     let (slab, hit) = idle(b.key, w, h);
+    // Both labels are always there, each clipped to its side of the wipe: a label changing color
+    // would pass through red on red ([ADR 0010]). Off, both grey out.
+    let off = move |c: Color| c.mix(grey(c), dis);
+    let (rest_fill, rest_edge, ink) = rest_colors(b.emphasis);
+    let ground = if primary { paper() } else { rest_fill };
+    let (press_ink, press_ground) = (press_colors(b.emphasis).2, if trashes { paper() } else { red() });
+    // The hint's chips: red, black on the wipe's red; off, they grey out too.
+    let keys = |chip: Color| Keys { chip: off(chip), ink: off(white()) };
+    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(red()))), off(ink), off(ground), k);
+    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(black()))), off(press_ink), off(press_ground), k);
+    let cut = Cut { shape: slab, size: [w, h], k, rim: RIM, drop: 4.0 };
+    let picture = picture(ui, amounts, seed, cut, b.emphasis, [rest_fill, rest_edge], [rest, pressed]);
+    let part = wired(ui, b, wiring, amounts, seed, [hit, hit], [w, h], picture);
+    el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None))
+}
+
+/// A slab's cut at rest: its `shape` in its `size` box, the scale of its size, how far its rim reaches out from its
+/// face, and how far down and right its shadow and the focus's copy lie.
+pub(super) struct Cut {
+    pub(super) shape: Vec<[f32; 2]>,
+    pub(super) size: [f32; 2],
+    pub(super) k: f32,
+    pub(super) rim: f32,
+    pub(super) drop: f32,
+}
+
+/// What a button's slab is at `a`: the copies, the shadow, the face with the press's wipe, the two labels on either side
+/// of it (`rest`'s, and the pressed one's) and the strike. The face and rim are `fill` and `edge` at rest; the rest
+/// is `emphasis`'s.
+pub(super) fn picture(
+    ui: &Ui,
+    a: Amounts,
+    seed: u32,
+    Cut { shape: slab, size: [w, h], k, rim: out, drop }: Cut,
+    emphasis: Emphasis,
+    [rest_fill, rest_edge]: [Color; 2],
+    [rest, pressed]: [El; 2],
+) -> El {
+    let Amounts { hov, prs, dis, foc, .. } = a;
+    let trashes = emphasis == Emphasis::Destructive;
     let e = hov.max(0.0);
     let living = {
         let slab = slab.clone();
-        move |t: f32| living_face(&slab, [w, h], k, amounts, t, seed)
+        move |t: f32| living_face(&slab, [w, h], k, a, t, seed)
     };
-    let (outline, colors) = (living.clone(), copy_colors(b.emphasis, prs, red()));
-    let back = drifting_layer(ui, amounts, w, h, move |t| copies(&outline(t), k, amounts, t, colors));
+    let (outline, colors) = (living.clone(), copy_colors(emphasis, prs, red()));
+    let back = drifting_layer(ui, a, w, h, move |t| copies(&outline(t), k, a, t, colors));
     // Behind the slab, over the copies: the focus's cyan copy, and the shadow fading.
     let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - e.clamp(0.0, 1.0));
     let mut behind = Shape::new();
     if focus_copy > 0.001 {
-        behind = behind.fill(moved(&slab, 4.0, 4.0), cyan().alpha(focus_copy));
+        behind = behind.fill(moved(&slab, drop, drop), cyan().alpha(focus_copy));
     }
     // Off, the shadow stays, greyed with the slab.
     let shadow = (1.0 - e.clamp(0.0, 1.0)) * (1.0 - focus_copy);
     if !trashes {
-        behind = behind.fill(moved(&slab, 4.0, 4.0), black().mix(grey(black()), dis).alpha(shadow));
+        behind = behind.fill(moved(&slab, drop, drop), black().mix(grey(black()), dis).alpha(shadow));
     }
 
     // The face, in its rest colors, the red coming in as the wipe from the right; off, both
     // sides grey out.
     let off = move |c: Color| c.mix(grey(c), dis);
-    let (rest_fill, rest_edge, _) = rest_colors(b.emphasis);
-    let (press_fill, press_edge, pressed_ink) = press_colors(b.emphasis);
+    let (press_fill, press_edge, _) = press_colors(emphasis);
     let fill = off(rest_fill);
     let edge = off(if trashes { rest_edge } else { rest_edge.mix(black(), prs) });
     // Where the wipe crosses the box, over a rim. At rest and whole it's at the box's ends, however the rim drifts.
     let cut = move |rim: &[[f32; 2]]| wipe(rim, w, prs).0.clamp(0.0, w);
-    let labels_cut = cut(&inflate(&living(drift(ui, amounts)), RIM));
-    let face = drifting_layer(ui, amounts, w, h, move |t| {
+    let labels_cut = cut(&inflate(&living(drift(ui, a)), out));
+    let face = drifting_layer(ui, a, w, h, move |t| {
         let pts = living(t);
-        let rim = inflate(&pts, RIM);
+        let rim = inflate(&pts, out);
         let mut face = wiped(&rim, &pts, [w, h], prs, [fill, edge], [off(press_fill), off(press_edge)]);
         if trashes {
             // Over all of the box, so its lines run a little past the slab's loose corners.
@@ -238,14 +277,6 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         let at = |x: f32| h * 0.70 + (h * 0.36 - h * 0.70) * (x + 4.0 * k) / (w + 8.0 * k);
         strike = strike.line([-4.0 * k, at(-4.0 * k)], [w + 4.0 * k, at(w + 4.0 * k)], 3.6 * k, LineCap::Butt, off_strike().alpha(dis));
     }
-    // Both labels are always there, each clipped to its side of the wipe: a label changing color
-    // would pass through red on red ([ADR 0010]). Off, both grey out.
-    let (ink, ground) = (rest_colors(b.emphasis).2, if primary { paper() } else { rest_fill });
-    let (press_ink, press_ground) = (pressed_ink, if trashes { paper() } else { red() });
-    // The hint's chips: red, black on the wipe's red; off, they grey out too.
-    let keys = |chip: Color| Keys { chip: off(chip), ink: off(white()) };
-    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(red()))), off(ink), off(ground), k);
-    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(black()))), off(press_ink), off(press_ground), k);
     let side = |x: f32, width: f32, label: El| {
         el().pin(Some(x), Some(0.0), None, None)
             .size(width, h)
@@ -259,16 +290,12 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         .pin(Some(0.0), Some(0.0), None, None)
         .child(side(0.0, cut, rest))
         .child(side(cut, w - cut, pressed))
-        .instant_changes()
-        .inert();
+        .instant_changes();
 
-    let picture = el()
-        .size(w, h)
+    el().size(w, h)
         .child(back)
         .child(layer(behind, w, h))
-        .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(face).child(labels).child(layer(strike, w, h)));
-    let part = wired(ui, b, wiring, amounts, seed, [hit, hit], [w, h], picture);
-    el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None))
+        .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(face).child(labels).child(layer(strike, w, h)))
 }
 
 /// The face's corners at the hover's time `t`: `slab`'s, or, as the hover comes in, the living slab's, 4 points in from
@@ -375,19 +402,34 @@ pub(super) fn posed(
     swell: f32,
     picture: El,
 ) -> El {
-    let Amounts { hov, prs, foc, at_once, .. } = amounts;
-    // The pose: swollen and tilted as the hover comes in, a little swollen while focused, shrunk and
-    // tilting less while pressed.
+    let past_box = el().size(past.w, past.h).slant(past.angle).pin(Some(PAD + past.x), Some(PAD + past.y), None, None);
+    let (drawn, reach_pose) = posing(ui, b.key, amounts, seed, [w, h], swell, picture);
+    let drawn = drawn.inert();
+    let reach = frame([w, h]).scale(reach_pose.0).rotate(reach_pose.1).instant_changes().child(wiring.reach(past_box));
+    // Inside the leaned part, the same box leaned back, so what's in it stands as drawn; in it,
+    // the slab's box where it sits.
+    let slab_box = el().size(w, h).pin(Some(-hit.x), Some(-hit.y), None, None).child(drawn).child(reach);
+    let upright = el().size(hit.w, hit.h).slant(-hit.angle).child(slab_box);
+    wiring.attach(el().size(hit.w, hit.h).slant(hit.angle).child(upright))
+}
+
+/// The box round a `w` × `h` slab that's scaled and turned: [`PAD`] past it all round.
+fn frame([w, h]: [f32; 2]) -> El {
+    el().size(w + 2.0 * PAD, h + 2.0 * PAD).pin(Some(-PAD), Some(-PAD), None, None)
+}
+
+/// `picture`, drawn in a `w` × `h` box, as the button is posed now: swollen by `swell` and tilted as the hover comes in, a
+/// little swollen while focused, shrunk and tilting less while pressed. Returns it pinned over that box, and the scale and
+/// turn before the press: the shape that takes the pointer past the idle one. What's drawn still takes the pointer and is
+/// read out: a button's caller makes it inert.
+pub(super) fn posing(ui: &Ui, key: &str, a: Amounts, seed: u32, size: [f32; 2], swell: f32, picture: El) -> (El, (f32, f32)) {
+    let Amounts { hov, prs, foc, at_once, .. } = a;
     let e = hov.max(0.0);
     let mut scale = 1.0 + swell * e + 0.03 * foc * (1.0 - e.min(1.0));
     let mut turn = tilt(seed, 0.032, 0.088) * e;
-    // The pose before the press: the shape that takes the pointer past the idle one.
     let reach_pose = (scale, turn);
     scale += (0.92 - scale) * prs;
     turn += (tilt(seed, 0.02, 0.05) - turn) * prs;
-
-    let past_box = el().size(past.w, past.h).slant(past.angle).pin(Some(PAD + past.x), Some(PAD + past.y), None, None);
-    let frame = || el().size(w + 2.0 * PAD, h + 2.0 * PAD).pin(Some(-PAD), Some(-PAD), None, None);
     // The drawn pose eases on the sketch's kick, over the amounts' own springs, and is drawn as
     // one matrix: the slab and its letters turn and scale as one picture. Under Rune's `scale`,
     // text set at a scale other than 1 lands on whole pixels as the scale comes to rest, each
@@ -396,19 +438,13 @@ pub(super) fn posed(
     // Phantom moves it every frame, and a snap landing as a spring settles shows as the same hop
     // (Rune: `El::pixel_snap`). At rest the matrix is the identity, and Rune draws it as it is.
     if !at_once {
-        (scale, turn) = kicked(ui, b.key, scale, turn);
+        (scale, turn) = kicked(ui, key, scale, turn);
     }
-    let drawn = frame()
+    let drawn = frame(size)
         .transform_matrix(pose(scale, turn))
         .pixel_snap(false)
-        .child(el().size(w, h).pin(Some(PAD), Some(PAD), None, None).child(picture))
-        .inert();
-    let reach = frame().scale(reach_pose.0).rotate(reach_pose.1).instant_changes().child(wiring.reach(past_box));
-    // Inside the leaned part, the same box leaned back, so what's in it stands as drawn; in it,
-    // the slab's box where it sits.
-    let slab_box = el().size(w, h).pin(Some(-hit.x), Some(-hit.y), None, None).child(drawn).child(reach);
-    let upright = el().size(hit.w, hit.h).slant(-hit.angle).child(slab_box);
-    wiring.attach(el().size(hit.w, hit.h).slant(hit.angle).child(upright))
+        .child(el().size(size[0], size[1]).pin(Some(PAD), Some(PAD), None, None).child(picture));
+    (drawn, reach_pose)
 }
 
 /// `scale` and `turn` eased on the sketch's kick.
