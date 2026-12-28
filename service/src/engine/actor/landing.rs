@@ -130,7 +130,8 @@ impl Actor {
                 }
             }
             self.work.tasks.park();
-            if jobs == Arc::strong_count(&self.hooks.jobs) && self.under_way() == 0 {
+            // Under way first, as it counts them too: one over between the two counts says so in the inbox, not read yet (#1298).
+            if self.under_way() == 0 && jobs == Arc::strong_count(&self.hooks.jobs) {
                 break;
             }
             assert!(Instant::now() < deadline, "{} of the engine's jobs never ended", self.under_way());
