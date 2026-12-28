@@ -61,7 +61,7 @@ pub use chip::CHIP_REACH;
 #[cfg(feature = "harness")]
 pub use chip::{CHIP, CHIPS_APART};
 pub use chip::{HalfChip, HalfPicture, PictureOf};
-pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
+pub use color_picker::{FIELD_HEIGHT, Pick, Picker, PickerData, PickerField, PopupParts};
 pub use dialog::{Asks, DialogButtons};
 pub use divider::DividerData;
 pub use either::{EitherData, EitherSlot, Which};
@@ -81,7 +81,7 @@ pub use notice::NOTICES_REST;
 pub use notice::NoticeParts;
 pub use page_cut::{PageCut, PageCutData, PageRoom};
 pub use palette::{PaletteParts, PaletteRow};
-pub use picture::{Art, PictureData, Pictured};
+pub use picture::{Art, PictureData, Pictured, Swatch};
 pub use popover::Said;
 pub use progress::{Bar, Doing, ProgressData, percent};
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};

@@ -12,6 +12,7 @@ mod divider;
 mod field;
 mod highlight;
 mod icons;
+mod picker;
 mod picture;
 mod progress;
 mod spacing;
@@ -163,6 +164,7 @@ impl Style for Phantom {
                 column_grip: Rc::new(column_grip::column_grip),
                 page_cut: None,
                 picture: Rc::new(picture::picture),
+                picker: Rc::new(picker::picker),
                 keys: None,
             },
             motion: motion(settings.get(MOTION)),

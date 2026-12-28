@@ -4,16 +4,18 @@
 //!   diagonal: its halves slide past each other, each with a white edge of its own along the cut;
 //! - **the place for one more** is a card with no photo, the sheet showing through, and a plus in it that turns a
 //!   quarter and grows while its row is pointed at or has the keyboard;
-//! - **beside a setting** the light one and the dark one lean toward each other, each with a small tag, ☀ or ☾.
+//! - **beside a setting** the light one and the dark one lean toward each other, each with a small tag, ☀ or ☾;
+//! - **a color** ([SPEC: Color swatches](../../../../design/persona5/SPEC.md#color-swatches)) is a smaller card with
+//!   the color flat in its window.
 //!
 //! A picture is cut out of its icon once, into pixels already turned ([`Cutting`]), and kept until the icon changes. So
 //! a card is a shape and an image: a turned element would cost a layer each while the sheet scrolls.
 
 use rune::{Color, El, Live, Pixels, Shape, canvas, el, icon, row};
 
-use super::palette::{black, paper, surface};
+use super::palette::{black, cyan, paper, red, surface};
 use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
-use kit::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Ui};
+use kit::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Swatch, Ui};
 
 type Pts = Vec<[f32; 2]>;
 
@@ -66,6 +68,7 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
         None => card,
     };
     match &d.shows {
+        Pictured::Color(swatch) => color(ui, d, swatch),
         Pictured::Vacant => {
             let seed = key_seed(d.key);
             placed(vacant(ui, d, &Card::new(seed, 1.0, lean(seed))))
@@ -198,6 +201,65 @@ impl Card {
             if edge.len() < 3 { shape } else { shape.fill(moved(&edge, x, y), paper()) }
         })
     }
+}
+
+// ------------------------------------------------------------------ a color
+
+/// A color's card against a list's: its window is about as big as Phantom's swatch.
+const COLOR_K: f32 = 0.68;
+/// How far one set by hand leans, in radians, the light one's to the right and the dark one's to the left, as the
+/// icons over them do; its card leans a little over half of that.
+const COLOR_LEAN: f32 = 0.16;
+/// What takes the pointer: the card's paper.
+pub const COLOR: [f32; 2] = [32.0, 34.0];
+/// How far the picker stands off that: its box starts 31 points from the card's middle, past the pencil's tag, which
+/// reaches 23, and the sheet's rim and shadow, which reach 9 past the box.
+pub const PICKER_APART: f32 = 31.0 - COLOR[0] / 2.0;
+
+/// A color's card: flat and whole in the window, in a thin black line that parts white from the paper. Under the
+/// pointer it has the cyan and red copies, with the keyboard the cyan one, and while its picker is open its paper is
+/// red, as a pressed button's. One set by hand has a pencil on a small tag at its corner.
+fn color(ui: &Ui, d: &PictureData, c: &Swatch) -> El {
+    let spring = |name, on: bool, spring: Spring| {
+        let to = f32::from(u8::from(on));
+        if ui.reduced_motion() { to } else { ui.spring(d.key, name, to, spring) }
+    };
+    let lit = d.active || c.open;
+    let hovered = spring("hovered", lit, if lit { PARTS } else { CLOSES }).max(0.0);
+    let pressed = spring("pressed", c.pressed || c.open, CLOSES).clamp(0.0, 1.0);
+    let focused = spring("focused", c.focused, PARTS).max(0.0) * (1.0 - hovered.min(1.0));
+    let by_hand = spring("by hand", c.by_hand, PARTS).max(0.0);
+    let (name, lean) = if c.dark { ("dark", -COLOR_LEAN) } else { ("light", COLOR_LEAN) };
+    let card = Card::new(key_seed(name), COLOR_K, 0.6 * lean);
+    let copy = |x: f32, y: f32| moved(&card.paper, x, y);
+    let mut s = Shape::new();
+    if focused > 0.01 {
+        s = s.fill(copy(3.2 * focused, 3.2 * focused), cyan());
+    }
+    if hovered > 0.01 {
+        s = s.fill(copy(-2.6 * hovered, -2.0 * hovered), cyan()).fill(copy(2.6 * hovered, 2.4 * hovered), red());
+    }
+    let s = s
+        .fill(card.paper.clone(), paper().mix(red(), pressed))
+        .fill(card.window.clone(), black())
+        .fill(inflate(&card.window, -0.9), c.color);
+    let pencil = (by_hand > 0.01).then(|| pencil(ui, card.paper[2], by_hand));
+    let drawn = el().size(CARD * COLOR_K, CARD * COLOR_K).child(over(canvas(s), &card)).children(pencil);
+    let [w, h] = COLOR;
+    el().size(w, h).child(at(drawn.inert(), w / 2.0 - card.mid[0], h / 2.0 - card.mid[1])).no_focus_ring()
+}
+
+/// The tag over a card's lower right `corner`, `come` of the way there: a pencil, on black.
+fn pencil(ui: &Ui, corner: [f32; 2], come: f32) -> El {
+    const SIDE: f32 = 20.0;
+    let seed = key_seed("pencil");
+    let r = |n: u32| noise(seed.wrapping_mul(37).wrapping_add(n));
+    let cut = [[-10.5 + r(1), -9.0 - r(2)], [11.0, -10.0 + 2.0 * r(3)], [9.5 + r(4), 9.0 + r(5)], [-11.0, 10.0 - 1.5 * r(6)]];
+    let cut: Pts = cut.iter().map(|p| p.map(|v| SIDE / 2.0 + v * 0.54 * come)).collect();
+    let face = Shape::new().fill(inflate(&cut, 1.1), paper()).fill(cut, black());
+    let glyph = icon(ui.icon(Icon::Rename), 9.0).color(paper()).opacity(come.min(1.0));
+    let tag = el().size(SIDE, SIDE).center().child(at(canvas(face).size(SIDE, SIDE), 0.0, 0.0)).child(glyph);
+    at(tag, corner[0] - SIDE / 2.0 + 0.6, corner[1] - SIDE / 2.0 - 3.4)
 }
 
 // ------------------------------------------------------------------ a pair's motion

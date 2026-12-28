@@ -81,6 +81,9 @@ pub struct Spacing {
     pub menu_bleed: f32,
     /// A menu's separator: the room over it and under it, and how far in from the menu's sides it starts and ends.
     pub menu_rule: [f32; 2],
+    /// How far a color picker stands off its swatch: clear of what the style draws round the swatch, and of what its
+    /// own popup draws past its box.
+    pub picker_apart: f32,
     /// How far the tail of the notices' popover reaches below it, to the bar.
     pub tail: f32,
     /// The widest the words of a tooltip or a refusal get before they wrap.

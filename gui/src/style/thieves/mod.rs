@@ -27,6 +27,7 @@ mod lettering;
 pub(crate) mod page_cut;
 pub(crate) mod palette;
 mod paper;
+mod picker;
 mod picture;
 mod progress;
 mod shapes;
@@ -149,6 +150,7 @@ impl Style for Thieves {
                 column_grip: Rc::new(column_grip::column_grip),
                 page_cut: Some(page_cut::block()),
                 picture: Rc::new(picture::picture),
+                picker: Rc::new(picker::picker),
                 keys: Some(Rc::new(button::key_chips)),
                 status_dot: ghost::block(),
                 warning_sign: warning::block(parent.blocks.warning_sign.clone()),
@@ -186,6 +188,7 @@ impl Style for Thieves {
                 menu_pad: float::MENU_PAD,
                 menu_bleed: highlight::MENU_BLEED,
                 menu_rule: float::MENU_RULE,
+                picker_apart: picture::PICKER_APART,
                 tail: float::TAIL,
                 note: float::NOTE,
                 field_text: field::TEXT,

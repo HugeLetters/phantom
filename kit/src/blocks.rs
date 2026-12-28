@@ -47,7 +47,11 @@
 //!
 //! The Speed ([`DrawSpeed`]), a torrent's down or up, takes no input: the slot gets which way and the figure.
 //!
-//! The Picture ([`Picture`]), an App icon's, takes no input: the slot gets the icon or the two, and whether its row is active.
+//! The Picture ([`Picture`]), a preview of an image, takes no input: the slot gets an App icon or the two, and whether
+//! its row is active, or a color, a swatch the kit puts a button's wiring on.
+//!
+//! A color picker's fields ([`Picker`]) come with their pointer and keys: the slot gets each with where the picked color
+//! is in it, and draws the mark there, the frame and the focus.
 //!
 //! The keys a tooltip lists ([`DrawKeys`]) take no input: the slot gets the keys pressed together.
 //!
@@ -63,6 +67,7 @@ use std::rc::Rc;
 use rune::El;
 
 use super::backdrop::Backdrop;
+use super::color_picker::Picker;
 use super::divider::Divider;
 use super::hover_tip::DrawKeys;
 use super::page_cut::PageCut;
@@ -133,6 +138,7 @@ pub struct Blocks {
     /// `None`: a window's page ends in a straight line under its tabs' band.
     pub page_cut: Option<PageCut>,
     pub picture: Picture,
+    pub picker: Picker,
     /// The keys in a tooltip the look draws itself; `None`: they're words. Phantom's tooltips are Rune's.
     pub keys: Option<DrawKeys>,
 }

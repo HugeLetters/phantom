@@ -58,6 +58,7 @@ pub fn spacing() -> Spacing {
         menu_pad: 2.0,
         menu_bleed: 0.0,
         menu_rule: [2.0, 0.0],
+        picker_apart: 8.0,
         tail: 6.0,
         note: 320.0,
         dismiss: 20.0,
