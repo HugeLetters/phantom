@@ -784,6 +784,8 @@ struct World {
     missing: std::collections::BTreeMap<usize, Missing>,
     /// The engine had every piece, when last asked.
     had_all: bool,
+    /// What the engine had of each file, when last asked: what rule 2 compares a file cut short with.
+    had: Vec<u64>,
 }
 
 impl World {
@@ -849,6 +851,7 @@ impl World {
             recent: BTreeSet::new(),
             missing: Default::default(),
             had_all: false,
+            had: Vec::new(),
             temp,
         };
         let _opens = (Opens(world.gate.clone()), Opens(world.making.clone()), OpensTrash(world.trash.clone()));
@@ -1130,9 +1133,10 @@ impl World {
             Some((
                 known(&t.lifecycle.phase),
                 super::super::actor::progress(t).iter().map(|b| *b as usize).eq(SIZES.into_iter().take(count)),
+                t.had(),
             ))
         });
-        (self.missing, self.had_all) = looked.await.ok().flatten().unwrap_or_default();
+        (self.missing, self.had_all, self.had) = looked.await.ok().flatten().unwrap_or_default();
     }
 
     async fn put(&mut self, file: usize, kind: Kind, path: PathBuf) {
@@ -1177,6 +1181,11 @@ impl World {
                     f.set_len(from as u64 + 500).unwrap();
                 }
                 self.register(file, kind, &path, Some(from..from + 500), Missing::No);
+                // Phantom had no more of it than is left (a copy of the person's that never matched, say): not one rule 2
+                // says is cut short, it's read as `Filled` is (#1649; what it would take to tell: #1532).
+                if kind == Kind::CutEdit && self.had.get(file).is_none_or(|had| *had <= from as u64 + 500) {
+                    self.theirs.last_mut().unwrap().allow = Allow::Unsaid;
+                }
                 return self.disturb(kind);
             }
         };
@@ -2887,17 +2896,30 @@ async fn a_persons_cut_file_isnt_grown_after_a_delete_undone_and_a_restart() {
         .await;
 }
 
-/// #1649, found by this test: the torrent's own a.mkv cut short by hand, then a Delete and its undo. Rule 2: nothing
-/// Phantom does by itself fills it again.
+/// #1649, found by this test: the person's own whole a.mkv, which the add found not to match (#858: it shares a piece with
+/// b.mkv, not there), then cut short by hand. Phantom had nothing of it, so rule 2 doesn't say it's cut short: the
+/// check after the undo takes it for a half file, as one put back is.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_cut_then_an_undone_delete_leaves_the_file() {
+async fn a_cut_file_phantom_had_nothing_of_is_read_as_a_half_file_after_an_undone_delete() {
     let steps = vec![
         Step::By(By::Put { file: 0, kind: CutEdit }),
         Step::Do(Do::Delete),
         Step::During(Do::Undo, By::Put { file: B, kind: Longer }),
         Step::Settle,
     ];
-    strictly(std::iter::repeat_n(Case { alone: false, start: Start::Half, peer: true, paused: false, before: None, steps }, WIDTH)).await;
+    strictly([Case { alone: false, start: Start::Half, peer: true, paused: false, before: None, steps }]).await;
+}
+
+/// #1649: one Phantom had all of stays cut through a Delete and its undo, whatever is put beside it and however the engine
+/// ends right after.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_file_phantom_had_stays_after_an_undone_delete() {
+    let cut = Step::By(By::Put { file: 0, kind: CutEdit });
+    let undone = [Step::Do(Do::Undo), Step::During(Do::Undo, By::Put { file: B, kind: Longer })];
+    let ends = [Step::Settle, Step::Crash, Step::Restart];
+    let cases = undone.into_iter().flat_map(|undo| ends.map(|end| vec![cut, Step::Do(Do::Delete), undo, end, Step::Settle]));
+    let case = |steps| Case { alone: false, start: Start::Whole, peer: true, paused: false, before: None, steps };
+    strictly(cases.flat_map(|steps| std::iter::repeat_n(case(steps), 4))).await;
 }
 
 /// #813, found by this test: a person's a.mkv put over the torrent's while it runs (replaced by hand),

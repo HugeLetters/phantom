@@ -338,3 +338,90 @@ async fn a_cut_file_isnt_filled_after_a_crash() {
 async fn a_cut_file_isnt_filled_after_a_quit() {
     a_cut_file_isnt_filled_after_the_engine_ends(false).await;
 }
+
+/// What has the torrent checked with nobody asking for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Unasked {
+    UndoDelete,
+    /// The undo of another file's Move to Trash.
+    UndoTrash,
+    /// Its drive back, another of its files replaced meanwhile.
+    DriveBack,
+}
+
+/// #1649: a crash, or a quit, during a check of every piece nobody asked for, a.bin cut before it (its torrent at Files
+/// don't match) or during it. The next start knows what was had of it.
+async fn ended_as_its_checked(crash: bool, by: Unasked, before: bool) {
+    let says = format!("a crash: {crash}, checked by {by:?}, cut before: {before}");
+    let dir = temp();
+    let dir = dir.path();
+    let reads = Opens(Arc::default());
+    let (_seeder, engine, id, a) = seeding(dir, &reads).await;
+    let (downloads, theirs) = (dir.join("downloads"), left(true, &a));
+    let at = a_bin(&engine, id).await;
+    if before {
+        leave(&at, &theirs);
+        wait_for(&engine, id, Status::FilesDontMatch).await;
+    }
+    settled(&engine).await;
+    let b = index_of(&engine, id, "b.bin").await;
+    match by {
+        Unasked::UndoDelete => engine.command(id, TorrentCommand::Delete).await.unwrap(),
+        Unasked::UndoTrash => engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap(),
+        Unasked::DriveBack => {
+            std::fs::write(dir.join("b.bin"), vec![MINE; 4 * PIECE]).unwrap();
+            take_away(&downloads);
+            until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+        }
+    }
+    reads.0.hold(true);
+    match by {
+        Unasked::UndoDelete | Unasked::UndoTrash => drop(engine.undo().await.unwrap()),
+        Unasked::DriveBack => {
+            std::fs::rename(dir.join("b.bin"), downloads.with_extension("away").join("pack/b.bin")).unwrap();
+            bring_back(&downloads);
+        }
+    }
+    assert!(eventually(15, || reads.0.waiting()).await, "{says}: never checked");
+    wait_for(&engine, id, Status::Checking).await;
+    settled(&engine).await;
+    if !before {
+        leave(&at, &theirs);
+    }
+    let ends = async {
+        match crash {
+            true => engine.kill().await,
+            false => engine.stop().await,
+        }
+    };
+    let opens = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        reads.0.hold(false);
+    };
+    tokio::join!(ends, opens);
+    drop(engine);
+    let engine = super::engine(dir).await;
+    stays(&engine, id, &theirs, &says).await;
+    engine.stop().await;
+}
+
+macro_rules! ended_as_its_checked {
+    ($($name:ident: $crash:literal, $by:ident, $before:literal;)*) => { $(
+        #[tokio::test(flavor = "multi_thread")]
+        async fn $name() {
+            ended_as_its_checked($crash, Unasked::$by, $before).await;
+        }
+    )* };
+}
+
+ended_as_its_checked! {
+    a_file_cut_before_a_deletes_undo_isnt_filled_after_a_crash_in_its_check: true, UndoDelete, true;
+    a_file_cut_before_a_deletes_undo_isnt_filled_after_a_quit_in_its_check: false, UndoDelete, true;
+    a_file_cut_in_a_deletes_undos_check_isnt_filled_after_a_crash: true, UndoDelete, false;
+    a_file_cut_in_a_deletes_undos_check_isnt_filled_after_a_quit: false, UndoDelete, false;
+    a_file_cut_before_anothers_trash_is_undone_isnt_filled_after_a_crash_in_its_check: true, UndoTrash, true;
+    a_file_cut_before_anothers_trash_is_undone_isnt_filled_after_a_quit_in_its_check: false, UndoTrash, true;
+    // Cut before its drive went, it's at Files don't match as the drive is back: nothing is checked.
+    a_file_cut_in_the_check_of_a_drive_back_isnt_filled_after_a_crash: true, DriveBack, false;
+    a_file_cut_in_the_check_of_a_drive_back_isnt_filled_after_a_quit: false, DriveBack, false;
+}
