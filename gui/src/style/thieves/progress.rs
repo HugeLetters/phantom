@@ -3,19 +3,23 @@
 //! fill of its own for each of six designs, and the number beside it on a slanted off-white block
 //! (deep red with a cyan sliver on a selected row).
 //!
-//! **No status has a bar of its own** ([`drawing`]): each takes one of the six, moving or standing
-//! still. A file that's all there while its torrent downloads takes Seeding's, and one that's off Paused's
-//! in grey, its number's block too, whatever its torrent does, unless something is wrong with it. What moves is drawn from the window's clock as it's painted ([`Ui::canvas_on_clock`]), so
-//! a running bar repaints itself alone and the list isn't built again for it; an error's bar draws
-//! only while it twitches, and one standing still never. While the window reduces motion or saves power
-//! ([`Ui::still`]) they all stand still, each at its number.
+//! **Only Done has a bar of its own** ([`drawing`]): a full white bar ending in a chequered finish line
+//! ([`finish`]). Every other status takes one of the six, moving or standing still. A file that's all
+//! there while its torrent downloads takes Seeding's, and one that's off Paused's in grey, its number's
+//! block too, whatever its torrent does, unless something is wrong with it. What moves is drawn from the
+//! window's clock as it's painted ([`Ui::canvas_on_clock`]), so a running bar repaints itself alone and
+//! the list isn't built again for it; an error's bar draws only while it twitches, and one standing
+//! still never. While the window reduces motion or saves power ([`Ui::still`]) they all stand still,
+//! each at its number.
 //!
 //! **A change of status is a shutter on the bar** ([`SHUTTER`]): the old bar closes to a line, the
 //! new one opens from it. At the line the number changes. The row's status word, the app's to draw,
 //! changes at once, in the frame the shutter starts to close.
+//! A change to Done has no shutter: the white bar comes from the left over the old one ([`FINISH`]).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::mem::{Discriminant, discriminant};
+use std::rc::Rc;
 
 use proto::{Halted, Status};
 use rune::{Color as Paint, El, Family, LineCap, Shape, Spring, TextStyle, canvas_with, el, row, text};
@@ -27,8 +31,12 @@ use crate::ui::{Bar, Ground, ProgressData, Ui, percent};
 
 /// How long a change of status takes, in seconds: half to close, half to open.
 pub const SHUTTER: f64 = 0.32;
+/// How long a change to Done takes, in seconds, in the shutter's place.
+pub const FINISH: f64 = 0.42;
 /// A bar's height; the open shutter is the bar and its shadow, 2.5 points either way.
 const BAR: f32 = 12.0;
+/// A square of the finish line's chequers: three rows of it make the bar's height.
+const SQUARE: f32 = BAR / 3.0;
 const ROOM: f32 = 2.5;
 /// How far the shutter's clip reaches past the bar's ends, which lean and cast a shadow.
 const ENDS: f32 = 14.0;
@@ -41,7 +49,7 @@ const GAP: f32 = 6.0;
 /// Where the clock stands for a bar standing still.
 const STILL: f64 = 0.55;
 
-/// The six designs.
+/// The six designs of the bar, and Done's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Design {
     /// A red arrowhead, paper stripes racing through it.
@@ -56,6 +64,8 @@ enum Design {
     Fetching,
     /// A torn red edge and a bolt.
     Error,
+    /// White up to a chequered finish line, with no track.
+    Finish,
 }
 
 /// What a bar is drawn from: its design, whether it moves, how far it is, if that's known, and whether it's grey.
@@ -92,6 +102,7 @@ fn drawing(status: &Status, bar: Bar, off: bool) -> Drawing {
         // All there while others still come (a file of it): it's done, as a seeding one is.
         (None, Status::Downloading) if bar == Bar::Fraction(1.0) => (Design::Seeding, true),
         (None, Status::Downloading | Status::Moving { .. }) => (Design::Downloading, true),
+        (None, Status::Done { .. }) if bar == Bar::Fraction(1.0) => (Design::Finish, false),
         (None, Status::Done { .. } | Status::WaitingToMove { .. }) => (Design::Downloading, false),
         // Each of these is halted, so it's one of the first three.
         (
@@ -139,6 +150,9 @@ struct Shutter {
     /// The status it last showed, and how that was drawn.
     now: Option<(Discriminant<Status>, Drawing)>,
     was: Option<(Drawing, f64)>,
+    /// How wide the finish bar was last painted while it came: where the old one is cut follows it,
+    /// and only painting knows it.
+    wide: Rc<Cell<f32>>,
 }
 
 /// How far in a change is on the frame its status arrives: a frame, so that one already shows the
@@ -147,9 +161,11 @@ const FIRST: f64 = 1.0 / 60.0;
 
 impl Shutter {
     /// `status` is drawn as `new` from now on. The clock is read, which draws another frame, only
-    /// while a change is on its way: the bar it comes from and how far along it is, from 0.0 to 1.0.
+    /// while a change is on its way: the bar it comes from and how far along it is, from 0.0 to 1.0,
+    /// of [`FINISH`] to Done's bar and of [`SHUTTER`] to any other.
     /// Changed again while the old one still goes, it goes on going; while the new one still comes,
-    /// that one goes from as far as it came.
+    /// that one goes from as far as it came. Changed while the finish bar still comes, the shutter starts
+    /// on the whole of it.
     fn follow(&mut self, status: &Status, new: Drawing, clock: impl FnOnce() -> f64) -> Option<(Drawing, f32)> {
         let status = discriminant(status);
         let old = self.now.replace((status, new)).filter(|(was, _)| *was != status);
@@ -159,13 +175,15 @@ impl Shutter {
         let now = clock();
         if let Some((_, old)) = old {
             self.was = match self.was.take() {
+                Some(_) if old.design == Design::Finish => Some((old, now - FIRST)),
                 Some(was) if now - was.1 < SHUTTER / 2.0 => Some(was),
                 Some(was) if now - was.1 < SHUTTER => Some((old, 2.0 * now - SHUTTER - was.1)),
                 _ => Some((old, now - FIRST)),
             };
         }
-        self.was = self.was.filter(|was| now - was.1 < SHUTTER);
-        self.was.map(|(old, at)| (old, ((now - at) / SHUTTER) as f32))
+        let long = if new.design == Design::Finish { FINISH } else { SHUTTER };
+        self.was = self.was.filter(|was| now - was.1 < long);
+        self.was.map(|(old, at)| (old, ((now - at) / long) as f32))
     }
 }
 
@@ -174,12 +192,14 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     let new = drawing(d.status, d.bar, ui.is_off());
     let shutter = ui.local::<Shutter>(d.key);
     let changing = if ui.reduced_motion() {
-        *shutter.borrow_mut() = Shutter { now: Some((discriminant(d.status), new)), was: None };
+        *shutter.borrow_mut() = Shutter { now: Some((discriminant(d.status), new)), ..Shutter::default() };
         None
     } else {
         shutter.borrow_mut().follow(d.status, new, || ui.clock())
     };
-    let (shown, open) = match changing {
+    // To Done the finish bar comes over what was there: that one, and the seconds since.
+    let coming = changing.filter(|_| new.design == Design::Finish).map(|(old, k)| (old, f64::from(k) * FINISH));
+    let (shown, open) = match changing.filter(|_| coming.is_none()) {
         Some((old, k)) if k < 0.5 => (old, 1.0 - k * 2.0),
         Some((_, k)) => (new, k * 2.0 - 1.0),
         None => (new, 1.0),
@@ -188,8 +208,19 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     let top = whole * (1.0 - open) / 2.0;
     let window = el().pin(Some(-ENDS), Some(top), Some(-ENDS), None).h(whole * open);
     let window = if open < 1.0 { window.clip_rounded(0.0) } else { window };
-    let drawn = filled(ui, d.key, shown).pin(Some(ENDS), Some(ROOM - top), Some(ENDS), None).h(BAR);
-    let bar = el().key("progress-bar").grow(1.0).min_w(0.0).h(whole).child(window.child(drawn));
+    let bar = el().key("progress-bar").grow(1.0).min_w(0.0).h(whole);
+    let bar = match coming {
+        Some((old, t)) => {
+            let wide = shutter.borrow().wide.clone();
+            let under = going(ui, d.key, old, front(t, wide.get()));
+            let new = finish(t, ui.ground() == Ground::Chosen, Some(wide));
+            bar.child(under).child(new.pin(Some(0.0), Some(ROOM), Some(0.0), None).h(BAR))
+        }
+        None => {
+            let drawn = filled(ui, d.key, shown).pin(Some(ENDS), Some(ROOM - top), Some(ENDS), None).h(BAR);
+            bar.child(window.child(drawn))
+        }
+    };
     // The bar's value is the torrent's own, not what the shutter still shows.
     let bar = bar.role("progressbar");
     let bar = match new.value {
@@ -197,6 +228,53 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
         None => bar.a11y_hidden(),
     };
     row().w_full().gap(GAP).center_y().child(bar).child(block(ui, shown)).instant_changes()
+}
+
+/// The bar a change to Done takes away: what's left of it right of the finish bar's `front`, which
+/// covers its cut edge.
+fn going(ui: &Ui, key: &str, old: Drawing, front: f32) -> El {
+    let left = front - 2.0;
+    let drawn = filled(ui, key, old).pin(Some(-left), Some(ROOM), Some(ENDS), None).h(BAR);
+    el().pin(Some(left), Some(0.0), Some(-ENDS), None).h(BAR + 2.0 * ROOM).clip_rounded(0.0).child(drawn)
+}
+
+/// How far the finish bar has come `t` seconds in, over a track `w` wide: from left of it to past it.
+fn front(t: f64, w: f32) -> f32 {
+    let left = 1.0 - (t / FINISH).clamp(0.0, 1.0) as f32;
+    -9.0 + (w + 17.0) * (1.0 - left * left * left)
+}
+
+/// Done's bar `t` seconds into its coming, whole from [`FINISH`] on: paper where the track is, ending in
+/// a finish line of chequers that keep their size at every width. `chosen`: on the red band, where the
+/// dark squares are red. `wide` is told how wide it was painted.
+fn finish(t: f64, chosen: bool, wide: Option<Rc<Cell<f32>>>) -> El {
+    canvas_with(move |[w, _], _| {
+        if let Some(wide) = &wide {
+            wide.set(w);
+        }
+        let track = [[0.5, 0.0], [w + 5.0, 0.0], [w + 0.5, BAR], [-9.0, BAR]];
+        // Its front leans as the track's ends do.
+        let x = front(t, w);
+        let come = clip_convex(&track, &[[-40.0, 0.0], [x + 2.25, 0.0], [x - 2.25, BAR], [-40.0, BAR]]);
+        if come.len() < 3 {
+            return Shape::new();
+        }
+        let mut sh = Shape::new().fill(come.clone(), paper());
+        // Three rows of four squares, leaning with the end they lie against.
+        let corner = |column: u8, row: u8| {
+            let y = f32::from(row) * SQUARE;
+            [w - 13.0 + f32::from(column) * SQUARE - 4.5 * y / BAR, y]
+        };
+        for (column, row) in (0..4).flat_map(|c| (0..3).map(move |r| (c, r))).filter(|(c, r)| (c + r) % 2 == 0) {
+            let square = [corner(column, row), corner(column + 1, row), corner(column + 1, row + 1), corner(column, row + 1)];
+            let square = clip_convex(&square, &come);
+            if square.len() >= 3 {
+                sh = sh.fill(square, if chosen { red() } else { black() });
+            }
+        }
+        sh
+    })
+    .inert()
 }
 
 /// The face of the numbers.
@@ -246,6 +324,9 @@ const TWITCHING: f64 = 0.08;
 fn filled(ui: &Ui, key: &str, d: Drawing) -> El {
     let selected = ui.ground() == Ground::Chosen;
     let value = d.value.unwrap_or(0.0);
+    if d.design == Design::Finish {
+        return finish(FINISH, selected, None);
+    }
     if !d.moves || ui.still() {
         return canvas_with(move |[w, _], _| draw(d, value, STILL, selected, w, Shape::new())).inert();
     }
@@ -464,6 +545,8 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
             let sx = place([x * (w - long) + long / 2.0, h / 2.0])[0] - long / 2.0;
             sh = sh.fill(vec![[sx + 5.0, 1.0], [sx + long, 1.0], [sx + long - 5.0, h - 1.0], [sx, h - 1.0]], d.paper());
         }
+        // Drawn by `finish`, with no track.
+        Design::Finish => {}
         Design::Error => {
             // The torn edge and its bolt stop short of the end; past that the bolt stretches right,
             // filling the bar at 100.
@@ -607,13 +690,23 @@ mod tests {
         for (status, own) in [
             (Status::Paused, Design::Paused),
             (Status::Checking, Design::Checking),
-            (Status::Done { reached: None }, Design::Downloading),
+            (Status::Done { reached: None }, Design::Finish),
             (Status::Moving { done: 1, total: 1, reached: None }, Design::Downloading),
         ] {
             assert_eq!(design(status.clone(), 0).0, own, "{status:?}");
         }
         let error = Status::Error { failure: proto::TorrentFailure::DiskFull };
         assert_eq!(drawing(&error, Bar::Fraction(1.0), false).design, Design::Error);
+    }
+
+    /// Done's finish line is for what's all there, on a row that isn't off.
+    #[test]
+    fn only_a_done_full_bar_has_the_finish_line() {
+        let done = Status::Done { reached: None };
+        let design = |fraction, off| drawing(&done, Bar::Fraction(fraction), off).design;
+        assert_eq!(design(1.0, false), Design::Finish);
+        assert_eq!(design(0.999, false), Design::Downloading);
+        assert_eq!(design(1.0, true), Design::Paused);
     }
 
     /// A torrent that moves or is deleted from Unchecked, and a file beside those at fault, are

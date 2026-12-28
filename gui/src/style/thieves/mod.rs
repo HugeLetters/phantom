@@ -44,7 +44,7 @@ pub use button::idle;
 #[cfg(test)]
 pub use picture::CUTS as PICTURES_CUT;
 #[cfg(test)]
-pub use progress::SHUTTER;
+pub use progress::{FINISH, SHUTTER};
 #[cfg(test)]
 pub use shapes::{Leaned, inflate};
 
