@@ -392,6 +392,8 @@ off-white rim.
 - **In use:** a red card with a white sign, in a second frame (off-white, black, off-white), so it's
   larger. Hover and focus add their copies to it, and it swells to 102%. A press does nothing, and shows
   nothing. A theme's own colours don't show while it's in use.
+- **An App icon's row** gets no mark of its own while only Light or Dark shows its icon: the chip says it (the user,
+  2026-12-28). With both, the row is the red band.
 - **On the style's red (the App icon in use):** the outer frame is black, and so is the red copy.
 - **Room:** the app's chips stand 32 points apart, the approved picture's 40. So the card is 92% of that
   picture's and the frame reaches 4 points out, not 5: three in use never touch, and ☾ never reaches Edit….
