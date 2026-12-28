@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use super::super::files::Depth;
+use super::super::files::{Depth, Gate};
 use super::moving::{move_to, moved};
 use super::renaming::one_file;
 use super::*;
@@ -76,6 +76,50 @@ async fn a_file_gone_from_a_torrents_own_folder_or_the_folder_renamed_is_seen() 
         engine.stop().await;
     })
     .await;
+}
+
+/// Once the system says it lost events, every torrent's files are looked at, as at the regular size check: what
+/// changed meanwhile is seen without waiting for that.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_changed_as_events_were_lost_is_seen_at_once() {
+    let dir = temp();
+    let (engine, id) = watched_pack(dir.path()).await;
+    let films = dir.path().join("films");
+    let other = add(&engine, &films, complete_torrent_in(dir.path(), "films", 1).await, false).await.unwrap().id;
+    wait_for(&engine, other, Status::Seeding).await;
+    engine.inspect(|actor| actor.watch_folders()).await;
+    reported_in(&engine, &films).await;
+
+    // Cut short, of which the watcher says nothing by itself.
+    for file in [file(dir.path(), "b.bin"), films.join("pack/b.bin")] {
+        std::fs::File::options().write(true).open(file).unwrap().set_len(10).unwrap();
+    }
+    engine.inspect(|actor| actor.watcher().lose_events()).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    wait_for(&engine, other, Status::FilesDontMatch).await;
+    engine.stop().await;
+}
+
+/// What the watcher saw as the engine's inbox was full reaches it once there's room.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_gone_while_the_inbox_is_full_is_seen() {
+    let dir = temp();
+    let (engine, id) = watched_pack(dir.path()).await;
+    let gate = Arc::new(Gate::default());
+    gate.hold(true);
+    let held = gate.clone();
+    let hold = Message::Inspect(Box::new(move |_| tokio::task::block_in_place(|| held.wait())));
+    assert!(engine.actor.send(hold).await.is_ok());
+    assert!(eventually(20, || gate.waiting()).await, "the engine never got to it");
+    while engine.actor.try_send(Message::Inspect(Box::new(|_| {}))).is_ok() {}
+
+    let senders = engine.actor.strong_count();
+    std::fs::remove_file(file(dir.path(), "b.bin")).unwrap();
+    // The watcher has its news and waits for room: it holds the inbox meanwhile.
+    eventually(20, || engine.actor.strong_count() > senders).await;
+    gate.hold(false);
+    wait_for(&engine, id, Status::MissingFiles).await;
+    engine.stop().await;
 }
 
 /// A torrent's own folder made again after it was watched (removed, then another made at its

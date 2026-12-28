@@ -39,9 +39,10 @@ large_enum_variant = "allow"
 # choosing a piece doesn't walk every piece of the file (#935), what's stuck on one drive uses up no
 # other's reads, writes and checks (#1135), a pause saves the pieces had, which a stop waits for (#90), an
 # add waits for none of a drive's places (#1407), a peer that resets before it's accepted doesn't
-# stop accepting for 10 s (#1475), and a torrent taken out waits for its check's save (#1510).
+# stop accepting for 10 s (#1475), a torrent taken out waits for its check's save (#1510), and a task
+# isn't woken every 5 s just to trace that it runs (#478).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "91f8796263f0881fe2e0b30d567a48e6d329d85e" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "cd7ee86557f7261b4aebb83b8465721ce588d370" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,

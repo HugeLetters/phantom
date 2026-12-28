@@ -4,11 +4,13 @@
 //! folder, `actor::letgo` for the missing files deleted by hand that librqbit has open).
 //!
 //! [`watch`] probes each key it's asked about every `every`, and at once when the keys change, at
-//! most one probe at a time per key, and tells `report` what it found. A key's probes run on a
+//! most one probe at a time per key, and tells `report` what it found if that's not what it last said of
+//! the key: the polling stays here, and the actor hears only of changes (#478). What was said is forgotten
+//! as the keys change, or are sent again, and what `report` didn't take isn't said. A key's probes run on a
 //! thread of its own, kept between probes that come close together ([`KEPT_FOR`]); with no key to
 //! probe, nothing ticks. A probe that has taken longer than [`STALLED_AFTER`] is reported
-//! [`Probed::Stalled`],
-//! each tick, until it answers. A stalled report never overtakes the answer it's about: `report`
+//! [`Probed::Stalled`]
+//! until it answers. A stalled report never overtakes the answer it's about: `report`
 //! is called with the bookkeeping locked, by the tick and by the probe's task alike, so once a probe
 //! has answered, nothing says it's stalled.
 
@@ -31,8 +33,23 @@ pub enum Probed<T> {
 /// What reads one watched thing `K` (with what's wanted of it, `I`), and says what it found, `T`.
 pub type Probe<K, I, T> = Arc<dyn Fn(&K, &I) -> T + Send + Sync>;
 
+/// The probes under way, since when, and what was last said of each key.
+struct Known<K, T> {
+    probing: BTreeMap<K, Instant>,
+    said: BTreeMap<K, Probed<T>>,
+}
+
+impl<K: Ord + Clone, T: Clone + PartialEq> Known<K, T> {
+    /// Tells `report` what was `found` of `key`, unless that's what was last said of it.
+    fn say(&mut self, key: K, found: Probed<T>, report: &impl Fn(K, Probed<T>) -> bool) {
+        if self.said.get(&key) != Some(&found) && report(key.clone(), found.clone()) {
+            self.said.insert(key, found);
+        }
+    }
+}
+
 /// Probes each key `wanted` says (with the input to probe with) as above. Ends when `wanted`'s
-/// sender goes, or `report` says nobody's listening (`false`). `report` must not block.
+/// sender goes. `report` says whether it was taken, and must not block.
 pub fn watch<K, I, T>(
     probe: Probe<K, I, T>,
     mut wanted: channel::Receiver<BTreeMap<K, I>>,
@@ -41,11 +58,10 @@ pub fn watch<K, I, T>(
 ) where
     K: Ord + Clone + Send + Sync + 'static,
     I: Clone + Send + Sync + 'static,
-    T: Send + 'static,
+    T: Clone + PartialEq + Send + 'static,
 {
     let report = Arc::new(report);
-    // The keys being probed, since when.
-    let probing: Arc<Mutex<BTreeMap<K, Instant>>> = Arc::new(Mutex::new(BTreeMap::new()));
+    let known = Arc::new(Mutex::new(Known { probing: BTreeMap::new(), said: BTreeMap::new() }));
     tokio::spawn(async move {
         // Each key's thread, while the key is asked about.
         let mut threads: BTreeMap<K, Prober<I, T>> = BTreeMap::new();
@@ -53,11 +69,23 @@ pub fn watch<K, I, T>(
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             let idle = wanted.borrow().is_empty();
+            let mut changed = false;
             tokio::select! {
                 _ = tick.tick(), if !idle => {}
-                changed = wanted.changed() => if changed.is_err() { return },
+                sent = wanted.changed() => match sent {
+                    Ok(()) => changed = true,
+                    Err(_) => return,
+                },
             }
-            let now = wanted.borrow_and_update().clone();
+            let now = {
+                let now = wanted.borrow_and_update();
+                changed |= now.has_changed();
+                now.clone()
+            };
+            if changed {
+                // Whoever listens may have forgotten a key that was gone for a moment.
+                known.lock().unwrap().said.clear();
+            }
             if idle {
                 // Probed now: the next tick is a period away.
                 tick.reset();
@@ -65,15 +93,15 @@ pub fn watch<K, I, T>(
             // A key no longer asked about: its thread ends once it's done with any probe.
             threads.retain(|key, _| now.contains_key(key));
             for (key, input) in now {
-                let mut probing_now = probing.lock().unwrap();
-                if let Some(since) = probing_now.get(&key).copied() {
-                    if since.elapsed() >= STALLED_AFTER && !report(key, Probed::Stalled) {
-                        return;
+                let mut known_now = known.lock().unwrap();
+                if let Some(since) = known_now.probing.get(&key).copied() {
+                    if since.elapsed() >= STALLED_AFTER {
+                        known_now.say(key, Probed::Stalled, &*report);
                     }
                     continue;
                 }
-                probing_now.insert(key.clone(), Instant::now());
-                drop(probing_now);
+                known_now.probing.insert(key.clone(), Instant::now());
+                drop(known_now);
                 let (found, result) = oneshot::channel();
                 let prober = threads.entry(key.clone()).or_insert_with(|| Prober::start(probe.clone(), key.clone()));
                 if let Err(mpsc::SendError((input, found))) = prober.0.send((input, found)) {
@@ -82,14 +110,14 @@ pub fn watch<K, I, T>(
                     *prober = Prober::start(probe.clone(), key.clone());
                     let _ = prober.0.send((input, found));
                 }
-                let (report, probing) = (report.clone(), probing.clone());
+                let (report, known) = (report.clone(), known.clone());
                 tokio::spawn(async move {
                     let result = result.await;
                     // Under the lock the tick reports stalled by: it's over, then it's said.
-                    let mut probing = probing.lock().unwrap();
-                    probing.remove(&key);
+                    let mut known = known.lock().unwrap();
+                    known.probing.remove(&key);
                     if let Ok(found) = result {
-                        report(key, Probed::Read(found));
+                        known.say(key, Probed::Read(found), &*report);
                     }
                 });
             }
@@ -122,6 +150,8 @@ impl<I: Send + 'static, T: Send + 'static> Prober<I, T> {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+    use std::sync::Condvar;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread::ThreadId;
 
     use tokio::sync::mpsc as tokio_mpsc;
@@ -141,23 +171,132 @@ mod tests {
         static ENDS: std::cell::RefCell<Option<Ends>> = const { std::cell::RefCell::new(None) };
     }
 
-    /// A watch of `wanted` whose probe answers with the thread it ran on, what it reported, and
+    /// A disk whose keys all read as the same value, with how often each was probed. Key 1's probes wait while it's held.
+    #[derive(Default)]
+    struct Disk {
+        value: AtomicUsize,
+        probed: [AtomicUsize; 3],
+        held: (Mutex<bool>, Condvar),
+    }
+
+    impl Disk {
+        fn hold(&self, held: bool) {
+            *self.held.0.lock().unwrap() = held;
+            self.held.1.notify_all();
+        }
+
+        /// A watch of `wanted` on it, each report sent on, then taken if `takes` says so.
+        fn watched(
+            self: &Arc<Self>,
+            wanted: channel::Receiver<BTreeMap<usize, ()>>,
+            takes: impl Fn() -> bool + Send + Sync + 'static,
+        ) -> tokio_mpsc::UnboundedReceiver<(usize, Probed<usize>)> {
+            let disk = self.clone();
+            let probe: Probe<usize, (), usize> = Arc::new(move |key, _| {
+                disk.probed[*key].fetch_add(1, Ordering::SeqCst);
+                if *key == 1 {
+                    drop(disk.held.1.wait_while(disk.held.0.lock().unwrap(), |held| *held).unwrap());
+                }
+                disk.value.load(Ordering::SeqCst)
+            });
+            let (reports, reported) = tokio_mpsc::unbounded_channel();
+            watch(probe, wanted, Duration::from_millis(5), move |key, found| {
+                let _ = reports.send((key, found));
+                takes()
+            });
+            reported
+        }
+
+        /// Returns once `key` was probed five times more: what the first four found has been said by then, if it was to be.
+        async fn probes(&self, key: usize) {
+            let done = self.probed[key].load(Ordering::SeqCst) + 5;
+            let probed = async {
+                while self.probed[key].load(Ordering::SeqCst) < done {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(20), probed).await.expect("no longer probed");
+        }
+    }
+
+    async fn next<T>(reported: &mut tokio_mpsc::UnboundedReceiver<T>) -> T {
+        tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.expect("nothing was reported").unwrap()
+    }
+
+    /// Each probe's answer is reported only if it's another than the last, and one that wasn't taken as if it hadn't
+    /// been said.
+    #[tokio::test]
+    async fn only_what_changed_is_reported_till_its_taken() {
+        let disk = Arc::<Disk>::default();
+        let (_wanted, asked) = channel::channel(BTreeMap::from([(0, ())]));
+        let full = Arc::new(AtomicUsize::new(3));
+        let left = full.clone();
+        let takes = move || left.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_err();
+        let mut reported = disk.watched(asked, takes);
+        for (value, refused) in [(0, 3), (7, 0), (8, 2)] {
+            full.store(refused, Ordering::SeqCst);
+            disk.value.store(value, Ordering::SeqCst);
+            for _ in 0..=refused {
+                assert_eq!(next(&mut reported).await, (0, Probed::Read(value)));
+            }
+            disk.probes(0).await;
+            assert!(reported.try_recv().is_err(), "said again with nothing new");
+        }
+    }
+
+    /// What was said of a key is said again once the keys were sent anew, though it's asked about again before the watch
+    /// saw it gone: whoever listens forgot it.
+    #[tokio::test]
+    async fn a_key_asked_about_again_is_reported_again() {
+        let disk = Arc::<Disk>::default();
+        let keys = BTreeMap::from([(0, ())]);
+        let (wanted, asked) = channel::channel(keys.clone());
+        let mut reported = disk.watched(asked, || true);
+        assert_eq!(next(&mut reported).await, (0, Probed::Read(0)));
+        disk.probes(0).await;
+        wanted.send_replace(BTreeMap::new());
+        wanted.send_replace(keys);
+        assert_eq!(next(&mut reported).await, (0, Probed::Read(0)));
+    }
+
+    /// A probe that doesn't answer is said to be stalled once, however many ticks go by, and no other is made of its key;
+    /// its answer is then reported, though it's what was said before.
+    #[tokio::test]
+    async fn a_stalled_probe_is_reported_once_and_so_is_its_answer() {
+        let disk = Arc::<Disk>::default();
+        let (_wanted, asked) = channel::channel(BTreeMap::from([(1, ()), (2, ())]));
+        let mut reported = disk.watched(asked, || true);
+        let first = [next(&mut reported).await, next(&mut reported).await];
+        assert!(first.contains(&(1, Probed::Read(0))) && first.contains(&(2, Probed::Read(0))), "{first:?}");
+        disk.hold(true);
+        assert_eq!(next(&mut reported).await, (1, Probed::Stalled));
+        let probed = disk.probed[1].load(Ordering::SeqCst);
+        // The other key's probes tell the ticks.
+        disk.probes(2).await;
+        assert!(reported.try_recv().is_err(), "said to be stalled again");
+        assert_eq!(disk.probed[1].load(Ordering::SeqCst), probed, "probed again meanwhile");
+        disk.hold(false);
+        assert_eq!(next(&mut reported).await, (1, Probed::Read(0)));
+    }
+
+    /// A watch of `wanted` whose probe answers with the thread it ran on, each time anew, what it reported, and
     /// the threads that ended.
     fn watching(
         wanted: channel::Receiver<BTreeMap<u32, ()>>,
         every: Duration,
     ) -> (tokio_mpsc::UnboundedReceiver<(u32, ThreadId)>, tokio_mpsc::UnboundedReceiver<ThreadId>) {
         let (ends, ended) = tokio_mpsc::unbounded_channel();
-        let probe: Probe<u32, (), ThreadId> = Arc::new(move |_, _| {
+        let probes = AtomicUsize::new(0);
+        let probe: Probe<u32, (), (ThreadId, usize)> = Arc::new(move |_, _| {
             let thread = std::thread::current().id();
             ENDS.with(|e| {
                 e.borrow_mut().get_or_insert_with(|| Ends(ends.clone(), thread));
             });
-            thread
+            (thread, probes.fetch_add(1, Ordering::SeqCst))
         });
         let (reports, reported) = tokio_mpsc::unbounded_channel();
         watch(probe.clone(), wanted, every, move |key, found| {
-            if let Probed::Read(thread) = found {
+            if let Probed::Read((thread, _)) = found {
                 let _ = reports.send((key, thread));
             }
             true

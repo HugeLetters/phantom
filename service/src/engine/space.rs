@@ -138,7 +138,7 @@ pub fn needs(files: impl IntoIterator<Item = (u64, Option<u64>)>) -> Option<u64>
 }
 
 /// Probes each destination `wanted` says every `every`, and at once when it changes
-/// ([`super::probes::watch`]), and tells `report` what it found: while a probe has taken longer than
+/// ([`super::probes::watch`]), and tells `report` what it found, as it changes: while a probe has taken longer than
 /// [`STALLED_AFTER`], that it's stalled.
 pub fn watch(probe: Probe, wanted: channel::Receiver<Wanted>, every: Duration, report: impl Fn(Report) -> bool + Send + Sync + 'static) {
     let probe: super::probes::Probe<AbsolutePath, Files, Reading> = Arc::new(move |destination, files| probe(destination, files));

@@ -36,7 +36,7 @@ pub struct Report {
 pub type Folder = BTreeMap<AbsolutePath, ()>;
 
 /// Probes the folder every `every`, and at once when it changes ([`super::probes::watch`]), and
-/// tells `report` what it found; while a probe is stuck, that the folder can't be opened.
+/// tells `report` what it found, as it changes; while a probe is stuck, that the folder can't be opened.
 pub fn watch(probe: Probe, folder: watch::Receiver<Folder>, every: Duration, report: impl Fn(Report) -> bool + Send + Sync + 'static) {
     let probe: super::probes::Probe<AbsolutePath, (), Option<Unavailable>> = Arc::new(move |folder, _| probe(folder));
     super::probes::watch(probe, folder, every, move |folder, found| {

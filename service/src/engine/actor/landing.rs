@@ -2,7 +2,7 @@
 //! results are parked as they come, not handled as the OS gets to them. [`Message::Land`] waits until
 //! every job started is over or held at the test's gates, then hands the actor the first, in a fixed
 //! order: by the kind of job, then by torrent; or the last, as the case says. With none left it ticks: a
-//! poll of librqbit, then a size check. [`Message::Tick`] ticks before that. In a stop, where nobody asks, they're handled in the same order, once every one is over.
+//! poll of librqbit, then a size check, and the rounds saved if they're due. [`Message::Tick`] ticks before that. In a stop, where nobody asks, they're handled in the same order, once every one is over.
 //!
 //! Handled as ever: a client's commands, the tests' own looks, and what the disk probes find. Not covered:
 //! what librqbit does by itself (its saves, its downloads, a torrent going live), a drive that doesn't
@@ -148,6 +148,9 @@ impl Actor {
         self.hooks.at_size_check = at_size_check;
         self.size_check_tick().await;
         self.hooks.at_size_check = None;
+        if self.rounds_due.is_some_and(|due| due <= tokio::time::Instant::now()) {
+            self.keep_rounds();
+        }
         if lands {
             self.land_looks().await;
         }
