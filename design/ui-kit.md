@@ -534,8 +534,9 @@ style's name. What it needs, Phantom hands in as plain data. A style draws with 
 
 ### How a style implements the kit
 
-1. **One slot per kit part**, resolved whole through style → parent → Phantom, as
-   [ADR 0004](../docs/adr/0004-themes-override-building-blocks.md) has it. `BlockOverrides` gets one
+1. **One slot per kit part**, the style's or its parent's as a whole. The app hands a style its parent, and a slot
+   may draw some of its cases as its parent does
+   ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#what-a-style-builds-on)). `Blocks` has one
    field per part in §2; a slot takes the part's data (its variants), its flags, and its wiring or
    editor ([ADR 0016](https://github.com/HugeLetters/phantom/pull/1304)).
 2. **A slot reads the variant.** A style that wants a primary button to differ draws it from
