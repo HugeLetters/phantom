@@ -96,8 +96,7 @@ impl MemoryService {
             if renamed.is_empty() {
                 self.taken_on_disk.retain(|p| p != &**path);
             }
-            let uses = |(f, &i): (&ladder::File, &usize)| f.clashing().is_some() && answer.choice(i) == Some(proto::Choice::UseExisting);
-            if at.iter().zip(&indices).any(uses) {
+            if at.iter().zip(&indices).any(|(f, &i)| f.uses_existing(i, Some(answer))) {
                 self.event(id, Event::Command(Action::Check));
             }
             match self.is_file(id) {

@@ -481,6 +481,13 @@ pub fn as_kept(noted: Noted, kept: Option<Kept>, now: Option<&Stamp>, gets: bool
     }
 }
 
+/// [`as_kept`] for a torrent added back with the pieces librqbit saved, any time but a start (its drive
+/// back, a Move's end): one edited in place since it was noted passes too, as only its pieces are
+/// checked again (rules 5 and 10).
+pub fn as_kept_back(noted: Noted, kept: Option<Kept>, now: Option<&Stamp>, gets: bool) -> bool {
+    noted == Noted::Same || as_kept(noted, kept, now, gets)
+}
+
 /// What [`may_all`] decides for a torrent as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum All {
@@ -502,7 +509,8 @@ pub struct Torrent {
     pub dont_match: bool,
     /// librqbit's check since the torrent was added is over, and what it read isn't noted yet.
     pub unnoted: bool,
-    /// Every file it compares is as its note keeps it ([`as_kept`]).
+    /// Every file it compares passes: at a start as its note keeps it ([`as_kept`]), added back any
+    /// other time edited in place too ([`as_kept_back`]).
     pub as_kept: bool,
     /// The pieces librqbit saved are at hand.
     pub pieces: bool,
@@ -712,6 +720,19 @@ mod tests {
         assert!(as_kept(Noted::Differs, kept, None, true), "one it gets, gone: missing, not a check");
         assert!(!as_kept(Noted::Differs, kept, None, false), "one set Off and noted, gone (rule 6)");
         assert!(as_kept(Noted::None, None, None, false), "one set Off, never noted");
+        let edited = Some(Kept { len: 9, ..noted });
+        let rows = [
+            ("edited in place", Noted::Same, edited, Some(&now), true, false, true),
+            ("edited in place, set Off", Noted::Same, edited, Some(&now), false, false, true),
+            ("another file", Noted::Differs, kept, Some(&now), true, false, false),
+            ("no note", Noted::None, None, Some(&now), true, false, false),
+            ("one it gets, gone", Noted::Differs, kept, None, true, true, true),
+            ("one set Off and noted, gone", Noted::Differs, kept, None, false, false, false),
+        ];
+        for (says, noted, kept, now, gets, at_start, back) in rows {
+            assert_eq!(as_kept(noted, kept, now, gets), at_start, "{says}, at a start");
+            assert_eq!(as_kept_back(noted, kept, now, gets), back, "{says}, added back");
+        }
         assert!(wrote(5, 10, Some(5)), "incomplete");
         assert!(wrote(10, 10, Some(5)), "more than it had");
         assert!(!wrote(10, 10, Some(10)), "whole, as it was");
