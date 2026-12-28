@@ -4,8 +4,8 @@
 //! The tab bar is headless in Phantom: the screen gives its tabs, the one shown and what a pick
 //! does; the [`TabsWiring`] carries the behaviour (each tab's key, role, name and press, Tab
 //! reaching the shown tab, the arrows picking the one beside it); the look's `tab_bar` slot draws
-//! it all ([ADR 0016]). Phantom's own slot draws each [`TabsPlace`] as before the kit: Settings'
-//! tabs as rune-kit's `SegmentedControl`, the details pane's as labels over an accent line.
+//! it all ([ADR 0016]). Phantom's own slot goes by what the bar is on: straight on the window it's
+//! rune-kit's `SegmentedControl`, on a panel its labels over an accent line.
 //!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
@@ -16,7 +16,7 @@ use std::rc::Rc;
 use rune::{BoolHandler, El, Tx, TxHandler, el, row, text};
 use rune_kit::SegmentedControl;
 
-use super::{Place, Shape, Ui, keyed};
+use super::{Ground, Shape, Ui, keyed};
 
 /// Which free room of the band, either side of the link field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,16 +27,6 @@ pub enum BandSide {
     /// Between Add file… and what's at the band's right end: on the Mac, Resume; off it, the ☰ or
     /// the window buttons (whichever sits at the right).
     Right,
-}
-
-/// Which of Phantom's tab bars it is, for Phantom's own slot alone: each still draws as it did
-/// before the tab bar was a slot. Every other style ignores it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TabsPlace {
-    /// Settings' pages, in the window's title band: rune-kit's segmented control.
-    Settings,
-    /// The details pane's Files and Info: labels over an accent line, a hairline under the bar.
-    Pane,
 }
 
 /// One tab: what it's found by and its label.
@@ -55,8 +45,6 @@ pub struct TabsData<'a> {
     pub tabs: &'a [Tab],
     /// The tab shown.
     pub selected: usize,
-    /// Phantom's own place for it ([`TabsPlace`]): only Phantom's slot reads it.
-    pub place: TabsPlace,
 }
 
 /// What a pick runs, on the window's state `S`, kept apart from its type.
@@ -149,7 +137,7 @@ impl TabsWiring {
 }
 
 impl Ui {
-    /// A tab bar keyed `key`, named `label` for a screen reader, at Phantom's `place`: `tabs`, the
+    /// A tab bar keyed `key`, named `label` for a screen reader: `tabs`, the
     /// `selected` one shown; picking one calls `on_pick` with its index. `lead` is what the screen
     /// puts in the bar before the tabs (the details pane's one-line header), drawn as is.
     #[allow(clippy::too_many_arguments)]
@@ -157,7 +145,6 @@ impl Ui {
         &self,
         key: &str,
         label: &str,
-        place: TabsPlace,
         tabs: Vec<Tab>,
         selected: usize,
         lead: Option<El>,
@@ -185,7 +172,7 @@ impl Ui {
             handed: Cell::new(false),
             focus: self.local::<Focus>(&format!("{key}\u{0}tabs focus")),
         };
-        let data = TabsData { key, label, tabs: &tabs, selected, place };
+        let data = TabsData { key, label, tabs: &tabs, selected };
         (self.blocks.tab_bar)(self, &data, lead, &wiring)
     }
 
@@ -196,27 +183,26 @@ impl Ui {
     }
 }
 
-/// Phantom's tab bar: Settings' as rune-kit's segmented control; the pane's as its labels, each a
+/// Phantom's tab bar: straight on the window (Settings') rune-kit's segmented control; on a panel its labels, each a
 /// Highlight's tab shape, in the text color when shown, over an accent line, a hairline under them.
 pub(super) fn phantom_tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
-    match t.place {
-        TabsPlace::Settings => {
+    match ui.ground() {
+        Ground::Main => {
             let labels: Vec<&str> = t.tabs.iter().map(|t| t.label.as_str()).collect();
             let control = wiring.segmented(SegmentedControl::new(&labels, Some(t.selected)).label(t.label).fit());
             row().center().child(wiring.hand_over(control.build(&ui.k)))
         }
-        TabsPlace::Pane => {
+        _ => {
             let k = &ui.k;
             let tabs = t.tabs.iter().enumerate().map(|(i, tab)| {
                 let on = i == t.selected;
                 let color = if on { k.c.text_base } else { k.c.text_muted };
                 let label = text(tab.label.clone()).font(k.ty.text_small_medium).color(color);
-                let lit = ui
-                    .highlight(tab.key.clone(), Shape::Tab, Place::PaneTab)
-                    .selected(on)
-                    .on_select(wiring.pick(i))
-                    .build(|_| label)
-                    .focus_ring(2.0, 1.0, k.c.border_focus);
+                let lit = ui.highlight(tab.key.clone(), Shape::Tab).selected(on).on_select(wiring.pick(i)).build(|_| label).focus_ring(
+                    2.0,
+                    1.0,
+                    k.c.border_focus,
+                );
                 wiring.tab(i, lit)
             });
             let rule = el().key("rule").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(1.0).fill(k.c.border_weak);

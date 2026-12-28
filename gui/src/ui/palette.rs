@@ -11,7 +11,7 @@ use super::float::{At, Close, Dismiss, Float, Floating};
 use super::ground::marked;
 use super::hover_tip::KeyLine;
 use super::text::{Cut, Role, Text};
-use super::{Backing, Ground, Icon, Place, Shape, Ui};
+use super::{Backing, Ground, Icon, Shape, Ui};
 
 /// One command as the palette lists it.
 pub struct PaletteRow {
@@ -205,7 +205,7 @@ impl Ui {
             // An item of a list on a float, chosen while it's the highlighted row (the keys move
             // it), hovered under the pointer (which previews it, and runs it on a click).
             let item = self
-                .highlight(format!("{key}\u{0}{}", row_key(i)), Shape::Item, Place::Palette)
+                .highlight(format!("{key}\u{0}{}", row_key(i)), Shape::Item)
                 .index(i)
                 // Nothing clips it in the list's own padding, nor in the room past the panel's sides.
                 .room(room.rows.left.min(room.rows.right) + self.spacing.list_bleed)

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rune::{El, ScrollSpec, col, el, row};
 
-use super::{Asks, Place, Role, Shape, Ui};
+use super::{Asks, Role, Shape, Ui};
 
 /// A file of the list.
 pub struct FileLine<'a> {
@@ -44,12 +44,7 @@ impl Ui {
                 line.child(path.build().shrink().min_w(0.0)).child(el().grow(1.0)).children(answer)
             };
             // Only to read: off, so it takes no press and no style marks it under the pointer.
-            self.highlight(format!("{key}-{i}"), Shape::Row, Place::Asked)
-                .index(i)
-                .room(self.list_reach())
-                .selected(l.current)
-                .off(true)
-                .build(line)
+            self.highlight(format!("{key}-{i}"), Shape::Row).index(i).room(self.list_reach()).selected(l.current).off(true).build(line)
         });
         let most = LINES * LINE;
         let list = super::fading(

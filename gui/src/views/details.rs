@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Cut, Ground, PanelPlace, Place, Role, TABLE_ROOM, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
+use crate::ui::{Cut, Ground, PanelPlace, Role, TABLE_ROOM, Tab, Table, TableColumn, Text, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -143,7 +143,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             .map(|each| Tab { key: format!("tab-{}", each.id()), label: each.title().to_owned() })
             .collect();
         let selected = PaneTab::ALL.into_iter().position(|each| each == tab).unwrap_or(0);
-        ui.tab_bar(key, "Details", TabsPlace::Pane, tabs, selected, lead, |s: &mut Phantom, i| s.prefs.set_tab(PaneTab::ALL[i]))
+        ui.tab_bar(key, "Details", tabs, selected, lead, |s: &mut Phantom, i| s.prefs.set_tab(PaneTab::ALL[i]))
     };
     // Another torrent's name is a new title, not this one resizing: the sides land at once
     // instead of sliding over a longer name.
@@ -498,7 +498,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
             let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
                 super::file_menu::open(s, index, press.window(), tx)
             });
-            rui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row, Place::List)
+            rui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row)
                 .index(i)
                 .bleed(rui.table_room())
                 .end_room(rui.spacing().row_step)

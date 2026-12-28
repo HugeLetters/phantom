@@ -16,7 +16,7 @@ use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
-use crate::ui::{Asks, Cut, DialogButtons, Icon, Place, Role, Shape, Ui};
+use crate::ui::{Asks, Cut, DialogButtons, Icon, Role, Shape, Ui};
 
 /// The tallest the list grows before it scrolls, and at least, however short the window.
 const LIST_MAX: f32 = 340.0;
@@ -279,7 +279,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
         };
         // A row of a list on a dialog, chosen while the cursor is on it.
         rows.push(
-            ui.highlight(format!("folders-row-{i}"), Shape::Row, Place::Folders)
+            ui.highlight(format!("folders-row-{i}"), Shape::Row)
                 .index(at)
                 .room(ui.list_reach())
                 .selected(f.cursor == Some(i))

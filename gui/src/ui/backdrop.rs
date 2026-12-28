@@ -39,8 +39,7 @@ pub enum Backing {
     Search,
 }
 
-/// Which window it is, for Phantom's own slot alone, whose windows differ in color. Every other style
-/// ignores it.
+/// Which of the app's windows it is: its main one, or the one its settings are in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowPlace {
     Main,

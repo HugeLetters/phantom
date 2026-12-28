@@ -96,10 +96,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let selected = Tab::ALL.iter().position(|t| *t == sheet.tab).unwrap_or(0);
     let tabs =
         labels.iter().enumerate().map(|(i, l)| crate::ui::Tab { key: format!("settings-tabs-{i}"), label: (*l).to_owned() }).collect();
-    let tabs =
-        ui.tab_bar("settings-tabs", "Settings", crate::ui::TabsPlace::Settings, tabs, selected, None, |s: &mut SettingsWindow, i| {
-            show_tab(s, Tab::ALL[i])
-        });
+    let tabs = ui.tab_bar("settings-tabs", "Settings", tabs, selected, None, |s: &mut SettingsWindow, i| show_tab(s, Tab::ALL[i]));
     // Rune dismisses a modal on Escape before the app sees the key, so the revert is tried here.
     // How wide the default folder's line is, as laid out last: its path, or why it can't be reached, is cut to it.
     let line = |key: &str| cx.layout_with(&format!("{key}-line"), floor_width).map(|w| w as f32);

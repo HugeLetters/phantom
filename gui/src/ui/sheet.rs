@@ -138,7 +138,7 @@ impl Ui {
         // The selection: an indicator sliding between the segments, drawn as the selected
         // segment's highlight.
         let indicator = self
-            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment, super::Place::Choice)
+            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment)
             .selected(true)
             .slides()
             .indicator()
@@ -177,7 +177,7 @@ impl Ui {
                 .grid_cell(i)
                 .child(label);
             let segment = self
-                .highlight(format!("{key}\u{0}segment{i}"), super::Shape::Segment, super::Place::Choice)
+                .highlight(format!("{key}\u{0}segment{i}"), super::Shape::Segment)
                 .index(i)
                 .selected(on)
                 .slides()
@@ -910,7 +910,7 @@ impl Ui {
         };
         // A row of a list on a sheet: chosen whole while it's in use (a press does nothing then),
         // in use while either appearance shows it.
-        let row = self.highlight(key, super::Shape::Row, super::Place::Icons).selected(in_use).in_use(lit).takes_focus();
+        let row = self.highlight(key, super::Shape::Row).selected(in_use).in_use(lit).takes_focus();
         let row = if in_use { row } else { row.on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_press(s))) };
         row.build_with(body)
     }
@@ -938,7 +938,7 @@ impl Ui {
                     .child(text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden()),
             )
             .child(self.text(Role::Detail, "Add image…").build().a11y_hidden());
-        self.highlight(key.to_owned(), super::Shape::Row, super::Place::IconsAdd).takes_focus().build(|_| tile)
+        self.highlight(key.to_owned(), super::Shape::Row).vacant().takes_focus().build(|_| tile)
     }
 
     /// The list's rows in two columns, the most that fit the sheet; one column where two don't.

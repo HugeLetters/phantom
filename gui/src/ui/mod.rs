@@ -75,7 +75,7 @@ pub use ground::inked;
 pub use ground::{Ground, Grounds, Tokens};
 #[cfg(test)]
 pub use highlight::HighlightAttach;
-pub use highlight::{HighlightBuilder, HighlightData, HighlightFlags, HighlightWiring, Place, Shape};
+pub use highlight::{HighlightBuilder, HighlightData, HighlightFlags, HighlightWiring, Shape};
 pub use hover_tip::KeyLine;
 pub use icon::Icon;
 pub use local::{Glide, Locals, Moves, Moving, Pace, Spring};
@@ -105,7 +105,7 @@ pub use surface::{Level, SurfacePlace};
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
 pub use table::{Cell, TABLE_ROOM, Table, TableColumn};
 pub use tabs::BandSide;
-pub use tabs::{Tab, TabsData, TabsPlace, TabsWiring};
+pub use tabs::{Tab, TabsData, TabsWiring};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle};
 pub use text::{Figures, Plain, TextData, TextSize};
 #[cfg(test)]

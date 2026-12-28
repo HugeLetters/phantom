@@ -16,8 +16,8 @@ use crate::style::{Built, Look, Style, ThemeHalf};
 use crate::ui::warning::{WarningData, Warns};
 use crate::ui::wiring::WIRED;
 use crate::ui::{
-    Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, Ground, PictureData, ScrimData, Size, SpeedData, StatusData,
-    StatusDot, Surface, Ui, Way,
+    Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, Ground, HighlightData, HighlightWiring, PictureData, ScrimData,
+    Shape, Size, SpeedData, StatusData, StatusDot, Surface, Ui, Way,
 };
 
 /// A table row's own button and one in a line of text are no Tab stops, and a row's has a little room round it,
@@ -222,4 +222,31 @@ fn a_style_builds_on_the_look_its_handed() {
         sign(&ui, &WarningData { key: "sign", warns, size: 14.0 });
     }
     assert_eq!(ASKED.take(), ["speed –", "speed 2 MiB/s", "sign Line", "sign Notice"]);
+}
+
+/// A highlight's key and shape, and whether it's in a grid, vacant, and lit by the focus.
+type Lit = (String, Shape, bool, bool, bool);
+
+thread_local!(static LIT: RefCell<Vec<Lit>> = const { RefCell::new(Vec::new()) });
+
+/// A highlight's slot is told what kind of a list it's in, and never which screen: the App icon list is a grid with a
+/// place for one more, a menu's rows are lit by the focus, and the palette's aren't.
+#[test]
+fn a_style_is_told_what_kind_of_a_list_a_highlight_is_in() {
+    static TOLD: Altered = Altered(|b| {
+        b.blocks.highlight = Rc::new(|_: &Ui, h: &HighlightData, content: El, _: &HighlightWiring| {
+            LIT.with_borrow_mut(|lit| lit.push((h.key.to_owned(), h.shape, h.index.is_none(), h.vacant, h.lit_by_focus)));
+            content
+        });
+    });
+    shown(settings_window(scene(SETTINGS, "settings-icons"), &TOLD));
+    let (tiles, others): (Vec<_>, Vec<_>) = LIT.take().into_iter().partition(|(_, shape, grid, ..)| *shape == Shape::Row && *grid);
+    assert!(tiles.iter().any(|(.., vacant, _)| !vacant) && others.iter().all(|(.., vacant, _)| !vacant), "{tiles:?}, {others:?}");
+    let vacant: std::collections::BTreeSet<_> = tiles.iter().filter(|(.., vacant, _)| *vacant).map(|(key, ..)| key.as_str()).collect();
+    assert_eq!(vacant.len(), 1, "{vacant:?}");
+    for (name, by_focus) in [("row-menu", true), ("thieves-palette", false)] {
+        shown(main_window(scene(MAIN, name), &TOLD));
+        let items: Vec<_> = LIT.take().into_iter().filter(|(_, shape, ..)| *shape == Shape::Item).collect();
+        assert!(!items.is_empty() && items.iter().all(|(.., lit)| *lit == by_focus), "{name}: {items:?}");
+    }
 }
