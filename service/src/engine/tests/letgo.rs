@@ -365,6 +365,83 @@ async fn a_torrent_doesnt_start_till_a_move_to_trash_under_way_lets_go_of_its_fi
     engine.stop().await;
 }
 
+/// What ends the wait of [`a_check_whose_result_is_unread_holds_a_let_go_and_nothing_else`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ends {
+    Read,
+    /// librqbit's end of the check is never told: a poll finds it.
+    Untold,
+    Pause,
+    Check,
+    TrashFiles,
+    Remove,
+    DriveGone,
+    Quit,
+}
+
+/// Rule 6, #773 `a59fea1f`: while what a check found isn't read, an Off file that's gone isn't let go of. Only that waits: a
+/// Pause, a Check, a Move to Trash, a Remove, its drive going and a quit go through meanwhile, and once the result is
+/// read (told, or found by a poll) the file is let go of.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_whose_result_is_unread_holds_a_let_go_and_nothing_else() {
+    use Ends::*;
+    side_by_side(4, [Read, Untold, Pause, Check, TrashFiles, Remove, DriveGone, Quit], |ends| async move {
+        let dir = temp();
+        let engine = engine(dir.path()).await;
+        let source = valid_pack(dir.path()).await;
+        engine.inspect(|a| a.hooks.noting_held = true).await;
+        let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+        until_actor(&engine, "the check is over", move |a| a.check_over_unnoted(id)).await;
+        let (a, b) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
+        engine.command(id, TorrentCommand::SetPriority { files: vec![a], priority: Priority::Off }).await.unwrap();
+        let before = librqbit_handle(&engine, id).await;
+        std::fs::remove_file(file(dir.path(), "a.bin")).unwrap();
+        size_checks(&engine, 3).await;
+        assert_eq!(librqbit_handle(&engine, id).await, before, "{ends:?}: not let go of while the result is unread");
+        assert!(engine.inspect(move |actor| actor.torrents[&id].record.stubs.is_empty()).await, "{ends:?}: no stub");
+
+        let asked = |command| {
+            let engine = &engine;
+            async move {
+                let answer = tokio::time::timeout(Duration::from_secs(10), engine.command(id, command)).await;
+                answer.unwrap_or_else(|_| panic!("{ends:?} waits for the result")).unwrap();
+            }
+        };
+        let downloads = dir.path().join("downloads");
+        match ends {
+            Read | Untold => {}
+            Pause => asked(TorrentCommand::Pause).await,
+            Check => asked(TorrentCommand::Check).await,
+            TrashFiles => asked(TorrentCommand::TrashFiles { files: vec![b] }).await,
+            Remove => {
+                asked(TorrentCommand::Remove).await;
+                return engine.stop().await;
+            }
+            DriveGone => {
+                let away = dir.path().join("away");
+                std::fs::rename(&downloads, &away).unwrap();
+                until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+                std::fs::rename(&away, &downloads).unwrap();
+                until(&engine, id, |s| !matches!(s, Status::DestinationUnavailable { .. })).await;
+            }
+            Quit => {
+                tokio::time::timeout(Duration::from_secs(10), engine.stop()).await.expect("a quit waits for the result");
+                let engine = super::engine(dir.path()).await;
+                until_let_go(&engine, id, a).await;
+                return engine.stop().await;
+            }
+        }
+        match ends {
+            Untold => engine.inspect(|actor| actor.hooks.noting_held = false).await,
+            _ => engine.inspect(move |actor| actor.release_noting(id, || ())).await,
+        }
+        until_actor(&engine, "the file is let go of", move |actor| actor.torrents[&id].record.stubs.contains(&a)).await;
+        until_let_go(&engine, id, a).await;
+        engine.stop().await;
+    })
+    .await;
+}
+
 /// R2 of the review of #242: a let-go of a torrent whose other file, set Off, was cut short by hand
 /// meanwhile (one deleted is let go of too, #276). Before #910, librqbit's sample of the pieces it was
 /// handed failed on that file and it checked in full. Now that file's pieces are checked again as it's
