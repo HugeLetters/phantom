@@ -71,7 +71,8 @@ impl Cover {
     }
 }
 
-/// What covers the window's stars: what the view being built has so far, which the poster, built last, takes.
+/// What covers the window's stars: what the view being built has so far, which the poster takes: a window's background
+/// is drawn after all that's in it ([`crate::ui::backdrop::DrawBackdrop`]).
 #[derive(Default)]
 struct Covers(Vec<Rc<RefCell<Cover>>>);
 
