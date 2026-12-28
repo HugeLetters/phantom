@@ -53,7 +53,9 @@ impl Actor {
         let later = opening.found.begun();
         ticket.went(later.into());
         let slice = move || {
-            let went = opening.found.go_on(slice);
+            // A panic still answers: the torrent waits for it.
+            let went = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| opening.found.go_on(slice)))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("opening its files failed unexpectedly")));
             let _ = answer.send((opening, went));
         };
         self.slice_asked(

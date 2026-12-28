@@ -2345,3 +2345,169 @@ async fn a_start_goes_on_after_each_step_that_held_it() {
     }
     engine.stop().await;
 }
+
+/// How a running torrent's grant of `b.bin` ends as its slice waits its turn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum EndsGrant {
+    Granted,
+    Off,
+    Pause,
+    Move,
+    Quit,
+    Gone,
+}
+
+/// Its `a.bin` is cut and the watcher says so before that grant, during it, or once it's given up: whichever, the cut
+/// file is found, and stays as the person left it.
+#[tokio::test(flavor = "multi_thread")]
+async fn news_of_a_cut_around_a_grant_is_found_however_it_ends() {
+    use EndsGrant::*;
+    let cases = [Granted, Off, Pause, Move, Quit, Gone].into_iter().flat_map(|ends| [0, 1, 2].map(|when| (ends, when)));
+    let wrong: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let all = wrong.clone();
+    side_by_side(4, cases, move |(ends, when)| {
+        let wrong = all.clone();
+        async move {
+            let says = format!("{ends:?}, news {}", ["before", "during", "after"][when]);
+            let dir = temp();
+            let engine = rarely_checking(dir.path(), Factory::new(Arc::new(super::super::files::init_in))).await;
+            let downloads = dir.path().join("downloads");
+            let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+            wait_for(&engine, id, Status::Seeding).await;
+            let set = |priority| TorrentCommand::SetPriority { files: vec![1], priority };
+            engine.command(id, set(Priority::Off)).await.unwrap();
+            wait_for(&engine, id, Status::Seeding).await;
+            until_actor(&engine, "looked at", move |a| !a.torrents[&id].looks()).await;
+            let path = engine.inspect(move |a| a.torrents[&id].record.paths()[0].clone()).await;
+            let news = |at: usize| {
+                let (engine, path) = (&engine, path.clone());
+                async move {
+                    if at == when {
+                        cut_to_3(&path);
+                        let _ = engine.send_later(move |_: tokio::sync::oneshot::Sender<()>| Message::FilesChanged(vec![path])).await;
+                        engine.inspect(|_| ()).await;
+                    }
+                }
+            };
+            for _ in 0..30 {
+                drives::tell_behind(&downloads, || std::thread::sleep(Duration::from_millis(50)));
+            }
+            news(0).await;
+            let _ = engine.command(id, set(Priority::Normal)).await;
+            news(1).await;
+            let away = dir.path().join("away");
+            match ends {
+                Granted => {}
+                Off => engine.command(id, set(Priority::Off)).await.unwrap(),
+                Pause => engine.command(id, TorrentCommand::Pause).await.unwrap(),
+                Move => drop(
+                    engine
+                        .command(
+                            id,
+                            TorrentCommand::Move { to: AbsolutePath::new(dir.path().join("to")).unwrap(), clash: None, name: None },
+                        )
+                        .await,
+                ),
+                Quit => {}
+                Gone => std::fs::rename(&downloads, &away).unwrap(),
+            }
+            let path = match ends {
+                Quit | Gone => path,
+                _ => engine.inspect(move |a| a.torrents[&id].record.paths()[0].clone()).await,
+            };
+            if ends == Gone {
+                until_actor(&engine, "its grant is over", move |a| {
+                    a.torrents[&id].runs() || !matches!(a.torrents[&id].lifecycle.phase, lifecycle::Phase::Ready)
+                })
+                .await;
+                std::fs::rename(&away, &downloads).unwrap();
+            }
+            if when == 2 && ends != Quit {
+                cut_to_3(&path);
+                let told = path.clone();
+                let _ = engine.send_later(move |_: tokio::sync::oneshot::Sender<()>| Message::FilesChanged(vec![told])).await;
+            }
+            let engine = match ends {
+                Quit => {
+                    engine.stop().await;
+                    drop(engine);
+                    if when == 2 {
+                        cut_to_3(&path);
+                    }
+                    rarely_checking(dir.path(), Factory::new(Arc::new(super::super::files::init_in))).await
+                }
+                Gone => {
+                    let at = downloads.clone();
+                    let _ = engine.send_later(move |_: tokio::sync::oneshot::Sender<()>| Message::FilesChanged(vec![at])).await;
+                    engine
+                }
+                _ => engine,
+            };
+            let found = eventually_status(&engine, id, &Status::FilesDontMatch).await;
+            if (&found, len(&path)) != (&Ok(()), Some(3)) {
+                wrong.lock().unwrap().push(format!("{says}: {found:?}, {:?}", len(&path)));
+            }
+            engine.stop().await;
+        }
+    })
+    .await;
+    assert_eq!(*wrong.lock().unwrap(), Vec::<String>::new());
+}
+
+async fn eventually_status(engine: &Engine, id: u64, status: &Status) -> Result<(), Status> {
+    for _ in 0..300 {
+        if find(engine, id).await.status == *status {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err(find(engine, id).await.status)
+}
+
+/// A slice of a start panics: the torrent says so and starts at the next Resume, and what else is asked of the drive is
+/// answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slice_that_panics_leaves_no_torrent_stuck() {
+    let dir = temp();
+    let armed = Arc::new(AtomicBool::new(false));
+    let panics = armed.clone();
+    let engine = engine_hooked(dir.path(), move |at| {
+        assert!(at != At::Granting || !panics.swap(false, SeqCst), "a test's panic in a slice");
+    })
+    .await;
+    let id = add(&engine, &dir.path().join("downloads"), torrent_of(2), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    settled(&engine).await;
+    armed.store(true, SeqCst);
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    until_actor(&engine, "its grant is over", move |a| {
+        a.torrents[&id].runs() || matches!(a.torrents[&id].lifecycle.phase, lifecycle::Phase::Error { .. })
+    })
+    .await;
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    starts(&engine, id).await;
+    engine.stop().await;
+}
+
+/// The same as its files are opened to be added back.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_opening_that_panics_leaves_no_torrent_stuck() {
+    let dir = temp();
+    let armed = Arc::new(AtomicBool::new(false));
+    let panics = armed.clone();
+    let factory = Factory::new(Arc::new(move |destination: &Path, init: &mut dyn FnMut() -> anyhow::Result<()>| {
+        assert!(!panics.swap(false, SeqCst), "a test's panic in a slice");
+        super::super::files::init_in(destination, init)
+    }));
+    let engine = engine_factory(dir.path(), factory).await;
+    let id = add(&engine, &dir.path().join("downloads"), torrent_of(2), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    settled(&engine).await;
+    armed.store(true, SeqCst);
+    let checked = tokio::time::timeout(Duration::from_secs(8), engine.command(id, TorrentCommand::Check)).await;
+    assert!(checked.is_ok(), "the Check is answered");
+    let again = tokio::time::timeout(Duration::from_secs(8), engine.command(id, TorrentCommand::Check)).await;
+    assert!(matches!(again, Ok(Ok(()))), "checked again: {again:?}");
+    wait_for(&engine, id, Status::Paused).await;
+    engine.stop().await;
+}

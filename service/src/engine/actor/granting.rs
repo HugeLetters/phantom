@@ -228,13 +228,21 @@ impl Actor {
         let slice = move || {
             let began = Instant::now();
             let gone = || files::reachable(&destination).is_some();
-            let mut away = gone();
-            if !away {
+            // A panic still answers: the torrent waits for it.
+            let went = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if gone() {
+                    return (false, true);
+                }
                 granting.tick.get_or_insert_with(|| crate::platform::tick(&destination));
-            }
-            let all = !away && storage.grant(&hash, &granting, &files, &stubs, &mut so_far, slice);
-            // Its destination gone as they were granted, what's refused says nothing of its files (#890).
-            away = away || (!so_far.refused.is_empty() && gone());
+                let all = storage.grant(&hash, &granting, &files, &stubs, &mut so_far, slice);
+                // Its destination gone as they were granted, what's refused says nothing of its files (#890).
+                (all, !so_far.refused.is_empty() && gone())
+            }));
+            let (all, away) = went.unwrap_or_else(|_| {
+                let first = files.first().copied().unwrap_or_default();
+                so_far.refused.push((first, Refused::Failed("opening its files failed unexpectedly".to_owned())));
+                (true, false)
+            });
             // Over: its grant's count of it is one less (`Grant::at_drive`).
             drop(granting);
             let _ = answer.send(Slice { all, away, late: began.elapsed() >= drives::patience(&destination).wait, so_far });
