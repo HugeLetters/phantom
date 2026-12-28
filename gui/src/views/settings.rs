@@ -292,7 +292,7 @@ const FOLDER_PATH: &str = "default_destination-path";
 /// The key of what takes its place while the folder can't be reached.
 const FOLDER_PROBLEM: &str = "default_destination-problem";
 
-/// The default folder, under its label: its path ([`Ui::path`], with the folder icon: it's the value
+/// The default folder, under its label: its path ([`path`](super::paths::path), with the folder icon: it's the value
 /// being set), or "None" with no folder, or, while its folder can't be reached, why in the path's
 /// place, worded as the torrent rows word it (#209): the row is as tall either way. `room`: how
 /// wide that line is, as laid out last.

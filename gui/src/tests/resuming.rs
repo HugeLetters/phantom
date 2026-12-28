@@ -389,7 +389,7 @@ fn show_all_lists_the_persons_files_with_the_answers_so_far() {
     assert!(rt.find("replace-all").is_some());
 }
 
-/// A path longer than the dialog's line is cut by `Ui::path`, and only by it,
+/// A path longer than the dialog's line is cut by `paths::path`, and only by it,
 /// at the smallest window too (#1250).
 #[test]
 fn a_long_path_in_the_dialog_is_cut_once() {
@@ -423,10 +423,10 @@ fn a_long_path_in_the_dialog_is_cut_once() {
         settle(&mut rt);
         tap(&mut rt, "rows/1");
         row_pick(&mut rt, 1, "Resume");
-        let path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path")).expect("the path, by Ui::path");
+        let path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path")).expect("the path, by paths::path");
         let text = path.text.clone().unwrap_or_default();
         assert!(text.contains('…') && text.starts_with("Album/") && text.ends_with("/Track.flac"), "{w}x{h}: cut, its name kept: {text:?}");
-        // Cut once, by Ui::path: what it shows fits the line it's drawn in, so the text cuts no more.
+        // Cut once, by paths::path: what it shows fits the line it's drawn in, so the text cuts no more.
         let (needs, _) = rune::text::measure(&text, &[], font, None);
         assert!(needs <= path.rect[2] + 0.5, "{w}x{h}: {text:?} needs {needs} but is drawn {} wide", path.rect[2]);
         let whole = path.help.unwrap_or_default();

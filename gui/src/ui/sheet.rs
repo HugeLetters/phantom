@@ -779,7 +779,7 @@ impl Ui {
     }
 
     /// [`Ui::setting_row_in`] with its lines under the label already built: a note
-    /// ([`Ui::setting_note`]) or a path ([`Ui::path`]).
+    /// ([`Ui::setting_note`]) or a path.
     pub fn setting_row_under(&self, key: &str, label: &str, control: El, notes: Vec<El>, fit: Fit) -> El {
         let name = |cut: Cut| self.text(Role::Text, label).large().cut(cut).build();
         // Beside its control, a row's notes sit tight under its label and the control is centred

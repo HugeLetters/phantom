@@ -46,9 +46,9 @@ pub enum Icon {
     CancelMove,
     /// A box with an arrow out of it: Open.
     Open,
-    /// A folder: a path that's a value to change (`Ui::path`).
+    /// A folder: a path that's a value to change.
     Folder,
-    /// A drive: a volume, before its name in a path (`Ui::path`).
+    /// A drive: a volume, before its name in a path.
     Drive,
     /// A folder with a magnifier: Reveal in Finder.
     Reveal,

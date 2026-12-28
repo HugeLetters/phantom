@@ -128,7 +128,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             None => heading,
         }
     };
-    // A path is a value, shown as `Ui::path` shows one, no icon: it isn't a setting. Words in its place are a label.
+    // A path is a value, shown as `paths::path` shows one, no icon: it isn't a setting. Words in its place are a label.
     let where_ = |room: f32| match &location {
         Location::Path(path) => paths::path(ui, "details-location", path, Some(room), false).max_w(room),
         Location::Words(words) => ui.text(Role::Detail, words).cut(Cut::End).build().key("details-location").min_w(0.0).shrink(),
