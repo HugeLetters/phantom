@@ -55,6 +55,9 @@
 //!
 //! The keys a tooltip lists ([`DrawKeys`]) take no input: the slot gets the keys pressed together.
 //!
+//! The status bar's notice ([`DrawnNotice`]) is a button: a look that draws its own gets the line, the mark, the count and a
+//! button's data and wiring. With none, it's Phantom's ([`Ui::notice_button`]).
+//!
 //! The warning sign ([`DrawWarningSign`]) takes no input: the slot gets what it's the sign of and its size.
 //!
 //! Still to come with Persona 5's other blocks: the cells themselves.
