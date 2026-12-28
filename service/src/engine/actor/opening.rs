@@ -62,7 +62,7 @@ impl Actor {
             &destination,
             slice,
             #[cfg(test)]
-            later.then(|| self.hooks.between_slices.clone()),
+            Some(if later { self.hooks.between_slices.clone() } else { self.hooks.before_slices.clone() }),
         );
         self.go_on_at(async move {
             let (opening, went) = answered.await.ok()?;

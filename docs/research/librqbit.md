@@ -10,7 +10,7 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 ## Which librqbit
 
 librqbit **9.1.0** plus twenty-four commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `bitv-on-pause`, which carries them all, rev `91f8796263f0881fe2e0b30d567a48e6d329d85e`. The root `Cargo.toml`
+branch `bitv-on-pause`, which carries them all, rev `cd7ee86557f7261b4aebb83b8465721ce588d370`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`, and `service/Cargo.toml` pins the same rev twice for `sha1w` (change all three); `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
 upstream's `v9.1.0` tag (`4309d387`) and twenty-four commits. Cargo takes librqbit's sibling crates (core, dht,
@@ -153,8 +153,14 @@ already waited there to save `session.json`. A pause doesn't wait for the save, 
 after it. Tests: `engine/tests/overlap.rs`. Not offered upstream; that needs the user's OK. **Drop it**
 with #1116's, when upstream's delete waits for its check's save.
 
+**A task isn't woken to trace that it runs** (#478, `cd7ee865`): upstream's `spawn` (`librqbit_core/src/spawn_utils.rs`), which
+starts nearly every task, gives each an interval of 5 s whose only work is `trace!("still running")`. The fork awaits the task and
+traces how it ended. The tick also polled each task again, which would have hidden a wake that got lost; none is known: read for it, the
+tasks wait on tokio's own primitives, or hand their waker on to them. Its test: `test_waiting_task_is_not_woken`. Not offered upstream; that needs
+the user's OK. **Drop it** when upstream stops ticking.
+
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/91f8796/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/cd7ee86/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -387,6 +393,7 @@ Each is described above; this is the list to scan, with what removes it.
 | `<info hash>.torrent` written in place, an add cut short leaves it empty | the fork writes it atomically | upstream does |
 | a speed limit waits on a thread of its own, all waiters racing | the fork queues them on tokio's timer | upstream waits on tokio |
 | each torrent's speed sampled every 100 ms, idle or not | the fork waits while the counters can't move | upstream stops sampling idle torrents |
+| each task woken every 5 s to trace that it runs | the fork only awaits it (#478) | upstream stops |
 | one piece can't be withdrawn | clear its bits in the `.bitv`, add back | not expected |
 | files download in name order only | the fork's `set_file_order` | rqbit#759 |
 | the UPnP forwarder keeps the address it first had | the fork asks again at each renewal | upstream does |

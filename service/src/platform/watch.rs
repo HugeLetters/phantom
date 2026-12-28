@@ -368,6 +368,34 @@ mod tests {
         assert!(listener.watch(&dir.path().join("none"), false).is_err());
     }
 
+    /// More events than the kernel keeps for a listener that's held up: it drops the rest, and says so.
+    #[test]
+    fn events_the_kernel_dropped_are_told() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let files = ["a", "b"].map(|name| dir.path().join(name));
+        for file in &files {
+            std::fs::write(file, b"").unwrap();
+        }
+        let (events, heard) = mpsc::channel();
+        let (go_on, held) = mpsc::channel::<()>();
+        let mut listener = Listener::new(move |event| {
+            // Held at the first, till the sender is gone.
+            let _ = held.recv();
+            let _ = events.send(event.unwrap());
+        })
+        .unwrap();
+        listener.watch(dir.path(), false).unwrap();
+        let kept: usize = std::fs::read_to_string("/proc/sys/fs/inotify/max_queued_events").unwrap().trim().parse().unwrap();
+        // One file after the other: the same event twice in a row is kept once. What the listener has read already
+        // (a buffer of 4 KiB) takes no room.
+        for i in 0..kept + 1000 {
+            std::fs::set_permissions(&files[i % 2], std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        drop(go_on);
+        until(&heard, Event::need_rescan);
+    }
+
     /// Unwatched, a folder says nothing more.
     #[test]
     fn an_unwatched_folder_says_nothing() {

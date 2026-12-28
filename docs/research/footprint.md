@@ -317,7 +317,7 @@ Each fix measured alone against the same master, in millions of instructions a s
 | 1 | Finder's figure for free space, asked every 2 s though no file needs space: about 9 ms of processor time a call | 45 of 54 | about 48 | 0: paused, it isn't asked | Fixed |
 | 2 | Which folders to watch: every folder compared with every other at each 5 s size check | 0.4 | 674 of 1,797 | 690 of 979 | Fixed |
 | 3 | The files whose space is probed, sorted by path twice at every publish | 0.6 | 569 of 1,797 | 5 | Fixed |
-| 4 | Every seeding torrent's record saved every 5 s, for the seconds it seeded | 8 KB/s of writes | 350 KB/s of writes | 0 | Fixed: once a minute |
+| 4 | Every seeding torrent's record saved every 5 s, for the seconds it seeded | 8 KB/s of writes | 350 KB/s of writes | 0 | Fixed: once a minute, what it uploaded too |
 
 Fix 1 was measured on top of the other three, so its figures are the difference it made to them.
 
@@ -330,7 +330,7 @@ Shares are of the busy samples with 1,000 torrents once the four are in (`sample
 | Looks at each torrent's files every 5 s | 21% / 30% | About two thirds of it is opening the destination, once per torrent though they all share it. One answer per destination for each round of looks would save most of that; it changes how a drive that goes away in the middle of a round is noticed. |
 | The whole snapshot rebuilt and compared at every publish | 19% / 13% | Keep each torrent's row until something of it changes. A row that isn't refreshed is a wrong list, so it needs the engine model behind it. |
 | Every torrent polled every 500 ms | 7% / 8% | Poll seeding torrents with no peers less often: a peer's first bytes would show later. |
-| librqbit wakes every task of a torrent every 5 s only to write a trace line (`spawn` in `librqbit_core`) | up to 14% / 4% (all those tasks' polls) | In our fork: no timer unless tracing is on. Probably also part of the 90 wakeups/s that 1,000 seeding torrents have over paused ones. |
+| librqbit wakes every task of a torrent every 5 s only to write a trace line (`spawn` in `librqbit_core`) | up to 14% / 4% (all those tasks' polls) | **Done since, not measured again yet:** the fork has no such timer. It's probably also part of the 90 wakeups/s that 1,000 seeding torrents have over paused ones. |
 
 ### What isn't proven
 

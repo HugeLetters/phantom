@@ -948,12 +948,13 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
 /// as it was: the size check that follows says so. Any check due as it ends waits while a file is gone
 /// where it is now, one a note names (ADR 0014: only the person's Check or Resume gets one from nothing;
 /// #358 Q2: a file moved in Finder and then placed where it went is used as it is): it's Missing files,
-/// or Files don't match, as a size check finds it. A gone file no note names was the person's (#900):
+/// or Files don't match, as a size check finds it. So does one cut short of what was had of it (rule 2, #1599), which
+/// a check would have filled again. A gone file no note names was the person's (#900):
 /// checked, it's downloaded there.
 fn moved(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BTreeSet<usize>) -> Phase {
     let back = moved_from(was, stage, here, left);
     match (&back, here) {
-        (Phase::CheckDue { .. }, Some(disk)) if disk.files.values().any(Found::noted_gone) => {
+        (Phase::CheckDue { .. }, Some(disk)) if disk.files.values().any(|f| f.noted_gone() || f.cut_short()) => {
             let (files, gone) = if let Phase::FilesDontMatch { files, gone, .. } = was {
                 (files.clone(), still_gone(gone, left, disk))
             } else {
@@ -1703,7 +1704,8 @@ mod tests {
                        one missing files is judged by the size check where it is now, missing what it did but those found there that their \
                        notes name (#517, #1126), and resumes only if none differs (rule 10); a file the Move left at \
                        the old place isn't missing at the new one, never had there (#857); a check due as it ends waits \
-                       while a file is gone where it is now: missing files, or its files don't match (ADR 0014, #358 Q2)",
+                       while a file is gone where it is now, or cut short of what was had (rule 2, #1599): missing files, or its \
+                       files don't match (ADR 0014, #358 Q2)",
                 when: |s, e| moving(&s.phase) && matches!(observed(e), Some(Observation::Move(_))),
                 then: |s, e, r| {
                     let (Phase::Moving { to, stage, was }, Some(Observation::Move(event))) = (&s.phase, observed(e)) else {
@@ -1738,7 +1740,7 @@ mod tests {
                             // A file gone where it is now: no check, as a size check finds it (ADR 0014, #358 Q2).
                             let back = match event {
                                 moving::Event::Ended { here: Some(disk), left }
-                                    if back == check_due() && disk.files.values().any(Found::noted_gone) =>
+                                    if back == check_due() && disk.files.values().any(|f| f.noted_gone() || f.cut_short()) =>
                                 {
                                     let (files, gone) = match &**was {
                                         Phase::FilesDontMatch { files, gone, .. } => (files.clone(), still(gone, left, disk)),
