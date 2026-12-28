@@ -403,10 +403,11 @@ is the [Backdrop](#the-backdrop)'s.
 
 The Backdrop is the slot of the Ground part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1): the
 background of a window, of a panel on it (the list, the details pane), of the status bar, of Settings' cards and of each of their
-rows, and of the line of a list's column titles. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
+rows, of the line of a list's column titles, and the line between two groups of a menu's items. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
-- It never moves or resizes the element, unless it's a float (below). What it draws past the edges (a rim, a
+- It never moves or resizes the element, unless it's a float (below), but may turn a menu's separator (`Backing::Rule`),
+  whose room is the style's `Spacing::menu_rule`. What it draws past the edges (a rim, a
   shadow) takes no layout room and no pointer.
 - A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
 - A panel says which of the two it is, the list or the details (`PanelPlace`), since a style may cut their facing

@@ -88,8 +88,6 @@ pub struct Spacing {
     pub menu_bleed: f32,
     /// A menu's separator: the room over it and under it, and how far in from the menu's sides it starts and ends.
     pub menu_rule: [f32; 2],
-    /// How far that separator is turned, in radians.
-    pub menu_rule_turn: f32,
     /// How far the tail of the notices' popover reaches below it, to the bar.
     pub tail: f32,
     /// The widest the words of a tooltip or a refusal get before they wrap.
@@ -222,7 +220,6 @@ impl Spacing {
             menu_pad: 2.0,
             menu_bleed: 0.0,
             menu_rule: [2.0, 0.0],
-            menu_rule_turn: 0.0,
             tail: 6.0,
             note: 320.0,
             toggle_inset: 1.0,
@@ -263,7 +260,7 @@ mod tests {
         assert_eq!((t.palette_row, t.palette_section), (28.0, 24.0));
         assert_eq!((t.palette_icon, t.count_h, t.count_min_w, t.count_pad, t.toggle_inset), (14.0, 16.0, 26.0, 9.0, 1.0));
         assert_eq!((t.dismiss, t.setting_row, t.halves_cell, t.join_cell, t.field_text), (20.0, 36.0, 44.0, 46.0, 8.0));
-        assert_eq!((t.menu_pad, t.menu_bleed, t.menu_rule, t.menu_rule_turn), (2.0, 0.0, [2.0, 0.0], 0.0));
+        assert_eq!((t.menu_pad, t.menu_bleed, t.menu_rule), (2.0, 0.0, [2.0, 0.0]));
         assert_eq!((t.under_toolbar, t.foot, t.page_top), (0.0, 0.0, 0.0));
         assert_eq!((t.field_margin, t.card_rows, t.under_head), (Sides::default(), CardRows::Hairline, None));
         assert_eq!(t.button_margin, Sides { left: 8.0, top: 6.0, right: 8.0, bottom: 6.0 });

@@ -1,7 +1,10 @@
 //! What a style's lengths say (#1552): each is only the room it names. What the kit draws there, and how rows lie, a
 //! style says by itself.
 
-use rune::{Align, Key, KeyEvent, Mods, Runtime};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use rune::{Align, El, Runtime};
 
 use super::grounds::{main_window, settings_window};
 use super::settle;
@@ -9,7 +12,7 @@ use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::{Setting, Values};
 use crate::style::{Built, CardRows, Look, Sides, Style, ThemeHalf};
-use crate::ui::{Ground, TableColumn, TextSlot};
+use crate::ui::{Backdrop, BackdropData, Backing, Ground, TableColumn, TextSlot, Ui};
 
 /// Phantom, but for what it changes.
 pub(super) struct Altered(pub fn(&mut Built));
@@ -61,8 +64,7 @@ fn header_lines(style: &'static dyn Style) -> [usize; 2] {
 fn a_list_with_room_past_its_edges_keeps_its_headers_lines() {
     static ROOM: Altered = Altered(|b| b.spacing.list_bleed = 12.0);
     static UNLINED: Altered = Altered(|b| {
-        let phantom = std::rc::Rc::new(crate::ui::backdrop::phantom);
-        b.blocks.backdrop = Some(crate::ui::Backdrop { draw: phantom, exit: None, draws_tips: false, header_lines: false });
+        b.blocks.backdrop = Some(Backdrop { header_lines: false, ..Backdrop::phantom() });
     });
     let phantoms = header_lines(&PHANTOM);
     assert!(phantoms.iter().all(|n| *n > 3), "{phantoms:?}");
@@ -116,13 +118,12 @@ fn under_the_bar(style: &'static dyn Style) -> f32 {
         let at = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect;
         at[1] + at[3]
     };
-    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
-    let there = foot(&rt, "pane-slot");
+    let stood = foot(&rt, "list");
+    rt.update(|s, _| s.table.clear_selection());
     rt.frame(1.0 / 120.0);
     rt.frame(1.0 / 20.0);
     rt.frame(1.0 / 120.0);
-    let list = |rt: &Runtime<_>| foot(rt, "list");
-    assert!(list(&rt) < there, "it's on its way");
+    assert!((stood + 1.0..foot(&rt, "body") - 1.0).contains(&foot(&rt, "list")), "it's on its way");
     foot(&rt, "pane-slot") - foot(&rt, "body")
 }
 
@@ -176,4 +177,29 @@ fn a_list_of_buttons_clips_past_what_the_look_draws_round_them() {
     let more = [b[0] - a[0], b[1] - a[1], b[2] - a[2], place(&WIDE, "clash-files")[0] - place(&PHANTOM, "clash-files")[0]];
     assert_eq!(more, [-3.0, 3.0, 8.0, -12.0], "over them, at their right, under them, and at the list's left");
     assert_eq!(place(&PHANTOM, "clash-reveal-0"), place(&WIDE, "clash-reveal-0"));
+}
+
+/// A menu's separators are drawn by the look: each is told of, and is as the kit laid it out until the look draws it.
+#[test]
+fn the_look_draws_a_menus_separators() {
+    thread_local!(static TOLD: Cell<usize> = const { Cell::new(0) });
+    static MARKED: Altered = Altered(|b| {
+        let draw = |ui: &Ui, d: &BackdropData, el: El| {
+            if d.backing != Backing::Rule {
+                return crate::ui::backdrop::phantom(ui, d, el);
+            }
+            TOLD.set(TOLD.get() + 1);
+            el.fill(rune::Color::BLACK)
+        };
+        b.blocks.backdrop = Some(Backdrop { draw: Rc::new(draw), ..Backdrop::phantom() });
+    });
+    let separators = |style: &'static dyn Style| -> Vec<_> {
+        let rt = shown(main_window(scene(MAIN, "row-menu"), style));
+        let all = rt.elements().into_iter().filter(|e| !e.exiting && e.role == "separator" && e.path.contains("/sep"));
+        all.map(|e| (e.rect, e.fill)).collect()
+    };
+    let (phantoms, marked) = (separators(&PHANTOM), separators(&MARKED));
+    assert!(phantoms.len() > 1 && TOLD.get() >= marked.len(), "{phantoms:?}, told of {}", TOLD.get());
+    assert!(marked.iter().all(|(_, fill)| *fill == rune::Color::BLACK) && phantoms.iter().all(|(_, fill)| *fill != rune::Color::BLACK));
+    assert!(phantoms.iter().map(|s| s.0).eq(marked.iter().map(|s| s.0)), "in the same places");
 }
