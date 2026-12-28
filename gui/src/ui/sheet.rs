@@ -432,7 +432,8 @@ impl Ui {
             place: SurfacePlace::Sheet,
             window,
             top: HEADER,
-            width: max_w,
+            width: Some(max_w),
+            closes: false,
             title,
             name_in_title: None,
             gone: 0.0,
@@ -469,7 +470,7 @@ impl Ui {
                     buttons.cancel(ui.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
             }
             let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).child(rule);
-            SurfaceParts { body, buttons: ui.dialog_buttons(buttons) }
+            SurfaceParts { body, body_pad: ui.spacing.s7, buttons: ui.dialog_buttons(buttons) }
         };
         let acts = Acts { on_close: Rc::new(on_escape), on_key: Rc::new(|_: &mut S, _: &rune::KeyEvent, _: &mut rune::Tx| false) };
         self.surface(&data, parts, acts, layer);
