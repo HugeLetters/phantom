@@ -140,7 +140,8 @@ screen that sets a field where something else is close keeps that room clear, so
 where it's placed: Rename keeps it in the pane's header, around the name, before the size and over
 the path's line, and the header is that much roomier in that style, the name shown or edited (the
 model lays out the pane with it). The text inset is the field's padding; the margin is the room
-around it. A field set in open room needs nothing.
+around it. A field set in open room needs nothing. `button_margin` is the same round a button in a list that
+clips it, as the reveal buttons of the conflict dialog are.
 
 **Off is a flag the style draws.** A field that's off (Add's link field with no service to add to)
 is told so, and Phantom makes what the slot returns inert: it takes no focus, typing or press. The

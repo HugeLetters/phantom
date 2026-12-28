@@ -124,6 +124,9 @@ pub struct Spacing {
     /// is close (Rename, over the pane's name) keeps this clear around the box, so the frame isn't
     /// cut off and covers nothing. Phantom's is none: its box is all it draws.
     pub field_margin: Sides,
+    /// The same round a button in a list that clips it (the reveal buttons beside a dialog's paths): how far what the
+    /// style draws under the pointer or for the focus reaches past the button's box.
+    pub button_margin: Sides,
 }
 
 /// What's between two rows of a card.
@@ -233,6 +236,7 @@ impl Spacing {
             join_cell: 46.0,
             field_text: 8.0,
             field_margin: Sides::default(),
+            button_margin: Sides { left: 8.0, top: 6.0, right: 8.0, bottom: 6.0 },
         }
     }
 }
@@ -262,6 +266,7 @@ mod tests {
         assert_eq!((t.menu_pad, t.menu_bleed, t.menu_rule, t.menu_rule_turn), (2.0, 0.0, [2.0, 0.0], 0.0));
         assert_eq!((t.under_toolbar, t.foot, t.page_top), (0.0, 0.0, 0.0));
         assert_eq!((t.field_margin, t.card_rows, t.under_head), (Sides::default(), CardRows::Hairline, None));
+        assert_eq!(t.button_margin, Sides { left: 8.0, top: 6.0, right: 8.0, bottom: 6.0 });
         let kit = rune_kit::TableStyle::from_kit(&rune_kit::Kit::neutral(false));
         assert_eq!((t.row, t.table_header, t.cell_pad), (kit.row_height, kit.header_height, kit.cell_pad), "the kit's table");
     }

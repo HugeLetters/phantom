@@ -159,3 +159,21 @@ fn a_column_is_as_wide_as_its_title_takes() {
         assert_eq!(peers.text_cut, marks == [0.0; 2], "{:?}", peers.rect);
     }
 }
+
+/// A dialog's list of paths clips no further in than what the look draws past the buttons in it, and stays in its place.
+#[test]
+fn a_list_of_buttons_clips_past_what_the_look_draws_round_them() {
+    static WIDE: Altered = Altered(|b| b.spacing.button_margin = Sides { left: 20.0, top: 9.0, right: 11.0, bottom: 14.0 });
+    let place = |style, key: &str| {
+        let rt = shown(main_window(scene(MAIN, "clash"), style));
+        rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect
+    };
+    let past = |style: &'static dyn Style| {
+        let ([x, y, w, h], [bx, by, bw, bh]) = (place(style, "clash-files"), place(style, "clash-reveal-0"));
+        [y - by, x + w - bx - bw, y + h - by - bh]
+    };
+    let [a, b] = [past(&PHANTOM), past(&WIDE)];
+    let more = [b[0] - a[0], b[1] - a[1], b[2] - a[2], place(&WIDE, "clash-files")[0] - place(&PHANTOM, "clash-files")[0]];
+    assert_eq!(more, [-3.0, 3.0, 8.0, -12.0], "over them, at their right, under them, and at the list's left");
+    assert_eq!(place(&PHANTOM, "clash-reveal-0"), place(&WIDE, "clash-reveal-0"));
+}
