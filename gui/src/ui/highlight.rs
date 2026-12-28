@@ -107,6 +107,10 @@ pub struct HighlightData<'a> {
     /// content's first and last `bleed` points are empty, and a style draws about the box inside.
     /// 0 elsewhere.
     pub bleed: f32,
+    /// How much of its content is empty at the right end, inside `bleed`, in the row and in the header over it
+    /// ([`Ui::table_ends`]): a style may move the row's content right by as much, and none of it leaves the list. 0
+    /// where the content reaches the end.
+    pub end_room: f32,
     /// How far past the box's left and right edges (inside `bleed`) a style may draw, as nothing
     /// clips there ([`Ui::list_reach`]): the room a table's row spans, or the
     /// room the palette and a dialog's list leave outside theirs, whose box, and so the
@@ -281,6 +285,7 @@ pub struct HighlightBuilder<'u> {
     several: bool,
     index: Option<usize>,
     bleed: f32,
+    end_room: f32,
     room: f32,
     over_edge: bool,
     slides: bool,
@@ -311,6 +316,11 @@ impl<'u> HighlightBuilder<'u> {
     /// A table's row reaching `bleed` points past its list's edges each side ([`HighlightData::bleed`]).
     pub fn bleed(mut self, bleed: f32) -> Self {
         self.bleed = bleed;
+        self
+    }
+    /// Its content's last `end_room` points, inside `bleed`, are empty ([`HighlightData::end_room`]).
+    pub fn end_room(mut self, end_room: f32) -> Self {
+        self.end_room = end_room;
         self
     }
     /// How far past its box's edges a style may draw ([`HighlightData::room`]).
@@ -450,6 +460,7 @@ impl<'u> HighlightBuilder<'u> {
             several: self.several,
             index: self.index,
             bleed: self.bleed,
+            end_room: self.end_room,
             room: self.room,
             over_edge: self.over_edge,
             slides: self.slides,
@@ -475,6 +486,7 @@ impl Ui {
             several: false,
             index: None,
             bleed: 0.0,
+            end_room: 0.0,
             room: 0.0,
             over_edge: false,
             slides: false,

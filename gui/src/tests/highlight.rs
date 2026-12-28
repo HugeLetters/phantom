@@ -50,7 +50,9 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
         Shape::Row => rune::row().key("content").w_full().h(SIZE.1).child(rune::text("Content".to_owned())),
         _ => rune::row().key("content").size(SIZE.0, SIZE.1).child(rune::text("Content".to_owned())),
     };
-    let lit = ui.highlight("lit", shape, place).several(shape == Shape::Row && on == Ground::Panel).selected(s.selected).cursor(s.cursor);
+    let table = shape == Shape::Row && on == Ground::Panel;
+    let lit = ui.highlight("lit", shape, place).several(table).end_room(if table { ui.spacing().row_step } else { 0.0 });
+    let lit = lit.selected(s.selected).cursor(s.cursor);
     let lit =
         if s.picks_itself { lit.on_select(TxHandler::new(move |_: &mut Window, _: &mut Tx| picks.set(picks.get() + 1))) } else { lit };
     let lit = lit.build(|_| content);

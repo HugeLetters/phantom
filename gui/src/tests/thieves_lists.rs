@@ -414,7 +414,12 @@ fn two_rows(selected: [bool; 2]) -> Runtime<Rows> {
         let lit = |i: usize| {
             let key = format!("row{i}");
             let content = row().key(key.clone()).w_full().h(28.0);
-            ui.highlight(key, Shape::Row, Place::List).index(i).several(true).selected(s.selected[i]).build(|_| content)
+            ui.highlight(key, Shape::Row, Place::List)
+                .index(i)
+                .several(true)
+                .end_room(ui.spacing().row_step)
+                .selected(s.selected[i])
+                .build(|_| content)
         };
         let rows = rune::col().key("rows").size(400.0, 56.0).child(lit(0)).child(lit(1).mt(-OVERLAP));
         el().key("root").w_full().h_full().child(rows.absolute(10.0, 10.0))
@@ -659,4 +664,46 @@ fn a_band_goes_over_the_edge_only_where_the_list_says_so() {
     }
     let menu = band_starts_before(34.0, true);
     assert!(menu > 14.0, "over a menu's edge: {menu}");
+}
+
+/// Where the parts of a panel's row at its ends lie, with `end_room` empty points after the last, in a list that selects
+/// `several` or one.
+fn row_parts(several: bool, end_room: f32) -> Vec<[f32; 2]> {
+    struct List {
+        ui: Ui,
+        locals: Locals,
+        several: bool,
+        end_room: f32,
+    }
+    let view = |s: &List, _: &mut rune::Cx<List>| {
+        s.locals.begin();
+        let ui = s.ui.in_window(&s.locals).on(Ground::Panel).into_owned();
+        let part = |i: usize, end: &str| el().key(format!("{end}{i}")).size(9.0, 9.0);
+        let rows = (0..8).map(|i| {
+            let content = row().key(format!("row{i}")).w_full().h(28.0).child(part(i, "start")).child(el().grow(1.0));
+            let content = content.child(part(i, "end")).child(el().w(s.end_room));
+            ui.highlight(format!("row{i}"), Shape::Row, Place::List).index(i).several(s.several).end_room(s.end_room).build(|_| content)
+        });
+        el().key("root").w_full().h_full().child(rune::col().w(300.0).children(rows.collect::<Vec<_>>()))
+    };
+    let state = List { ui: ui(&THIEVES), locals: Locals::default(), several, end_room };
+    let mut rt = Runtime::new(state, view, (300.0, 240.0), Env { system_dark: true, scale: 2.0 });
+    rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+    settle(&mut rt);
+    let at = |key: String| rt.elements().into_iter().find(|e| e.key.as_ref() == Some(&key)).expect("a row's part").rect[0];
+    (0..8).map(|i| [at(format!("start{i}")), at(format!("end{i}"))]).collect()
+}
+
+/// A row steps whole into the room at its end, whether its list selects several or one (#1552); with none, what's at its
+/// end stays put.
+#[test]
+fn a_row_steps_into_the_room_at_its_end_however_many_its_list_selects() {
+    let rows = row_parts(true, 15.0);
+    assert_eq!(rows, row_parts(false, 15.0), "the same in a list that selects one");
+    let steps: Vec<f32> = rows.iter().map(|[start, _]| *start).collect();
+    assert!(steps.iter().any(|x| *x > 3.0), "they step: {steps:?}");
+    for ([start, end], none) in rows.iter().zip(row_parts(true, 0.0)) {
+        assert!((end - start - (300.0 - 15.0 - 9.0)).abs() < 0.01, "whole: {start} to {end}");
+        assert!((none[1] - 291.0).abs() < 0.01 && (none[0] - start).abs() < 0.01, "with no room: {none:?}, not {start}");
+    }
 }

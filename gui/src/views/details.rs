@@ -512,6 +512,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
             rui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row, Place::List)
                 .index(i)
                 .bleed(rui.table_room())
+                .end_room(rui.spacing().row_step)
                 .room(rui.spacing().list_bleed)
                 .several(true)
                 .selected(s.pane.files.is_selected(&key))

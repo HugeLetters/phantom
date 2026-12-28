@@ -153,6 +153,8 @@ struct Doing {
     tilt: f32,
     /// Where its row stands at rest, in a list whose rows step.
     step: Option<f32>,
+    /// The empty room at its row's right end ([`HighlightData::end_room`]).
+    end_room: f32,
 }
 
 /// Its springs: what's drawn, and how far it's turned and its row has stepped, moved as it's painted
@@ -168,7 +170,7 @@ struct Springs {
     inset: Glide,
     at: Shown,
     turned: Live<f32>,
-    /// The room at its row's left end and at its right one ([`ROW_STEP`] together, but on an overshoot).
+    /// The room at its row's left end and at its right one ([`HighlightData::end_room`] together, if the row steps no further).
     left: Live<f32>,
     right: Live<f32>,
 }
@@ -222,7 +224,7 @@ impl Moves for Springs {
         if let Some(step) = d.step {
             let inset = go(&mut self.inset, step + NUDGE * self.at.hover * (1.0 - sk), KICK).max(0.0);
             self.left.set(inset);
-            self.right.set((ROW_STEP - inset).max(0.0));
+            self.right.set((d.end_room - inset).max(0.0));
         }
         let springs = [&self.hovered, &self.chosen, &self.focused, &self.in_use, &self.turn];
         !(springs.iter().all(|g| g.rests()) && (d.step.is_none() || self.inset.rests()))
@@ -429,6 +431,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         still: ui.reduced_motion(),
         tilt: if in_list { tilt(band_seed, 0.0032, 0.0096) } else { 0.0 },
         step: steps.then(|| step(index)),
+        end_room: h.end_room,
     };
     let springs = ui.moves::<Springs>(key, |s| s.doing = doing);
     // A row in a list that gives it room past its edges: its content's first and last `bleed`
@@ -488,10 +491,9 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
                 let end = el().instant_changes();
                 if on_its_way { end.live_width(room) } else { end.w(room.get()) }
             };
-            // A list on a dialog has no such room: its rows give way at their right ends, so what's there stays put.
-            let table = h.several;
-            let lead = if table { 0.0 } else { LEAD };
-            let content = content.ml(-REACH).pl(REACH + lead).mr(if table { -ROW_STEP } else { 0.0 }).grow(1.0).instant_changes();
+            // A row with no such room (a dialog's list) gives way at its right end, so what's there stays put.
+            let lead = if floats { LEAD } else { 0.0 };
+            let content = content.ml(-REACH).pl(REACH + lead).mr(-h.end_room).grow(1.0).instant_changes();
             let place = rune::row().w_full().instant_changes().a11y_clip();
             let place = match content.key_ref() {
                 Some(key) => place.key(key.to_owned()),
@@ -505,7 +507,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
             // Phantom's behaviour goes on the content, which is the row to accessibility, told as big as its
             // place (`a11y_clip`), so VoiceOver's outline stays put.
             let place = place.child(behind).child(end(&s.left)).child(wiring.attach(content));
-            if table { place.child(end(&s.right)) } else { place }
+            if h.end_room > 0.0 { place.child(end(&s.right)) } else { place }
         }
         // A grid's row can't step, or it would reach over the next column. So the room its shard and its band's point show
         // in is there at rest too.
