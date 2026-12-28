@@ -33,7 +33,7 @@ use super::chip::{CHIP, CHIPS_APART};
 use super::either::{EitherOf, EitherOption};
 use super::ground::{Ground, marked};
 use super::page_cut::{BODY, PageRoom};
-use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
+use super::surface::{Acts, Level, SurfaceData, SurfaceParts};
 use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
 use crate::style::CardRows;
 
@@ -429,8 +429,7 @@ impl Ui {
     ) {
         let data = SurfaceData {
             key,
-            level: Level::Modal,
-            place: SurfacePlace::Sheet,
+            level: Level::Sheet,
             window,
             top: HEADER,
             width: Some(max_w),

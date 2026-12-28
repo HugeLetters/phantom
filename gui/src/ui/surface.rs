@@ -23,19 +23,12 @@ use super::layer::Hung;
 use super::wiring::{ButtonWiring, Flags, Parts, Press, Tracked, handler};
 use super::{Cut, Role};
 
-/// How far over the page a surface is.
+/// What a surface is to the window under it, which takes nothing while it's open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
-    /// A dialog or a sheet: the window under it takes nothing.
-    Modal,
-}
-
-/// Which of Phantom's surfaces it is, for Phantom's own block alone: each still draws as it did
-/// before the kit. Every other style ignores it: what differs for it is in [`SurfaceData`] and [`SurfaceParts`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SurfacePlace {
+    /// It asks something and has an answer: its × and Escape leave the window as it was.
     Dialog,
-    /// Over Settings: a theme's editor, the App icon's tiles.
+    /// A page of the window's own over it, which its own button closes.
     Sheet,
 }
 
@@ -45,9 +38,7 @@ pub struct SurfaceData<'a> {
     /// its local state ([`Ui::local`]) too: the dialog that asks about one file after another is
     /// one surface until the last.
     pub key: &'a str,
-    #[allow(dead_code, reason = "one level so far")]
     pub level: Level,
-    pub place: SurfacePlace,
     /// The window it's over, when known.
     pub window: Option<(f32, f32)>,
     /// What the window keeps free at its top: Settings' title band, which holds the traffic lights.
@@ -87,7 +78,7 @@ pub struct Room {
 pub struct ScrimData<'a> {
     /// The key of its local state ([`Ui::local`]).
     pub key: &'a str,
-    pub place: SurfacePlace,
+    pub level: Level,
     /// The window it covers, when known.
     pub window: Option<(f32, f32)>,
     /// How far gone it is, as [`SurfaceData::gone`].
@@ -213,7 +204,7 @@ impl Ui {
     /// The frame round `parts`, on the surface's own ground.
     fn framed<S: 'static>(&self, data: &SurfaceData, parts: SurfaceParts, acts: Acts<S>, layer: &mut Vec<El>) {
         let Acts { on_close, on_key } = acts;
-        let sheet = data.place == SurfacePlace::Sheet;
+        let sheet = data.level == Level::Sheet;
         let key = key_of(data);
         let label = sheet.then(|| data.title.to_owned());
         let dismiss = on_close.clone();
@@ -269,13 +260,12 @@ impl Ui {
     /// has let go of it by then, and its behaviour on it only while it's open.
     fn leaves_by_itself(&self, data: &SurfaceData, parts: SurfaceParts, wiring: SurfaceWiring, takes: f32) -> Vec<El> {
         let (ui, key, title) = (self.clone(), data.key.to_owned(), data.title.to_owned());
-        let &SurfaceData { level, place, window, top, width, closes, .. } = data;
+        let &SurfaceData { level, window, top, width, closes, .. } = data;
         let name = data.name_in_title.clone();
         let leaving = wiring.leaving(key_of(data));
         let open = Cell::new(Some(wiring));
         self.with_exit(&format!("{key}\u{0}surface"), takes, move |gone| {
-            let data =
-                SurfaceData { key: &key, level, place, window, top, width, closes, title: &title, name_in_title: name.clone(), gone };
+            let data = SurfaceData { key: &key, level, window, top, width, closes, title: &title, name_in_title: name.clone(), gone };
             let draw = |wiring: &SurfaceWiring| (ui.blocks.surface.draw)(&ui, &data, parts.clone(), wiring);
             match open.take() {
                 Some(open) => draw(&open),
@@ -287,14 +277,14 @@ impl Ui {
 
 /// The key of the element that holds all of a surface but its scrim.
 fn key_of(data: &SurfaceData) -> String {
-    format!("{}-{}", data.key, if data.place == SurfacePlace::Sheet { "sheet" } else { "dialog" })
+    format!("{}-{}", data.key, if data.level == Level::Sheet { "sheet" } else { "dialog" })
 }
 
-/// Phantom's frame, each [`SurfacePlace`] as before the kit.
+/// Phantom's frame, each [`Level`] as before the kit.
 fn phantom(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
-    match data.place {
-        SurfacePlace::Dialog => phantom_dialog(ui, data, parts, wiring),
-        SurfacePlace::Sheet => phantom_sheet(ui, data, parts, wiring),
+    match data.level {
+        Level::Dialog => phantom_dialog(ui, data, parts, wiring),
+        Level::Sheet => phantom_sheet(ui, data, parts, wiring),
     }
 }
 
@@ -359,9 +349,9 @@ fn phantom_dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &Sur
 
 fn phantom_scrim(ui: &Ui, data: &ScrimData) -> El {
     let scrim = el().fill(ui.k.c.scrim);
-    match data.place {
-        SurfacePlace::Dialog => scrim,
-        SurfacePlace::Sheet => scrim.token_motion(ui.k.motion.overlay),
+    match data.level {
+        Level::Dialog => scrim,
+        Level::Sheet => scrim.token_motion(ui.k.motion.overlay),
     }
 }
 
@@ -416,14 +406,14 @@ mod tests {
     struct Window {
         ui: Ui,
         locals: Locals,
-        place: SurfacePlace,
+        level: Level,
         width: Option<f32>,
         closes: bool,
         pad: f32,
     }
 
     /// The sides of the body's content and of the buttons, whether there's a ×, and the picture.
-    fn drawn(place: SurfacePlace, width: Option<f32>, closes: bool, pad: f32) -> ([[f32; 2]; 2], bool, Vec<u8>) {
+    fn drawn(level: Level, width: Option<f32>, closes: bool, pad: f32) -> ([[f32; 2]; 2], bool, Vec<u8>) {
         let view = |s: &Window, cx: &mut Cx<Window>| {
             s.locals.begin();
             let ui = s.ui.in_window(&s.locals);
@@ -431,8 +421,7 @@ mod tests {
             ui.motion(cx);
             let data = SurfaceData {
                 key: "t",
-                level: Level::Modal,
-                place: s.place,
+                level: s.level,
                 window: Some((900.0, 500.0)),
                 top: 0.0,
                 width: s.width,
@@ -450,7 +439,7 @@ mod tests {
             ui.root(el().key("page").w_full().h_full(), layer)
         };
         let ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
-        let state = Window { ui, locals: Locals::default(), place, width, closes, pad };
+        let state = Window { ui, locals: Locals::default(), level, width, closes, pad };
         let mut rt = Runtime::new(state, view, (900.0, 500.0), Env { system_dark: true, scale: 1.0 });
         rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
         rt.set_system_reduced_motion(true);
@@ -474,7 +463,7 @@ mod tests {
     fn a_style_draws_a_surface_by_what_its_told() {
         for (width, closes, pad) in [(None, true, 0.0), (Some(700.0), false, 16.0), (Some(600.0), true, 24.0), (None, false, 9.0)] {
             let what = format!("{width:?} wide, closes: {closes}, padded {pad}");
-            let [dialog, sheet] = [SurfacePlace::Dialog, SurfacePlace::Sheet].map(|place| drawn(place, width, closes, pad));
+            let [dialog, sheet] = [Level::Dialog, Level::Sheet].map(|level| drawn(level, width, closes, pad));
             assert!(dialog.2 == sheet.2, "{what}: the same picture");
             let ([content, buttons], has_close, _) = dialog;
             assert_eq!(content, buttons, "{what}: the body's content is in line with the buttons");

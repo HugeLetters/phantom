@@ -95,7 +95,7 @@ pub use signs::signed_size;
 pub use speed::{SpeedData, Way};
 pub use status::{StatusData, StatusDot, Tone};
 #[cfg(test)]
-pub use surface::{Level, SurfacePlace};
+pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
 pub use table::{Cell, TABLE_ROOM, Table, TableColumn};
 pub use tabs::BandSide;
