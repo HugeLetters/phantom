@@ -457,6 +457,32 @@ fn undo_is_listed_by_what_it_takes_back() {
     assert!(rt.state.torrents.iter().any(|t| t.id == 0), "the torrent is back");
 }
 
+/// Dismiss all (#1513) is listed only while there's a notice, one included; typing what it's about
+/// finds it, and Return takes every notice, as the popover's button does.
+#[test]
+fn dismiss_all_is_listed_while_there_are_notices_and_takes_them_all() {
+    let all = client::display::app::dismiss_all().to_owned();
+    let mut rt = app(with_an_album());
+    cmd_p(&mut rt);
+    assert!(!labels(&rt).contains(&all), "no notice, no entry: {:?}", labels(&rt));
+    press(&mut rt, Key::Escape);
+    for (count, query) in [(1, "dismiss"), (3, "notifications")] {
+        for i in 0..count {
+            rt.update(move |s, _| s.bar.tell(crate::notice::Notice::error(format!("Failed {i}"))));
+        }
+        settle(&mut rt);
+        cmd_p(&mut rt);
+        type_text(&mut rt, query);
+        assert_eq!(labels(&rt).first(), Some(&all), "{count} notices, typed {query:?}");
+        press(&mut rt, Key::Enter);
+        assert!(rt.state.bar.entries().is_empty(), "every notice goes");
+        assert!(!rt.state.palette.is_open(), "and the palette");
+        cmd_p(&mut rt);
+        assert!(!labels(&rt).contains(&all), "nothing left to dismiss");
+        press(&mut rt, Key::Escape);
+    }
+}
+
 /// Every label of the row menu shows whole, however long ("Delete 2 torrents (files to the
 /// Trash)"): the menu is as wide as its widest item. Each item has its icon.
 #[test]
