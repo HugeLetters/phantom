@@ -53,18 +53,20 @@ use std::rc::Rc;
 use super::icon::GhostColors;
 use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
 use super::theme::Appearance;
-use super::{Built, PaneMotion, PowerSaving, RowMotion, Spacing, Style, phantom};
+use super::{Built, CardRows, PaneMotion, PowerSaving, RowMotion, Spacing, Style, phantom};
 use crate::ui::{Backdrop, BlockOverrides, Ground, Grounds, Pace, Spring, Tokens};
 
 /// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
 /// and need the rest.
 const CELL_PAD: f32 = 8.0;
 
-/// The details pane is slapped on: it lands a little past its place, leaning on its way; it goes without either.
+/// The details pane is slapped on: it lands a little past its place, leaning on its way; it goes without either. It
+/// comes from behind the status bar's torn top.
 const SLAP: PaneMotion = PaneMotion {
     enter: Pace::Spring(Spring { omega: 27.0, zeta: 0.78 }),
     leave: Pace::Spring(Spring { omega: 34.0, zeta: 1.0 }),
     lean: 0.045,
+    under: 26.0,
 };
 
 /// A torrent's row slams in from out of sight, too far at first, and slides back out: the approved design's times.
@@ -143,7 +145,12 @@ impl Style for Thieves {
                 tab_bar: Some(Rc::new(tabs::tab_bar)),
                 surface: Some(surface::block()),
                 text: Some(text::block()),
-                backdrop: Some(Backdrop { draw: Rc::new(backdrop::backdrop), exit: Some(float::CLOSES), draws_tips: true }),
+                backdrop: Some(Backdrop {
+                    draw: Rc::new(backdrop::backdrop),
+                    exit: Some(float::CLOSES),
+                    draws_tips: true,
+                    header_lines: false,
+                }),
                 divider: Some(Rc::new(divider::divider)),
                 page_cut: Some(page_cut::block()),
                 picture: Some(Rc::new(picture::picture)),
@@ -169,11 +176,12 @@ impl Style for Thieves {
                 under_toolbar: 4.0,
                 margin: 18.0,
                 list_bleed: backdrop::BLACK,
+                dialog_bleed: 12.0,
                 divider: 20.0,
                 foot: 10.0,
                 page_top: 12.0,
-                card_gap: 9.0,
-                under_head: backdrop::UNDER_HEAD,
+                card_rows: CardRows::Gap(9.0),
+                under_head: Some(backdrop::UNDER_HEAD),
                 cell_pad: CELL_PAD,
                 row_step: highlight::ROW_STEP,
                 join_cell: button::JOIN,
@@ -183,7 +191,6 @@ impl Style for Thieves {
                 menu_pad: float::MENU_PAD,
                 menu_bleed: highlight::MENU_BLEED,
                 menu_rule: float::MENU_RULE,
-                menu_rule_turn: float::MENU_RULE_TURN,
                 tail: float::TAIL,
                 note: float::NOTE,
                 field_text: field::TEXT,

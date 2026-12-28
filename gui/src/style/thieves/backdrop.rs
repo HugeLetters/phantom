@@ -50,6 +50,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         Backing::Header => el.child(kept(ui, d.key, header)),
         // Its rows have plates of their own.
         Backing::Card => el,
+        Backing::Rule => el.fill(ui.tokens().c.border_muted).rotate(super::float::MENU_RULE_TURN),
         Backing::Float(kind) => super::float::float(ui, d, kind, el),
         Backing::Search => super::float::search(ui, d, el),
         Backing::Row => {

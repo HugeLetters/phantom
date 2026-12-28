@@ -14,7 +14,7 @@ use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::setting::{Setting, Values};
 use crate::style::theme::Appearance;
 use crate::style::thieves::THIEVES;
-use crate::style::{Built, Look, Sides, Style, ThemeHalf, phantom::PHANTOM};
+use crate::style::{Built, CardRows, Look, Sides, Style, ThemeHalf, phantom::PHANTOM};
 use crate::ui::{Backdrop, BackdropData, Backing, Ground, PanelPlace, Ui, WindowPlace};
 
 thread_local! {
@@ -51,7 +51,7 @@ impl Style for Rimmed {
     }
     fn build(&self, settings: &Values) -> Built {
         let mut built = PHANTOM.build(settings);
-        built.blocks.backdrop = Some(Backdrop { draw: std::rc::Rc::new(rim), exit: None, draws_tips: false });
+        built.blocks.backdrop = Some(Backdrop { draw: std::rc::Rc::new(rim), exit: None, draws_tips: false, header_lines: true });
         built
     }
 }
@@ -183,7 +183,7 @@ impl Style for Roomy {
     }
     fn build(&self, settings: &Values) -> Built {
         let mut built = PHANTOM.build(settings);
-        built.spacing.card_gap = CARD_GAP;
+        built.spacing.card_rows = CardRows::Gap(CARD_GAP);
         built.spacing.divider = DIVIDER;
         built.spacing.under_toolbar = UNDER_TOOLBAR;
         built
@@ -272,8 +272,8 @@ impl Style for Hanging {
     }
     fn build(&self, settings: &Values) -> Built {
         let mut built = RIMMED.build(settings);
-        built.spacing.card_gap = CARD_GAP;
-        built.spacing.under_head = UNDER;
+        built.spacing.card_rows = CardRows::Gap(CARD_GAP);
+        built.spacing.under_head = Some(UNDER);
         built
     }
 }

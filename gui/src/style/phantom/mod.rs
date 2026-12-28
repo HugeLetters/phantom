@@ -20,7 +20,7 @@ use super::{Built, Colors, Motion, PaneMotion, Spacing, Style, ThemeHalf};
 use crate::ui::{Icon, Pace};
 
 /// The details pane slides up from the status bar, and back down.
-pub const PANE_MOTION: PaneMotion = PaneMotion { enter: Pace::Timed(0.18), leave: Pace::Timed(0.18), lean: 0.0 };
+pub const PANE_MOTION: PaneMotion = PaneMotion { enter: Pace::Timed(0.18), leave: Pace::Timed(0.18), lean: 0.0, under: 0.0 };
 
 pub struct Phantom;
 

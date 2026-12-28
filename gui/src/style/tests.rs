@@ -178,6 +178,7 @@ impl Draws {
                 draw: Rc::new(|_: &Ui, _: &crate::ui::BackdropData, el: rune::El| el),
                 exit: None,
                 draws_tips: false,
+                header_lines: true,
             }),
             divider: None,
             page_cut: None,

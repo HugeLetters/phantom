@@ -33,6 +33,8 @@ pub struct Spacing {
     /// much further out. 0: the lists lay out and clip as before it. Only a style that draws its
     /// own Highlight sets it: Phantom's would fill the room.
     pub list_bleed: f32,
+    /// The same room past a list on a dialog or a sheet, whose body has padding round it to draw in.
+    pub dialog_bleed: f32,
     /// The band's height, which the toolbar fills.
     pub toolbar: f32,
     /// The room between the toolbar and the list, for a style whose controls and panels draw past their boxes
@@ -86,8 +88,6 @@ pub struct Spacing {
     pub menu_bleed: f32,
     /// A menu's separator: the room over it and under it, and how far in from the menu's sides it starts and ends.
     pub menu_rule: [f32; 2],
-    /// How far that separator is turned, in radians.
-    pub menu_rule_turn: f32,
     /// How far the tail of the notices' popover reaches below it, to the bar.
     pub tail: f32,
     /// The widest the words of a tooltip or a refusal get before they wrap.
@@ -96,13 +96,12 @@ pub struct Spacing {
     pub toggle_inset: f32,
     /// A dialog's dismiss button: the side of its square.
     pub dismiss: f32,
-    /// The room between a card's rows (Settings), for a style that draws each on a background of its own: with
-    /// any, no hairline is drawn between them. Phantom's rows touch.
-    pub card_gap: f32,
-    /// How far the rows under a card's head row ([`crate::ui::Ui::headed_card`]) step in at the left and the right, and
-    /// the room over the first and under the last. With any, they touch, whatever `card_gap` is, with no hairline
-    /// between them, and the head is painted over them: the style draws them as one. Phantom's have none.
-    pub under_head: Sides,
+    /// What's between two of a card's rows (Settings).
+    pub card_rows: CardRows,
+    /// The rows under a card's head row ([`crate::ui::Ui::headed_card`]) are joined, for a style that draws them as one:
+    /// they touch, with nothing between them, the head painted over them. It's how far they step in at the left and the
+    /// right, and the room over the first and under the last. `None`: they lie as any card's.
+    pub under_head: Option<Sides>,
     /// The room over the main window's status bar, and over Settings' first heading or row, for a style whose
     /// panels and plates draw past their boxes there. Phantom's have none.
     pub foot: f32,
@@ -123,6 +122,18 @@ pub struct Spacing {
     /// is close (Rename, over the pane's name) keeps this clear around the box, so the frame isn't
     /// cut off and covers nothing. Phantom's is none: its box is all it draws.
     pub field_margin: Sides,
+    /// The same round a button in a list that clips it (the reveal buttons beside a dialog's paths): how far what the
+    /// style draws under the pointer or for the focus reaches past the button's box.
+    pub button_margin: Sides,
+}
+
+/// What's between two rows of a card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CardRows {
+    /// A hairline, which the kit draws.
+    Hairline,
+    /// So much room and no line, for a style that draws each row on a background of its own.
+    Gap(f32),
 }
 
 /// How the command palette is laid out: the search row at its top, and the rows under it.
@@ -168,6 +179,7 @@ impl Spacing {
             s7: 16.0,
             margin: 12.0,
             list_bleed: 0.0,
+            dialog_bleed: 0.0,
             toolbar: 40.0,
             under_toolbar: 0.0,
             row: 28.0,
@@ -208,13 +220,12 @@ impl Spacing {
             menu_pad: 2.0,
             menu_bleed: 0.0,
             menu_rule: [2.0, 0.0],
-            menu_rule_turn: 0.0,
             tail: 6.0,
             note: 320.0,
             toggle_inset: 1.0,
             dismiss: 20.0,
-            card_gap: 0.0,
-            under_head: Sides::default(),
+            card_rows: CardRows::Hairline,
+            under_head: None,
             foot: 0.0,
             page_top: 0.0,
             setting_row: 36.0,
@@ -222,6 +233,7 @@ impl Spacing {
             join_cell: 46.0,
             field_text: 8.0,
             field_margin: Sides::default(),
+            button_margin: Sides { left: 8.0, top: 6.0, right: 8.0, bottom: 6.0 },
         }
     }
 }
@@ -237,7 +249,7 @@ mod tests {
     fn tokens_equal_todays_lengths() {
         let t = Spacing::phantom();
         assert_eq!([t.s1, t.s2, t.s3, t.s4, t.s5, t.s6, t.s7], [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0]);
-        assert_eq!((t.margin, t.toolbar, t.cell_pad, t.list_bleed, t.row_step), (12.0, 40.0, 10.0, 0.0, 0.0));
+        assert_eq!((t.margin, t.toolbar, t.cell_pad, t.list_bleed, t.dialog_bleed, t.row_step), (12.0, 40.0, 10.0, 0.0, 0.0, 0.0));
         assert_eq!((t.row, t.table_header), (layout::ROW, layout::TABLE_HEADER));
         assert_eq!((t.row, t.table_header), (28.0, 30.0));
         assert_eq!((t.status_line, t.divider), (20.0, layout::DIVIDER));
@@ -248,9 +260,10 @@ mod tests {
         assert_eq!((t.palette_row, t.palette_section), (28.0, 24.0));
         assert_eq!((t.palette_icon, t.count_h, t.count_min_w, t.count_pad, t.toggle_inset), (14.0, 16.0, 26.0, 9.0, 1.0));
         assert_eq!((t.dismiss, t.setting_row, t.halves_cell, t.join_cell, t.field_text), (20.0, 36.0, 44.0, 46.0, 8.0));
-        assert_eq!((t.menu_pad, t.menu_bleed, t.menu_rule, t.menu_rule_turn), (2.0, 0.0, [2.0, 0.0], 0.0));
-        assert_eq!((t.under_toolbar, t.card_gap, t.foot, t.page_top), (0.0, 0.0, 0.0, 0.0));
-        assert_eq!((t.field_margin, t.under_head), (Sides::default(), Sides::default()));
+        assert_eq!((t.menu_pad, t.menu_bleed, t.menu_rule), (2.0, 0.0, [2.0, 0.0]));
+        assert_eq!((t.under_toolbar, t.foot, t.page_top), (0.0, 0.0, 0.0));
+        assert_eq!((t.field_margin, t.card_rows, t.under_head), (Sides::default(), CardRows::Hairline, None));
+        assert_eq!(t.button_margin, Sides { left: 8.0, top: 6.0, right: 8.0, bottom: 6.0 });
         let kit = rune_kit::TableStyle::from_kit(&rune_kit::Kit::neutral(false));
         assert_eq!((t.row, t.table_header, t.cell_pad), (kit.row_height, kit.header_height, kit.cell_pad), "the kit's table");
     }

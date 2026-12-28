@@ -1,5 +1,5 @@
 //! The Backdrop: what a style draws as the background of a window, a panel, the status bar, a card, a
-//! settings row and what floats over a window ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 1). The kit lays the element out and
+//! settings row, a menu's separator and what floats over a window ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 1). The kit lays the element out and
 //! hands it to the look's slot, which draws behind and around it.
 
 use std::rc::Rc;
@@ -30,6 +30,9 @@ pub enum Backing {
     StatusBar,
     /// The line of a list's column titles ([`Ui::table`]), as wide as its panel.
     Header,
+    /// The line between two groups of a menu's items, a point tall and as wide as the style's
+    /// [`Spacing::menu_rule`](crate::style::Spacing::menu_rule) leaves it.
+    Rule,
     /// Something over the window's page ([`Ui::floats`]).
     Float(Float),
     /// The command palette's search row, in its [`Float::Palette`]: the field, on [`Ground::Slip`](super::Ground::Slip).
@@ -67,7 +70,8 @@ pub struct BackdropData<'a> {
 }
 
 /// Draws a background behind and around an element, which holds its content already: it never moves or
-/// resizes it, but for a [`Backing::Float`] and a [`Backing::Search`], which it may turn, scale, shift and fade with their content; and what it
+/// resizes it, but for a [`Backing::Float`] and a [`Backing::Search`], which it may turn, scale, shift and fade with their content, and a
+/// [`Backing::Rule`], which it may turn; and what it
 /// draws past the element's edges takes no pointer. It may draw over the content
 /// at an edge that cuts it (a panel's foot, over its rows), taking no pointer there either. The `Ui` is
 /// that of the ground the element makes.
@@ -82,12 +86,15 @@ pub struct Backdrop {
     pub exit: Option<f32>,
     /// It draws the tooltips of `.help` too, each a [`Float::Tip`]; else Rune draws those ([`Ui::help_look`]).
     pub draws_tips: bool,
+    /// A list's column titles have the table's own hairlines, under them and between them. Not in a style whose
+    /// [`Backing::Header`] does without. Where a list has room past its edges, they run on into it.
+    pub header_lines: bool,
 }
 
 impl Backdrop {
     /// Phantom's.
-    pub(super) fn phantom() -> Backdrop {
-        Backdrop { draw: Rc::new(phantom), exit: None, draws_tips: false }
+    pub fn phantom() -> Backdrop {
+        Backdrop { draw: Rc::new(phantom), exit: None, draws_tips: false, header_lines: true }
     }
 }
 
@@ -104,7 +111,7 @@ impl Ui {
 }
 
 /// Phantom's: plain fills, a panel's and a card's rounded, nothing for a row, the status bar or a list's header,
-/// and a raised surface for what floats.
+/// a hairline between a menu's groups, and a raised surface for what floats.
 pub fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
     let c = &ui.k.c;
     match d.backing {
@@ -116,6 +123,7 @@ pub fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             if d.backing == Backing::Card { el.border(1.0, ui.colors.border_on_page) } else { el }
         }
         Backing::Row | Backing::UnderHead { .. } | Backing::StatusBar | Backing::Header => el,
+        Backing::Rule => el.fill(c.border_muted),
         Backing::Search => {
             // In the last point of the row's height, under the field.
             let rule = rune::el().key("rule").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(1.0);

@@ -82,7 +82,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 |---|---|---|
 | Window page | `ui/sheet.rs` `window_page`; its end under the tabs: slot `Blocks::page_cut` (`ui/page_cut.rs`) | `layer_01`; ends in a straight line |
 | Tabs (General, Appearance…) | `ui/sheet.rs` `tabs`: rune-kit `SegmentedControl` | not the details pane's tabs |
-| Cards of rows | `ui/sheet.rs` `card`, `headed_card`, `card_with_headers` | hairlines between rows |
+| Cards of rows | `ui/sheet.rs` `card`, `headed_card`, `card_with_headers` | hairlines between rows, or a look's own (`Spacing::card_rows`) |
 | Setting row and its notes | `ui/sheet.rs` `setting_row(_in, _under)`, `setting_note` | refused note in `danger.fg` |
 | Section title (folds) | `ui/sheet.rs` `section_title` | its chevrons are the style's icons (`Folded`, `Unfolded`) |
 | Group header | `ui/sheet.rs` `group_header` | |
@@ -131,7 +131,7 @@ reads the variant.
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
 | 8 | **Progress bar** | value: fraction, halted (why), done, moving, waiting | changing status | torrent list, files list, details | `progress_bar` |
 | 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot`; every ⚠ (after a status, before a line, beside a notice): `warning_sign`, from what it's the sign of and its size |
-| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)) |
+| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); a menu's separators: `backdrop` (`Backing::Rule`) |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
 | 13 | **Text** | kind: title, heading, column, name, text, detail, value, status · size: regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
@@ -376,6 +376,8 @@ Two glyphs bypass the style's icons: the dialog's × and the dropdown's chevron.
 
 The sort mark is two icons, `SortAscending` and `SortDescending`: `ui.table` hands them to rune-kit's table in place of
 its own chevrons, in the same 14-point box, so a style's mark moves no title. Phantom's are the kit's.
+A column is never narrower than its title, in the look's own letters. With the mark beside it a title gives way, or, where the look
+says so (`TextSlot::whole_titles`: Phantom Thieves), its column is wide enough for both.
 
 A sign among words (↓ ↑ → › ▸ ☀ ☾ ◐) is an icon, never a letter (`ui/signs.rs`, #1434): `ui.signed` draws a
 line with its signs as the look's icons, `signed_size` measures it, and `ui.sign` is one alone. The words
@@ -459,8 +461,8 @@ far past its edges, and Phantom's lists are laid out and clipped as before:
   both columns, to the header and the rows alike, so a title lies over its column;
 - the palette, the folder browser and a conflict's files (`Ui::list_room`) widen their scrolling list past its
   parent, their rows padded in as far so they stay put; the room is outside the rows, which tell their slot
-  (`HighlightData::room`), so the pointer there is on none. On a dialog the room is 12 points (`Ui::list_reach`):
-  it keeps at least that much grey round its body.
+  (`HighlightData::room`), so the pointer there is on none. On a dialog the room is a length of its own (`Spacing::dialog_bleed`, by
+  `Ui::list_reach`): 12 points in Phantom Thieves, which keeps at least that much grey round its body.
 
 Phantom Thieves' keyboard mark is a cyan shard pointing at the row or the item (the user,
 `61155e8c`); on a tab or a segment, a thin cyan sliver along its foot (the user, `4db16bef` for tabs,

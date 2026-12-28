@@ -21,6 +21,7 @@ use rune::{Direction, El, HasPopup, Key, KeyEvent, Mods, Pick, PointerButton, Po
 use rune_kit::headless::{self, MenuAimTracker};
 use rune_kit::{Placement, popover, scroll_bar};
 
+use super::backdrop::Backing;
 use super::float::{At as FloatAt, Beside, Close, Floating};
 use super::ground::marked;
 use super::highlight::{Place, Shape};
@@ -339,14 +340,10 @@ impl Ui {
         }
         let [rule_room, rule_in] = self.spacing.menu_rule;
         let rows = entries.into_iter().enumerate().map(|(i, entry)| match entry {
-            Entry::Separator => el()
-                .key(format!("sep{i}"))
-                .h(RULE)
-                .my(rule_room)
-                .mx(rule_in - PAD)
-                .fill(self.k.c.border_muted)
-                .rotate(self.spacing.menu_rule_turn)
-                .role("separator"),
+            Entry::Separator => {
+                let rule = el().key(format!("sep{i}")).h(RULE).my(rule_room).mx(rule_in - PAD).role("separator");
+                self.backdrop(&format!("{key}-sep{i}"), Backing::Rule, false, rule)
+            }
             item => self.menu_row(menu, key, i, item, columns, has_subs.then(|| open.clone()), over),
         });
         let rows = col().key("rows").items_stretch().px(PAD).py(self.spacing.menu_pad).children(rows.collect::<Vec<_>>());

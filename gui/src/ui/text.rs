@@ -116,12 +116,15 @@ pub struct TextSlot {
     pub draw: DrawText,
     pub measure: MeasureText,
     pub plain: PlainText,
+    /// A column's title ([`Role::Column`]) is never cut for the sort mark beside it: its column is wide enough for both,
+    /// and at a column's end it moves over the padding before it ([`Ui::column_width`]). Else it gives way to the mark.
+    pub whole_titles: bool,
 }
 
 impl TextSlot {
     /// Phantom's.
-    pub(super) fn phantom() -> TextSlot {
-        TextSlot { draw: Rc::new(phantom), measure: Rc::new(phantom_measure), plain: Rc::new(phantom_plain) }
+    pub fn phantom() -> TextSlot {
+        TextSlot { draw: Rc::new(phantom), measure: Rc::new(phantom_measure), plain: Rc::new(phantom_plain), whole_titles: false }
     }
 }
 

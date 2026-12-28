@@ -36,8 +36,12 @@ impl Style for CutOut {
         PHANTOM.settings()
     }
     fn build(&self, settings: &Values) -> Built {
-        let text =
-            TextSlot { draw: Rc::new(draw), measure: Rc::new(|ui, d, shown, wrap| lay(ui, d, shown, wrap).1), plain: Rc::new(plain) };
+        let text = TextSlot {
+            draw: Rc::new(draw),
+            measure: Rc::new(|ui, d, shown, wrap| lay(ui, d, shown, wrap).1),
+            plain: Rc::new(plain),
+            whole_titles: false,
+        };
         Built { blocks: BlockOverrides { text: Some(text), ..Default::default() }, ..PHANTOM.build(settings) }
     }
 }

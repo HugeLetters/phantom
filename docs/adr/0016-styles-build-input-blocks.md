@@ -110,7 +110,7 @@ needs a taller band sets its `toolbar` height there, as Phantom Thieves does (50
 the list is one more (`under_toolbar`: Phantom 0, Phantom Thieves 4), so a style moves its controls away from the
 list's panel and the list stays. So is the room past a
 list's edges, where a highlight may draw (`list_bleed`: Phantom 0, Phantom Thieves 5, for the right end of a
-selected row's band): where it's 0, every list lays out and clips as before it existed.
+selected row's band; on a dialog `dialog_bleed`: 0, and 12): where it's 0, every list lays out and clips as before it existed.
 
 **A text field: the style frames Rune's editing, and never takes it over.** A boxed single-line
 field's slot gets the field's data (its key, placeholder, prefix, the height the screen gave it) and flags
@@ -140,7 +140,8 @@ screen that sets a field where something else is close keeps that room clear, so
 where it's placed: Rename keeps it in the pane's header, around the name, before the size and over
 the path's line, and the header is that much roomier in that style, the name shown or edited (the
 model lays out the pane with it). The text inset is the field's padding; the margin is the room
-around it. A field set in open room needs nothing.
+around it. A field set in open room needs nothing. `button_margin` is the same round a button in a list that
+clips it, as the reveal buttons of the conflict dialog are.
 
 **Off is a flag the style draws.** A field that's off (Add's link field with no service to add to)
 is told so, and Phantom makes what the slot returns inert: it takes no focus, typing or press. The
@@ -315,8 +316,9 @@ with no end asks it; one that answers the person and ends asks `ui.reduced_motio
 nor endless motion leaves it at its default.
 
 **The details pane's way in and out.** A style says it in values (`Built::pane_motion`: `enter` and `leave`, each a `Pace`, a
-time or a spring, and how far it `lean`s on the way); it doesn't draw it. Phantom's is 0.18 s both ways; Phantom Thieves' is a
-spring in, a stiffer one out, and a lean. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
+time or a spring, how far it `lean`s on the way, and how far it reaches
+`under` the status bar's edge); it doesn't draw it. Phantom's is 0.18 s both ways; Phantom Thieves' is a
+spring in, a stiffer one out, a lean, and 26 points under the bar's torn top. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
 through `Ui::moves`: the view is built as it sets off and once it has landed (`Moves::LANDS`), not on the way.
 
 **A torrent's row coming and going.** In values too (`Built::row_motion`): how far to the right it comes from, how long it takes in and
@@ -401,10 +403,11 @@ is the [Backdrop](#the-backdrop)'s.
 
 The Backdrop is the slot of the Ground part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1): the
 background of a window, of a panel on it (the list, the details pane), of the status bar, of Settings' cards and of each of their
-rows, and of the line of a list's column titles. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
+rows, of the line of a list's column titles, and the line between two groups of a menu's items. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
-- It never moves or resizes the element, unless it's a float (below). What it draws past the edges (a rim, a
+- It never moves or resizes the element, unless it's a float (below), but may turn a menu's separator (`Backing::Rule`),
+  whose room is the style's `Spacing::menu_rule`. What it draws past the edges (a rim, a
   shadow) takes no layout room and no pointer.
 - A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
 - A panel says which of the two it is, the list or the details (`PanelPlace`), since a style may cut their facing
@@ -420,17 +423,18 @@ and draws behind and around it. It takes no wiring.
   into a header and a body.
 
 The room between backgrounds is the style's `Spacing`: the window's `margin`, the `divider` (which the model
-lays the pane out with), `foot` over the status bar, `page_top` over Settings' first heading or row, and `card_gap`
-between a card's rows. With a gap, the kit draws no hairline between them.
+lays the pane out with), `foot` over the status bar, `page_top` over Settings' first heading or row, and `card_rows`, what's
+between a card's rows: a hairline, which the kit draws, or room and no line. A length says no more than the room it names: where
+it once drew or left out something too, or changed how rows lie, that's a value of its own (#1552).
 
 **Rows under a head row.** A card whose first row the others belong to (the themes' card: the current theme, then the
 saved ones) is a `ui.headed_card`, not a `ui.card`, so the view says which it is and a style never guesses it.
 
 - The rows after the head are `Backing::UnderHead { first, last }`; the head, and every row of a plain card, is
   `Backing::Row`.
-- `Spacing::under_head` is how far they step in on each side, and the room over the first and under the last. With any, they touch,
-  with no gap and no hairline, and the head is painted over them, so a style can draw them as one shape from behind
-  the head (Phantom Thieves' toothed field). Phantom's is none: its headed card is its card.
+- `Spacing::under_head` joins them, for a style that draws them as one shape from behind the head (Phantom Thieves'
+  toothed field): they touch, with no gap and no hairline, and the head is painted over them. It's how far they step in on
+  each side, and the room over the first and under the last. Phantom's is `None`: its headed card is its card.
 - A row's place changes as one comes or goes, so a slot that keeps a row's drawing keeps it by its place too.
 
 Phantom's own slot fills them as before; a row, the status bar and a list's header have nothing of
@@ -438,7 +442,8 @@ their own there.
 
 The line of a list's column titles is a background of its own (`Header`, as wide as its panel) and not a ground: the
 titles are a kind of text ([`Column`](../../design/ui-kit.md#text-what-it-is-not-how-it-looks)), so a style knows
-what to set on it from that alone. The headers' presses, their sort mark and what a screen reader hears stay the
+what to set on it from that alone. The hairlines under the titles and between them are the table's, and a style whose own
+band does without them says so (`Backdrop::header_lines`). The headers' presses, their sort mark and what a screen reader hears stay the
 table's.
 
 **What floats** is a background too: the notices popover, the color picker, the command palette, the menus with their

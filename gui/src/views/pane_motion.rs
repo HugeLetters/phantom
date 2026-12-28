@@ -1,4 +1,4 @@
-//! How the details pane comes and goes, as its style says ([`PaneMotion`](crate::style::PaneMotion)): the pane and the
+//! How the details pane comes and goes, as its style says ([`PaneMotion`]): the pane and the
 //! divider come up from the status bar as one piece, and the list's foot rides on them.
 //!
 //! No view is built on the way. The room the piece takes of the list, its lean and the rows' offset are `Live`,
@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use rune::{El, Live, col};
 
+use crate::style::PaneMotion;
 use crate::ui::{Glide, Moves, Pace, Spring, Ui};
 
 #[cfg(test)]
@@ -216,7 +217,7 @@ pub struct Motion {
 }
 
 /// The pane is `shown`, that tall with the divider, or isn't. `landed` hears how far the rows are pushed as it lands.
-pub fn follow(ui: &Ui, shown: Option<f32>, behind: f32, rows: Rows, landed: &Rc<Cell<Option<f32>>>) -> Motion {
+pub fn follow(ui: &Ui, shown: Option<f32>, rows: Rows, landed: &Rc<Cell<Option<f32>>>) -> Motion {
     let way = ui.moves::<Way>("pane-way", |w| {
         let turns = w.begun && w.shown != shown.is_some();
         w.shown = shown.is_some();
@@ -224,7 +225,7 @@ pub fn follow(ui: &Ui, shown: Option<f32>, behind: f32, rows: Rows, landed: &Rc<
         w.whole = shown.unwrap_or(w.whole);
         let motion = ui.pane_motion();
         (w.pace, w.leans) = (if shown.is_some() { motion.enter } else { motion.leave }, motion.lean);
-        (w.to, w.behind) = (shown.unwrap_or(0.0), behind);
+        (w.to, w.behind) = (shown.unwrap_or(0.0), motion.under);
         // One that's there is as tall as the divider is dragged to, at once.
         w.still = ui.reduced_motion() || !(turns || w.going);
         w.landed = landed.clone();
@@ -251,7 +252,7 @@ pub fn follow(ui: &Ui, shown: Option<f32>, behind: f32, rows: Rows, landed: &Rc<
 }
 
 /// The piece, or what's left of it, in the room it takes of the list.
-pub fn slot(ui: &Ui, shown: Option<(El, f32)>, behind: f32, motion: &Motion) -> Option<El> {
+pub fn slot(ui: &Ui, shown: Option<(El, f32)>, motion: &Motion) -> Option<El> {
     let moving = motion.pushed.is_some();
     // As last drawn, for its way out.
     let kept = ui.local::<Option<(El, f32)>>("pane-kept");
@@ -269,8 +270,9 @@ pub fn slot(ui: &Ui, shown: Option<(El, f32)>, behind: f32, motion: &Motion) -> 
     if !moving {
         return Some(slot.h(height).child(piece));
     }
-    let piece = if ui.pane_motion().lean == 0.0 { piece } else { piece.origin(0.0, 1.0).live_rotation(&motion.lean) };
+    let PaneMotion { lean, under, .. } = ui.pane_motion();
+    let piece = if lean == 0.0 { piece } else { piece.origin(0.0, 1.0).live_rotation(&motion.lean) };
     let piece = if leaves { piece.inert().a11y_hidden() } else { piece };
     // It goes in under the window's foot, cut there.
-    Some(slot.live_height(&motion.height).mb(-behind).clip_rounded(0.0).child(piece))
+    Some(slot.live_height(&motion.height).mb(-under).clip_rounded(0.0).child(piece))
 }
