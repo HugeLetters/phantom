@@ -10,8 +10,8 @@
 //! downloaded there, and the person's file is never touched. A file changed since noted is read first,
 //! off the actor ([`OffRead`], memory only): the pieces of it that still hash stay had (copied into its
 //! stub, if it gets one), and only those that don't go. Read and found the torrent's after all, it stays
-//! where it is, noted anew. A command that reads or writes the torrent's files waits for these reads,
-//! and for what they found to be let go of, before it starts (`steps.rs`, `Actor::start`). Files changed
+//! where it is, noted anew. A command that reads or writes the torrent's files, or sets one Normal again, waits for these
+//! reads, and for what they found to be let go of, before it starts (`steps.rs`, `Actor::start`). Files changed
 //! together go together: none is let go of while another is read, nor before a look made after its own read.
 //!
 //! Nothing is stored of which files are to be let go of: [`Actor::off_gone`] and [`Actor::off_changes`]

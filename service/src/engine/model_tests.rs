@@ -440,7 +440,8 @@ impl Step {
     /// and for its let-go, but not for the check that may start.
     fn asks_behind_a_read(&self) -> bool {
         matches!(self, Step::AtOnce(steps) if matches!(&steps[..], [change, command] if change.by_hand()
-            && matches!(command, Step::Resume(_) | Step::Check(_) | Step::Move(_) | Step::Delete(_) | Step::TrashFiles { .. })))
+            && matches!(command, Step::Resume(_) | Step::Check(_) | Step::Move(_) | Step::Delete(_) | Step::TrashFiles { .. }
+                | Step::SetPriority { priority: Priority::Normal, .. })))
     }
 
     /// Which of a pack's files it changes by hand.
@@ -3813,13 +3814,18 @@ impl ReferenceStateMachine for EngineModel {
                 true => Step::AtOnce(vec![one]),
                 false => Step::AtOnce(vec![one, two]),
             });
-            let asked = (change(), 0..6usize).prop_map(|((id, change), what)| {
+            let asked = (change(), 0..7usize).prop_map(|((id, change), what)| {
                 let command = match what {
                     0 => Step::Delete(id),
                     1 => Step::Move(id),
                     2 => Step::TrashFiles { id, files: vec![0] },
                     3 => Step::Check(id),
                     4 => Step::Resume(id),
+                    // The file changed, before it's read (#1604).
+                    5 => match change.file() {
+                        Some((_, file)) => Step::SetPriority { id, file, priority: Priority::Normal },
+                        None => Step::Resume(id),
+                    },
                     _ => Step::Remove(id),
                 };
                 Step::AtOnce(vec![change, command])
@@ -11131,4 +11137,14 @@ fn an_off_file_gone_isnt_let_go_of_before_what_a_starts_check_found_is_read() {
         steps.push(PutBack { pack: 1, file: 2 });
         replay_with(&steps, |n, sut| sut.checks_end_at_once.set(n == crash));
     }
+}
+
+/// #1604, rule 6: a file the torrent has whole, set Off, edited, and set Normal again at once, before Phantom has read it. It's
+/// read first, so the edit is told at once and nothing of it is offered as the torrent's.
+#[test]
+fn a_file_edited_while_off_is_told_as_its_set_normal_again_at_once() {
+    use Step::*;
+    let off = SetPriority { id: 0, file: 0, priority: Priority::Off };
+    let at_once = AtOnce(vec![Edit { pack: 0, file: 0 }, NORMAL]);
+    ends(&[Add { pack: Some(0), paused: false }, off, at_once], &Status::FilesDontMatch);
 }
