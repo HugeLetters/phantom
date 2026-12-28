@@ -48,7 +48,7 @@ fn columns() -> Vec<TableColumn> {
         TableColumn::new("name", "Name").flex(1.0).sortable().resizable(false),
         TableColumn::new("progress", "Progress").width(60.0).sortable().resizable(false),
         TableColumn::new("size", "Size").width(84.0).align(Align::End).sortable().resizable(false),
-        TableColumn::new("peers", "Peers").width(60.0).align(Align::End).sortable().resizable(false),
+        TableColumn::new("peers", "Peers").width(84.0).align(Align::End).sortable().resizable(false),
     ]
 }
 
@@ -254,39 +254,47 @@ fn a_common_name_is_whole_beside_every_column() {
     assert!(!words.is_empty() && !words.iter().any(|w| w.contains('…')), "{words:?}");
 }
 
-/// In both lists, at any width, each title is whole, sorted by or not.
+/// In both lists, in every style, at any width and sorted by any column, each title is whole.
 #[test]
 fn the_column_titles_are_whole() {
-    let mut rt = album(&THIEVES);
     let lists = [
         ("table", &["name", "progress", "status", "size", "down", "up", "peers", "eta"][..]),
         ("files", &["path", "progress", "size", "priority"]),
     ];
-    for (width, shown) in [(640.0, 3), (960.0, 8)] {
-        rt.set_viewport((width, 600.0), 2.0);
-        for (list, columns) in lists {
-            for sorted in columns {
-                rt.update(|s, _| if list == "table" { &mut s.table } else { &mut s.pane.files }.set_sort(*sorted, SortDir::Descending));
-                settle(&mut rt);
-                settle(&mut rt);
-                let elements = rt.elements();
-                let (mut drawn, mut end) = (0, f32::MIN);
-                for column in columns {
-                    let header = format!("{list}/header/{column}");
-                    let Some(cell) = elements.iter().find(|e| !e.exiting && e.path.ends_with(&header)) else { continue };
-                    drawn += 1;
-                    let letters: Vec<_> = elements.iter().filter(|e| e.path.contains(&header) && e.text.is_some()).collect();
-                    assert!(letters.len() > 1, "{header}: in letters of its own");
-                    // Sorted, it may start in the padding of the column before, clear of its title.
-                    let before = end;
-                    for letter in letters {
-                        let [x, _, w, _] = letter.rect;
-                        end = end.max(x + w);
-                        let inside = x > before + 2.0 && x + w <= cell.rect[0] + cell.rect[2];
-                        assert!(!letter.text_cut && inside, "{header}, by {sorted}, {width} wide: {:?}", letter.text);
+    for style in every_style() {
+        let mut rt = album(style);
+        for (width, shown) in [(640.0, 3), (960.0, 8)] {
+            rt.set_viewport((width, 600.0), 2.0);
+            for (list, columns) in lists {
+                for sorted in columns {
+                    rt.update(|s, _| if list == "table" { &mut s.table } else { &mut s.pane.files }.set_sort(*sorted, SortDir::Descending));
+                    settle(&mut rt);
+                    settle(&mut rt);
+                    let elements = rt.elements();
+                    let (mut drawn, mut end) = (0, f32::MIN);
+                    for column in columns {
+                        let header = format!("{list}/header/{column}");
+                        let Some(cell) = elements.iter().find(|e| !e.exiting && e.path.ends_with(&header)) else { continue };
+                        drawn += 1;
+                        let letters: Vec<_> = elements.iter().filter(|e| e.path.contains(&header) && e.text.is_some()).collect();
+                        let own = style.id() == THIEVES.id();
+                        assert!(letters.len() > usize::from(own), "{header}: {}", if own { "in letters of its own" } else { "a title" });
+                        // Sorted, it may start in the padding of the column before, clear of its title.
+                        let before = end;
+                        for letter in letters {
+                            let [x, _, w, _] = letter.rect;
+                            end = end.max(x + w);
+                            let inside = x > before + 2.0 && x + w <= cell.rect[0] + cell.rect[2];
+                            assert!(
+                                !letter.text_cut && inside,
+                                "{header}, by {sorted}, {width} wide, in {}: {:?}",
+                                style.id(),
+                                letter.text
+                            );
+                        }
                     }
+                    assert!(drawn >= columns.len().min(shown), "{list} at {width}: {drawn}");
                 }
-                assert!(drawn >= columns.len().min(shown), "{list} at {width}: {drawn}");
             }
         }
     }

@@ -42,7 +42,7 @@ impl Ui {
                 let title = if sorted { title } else { title.quiet() };
                 let title = title.in_cell().a11y_hidden();
                 // The mark goes after the title, which moves over the padding before it.
-                let over = sorted && column.alignment() == Align::End && self.blocks.text.whole_titles;
+                let over = sorted && column.alignment() == Align::End;
                 table = table.header_el(column.id(), if over { title.ml(-Self::SORT_MARK) } else { title });
             }
             table = table.column(column);
@@ -132,12 +132,11 @@ impl Ui {
         self.text(Role::Column, title).width() + 2.0 * self.spacing.cell_pad + Self::SORT_MARK
     }
 
-    /// How wide `column` is until it's dragged: `own`, or what its title takes if that's more, with its sort mark where the
-    /// look keeps titles whole beside it ([`super::TextSlot::whole_titles`]). There, at the end of its column, a title
-    /// moves over the padding before it for the mark, its own and that of the column before ([`Ui::table`]), so there the mark takes only what the two don't have.
+    /// How wide `column` is until it's dragged: `own`, or what its title takes with its sort mark if that's more, so the
+    /// title is whole when it's sorted by. At the end of its column, a title moves over the padding before it for the
+    /// mark, its own and that of the column before ([`Ui::table`]), so there the mark takes only what the two don't have.
     pub fn column_width(&self, column: &TableColumn, own: f32) -> f32 {
         let over = match column.alignment() {
-            _ if !self.blocks.text.whole_titles => Self::SORT_MARK,
             Align::End => (2.0 * self.spacing.cell_pad - Self::TITLE_GAP).min(Self::SORT_MARK),
             _ => 0.0,
         };
