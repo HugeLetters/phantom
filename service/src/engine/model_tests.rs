@@ -5230,7 +5230,7 @@ fn roomy_disks() -> super::space::Probe {
             name: "Disk".into(),
             free_bytes: 1 << 50,
         }),
-        allocated: files.iter().map(|f| (f.clone(), super::space::allocated(f))).collect(),
+        allocated: files.keys().map(|f| (f.clone(), super::space::allocated(f))).collect(),
     })
 }
 

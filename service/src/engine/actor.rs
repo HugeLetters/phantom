@@ -909,7 +909,11 @@ impl Actor {
         let next = self.snapshot_of(&counted);
         let mut wanted = space::Wanted::new();
         for (_, destination, files) in counted {
-            wanted.entry(destination.clone()).or_default().extend(files.into_iter().map(|(path, _)| path));
+            let wanted = wanted.entry(destination.clone()).or_default();
+            for (path, len) in files {
+                let longest = wanted.entry(path).or_default();
+                *longest = len.max(*longest);
+            }
         }
         self.space.send_if_modified(|last| {
             let changed = *last != wanted;
@@ -1017,7 +1021,7 @@ impl Actor {
         }
         // Only what's still probed: a torrent that counts again is unknown until probed.
         let wanted = self.space.borrow();
-        self.allocated.retain(|path, _| wanted.values().any(|files| files.contains(path)));
+        self.allocated.retain(|path, _| wanted.values().any(|files| files.contains_key(path)));
         self.disks.retain(|destination, _| wanted.contains_key(destination));
     }
 
