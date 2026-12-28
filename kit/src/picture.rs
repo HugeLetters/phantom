@@ -1,6 +1,7 @@
-//! The Picture, a kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 16): an App icon's picture. One icon,
-//! a designed pair as one picture, or the two the Appearances show, side by side. The slot gets which, and whether its
-//! row is active, and returns an element of its own size. It takes no input, so no wiring.
+//! The Picture, a kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 16): a preview of an image. An App
+//! icon's: one icon, a designed pair as one picture, or the two the Appearances show, side by side. Or a flat color, a
+//! color setting's swatch. The slot gets which, and whether its row is active, and returns an element of its own size.
+//! It takes no input, so no wiring: where a preview is pressed (a swatch), the kit puts the Button's wiring on it.
 //!
 //! In a list's row the element is as big as the row says ([`PictureData::side`]), and a style may draw a little past it;
 //! beside a setting's value its size is the style's. The kit keys it, and hides it from screen readers: its row says it.
@@ -26,6 +27,21 @@ pub struct Art<'a> {
     pub added: bool,
 }
 
+/// A color that opens its picker, and what's being done to it. That the pointer is over it is
+/// [`PictureData::active`].
+#[derive(Clone, Copy)]
+pub struct Swatch {
+    pub color: Color,
+    /// Set by hand, not the theme's or the icon's own.
+    pub by_hand: bool,
+    /// It's the Dark Appearance's alone; `false`: the Light one's, or both Appearances'.
+    pub dark: bool,
+    pub pressed: bool,
+    pub focused: bool,
+    /// Its picker is showing.
+    pub open: bool,
+}
+
 /// What a picture shows.
 #[derive(Clone, Copy)]
 pub enum Pictured<'a> {
@@ -44,6 +60,9 @@ pub enum Pictured<'a> {
         dark: Art<'a>,
         faces: [(Color, Color); 2],
     },
+    /// A color in place of an image, whole and exact. Its element takes the pointer and the focus, so the focus is the
+    /// slot's to draw.
+    Color(Swatch),
     /// The one an Appearance shows, by itself, under a heading that says which.
     Half {
         art: Art<'a>,
@@ -57,7 +76,8 @@ pub struct PictureData<'a> {
     pub key: &'a str,
     pub shows: Pictured<'a>,
     /// How big the place a list's row or a sheet keeps for it is, square: the slot returns an element of that size.
-    /// `None`: small, beside a setting's value, its size the style's.
+    /// `None`: small, beside a setting's value, its size the style's. A color's is the size of its swatch, and the
+    /// element it takes the pointer on may be larger.
     pub side: Option<f32>,
     /// Its row is under the pointer, has the keyboard or is chosen.
     pub active: bool,

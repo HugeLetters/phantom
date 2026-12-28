@@ -2,7 +2,7 @@
 
 use rune::{Color, El, Image, el, icon, row, text};
 
-use kit::{Ground, Icon, PictureData, Pictured, Ui, icon_radius, marked};
+use kit::{Ground, Icon, PictureData, Pictured, Swatch, Ui, icon_radius, marked};
 
 /// How big a picture beside a setting's value is.
 const PREVIEW: f32 = 24.0;
@@ -13,6 +13,7 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
             Some(side) => one(ui, art.image, side),
             None => previews(ui, &[(art.image, None)]),
         },
+        Pictured::Color(swatch) => color(ui, swatch, d.side.unwrap_or(PREVIEW)),
         Pictured::Vacant => vacant(ui, d.side.unwrap_or(PREVIEW)),
         // As large as it's drawn here, an icon has round corners of its own.
         Pictured::Half { art, .. } => {
@@ -28,6 +29,14 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
             previews(ui, &[(light.image, Some((false, on_light))), (dark.image, Some((true, on_dark)))])
         }
     }
+}
+
+/// A color's swatch, in the look's corners; one set by hand carries a ring in the accent color, a small even gap off it.
+fn color(ui: &Ui, c: Swatch, side: f32) -> El {
+    let k = ui.tokens();
+    let swatch = el().size(side, side).radius(k.radius.sm).fill(c.color).border(1.0, k.c.border_strong);
+    let swatch = swatch.focus_ring(2.0, 1.0, k.c.border_focus);
+    if c.by_hand { swatch.outline(1.5, 2.0, k.c.bg_accent) } else { swatch }
 }
 
 /// The place for one more: a thin outline round a plus.

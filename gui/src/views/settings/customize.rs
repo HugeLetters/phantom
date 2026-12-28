@@ -16,7 +16,7 @@ use crate::model::settings::{SettingsWindow, Side};
 use crate::style::icon::{IconSetting, StyleIcon, Tint, find};
 use crate::style::oklab::Gamut;
 use crate::style::theme::Appearance;
-use crate::ui::{Art, FIELD_HEIGHT, Fit, Ground, Halves, PopupParts, Ui};
+use crate::ui::{Art, FIELD_HEIGHT, Fit, Ground, Halves, PopupParts, Swatch, Ui};
 
 /// How wide the sheet gets.
 const WIDTH: f32 = 600.0;
@@ -141,14 +141,17 @@ fn swatch(
         Side::Both => setting.label.to_owned(),
         Side::Only(half) => format!("{} {}", half.label(), setting.label),
     };
-    let swatch = ui.color_swatch(
-        swatch_key.clone(),
-        color.color(),
-        tints.iter().all(|t| matches!(t, Tint::Color(_))),
-        &label,
-        help(s, icon.id, first, key),
-        move |s: &mut SettingsWindow| open_picker(s, side, key),
-    );
+    let color = Swatch {
+        color: color.color(),
+        by_hand: tints.iter().all(|t| matches!(t, Tint::Color(_))),
+        dark: side == Side::Only(Appearance::Dark),
+        pressed: false,
+        focused: false,
+        open: open.picker.as_ref().is_some_and(|p| p.half == side && p.key == key),
+    };
+    let swatch = ui.color_swatch(swatch_key.clone(), color, &label, help(s, icon.id, first, key), move |s: &mut SettingsWindow| {
+        open_picker(s, side, key)
+    });
     let Some(picker) = open.picker.as_ref().filter(|p| p.half == side && p.key == key) else { return swatch };
     let parts = |ui: &Ui| {
         let field = ui

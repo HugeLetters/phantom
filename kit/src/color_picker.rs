@@ -10,31 +10,26 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{Align, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row, text};
+use rune::{Align, BoolHandler, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row, text};
 use rune_kit::Placement;
 
 use super::either::{EitherOf, EitherOption};
 use super::float::{At, Beside, Close, Floating, Placing};
 use super::sheet::{natural_width, widest};
-use super::{Cut, Float, Ground, Role, Tone, Ui};
+use super::wiring::Attach;
+use super::{ButtonData, ButtonWiring, Cut, Float, Ground, PictureData, Pictured, Role, Swatch, Tone, Ui};
 use crate::style::oklab::{Gamut, Okhsl, encode_extended};
 use crate::style::setting::{Rgb, Space};
 
-/// How big a swatch is, and its ring's width and its gap off the swatch.
+/// How big a swatch is, and the place it keeps in its row: room for what a style draws round it, so
+/// a row doesn't move when that appears.
 pub(super) const SWATCH: f32 = 22.0;
-const RING: f32 = 1.5;
-const RING_GAP: f32 = 2.0;
+const PLACE: f32 = SWATCH + 7.0;
 
 /// The square's size and the bar's width, and the room around and between them: a popup 360
 /// wide.
 const SQUARE: (f32, f32) = (304.0, 168.0);
 const BAR: f32 = 16.0;
-/// The picked mark's ring: white, with a dark shadow round it, so it shows on any color. A fixed
-/// pair on purpose, not a style's colors: the mark sits on the picked color, not on the look.
-const MARK_RING: rune::Color = rune::Color::WHITE;
-const MARK_RING_WIDTH: f32 = 2.0;
-/// The shadow's black, as an alpha.
-const MARK_SHADOW: f32 = 0.45;
 const PAD: f32 = 12.0;
 const GAP: f32 = 8.0;
 /// How far the window keeps a popup from its edge.
@@ -65,6 +60,32 @@ pub enum Pick {
     Cancelled,
 }
 
+/// Which of the picker's two fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickerField {
+    /// Hue across, lightness down.
+    Square,
+    /// Saturation, the most at the top.
+    Bar,
+}
+
+/// What a style's picker slot draws from, for one field.
+pub struct PickerData<'a> {
+    /// The field's key: the key of the slot's local state ([`Ui::local`]).
+    pub key: &'a str,
+    pub field: PickerField,
+    pub size: (f32, f32),
+    /// Where the picked color is in it, from its top left; across the bar, its middle.
+    pub at: (f32, f32),
+    /// It has the keyboard.
+    pub focused: bool,
+}
+
+/// Draws one of a color picker's fields. It gets the field, an element of [`PickerData::size`] with the colors, the
+/// pointer and the keys on it, and returns it with the mark at the picked color, its frame and its focus. It returns an
+/// element of the same size, and may draw past it.
+pub type Picker = Rc<dyn Fn(&Ui, &PickerData, El) -> El>;
+
 /// The popup's parts that aren't the picker's own: what's under it.
 pub struct PopupParts {
     /// The hex field.
@@ -89,38 +110,27 @@ impl Ui {
         "0123456789abcdefABCDEF".chars().map(width).fold(0.0, f32::max) + 2.0 * self.spacing.field_text + CARET
     }
 
-    /// A color setting's swatch, keyed `key`: `color`, pressed to open its picker. One set by hand
-    /// carries a ring in the accent color, a small even gap off it. Screen readers hear `label`;
-    /// the pointer resting on it shows `help`. Tab reaches it with Full Keyboard Access off.
+    /// A color setting's swatch, keyed `key`: `color`, pressed to open its picker, as the look's
+    /// Picture draws it. Screen readers hear `label`; the pointer resting on it shows `help`. Tab
+    /// reaches it with Full Keyboard Access off.
     pub fn color_swatch<S: 'static>(
         &self,
         key: String,
-        color: rune::Color,
-        hand_set: bool,
+        color: Swatch,
         label: &str,
         help: String,
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
-        let k = &self.k;
-        let swatch = el()
-            .key(key)
-            .role("button")
-            .label(label.to_owned())
-            .description(help.clone())
-            .help(help)
-            .size(SWATCH, SWATCH)
-            .radius(k.radius.sm)
-            .fill(color)
-            .border(1.0, k.c.border_strong)
-            .focusable(true)
-            .focus_ring(2.0, 1.0, k.c.border_focus)
-            .on_press(on_press);
-        let mut swatch = super::tab_stop(swatch);
-        if hand_set {
-            swatch = swatch.outline(RING, RING_GAP, k.c.bg_accent);
-        }
-        // Room for the ring, set or not, so a row doesn't move when one appears.
-        row().size(SWATCH + 2.0 * (RING + RING_GAP), SWATCH + 2.0 * (RING + RING_GAP)).center().child(swatch)
+        let draw = move |ui: &Ui, b: &ButtonData, wiring: &ButtonWiring| {
+            let flags = b.flags;
+            let shows = Pictured::Color(Swatch { pressed: flags.pressed, focused: flags.focused, ..color });
+            let data = PictureData { key: b.key, shows, side: Some(SWATCH), active: flags.hovered };
+            // Keyed on the part itself: it's what the popup opens beside, and what a tooltip is of.
+            wiring.attach_with((ui.blocks.picture)(ui, &data), Attach { key: false, ..Attach::ALL }).key(wiring.key().to_owned())
+        };
+        let swatch = self.button(key, "").accessible(label).tab_stop().on_press(on_press);
+        let swatch = swatch.on_part(move |part| part.description(help.clone()).help(help)).drawn_by(draw).build();
+        row().size(PLACE, PLACE).center().child(swatch)
     }
 
     /// How wide [`Ui::space_switch`] is: equal columns, each the wider word and its padding.
@@ -240,6 +250,15 @@ impl Ui {
         );
     }
 
+    /// `el`, the picker's `field` keyed `key`, as the look draws it, told whether it has the keyboard.
+    fn picker_field(&self, key: &str, field: PickerField, size: (f32, f32), at: (f32, f32), el: El) -> El {
+        let focus = self.local::<bool>(&format!("{key}-focused"));
+        let focused = *focus.borrow();
+        let heard = BoolHandler::any(move |on, tx| *focus.borrow_mut() = on && tx.focus_visible());
+        let el = el.chain_on_focus_change_handler(heard);
+        (self.blocks.picker)(self, &PickerData { key, field, size, at, focused }, el)
+    }
+
     /// [`Ui::color_popup`]'s popup, on the ground it makes, and what places it.
     #[allow(clippy::too_many_arguments)]
     fn popup<S: 'static>(
@@ -255,12 +274,6 @@ impl Ui {
         let (w, h) = SQUARE;
         let square_px = image("square", gamut, (w as u32, h as u32), (quantized(at.s), 0, 0), square_at(at.s));
         let bar_px = image("bar", gamut, (BAR as u32, h as u32), (quantized(at.h), quantized(at.l), 1), bar_at(at));
-        let mark = |e: El| {
-            e.border(MARK_RING_WIDTH, MARK_RING)
-                .box_shadow(rune::Shadow { spread: 1.0, color: rune::Color::BLACK.alpha(MARK_SHADOW), ..Default::default() })
-                .a11y_hidden()
-                .inert()
-        };
         let pick = on_pick.clone();
         let square = el()
             .key(format!("{key}-square"))
@@ -272,7 +285,6 @@ impl Ui {
             .label("Hue and lightness".to_owned())
             .description(format!("Hue {:.0}°, lightness {:.0}%", at.h * 360.0, at.l * 100.0))
             .focusable(true)
-            .focus_ring(2.0, 1.0, k.c.border_focus)
             .cursor(rune::Cursor::Crosshair)
             .on_drag(move |s: &mut S, d: &mut Drag, _: &mut Tx| {
                 let (x, y) = held(d);
@@ -294,8 +306,9 @@ impl Ui {
                     pick(s, Pick::Up(picked));
                     true
                 }
-            })
-            .child(mark(el().absolute(at.h * w - 6.0, (1.0 - at.l) * h - 6.0).size(12.0, 12.0).radius(6.0)));
+            });
+        let picked = (at.h * w, (1.0 - at.l) * h);
+        let square = self.picker_field(&format!("{key}-square"), PickerField::Square, SQUARE, picked, square);
         let pick = on_pick.clone();
         let bar = el()
             .key(format!("{key}-bar"))
@@ -307,7 +320,6 @@ impl Ui {
             .label("Saturation".to_owned())
             .description(format!("{:.0}%", at.s * 100.0))
             .focusable(true)
-            .focus_ring(2.0, 1.0, k.c.border_focus)
             .on_drag(move |s: &mut S, d: &mut Drag, _: &mut Tx| {
                 let picked = bar_pick(at, held(d).1, d.h);
                 pick(s, phase(d, picked));
@@ -322,8 +334,9 @@ impl Ui {
                 on_pick(s, Pick::Down(picked));
                 on_pick(s, Pick::Up(picked));
                 true
-            })
-            .child(mark(el().absolute(2.0, (1.0 - at.s) * h - 3.0).size(BAR - 4.0, 6.0).radius(3.0)));
+            });
+        let picked = (BAR / 2.0, (1.0 - at.s) * h);
+        let bar = self.picker_field(&format!("{key}-bar"), PickerField::Bar, (BAR, h), picked, bar);
         let PopupParts { field, switch, button, lines, most } = parts;
         let beside = GAP + natural_width(&button) + switch.as_ref().map_or(0.0, |_| GAP + self.space_width());
         let button_below = POPUP_WIDTH - 2.0 * PAD - beside < self.code_width();
@@ -369,6 +382,8 @@ impl Ui {
             .child(el().h(controls))
             .children(most.into_iter().map(|l| line(l).color(rune::Color::TRANSPARENT)))
             .border(1.0, rune::Color::TRANSPARENT);
+        // How far it stands off its swatch, as far as the look's swatch and popup reach.
+        let apart = self.spacing.picker_apart;
         // Beside the swatch if the popup's width fits on either side of it; else, as the window is
         // too narrow for that, below it, or above if it doesn't fit below (shifted to stay inside
         // the window, never narrowed). In a window too short for either, it takes the window's
@@ -380,10 +395,10 @@ impl Ui {
         let (a, w) = (rune::memo::window_layout(anchor), rune::memo::window_layout(&layer_key));
         let (over, middle) = match (a, w) {
             (Some(a), Some(w)) => {
-                let need = POPUP_WIDTH + GAP + WINDOW_MARGIN;
+                let need = POPUP_WIDTH + apart + WINDOW_MARGIN;
                 let over = a[0] + a[2] + need > w[0] + w[2] && a[0] - need < w[0];
-                let below = a[1] + a[3] + GAP + tall + WINDOW_MARGIN <= w[1] + w[3];
-                let above = a[1] - GAP - tall - WINDOW_MARGIN >= w[1];
+                let below = a[1] + a[3] + apart + tall + WINDOW_MARGIN <= w[1] + w[3];
+                let above = a[1] - apart - tall - WINDOW_MARGIN >= w[1];
                 (over, over && !below && !above)
             }
             _ => (false, false),
@@ -402,11 +417,11 @@ impl Ui {
             (_, Align::End) => Placement::RightEnd,
             _ => Placement::RightStart,
         };
-        let room = tallest.key(room_key).anchored(anchor, first.0, first.1, GAP).a11y_hidden().inert();
+        let room = tallest.key(room_key).anchored(anchor, first.0, first.1, apart).a11y_hidden().inert();
         // Over the sheet, its scrim inside what's modal: a press outside closes it as `on_close` says,
         // Escape as `on_escape` does.
         let middle = w.filter(|_| middle).map(|w| ((w[2] - POPUP_WIDTH) / 2.0, (w[3] - tall) / 2.0));
-        let beside = Beside::new(anchor, placement, GAP);
+        let beside = Beside::new(anchor, placement, apart);
         let place = move |ui: &Ui, popup: El, scrim: Option<El>| {
             let leaving = scrim.is_none();
             el().key(layer_key.clone()).absolute(0.0, 0.0).w_full().h_full().children(scrim).child(room.clone()).child(match middle {

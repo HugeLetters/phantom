@@ -591,6 +591,31 @@ Photo cards (desk, rounds 4 and 5 of the texts; `gui/src/style/thieves/picture.r
 - **In Edit App icon** (2026-12-28): the same two cards as large as the sheet has room for (64 points), leaning the same, with no
   tag, since Light and Dark stand over them.
 
+### Color swatches
+
+A color setting's swatch is a photo card too, drawn by the same part as the icons (the user, 2026-12-28;
+`gui/src/style/thieves/picture.rs`):
+
+- **Card:** 0.68 of an icon's, its window about as big as Phantom's swatch, the color flat in it inside a thin black
+  line, so white and the paper's off-white show too. It leans as the icon over it does, the light one's right and the
+  dark one's left.
+- **Set by hand:** a pencil on a small black tag at its lower right corner.
+- **Under the pointer** the cyan and red copies; **with the keyboard** a cyan copy; **while its picker is open** the
+  copies and a red frame, as a pressed button's. Reduce Motion: at once.
+- **The whole card takes the press.**
+
+### Color picker
+
+The square and the bar are Phantom's, the same size and colors (`gui/src/style/thieves/picker.rs`, the user,
+2026-12-28):
+
+- **Frames:** each field in an uneven off-white paper frame with a black line inside.
+- **The picked color:** four white shards round the point in the square, one each side of the bar at its level, each
+  with a black outline. Near the square's edge they're cut at it, so in a corner two show.
+- **With the keyboard** a cyan copy behind the field's frame.
+- **Where it opens:** beside its swatch, clear of the whole card, its copies and tag included. In a window too narrow
+  and too short to hold it beside, below or above, it takes the window's middle, over the swatch, as in Phantom.
+
 ### The Phantom ghost on Follow theme
 
 With the Phantom ghost as the App icon and its color on Follow theme, Phantom Thieves colors each half's icon

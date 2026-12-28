@@ -45,7 +45,11 @@ pub struct Button<'a> {
     in_row: bool,
     on_part: Option<OnPart>,
     opens: Option<bool>,
+    drawn_by: Option<DrawnBy>,
 }
+
+/// What draws a button in place of the style's button slot: a part that takes no input of its own, pressed.
+type DrawnBy = Box<dyn Fn(&Ui, &ButtonData, &ButtonWiring) -> El>;
 
 /// How much a button stands out before it's primary: Phantom's builder's word, which
 /// [`Emphasis`] carries to the slot.
@@ -144,6 +148,7 @@ impl Ui {
             in_row: false,
             on_part: None,
             opens: None,
+            drawn_by: None,
         }
     }
 }
@@ -166,6 +171,13 @@ impl Button<'_> {
     /// A table row's own button ([`Size::InRow`]).
     pub fn in_row(mut self) -> Self {
         self.in_row = true;
+        self
+    }
+
+    /// `draw` draws it, not the style's button slot: for another part that's pressed (a color's
+    /// swatch, the Picture), which gets the Button's behaviour.
+    pub(super) fn drawn_by(mut self, draw: impl Fn(&Ui, &ButtonData, &ButtonWiring) -> El + 'static) -> Self {
+        self.drawn_by = Some(Box::new(draw));
         self
     }
 
@@ -342,7 +354,10 @@ impl Button<'_> {
         };
         #[cfg(feature = "harness")]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
-        let drawn = (ui.blocks.button)(ui, &data, &wiring);
+        let drawn = match &self.drawn_by {
+            Some(draw) => draw(ui, &data, &wiring),
+            None => (ui.blocks.button)(ui, &data, &wiring),
+        };
         assert!(
             !wiring.left_in_hand(),
             "control {}: a kit component was given the control's parts and not put in place with `hand_over`",

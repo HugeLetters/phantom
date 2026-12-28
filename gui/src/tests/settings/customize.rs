@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rune::{Key, KeyEvent, Mods};
 
-use super::super::{Desk, focus_path, wait};
+use super::super::{Desk, Which, focus_path, wait};
 use super::{appearance_tab, file_id, manifest, scroll_to};
 use crate::model::settings::customize::{can_follow, shown};
 use crate::model::settings::{AppIcon, IconChange};
@@ -713,6 +713,105 @@ fn the_tile_picker_fits_the_minimum_window() {
             (d, format!("customize-tile-{half}-popup"))
         });
     }
+}
+
+/// The sheet at `width` by `height` in Phantom Thieves, its Tile split.
+fn thieves_sheet(width: f32, height: f32) -> Desk {
+    let (mut d, _) = tab(width);
+    let thieves = crate::style::begun().iter().copied().find(|s| s.id() == "phantom-thieves").expect("Phantom Thieves is begun");
+    for half in Appearance::BOTH {
+        d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(thieves));
+    }
+    d.settings.set_viewport((width, height), 2.0);
+    d.settle();
+    press(&mut d, "app-icon-edit");
+    d.settings.update(|s, _| crate::model::settings::customize::split(s, TILE));
+    d.settle();
+    d
+}
+
+/// The middle of the element keyed `key`.
+fn middle(d: &Desk, key: &str) -> (f32, f32) {
+    let r = element(d, key).rect;
+    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+}
+
+/// Phantom Thieves' swatch is a card larger than Phantom's, with copies and a tag round it: the whole card takes
+/// the press, and the picker opens clear of all of it, on whichever side it opens.
+#[test]
+fn phantom_thieves_picker_opens_clear_of_its_swatchs_card() {
+    // The card's middle to the picker's box: the tag reaches 23 points, the sheet's rim and shadow 9 past its box.
+    const CLEAR: f32 = 31.0;
+    let mut sides = [false; 2];
+    for (width, height) in [(1440.0, 900.0), (960.0, 600.0), (760.0, 620.0), (640.0, 600.0), (640.0, 320.0)] {
+        for half in ["light", "dark"] {
+            let mut d = thieves_sheet(width, height);
+            let swatch = format!("customize-tile-{half}-swatch");
+            scroll_to(&mut d.settings, &swatch);
+            // By the card's corner, past where Phantom's swatch ends.
+            let (x, y) = middle(&d, &swatch);
+            d.settings.pointer_down(x - 14.0, y - 14.0);
+            d.settings.pointer_up(x - 14.0, y - 14.0);
+            d.settle();
+            assert!(picker_open(&d), "{width}x{height} {half}: the card's corner opens the picker");
+            d.wait(1.0);
+            let (x, y) = middle(&d, &swatch);
+            let [px, py, pw, ph] = element(&d, &format!("customize-tile-{half}-popup")).rect;
+            let (right, left) = (px - x, x - (px + pw));
+            let off = right.max(left).max(py - y).max(y - (py + ph));
+            // No room beside, below or above Dark's there: it takes the window's middle, over it, as in Phantom.
+            if (width, height, half) == (640.0, 320.0, "dark") {
+                assert_eq!(px, (width - pw) / 2.0, "in the middle");
+                continue;
+            }
+            assert!(off >= CLEAR - 0.5, "{width}x{height} {half}: the picker {:?} by {x}, {y}", [px, py, pw, ph]);
+            sides[0] |= right >= CLEAR - 0.5;
+            sides[1] |= left >= CLEAR - 0.5;
+        }
+    }
+    assert_eq!(sides, [true; 2], "opened on either side");
+}
+
+/// A color is exact in the window of Phantom Thieves' card, one set by hand is told from one that isn't by more than
+/// its color, and each field of the picker shows the keyboard.
+#[test]
+fn phantom_thieves_swatch_is_the_exact_color_and_its_picker_shows_the_keyboard() {
+    let mut d = thieves_sheet(960.0, 900.0);
+    let swatch = "customize-tile-dark-swatch";
+    let shot = |d: &mut Desk, key: &str| d.settings.capture_subtree_pixels(key).expect("drawn on the CPU").rgba().to_vec();
+    let color = element(&d, swatch).label.expect("named");
+    assert_eq!(color, "Dark Tile");
+    d.wait(1.0);
+    let theme = shot(&mut d, swatch);
+    d.settings.update(|s, _| s.app_icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0]))));
+    d.wait(1.0);
+    let by_hand = shot(&mut d, swatch);
+    let exact = by_hand.chunks(4).filter(|p| p[..] == [0x3f, 0x7e, 0xd0, 0xff]).count();
+    assert!(exact > 1200, "the window is that blue and nothing else: {exact} pixels of it");
+    // Told apart where the window isn't: the tag over the corner.
+    let others = theme.chunks(4).zip(by_hand.chunks(4)).filter(|(a, b)| a != b && b[..] != [0x3f, 0x7e, 0xd0, 0xff]).count();
+    assert!(others > 100, "set by hand shows past its color: {others} pixels");
+
+    press(&mut d, swatch);
+    d.wait(1.0);
+    // The cyan right of each field, in the popup's points (2 pixels each): the square ends at 316, the bar lies from
+    // 332 to 348, and both end at 180.
+    let cyan = |d: &mut Desk, field: &str, [from, to]: [u32; 2]| {
+        d.front(Which::Settings);
+        d.settings.update(|_, tx| tx.focus(format!("customize-tile-dark-{field}"), true));
+        d.wait(1.0);
+        let shot = d.settings.capture_subtree_pixels("customize-tile-dark-popup").expect("drawn on the CPU");
+        let count = shot.with_rgba(|w, _, rgba| {
+            let right = |(i, p): &(u32, &[u8])| (from * 2..to * 2).contains(&(i % w)) && i / w < 190 * 2 && p[0] < 0x70;
+            (0..).zip(rgba.chunks(4)).filter(|at| right(at) && at.1[1] > 0xc8 && at.1[2] > 0xd8).count()
+        });
+        count.expect("its pixels")
+    };
+    let [square, bar] = [[317, 326], [349, 360]];
+    let (on, off) = (cyan(&mut d, "square", square), cyan(&mut d, "bar", square));
+    assert!(on > off + 200, "the square has a cyan copy with the keyboard: {on}, without it {off}");
+    let (on, off) = (cyan(&mut d, "bar", bar), cyan(&mut d, "square", bar));
+    assert!(on > off + 200, "the bar has a cyan copy with the keyboard: {on}, without it {off}");
 }
 
 /// Every render done and shown.
