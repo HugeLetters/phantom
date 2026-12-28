@@ -1418,7 +1418,7 @@ fn phantom_thieves_switch_grows_its_words_without_setting_their_type_anew_or_jum
 }
 
 /// An icon-only button is the kit Button's (`ui.button(..).icon(..)`), so a style draws them all:
-/// rune-kit's icon button is named only by the Button part and by the dialog frame's ×.
+/// rune-kit's icon button is named only by Phantom's drawing of the Button and by its dialog frame's ×.
 #[test]
 fn only_the_button_part_and_the_dialog_frame_build_an_icon_button() {
     fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
@@ -1433,7 +1433,7 @@ fn only_the_button_part_and_the_dialog_frame_build_an_icon_button() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     sources(&src, &mut files);
-    let may = ["ui/button.rs", "ui/surface.rs", "tests/wired.rs"].map(|f| src.join(f));
+    let may = ["style/phantom/button.rs", "style/phantom/surface.rs", "tests/wired.rs"].map(|f| src.join(f));
     for file in files.iter().filter(|f| f.extension().is_some_and(|e| e == "rs") && !may.contains(f)) {
         let source = std::fs::read_to_string(file).expect("a source file");
         assert!(!source.contains("IconButton"), "{}: build it with `ui.button(..).icon(..)`", file.display());
