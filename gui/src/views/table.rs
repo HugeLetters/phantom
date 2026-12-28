@@ -14,7 +14,7 @@ use proto::{Status, TorrentInfo};
 use rune::{Align, BoolHandler, Cursor, Drag, El, Live, Phase, PointerHandler, Tx, el, row};
 
 use super::row_motion::{self, Left};
-use super::{columns_menu, row_menu, space, speed, status_reason};
+use super::{columns_menu, row_menu, saying_finer, space, speed, speed_finer, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
 use crate::ui::{
@@ -153,9 +153,14 @@ fn cell(s: &Phantom, plain: &Ui, t: &TorrentInfo, column: &str) -> Cell {
         }
         // Nothing to show until the torrent's info arrives.
         (_, None) => cui.text(Role::Value, "–").column().quiet().in_cell(),
-        ("size", Some(c)) => cui.text(Role::Value, &display::bytes(c.size_bytes)).column().in_cell(),
-        ("down", _) => cui.speed(&id.to_string(), Way::Down, speed(t.download_bytes_per_sec).as_deref()),
-        ("up", _) => cui.speed(&id.to_string(), Way::Up, speed(t.upload_bytes_per_sec).as_deref()),
+        ("size", Some(c)) => {
+            let size = cui.text(Role::Value, &display::bytes(c.size_bytes)).column().in_cell();
+            saying_finer(size, display::bytes_finer(c.size_bytes))
+        }
+        ("down" | "up", _) => {
+            let (way, rate) = if column == "down" { (Way::Down, t.download_bytes_per_sec) } else { (Way::Up, t.upload_bytes_per_sec) };
+            cui.speed(&id.to_string(), way, speed(rate).as_deref(), speed_finer(rate).as_deref())
+        }
         ("peers", _) => cui.text(Role::Value, &t.live_peers.to_string()).column().in_cell(),
         _ => {
             let eta = t.eta().map(display::duration).unwrap_or_else(|| "–".into());

@@ -84,7 +84,7 @@ fn phantoms_column_titles_are_the_tables_own() {
 fn phantoms_speeds_are_its_figures() {
     alike(
         TableState::new,
-        |s| row().gap(8.0).child(s.ui.speed("1", Way::Down, Some("68.0 MiB/s"))).child(s.ui.speed("1", Way::Up, None)),
+        |s| row().gap(8.0).child(s.ui.speed("1", Way::Down, Some("68.0 MiB/s"), None)).child(s.ui.speed("1", Way::Up, None, None)),
         |s| {
             let figure = |t: &str| s.ui.text(Role::Value, t).column().in_cell();
             row().gap(8.0).child(figure("68.0 MiB/s")).child(figure("–"))
@@ -214,7 +214,7 @@ fn a_speed_lies_on_its_plate_but_on_the_red_band() {
 /// The widest speed is whole on its plate, which stays off the size before it.
 #[test]
 fn the_widest_speed_fits_on_its_plate() {
-    for (down, words) in [((1 << 30) - (100 << 10), "1023.9 MiB/s"), (100 << 20, "100.0 MiB/s")] {
+    for (down, words) in [(9999 * MIB / 10, "999.9 MiB/s"), (100 << 20, "100.0 MiB/s")] {
         let rt = busy(down);
         let elements = rt.elements();
         let speed = elements

@@ -22,7 +22,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
-use super::ListFocus;
+use super::{ListFocus, saying_finer};
 use client::display;
 use proto::{Action, File, Priority, Status, TorrentInfo};
 use rune::{Align, El, PointerHandler, ScrollSpec, Tx, col, el, row};
@@ -493,7 +493,10 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                     let bar = file_bar(Bar::of(f.progress(), status));
                     cui.cell(cui.progress_bar(&ProgressData { key: &key, status, bar }), Align::Start)
                 }
-                "size" => cui.cell(cui.text(Role::Value, &display::bytes(f.size_bytes)).column().in_cell(), Align::End),
+                "size" => {
+                    let size = cui.text(Role::Value, &display::bytes(f.size_bytes)).column().in_cell();
+                    cui.cell(saying_finer(size, display::bytes_finer(f.size_bytes)), Align::End)
+                }
                 _ => {
                     let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };
                     let label = cui.text(Role::Value, client::display::priority(f.priority)).tone(tone).in_cell();

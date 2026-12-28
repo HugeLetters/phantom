@@ -51,15 +51,50 @@ pub use torrents::{
 };
 pub use undo::{not_back, partly_undone, undone};
 
+const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+
+/// A size, and with "/s" a speed: to one decimal, in the smallest unit that shows it below 1000, so
+/// its number is never wider than "999.9". What would print as 1000 goes to the next unit:
+/// 1023.9 MiB is "1.0 GiB". The largest unit takes all the rest.
 pub fn bytes(n: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut value = n as f64;
+    match unit_of(n) {
+        0 => format!("{n} B"),
+        unit => format!("{:.1} {}", in_unit(n, unit), UNITS[unit]),
+    }
+}
+
+/// `n` more exactly than [`bytes`] shows it: whole, one unit smaller, thousands set off. "1,023 MiB"
+/// for what shows as "1.0 GiB". `None` where it shows in bytes, which is exact.
+pub fn bytes_finer(n: u64) -> Option<String> {
+    let finer = unit_of(n).checked_sub(1)?;
+    Some(format!("{} {}", thousands(in_unit(n, finer)), UNITS[finer]))
+}
+
+/// The unit [`bytes`] shows `n` in, as a place in [`UNITS`].
+fn unit_of(n: u64) -> usize {
     let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
+    // What a unit can't show below 1000: 1000 B, and from 999.95, which one decimal rounds up.
+    while unit < UNITS.len() - 1 && in_unit(n, unit) >= if unit == 0 { 1000.0 } else { 999.95 } {
         unit += 1;
     }
-    if unit == 0 { format!("{n} B") } else { format!("{value:.1} {}", UNITS[unit]) }
+    unit
+}
+
+fn in_unit(n: u64, unit: usize) -> f64 {
+    n as f64 / (1_u64 << (10 * unit)) as f64
+}
+
+/// A number rounded to a whole one, a comma every three digits: "10,138".
+fn thousands(value: f64) -> String {
+    let digits = format!("{value:.0}");
+    let mut said = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at) % 3 == 0 {
+            said.push(',');
+        }
+        said.push(digit);
+    }
+    said
 }
 
 pub fn duration(d: Duration) -> String {

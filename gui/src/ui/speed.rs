@@ -21,6 +21,9 @@ pub struct SpeedData<'a> {
     pub way: Way,
     /// The figure with its unit; `None` while nothing goes that way.
     pub value: Option<&'a str>,
+    /// What it says on hover, more than the figure does ([`client::display::bytes_finer`]): always,
+    /// cut or whole. `None` where the figure is exact.
+    pub finer: Option<&'a str>,
 }
 
 impl SpeedData<'_> {
@@ -35,12 +38,16 @@ pub type DrawSpeed = Rc<dyn Fn(&Ui, &SpeedData) -> El>;
 
 impl Ui {
     /// The speed one `way` of the torrent `key` stands for; no `value` is none.
-    pub fn speed(&self, key: &str, way: Way, value: Option<&str>) -> El {
-        (self.blocks.speed)(self, &SpeedData { key, way, value })
+    pub fn speed(&self, key: &str, way: Way, value: Option<&str>, finer: Option<&str>) -> El {
+        (self.blocks.speed)(self, &SpeedData { key, way, value, finer })
     }
 }
 
 /// Phantom's: a figure like any other in its column.
 pub fn phantom(ui: &Ui, d: &SpeedData) -> El {
-    ui.text(Role::Value, d.words()).column().in_cell()
+    let figure = ui.text(Role::Value, d.words()).column().in_cell();
+    match d.finer {
+        Some(finer) => figure.help(finer),
+        None => figure,
+    }
 }

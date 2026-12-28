@@ -265,7 +265,7 @@ fn words(ui: &Ui, d: &TextData, shown: &str, ink: Paint, ground: Paint) -> El {
                 if cut { t.truncate().max_w(w.ceil()).min_w(0.0) } else { t.w(w) }
             });
             let row = row().items_baseline().h(s.line).min_w(0.0).children(parts.collect::<Vec<_>>());
-            // In a column, the heavy figures may reach into the padding before them ("1023.9 MiB/s").
+            // In a column, the heavy figures may reach into the padding before them ("999.9 MiB/s").
             if d.figures == Figures::Column { row.ml(-ui.spacing().cell_pad) } else { row }
         }
         Kind::Ransom(base) => ransom(d, shown, &s, base, ink, ground),
