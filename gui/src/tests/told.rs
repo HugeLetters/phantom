@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{ElementInfo, el};
+use rune::{Color, ElementInfo, el};
 
 use super::grounds::{main_window, settings_window};
 use super::lengths::{Altered, scene, shown};
@@ -11,7 +11,7 @@ use crate::scenes::{MAIN, SETTINGS};
 use crate::style::Style;
 use crate::style::phantom::PHANTOM;
 use crate::ui::wiring::WIRED;
-use crate::ui::{ButtonData, ButtonWiring, PictureData, Size, Ui};
+use crate::ui::{ButtonData, ButtonWiring, PictureData, ScrimData, Size, Surface, Ui};
 
 /// A table row's own button and one in a line of text are no Tab stops, and a row's has a little room round it,
 /// however a style's slot wires what it draws.
@@ -89,4 +89,22 @@ fn a_style_is_told_the_sizes_a_place_keeps() {
     assert!(pictures.len() > 8 && pictures == own_pictures, "{pictures:?}, {own_pictures:?}");
     assert!(chips.len() > 3 && chips == own_chips, "{chips:?}, {own_chips:?}");
     assert_eq!([small.len(), own_small.len()], [1, 1]);
+}
+
+/// The scrim covers the window, under its dialog, by the kit's own hand: a style only fills it.
+#[test]
+fn a_style_neednt_know_what_the_scrim_is_found_by() {
+    static PLAIN: Altered = Altered(|b| {
+        let scrim = |_: &Ui, _: &ScrimData| el().fill(Color::BLACK);
+        b.blocks.surface = Some(Surface { scrim: Rc::new(scrim), ..Surface::phantom() });
+    });
+    for style in [&PHANTOM as &'static dyn Style, &PLAIN] {
+        let rt = shown(main_window(scene(MAIN, "clash"), style));
+        let elements = rt.elements();
+        let at =
+            |key: &str| elements.iter().position(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}"));
+        let (scrim, dialog) = (at("modal-scrim"), at("clash-dialog"));
+        assert!(scrim < dialog, "{}: under it", style.id());
+        assert_eq!(elements[scrim].rect, [0.0, 0.0, 960.0, 600.0], "{}: over the window", style.id());
+    }
 }

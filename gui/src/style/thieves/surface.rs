@@ -19,7 +19,6 @@ use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_mute
 use super::shapes::{cover, inflate, moved, noise, turned};
 use super::slabs::{Content, Quad, ROOM, Recipe, slabs};
 use super::{button, fonts};
-use crate::ui::layer::SCRIM;
 use crate::ui::wiring::Flags;
 use crate::ui::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Tokens, Ui};
 
@@ -525,7 +524,7 @@ fn scrim(ui: &Ui, data: &ScrimData) -> El {
     let t = if ui.reduced_motion() {
         None
     } else {
-        let hatch = ui.local::<Hatch>(SCRIM);
+        let hatch = ui.local::<Hatch>(data.key);
         Some(hatch.borrow_mut().at(!ui.runs(), || ui.clock()))
     };
     let k = t.map_or(1.0, |t| ease_out(t / OPENS)) * (1.0 - ease_out(data.gone));
@@ -554,12 +553,7 @@ fn scrim(ui: &Ui, data: &ScrimData) -> El {
             lines.fold(shape, |shape, [a, b]| shape.segment(a, b, 2.0, LineCap::Butt, color))
         });
     }
-    el().key(SCRIM)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .a11y_hidden()
-        .children(drawn)
+    el().children(drawn)
         // The strips come with the first line in them: whole, not fading in.
         .instant_changes()
         .transition(Transition::none())

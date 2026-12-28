@@ -29,7 +29,6 @@ ALLOWED = {
     "gui/src/style/thieves/mod.rs": {"PHANTOM": "B10", "phantom": "B10"},
     "gui/src/style/thieves/progress.rs": {"proto": "A5"},
     "gui/src/style/thieves/speed.rs": {"phantom": "A6"},
-    "gui/src/style/thieves/surface.rs": {"SCRIM": "B11"},
     "gui/src/style/thieves/tabs.rs": {"Place": "B4"},
     "gui/src/style/thieves/warning.rs": {"phantom": "A6"},
     "gui/src/ui/backdrop.rs": {"phantom": "step 8"},
