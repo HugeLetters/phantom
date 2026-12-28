@@ -1,7 +1,7 @@
 //! What a style's lengths say (#1552): each is only the room it names. What the kit draws there, and how rows lie, a
 //! style says by itself.
 
-use rune::Runtime;
+use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::grounds::{main_window, settings_window};
 use super::settle;
@@ -106,5 +106,33 @@ fn a_cards_rows_lie_as_the_style_says() {
             let gaps = between(style, name, card);
             assert!(!gaps.is_empty() && gaps.iter().all(|g| (g - gap).abs() < 0.01), "{card}, {gap}: {gaps:?}");
         }
+    }
+}
+
+/// How far the details pane reaches past the list's place, in under the status bar, on its way out.
+fn under_the_bar(style: &'static dyn Style) -> f32 {
+    let mut rt = shown(main_window(scene(MAIN, "thieves-details"), style));
+    let foot = |rt: &Runtime<_>, key: &str| {
+        let at = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect;
+        at[1] + at[3]
+    };
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    let there = foot(&rt, "pane-slot");
+    rt.frame(1.0 / 120.0);
+    rt.frame(1.0 / 20.0);
+    rt.frame(1.0 / 120.0);
+    let list = |rt: &Runtime<_>| foot(rt, "list");
+    assert!(list(&rt) < there, "it's on its way");
+    foot(&rt, "pane-slot") - foot(&rt, "body")
+}
+
+/// The room over the status bar is only that: how far the pane goes in under the bar is its motion's to say.
+#[test]
+fn the_pane_goes_as_far_under_the_bar_as_its_motion_says() {
+    static ROOM: Altered = Altered(|b| b.spacing.foot = 10.0);
+    static UNDER: Altered = Altered(|b| b.pane_motion.under = 20.0);
+    for (style, under) in [(&PHANTOM as &'static dyn Style, 0.0), (&ROOM, 0.0), (&UNDER, 20.0)] {
+        let goes = under_the_bar(style);
+        assert!((goes - under).abs() < 0.6, "{goes}, not {under}");
     }
 }

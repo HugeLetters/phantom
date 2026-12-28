@@ -60,11 +60,13 @@ use crate::ui::{Backdrop, BlockOverrides, Ground, Grounds, Pace, Spring, Tokens}
 /// and need the rest.
 const CELL_PAD: f32 = 8.0;
 
-/// The details pane is slapped on: it lands a little past its place, leaning on its way; it goes without either.
+/// The details pane is slapped on: it lands a little past its place, leaning on its way; it goes without either. It
+/// comes from behind the status bar's torn top.
 const SLAP: PaneMotion = PaneMotion {
     enter: Pace::Spring(Spring { omega: 27.0, zeta: 0.78 }),
     leave: Pace::Spring(Spring { omega: 34.0, zeta: 1.0 }),
     lean: 0.045,
+    under: 26.0,
 };
 
 /// A torrent's row slams in from out of sight, too far at first, and slides back out: the approved design's times.

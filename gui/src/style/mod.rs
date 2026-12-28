@@ -133,6 +133,9 @@ pub struct PaneMotion {
     /// How far it's turned about its lower left corner while it's all the way down, in radians; it straightens as it
     /// comes up. 0 keeps it straight.
     pub lean: f32,
+    /// How far it reaches in under the status bar's top edge on its way, for a style whose edge there isn't straight.
+    /// 0: it's cut off right at the bar.
+    pub under: f32,
 }
 
 /// How a list's row comes as it's added and leaves as it's removed: it goes sideways, from the right and back there,

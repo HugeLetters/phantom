@@ -168,8 +168,6 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
             ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, why, &mut overlays);
         }
     }
-    // How far it reaches in under the status bar, whose top is torn.
-    let behind = if sp.foot > 0.0 { sp.foot + 16.0 } else { 0.0 };
     let chosen = s.torrents.iter().position(|t| s.table.cursor() == Some(t.id.to_string().as_str()));
     let (scrolled, room_for_rows) = (s.screen.scrolled, room - sp.table_header);
     // One out of sight is the table's to scroll to.
@@ -177,8 +175,8 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let keep = piece.as_ref().and(chosen).map(|i| (i + 1) as f32 * sp.row).filter(seen);
     let rows = pane_motion::Rows { scrolled, tall: s.torrents.len() as f32 * sp.row, room: room_for_rows, keep };
     s.screen.pane_shown.set(piece.is_some());
-    let motion = pane_motion::follow(ui, piece.as_ref().map(|(_, h)| *h), behind, rows, &s.screen.pushed);
-    let slot = pane_motion::slot(ui, piece, behind, &motion);
+    let motion = pane_motion::follow(ui, piece.as_ref().map(|(_, h)| *h), rows, &s.screen.pushed);
+    let slot = pane_motion::slot(ui, piece, &motion);
     // Not while the service is away: once it's back, the list begins anew.
     let on_their_way = connected.then(|| {
         let seen = if s.screen.list_height > 0.0 { s.screen.list_height - sp.table_header } else { room_for_rows };

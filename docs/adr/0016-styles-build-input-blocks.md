@@ -315,8 +315,9 @@ with no end asks it; one that answers the person and ends asks `ui.reduced_motio
 nor endless motion leaves it at its default.
 
 **The details pane's way in and out.** A style says it in values (`Built::pane_motion`: `enter` and `leave`, each a `Pace`, a
-time or a spring, and how far it `lean`s on the way); it doesn't draw it. Phantom's is 0.18 s both ways; Phantom Thieves' is a
-spring in, a stiffer one out, and a lean. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
+time or a spring, how far it `lean`s on the way, and how far it reaches
+`under` the status bar's edge); it doesn't draw it. Phantom's is 0.18 s both ways; Phantom Thieves' is a
+spring in, a stiffer one out, a lean, and 26 points under the bar's torn top. `gui/src/views/pane_motion.rs` moves the pane, the divider and the list's foot as one piece,
 through `Ui::moves`: the view is built as it sets off and once it has landed (`Moves::LANDS`), not on the way.
 
 **A torrent's row coming and going.** In values too (`Built::row_motion`): how far to the right it comes from, how long it takes in and

@@ -270,8 +270,10 @@ fn a_spring_and_a_timed_way_take_over_from_each_other() {
     }
     const SPRING: Pace = Pace::Spring(Spring { omega: 27.0, zeta: 0.78 });
     const TIMED: Pace = Pace::Timed(0.18);
-    static MIXED: [Mixed; 2] =
-        [Mixed(PaneMotion { enter: SPRING, leave: TIMED, lean: 0.0 }), Mixed(PaneMotion { enter: TIMED, leave: SPRING, lean: 0.0 })];
+    static MIXED: [Mixed; 2] = [
+        Mixed(PaneMotion { enter: SPRING, leave: TIMED, lean: 0.0, under: 0.0 }),
+        Mixed(PaneMotion { enter: TIMED, leave: SPRING, lean: 0.0, under: 0.0 }),
+    ];
     for style in &MIXED {
         let mut rt = window(style, 15);
         press(&mut rt, "rows/1");
