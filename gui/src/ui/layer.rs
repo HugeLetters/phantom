@@ -92,9 +92,9 @@ impl Ui {
     /// The scrim, which stays as it is from the first modal to the last.
     fn scrim(&self, data: &SurfaceData) -> Vec<El> {
         let surface = &self.blocks.surface;
-        let (place, window) = (data.place, data.window);
+        let (level, window) = (data.level, data.window);
         let draw = move |ui: &Ui, gone: f32| {
-            let scrim = (ui.blocks.surface.scrim)(ui, &ScrimData { key: SCRIM, place, window, gone });
+            let scrim = (ui.blocks.surface.scrim)(ui, &ScrimData { key: SCRIM, level, window, gone });
             vec![scrim.key(SCRIM).absolute(0.0, 0.0).w_full().h_full().a11y_hidden()]
         };
         let Some(takes) = surface.exit else { return draw(self, 0.0) };

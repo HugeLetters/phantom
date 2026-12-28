@@ -832,6 +832,12 @@ struct Pack {
     /// What each stub holds: the pieces of the person's file that still hashed as it was stubbed,
     /// copied in (the model's files share no piece, so nothing else is ever written into one).
     stub: [Held; FILES],
+    /// What the last poll of this run had of each file (the engine's `Polled::file_progress`): none is made while it's
+    /// checked or its destination is away ([`Pack::counts_as_polled`]).
+    polled: Option<[Held; FILES]>,
+    /// What its record says it had of each file, where its looks count none of it: missing files as its destination
+    /// came back, with no poll since the start.
+    recorded: Option<[Held; FILES]>,
     /// What the last check of each file found at its path, this run (rule 2, #974).
     last_read: [LastRead; FILES],
     /// The files its record places at their other path (#358).
@@ -1018,6 +1024,21 @@ impl Pack {
         was
     }
 
+    /// What the last poll had counts again, a file's whose stub went while its destination was away too: gone from its
+    /// path, that file is Missing files, though the torrent never had it there. The engine stays so, by decision (#1532).
+    fn counts_as_polled(&mut self, polled: [Held; FILES]) {
+        self.have = polled;
+        // Not of a check cut short: it's still checked in full.
+        self.unsaved |= std::mem::take(&mut self.had_unknown);
+    }
+
+    /// A start, and the first look once its destination is back, go by its record.
+    fn counts_as_recorded(&mut self) {
+        if let Some(recorded) = self.recorded.take() {
+            self.have = recorded;
+        }
+    }
+
     fn complete(&self) -> bool {
         (0..FILES).all(|f| self.off[f] || self.have[f] == Held::Whole)
     }
@@ -1081,6 +1102,7 @@ impl Pack {
         // Added again: every file closed until it's let run, and one it gets that isn't there is got
         // from nothing (#374).
         self.granted = [false; FILES];
+        self.recorded = None;
         self.cut_short = false;
         self.unsaved = false;
         // The person's check: one gone is got from nothing (#757).
@@ -1494,6 +1516,8 @@ impl Model {
                     cut_short: false,
                     stubbed: [false; FILES],
                     stub: [Held::No; FILES],
+                    polled: None,
+                    recorded: None,
                     last_read: [LastRead::Never; FILES],
                     placed: [false; FILES],
                 };
@@ -2891,6 +2915,7 @@ impl Model {
         let (disk, inodes) = (self.disk[pack], self.inodes[pack]);
         if let Some(p) = self.pack_torrent(pack) {
             p.unavailable = true;
+            p.counts_as_recorded();
             p.went_replaced = std::array::from_fn(|f| disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i, _) if i != inodes[f]));
             // Taken out of librqbit, which a partly deleted one isn't: it's stopped there.
             p.out |= !p.delete_failed();
@@ -2948,6 +2973,8 @@ impl Model {
                 if pieces_lost || p.unsaved || p.unchecked || p.differs_back(disk, inodes) {
                     p.check(disk, folder, inodes, held);
                 } else {
+                    // One still not its own went with nothing had of it: it's downloaded (rule 3).
+                    p.dont_match.clear();
                     p.resumes();
                     p.recheck(disk, inodes, stamps);
                 }
@@ -2956,6 +2983,11 @@ impl Model {
                 // Missing files or not its own: what was saved of its pieces goes (the engine forgets it).
                 if !p.missing.is_empty() || !p.dont_match.is_empty() {
                     p.unsaved = true;
+                    // Not added back, each later look goes by what the last poll had.
+                    match p.polled {
+                        Some(polled) => p.counts_as_polled(polled),
+                        None => p.recorded = Some(std::mem::replace(&mut p.have, [Held::No; FILES])),
+                    }
                 }
             }
         }
@@ -2967,6 +2999,8 @@ impl Model {
         for t in self.torrents.values_mut() {
             let Torrent::Pack(p) = t else { continue };
             p.uncounted.clear();
+            p.polled = None;
+            p.counts_as_recorded();
             p.last_read = [LastRead::Never; FILES];
             // What the person asked of a check isn't kept (#757).
             p.asked = false;
@@ -4037,7 +4071,9 @@ impl ReferenceStateMachine for EngineModel {
             Step::Put { pack, file, what } => {
                 !model.unavailable[*pack]
                     && (*what != OnDisk::Empty
-                        || model.pack_torrent_ref(*pack).is_none_or(|p| !p.have[*file].any() && p.noted[*file] == Note::None))
+                        || model.pack_torrent_ref(*pack).is_none_or(|p| {
+                            !p.have[*file].any() && p.recorded.is_none_or(|had| !had[*file].any()) && p.noted[*file] == Note::None
+                        }))
             }
             // Only a file the torrent's first piece is in is edited in place: the others have no piece to keep.
             Step::Edit { pack, file } => {
@@ -4285,6 +4321,15 @@ impl ReferenceStateMachine for EngineModel {
                         // The rollback's check runs while the service stops: it notes nothing, and each
                         // file keeps the note it had, so one no note named stays the person's (rule 10).
                         model.unnote_checked(&before);
+                    }
+                    // A quit saves what the last poll had, of one whose destination is away too; a crash doesn't.
+                    for t in model.torrents.values_mut() {
+                        if let Torrent::Pack(p) = t
+                            && p.unavailable
+                            && let Some(polled) = p.polled
+                        {
+                            p.counts_as_polled(polled);
+                        }
                     }
                     model.restart();
                     // Missing files, it isn't checked at the start: what the check the stop may have cut
@@ -4568,6 +4613,15 @@ impl ReferenceStateMachine for EngineModel {
         model.reopen(None);
         model.let_go_off_and_gone(None);
         model.open_files(disk_before);
+        for t in model.torrents.values_mut() {
+            if let Torrent::Pack(p) = t
+                && !p.unavailable
+                && !p.checking
+                && p.recorded.is_none()
+            {
+                p.polled = Some(p.have);
+            }
+        }
         // A folder its grant made, as it made a file in it, is another than any before (#212).
         for k in (0..PACKS).filter(|&k| model.folder[k] && !folders_mid[k]) {
             model.folder_ids[k] = model.made.other();
@@ -5184,7 +5238,7 @@ fn roomy_disks() -> super::space::Probe {
             name: "Disk".into(),
             free_bytes: 1 << 50,
         }),
-        allocated: files.iter().map(|f| (f.clone(), super::space::allocated(f))).collect(),
+        allocated: files.keys().map(|f| (f.clone(), super::space::allocated(f))).collect(),
     })
 }
 
@@ -11148,4 +11202,123 @@ fn an_off_file_gone_isnt_let_go_of_before_what_a_starts_check_found_is_read() {
         steps.push(PutBack { pack: 1, file: 2 });
         replay_with(&steps, |n, sut| sut.checks_end_at_once.set(n == crash));
     }
+}
+
+/// File 0 of torrent 0, running, set Off and edited by hand: its stub holds the piece that still matches.
+fn with_a_stub() -> Vec<Step> {
+    vec![
+        Step::Add { pack: Some(0), paused: false },
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Step::Edit { pack: 0, file: 0 },
+    ]
+}
+
+const NORMAL: Step = Step::SetPriority { id: 0, file: 0, priority: Priority::Normal };
+
+/// #1532, decided: an Off file set Normal while its drive is away, its stub dropped, then a quit: Missing files, though the
+/// torrent never had the file at its path. The quit writes back what the last poll had of the stub. Without the quit, or
+/// with a crash, it's downloaded.
+#[test]
+fn an_off_file_set_normal_while_away_is_missing_after_a_quit() {
+    use Step::*;
+    let (gone, delete, back) = (DestinationGone { pack: 0 }, DeleteFile { pack: 0, file: 0 }, DestinationBack { pack: 0 });
+    let with = |then: &[Step]| [&with_a_stub()[..], then].concat();
+    ends(&with(&[gone.clone(), NORMAL, delete.clone(), Restart, back.clone()]), &Status::MissingFiles);
+    // The issue's own steps (`cc 0690f5f3…`).
+    let at_once = Burst(vec![Ticked { at: 2, step: Box::new(Edit { pack: 0, file: 0 }) }, LastFirst(Box::new(gone.clone()))]);
+    let other_edited = Burst(vec![Edit { pack: 1, file: 0 }, Restart]);
+    ends(&[&with_a_stub()[..2], &[at_once, delete.clone(), NORMAL, other_edited, back.clone()]].concat(), &Status::MissingFiles);
+    // Deleted after the quit, or its priority set back by ⌘Z: the same.
+    ends(&with(&[gone.clone(), NORMAL, Restart, delete.clone(), back.clone()]), &Status::MissingFiles);
+    ends(&with(&[gone.clone(), delete.clone(), Undo, Restart, back.clone()]), &Status::MissingFiles);
+    ends(&with(&[gone.clone(), NORMAL, delete.clone(), back.clone()]), &Status::Downloading);
+    ends(&with(&[gone.clone(), NORMAL, delete.clone(), Kill, back.clone()]), &Status::Downloading);
+    // The drive back before the quit: nothing is written back.
+    ends(&with(&[gone.clone(), delete, NORMAL, back.clone(), Restart]), &Status::Downloading);
+    // The person's file still there is checked, as without the quit.
+    ends(&with(&[gone, NORMAL, Restart, back]), &Status::FilesDontMatch);
+}
+
+/// #1532 across more starts: what the quit wrote stays, but one polled in no run since the start writes nothing back.
+#[test]
+fn an_off_file_set_normal_while_away_is_missing_after_later_starts_too() {
+    use Step::*;
+    let (gone, delete, back) = (DestinationGone { pack: 0 }, DeleteFile { pack: 0, file: 0 }, DestinationBack { pack: 0 });
+    let with = |then: &[Step]| [&with_a_stub()[..], then].concat();
+    for again in [Restart, Kill] {
+        ends(&with(&[gone.clone(), NORMAL, delete.clone(), Restart, again.clone(), back.clone()]), &Status::MissingFiles);
+        ends(&with(&[gone.clone(), NORMAL, delete.clone(), Restart, back.clone(), again.clone()]), &Status::MissingFiles);
+        ends(&with(&[gone.clone(), again, NORMAL, delete.clone(), Restart, back.clone()]), &Status::Downloading);
+    }
+}
+
+/// #1532 with other files: only the one whose stub held something is missing. One a Move to Trash took left an empty stub.
+#[test]
+fn of_several_off_files_set_normal_while_away_those_their_stubs_had_are_missing_after_a_quit() {
+    use Step::*;
+    let off = SetPriority { id: 0, file: 1, priority: Priority::Off };
+    let normal = SetPriority { id: 0, file: 1, priority: Priority::Normal };
+    let delete = |file| DeleteFile { pack: 0, file };
+    let end = [NORMAL, normal.clone(), delete(0), delete(1), Restart, DestinationBack { pack: 0 }];
+    let away = [&[DestinationGone { pack: 0 }], &end[..]].concat();
+    // Both edited; the other gone; the other in the Trash.
+    for other in [vec![off.clone(), Edit { pack: 0, file: 1 }], vec![off, delete(1)], vec![TrashFiles { id: 0, files: vec![0, 1] }]] {
+        ends(&[&with_a_stub()[..], &other, &away].concat(), &Status::MissingFiles);
+    }
+    // Only the one in the Trash is set Normal.
+    let trashed = [TrashFiles { id: 0, files: vec![1] }, DestinationGone { pack: 0 }, normal, Restart, DestinationBack { pack: 0 }];
+    ends(&[&with_a_stub()[..], &trashed].concat(), &Status::Downloading);
+}
+
+/// #1532's count without a quit: the drive comes back with another file missing, so the torrent isn't added back, and the
+/// next look goes by what the last poll had of the stub. With no poll since the start, it goes by nothing, till the next.
+#[test]
+fn an_off_file_set_normal_while_away_is_missing_beside_another_that_is() {
+    use Step::*;
+    let (gone, delete, other) = (DestinationGone { pack: 0 }, DeleteFile { pack: 0, file: 0 }, DeleteFile { pack: 0, file: 1 });
+    let (back, put_back) = (DestinationBack { pack: 0 }, PutBack { pack: 0, file: 1 });
+    let with = |then: &[Step]| [&with_a_stub()[..], then].concat();
+    let both = with(&[gone.clone(), NORMAL, delete.clone(), other.clone(), back.clone()]);
+    // The other put back, it's still missing.
+    ends(&[&both[..], std::slice::from_ref(&put_back)].concat(), &Status::MissingFiles);
+    ends(&[&both[..], &[Kill, put_back]].concat(), &Status::MissingFiles);
+    // Deleted once the drive is back after the quit: missing from the next start on.
+    let later = with(&[gone, NORMAL, Restart, other, back, delete]);
+    ends(&later, &Status::MissingFiles);
+    ends(&[&later[..], &[Restart]].concat(), &Status::MissingFiles);
+}
+
+/// #1532 one step earlier: set Normal with the drive there, which goes during the check that follows. The quit writes back
+/// what was polled before the check. So it does for a file missing already, which the person's Check gets from nothing.
+#[test]
+fn a_file_whose_check_the_drive_cut_short_is_missing_after_a_quit() {
+    use Step::*;
+    let (delete, back) = (DeleteFile { pack: 0, file: 0 }, DestinationBack { pack: 0 });
+    let cut = |check: Step| [delete.clone(), HoldChecks, check, DestinationGone { pack: 0 }, ReleaseChecks];
+    for before in [[&with_a_stub()[..], &cut(NORMAL)].concat(), [&with_a_stub()[..1], &cut(Check(0))].concat()] {
+        ends(&[&before[..], &[Restart, back.clone()]].concat(), &Status::MissingFiles);
+        ends(&[&before[..], std::slice::from_ref(&back)].concat(), &Status::Downloading);
+        ends(&[&before[..], &[Kill, back.clone()]].concat(), &Status::Downloading);
+    }
+    // Nothing was had of one in the Trash: the check goes on in full.
+    let trashed = [TrashFiles { id: 0, files: vec![0] }, HoldChecks, NORMAL, DestinationGone { pack: 0 }, ReleaseChecks];
+    ends(&[&with_a_stub()[..1], &trashed, &[Restart, HoldChecks, back]].concat(), &Status::Checking);
+}
+
+/// #773: the person's file in the torrent's place, half of it the torrent's, deleted while its drive is away. Nothing else
+/// changed, so the torrent resumes with no check once the drive is back and downloads its own (rules 3 and 10). The model
+/// still took that file for one that doesn't match, and had the torrent checked as it went.
+#[test]
+fn a_persons_file_deleted_while_its_drive_is_away_leaves_nothing_to_check() {
+    use Step::*;
+    let (gone, delete, back) = (DestinationGone { pack: 0 }, DeleteFile { pack: 0, file: 0 }, DestinationBack { pack: 0 });
+    let add = Add { pack: Some(0), paused: false };
+    let end = [gone.clone(), delete.clone(), HoldChecks, back.clone()];
+    ends(&[&[Edit { pack: 0, file: 0 }, add.clone()], &end[..]].concat(), &Status::Downloading);
+    ends(&[&[add.clone(), Edit { pack: 0, file: 0 }, Check(0)], &end[..]].concat(), &Status::Downloading);
+    // As it was found.
+    let again = [Add { pack: Some(0), paused: true }, Edit { pack: 0, file: 0 }, Remove(0), add.clone()];
+    replay(&[&again[..], &end].concat());
+    // Still there, it's checked (rule 10).
+    ends(&[Edit { pack: 0, file: 0 }, add, gone, HoldChecks, back], &Status::Checking);
 }

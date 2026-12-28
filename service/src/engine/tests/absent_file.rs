@@ -241,7 +241,6 @@ async fn a_start_after_the_destination_went_waits_for_it_and_checks_nothing() {
     // Every start is put off, as by a file busy, until the test lets the next one run.
     engine.inspect(|a| a.hooks.busy_grants = u32::MAX).await;
     engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap();
-    let added = librqbit_torrent(&engine, id).await;
     // The let-go's add-back is over: librqbit holds it stopped, its start put off.
     let mut resumed = false;
     for _ in 0..2000 {
@@ -257,6 +256,7 @@ async fn a_start_after_the_destination_went_waits_for_it_and_checks_nothing() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert!(resumed, "the let-go's add-back is over in 10 s");
+    let added = librqbit_torrent(&engine, id).await;
     let (here, away) = (dir.join("downloads"), dir.join("away"));
     // On the actor, so its start runs before anything it hears of the destination going.
     engine

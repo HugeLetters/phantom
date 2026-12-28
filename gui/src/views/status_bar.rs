@@ -13,6 +13,7 @@
 use client::display::reach as display;
 use rune::{El, Tx, col, el, row};
 
+use super::sentences::{helped, muted_sentence, sentence_line, sentence_width};
 use super::speed;
 use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
@@ -37,14 +38,16 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
             let port = s.service_settings.as_ref().map(|settings| settings.listening_on);
             let words = ui.text(Role::Name, line);
             let width = words.width();
-            (words.build().key("reach").help(display::hover(cause, port)), width)
+            let why = display::hover(cause, port);
+            ui.tip_signs(&why);
+            (words.build().key("reach").help(why), width)
         }
         None => {
             let words = ui.text(Role::Name, said).tone(if tone == Tone::Error { Tone::Error } else { Tone::Normal });
             let width = words.width();
             let words = words.build().key("connection");
             let why = client::display::connection::connection_why(&s.connection);
-            (why.iter().fold(words, |words, why| ui.helped(words, why)), width)
+            (why.iter().fold(words, |words, why| helped(ui, words, why)), width)
         }
     };
     let down: u64 = s.torrents.iter().map(|t| t.download_bytes_per_sec).sum();
@@ -78,14 +81,18 @@ const CONNECTION_ROOM: f32 = 93.0;
 
 /// What a popover says: its mark, its `title`, and its list under it, whose paths get `room`.
 fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>, room: f32) -> El {
-    let text =
-        col().gap(ui.spacing().s2).grow(1.0).min_w(0.0).child(title).children(listing.map(|listing| ui.notice_listing(listing, room)));
+    let text = col()
+        .gap(ui.spacing().s2)
+        .grow(1.0)
+        .min_w(0.0)
+        .child(title)
+        .children(listing.map(|listing| super::notices::listing(ui, listing, room)));
     row().gap(ui.spacing().s4).items_start().w_full().child(ui.notice_mark(mark, tone).mt(2.0)).child(text)
 }
 
 /// How wide the bar's notice is: its line, as the bar shows it.
 fn notice_need(ui: &Ui, newest: &crate::notice::Notice, line_room: f32) -> f32 {
-    ui.notice_line_width(&newest.short, line_room) + MARK_ROOM
+    sentence_width(&newest.short, ui.tokens().ty.text_small, line_room) + MARK_ROOM
 }
 
 /// What the mark before a notice's words takes (16 pt and its gap), kept for a receipt too.
@@ -97,7 +104,8 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     let pill = s.bar.pill().map(|(count, worst)| (client::display::app::notices_count(count), tone_of(worst)));
     // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
     let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
-    let line = ui.notice_button("notice", &newest.short, line_room, mark, pill).on_press(crate::overlay::press_notices);
+    let words = sentence_line(ui, &newest.short, ui.tokens().ty.text_small, ui.tone_color(Tone::Normal), line_room);
+    let line = ui.notice_button("notice", words, mark, pill).on_press(crate::overlay::press_notices);
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Notices);
@@ -106,7 +114,7 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
             let n = &entry.notice;
             let buttons: Vec<_> =
                 n.actions.iter().filter(|a| offered(s, a)).map(|a| (a.title.clone(), a.hint.as_ref().and_then(|hint| hint(s)))).collect();
-            ui.notice_need(&n.short, n.more.as_ref(), &buttons)
+            super::notices::need(ui, n, &buttons)
         }),
         window,
     );
@@ -180,7 +188,7 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room
     let notice = &entry.notice;
     // × beside the notice's line, pinned outside the notice's own subtree: the focus on it stays
     // as the next notice shows.
-    let title = ui.notice_title(&notice.short, room - CROSS_ROOM).key("notice-line").pr(CROSS_ROOM);
+    let title = super::notices::title(ui, &notice.short, room - CROSS_ROOM).key("notice-line").pr(CROSS_ROOM);
     let (mark, mark_tone) = mark_of(notice);
     let card = card(ui, mark, mark_tone, title, notice.more.as_ref(), room);
     let actions: Vec<NoticeAction> = notice.actions.iter().filter(|a| offered(s, a)).cloned().collect();
@@ -236,7 +244,7 @@ fn buttons(s: &Phantom, ui: &Ui, actions: &[NoticeAction], id: crate::bar::machi
         })
         .collect();
     let row = row().key("notice-actions").w_full().gap(ui.spacing().s4).justify_end().children(buttons);
-    (Some(row), why_shown.map(|why| ui.muted_sentence(&why, room).key("notice-action-why")))
+    (Some(row), why_shown.map(|why| muted_sentence(ui, &why, room).key("notice-action-why")))
 }
 
 /// The color a notice's severity reads in: a receipt or an action's notice in the text's own,

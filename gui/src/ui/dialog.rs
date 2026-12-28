@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use rune::{El, KeyEvent, Tx, col, el, row};
 
-use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
+use super::surface::{Acts, Level, SurfaceData, SurfaceParts};
 use super::{Cut, Role, Ui};
 
 /// A dialog's buttons by role; [`Ui::dialog`] and [`Ui::over_sheet`] place them, so no dialog
@@ -71,8 +71,7 @@ impl Asks<'_> {
     fn surface(&self) -> SurfaceData<'_> {
         SurfaceData {
             key: self.key,
-            level: Level::Modal,
-            place: SurfacePlace::Dialog,
+            level: Level::Dialog,
             window: self.window,
             top: 0.0,
             width: None,

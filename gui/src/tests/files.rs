@@ -322,7 +322,7 @@ fn priority_is_greyed_with_its_tip_while_the_torrent_comes_back() {
     let entries = crate::views::file_menu::entries(&items, None, None);
     let [Entry::Disabled { label, why, .. }] = entries.as_slice() else { panic!("one greyed item, {}", entries.len()) };
     assert_eq!(label, "Priority");
-    assert_eq!(why.as_ref().map(|w| w.as_str()), Some("Coming back from an Undo"));
+    assert_eq!(why.as_ref().map(|w| w.shown.as_str()), Some("Coming back from an Undo"));
 }
 
 /// Sorted by Priority, the files go High, Normal, Low, Off; descending, the other way round.
@@ -845,7 +845,7 @@ fn the_file_list_has_no_ring_of_its_own_while_the_keys_move_its_selection() {
     assert!(rings.is_empty(), "rings drawn around more than a row: {rings:?}");
 }
 
-/// A path too long for the File column is shown as `Ui::path` shows one: cut in pairs of segments, its
+/// A path too long for the File column is shown as `paths::path` shows one: cut in pairs of segments, its
 /// first and last whole, the whole path on disk (below the torrent's folder) on hover, in
 /// the list's own font and row. Wide enough, it's whole, still with the whole path on hover (#1250).
 #[test]
@@ -872,7 +872,7 @@ fn a_long_path_in_the_files_list_is_cut_and_is_whole_on_hover() {
         rt.elements()
             .into_iter()
             .find(|e| e.key.as_deref() == Some("file-path") && e.path.contains("rows/0/"))
-            .expect("the path, by Ui::path")
+            .expect("the path, by paths::path")
     };
     for (w, cut) in [(640.0, true), (2400.0, false)] {
         rt.set_viewport((w, 600.0), 2.0);

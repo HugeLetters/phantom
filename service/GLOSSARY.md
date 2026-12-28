@@ -125,7 +125,7 @@ _Avoid_: look
 **Silent drive**:
 A drive (what's mounted where a destination is, or on the system's own disk the destination itself) that hasn't answered a stat or read
 within 2 s (#835). Each drive's stats and reads run on a thread of its own, and the actor waits at
-most that long for one; then it asks the drive nothing more, every question answered "silent" at
+most that long for one (it waits for none of a torrent's files being opened or granted, #1407); then it asks the drive nothing more, every question answered "silent" at
 once, until the stuck one returns. A size check holds what it last found meanwhile; silent for 10 s,
 its torrents' destination is unavailable (*Can't open the folder*). Nothing is written to it or
 started on it while it's silent. The start looks at each destination for only an eighth of that wait

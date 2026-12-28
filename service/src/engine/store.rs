@@ -130,7 +130,8 @@ pub struct Saved {
     /// Run or stop, as the user last said (or stopped at a seeding limit): kept whenever it changes.
     pub wants: Wants,
     /// What it did in its seeding round ([`lifecycle::seeding`]): librqbit forgets what it
-    /// uploaded at every stop. Kept at the regular size check and when the service stops.
+    /// uploaded at every stop. Kept at the regular size check (its time alone, once a minute) and when the
+    /// service stops.
     pub round: lifecycle::seeding::Round,
     /// What librqbit had of each file, by index, as its phase last changed, at the regular size check
     /// or as the service stopped:

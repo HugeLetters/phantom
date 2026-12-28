@@ -464,13 +464,42 @@ const LOOKED_AT: &[&str] = &[
     "settings-customize-picker",
 ];
 
+fn looked_at<W>(scenes: &'static [Scene<W>]) -> &'static [Scene<W>] {
+    let some = scenes.iter().filter(|(name, _)| name.contains("thieves") || LOOKED_AT.contains(name));
+    some.map(|(name, set)| (*name, *set)).collect::<Vec<_>>().leak()
+}
+
+/// The texts `rt` shows in Phantom's own face or one of its greys.
+fn phantoms<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
+    let ui = Ui::phantom(true);
+    let k = ui.tokens();
+    let greys = [k.c.text_weak, k.c.text_muted, k.c.text_faint];
+    let elements = rt.elements();
+    let shown = elements.iter().filter(|e| !e.exiting && e.text.as_deref().is_some_and(|t| !t.trim().is_empty()));
+    // The status bar's count, which has no look of the style yet.
+    let shown = shown.filter(|e| e.key.as_deref() != Some("notice-count-text"));
+    let own = |e: &&rune::ElementInfo| {
+        let style = e.text_style.as_ref().expect("a text's style");
+        style.family.as_deref().is_none_or(|family| family == "Inter") || e.text_color.is_some_and(|ink| greys.contains(&ink))
+    };
+    shown.filter(own).map(|e| format!("{:?}: {}", e.text.as_deref().unwrap_or_default(), tail(&e.path))).collect()
+}
+
+/// Every text is in the style's own faces and inks: a sentence straight on the window or on a plate too.
+#[test]
+fn no_text_is_in_phantoms_face_or_greys() {
+    let mut wrong = super::grounds::wrong_in(looked_at(crate::scenes::MAIN), main_window, &THIEVES, |scene, rt, wrong| {
+        wrong.extend(phantoms(rt).into_iter().map(|what| format!("{scene}: {what}")));
+    });
+    wrong.extend(super::grounds::wrong_in(looked_at(crate::scenes::SETTINGS), settings_window, &THIEVES, |scene, rt, wrong| {
+        wrong.extend(phantoms(rt).into_iter().map(|what| format!("{scene}: {what}")));
+    }));
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
+}
+
 /// Every text reads on what's drawn behind it, and none lies on the poster's red, its off-white or its stars.
 #[test]
 fn every_text_reads_on_what_is_behind_it() {
-    fn looked_at<W>(scenes: &'static [Scene<W>]) -> &'static [Scene<W>] {
-        let some = scenes.iter().filter(|(name, _)| name.contains("thieves") || LOOKED_AT.contains(name));
-        some.map(|(name, set)| (*name, *set)).collect::<Vec<_>>().leak()
-    }
     let (main, settings) = (looked_at(crate::scenes::MAIN), looked_at(crate::scenes::SETTINGS));
     let names: BTreeSet<_> = main.iter().map(|s| s.0).chain(settings.iter().map(|s| s.0)).collect();
     assert!(LOOKED_AT.iter().all(|name| names.contains(name)), "every scene named is there");
@@ -481,4 +510,33 @@ fn every_text_reads_on_what_is_behind_it() {
         wrong.extend(unread(rt).into_iter().map(|what| format!("{scene}: {what}")));
     }));
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
+}
+
+/// A plate is a panel's title's alone: a large name there has none, nor has one typed over.
+#[test]
+fn only_a_panels_title_lies_on_a_plate() {
+    type Shows = fn(&Ui) -> crate::ui::Text<'_>;
+    fn view((ui, text): &(Ui, Shows), _: &mut rune::Cx<(Ui, Shows)>) -> rune::El {
+        let text = text(&ui.on(Ground::Panel)).build().absolute(40.0, 20.0);
+        rune::el().key("root").w_full().h_full().fill(palette::black()).child(text)
+    }
+    let plated = |text: Shows| {
+        let mut rt = Runtime::new((ui(), text), view, (300.0, 60.0), rune::Env { system_dark: true, scale: 1.0 });
+        settle(&mut rt);
+        let image = rt.capture_subtree_pixels("root").expect("it draws on the CPU");
+        // Left of its first letter, at the middle of its line.
+        let at = (31 * image.size().0 as usize + 34) * 4;
+        image.rgba()[at] > 200
+    };
+    assert!(plated(|ui| ui.text(Role::Title, "Sintel")));
+    assert!(!plated(|ui| ui.text(Role::Title, "Sintel").plain()));
+    assert!(!plated(|ui| ui.text(Role::Name, "Sintel").large()));
+}
+
+/// Only a text that says it's small is set so: a quiet one on a float is as large as any.
+#[test]
+fn a_small_text_says_so() {
+    let raised = ui().on(Ground::Raised).into_owned();
+    let size = |text: crate::ui::Text| text.font().size;
+    assert_eq!([size(raised.text(Role::Detail, "a").quiet()), size(raised.text(Role::Detail, "a").small())], [13.0, 12.0]);
 }

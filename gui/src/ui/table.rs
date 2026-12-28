@@ -2,7 +2,6 @@
 //! [`Ui::table`], which draws it in the current look. Cells that need the look's colors come
 //! from here too.
 
-use client::display::Sentence;
 use rune::{Align, El, el, row};
 
 pub use rune_kit::{Cell, Table, TableColumn};
@@ -10,10 +9,7 @@ use rune_kit::{TableState, TableStyle};
 
 use super::backdrop::Backing;
 use super::warning::Warns;
-use super::{Button, Cut, Icon, Role, Text, Tone, Ui, note_words};
-
-/// How much of the toggle shows while it is disabled, as the kit's neutral button does.
-pub(super) const DISABLED: f32 = 0.5;
+use super::{Button, Cut, Icon, Role, Said, Text, Tone, Ui};
 
 /// The ids of the empty columns at a table's left and right ends ([`Ui::table`]): a screen's cell there is empty.
 pub const TABLE_ROOM: [&str; 2] = ["room-left", "room-right"];
@@ -36,6 +32,8 @@ impl Ui {
     /// the sort mark's place, beside the title and in its ink, its press, and what a screen reader hears. The mark
     /// itself is an icon of the look's ([`Icon::SortAscending`], [`Icon::SortDescending`]).
     ///
+    /// No column is narrower than its header ([`Ui::titled`]), as it's laid out or dragged.
+    ///
     /// Where the look leaves room past the list's edges or steps its rows, an empty column at each end
     /// ([`TABLE_ROOM`]) is that room, in the header and in every row, so both divide the same width.
     pub fn table<S: 'static>(&self, s: &S, state: &TableState, mut table: Table<S>, columns: impl IntoIterator<Item = TableColumn>) -> El {
@@ -44,10 +42,7 @@ impl Ui {
                 let title = self.text(Role::Column, column.title());
                 let sorted = state.sort().is_some_and(|(by, _)| by == column.id());
                 let title = if sorted { title } else { title.quiet() };
-                let title = title.in_cell().a11y_hidden();
-                // The mark goes after the title, which moves over the padding before it.
-                let over = sorted && column.alignment() == Align::End && self.blocks.text.whole_titles;
-                table = table.header_el(column.id(), if over { title.ml(-Self::SORT_MARK) } else { title });
+                table = table.header_el(column.id(), title.in_cell().a11y_hidden());
             }
             table = table.column(column);
         }
@@ -73,11 +68,12 @@ impl Ui {
         table.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden()
     }
 
-    /// A table's columns, with the empty one at each end where the look leaves room there.
+    /// A table's columns, each [`Ui::titled`], with the empty one at each end where the look leaves room there.
     fn with_ends(&self, columns: impl IntoIterator<Item = TableColumn>) -> impl Iterator<Item = TableColumn> {
         let [left, right] = self.table_ends();
         let end =
             |id: &str, width: f32| (width > 0.0).then(|| TableColumn::new(id, "").width(width).min(width).max(width).resizable(false));
+        let columns = columns.into_iter().map(|column| self.titled(column));
         end(TABLE_ROOM[0], left).into_iter().chain(columns).chain(end(TABLE_ROOM[1], right))
     }
 
@@ -111,7 +107,7 @@ impl Ui {
     }
 
     /// The kit's table style, with the look's row and header heights and cell padding.
-    pub(super) fn table_style(&self) -> TableStyle {
+    pub fn table_style(&self) -> TableStyle {
         let sp = &self.spacing;
         TableStyle { row_height: sp.row, header_height: sp.table_header, cell_pad: sp.cell_pad, ..TableStyle::from_kit(&self.k) }
     }
@@ -128,24 +124,24 @@ impl Ui {
 
     /// The room a header's sort mark takes beside its title.
     const SORT_MARK: f32 = 16.0;
-    /// The least between a title that makes room for its sort mark and the title before it.
-    const TITLE_GAP: f32 = 3.0;
 
     /// How wide a column's header is with its sort mark, padding included.
     pub fn header_width(&self, title: &str) -> f32 {
         self.text(Role::Column, title).width() + 2.0 * self.spacing.cell_pad + Self::SORT_MARK
     }
 
-    /// How wide `column` is until it's dragged: `own`, or what its title takes if that's more, with its sort mark where the
-    /// look keeps titles whole beside it ([`super::TextSlot::whole_titles`]). There, at the end of its column, a title
-    /// moves over the padding before it for the mark, its own and that of the column before ([`Ui::table`]), so there the mark takes only what the two don't have.
-    pub fn column_width(&self, column: &TableColumn, own: f32) -> f32 {
-        let over = match column.alignment() {
-            _ if !self.blocks.text.whole_titles => Self::SORT_MARK,
-            Align::End => (2.0 * self.spacing.cell_pad - Self::TITLE_GAP).min(Self::SORT_MARK),
-            _ => 0.0,
-        };
-        own.max((self.header_width(column.title()) - over).ceil())
+    /// `column`, no narrower than its header: its title in the look's letters, the cell's padding, and the sort mark if
+    /// it sorts. [`Ui::table`] does this to every column it draws; a screen that works out widths itself asks here
+    /// ([`TableColumn::clamp`]). A column whose content needs more says so with its own `min`.
+    pub fn titled(&self, column: TableColumn) -> TableColumn {
+        if column.title().is_empty() {
+            return column;
+        }
+        let mark = if column.is_sortable() { 0.0 } else { Self::SORT_MARK };
+        let header = (self.header_width(column.title()) - mark).ceil();
+        // Its `min` as it is: what nothing is clamped to.
+        let least = column.clamp(0.0).max(header);
+        column.min(least)
     }
 
     /// What a drag moves a column by, over its header cell: clear, tinted on hover and while its
@@ -176,15 +172,15 @@ impl Ui {
     /// hover tip. The icon rests muted, in full strength while `strong` (its row hovered or
     /// selected). It's a little under the row's height; the screen centres it in its cell, and gives
     /// it its press.
-    pub fn row_toggle(&self, key: impl Into<String>, pausing: bool, strong: bool, off: Option<&Sentence>) -> Button<'_> {
+    pub fn row_toggle(&self, key: impl Into<String>, pausing: bool, strong: bool, off: Option<&Said>) -> Button<'_> {
         let (icon, label) = if pausing { (Icon::PauseSolid, "Pause") } else { (Icon::ResumeSolid, "Resume") };
         let button = self.button(key, "").icon(icon).accessible(label).in_row().disabled(off.is_some());
         let button = if strong { button.ghost() } else { button.muted() };
         match off {
             None => button.on_part(move |part| part.help(label)),
             Some(why) => {
-                let (ui, why, shown) = (self.clone(), why.clone(), note_words(why));
-                button.on_part(move |part| ui.heard(part.help(shown.clone()), &shown, &why))
+                let why = why.clone();
+                button.on_part(move |part| why.heard(part.help(why.shown.clone())))
             }
         }
     }

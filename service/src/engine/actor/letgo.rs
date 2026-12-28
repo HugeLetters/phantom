@@ -149,7 +149,7 @@ impl Actor {
                     torrent.record.stubs.insert(i);
                     torrent.record.notes.remove(&i);
                     if let Some(stub) = read.as_ref().and_then(|r| r.stub.as_ref().map(|(_, made)| *made)) {
-                        notes::made(&mut torrent.record.notes, BTreeMap::from([(i, stub)]));
+                        torrent.record.notes.insert(i, notes::Note { file: stub, why: notes::Why::Made, kept: None });
                     }
                     stubbed.insert(i);
                 }

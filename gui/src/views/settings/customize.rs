@@ -185,9 +185,7 @@ fn swatch(
         let switch = (picker.gamut == Gamut::P3).then(|| {
             ui.space_switch(&format!("{control}-space"), picker.space, move |s: &mut SettingsWindow, space| customize::set_space(s, space))
         });
-        // With the switch the buttons are too wide to leave the field room: they take a row of their own.
-        let button_below = switch.is_some();
-        PopupParts { field, switch, button: buttons, button_below, lines: Vec::new(), most: Vec::new() }
+        PopupParts { field, switch, button: buttons, lines: Vec::new(), most: Vec::new() }
     };
     ui.color_popup(
         &control,

@@ -274,14 +274,15 @@ async fn a_longer_file_set_normal_isnt_given_to_librqbit_while_it_runs() {
         engine.inspect(move |a| a.torrents[&id].chosen_running).await
     };
     let off = set(Priority::Off).await;
-    let normal = set(Priority::Normal).await;
-    assert_eq!(normal, off + 1, "its own file is, as it runs");
+    set(Priority::Normal).await;
+    until_actor(&engine, "its own file is given, as it runs", move |a| a.torrents[&id].chosen_running == off + 1).await;
     let off = set(Priority::Off).await;
     let theirs = longer(&std::fs::read(file(dir, "b.bin")).unwrap());
     std::fs::write(file(dir, "b.bin"), &theirs).unwrap();
-    let longer = set(Priority::Normal).await;
-    assert_eq!(longer, off, "not given while it ran");
+    set(Priority::Normal).await;
     wait_for(&engine, id, Status::FilesDontMatch).await;
+    let longer = engine.inspect(move |a| a.torrents[&id].chosen_running).await;
+    assert_eq!(longer, off, "not given while it ran");
     // The way out: set Off, the rest runs.
     set(Priority::Off).await;
     wait_for(&engine, id, Status::Seeding).await;

@@ -133,32 +133,6 @@ pub struct Blocks {
 }
 
 impl Blocks {
-    /// Phantom's, its icons drawn by `icon`. Phantom's
-    /// blocks are the ones written in this module's siblings; its icons are its style's assets.
-    pub fn phantom(icon: fn(Icon) -> &'static rune::Icon) -> Blocks {
-        Blocks {
-            icons: Rc::new(icon),
-            button: Rc::new(super::button::phantom),
-            toggle: Rc::new(super::toggle::phantom),
-            either: None,
-            highlight: Rc::new(super::highlight::phantom),
-            field: Rc::new(super::text_field::phantom),
-            progress_bar: Rc::new(super::progress::phantom),
-            speed: Rc::new(super::speed::phantom),
-            status_dot: StatusDot::phantom_dot(),
-            warning_sign: Rc::new(super::warning::phantom),
-            tab_bar: Rc::new(super::tabs::phantom_tab_bar),
-            band: Rc::new(super::tabs::phantom_band),
-            surface: Surface::phantom(),
-            text: TextSlot::phantom(),
-            backdrop: Backdrop::phantom(),
-            divider: Rc::new(super::divider::phantom),
-            page_cut: None,
-            picture: Rc::new(super::picture::phantom),
-            keys: None,
-        }
-    }
-
     pub fn icon(&self, icon: Icon) -> &'static rune::Icon {
         (self.icons)(icon)
     }

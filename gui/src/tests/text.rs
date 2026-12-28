@@ -33,12 +33,8 @@ impl Style for CutOut {
         PHANTOM.settings()
     }
     fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
-        let text = TextSlot {
-            draw: Rc::new(draw),
-            measure: Rc::new(|ui, d, shown, wrap| lay(ui, d, shown, wrap).1),
-            plain: Rc::new(plain),
-            whole_titles: false,
-        };
+        let text =
+            TextSlot { draw: Rc::new(draw), measure: Rc::new(|ui, d, shown, wrap| lay(ui, d, shown, wrap).1), plain: Rc::new(plain) };
         let mut built = PHANTOM.build(settings, parent);
         built.blocks.text = text;
         built
@@ -58,7 +54,7 @@ struct Letter {
 const PAD: f32 = 2.0;
 
 fn plain(_: &Ui, d: &TextData) -> Plain {
-    let size = if d.size == TextSize::Large { 17.0 } else { 13.0 };
+    let size = if d.role == Role::Title || d.size == TextSize::Large { 17.0 } else { 13.0 };
     Plain { font: TextStyle::new(size, 700.0).family(Family::Named(fonts::ROUNDED)).lh(d.line.unwrap_or(19.0)), ink: Color::BLACK }
 }
 
@@ -240,6 +236,7 @@ fn a_styles_own_lettering_fits_the_main_window() {
         ("Text", "Panel"),
         ("Text", "Secondary"),
         ("Text", "Slip"),
+        ("Title", "Panel"),
         ("Title", "Secondary"),
         ("Value", "Chosen"),
         ("Value", "Panel"),
@@ -317,8 +314,8 @@ fn samples(ui: &Ui) -> Vec<Text<'_>> {
         ui.text(Role::Heading, "Icons"),
         ui.text(Role::Heading, "Icons").large(),
         ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM),
-        ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM).large(),
-        ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM).large().plain(),
+        ui.text(Role::Title, LONG).cut(Cut::Middle).room(ROOM),
+        ui.text(Role::Title, LONG).cut(Cut::Middle).room(ROOM).plain(),
         ui.text(Role::Name, "Sintel").line(24.0),
         ui.text(Role::Text, LONG).cut(Cut::End).room(ROOM),
         ui.text(Role::Detail, PATH).cut(Cut::Path).room(ROOM),
@@ -327,6 +324,7 @@ fn samples(ui: &Ui) -> Vec<Text<'_>> {
         ui.text(Role::Value, "1.1 MB/s").figures(),
         ui.text(Role::Value, "1.1 MB/s").column(),
         ui.text(Role::Status, "Seeding"),
+        ui.text(Role::Detail, PATH).cut(Cut::Path).room(ROOM).small(),
     ]
 }
 

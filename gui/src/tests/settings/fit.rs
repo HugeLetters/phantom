@@ -357,7 +357,13 @@ fn phantom_thieves_split_dropdowns_keep_to_their_columns_at_640() {
             d.wait(1.0);
             let hovered = line(&mut d, y + h / 2.0);
             d.settings.pointer_move(1.0, 1.0);
-            d.wait(1.0);
+            // Until the card is as it was: its text moves with the last of the swing back, which isn't the next one's hover.
+            let there = |line: &[u8]| line[card.start * 4..card.end * 4] == rest[card.start * 4..card.end * 4];
+            let back = (0..60).any(|_| {
+                d.wait(0.05);
+                there(&line(&mut d, y + h / 2.0))
+            });
+            assert!(back, "{key}: at rest again once the pointer is away");
             let differ = |i: &usize| rest[i * 4..][..4].iter().zip(&hovered[i * 4..][..4]).any(|(a, b)| a.abs_diff(*b) > 24);
             let from = card.clone().find(differ).expect("the hover shows") as f32 / 2.0;
             let to = card.clone().rev().find(differ).expect("the hover shows") as f32 / 2.0;
@@ -411,6 +417,65 @@ fn the_style_dropdown_starts_under_its_heading_at_640() {
                 assert_eq!(trigger.rect[0], of(&format!("halves-header-{heading}")).rect[0], "{at}: starts under its heading");
                 let value = elements.iter().find(|e| e.path.starts_with(&trigger.path) && e.key.as_deref() == Some("value"));
                 assert!(!value.expect("its value").text_cut, "{at}: whole");
+            }
+        }
+    }
+}
+
+/// With Phantom Thieves in both halves, each line of the theme's sheet and of Edit App icon lies on a black plate of
+/// its own across both halves, the sheet's grey between two, joined and split.
+#[test]
+fn phantom_thieves_lines_across_both_halves_lie_on_plates() {
+    use super::super::grounds::settings_window;
+    use crate::style::thieves::{THIEVES, palette};
+    crate::style::BEGUN_LISTED.set(true);
+    for name in ["thieves-settings-theme", "settings-customize"] {
+        let (_, set) = crate::scenes::SETTINGS.iter().find(|(scene, _)| *scene == name).expect("the scene");
+        let mut rt = settings_window(*set, &THIEVES);
+        // With its own settings, not Phantom's.
+        rt.update(|s, _| {
+            for half in Appearance::BOTH {
+                s.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(&THIEVES));
+            }
+        });
+        rt.set_viewport((640.0, 640.0), 2.0);
+        for split in [false, true] {
+            if split {
+                let toggles = ["edit-theme-split", "customize-tile-split"];
+                let Some((x, y)) = toggles.iter().find_map(|key| rt.find(key)) else { panic!("{name}: a Split") };
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.pointer_move(1.0, 1.0);
+            }
+            super::super::wait(&mut rt, 1.0);
+            let elements = rt.elements();
+            let card = elements.iter().position(|e| !e.exiting && e.key.as_deref() == Some("halves-card")).expect("the card");
+            let inside = |e: &&rune::ElementInfo| !e.exiting && e.path.starts_with(&elements[card].path);
+            let key = |e: &rune::ElementInfo| e.key.clone().unwrap_or_default();
+            let lefts = elements.iter().filter(inside).filter(|e| key(e).ends_with("-left"));
+            let mut lines: Vec<[f32; 4]> = lefts.map(|e| elements[e.parent.expect("its line")].rect).collect();
+            lines.sort_by(|a, b| a[1].total_cmp(&b[1]));
+            assert!(lines.len() >= 3, "{name}: {} lines", lines.len());
+            let shot = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+            let [x, _, w, _] = elements[card].rect;
+            // In the free room right of the label's start and left of its control, and near the right end.
+            let at = |x: f32, y: f32| {
+                let i = ((y * 2.0) as usize * shot.size().0 as usize + (x * 2.0) as usize) * 4;
+                [shot.rgba()[i], shot.rgba()[i + 1], shot.rgba()[i + 2]]
+            };
+            let bytes = |c: rune::Color| [c.r, c.g, c.b].map(|v| (crate::style::oklab::encode(v) * 255.0).round() as u8);
+            let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2);
+            for x in [x + 100.0, x + w / 2.0 - 4.0] {
+                for (i, [_, y, _, h]) in lines.iter().enumerate() {
+                    let inner = at(x, y + h - 6.0);
+                    assert!(near(inner, bytes(palette::black())), "{name}, split {split}: {inner:?} at {x} in line {i} of {lines:?}");
+                }
+                for (i, pair) in lines.windows(2).enumerate() {
+                    let (foot, next) = (pair[0][1] + pair[0][3], pair[1][1]);
+                    assert!(next - foot >= 4.0, "{name}, split {split}: {} between lines {i} and the next", next - foot);
+                    let between = at(x, (foot + next) / 2.0);
+                    assert!(near(between, bytes(palette::surface())), "{name}, split {split}: {between:?} after line {i} at {x}");
+                }
             }
         }
     }

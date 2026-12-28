@@ -3,20 +3,46 @@
 //! It's as wide as its text, up to a maximum, where rune-kit's `Popover` is never narrower than a
 //! dialog.
 
-use client::display::Sentence;
-use rune::{El, col, icon, row};
+use rune::{El, col, el, icon, row};
 use rune_kit::Placement;
 
 use std::rc::Rc;
 
 use super::float::{At, Beside, Close, Floating};
 use super::hover_tip::ROOM;
-use super::{Float, Ground, Icon, Role, Ui, note_words};
+use super::{Float, Ground, Icon, Role, Ui};
 
 /// How long the pointer rests on an [`explained`](Ui::explained) control before its tooltip shows.
 const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 /// The error icon of a [refusal](Ui::refusal), in points.
 const ICON: f32 = 14.0;
+
+/// Words with a longer form: `shown`, short, as they're drawn, and `whole`, which a screen reader hears. A plain
+/// string is both.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub shown: String,
+    pub whole: String,
+}
+
+impl Said {
+    /// `el`, which shows these words, heard whole.
+    pub(super) fn heard(&self, el: El) -> El {
+        if self.shown == self.whole { el } else { el.description(self.whole.clone()) }
+    }
+}
+
+impl From<String> for Said {
+    fn from(words: String) -> Said {
+        Said { shown: words.clone(), whole: words }
+    }
+}
+
+impl From<&str> for Said {
+    fn from(words: &str) -> Said {
+        words.to_owned().into()
+    }
+}
 
 impl Ui {
     /// How Rune draws every `.help` tooltip: in nothing, where the look draws its own in the box Rune gives it
@@ -81,11 +107,11 @@ impl Ui {
     /// A [`refusal`](Self::refusal) under the element keyed `anchor`, drawn earlier in
     /// `layer`, that takes no presses: it goes when its owner stops drawing it (a field's on the
     /// next keystroke).
-    pub fn tooltip_under(&self, key: &str, anchor: &str, message: impl Into<Sentence>, layer: &mut Vec<El>) {
+    pub fn tooltip_under(&self, key: &str, anchor: &str, message: impl Into<Said>, layer: &mut Vec<El>) {
         let message = message.into();
-        let shown = note_words(&message);
-        let body = |ui: &Ui| ui.heard(ui.refusal(key, &shown), &shown, &message);
+        let body = |ui: &Ui| ui.refusal(key, &message.shown);
         self.tip::<()>(key, anchor, Placement::BottomStart, Close::Itself, body, layer);
+        layer.push(self.heard_tip(key, anchor, Placement::BottomStart, &message));
     }
 
     /// `trigger`, which says what it does in a tooltip under it ([`tooltip_below`](Self::tooltip_below))
@@ -101,11 +127,17 @@ impl Ui {
     /// A tooltip of `message` centred under the element keyed `anchor`, drawn earlier in `layer`,
     /// that takes no presses: an [`explained`](Self::explained) control's, while the pointer rests
     /// on it.
-    pub fn tooltip_below(&self, key: &str, anchor: &str, message: impl Into<Sentence>, layer: &mut Vec<El>) {
+    pub fn tooltip_below(&self, key: &str, anchor: &str, message: impl Into<Said>, layer: &mut Vec<El>) {
         let message = message.into();
-        let shown = note_words(&message);
-        let body = |ui: &Ui| ui.heard(ui.tooltip(key, &shown), &shown, &message);
+        let body = |ui: &Ui| ui.tooltip(key, &message.shown);
         self.tip::<()>(key, anchor, Placement::Bottom, Close::Itself, body, layer);
+        layer.push(self.heard_tip(key, anchor, Placement::Bottom, &message));
+    }
+
+    /// What a screen reader gets of a tip that takes no pointer: such a tip is inert, and Rune tells of nothing inert.
+    fn heard_tip(&self, key: &str, anchor: &str, placement: Placement, message: &Said) -> El {
+        let heard = el().key(format!("{key}-heard")).size(1.0, 1.0).role("tooltip").label(message.whole.clone());
+        Beside::new(anchor, placement, 4.0).place(self, heard, false)
     }
 
     /// What a [refusal](Self::refusal_line) says in a note under what it's about: Add's, a refused name in

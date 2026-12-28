@@ -143,7 +143,8 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
   plates (the user, 2026-12-26). They lie on one black field 26 points further in, that comes out from behind the head's
   plate. Its sides lean as a plate's and step back at every row, so they're toothed; the rim runs round the outside
   only, and the list's grey line (`#333333`) lies between two rows. The head keeps its closed plate. Rows that are
-  equals (General, Network), cards of one row and the theme editor keep a plate each.
+  equals (General, Network), cards of one row and the theme editor keep a plate each. So do Edit App icon's. With the
+  theme in both halves a plate runs across them.
 - **Settings' tabs:** a black plate each, stepping up and down in one off-white edge, with no line between two.
   The one shown is red. On a panel (Files and Info) tabs have no plate and no line under them.
 - **Settings scrolled:** rows go under the tabs and are cut along a slanted edge that comes out of the tabs to both sides
@@ -205,6 +206,7 @@ What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the ap
   by up to 1.4, tilted 0.03 rad up to the right, over a hard black shadow 3 off. Black text; a refusal's error sign is
   the only thing red on it. Its words wrap at 340 points, a `.help`'s
   where the window ends; one wider than 400 lies flatter, so its end rises no more than 12.
+  - **Signs** in Phantom's own words (`▸`, `☀`, `☾`) are its icons, as in the rest of its sentences (#1597).
   - **Keys** a tooltip lists are the red chips of a [button's](#buttons) shortcut hint, a quarter larger (the user, 2026-12-27), 6 points after
     their line's words: the command palette's magnifier (a line per key) and Add file…, whose "(⇧⌘A)" they replace.
     A screen reader hears the words, the same as in Phantom.
@@ -565,6 +567,10 @@ Photo cards (desk, rounds 4 and 5 of the texts; `gui/src/style/thieves/picture.r
   opens with a small bounce and closes with none. Reduce Motion: it's apart, or whole, at once.
 - **In Settings:** the light one and the dark one at 0.92, leaning toward each other (10 and 7.5 degrees), each with a small paper tag
   over its lower right corner, ☀ on paper and ☾ on black. The row grows to hold them. One icon in both has no tag.
+- **Add image…:** the list's last tile is a card with no photo (the user, 2026-12-28): the frame and its shadow, the
+  sheet's grey showing through, and an off-white plus with a shadow of its own. Under the pointer or with the keyboard
+  the plus turns a quarter with a small bounce and grows from 25 points to 29; it goes back with none. Reduce Motion:
+  at once. No press of its own, and no red. The words are plain letters at 14.5, as tall as the icons' names.
 
 ### The Phantom ghost on Follow theme
 

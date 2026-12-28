@@ -69,6 +69,10 @@ pub(in crate::engine) struct Hooks {
     /// Every slice of a grant answers late, for a test: its answer comes as a message, as from a drive slower
     /// than the actor waits ([`Actor::grant`]).
     pub(in crate::engine) late_grants: bool,
+    /// Run between the drive's answer a step on a torrent's files starts on and the end of the torrent's grant.
+    pub(in crate::engine) before_grant_over: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Run once a Remove or a Delete has polled its torrent.
+    pub(in crate::engine) after_leaving_poll: Option<Arc<dyn Fn() + Send + Sync>>,
     /// A test's fault: the next let-go fails to put back the pieces it kept aside.
     pub(in crate::engine) fail_letting_go: bool,
     /// A test's gate on noting what a check read: while it's held, a check librqbit ended isn't noted,

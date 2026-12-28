@@ -57,6 +57,22 @@ pub struct Identity {
     pub birth: Option<SystemTime>,
 }
 
+/// A file Phantom made, or changed as it granted it, as it left it: read off the file it has open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Made {
+    pub file: Identity,
+    pub kept: Kept,
+}
+
+impl Made {
+    /// The file open as `file`, on a file system whose times tick by `tick`; none known, its time isn't kept.
+    pub fn of(file: &std::fs::File, tick: Option<Duration>) -> Option<Self> {
+        let meta = fs::opened(file).ok()?;
+        let stamp = Stamp { inode: meta.ino(), len: meta.len(), modified: meta.modified().ok().filter(|_| tick.is_some()) };
+        Some(Self { file: Identity::of(&meta), kept: seen(&stamp, SystemTime::now(), tick.unwrap_or_default()) })
+    }
+}
+
 /// Why a file is the torrent's.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
@@ -246,14 +262,17 @@ pub fn checked(notes: &mut BTreeMap<usize, Note>, read: &BTreeMap<usize, Identit
 }
 
 /// `notes` with the files Phantom made, or changed as it granted them, `made` (by index), noted Made: one a
-/// check read too, but not one the person chose, which stays Chosen. One noted already keeps the size it had, its time
-/// unsettled, until it's looked at ([`refresh`]).
-pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Identity>) {
-    for (i, file) in made {
+/// check read too, but not one the person chose, which stays Chosen. Each keeps the size and time it was left with; one
+/// shorter than it was is as someone else left it, as in [`refresh`].
+pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Made>) {
+    for (i, Made { file, kept }) in made {
         let was = notes.get(&i).filter(|n| n.file.is(&file));
-        let why = if was.is_some_and(|n| n.why == Why::Chosen) { Why::Chosen } else { Why::Made };
-        let kept = was.and_then(|n| n.kept).map(|k| Kept { modified: None, ..k });
-        notes.insert(i, Note { file, why, kept });
+        let why = match was {
+            Some(Note { kept: Some(was), .. }) if kept.len < was.len => Why::Matched,
+            Some(Note { why: Why::Chosen, .. }) => Why::Chosen,
+            Some(_) | None => Why::Made,
+        };
+        notes.insert(i, Note { file, why, kept: Some(kept) });
     }
 }
 
