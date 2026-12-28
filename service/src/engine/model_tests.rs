@@ -6556,6 +6556,17 @@ fn an_off_file_edited_at_once_with_a_remove_is_read_after_its_undo() {
     ]);
 }
 
+/// #1604, rule 6: a file the torrent has whole, set Off, edited, and set Normal again at once, before Phantom has read it. It's
+/// read first, so the edit is told at once and nothing of it is offered as the torrent's.
+#[test]
+fn a_file_edited_while_off_is_told_as_its_set_normal_again_at_once() {
+    use Step::*;
+    let off = SetPriority { id: 0, file: 0, priority: Priority::Off };
+    let normal = SetPriority { id: 0, file: 0, priority: Priority::Normal };
+    let at_once = AtOnce(vec![Edit { pack: 0, file: 0 }, normal]);
+    ends(&[Add { pack: Some(0), paused: false }, off, at_once], &Status::FilesDontMatch);
+}
+
 /// A Resume or a Move at once after an edit of a file set Off, beside a file replaced by hand (#1414,
 /// `5c24fa9f`): it waits for the edited file's read and its let-go (rule 6), which adds the torrent back to a
 /// check, not for that check. Checking, a Resume is taken and a Move refused; the check then stops the torrent
@@ -11137,15 +11148,4 @@ fn an_off_file_gone_isnt_let_go_of_before_what_a_starts_check_found_is_read() {
         steps.push(PutBack { pack: 1, file: 2 });
         replay_with(&steps, |n, sut| sut.checks_end_at_once.set(n == crash));
     }
-}
-
-/// #1604, rule 6: a file the torrent has whole, set Off, edited, and set Normal again at once, before Phantom has read it. It's
-/// read first, so the edit is told at once and nothing of it is offered as the torrent's.
-#[test]
-fn a_file_edited_while_off_is_told_as_its_set_normal_again_at_once() {
-    use Step::*;
-    let off = SetPriority { id: 0, file: 0, priority: Priority::Off };
-    let normal = SetPriority { id: 0, file: 0, priority: Priority::Normal };
-    let at_once = AtOnce(vec![Edit { pack: 0, file: 0 }, normal]);
-    ends(&[Add { pack: Some(0), paused: false }, off, at_once], &Status::FilesDontMatch);
 }
