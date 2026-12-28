@@ -1,12 +1,12 @@
 //! The warning sign, part of the kit's Mark ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 9): what says
 //! that something needs a look. The look's slot ([`DrawWarningSign`]) draws every one from what it's the sign of,
-//! its size, and the ground it's on ([`Ui::ground`]). [`phantom`] is Phantom's own.
+//! its size, and the ground it's on ([`Ui::ground`]).
 
 use std::rc::Rc;
 
-use rune::{El, icon};
+use rune::El;
 
-use super::{Icon, Tone, Ui};
+use super::Ui;
 
 /// What a warning sign is the sign of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,12 +33,7 @@ pub type DrawWarningSign = Rc<dyn Fn(&Ui, &WarningData) -> El>;
 
 impl Ui {
     /// The warning sign of `warns`, `size` points wide and tall.
-    pub(crate) fn warning_sign(&self, key: &str, warns: Warns, size: f32) -> El {
+    pub fn warning_sign(&self, key: &str, warns: Warns, size: f32) -> El {
         (self.blocks.warning_sign)(self, &WarningData { key, warns, size })
     }
-}
-
-/// Phantom's: the look's icon in its warning color.
-pub fn phantom(ui: &Ui, d: &WarningData) -> El {
-    icon(ui.icon(Icon::Warning), d.size).color(ui.tone_color(Tone::Warning)).key(d.key.to_owned())
 }

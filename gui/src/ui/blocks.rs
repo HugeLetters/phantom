@@ -1,6 +1,7 @@
-//! The building blocks a style can draw itself ([ADR 0004]): [`BlockOverrides`] is what one
-//! style draws, [`Blocks`] every block resolved, each whole from the first style along
-//! style → parent → Phantom that draws it ([`Blocks::over`]). Each icon is a block of its own.
+//! The building blocks a style can draw itself ([ADR 0004]): [`Blocks`] has a slot for every one. A style
+//! starts from its parent's ([`crate::style::Parent`]) and puts its own in place, each whole. A slot
+//! that draws some of its cases as its parent does keeps the parent's slot and calls it, with the same [`Ui`]:
+//! what that one draws with, tokens, texts and icons, is this look's.
 //!
 //! A slot is a closure the style builds from its style half's settings, so a block draws with
 //! whatever the style resolved for that look (a setting, fonts it loaded, a texture it cached),
@@ -56,7 +57,6 @@
 
 use std::rc::Rc;
 
-use machine::Every;
 use rune::El;
 
 use super::backdrop::Backdrop;
@@ -101,37 +101,13 @@ pub type TabBar = Rc<dyn Fn(&Ui, &TabsData, Option<El>, &TabsWiring) -> El>;
 /// Draws what goes in the band's free room on one side (a logo), which stays a place to
 /// drag the window by.
 pub type Band = Rc<dyn Fn(&Ui, BandSide) -> El>;
-/// The icons a style draws: `None` for one it leaves to its parent.
-pub type Icons = Rc<dyn Fn(Icon) -> Option<&'static rune::Icon>>;
-
-/// What one style draws itself; `None` is its parent's.
-#[derive(Clone, Default)]
-pub struct BlockOverrides {
-    pub icons: Option<Icons>,
-    pub button: Option<Button>,
-    pub toggle: Option<Toggle>,
-    pub either: Option<EitherSlot>,
-    pub highlight: Option<Highlight>,
-    pub field: Option<Field>,
-    pub progress_bar: Option<ProgressBar>,
-    pub speed: Option<DrawSpeed>,
-    pub status_dot: Option<StatusDot>,
-    pub warning_sign: Option<DrawWarningSign>,
-    pub tab_bar: Option<TabBar>,
-    pub band: Option<Band>,
-    pub surface: Option<Surface>,
-    pub text: Option<TextSlot>,
-    pub backdrop: Option<Backdrop>,
-    pub divider: Option<Divider>,
-    pub page_cut: Option<PageCut>,
-    pub picture: Option<Picture>,
-    pub keys: Option<DrawKeys>,
-}
+/// How each icon is drawn.
+pub type Icons = Rc<dyn Fn(Icon) -> &'static rune::Icon>;
 
 /// Every block, as a look draws it.
 #[derive(Clone)]
 pub struct Blocks {
-    pub icons: Vec<(Icon, &'static rune::Icon)>,
+    pub icons: Icons,
     pub button: Button,
     pub toggle: Toggle,
     /// A choice of two short values drawn as one control; `None`: as every other segmented choice,
@@ -157,63 +133,7 @@ pub struct Blocks {
 }
 
 impl Blocks {
-    /// The blocks every chain ends at: Phantom's, complete, its icons drawn by `icon`. Phantom's
-    /// blocks are the ones written in this module's siblings; its icons are its style's assets.
-    pub fn phantom(icon: fn(Icon) -> &'static rune::Icon) -> Blocks {
-        Blocks {
-            icons: Icon::every().into_iter().map(|i| (i, icon(i))).collect(),
-            button: Rc::new(super::button::phantom),
-            toggle: Rc::new(super::toggle::phantom),
-            either: None,
-            highlight: Rc::new(super::highlight::phantom),
-            field: Rc::new(super::text_field::phantom),
-            progress_bar: Rc::new(super::progress::phantom),
-            speed: Rc::new(super::speed::phantom),
-            status_dot: StatusDot::phantom_dot(),
-            warning_sign: Rc::new(super::warning::phantom),
-            tab_bar: Rc::new(super::tabs::phantom_tab_bar),
-            band: Rc::new(super::tabs::phantom_band),
-            surface: Surface::phantom(),
-            text: TextSlot::phantom(),
-            backdrop: Backdrop::phantom(),
-            divider: Rc::new(super::divider::phantom),
-            page_cut: None,
-            picture: Rc::new(super::picture::phantom),
-            keys: None,
-        }
-    }
-
-    /// These blocks with what `style` draws over them, each block whole.
-    pub fn over(mut self, style: &BlockOverrides) -> Blocks {
-        if let Some(icons) = &style.icons {
-            for (icon, drawing) in &mut self.icons {
-                *drawing = icons(*icon).unwrap_or(*drawing);
-            }
-        }
-        Blocks {
-            icons: self.icons,
-            button: style.button.clone().unwrap_or(self.button),
-            toggle: style.toggle.clone().unwrap_or(self.toggle),
-            either: style.either.clone().or(self.either),
-            highlight: style.highlight.clone().unwrap_or(self.highlight),
-            field: style.field.clone().unwrap_or(self.field),
-            progress_bar: style.progress_bar.clone().unwrap_or(self.progress_bar),
-            speed: style.speed.clone().unwrap_or(self.speed),
-            status_dot: style.status_dot.clone().unwrap_or(self.status_dot),
-            warning_sign: style.warning_sign.clone().unwrap_or(self.warning_sign),
-            tab_bar: style.tab_bar.clone().unwrap_or(self.tab_bar),
-            band: style.band.clone().unwrap_or(self.band),
-            surface: style.surface.clone().unwrap_or(self.surface),
-            text: style.text.clone().unwrap_or(self.text),
-            backdrop: style.backdrop.clone().unwrap_or(self.backdrop),
-            divider: style.divider.clone().unwrap_or(self.divider),
-            page_cut: style.page_cut.clone().or(self.page_cut),
-            picture: style.picture.clone().unwrap_or(self.picture),
-            keys: style.keys.clone().or(self.keys),
-        }
-    }
-
     pub fn icon(&self, icon: Icon) -> &'static rune::Icon {
-        self.icons.iter().find(|(i, _)| *i == icon).map(|(_, d)| *d).expect("every icon is drawn")
+        (self.icons)(icon)
     }
 }

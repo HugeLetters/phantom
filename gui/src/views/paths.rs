@@ -1,84 +1,83 @@
-//! A path shown as a value: [`Ui::path`], and the line that takes its place when it can't be reached.
+//! A path shown as a value: [`path`], and the line that takes its place when it can't be reached.
 
 use std::path::{Component, Path, PathBuf};
 
 use client::display::{Piece, Sentence};
 use rune::{El, icon, row};
 
-use super::warning::Warns;
-use super::{Cut, Icon, Role, Tone, Ui};
+use super::sentences::sentence_line;
+use crate::ui::{Cut, Icon, Role, Tone, Ui, Warns};
 
 /// How big the icon before a path is.
 const ICON: f32 = 14.0;
 
-impl Ui {
-    /// `path`, the one way the app shows a path as a value: small, muted, regular weight, on one
-    /// line, cut in pairs of segments from the outside in ([`shorten_path`](super::text::shorten_path)), the whole
-    /// path on hover. The text is keyed `key`, its line `{key}-line` (its width is `room`
-    /// as laid out last, `None` before the first layout), the icon `{key}-icon`.
-    ///
-    /// The block writes where the path is: the home folder as `~` (`~\\` on
-    /// Windows), and a volume of the person's (`/Volumes/<Name>`, `/media/<me>/<Name>`,
-    /// `/run/media/<me>/<Name>`) as its name after a drive glyph, keyed `{key}-drive`.
-    ///
-    /// `changeable`: the path is a value a person can change (Settings' default folder), so a
-    /// folder icon marks it; a path in a list or a notice has none.
-    ///
-    /// [`path_of`](Self::path_of) shows one where its place sets the size, or shows less of it.
-    pub fn path(&self, key: &str, path: &Path, room: Option<f32>, changeable: bool) -> El {
-        let shown = self.path_of(key, path);
-        let shown = if changeable { shown.changeable() } else { shown };
-        match room {
-            Some(room) => shown.room(room),
-            None => shown,
-        }
-        .build()
+/// `path`, the one way the app shows a path as a value: small, muted, regular weight, on one
+/// line, cut in pairs of segments from the outside in ([`shorten_path`](crate::ui::shorten_path)), the whole
+/// path on hover. The text is keyed `key`, its line `{key}-line` (its width is `room`
+/// as laid out last, `None` before the first layout), the icon `{key}-icon`.
+///
+/// The block writes where the path is: the home folder as `~` (`~\\` on
+/// Windows), and a volume of the person's (`/Volumes/<Name>`, `/media/<me>/<Name>`,
+/// `/run/media/<me>/<Name>`) as its name after a drive glyph, keyed `{key}-drive`.
+///
+/// `changeable`: the path is a value a person can change (Settings' default folder), so a
+/// folder icon marks it; a path in a list or a notice has none.
+///
+/// [`path_of`] shows one where its place sets the size, or shows less of it.
+pub fn path(ui: &Ui, key: &str, path: &Path, room: Option<f32>, changeable: bool) -> El {
+    let shown = path_of(ui, key, path);
+    let shown = if changeable { shown.changeable() } else { shown };
+    match room {
+        Some(room) => shown.room(room),
+        None => shown,
     }
-
-    /// [`Ui::path`] as a builder, for a path shown as its place shows text: in a table's cells, or
-    /// below a folder the place already names.
-    pub fn path_of<'a>(&'a self, key: &str, path: &'a Path) -> PathView<'a> {
-        PathView { ui: self, key: key.to_owned(), path, whole: None, room: None, changeable: false, cell: false, note: None }
-    }
-    /// The line of a path that can't be reached, in its place and as tall as it: the warning icon
-    /// and `why`, on one line in `room` (its width as laid out last): the paths `why` names each have
-    /// their own hover while they're cut; when it names none, `path` is on the line's. A row with a path
-    /// never grows when its folder goes.
-    pub fn path_unreachable(&self, key: &str, why: &Sentence, path: &Path, room: Option<f32>) -> El {
-        let ink = self.tone_color(Tone::Warning);
-        let room = room.map_or(f32::INFINITY, |room| room - ICON - self.spacing.s3);
-        let words = self.sentence_line(why, self.k.ty.text_small, ink, room).key(key.to_owned());
-        let names_one = why.pieces().iter().any(|piece| matches!(piece, Piece::Path(_)));
-        let words = if names_one { words } else { words.help(path.display().to_string()) };
-        let sign = self.warning_sign(&format!("{key}-icon"), Warns::Line, ICON);
-        self.path_line(key, Some(sign), words)
-    }
-
-    /// The line of a link, as tall as a path's and in its look, cut in its middle to `room`; whole on hover while it's cut.
-    pub fn link(&self, key: &str, link: &str, room: f32) -> El {
-        let words = self.text(Role::Detail, link).cut(Cut::Middle).room(room).whole_on_hover().build();
-        self.path_line(key, None, words.key(key.to_owned()))
-    }
-
-    /// The line of a path that isn't set, as tall as one that is: `what`, muted, no icon.
-    pub fn path_none(&self, key: &str, what: &str) -> El {
-        self.path_line(key, None, self.text(Role::Detail, what).cut(Cut::End).build().key(key.to_owned()))
-    }
-
-    /// A `mark` (if any) and `words`, one line as tall as the others of its kind.
-    fn path_line(&self, key: &str, mark: Option<El>, words: El) -> El {
-        self.path_line_in(key, Role::Detail, mark, words)
-    }
-
-    /// [`path_line`](Self::path_line) for words set as `role`.
-    fn path_line_in(&self, key: &str, role: Role, mark: Option<El>, words: El) -> El {
-        let height = self.text(role, "Ag").height().max(ICON);
-        let line = row().key(format!("{key}-line")).w_full().h(height).gap(self.spacing.s3).center_y();
-        line.children(mark).child(words.min_w(0.0).shrink())
-    }
+    .build()
 }
 
-/// A path to show, as [`Ui::path`] shows one: [`Ui::path_of`]'s builder.
+/// [`path`] as a builder, for a path shown as its place shows text: in a table's cells, or
+/// below a folder the place already names.
+pub fn path_of<'a>(ui: &'a Ui, key: &str, path: &'a Path) -> PathView<'a> {
+    PathView { ui, key: key.to_owned(), path, whole: None, room: None, changeable: false, cell: false, note: None }
+}
+
+/// The line of a path that can't be reached, in its place and as tall as it: the warning icon
+/// and `why`, on one line in `room` (its width as laid out last): the paths `why` names each have
+/// their own hover while they're cut; when it names none, `path` is on the line's. A row with a path
+/// never grows when its folder goes.
+pub fn path_unreachable(ui: &Ui, key: &str, why: &Sentence, path: &Path, room: Option<f32>) -> El {
+    let ink = ui.tone_color(Tone::Warning);
+    let room = room.map_or(f32::INFINITY, |room| room - ICON - ui.spacing().s3);
+    let words = sentence_line(ui, why, ui.tokens().ty.text_small, ink, room).key(key.to_owned());
+    let names_one = why.pieces().iter().any(|piece| matches!(piece, Piece::Path(_)));
+    let words = if names_one { words } else { words.help(path.display().to_string()) };
+    let sign = ui.warning_sign(&format!("{key}-icon"), Warns::Line, ICON);
+    path_line(ui, key, Some(sign), words)
+}
+
+/// The line of a link, as tall as a path's and in its look, cut in its middle to `room`; whole on hover while it's cut.
+pub fn link(ui: &Ui, key: &str, link: &str, room: f32) -> El {
+    let words = ui.text(Role::Detail, link).cut(Cut::Middle).room(room).whole_on_hover().build();
+    path_line(ui, key, None, words.key(key.to_owned()))
+}
+
+/// The line of a path that isn't set, as tall as one that is: `what`, muted, no icon.
+pub fn path_none(ui: &Ui, key: &str, what: &str) -> El {
+    path_line(ui, key, None, ui.text(Role::Detail, what).cut(Cut::End).build().key(key.to_owned()))
+}
+
+/// A `mark` (if any) and `words`, one line as tall as the others of its kind.
+fn path_line(ui: &Ui, key: &str, mark: Option<El>, words: El) -> El {
+    path_line_in(ui, key, Role::Detail, mark, words)
+}
+
+/// [`path_line`] for words set as `role`.
+fn path_line_in(ui: &Ui, key: &str, role: Role, mark: Option<El>, words: El) -> El {
+    let height = ui.text(role, "Ag").height().max(ICON);
+    let line = row().key(format!("{key}-line")).w_full().h(height).gap(ui.spacing().s3).center_y();
+    line.children(mark).child(words.min_w(0.0).shrink())
+}
+
+/// A path to show, as [`path`] shows one: [`path_of`]'s builder.
 pub struct PathView<'a> {
     ui: &'a Ui,
     key: String,
@@ -128,7 +127,7 @@ impl PathView<'_> {
         let whole = self.whole.as_deref().unwrap_or(self.path).display().to_string();
         let Shown { text: shown, drive } = shown(self.path, home.as_deref(), &crate::platform::volumes());
         let role = if self.cell { Role::Text } else { Role::Detail };
-        let icons = usize::from(self.changeable) as f32 * (ICON + ui.spacing.s3) + usize::from(drive) as f32 * (ICON + ui.spacing.s2);
+        let icons = usize::from(self.changeable) as f32 * (ICON + ui.spacing().s3) + usize::from(drive) as f32 * (ICON + ui.spacing().s2);
         let words = ui.text(role, &shown).cut(Cut::Path).room(self.room.map(|room| room - icons));
         let ink = words.ink();
         let words = match self.note {
@@ -141,7 +140,7 @@ impl PathView<'_> {
         // A volume: its drive glyph before its name, as the folder icon is before the path.
         let words = match drive {
             true => row()
-                .gap(ui.spacing.s2)
+                .gap(ui.spacing().s2)
                 .center_y()
                 .min_w(0.0)
                 .shrink()
@@ -149,9 +148,9 @@ impl PathView<'_> {
                 .child(words.min_w(0.0).shrink()),
             false => words,
         };
-        let folder = || icon(ui.icon(Icon::Folder), ICON).color(ui.k.c.text_muted).key(format!("{}-icon", self.key));
+        let folder = || icon(ui.icon(Icon::Folder), ICON).color(ui.tokens().c.text_muted).key(format!("{}-icon", self.key));
         let mark = self.changeable.then(folder);
-        ui.path_line_in(&self.key, role, mark, words)
+        path_line_in(ui, &self.key, role, mark, words)
     }
 }
 

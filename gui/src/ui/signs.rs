@@ -40,7 +40,7 @@ fn advance(icon: Icon) -> f32 {
 
 /// `said` without its signs, and where each was and its room there. A sign stays on the line of the words on
 /// both its sides.
-pub(super) fn apart(said: &str, font: TextStyle) -> (String, Vec<(usize, InlineBox)>, Vec<Icon>) {
+pub fn apart(said: &str, font: TextStyle) -> (String, Vec<(usize, InlineBox)>, Vec<Icon>) {
     let (mut words, mut rooms, mut icons) = (String::with_capacity(said.len()), Vec::new(), Vec::new());
     for c in said.chars() {
         let Some(icon) = sign(c) else {
@@ -59,7 +59,7 @@ pub(super) fn apart(said: &str, font: TextStyle) -> (String, Vec<(usize, InlineB
 }
 
 /// How large `said` is drawn by [`Ui::signed`], on one line or wrapped at a width.
-pub(crate) fn signed_size(said: &str, font: TextStyle, wrap: Option<f32>) -> (f32, f32) {
+pub fn signed_size(said: &str, font: TextStyle, wrap: Option<f32>) -> (f32, f32) {
     let (words, rooms, _) = apart(said, font);
     if rooms.is_empty() {
         return rune::text::measure(said, &[], font, wrap);
@@ -69,7 +69,7 @@ pub(crate) fn signed_size(said: &str, font: TextStyle, wrap: Option<f32>) -> (f3
 
 impl Ui {
     /// `said` in `font` and `ink`, its signs as icons on its line. A screen reader hears it as it's written.
-    pub(crate) fn signed(&self, said: &str, font: TextStyle, ink: Color) -> El {
+    pub fn signed(&self, said: &str, font: TextStyle, ink: Color) -> El {
         let (words, rooms, icons) = apart(said, font);
         let line = text(words).font(font).color(ink);
         if rooms.is_empty() {
@@ -90,7 +90,7 @@ impl Ui {
         advance(icon) * text.font().size
     }
 
-    pub(super) fn mark_of(&self, sign: Icon, font: TextStyle, ink: Color) -> El {
+    pub fn mark_of(&self, sign: Icon, font: TextStyle, ink: Color) -> El {
         let (side, wide) = (font.size, advance(sign) * font.size);
         let drawn = icon(self.icon(sign), side).key("sign").color(ink).absolute((wide - side) / 2.0, 0.0);
         el().w(wide).min_w(wide).h(side).child(drawn).a11y_hidden()

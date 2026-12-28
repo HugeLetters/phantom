@@ -2,7 +2,6 @@
 //! [`Ui::table`], which draws it in the current look. Cells that need the look's colors come
 //! from here too.
 
-use client::display::Sentence;
 use rune::{Align, El, el, row};
 
 pub use rune_kit::{Cell, Table, TableColumn};
@@ -10,10 +9,7 @@ use rune_kit::{TableState, TableStyle};
 
 use super::backdrop::Backing;
 use super::warning::Warns;
-use super::{Button, Cut, Icon, Role, Text, Tone, Ui, note_words};
-
-/// How much of the toggle shows while it is disabled, as the kit's neutral button does.
-pub(super) const DISABLED: f32 = 0.5;
+use super::{Button, Cut, Icon, Role, Said, Text, Tone, Ui};
 
 /// The ids of the empty columns at a table's left and right ends ([`Ui::table`]): a screen's cell there is empty.
 pub const TABLE_ROOM: [&str; 2] = ["room-left", "room-right"];
@@ -111,7 +107,7 @@ impl Ui {
     }
 
     /// The kit's table style, with the look's row and header heights and cell padding.
-    pub(super) fn table_style(&self) -> TableStyle {
+    pub fn table_style(&self) -> TableStyle {
         let sp = &self.spacing;
         TableStyle { row_height: sp.row, header_height: sp.table_header, cell_pad: sp.cell_pad, ..TableStyle::from_kit(&self.k) }
     }
@@ -176,15 +172,15 @@ impl Ui {
     /// hover tip. The icon rests muted, in full strength while `strong` (its row hovered or
     /// selected). It's a little under the row's height; the screen centres it in its cell, and gives
     /// it its press.
-    pub fn row_toggle(&self, key: impl Into<String>, pausing: bool, strong: bool, off: Option<&Sentence>) -> Button<'_> {
+    pub fn row_toggle(&self, key: impl Into<String>, pausing: bool, strong: bool, off: Option<&Said>) -> Button<'_> {
         let (icon, label) = if pausing { (Icon::PauseSolid, "Pause") } else { (Icon::ResumeSolid, "Resume") };
         let button = self.button(key, "").icon(icon).accessible(label).in_row().disabled(off.is_some());
         let button = if strong { button.ghost() } else { button.muted() };
         match off {
             None => button.on_part(move |part| part.help(label)),
             Some(why) => {
-                let (ui, why, shown) = (self.clone(), why.clone(), note_words(why));
-                button.on_part(move |part| ui.heard(part.help(shown.clone()), &shown, &why))
+                let why = why.clone();
+                button.on_part(move |part| why.heard(part.help(why.shown.clone())))
             }
         }
     }

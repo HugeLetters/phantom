@@ -5,16 +5,14 @@
 //! value. Phantom keeps it and the command that flips it: the slot gets `checked` in its data
 //! ([`ToggleData`]) and draws from it, and a press (pointer, Space, Return on a switch) runs the
 //! toggle's command through the [`ToggleWiring`], which asks Phantom to flip it. The slot never flips
-//! anything itself; the next build hands it the new value. [`phantom`] is Phantom's own:
-//! rune-kit's switch and checkbox, drawn as before.
+//! anything itself; the next build hands it the new value.
 //!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
 use rune::{El, Tx, TxHandler};
-use rune_kit::{Checkbox, ControlSize, Switch};
 
 use super::Ui;
-use super::wiring::{Attach, Flags, Flip, Handler, Parts, ToggleWiring, Tracked, handler};
+use super::wiring::{Flags, Flip, Handler, Parts, ToggleWiring, Tracked, handler};
 
 /// Which toggle it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,29 +130,5 @@ impl Toggle<'_> {
             self.key
         );
         if wiring.claimed() { drawn } else { wiring.attach(drawn) }
-    }
-}
-
-/// Phantom's toggle: rune-kit's switch (small, its track off the look's strong border color, so it
-/// shows on a light card too, its label for assistive technology only) or checkbox, each with
-/// the kit's focus ring on its control, which the wiring leaves alone. The switch leaves the wiring to be attached to
-/// all of it. Disabled, both fade as Phantom's buttons and fields do, to half, the checkbox's label
-/// with it.
-pub fn phantom(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
-    match t.kind {
-        ToggleKind::Switch => {
-            let mut k = ui.k.clone();
-            k.c.layer_04 = k.c.border_strong;
-            // The kit dims a disabled switch itself.
-            Switch::new(t.checked).label(t.label).hide_label().control_size(ControlSize::Small).disabled(t.flags.disabled).build(&k)
-        }
-        // Keyed on itself, not around it: in a dialog's column it stretches to the line's width, and
-        // all of it takes the pointer.
-        ToggleKind::Checkbox => {
-            // The kit greys a disabled box but leaves its label; the whole is dimmed as a button is.
-            let checkbox = Checkbox::new(t.checked).label(t.label).disabled(t.flags.disabled).build(&ui.k);
-            let checkbox = ui.k.disabled_dim(checkbox, t.flags.disabled);
-            wiring.attach_with(checkbox, Attach { key: false, ..Attach::ALL }).key(wiring.key().to_owned())
-        }
     }
 }

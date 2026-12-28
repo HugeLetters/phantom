@@ -1,25 +1,24 @@
 //! The Text, a kit part ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 13): a text says what it is
 //! ([`Role`]), how large, how it's shortened and in what tone, never a font or a color:
-//! `ui.text(Role::Name, name).large().cut(Cut::Middle).room(room).build()`.
+//! `ui.text(Role::Title, name).cut(Cut::Middle).room(room).build()`.
 //!
 //! A style's block ([`TextSlot`]) sets it from that and the ground it's on ([`Ui::ground`]), and never
 //! learns which screen it's in. It draws a text and measures one, and a screen that lays something out
 //! by a text's size asks the same block ([`Text::width`]). What of a text there's room for is worked
-//! out here, by the block's own measure, so every style shortens alike. [`phantom`] is Phantom's own.
+//! out here, by the block's own measure, so every style shortens alike.
 
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{Color, El, TextStyle, text};
+use rune::{Color, El, TextStyle};
 
-use super::ground::Ground;
 use super::{Tone, Ui};
 
 /// What a text is. A text a kit part draws as part of itself (a button's, a tab's, a menu's, a field's)
 /// is that part's, not one of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    /// A dialog's or a sheet's.
+    /// What all of the dialog, the sheet or the panel it's on is about ([`Ui::ground`] says which it is).
     Title,
     /// Over a section, or for all an area has to say.
     Heading,
@@ -50,8 +49,10 @@ pub enum Figures {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextSize {
+    /// Set smaller than its kind usually is: what goes with an item of a dense list (the command palette).
+    Small,
     Regular,
-    /// Set bigger than its kind usually is: the details pane's name, a setting's name.
+    /// Set bigger than its kind usually is: a setting's name.
     Large,
 }
 
@@ -121,13 +122,6 @@ pub struct TextSlot {
     pub whole_titles: bool,
 }
 
-impl TextSlot {
-    /// Phantom's.
-    pub fn phantom() -> TextSlot {
-        TextSlot { draw: Rc::new(phantom), measure: Rc::new(phantom_measure), plain: Rc::new(phantom_plain), whole_titles: false }
-    }
-}
-
 /// A text to show or to measure: [`Ui::text`]'s builder.
 pub struct Text<'a> {
     ui: &'a Ui,
@@ -155,6 +149,11 @@ impl Ui {
 }
 
 impl<'a> Text<'a> {
+    pub fn small(mut self) -> Self {
+        self.data.size = TextSize::Small;
+        self
+    }
+
     pub fn large(mut self) -> Self {
         self.data.size = TextSize::Large;
         self
@@ -281,7 +280,7 @@ impl<'a> Text<'a> {
 /// `el`, which shows `text`, with `words` as its tooltip. The rule for every tooltip (gui/GUIDELINES.md): words that
 /// only repeat the text show while Rune cuts it, as it's laid out, and no other time; any others show always. A look
 /// may set a text in elements of its own; the first of them that Rune cuts tells.
-pub(super) fn tip(el: El, text: &str, words: &str) -> El {
+pub fn tip(el: El, text: &str, words: &str) -> El {
     fn cuts(el: &El) -> Option<String> {
         el.children.iter().enumerate().find_map(|(i, child)| {
             // As Rune names an element's place in its parent.
@@ -299,60 +298,6 @@ pub(super) fn tip(el: El, text: &str, words: &str) -> El {
         Some(at) => el.help_when_descendant_truncated(at, words, None),
         None => el.help_when_truncated(words),
     }
-}
-
-/// Phantom's text: one face, one ink.
-fn phantom(ui: &Ui, d: &TextData, shown: &str) -> El {
-    let Plain { font, ink } = phantom_plain(ui, d);
-    let set = |t: &str| match d.role {
-        // A figure's words are Phantom's own, its signs drawn; a name's are the person's.
-        Role::Value => ui.signed(t, font, ink),
-        _ => text(t.to_owned()).font(font).color(ink),
-    };
-    match d.cut {
-        Cut::Never => set(shown),
-        Cut::Wrap => set(shown).wrap(),
-        // Cut as it's laid out, so a column being dragged has no gap at its end.
-        Cut::End => set(d.text).truncate(),
-        // Cut again only where its box is narrower than the room it was given.
-        Cut::Middle | Cut::Path => set(shown).truncate_middle(),
-    }
-}
-
-fn phantom_measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
-    let font = phantom_plain(ui, d).font;
-    match d.role {
-        Role::Value => super::signed_size(shown, font, wrap),
-        _ => rune::text::measure(shown, &[], font, wrap),
-    }
-}
-
-fn phantom_plain(ui: &Ui, d: &TextData) -> Plain {
-    let ty = &ui.k.ty;
-    // The palette's: a heading over a group, and a row's place and key.
-    if ui.ground() == Ground::Raised && (d.role == Role::Heading || (d.role == Role::Detail && d.quiet)) {
-        let font = ty.small_medium;
-        return Plain { font: d.line.map_or(font, |line| font.lh(line)), ink: ui.k.c.text_faint };
-    }
-    let font = match (d.role, d.size) {
-        (Role::Heading, TextSize::Large) => ty.body_medium,
-        (Role::Title | Role::Heading, _) | (Role::Name, TextSize::Large) => ty.ui_medium,
-        (Role::Text, TextSize::Large) => ty.ui,
-        (Role::Column, _) => ui.table_style().header_font,
-        (Role::Value, _) => match d.figures {
-            Figures::Free => ty.text_small,
-            Figures::Equal => ty.text_small.features("'tnum' 1"),
-            Figures::Column => ui.table_style().mono,
-        },
-        (Role::Name | Role::Text | Role::Detail | Role::Status, _) => ty.text_small,
-    };
-    let ink = match d.tone {
-        // Phantom's grey for quiet too. A `Detail` is quiet beside what it's the place of; the one a list is
-        // asking about isn't.
-        Tone::Normal if d.quiet || (d.role == Role::Detail && ui.ground() != Ground::Chosen) => ui.k.c.text_muted,
-        tone => ui.tone_color(tone),
-    };
-    Plain { font: d.line.map_or(font, |line| font.lh(line)), ink }
 }
 
 /// `text` with its end cut until `fits` says it does.

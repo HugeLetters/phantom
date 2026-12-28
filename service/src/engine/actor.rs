@@ -43,7 +43,7 @@
 //! Delete moved, on a blocking task like the trashing, then adds the torrent again from what was
 //! kept of it.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -251,6 +251,9 @@ pub(super) enum Message {
     Kill(oneshot::Sender<()>),
 }
 
+/// A torrent that counts on its disk: its destination, and each file it's getting with its length.
+type Counted<'a> = (TorrentId, &'a AbsolutePath, Vec<(PathBuf, u64)>);
+
 /// What the actor works with, besides what's kept across restarts.
 pub(super) struct Setup {
     pub session: Arc<Session>,
@@ -323,7 +326,7 @@ pub(super) struct Actor {
     pub(super) disks: BTreeMap<AbsolutePath, space::Known>,
     /// The bytes allocated to each file of a torrent that counts on its disk, as the last probe
     /// found them; a file not probed yet isn't here.
-    allocated: BTreeMap<PathBuf, u64>,
+    allocated: HashMap<PathBuf, u64>,
     /// The torrents librqbit last said had run out of space.
     full: BTreeSet<TorrentId>,
     /// The destinations and files to probe, for `space::watch`.
@@ -634,7 +637,7 @@ impl Actor {
             space_asked: 0,
             add_into,
             disks: BTreeMap::new(),
-            allocated: BTreeMap::new(),
+            allocated: HashMap::new(),
             space,
             full: BTreeSet::new(),
             default_folder,
@@ -903,13 +906,23 @@ impl Actor {
     /// Publishes the snapshot the state makes now, if it isn't the last one, and tells
     /// `space::watch` what to probe now.
     fn publish(&self) {
-        let wanted = self.wanted();
+        let counted = self.counted();
+        let next = self.snapshot_of(&counted);
+        let mut wanted = space::Wanted::new();
+        for (_, destination, files) in counted {
+            let wanted = wanted.entry(destination.clone()).or_default();
+            for (path, len) in files {
+                let longest = wanted.entry(path).or_default();
+                *longest = len.max(*longest);
+            }
+        }
         self.space.send_if_modified(|last| {
             let changed = *last != wanted;
-            *last = wanted;
+            if changed {
+                *last = wanted;
+            }
             changed
         });
-        let next = self.snapshot();
         self.published.send_if_modified(|last| {
             let changed = last.snapshot != next;
             if changed {
@@ -926,12 +939,17 @@ impl Actor {
     }
 
     /// What clients see of the torrents now.
+    #[cfg(test)]
     pub(super) fn snapshot(&self) -> Snapshot {
+        self.snapshot_of(&self.counted())
+    }
+
+    /// What clients see of the torrents now, `counted` being those that count on their disks ([`Actor::counted`]).
+    fn snapshot_of(&self, counted: &[Counted]) -> Snapshot {
         let details = self.watched().filter_map(|id| Some((id, self.details(id).ok()?))).collect();
         let torrents = self.listing();
-        let needs = self.torrents.keys().filter(|id| self.shown(**id).is_some()).filter_map(|&id| {
-            let (destination, files) = self.counted(id)?;
-            Some((id, destination, space::needs(files.into_iter().map(|(path, len)| (len, self.allocated.get(&path).copied())))?))
+        let needs = counted.iter().filter(|(id, ..)| self.shown(*id).is_some()).filter_map(|(id, destination, files)| {
+            Some((*id, *destination, space::needs(files.iter().map(|(path, len)| (*len, self.allocated.get(path).copied())))?))
         });
         let volumes = space::volumes(needs, &self.disks);
         Snapshot {
@@ -946,30 +964,20 @@ impl Actor {
         }
     }
 
-    /// A torrent that counts on its disk ([`lifecycle::counts`]: wanted running, its destination
-    /// not unavailable), with info: its destination, and each file it's getting with its length.
-    /// What it needs comes from what's allocated to them, never from its progress, which is a
-    /// check's while it's checked.
-    fn counted(&self, id: TorrentId) -> Option<(&AbsolutePath, Vec<(PathBuf, u64)>)> {
-        let torrent = &self.torrents[&id];
-        if !lifecycle::counts(&torrent.lifecycle) {
-            return None;
-        }
-        let record = &torrent.record;
-        let folder = record.output_folder()?;
-        let getting = files(record, &[], &BTreeSet::new()).into_iter().filter(|f| f.priority.gets());
-        Some((&record.destination, getting.map(|f| (folder.join(&f.path), f.size_bytes)).collect()))
-    }
-
-    /// The destinations of the torrents that count on their disks, with their files.
-    fn wanted(&self) -> space::Wanted {
-        let mut wanted = space::Wanted::new();
-        for &id in self.torrents.keys() {
-            if let Some((destination, files)) = self.counted(id) {
-                wanted.entry(destination.clone()).or_default().extend(files.into_iter().map(|(path, _)| path));
-            }
-        }
-        wanted
+    /// The torrents that count on their disks ([`lifecycle::counts`]: wanted running, the destination
+    /// not unavailable), with info. What each needs comes from what's allocated to its files, never from its
+    /// progress, which is a check's while it's checked.
+    fn counted(&self) -> Vec<Counted<'_>> {
+        let counting = self.torrents.iter().filter(|(_, t)| lifecycle::counts(&t.lifecycle));
+        counting
+            .filter_map(|(&id, torrent)| {
+                let record = &torrent.record;
+                let folder = record.output_folder()?;
+                let files = record.info.as_ref()?.files.iter().enumerate();
+                let getting = files.filter(|(index, f)| !f.padding && record.priority(*index).gets());
+                Some((id, &record.destination, getting.map(|(index, f)| (folder.join(record.file_path(index, f)), f.len)).collect()))
+            })
+            .collect()
     }
 
     /// The default destination is `folder` now: what was found of the last one is no longer said,
@@ -1014,7 +1022,7 @@ impl Actor {
         }
         // Only what's still probed: a torrent that counts again is unknown until probed.
         let wanted = self.space.borrow();
-        self.allocated.retain(|path, _| wanted.values().any(|files| files.contains(path)));
+        self.allocated.retain(|path, _| wanted.values().any(|files| files.contains_key(path)));
         self.disks.retain(|destination, _| wanted.contains_key(destination));
     }
 

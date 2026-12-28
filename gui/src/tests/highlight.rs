@@ -12,16 +12,18 @@ use super::FRAME;
 use crate::style::{Look, Style, ThemeHalf, begun, styles};
 use crate::ui::highlight::HIGHLIGHTS;
 use crate::ui::wiring::BUILT;
-use crate::ui::{Ground, HighlightFlags, Locals, Place, Shape, Tab, TabsPlace, Ui};
+use crate::ui::{Ground, HighlightFlags, Locals, Shape, Tab, Ui};
 
-/// Every shape, on what it sits, at one of Phantom's places that draws it.
-const CASES: [(Shape, Ground, Place); 6] = [
-    (Shape::Row, Ground::Panel, Place::List),
-    (Shape::Row, Ground::Secondary, Place::Folders),
-    (Shape::Item, Ground::Raised, Place::Palette),
-    (Shape::Tab, Ground::Panel, Place::PaneTab),
-    (Shape::Segment, Ground::Panel, Place::Choice),
-    (Shape::Segment, Ground::Raised, Place::Space),
+/// Every shape, on what it sits, with its place in its list: a grid's row has none.
+type Case = (Shape, Ground, Option<usize>);
+const CASES: [Case; 7] = [
+    (Shape::Row, Ground::Panel, Some(0)),
+    (Shape::Row, Ground::Secondary, Some(0)),
+    (Shape::Row, Ground::Secondary, None),
+    (Shape::Item, Ground::Raised, Some(0)),
+    (Shape::Tab, Ground::Panel, Some(0)),
+    (Shape::Segment, Ground::Panel, Some(0)),
+    (Shape::Segment, Ground::Raised, Some(0)),
 ];
 
 /// Where the content is, and its size.
@@ -31,7 +33,7 @@ const SIZE: (f32, f32) = (160.0, 28.0);
 struct Window {
     ui: Ui,
     locals: Locals,
-    case: (Shape, Ground, Place),
+    case: Case,
     selected: bool,
     cursor: bool,
     /// It has a press of its own that picks it; a list's row has none (the table selects it).
@@ -41,7 +43,7 @@ struct Window {
 
 fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
     s.locals.begin();
-    let (shape, on, place) = s.case;
+    let (shape, on, index) = s.case;
     let ui = s.ui.in_window(&s.locals).on(on).into_owned();
     let picks = s.picks.clone();
     let content = match shape {
@@ -51,8 +53,10 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
         _ => rune::row().key("content").size(SIZE.0, SIZE.1).child(rune::text("Content".to_owned())),
     };
     let table = shape == Shape::Row && on == Ground::Panel;
-    let lit = ui.highlight("lit", shape, place).several(table).end_room(if table { ui.spacing().row_step } else { 0.0 });
-    let lit = lit.selected(s.selected).cursor(s.cursor);
+    let lit = ui.highlight("lit", shape).several(table).end_room(if table { ui.spacing().row_step } else { 0.0 });
+    // A grid's row picked is in use whole, as the App icon list's is.
+    let lit = lit.in_use(index.is_none() && s.selected);
+    let lit = index.into_iter().fold(lit, |lit, i| lit.index(i)).selected(s.selected).cursor(s.cursor);
     let lit =
         if s.picks_itself { lit.on_select(TxHandler::new(move |_: &mut Window, _: &mut Tx| picks.set(picks.get() + 1))) } else { lit };
     let lit = lit.build(|_| content);
@@ -69,7 +73,7 @@ fn poll(s: &mut Window, now: f64, tx: &mut Tx) -> bool {
     s.locals.poll(now, tx)
 }
 
-fn window(style: &'static dyn Style, case: (Shape, Ground, Place)) -> Runtime<Window> {
+fn window(style: &'static dyn Style, case: Case) -> Runtime<Window> {
     let look = Look::build(&ThemeHalf::defaults(style));
     let state = Window {
         ui: look.ui,
@@ -89,9 +93,7 @@ fn window(style: &'static dyn Style, case: (Shape, Ground, Place)) -> Runtime<Wi
 
 /// Whether `style` draws the Highlight itself, or leaves it to Phantom's.
 fn draws_its_own(style: &'static dyn Style) -> bool {
-    std::iter::successors(Some(style), |s| s.parent())
-        .take_while(|s| s.id() != "phantom")
-        .any(|s| s.build(&crate::style::setting::Values::defaults(s.settings())).blocks.highlight.is_some())
+    crate::style::tests::draws_its_own(style, |blocks| &blocks.highlight)
 }
 
 fn every_style() -> impl Iterator<Item = &'static dyn Style> {
@@ -175,7 +177,7 @@ fn in_every_style_a_highlight_picked_hovered_or_the_cursor_draws_otherwise_than_
             assert!(selected != rest, "{at}: picked draws as at rest");
             // Every hover shows, the palette's item too (the click runs what's under the pointer),
             // but Phantom's details tabs'.
-            if !(case.2 == Place::PaneTab && !draws_its_own(style)) {
+            if !(case.0 == Shape::Tab && !draws_its_own(style)) {
                 assert!(hovered != rest, "{at}: hovered draws as at rest");
             }
             // The cursor shows on a list that selects several and wherever a style draws it.
@@ -192,7 +194,7 @@ fn in_every_style_a_highlight_picked_hovered_or_the_cursor_draws_otherwise_than_
 struct Tabs {
     ui: Ui,
     locals: Locals,
-    place: TabsPlace,
+    on: Ground,
     selected: usize,
 }
 
@@ -200,22 +202,21 @@ fn tabs_view(s: &Tabs, _: &mut rune::Cx<Tabs>) -> El {
     s.locals.begin();
     let ui = s.ui.in_window(&s.locals);
     let tabs = ["Files", "Info", "Peers"].map(|l| Tab { key: format!("tab-{}", l.to_lowercase()), label: l.to_owned() }).into();
-    // As in the app: Settings' on the window, the details pane's on a panel.
-    let ui = ui.on(if s.place == TabsPlace::Pane { Ground::Panel } else { Ground::Main });
-    let bar = ui.tab_bar("bar", "Details", s.place, tabs, s.selected, None, |s: &mut Tabs, i| s.selected = i);
+    let ui = ui.on(s.on);
+    let bar = ui.tab_bar("bar", "Details", tabs, s.selected, None, |s: &mut Tabs, i| s.selected = i);
     el().key("root").w_full().h_full().child(bar.absolute(20.0, 20.0).w(400.0).h(30.0))
 }
 
-/// In every style, at each of Phantom's places for it, a tab bar picks a tab on a click, and from
+/// In every style, on a panel (the details pane's) and on the window (Settings'), a tab bar picks a tab on a click, and from
 /// the keys: Tab reaches the tab shown, the arrows pick the one beside it, wrapping.
 #[test]
 fn in_every_style_a_tab_bar_picks_on_a_click_and_on_the_arrows() {
     use rune::{Key, KeyEvent, Mods};
     for style in every_style() {
-        for place in [TabsPlace::Pane, TabsPlace::Settings] {
-            let at = format!("{}: {place:?}", style.id());
+        for on in [Ground::Panel, Ground::Main] {
+            let at = format!("{}: {on:?}", style.id());
             let look = Look::build(&ThemeHalf::defaults(style));
-            let state = Tabs { ui: look.ui, locals: Locals::default(), place, selected: 0 };
+            let state = Tabs { ui: look.ui, locals: Locals::default(), on, selected: 0 };
             let mut rt = Runtime::new(state, tabs_view, (500.0, 80.0), Env { system_dark: true, scale: 2.0 });
             rt.poll = Some(|s: &mut Tabs, now, tx| s.locals.poll(now, tx));
             for _ in 0..3 {
@@ -245,9 +246,7 @@ fn in_every_style_a_tab_bar_picks_on_a_click_and_on_the_arrows() {
 
 /// Whether `style` draws the tab bar itself, or leaves it to Phantom's.
 fn draws_its_own_tabs(style: &'static dyn Style) -> bool {
-    std::iter::successors(Some(style), |s| s.parent())
-        .take_while(|s| s.id() != "phantom")
-        .any(|s| s.build(&crate::style::setting::Values::defaults(s.settings())).blocks.tab_bar.is_some())
+    crate::style::tests::draws_its_own(style, |blocks| &blocks.tab_bar)
 }
 
 /// In a style that draws its own tab bar, the tab shown draws no hover: the pointer on it changes
@@ -255,10 +254,10 @@ fn draws_its_own_tabs(style: &'static dyn Style) -> bool {
 #[test]
 fn in_a_styles_own_tab_bar_the_tab_shown_draws_no_hover() {
     for style in every_style().filter(|s| draws_its_own_tabs(*s)) {
-        for place in [TabsPlace::Pane, TabsPlace::Settings] {
-            let at = format!("{}: {place:?}", style.id());
+        for on in [Ground::Panel, Ground::Main] {
+            let at = format!("{}: {on:?}", style.id());
             let look = Look::build(&ThemeHalf::defaults(style));
-            let state = Tabs { ui: look.ui, locals: Locals::default(), place, selected: 0 };
+            let state = Tabs { ui: look.ui, locals: Locals::default(), on, selected: 0 };
             let mut rt = Runtime::new(state, tabs_view, (500.0, 80.0), Env { system_dark: true, scale: 2.0 });
             rt.poll = Some(|s: &mut Tabs, now, tx| s.locals.poll(now, tx));
             for _ in 0..(1.0 / FRAME) as usize {

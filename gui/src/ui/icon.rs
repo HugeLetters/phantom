@@ -2,10 +2,23 @@
 //! (each icon is a block of its own, see `blocks`), so a style can swap any icon without touching
 //! a screen. Add a variant when a screen first needs it, with its drawing in the Phantom style.
 
-use machine::every;
-
 use super::Ui;
 
+/// Declares the enum with `ALL`, one of each, so a new icon can't be left out of it.
+macro_rules! icons {
+    ($(#[$meta:meta])* pub enum $name:ident { $($(#[$of:meta])* $icon:ident,)* }) => {
+        $(#[$meta])*
+        pub enum $name { $($(#[$of])* $icon,)* }
+
+        impl $name {
+            /// One of each, in the order they're listed.
+            #[cfg(test)]
+            pub const ALL: &[$name] = &[$($name::$icon),*];
+        }
+    };
+}
+
+icons! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     /// Two overlapping sheets: copy something.
@@ -33,9 +46,9 @@ pub enum Icon {
     CancelMove,
     /// A box with an arrow out of it: Open.
     Open,
-    /// A folder: a path that's a value to change (`Ui::path`).
+    /// A folder: a path that's a value to change.
     Folder,
-    /// A drive: a volume, before its name in a path (`Ui::path`).
+    /// A drive: a volume, before its name in a path.
     Drive,
     /// A folder with a magnifier: Reveal in Finder.
     Reveal,
@@ -103,54 +116,7 @@ pub enum Icon {
     /// One that's open.
     Unfolded,
 }
-
-every!(Icon {
-    Icon::Copy => [Icon::Copy],
-    Icon::Warning => [Icon::Warning],
-    Icon::Check => [Icon::Check],
-    Icon::Light => [Icon::Light],
-    Icon::Dark => [Icon::Dark],
-    Icon::Both => [Icon::Both],
-    Icon::Resume => [Icon::Resume],
-    Icon::Pause => [Icon::Pause],
-    Icon::Verify => [Icon::Verify],
-    Icon::CancelCheck => [Icon::CancelCheck],
-    Icon::CancelMove => [Icon::CancelMove],
-    Icon::Open => [Icon::Open],
-    Icon::Folder => [Icon::Folder],
-    Icon::Drive => [Icon::Drive],
-    Icon::Reveal => [Icon::Reveal],
-    Icon::MoveTo => [Icon::MoveTo],
-    Icon::Rename => [Icon::Rename],
-    Icon::Remove => [Icon::Remove],
-    Icon::Trash => [Icon::Trash],
-    Icon::AddFile => [Icon::AddFile],
-    Icon::Undo => [Icon::Undo],
-    Icon::Search => [Icon::Search],
-    Icon::ZoomIn => [Icon::ZoomIn],
-    Icon::ZoomOut => [Icon::ZoomOut],
-    Icon::ActualSize => [Icon::ActualSize],
-    Icon::Done => [Icon::Done],
-    Icon::Info => [Icon::Info],
-    Icon::Error => [Icon::Error],
-    Icon::Close => [Icon::Close],
-    Icon::Minus => [Icon::Minus],
-    Icon::Plus => [Icon::Plus],
-    Icon::Previous => [Icon::Previous],
-    Icon::Next => [Icon::Next],
-    Icon::ResumeSolid => [Icon::ResumeSolid],
-    Icon::PauseSolid => [Icon::PauseSolid],
-    Icon::Menu => [Icon::Menu],
-    Icon::Down => [Icon::Down],
-    Icon::Up => [Icon::Up],
-    Icon::Becomes => [Icon::Becomes],
-    Icon::Into => [Icon::Into],
-    Icon::SortAscending => [Icon::SortAscending],
-    Icon::SortDescending => [Icon::SortDescending],
-    Icon::Submenu => [Icon::Submenu],
-    Icon::Folded => [Icon::Folded],
-    Icon::Unfolded => [Icon::Unfolded],
-});
+}
 
 impl Ui {
     /// How the style draws `icon`; Rune's icon, for anything that draws one.

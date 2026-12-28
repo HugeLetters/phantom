@@ -5,13 +5,15 @@
 //!
 //! The star turns by [`Ui::turning`]: no view is built for a picture, and it stands wherever what never stops does.
 
+use std::rc::Rc;
+
 use rune::{El, Path, Shape, canvas, el};
 
 use super::icons;
 use super::palette::{black, sign_yellow};
 use super::shapes::turned;
 use crate::ui::Ui;
-use crate::ui::warning::{self, WarningData, Warns};
+use crate::ui::warning::{DrawWarningSign, WarningData, Warns};
 
 /// Seconds once round, and from one picture to the next.
 const ROUND: f64 = 7.85;
@@ -24,12 +26,12 @@ const ASIDE: f32 = 3.0 / 14.0;
 const MIDDLE: f32 = 12.0;
 const REACH: f32 = 11.0;
 
-/// The sign's slot ([`crate::ui::BlockOverrides::warning_sign`]).
-pub fn sign(ui: &Ui, d: &WarningData) -> El {
-    match d.warns {
+/// The sign's slot, over its `parent`'s.
+pub fn block(parent: DrawWarningSign) -> DrawWarningSign {
+    Rc::new(move |ui, d| match d.warns {
         Warns::Status => star(ui, d),
-        Warns::Line | Warns::Notice => warning::phantom(ui, d),
-    }
+        Warns::Line | Warns::Notice => parent(ui, d),
+    })
 }
 
 fn star(ui: &Ui, d: &WarningData) -> El {

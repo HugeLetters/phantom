@@ -33,7 +33,7 @@ use super::chip::{CHIP, CHIPS_APART};
 use super::either::{EitherOf, EitherOption};
 use super::ground::{Ground, marked};
 use super::page_cut::{BODY, PageRoom};
-use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
+use super::surface::{Acts, Level, SurfaceData, SurfaceParts};
 use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
 use crate::style::CardRows;
 
@@ -138,7 +138,7 @@ impl Ui {
         // The selection: an indicator sliding between the segments, drawn as the selected
         // segment's highlight.
         let indicator = self
-            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment, super::Place::Choice)
+            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment)
             .selected(true)
             .slides()
             .indicator()
@@ -177,7 +177,7 @@ impl Ui {
                 .grid_cell(i)
                 .child(label);
             let segment = self
-                .highlight(format!("{key}\u{0}segment{i}"), super::Shape::Segment, super::Place::Choice)
+                .highlight(format!("{key}\u{0}segment{i}"), super::Shape::Segment)
                 .index(i)
                 .selected(on)
                 .slides()
@@ -429,8 +429,7 @@ impl Ui {
     ) {
         let data = SurfaceData {
             key,
-            level: Level::Modal,
-            place: SurfacePlace::Sheet,
+            level: Level::Sheet,
             window,
             top: HEADER,
             width: Some(max_w),
@@ -780,7 +779,7 @@ impl Ui {
     }
 
     /// [`Ui::setting_row_in`] with its lines under the label already built: a note
-    /// ([`Ui::setting_note`]) or a path ([`Ui::path`]).
+    /// ([`Ui::setting_note`]) or a path.
     pub fn setting_row_under(&self, key: &str, label: &str, control: El, notes: Vec<El>, fit: Fit) -> El {
         let name = |cut: Cut| self.text(Role::Text, label).large().cut(cut).build();
         // Beside its control, a row's notes sit tight under its label and the control is centred
@@ -910,7 +909,7 @@ impl Ui {
         };
         // A row of a list on a sheet: chosen whole while it's in use (a press does nothing then),
         // in use while either appearance shows it.
-        let row = self.highlight(key, super::Shape::Row, super::Place::Icons).selected(in_use).in_use(lit).takes_focus();
+        let row = self.highlight(key, super::Shape::Row).selected(in_use).in_use(lit).takes_focus();
         let row = if in_use { row } else { row.on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_press(s))) };
         row.build_with(body)
     }
@@ -938,7 +937,7 @@ impl Ui {
                     .child(text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden()),
             )
             .child(self.text(Role::Detail, "Add image…").build().a11y_hidden());
-        self.highlight(key.to_owned(), super::Shape::Row, super::Place::IconsAdd).takes_focus().build(|_| tile)
+        self.highlight(key.to_owned(), super::Shape::Row).vacant().takes_focus().build(|_| tile)
     }
 
     /// The list's rows in two columns, the most that fit the sheet; one column where two don't.
@@ -1004,9 +1003,6 @@ pub(crate) const ROW_PIC: f32 = NAME_LH + NAME_CHIPS + CHIP;
 pub(crate) const ROW_PAD: f32 = 4.0;
 const ROW_H: f32 = ROW_PIC + 2.0 * ROW_PAD;
 const ROW_MIN_W: f32 = 220.0;
-/// How opaque the accent is over a row with anything in use, and under the pointer.
-pub(super) const LIT: f32 = 0.16;
-pub(super) const LIT_OVER: f32 = 0.24;
 
 /// The kinds of image file the App icon's sheet takes as an icon.
 pub const IMAGES: [&str; 6] = ["png", "jpg", "jpeg", "icns", "tiff", "heic"];

@@ -14,6 +14,7 @@ use rune::{Cx, El, Key, KeyEvent, Mods, Tx, col, el, row, text};
 
 mod customize;
 
+use super::{notices, paths};
 use crate::changes::Target;
 use crate::model::settings::themes;
 use crate::model::settings::{
@@ -96,10 +97,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let selected = Tab::ALL.iter().position(|t| *t == sheet.tab).unwrap_or(0);
     let tabs =
         labels.iter().enumerate().map(|(i, l)| crate::ui::Tab { key: format!("settings-tabs-{i}"), label: (*l).to_owned() }).collect();
-    let tabs =
-        ui.tab_bar("settings-tabs", "Settings", crate::ui::TabsPlace::Settings, tabs, selected, None, |s: &mut SettingsWindow, i| {
-            show_tab(s, Tab::ALL[i])
-        });
+    let tabs = ui.tab_bar("settings-tabs", "Settings", tabs, selected, None, |s: &mut SettingsWindow, i| show_tab(s, Tab::ALL[i]));
     // Rune dismisses a modal on Escape before the app sees the key, so the revert is tried here.
     // How wide the default folder's line is, as laid out last: its path, or why it can't be reached, is cut to it.
     let line = |key: &str| cx.layout_with(&format!("{key}-line"), floor_width).map(|w| w as f32);
@@ -230,8 +228,8 @@ fn reach_card(ui: &Ui, cause: proto::HardToReach, port: std::num::NonZeroU16) ->
         .gap(ui.spacing().s2)
         .grow(1.0)
         .min_w(0.0)
-        .child(ui.notice_title(&r::hard_to_reach().into(), room).key("reach-line"))
-        .child(ui.notice_listing(&listing, room));
+        .child(notices::title(ui, &r::hard_to_reach().into(), room).key("reach-line"))
+        .child(notices::listing(ui, &listing, room));
     let button = (cause == proto::HardToReach::LocalNetwork).then(|| {
         let open = ui.button("reach-action", r::open_system_settings()).small().primary().on_press(|s: &mut SettingsWindow| {
             s.main.post(|s, _| s.desktop.open_privacy_settings());
@@ -294,7 +292,7 @@ const FOLDER_PATH: &str = "default_destination-path";
 /// The key of what takes its place while the folder can't be reached.
 const FOLDER_PROBLEM: &str = "default_destination-problem";
 
-/// The default folder, under its label: its path ([`Ui::path`], with the folder icon: it's the value
+/// The default folder, under its label: its path ([`path`](super::paths::path), with the folder icon: it's the value
 /// being set), or "None" with no folder, or, while its folder can't be reached, why in the path's
 /// place, worded as the torrent rows word it (#209): the row is as tall either way. `room`: how
 /// wide that line is, as laid out last.
@@ -311,9 +309,9 @@ fn default_destination(
         .child(ui.button("choose-folder", "Choose…").first_focus(first(sheet, key)).on_press_tx(choose_folder).build())
         .child(ui.button("clear-folder", "Clear").disabled(settings.default_destination.is_none()).on_press(clear_folder).build());
     let line = match (&settings.default_destination, unavailable) {
-        (None, _) => ui.path_none(&format!("{key}-none"), "None"),
-        (Some(folder), Some(why)) => ui.path_unreachable(FOLDER_PROBLEM, &display::unavailable(why), folder, room),
-        (Some(folder), None) => ui.path(FOLDER_PATH, folder, room, true),
+        (None, _) => paths::path_none(ui, &format!("{key}-none"), "None"),
+        (Some(folder), Some(why)) => paths::path_unreachable(ui, FOLDER_PROBLEM, &display::unavailable(why), folder, room),
+        (Some(folder), None) => paths::path(ui, FOLDER_PATH, folder, room, true),
     };
     let mut lines = vec![line];
     lines.extend(
@@ -866,8 +864,7 @@ fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Ap
     let looks = s.looks();
     let active = looks.theme();
     let colors = |half: Appearance, theme: &Theme| {
-        let look = theme.get(half);
-        let c = look.style.build(&look.settings).tokens.c;
+        let c = theme.get(half).build().tokens.c;
         (c.page, c.text_base, c.bg_accent)
     };
     let mut rows = vec![active_row(active, sheet, ui, &colors)];
@@ -1107,7 +1104,7 @@ fn art<'a>(icon: &'a AppIcon, id: &'a str, half: Appearance) -> Art<'a> {
 /// Light look and Dark one, as the themes' own chips draw them, so they follow its colors.
 fn chip_faces(theme: &Theme) -> [(rune::Color, rune::Color); 2] {
     Appearance::BOTH.map(|a| {
-        let c = theme.get(a).style.build(&theme.get(a).settings).tokens.c;
+        let c = theme.get(a).build().tokens.c;
         (c.page, c.text_base)
     })
 }

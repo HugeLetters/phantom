@@ -11,7 +11,7 @@ use super::*;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
 use crate::style::{Look, Style, ThemeHalf};
-use crate::ui::{Ground, Locals, Place, Role, Shape, Table, TableColumn, Tone, Ui, Way};
+use crate::ui::{Ground, Locals, Role, Shape, Table, TableColumn, Tone, Ui, Way};
 
 fn ui(style: &'static dyn Style) -> Ui {
     Look::build(&ThemeHalf::defaults(style)).ui
@@ -414,12 +414,7 @@ fn two_rows(selected: [bool; 2]) -> Runtime<Rows> {
         let lit = |i: usize| {
             let key = format!("row{i}");
             let content = row().key(key.clone()).w_full().h(28.0);
-            ui.highlight(key, Shape::Row, Place::List)
-                .index(i)
-                .several(true)
-                .end_room(ui.spacing().row_step)
-                .selected(s.selected[i])
-                .build(|_| content)
+            ui.highlight(key, Shape::Row).index(i).several(true).end_room(ui.spacing().row_step).selected(s.selected[i]).build(|_| content)
         };
         let rows = rune::col().key("rows").size(400.0, 56.0).child(lit(0)).child(lit(1).mt(-OVERLAP));
         el().key("root").w_full().h_full().child(rows.absolute(10.0, 10.0))
@@ -475,8 +470,8 @@ fn a_dialogs_rows_step_and_a_grids_dont() {
             let content = row().key(format!("{list}{i}")).w_full().h(28.0).child(el().key("start").size(9.0, 9.0));
             content.child(el().grow(1.0)).child(el().key("end").size(9.0, 9.0))
         };
-        let rows = (0..12).map(|i| ui.highlight(format!("row{i}"), Shape::Row, Place::Folders).index(i).build(|_| line("row", i)));
-        let tiles = (0..12).map(|i| ui.highlight(format!("tile{i}"), Shape::Row, Place::Icons).build(|_| line("tile", i)));
+        let rows = (0..12).map(|i| ui.highlight(format!("row{i}"), Shape::Row).index(i).build(|_| line("row", i)));
+        let tiles = (0..12).map(|i| ui.highlight(format!("tile{i}"), Shape::Row).build(|_| line("tile", i)));
         let list = |lines: Vec<rune::El>| rune::col().w(300.0).children(lines);
         el().key("root").w_full().h_full().child(list(rows.collect())).child(list(tiles.collect()))
     };
@@ -529,12 +524,7 @@ fn marked_row(mark: Mark, row: usize) -> Marked {
             let [lit, cursor] = [Mark::Lit, Mark::Cursor].map(|m| s.mark == m && s.row == i);
             let content = rune::row().key(format!("row{i}")).w_full().h(28.0).center_y();
             let content = content.child(el().key("letter").size(LETTER, LETTER));
-            ui.highlight(format!("row{i}"), Shape::Row, Place::Folders)
-                .index(i)
-                .room(ui.list_reach())
-                .selected(lit)
-                .cursor(cursor)
-                .build(|_| content)
+            ui.highlight(format!("row{i}"), Shape::Row).index(i).room(ui.list_reach()).selected(lit).cursor(cursor).build(|_| content)
         });
         let list = rune::col().key("list").max_h(336.0).scroll(rune::ScrollSpec { stick_bottom: false });
         let list = ui.list_room(list, 0.0).children(rows.collect::<Vec<_>>());
@@ -594,7 +584,8 @@ fn a_dialogs_row_is_marked_from_left_of_its_first_letter() {
 /// The real lists: in the conflict dialog the file asked about has its first letter on the band, whichever it is.
 #[test]
 fn the_file_asked_about_lies_whole_on_its_band() {
-    use crate::ui::{Asks, FileLine};
+    use crate::ui::Asks;
+    use crate::views::file_lines::{FileLine, file_lines};
     struct List {
         ui: Ui,
         locals: Locals,
@@ -606,7 +597,7 @@ fn the_file_asked_about_lies_whole_on_its_band() {
         let path = std::path::Path::new("Planet Earth/S01E01.mkv");
         let lines = (0..8).map(|i| FileLine { path, below: path, current: i == s.current, answer: None });
         let asks = Asks { key: "asks", title: "?", name: None, window: Some((960.0, 600.0)) };
-        el().key("root").w_full().h_full().child(rune::col().w(484.0).child(ui.file_lines("all", lines, asks)).absolute(40.0, 10.0))
+        el().key("root").w_full().h_full().child(rune::col().w(484.0).child(file_lines(&ui, "all", lines, asks)).absolute(40.0, 10.0))
     };
     for current in 0..8 {
         let state = List { ui: ui(&THIEVES), locals: Locals::default(), current };
@@ -637,7 +628,7 @@ fn band_starts_before(room: f32, over_edge: bool) -> f32 {
     let view = |s: &Float, _: &mut rune::Cx<Float>| {
         s.locals.begin();
         let ui = s.ui.in_window(&s.locals).on(Ground::Raised).into_owned();
-        let item = ui.highlight("item", Shape::Item, Place::Palette).index(0).selected(true);
+        let item = ui.highlight("item", Shape::Item).index(0).selected(true);
         let item = if s.over_edge { item.over_edge(s.room) } else { item.room(s.room) };
         let item = item.build(|_| row().size(300.0, 28.0));
         el().key("root").w_full().h_full().child(item.absolute(60.0, 20.0))
@@ -682,7 +673,7 @@ fn row_parts(several: bool, end_room: f32) -> Vec<[f32; 2]> {
         let rows = (0..8).map(|i| {
             let content = row().key(format!("row{i}")).w_full().h(28.0).child(part(i, "start")).child(el().grow(1.0));
             let content = content.child(part(i, "end")).child(el().w(s.end_room));
-            ui.highlight(format!("row{i}"), Shape::Row, Place::List).index(i).several(s.several).end_room(s.end_room).build(|_| content)
+            ui.highlight(format!("row{i}"), Shape::Row).index(i).several(s.several).end_room(s.end_room).build(|_| content)
         });
         el().key("root").w_full().h_full().child(rune::col().w(300.0).children(rows.collect::<Vec<_>>()))
     };

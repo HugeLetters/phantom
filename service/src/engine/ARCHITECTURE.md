@@ -131,3 +131,7 @@ says, so a failing seed replays: `actor/landing.rs`, #1097), and its add tasks, 
 restarts, downloading from a local seeder that has half of each torrent, so progress never goes
 down across a restart (`engine/race_tests.rs`). The rest go through `tests/` against a real
 session in a temp dir.
+
+Known and kept (#1532): an Off file set Normal while its drive is away, then a quit, can be Missing files, though the
+torrent never had it at its path: the quit writes back what the last poll had of its stub. The model follows the
+engine there (`Pack::counts_as_polled`), not rule 3.

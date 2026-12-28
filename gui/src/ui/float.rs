@@ -24,8 +24,8 @@ pub enum Float {
     /// where it starts or its tip, as the style draws it.
     /// Without: the color picker.
     Popover { tail: Option<f32> },
-    /// The command palette. The first element in it is its search row, on a [`Backing::Search`] of its own; what's
-    /// after is its rows, which a look may move apart from it.
+    /// The command palette: its search row, on a [`Backing::Search`] of its own, and its rows, which a look may move
+    /// apart ([`PaletteParts::of`](super::PaletteParts::of)).
     Palette,
     /// A note under a control: a tooltip, or why something isn't allowed.
     Tip,

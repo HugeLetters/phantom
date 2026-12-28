@@ -257,12 +257,11 @@ pub fn icon(icon: Icon) -> &'static Drawing {
 
 #[cfg(test)]
 mod tests {
-    use machine::Every;
 
     use super::*;
-    use crate::style::setting::Values;
+    use crate::style::ThemeHalf;
     use crate::style::thieves::THIEVES;
-    use crate::style::{Style, phantom};
+    use crate::ui::Ui;
 
     /// The paths' numbers, x and y in turn.
     fn numbers(drawing: &Drawing) -> Vec<f32> {
@@ -273,10 +272,10 @@ mod tests {
 
     #[test]
     fn every_icon_is_cut_out_inside_its_box() {
-        let drawn = THIEVES.build(&Values::defaults(THIEVES.settings())).blocks.icons.expect("the style draws icons");
-        for i in Icon::every() {
-            let drawing = drawn(i).unwrap_or_else(|| panic!("{i:?} has no drawing"));
-            assert!(!std::ptr::eq(drawing, phantom::icon(i)), "{i:?} is Phantom's");
+        let (drawn, parents) = (ThemeHalf::defaults(&THIEVES).build().blocks, Ui::phantom(true));
+        for &i in Icon::ALL {
+            let drawing = drawn.icon(i);
+            assert!(!std::ptr::eq(drawing, parents.icon(i)), "{i:?} is its parent's");
             let at = numbers(drawing);
             assert!(!at.is_empty() && at.len().is_multiple_of(2), "{i:?}");
             assert!(at.iter().all(|v| (0.0..=drawing.view).contains(v)), "{i:?} leaves its box: {at:?}");

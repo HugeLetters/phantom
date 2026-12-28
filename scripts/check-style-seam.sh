@@ -5,14 +5,12 @@
 #
 #   a style (gui/src/style/<name>/, and standin.rs) may use std, rune, rune_kit, its own modules,
 #   crate::ui and crate::style. Refused: any other crate or module of gui, another style's name
-#   (Phantom's too), and SCRIM, CHIP, ROW_PIC, Place, SurfacePlace, window_layout.
+#   (Phantom's too), and SCRIM, CHIP, ROW_PIC, window_layout.
 #   gui/src/ui/ may use std, rune, rune_kit, crate::ui and crate::style. Refused: any other crate or
 #   module of gui, and any style's name, inside an identifier too (phantom_dialog).
 #
-# Phantom's own style is checked like the others, except that it may name Phantom.
-# Today's uses are in ALLOWED below, by file and name, each with the finding of #1552's audit (A5) or
-# the step of the issue that ends it. A use that isn't listed fails, and so does an entry with no use
-# left, so the list only shrinks. Comments and strings don't count; there's no exception by comment.
+# Phantom's own style is checked like the others, except that it may name Phantom. Comments and strings
+# don't count, and there are no exceptions, by a list or by a comment.
 # Usage: scripts/check-style-seam.sh
 #
 # Test code isn't looked at: files named tests.rs or *_tests.rs, files in a tests/ folder, and the
@@ -22,55 +20,7 @@ cd "$(dirname "$0")/.."
 python3 -I - <<'PY'
 import os, re, subprocess, sys
 
-# file -> {refused name: what ends it}. Never add to it: see the message at the end.
-ALLOWED = {
-    "gui/src/style/standin.rs": {"PHANTOM": "B10", "phantom": "B10"},
-    "gui/src/style/thieves/float.rs": {"window_layout": "B5"},
-    "gui/src/style/thieves/mod.rs": {"PHANTOM": "B10", "phantom": "B10"},
-    "gui/src/style/thieves/progress.rs": {"proto": "A5"},
-    "gui/src/style/thieves/speed.rs": {"phantom": "A6"},
-    "gui/src/style/thieves/tabs.rs": {"Place": "B4"},
-    "gui/src/style/thieves/warning.rs": {"phantom": "A6"},
-    "gui/src/ui/backdrop.rs": {"phantom": "step 8"},
-    "gui/src/ui/blocks.rs": {
-        "machine": "step 8",
-        "phantom": "step 8",
-        "phantom_band": "step 8",
-        "phantom_dot": "step 8",
-        "phantom_tab_bar": "step 8",
-    },
-    "gui/src/ui/button.rs": {"phantom": "step 8"},
-    "gui/src/ui/chip.rs": {"phantom": "step 8"},
-    "gui/src/ui/divider.rs": {"phantom": "step 8"},
-    "gui/src/ui/empty.rs": {"client": "step 8"},
-    "gui/src/ui/highlight.rs": {"phantom": "step 8"},
-    "gui/src/ui/icon.rs": {"machine": "step 8"},
-    "gui/src/ui/local.rs": {"crate::platform": "step 8", "crate::windows": "step 8"},
-    "gui/src/ui/menu.rs": {"client": "step 8"},
-    "gui/src/ui/notice.rs": {"client": "step 8", "crate::notice": "step 8"},
-    "gui/src/ui/path.rs": {"client": "step 8", "crate::platform": "step 8"},
-    "gui/src/ui/picture.rs": {"phantom": "step 8"},
-    "gui/src/ui/popover.rs": {"client": "step 8"},
-    "gui/src/ui/progress.rs": {"phantom": "step 8", "proto": "A5, step 7"},
-    "gui/src/ui/sentence.rs": {"client": "step 8", "crate::platform": "step 8"},
-    "gui/src/ui/speed.rs": {"phantom": "step 8"},
-    "gui/src/ui/status.rs": {"phantom_dot": "step 8"},
-    "gui/src/ui/surface.rs": {
-        "phantom": "step 8",
-        "phantom_dialog": "step 8",
-        "phantom_room": "step 8",
-        "phantom_scrim": "step 8",
-        "phantom_sheet": "step 8",
-    },
-    "gui/src/ui/table.rs": {"client": "step 8"},
-    "gui/src/ui/tabs.rs": {"phantom_band": "step 8", "phantom_tab_bar": "step 8"},
-    "gui/src/ui/text.rs": {"phantom": "step 8", "phantom_measure": "step 8", "phantom_plain": "step 8"},
-    "gui/src/ui/text_field.rs": {"phantom": "step 8", "phantom_on": "step 8"},
-    "gui/src/ui/toggle.rs": {"phantom": "step 8"},
-    "gui/src/ui/warning.rs": {"phantom": "step 8"},
-}
-
-STYLE_ITEMS = {"SCRIM", "CHIP", "ROW_PIC", "Place", "SurfacePlace", "window_layout"}
+STYLE_ITEMS = {"SCRIM", "CHIP", "ROW_PIC", "window_layout"}
 STYLE_NAME = re.compile(r"(?:^|_)(phantom|thieves|stand_?in)(?=_|$)")
 
 LEX = re.compile(
@@ -270,22 +220,13 @@ for path in subprocess.check_output(listed, text=True).split():
     for used, line in refused(path, crates):
         found.setdefault((path, used), set()).add(line)
 
-bad = False
 for (path, used), lines in sorted(found.items()):
-    if used not in ALLOWED.get(path, {}):
-        bad = True
-        print("%s:%s: %s is past the style seam" % (path, ",".join(map(str, sorted(lines))), used))
-for path, names in sorted(ALLOWED.items()):
-    for used in names:
-        if (path, used) not in found:
-            bad = True
-            print("%s: %s is allowed, but not used any more: drop it from ALLOWED" % (path, used))
-if bad:
+    print("%s:%s: %s is past the style seam" % (path, ",".join(map(str, sorted(lines))), used))
+if found:
     sys.exit(
         "scripts/check-style-seam.sh: a style and gui/src/ui/ know nothing of Phantom (#1552, design/ui-kit.md). "
         "Have gui hand in what's needed as plain data: a field of the slot's data or wiring, a Spacing length, "
-        "or something crate::ui offers. ALLOWED only shrinks; drop an entry once its use is gone."
+        "or something crate::ui offers."
     )
-ui = sum(path.startswith("gui/src/ui/") for path, _ in found)
-print("style seam ok: allowed %d uses in styles, %d in gui/src/ui/" % (len(found) - ui, ui))
+print("style seam ok")
 PY

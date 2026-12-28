@@ -19,10 +19,7 @@ use super::Ui;
 use super::exit::Exits;
 use super::hover_tip::Hovered;
 use super::layer::Modals;
-use crate::platform::front::Front;
-use crate::platform::power::{Power, State};
-use crate::style::PowerSaving;
-use crate::windows::Which;
+use crate::style::{PowerSaving, PowerState};
 
 /// A window's local state, every element's; cheap to clone (one store). Each window keeps its
 /// own, so the same key in two windows is two elements.
@@ -42,17 +39,18 @@ struct Store {
     passing: Cell<bool>,
     /// The window reduces motion, as its view last told Rune ([`Ui::motion`]).
     reduced: Cell<bool>,
-    /// Whether Phantom is the app in front, for both windows, and which of them this is.
-    front: RefCell<(Front, Option<Which>)>,
+    /// Whether this window has the keys, and what says whether the app is in front from that ([`Locals::follow_front`]).
+    focused: Cell<bool>,
+    front: RefCell<Option<InFront>>,
     /// When endless motion stopped, the app no longer in front; none while it is.
     left: Cell<Option<f64>>,
     /// How long it has stood so before that, in all.
     stood: Cell<f64>,
     /// Whether it ran ([`Store::runs`]) as the view was last built.
     ran: Cell<bool>,
-    /// What the system says of its power, for both windows, and as this one's poll last read it.
-    power: RefCell<Power>,
-    powered: Cell<State>,
+    /// What says how the system is powered ([`Locals::follow_power`]), and what it said to the last poll.
+    power: RefCell<Option<Powered>>,
+    powered: Cell<PowerState>,
     /// When its look saves power, as its view last said ([`Ui::motion`]).
     saving: Cell<PowerSaving>,
     /// A test counts the frames of something else ([`Locals::hold_turning`]).
@@ -79,6 +77,11 @@ struct Store {
     modals: Modals,
     hovered: Hovered,
 }
+
+/// Whether the app is in front, told whether this window has the keys.
+type InFront = Rc<dyn Fn(bool) -> bool>;
+/// How the system is powered now.
+type Powered = Rc<dyn Fn() -> PowerState>;
 
 /// Has an element hold what's drawn, drawn again by itself when its region says so, with no view built. Rune types
 /// this by the window's state, which a block doesn't know.
@@ -159,14 +162,15 @@ impl Store {
         self.reduced.get() || self.saving.get().saves(self.powered.get())
     }
 
-    /// Whether what never stops runs: Phantom is the app in front, and nothing stands still ([`Store::still`]).
+    /// Whether what never stops runs: the app is in front, and nothing stands still ([`Store::still`]).
     fn runs(&self) -> bool {
         self.follow_front() && !self.still()
     }
 
-    /// Whether Phantom is the app in front; keeps count of how long it isn't.
+    /// Whether the app is in front; keeps count of how long it isn't.
     fn follow_front(&self) -> bool {
-        let front = self.front.borrow().0.is();
+        let focused = self.focused.get();
+        let front = self.front.borrow().as_ref().map_or(focused, |front| front(focused));
         match (front, self.left.get()) {
             (false, None) => self.left.set(Some(self.now.get())),
             (true, Some(left)) => {
@@ -178,7 +182,7 @@ impl Store {
         front
     }
 
-    /// The time endless motion is at: the window's clock, but for while Phantom wasn't the app in front, so it goes on
+    /// The time endless motion is at: the window's clock, but for while the app wasn't in front, so it goes on
     /// from where it stopped.
     fn motion_now(&self) -> f64 {
         self.follow_front();
@@ -335,7 +339,9 @@ impl Locals {
         let painted = tx.window_visible().then(|| self.0.painted.poll(now)).flatten();
         // The system's power changed what stands still: the view is built again, once.
         let still = self.0.still();
-        self.0.powered.set(self.0.power.borrow().state());
+        if let Some(power) = &*self.0.power.borrow() {
+            self.0.powered.set(power());
+        }
         let switched = self.0.still() != still;
         // What stood or ran as the last view was built doesn't any more: built again, once.
         let runs = self.0.runs();
@@ -414,14 +420,15 @@ impl Locals {
 
     /// Whether the window has the keys, as its view last read it or as it was told.
     pub fn set_focused(&self, focused: bool) {
-        let (front, window) = self.0.front.borrow().clone();
-        front.window(window.unwrap_or(Which::Main), focused);
+        self.0.focused.set(focused);
         self.0.follow_front();
     }
 
-    /// Whether Phantom is in front, which both windows share: given once, as the window is set up.
-    pub fn follow_front(&self, front: Front, window: Which) {
-        *self.0.front.borrow_mut() = (front, Some(window));
+    /// How to tell whether the app is in front, given once, as the window is set up: `in_front` hears whether this
+    /// window has the keys, and knows of the app's others. Without it, the app is in front while this window has
+    /// the keys. The window is to be woken when the answer changes.
+    pub fn follow_front(&self, in_front: impl Fn(bool) -> bool + 'static) {
+        *self.0.front.borrow_mut() = Some(Rc::new(in_front));
     }
 
     /// When the window's look saves power, as its view last said.
@@ -437,11 +444,11 @@ impl Locals {
         }
     }
 
-    /// The system's power, which both windows share: given once, as the window is set up. The window is woken when
-    /// it changes.
-    pub fn follow_power(&self, power: Power) {
-        self.0.powered.set(power.state());
-        *self.0.power.borrow_mut() = power;
+    /// How to tell how the system is powered, given once, as the window is set up. Without it nothing is known, and no
+    /// power is saved for it. The window is to be woken when the answer changes.
+    pub fn follow_power(&self, power: impl Fn() -> PowerState + 'static) {
+        self.0.powered.set(power());
+        *self.0.power.borrow_mut() = Some(Rc::new(power));
     }
 
     /// Something drawn from the clock is still changing: the window draws another frame. The poll
@@ -612,7 +619,7 @@ impl Ui {
         self.locals.0.still()
     }
 
-    /// Whether what never stops runs: not [`Ui::still`], and Phantom is the app in front. Behind another app it
+    /// Whether what never stops runs: not [`Ui::still`], and the app is in front. Behind another it
     /// stands where it was, at [`Ui::endless_clock`].
     pub fn runs(&self) -> bool {
         self.locals.0.runs()
@@ -631,7 +638,7 @@ impl Ui {
     /// pattern racing through a bar). `draw` gets its size, the time and an empty shape to draw in, and
     /// is run again as it's painted: the view isn't built or laid out for it, as it is for
     /// [`Ui::clock`]. `next` says how long after a time it next draws otherwise: 0 while it moves. The
-    /// time is [`Ui::endless_clock`]'s, and it asks for nothing while Phantom isn't the app in front.
+    /// time is [`Ui::endless_clock`]'s, and it asks for nothing while the app isn't in front.
     ///
     /// Rune's own loops (`El::looping`) cost less only where Rune can move what's drawn without a
     /// frame of the window: rectangles and text sliding sideways in a rectangular clip, all of them in

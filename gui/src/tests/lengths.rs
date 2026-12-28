@@ -24,14 +24,11 @@ impl Style for Altered {
     fn name(&self) -> &'static str {
         "Altered"
     }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&PHANTOM)
-    }
     fn settings(&self) -> &'static [Setting] {
         PHANTOM.settings()
     }
-    fn build(&self, settings: &Values) -> Built {
-        let mut built = PHANTOM.build(settings);
+    fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
+        let mut built = PHANTOM.build(settings, parent);
         (self.0)(&mut built);
         built
     }
@@ -64,7 +61,7 @@ fn header_lines(style: &'static dyn Style) -> [usize; 2] {
 fn a_list_with_room_past_its_edges_keeps_its_headers_lines() {
     static ROOM: Altered = Altered(|b| b.spacing.list_bleed = 12.0);
     static UNLINED: Altered = Altered(|b| {
-        b.blocks.backdrop = Some(Backdrop { header_lines: false, ..Backdrop::phantom() });
+        b.blocks.backdrop = Backdrop { header_lines: false, ..crate::style::phantom::built(true).blocks.backdrop };
     });
     let phantoms = header_lines(&PHANTOM);
     assert!(phantoms.iter().all(|n| *n > 3), "{phantoms:?}");
@@ -141,7 +138,7 @@ fn the_pane_goes_as_far_under_the_bar_as_its_motion_says() {
 /// A column is as wide as its title takes in the look's own letters; with the sort mark, where the look keeps it whole.
 #[test]
 fn a_column_is_as_wide_as_its_title_takes() {
-    static WHOLE: Altered = Altered(|b| b.blocks.text = Some(TextSlot { whole_titles: true, ..TextSlot::phantom() }));
+    static WHOLE: Altered = Altered(|b| b.blocks.text = TextSlot { whole_titles: true, ..crate::style::phantom::built(true).blocks.text });
     const MARK: f32 = 16.0;
     for (style, marks) in [(&PHANTOM as &'static dyn Style, [0.0, 0.0]), (&WHOLE, [MARK, 0.0])] {
         let ui = Look::build(&ThemeHalf::defaults(style)).ui;
@@ -184,14 +181,16 @@ fn a_list_of_buttons_clips_past_what_the_look_draws_round_them() {
 fn the_look_draws_a_menus_separators() {
     thread_local!(static TOLD: Cell<usize> = const { Cell::new(0) });
     static MARKED: Altered = Altered(|b| {
-        let draw = |ui: &Ui, d: &BackdropData, el: El| {
+        let own = crate::style::phantom::built(true).blocks.backdrop;
+        let draw = own.draw.clone();
+        let draw = move |ui: &Ui, d: &BackdropData, el: El| {
             if d.backing != Backing::Rule {
-                return crate::ui::backdrop::phantom(ui, d, el);
+                return draw(ui, d, el);
             }
             TOLD.set(TOLD.get() + 1);
             el.fill(rune::Color::BLACK)
         };
-        b.blocks.backdrop = Some(Backdrop { draw: Rc::new(draw), ..Backdrop::phantom() });
+        b.blocks.backdrop = Backdrop { draw: Rc::new(draw), ..own };
     });
     let separators = |style: &'static dyn Style| -> Vec<_> {
         let rt = shown(main_window(scene(MAIN, "row-menu"), style));

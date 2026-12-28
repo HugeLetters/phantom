@@ -22,7 +22,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
-use super::{ListFocus, saying_finer};
+use super::{ListFocus, paths, saying_finer, sentences};
 use client::display;
 use proto::{Action, File, Priority, Status, TorrentInfo};
 use rune::{Align, El, PointerHandler, ScrollSpec, Tx, col, el, row};
@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, Cut, Ground, PanelPlace, Place, ProgressData, Role, TABLE_ROOM, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
+use crate::ui::{Cut, Ground, PanelPlace, Role, TABLE_ROOM, Tab, Table, TableColumn, Text, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,7 +80,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     // Where the look leaves room past a list's edges, the Files list reaches into it past the
     // pane's (`file_table`), and the pane clips nothing.
     let files = shape.header != Header::Collapsed && s.prefs.tab() == PaneTab::Files && s.pane.details.is_some() && t.content.is_some();
-    ui.panel("details", PanelPlace::Details, files && ui.spacing().list_bleed > 0.0, |ui| pane(s, ui, t, shape))
+    ui.panel("details", PanelPlace::Below, files && ui.spacing().list_bleed > 0.0, |ui| pane(s, ui, t, shape))
 }
 
 /// What the pane holds.
@@ -113,7 +113,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     };
     // `tight`: the size follows the name at once (the one-line header), so a field's box stops short of it.
     let heading = |room: f32, tight: bool| {
-        let text = ui.text(Role::Name, name).large().cut(Cut::Middle).room(room);
+        let text = ui.text(Role::Title, name).cut(Cut::Middle).room(room);
         if s.rename.editing(t.id) {
             // What the closed name takes, which the room under the field keeps.
             let closed = text.width();
@@ -128,9 +128,9 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             None => heading,
         }
     };
-    // A path is a value, shown as `Ui::path` shows one, no icon: it isn't a setting. Words in its place are a label.
+    // A path is a value, shown as `paths::path` shows one, no icon: it isn't a setting. Words in its place are a label.
     let where_ = |room: f32| match &location {
-        Location::Path(path) => ui.path("details-location", path, Some(room), false).max_w(room),
+        Location::Path(path) => paths::path(ui, "details-location", path, Some(room), false).max_w(room),
         Location::Words(words) => ui.text(Role::Detail, words).cut(Cut::End).build().key("details-location").min_w(0.0).shrink(),
     };
     let tab = s.prefs.tab();
@@ -143,7 +143,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             .map(|each| Tab { key: format!("tab-{}", each.id()), label: each.title().to_owned() })
             .collect();
         let selected = PaneTab::ALL.into_iter().position(|each| each == tab).unwrap_or(0);
-        ui.tab_bar(key, "Details", TabsPlace::Pane, tabs, selected, lead, |s: &mut Phantom, i| s.prefs.set_tab(PaneTab::ALL[i]))
+        ui.tab_bar(key, "Details", tabs, selected, lead, |s: &mut Phantom, i| s.prefs.set_tab(PaneTab::ALL[i]))
     };
     // Another torrent's name is a new title, not this one resizing: the sides land at once
     // instead of sliding over a longer name.
@@ -167,7 +167,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 (
                     width,
                     match more {
-                        Some(more) => ui.helped(text, &more),
+                        Some(more) => sentences::helped(ui, text, &more),
                         None => text,
                     },
                 )
@@ -202,7 +202,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             // What the name (cut to its room), the size, the dot and the gaps leave the path. Phantom's own path
             // takes all the name's cap leaves, and Rune cuts it again where that's too much.
             let path_room = if reach.lead > 0.0 {
-                let name = ui.text(Role::Name, name).large().cut(Cut::Middle).room(name_room).width();
+                let name = ui.text(Role::Title, name).cut(Cut::Middle).room(name_room).width();
                 let beside = name + further.max(0.0) + size_width + dot.width() + 3.0 * ui.spacing().s4;
                 (room - beside).min(room - name_room)
             } else {
@@ -415,15 +415,6 @@ fn pane_status(s: &Phantom) -> &Status {
 
 /// The files; with `settable`, a click on a file's priority turns it Off, or Normal once it's Off (High
 /// and Low are set from the menus, #10): for the selected files if it's one of them, else for it alone.
-/// A file's bar: under Files don't match and Missing files only the files at fault are red, and they
-/// say so in their own cell, so the others show an empty bar, as Unchecked does.
-fn file_bar(bar: Bar) -> Bar {
-    match bar {
-        Bar::Halted(proto::Halted::FilesDontMatch | proto::Halted::MissingFiles) => Bar::Halted(proto::Halted::Unchecked),
-        bar => bar,
-    }
-}
-
 fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     // The Files list offers the file commands, for its selection.
     s.mounted.offer(crate::commands::OnFiles::ALL);
@@ -460,10 +451,10 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                     cui.cell(file_rename_field(s, &cui), Align::Start)
                 }
                 "path" => {
-                    // As `Ui::path` shows a path, in the list's own font: cut to the column (as laid out
+                    // As `paths::path` shows a path, in the list's own font: cut to the column (as laid out
                     // last), the whole path on disk on hover, and a placed
                     // file's original path under it (#358, Q8).
-                    let path = cui.path_of("file-path", &f.path).in_cell().whole(on_disk_at(s, f));
+                    let path = paths::path_of(&cui, "file-path", &f.path).in_cell().whole(on_disk_at(s, f));
                     let path = match s.pane.files.laid_out_width("path") {
                         Some(column) => path.room(cui.cell_room(column)),
                         None => path,
@@ -483,15 +474,10 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 "progress" if f.mismatched => {
                     cui.cell(cui.text(Role::Status, display::app::doesnt_match()).tone(Tone::Error).in_cell(), Align::Start)
                 }
-                // A halted torrent's files show no number, as it does (ADR 0015, rule 3).
-                // Beside the files at fault (Files don't match, Missing files), the others show it as
-                // Unchecked does: an empty bar, so only "Doesn't match" and "Missing" are red.
                 "progress" => {
-                    let status = pane_status(s);
                     // Its torrent in the key: the same row of another torrent's files is no change of status.
                     let key = format!("file\u{0}{}\u{0}{index}", pane_id(s).unwrap_or_default());
-                    let bar = file_bar(Bar::of(f.progress(), status));
-                    cui.cell(cui.progress_bar(&ProgressData { key: &key, status, bar }), Align::Start)
+                    cui.cell(super::progress::file_bar(&cui, &key, pane_status(s), f.progress()), Align::Start)
                 }
                 "size" => {
                     let size = cui.text(Role::Value, &display::bytes(f.size_bytes)).column().in_cell();
@@ -512,7 +498,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
             let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
                 super::file_menu::open(s, index, press.window(), tx)
             });
-            rui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row, Place::List)
+            rui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row)
                 .index(i)
                 .bleed(rui.table_room())
                 .end_room(rui.spacing().row_step)
@@ -615,10 +601,9 @@ enum Location {
 
 #[cfg(test)]
 mod tests {
-    use proto::Halted::*;
     use rune::{Env, Runtime, el};
 
-    use super::{Bar, Role, Ui, file_bar, size_and_off, size_label};
+    use super::{Role, Ui, size_and_off, size_label};
 
     /// What's off is a text of its own beside the size, and in Phantom they look as the one text they were.
     #[test]
@@ -640,18 +625,6 @@ mod tests {
             });
             assert!(split.chunks(4).any(|p| p != &split[..4]), "something is drawn");
             assert!(split == one, "{off} off at {scale}");
-        }
-    }
-
-    /// Under Files don't match and Missing files the files not at fault show an empty bar; every other
-    /// bar is drawn as it is (Destination unavailable: the whole folder is at fault).
-    #[test]
-    fn only_the_files_at_fault_are_red() {
-        for at_fault in [FilesDontMatch, MissingFiles] {
-            assert_eq!(file_bar(Bar::Halted(at_fault)), Bar::Halted(Unchecked));
-        }
-        for same in [Bar::Halted(Unchecked), Bar::Halted(DestinationUnavailable), Bar::Halted(Error), Bar::Fraction(0.5)] {
-            assert_eq!(file_bar(same), same);
         }
     }
 }

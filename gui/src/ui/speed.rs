@@ -1,12 +1,12 @@
 //! The Speed, a kit part ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 15): how fast a torrent
 //! comes down or goes up now, in its list's column. The look's slot ([`DrawSpeed`]) draws it from which way
-//! it goes, the figure and the ground it's on ([`Ui::ground`]). [`phantom`] is Phantom's own.
+//! it goes, the figure and the ground it's on ([`Ui::ground`]).
 
 use std::rc::Rc;
 
 use rune::El;
 
-use super::{Role, Ui};
+use super::Ui;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -21,7 +21,7 @@ pub struct SpeedData<'a> {
     pub way: Way,
     /// The figure with its unit; `None` while nothing goes that way.
     pub value: Option<&'a str>,
-    /// What it says on hover, more than the figure does ([`client::display::bytes_finer`]): always,
+    /// What it says on hover, more than the figure does: always,
     /// cut or whole. `None` where the figure is exact.
     pub finer: Option<&'a str>,
 }
@@ -40,14 +40,5 @@ impl Ui {
     /// The speed one `way` of the torrent `key` stands for; no `value` is none.
     pub fn speed(&self, key: &str, way: Way, value: Option<&str>, finer: Option<&str>) -> El {
         (self.blocks.speed)(self, &SpeedData { key, way, value, finer })
-    }
-}
-
-/// Phantom's: a figure like any other in its column.
-pub fn phantom(ui: &Ui, d: &SpeedData) -> El {
-    let figure = ui.text(Role::Value, d.words()).column().in_cell();
-    match d.finer {
-        Some(finer) => figure.help(finer),
-        None => figure,
     }
 }

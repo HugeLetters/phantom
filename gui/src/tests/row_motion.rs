@@ -163,7 +163,7 @@ fn no_view_is_built_on_a_rows_way() {
 
 #[test]
 fn in_every_other_style_a_row_is_there_and_gone_at_once() {
-    let slams = |style: &dyn Style| style.build(&Values::defaults(style.settings())).row_motion.is_some();
+    let slams = |style: &'static dyn Style| crate::style::ThemeHalf::defaults(style).build().row_motion.is_some();
     let others: Vec<_> = every_style().filter(|style| !slams(*style)).collect();
     assert!(others.iter().any(|style| style.id() == "phantom"));
     for style in others {
@@ -416,15 +416,12 @@ fn a_styles_own_values_say_how_a_row_moves() {
         fn name(&self) -> &'static str {
             "Drifts"
         }
-        fn parent(&self) -> Option<&'static dyn Style> {
-            Some(&PHANTOM)
-        }
         fn settings(&self) -> &'static [Setting] {
             PHANTOM.settings()
         }
-        fn build(&self, settings: &Values) -> Built {
+        fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
             let drift = RowMotion { far: 28.0, out_of_sight: false, enter: 0.1, past: 0.0, leave: 0.1, room: 0.2 };
-            Built { row_motion: Some(drift), ..PHANTOM.build(settings) }
+            Built { row_motion: Some(drift), ..PHANTOM.build(settings, parent) }
         }
     }
     let mut rt = window(&Drifts, 6);

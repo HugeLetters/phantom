@@ -480,8 +480,8 @@ fn main() {
         let settings = SettingsWindow::new(shared, saved, app_icon(icons), to_main, settings_inbox, settings_window)
             .with_size(settings_size)
             .with_zoom(shared_zoom);
-        settings.locals.follow_power(for_settings);
-        settings.locals.follow_front(settings_in_front, Which::Settings);
+        settings.locals.follow_power(move || for_settings.state());
+        settings.locals.follow_front(move |keys| settings_in_front.is_with(Which::Settings, keys));
         settings
     });
     app.window(windows::closed::window("settings", settings_app, SETTINGS_MIN));
@@ -501,8 +501,8 @@ fn main() {
             headless_service()
         };
         let mut app = Phantom { window, looks, zoom, settings: to_settings, inbox: main_inbox, prefs, ..Phantom::new(service) };
-        app.screen.locals.follow_power(power);
-        app.screen.locals.follow_front(front, Which::Main);
+        app.screen.locals.follow_power(move || power.state());
+        app.screen.locals.follow_front(move |keys| front.is_with(Which::Main, keys));
         // Headless runs keep the fake finder (nothing opens) and keep no recent folders.
         if rune::tooling::headless_run().is_none() {
             app.desktop = Box::new(platform::SystemDesktop::new(move || wake_for_disk.wake()));

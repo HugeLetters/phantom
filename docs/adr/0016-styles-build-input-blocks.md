@@ -45,6 +45,13 @@ the style's and the screen lays out round it, the style says it beside what it d
 and hides it from screen readers where it says nothing. A slot that keeps state between frames is given a key for it
 (`ScrimData::key`, `StatusData::key`, `PictureData::key`).
 
+**What goes on is in the kit's words.** A progress bar's slot is told one of ten things any app's progress does
+(`Doing`: running, moving, checking, sharing, queued, waiting, paused, done, unknown, failed) and how far it is
+(`Bar`: a fraction, no telling, or nothing to measure yet). Phantom's fourteen statuses are mapped to them once
+(`gui/src/views/progress.rs`). Several share one, so the slot gets the status's own word too (`ProgressData::words`): a style
+that shows a change of status (Phantom Thieves' shutter) goes by the word, and shows one from Missing files to Destination
+unavailable, both failed.
+
 **One wiring per kit part.** Each kind of control, a part of the UI kit, has a wiring of its own,
 and a slot gets only its part's: a button's slot can't reach a field's change, because the compiler
 refuses it, and a test needn't. Every part's wiring has the same core:
@@ -112,8 +119,7 @@ box grey for paper, its red wipe a darker grey, its label muted). Its switch goe
 and wedges grey, the word dark grey in a light grey rim) with a fat deep red strike through it,
 rising to the right (the user's pick, desk 7f224815).
 
-Slots still resolve whole through style → parent → Phantom, so a block never mixes two styles'
-geometry.
+A slot is still a style's or its parent's as a whole, so a block never mixes two styles' geometry.
 
 **The room around a block is the style's sizes.** A block that draws past its box (a slab swelling
 and tilting on hover) needs room around it, and the screens keep the sizes they lay out with in the
@@ -179,6 +185,37 @@ The field's wiring is for a style that builds the field from a kit component of 
 holds the text (`value`), and hands out `on_change`, carrying the new text, which Phantom puts in
 its state and follows with the field's own change, and `on_submit`, Return's. Phantom attaches
 nothing to a field: the editor takes the focus and the keys. Every rule in this table still holds.
+
+## What a style builds on
+
+`Style::build(settings, parent) -> Built` returns a whole look. `parent` is a function, `fn(dark: bool) -> Built`,
+that gives the look the style builds on, light or dark as the style asks:
+
+```rust
+fn build(&self, settings: &Values, parent: Parent) -> Built {
+    let parent = parent(true);
+    Built {
+        blocks: Blocks {
+            button: Rc::new(button::slab),                        // its own
+            speed: speed::block(parent.blocks.speed.clone()),     // its own, some cases its parent's
+            ..parent.blocks                                       // the rest its parent's
+        },
+        ..parent
+    }
+}
+```
+
+- **The app hands the parent in**, in one place (`ThemeHalf::build`), and in Phantom it's Phantom at its defaults
+  (`phantom::built`). So a style names no other, and the same style stands on another app's look.
+- **"Draw this one as my parent does"** is a call of the parent's slot, which the style's slot keeps. It gets the same
+  `Ui`: its tokens, texts and icons are the look's own. A dash that Phantom Thieves leaves to Phantom is set in Phantom
+  Thieves' type.
+- **It can't loop.** A parent is built before the slot that keeps it, so it can't reach that slot.
+- **Local state** is the window's, by key and type, whoever's slot asks for it. If a slot and its parent's glide something of
+  the same key and name (`ui.spring`), it's one spring. What the view stops drawing is dropped, so a slot
+  that goes from its own drawing to its parent's starts that one afresh.
+- **A style that extends one it knows** calls that one's `build` with the parent it was given. There's no list of
+  parents to walk: a chain is one function calling another.
 
 ## Kit components
 
@@ -257,9 +294,13 @@ no frame of the view; then the light never sets `selected`.
 
 Settings' tabs are the tab bar's ([below](#the-tab-bar)).
 
-**Phantom's own slot** draws each screen as it was drawn before the kit, from a `Place` only it
-reads; every other style reads the shape alone. Unifying Phantom's look is the user's call, a
-question each. Chosen so far (`742bb9fb`): one hover color, eased, on every row, item and segment;
+- `vacant` is the place in a grid for one more, which adds it ("+ Add image…"). `lit_by_focus` is a row whose light
+  follows the keyboard focus, which the pointer moves (a menu's).
+
+**Phantom's own slot** draws each screen as it was drawn before the kit, by what every slot is told: a row on a panel is a
+table's, one with no `index` a grid's, one that's off only to read, an item `lit_by_focus` a menu's. No slot is
+told which screen it is (it was, by a `Place` and a `TabsPlace` only Phantom's was to read, until #1552). Unifying Phantom's look is
+the user's call, a question each. Chosen so far (`742bb9fb`): one hover color, eased, on every row, item and segment;
 one selected fill, the palette's too; the chosen segment slides; the App icon rows keep their tiles.
 
 **The wiring.** `HighlightWiring` is `Wiring<Highlight>`: the core, plus what's the Highlight's
@@ -293,8 +334,7 @@ slide and went back to a wipe per tab (the user, `fc196a2b`); the slot stays, fo
 the next style that moves something between the tabs.
 
 **What the slot gets.** `Fn(&Ui, &TabsData, lead: Option<El>, &TabsWiring) -> El`: the bar's key and
-name, the tabs (each its key and label), the one shown, Phantom's `TabsPlace` (which only Phantom's
-slot reads), and `lead`, what the screen puts in the bar before the tabs (the details pane's
+name, the tabs (each its key and label), the one shown, and `lead`, what the screen puts in the bar before the tabs (the details pane's
 one-line header), drawn as is.
 
 **The wiring** (`TabsWiring`) carries the behaviour, Phantom's in every style: `tab(i, el)` puts tab
@@ -306,8 +346,8 @@ focus, for the style's focus mark (Phantom Thieves: a cyan sliver along the tab'
 `SegmentedControl` hands it the picks (`segmented`) and puts it in place (`hand_over`), as Phantom's
 does for Settings; the control keeps its own keys.
 
-**Phantom's own slot** draws each place as before the slot: Settings' pages as rune-kit's
-`SegmentedControl`, the details pane's as labels over an accent line (each a Highlight's tab). Its
+**Phantom's own slot** goes by the ground, as Phantom Thieves' does. Straight on the window (Settings' pages) it's rune-kit's
+`SegmentedControl`, on a panel (the details pane) labels over an accent line, each a Highlight's tab. Its
 stills don't change; the pane's tabs gain the keys.
 
 **Who uses it:** Settings' pages and the details pane's Files and Info. The Tone choice and the Hex
@@ -378,12 +418,11 @@ finished dialog couldn't move its title.
 
 **What the slot gets.** Three things, each a function of the look:
 - **draw**, `Fn(&Ui, &SurfaceData, SurfaceParts, &SurfaceWiring) -> Vec<El>`: the surface's key, its
-  level (a dialog's so far), the window, the title's words and which of them are a file's name (what a
+  level (a dialog's or a sheet's), the window, the title's words and which of them are a file's name (what a
   style cuts when the title is too long), the width its content asks for if it does (a sheet's), whether it
   `closes` by a × of its own, the body and the buttons as the screen built them, and the padding at the
   body's sides (`body_pad`: a sheet's body clips what it scrolls, so it's wider than its content). It
-  returns the frame's elements, never the scrim. Which of Phantom's surfaces it is (`SurfacePlace`) is
-  for Phantom's own block alone;
+  returns the frame's elements, never the scrim;
 - **scrim**, `Fn(&Ui, &ScrimData) -> El`: what covers the window under every modal
   ([below](#the-layer-of-modals)), and how far along its leaving is;
 - **room**, `Fn(&Ui, &SurfaceData) -> Room`: how wide the body is, and how much of the window's height
@@ -423,12 +462,14 @@ and draws behind and around it. It takes no wiring.
   whose room is the style's `Spacing::menu_rule`. What it draws past the edges (a rim, a
   shadow) takes no layout room and no pointer.
 - A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
-- A panel says which of the two it is, the list or the details (`PanelPlace`), since a style may cut their facing
+- A panel says where it lies by the divider, above or below it (`PanelPlace`), since a style may cut their facing
   edges to match (Phantom Thieves' are one tear) or keep still the end that stays put in a resize.
 - The slot may draw over the content at an edge that cuts it: Phantom Thieves' panes have a bent foot, whose rim lies over the
   rows. The kit cuts the rows straight at the box, so such an edge wanders into the box and never out of it.
 - What's in a panel or a card is built for `Ground::Panel`, and what's straight on the window for
   `Ground::Main`, so a style can treat the two apart without knowing the screen.
+- An element's background is drawn after those of all that's in it, a window's after every other on its page. So it may go by
+  what they left in the window's local state: Phantom Thieves' stars aren't drawn where a pane covers them.
 - The status bar's backdrop reaches the window's sides and foot, its content's margins in it, and what's in it
   is built for `Ground::Panel`.
 - Settings' tabs are straight on the window and have no backdrop. A style draws its tabs in the `tab_bar` slot:
@@ -468,8 +509,8 @@ closes it and the focus; the style draws only what's behind it.
 - **Its closing is the style's**, through the [exit](#exits): `Backdrop::exit` says how many seconds it takes, and
   `BackdropData::gone` how far along it is. Phantom's says none, and keeps Rune's fade.
 - **The command palette** is two pieces to a style: its search row, on a background of its own (`Backing::Search`) that
-  may turn with the field in it, and its rows. The search row is the first element in the float, so a style may move the
-  two apart. How big they are and where they lie is `Spacing::palette`.
+  may turn with the field in it, and its rows. `PaletteParts::of` takes the float's element apart, for a style that moves
+  the two apart. How big they are and where they lie is `Spacing::palette`.
 - What leaves is the content as last built, where it last was, even if its anchor has gone. It has no scrim, no
   modal and nothing to press, and a place of its own in the tree, so Rune gives the focus back at once.
 - A float is its key and its anchor: one control's tooltip leaves as its neighbour's comes. One over a dialog
@@ -579,6 +620,14 @@ window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, 
   style's wiring, but it fixes the element's box, so it lies about a style's shape and size.
 - **Decorations** (Phantom's block stays, a style adds layers and a tilt): can't replace a label
   (ransom letters), and mixes two styles' geometry, which ADR 0004 rules out.
+- **`ui.parent()`, this `Ui` with the parent's blocks:** the parent's slot would set its texts and icons in the
+  parent's blocks too, so Phantom Thieves' dash would turn to Phantom's type. The `Ui` would also have to carry a
+  second set of blocks, and which style is drawing.
+- **The slot handed its parent's slot as an argument:** every slot of every style would take one more argument, for the two
+  that use it.
+- **Each style naming its parent** (`Style::parent`, as it was): a style in a package of its own would need
+  Phantom's. It also took two types (what a style draws, and every block resolved) and a walk along the chain to
+  join them.
 - **A sealed token only `attach` makes, so forgetting the wiring won't compile:** with the default
   attach there's nothing to forget.
 - **The focus ring in the wiring, a style turning it off:** nearly every style but Phantom would
@@ -648,7 +697,7 @@ window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, 
   hovered and its content stays at its place; picked, hovered or the cursor, it draws otherwise
   than at rest. The torrent list's rows take a click at either end and the middle and are selected
   alone, a ⇧-click selects the rows between, and a right-click opens the menu of the selection.
-  A tab bar, in every style and at each of Phantom's places for it, picks a tab on a click, and from
+  A tab bar, in every style, on a panel and on the window, picks a tab on a click, and from
   the keys: Tab reaches the tab shown, the arrows pick the one beside it.
 - **Phantom's own highlights go through its slot**, each screen's look moved into it; its stills
   and scripted frames don't change, byte for byte.

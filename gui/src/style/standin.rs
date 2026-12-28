@@ -6,7 +6,7 @@
 use rune_kit::Kit;
 
 use super::setting::{Choice, Kind, Resolved, Rgb, Setting, Show, Value, Values};
-use super::{Built, Colors, Spacing, Style, phantom};
+use super::{Built, Colors, Parent, Style};
 
 pub struct StandIn;
 
@@ -38,16 +38,13 @@ impl Style for StandIn {
         "Stand-in"
     }
 
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&phantom::PHANTOM)
-    }
-
     fn settings(&self) -> &'static [Setting] {
         &SETTINGS
     }
 
-    fn build(&self, settings: &Values) -> Built {
-        let mut tokens = Kit::neutral(settings.get("shade") == Some(Value::Choice("night")));
+    fn build(&self, settings: &Values, parent: Parent) -> Built {
+        let night = settings.get("shade") == Some(Value::Choice("night"));
+        let mut tokens = Kit::neutral(night);
         let accent = match settings.get("accent") {
             Some(Value::Color(Some(rgb))) => rgb,
             _ => ACCENT,
@@ -56,19 +53,6 @@ impl Style for StandIn {
         tokens.c.border_focus = accent.color();
         let mut resolved = Resolved::default();
         resolved.set_color("accent", accent);
-        Built {
-            colors: Colors::of(&tokens),
-            grounds: Default::default(),
-            spacing: Spacing::phantom(),
-            tokens,
-            blocks: Default::default(),
-            screens: Default::default(),
-            app_icon: "dark-hour",
-            motion: Default::default(),
-            power_saving: Default::default(),
-            pane_motion: phantom::PANE_MOTION,
-            row_motion: Default::default(),
-            resolved,
-        }
+        Built { colors: Colors::of(&tokens), tokens, app_icon: "dark-hour", resolved, ..parent(night) }
     }
 }

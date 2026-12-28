@@ -14,12 +14,10 @@ use proto::{Status, TorrentInfo};
 use rune::{Align, BoolHandler, Cursor, Drag, El, Live, Phase, PointerHandler, Tx, el, row};
 
 use super::row_motion::{self, Left};
-use super::{columns_menu, row_menu, saying_finer, space, speed, speed_finer, status_reason};
+use super::{columns_menu, row_menu, saying_finer, sentences, space, speed, speed_finer, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{
-    Bar, Cell, Cut, Ground, HighlightBuilder, Place, ProgressData, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui, Way,
-};
+use crate::ui::{Cell, Cut, Ground, HighlightBuilder, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui, Way};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -75,7 +73,7 @@ fn declared(c: Column) -> TableColumn {
 
 /// A status's word that explains itself on hover: `why`.
 fn explained(ui: &Ui, word: &str, status: &Status, why: impl Into<display::Sentence>) -> El {
-    ui.helped(status_text(ui, word, status).cut(Cut::End).build().shrink().min_w(0.0), &why.into())
+    sentences::helped(ui, status_text(ui, word, status).cut(Cut::End).build().shrink().min_w(0.0), &why.into())
 }
 
 /// The toggle first, whatever the order: no column the person can move or hide.
@@ -92,7 +90,7 @@ fn columns(s: &Phantom, ui: &Ui, fitted: &Fitted) -> Vec<TableColumn> {
 fn lit<'u>(s: &Phantom, ui: &'u Ui, id: proto::TorrentId, i: usize) -> HighlightBuilder<'u> {
     let key = id.to_string();
     let selected = s.table.is_selected(&key);
-    ui.highlight(key, Shape::Row, Place::List)
+    ui.highlight(key, Shape::Row)
         .index(i)
         .bleed(ui.table_room())
         .end_room(ui.spacing().row_step)
@@ -141,16 +139,7 @@ fn cell(s: &Phantom, plain: &Ui, t: &TorrentInfo, column: &str) -> Cell {
                 None => status_text(&cui, status_word(s, t), &t.status).in_cell(),
             },
         },
-        ("progress", content) => {
-            let bar = match (&t.status, content) {
-                (_, None) => Bar::NoInfo,
-                // Moving, what's copied of what it copies (#24); its status says how much on hover.
-                (Status::Moving { done, total, .. }, _) if *total > 0 => Bar::Fraction((*done as f64 / *total as f64) as f32),
-                (status, Some(c)) => Bar::of(c.progress(), status),
-            };
-            let key = id.to_string();
-            cui.progress_bar(&ProgressData { key: &key, status: &t.status, bar })
-        }
+        ("progress", _) => super::progress::torrent_bar(&cui, t),
         // Nothing to show until the torrent's info arrives.
         (_, None) => cui.text(Role::Value, "–").column().quiet().in_cell(),
         ("size", Some(c)) => {
@@ -285,7 +274,9 @@ fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
             }
         }
         // A press on it is taken, so it doesn't reach the row and select it.
-        _ => ui.row_toggle(key, pausing, strong, Some(&toggle_off_tip(t, &offer))).on_press_disabled(|_: &mut Phantom| {}),
+        _ => {
+            ui.row_toggle(key, pausing, strong, Some(&sentences::note(&toggle_off_tip(t, &offer)))).on_press_disabled(|_: &mut Phantom| {})
+        }
     };
     row().w_full().h_full().center().child(button.build())
 }
