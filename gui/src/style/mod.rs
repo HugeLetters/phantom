@@ -32,7 +32,6 @@ use rune::El;
 use rune_kit::Kit;
 
 use crate::model::Phantom;
-use crate::platform::power::State;
 use crate::ui::{Blocks, Grounds, Pace, Tokens, Ui};
 pub use colors::Colors;
 use icon::GhostColors;
@@ -159,6 +158,15 @@ pub struct RowMotion {
     pub room: f64,
 }
 
+/// How the system is powered, for a style that saves power ([`PowerSaving`]). What a system doesn't say is `false`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PowerState {
+    /// It has a battery and runs on it: the charger isn't connected.
+    pub on_battery: bool,
+    /// Its own power saving is on.
+    pub saving: bool,
+}
+
 /// When what never stops in a style stands still to save power (its background, a bar's stripes, a button's drift).
 /// Short reactions keep moving. In every style it also stands while Phantom isn't the app in front ([`Ui::runs`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -172,7 +180,7 @@ pub enum PowerSaving {
 }
 
 impl PowerSaving {
-    pub fn saves(self, power: State) -> bool {
+    pub fn saves(self, power: PowerState) -> bool {
         match self {
             PowerSaving::OnBattery => power.on_battery || power.saving,
             PowerSaving::Always => true,
