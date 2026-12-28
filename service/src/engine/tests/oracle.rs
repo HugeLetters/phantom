@@ -2179,18 +2179,25 @@ fn sending() -> impl Strategy<Value = Case> {
     })
 }
 
-/// A file partly had, set Off as its neighbour downloads the piece they share, which leaves its bytes of that one kept
-/// aside; then it's the torrent's again once that has stopped (#1640), and whatever comes.
+/// a.mkv, partly had and at its length since the torrent ran, is set Off, and the torrent opened again: what comes of it
+/// with the piece it shares with b.mkv is kept aside from then on. Then all that's left to get comes, and it's stopped.
+/// (c.mkv shares its first bytes, which `Cut` leaves in the file: none are kept aside.)
+fn stopped_with_bytes_aside() -> Vec<Step> {
+    let running = [Step::Do(Do::Resume), Step::Settle, Step::Do(Do::Off { file: 0 }), Step::Restart, Step::PeerOpens, Step::Settle];
+    running.into_iter().chain([Step::Do(Do::Pause), Step::Settle]).collect()
+}
+
+/// A stopped torrent with bytes of an Off file kept aside; then that file is its own again (#1640), and whatever comes.
 fn aside() -> impl Strategy<Value = Case> {
-    let again = |file: usize| prop_oneof![3 => Just(Do::Normal { file }), 1 => Just(Do::Undo)];
-    let between = || prop::option::weighted(0.4, step());
-    let steps = move |file: usize| (Just(file), any::<bool>(), between(), again(file), between(), prop::collection::vec(step(), 0..2));
-    prop::sample::select(vec![0, 2]).prop_flat_map(steps).prop_map(|(file, paused, first, again, second, then)| {
-        // b.mkv shares a piece with each, and comes from the peer.
-        let mut steps = vec![Step::Do(Do::Off { file }), Step::Do(Do::Resume), Step::PeerOpens, Step::Settle];
-        steps.extend([Step::Do(Do::Pause), Step::Settle].into_iter().chain(first).chain([Step::Do(again)]).chain(second));
-        steps.extend([Step::Settle].into_iter().chain(then));
-        Case { alone: false, start: Start::Nothing, peer: false, paused, before: Some((file, Kind::Cut)), steps }
+    let again = prop_oneof![3 => Just(Do::Normal { file: 0 }), 1 => Just(Do::Undo)].boxed();
+    // Boxed: a tree of them by value takes more stack than a test's thread has.
+    let step = || step().boxed();
+    let between = move || prop::option::weighted(0.4, step());
+    let steps = (any::<bool>(), between(), again, between(), prop::collection::vec(step(), 0..2));
+    steps.prop_map(|(paused, first, again, second, then)| {
+        let own_again = first.into_iter().chain([Step::Do(again)]).chain(second).chain([Step::Settle]);
+        let steps = stopped_with_bytes_aside().into_iter().chain(own_again).chain(then).collect();
+        Case { alone: false, start: Start::Nothing, peer: false, paused, before: Some((0, Kind::Cut)), steps }
     })
 }
 
@@ -2243,10 +2250,9 @@ async fn a_grant_given_up_on_harms_no_file_put_after_its_remove() {
 /// What [`aside`] is for is reached: a torrent stops with bytes of an Off file kept aside, then says Done with the file whole.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_with_bytes_kept_aside_is_whole_once_its_stopped_torrent_says_done() {
-    let cases = [(0, Do::Normal { file: 0 }), (2, Do::Undo)].map(|(file, again)| {
-        let running = [Step::Do(Do::Off { file }), Step::PeerOpens, Step::Settle, Step::Do(Do::Pause), Step::Settle];
-        let steps = [running.to_vec(), vec![Step::Do(again), Step::Settle]].concat();
-        let case = Case { alone: false, start: Start::Nothing, peer: false, paused: false, before: Some((file, Kind::Cut)), steps };
+    let cases = [Do::Normal { file: 0 }, Do::Undo].map(|again| {
+        let steps = [stopped_with_bytes_aside(), vec![Step::Do(again), Step::Settle]].concat();
+        let case = Case { alone: false, start: Start::Nothing, peer: false, paused: false, before: Some((0, Kind::Cut)), steps };
         (case, vec!["Done, whole", "Done, bytes of an Off file kept aside"])
     });
     reaching(cases).await;

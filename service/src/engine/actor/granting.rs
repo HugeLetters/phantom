@@ -47,7 +47,7 @@ use super::super::held::Held;
 use super::super::job::{Job, Ticket};
 use super::super::slots::{Asked, Granted, Granting, Refused};
 use super::super::{drives, files};
-use super::{Actor, Message, Phase, State, Torrent, broke, expected, gate, lib};
+use super::{Actor, Message, Phase, State, Torrent, Wants, broke, expected, gate, lib};
 
 /// A torrent's grant under way.
 pub(in super::super) struct Grant {
@@ -123,6 +123,13 @@ impl Grant {
 
     pub(super) fn has_looked(&self) -> bool {
         matches!(self.stage, Stage::Looked)
+    }
+}
+
+impl Torrent {
+    /// Whether it's at an Error, and not to run.
+    fn errs_at_rest(&self) -> bool {
+        matches!(self.lifecycle.phase, Phase::Error { .. }) && self.lifecycle.wants != Wants::Run
     }
 }
 
@@ -368,7 +375,9 @@ impl Actor {
     pub(super) fn to_write_in(&self, id: TorrentId) -> BTreeSet<usize> {
         let none = BTreeSet::new();
         let Some(torrent) = self.torrents.get(&id) else { return none };
-        let stopped = torrent.lifecycle.phase == Phase::Ready && matches!(&torrent.lib, lib::Lib::In(handle) if handle.is_paused());
+        // At an Error because they couldn't be written, each look tries again.
+        let phase = torrent.lifecycle.phase == Phase::Ready || torrent.errs_at_rest();
+        let stopped = phase && matches!(&torrent.lib, lib::Lib::In(handle) if handle.is_paused());
         // What librqbit wrote before it stopped is noted first: that note is what tells a person's change.
         if !stopped || torrent.noting.is_some() {
             return none;
@@ -393,6 +402,13 @@ impl Actor {
             self.rest_granted(id);
         }
         Ok(())
+    }
+
+    /// Whether torrent `id`, stopped, is at an Error because the bytes kept aside of its files can't be written into them:
+    /// it stays so till they are, or a look finds that they aren't to be.
+    pub(super) fn fails_to_write_in(&self, id: TorrentId) -> bool {
+        let Some(torrent) = self.torrents.get(&id).filter(|t| t.errs_at_rest()) else { return false };
+        !self.kept_aside(torrent).is_empty() && (torrent.looked().is_none() || !self.to_write_in(id).is_empty())
     }
 
     /// Whether bytes kept aside of torrent `id` are on their way into a file it gets: a Remove waits for them, as nothing

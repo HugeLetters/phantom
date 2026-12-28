@@ -302,6 +302,15 @@ async fn a_file_that_isnt_as_phantom_left_it_isnt_written_into() {
             assert!(t.on_disk() == before, "{keeps:?}: written into");
         }
         assert_ne!(t.on_disk(), t.whole);
+        if keeps == Keeps::ReadOnly {
+            // Looked at again and again, it never shows anything else, till it may be written into.
+            for _ in 0..100 {
+                assert!(matches!(t.status().await, Status::Error { .. }), "{:?}", t.status().await);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            std::fs::set_permissions(&t.path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            t.done_once_whole("may be written into again").await;
+        }
         t.engine.stop().await;
     })
     .await;
