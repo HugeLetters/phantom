@@ -290,7 +290,9 @@ fn the_window_draws_on_only_while_the_dialog_is_open_and_seen() {
     // The frame that hears it, and the one it asks for.
     rt.frame(FRAME);
     rt.frame(FRAME);
+    let built = rt.state.screen.locals.views();
     assert!(frames_drawn(&mut rt, 1.0) >= 55, "it drifts");
+    assert_eq!(rt.state.screen.locals.views(), built, "and the view isn't built for it");
     // Hidden, Rune draws no frame and builds no view; it only polls, as long as a poll asks for another.
     rt.set_live_visible(false);
     let mut polls = [true; 2];
@@ -298,7 +300,7 @@ fn the_window_draws_on_only_while_the_dialog_is_open_and_seen() {
         let now = tx.clock();
         polls = [(); 2].map(|()| s.screen.locals.poll(now, tx));
     });
-    assert_eq!(polls, [true, false], "hidden: the drift's last frame, then nothing");
+    assert_eq!(polls, [false; 2], "hidden: nothing");
     rt.set_live_visible(true);
     assert!(frames_drawn(&mut rt, 1.0) >= 55, "it drifts on once it's seen");
     escape(&mut rt);
